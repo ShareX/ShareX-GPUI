@@ -154,7 +154,7 @@ fn the_manifest_of_the_release_workflow_is_read_by_the_updater() {
     let parsed: ReleaseManifest = serde_json::from_slice(&bytes).expect("the manifest is the one the reader reads");
     assert_eq!(parsed.schema, 1);
     assert_eq!(parsed.product, "sharex-rust");
-    assert_eq!(parsed.repo, "ShareX/ShareX-Rust");
+    assert_eq!(parsed.repo, "ShareX/ShareX-GPUI");
     assert_eq!(parsed.version, "0.3.0");
     assert_eq!(parsed.seq, 42);
     assert_eq!(parsed.channel, Channel::Stable);

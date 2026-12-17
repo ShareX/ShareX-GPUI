@@ -29,7 +29,7 @@ resolve the problem before editing. Never auto-stash, reset or force a pull.
 - Commit messages follow Conventional Commits 1.0.0: `<type>[optional scope][!]: <description>`, for example
   `feat(region): add layer-shell overlay surface` or `fix(uploaders): respect Retry-After header`. Put issue references
   in footers (`Fixes: #123`, `Refs: #123`), not in the header.
-- After committing, push the task branch, open a pull request against `rust` in `ShareX/ShareX-Rust` (not the
+- After committing, push the task branch, open a pull request against `rust` in `ShareX/ShareX-GPUI` (not the
   `upstream` remote), and merge it yourself with a merge commit (no squash or rebase).
 - Once the pull request is merged, delete its branch both on GitHub and locally, so no merged branches are left
   behind.

@@ -5,7 +5,7 @@ usage() {
   cat <<'USAGE'
 Usage: run-release-sequence.sh [sequence-options] [-- bump-script-options]
 
-Run the ShareX-Rust release flow in strict order:
+Run the ShareX-GPUI release flow in strict order:
   1) Git maintenance & clean-tree verification
   2) sharex-changelog verification (`../sharex.github.io/changelog.md`)
   3) Build/test pre-check + version bump, commit, push, and tag (`vX.Y.Z`)
@@ -377,11 +377,11 @@ EOF
 }
 
 # The manifest of the release: the one file the updater reads before it installs anything. It is written by the
-# build workflow, so a release of ShareX-Rust without it cannot be installed by the updater.
+# build workflow, so a release of ShareX-GPUI without it cannot be installed by the updater.
 manifest_asset_names() {
   local gh_repo="$1"
 
-  if [[ "$gh_repo" == "ShareX/ShareX-Rust" ]]; then
+  if [[ "$gh_repo" == "ShareX/ShareX-GPUI" ]]; then
     echo "sharex-release.json"
   fi
 }
@@ -404,7 +404,7 @@ verify_release_signature() {
   local attempt=1 max_attempts=18
   local assets_json="" signed="false"
 
-  if [[ "$gh_repo" != "ShareX/ShareX-Rust" ]]; then
+  if [[ "$gh_repo" != "ShareX/ShareX-GPUI" ]]; then
     return 0
   fi
 
@@ -448,8 +448,8 @@ sign_release_manifest() {
 
   require_cmd gh
 
-  if [[ "$gh_repo" != "ShareX/ShareX-Rust" ]]; then
-    echo "Error: the signing workflow is for ShareX/ShareX-Rust, not for $gh_repo." >&2
+  if [[ "$gh_repo" != "ShareX/ShareX-GPUI" ]]; then
+    echo "Error: the signing workflow is for ShareX/ShareX-GPUI, not for $gh_repo." >&2
     exit 1
   fi
 
@@ -585,7 +585,7 @@ ensure_release_body_and_title() {
 default_prerelease_for_repo() {
   case "$1" in
     ShareX/ShareX) echo 0 ;;
-    ShareX/ShareX-Rust) echo 0 ;;
+    ShareX/ShareX-GPUI) echo 0 ;;
     *) echo 1 ;;
   esac
 }

@@ -1,6 +1,6 @@
 ---
 name: publish-release
-description: Publish a requested ShareX release from ShareX-Rust: update the changelog with sharex-changelog, bump Cargo.toml version, tag vX.Y.Z, monitor CI, verify ShareX-named release assets and the release manifest, sign the manifest when asked, apply channel policy, and publish the changelog. Local builds or packaging do not authorize publishing.
+description: Publish a requested ShareX release from ShareX-GPUI: update the changelog with sharex-changelog, bump Cargo.toml version, tag vX.Y.Z, monitor CI, verify ShareX-named release assets and the release manifest, sign the manifest when asked, apply channel policy, and publish the changelog. Local builds or packaging do not authorize publishing.
 ---
 
 # ShareX Publish Release
@@ -35,12 +35,12 @@ Run the release sequence in strict order. Write the changelog section (Step 2, u
 6. **Step 6 — Verify release assets, the manifest & release body:**
    - Wait for GitHub release `vX.Y.Z` (`--release-wait 30` minutes).
    - Verify all expected `ShareX-X.Y.Z-*` assets for the requested target set (`--assets all|windows|windows-x64|linux|macos`, default `all`).
-   - Verify the release manifest `sharex-release.json` is on the release: it is the one file the updater reads before it installs anything, so a release of `ShareX/ShareX-Rust` without it cannot be installed.
+   - Verify the release manifest `sharex-release.json` is on the release: it is the one file the updater reads before it installs anything, so a release of `ShareX/ShareX-GPUI` without it cannot be installed.
    - Ensure the release body contains `**Changelog:** https://getsharex.com/changelog#vX.Y.Z` and the sorted `| File | SHA256 |` checksum table (matching `ShareX/ShareX` `build.yml`).
    - **Step 6b — sign the release manifest (`--sign-release`):** dispatch `.github/workflows/sign-release.yml` from the tag of the release (`gh workflow run sign-release.yml --ref vX.Y.Z -f tag=vX.Y.Z`; the `release-signing` environment only lets `v*` tags deploy), wait for the run, and verify `sharex-release.json.sig` is on the release. The workflow waits for a reviewer in the `release-signing` environment before the key is given out, so this step can take a while. The signature is put on the release **before** Step 7 publishes it: the updater refuses a manifest that is not signed, and a published release is what it reads. Without `--sign-release` the script only reports a missing signature and goes on.
 7. **Step 7 — Apply release channel policy & publish changelog:**
    - **Channel policy (default):**
-     - `ShareX/ShareX-Rust` → **Release / latest** for a stable tag `vX.Y.Z` (`--prerelease=false --latest`), so the people on the Release channel get the update
+     - `ShareX/ShareX-GPUI` → **Release / latest** for a stable tag `vX.Y.Z` (`--prerelease=false --latest`), so the people on the Release channel get the update
      - A tag that names a pre-release (`vX.Y.Z-rc1`, `vX.Y.Z-alpha2`, `vX.Y.Z-beta1`) → **Pre-release** on every repository (`--prerelease --latest=false`)
      - `ShareX/ShareX` → **Release / latest** (`--prerelease=false --latest`)
      - Override with `--set-prerelease` or `--no-prerelease`. Publishes draft releases (`--draft=false`) unless `--keep-draft` is passed, and verifies latest via `gh api repos/<owner>/<repo>/releases/latest`.
@@ -48,7 +48,7 @@ Run the release sequence in strict order. Write the changelog section (Step 2, u
 
 ## Primary Command
 
-From the `ShareX-Rust` repository root, after writing the `sharex-changelog` entry in `../sharex.github.io/changelog.md`:
+From the `ShareX-GPUI` repository root, after writing the `sharex-changelog` entry in `../sharex.github.io/changelog.md`:
 
 ```bash
 ./.agents/skills/publish-release/scripts/run-release-sequence.sh \
@@ -109,12 +109,12 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 - Never rewrite existing maintainer lines in `changelog.md` (`sharex-changelog` rule).
 - Never modify dependency versions in `Cargo.toml` — `bump-version-commit-tag.sh` updates only `[workspace.package] version`.
 - Never use bare `gh repo view` without `--repo` to infer the target repository; `resolve-github-repo.sh` resolves from the `origin` remote URL first.
-- Never publish a release of `ShareX/ShareX-Rust` without `sharex-release.json` on it, and never publish one whose manifest is not signed: the updater refuses both.
+- Never publish a release of `ShareX/ShareX-GPUI` without `sharex-release.json` on it, and never publish one whose manifest is not signed: the updater refuses both.
 - Abort on detached HEAD, non-`X.Y.Z` versions, or existing local/remote `vX.Y.Z` tags.
 - Report the final version, commit hash, branch/tag push status, workflow run URL, release URL, verified asset count, release channel, and changelog push status.
 
 ## Known Foot-Guns
 
 - **Workspace version in `Cargo.toml`:** `crates/sharex/Cargo.toml` and `crates/sharex-app/Cargo.toml` use `version.workspace = true`, so `env!("CARGO_PKG_VERSION")` across `sharex` and `sharex-app` (`update_check::CURRENT_VERSION`) comes from `[workspace.package] version` in root `Cargo.toml`. Always sync `Cargo.lock` after bumping so `--locked` CI builds pass.
-- **`update_check.rs` checks `ShareX/ShareX-Rust` releases:** A stable tag `vX.Y.Z` of `ShareX/ShareX-Rust` is published as a stable release and as the latest one (`--prerelease=false --latest`), so the app of the stable channel finds it. Only a tag that names a pre-release (`vX.Y.Z-rc1`, `vX.Y.Z-alpha2`, `vX.Y.Z-beta1`) is a pre-release, and the app leaves the pre-releases alone unless it is asked for them. Pass `--set-prerelease` or `--no-prerelease` to settle the channel by hand.
+- **`update_check.rs` checks `ShareX/ShareX-GPUI` releases:** A stable tag `vX.Y.Z` of `ShareX/ShareX-GPUI` is published as a stable release and as the latest one (`--prerelease=false --latest`), so the app of the stable channel finds it. Only a tag that names a pre-release (`vX.Y.Z-rc1`, `vX.Y.Z-alpha2`, `vX.Y.Z-beta1`) is a pre-release, and the app leaves the pre-releases alone unless it is asked for them. Pass `--set-prerelease` or `--no-prerelease` to settle the channel by hand.
 - **Dirty `sharex.github.io` working tree:** Step 7b stages and commits only `changelog.md` (and refuses to push if `changelog.md` is missing the `vX.Y.Z` section), so unrelated draft edits in `../sharex.github.io` are left alone.

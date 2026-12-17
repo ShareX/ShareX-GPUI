@@ -22,7 +22,7 @@ use std::fmt;
 /// The product a manifest must be for.
 pub const PRODUCT: &str = "sharex-rust";
 /// The repository a manifest must come from.
-pub const REPO: &str = "ShareX/ShareX-Rust";
+pub const REPO: &str = "ShareX/ShareX-GPUI";
 /// The schema this build reads.
 pub const SCHEMA: u32 = 1;
 /// How far in the future a manifest may be dated before it is refused. A clock that is a little out is normal; a

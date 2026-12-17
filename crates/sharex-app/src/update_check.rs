@@ -1,6 +1,6 @@
 //! The update check (AS-11, #37): `GitHubUpdateChecker` and `UpdateMessageWindow` of the C# app, for the Rust app.
 //!
-//! The Rust app is a different program from the C# releases, so it checks the releases of `ShareX/ShareX-Rust`
+//! The Rust app is a different program from the C# releases, so it checks the releases of `ShareX/ShareX-GPUI`
 //! (pre-releases too when the update channel is Pre-release) for a version newer than this build's.
 //!
 //! When the install may be updated by the app itself, the release is downloaded in the background, checked against
@@ -46,9 +46,9 @@ use std::rc::Rc;
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The GitHub API the releases come from.
 pub const API_URL: &str = "https://api.github.com";
-const REPOSITORY: &str = "ShareX/ShareX-Rust";
+const REPOSITORY: &str = "ShareX/ShareX-GPUI";
 /// Where the files of a release are: the manifest, the signature of the manifest and the artifacts.
-pub const RELEASE_BASE: &str = "https://github.com/ShareX/ShareX-Rust";
+pub const RELEASE_BASE: &str = "https://github.com/ShareX/ShareX-GPUI";
 /// The file of the signed manifest of a release.
 pub const MANIFEST_FILE: &str = "sharex-release.json";
 /// The file of the signature of the manifest: 64 raw bytes over the exact bytes of the manifest.
@@ -1242,11 +1242,11 @@ mod tests {
     }
 
     const FIXTURE: &str = r#"[
-        {"tag_name":"v0.3.0-rc.1","html_url":"https://github.com/ShareX/ShareX-Rust/releases/tag/v0.3.0-rc.1","body":"RC notes","prerelease":true,"draft":false,"published_at":"2026-12-03T10:00:00Z"},
-        {"tag_name":"v0.9.0","html_url":"https://github.com/ShareX/ShareX-Rust/releases/tag/v0.9.0","body":"Draft","prerelease":false,"draft":true,"published_at":null},
-        {"tag_name":"v0.2.0","html_url":"https://github.com/ShareX/ShareX-Rust/releases/tag/v0.2.0","body":"- Added things\n- Fixed things","prerelease":false,"draft":false,"published_at":"2026-12-01T10:00:00Z"},
-        {"tag_name":"nightly","html_url":"https://github.com/ShareX/ShareX-Rust/releases/tag/nightly","body":null,"prerelease":false,"draft":false},
-        {"tag_name":"v0.1.0","html_url":"https://github.com/ShareX/ShareX-Rust/releases/tag/v0.1.0","body":"","prerelease":false,"draft":false,"published_at":"2026-11-01T10:00:00Z"},
+        {"tag_name":"v0.3.0-rc.1","html_url":"https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.3.0-rc.1","body":"RC notes","prerelease":true,"draft":false,"published_at":"2026-12-03T10:00:00Z"},
+        {"tag_name":"v0.9.0","html_url":"https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.9.0","body":"Draft","prerelease":false,"draft":true,"published_at":null},
+        {"tag_name":"v0.2.0","html_url":"https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.2.0","body":"- Added things\n- Fixed things","prerelease":false,"draft":false,"published_at":"2026-12-01T10:00:00Z"},
+        {"tag_name":"nightly","html_url":"https://github.com/ShareX/ShareX-GPUI/releases/tag/nightly","body":null,"prerelease":false,"draft":false},
+        {"tag_name":"v0.1.0","html_url":"https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.1.0","body":"","prerelease":false,"draft":false,"published_at":"2026-11-01T10:00:00Z"},
         {"html_url":"https://example.com/no-tag"}
     ]"#;
 
@@ -1267,19 +1267,19 @@ mod tests {
 
     #[test]
     fn the_release_page_is_built_from_the_tag_and_ignores_the_response() {
-        assert_eq!(release_page_url("v0.2.0"), "https://github.com/ShareX/ShareX-Rust/releases/tag/v0.2.0");
-        assert_eq!(release_page_url("v0.2.0-rc.1"), "https://github.com/ShareX/ShareX-Rust/releases/tag/v0.2.0-rc.1");
-        assert_eq!(release_page_url("a/b?c#d@e"), "https://github.com/ShareX/ShareX-Rust/releases/tag/a%2Fb%3Fc%23d%40e");
+        assert_eq!(release_page_url("v0.2.0"), "https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.2.0");
+        assert_eq!(release_page_url("v0.2.0-rc.1"), "https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.2.0-rc.1");
+        assert_eq!(release_page_url("a/b?c#d@e"), "https://github.com/ShareX/ShareX-GPUI/releases/tag/a%2Fb%3Fc%23d%40e");
         for html_url in [
-            "https://github.com.evil.example/ShareX/ShareX-Rust/releases/tag/v0.2.0",
-            "http://github.com/ShareX/ShareX-Rust/releases/tag/v0.2.0",
+            "https://github.com.evil.example/ShareX/ShareX-GPUI/releases/tag/v0.2.0",
+            "http://github.com/ShareX/ShareX-GPUI/releases/tag/v0.2.0",
             "file:///etc/passwd",
             "https://user:pw@github.com/x",
             "https://github.com:444/x",
         ] {
             let json = format!(r#"[{{"tag_name":"v0.2.0","html_url":"{html_url}","body":"","prerelease":false,"draft":false}}]"#);
             let release = newest_update(&parse_releases(&json).unwrap(), &v("0.1.0"), false).unwrap();
-            assert_eq!(release.page_url(), "https://github.com/ShareX/ShareX-Rust/releases/tag/v0.2.0");
+            assert_eq!(release.page_url(), "https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.2.0");
         }
     }
 
@@ -1355,7 +1355,7 @@ mod tests {
             other => panic!("{other:?}"),
         }
         let requests = server.join().unwrap();
-        assert!(requests[0].starts_with("GET /repos/ShareX/ShareX-Rust/releases"), "{}", requests[0]);
+        assert!(requests[0].starts_with("GET /repos/ShareX/ShareX-GPUI/releases"), "{}", requests[0]);
         assert!(requests[0].to_ascii_lowercase().contains("accept: application/vnd.github+json"));
     }
 
@@ -1659,7 +1659,7 @@ mod tests {
 
     /// The releases the API of GitHub would answer with: one release that is newer than the tests' version.
     fn releases_json() -> Vec<u8> {
-        br#"[{"tag_name":"v0.3.0","html_url":"https://github.com/ShareX/ShareX-Rust/releases/tag/v0.3.0","body":"notes","prerelease":false,"draft":false,"published_at":"2026-12-11T00:00:00Z"}]"#
+        br#"[{"tag_name":"v0.3.0","html_url":"https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.3.0","body":"notes","prerelease":false,"draft":false,"published_at":"2026-12-11T00:00:00Z"}]"#
             .to_vec()
     }
 

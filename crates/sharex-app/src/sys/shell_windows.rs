@@ -178,7 +178,7 @@ mod tests {
     impl Throwaway {
         fn new(test: &str) -> Self {
             let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-            Throwaway(CurrentUserRegistry { prefix: format!(r"Software\ShareX-Rust-test-{test}-{}-{nanos}", std::process::id()) })
+            Throwaway(CurrentUserRegistry { prefix: format!(r"Software\ShareX-GPUI-test-{test}-{}-{nanos}", std::process::id()) })
         }
     }
 
