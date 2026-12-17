@@ -52,7 +52,7 @@ pub fn manifest_bytes() -> Vec<u8> {
     let json = r#"{
   "schema": 1,
   "product": "sharex-rust",
-  "repo": "ShareX/ShareX-Rust",
+  "repo": "ShareX/ShareX-GPUI",
   "key_id": "sharex-release-2026-01",
   "seq": 17,
   "version": "0.3.0",

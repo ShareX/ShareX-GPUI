@@ -98,9 +98,9 @@ git tag -a "vX.Y.Z" -m "Release vX.Y.Z"
 git push origin "vX.Y.Z"
 
 # 4. Monitor workflow and publish release
-gh run list --repo ShareX/ShareX-Rust --limit 10 --json databaseId,workflowName,headBranch,status,conclusion,url
+gh run list --repo ShareX/ShareX-GPUI --limit 10 --json databaseId,workflowName,headBranch,status,conclusion,url
 Start-Sleep -Seconds 120
-gh run view <run-id> --repo ShareX/ShareX-Rust --json status,conclusion,jobs,url
-gh release view "vX.Y.Z" --repo ShareX/ShareX-Rust --json url,isDraft,isPrerelease,assets,body
-gh release edit "vX.Y.Z" --repo ShareX/ShareX-Rust --draft=false --prerelease --latest=false
+gh run view <run-id> --repo ShareX/ShareX-GPUI --json status,conclusion,jobs,url
+gh release view "vX.Y.Z" --repo ShareX/ShareX-GPUI --json url,isDraft,isPrerelease,assets,body
+gh release edit "vX.Y.Z" --repo ShareX/ShareX-GPUI --draft=false --prerelease --latest=false
 ```

@@ -546,7 +546,7 @@ mod tests {
     impl TestKey {
         fn new(label: &str) -> Self {
             let key = Self(format!(
-                r"Software\ShareX-Rust-Test-{label}-{}",
+                r"Software\ShareX-GPUI-Test-{label}-{}",
                 std::process::id()
             ));
             key.delete();
@@ -650,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_user_boolean_policy_is_read_when_the_machine_has_none() {
-        // The machine key is `HKEY_LOCAL_MACHINE\Software\ShareX-Rust-Test-...`, which a test never creates.
+        // The machine key is `HKEY_LOCAL_MACHINE\Software\ShareX-GPUI-Test-...`, which a test never creates.
         let key = TestKey::new("boolean");
         key.set("DisableUpdateCheck", REG_DWORD, &1u32.to_le_bytes());
         key.set_string("Text", REG_SZ, "true");

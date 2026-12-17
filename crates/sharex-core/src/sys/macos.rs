@@ -32,7 +32,7 @@ mod tests {
 
     #[test]
     fn a_plain_folder_is_not_a_bundle() {
-        assert_eq!(app_bundle_parent(Path::new("/Users/me/ShareX-Rust/target/debug")), None);
+        assert_eq!(app_bundle_parent(Path::new("/Users/me/ShareX-GPUI/target/debug")), None);
         assert_eq!(app_bundle_parent(Path::new("/Users/me/ShareX/Contents/MacOS")), None);
         assert_eq!(app_bundle_parent(Path::new("/Users/me/ShareX.app/Contents/Resources")), None);
         assert_eq!(app_bundle_parent(Path::new("/MacOS")), None);

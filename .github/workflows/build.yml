@@ -1,6 +1,6 @@
 name: Release
 
-# Builds and packages ShareX-Rust across Windows (x64, arm64), macOS (arm64), and Linux (x64, arm64).
+# Builds and packages ShareX-GPUI across Windows (x64, arm64), macOS (arm64), and Linux (x64, arm64).
 # Runs on tagged releases (`vX.Y.Z`) or manual workflow_dispatch (with `dry_run: true` by default so test runs
 # stage downloadable run artifacts and checksums without creating a GitHub Release).
 on:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes sharex-release.json, the manifest of a ShareX-Rust release that the updater verifies (#1823).
+"""Writes sharex-release.json, the manifest of a ShareX-GPUI release that the updater verifies (#1823).
 
     python3 scripts/build-release-manifest.py --dir Output --version 0.3.0 --seq 7 \
         --channel stable --key-id sharex-release-2026-01 --min-updater-version 0.1.0 \
@@ -31,7 +31,7 @@ from pathlib import Path
 
 # The manifest of crates/sharex-updater/src/manifest.rs.
 PRODUCT = "sharex-rust"
-REPO = "ShareX/ShareX-Rust"
+REPO = "ShareX/ShareX-GPUI"
 SCHEMA = 1
 
 # The kinds of an artifact, as the manifest names them.
@@ -239,7 +239,7 @@ def build_manifest(args):
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(description="Writes the signed release manifest of a ShareX-Rust release.")
+    parser = argparse.ArgumentParser(description="Writes the signed release manifest of a ShareX-GPUI release.")
     parser.add_argument("--dir", required=True, help="the directory that holds the artifacts of the release")
     parser.add_argument("--version", required=True, help="the version of the release, X.Y.Z")
     parser.add_argument("--seq", required=True, type=int, help="the number of the manifest; it only ever grows")
