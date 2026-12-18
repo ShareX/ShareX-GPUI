@@ -1604,6 +1604,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("sharex-app-update-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("the folder is made");
+        sharex_updater::test_support::make_private(&path);
         // The path of the folder may go through a link (/tmp on some systems); the slots refuse such a root.
         path.canonicalize().unwrap_or(path)
     }

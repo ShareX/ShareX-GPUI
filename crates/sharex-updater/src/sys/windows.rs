@@ -333,7 +333,7 @@ unsafe fn sid_string(sid: windows_sys::Win32::Security::PSID) -> Option<String> 
 }
 
 /// The account of the user that runs the updater, as text.
-fn current_user_sid() -> Result<String> {
+pub(crate) fn current_user_sid() -> Result<String> {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -616,6 +616,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("sharex-updater-acl-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("the folder is made");
+        crate::test_support::make_private(&path);
         path
     }
 
