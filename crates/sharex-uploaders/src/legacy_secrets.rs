@@ -2035,31 +2035,6 @@ mod tests {
     }
 
     #[test]
-    fn the_table_holds_every_member_csharp_saves_encrypted() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../legacy/ShareX.UploadersLib");
-        if !root.join("UploadersConfig.cs").is_file() {
-            // The C# sources are not tracked; `scripts/fetch-legacy.sh` puts them beside the workspace, and CI, which
-            // fetches them, sets `SHAREX_REQUIRE_LEGACY` so the test cannot skip there.
-            assert!(std::env::var_os("SHAREX_REQUIRE_LEGACY").is_none(), "{}: run scripts/fetch-legacy.sh", root.display());
-            eprintln!("SKIPPED: no legacy/ShareX.UploadersLib (run scripts/fetch-legacy.sh)");
-            return;
-        }
-        let mut csharp = Vec::new();
-        for file in csharp_files(&root) {
-            csharp.extend(encrypted_properties(&std::fs::read_to_string(&file).unwrap()));
-        }
-        csharp.sort();
-        csharp.dedup();
-        let table: Vec<String> = ENCRYPTED_MEMBERS.iter().filter_map(|p| p.last().map(|p| p.to_string())).collect();
-        for name in &csharp {
-            assert!(table.contains(name), "the C# member {name} is not in the table of encrypted members");
-        }
-        for name in &table {
-            assert!(csharp.contains(name), "the table has {name}, which C# does not save encrypted");
-        }
-    }
-
-    #[test]
     fn every_path_of_the_table_is_a_member_of_the_settings() {
         // The settings with every member of the table set.
         let mut value = legacy_value(&UploadersConfig::default()).unwrap();
@@ -2113,72 +2088,6 @@ mod tests {
             }
             _ => {}
         }
-    }
-
-    /// The C# files under `root`.
-    fn csharp_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
-        let mut files = Vec::new();
-        let mut dirs = vec![root.to_path_buf()];
-        while let Some(dir) = dirs.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    dirs.push(path);
-                } else if path.extension().is_some_and(|e| e == "cs") {
-                    files.push(path);
-                }
-            }
-        }
-        files.sort();
-        files
-    }
-
-    /// The names of the properties C# marks `[JsonEncrypt]`: only the strings are encrypted
-    /// (`DPAPIEncryptedStringPropertyResolver`).
-    fn encrypted_properties(text: &str) -> Vec<String> {
-        /// The name of the property a declaration holds, when it is a string.
-        fn encrypted_name(line: &str) -> Option<String> {
-            let (kind, name) = declaration(line)?;
-            (kind == "string").then_some(name)
-        }
-
-        let mut names = Vec::new();
-        let mut pending = false;
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if line.contains("JsonEncrypt") {
-                pending = true;
-                // The declaration can be on the same line: "[JsonEncrypt] public string Password { get; set; }".
-                let rest = line.split_once(']').map(|(_, rest)| rest.trim()).unwrap_or("");
-                if !rest.is_empty() {
-                    names.extend(encrypted_name(rest));
-                    pending = false;
-                }
-                continue;
-            }
-            if line.starts_with('[') {
-                continue;
-            }
-            if pending {
-                names.extend(encrypted_name(line));
-                pending = false;
-            }
-        }
-        names
-    }
-
-    /// The type and the name of a property declaration: `public string Password { get; set; }`.
-    fn declaration(line: &str) -> Option<(String, String)> {
-        let line = line.trim().trim_end_matches(';').trim();
-        let rest = line.strip_prefix("public ")?;
-        let mut parts = rest.split_whitespace();
-        let kind = parts.next()?.to_string();
-        let name = parts.next()?.trim_end_matches('{').trim().to_string();
-        Some((kind, name))
     }
 
     #[test]

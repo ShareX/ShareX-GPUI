@@ -1,6 +1,3 @@
-# The C# app, the visual and behavioural reference, fetched by scripts/fetch-legacy.sh (not tracked).
-/legacy/
-
 # Python caches.
 __pycache__/
 .vs/

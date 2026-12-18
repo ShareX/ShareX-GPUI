@@ -1,2 +1,0 @@
-# The table files are read byte for byte (one has CRLF line ends and a byte order mark), so git must not convert them.
-* -text

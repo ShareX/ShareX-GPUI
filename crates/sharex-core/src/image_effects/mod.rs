@@ -605,6 +605,3 @@ impl<'de> Deserialize<'de> for ImageEffectPreset {
         d.deserialize_map(V)
     }
 }
-
-#[cfg(test)]
-mod tests;

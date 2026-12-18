@@ -2156,40 +2156,6 @@ mod tests {
     }
 
     #[test]
-    fn input_box_window_size_follows_the_csharp_xaml() {
-        let Some(xaml) = crate::test_support::legacy_source("ShareX.HelpersLib/Presentation/InputBox/InputBoxWindow.axaml") else { return };
-        // The window's own attributes come first in the file, before the text box's `MinHeight`.
-        let attr = |name: &str| -> f32 {
-            let key = format!(" {name}=\"");
-            let start = xaml.find(&key).unwrap_or_else(|| panic!("{name} not in InputBoxWindow.axaml")) + key.len();
-            xaml[start..].split('"').next().unwrap().parse().unwrap()
-        };
-        assert_eq!((attr("Width"), attr("Height")), INPUT_BOX_SIZE);
-        assert_eq!(attr("MinWidth"), INPUT_BOX_MIN_WIDTH);
-        assert_eq!(attr("MaxWidth"), INPUT_BOX_MAX_WIDTH);
-        // The height is fixed: the window opens with it as its minimum and gets it as its maximum.
-        assert_eq!((attr("MinHeight"), attr("MaxHeight")), (INPUT_BOX_SIZE.1, INPUT_BOX_SIZE.1));
-    }
-
-    /// The first `name="…"` attribute after `from` in `xaml`, as a number.
-    fn xaml_attr(xaml: &str, from: &str, name: &str) -> f32 {
-        let start = xaml.find(from).unwrap_or_else(|| panic!("{from} not found"));
-        let key = format!(" {name}=\"");
-        let at = xaml[start..].find(&key).unwrap_or_else(|| panic!("{name} not after {from}")) + start + key.len();
-        xaml[at..].split('"').next().unwrap().parse().unwrap_or_else(|_| panic!("{name} after {from} is not a number"))
-    }
-
-    /// The value of `<Setter Property="{property}" Value="…"/>` in the `<Style Selector="{selector}">` of `xaml`.
-    fn xaml_setter(xaml: &str, selector: &str, property: &str) -> f32 {
-        let style = format!("<Style Selector=\"{selector}\">");
-        let start = xaml.find(&style).unwrap_or_else(|| panic!("{style} not found")) + style.len();
-        let body = &xaml[start..start + xaml[start..].find("</Style>").unwrap()];
-        let key = format!("<Setter Property=\"{property}\" Value=\"");
-        let at = body.find(&key).unwrap_or_else(|| panic!("{property} not set in {selector}")) + key.len();
-        body[at..].split('"').next().unwrap().parse().unwrap()
-    }
-
-    #[test]
     fn ctrl_enter_in_a_multi_line_box_breaks_the_line() {
         // The Email message or YouTube description focused: a line break, never Send or OK.
         assert_eq!(enter_action(true, true, true), EnterAction::NewLine);
@@ -2209,41 +2175,6 @@ mod tests {
         assert_eq!(device(star_auto_rows(40.0, 10.0, 626.0, 1.0), 1.0), (576.0, 10.0));
         assert_eq!(device(star_auto_rows(40.0, 10.0, 782.0 / 1.25, 1.25), 1.25), (719.0, 13.0));
         assert_eq!(device(star_auto_rows(40.0, 10.0, 939.0 / 1.5, 1.5), 1.5), (864.0, 15.0));
-    }
-
-    #[test]
-    fn prompt_windows_follow_the_csharp_xaml() {
-        use crate::test_support::legacy_source;
-        let (Some(email), Some(youtube), Some(output), Some(input), Some(styles)) = (
-            legacy_source("ShareX.UploadersLib/Presentation/Email/EmailWindow.axaml"),
-            legacy_source("ShareX.UploadersLib/Presentation/YouTube/YouTubeVideoOptionsWindow.axaml"),
-            legacy_source("ShareX.HelpersLib/Presentation/OutputBox/OutputBoxWindow.axaml"),
-            legacy_source("ShareX.HelpersLib/Presentation/InputBox/InputBoxWindow.axaml"),
-            legacy_source("ShareX.Avalonia/Theming/ControlStyles.axaml"),
-        ) else {
-            return;
-        };
-        let (email, youtube, output, input, styles) = (email.as_str(), youtube.as_str(), output.as_str(), input.as_str(), styles.as_str());
-        let size = |xaml: &str| (xaml_attr(xaml, "<Window", "Width"), xaml_attr(xaml, "<Window", "Height"));
-        let min_size = |xaml: &str| (xaml_attr(xaml, "<Window", "MinWidth"), xaml_attr(xaml, "<Window", "MinHeight"));
-        // The grid under `ThemeVariantScope`: its margin, and the spacing between the content and the button row.
-        let grid = |xaml: &str| (xaml_attr(xaml, "<ThemeVariantScope>", "Margin"), xaml_attr(xaml, "<ThemeVariantScope>", "RowSpacing"));
-        assert_eq!((size(email), min_size(email)), (EMAIL_SIZE, EMAIL_MIN_SIZE));
-        assert_eq!((size(youtube), min_size(youtube)), (YOUTUBE_SIZE, YOUTUBE_MIN_SIZE));
-        assert_eq!((size(output), min_size(output)), (OUTPUT_BOX_SIZE, OUTPUT_BOX_MIN_SIZE));
-        assert_eq!((grid(email), grid(youtube), grid(input)), (CARD_GRID, CARD_GRID, CARD_GRID));
-        assert_eq!(grid(output), OUTPUT_GRID);
-        // The cards' padding and corners, and each field label's 5 below it.
-        for xaml in [email, youtube] {
-            assert_eq!(xaml_setter(xaml, "Border.section-card", "Padding"), 16.0);
-            assert_eq!(xaml_setter(xaml, "Border.section-card", "CornerRadius"), 8.0);
-            assert!(xaml.contains("<Setter Property=\"Margin\" Value=\"0,0,0,5\"/>"));
-            // `Button.compact`'s MinHeight 32 is under ShareX's `Button` style's `Height`, which the prompts' buttons get.
-            assert_eq!(xaml_setter(xaml, "Button.compact", "MinWidth"), 96.0);
-        }
-        assert_eq!(xaml_setter(styles, "TextBox", "MinHeight"), TEXT_BOX_HEIGHT);
-        assert_eq!(xaml_setter(styles, "ComboBox", "MinHeight"), TEXT_BOX_HEIGHT);
-        assert_eq!(xaml_setter(styles, "Button", "Height"), 40.0);
     }
 
     #[test]

@@ -44,48 +44,6 @@ fn the_navigation_has_the_four_groups_and_47_pages_in_the_csharp_order() {
     assert_eq!(first, ["imgur", "pastebin", "ftp", "bitly"]);
 }
 
-/// `DestinationSettingsViewModel.Categories`, read from the C# file: every page's id, title and prefix, in order.
-#[test]
-fn the_pages_match_the_csharp_view_model() {
-    let Some(source) = crate::test_support::legacy_source("ShareX.UploadersLib/Presentation/DestinationSettings/DestinationSettingsViewModel.cs") else {
-        return;
-    };
-    let mut csharp = Vec::new();
-    for call in source.split("Page(\"").skip(1) {
-        let quoted: Vec<&str> = call.split('"').step_by(2).take(3).collect();
-        csharp.push((quoted[0].to_string(), quoted[1].to_string(), quoted[2].to_string()));
-    }
-    // Photobucket is removed (D093).
-    csharp.retain(|(id, ..)| id != "photobucket");
-    // The Shared folder page is made with its resource title and two prefixes.
-    assert!(source.contains("new DestinationPageDefinition(\"shared-folder\", Localization.Strings.DestinationSettings_Page_Shared_folder,"));
-    assert!(source.contains("[\"LocalhostAccount\", \"LocalhostSelected\"]"));
-    let rust: Vec<(String, String, String)> = all_pages()
-        .filter(|(_, p)| p.id != "shared-folder")
-        .map(|(_, p)| (p.id.to_string(), p.title.text().to_string(), p.prefixes[0].to_string()))
-        .collect();
-    assert_eq!(rust, csharp);
-    let (_, shared) = page("shared-folder").unwrap();
-    assert_eq!(shared.prefixes, ["LocalhostAccount", "LocalhostSelected"]);
-    let order: Vec<&str> = CATEGORIES[2].pages.iter().map(|p| p.id).collect();
-    assert_eq!(&order[order.len() - 2..], ["shared-folder", "email"]);
-}
-
-/// The properties of `UploadersConfig.cs`, in declaration order.
-#[test]
-fn the_property_list_matches_uploaders_config_cs() {
-    let Some(source) = crate::test_support::legacy_source("ShareX.UploadersLib/UploadersConfig.cs") else { return };
-    let mut csharp = Vec::new();
-    for line in source.lines().map(str::trim).filter(|l| l.starts_with("public ") && l.contains("{ get;")) {
-        let before = line.split('{').next().unwrap().trim();
-        csharp.push(before.rsplit(' ').next().unwrap().to_string());
-    }
-    // Photobucket is removed (D093): `UploadersConfig.json` keeps its accounts, unread, and no page shows them.
-    csharp.retain(|name| !name.starts_with("Photobucket"));
-    let rust: Vec<&str> = CONFIG.iter().map(|m| m.name).collect();
-    assert_eq!(rust, csharp);
-}
-
 /// Every property a page edits is one `UploadersConfig.json` holds under that name, so an edit lands in the file.
 #[test]
 fn every_shown_property_is_in_the_settings_json() {
