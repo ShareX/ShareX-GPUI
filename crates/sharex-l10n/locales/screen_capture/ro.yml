@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Capturare regiune"
   FFmpegOptionsWindow_AMF_balanced: "Echilibrat"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Transcodare generică"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Transcodare de înaltă calitate"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Animație de înaltă calitate cu fișiere mari și fără pistă audio."
   FFmpegOptionsWindow_Codec_animated_WebP: "WebP animat"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Imagini animate compacte fără pistă audio."
-  FFmpegOptionsWindow_Codec_video_encoding: "Codare video"
   FFmpegOptionsWindow_Constant_rate_factor: "Factor de rată constantă (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Substituenți pentru comenzi personalizate: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ și $output$."
   FFmpegOptionsWindow_Description: "Alegeți ce să capturați și cum să codifice FFmpeg."

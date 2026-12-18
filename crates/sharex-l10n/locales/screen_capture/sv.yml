@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Områdesbildtagning"
   FFmpegOptionsWindow_AMF_balanced: "Balanserad"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Allmän omkodning"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Omkodning med hög kvalitet"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Animering med hög kvalitet, stora filer och inget ljudspår."
   FFmpegOptionsWindow_Codec_animated_WebP: "Animerad WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Kompakta animerade bilder utan ljudspår."
-  FFmpegOptionsWindow_Codec_video_encoding: "Videokodning"
   FFmpegOptionsWindow_Constant_rate_factor: "Konstant kvalitetsfaktor (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Platshållare för anpassade kommandon: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ och $output$."
   FFmpegOptionsWindow_Description: "Välj vad som ska spelas in och hur FFmpeg ska koda det."

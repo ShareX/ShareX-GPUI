@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "ناحیه ضبط"
   FFmpegOptionsWindow_AMF_balanced: "متعادل"
   FFmpegOptionsWindow_AMF_generic_transcoding: "تبدیل کدگذاری عمومی"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "تبدیل کدگذاری با کیفیت بالا"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "پویانمایی باکیفیت، فایل‌های بزرگ و بدون مسیر صوتی."
   FFmpegOptionsWindow_Codec_animated_WebP: "WebP متحرک"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "تصاویر متحرک فشرده بدون مسیر صوتی."
-  FFmpegOptionsWindow_Codec_video_encoding: "کدگذاری ویدئو"
   FFmpegOptionsWindow_Constant_rate_factor: "ضریب نرخ ثابت (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "جای‌نگهدارهای فرمان سفارشی: $fps$، $area_x$، $area_y$، $area_width$، $area_height$، $cursor$، $duration$ و $output$."
   FFmpegOptionsWindow_Description: "انتخاب کنید چه چیزی ضبط شود و FFmpeg چگونه آن را رمزگذاری کند."

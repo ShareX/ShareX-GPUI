@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "區域擷取"
   FFmpegOptionsWindow_AMF_balanced: "平衡"
   FFmpegOptionsWindow_AMF_generic_transcoding: "一般轉碼"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "高品質轉碼"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "檔案較大、不含音軌的高品質動畫。"
   FFmpegOptionsWindow_Codec_animated_WebP: "動畫 WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "不含音軌的精簡動畫影像。"
-  FFmpegOptionsWindow_Codec_video_encoding: "視訊編碼"
   FFmpegOptionsWindow_Constant_rate_factor: "固定速率因子 (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "自訂命令預留位置：$fps$、$area_x$、$area_y$、$area_width$、$area_height$、$cursor$、$duration$ 和 $output$。"
   FFmpegOptionsWindow_Description: "選擇要擷取的內容以及 FFmpeg 的編碼方式。"

@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "क्षेत्र कैप्चर"
   FFmpegOptionsWindow_AMF_balanced: "संतुलित"
   FFmpegOptionsWindow_AMF_generic_transcoding: "सामान्य ट्रांसकोडिंग"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "उच्च गुणवत्ता ट्रांसकोडिंग"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "बड़ी फ़ाइलों और बिना ऑडियो ट्रैक वाला उच्च गुणवत्ता एनिमेशन।"
   FFmpegOptionsWindow_Codec_animated_WebP: "एनिमेटेड WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "ऑडियो ट्रैक के बिना संक्षिप्त एनिमेटेड छवियाँ।"
-  FFmpegOptionsWindow_Codec_video_encoding: "वीडियो एन्कोडिंग"
   FFmpegOptionsWindow_Constant_rate_factor: "स्थिर दर गुणक (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "अनुकूलित कमांड प्लेसहोल्डर: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ और $output$।"
   FFmpegOptionsWindow_Description: "चुनें कि क्या कैप्चर करना है और FFmpeg उसे कैसे एन्कोड करे।"

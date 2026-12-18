@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Захват области"
   FFmpegOptionsWindow_AMF_balanced: "Сбалансированно"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Обычное перекодирование"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Высококачественное перекодирование"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Высококачественная анимация с большими файлами и без звуковой дорожки."
   FFmpegOptionsWindow_Codec_animated_WebP: "Анимированный WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Компактные анимированные изображения без звуковой дорожки."
-  FFmpegOptionsWindow_Codec_video_encoding: "Кодирование видео"
   FFmpegOptionsWindow_Constant_rate_factor: "Постоянный коэффициент качества (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Заполнители пользовательских команд: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ и $output$."
   FFmpegOptionsWindow_Description: "Выберите, что захватывать и как FFmpeg должен это кодировать."

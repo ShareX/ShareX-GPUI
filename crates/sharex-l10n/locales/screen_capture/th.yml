@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "การจับภาพพื้นที่"
   FFmpegOptionsWindow_AMF_balanced: "สมดุล"
   FFmpegOptionsWindow_AMF_generic_transcoding: "การแปลงรหัสทั่วไป"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "การแปลงรหัสคุณภาพสูง"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "ภาพเคลื่อนไหวคุณภาพสูงที่มีไฟล์ใหญ่และไม่มีแทร็กเสียง"
   FFmpegOptionsWindow_Codec_animated_WebP: "WebP แบบเคลื่อนไหว"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "ภาพเคลื่อนไหวขนาดกะทัดรัดที่ไม่มีแทร็กเสียง"
-  FFmpegOptionsWindow_Codec_video_encoding: "วิดีโอ การเข้ารหัส"
   FFmpegOptionsWindow_Constant_rate_factor: "ปัจจัยอัตราคงที่ (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "ตัวแทนค่าสำหรับคำสั่งกำหนดเอง: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ และ $output$"
   FFmpegOptionsWindow_Description: "เลือกสิ่งที่จะจับภาพและวิธีที่ FFmpeg ควรเข้ารหัส"

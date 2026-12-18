@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Bereichsaufnahme"
   FFmpegOptionsWindow_AMF_balanced: "Ausgewogen"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Allgemeine Transkodierung"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Transkodierung mit hoher Qualität"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Hochwertige Animation mit großen Dateien und ohne Audiospur."
   FFmpegOptionsWindow_Codec_animated_WebP: "Animiertes WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Kompakte animierte Bilder ohne Audiospur."
-  FFmpegOptionsWindow_Codec_video_encoding: "Videokodierung"
   FFmpegOptionsWindow_Constant_rate_factor: "Konstanter Ratenfaktor (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Platzhalter für benutzerdefinierte Befehle: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ und $output$."
   FFmpegOptionsWindow_Description: "Wählen Sie aus, was aufgenommen und wie es von FFmpeg codiert werden soll."
