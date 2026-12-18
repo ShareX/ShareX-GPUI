@@ -180,14 +180,14 @@ fn is_custom_map(name: &str) -> bool {
 
 /// Removes every credential from `settings` and returns them by path (non-empty ones only). The keys are removed, not
 /// blanked: a settings merge over the legacy config then keeps the legacy value. Use this for an instance that has no
-/// secret store (it falls back to the legacy account); a sealed instance uses [`extract_instance_secrets_blanking`].
+/// secret store (it falls back to the legacy account); a sealed instance's credentials go to its store with [`store_settings_secrets`].
 pub fn extract_instance_secrets(settings: &mut Value) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    walk(settings, "", false, false, &mut out);
+    walk(settings, "", false, &mut out);
     out
 }
 
-fn walk(value: &mut Value, prefix: &str, custom_map: bool, blank: bool, out: &mut BTreeMap<String, String>) {
+fn walk(value: &mut Value, prefix: &str, custom_map: bool, out: &mut BTreeMap<String, String>) {
     let Value::Object(map) = value else { return };
     let keys: Vec<String> = map.keys().cloned().collect();
     for k in keys {
@@ -201,18 +201,14 @@ fn walk(value: &mut Value, prefix: &str, custom_map: bool, blank: bool, out: &mu
                 if !text.is_empty() && text != SEALED_MARKER {
                     out.insert(path, text);
                 }
-                if blank {
-                    map.insert(k.clone(), Value::String(String::new()));
-                } else {
-                    map.remove(&k);
-                }
+                map.remove(&k);
             }
         } else if v.is_object() {
-            walk(v, &path, is_custom_map(&k), blank, out);
+            walk(v, &path, is_custom_map(&k), out);
         } else if let Value::Array(items) = v {
             // A list of accounts (`FTPAccountList`): each object is addressed by its index (`FTPAccountList.0.Password`).
             for (i, item) in items.iter_mut().enumerate() {
-                walk(item, &format!("{path}.{i}"), false, blank, out);
+                walk(item, &format!("{path}.{i}"), false, out);
             }
         }
     }
