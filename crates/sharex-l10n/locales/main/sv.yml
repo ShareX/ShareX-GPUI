@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Det går inte att hitta ett fönster med den angivna fönsterrubriken."
   UpdateMessageWindow_DownloadFailed: "Uppdateringen kunde inte laddas ned eller installeras. Öppna versionssidan för att hämta den manuellt."
   UpdateMessageWindow_OpenReleasePage: "Öppna versionssidan"
+  UpdateMessageWindow_ViewChangelog: "Visa ändringslogg"
   UploadInfoManager_ShowErrors_Upload_errors: "Uppladdningsfel"
   UploadManager_DownloadAndUploadFile_Download_failed: "Hämtningen misslyckades:\n{0}"
   UploadManager_UploadFile_File_upload: "Filuppladdning"

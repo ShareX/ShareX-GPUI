@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Nie można znaleźć okna o określonej nazwie."
   UpdateMessageWindow_DownloadFailed: "Nie udało się pobrać ani zainstalować aktualizacji. Otwórz stronę wydania, aby pobrać ją ręcznie."
   UpdateMessageWindow_OpenReleasePage: "Otwórz stronę wydania"
+  UpdateMessageWindow_ViewChangelog: "Pokaż dziennik zmian"
   UploadInfoManager_ShowErrors_Upload_errors: "Błędy przy przesyłaniu"
   UploadManager_DownloadAndUploadFile_Download_failed: "Pobieranie nie powiodło się:\n{0}"
   UploadManager_UploadFile_File_upload: "Przesyłanie pliku"

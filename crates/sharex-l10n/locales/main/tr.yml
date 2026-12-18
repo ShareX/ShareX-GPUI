@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Belirtilen pencere başlığına sahip bir pencere bulunamadı."
   UpdateMessageWindow_DownloadFailed: "Güncelleme indirilemedi veya yüklenemedi. Elle almak için sürüm sayfasını açın."
   UpdateMessageWindow_OpenReleasePage: "Sürüm sayfasını aç"
+  UpdateMessageWindow_ViewChangelog: "Değişiklik günlüğünü görüntüle"
   UploadInfoManager_ShowErrors_Upload_errors: "Yükleme hataları"
   UploadManager_DownloadAndUploadFile_Download_failed: "İndirme başarısız:\n{0}"
   UploadManager_UploadFile_File_upload: "Dosya yükle"

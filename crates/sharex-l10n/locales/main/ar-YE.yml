@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "لم يتم العثور على نافذة لديها العنوان المحدد."
   UpdateMessageWindow_DownloadFailed: "تعذّر تنزيل التحديث أو تثبيته. افتح صفحة الإصدار للحصول عليه يدويًا."
   UpdateMessageWindow_OpenReleasePage: "فتح صفحة الإصدار"
+  UpdateMessageWindow_ViewChangelog: "عرض سجل التغييرات"
   UploadInfoManager_ShowErrors_Upload_errors: "أخطاء الرفع"
   UploadManager_DownloadAndUploadFile_Download_failed: "فشل التنزيل:\n{0}"
   UploadManager_UploadFile_File_upload: "رفع ملف"

@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Не вдалося знайти вікно з вказаним заголовком."
   UpdateMessageWindow_DownloadFailed: "Не вдалося завантажити або встановити оновлення. Відкрийте сторінку випуску, щоб отримати його вручну."
   UpdateMessageWindow_OpenReleasePage: "Відкрити сторінку випуску"
+  UpdateMessageWindow_ViewChangelog: "Переглянути журнал змін"
   UploadInfoManager_ShowErrors_Upload_errors: "Помилки вивантаження"
   UploadManager_DownloadAndUploadFile_Download_failed: "Збій завантаження:\n{0}"
   UploadManager_UploadFile_File_upload: "Вивантаження файлу"

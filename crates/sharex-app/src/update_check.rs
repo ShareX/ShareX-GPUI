@@ -890,7 +890,21 @@ impl Render for UpdateWindow {
             )
             .child(text_block(20.0, lh).flex_1().min_w_0().text_color(hsla(p.accent_text)).child(sharex_ui::line_text::wrapping(tr(h::UpdateMessageWindow_Header))));
         // `Border.message-card` (`Background.Panel`, 1px border, radius 6, padding 14) with a `StackPanel Spacing="18"`:
-        // the versions as the message (15, Normal).
+        // the versions as the message (15, Normal), then the View changelog link (`lblViewChangelog`). The C# app's
+        // link goes to its own changelog; this app's changelog is the page of the release.
+        let changelog_url = url.clone();
+        let changelog = div().flex().child(
+            sharex_ui::a11y::button(div().id("view-changelog"), tr(m::UpdateMessageWindow_ViewChangelog))
+                .text_size(px(15.0))
+                .line_height(gpui::relative(lh))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(hsla(p.link))
+                .underline()
+                .cursor_pointer()
+                .on_click(move |_, _, _| crate::menus::open_url(&changelog_url))
+                .map(|d| sharex_ui::focus::tab_stop(d, true, &p))
+                .child(tr(m::UpdateMessageWindow_ViewChangelog)),
+        );
         // The question of the message ("Would you like to download and install it?"), and then where the download is.
         let status: Option<gpui::AnyElement> = match &self.download {
             Download::Idle if offer_download => {
@@ -923,6 +937,7 @@ impl Render for UpdateWindow {
             .flex_col()
             .gap(px(18.0))
             .child(text_block(15.0, lh).font_weight(FontWeight::NORMAL).child(format!("{current}\n{latest}")))
+            .child(changelog)
             .children(status);
         // `StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right"`: Yes and No when the update may
         // be downloaded here, Cancel while it downloads, and the release page and Close otherwise.
@@ -934,15 +949,18 @@ impl Render for UpdateWindow {
                     .into_any_element(),
             );
         } else {
-            buttons.push(
-                content_text(dialog_button("open-release", tr(m::UpdateMessageWindow_OpenReleasePage), 96.0, !offer_download, true, &p))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.accepted = true;
-                        crate::menus::open_url(&url);
-                        close(window, cx);
-                    }))
-                    .into_any_element(),
-            );
+            // `UpdateMessageBox`: only Yes and No when the update may be downloaded here.
+            if !offer_download {
+                buttons.push(
+                    content_text(dialog_button("open-release", tr(m::UpdateMessageWindow_OpenReleasePage), 96.0, true, true, &p))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.accepted = true;
+                            crate::menus::open_url(&url);
+                            close(window, cx);
+                        }))
+                        .into_any_element(),
+                );
+            }
             if offer_download {
                 buttons.push(
                     content_text(dialog_button("yes", tr(h::MyMessageBox_MyMessageBox_Yes), 96.0, true, true, &p))

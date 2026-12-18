@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Không thể tìm thấy một cửa sổ có tiêu đề cửa sổ được chỉ định."
   UpdateMessageWindow_DownloadFailed: "Không thể tải xuống hoặc cài đặt bản cập nhật. Hãy mở trang phát hành để tải về thủ công."
   UpdateMessageWindow_OpenReleasePage: "Mở trang phát hành"
+  UpdateMessageWindow_ViewChangelog: "Xem nhật ký thay đổi"
   UploadInfoManager_ShowErrors_Upload_errors: "Lỗi tải lên"
   UploadManager_DownloadAndUploadFile_Download_failed: "Tải về thất bại:\n{0}"
   UploadManager_UploadFile_File_upload: "Tải lên file"

@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Unable to find a ventana with specified ventana title."
   UpdateMessageWindow_DownloadFailed: "No se ha podido descargar ni instalar la actualización. Abre la página de la versión para obtenerla manualmente."
   UpdateMessageWindow_OpenReleasePage: "Abrir página de la versión"
+  UpdateMessageWindow_ViewChangelog: "Ver registro de cambios"
   UploadInfoManager_ShowErrors_Upload_errors: "Errores de subir"
   UploadManager_DownloadAndUploadFile_Download_failed: "Descarga fallida: {0}"
   UploadManager_UploadFile_File_upload: "Carga de archivo"

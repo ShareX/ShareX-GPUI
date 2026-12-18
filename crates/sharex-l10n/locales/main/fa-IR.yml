@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Unable to find a پنجره with specified پنجره title."
   UpdateMessageWindow_DownloadFailed: "به‌روزرسانی دانلود یا نصب نشد. صفحهٔ انتشار را باز کنید تا آن را به‌صورت دستی دریافت کنید."
   UpdateMessageWindow_OpenReleasePage: "باز کردن صفحهٔ انتشار"
+  UpdateMessageWindow_ViewChangelog: "مشاهده گزارش تغییرات"
   UploadInfoManager_ShowErrors_Upload_errors: "آپلود خطاها"
   UploadManager_DownloadAndUploadFile_Download_failed: "دانلود با مشکل مواجه شد:\n{0}"
   UploadManager_UploadFile_File_upload: "آپلود فایل"

@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "ไม่พบหน้าต่างที่มีชื่อหน้าต่างตามที่ระบุ"
   UpdateMessageWindow_DownloadFailed: "ไม่สามารถดาวน์โหลดหรือติดตั้งการอัปเดตได้ เปิดหน้าเผยแพร่เพื่อดาวน์โหลดด้วยตนเอง"
   UpdateMessageWindow_OpenReleasePage: "เปิดหน้าเผยแพร่"
+  UpdateMessageWindow_ViewChangelog: "ดูบันทึกการเปลี่ยนแปลง"
   UploadInfoManager_ShowErrors_Upload_errors: "ข้อผิดพลาดการอัปโหลด"
   UploadManager_DownloadAndUploadFile_Download_failed: "ดาวน์โหลด ล้มเหลว:\n{0}"
   UploadManager_UploadFile_File_upload: "การอัปโหลดไฟล์"

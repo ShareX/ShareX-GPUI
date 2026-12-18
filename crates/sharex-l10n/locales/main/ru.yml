@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Не удалось найти окно с указанным заголовком."
   UpdateMessageWindow_DownloadFailed: "Не удалось скачать или установить обновление. Откройте страницу выпуска, чтобы получить его вручную."
   UpdateMessageWindow_OpenReleasePage: "Открыть страницу выпуска"
+  UpdateMessageWindow_ViewChangelog: "Просмотреть журнал изменений"
   UploadInfoManager_ShowErrors_Upload_errors: "Ошибки при загрузке на сервер"
   UploadManager_DownloadAndUploadFile_Download_failed: "Не удалось загрузить с сервера:\n{0}"
   UploadManager_UploadFile_File_upload: "Загрузка файла"
