@@ -18,16 +18,35 @@ pub struct ImageTile {
     pub image: Arc<RenderImage>,
 }
 
-/// Converts a straight RGBA image region to a GPUI image (BGRA).
-pub fn render_image(rgba: &RgbaImage, x: u32, y: u32, w: u32, h: u32) -> Arc<RenderImage> {
-    let len = w as usize * h as usize * 4;
+/// Checks that `(x, y, w, h)` fits within `(src_w, src_h)` and returns `(row_bytes, total_bytes)` without overflow.
+fn checked_bgra_rect_len(src_w: u32, src_h: u32, x: u32, y: u32, w: u32, h: u32) -> Option<(usize, usize)> {
+    let end_x = x.checked_add(w)?;
+    let end_y = y.checked_add(h)?;
+    if end_x > src_w || end_y > src_h {
+        return None;
+    }
+    let row_len = (w as usize).checked_mul(4)?;
+    let len = row_len.checked_mul(h as usize)?;
+    Some((row_len, len))
+}
+
+/// Converts a straight RGBA image region to a GPUI image (BGRA), returning `None` if the rectangle is out of bounds
+/// or its byte count overflows.
+pub fn try_render_image(rgba: &RgbaImage, x: u32, y: u32, w: u32, h: u32) -> Option<Arc<RenderImage>> {
+    let (_, len) = checked_bgra_rect_len(rgba.width(), rgba.height(), x, y, w, h)?;
     let mut data = Vec::with_capacity(len);
     if len > 0 {
         to_bgra_rows_uninit(rgba, x, y, w, &mut data.spare_capacity_mut()[..len]);
-        // SAFETY: `to_bgra_rows_uninit` writes every byte in `0..len`.
+        // SAFETY: `checked_bgra_rect_len` verified the bounds and `len = w * h * 4`, and `to_bgra_rows_uninit` writes
+        // every byte in `0..len`.
         unsafe { data.set_len(len) };
     }
-    bgra_image(w, h, data)
+    Some(bgra_image(w, h, data))
+}
+
+/// Converts a straight RGBA image region to a GPUI image (BGRA).
+pub fn render_image(rgba: &RgbaImage, x: u32, y: u32, w: u32, h: u32) -> Arc<RenderImage> {
+    try_render_image(rgba, x, y, w, h).expect("render_image: rectangle out of bounds or byte count overflow")
 }
 
 /// Wraps `w` x `h` BGRA pixels as a GPUI image.
@@ -42,11 +61,17 @@ fn to_bgra_rows_uninit(rgba: &RgbaImage, x: u32, y: u32, w: u32, out: &mut [Mayb
     if w == 0 || out.is_empty() {
         return;
     }
-    let stride = rgba.width() as usize * 4;
+    let row_len = (w as usize).checked_mul(4).expect("row byte count overflow");
+    assert_eq!(out.len() % row_len, 0, "output slice must hold whole rows");
+    let rows = out.len() / row_len;
+    let end_x = x.checked_add(w).expect("source x + width overflow");
+    let end_y = (y as usize).checked_add(rows).expect("source y + rows overflow");
+    assert!(end_x <= rgba.width() && end_y <= rgba.height() as usize, "source rectangle out of bounds");
+    let stride = (rgba.width() as usize).checked_mul(4).expect("source stride overflow");
+    let x_off = (x as usize).checked_mul(4).expect("source x offset overflow");
     let raw = rgba.as_raw();
-    let row_len = w as usize * 4;
     for (row, out_row) in (y as usize..).zip(out.chunks_exact_mut(row_len)) {
-        let start = row * stride + x as usize * 4;
+        let start = row * stride + x_off;
         // SAFETY: `out_row.len() == row_len == w * 4` and `[MaybeUninit<u8>; 4]` has the same layout as 4 `MaybeUninit<u8>`s.
         let dst_px = unsafe { std::slice::from_raw_parts_mut(out_row.as_mut_ptr() as *mut [MaybeUninit<u8>; 4], w as usize) };
         for (src, dst) in raw[start..start + row_len].chunks_exact(4).zip(dst_px) {
@@ -71,13 +96,16 @@ pub fn tiles_from_bgra(width: u32, height: u32, bgra: Vec<u8>) -> Vec<ImageTile>
 }
 
 fn tiles_from_bgra_of(width: u32, height: u32, bgra: Vec<u8>, tile: u32) -> Vec<ImageTile> {
-    if width == 0 || height == 0 || bgra.len() != width as usize * height as usize * 4 {
+    let Some((_, expected_len)) = checked_bgra_rect_len(width, height, 0, 0, width, height) else {
+        return Vec::new();
+    };
+    if width == 0 || height == 0 || tile == 0 || bgra.len() != expected_len {
         return Vec::new();
     }
     if width <= tile && height <= tile {
         return vec![ImageTile { x: 0, y: 0, width, height, image: bgra_image(width, height, bgra) }];
     }
-    let src_stride = width as usize * 4;
+    let src_stride = (width as usize).checked_mul(4).expect("source stride overflow");
     let mut out = Vec::new();
     let mut y = 0;
     while y < height {
@@ -85,12 +113,13 @@ fn tiles_from_bgra_of(width: u32, height: u32, bgra: Vec<u8>, tile: u32) -> Vec<
         let mut x = 0;
         while x < width {
             let w = tile.min(width - x);
-            let len = w as usize * h as usize * 4;
-            let row_len = w as usize * 4;
+            let px_count = (w as usize).checked_mul(h as usize).expect("tile pixel count overflow");
+            let row_len = (w as usize).checked_mul(4).expect("tile row byte count overflow");
+            let len = row_len.checked_mul(h as usize).expect("tile byte count overflow");
             let mut data = Vec::with_capacity(len);
             if len > 0 {
                 let spare = &mut data.spare_capacity_mut()[..len];
-                sharex_render::effects::par_bands(spare, row_len, h as usize, w as usize * h as usize, |first, band| {
+                sharex_render::effects::par_bands(spare, row_len, h as usize, px_count, |first, band| {
                     for (row, dst_row) in (y as usize + first..).zip(band.chunks_exact_mut(row_len)) {
                         let start = row * src_stride + x as usize * 4;
                         let src_bytes = &bgra[start..start + row_len];
@@ -111,6 +140,9 @@ fn tiles_from_bgra_of(width: u32, height: u32, bgra: Vec<u8>, tile: u32) -> Vec<
 }
 
 fn tiles_of(image: &RgbaImage, tile: u32) -> Vec<ImageTile> {
+    if tile == 0 {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     let mut y = 0;
     while y < image.height() {
@@ -118,11 +150,13 @@ fn tiles_of(image: &RgbaImage, tile: u32) -> Vec<ImageTile> {
         let mut x = 0;
         while x < image.width() {
             let w = tile.min(image.width() - x);
-            let len = w as usize * h as usize * 4;
+            let px_count = (w as usize).checked_mul(h as usize).expect("tile pixel count overflow");
+            let (row_len, len) = checked_bgra_rect_len(image.width(), image.height(), x, y, w, h)
+                .expect("tile bounds and byte count overflow");
             let mut data = Vec::with_capacity(len);
             if len > 0 {
                 let spare = &mut data.spare_capacity_mut()[..len];
-                sharex_render::effects::par_bands(spare, w as usize * 4, h as usize, w as usize * h as usize, |first, band| {
+                sharex_render::effects::par_bands(spare, row_len, h as usize, px_count, |first, band| {
                     to_bgra_rows_uninit(image, x, y + first as u32, w, band);
                 });
                 // SAFETY: `to_bgra_rows_uninit` writes every byte in every band of `0..len`.
@@ -315,6 +349,72 @@ mod tests {
         let img = pixmap_region_image(&p, PixelRect { x: 1, y: 0, width: 1, height: 1 });
         let bytes = img.as_bytes(0).unwrap();
         assert_eq!(bytes, &[0, 64, 128, 128]);
+    }
+
+    #[test]
+    fn checked_bounds_and_overflow_are_rejected() {
+        // 64-bit multiplication `2147437309 * 2147529988 * 4` wraps `usize` to 537,552 bytes; must be rejected.
+        assert_eq!(checked_bgra_rect_len(u32::MAX, u32::MAX, 0, 0, 2_147_437_309, 2_147_529_988), None);
+        assert_eq!(checked_bgra_rect_len(10, 10, u32::MAX, 0, 2, 2), None);
+        assert_eq!(checked_bgra_rect_len(10, 10, 0, u32::MAX, 2, 2), None);
+        assert_eq!(checked_bgra_rect_len(10, 10, 8, 0, 3, 2), None);
+        assert_eq!(checked_bgra_rect_len(10, 10, 0, 8, 2, 3), None);
+        assert_eq!(checked_bgra_rect_len(10, 10, 2, 3, 4, 5), Some((16, 80)));
+
+        let image = RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+        assert!(try_render_image(&image, 3, 0, 2, 2).is_none());
+        assert!(try_render_image(&image, 0, 3, 2, 2).is_none());
+        assert!(try_render_image(&image, 0, 0, 2_147_437_309, 2_147_529_988).is_none());
+        assert!(tiles_from_bgra_of(2_147_437_309, 2_147_529_988, vec![0; 537_552], 2048).is_empty());
+    }
+
+    #[test]
+    #[should_panic(expected = "rectangle out of bounds or byte count overflow")]
+    fn render_image_panics_cleanly_on_overflow_bounds() {
+        let image = RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+        let _ = render_image(&image, 0, 0, 2_147_437_309, 2_147_529_988);
+    }
+
+    #[test]
+    fn tiles_from_bgra_matches_tiles_of_across_4k_seams() {
+        let (w, h) = (3840u32, 2160u32);
+        let image = RgbaImage::from_fn(w, h, |x, y| {
+            image::Rgba([
+                (x ^ (y >> 4)) as u8,
+                (y ^ (x >> 3)) as u8,
+                (x.wrapping_mul(7).wrapping_add(y.wrapping_mul(13))) as u8,
+                255,
+            ])
+        });
+        let mut bgra = Vec::with_capacity(w as usize * h as usize * 4);
+        for p in image.pixels() {
+            bgra.extend_from_slice(&[p.0[2], p.0[1], p.0[0], p.0[3]]);
+        }
+
+        let actual = tiles_from_bgra_of(w, h, bgra, 2048);
+        let expected = tiles_of(&image, 2048);
+        assert_eq!(actual.len(), 4);
+        assert_eq!(expected.len(), 4);
+        let rects: Vec<_> = actual.iter().map(|t| (t.x, t.y, t.width, t.height)).collect();
+        assert_eq!(rects, [(0, 0, 2048, 2048), (2048, 0, 1792, 2048), (0, 2048, 2048, 112), (2048, 2048, 1792, 112)]);
+
+        for (a, b) in actual.iter().zip(&expected) {
+            assert_eq!((a.x, a.y, a.width, a.height), (b.x, b.y, b.width, b.height));
+            assert_eq!(a.image.as_bytes(0).unwrap(), b.image.as_bytes(0).unwrap());
+        }
+
+        let pixel_at = |tiles: &[ImageTile], px: u32, py: u32| -> [u8; 4] {
+            let t = tiles
+                .iter()
+                .find(|t| px >= t.x && px < t.x + t.width && py >= t.y && py < t.y + t.height)
+                .expect("tile for seam pixel");
+            let off = ((py - t.y) as usize * t.width as usize + (px - t.x) as usize) * 4;
+            t.image.as_bytes(0).unwrap()[off..off + 4].try_into().unwrap()
+        };
+        for seam in [(2047, 2047), (2048, 2047), (2047, 2048), (2048, 2048)] {
+            let [r, g, b, a] = image.get_pixel(seam.0, seam.1).0;
+            assert_eq!(pixel_at(&actual, seam.0, seam.1), [b, g, r, a], "seam {seam:?}");
+        }
     }
 
     #[test]
