@@ -180,7 +180,7 @@ fn file_items(selected: &str) -> Vec<DestinationMenuItem> {
 mod tests {
     use super::*;
 
-    fn find_section<'a>(model: &'a DestinationsMenuModel, kind: DestinationSectionKind) -> &'a DestinationSection {
+    fn find_section(model: &DestinationsMenuModel, kind: DestinationSectionKind) -> &DestinationSection {
         model.sections.iter().find(|s| s.kind == kind).unwrap()
     }
 

@@ -10870,7 +10870,7 @@ fn nearest(i: usize, dst_len: u32, src_len: u32) -> usize {
     let num = (2 * i as u64 + 1) * src_len as u64;
     let den = 2 * dst_len as u64;
     let mut p = num / den;
-    if num % den == 0 && p > 0 {
+    if num.is_multiple_of(den) && p > 0 {
         p -= 1;
     }
     (p as usize).min(src_len as usize - 1)

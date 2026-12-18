@@ -88,7 +88,7 @@ impl EditorView {
         self.commit_text(window, cx);
         let mut changes = self.editor.cancel_interaction();
         self.editor.pending_crop = None;
-        changes = changes | self.editor.select(None);
+        changes |= self.editor.select(None);
         self.apply(changes | Changes::CONTENT, window, cx);
         let (w, h) = (self.editor.document.width() as f32, self.editor.document.height() as f32);
         let mut saved_zoom = None;

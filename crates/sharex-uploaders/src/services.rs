@@ -606,7 +606,7 @@ pub fn share_url(job: &Job, config: &UploadersConfig, kind: &str, target_url: &s
         "Email" => crate::email::share_url(job, config, target_url, interaction),
         other => {
             let name = sharex_core::destinations::URL_SHARING_SERVICES.describe(other);
-            result.errors.push(tr(s::URLSharingService_Not_available).replace("{0}", &name));
+            result.errors.push(tr(s::URLSharingService_Not_available).replace("{0}", name));
             result
         }
     }

@@ -21,7 +21,7 @@ fn main() -> anyhow::Result<()> {
         let name = format!("Sample_{:02}", i + 1);
         let mut item = HistoryItem { date_time: Some(date.fixed_offset()), ..Default::default() };
         match i % 5 {
-            0 | 1 | 2 => {
+            0..=2 => {
                 let (w, h) = (320 + (i as u32 % 4) * 120, 200 + (i as u32 % 3) * 90);
                 let c = colors[i % colors.len()];
                 let img = image::RgbImage::from_fn(w, h, |x, y| {
