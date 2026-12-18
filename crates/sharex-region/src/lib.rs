@@ -2055,10 +2055,15 @@ fn start_with(
 ) -> anyhow::Result<()> {
     // The pointer as the capture read it (Hyprland), else as the platform tells it now; read once.
     let pointer = screenshot.pointer();
-    let Screenshot { image, origin, mut monitors, windows, .. } = screenshot;
+    let Screenshot { image, bgra, origin, mut monitors, windows, .. } = screenshot;
     let windows = hover_targets(windows, options.detect_controls);
     overlay::monitors_in_gpui_units(&mut monitors, cx);
-    let tiles = surface::tiles(&image);
+    let tiles = match bgra {
+        Some(bgra) if bgra.len() == image.width() as usize * image.height() as usize * 4 => {
+            surface::tiles_from_bgra(image.width(), image.height(), bgra)
+        }
+        _ => surface::tiles(&image),
+    };
     sharex_capture::profile::mark("region: tiles");
     let mut editor = Editor::new(image, editor_options);
     editor.set_text_measure(Box::new(EngineMeasure));
@@ -2167,36 +2172,47 @@ fn start_with(
         .collect();
     let monitor_count = monitors.len();
     // GPUI opens each window asynchronously, so the overlays open one after another in a task, with the open animation
-    // off until the last has opened.
+    // off until the last has opened. Queue the first overlay synchronously here so it does not wait an extra executor
+    // turn before creating its surface.
     let animation = sharex_capture::open_animation_off();
+    let open_overlay = |state_for_window: Entity<RegionCapture>, style: OverlayStyle, index: usize, bounds: Bounds<Pixels>, layer_bounds: Bounds<Pixels>, display_id: Option<gpui::DisplayId>, focus: bool, cx: &mut App| -> gpui::Task<anyhow::Result<WindowHandle<RegionCapture>>> {
+        let options = overlay_window_options(style, if style == OverlayStyle::LayerShell { layer_bounds } else { bounds }, display_id, focus);
+        cx.open_window(options, move |window, cx| {
+            // The slot before the window's first frame, which GPUI draws as it opens: without it that frame
+            // is empty and nothing asks for the next.
+            let any = window.window_handle();
+            state_for_window.update(cx, |s, _| {
+                s.slots.insert(any.window_id(), Slot { monitor: index, handle: any, layers: AnnotationLayers::default(), layer_dirty: true, dim: None, stale: Vec::new(), magnifier: Default::default(), toolbar_bounds: Default::default(), fps: Default::default(), profiled: false });
+            });
+            // macOS: the whole display, menu bar included, not the part below it (#1505).
+            sharex_ui::native::cover_screen(window, cx);
+            if overlay_takes_keys(style, focus) {
+                let handle = state_for_window.read(cx).focus.clone();
+                window.focus(&handle, cx);
+            }
+            if focus {
+                // X11: an override-redirect overlay gets no keyboard from the window manager (Escape).
+                let keyboard = sharex_ui::native::take_overlay_keyboard(window, cx);
+                state_for_window.update(cx, |s, _| s.keyboard = keyboard);
+            }
+            state_for_window.clone()
+        })
+    };
+    let mut overlay_iter = overlays.into_iter().enumerate();
+    let first_overlay = overlay_iter.next().map(|(position, (index, bounds, layer_bounds, display_id, focus))| {
+        let task = open_overlay(state.clone(), style, index, bounds, layer_bounds, display_id, focus, cx);
+        (position, index, bounds, layer_bounds, display_id, focus, task)
+    });
+    let remaining: Vec<_> = overlay_iter.collect();
     cx.spawn(async move |cx| {
         let _animation = animation;
-        for (position, (index, bounds, layer_bounds, display_id, focus)) in overlays.into_iter().enumerate() {
-            let open = |style: OverlayStyle, cx: &mut App| -> gpui::Task<anyhow::Result<WindowHandle<RegionCapture>>> {
-                let options = overlay_window_options(style, if style == OverlayStyle::LayerShell { layer_bounds } else { bounds }, display_id, focus);
-                let state_for_window = state.clone();
-                cx.open_window(options, move |window, cx| {
-                    // The slot before the window's first frame, which GPUI draws as it opens: without it that frame
-                    // is empty and nothing asks for the next.
-                    let any = window.window_handle();
-                    state_for_window.update(cx, |s, _| {
-                        s.slots.insert(any.window_id(), Slot { monitor: index, handle: any, layers: AnnotationLayers::default(), layer_dirty: true, dim: None, stale: Vec::new(), magnifier: Default::default(), toolbar_bounds: Default::default(), fps: Default::default(), profiled: false });
-                    });
-                    // macOS: the whole display, menu bar included, not the part below it (#1505).
-                    sharex_ui::native::cover_screen(window, cx);
-                    if overlay_takes_keys(style, focus) {
-                        let handle = state_for_window.read(cx).focus.clone();
-                        window.focus(&handle, cx);
-                    }
-                    if focus {
-                        // X11: an override-redirect overlay gets no keyboard from the window manager (Escape).
-                        let keyboard = sharex_ui::native::take_overlay_keyboard(window, cx);
-                        state_for_window.update(cx, |s, _| s.keyboard = keyboard);
-                    }
-                    state_for_window.clone()
-                })
+        let first_iter = first_overlay.into_iter().map(|(pos, idx, b, lb, did, foc, t)| (pos, idx, b, lb, did, foc, Some(t)));
+        let rest_iter = remaining.into_iter().map(|(pos, (idx, b, lb, did, foc))| (pos, idx, b, lb, did, foc, None));
+        for (position, index, bounds, layer_bounds, display_id, focus, queued) in first_iter.chain(rest_iter) {
+            let mut opened = match queued {
+                Some(task) => task.await,
+                None => cx.update(|cx| open_overlay(state.clone(), style, index, bounds, layer_bounds, display_id, focus, cx)).await,
             };
-            let mut opened = cx.update(|cx| open(style, cx)).await;
             if let Err(e) = &opened
                 && style == OverlayStyle::LayerShell
                 && position == 0
@@ -2206,7 +2222,7 @@ fn start_with(
                 // capture is never half layer-shell and half toplevel.
                 eprintln!("layer-shell overlay unavailable ({e}); falling back to normal windows");
                 style = OverlayStyle::Windowed;
-                opened = cx.update(|cx| open(style, cx)).await;
+                opened = cx.update(|cx| open_overlay(state.clone(), style, index, bounds, layer_bounds, display_id, focus, cx)).await;
             }
             let opened = cx.update(|cx| match opened {
                 // The capture ended (Escape on an overlay already open) before this one opened: it goes, with the
