@@ -465,8 +465,13 @@ fn portable_base_folder() -> PathBuf {
 }
 
 /// `FileHelpers.GetAbsolutePath`: expands variables and resolves relative paths against the executable's folder.
+///
+/// The paths are the user's (a task's screenshots folder, the FFmpeg path, a file on the command line), so with slots
+/// the folder is the launcher's, the one the user sees: a slot's folder is deleted by a later update, and the files
+/// saved in it with it.
 pub fn absolute_path(path: &str) -> PathBuf {
-    absolute_path_from(&application_folder(), path)
+    let base = effective_executable_path().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(application_folder);
+    absolute_path_from(&base, path)
 }
 
 /// `absolute_path` with relative paths resolved against `base`. Like `Path.GetFullPath`, `.` and `..` are
@@ -1111,6 +1116,8 @@ mod tests {
         // The folder of the program that is running is still the folder of the program: the libraries of this copy
         // are next to it and not next to the launcher.
         assert_ne!(application_folder(), dir);
+        // A relative path of the user's is the launcher folder's, not the slot's that a later update deletes.
+        assert_eq!(absolute_path("Screenshots"), dir.join("Screenshots"));
 
         // A path that is not there is not the launcher.
         unsafe {
