@@ -949,15 +949,18 @@ impl Render for UpdateWindow {
                     .into_any_element(),
             );
         } else {
-            buttons.push(
-                content_text(dialog_button("open-release", tr(m::UpdateMessageWindow_OpenReleasePage), 96.0, !offer_download, true, &p))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.accepted = true;
-                        crate::menus::open_url(&url);
-                        close(window, cx);
-                    }))
-                    .into_any_element(),
-            );
+            // Open release page only when the update can't be downloaded here (or its download failed).
+            if !offer_download {
+                buttons.push(
+                    content_text(dialog_button("open-release", tr(m::UpdateMessageWindow_OpenReleasePage), 96.0, true, true, &p))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.accepted = true;
+                            crate::menus::open_url(&url);
+                            close(window, cx);
+                        }))
+                        .into_any_element(),
+                );
+            }
             if offer_download {
                 buttons.push(
                     content_text(dialog_button("yes", tr(h::MyMessageBox_MyMessageBox_Yes), 96.0, true, true, &p))
