@@ -432,8 +432,12 @@ impl CustomUploaderItem {
         if host.is_empty() { "Name".into() } else { host }
     }
 
+    /// The name of the uploader's `.sxcu` file. The name comes from the uploader, which may have been imported, so the
+    /// characters a file name cannot hold are left out: a `/`, `\` or `..` must not put Export all's file in another
+    /// folder.
     pub fn file_name(&self) -> String {
-        format!("{}.sxcu", self.display_name())
+        let name = sharex_core::name_parser::sanitize_file_name(&self.display_name());
+        format!("{}.sxcu", if name.is_empty() { "Name" } else { &name })
     }
 
     /// Reads a `.sxcu` file or text.
@@ -657,6 +661,15 @@ mod tests {
         assert_eq!(replace_ignore_case("İstanbul {Input} {INPUT}", "{input}", "x"), "İstanbul x x");
         assert_eq!(replace_ignore_case("ß{input}ß", "{input}", "y"), "ßyß");
         assert_eq!(replace_ignore_case("none", "", "z"), "none");
+    }
+
+    #[test]
+    fn the_file_name_stays_in_its_folder() {
+        let named = |name: &str| CustomUploaderItem { name: name.into(), ..Default::default() };
+        assert_eq!(named("Example").file_name(), "Example.sxcu");
+        assert_eq!(named("../../evil").file_name(), "....evil.sxcu");
+        assert_eq!(named(r"a\b:c").file_name(), "abc.sxcu");
+        assert_eq!(named("/").file_name(), "Name.sxcu");
     }
 
     #[test]
