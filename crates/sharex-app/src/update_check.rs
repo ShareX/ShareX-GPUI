@@ -3,12 +3,13 @@
 //! The Rust app is a different program from the C# releases, so it checks the releases of `ShareX/ShareX-GPUI`
 //! (pre-releases too when the update channel is Pre-release) for a version newer than this build's.
 //!
-//! When the install may be updated by the app itself, the release is downloaded in the background, checked against
-//! the signed manifest of the release (`sharex-updater`) and put in place: in the slot that is not running, in the
-//! installer of Windows, in the AppImage or in the bundle of macOS. The user is then asked to restart ShareX, and
-//! the new version starts. When the install may not be updated (a Flatpak, a Snap, a program of the system), when
-//! the setting `DisableSelfUpdate` is on, or when anything about the release is not what it must be, nothing is
-//! downloaded and the window only offers the release page. "Install dev build" is not built.
+//! As in the C# app, the check only looks for a newer release; nothing is downloaded until the person says yes in the
+//! update window. When the install may be updated by the app itself, the window asks whether to download and install
+//! the update; on yes the release is downloaded, checked against the signed manifest of the release (`sharex-updater`)
+//! and put in place (in the slot that is not running, in the installer of Windows, in the AppImage or in the bundle of
+//! macOS), and the new version starts. When the install may not be updated (a Flatpak, a Snap, a program of the
+//! system), when the setting `DisableSelfUpdate` is on, or when anything about the release is not what it must be,
+//! nothing is downloaded and the window offers the release page. "Install dev build" is not built.
 //!
 //! The version comparison, the release parsing and the choice of the newest release are pure and tested. The request
 //! goes through the shared http layer of `sharex-uploaders` (so the proxy settings apply) on a background thread with
@@ -34,7 +35,9 @@ use sharex_updater::slots::SlotStore;
 use sharex_updater::swap;
 use sharex_uploaders::http::{self, Body, Job, Method};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::migration_report::{close, dialog_button};
 use crate::state::AppState;
@@ -259,80 +262,13 @@ pub struct StagedUpdate {
     pub bundle: Option<PathBuf>,
 }
 
-/// The staged update, kept until the window of the update offers it.
-#[derive(Default)]
-struct Staged {
-    /// The release tag the staged update belongs to.
-    tag: Option<String>,
-    /// What the user is asked to do, when something was staged.
-    action: Option<StagedAction>,
-    /// The verified bytes of the new AppImage, when the AppImage is the thing that is swapped.
-    appimage: Option<Vec<u8>>,
-    /// The bundle of macOS that is ready, when the bundle is the thing that is swapped.
-    bundle: Option<PathBuf>,
-}
-impl gpui::Global for Staged {}
-
-/// What the updater staged for `tag`, when a matching release is ready to be applied.
-fn staged_action_for(cx: &mut App, tag: &str) -> Option<StagedAction> {
-    cx.default_global::<Staged>();
-    let global = cx.global::<Staged>();
-    if global.tag.as_deref() == Some(tag) {
-        global.action.clone()
-    } else {
-        None
-    }
-}
-
-/// Removes the staging directory of a previously staged macOS bundle.
+/// Removes the staging directory of a staged macOS bundle that is not put in place.
 fn cleanup_staged_bundle(bundle: Option<PathBuf>) {
     if let Some(bundle) = bundle
         && let Some(staging) = bundle.parent()
     {
         let _ = std::fs::remove_dir_all(staging);
     }
-}
-
-/// Unconditionally replaces or clears the staged update, cleaning up any previous macOS staging directory.
-fn replace_staged(cx: &mut App, staged: Option<StagedUpdate>) {
-    cx.default_global::<Staged>();
-    let global = cx.global_mut::<Staged>();
-    let previous_bundle = global.bundle.take();
-    match staged {
-        Some(staged) => {
-            global.tag = Some(staged.tag);
-            global.action = Some(staged.action);
-            global.appimage = staged.appimage;
-            global.bundle = staged.bundle;
-        }
-        None => {
-            global.tag = None;
-            global.action = None;
-            global.appimage = None;
-            global.bundle = None;
-        }
-    }
-    cleanup_staged_bundle(previous_bundle);
-}
-
-/// Clears the staged action once it is being applied so a subsequent window does not offer it again.
-fn clear_staged_action(cx: &mut App) {
-    cx.default_global::<Staged>();
-    let global = cx.global_mut::<Staged>();
-    global.tag = None;
-    global.action = None;
-}
-
-/// The bytes of the new AppImage, when the AppImage is the thing that is swapped.
-fn take_appimage(cx: &mut App) -> Option<Vec<u8>> {
-    cx.default_global::<Staged>();
-    cx.global_mut::<Staged>().appimage.take()
-}
-
-/// The bundle of macOS that is ready, when the bundle is the thing that is swapped.
-fn take_bundle(cx: &mut App) -> Option<PathBuf> {
-    cx.default_global::<Staged>();
-    cx.global_mut::<Staged>().bundle.take()
 }
 
 /// What the background thread needs to stage an update.
@@ -516,7 +452,7 @@ fn slot_root() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// What a check needs to know: the proxy of the app, the channel and whether the app may update itself.
+/// What a check needs to know: the proxy of the app and the channel. The download of an update goes through it too.
 struct CheckRequest {
     /// Where the releases are listed.
     base_url: String,
@@ -530,8 +466,6 @@ struct CheckRequest {
     include_pre_release: bool,
     /// How long the check may take.
     timeout: Duration,
-    /// Whether the app may download a release and put it in place.
-    self_update: bool,
 }
 
 /// Builds the job and the flags of an update check, or `None` when `SystemOptions.DisableUpdateCheck` is set.
@@ -549,87 +483,66 @@ fn check_request(config: &sharex_core::settings::ApplicationConfig) -> Option<Ch
         current: CURRENT_VERSION.to_string(),
         include_pre_release: include_pre_release(config.update_channel),
         timeout: TIMEOUT,
-        // `DisableSelfUpdate`: the check may say that a newer version is there, but nothing is downloaded and
-        // nothing is put in place.
-        self_update: !config.disable_self_update(),
     })
-}
-
-/// What the check found, and what was staged for it.
-struct Outcome {
-    status: UpdateStatus,
-    staged: Option<StagedUpdate>,
 }
 
 /// Runs a check with the app's proxy and update channel off the UI thread and hands the status to `done` on it.
 ///
-/// When the install may be updated by the app itself, the release is downloaded and put in place on the same
-/// thread, before the status is handed over: the window of the update then offers the update that is ready.
+/// The check only reads the list of the releases (`GitHubUpdateChecker.CheckUpdateAsync`): nothing is downloaded
+/// until the person says yes in the update window.
 pub fn check_in_background(cx: &mut App, done: impl FnOnce(UpdateStatus, &mut App) + 'static) {
     // `SystemOptions.DisableUpdateCheck`, read before every request: nothing is sent and `done` never runs.
     let Some(request) = check_request(&AppState::get(cx).config) else {
         return;
     };
     cx.spawn(async move |cx| {
-        let outcome = check_and_stage_on_thread(request).await;
-        cx.update(|cx| {
-            replace_staged(cx, outcome.staged);
-            done(outcome.status, cx);
-        });
+        let status = on_thread("update-check", move || {
+            check(&request.base_url, &request.job, &request.current, request.include_pre_release, request.timeout)
+        })
+        .await
+        .unwrap_or(UpdateStatus::Failed);
+        cx.update(|cx| done(status, cx));
     })
     .detach();
 }
 
-/// The check, and the staging of the release it found, on one thread of their own.
-async fn check_and_stage_on_thread(request: CheckRequest) -> Outcome {
+/// Runs `work` on a thread of its own and waits for its result without holding up the UI thread. `None` when the
+/// thread could not be started.
+async fn on_thread<T: Send + 'static>(name: &str, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (sender, receiver) = async_channel::bounded(1);
-    let spawned = std::thread::Builder::new().name("update-check".into()).spawn(move || {
-        let _ = sender.send_blocking(check_and_stage(&request));
-    });
-    if spawned.is_err() {
-        return Outcome {
-            status: UpdateStatus::Failed,
-            staged: None,
-        };
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let _ = sender.send_blocking(work());
+        })
+        .ok()?;
+    receiver.recv().await.ok()
+}
+
+/// Whether the update window may offer to download and install the update itself. When it may not (the setting
+/// `DisableSelfUpdate`, a Flatpak, a Snap, a program of the system, a build without release keys), the window
+/// offers the release page only.
+fn can_self_update(config: &sharex_core::settings::ApplicationConfig) -> bool {
+    if config.disable_self_update() {
+        return false;
     }
-    receiver.recv().await.unwrap_or(Outcome {
-        status: UpdateStatus::Failed,
-        staged: None,
-    })
-}
-
-/// The check, and the staging of the release it found, on the thread that calls it.
-///
-/// The release is downloaded and put in place before the status is given back: the window of the update then
-/// offers the update that is ready. When the install may not be updated by the app itself, or when anything about
-/// the release is not what it must be, nothing is staged and the status is the one of the release: the window
-/// then offers the release page and nothing else.
-fn check_and_stage(request: &CheckRequest) -> Outcome {
-    let status = check(&request.base_url, &request.job, &request.current, request.include_pre_release, request.timeout);
-    let staged = match &status {
-        UpdateStatus::Available(release) if request.self_update => stage_in_background(request, release),
-        _ => None,
-    };
-    Outcome { status, staged }
-}
-
-/// Like [`check_and_stage`], with an explicit install mode, keyring and clock so tests do not depend on the
-/// host environment.
-#[cfg(test)]
-fn check_and_stage_with(
-    request: &CheckRequest,
-    mode: &InstallMode,
-    keyring: &[ReleaseKey],
-    now: DateTime<Utc>,
-) -> Outcome {
-    let status = check(&request.base_url, &request.job, &request.current, request.include_pre_release, request.timeout);
-    let staged = match &status {
-        UpdateStatus::Available(release) if request.self_update => {
-            stage_in_background_with(request, release, mode, keyring, now)
+    match sharex_updater::mode::detect_install_mode() {
+        InstallMode::NotifyOnly { reason } => {
+            log::info!("updates are not installed by ShareX: {reason}");
+            false
         }
-        _ => None,
-    };
-    Outcome { status, staged }
+        InstallMode::AbSlot { .. } if sharex_core::paths::launcher_path().is_none() => {
+            log::info!("updates are not installed by ShareX: this install has no launcher to restart into the new slot");
+            false
+        }
+        _ => match sharex_updater::keys::keyring() {
+            Ok(_) => true,
+            Err(error) => {
+                log::info!("updates are not installed by ShareX: {error}");
+                false
+            }
+        },
+    }
 }
 
 /// Downloads the release and puts it in place, when this install may be updated by the app itself.
@@ -690,7 +603,7 @@ fn stage_in_background_with(
 const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// `AllowAutoUpdate = !SystemOptions.DisableUpdateCheck && AutoCheckUpdate`.
-fn should_auto_check(config: &sharex_core::settings::ApplicationConfig) -> bool {
+pub(crate) fn should_auto_check(config: &sharex_core::settings::ApplicationConfig) -> bool {
     !config.disable_update_check() && config.auto_check_update
 }
 
@@ -806,7 +719,7 @@ enum Opener {
     /// The About window's link: activated, and closing it changes nothing.
     Person,
     /// The hourly check (`StartAsync(updateChecker, firstUpdateCheck)`): only the first one takes the focus, and closing
-    /// it without opening the release page stops the checks for this run.
+    /// it without saying yes or opening the release page stops the checks for this run.
     Timer { activate: bool },
 }
 
@@ -827,8 +740,8 @@ pub fn version_lines(current: &str, release: &Release) -> (String, String) {
     (format!("{}: {}", tr(h::UpdateMessageBox_UpdateMessageBox_CurrentVersion), sanitize(current)), latest_line)
 }
 
-/// Opens the update window for `release`: the versions, the release notes and a button that opens the release page
-/// in the browser.
+/// Opens the update window for `release`: the versions, the release notes and the question whether to download and
+/// install the update (or, when this install is not updated by ShareX, a button that opens the release page).
 pub fn show(release: Release, cx: &mut App) {
     open_window(release, Opener::Person, cx);
 }
@@ -851,6 +764,7 @@ fn open_window(release: Release, opener: Opener, cx: &mut App) {
     }) else {
         return;
     };
+    let can_download = can_self_update(&AppState::get(cx).config);
     // `Width="400"`, `SizeToContent="Height"`, `CanResize="False"`, `CenterScreen`: it opens at a guess and fits
     // its height to the content on the first frame.
     let bounds = sharex_ui::window_place::centered(None, size(px(WIDTH), px(300.0)), cx);
@@ -870,22 +784,24 @@ fn open_window(release: Release, opener: Opener, cx: &mut App) {
         }
         // Kept as the window opens, so that a second request finds it.
         cx.global_mut::<OpenUpdateWindow>().0 = window.window_handle().downcast::<UpdateWindow>();
-        // The update that is ready, when the background thread staged one for this exact release.
-        let staged = staged_action_for(cx, &release.tag_name);
         cx.new(|cx| {
-            if matches!(opener, Opener::Timer { .. }) {
-                // `if (StartAsync(...) == DialogResult.No) AutoUpdateEnabled = false`: closed any way but Open release page.
-                cx.on_release(|this: &mut UpdateWindow, cx| {
-                    if !this.opened_release_page {
-                        cx.default_global::<AutoUpdate>().declined = true;
-                    }
-                })
-                .detach();
-            }
+            cx.on_release(move |this: &mut UpdateWindow, cx| {
+                // A download that is still running stops when the window closes.
+                if let Download::Downloading { cancel, .. } = &this.download {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                // `if (StartAsync(...) == DialogResult.No) AutoUpdateEnabled = false`: closed without saying yes or
+                // opening the release page.
+                if matches!(opener, Opener::Timer { .. }) && !this.accepted {
+                    cx.default_global::<AutoUpdate>().declined = true;
+                }
+            })
+            .detach();
             UpdateWindow {
-                opened_release_page: false,
+                accepted: false,
                 release,
-                staged,
+                can_download,
+                download: Download::Idle,
                 focus: sharex_ui::focus::initial_focus(window, cx),
                 height: Rc::new(Cell::new(0.0)),
                 fit: Rc::new(RefCell::new(Fit::default())),
@@ -905,17 +821,64 @@ const WIDTH: f32 = 400.0;
 /// The release notes (this app's own addition, D024) scroll past this height, so a long changelog doesn't make the
 /// window as tall as the screen.
 const NOTES_MAX_HEIGHT: f32 = 240.0;
+/// The width of the message card's content: the window less its margin (18), the card's padding (14) and border (1).
+const CARD_CONTENT_WIDTH: f32 = WIDTH - 2.0 * (18.0 + 14.0 + 1.0);
+
+/// Where the download of the update the window offers is.
+enum Download {
+    /// Not asked for yet.
+    Idle,
+    /// The release is being downloaded, checked and put in place; `cancel` stops it.
+    Downloading { since: Instant, cancel: Arc<AtomicBool> },
+    /// The download, its checks or putting it in place failed: the release page is the way out.
+    Failed,
+}
 
 struct UpdateWindow {
-    /// Open release page was clicked (`DialogResult.Yes`).
-    opened_release_page: bool,
+    /// Yes or Open release page was clicked (`DialogResult.Yes`).
+    accepted: bool,
     release: Release,
-    /// What the updater staged, when something is ready to be applied.
-    staged: Option<StagedAction>,
+    /// Whether this install may download and install the update itself.
+    can_download: bool,
+    download: Download,
     focus: FocusHandle,
     /// The content's natural height, measured each frame, and the window fitted to it.
     height: Rc<Cell<f32>>,
     fit: Rc<RefCell<Fit>>,
+}
+
+impl UpdateWindow {
+    /// Yes: downloads the release, checks it against its signed manifest and puts it in place on a thread of its
+    /// own, then starts the new version (`DownloaderForm` with `AutoStartInstall`).
+    fn start_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.accepted = true;
+        let Some(request) = check_request(&AppState::get(cx).config) else {
+            self.download = Download::Failed;
+            cx.notify();
+            return;
+        };
+        self.download = Download::Downloading { since: Instant::now(), cancel: request.job.cancel.clone() };
+        cx.notify();
+        let release = self.release.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let mut staged = on_thread("update-download", move || stage_in_background(&request, &release)).await.flatten();
+            let _ = this.update_in(cx, |this, window, cx| this.finish_download(staged.take(), window, cx));
+            // The window was closed while the update downloaded: what was unpacked for it is not kept.
+            if let Some(staged) = staged {
+                cleanup_staged_bundle(staged.bundle);
+            }
+        })
+        .detach();
+    }
+
+    fn finish_download(&mut self, staged: Option<StagedUpdate>, window: &mut Window, cx: &mut Context<Self>) {
+        if staged.is_some_and(|staged| apply_update(staged, cx)) {
+            close(window, cx);
+        } else {
+            self.download = Download::Failed;
+            cx.notify();
+        }
+    }
 }
 
 impl Render for UpdateWindow {
@@ -927,6 +890,7 @@ impl Render for UpdateWindow {
         let (current, latest) = version_lines(CURRENT_VERSION, &self.release);
         let url = self.release.page_url();
         let (notes, cut) = display_notes(&self.release.body);
+        let offer_download = self.can_download && matches!(self.download, Download::Idle);
         // The heading row (`Grid ColumnDefinitions="Auto,*" ColumnSpacing="10"`): the download icon (21) in a 42x42
         // `Background.Panel` box with radius 6, and `HeaderText` at 20, SemiBold, in `Accent.Text`, wrapping.
         let header = div()
@@ -962,6 +926,28 @@ impl Render for UpdateWindow {
                 .when(cut, |d| d.child(content_text(div()).font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(tr(m::UpdateMessageWindow_NotesCut))))
                 .vertical_scroll_bar(&notes_scroll, cx)
         });
+        // The question of the message ("Would you like to download and install it?"), and then where the download is.
+        let status: Option<gpui::AnyElement> = match &self.download {
+            Download::Idle if offer_download => {
+                Some(text_block(15.0, lh).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(tr(h::UpdateMessageBox_UpdateMessageBox_))).into_any_element())
+            }
+            Download::Idle => None,
+            Download::Downloading { since, .. } => Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(content_text(div()).font_weight(FontWeight::NORMAL).child(tr(h::DownloaderForm_StartDownload_Downloading_)))
+                    .child(sharex_ui::progress::indeterminate_bar_width(since.elapsed(), CARD_CONTENT_WIDTH, 4.0, &p, window))
+                    .into_any_element(),
+            ),
+            Download::Failed => Some(
+                text_block(15.0, lh)
+                    .font_weight(FontWeight::NORMAL)
+                    .child(sharex_ui::line_text::wrapping(tr(m::UpdateMessageWindow_DownloadFailed)))
+                    .into_any_element(),
+            ),
+        };
         let body = div()
             .p(px(14.0))
             .bg(hsla(p.background_panel))
@@ -972,45 +958,47 @@ impl Render for UpdateWindow {
             .flex_col()
             .gap(px(18.0))
             .child(text_block(15.0, lh).font_weight(FontWeight::NORMAL).child(format!("{current}\n{latest}")))
-            .children(notes_part);
-        // The button of the update that is ready: "Restart to update" for the slot, the AppImage and the bundle
-        // of macOS, and "Install update" for the installer of Windows. Without a staged update there is none, and
-        // the release page is the way out.
-        let staged_button = match self.staged.clone() {
-            Some(StagedAction::LaunchInstaller { path, sha256 }) => Some(content_text(
-                dialog_button("install-update", tr(m::UpdateMessageWindow_InstallUpdate), 96.0, true, true, &p),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.staged = None;
-                close(window, cx);
-                install_update(&path, &sha256, cx);
-            }))),
-            Some(_) => Some(content_text(
-                dialog_button("restart-to-update", tr(m::UpdateMessageWindow_RestartToUpdate), 96.0, true, true, &p),
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                let action = this.staged.take();
-                close(window, cx);
-                apply_staged_update(action, cx);
-            }))),
-            None => None,
-        };
-        // `StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right"`.
-        let footer = div()
-            .flex()
-            .justify_end()
-            .gap(px(7.0))
-            .children(staged_button)
-            .child(
-                content_text(dialog_button("open-release", tr(m::UpdateMessageWindow_OpenReleasePage), 96.0, true, true, &p)).on_click(cx.listener(
-                    move |this, _, window, cx| {
-                        this.opened_release_page = true;
+            .children(notes_part)
+            .children(status);
+        // `StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right"`: Yes and No when the update may
+        // be downloaded here, Cancel while it downloads, and the release page and Close otherwise.
+        let mut buttons: Vec<gpui::AnyElement> = Vec::new();
+        if matches!(self.download, Download::Downloading { .. }) {
+            buttons.push(
+                content_text(dialog_button("cancel", tr(h::DownloaderForm_StartDownload_Cancel), 96.0, false, true, &p))
+                    .on_click(cx.listener(|_, _, window, cx| close(window, cx)))
+                    .into_any_element(),
+            );
+        } else {
+            buttons.push(
+                content_text(dialog_button("open-release", tr(m::UpdateMessageWindow_OpenReleasePage), 96.0, !offer_download, true, &p))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.accepted = true;
                         crate::menus::open_url(&url);
                         close(window, cx);
-                    },
-                )),
-            )
-            .child(content_text(dialog_button("close", tr(h::OutputBoxWindow_Close), 96.0, false, true, &p)).on_click(cx.listener(|_, _, window, cx| close(window, cx))));
+                    }))
+                    .into_any_element(),
+            );
+            if offer_download {
+                buttons.push(
+                    content_text(dialog_button("yes", tr(h::MyMessageBox_MyMessageBox_Yes), 96.0, true, true, &p))
+                        .on_click(cx.listener(|this, _, window, cx| this.start_download(window, cx)))
+                        .into_any_element(),
+                );
+                buttons.push(
+                    content_text(dialog_button("no", tr(h::MyMessageBox_MyMessageBox_No), 96.0, false, true, &p))
+                        .on_click(cx.listener(|_, _, window, cx| close(window, cx)))
+                        .into_any_element(),
+                );
+            } else {
+                buttons.push(
+                    content_text(dialog_button("close", tr(h::OutputBoxWindow_Close), 96.0, false, true, &p))
+                        .on_click(cx.listener(|_, _, window, cx| close(window, cx)))
+                        .into_any_element(),
+                );
+            }
+        }
+        let footer = div().flex().justify_end().gap(px(7.0)).children(buttons);
         let height = self.height.clone();
         let fit = self.fit.clone();
         div()
@@ -1059,39 +1047,32 @@ impl Render for UpdateWindow {
     }
 }
 
-/// Puts the staged update in place and starts ShareX again.
+/// Puts the downloaded update in place and starts ShareX again. `false` when that failed: the version that is
+/// running keeps running.
 ///
 /// The AppImage and the bundle of macOS are put in place first, so that the program that starts again is the new
 /// one. The installer of Windows does it itself: it closes ShareX and starts it again when it is done.
-fn apply_staged_update(action: Option<StagedAction>, cx: &mut App) {
-    clear_staged_action(cx);
-    match action {
-        Some(StagedAction::RestartToSlot) => restart_to_update(cx),
-        Some(StagedAction::SwapAppImageAndRestart) => {
-            let Some(bytes) = take_appimage(cx) else { return };
-            if !swap_appimage(&bytes) {
-                return;
+fn apply_update(staged: StagedUpdate, cx: &mut App) -> bool {
+    match staged.action {
+        StagedAction::RestartToSlot => restart_to_update(cx),
+        StagedAction::SwapAppImageAndRestart => staged.appimage.is_some_and(|bytes| swap_appimage(&bytes)) && restart_to_update(cx),
+        StagedAction::SwapMacOsBundleAndRestart => match staged.bundle {
+            Some(bundle) if swap_macos_bundle(&bundle) => restart_to_update(cx),
+            bundle => {
+                cleanup_staged_bundle(bundle);
+                false
             }
-            restart_to_update(cx);
-        }
-        Some(StagedAction::SwapMacOsBundleAndRestart) => {
-            let Some(bundle) = take_bundle(cx) else { return };
-            if !swap_macos_bundle(&bundle) {
-                return;
-            }
-            restart_to_update(cx);
-        }
-        Some(StagedAction::LaunchInstaller { path, sha256 }) => install_update(&path, &sha256, cx),
-        None => {}
+        },
+        StagedAction::LaunchInstaller { path, sha256 } => install_update(&path, &sha256, cx),
     }
 }
 
 /// Starts ShareX again with the new version and leaves.
-fn restart_to_update(cx: &mut App) {
+fn restart_to_update(cx: &mut App) -> bool {
     let path = effective_executable_path();
     if path.as_os_str().is_empty() {
         log::error!("the update is ready, but the program to start again is not known");
-        return;
+        return false;
     }
     // The flags that set this instance up (portable, sandbox, a folder of its own) go with it, so that the new
     // version runs the way this one does.
@@ -1107,9 +1088,10 @@ fn restart_to_update(cx: &mut App) {
     arguments.push(std::process::id().to_string());
     if let Err(error) = std::process::Command::new(&path).args(&arguments).spawn() {
         log::error!("starting {} again failed: {error}", path.display());
-        return;
+        return false;
     }
     crate::exit(cx);
+    true
 }
 
 /// The program to start when ShareX starts itself again: the launcher when the launcher started this program, so
@@ -1178,11 +1160,16 @@ fn current_bundle() -> Option<PathBuf> {
 }
 
 /// Runs the installer of the release and leaves: the installer closes ShareX and starts it again when it is done.
-fn install_update(path: &Path, sha256: &Digest, cx: &mut App) {
-    clear_staged_action(cx);
+fn install_update(path: &Path, sha256: &Digest, cx: &mut App) -> bool {
     match swap::launch_windows_installer(path, sha256) {
-        Ok(()) => crate::exit(cx),
-        Err(error) => log::error!("the installer of the release was not started: {error}"),
+        Ok(()) => {
+            crate::exit(cx);
+            true
+        }
+        Err(error) => {
+            log::error!("the installer of the release was not started: {error}");
+            false
+        }
     }
 }
 
@@ -1663,8 +1650,8 @@ mod tests {
             .to_vec()
     }
 
-    /// The request of a check that may stage the release it finds.
-    fn request(base_url: String, release_base: String, self_update: bool) -> CheckRequest {
+    /// The request of a check and of the download of the release it finds.
+    fn request(base_url: String, release_base: String) -> CheckRequest {
         CheckRequest {
             base_url,
             release_base,
@@ -1672,8 +1659,24 @@ mod tests {
             current: TEST_CURRENT.to_string(),
             include_pre_release: false,
             timeout: T,
-            self_update,
         }
+    }
+
+    /// What a check found, and what the download the person said yes to staged for it.
+    struct Outcome {
+        status: UpdateStatus,
+        staged: Option<StagedUpdate>,
+    }
+
+    /// A check, then the download of the release it found, with an explicit install mode, keyring and clock so the
+    /// tests do not depend on the host.
+    fn check_and_stage_with(request: &CheckRequest, mode: &InstallMode, keyring: &[ReleaseKey], now: DateTime<Utc>) -> Outcome {
+        let status = check(&request.base_url, &request.job, &request.current, request.include_pre_release, request.timeout);
+        let staged = match &status {
+            UpdateStatus::Available(release) => stage_in_background_with(request, release, mode, keyring, now),
+            _ => None,
+        };
+        Outcome { status, staged }
     }
 
     #[test]
@@ -1732,7 +1735,7 @@ mod tests {
             root: temp_root("missing-sig"),
         };
         let keyring = test_keyring();
-        let outcome = check_and_stage_with(&request(base.clone(), base, true), &mode, &keyring, test_now());
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode, &keyring, test_now());
         match outcome.status {
             UpdateStatus::Available(release) => assert_eq!(release.tag_name, TEST_TAG),
             other => panic!("{other:?}"),
@@ -1753,7 +1756,7 @@ mod tests {
             root: temp_root("tampered-sig"),
         };
         let keyring = test_keyring();
-        let outcome = check_and_stage_with(&request(base.clone(), base, true), &mode, &keyring, test_now());
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode, &keyring, test_now());
         match outcome.status {
             UpdateStatus::Available(release) => assert_eq!(release.tag_name, TEST_TAG),
             other => panic!("{other:?}"),
@@ -1773,29 +1776,32 @@ mod tests {
             root: temp_root("unsigned-manifest"),
         };
         let keyring = test_keyring();
-        let outcome = check_and_stage_with(&request(base.clone(), base, true), &mode, &keyring, test_now());
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode, &keyring, test_now());
         assert!(matches!(outcome.status, UpdateStatus::Available(_)));
         assert!(outcome.staged.is_none(), "nothing may be staged");
         server.join().unwrap();
     }
 
     #[test]
-    fn disable_self_update_downloads_nothing_and_stages_nothing() {
+    fn disable_self_update_offers_no_download() {
         let config: sharex_core::settings::ApplicationConfig =
             serde_json::from_str(r#"{"DisableSelfUpdate":true}"#).unwrap();
         assert!(config.disable_self_update_key());
         assert!(config.disable_self_update());
-        // The check still runs, but it never stages anything.
-        assert!(!check_request(&config).expect("the check runs").self_update);
+        // The check still runs, but the update window offers the release page only.
+        assert!(check_request(&config).is_some() || sharex_core::sys::disable_update_check_policy());
+        assert!(!can_self_update(&config));
+    }
 
-        // Only the list of the releases is asked for; the files of the release are not.
+    #[test]
+    fn the_check_downloads_nothing_but_the_list_of_the_releases() {
+        // Only the list of the releases is asked for; the files of the release wait for the person's yes.
         let (base, server) = serve_bytes(vec![releases_json()]);
-        let outcome = check_and_stage(&request(base.clone(), base, false));
-        match outcome.status {
+        let request = request(base.clone(), base);
+        match check(&request.base_url, &request.job, &request.current, request.include_pre_release, request.timeout) {
             UpdateStatus::Available(release) => assert_eq!(release.tag_name, TEST_TAG),
             other => panic!("{other:?}"),
         }
-        assert!(outcome.staged.is_none(), "nothing may be staged");
         let requests = server.join().unwrap();
         assert_eq!(requests.len(), 1, "only the releases may be asked for");
     }
@@ -1811,10 +1817,7 @@ mod tests {
     #[test]
     fn the_self_update_is_on_when_nothing_switches_it_off() {
         let config = sharex_core::settings::ApplicationConfig::default();
-        assert!(!config.disable_self_update());
-        // A machine whose registry sets the DisableUpdateCheck policy never stages anything either.
-        if !sharex_core::sys::disable_update_check_policy() {
-            assert!(check_request(&config).expect("the check runs").self_update);
-        }
+        // A machine whose registry sets the DisableUpdateCheck policy never stages anything.
+        assert_eq!(config.disable_self_update(), sharex_core::sys::disable_update_check_policy());
     }
 }

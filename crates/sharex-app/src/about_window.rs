@@ -4,7 +4,8 @@
 //!
 //! Not ported: the ShareX Clicker easter egg (SW-05, dropped). The update status under the product name (AS-11, #37)
 //! is checked when the window opens: "Checking for updates...", then "ShareX is up to date.", "Update check failed." or
-//! a button that opens the update window (`update_check`).
+//! a button that opens the update window (`update_check`). With update checks off (`DisableUpdateCheck`, or
+//! "Automatically check for updates" unticked) no check runs and the status is hidden.
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
@@ -112,15 +113,17 @@ pub fn show(cx: &mut App) {
         });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let update_disabled = crate::state::AppState::get(cx).config.disable_update_check();
+        let update_disabled = !crate::update_check::should_auto_check(&crate::state::AppState::get(cx).config);
         let entity = cx.new(|_| AboutWindow { product_name, logo: None, focus, update: UpdateStatus::Checking, update_disabled, opened: Instant::now() });
-        let weak = entity.downgrade();
-        crate::update_check::check_in_background(cx, move |status, cx| {
-            let _ = weak.update(cx, |this, cx| {
-                this.update = status;
-                cx.notify();
+        if !update_disabled {
+            let weak = entity.downgrade();
+            crate::update_check::check_in_background(cx, move |status, cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.update = status;
+                    cx.notify();
+                });
             });
-        });
+        }
         entity
     });
     opening.detached(opened, "About window", cx);
@@ -150,7 +153,8 @@ pub struct AboutWindow {
     logo: Option<(u32, Arc<RenderImage>)>,
     focus: FocusHandle,
     update: UpdateStatus,
-    /// `SystemOptions.DisableUpdateCheck`: the update panel is hidden and no check runs.
+    /// `SystemOptions.DisableUpdateCheck` or "Automatically check for updates" off: the update panel is hidden and no
+    /// check runs.
     update_disabled: bool,
     /// When the window was made: `UpdateProgress`'s animation runs from then.
     opened: Instant,
