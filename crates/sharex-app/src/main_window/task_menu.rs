@@ -675,14 +675,19 @@ fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// `TaskManager.Remove` for each task: stops it and takes it off the list, in the thumbnail view once its card has
-/// faded out (D288).
+/// `TaskManager.Remove` for each task: stops it and takes it off the list.
 fn remove_tasks(ids: &[u64], cx: &mut App) {
     // `RemoveSelectedTasks`: their recent tasks go too.
     let removed: Vec<_> = AppState::get(cx).tasks.iter().filter(|t| ids.contains(&t.id)).cloned().collect();
     crate::recent_tasks::remove(&removed, cx);
     crate::upload::stop(ids, cx);
-    super::remove_after_leaving(ids.to_vec(), cx);
+    AppState::get_mut(cx).tasks.retain(|t| !ids.contains(&t.id));
+    cx.defer(super::refresh);
+    // A task waiting in a dialog (File exists, Save with dialog, actions, OCR) has no upload to stop, and its
+    // continuation finds it gone: its slot is freed here, as `Stop` raises `TaskCompleted` in C#.
+    if removed.iter().any(|t| crate::tasks::is_busy(t.status)) {
+        cx.defer(crate::tasks::task_completed);
+    }
 }
 
 impl MainWindow {
