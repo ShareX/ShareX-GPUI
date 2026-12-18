@@ -266,7 +266,7 @@ impl RemoteProvider {
     fn root_label(self) -> &'static str {
         match self {
             Self::OneDrive => tr(s::OneDrive_Root_folder),
-            Self::Box => "Root folder",
+            Self::Box => tr(s::DestinationSettings_Root_folder),
         }
     }
 }
