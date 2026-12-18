@@ -311,7 +311,7 @@ where
                         })
                     }),
                     on_encoding_progress: Some({
-                        let tx = cb_tx.clone();
+                        let tx = cb_tx;
                         Arc::new(move |pct| {
                             let _ = tx.send(RunnerEvent::EncodingProgress(pct));
                         })
@@ -639,7 +639,7 @@ pub fn stop_recording(cx: &mut App) {
         ActivePhase::Recording { window, cmd_tx } => {
             cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Recording {
                 window,
-                cmd_tx: cmd_tx.clone(),
+                cmd_tx: cmd_tx,
             };
             let _ = window.update(cx, |view, _, cx| view.stop(cx));
         }

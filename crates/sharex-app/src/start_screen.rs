@@ -1089,7 +1089,7 @@ impl Render for StartScreen {
                     // The footer's margins are outside its bounds: 16 above and 20 below.
                     footer_height.set(f32::from(bounds.size.height) + 36.0);
                     let height = content_height.get() + footer_height.get();
-                    let fit = fit.clone();
+                    let fit = fit;
                     if fit.borrow().needs(height, window) {
                         window.on_next_frame(move |window, cx| fit_window(&fit, height, Placement::CenterScreen, window, cx));
                     }

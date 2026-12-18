@@ -159,7 +159,7 @@ impl ImageComparerWindow {
                 let scale = (bw / iw).min(bh / ih);
                 let (w, h) = (iw * scale, ih * scale);
                 let r = Bounds::new(point(bounds.origin.x + px((bw - w) / 2.0), bounds.origin.y + px((bh - h) / 2.0)), size(px(w), px(h)));
-                let _ = window.paint_image(r, r, Corners::default(), diff.clone(), 0, false);
+                let _ = window.paint_image(r, r, Corners::default(), diff, 0, false);
             },
         )
         .size_full()

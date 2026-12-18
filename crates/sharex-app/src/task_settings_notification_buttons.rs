@@ -195,7 +195,7 @@ fn arrow_button(id: &'static str, glyph: &'static str, tip: &'static str, enable
 
 fn editor_overlay(t: Target, state: &Entity<NotificationButtonsState>, window: &mut Window, cx: &mut App) -> AnyElement {
     let theme = Theme::get(cx).clone();
-    let p = theme.palette.clone();
+    let p = theme.palette;
     let editor = state.read(cx).editor.as_ref().expect("the editor is open");
     let items = editor.items.clone();
     let selected = editor.selected.filter(|&i| i < items.len());

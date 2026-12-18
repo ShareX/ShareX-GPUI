@@ -1291,7 +1291,7 @@ impl Render for MainWindow {
                                 });
                             }
                         });
-                        let v = list_drag.clone();
+                        let v = list_drag;
                         window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
                             if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
                                 v.update(cx, |v, cx| {

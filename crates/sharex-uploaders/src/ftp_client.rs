@@ -250,7 +250,7 @@ pub(crate) fn connect(a: &FtpAccount, options: &TransferOptions, job: &Job) -> R
             }
         }
     } else {
-        let tcp = connect_tcp(&addrs, timeout).map_err(|e| tr(s::RemoteTransfer_Connect_failed).replace("{0}", &format!("{}:{port}", a.host())).replace("{1}", &e.to_string()))?;
+        let tcp = connect_tcp(&addrs, timeout).map_err(|e| tr(s::RemoteTransfer_Connect_failed).replace("{0}", &format!("{}:{port}", a.host())).replace("{1}", &e))?;
         sockets.add_control(&tcp);
         let ftp = RustlsFtpStream::connect_with_stream(tcp).map_err(|e| describe(a, &e))?;
         match &tls {

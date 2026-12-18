@@ -420,7 +420,7 @@ impl IconConverterWindow {
                                     h,
                                 );
                                 let target = Bounds::new(point(px(x), px(y)), size(px(bw), px(bh)));
-                                let _ = window.paint_image(target, target, Corners::default(), image.clone(), 0, false);
+                                let _ = window.paint_image(target, target, Corners::default(), image, 0, false);
                             },
                         )
                         .size_full(),

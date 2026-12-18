@@ -2600,7 +2600,7 @@ fn open_editor_toolbar_editor(t: Target, cx: &mut App) {
 /// Customize toolbar... of Region Capture (`ShowRegionCaptureToolbarEditor`): the region items and the annotation tools.
 fn open_region_toolbar_editor(t: Target, cx: &mut App) {
     let rc = t.shown(cx).capture().region_capture_options;
-    let saved: Vec<sharex_annotate::ToolbarItemOptions> = serde_json::from_value(rc.toolbar_items.clone()).unwrap_or_default();
+    let saved: Vec<sharex_annotate::ToolbarItemOptions> = serde_json::from_value(rc.toolbar_items).unwrap_or_default();
     let layout = sharex_region::region_toolbar_layout(&saved, true);
     let defaults = sharex_region::region_toolbar_layout(&[], true);
     let result = sharex_editor::open_toolbar_customization(

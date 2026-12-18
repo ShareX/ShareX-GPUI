@@ -817,7 +817,7 @@ impl ImageResizerWindow {
                         let (x, y, bw, bh) = image_bounds(f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), w, h);
                         let target = Bounds::new(point(px(x), px(y)), size(px(bw), px(bh)));
                         paint_checkerboard(target, bounds.origin, window);
-                        let _ = window.paint_image(target, target, Corners::default(), image.clone(), 0, false);
+                        let _ = window.paint_image(target, target, Corners::default(), image, 0, false);
                     },
                 )
                 .absolute()

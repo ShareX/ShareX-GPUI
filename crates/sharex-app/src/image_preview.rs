@@ -140,7 +140,7 @@ impl RenderOnce for ImagePreview {
                 let inner = Bounds::new(bounds.origin + point(px(MARGIN), px(MARGIN)), size(bounds.size.width - px(2.0 * MARGIN), bounds.size.height - px(2.0 * MARGIN)));
                 let target = image_rect(inner, dimensions, window.scale_factor());
                 painted.set(Some(target));
-                let _ = window.paint_image(target, target, Corners::default(), render.clone(), 0, false);
+                let _ = window.paint_image(target, target, Corners::default(), render, 0, false);
             },
         )
         .absolute()

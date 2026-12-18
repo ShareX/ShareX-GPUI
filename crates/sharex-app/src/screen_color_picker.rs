@@ -320,7 +320,7 @@ impl Render for ScreenColorPicker {
                         v.update(cx, |this, cx| this.on_mouse_move(e, window, cx));
                     }
                 });
-                let v = entity.clone();
+                let v = entity;
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Bubble {
                         v.update(cx, |this, cx| this.on_mouse_up(e, window, cx));

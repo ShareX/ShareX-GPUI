@@ -30,7 +30,7 @@ fn picker_button(id: &'static str, icon_key: &'static str, tip: &'static str, en
         .items_center()
         .justify_center()
         .child(sharex_ui::controls::button_icon(icon_key, 16.0, false, enabled, p))
-        .button_tip_if_enabled(enabled, tip_text.clone())
+        .button_tip_if_enabled(enabled, tip_text)
 }
 
 /// The frame of a `Button.picker-button` (`ControlStyles.axaml`): no border, and no background until hovered or

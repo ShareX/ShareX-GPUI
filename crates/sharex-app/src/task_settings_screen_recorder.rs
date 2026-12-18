@@ -408,7 +408,7 @@ fn device_combo_row(
         let is_enabled = enabled(enablement(t, cx));
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
-        let d = theme.density.clone();
+        let d = theme.density;
         let label = tr(kind.label_key());
         // The label keeps its colour while the row is disabled: an Avalonia `TextBlock` has no disabled look.
         let label_fg = p.text;
@@ -455,7 +455,7 @@ fn device_combo_row(
         };
 
         let ui_select = ui.clone();
-        let ids_select = ids.clone();
+        let ids_select = ids;
         let select = Rc::new(move |idx: usize, _: &mut Window, cx: &mut App| {
             if let Some(id) = ids_select.get(idx).cloned() {
                 t.update(cx, |task, defaults| {

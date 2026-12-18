@@ -386,7 +386,7 @@ impl OptionsDialog {
         let mut el = div().relative().flex().child(frame);
         if open {
             let selected = edit_combo::matching_item(&items, &text).unwrap_or(usize::MAX);
-            let models_for_click = models.clone();
+            let models_for_click = models;
             let model_input = keys.input.clone();
             let list = form::combo_list("analyze-model-list", items, selected, width, nav.read(cx).list(), p, by_value(cx, move |this: &mut Self, i: usize, window, cx| {
                 if let Some(m) = models_for_click.get(i) {

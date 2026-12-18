@@ -729,7 +729,7 @@ pub fn refresh_before_upload_at(
         *slot = Some(fresh);
     }
     let warning = stored.err().map(|e| {
-        tr(s::DestinationInstance_Refreshed_not_stored).replace("{0}", &instance.name).replace("{1}", &e.to_string())
+        tr(s::DestinationInstance_Refreshed_not_stored).replace("{0}", &instance.name).replace("{1}", &e)
     });
     Ok(RefreshReport { refreshed: true, warning })
 }

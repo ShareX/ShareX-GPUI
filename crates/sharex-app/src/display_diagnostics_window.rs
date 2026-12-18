@@ -301,7 +301,7 @@ fn gather(window: &Window, cx: &App) -> (dd::AppInfo, crate::sys::display::Input
         )
         .to_string(),
         toast_monitor: general.toast_window_monitor.name().to_string(),
-        toast_monitor_device_name: general.toast_window_monitor_device_name.clone(),
+        toast_monitor_device_name: general.toast_window_monitor_device_name,
     };
 
     let inputs = crate::sys::display::Inputs {

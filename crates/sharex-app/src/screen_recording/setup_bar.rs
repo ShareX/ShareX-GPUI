@@ -1816,7 +1816,7 @@ impl ScreenRecorderBarWindow {
             .bg(hsla(p.control_background))
             .hover(move |s| s.bg(hover_bg))
             .cursor_pointer()
-            .button_tip(tip.clone())
+            .button_tip(tip)
             .child(icon(i::CHEVRON_DOWN, CONTROL_ICON, p.text))
     }
 
