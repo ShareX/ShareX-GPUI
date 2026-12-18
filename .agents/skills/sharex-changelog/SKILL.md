@@ -69,8 +69,8 @@ Ask of each group: would a user read this as something ShareX can newly do, or d
 - Bug fixes, crash fixes, regressions, and follow-up fixes to a feature new in this range.
 - Refactors, code cleanup, renames, tests, CI, build scripts, agent skills, and release commits.
 - Visual polish: spacing, alignment, margins, font sizes, hover styles, tooltip wording, and layout tweaks. A complete redesign of a window or icon set does count.
-- Routine translation updates and small dependency bumps, such as `Update FluentFTP to 55.1.0`.
-- Commits with no user-visible effect, including most subjects shaped like `Update SomeFile.axaml`.
+- Routine translation updates and small dependency bumps, such as `Update image to 0.25.10`.
+- Commits with no user-visible effect, including most subjects shaped like `Update some_file.rs`.
 
 If no group qualifies, the whole section body is one line:
 

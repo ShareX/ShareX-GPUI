@@ -30,7 +30,6 @@ rustc-ice-*.txt
 
 # ShareX
 Output/
-APIKeysLocal.cs
 APIKeysLocal.env
 .claude/skills
 
