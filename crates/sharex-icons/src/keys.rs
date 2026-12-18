@@ -132,7 +132,6 @@ pub mod app {
     pub const BUG: &str = "app/bug";
     pub const HEART: &str = "app/heart";
     pub const INFO: &str = "app/info";
-    pub const SHIELD: &str = "app/shield";
     pub const TOOLBAR: &str = "app/toolbar";
     pub const MENU: &str = "app/menu";
     pub const EXIT: &str = "app/exit";
@@ -170,7 +169,6 @@ pub mod app {
     pub const ARROW_RIGHT: &str = "app/arrow-right";
     pub const ARROW_RIGHT_TO_LINE: &str = "app/arrow-right-to-line";
     pub const ARROW_LEFT_TO_LINE: &str = "app/arrow-left-to-line";
-    pub const ARROW_RIGHT_FROM_LINE: &str = "app/arrow-right-from-line";
     pub const ARROW_DOWN_TO_LINE: &str = "app/arrow-down-to-line";
     pub const PAUSE: &str = "app/pause";
     pub const STOP: &str = "app/stop";
@@ -208,7 +206,6 @@ pub mod app {
     pub const LIST_VIEW: &str = "app/list-view";
     pub const FILE_EDIT: &str = "app/file-edit";
     pub const FACTORY: &str = "app/factory";
-    pub const DATABASE: &str = "app/database";
     pub const DATABASE_BACKUP: &str = "app/database-backup";
     pub const ZOOM_IN: &str = "app/zoom-in";
     pub const WALLPAPER: &str = "app/wallpaper";
@@ -225,14 +222,12 @@ pub mod app {
     pub const SEARCH_CHECK: &str = "app/search-check";
     pub const QR_SCAN: &str = "app/qr-scan";
     pub const SCAN_EYE: &str = "app/scan-eye";
-    pub const SATELLITE: &str = "app/satellite";
     pub const ROTATE_LEFT: &str = "app/rotate-left";
     pub const ROTATE_RIGHT: &str = "app/rotate-right";
     pub const ROCKET: &str = "app/rocket";
     pub const PICTURE_IN_PICTURE: &str = "app/picture-in-picture";
     pub const PACKAGE: &str = "app/package";
     pub const MOVE_HORIZONTAL: &str = "app/move-horizontal";
-    pub const MOUSE: &str = "app/mouse";
     pub const MICROPHONE: &str = "app/microphone";
     pub const MICROPHONE_OFF: &str = "app/microphone-off";
     pub const WEBCAM: &str = "app/webcam";
@@ -242,7 +237,6 @@ pub mod app {
     pub const LIST_RESTART: &str = "app/list-restart";
     pub const LIGHTBULB: &str = "app/lightbulb";
     pub const DASHBOARD: &str = "app/dashboard";
-    pub const LANDMARK: &str = "app/landmark";
     pub const KEY: &str = "app/key";
     pub const BOLD: &str = "app/bold";
     pub const ITALIC: &str = "app/italic";
@@ -348,7 +342,6 @@ pub mod image_effect {
     pub const RAINBOW: &str = "image-effect/rainbow";
     pub const REPLACE: &str = "image-effect/replace";
     pub const RGB_SPLIT: &str = "image-effect/rgb-split";
-    pub const ROTATE3D: &str = "image-effect/rotate3d";
     pub const ROTATE_CLOCKWISE: &str = "image-effect/rotate-clockwise";
     pub const ROUNDED_CORNER: &str = "image-effect/rounded-corner";
     pub const SCAN_FACE: &str = "image-effect/scan-face";
@@ -468,7 +461,6 @@ pub mod photo_editor {
     pub const SELECTION_ADD: &str = "photo-editor/selection-add";
     pub const SELECTION_SUBTRACT: &str = "photo-editor/selection-subtract";
     pub const SELECTION_INTERSECT: &str = "photo-editor/selection-intersect";
-    pub const BRUSH_TIP: &str = "photo-editor/brush-tip";
     pub const AIRBRUSH: &str = "photo-editor/airbrush";
     pub const GRADIENT_LINEAR: &str = "photo-editor/gradient-linear";
     pub const GRADIENT_RADIAL: &str = "photo-editor/gradient-radial";
