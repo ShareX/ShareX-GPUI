@@ -10,7 +10,7 @@ pub const TEXT_EXTENSIONS: &[&str] = &[
 ];
 pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "webm", "mkv", "avi", "vob", "ogv", "ogg", "mov", "qt", "wmv", "m4p", "m4v", "mpg",
-    "mp2", "mpeg", "mpe", "mpv", "m2v", "m4v", "flv", "f4v",
+    "mp2", "mpeg", "mpe", "mpv", "m2v", "flv", "f4v",
 ];
 
 fn has_extension(path: &Path, list: &[&str]) -> bool {
