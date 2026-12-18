@@ -53,12 +53,6 @@ const PLAY_ICON_BACKGROUND: u32 = 0xB8181818;
 const PLAY_GLYPH_SIZE: f32 = 18.0;
 const PLAY_GLYPH_COLOR: u32 = 0xFFA9A9A9;
 
-/// A new task's card fades in and slides up into place (not in the C# app, D287).
-const APPEAR_DURATION: std::time::Duration = std::time::Duration::from_millis(400);
-const APPEAR_OFFSET: f32 = 12.0;
-/// Clear fades the cards out and slides them down before the tasks go (not in the C# app, D288).
-pub(super) const LEAVE_DURATION: std::time::Duration = APPEAR_DURATION;
-
 /// The thumbnail size in layout pixels (`ThumbnailItemViewModel.Width` and `Height`).
 pub(super) fn thumbnail_size(size: DSize) -> (u32, u32) {
     (size.width.max(MIN_WIDTH) as u32, size.height.max(MIN_HEIGHT) as u32)
@@ -355,29 +349,6 @@ pub(super) struct ThumbnailView {
     /// changes: every card asks on every render, and a playing GIF hover renders each frame (as the preview keeps its
     /// own answer).
     exists: std::collections::HashMap<u64, (TaskStatus, PathBuf, Option<u64>)>,
-    /// The tasks the view already had, `None` until it first shows: the tasks listed then, or when switching from the
-    /// list view, show at once, and only those added later animate in.
-    known: Option<HashSet<u64>>,
-    /// When each new task's card started to appear, while its animation runs.
-    appearing: HashMap<u64, std::time::Instant>,
-    /// When each card Clear removes started to leave; its task goes when the animation ends.
-    leaving: HashMap<u64, std::time::Instant>,
-}
-
-/// How far a card's leave animation is at `elapsed`, eased in, from 0 to 1, and 1 from then on.
-pub(super) fn leave_progress(elapsed: std::time::Duration) -> f32 {
-    (elapsed.as_secs_f32() / LEAVE_DURATION.as_secs_f32()).clamp(0.0, 1.0).powi(3)
-}
-
-/// How far a card's appear animation is at `elapsed`, eased out, from 0 to 1.
-pub(super) fn appear_progress(elapsed: std::time::Duration) -> f32 {
-    let t = (elapsed.as_secs_f32() / APPEAR_DURATION.as_secs_f32()).clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
-}
-
-/// The tasks in `ids` that animate in: those not in `known`, and none the first time the view shows.
-pub(super) fn new_tasks(known: Option<&HashSet<u64>>, ids: &HashSet<u64>) -> Vec<u64> {
-    known.map(|known| ids.difference(known).copied().collect()).unwrap_or_default()
 }
 
 impl Thumbnails {
@@ -638,14 +609,6 @@ impl MainWindow {
         }
         self.thumbnails.images.retain(&ids);
         self.thumbnails.exists.retain(|id, _| ids.contains(id));
-        // The list view clears `known`, so its tasks show at once when the thumbnails come back.
-        if !super::is_list_view(cx) {
-            let now = std::time::Instant::now();
-            self.thumbnails.appearing.extend(new_tasks(self.thumbnails.known.as_ref(), &ids).into_iter().map(|id| (id, now)));
-            self.thumbnails.known = Some(ids.clone());
-        }
-        self.thumbnails.appearing.retain(|id, start| ids.contains(id) && start.elapsed() < APPEAR_DURATION);
-        self.thumbnails.leaving.retain(|id, _| ids.contains(id));
         // Gone from the list, or not painted in the last frame (scrolled away).
         if self.thumbnails.hover.as_ref().is_some_and(|h| !ids.contains(&h.id) || !h.painted.replace(false)) {
             self.stop_hover();
@@ -653,21 +616,9 @@ impl MainWindow {
         sharex_editor::surface::drop_images(window, self.thumbnails.images.stale.drain(..));
     }
 
-    /// Starts the leave animation of the cards of `ids` (D288); a card already leaving keeps going.
-    pub(super) fn start_leaving(&mut self, ids: &[u64], cx: &mut Context<Self>) {
-        let now = std::time::Instant::now();
-        for &id in ids {
-            self.thumbnails.leaving.entry(id).or_insert(now);
-        }
-        cx.notify();
-    }
-
     /// Releases every decoded thumbnail: the list view shows none (`RefreshSettings` in the list view).
     pub(super) fn release_thumbnails(&mut self) {
         self.stop_hover();
-        self.thumbnails.known = None;
-        self.thumbnails.appearing.clear();
-        self.thumbnails.leaving.clear();
         let images = &mut self.thumbnails.images;
         for (_, entry) in std::mem::take(&mut images.entries) {
             images.release(entry);
@@ -918,22 +869,9 @@ impl MainWindow {
         let focus_border = hsla(focus_brushes(&p).0);
         let hover_border = if keyboard_focused { focus_border } else { hsla(p.accent_border) };
         let task_for_click = task.clone();
-        // A new task's card fades in and slides up (D287); the next frames carry it on.
-        let appear = self.thumbnails.appearing.get(&id).map(|start| appear_progress(start.elapsed())).filter(|&t| t < 1.0);
-        // A card Clear removes fades out and slides down (D288), even one still appearing.
-        let leave = self.thumbnails.leaving.get(&id).map(|start| leave_progress(start.elapsed()));
-        let (opacity, offset) = match (leave, appear) {
-            (Some(l), _) => (Some(1.0 - l), APPEAR_OFFSET * l),
-            (None, Some(t)) => (Some(t), APPEAR_OFFSET * (1.0 - t)),
-            (None, None) => (None, 0.0),
-        };
-        if opacity.is_some() {
-            window.request_animation_frame();
-        }
         // `TaskTile`: a list item named after its file, focused when the arrow keys move to it (`FocusTaskItem`).
         sharex_ui::a11y::list_item(div().id(("task", id as usize)), title_text.clone(), keyboard_focused, Self::focus_task_listener(id, cx))
             .relative()
-            .when_some(opacity, |d, o| d.opacity(o).top(px(offset)))
             .m(px(CARD_MARGIN))
             .p(px(CARD_PADDING))
             .scaled_border(1.0)
@@ -1306,34 +1244,5 @@ mod tests {
             let (w, h) = preview_size(kept.width(), kept.height(), pixels.0, pixels.1);
             assert_eq!(resized(&kept, w, h).dimensions(), expected);
         }
-    }
-
-    #[test]
-    fn only_tasks_added_after_the_view_shows_animate_in() {
-        let ids: HashSet<u64> = [1, 2, 3].into();
-        // The first time the view shows (at startup, or back from the list view), every card is there at once.
-        assert!(new_tasks(None, &ids).is_empty());
-        let known: HashSet<u64> = [1, 2].into();
-        assert_eq!(new_tasks(Some(&known), &ids), vec![3]);
-        assert!(new_tasks(Some(&ids), &known).is_empty());
-    }
-
-    #[test]
-    fn clear_fades_the_cards_out_before_they_go() {
-        assert_eq!(leave_progress(std::time::Duration::ZERO), 0.0);
-        // Eased in: slow to start, then quick.
-        assert!(leave_progress(LEAVE_DURATION / 2) < 0.5);
-        assert_eq!(leave_progress(LEAVE_DURATION), 1.0);
-        // A card still drawn after its time stays gone until its task is removed.
-        assert_eq!(leave_progress(LEAVE_DURATION * 2), 1.0);
-    }
-
-    #[test]
-    fn the_appear_animation_eases_out_to_one() {
-        assert_eq!(appear_progress(std::time::Duration::ZERO), 0.0);
-        let half = appear_progress(APPEAR_DURATION / 2);
-        assert!(half > 0.5 && half < 1.0);
-        assert_eq!(appear_progress(APPEAR_DURATION), 1.0);
-        assert_eq!(appear_progress(APPEAR_DURATION * 3), 1.0);
     }
 }
