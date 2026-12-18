@@ -152,7 +152,7 @@ fn upload_inner(
         &config.azure_storage_account_access_key,
         &config.azure_storage_container,
         &upload_path,
-        data.len() as u64,
+        data.len(),
         &content_type,
         &config.azure_storage_cache_control,
         &date,
