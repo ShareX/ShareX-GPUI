@@ -1,5 +1,6 @@
 //! Box API v2.0 OAuth 2.0 file uploader (`ShareX.UploadersLib/FileUploaders/Box.cs`).
 
+use crate::UploadData;
 use crate::config::{BoxFileEntry, BoxShareAccessLevel, UploadersConfig};
 use crate::http::{self, Body, Job, Method, Multipart};
 use crate::oauth::coordinator::RefreshCoordinator;
@@ -8,7 +9,6 @@ use crate::result::UploadResult;
 use crate::url;
 use serde::{Deserialize, Serialize};
 use sharex_l10n::{tr, uploaders as s};
-use std::sync::Arc;
 
 pub const AUTHORIZE_URL: &str = "https://www.box.com/api/oauth2/authorize";
 pub const TOKEN_URL: &str = "https://www.box.com/api/oauth2/token";
@@ -263,14 +263,14 @@ pub fn create_shared_link_at(
 }
 
 /// Uploads `data` as `file_name` to Box (`Box.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     upload_config_at(job, config, data, file_name, UPLOAD_BASE, API_BASE, TOKEN_URL)
 }
 
 /// [`upload`] against configurable upload, API and token URLs, for tests: the account in `config`, and the token
 /// it refreshed on the result (#1799).
 #[doc(hidden)]
-pub fn upload_config_at(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str, upload_base: &str, api_base: &str, token_url: &str) -> UploadResult {
+pub fn upload_config_at(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str, upload_base: &str, api_base: &str, token_url: &str) -> UploadResult {
     // The refreshed token goes back to the caller to store (#1799).
     crate::oauth::refreshed::upload_refreshing(crate::oauth::OAuthAccount::Box, config, |auth| {
         upload_at(job, config, auth, data, file_name, upload_base, api_base, token_url)
@@ -282,7 +282,7 @@ pub fn upload_with_auth(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
 ) -> UploadResult {
     upload_at(job, config, auth, data, file_name, UPLOAD_BASE, API_BASE, TOKEN_URL)
@@ -294,7 +294,7 @@ pub fn upload_at(
     job: &Job,
     config: &UploadersConfig,
     mut auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     upload_base: &str,
     api_base: &str,
@@ -402,7 +402,7 @@ mod tests {
             box_share_access_level: BoxShareAccessLevel::Collaborators,
             ..Default::default()
         };
-        let res1 = upload_at(&Job::default(), &cfg, Some(&mut auth), Arc::from(b"PNGDATA".to_vec()), "shot.png", &base, &base, &token_url);
+        let res1 = upload_at(&Job::default(), &cfg, Some(&mut auth), UploadData::from(b"PNGDATA".to_vec()), "shot.png", &base, &base, &token_url);
         assert!(res1.is_success && res1.errors.is_empty(), "{:?}", res1.errors);
         assert_eq!(res1.url, "https://app.box.com/s/shared1");
 
@@ -416,7 +416,7 @@ mod tests {
             box_share: false,
             ..Default::default()
         };
-        let res2 = upload_at(&Job::default(), &cfg2, Some(&mut auth), Arc::from(b"RAW".to_vec()), "raw.bin", &base, &base, &token_url);
+        let res2 = upload_at(&Job::default(), &cfg2, Some(&mut auth), UploadData::from(b"RAW".to_vec()), "raw.bin", &base, &base, &token_url);
         assert!(res2.is_success && res2.errors.is_empty(), "{:?}", res2.errors);
         assert_eq!(res2.url, "https://app.box.com/files/0/f/0/1/f_file-2");
         assert_eq!(auth.token.as_ref().unwrap().access_token, "box-tok-2");
@@ -460,7 +460,7 @@ mod tests {
         };
 
         // Upload 1 refreshes with box-ref-1 and reports box-ref-2.
-        let res1 = upload_config_at(&Job::default(), &app.clone(), Arc::from(b"A".to_vec()), "a.png", &base, &base, &token_url);
+        let res1 = upload_config_at(&Job::default(), &app.clone(), UploadData::from(b"A".to_vec()), "a.png", &base, &base, &token_url);
         assert!(res1.is_success && res1.errors.is_empty(), "{:?}", res1.errors);
         let refreshed = res1.refreshed_oauth.expect("the refreshed token comes back");
         assert_eq!(refreshed.account, OAuthAccount::Box);
@@ -487,7 +487,7 @@ mod tests {
 
         // An hour later the access token has expired again: upload 2 refreshes with box-ref-2, not box-ref-1.
         token.expire_date = Some("2020-01-01T00:00:00Z".into());
-        let res2 = upload_config_at(&Job::default(), &app, Arc::from(b"B".to_vec()), "b.png", &base, &base, &token_url);
+        let res2 = upload_config_at(&Job::default(), &app, UploadData::from(b"B".to_vec()), "b.png", &base, &base, &token_url);
         assert!(res2.is_success && res2.errors.is_empty(), "{:?}", res2.errors);
         assert_eq!(res2.refreshed_oauth.unwrap().token.refresh_token, "box-ref-3");
 
@@ -507,7 +507,7 @@ mod tests {
         )]);
         let valid = OAuth2Token { access_token: "box-tok".into(), refresh_token: "box-ref".into(), expires_in: 3600, expire_date: Some("2099-01-01T00:00:00Z".into()), ..Default::default() };
         let cfg = UploadersConfig { box_oauth2_info: Some(OAuth2Info { token: Some(valid), ..OAuth2Info::new("box-cid", "box-sec") }), box_share: false, ..Default::default() };
-        let res = upload_config_at(&Job::default(), &cfg, Arc::from(b"A".to_vec()), "a.png", &base, &base, &format!("{base}/token"));
+        let res = upload_config_at(&Job::default(), &cfg, UploadData::from(b"A".to_vec()), "a.png", &base, &base, &format!("{base}/token"));
         assert!(res.is_success, "{:?}", res.errors);
         assert!(res.refreshed_oauth.is_none());
     }
@@ -539,11 +539,11 @@ mod tests {
             ..Default::default()
         };
 
-        let first = upload_config_at(&Job::default(), &config, Arc::from(b"A".to_vec()), "a.png", &base, &base, &token_url);
+        let first = upload_config_at(&Job::default(), &config, UploadData::from(b"A".to_vec()), "a.png", &base, &base, &token_url);
         assert!(first.is_success && first.errors.is_empty(), "{:?}", first.errors);
 
         // The second upload starts with the token the first one started with: it takes the token the first one got.
-        let second = upload_config_at(&Job::default(), &config, Arc::from(b"B".to_vec()), "b.png", &base, &base, &token_url);
+        let second = upload_config_at(&Job::default(), &config, UploadData::from(b"B".to_vec()), "b.png", &base, &base, &token_url);
         assert!(second.is_success && second.errors.is_empty(), "{:?}", second.errors);
 
         let reqs = recorded.lock().unwrap();
@@ -595,7 +595,7 @@ mod tests {
         assert_eq!(get_files_auth.token.as_ref().unwrap().refresh_token, "box-ref-2");
 
         // An upload starting with the same expired token reuses the refresh performed by get_files.
-        let res = upload_config_at(&Job::default(), &config, Arc::from(b"A".to_vec()), "a.png", &base, &base, &token_url);
+        let res = upload_config_at(&Job::default(), &config, UploadData::from(b"A".to_vec()), "a.png", &base, &base, &token_url);
         assert!(res.is_success && res.errors.is_empty(), "{:?}", res.errors);
         assert_eq!(res.refreshed_oauth.as_ref().unwrap().token.refresh_token, "box-ref-2");
 

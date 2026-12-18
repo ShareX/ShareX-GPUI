@@ -4,6 +4,7 @@
 //! One connection is kept between calls and checked with a `NOOP` before it is used again; a connection that does not
 //! answer is replaced. Paths are absolute on the server (`/folder/file`).
 
+use crate::UploadData;
 use crate::ftp::{FtpAccount, FtpProtocol};
 use crate::ftp_client::{self, describe, Session, StoreError};
 use crate::http::Job;
@@ -249,7 +250,7 @@ impl RemoteStorageProvider for FtpStorage {
         })
     }
 
-    fn upload(&self, job: &Job, directory_path: &str, file_name: &str, data: &[u8]) -> Result<()> {
+    fn upload(&self, job: &Job, directory_path: &str, file_name: &str, data: &UploadData) -> Result<()> {
         if !self.allow_upload {
             return Err(RemoteStorageError::Invalid(tr(s::RemoteStorage_Upload_disabled).into()));
         }

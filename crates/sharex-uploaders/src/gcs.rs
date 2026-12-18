@@ -1,5 +1,6 @@
 //! Google Cloud Storage JSON API v1 OAuth 2.0 uploader (`ShareX.UploadersLib/FileUploaders/GoogleCloudStorage.cs`).
 
+use crate::UploadData;
 use crate::config::UploadersConfig;
 use crate::http::{self, Body, Job, Method};
 use crate::oauth::oauth2::{self, OAuth2ClientConfig};
@@ -10,7 +11,6 @@ use crate::url;
 use serde::{Deserialize, Serialize};
 use sharex_core::name_parser::{NameParser, NameParserType};
 use std::path::Path;
-use std::sync::Arc;
 
 pub const API_BASE: &str = "https://www.googleapis.com";
 pub const SCOPE: &str = "https://www.googleapis.com/auth/devstorage.read_write https://www.googleapis.com/auth/userinfo.profile";
@@ -92,7 +92,7 @@ pub fn build_metadata(upload_path: &str, set_public_acl: bool) -> String {
 }
 
 /// Uploads `data` as `file_name` to Google Cloud Storage (`GoogleCloudStorage.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     // The refreshed token goes back to the caller to store (#1799).
     crate::oauth::refreshed::upload_refreshing(crate::oauth::OAuthAccount::GoogleCloudStorage, config, |auth| upload_with_auth(job, config, auth, data, file_name))
 }
@@ -102,7 +102,7 @@ pub fn upload_with_auth(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
 ) -> UploadResult {
     upload_at(job, config, auth, data, file_name, API_BASE)
@@ -113,7 +113,7 @@ pub fn upload_at(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_base: &str,
 ) -> UploadResult {
@@ -127,7 +127,7 @@ pub fn upload_with_oauth_at(
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
     oauth_cfg: &OAuth2ClientConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_base: &str,
 ) -> UploadResult {

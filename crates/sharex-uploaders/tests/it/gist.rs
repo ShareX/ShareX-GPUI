@@ -1,3 +1,4 @@
+use sharex_uploaders::UploadData;
 use sharex_uploaders::config::UploadersConfig;
 use sharex_uploaders::gist;
 use sharex_uploaders::http::Job;
@@ -50,7 +51,7 @@ fn gist_oauth_and_html_or_raw_upload() {
         url_shortener: "Isgd".into(),
     };
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
-    let res_raw = sharex_uploaders::upload(&Job::default(), &cfg_raw, &dests, DataKind::Text, Arc::from(b"hello gist".to_vec()), "snippet.txt", &interaction);
+    let res_raw = sharex_uploaders::upload(&Job::default(), &cfg_raw, &dests, DataKind::Text, UploadData::from(b"hello gist".to_vec()), "snippet.txt", &interaction);
     assert!(res_raw.is_success, "errors: {:?}", res_raw.errors);
     assert_eq!(res_raw.url, "https://ghe.local/raw/snippet.txt");
 

@@ -3,6 +3,7 @@
 //! `X-Hashcash` proof-of-work verification, v1/v2 account login (including RSA
 //! session decryption), and folder listing.
 
+use crate::UploadData;
 use crate::config::{MegaFolderInfo, UploadersConfig};
 use crate::crypto;
 use crate::http::{self, Body, Job, Method};
@@ -10,7 +11,6 @@ use crate::result::UploadResult;
 use crate::url;
 use sharex_l10n::{tr, uploaders as s};
 use serde_json::{Value, json};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
@@ -54,7 +54,7 @@ impl std::fmt::Debug for MegaSessionInfo {
 }
 
 /// Uploads `data` to MEGA using `config.mega_session_id`, `config.mega_master_key`, and optional folder.
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     upload_at(job, config, data, file_name, MEGA_API_URL, MEGA_PUBLIC_FILE_URL)
 }
 
@@ -62,7 +62,7 @@ pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &
 pub fn upload_at(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_url: &str,
     public_file_url: &str,
@@ -99,7 +99,7 @@ pub fn upload_at(
         folder_id.to_string()
     };
 
-    let file_size = data.len() as u64;
+    let file_size = data.len();
     let upload_url = match client.get_upload_url(job, file_size) {
         Ok(u) => u,
         Err(e) => {
@@ -110,17 +110,23 @@ pub fn upload_at(
 
     let mut cipher = MegaFileCipher::new();
     let mut completion_handle: Option<String> = None;
-    let mut upload_position: usize = 0;
+    let mut upload_position: u64 = 0;
     // One `ProgressManager(fileSize)` across the chunks, reporting only when it says so.
     let mut progress = http::ProgressManager::new(file_size, Instant::now());
     let chunk_job = job.without_progress();
 
-    for chunk_size in chunk_sizes(data.len()) {
+    for chunk_size in chunk_sizes(data.len() as usize) {
         if job.is_cancelled() {
             return result;
         }
         let mut chunk = if chunk_size > 0 {
-            let mut buf = data[upload_position..upload_position + chunk_size].to_vec();
+            let mut buf = match data.read_range(upload_position, chunk_size as u64) {
+                Ok(buf) => buf,
+                Err(e) => {
+                    result.errors.push(e.to_string());
+                    return result;
+                }
+            };
             cipher.encrypt_chunk(&mut buf);
             buf
         } else {
@@ -165,7 +171,7 @@ pub fn upload_at(
             return result;
         }
 
-        upload_position += chunk_size;
+        upload_position += chunk_size as u64;
         if file_size > 0 {
             progress.report(job, chunk_size as u64);
         }

@@ -211,7 +211,7 @@ impl RemoteStorageProvider for SftpStorage {
         })
     }
 
-    fn upload(&self, job: &Job, directory_path: &str, file_name: &str, data: &[u8]) -> Result<()> {
+    fn upload(&self, job: &Job, directory_path: &str, file_name: &str, data: &crate::UploadData) -> Result<()> {
         if !self.allow_upload {
             return Err(RemoteStorageError::Invalid(tr(s::RemoteStorage_Upload_disabled).into()));
         }
@@ -220,10 +220,17 @@ impl RemoteStorageProvider for SftpStorage {
         self.call(job, async |sftp| {
             use tokio::io::AsyncWriteExt;
             // `canOverride: true`: an existing file is replaced.
+            let upload_failed = |e: std::io::Error| OpError::Failed(tr(s::RemoteTransfer_Upload_failed).replace("{0}", &e.to_string()));
+            let mut reader = data.reader().map_err(upload_failed)?;
             let mut file = sftp.create(remote.clone()).await.map_err(|e| failed(tr(s::RemoteStorage_Creating_file), &e))?;
-            for chunk in data.chunks(crate::http::buffer_size()) {
+            let mut buffer = vec![0u8; crate::http::buffer_size()];
+            loop {
                 stop_if_cancelled(job)?;
-                file.write_all(chunk).await.map_err(|e| OpError::Failed(tr(s::RemoteTransfer_Upload_failed).replace("{0}", &e.to_string())))?;
+                let n = std::io::Read::read(&mut reader, &mut buffer).map_err(upload_failed)?;
+                if n == 0 {
+                    break;
+                }
+                file.write_all(&buffer[..n]).await.map_err(upload_failed)?;
             }
             file.flush().await.map_err(|e| OpError::Failed(tr(s::RemoteTransfer_Upload_failed).replace("{0}", &e.to_string())))?;
             file.close().await.map_err(|e| OpError::Failed(tr(s::RemoteTransfer_Upload_not_completed).replace("{0}", &e.to_string())))?;

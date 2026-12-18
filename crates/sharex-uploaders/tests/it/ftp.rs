@@ -2,6 +2,7 @@
 //! protocol, with TLS from a throwaway self-signed certificate made by `rcgen` for the FTPS cases), and the account's
 //! JSON and secrets. No real server or account is ever used.
 
+use sharex_uploaders::UploadData;
 use rustls::pki_types::PrivateKeyDer;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{json, Value};
@@ -409,7 +410,7 @@ fn uploads_binary_bytes_untouched_creates_directories_and_builds_the_url() {
     let fake = start(Config { refuse_without_dir: true, ..plain() });
     let mut data: Vec<u8> = (0..=255u8).cycle().take(100_000).collect();
     data.extend_from_slice(b"\n\n"); // an LF that ASCII mode would turn into CRLF
-    let result = upload(&Job::default(), &account(fake.port), &opts(), &data, "a b.png");
+    let result = upload(&Job::default(), &account(fake.port), &opts(), &UploadData::from(&data[..]), "a b.png");
     assert!(result.is_success, "{:?}", result.errors);
     assert_eq!(result.url, "http://files.example.com/shots/sub/a%20b.png");
     let s = fake.state.lock().unwrap();
@@ -424,7 +425,7 @@ fn active_mode_uploads_through_port() {
     let fake = start(plain());
     let mut a = account(fake.port);
     a.is_active = true;
-    let result = upload(&Job::default(), &a, &opts(), b"hello", "x.txt");
+    let result = upload(&Job::default(), &a, &opts(), &UploadData::from(b"hello"), "x.txt");
     assert!(result.is_success, "{:?}", result.errors);
     let s = fake.state.lock().unwrap();
     assert!(s.commands.iter().any(|c| c.starts_with("PORT ")));
@@ -436,7 +437,7 @@ fn a_wrong_password_fails_without_showing_it() {
     let fake = start(plain());
     let mut a = account(fake.port);
     a.password = Some("wrong-password-xyz".into());
-    let result = upload(&Job::default(), &a, &opts(), b"x", "x.txt");
+    let result = upload(&Job::default(), &a, &opts(), &UploadData::from(b"x"), "x.txt");
     assert!(!result.is_success && result.url.is_empty());
     let text = result.errors_text();
     assert!(text.contains("530"), "{text}");
@@ -470,24 +471,24 @@ fn a_passive_reply_that_names_another_host_is_ignored() {
     // A hostile server (or a man in the middle) answers PASV with an address on someone else's network: the data
     // connection must still go to the control host, using only the port.
     let fake = start(Config { pasv_ip: Some("10.255.255.1"), epsv: false, ..Default::default() });
-    let r = upload(&Job::default(), &account(fake.port), &opts(), b"data", "p.txt");
+    let r = upload(&Job::default(), &account(fake.port), &opts(), &UploadData::from(b"data"), "p.txt");
     assert!(r.is_success, "{:?}", r.errors);
     assert_eq!(fake.state.lock().unwrap().files.get("shots/sub/p.txt").map(Vec::as_slice), Some(&b"data"[..]));
     // And with a loopback name that is not the control host's address.
     let fake = start(Config { pasv_ip: Some("127.0.0.2"), epsv: false, ..Default::default() });
-    let r = upload(&Job::default(), &account(fake.port), &opts(), b"data", "p.txt");
+    let r = upload(&Job::default(), &account(fake.port), &opts(), &UploadData::from(b"data"), "p.txt");
     assert!(r.is_success, "{:?}", r.errors);
 }
 
 #[test]
 fn extended_passive_is_tried_first_and_passive_is_the_fallback() {
     let with = start(Config { epsv: true, ..Default::default() });
-    assert!(upload(&Job::default(), &account(with.port), &opts(), b"a", "a.txt").is_success);
+    assert!(upload(&Job::default(), &account(with.port), &opts(), &UploadData::from(b"a"), "a.txt").is_success);
     let s = with.state.lock().unwrap();
     assert!(s.commands.iter().any(|c| c == "EPSV") && !s.commands.iter().any(|c| c == "PASV"), "{:?}", s.commands);
     drop(s);
     let without = start(plain());
-    assert!(upload(&Job::default(), &account(without.port), &opts(), b"a", "a.txt").is_success);
+    assert!(upload(&Job::default(), &account(without.port), &opts(), &UploadData::from(b"a"), "a.txt").is_success);
     let s = without.state.lock().unwrap();
     assert!(s.commands.iter().any(|c| c == "EPSV") && s.commands.iter().any(|c| c == "PASV"), "{:?}", s.commands);
 }
@@ -507,7 +508,7 @@ fn progress_reaches_the_length_and_cancelling_stops_the_upload() {
     let last = Arc::new(AtomicU64::new(0));
     let l = last.clone();
     let job = Job { progress: Some(Arc::new(move |p| l.store(p.position, Ordering::SeqCst))), ..Default::default() };
-    let r = upload(&job, &account(fake.port), &opts(), &data, "p.bin");
+    let r = upload(&job, &account(fake.port), &opts(), &UploadData::from(&data[..]), "p.bin");
     assert!(r.is_success);
     assert_eq!(last.load(Ordering::SeqCst), data.len() as u64);
 
@@ -516,7 +517,7 @@ fn progress_reaches_the_length_and_cancelling_stops_the_upload() {
     let job = Job::default();
     cancel_after_200ms(&job);
     let started = std::time::Instant::now();
-    let r = upload(&job, &account(fake.port), &opts(), &vec![1u8; 64_000_000], "c.bin");
+    let r = upload(&job, &account(fake.port), &opts(), &UploadData::from(vec![1u8; 64_000_000]), "c.bin");
     assert!(!r.is_success && r.url.is_empty() && r.errors.is_empty(), "{:?}", r.errors);
     assert!(started.elapsed() < std::time::Duration::from_secs(4), "cancel took {:?}", started.elapsed());
 }
@@ -530,7 +531,7 @@ fn cancelling_an_active_mode_upload_stops_it() {
     let job = Job::default();
     cancel_after_200ms(&job);
     let started = std::time::Instant::now();
-    let r = upload(&job, &a, &opts(), &vec![1u8; 64_000_000], "c.bin");
+    let r = upload(&job, &a, &opts(), &UploadData::from(vec![1u8; 64_000_000]), "c.bin");
     assert!(!r.is_success && r.url.is_empty() && r.errors.is_empty(), "{:?}", r.errors);
     assert!(started.elapsed() < std::time::Duration::from_secs(4), "cancel took {:?}", started.elapsed());
 }
@@ -542,14 +543,14 @@ fn an_active_server_that_never_connects_ends_within_the_accept_timeout_and_a_can
     a.is_active = true;
     let quick = TransferOptions { timeout: std::time::Duration::from_secs(5), active_accept_timeout: std::time::Duration::from_secs(1), ..Default::default() };
     let started = std::time::Instant::now();
-    let r = upload(&Job::default(), &a, &quick, b"x", "x.txt");
+    let r = upload(&Job::default(), &a, &quick, &UploadData::from(b"x"), "x.txt");
     assert!(!r.is_success && !r.errors.is_empty());
     assert!(started.elapsed() < std::time::Duration::from_secs(4), "took {:?}", started.elapsed());
     // A cancel during the wait ends it when the wait does (at most the accept timeout), without an error.
     let job = Job::default();
     cancel_after_200ms(&job);
     let started = std::time::Instant::now();
-    let r = upload(&job, &a, &quick, b"x", "x.txt");
+    let r = upload(&job, &a, &quick, &UploadData::from(b"x"), "x.txt");
     assert!(!r.is_success && r.errors.is_empty(), "{:?}", r.errors);
     assert!(started.elapsed() < std::time::Duration::from_secs(4), "took {:?}", started.elapsed());
     // The default bound is 10 seconds.
@@ -561,7 +562,7 @@ fn explicit_ftps_asks_for_tls_then_a_protected_channel_and_trusts_the_pinned_cer
     let (tls, cert) = tls_material("explicit");
     let fake = start(Config { tls: Some(tls), ..plain() });
     let data: Vec<u8> = (0..=255u8).cycle().take(50_000).collect();
-    let r = upload(&Job::default(), &ftps(fake.port, Some(&cert), false), &opts(), &data, "t.bin");
+    let r = upload(&Job::default(), &ftps(fake.port, Some(&cert), false), &opts(), &UploadData::from(&data[..]), "t.bin");
     assert!(r.is_success, "{:?}", r.errors);
     let s = fake.state.lock().unwrap();
     let pos = |c: &str| s.commands.iter().position(|x| x == c || x.starts_with(&format!("{c} "))).unwrap_or(usize::MAX);
@@ -574,7 +575,7 @@ fn explicit_ftps_asks_for_tls_then_a_protected_channel_and_trusts_the_pinned_cer
 fn implicit_ftps_sends_pbsz_and_prot_p_itself_and_has_no_auth_tls() {
     let (tls, cert) = tls_material("implicit");
     let fake = start(Config { tls: Some(tls), implicit: true, ..plain() });
-    let r = upload(&Job::default(), &ftps(fake.port, Some(&cert), true), &opts(), b"hello implicit", "i.txt");
+    let r = upload(&Job::default(), &ftps(fake.port, Some(&cert), true), &opts(), &UploadData::from(b"hello implicit"), "i.txt");
     assert!(r.is_success, "{:?}", r.errors);
     let s = fake.state.lock().unwrap();
     assert!(!s.commands.iter().any(|c| c.starts_with("AUTH")), "{:?}", s.commands);
@@ -588,19 +589,19 @@ fn a_certificate_nobody_vouches_for_is_refused_unless_pinned_or_the_account_acce
     let (tls, cert) = tls_material("refuse");
     let fake = start(Config { tls: Some(tls), ..plain() });
     // No pin: the web roots do not know it.
-    let r = upload(&Job::default(), &ftps(fake.port, None, false), &opts(), b"x", "x.txt");
+    let r = upload(&Job::default(), &ftps(fake.port, None, false), &opts(), &UploadData::from(b"x"), "x.txt");
     assert!(!r.is_success && r.errors_text().contains("TLS error"), "{:?}", r.errors);
     assert!(r.errors_text().contains("certificate"), "the message says what to do: {:?}", r.errors);
     assert!(fake.state.lock().unwrap().files.is_empty());
     // Pinned: accepted.
-    assert!(upload(&Job::default(), &ftps(fake.port, Some(&cert), false), &opts(), b"x", "x.txt").is_success);
+    assert!(upload(&Job::default(), &ftps(fake.port, Some(&cert), false), &opts(), &UploadData::from(b"x"), "x.txt").is_success);
     // Accepting any certificate is an explicit account setting.
     let mut a = ftps(fake.port, None, false);
     a.ftps_accept_invalid_certificate = true;
-    assert!(upload(&Job::default(), &a, &opts(), b"y", "y.txt").is_success);
+    assert!(upload(&Job::default(), &a, &opts(), &UploadData::from(b"y"), "y.txt").is_success);
     // Another certificate than the pinned one is refused.
     let (_, other) = tls_material("other");
-    assert!(!upload(&Job::default(), &ftps(fake.port, Some(&other), false), &opts(), b"z", "z.txt").is_success);
+    assert!(!upload(&Job::default(), &ftps(fake.port, Some(&other), false), &opts(), &UploadData::from(b"z"), "z.txt").is_success);
 }
 
 #[test]
@@ -622,7 +623,7 @@ fn an_implicit_server_that_never_answers_ends_with_a_timeout_and_a_cancel_ends_i
     let job = Job::default();
     cancel_after_200ms(&job);
     let started = std::time::Instant::now();
-    let r = upload(&job, &a, &TransferOptions { timeout: std::time::Duration::from_secs(20), ..Default::default() }, b"x", "x.txt");
+    let r = upload(&job, &a, &TransferOptions { timeout: std::time::Duration::from_secs(20), ..Default::default() }, &UploadData::from(b"x"), "x.txt");
     assert!(!r.is_success && started.elapsed() < std::time::Duration::from_secs(4), "{:?} {:?}", r.errors, started.elapsed());
     drop(held);
 }
@@ -632,7 +633,7 @@ fn a_password_that_windows_encrypted_is_never_sent() {
     let fake = start(plain());
     let mut a = account(fake.port);
     a.password = Some("$DPAPIEncrypted$AQAAANCMnd8BFdERjHoAwE".into());
-    let r = upload(&Job::default(), &a, &opts(), b"x", "x.txt");
+    let r = upload(&Job::default(), &a, &opts(), &UploadData::from(b"x"), "x.txt");
     assert!(!r.is_success);
     assert!(r.errors_text().contains("Enter the password again"), "{}", r.errors_text());
     assert!(!r.errors_text().contains("AQAAANCMnd8"), "{}", r.errors_text());
@@ -865,7 +866,7 @@ mod routing {
         let d = dests("FTP", "FTP");
         let data: Arc<[u8]> = Arc::from(b"hello".to_vec());
         for (kind, name, home) in [(DataKind::Image, "a.png", "i.example.com"), (DataKind::File, "a.zip", "f.example.com"), (DataKind::Text, "a.txt", "t.example.com")] {
-            let r = upload_with_filters(&Job::default(), &config, &d, &[], kind, data.clone(), name, &interaction());
+            let r = upload_with_filters(&Job::default(), &config, &d, &[], kind, UploadData::from(data.clone()), name, &interaction());
             assert!(r.is_success, "{kind:?}: {:?}", r.errors);
             assert!(r.url.contains(home), "{kind:?}: {}", r.url);
         }
@@ -878,7 +879,7 @@ mod routing {
     #[test]
     fn a_missing_account_is_a_configuration_error_without_a_connection() {
         let d = dests("FTP", "FTP");
-        let r = upload_with_filters(&Job::default(), &UploadersConfig::default(), &d, &[], DataKind::File, Arc::from(b"x".to_vec()), "a.bin", &interaction());
+        let r = upload_with_filters(&Job::default(), &UploadersConfig::default(), &d, &[], DataKind::File, UploadData::from(b"x".to_vec()), "a.bin", &interaction());
         assert!(!r.is_success && !r.errors.is_empty());
     }
 
@@ -902,7 +903,7 @@ mod routing {
         // The legacy settings have another account; it must not show through.
         let legacy = UploadersConfig { ftp_account_list: vec![named("other", 1, "x")], ftp_selected_file: 0, ..Default::default() };
         let r = upload_with_routes_for_task_with_secrets(
-            &Job::default(), &legacy, &dests("Imgur", "Dropbox"), &table, Some(&store as &dyn SecretStore), &[], &[], None, DataKind::File, Arc::from(b"bytes".to_vec()), "a.zip", &interaction(),
+            &Job::default(), &legacy, &dests("Imgur", "Dropbox"), &table, Some(&store as &dyn SecretStore), &[], &[], None, DataKind::File, UploadData::from(b"bytes".to_vec()), "a.zip", &interaction(),
         );
         assert!(r.is_success, "{:?}", r.errors);
         assert_eq!(r.url, "http://files.example.com/shots/sub/a.zip");
@@ -914,7 +915,7 @@ mod routing {
         // Port 9 and no listener: the refusal must come before any connection is tried.
         let a = FtpAccount { protocol: FtpProtocol::SFTP, port: 9, ..account(9) };
         let config = UploadersConfig { ftp_account_list: vec![a], ..Default::default() };
-        let r = upload_with_filters(&Job::default(), &config, &dests("FTP", "FTP"), &[], DataKind::File, Arc::from(b"x".to_vec()), "a.bin", &interaction());
+        let r = upload_with_filters(&Job::default(), &config, &dests("FTP", "FTP"), &[], DataKind::File, UploadData::from(b"x".to_vec()), "a.bin", &interaction());
         assert!(!r.is_success);
         assert!(r.errors.iter().any(|e| e.contains("known hosts file is missing")), "{:?}", r.errors);
         assert!(r.errors.iter().all(|e| !e.contains(PASSWORD)), "{:?}", r.errors);
@@ -1026,7 +1027,7 @@ mod routing {
             table.instances.push(inst);
             table.routes.push(sharex_uploaders::instances::DestinationRoute { file_type: FileTypeRef::Premade(PremadeFileType::OtherFiles), instance_id: "i".into() });
             let r = upload_with_routes_for_task_with_secrets(
-                &Job::default(), &legacy, &dests("Imgur", "Dropbox"), &table, None, &[], &[], None, DataKind::File, Arc::from(b"x".to_vec()), "a.zip", &interaction(),
+                &Job::default(), &legacy, &dests("Imgur", "Dropbox"), &table, None, &[], &[], None, DataKind::File, UploadData::from(b"x".to_vec()), "a.zip", &interaction(),
             );
             assert!(!r.is_success && !r.errors.is_empty());
         }
@@ -1121,9 +1122,9 @@ mod remote_storage {
         assert!(matches!(p.download(&job, &pics[0], &mut Vec::new()), Err(RemoteStorageError::Invalid(_))));
         assert!(matches!(p.download(&job, &file("missing.png"), &mut Vec::new()), Err(RemoteStorageError::Failed(_))));
 
-        p.upload(&job, "Docs", "new file.bin", b"\x00\xffdata").unwrap();
+        p.upload(&job, "Docs", "new file.bin", &UploadData::from(b"\x00\xffdata")).unwrap();
         assert_eq!(fake.state.lock().unwrap().files.get("Docs/new file.bin").unwrap(), b"\x00\xffdata");
-        assert!(matches!(p.upload(&job, "Docs", "../x", b"x"), Err(RemoteStorageError::Invalid(_))));
+        assert!(matches!(p.upload(&job, "Docs", "../x", &UploadData::from(b"x")), Err(RemoteStorageError::Invalid(_))));
 
         p.create_folder(&job, "Docs", "Sub").unwrap();
         assert!(fake.state.lock().unwrap().dirs.contains("Docs/Sub"));
@@ -1179,7 +1180,7 @@ mod remote_storage {
         let mut out = Vec::new();
         p.download(&job, &file("pics/old/b.png"), &mut out).unwrap();
         assert_eq!(out, b"old");
-        p.upload(&job, "", "up.txt", b"tls").unwrap();
+        p.upload(&job, "", "up.txt", &UploadData::from(b"tls")).unwrap();
         assert_eq!(fake.state.lock().unwrap().files.get("up.txt").unwrap(), b"tls");
         assert!(fake.state.lock().unwrap().commands.iter().any(|c| c == "PROT P"));
     }
@@ -1200,7 +1201,7 @@ mod remote_storage {
         let fake = seeded(plain());
         let p = provider(account(fake.port), false);
         assert!(!p.capabilities().upload && p.capabilities().download);
-        assert_eq!(p.upload(&Job::default(), "", "a.txt", b"x"), Err(RemoteStorageError::Invalid("Uploading is disabled.".into())));
+        assert_eq!(p.upload(&Job::default(), "", "a.txt", &UploadData::from(b"x")), Err(RemoteStorageError::Invalid("Uploading is disabled.".into())));
         let job = Job::default();
         job.cancel.store(true, Ordering::Relaxed);
         assert_eq!(p.items(&job, ""), Err(RemoteStorageError::Cancelled));

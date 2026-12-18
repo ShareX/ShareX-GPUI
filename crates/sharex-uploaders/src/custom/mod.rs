@@ -6,6 +6,7 @@ pub mod jsonpath;
 pub mod syntax;
 pub mod xpath;
 
+use crate::UploadData;
 use sharex_core::settings::compat::compare_version;
 use crate::http::{self, Body, Job, Method, Multipart, ResponseInfo};
 use crate::result::UploadResult;
@@ -511,7 +512,7 @@ impl CustomUploaderItem {
     }
 
     /// Sends the request: the file (multipart or binary), the text (form fields, JSON, XML) or nothing.
-    pub fn send(&self, job: &Job, input: &Input, file: Option<Arc<[u8]>>, interaction: &Arc<dyn Interaction>, result: &mut UploadResult) -> Option<ResponseInfo> {
+    pub fn send(&self, job: &Job, input: &Input, file: Option<UploadData>, interaction: &Arc<dyn Interaction>, result: &mut UploadResult) -> Option<ResponseInfo> {
         let built = (|| -> Result<(String, Vec<(String, String)>, Body), String> {
             let url = self.request_url(input, interaction)?;
             let headers = self.parse_map(&self.headers, input, interaction)?;

@@ -1,5 +1,6 @@
 //! Integration tests for Backblaze B2 uploader against a local HTTP server.
 
+use sharex_uploaders::UploadData;
 use sharex_uploaders::{Job, UploadersConfig};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -83,7 +84,7 @@ fn b2_master_key_lists_buckets_uploads_and_builds_download_url() {
     let result = sharex_uploaders::b2::upload_with_endpoint(
         &Job::default(),
         &config,
-        Arc::from(b"hello".to_vec()),
+        UploadData::from(b"hello".to_vec()),
         "hello world.png",
         &format!("{base}/b2api/v1/b2_authorize_account"),
         false,
@@ -137,7 +138,7 @@ fn b2_scoped_key_retries_expired_token_and_uses_custom_url() {
     let result = sharex_uploaders::b2::upload_with_endpoint(
         &Job::default(),
         &config,
-        Arc::from(b"png".to_vec()),
+        UploadData::from(b"png".to_vec()),
         "img.png",
         &format!("{base}/auth"),
         false,
@@ -152,7 +153,7 @@ fn b2_scoped_key_retries_expired_token_and_uses_custom_url() {
 
 #[test]
 fn b2_enforces_prefix_and_missing_credentials() {
-    let missing = sharex_uploaders::b2::upload(&Job::default(), &UploadersConfig::default(), Arc::from(b"x".to_vec()), "a.png");
+    let missing = sharex_uploaders::b2::upload(&Job::default(), &UploadersConfig::default(), UploadData::from(b"x".to_vec()), "a.png");
     assert!(missing.is_error());
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -172,7 +173,7 @@ fn b2_enforces_prefix_and_missing_credentials() {
     let denied = sharex_uploaders::b2::upload_with_endpoint(
         &Job::default(),
         &config,
-        Arc::from(b"x".to_vec()),
+        UploadData::from(b"x".to_vec()),
         "a.png",
         &format!("{base}/auth"),
         false,

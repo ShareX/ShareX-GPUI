@@ -1,5 +1,6 @@
 //! Integration tests for ownCloud/Nextcloud, Seafile, and Immich uploaders against a local HTTP server.
 
+use sharex_uploaders::UploadData;
 use sharex_uploaders::{DataKind, Destinations, Interaction, Job, NoInteraction, UploadersConfig};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -91,7 +92,7 @@ fn owncloud_webdav_upload_and_ocs_share() {
         &config,
         &file_destinations("OwnCloud"),
         DataKind::File,
-        Arc::from(b"hello world".to_vec()),
+        UploadData::from(b"hello world".to_vec()),
         "shot 1.png",
         &interaction,
     );
@@ -109,7 +110,7 @@ fn owncloud_webdav_upload_and_ocs_share() {
     assert!(reqs[1].contains("name=\"expireDate\"\r\n\r\n"), "{}", reqs[1]);
 
     // Missing host/credentials fail cleanly without network calls.
-    let missing = sharex_uploaders::services::owncloud(&Job::default(), &UploadersConfig::default(), Arc::from(b"x".to_vec()), "a.png");
+    let missing = sharex_uploaders::services::owncloud(&Job::default(), &UploadersConfig::default(), UploadData::from(b"x".to_vec()), "a.png");
     assert!(missing.is_error());
 }
 
@@ -125,12 +126,12 @@ fn owncloud_preview_link_and_no_share_mode() {
         ..Default::default()
     };
 
-    let preview = sharex_uploaders::services::owncloud(&Job::default(), &config, Arc::from(b"png".to_vec()), "pic.png");
+    let preview = sharex_uploaders::services::owncloud(&Job::default(), &config, UploadData::from(b"png".to_vec()), "pic.png");
     assert!(preview.errors.is_empty(), "{:?}", preview.errors);
     assert_eq!(preview.url, "https://cloud.example/s/img/preview");
 
     config.own_cloud_create_share = false;
-    let no_share = sharex_uploaders::services::owncloud(&Job::default(), &config, Arc::from(b"bin".to_vec()), "data.bin");
+    let no_share = sharex_uploaders::services::owncloud(&Job::default(), &config, UploadData::from(b"bin".to_vec()), "data.bin");
     assert!(no_share.errors.is_empty(), "{:?}", no_share.errors);
     assert!(!no_share.is_url_expected);
     assert!(no_share.url.is_empty());
@@ -201,7 +202,7 @@ fn seafile_upload_and_shared_link_raw() {
         &config,
         &file_destinations("Seafile"),
         DataKind::File,
-        Arc::from(b"seafile-bytes".to_vec()),
+        UploadData::from(b"seafile-bytes".to_vec()),
         "clip.png",
         &interaction,
     );
@@ -220,7 +221,7 @@ fn seafile_upload_and_shared_link_raw() {
     assert!(reqs[2].contains("password=pass"), "{}", reqs[2]);
 
     // Missing settings fail cleanly.
-    let missing = sharex_uploaders::services::seafile(&Job::default(), &UploadersConfig::default(), Arc::from(b"x".to_vec()), "a.png");
+    let missing = sharex_uploaders::services::seafile(&Job::default(), &UploadersConfig::default(), UploadData::from(b"x".to_vec()), "a.png");
     assert!(missing.is_error());
 }
 
@@ -251,7 +252,7 @@ fn immich_upload_share_link_and_url_normalization() {
         &config,
         &file_destinations("Immich"),
         DataKind::File,
-        Arc::from(b"photo-bytes".to_vec()),
+        UploadData::from(b"photo-bytes".to_vec()),
         "photo.jpg",
         &interaction,
     );
@@ -259,7 +260,7 @@ fn immich_upload_share_link_and_url_normalization() {
     assert_eq!(shared.url, format!("{address}/share/share-key-7"));
 
     config.immich_auto_create_shareable_link = false;
-    let direct = sharex_uploaders::services::immich(&Job::default(), &config, Arc::from(b"photo2".to_vec()), "photo2.jpg");
+    let direct = sharex_uploaders::services::immich(&Job::default(), &config, UploadData::from(b"photo2".to_vec()), "photo2.jpg");
     assert!(direct.errors.is_empty(), "{:?}", direct.errors);
     assert_eq!(direct.url, format!("{address}/photos/asset-100"));
 
@@ -273,6 +274,6 @@ fn immich_upload_share_link_and_url_normalization() {
     assert!(reqs[1].contains(r#""showMetadata":true"#), "{}", reqs[1]);
 
     // Invalid URL / missing API key fails cleanly.
-    let invalid = sharex_uploaders::services::immich(&Job::default(), &UploadersConfig::default(), Arc::from(b"x".to_vec()), "a.jpg");
+    let invalid = sharex_uploaders::services::immich(&Job::default(), &UploadersConfig::default(), UploadData::from(b"x".to_vec()), "a.jpg");
     assert!(invalid.is_error());
 }

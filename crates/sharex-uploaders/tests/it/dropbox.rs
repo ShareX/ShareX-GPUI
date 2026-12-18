@@ -1,3 +1,4 @@
+use sharex_uploaders::UploadData;
 use sharex_uploaders::config::UploadersConfig;
 use sharex_uploaders::dropbox;
 use sharex_uploaders::http::Job;
@@ -54,19 +55,19 @@ fn dropbox_oauth_upload_share_and_existing_link_fallback() {
         dropbox_use_direct_link: true,
         ..Default::default()
     };
-    let res1 = dropbox::upload_at(&Job::default(), &cfg, Some(&auth), Arc::from(b"IMG1".to_vec()), "shot.png", &base, &base);
+    let res1 = dropbox::upload_at(&Job::default(), &cfg, Some(&auth), UploadData::from(b"IMG1".to_vec()), "shot.png", &base, &base);
     assert!(res1.is_success && res1.errors.is_empty(), "{:?}", res1.errors);
     assert_eq!(res1.url, "https://dl.dropboxusercontent.com/scl/fi/id1/shot.png?rlkey=k1&dl=0");
 
     // Existing shared link fallback (non-direct)
     let cfg2 = UploadersConfig { dropbox_use_direct_link: false, ..cfg.clone() };
-    let res2 = dropbox::upload_at(&Job::default(), &cfg2, Some(&auth), Arc::from(b"IMG2".to_vec()), "dup.png", &base, &base);
+    let res2 = dropbox::upload_at(&Job::default(), &cfg2, Some(&auth), UploadData::from(b"IMG2".to_vec()), "dup.png", &base, &base);
     assert!(res2.is_success && res2.errors.is_empty(), "{:?}", res2.errors);
     assert_eq!(res2.url, "https://www.dropbox.com/scl/fi/id2/dup.png?rlkey=k2&dl=0");
 
     // No share link mode
     let cfg3 = UploadersConfig { dropbox_auto_create_shareable_link: false, ..cfg };
-    let res3 = dropbox::upload_at(&Job::default(), &cfg3, Some(&auth), Arc::from(b"BIN".to_vec()), "raw.bin", &base, &base);
+    let res3 = dropbox::upload_at(&Job::default(), &cfg3, Some(&auth), UploadData::from(b"BIN".to_vec()), "raw.bin", &base, &base);
     assert!(res3.is_success && !res3.is_url_expected && res3.url.is_empty());
 
     let reqs = recorded.lock().unwrap();
@@ -76,6 +77,6 @@ fn dropbox_oauth_upload_share_and_existing_link_fallback() {
 
     // Missing credentials via upload_file_to dispatch.
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
-    let missing = sharex_uploaders::upload_file_to(&Job::default(), &UploadersConfig::default(), "Dropbox", Arc::from(b"x".to_vec()), "a.bin", &interaction);
+    let missing = sharex_uploaders::upload_file_to(&Job::default(), &UploadersConfig::default(), "Dropbox", UploadData::from(b"x".to_vec()), "a.bin", &interaction);
     assert!(!missing.is_success && missing.is_error());
 }

@@ -11,7 +11,7 @@ use gpui::App;
 use sharex_core::settings::{ApplicationConfig, TaskSettings};
 use sharex_core::task_helpers::TaskMetadata;
 use sharex_core::{AfterCaptureTasks, AfterUploadTasks, NotificationSound, TaskJob, TaskStatus};
-use sharex_uploaders::{DataKind, Destinations, Job, Progress, UploadResult, UploadersConfig};
+use sharex_uploaders::{DataKind, Destinations, Job, Progress, UploadData, UploadResult, UploadersConfig};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -135,7 +135,7 @@ pub fn replace_upload_info(mut out: String, item: &TaskItem, result: &UploadResu
 
 /// What a task sends.
 pub enum Payload {
-    Data(DataKind, Arc<[u8]>),
+    Data(DataKind, UploadData),
     /// A URL to shorten (`TaskJob.ShortenURL`).
     ShortenUrl(String),
     /// A URL to share (`TaskJob.ShareURL`).
@@ -190,7 +190,7 @@ fn start_now(item_id: u64, payload: Payload, job: TaskJob, task: TaskSettings, f
         UploadGate::Proceed => {}
     }
     let size = match &payload {
-        Payload::Data(_, data) => Some(data.len() as u64),
+        Payload::Data(_, data) => Some(data.len()),
         _ => None,
     };
     let config = &AppState::get(cx).config;
@@ -314,11 +314,12 @@ fn download_then_upload(item_id: u64, url: String, path: PathBuf, kind: DataKind
     let cancel = state.tasks.iter().find(|t| t.id == item_id).and_then(|t| t.upload_cancel.clone()).unwrap_or_default();
     let download_job = Job { progress: None, cancel, proxy: job_proxy(&state.config), known_hosts: None, early_url: None };
     let work = sharex_ui::large_stack::spawn("upload-download-source", move || {
+        // The downloaded file is uploaded from disk, as it is read; only an image is loaded, for the thumbnail.
         let data = sharex_uploaders::http::download_file(&download_job, &url, &path).and_then(|_| {
             sharex_core::files::mark_downloaded(&path, Some(&url));
-            Ok(std::fs::read(&path)?)
+            Ok(UploadData::from_file(&path)?)
         });
-        let image = data.as_ref().ok().filter(|_| kind == DataKind::Image).and_then(|d| image::load_from_memory(d).ok()).map(|i| Arc::new(i.to_rgba8()));
+        let image = data.as_ref().ok().filter(|_| kind == DataKind::Image).and_then(|_| image::open(&path).ok()).map(|i| Arc::new(i.to_rgba8()));
         (data.map_err(|e| e.to_string()), image)
     });
     cx.spawn(async move |cx| {
@@ -331,7 +332,7 @@ fn download_then_upload(item_id: u64, url: String, path: PathBuf, kind: DataKind
                 if let (Some(image), Some(t)) = (image, AppState::get_mut(cx).tasks.iter_mut().find(|t| t.id == item_id)) {
                     t.image.get_or_insert(image);
                 }
-                start(item_id, Payload::Data(kind, Arc::from(data)), job, task, file_path, metadata, cx);
+                start(item_id, Payload::Data(kind, data), job, task, file_path, metadata, cx);
             }
             Err(error) => begin(item_id, Payload::DownloadFailed(error), job, task, file_path, metadata, None, cx),
         });
@@ -1530,10 +1531,10 @@ mod tests {
         let download = |upload| Payload::Download { url: "https://example.com/a.png".into(), path: PathBuf::from("a.png"), kind: DataKind::Image, upload };
         assert!(downloads_first(&download(true)));
         assert!(!downloads_first(&download(false)));
-        assert!(!downloads_first(&Payload::Data(DataKind::File, Arc::from(Vec::new()))));
+        assert!(!downloads_first(&Payload::Data(DataKind::File, UploadData::from(Vec::new()))));
         // Once downloaded it is data, which the Before upload window shows; a download that only saves, or failed, is not.
-        assert_eq!(before_upload_data(&Payload::Data(DataKind::File, Arc::from(Vec::new()))), Some(DataType::File));
-        assert_eq!(before_upload_data(&Payload::Data(DataKind::Image, Arc::from(Vec::new()))), Some(DataType::Image));
+        assert_eq!(before_upload_data(&Payload::Data(DataKind::File, UploadData::from(Vec::new()))), Some(DataType::File));
+        assert_eq!(before_upload_data(&Payload::Data(DataKind::Image, UploadData::from(Vec::new()))), Some(DataType::Image));
         assert_eq!(before_upload_data(&download(false)), None);
         assert_eq!(before_upload_data(&Payload::DownloadFailed("404".into())), None);
     }
@@ -1748,7 +1749,7 @@ mod tests {
     }
 
     fn data_payload() -> Payload {
-        Payload::Data(DataKind::File, Arc::from(Vec::new()))
+        Payload::Data(DataKind::File, UploadData::from(Vec::new()))
     }
 
     fn download_payload(upload: bool) -> Payload {

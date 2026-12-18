@@ -2,6 +2,7 @@
 //! Puush, MediaFire, SendSpace, ImgFish, Streamable, s-ul, LobFile (Lithiio),
 //! transfer.sh, Plik, Pushbullet (file push), and Hostr (Localhostr).
 
+use crate::UploadData;
 use crate::config::{AccountType, ImgFishSettings, PlikSettings, PushbulletDevice, PushbulletSettings, UploadersConfig};
 use crate::crypto;
 use crate::http::{self, Body, Job, Method, Multipart, Progress};
@@ -11,7 +12,6 @@ use crate::url;
 use serde_json::{Value, json};
 use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const PUUSH_API_URL: &str = "https://puush.me/api";
@@ -37,7 +37,7 @@ pub(crate) fn send_file(
     headers: &[(String, String)],
     form_name: &str,
     file_name: &str,
-    data: Arc<[u8]>,
+    data: UploadData,
     args: Vec<(String, String)>,
 ) -> bool {
     let body = Body::Multipart(Multipart::new(args).file(form_name, file_name, data));
@@ -85,11 +85,11 @@ fn json_bool_ci(v: &Value, keys: &[&str]) -> Option<bool> {
 
 // ---- Puush (`Puush.cs`) ----
 
-pub fn puush(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn puush(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     puush_at(job, &config.puush_api_key, data, file_name, PUUSH_API_URL)
 }
 
-pub fn puush_at(job: &Job, api_key: &str, data: Arc<[u8]>, file_name: &str, api_base: &str) -> UploadResult {
+pub fn puush_at(job: &Job, api_key: &str, data: UploadData, file_name: &str, api_base: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if api_key.is_empty() {
         result.errors.push(invalid_config(sharex_core::destinations::FILE_DESTINATIONS.describe("Puush")));
@@ -170,7 +170,7 @@ pub fn puush_delete_at(job: &Job, api_key: &str, id: &str, api_base: &str) -> bo
 
 // ---- MediaFire (`MediaFire.cs`) ----
 
-pub fn mediafire(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn mediafire(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let app_id = crate::api_keys::MEDIAFIRE_APP_ID;
     let api_key = crate::api_keys::MEDIAFIRE_API_KEY;
     mediafire_at(
@@ -189,7 +189,7 @@ pub fn mediafire(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name
 pub fn mediafire_at(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     app_id: &str,
     api_key: &str,
@@ -392,7 +392,7 @@ fn mediafire_next_key(secret_key: i64) -> i64 {
 
 // ---- SendSpace (`SendSpace.cs`, `SendSpaceManager.cs`) ----
 
-pub fn sendspace(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn sendspace(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let api_key = crate::api_keys::SENDSPACE_KEY;
     sendspace_at(job, config, data, file_name, api_key, SENDSPACE_API_URL)
 }
@@ -408,7 +408,7 @@ struct SendSpaceUploadInfo {
 pub fn sendspace_at(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_key: &str,
     api_url: &str,
@@ -587,14 +587,14 @@ fn extract_sendspace_file_id(response: &str) -> Option<&str> {
 
 // ---- ImgFish (`ImgFish.cs`) ----
 
-pub fn imgfish(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn imgfish(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     imgfish_at(job, &config.img_fish_settings, data, file_name, IMGFISH_UPLOAD_URL)
 }
 
 pub fn imgfish_at(
     job: &Job,
     settings: &ImgFishSettings,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     upload_url: &str,
 ) -> UploadResult {
@@ -636,14 +636,14 @@ pub fn imgfish_at(
 
 // ---- Streamable (`Streamable.cs`) ----
 
-pub fn streamable(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn streamable(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     streamable_at(job, config, data, file_name, STREAMABLE_API_HOST, Duration::from_secs(1))
 }
 
 pub fn streamable_at(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     host: &str,
     poll_interval: Duration,
@@ -739,11 +739,11 @@ fn force_https_prefix(raw: &str) -> String {
 
 // ---- s-ul (`Sul.cs`) ----
 
-pub fn sul(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn sul(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     sul_at(job, &config.sul_api_key, data, file_name, SUL_HOST)
 }
 
-pub fn sul_at(job: &Job, api_key: &str, data: Arc<[u8]>, file_name: &str, host: &str) -> UploadResult {
+pub fn sul_at(job: &Job, api_key: &str, data: UploadData, file_name: &str, host: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if api_key.is_empty() {
         result.errors.push(invalid_config(sharex_core::destinations::FILE_DESTINATIONS.describe("Sul")));
@@ -781,11 +781,11 @@ pub fn sul_at(job: &Job, api_key: &str, data: Arc<[u8]>, file_name: &str, host: 
 
 // ---- LobFile / Lithiio (`LobFile.cs`) ----
 
-pub fn lobfile(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn lobfile(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     lobfile_at(job, &config.lithiio_settings.user_api_key, data, file_name, LOBFILE_API_URL)
 }
 
-pub fn lobfile_at(job: &Job, api_key: &str, data: Arc<[u8]>, file_name: &str, api_base: &str) -> UploadResult {
+pub fn lobfile_at(job: &Job, api_key: &str, data: UploadData, file_name: &str, api_base: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if api_key.is_empty() {
         result.errors.push(invalid_config(sharex_core::destinations::FILE_DESTINATIONS.describe("Lithiio")));
@@ -832,11 +832,11 @@ pub fn lobfile_fetch_api_key_at(job: &Job, email: &str, password: &str, api_base
 
 // ---- transfer.sh (`Transfersh.cs`) ----
 
-pub fn transfersh(job: &Job, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn transfersh(job: &Job, data: UploadData, file_name: &str) -> UploadResult {
     transfersh_at(job, data, file_name, TRANSFERSH_URL)
 }
 
-pub fn transfersh_at(job: &Job, data: Arc<[u8]>, file_name: &str, upload_url: &str) -> UploadResult {
+pub fn transfersh_at(job: &Job, data: UploadData, file_name: &str, upload_url: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if send_file(job, &mut result, upload_url, &[], "file", file_name, data, Vec::new()) {
         result.url = result.response.trim().to_string();
@@ -846,7 +846,7 @@ pub fn transfersh_at(job: &Job, data: Arc<[u8]>, file_name: &str, upload_url: &s
 
 // ---- Plik (`Plik.cs`, `PlikSettings.cs`) ----
 
-pub fn plik(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn plik(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     plik_at(job, &config.plik_settings, data, file_name)
 }
 
@@ -863,7 +863,7 @@ pub fn plik_ttl_seconds(ttl_unit: i32, ttl: f64) -> i64 {
     (factor * ttl * 60.0).round() as i64
 }
 
-pub fn plik_at(job: &Job, settings: &PlikSettings, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn plik_at(job: &Job, settings: &PlikSettings, data: UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     let base_url = settings.url.trim().trim_end_matches('/');
     if base_url.is_empty() {
@@ -945,14 +945,14 @@ pub fn plik_at(job: &Job, settings: &PlikSettings, data: Arc<[u8]>, file_name: &
 
 // ---- Pushbullet file uploader (`Pushbullet.cs`) ----
 
-pub fn pushbullet(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn pushbullet(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     pushbullet_at(job, &config.pushbullet_settings, data, file_name, PUSHBULLET_API_URL, PUSHBULLET_WWW_PUSHES_URL)
 }
 
 pub fn pushbullet_at(
     job: &Job,
     settings: &PushbulletSettings,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_base: &str,
     www_pushes_url: &str,
@@ -1082,11 +1082,11 @@ pub fn pushbullet_get_devices_at(job: &Job, user_api_key: &str, api_base: &str) 
 
 // ---- Hostr / Localhostr (`Hostr.cs`) ----
 
-pub fn hostr(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn hostr(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     hostr_at(job, config, data, file_name, HOSTR_UPLOAD_URL)
 }
 
-pub fn hostr_at(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str, upload_url: &str) -> UploadResult {
+pub fn hostr_at(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str, upload_url: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if config.localhostr_email.is_empty() || config.localhostr_password.is_empty() {
         result.errors.push(invalid_config(sharex_core::destinations::FILE_DESTINATIONS.describe("Localhostr")));

@@ -468,8 +468,9 @@ fn run_upload(args: &[String], paths: &AppPaths, app_config: &ApplicationConfig,
     }
 
     let path = Path::new(&file_str);
-    let data = match std::fs::read(path) {
-        Ok(d) => Arc::<[u8]>::from(d),
+    // Sent as it is read, so a large file is never loaded whole.
+    let data = match sharex_uploaders::UploadData::from_file(path) {
+        Ok(d) => d,
         Err(e) => {
             eprintln!("Cannot read '{}': {e}", path.display());
             return 1;

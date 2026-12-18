@@ -18,8 +18,22 @@ pub fn sha1_hex(data: &[u8]) -> String {
     hex_lower(&Sha1::digest(data))
 }
 
+/// [`sha1_hex`] of upload data, read as it is hashed.
+pub fn sha1_hex_of(data: &crate::UploadData) -> std::io::Result<String> {
+    let mut hasher = Sha1::new();
+    data.for_each_block(|b| hasher.update(b))?;
+    Ok(hex_lower(&hasher.finalize()))
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     hex_lower(&Sha256::digest(data))
+}
+
+/// [`sha256_hex`] of `len` bytes of upload data from `position`, read as they are hashed.
+pub fn sha256_hex_of_range(data: &crate::UploadData, position: u64, len: u64) -> std::io::Result<String> {
+    let mut hasher = Sha256::new();
+    data.for_each_block_in(position, len, |b| hasher.update(b))?;
+    Ok(hex_lower(&hasher.finalize()))
 }
 
 pub fn sha256(data: &[u8]) -> [u8; 32] {

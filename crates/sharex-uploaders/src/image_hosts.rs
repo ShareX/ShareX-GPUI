@@ -1,6 +1,7 @@
 //! Built-in image uploaders (`ShareX.UploadersLib/ImageUploaders`):
 //! ImageShack, Flickr, Chevereto, and vgy.me.
 
+use crate::UploadData;
 use crate::config::{ImageShackOptions, UploadersConfig};
 use crate::http::{self, Body, Job, Method, Multipart};
 use crate::oauth::oauth1;
@@ -10,7 +11,6 @@ use crate::url;
 use serde::Deserialize;
 use serde_json::Value;
 use sharex_l10n::{tr, uploaders as s};
-use std::sync::Arc;
 
 pub const VGYME_UPLOAD_URL: &str = "https://vgy.me/upload";
 pub const IMAGESHACK_API_BASE: &str = "https://api.imageshack.com/v2";
@@ -95,7 +95,7 @@ struct CheveretoError {
 }
 
 /// Uploads an image to a Chevereto instance (`Chevereto.UploadCoreAsync`).
-pub fn chevereto(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn chevereto(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     let upload_url = config.chevereto_uploader.upload_url.as_deref().unwrap_or("").trim();
     if upload_url.is_empty() {
@@ -185,14 +185,14 @@ fn collect_vgyme_messages(value: &Value, out: &mut Vec<String>) {
 }
 
 /// Uploads an image to vgy.me (`VgymeUploader.UploadCoreAsync`).
-pub fn vgyme(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn vgyme(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     vgyme_at(job, config, data, file_name, VGYME_UPLOAD_URL)
 }
 
 pub fn vgyme_at(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     endpoint: &str,
 ) -> UploadResult {
@@ -334,7 +334,7 @@ pub fn imageshack_authenticate_at(
 }
 
 /// Uploads an image to ImageShack (`ImageShackUploader.UploadCoreAsync`).
-pub fn imageshack(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn imageshack(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let api_key = crate::api_keys::IMAGESHACK_KEY;
     imageshack_at(job, config, data, file_name, api_key, IMAGESHACK_API_BASE)
 }
@@ -342,7 +342,7 @@ pub fn imageshack(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_nam
 pub fn imageshack_at(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_key: &str,
     api_base: &str,
@@ -535,14 +535,14 @@ fn parse_flickr_upload_xml(xml: &str, errors: &mut Vec<String>) -> Option<String
 }
 
 /// Uploads an image to Flickr (`FlickrUploader.UploadCoreAsync`).
-pub fn flickr(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn flickr(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     flickr_at(job, config, data, file_name, FLICKR_UPLOAD_URL, FLICKR_REST_URL)
 }
 
 pub fn flickr_at(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     upload_url: &str,
     rest_url: &str,
@@ -624,6 +624,7 @@ pub fn flickr_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use crate::config::CheveretoUploader;
     use crate::{DataKind, Destinations, Interaction, NoInteraction, UploaderService, upload, upload_to_service};
     use std::io::Write as _;
@@ -701,8 +702,8 @@ mod tests {
         (format!("http://127.0.0.1:{}", addr.port()), captured)
     }
 
-    fn sample_png() -> Arc<[u8]> {
-        Arc::from(b"\x89PNG\r\n\x1a\nMOCK".to_vec())
+    fn sample_png() -> UploadData {
+        UploadData::from(b"\x89PNG\r\n\x1a\nMOCK".to_vec())
     }
 
     #[test]

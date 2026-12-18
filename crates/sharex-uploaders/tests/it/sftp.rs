@@ -2,6 +2,7 @@
 //! port). No real server, account or key is used: the host keys are made from fixed seeds and the passwords are test
 //! values.
 
+use sharex_uploaders::UploadData;
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::PrivateKey;
 use russh::server::{Auth, ChannelOpenHandle, Msg, Server as _, Session, VerifiedPublicKey};
@@ -320,7 +321,7 @@ fn uploads_a_file_creating_directories_and_builds_the_url() {
     let seen = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let s2 = seen.clone();
     let job = Job { progress: Some(Arc::new(move |p| s2.store(p.position, std::sync::atomic::Ordering::SeqCst))), ..Default::default() };
-    let r = upload(&job, &account(s.port), &opts(&hosts), &data, "a.png");
+    let r = upload(&job, &account(s.port), &opts(&hosts), &UploadData::from(&data[..]), "a.png");
     assert!(r.is_success, "{:?}", r.errors);
     assert_eq!(r.url, "http://files.example.com/up/sub/a.png");
     let fs = s.fs.lock().unwrap();
@@ -489,8 +490,8 @@ mod remote_storage {
         assert_eq!(&out, s.fs.lock().unwrap().files.get("pics/a.png").unwrap());
         assert!(matches!(p.download(&job, &file("missing.png"), &mut Vec::new()), Err(RemoteStorageError::Failed(_))));
 
-        p.upload(&job, "Docs", "new.bin", b"\x00\xffdata").unwrap();
-        p.upload(&job, "Docs", "new.bin", b"over").unwrap();
+        p.upload(&job, "Docs", "new.bin", &UploadData::from(b"\x00\xffdata")).unwrap();
+        p.upload(&job, "Docs", "new.bin", &UploadData::from(b"over")).unwrap();
         assert_eq!(s.fs.lock().unwrap().files.get("Docs/new.bin").unwrap(), b"over", "an existing file is replaced");
 
         p.create_folder(&job, "Docs", "Sub").unwrap();
@@ -526,7 +527,7 @@ mod remote_storage {
         let s = seeded(12);
         let p = ftp_provider(account(s.port), opts(&hosts), false);
         assert!(!p.capabilities().upload);
-        assert_eq!(p.upload(&Job::default(), "", "a.txt", b"x"), Err(RemoteStorageError::Invalid("Uploading is disabled.".into())));
+        assert_eq!(p.upload(&Job::default(), "", "a.txt", &UploadData::from(b"x")), Err(RemoteStorageError::Invalid("Uploading is disabled.".into())));
         let job = Job::default();
         job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(p.items(&job, ""), Err(RemoteStorageError::Cancelled));

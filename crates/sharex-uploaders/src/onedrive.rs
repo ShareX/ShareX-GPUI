@@ -1,6 +1,7 @@
 //! Microsoft OneDrive (Graph API v1.0) OAuth 2.0 + PKCE file uploader
 //! (`ShareX.UploadersLib/FileUploaders/OneDrive.cs`).
 
+use crate::UploadData;
 use crate::config::{OneDriveFileInfo, UploadersConfig};
 use crate::http::{self, Body, Job, Method};
 use crate::oauth::oauth2::{self, OAuth2ClientConfig};
@@ -9,7 +10,6 @@ use crate::result::UploadResult;
 use crate::url;
 use serde::{Deserialize, Serialize};
 use sharex_l10n::{tr, uploaders as s};
-use std::sync::Arc;
 
 pub const AUTHORIZATION_ENDPOINT: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
 pub const TOKEN_ENDPOINT: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
@@ -260,7 +260,7 @@ fn create_session(
 }
 
 /// Uploads `data` as `file_name` to OneDrive (`OneDrive.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     // The refreshed token goes back to the caller to store (#1799).
     crate::oauth::refreshed::upload_refreshing(crate::oauth::OAuthAccount::OneDrive, config, |auth| upload_with_auth(job, config, auth, data, file_name))
 }
@@ -270,7 +270,7 @@ pub fn upload_with_auth(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
 ) -> UploadResult {
     upload_at(job, config, auth, data, file_name, GRAPH_API_BASE, TOKEN_ENDPOINT)
@@ -281,7 +281,7 @@ pub fn upload_at(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     graph_base: &str,
     token_endpoint: &str,
@@ -295,7 +295,7 @@ pub fn upload_with_segment_size_at(
     job: &Job,
     config: &UploadersConfig,
     mut auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     graph_base: &str,
     token_endpoint: &str,
@@ -319,13 +319,12 @@ pub fn upload_with_segment_size_at(
     };
 
     let total = data.len();
-    let step = segment_size.max(1);
+    let step = segment_size.max(1) as u64;
     let content_type = http::mime_type(file_name);
-    let mut position = 0usize;
+    let mut position = 0u64;
     let last_resp = loop {
         let end_exclusive = (position.saturating_add(step)).min(total);
-        let chunk: Arc<[u8]> = Arc::from(&data[position..end_exclusive]);
-        let headers = if !chunk.is_empty() {
+        let headers = if end_exclusive > position {
             vec![(
                 "Content-Range".to_string(),
                 format!("bytes {position}-{}/{total}", end_exclusive - 1),
@@ -333,7 +332,7 @@ pub fn upload_with_segment_size_at(
         } else {
             Vec::new()
         };
-        let body = Body::StreamRange { data: chunk, content_type: Some(content_type.clone()), position: position as u64, total: total as u64 };
+        let body = Body::StreamRange { data: data.clone(), content_type: Some(content_type.clone()), position, len: end_exclusive - position };
         let resp = http::request(job, &mut result.errors, Method::Put, &session_url, &headers, body);
         match resp {
             Some(r) if r.is_success() => {
@@ -384,6 +383,7 @@ pub fn upload_with_segment_size_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use crate::oauth::OAuth2Token;
     use std::io::{Read as _, Write as _};
     use std::net::TcpListener;
@@ -537,7 +537,7 @@ mod tests {
             &Job::default(),
             &cfg,
             Some(&mut auth),
-            Arc::from(b"0123456789ab".to_vec()),
+            UploadData::from(b"0123456789ab".to_vec()),
             "clip.bin",
             &base,
             &format!("{base}/token"),
@@ -559,7 +559,7 @@ mod tests {
             &Job::default(),
             &cfg2,
             Some(&mut auth),
-            Arc::from(b"PNG".to_vec()),
+            UploadData::from(b"PNG".to_vec()),
             "shot.png",
             &base,
             &format!("{base}/token"),
@@ -571,7 +571,7 @@ mod tests {
             &Job::default(),
             &cfg,
             Some(&mut auth),
-            Arc::from(b"EMPTY".to_vec()),
+            UploadData::from(b"EMPTY".to_vec()),
             "empty.bin",
             &base,
             &format!("{base}/token"),
@@ -664,7 +664,7 @@ mod tests {
             &Job::default(),
             &UploadersConfig::default(),
             Some(&mut auth),
-            Arc::from(b"0123456789".to_vec()),
+            UploadData::from(b"0123456789".to_vec()),
             "fail.bin",
             &base,
             &format!("{base}/token"),

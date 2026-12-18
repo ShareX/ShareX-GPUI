@@ -3,6 +3,7 @@
 //!
 //! Nothing here opens a window or a real server on its own; the transfers live in `ftp_client` and `sftp`.
 
+use crate::UploadData;
 use crate::ftp::{FtpAccount, FtpProtocol};
 use crate::http::Job;
 use crate::result::UploadResult;
@@ -67,7 +68,7 @@ pub trait RemoteTransfer: Send + Sync {
     /// Connects and logs in, and says what happened. It creates nothing and uploads nothing.
     fn test_connection(&self, job: &Job) -> ConnectionTest;
     /// Uploads `data` as `file_name` into the account's sub folder (created when missing) and returns the URL.
-    fn upload(&self, job: &Job, data: &[u8], file_name: &str) -> UploadResult;
+    fn upload(&self, job: &Job, data: &UploadData, file_name: &str) -> UploadResult;
 }
 
 /// The transfer for an account's protocol.
@@ -79,7 +80,7 @@ pub fn transfer_for(account: &FtpAccount, options: &TransferOptions) -> Box<dyn 
 }
 
 /// Uploads with the account's own protocol.
-pub fn upload(job: &Job, account: &FtpAccount, options: &TransferOptions, data: &[u8], file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, account: &FtpAccount, options: &TransferOptions, data: &UploadData, file_name: &str) -> UploadResult {
     transfer_for(account, options).upload(job, data, file_name)
 }
 
@@ -173,7 +174,7 @@ pub fn config_for_kind(config: &crate::UploadersConfig, kind: crate::DataKind) -
 }
 
 /// Uploads with the selected account and the protocol it names. Errors carry no credential.
-pub fn upload_selected(job: &Job, config: &crate::UploadersConfig, data: &[u8], file_name: &str) -> UploadResult {
+pub fn upload_selected(job: &Job, config: &crate::UploadersConfig, data: &UploadData, file_name: &str) -> UploadResult {
     match selected_account(config) {
         Some(account) => upload(job, account, &options_for(job), data, file_name),
         None => UploadResult::error(crate::services::invalid_config("FTP")),

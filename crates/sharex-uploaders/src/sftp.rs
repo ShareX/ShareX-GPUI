@@ -5,6 +5,7 @@
 //! use), a later connection must present the same key, and a changed key is refused. A connection without a known hosts
 //! file is refused too, so a key is never accepted without being remembered.
 
+use crate::UploadData;
 use crate::ftp::{directory_path, directory_prefixes, FtpAccount};
 use crate::http::{Job, ProgressManager};
 use crate::remote::{check_account, failure, redact, ConnectionTest, HostKeyInfo, Plan, RemoteTransfer, TransferOptions};
@@ -309,7 +310,9 @@ fn is_missing(e: &SftpError) -> bool {
 }
 
 impl SftpTransfer {
-    async fn upload_async(&self, job: &Job, data: &[u8], plan: &Plan) -> Result<(), String> {
+    async fn upload_async(&self, job: &Job, data: &UploadData, plan: &Plan) -> Result<(), String> {
+        let upload_failed = |e: std::io::Error| tr(s::RemoteTransfer_Upload_failed).replace("{0}", &e.to_string());
+        let mut reader = data.reader().map_err(upload_failed)?;
         let c = connect(&self.account, &self.options).await?;
         let sftp = open_sftp(&c.handle, self.options.timeout).await?;
         let mut file = match sftp.create(plan.remote_path.clone()).await {
@@ -330,13 +333,18 @@ impl SftpTransfer {
             }
             Err(e) => return Err(tr(s::RemoteTransfer_File_not_created).replace("{0}", &e.to_string())),
         };
-        let mut progress = ProgressManager::new(data.len() as u64, Instant::now());
-        for chunk in data.chunks(crate::http::buffer_size()) {
+        let mut progress = ProgressManager::new(data.len(), Instant::now());
+        let mut buf = vec![0u8; crate::http::buffer_size()];
+        loop {
             if job.is_cancelled() {
                 return Ok(());
             }
-            file.write_all(chunk).await.map_err(|e| tr(s::RemoteTransfer_Upload_failed).replace("{0}", &e.to_string()))?;
-            progress.report(job, chunk.len() as u64);
+            let read = std::io::Read::read(&mut reader, &mut buf).map_err(upload_failed)?;
+            if read == 0 {
+                break;
+            }
+            file.write_all(&buf[..read]).await.map_err(upload_failed)?;
+            progress.report(job, read as u64);
         }
         file.flush().await.map_err(|e| tr(s::RemoteTransfer_Upload_failed).replace("{0}", &e.to_string()))?;
         file.close().await.map_err(|e| tr(s::RemoteTransfer_Upload_not_completed).replace("{0}", &e.to_string()))?;
@@ -362,7 +370,7 @@ impl RemoteTransfer for SftpTransfer {
         }
     }
 
-    fn upload(&self, job: &Job, data: &[u8], file_name: &str) -> UploadResult {
+    fn upload(&self, job: &Job, data: &UploadData, file_name: &str) -> UploadResult {
         let plan = match Plan::new(&self.account, file_name) {
             Ok(p) => p,
             Err(e) => return failure(&self.account, &e),

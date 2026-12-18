@@ -1,6 +1,7 @@
 //! The built-in uploaders this port has: Imgur, Pomf, Uguu, Hastebin, the shared folder, the URL shorteners
 //! without accounts or with a self-hosted server, and custom uploaders.
 
+use crate::UploadData;
 use crate::config::{LocalhostAccount, PushbulletSettings, UploadersConfig};
 use crate::custom::{CustomUploaderDestinationType, Input, Interaction};
 use crate::http::{self, Body, Job, Method, Multipart};
@@ -20,12 +21,12 @@ pub(crate) fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
-pub fn imgur(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn imgur(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     crate::imgur::upload(job, config, data, file_name)
 }
 
 /// A Pomf-compatible host (`Pomf`).
-pub fn pomf(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn pomf(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     let Some(upload_url) = config.pomf_uploader.upload_url.clone().filter(|u| !u.is_empty()) else {
         result.errors.push("Pomf: the upload URL is not configured.".into());
@@ -43,7 +44,7 @@ pub fn pomf(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &st
     result
 }
 
-pub fn uguu(job: &Job, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn uguu(job: &Job, data: UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if send_file(job, &mut result, "https://uguu.se/upload.php?output=text", &[], "files[]", file_name, data, Vec::new()) {
         result.url = result.response.trim().to_string();
@@ -56,7 +57,7 @@ use crate::file_hosts::send_file;
 use crate::http::basic_auth_header;
 
 /// Uploads to ownCloud / Nextcloud over WebDAV and optionally creates an OCS v1 public share link (`OwnCloud`).
-pub fn owncloud(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn owncloud(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if config.own_cloud_host.is_empty() {
         result.errors.push(tr(s::OwnCloud_Host_is_empty).into());
@@ -141,7 +142,7 @@ pub fn owncloud(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name:
 }
 
 /// Uploads to Seafile via `/repos/{id}/upload-link/` and optionally creates a shareable link (`Seafile`).
-pub fn seafile(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn seafile(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if config.seafile_api_url.is_empty() {
         result.errors.push(tr(s::Seafile_API_URL_is_empty).into());
@@ -242,7 +243,7 @@ pub fn immich_web_url(base: &str) -> String {
 }
 
 /// Uploads to Immich via `/api/assets` and optionally creates a shared link via `/api/shared-links` (`Immich`).
-pub fn immich(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn immich(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     let url_ok = {
         let lower = config.immich_url.trim().to_ascii_lowercase();
@@ -395,7 +396,7 @@ impl LocalhostAccount {
 }
 
 /// Copies the file to a shared folder (`SharedFolderUploader`).
-pub fn shared_folder(job: &Job, account: Option<&LocalhostAccount>, data: &[u8], file_name: &str) -> UploadResult {
+pub fn shared_folder(job: &Job, account: Option<&LocalhostAccount>, data: &UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     let Some(account) = account else {
         result.errors.push(tr(s::SharedFolder_No_account).into());
@@ -408,7 +409,10 @@ pub fn shared_folder(job: &Job, account: Option<&LocalhostAccount>, data: &[u8],
     if job.is_cancelled() {
         return result;
     }
-    let written = path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| std::fs::write(&path, data));
+    let written = path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| {
+        std::io::copy(&mut data.reader()?, &mut std::fs::File::create(&path)?)?;
+        Ok(())
+    });
     match written {
         Ok(()) => {
             result.url = account.uri(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
@@ -619,7 +623,7 @@ pub fn custom(
     config: &UploadersConfig,
     kind: CustomUploaderDestinationType,
     selected: i32,
-    data: Option<Arc<[u8]>>,
+    data: Option<UploadData>,
     file_name: &str,
     input: &str,
     interaction: &Arc<dyn Interaction>,

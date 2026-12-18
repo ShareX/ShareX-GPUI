@@ -1,5 +1,6 @@
 //! Dropbox API v2 OAuth 2.0 file uploader (`ShareX.UploadersLib/FileUploaders/Dropbox.cs`).
 
+use crate::UploadData;
 use crate::config::UploadersConfig;
 use crate::http::{self, Body, Job, Method, Multipart};
 use crate::oauth::OAuth2Info;
@@ -8,7 +9,6 @@ use crate::url;
 use serde::Deserialize;
 use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
-use std::sync::Arc;
 
 pub const API_BASE: &str = "https://api.dropboxapi.com";
 pub const CONTENT_BASE: &str = "https://content.dropboxapi.com";
@@ -217,7 +217,7 @@ pub fn create_shareable_link_at(
 }
 
 /// Uploads `data` as `file_name` to Dropbox (`Dropbox.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     upload_at(job, config, config.dropbox_oauth2_info.as_ref(), data, file_name, API_BASE, CONTENT_BASE)
 }
 
@@ -226,7 +226,7 @@ pub fn upload_at(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_base: &str,
     content_base: &str,
@@ -236,7 +236,7 @@ pub fn upload_at(
         result.errors.push(crate::services::login_required("Dropbox"));
         return result;
     };
-    if data.len() > MAX_UPLOAD_BYTES {
+    if data.len() > MAX_UPLOAD_BYTES as u64 {
         result.errors.push(tr(s::Dropbox_API_upload_limit).to_string());
         return result;
     }

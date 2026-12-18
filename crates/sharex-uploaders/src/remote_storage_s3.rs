@@ -5,6 +5,7 @@
 //! exists through the objects under it or an empty marker object `a/b/`; renaming copies every object and deletes the
 //! old ones.
 
+use crate::UploadData;
 use crate::config::AmazonS3Settings;
 use crate::http::Job;
 use crate::remote_storage::{
@@ -13,7 +14,6 @@ use crate::remote_storage::{
 use crate::s3::{self, S3ObjectInfo};
 use std::collections::HashMap;
 use std::io::Write;
-use std::sync::Arc;
 use sharex_l10n::{tr, uploaders as s};
 
 /// The bucket's storage.
@@ -177,14 +177,14 @@ impl RemoteStorageProvider for S3Storage {
         check_cancelled(job)
     }
 
-    fn upload(&self, job: &Job, directory_path: &str, file_name: &str, data: &[u8]) -> Result<()> {
+    fn upload(&self, job: &Job, directory_path: &str, file_name: &str, data: &UploadData) -> Result<()> {
         if !self.allow_upload {
             return Err(RemoteStorageError::Invalid(tr(s::RemoteStorage_Upload_disabled).into()));
         }
         validate_name(file_name)?;
         check_cancelled(job)?;
         let key = format!("{}{file_name}", normalize_directory_path(directory_path));
-        s3::upload_object(job, &self.settings, &key, Arc::from(data)).map_err(|e| self.failure(job, tr(s::RemoteStorage_Uploading_object), e))?;
+        s3::upload_object(job, &self.settings, &key, data.clone()).map_err(|e| self.failure(job, tr(s::RemoteStorage_Uploading_object), e))?;
         check_cancelled(job)
     }
 
@@ -192,7 +192,7 @@ impl RemoteStorageProvider for S3Storage {
         validate_name(folder_name)?;
         check_cancelled(job)?;
         let key = format!("{}{folder_name}/", normalize_directory_path(directory_path));
-        s3::upload_object(job, &self.settings, &key, Arc::from(Vec::new())).map_err(|e| self.failure(job, tr(s::RemoteStorage_Creating_folder), e))?;
+        s3::upload_object(job, &self.settings, &key, UploadData::from(Vec::new())).map_err(|e| self.failure(job, tr(s::RemoteStorage_Creating_folder), e))?;
         check_cancelled(job)
     }
 

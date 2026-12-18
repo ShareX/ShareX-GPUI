@@ -1,3 +1,4 @@
+use sharex_uploaders::UploadData;
 use serde_json::json;
 use sharex_uploaders::config::{GoogleDriveSharedDrive, UploadersConfig};
 use sharex_uploaders::gcs;
@@ -88,7 +89,7 @@ fn google_drive_upload_permissions_direct_link_and_token_refresh() {
         ..Default::default()
     };
     let payload: Arc<[u8]> = Arc::from(b"PNGDATA".to_vec());
-    let res1 = google_drive::upload_at(&job, &cfg, Some(&mut auth), payload.clone(), "shot.png", &base);
+    let res1 = google_drive::upload_at(&job, &cfg, Some(&mut auth), UploadData::from(payload.clone()), "shot.png", &base);
     assert!(res1.is_success && res1.errors.is_empty(), "{:?}", res1.errors);
     assert_eq!(res1.url, "https://drive.google.com/file/d/file-1/view");
     let events = progress_events.lock().unwrap();
@@ -109,7 +110,7 @@ fn google_drive_upload_permissions_direct_link_and_token_refresh() {
         },
         ..Default::default()
     };
-    let res2 = google_drive::upload_at(&Job::default(), &cfg2, Some(&mut auth), Arc::from(b"HELLO".to_vec()), "note.txt", &base);
+    let res2 = google_drive::upload_at(&Job::default(), &cfg2, Some(&mut auth), UploadData::from(b"HELLO".to_vec()), "note.txt", &base);
     assert!(res2.is_success && res2.errors.is_empty(), "{:?}", res2.errors);
     assert_eq!(res2.url, "https://drive.google.com/uc?id=file-2");
     assert_eq!(auth.token.as_ref().unwrap().access_token, "gd-tok-refreshed");
@@ -184,7 +185,7 @@ fn google_drive_folders_drives_pagination_and_missing_auth() {
     assert!(reqs[3].contains("pageToken=d-page-2"), "{}", reqs[3]);
 
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
-    let missing = upload_file_to(&Job::default(), &UploadersConfig::default(), "GoogleDrive", Arc::from(b"x".to_vec()), "a.png", &interaction);
+    let missing = upload_file_to(&Job::default(), &UploadersConfig::default(), "GoogleDrive", UploadData::from(b"x".to_vec()), "a.png", &interaction);
     assert!(!missing.is_success && missing.is_error());
 }
 
@@ -236,7 +237,7 @@ fn gcs_upload_acl_custom_domain_and_token_refresh() {
         google_cloud_storage_set_public_acl: true,
         ..Default::default()
     };
-    let res1 = gcs::upload_at(&Job::default(), &cfg, Some(&mut auth), Arc::from(b"PNG".to_vec()), "shot.png", &base);
+    let res1 = gcs::upload_at(&Job::default(), &cfg, Some(&mut auth), UploadData::from(b"PNG".to_vec()), "shot.png", &base);
     assert!(res1.is_success && res1.errors.is_empty(), "{:?}", res1.errors);
     assert_eq!(res1.url, "https://storage.googleapis.com/sharex-bucket/static/shot.png");
 
@@ -250,7 +251,7 @@ fn gcs_upload_acl_custom_domain_and_token_refresh() {
         google_cloud_storage_set_public_acl: false,
         ..Default::default()
     };
-    let res2 = gcs::upload_at(&Job::default(), &cfg2, Some(&mut auth), Arc::from(b"PNG2".to_vec()), "my shot.png", &base);
+    let res2 = gcs::upload_at(&Job::default(), &cfg2, Some(&mut auth), UploadData::from(b"PNG2".to_vec()), "my shot.png", &base);
     assert!(res2.is_success && res2.errors.is_empty(), "{:?}", res2.errors);
     assert_eq!(res2.url, "https://files.example.org/static/my%20shot");
     assert_eq!(auth.token.as_ref().unwrap().access_token, "gcs-tok-2");
@@ -272,11 +273,11 @@ fn gcs_upload_acl_custom_domain_and_token_refresh() {
     assert!(!reqs[2].contains("allUsers"), "{}", reqs[2]);
 
     // Missing bucket & missing credentials via upload_file_to dispatch
-    let no_bucket = gcs::upload_at(&Job::default(), &UploadersConfig::default(), Some(&mut auth), Arc::from(b"x".to_vec()), "a.png", &base);
+    let no_bucket = gcs::upload_at(&Job::default(), &UploadersConfig::default(), Some(&mut auth), UploadData::from(b"x".to_vec()), "a.png", &base);
     assert!(!no_bucket.is_success && no_bucket.is_error());
 
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
-    let missing = upload_file_to(&Job::default(), &UploadersConfig::default(), "GoogleCloudStorage", Arc::from(b"x".to_vec()), "a.png", &interaction);
+    let missing = upload_file_to(&Job::default(), &UploadersConfig::default(), "GoogleCloudStorage", UploadData::from(b"x".to_vec()), "a.png", &interaction);
     assert!(!missing.is_success && missing.is_error());
 }
 

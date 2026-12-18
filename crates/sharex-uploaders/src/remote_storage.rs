@@ -86,7 +86,7 @@ pub trait RemoteStorageProvider: Send + Sync {
     /// Writes the file's contents to `destination`.
     fn download(&self, job: &Job, item: &RemoteStorageItem, destination: &mut dyn std::io::Write) -> Result<()>;
     /// Uploads `data` as `file_name` into the folder at `directory_path`.
-    fn upload(&self, job: &Job, directory_path: &str, file_name: &str, data: &[u8]) -> Result<()>;
+    fn upload(&self, job: &Job, directory_path: &str, file_name: &str, data: &crate::UploadData) -> Result<()>;
     fn create_folder(&self, job: &Job, directory_path: &str, folder_name: &str) -> Result<()>;
     /// Renames the item within its folder.
     fn rename(&self, job: &Job, item: &RemoteStorageItem, new_name: &str) -> Result<()>;

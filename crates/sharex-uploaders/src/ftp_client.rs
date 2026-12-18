@@ -8,6 +8,7 @@
 //! A passive data connection goes to the control connection's address: the address the server writes in its `227` reply
 //! is never used, so a hostile server cannot make ShareX connect to another host.
 
+use crate::UploadData;
 use crate::ftp::{directory_path, directory_prefixes, FtpAccount, FtpProtocol, FtpsEncryption};
 use crate::http::{Job, ProgressManager};
 use crate::remote::{check_account, failure, redact, ConnectionTest, Plan, RemoteTransfer, TransferOptions};
@@ -146,7 +147,9 @@ impl Session {
 
     /// `STOR`s `data` at `remote_path` with progress (`UploadData`). A 550 or 553 means the directory is not there:
     /// every directory of the path is created and the `STOR` tried once more.
-    pub(crate) fn store(&mut self, job: &Job, account: &FtpAccount, timeout: Duration, remote_path: &str, data: &[u8]) -> Result<(), StoreError> {
+    pub(crate) fn store(&mut self, job: &Job, account: &FtpAccount, timeout: Duration, remote_path: &str, data: &UploadData) -> Result<(), StoreError> {
+        let upload_failed = |e: &dyn std::fmt::Display| StoreError::Failed(tr(s::RemoteTransfer_Upload_failed).replace("{0}", &e.to_string()));
+        let mut reader = data.reader().map_err(|e| upload_failed(&e))?;
         let first = self.ftp.put_with_stream(remote_path);
         let opened = match first {
             Err(FtpError::UnexpectedResponse(r)) if matches!(r.status, Status::FileUnavailable | Status::BadFilename) => {
@@ -167,22 +170,32 @@ impl Session {
             Err(e) => return Err(StoreError::Failed(describe(account, &e))),
         };
         self.track_data(stream.get_ref().get_ref(), timeout);
-        let mut progress = ProgressManager::new(data.len() as u64, Instant::now());
-        for chunk in data.chunks(crate::http::buffer_size()) {
+        let mut progress = ProgressManager::new(data.len(), Instant::now());
+        let mut buf = vec![0u8; crate::http::buffer_size()];
+        loop {
             if job.is_cancelled() {
                 self.sockets.shutdown_all();
                 drop(stream);
                 return Err(StoreError::Cancelled);
             }
-            if let Err(e) = stream.write_all(chunk) {
+            let read = match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) => {
+                    self.sockets.shutdown_all();
+                    drop(stream);
+                    return Err(upload_failed(&e));
+                }
+            };
+            if let Err(e) = stream.write_all(&buf[..read]) {
                 self.sockets.shutdown_all();
                 drop(stream);
                 if job.is_cancelled() {
                     return Err(StoreError::Cancelled);
                 }
-                return Err(StoreError::Failed(tr(s::RemoteTransfer_Upload_failed).replace("{0}", &e.to_string())));
+                return Err(upload_failed(&e));
             }
-            progress.report(job, chunk.len() as u64);
+            progress.report(job, read as u64);
         }
         self.sockets.release_data();
         stream.finish().map_err(|e| StoreError::Failed(describe(account, &e)))
@@ -304,7 +317,7 @@ impl RemoteTransfer for FtpTransfer {
         }
     }
 
-    fn upload(&self, job: &Job, data: &[u8], file_name: &str) -> UploadResult {
+    fn upload(&self, job: &Job, data: &UploadData, file_name: &str) -> UploadResult {
         let plan = match Plan::new(&self.account, file_name) {
             Ok(p) => p,
             Err(e) => return failure(&self.account, &e),

@@ -1,5 +1,6 @@
 //! Uploads to a local server with a custom uploader and checks the request and the parsed result.
 
+use sharex_uploaders::UploadData;
 use sharex_uploaders::custom::{CustomUploaderBody, CustomUploaderDestinationType};
 use sharex_uploaders::{CustomUploaderItem, DataKind, Destinations, Interaction, Job, NoInteraction, UploadersConfig};
 use indexmap::IndexMap;
@@ -70,7 +71,7 @@ fn custom_image_upload() {
     let job = Job { progress: Some(Arc::new(move |pr| *p.lock().unwrap() = pr.position)), ..Default::default() };
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
     let data: Arc<[u8]> = Arc::from(vec![7u8; 5000]);
-    let result = sharex_uploaders::upload(&job, &config, &destinations, DataKind::Image, data, "shot 1.png", &interaction);
+    let result = sharex_uploaders::upload(&job, &config, &destinations, DataKind::Image, UploadData::from(data), "shot 1.png", &interaction);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert_eq!(result.url, "https://i.example/abc.png");
     assert_eq!(result.deletion_url, "https://example/del/abc");
@@ -94,7 +95,7 @@ fn missing_custom_uploader() {
         url_shortener: String::new(),
     };
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
-    let result = sharex_uploaders::upload(&Job::default(), &config, &destinations, DataKind::Image, Arc::from(vec![1u8]), "a.png", &interaction);
+    let result = sharex_uploaders::upload(&Job::default(), &config, &destinations, DataKind::Image, UploadData::from(vec![1u8]), "a.png", &interaction);
     assert!(result.is_error());
     assert!(result.errors_text().contains("Destination settings"));
     // The "{0} error" title (`UploaderErrorInfo.Title`) is kept beside the errors, so the error text the Error and
@@ -153,7 +154,7 @@ fn uploader_filter_overrides_default_destination() {
         &destinations,
         &filters,
         DataKind::Image,
-        Arc::from(b"webp-bytes".to_vec()),
+        UploadData::from(b"webp-bytes".to_vec()),
         "shot.webp",
         &interaction,
     );

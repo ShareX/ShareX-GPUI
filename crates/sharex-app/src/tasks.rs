@@ -835,9 +835,9 @@ pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSett
         if !task.after_capture_job.contains(AfterCaptureTasks::UploadImageToHost) {
             return finish_file_job(item, &metadata, &task, cx);
         }
-        // Read off the UI thread: a recording can be gigabytes.
+        // A recording can be gigabytes: it is read as it is sent, not loaded here. Its size is read off the UI thread.
         let source = path.clone();
-        let reading = cx.background_executor().spawn(async move { std::fs::read(&source) });
+        let reading = cx.background_executor().spawn(async move { sharex_uploaders::UploadData::from_file(source) });
         cx.spawn(async move |cx| {
             let read = reading.await;
             cx.update(|cx| {
@@ -845,8 +845,8 @@ pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSett
                     return;
                 }
                 match read {
-                    Ok(bytes) => {
-                        let payload = crate::upload::Payload::Data(kind, Arc::from(bytes));
+                    Ok(data) => {
+                        let payload = crate::upload::Payload::Data(kind, data);
                         crate::upload::start(item.id, payload, TaskJob::Job, task, Some(path), metadata, cx);
                     }
                     Err(e) => {
@@ -1017,7 +1017,7 @@ fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
     let jobs = task.after_capture_job;
     let uploads = jobs.contains(AfterCaptureTasks::UploadImageToHost);
     item.status = if item.error.is_some() { TaskStatus::Failed } else { TaskStatus::Completed };
-    let upload_data: Option<Arc<[u8]>> = (uploads && item.error.is_none()).then(|| encoded.map(|e| Arc::from(e.bytes))).flatten();
+    let upload_data = (uploads && item.error.is_none()).then(|| encoded.map(|e| sharex_uploaders::UploadData::from(e.bytes))).flatten();
     let tasks = &mut AppState::get_mut(cx).tasks;
     match tasks.iter_mut().find(|t| t.id == item.id) {
         Some(t) => *t = item.clone(),
