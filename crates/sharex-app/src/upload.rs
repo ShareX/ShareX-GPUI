@@ -319,7 +319,7 @@ fn download_then_upload(item_id: u64, url: String, path: PathBuf, kind: DataKind
             sharex_core::files::mark_downloaded(&path, Some(&url));
             Ok(UploadData::from_file(&path)?)
         });
-        let image = data.as_ref().ok().filter(|_| kind == DataKind::Image).and_then(|_| image::open(&path).ok()).map(|i| Arc::new(i.to_rgba8()));
+        let image = data.as_ref().ok().filter(|_| kind == DataKind::Image).and_then(|_| crate::upload_jobs::thumbnail_image(&path));
         (data.map_err(|e| e.to_string()), image)
     });
     cx.spawn(async move |cx| {
