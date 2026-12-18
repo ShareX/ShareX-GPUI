@@ -64,10 +64,6 @@ flags_enum! {
 }
 
 named_enum! {
-    pub enum CaptureType { Fullscreen, Monitor, ActiveMonitor, Window, ActiveWindow, Region, CustomRegion, LastRegion }
-}
-
-named_enum! {
     pub enum ScreenRecordStartMethod { Region, ActiveWindow, CustomRegion, LastRegion }
 }
 
@@ -410,12 +406,6 @@ named_enum! {
         veryslow,
         placebo,
     }
-}
-
-named_enum! {
-    /// `FFmpegTune` (ShareX.ScreenCaptureLib).
-    #[allow(non_camel_case_types)]
-    pub enum FFmpegTune { film, animation, grain, stillimage, psnr, ssim, fastdecode, zerolatency }
 }
 
 named_enum! {
