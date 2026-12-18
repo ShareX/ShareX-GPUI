@@ -1041,7 +1041,8 @@ impl Editor {
                 a.stroke_color = Rgba8::TRANSPARENT;
                 return Some(a);
             }
-            // Tools whose annotations are not ported yet create nothing.
+            // The other tools make no annotation from a press: Select and the region tools (Crop, Cut out, Clone) work
+            // on the image, and Image and Emoji insert theirs from a picker.
             _ => return None,
         };
         let mut a = Annotation::new(tool, kind, p);
