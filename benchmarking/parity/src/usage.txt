@@ -1,4 +1,0 @@
-usage:
-  parity compare REFERENCE.png PORT.png OUT_DIR [--threshold N] [--crop-border] [--align-rows] [--fail] [--max-percent P]
-  parity batch   REFERENCE_DIR PORT_DIR OUT_DIR [--threshold N] [--crop-border] [--align-rows] [--focus N] [--fail] [--max-percent P]
-  parity align   REFERENCE.png PORT.png X Y W H [--range N]
