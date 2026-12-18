@@ -27,9 +27,10 @@ impl Progress {
         if self.length == 0 { 0.0 } else { self.position as f64 / self.length as f64 * 100.0 }
     }
 
-    /// The estimated time left.
+    /// The estimated time left; none without a speed, or when it would be too long for a `Duration` (a speed near zero),
+    /// which `from_secs_f64` panicked on.
     pub fn remaining(&self) -> Option<Duration> {
-        (self.speed > 0.0).then(|| Duration::from_secs_f64((self.length.saturating_sub(self.position)) as f64 / self.speed))
+        (self.speed > 0.0).then(|| Duration::try_from_secs_f64(self.length.saturating_sub(self.position) as f64 / self.speed).ok()).flatten()
     }
 }
 
@@ -1513,6 +1514,9 @@ mod tests {
         assert_eq!(p.speed, 10_000.0);
         assert_eq!(p.remaining(), Some(Duration::ZERO));
         assert_eq!(p.elapsed, ms(2000));
+        // A speed near zero gives no estimate instead of a panic.
+        let crawling = Progress { position: 0, length: u64::MAX, speed: f64::MIN_POSITIVE, ..p };
+        assert_eq!(crawling.remaining(), None);
     }
 
     #[test]
