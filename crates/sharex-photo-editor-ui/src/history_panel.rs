@@ -251,17 +251,14 @@ impl PhotoEditorWindow {
             .child(div().opacity(if future { 0.45 } else { 0.85 }).child(icon(key, 16.0, c::TEXT)))
             .child(div().ml(px(4.0)).opacity(dim).whitespace_nowrap().child(name))
             // `PointerPressed`: any button.
-            .on_any_mouse_down(cx.listener(move |v, _, _, cx| {
+            .on_any_mouse_down(cx.listener(move |v, _, window, cx| {
                 if let Some(i) = v.active {
                     let entry = &mut v.docs[i];
                     match target {
                         HistoryTarget::Snapshot(_, id) => entry.doc.restore_snapshot(id),
                         HistoryTarget::Entry(index, _) => entry.doc.jump_to(index),
                     }
-                    // `AfterHistoryChange`.
-                    let bounds = entry.doc.bounds();
-                    entry.display.mark_dirty(None, bounds);
-                    v.finish_text_editing(false, cx);
+                    v.after_history_change(window, cx);
                 }
                 cx.notify();
             }))

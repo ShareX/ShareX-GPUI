@@ -230,7 +230,9 @@ impl PhotoEditorWindow {
             "file.runTasks" => has_doc && self.services.run_image_task.is_some(),
             "file.pin" => has_doc && self.services.pin_image.is_some(),
             "file.print" => has_doc && self.services.print_image.is_some(),
-            "edit.undo" | "edit.stepBackward" => doc.is_some_and(|d| d.history().can_undo()),
+            // Undo also takes back the active tool's interaction under way (`CancelPending`); Step backward doesn't.
+            "edit.undo" => doc.is_some_and(|d| d.history().can_undo()) || (has_doc && self.tools.pending),
+            "edit.stepBackward" => doc.is_some_and(|d| d.history().can_undo()),
             "edit.redo" | "edit.stepForward" => doc.is_some_and(|d| d.history().can_redo()),
             "edit.purge.history" => has_doc,
             "view.clearGuides" => doc.is_some_and(|d| !d.guides.is_empty()),
@@ -431,8 +433,21 @@ impl PhotoEditorWindow {
             }
             // `w.Close()`: as the caption's close button.
             "file.exit" => self.close(window, cx),
-            "edit.undo" | "edit.stepBackward" => self.history_step(true, cx),
-            "edit.redo" | "edit.stepForward" => self.history_step(false, cx),
+            "edit.undo" => {
+                // `CancelPending`: an interaction under way (a transform, a crop box) is cancelled instead.
+                let cancelled = self.with_tools(window, cx, |m, h| {
+                    let pending = m.active().has_pending_operation(h);
+                    if pending {
+                        m.cancel(h);
+                    }
+                    pending
+                });
+                if !cancelled {
+                    self.history_step(true, window, cx);
+                }
+            }
+            "edit.stepBackward" => self.history_step(true, window, cx),
+            "edit.redo" | "edit.stepForward" => self.history_step(false, window, cx),
             "edit.purge.history" => {
                 if let Some(i) = self.active {
                     self.docs[i].doc.history_mut().purge();
@@ -527,8 +542,8 @@ impl PhotoEditorWindow {
         }
     }
 
-    /// Undo or redo, then `AfterHistoryChange`: the whole canvas is redrawn.
-    fn history_step(&mut self, back: bool, cx: &mut Context<Self>) {
+    /// Undo or redo, then `AfterHistoryChange`.
+    fn history_step(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.active else { return };
         let entry = &mut self.docs[i];
         if back {
@@ -536,10 +551,25 @@ impl PhotoEditorWindow {
         } else {
             entry.doc.redo();
         }
-        let bounds = entry.doc.bounds();
-        entry.display.mark_dirty(None, bounds);
-        // `AfterHistoryChange`: an editing in progress is dropped.
+        self.after_history_change(window, cx);
+    }
+
+    /// `AfterHistoryChange`, after an undo, a redo, a History panel jump or a revert: a text editing in progress is
+    /// dropped, a Free Transform session is abandoned (its layer is no longer the one it lifted), a crop box is
+    /// cancelled, and the whole canvas is redrawn.
+    pub(crate) fn after_history_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_text_editing(false, cx);
+        self.with_tools(window, cx, |m, h| {
+            m.abandon_transform(h);
+            if m.active_id() == sharex_photo_editor::tools::ToolId::Crop {
+                m.cancel(h);
+            }
+        });
+        if let Some(i) = self.active {
+            let entry = &mut self.docs[i];
+            let bounds = entry.doc.bounds();
+            entry.display.mark_dirty(None, bounds);
+        }
         cx.notify();
     }
 

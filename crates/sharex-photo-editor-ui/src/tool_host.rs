@@ -46,6 +46,9 @@ pub(crate) struct ToolState {
     busy_loop: u64,
     /// The active tool when the tools last handled something (`Tools.Active`), which `EndTextEditing` reads.
     active_tool: Option<ToolId>,
+    /// Whether the active tool had an interaction under way when the tools last handled something
+    /// (`Tools.Active.HasPendingOperation`), which Undo's `CanExecute` reads.
+    pub(crate) pending: bool,
 }
 
 impl Default for ToolState {
@@ -67,6 +70,7 @@ impl Default for ToolState {
             busy_jobs: 0,
             busy_loop: 0,
             active_tool: None,
+            pending: false,
         }
     }
 }
@@ -631,8 +635,11 @@ impl PhotoEditorWindow {
                 m
             });
             let result = f(&mut manager, &mut host);
-            (manager, result)
+            let pending = manager.active().has_pending_operation(&host);
+            (manager, (result, pending))
         };
+        let (result, pending) = result;
+        self.tools.pending = pending;
         self.tools.manager = Some(manager);
         if let (Some(i), Some(core)) = (doc, views.as_ref()) {
             let entry = &mut self.docs[i];
