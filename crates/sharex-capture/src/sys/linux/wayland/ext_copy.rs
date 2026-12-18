@@ -1608,12 +1608,17 @@ mod tests {
 
     fn recv_with_fds(fd: std::os::fd::BorrowedFd<'_>, buf: &mut [u8], fds: &mut Vec<OwnedFd>) -> std::io::Result<usize> {
         let mut iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
-        let mut cmsg_buf = [0u8; 64];
+        #[repr(C)]
+        struct CmsgBuffer {
+            _align: [libc::cmsghdr; 0],
+            bytes: [u8; 64],
+        }
+        let mut cmsg_buf = CmsgBuffer { _align: [], bytes: [0u8; 64] };
         let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
         msg.msg_iov = &mut iov;
         msg.msg_iovlen = 1;
-        msg.msg_control = cmsg_buf.as_mut_ptr().cast();
-        msg.msg_controllen = cmsg_buf.len() as _;
+        msg.msg_control = cmsg_buf.bytes.as_mut_ptr().cast();
+        msg.msg_controllen = cmsg_buf.bytes.len() as _;
         let n = unsafe { libc::recvmsg(fd.as_raw_fd(), &mut msg, 0) };
         if n < 0 {
             return Err(std::io::Error::last_os_error());

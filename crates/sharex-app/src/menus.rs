@@ -185,7 +185,6 @@ fn monitor_menu(_: &App, hide: bool) -> Vec<FlyoutEntry> {
         .enumerate()
         .map(|(index, mon)| {
             let target = MonitorTarget {
-                index,
                 id: mon.id,
                 name: mon.name.clone(),
                 bounds: mon.bounds,

@@ -279,32 +279,34 @@ pub fn execute_job_awaited(job: HotkeyType, done: JobDone, cx: &mut App) {
 /// Identifies a monitor selected from the menu across differing enumeration orders (xcap/RandR vs Wayland registry).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorTarget {
-    pub index: usize,
     pub id: u32,
     pub name: String,
     pub bounds: PixelRect,
 }
 
+fn identities_compatible(monitor: &sharex_capture::MonitorInfo, target: &MonitorTarget) -> bool {
+    let id_ok = target.id == 0 || monitor.id == 0 || monitor.id == target.id;
+    let name_ok = target.name.is_empty() || monitor.name.is_empty() || monitor.name == target.name;
+    id_ok && name_ok
+}
+
 fn resolve_monitor<'a>(monitors: &'a [sharex_capture::MonitorInfo], target: &MonitorTarget) -> Option<&'a sharex_capture::MonitorInfo> {
     let unique = |matches: Vec<&'a sharex_capture::MonitorInfo>| (matches.len() == 1).then(|| matches[0]);
     if target.id != 0
-        && let Some(found) = unique(monitors.iter().filter(|m| m.id == target.id).collect())
+        && let Some(found) = unique(monitors.iter().filter(|m| m.id == target.id && identities_compatible(m, target)).collect())
     {
         return Some(found);
     }
     if !target.name.is_empty()
-        && let Some(found) = unique(monitors.iter().filter(|m| m.name == target.name).collect())
+        && let Some(found) = unique(monitors.iter().filter(|m| m.name == target.name && identities_compatible(m, target)).collect())
     {
         return Some(found);
     }
     if target.bounds.width > 0
         && target.bounds.height > 0
-        && let Some(found) = unique(monitors.iter().filter(|m| m.bounds == target.bounds).collect())
+        && let Some(found) = unique(monitors.iter().filter(|m| m.bounds == target.bounds && identities_compatible(m, target)).collect())
     {
         return Some(found);
-    }
-    if monitors.len() == 1 && target.index == 0 {
-        return monitors.first();
     }
     None
 }
@@ -1601,7 +1603,6 @@ mod monitor_resolve_tests {
         // Menu enumerated in xcap/RandR order: [DP-1, eDP-1]; direct capture returned [eDP-1, DP-1].
         let captured = vec![mon(0, "eDP-1", 0, 0, 1920, 1080), mon(0, "DP-1", 1920, 0, 3840, 2160)];
         let target_dp1 = MonitorTarget {
-            index: 0,
             id: 42,
             name: "DP-1".into(),
             bounds: PixelRect { x: 1920, y: 0, width: 3840, height: 2160 },
@@ -1613,30 +1614,41 @@ mod monitor_resolve_tests {
         // Identical resolution monitors with empty names still disambiguate by bounds.
         let unnamed = vec![mon(0, "", 1920, 0, 1920, 1080), mon(0, "", 0, 0, 1920, 1080)];
         let target_right = MonitorTarget {
-            index: 1,
             id: 0,
             name: String::new(),
             bounds: PixelRect { x: 1920, y: 0, width: 1920, height: 1080 },
         };
         assert_eq!(resolve_monitor(&unnamed, &target_right).unwrap().bounds.x, 1920);
 
-        // Single-monitor XWAYLAND0 vs eDP-1 fallback still resolves.
-        let single = vec![mon(0, "eDP-1", 0, 0, 1920, 1080)];
-        let xw = MonitorTarget {
-            index: 0,
-            id: 1,
-            name: "XWAYLAND0".into(),
-            bounds: PixelRect { x: 0, y: 0, width: 1920, height: 1080 },
-        };
-        assert_eq!(resolve_monitor(&single, &xw).unwrap().name, "eDP-1");
-
         // Disconnected monitor on multi-monitor desktop must not silently capture another monitor.
         let missing = MonitorTarget {
-            index: 0,
             id: 99,
             name: "HDMI-A-1".into(),
             bounds: PixelRect { x: 5760, y: 0, width: 1920, height: 1080 },
         };
         assert!(resolve_monitor(&captured, &missing).is_none());
+    }
+
+    #[test]
+    fn two_screens_becoming_one_does_not_capture_remaining_wrong_screen() {
+        // User selected screen 0 (DP-1, 1920x1080 at 0,0) from a two-monitor layout.
+        let selected = MonitorTarget {
+            id: 1,
+            name: "DP-1".into(),
+            bounds: PixelRect { x: 0, y: 0, width: 1920, height: 1080 },
+        };
+
+        // Case 1: DP-1 disconnects; remaining HDMI-A-1 stays alone with different bounds.
+        let remaining_different_bounds = vec![mon(2, "HDMI-A-1", 0, 0, 2560, 1440)];
+        assert!(resolve_monitor(&remaining_different_bounds, &selected).is_none());
+
+        // Case 2: DP-1 disconnects; remaining HDMI-A-1 shifts into the exact reused bounds (0,0,1920,1080)
+        // with a conflicting non-empty name (including when Wayland capture reports id: 0).
+        let remaining_reused_bounds_name = vec![mon(0, "HDMI-A-1", 0, 0, 1920, 1080)];
+        assert!(resolve_monitor(&remaining_reused_bounds_name, &selected).is_none());
+
+        // Case 3: DP-1 disconnects; remaining screen reuses exact bounds with an empty name and conflicting id.
+        let remaining_reused_bounds_id = vec![mon(2, "", 0, 0, 1920, 1080)];
+        assert!(resolve_monitor(&remaining_reused_bounds_id, &selected).is_none());
     }
 }
