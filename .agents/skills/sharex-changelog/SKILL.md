@@ -40,7 +40,7 @@ If `..\sharex.github.io\changelog.md` does not exist, output the section in the 
 
 Group commits by user-facing feature first, then judge the group. Several commits usually become one line, and a commit subject often undersells or misdescribes the change, so read the commit body. When the subject and body do not make the user-visible result clear, read the diff with `git show`.
 
-Describe the state at HEAD, not at each commit. A later commit can rename, restyle, or revert an earlier one, and a feature added and removed within the range is not mentioned. Take feature, button, and option names from the shipped UI strings (`Strings.resx`, `.axaml`) rather than from subjects or class names.
+Describe the state at HEAD, not at each commit. A later commit can rename, restyle, or revert an earlier one, and a feature added and removed within the range is not mentioned. Take feature, button, and option names from the shipped UI strings (`crates/sharex-l10n/locales/<catalog>/en.yml`) rather than from subjects or class names.
 
 The commit prefix does not classify a commit:
 

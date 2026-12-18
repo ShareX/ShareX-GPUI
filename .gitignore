@@ -32,7 +32,6 @@ rustc-ice-*.txt
 Output/
 APIKeysLocal.cs
 APIKeysLocal.env
-ResXManager.config.xml
 .claude/skills
 
 # Personal configs and history (API keys, tokens, upload history) must never be committed.
