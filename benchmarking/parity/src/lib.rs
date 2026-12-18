@@ -1,4 +1,4 @@
-//! Visual parity checks (GOAL.md: a UI visually identical to the Avalonia ShareX, judged by comparing screenshots,
+//! Visual parity checks (a UI visually identical to the Avalonia ShareX, judged by comparing screenshots,
 //! not by opinion). Two screenshots of the same screen go in; a report and three images come out. No window and no
 //! platform code, so it runs the same on Windows, macOS and Linux and in CI.
 //!

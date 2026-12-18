@@ -9,11 +9,11 @@ use serde_json::Value;
 use sharex_uploaders::custom::syntax::Parser;
 use sharex_uploaders::http::ResponseInfo;
 
-/// Cases where Rust is more lenient than .NET on purpose (`docs/rust/DIFFERENCES.md`): `[-1]` counts from the end,
+/// Cases where Rust is more lenient than .NET on purpose: `[-1]` counts from the end,
 /// `["name"]` and `"text"` take double quotes, and an object or array is its JSON text instead of an error.
 const LENIENT: &[&str] = &["files[-1].url", "data[\"link\"]", "files[?(@.name == \"b.jpg\")].url", "data", "files[0]"];
 
-/// .NET-only regex constructs Rust can't run: they fail with an error instead (DIFFERENCES.md).
+/// .NET-only regex constructs Rust can't run: they fail with an error instead.
 const UNSUPPORTED: &[&str] = &[r"(?<open>\()[^()]*(?<close-open>\))", r"(?<-open>x)", r#"(?<=h\w+=")[^"]+"#];
 
 /// The custom uploader syntax escapes: `\` before `\ { } |` keeps them in a parameter.

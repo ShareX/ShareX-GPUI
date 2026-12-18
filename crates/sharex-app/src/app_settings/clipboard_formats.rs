@@ -503,7 +503,7 @@ impl Render for ClipboardFormatsPage {
 /// What a clipboard format reports to screen readers: an option named after its description, with the format read
 /// after it. The arrow keys move the selection, so the selected format is also the one with the keyboard, while the
 /// list has it (the settings window around it is a focus node too, which would take the claim otherwise). The C#
-/// items are named after their type (`ClipboardFormatItem`), which tells nothing (DIFFERENCES.md).
+/// items are named after their type (`ClipboardFormatItem`), which tells nothing.
 fn format_a11y(format: &ClipboardFormat, index: usize, selected: bool, list_focused: bool) -> sharex_ui::a11y::OptionA11y {
     sharex_ui::a11y::OptionA11y::new(format.description.clone(), index, selected, selected && list_focused).description(format.format.clone())
 }

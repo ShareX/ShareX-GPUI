@@ -714,7 +714,7 @@ fn flyout_button(state: &Entity<DatePickerState>, picker: &Rc<DatePicker>, targe
     );
     let (left, top) = glyph_origin(((WIDTH - 2.0) / 2.0, BUTTONS_HEIGHT), (w, h));
     let on_click = (state.clone(), picker.clone());
-    // Avalonia's `PART_AcceptButton` and `PART_DismissButton` show only a glyph and have no name; these have one (#511, DIFFERENCES.md).
+    // Avalonia's `PART_AcceptButton` and `PART_DismissButton` show only a glyph and have no name; these have one (#511).
     crate::a11y::button(div().id(if accept { "date-accept" } else { "date-dismiss" }), flyout_button_name(accept))
         .relative()
         .flex_1()

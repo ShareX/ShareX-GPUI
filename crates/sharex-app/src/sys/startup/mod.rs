@@ -7,7 +7,7 @@
 //! | Linux X11 and Wayland, BSD | `ShareX.desktop` in `~/.config/autostart` ([`xdg`]) | `Hidden=true`, `X-GNOME-Autostart-enabled=false` |
 //! | macOS | `com.getsharex.ShareX.plist` in `~/Library/LaunchAgents` ([`launchd`]) | not detected |
 //!
-//! The C# app is built for Windows only, so the Linux and macOS entries are this app's own (DIFFERENCES.md). The
+//! The C# app is built for Windows only, so the Linux and macOS entries are this app's own. The
 //! Microsoft Store and Steam builds of the C# app (a `StartupTask`, the Steam launcher as the target) have no Rust
 //! build yet. Inside a Flatpak or Snap sandbox the autostart folder is the sandbox's own, which the desktop never
 //! reads, so the option is not available there until the background portal is used.

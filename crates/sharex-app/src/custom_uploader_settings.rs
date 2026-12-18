@@ -75,7 +75,7 @@ const OUTPUT_TOKENS: &[SyntaxToken] = &[
     SyntaxToken { token: "{base64:input}", description: m::CustomUploaderSettingsWindow_Base64Encoding },
 ];
 
-/// The `{}` button's tooltip and accessible name (a Rust-only string: C# has no such button, D116 in DIFFERENCES.md).
+/// The `{}` button's tooltip and accessible name (a Rust-only string: C# has no such button).
 fn syntax_button_label() -> &'static str {
     tr(m::CustomUploaderSettingsWindow_InsertSyntaxToken)
 }

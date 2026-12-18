@@ -3,7 +3,7 @@
 //! task shortcuts and Ctrl+V) and what they run (`UploadInfoManager`, `UploadInfoStatus`).
 //!
 //! The menu is built from the selection each time it opens. An entry the C# app hides is left out. An entry it shows
-//! whose feature the Rust app does not have yet is shown disabled; MW-04 in `docs/rust/FEATURES.md` lists them.
+//! whose feature the Rust app does not have yet is shown disabled.
 
 use sharex_core::files::{file_name, file_stem};
 use super::MainWindow;
@@ -565,7 +565,7 @@ pub(super) fn join_texts(texts: &[String]) -> Option<String> {
 }
 
 /// Whether a key opens the task menu from the keyboard: the context menu key (Shift too) or Shift+F10, the system's
-/// keys for a context menu. The C# app opens no menu from the keyboard (#444, a row in `DIFFERENCES.md`). The caller
+/// keys for a context menu. The C# app opens no menu from the keyboard (#444). The caller
 /// leaves out Ctrl, Alt and Cmd.
 pub(super) fn is_menu_key(key: &str, shift: bool) -> bool {
     key == "menu" || (key == "f10" && shift)

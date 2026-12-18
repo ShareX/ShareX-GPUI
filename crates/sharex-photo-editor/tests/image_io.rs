@@ -235,7 +235,7 @@ fn saving_a_document_picks_the_format_by_extension() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// TIFF saves on every platform here (C# saves it through GDI+, on Windows only: DIFFERENCES D070), and opens to the
+/// TIFF saves on every platform here (C# saves it through GDI+, on Windows only), and opens to the
 /// pixels C# opens its own TIFF of the same image to.
 #[test]
 fn tiff_saves_on_every_platform() {
@@ -498,7 +498,7 @@ fn heif_and_avif_open_through_the_system_codecs() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A JPEG cut inside its SOS header fails on every platform, with C#'s message (#930, DIFFERENCES D112). Skia's codec
+/// A JPEG cut inside its SOS header fails on every platform, with C#'s message (#930). Skia's codec
 /// refuses such a file; C# on Windows then opens some of these lengths through its GDI+ fallback (three lengths of each
 /// JPEG measured), which this port does not copy. Here every length from just before the SOS marker to the byte before
 /// the scan data starts must fail, so the lengths GDI+ opens are among them.

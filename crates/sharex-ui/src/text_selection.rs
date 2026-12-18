@@ -12,7 +12,7 @@
 //! take text decorations, though, so every `InputState` and `TextareaState` keeps one on its selection, in the accent
 //! foreground, exactly while the kit paints the fill under it: the box or its selection popup (the text menu) has
 //! the focus, the window is active, the selection isn't empty and no IME composition replaces it. What that leaves
-//! different from the reference is in `docs/rust/DIFFERENCES.md`: a masked box (a password) draws no decorations, so
+//! different from the reference: a masked box (a password) draws no decorations, so
 //! its dots keep the text colour on the accent.
 //!
 //! This owns the boxes' text decorations: the only others ShareX sets, the link underlines of a box

@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn a_disabled_spinner_button_leaves_the_boxs_text_as_it_is() {
-        // At the end of the range the button is disabled and steps nothing (#1371, DIFFERENCES D148).
+        // At the end of the range the button is disabled and steps nothing (#1371).
         let one = Decimal::with_scale(10, 1);
         let mut b = NumberBox::new(4.0, 0.0, 5.0).read_back();
         let (stored, text) = b.spin(true, one).unwrap();

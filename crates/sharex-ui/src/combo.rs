@@ -600,8 +600,7 @@ impl gpui::Element for OverBars {
 /// - never past the bounds' top (a list taller than the bounds is made as tall as them, [`drop_down`]).
 ///
 /// The reference's bounds are the screen's work area, since its popup is a window of its own; where GPUI Fast can't
-/// draw the list past its window (macOS, Wayland's own placement aside), the window's are used (D071 in
-/// `DIFFERENCES.md`).
+/// draw the list past its window (macOS, Wayland's own placement aside), the window's are used.
 ///
 /// The popup window goes to the whole device pixel at or before that point (`ManagedPopupPositionerPopupImplHelper.
 /// MoveAndResize` makes a `PixelPoint` with `(int)`), so a list centred at a half pixel lands on the pixel to its left

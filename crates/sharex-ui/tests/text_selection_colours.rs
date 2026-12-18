@@ -73,7 +73,7 @@ fn selection_is_the_accent_with_its_foreground(cx: &mut gpui::TestAppContext) {
 }
 
 /// A selection with the window inactive: GPUI Kit paints no fill then (C# keeps drawing it), so the text keeps its
-/// colour too, and gets the accent foreground back when the window is active again (`DIFFERENCES.md`).
+/// colour too, and gets the accent foreground back when the window is active again.
 #[gpui::test]
 fn the_selection_hides_while_the_window_is_inactive(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
@@ -104,7 +104,7 @@ fn the_selection_hides_while_the_window_is_inactive(cx: &mut gpui::TestAppContex
 }
 
 /// A masked box (a password): GPUI Kit draws no text decorations in it, so its dots keep the text colour on the accent
-/// fill, where C# draws them in the accent foreground (`DIFFERENCES.md`).
+/// fill, where C# draws them in the accent foreground.
 #[gpui::test]
 fn a_masked_box_keeps_its_dots_in_the_text_colour(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {

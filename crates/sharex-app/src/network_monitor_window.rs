@@ -746,7 +746,7 @@ impl Render for NetworkMonitorWindow {
 }
 
 /// What a connection event reports to screen readers: an option named after its time, with its status read after it.
-/// The C# items are named after their type (`NetworkMonitorEvent`), which tells nothing (DIFFERENCES.md). No event
+/// The C# items are named after their type (`NetworkMonitorEvent`), which tells nothing. No event
 /// claims the focus: the list has no keyboard focus.
 fn event_a11y(time: &str, connected: bool, index: usize, selected: bool) -> sharex_ui::a11y::OptionA11y {
     let status = tr(if connected { t::NetworkMonitorViewModel_Connected } else { t::NetworkMonitorViewModel_Disconnected });

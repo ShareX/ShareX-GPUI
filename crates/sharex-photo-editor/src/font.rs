@@ -1072,7 +1072,7 @@ mod tests {
 
     /// Whether the system font manager gives no face the font database can read for a listed family in a style: Skia
     /// rejects its match (a configuration rule renamed the font), or every face it could take is in a format the font
-    /// database can't read (Type 1 or bitmap only on Linux, DIFFERENCES.md D094). The default face draws it then.
+    /// database can't read (Type 1 or bitmap only on Linux). The default face draws it then.
     fn system_falls_back(family: &str, bold: bool, italic: bool) -> bool {
         sys::may_list_unmatched_families() && matches!(sys::match_face(family, weight(bold), italic, &|s| face_of(s).is_some()), Some(None))
     }

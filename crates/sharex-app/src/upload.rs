@@ -754,7 +754,7 @@ fn upload_succeeded(cancelled: bool, result: &UploadResult, url: &str) -> bool {
 
 /// The result of a download that failed (`UploadManager_DownloadAndUploadFile_Download_failed`), for both download
 /// jobs: the task fails with the error, which Show errors, the main window and the error notification show. The
-/// reference shows it in a message box and stops the task instead (DIFFERENCES.md). A stopped download has no error.
+/// reference shows it in a message box and stops the task instead. A stopped download has no error.
 fn download_failed(error: &str, cancelled: bool) -> UploadResult {
     let message = sharex_l10n::tr(sharex_l10n::main::UploadManager_DownloadAndUploadFile_Download_failed).replace("{0}", error);
     UploadResult { errors: if cancelled { Vec::new() } else { vec![message] }, ..Default::default() }
@@ -1192,7 +1192,7 @@ mod tests {
     use super::*;
 
     /// The After upload window depends only on its own setting: not on the toast being on, nor on a full screen
-    /// application suppressing it (C# nests the window inside the toast's condition; DIFFERENCES.md D119). Runs the
+    /// application suppressing it (C# nests the window inside the toast's condition). Runs the
     /// dispatch `finish` uses, so nesting the window in the toast again fails it, and checks the order.
     #[test]
     fn the_after_upload_window_ignores_the_toast_settings() {

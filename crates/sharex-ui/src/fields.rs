@@ -365,8 +365,7 @@ pub fn watermark_centred(state: &gpui::Entity<gpui::component::input::InputState
 }
 
 /// The watermark of a multi-line text box, at its top left (`TextareaState` has the same `value`). It is drawn only:
-/// GPUI Kit's `Textarea` builds its input inside its own render, so nothing can hand the text to its node
-/// (DIFFERENCES.md).
+/// GPUI Kit's `Textarea` builds its input inside its own render, so nothing can hand the text to its node.
 pub fn textarea_watermark(state: &gpui::Entity<gpui::component::input::TextareaState>, text: impl Into<SharedString>, left: f32, top: f32, cx: &App) -> Option<gpui::Div> {
     (state.read(cx).text().len() == 0).then(|| watermark_text(text, cx).absolute().inset_0().pl(px(left)).pt(px(top)))
 }

@@ -54,7 +54,7 @@ pub enum Target {
     /// The image settings of the hotkey at this index (Task settings for a hotkey that overrides them), stored and
     /// saved as the default ones are.
     Hotkey(usize),
-    /// A workflow's own image settings: the changes are for this capture only (see DIFFERENCES.md).
+    /// A workflow's own image settings: the changes are for this capture only.
     Unsaved,
 }
 

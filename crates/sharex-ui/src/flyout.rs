@@ -2103,7 +2103,7 @@ impl ChevronState {
 
 /// The arrow of a menu item with a submenu, in every menu (the main window's menus and their submenus, the tray menu,
 /// context menus): the main window's menu buttons' accent chevron, so they all match (a chosen difference from the
-/// C# app's Fluent path in the base colour, `docs/rust/DIFFERENCES.md`). At rest it takes the accent fill's foreground
+/// C# app's Fluent path in the base colour). At rest it takes the accent fill's foreground
 /// while `hover_group` is hovered, when the row turns to the accent fill under the pointer. It is centred in its
 /// column and may reach past it.
 pub(crate) fn submenu_chevron(p: &Palette, state: ChevronState, hover_group: Option<SharedString>) -> AnyElement {
