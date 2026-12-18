@@ -597,7 +597,7 @@ impl gpui::Element for OverBars {
 /// - slid sideways into the bounds where it sticks out;
 /// - flipped above the box when it doesn't fit below and does fit above; otherwise slid up into the bounds, over the
 ///   box, as far as it has to;
-/// - never past the bounds' top (a list taller than the bounds is made as tall as them, [`drop_down`]).
+/// - never past the bounds' top (a list taller than the bounds is made as tall as them, [`with_drop_down`]).
 ///
 /// The reference's bounds are the screen's work area, since its popup is a window of its own; where GPUI Fast can't
 /// draw the list past its window (macOS, Wayland's own placement aside), the window's are used.
@@ -633,12 +633,6 @@ fn popup_pixel(v: Pixels, scale: f32) -> Pixels {
     px((f32::from(v) * scale + 1e-3).floor() / scale)
 }
 
-/// Adds a combo box's open `list` to `wrapper`, the element that holds the closed box as its first child: the list is
-/// placed as the reference places it ([`place_drop_down`]) from the box's bounds, and drawn at `priority` past the
-/// window where it doesn't fit in it ([`crate::dismiss::popup`]). It is at least as wide as `wrapper` (Fluent binds the
-/// popup's `MinWidth` to the combo's width: keep the wrapper as wide as the box) and at most as tall and as wide as the
-/// screen's work area, or the window where it is drawn in it (`ManagedPopupPositioner`'s `ResizeY` and `ResizeX`). A caller that wraps the scrolling list in an element of its own makes that wrapper a flex column that can
-/// shrink ([`shrinkable`]), so the list inside it is shortened too (#758).
 /// Makes an element that wraps a drop-down's scrolling list able to shrink to the window ([`with_drop_down`]): a flex
 /// column with no minimum height, so the list inside it (a scrolling element, whose minimum height is 0) takes what is
 /// left.
@@ -646,6 +640,13 @@ pub fn shrinkable<E: gpui::Styled>(wrapper: E) -> E {
     wrapper.flex().flex_col().min_h_0().min_w_0()
 }
 
+/// Adds a combo box's open `list` to `wrapper`, the element that holds the closed box as its first child: the list is
+/// placed as the reference places it ([`place_drop_down`]) from the box's bounds, and drawn at `priority` past the
+/// window where it doesn't fit in it ([`crate::dismiss::popup`]). It is at least as wide as `wrapper` (Fluent binds the
+/// popup's `MinWidth` to the combo's width: keep the wrapper as wide as the box) and at most as tall and as wide as the
+/// screen's work area, or the window where it is drawn in it (`ManagedPopupPositioner`'s `ResizeY` and `ResizeX`). A
+/// caller that wraps the scrolling list in an element of its own makes that wrapper a flex column that can shrink
+/// ([`shrinkable`]), so the list inside it is shortened too (#758).
 pub fn with_drop_down(wrapper: gpui::Div, list: impl IntoElement, priority: usize) -> gpui::Div {
     let anchor = Rc::new(std::cell::Cell::new(None));
     let seen = anchor.clone();
