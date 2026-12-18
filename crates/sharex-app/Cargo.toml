@@ -48,7 +48,6 @@ arboard.workspace = true
 chrono.workspace = true
 serde_json.workspace = true
 global-hotkey = "0.11"
-fancy-regex = "0.21"
 async-channel = "2"
 # Watch folders: `FileSystemWatcher`'s created-file events (ReadDirectoryChangesW, inotify, FSEvents/kqueue).
 notify = "9"
