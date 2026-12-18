@@ -110,7 +110,6 @@ pub fn listener(
                     on_move(e, window, cx);
                 }
             });
-            let on_left_up = on_left_up;
             window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
                     on_left_up(e, window, cx);

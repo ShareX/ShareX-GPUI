@@ -1033,7 +1033,6 @@ impl Render for UpdateWindow {
                         gpui::canvas(
                             move |_, window, _| {
                                 let h = height.get();
-                                let fit = fit;
                                 if h > 0.0 && fit.borrow().needs(h, window) {
                                     window.on_next_frame(move |window, cx| fit_window(&fit, h, Placement::CenterScreen, window, cx));
                                 }

@@ -277,11 +277,8 @@ impl MainWindow {
 
     /// Decodes the file as a still image off the UI thread.
     fn decode_still(&mut self, path: PathBuf, version: u64, cx: &mut Context<Self>) {
-        let decode = sharex_ui::large_stack::spawn_fallible("main-preview-decode", {
-            let path = path;
-            // By its content: a file saved with another extension keeps the encoder's format.
-            move || sharex_imaging::load_image(&path)
-        });
+        // By its content: a file saved with another extension keeps the encoder's format.
+        let decode = sharex_ui::large_stack::spawn_fallible("main-preview-decode", move || sharex_imaging::load_image(&path));
         cx.spawn(async move |this, cx| {
             let result = decode.await;
             let _ = this.update(cx, |this, cx| {

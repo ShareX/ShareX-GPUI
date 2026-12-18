@@ -442,7 +442,6 @@ impl Render for QrCodeWindow {
                 let size = (f32::from(bounds.size.width).min(f32::from(bounds.size.height)) + 2.0 - 48.0).floor().max(64.0) as u32;
                 if available.get() != size {
                     available.set(size);
-                    let entity = entity;
                     cx.defer(move |cx| {
                         let _ = entity.update(cx, |this, cx| {
                             if this.size == 0 {

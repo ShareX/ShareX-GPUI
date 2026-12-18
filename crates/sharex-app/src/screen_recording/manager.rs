@@ -639,7 +639,7 @@ pub fn stop_recording(cx: &mut App) {
         ActivePhase::Recording { window, cmd_tx } => {
             cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Recording {
                 window,
-                cmd_tx: cmd_tx,
+                cmd_tx,
             };
             let _ = window.update(cx, |view, _, cx| view.stop(cx));
         }
