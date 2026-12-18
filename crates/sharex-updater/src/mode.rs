@@ -292,6 +292,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("sharex-updater-mode-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("the folder is made");
+        crate::test_support::make_private(&path);
         path
     }
 

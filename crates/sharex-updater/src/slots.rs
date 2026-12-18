@@ -493,6 +493,7 @@ mod tests {
         let path = base.join(format!("sharex-updater-slots-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("the root is made");
+        crate::test_support::make_private(&path);
         SlotStore::new(path)
     }
 

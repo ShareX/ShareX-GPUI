@@ -22,6 +22,8 @@ pub mod mode;
 pub mod slots;
 pub mod swap;
 pub mod sys;
+#[doc(hidden)]
+pub mod test_support;
 pub mod version;
 
 #[cfg(test)]
