@@ -57,10 +57,8 @@ pub fn can_split_grid(rows: u32, columns: u32) -> bool {
 /// are returned row-major: all columns of the first row, then each following row. `rows` and
 /// `columns` must each be within the window's `NumericUpDown` limits, 1 to 100.
 pub fn split_image(image: &RgbaImage, rows: u32, columns: u32) -> Result<Vec<SplitPiece>> {
-    if rows < MIN_GRID_COUNT
-        || rows > MAX_GRID_COUNT
-        || columns < MIN_GRID_COUNT
-        || columns > MAX_GRID_COUNT
+    if !(MIN_GRID_COUNT..=MAX_GRID_COUNT).contains(&rows)
+        || !(MIN_GRID_COUNT..=MAX_GRID_COUNT).contains(&columns)
     {
         bail!(
             "rows and columns must each be between {MIN_GRID_COUNT} and {MAX_GRID_COUNT}, \

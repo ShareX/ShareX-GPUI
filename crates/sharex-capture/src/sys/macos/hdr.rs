@@ -80,10 +80,10 @@ pub fn is_rgba_half(bits_per_component: usize, bits_per_pixel: usize, bitmap_inf
 }
 
 /// The EDR displays `capture` actually crosses, in the order given.
-pub fn displays_to_correct<'a>(
+pub fn displays_to_correct(
     capture: PixelRect,
-    displays: &'a [DisplayCandidate],
-) -> Vec<&'a DisplayCandidate> {
+    displays: &[DisplayCandidate],
+) -> Vec<&DisplayCandidate> {
     displays
         .iter()
         .filter(|display| {

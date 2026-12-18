@@ -152,7 +152,7 @@ fn skia_unpremul(c: Px) -> Px {
             let af = a as f32 / 255.0;
             let scale = 1.0 / af;
             let ch = |v: u8| {
-                let p = ((v as u32 * a as u32 + 128) * 257 >> 16) as f32 / 255.0;
+                let p = (((v as u32 * a as u32 + 128) * 257) >> 16) as f32 / 255.0;
                 ((p * scale).clamp(0.0, 1.0) * 255.0 + 0.5) as u8
             };
             [ch(c[0]), ch(c[1]), ch(c[2]), a]

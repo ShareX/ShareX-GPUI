@@ -516,7 +516,7 @@ fn draw_checkerboard(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mut out = Pixmap::new(w, h).expect("non-empty size");
     for (i, p) in out.pixels_mut().iter_mut().enumerate() {
         let (x, y) = (i % w as usize, i / w as usize);
-        *p = if (x / size + y / size) % 2 == 0 { c1 } else { c2 };
+        *p = if (x / size + y / size).is_multiple_of(2) { c1 } else { c2 };
     }
     draw_layer(&mut out, &to_pixmap(source), 0, 0, Blend::SrcOver, 1.0);
     from_pixmap(&out)

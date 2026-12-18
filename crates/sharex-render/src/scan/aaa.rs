@@ -58,7 +58,8 @@ fn compute_alpha_above_line(alphas: &mut [u8], l: Fixed, r: Fixed, dy: Fixed, fu
     let rr = fixed_ceil_to_int(r);
     if rr == 0 {
         return;
-    } else if rr == 1 {
+    }
+    if rr == 1 {
         alphas[0] = get_partial_alpha((((rr << 17) - l - r) >> 9) as u8, full_alpha);
     } else {
         let first = FIXED1 - l;
@@ -78,7 +79,8 @@ fn compute_alpha_below_line(alphas: &mut [u8], l: Fixed, r: Fixed, dy: Fixed, fu
     let rr = fixed_ceil_to_int(r);
     if rr == 0 {
         return;
-    } else if rr == 1 {
+    }
+    if rr == 1 {
         alphas[0] = get_partial_alpha(trapezoid_to_alpha(l, r), full_alpha);
     } else {
         let first = FIXED1 - l;

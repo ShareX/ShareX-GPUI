@@ -119,7 +119,7 @@ fn environment_block(overrides: &[(String, String)]) -> Vec<u16> {
         variables.retain(|(existing, _)| !existing.eq_ignore_ascii_case(name));
         variables.push((name.clone(), value.clone()));
     }
-    variables.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    variables.sort_by_key(|a| a.0.to_lowercase());
 
     let mut block: Vec<u16> = Vec::new();
     for (name, value) in variables {

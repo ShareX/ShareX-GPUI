@@ -697,7 +697,7 @@ mod tests {
 
 /// Whether a random `roll` picks the sunglasses emoji icon: one in ten.
 fn sunglasses(roll: u64) -> bool {
-    roll % 10 == 0
+    roll.is_multiple_of(10)
 }
 
 #[cfg(test)]

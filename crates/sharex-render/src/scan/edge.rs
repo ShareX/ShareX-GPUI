@@ -66,7 +66,7 @@ fn quick_div(a: FDot6, b: FDot6) -> Fixed {
     const MIN_BITS: i32 = 3;
     const MAX_ABS_A: i32 = 1 << (31 - (22 - MIN_BITS));
     let (abs_a, abs_b) = (a.wrapping_abs(), b.wrapping_abs());
-    if abs_b >= (1 << MIN_BITS) && abs_b < INVERSE_TABLE_SIZE && abs_a < MAX_ABS_A {
+    if ((1 << MIN_BITS)..INVERSE_TABLE_SIZE).contains(&abs_b) && abs_a < MAX_ABS_A {
         return a.wrapping_mul(quick_inverse(b)) >> 6;
     }
     fdot6_div(a, b)

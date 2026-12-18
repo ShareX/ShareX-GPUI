@@ -143,7 +143,7 @@ pub fn families() -> &'static [String] {
             if sys::ordinal_ignore_case_by_scalar() {
                 names.sort_by_cached_key(|n| upper_scalars(n));
             } else {
-                names.sort_by(|a, b| upper_utf16(a).cmp(&upper_utf16(b)));
+                names.sort_by_key(|a| upper_utf16(a));
             }
             return names;
         }

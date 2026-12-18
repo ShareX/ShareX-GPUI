@@ -216,12 +216,9 @@ pub(crate) fn build(doc: &PhotoDocument, view: &DocumentView, o: &ItemOptions) -
     // the Move tool is on.
     if !is_path_tool(o.active_tool) {
         let shape = doc.active().and_then(|l| l.as_shape());
-        match (crate::panel_commands::active_path(doc), shape) {
-            (Some(path), None) => {
-                let pen = OverlayPen::Solid { color: with_opacity(o.accent, 0.8), width: 1.0 };
-                out.items.extend(overlay(&mut |ov| ov.path(path, pen, None)));
-            }
-            _ => {}
+        if let (Some(path), None) = (crate::panel_commands::active_path(doc), shape) {
+            let pen = OverlayPen::Solid { color: with_opacity(o.accent, 0.8), width: 1.0 };
+            out.items.extend(overlay(&mut |ov| ov.path(path, pen, None)));
         }
         if let (Some(shape), ToolId::Move) = (shape, o.active_tool) {
             let pen = OverlayPen::Solid { color: with_opacity(o.accent, 0.5), width: 1.0 };

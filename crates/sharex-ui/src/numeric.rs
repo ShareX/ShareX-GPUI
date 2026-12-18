@@ -204,7 +204,7 @@ impl Decimal {
         }
         // After the digits: a sign (unless there was one), `)` closing a `(`, `$`, white space.
         let mut closed = !parens;
-        while let Some(c) = chars.next() {
+        for c in chars {
             match c {
                 '+' | '-' if !signed && !parens => {
                     negative = c == '-';

@@ -158,7 +158,7 @@ fn draw_checkerboard(e: &PresetEffect, image: RgbaImage) -> RgbaImage {
     let mut result = empty(w, h);
     for (i, p) in result.pixels_mut().iter_mut().enumerate() {
         let (x, y) = (i % w as usize, i / w as usize);
-        *p = if (x / size + y / size) % 2 == 0 { c1 } else { c2 };
+        *p = if (x / size + y / size).is_multiple_of(2) { c1 } else { c2 };
     }
     blit(&mut result, &to_pixmap(&image), 0, 0);
     from_pixmap(&result)
