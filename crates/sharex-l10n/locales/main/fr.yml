@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Impossible de trouver une fenêtre correspondant au titre indiqué."
   UpdateMessageWindow_DownloadFailed: "La mise à jour n'a pas pu être téléchargée ou installée. Ouvrez la page de la version pour l'obtenir manuellement."
   UpdateMessageWindow_OpenReleasePage: "Ouvrir la page de la version"
+  UpdateMessageWindow_ViewChangelog: "Voir le journal des modifications"
   UploadInfoManager_ShowErrors_Upload_errors: "Erreurs de mise en ligne"
   UploadManager_DownloadAndUploadFile_Download_failed: "Échec du téléchargement :\n{0}"
   UploadManager_UploadFile_File_upload: "Mise en ligne de fichiers"

@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Unable to find a ablak with specified ablak title."
   UpdateMessageWindow_DownloadFailed: "A frissítést nem sikerült letölteni vagy telepíteni. Nyissa meg a kiadás oldalát a kézi letöltéshez."
   UpdateMessageWindow_OpenReleasePage: "Kiadás oldalának megnyitása"
+  UpdateMessageWindow_ViewChangelog: "Változásnapló megtekintése"
   UploadInfoManager_ShowErrors_Upload_errors: "Feltöltési hibák"
   UploadManager_DownloadAndUploadFile_Download_failed: "Sikertelen letöltés:\n{0}"
   UploadManager_UploadFile_File_upload: "Fájl feltöltése"

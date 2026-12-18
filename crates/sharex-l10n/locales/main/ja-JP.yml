@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "指定のタイトルを持つウィンドウは見つかりません。"
   UpdateMessageWindow_DownloadFailed: "アップデートをダウンロードまたはインストールできませんでした。リリースページを開いて手動で入手してください。"
   UpdateMessageWindow_OpenReleasePage: "リリースページを開く"
+  UpdateMessageWindow_ViewChangelog: "変更履歴を表示"
   UploadInfoManager_ShowErrors_Upload_errors: "アップロード エラー"
   UploadManager_DownloadAndUploadFile_Download_failed: "ダウンロード失敗:\n{0}"
   UploadManager_UploadFile_File_upload: "ファイルのアップロード"

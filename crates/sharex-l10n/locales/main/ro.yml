@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Nu se poate găsi o fereastră cu titlul specificat."
   UpdateMessageWindow_DownloadFailed: "Actualizarea nu a putut fi descărcată sau instalată. Deschideți pagina versiunii pentru a o obține manual."
   UpdateMessageWindow_OpenReleasePage: "Deschide pagina versiunii"
+  UpdateMessageWindow_ViewChangelog: "Vezi jurnalul de modificări"
   UploadInfoManager_ShowErrors_Upload_errors: "Erori la încărcare"
   UploadManager_DownloadAndUploadFile_Download_failed: "Descărcarea a eșuat:\n{0}"
   UploadManager_UploadFile_File_upload: "Încărcare fișier"

@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "निर्दिष्ट विंडो शीर्षक वाली विंडो नहीं मिली।"
   UpdateMessageWindow_DownloadFailed: "अपडेट डाउनलोड या इंस्टॉल नहीं किया जा सका। इसे मैन्युअल रूप से पाने के लिए रिलीज़ पृष्ठ खोलें।"
   UpdateMessageWindow_OpenReleasePage: "रिलीज़ पृष्ठ खोलें"
+  UpdateMessageWindow_ViewChangelog: "परिवर्तन सूची देखें"
   UploadInfoManager_ShowErrors_Upload_errors: "अपलोड त्रुटियाँ"
   UploadManager_DownloadAndUploadFile_Download_failed: "डाउनलोड विफल:\n{0}"
   UploadManager_UploadFile_File_upload: "फ़ाइल अपलोड"

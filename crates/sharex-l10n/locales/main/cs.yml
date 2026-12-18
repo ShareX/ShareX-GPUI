@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Okno se zadaným názvem nelze najít."
   UpdateMessageWindow_DownloadFailed: "Aktualizaci se nepodařilo stáhnout ani nainstalovat. Otevřete stránku vydání a získejte ji ručně."
   UpdateMessageWindow_OpenReleasePage: "Otevřít stránku vydání"
+  UpdateMessageWindow_ViewChangelog: "Zobrazit přehled změn"
   UploadInfoManager_ShowErrors_Upload_errors: "Chyby nahrávání"
   UploadManager_DownloadAndUploadFile_Download_failed: "Stažení se nezdařilo:\n{0}"
   UploadManager_UploadFile_File_upload: "Nahrání souboru"

@@ -1288,6 +1288,7 @@ main:
   UnableToFindAWindowWithSpecifiedWindowTitle: "Tidak dapat menemukan jendela dengan judul yang ditentukan."
   UpdateMessageWindow_DownloadFailed: "Pembaruan tidak dapat diunduh atau dipasang. Buka halaman rilis untuk mendapatkannya secara manual."
   UpdateMessageWindow_OpenReleasePage: "Buka halaman rilis"
+  UpdateMessageWindow_ViewChangelog: "Lihat catatan perubahan"
   UploadInfoManager_ShowErrors_Upload_errors: "Eror pengunggahan"
   UploadManager_DownloadAndUploadFile_Download_failed: "Unduhan gagal:\n{0}"
   UploadManager_UploadFile_File_upload: "Unggahan file"
