@@ -509,7 +509,17 @@ fn import_folder(db: &Path, folder: &Path, images_only: bool, existing: &HashSet
     let mut files = Vec::new();
     let mut stack = vec![folder.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir)?.flatten() {
+        // The chosen folder must be readable; a subfolder that isn't (`System Volume Information` at a drive's root)
+        // is skipped rather than failing the whole import.
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if dir == folder => return Err(e.into()),
+            Err(e) => {
+                log::warn!("history import skipped {}: {e}", dir.display());
+                continue;
+            }
+        };
+        for entry in entries.flatten() {
             let path = entry.path();
             let Ok(kind) = entry.file_type() else { continue };
             // `Directory.EnumerateFiles` doesn't descend into linked folders (symbolic links, junctions): one that
