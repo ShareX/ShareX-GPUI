@@ -7,17 +7,21 @@ license.workspace = true
 
 [dependencies]
 image.workspace = true
+rayon.workspace = true
 xcap.workspace = true
 anyhow.workspace = true
 log.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Direct wlr-screencopy grab of each output on Wayland (the version xcap already builds), and the registry check that
-# keeps libwayshot from panicking on compositors without xdg-output.
+# Direct Wayland capture (`ext-image-copy-capture-v1`, direct `zwlr_screencopy_manager_v1`), SHM buffers, and fallback.
+libc = "0.2"
+memmap2 = "0.9"
 libwayshot-xcap = "0.3.3"
 # Hyprland's window list.
 serde_json.workspace = true
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # Scrolling capture's input on X11 sessions: XTest's fake key presses and wheel buttons, and the EWMH
 # `_NET_ACTIVE_WINDOW` request, XRandR for the monitors' exact rectangles, and XFixes for the cursor's image (#1594) (pure Rust connection, the version `sharex-record` already builds).
 x11rb = { version = "0.13", default-features = false, features = ["randr", "xfixes", "xtest"] }

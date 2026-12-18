@@ -28,7 +28,7 @@ pub(crate) mod geometry;
 pub(crate) mod wayland;
 pub(crate) mod x11;
 
-use crate::{DirectCapture, MonitorInfo, PixelRect, WindowInfo, WindowKind};
+use crate::{DirectCapture, DirectDesktop, MonitorInfo, PixelRect, WindowInfo, WindowKind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -63,6 +63,47 @@ pub(crate) fn window_rects(rects: &mut [&mut PixelRect]) {
     for rect in rects {
         **rect = geometry::from_xwayland(**rect, &x, &monitors);
     }
+}
+
+/// Single-connection direct Wayland enumeration + capture (`ext-image-copy-capture-v1` preferred,
+/// `zwlr_screencopy_manager_v1` v3 fallback), with persistent SHM buffer reuse and parallel multi-output capture.
+/// Returns `None` when the session is not Wayland, `SHAREX_CAPTURE_DIRECT=0`, or neither direct protocol succeeds,
+/// allowing the caller to fall back to `list_monitors` + `libwayshot`/`xcap`.
+pub(crate) fn try_direct_wayland_desktop(include_cursor: bool, want_bgra: bool) -> Option<DirectDesktop> {
+    if !wayland_display() || std::env::var("SHAREX_CAPTURE_DIRECT").is_ok_and(|v| v == "0") {
+        return None;
+    }
+    let pointer = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")
+        .is_some()
+        .then(|| std::thread::Builder::new().name("hyprland-cursorpos".into()).spawn(wayland::hyprland_ipc::cursor_position).ok())
+        .flatten();
+    let desktop = match wayland::ext_copy::capture_desktop(&GRAB_RUNNING, include_cursor, want_bgra, GRAB_DEADLINE) {
+        Ok(d) => d,
+        Err(e) => {
+            log::debug!("direct Wayland capture (ext_copy/wlr) unavailable, falling back: {e:#}");
+            return None;
+        }
+    };
+    let bounds: Vec<(i32, i32, u32, u32)> = desktop
+        .monitors
+        .iter()
+        .zip(&desktop.images)
+        .map(|(m, i)| {
+            let near = i.width().abs_diff(m.bounds.width) <= 2 && i.height().abs_diff(m.bounds.height) <= 2;
+            let (w, h) = if near { i.dimensions() } else { (m.bounds.width, m.bounds.height) };
+            (m.bounds.x, m.bounds.y, w, h)
+        })
+        .collect();
+    let pointer = pointer
+        .and_then(|h| h.join().ok())
+        .flatten()
+        .and_then(|p| wayland::hyprland_ipc::logical_to_desktop(p, &desktop.logical, &bounds));
+    Some(DirectDesktop {
+        monitors: desktop.monitors,
+        images: desktop.images,
+        bgra: desktop.bgra,
+        pointer,
+    })
 }
 
 /// The monitors' pixels without xcap (wlr-screencopy), with the pointer read from Hyprland meanwhile. `None` when
