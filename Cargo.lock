@@ -8142,6 +8142,7 @@ dependencies = [
  "sharex-l10n",
  "sharex-media",
  "sharex-ocr",
+ "sharex-panic",
  "sharex-photo-editor",
  "sharex-photo-editor-ui",
  "sharex-record",
@@ -8193,6 +8194,7 @@ dependencies = [
  "objc2-screen-capture-kit",
  "rayon",
  "serde_json",
+ "sharex-panic",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
@@ -8222,6 +8224,7 @@ dependencies = [
  "sharex-annotate",
  "sharex-imaging",
  "sharex-l10n",
+ "sharex-panic",
  "uuid",
  "windows-sys 0.101.0",
  "wl-clipboard-rs",
@@ -8297,6 +8300,7 @@ dependencies = [
  "serde_json",
  "sharex-core",
  "sharex-imaging",
+ "sharex-panic",
  "tiny-skia",
  "zip",
 ]
@@ -8309,6 +8313,7 @@ dependencies = [
  "chrono",
  "image",
  "moxcms",
+ "sharex-panic",
  "sharex-render",
  "sharex-theme",
  "tiny-skia",
@@ -8381,6 +8386,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharex-panic"
+version = "0.4.0"
+
+[[package]]
 name = "sharex-photo-editor"
 version = "0.4.0"
 dependencies = [
@@ -8392,6 +8401,7 @@ dependencies = [
  "png",
  "sharex-imaging",
  "sharex-l10n",
+ "sharex-panic",
  "sharex-render",
  "sharex-tools",
  "tiff",
@@ -8417,6 +8427,7 @@ dependencies = [
  "sharex-core",
  "sharex-icons",
  "sharex-l10n",
+ "sharex-panic",
  "sharex-photo-editor",
  "sharex-render",
  "sharex-theme",
@@ -8563,6 +8574,7 @@ dependencies = [
  "serde_json",
  "sharex-icons",
  "sharex-l10n",
+ "sharex-panic",
  "sharex-theme",
  "smallvec",
  "unicode-bidi",

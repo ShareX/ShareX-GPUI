@@ -395,7 +395,7 @@ impl EffectDefinition {
         if source.width() == 0 || source.height() == 0 || !std::ptr::eq(values.params, self.params) {
             return source.clone();
         }
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(source, values))).unwrap_or_else(|_| source.clone())
+        sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(source, values))).unwrap_or_else(|_| source.clone())
     }
 
     fn run(&self, source: &RgbaImage, values: &Values) -> RgbaImage {

@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Procentandel av bilden"
   Error: "Fel"
   ErrorWindow_Continue: "Fortsätt"
+  ErrorWindow_Crashed: "ShareX stängdes på grund av ett oväntat fel. Skicka en felrapport med informationen nedan."
   ErrorWindow_Description: "Granska informationen nedan eller använd de tillgängliga supportalternativen."
   ErrorWindow_Heading: "Ett fel inträffade"
   ErrorWindow_OK: "OK"

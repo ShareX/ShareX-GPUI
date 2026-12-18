@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "אחוז התמונה"
   Error: "שגיאה"
   ErrorWindow_Continue: "המשך"
+  ErrorWindow_Crashed: "ShareX נסגר בגלל שגיאה לא צפויה. נא לשלוח דיווח על באג עם הפרטים שלהלן."
   ErrorWindow_Description: "עיין בפרטים הבאים או השתמש באפשרויות התמיכה הזמינות."
   ErrorWindow_Heading: "אירעה שגיאה"
   ErrorWindow_OK: "אישור"

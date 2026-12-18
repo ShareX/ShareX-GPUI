@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Phần trăm hình ảnh"
   Error: "Lỗi"
   ErrorWindow_Continue: "Tiếp tục"
+  ErrorWindow_Crashed: "ShareX đã đóng do một lỗi không mong muốn. Vui lòng gửi báo cáo lỗi kèm các chi tiết bên dưới."
   ErrorWindow_Description: "Xem lại chi tiết bên dưới hoặc sử dụng các tùy chọn hỗ trợ hiện có."
   ErrorWindow_Heading: "Đã xảy ra lỗi"
   ErrorWindow_OK: "OK"

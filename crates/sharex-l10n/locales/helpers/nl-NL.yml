@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Percentage of afbeelding"
   Error: "Fout"
   ErrorWindow_Continue: "Doorgaan"
+  ErrorWindow_Crashed: "ShareX is gesloten door een onverwachte fout. Stuur een foutrapport met de onderstaande details."
   ErrorWindow_Description: "Bekijk de onderstaande details of gebruik de beschikbare ondersteuningsopties."
   ErrorWindow_Heading: "Er is een fout opgetreden"
   ErrorWindow_OK: "OK"

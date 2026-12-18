@@ -94,8 +94,40 @@ pub fn show_task_errors(task: &TaskItem, cx: &mut App) {
     );
 }
 
+/// The crash report (`sharex --crash-report`): the Error window, in a process of its own that a crashed ShareX started,
+/// with the crash's details, the log file and the GitHub issues page, and OK. The process ends with the window, or at
+/// once when it can't open.
+pub fn show_crash(details: String, log_file: Option<PathBuf>, cx: &mut App) {
+    let report = ErrorReport {
+        title: tr(h::ErrorWindow_Crashed).to_string(),
+        message: details,
+        log_file,
+        bug_report_url: Some(GITHUB_ISSUES.to_string()),
+        unhandled_exception: false,
+    };
+    // The caret at the start: the crash's message and where it happened come first, the backtrace after.
+    sharex_ui::when_open(open(report, Caret::Start, cx), cx, |opened, cx| {
+        if let Err(e) = opened {
+            log::error!("opening the crash report failed: {e:#}");
+            cx.quit();
+        }
+    });
+}
+
 /// `ErrorWindowIntegration.Show`: opens a new Error window for `report`.
 pub fn show(report: ErrorReport, cx: &mut App) {
+    let opened = open(report, Caret::End, cx);
+    sharex_ui::open_detached(opened, "error window", cx);
+}
+
+/// Where the text box's caret starts, which scrolls the text there.
+#[derive(Clone, Copy)]
+enum Caret {
+    Start,
+    End,
+}
+
+fn open(report: ErrorReport, caret: Caret, cx: &mut App) -> gpui::Task<anyhow::Result<gpui::WindowHandle<ErrorWindow>>> {
     if report.unhandled_exception {
         // `DebugHelper.WriteException(errorMessage, "Unhandled exception")`.
         log::error!("Unhandled exception:\n{}", report.message);
@@ -111,13 +143,12 @@ pub fn show(report: ErrorReport, cx: &mut App) {
         app_id: Some("ShareX".into()),
         ..Default::default()
     };
-    let opened = cx.open_window(options, move |window, cx| {
+    cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
         // `Topmost="True"`.
         crate::platform::set_topmost(window, true);
-        cx.new(|cx| ErrorWindow::new(report, window, cx))
-    });
-    sharex_ui::open_detached(opened, "error window", cx);
+        cx.new(|cx| ErrorWindow::new(report, caret, window, cx))
+    })
 }
 
 pub struct ErrorWindow {
@@ -129,7 +160,7 @@ pub struct ErrorWindow {
 }
 
 impl ErrorWindow {
-    fn new(report: ErrorReport, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(report: ErrorReport, caret: Caret, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let buttons = Buttons::of(&report, Path::is_file);
         // `AcceptsReturn` but read-only: a plain Enter goes on to the default button, as Avalonia's `IsDefault` does.
         let text = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(false).submit_on_enter(true).default_value(report.message.clone())));
@@ -140,10 +171,14 @@ impl ErrorWindow {
             _ => {}
         });
         let focus = sharex_ui::focus::initial_focus(window, cx);
-        // `OnOpened`: `ExceptionTextBox.Focus()` and `CaretIndex = Text.Length`.
+        // `OnOpened`: `ExceptionTextBox.Focus()` and `CaretIndex = Text.Length` (or 0 for a crash report).
         text.update(cx, |state, cx| {
-            let end = state.text().offset_to_position(state.text().len());
-            state.set_cursor_position(end, window, cx);
+            let offset = match caret {
+                Caret::Start => 0,
+                Caret::End => state.text().len(),
+            };
+            let position = state.text().offset_to_position(offset);
+            state.set_cursor_position(position, window, cx);
             state.focus(window, cx);
         });
         Self { report, buttons, text, focus, _enter: enter }

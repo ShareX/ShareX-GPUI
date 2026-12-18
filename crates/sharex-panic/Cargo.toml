@@ -1,0 +1,8 @@
+[package]
+name = "sharex-panic"
+description = "Catching a panic so that ShareX's panic hook knows it was caught and is not a crash."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

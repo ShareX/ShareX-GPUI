@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sharex-panic.workspace = true
 gpui.workspace = true
 sharex-photo-editor.workspace = true
 sharex-core.workspace = true

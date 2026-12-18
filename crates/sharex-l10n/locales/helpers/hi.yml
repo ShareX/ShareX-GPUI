@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "छवि का प्रतिशत"
   Error: "त्रुटि"
   ErrorWindow_Continue: "जारी रखें"
+  ErrorWindow_Crashed: "ShareX एक अप्रत्याशित त्रुटि के कारण बंद हो गया। कृपया नीचे दिए गए विवरण के साथ बग रिपोर्ट भेजें।"
   ErrorWindow_Description: "नीचे दिए गए विवरण की समीक्षा करें या उपलब्ध सहायता विकल्पों का उपयोग करें।"
   ErrorWindow_Heading: "एक त्रुटि हुई"
   ErrorWindow_OK: "ठीक है"

@@ -874,6 +874,20 @@ pub fn show_forwarded_startup_errors(startup: sharex_core::paths::PersonalPathSt
     message_box::show_startup_errors(startup.errors, |cx| cx.quit(), cx);
 }
 
+/// `sharex --crash-report`: the crash report window of a ShareX that crashed, in that ShareX's theme and language
+/// (`startup` finds its data folder). The process ends when the window closes.
+pub fn show_crash_report(startup: sharex_core::paths::PersonalPathStartup, details: String, log_file: Option<std::path::PathBuf>, cx: &mut App) {
+    let paths = &startup.paths;
+    let config: sharex_core::settings::ApplicationConfig = sharex_core::settings::load(&paths.application_config_file(), Some(&paths.backup_folder()));
+    theme::init_for_message_box(&config.theme_options, cx);
+    app_icon::init(config.use_white_share_x_icon);
+    sharex_l10n::set_language(&language_code(config.language));
+    cx.set_quit_mode(gpui::QuitMode::LastWindowClosed);
+    // Closing it with its caption's close button or Alt+F4 goes through GPUI, as in the app (#1039, #1067).
+    sharex_ui::native::close_windows_through_gpui(cx);
+    error_window::show_crash(details, log_file, cx);
+}
+
 /// The rest of `run`, after the start screen: recent colors, hotkeys, tray, the main window and the command line.
 fn start(options: StartOptions, silent: bool, cx: &mut App) {
     bind_recent_colors(cx);

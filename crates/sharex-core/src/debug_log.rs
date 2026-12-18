@@ -123,43 +123,103 @@ pub fn log_panics() {
             std::backtrace::Backtrace::capture()
         };
         let thread = std::thread::current();
-        let text = panic_message(thread.name(), info.payload_as_str().unwrap_or("Box<dyn Any>"), info.location(), &backtrace.to_string());
+        let details = panic_details(thread.name(), info.payload_as_str().unwrap_or("Box<dyn Any>"), info.location(), &backtrace.to_string());
+        let text = format!("{UNHANDLED_EXCEPTION}{details}");
         // Another thread may hold the log for a moment (a file write, the Debug log window's listener), so the lock is
         // tried for up to 100 ms. A panic while this thread holds it (inside a listener or the file write) never gets
         // it, and goes to the console after that instead of waiting for ever.
         let mut written = false;
+        let mut log_file = None;
         for _ in 0..50 {
-            match LOG.try_lock() {
-                Ok(mut log) => log.write_line(Local::now(), &text),
-                Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner().write_line(Local::now(), &text),
+            let mut log = match LOG.try_lock() {
+                Ok(log) => log,
+                Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
                 Err(std::sync::TryLockError::WouldBlock) => {
                     std::thread::sleep(std::time::Duration::from_millis(2));
                     continue;
                 }
-            }
+            };
+            log.write_line(Local::now(), &text);
+            log_file = log.file_path().map(Path::to_path_buf);
             written = true;
             break;
         }
         if !written {
             eprintln!("{text}");
         }
+        if is_crash(thread.name(), sharex_panic::is_catching())
+            && let Some(reporter) = CRASH_REPORTER.get()
+            && !CRASH_REPORTED.swap(true, Ordering::Relaxed)
+        {
+            reporter(&details, log_file.as_deref());
+        }
         previous(info);
     }));
 }
 
-/// The log message for a panic: `ERROR: Unhandled exception:`, as an error that reaches `DebugHelper.WriteException`
-/// is written, then the thread, the message, where it happened and the backtrace when there is one.
+/// Gets the text of a crash (the thread, the message, where it happened and the backtrace) and the log file, when the
+/// log has one.
+pub type CrashReporter = Box<dyn Fn(&str, Option<&Path>) + Send + Sync>;
+
+static CRASH_REPORTER: std::sync::OnceLock<CrashReporter> = std::sync::OnceLock::new();
+static CRASH_REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// With [`log_panics`]: `reporter` gets the app's crash, the first panic on the main thread that no
+/// `sharex_panic::catch_unwind` catches, after it is logged. GPUI does not recover from such a panic (the process
+/// aborts), so this is where the user can still be told. A panic on another thread ends only that thread and is
+/// logged. Set once; later calls do nothing.
+pub fn report_crashes(reporter: CrashReporter) {
+    let _ = CRASH_REPORTER.set(reporter);
+}
+
+/// Whether a panic on `thread` is the app's crash: on the main thread (the UI's), where nothing catches it.
+fn is_crash(thread: Option<&str>, catching: bool) -> bool {
+    thread == Some("main") && !catching
+}
+
+/// What a panic's log message starts with, as an error that reaches `DebugHelper.WriteException` is written.
+const UNHANDLED_EXCEPTION: &str = "ERROR: Unhandled exception:\n";
+
+/// The log message for a panic: `ERROR: Unhandled exception:`, then [`panic_details`].
+#[cfg(test)]
 fn panic_message(thread: Option<&str>, message: &str, location: Option<&std::panic::Location>, backtrace: &str) -> String {
-    let mut text = format!("ERROR: Unhandled exception:\nthread '{}' panicked", thread.unwrap_or("<unnamed>"));
+    format!("{UNHANDLED_EXCEPTION}{}", panic_details(thread, message, location, backtrace))
+}
+
+/// What a panic is: the thread, the message, where it happened and the backtrace when there is one.
+fn panic_details(thread: Option<&str>, message: &str, location: Option<&std::panic::Location>, backtrace: &str) -> String {
+    let mut text = format!("thread '{}' panicked", thread.unwrap_or("<unnamed>"));
     if let Some(l) = location {
         text.push_str(&format!(" at {}:{}:{}", l.file(), l.line(), l.column()));
     }
     text.push_str(&format!(":\n{message}"));
-    let backtrace = backtrace.trim_end();
+    let backtrace = skip_panic_frames(backtrace.trim_end());
     if !backtrace.is_empty() && backtrace != "disabled backtrace" && backtrace != "unsupported backtrace" {
         text.push_str(&format!("\n{backtrace}"));
     }
     text
+}
+
+/// The backtrace from the frame that panicked on: the frames of the capture, of this hook and of the panic machinery
+/// (`std::panicking`, `core::panicking`) above it are left out. A backtrace without names (a release build without
+/// debug information) is kept whole.
+fn skip_panic_frames(backtrace: &str) -> &str {
+    const MACHINERY: [&str; 4] = ["std::panicking::", "core::panicking::", "std::sys::backtrace::__rust_end_short_backtrace", "rust_begin_unwind"];
+    let mut in_machinery = false;
+    let mut offset = 0;
+    for line in backtrace.split_inclusive('\n') {
+        // A frame is `  12: function`; the `at file:line` lines under it are not.
+        let function = line.trim_start().split_once(": ").filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map(|(_, f)| f.trim());
+        if let Some(function) = function {
+            if MACHINERY.iter().any(|m| function.starts_with(m) || function.starts_with(&format!("__rustc::{m}"))) {
+                in_machinery = true;
+            } else if in_machinery {
+                return &backtrace[offset..];
+            }
+        }
+        offset += line.len();
+    }
+    backtrace
 }
 
 #[cfg(test)]
@@ -188,6 +248,34 @@ mod tests {
         let text = get().text().to_string();
         assert!(text.contains("thread 'panic-log-test' panicked at "), "{text}");
         assert!(text.contains("panic-log-test marker"), "{text}");
+    }
+
+    #[test]
+    fn the_backtrace_starts_at_the_code_that_panicked() {
+        let backtrace = "   0: std::backtrace::Backtrace::force_capture\n             at /rustc/library/std/src/backtrace.rs:312\n   \
+            1: sharex_core::debug_log::log_panics::closure$0\n             at .\\crates\\sharex-core\\src\\debug_log.rs:121\n   \
+            2: std::panicking::panic_with_hook\n   \
+            3: std::sys::backtrace::__rust_end_short_backtrace<std::panicking::panic_handler::closure_env$0,never$>\n   \
+            4: core::panicking::panic_bounds_check\n   \
+            5: sharex::main::closure$0\n             at .\\crates\\sharex\\src\\main.rs:324\n   \
+            6: std::panicking::catch_unwind::do_call\n   \
+            7: sharex::main";
+        let kept = skip_panic_frames(backtrace);
+        assert!(kept.starts_with("   5: sharex::main::closure$0\n"), "{kept}");
+        // The machinery further down (`catch_unwind`'s frames) stays.
+        assert!(kept.ends_with("7: sharex::main"), "{kept}");
+        // Without names nothing is known to be machinery.
+        let unnamed = "   0: 0x7ff6a1b2c3d4 - <unknown>\n   1: 0x7ff6a1b2c3e5 - <unknown>";
+        assert_eq!(skip_panic_frames(unnamed), unnamed);
+        assert_eq!(skip_panic_frames("disabled backtrace"), "disabled backtrace");
+    }
+
+    #[test]
+    fn only_an_uncaught_panic_on_the_main_thread_is_a_crash() {
+        assert!(is_crash(Some("main"), false));
+        assert!(!is_crash(Some("main"), true), "a sharex_panic::catch_unwind catches it");
+        assert!(!is_crash(Some("worker"), false), "it ends only its own thread");
+        assert!(!is_crash(None, false));
     }
 
     #[test]

@@ -268,7 +268,7 @@ pub(crate) fn sk_to_bez(path: &crate::sk_path::SkPath) -> kurbo::BezPath {
 /// A path filled even-odd as linesweeper's non-zero contours (outer ones one way, holes the other), so an operation
 /// on it keeps its holes, as PathOps honours each operand's fill type. `None` when that fails.
 pub(crate) fn even_odd_to_nonzero(path: &kurbo::BezPath) -> Option<kurbo::BezPath> {
-    let contours = std::panic::catch_unwind(|| linesweeper::binary_op(path, &kurbo::BezPath::new(), linesweeper::FillRule::EvenOdd, linesweeper::BinaryOp::Union))
+    let contours = sharex_panic::catch_unwind(|| linesweeper::binary_op(path, &kurbo::BezPath::new(), linesweeper::FillRule::EvenOdd, linesweeper::BinaryOp::Union))
         .ok()?
         .ok()?;
     let mut out = kurbo::BezPath::new();
@@ -347,7 +347,7 @@ pub(crate) fn path_op(a: &kurbo::BezPath, b: &kurbo::BezPath, op: PathOp) -> Opt
         PathOp::Intersect => linesweeper::BinaryOp::Intersection,
         PathOp::Xor => linesweeper::BinaryOp::Xor,
     };
-    let contours = std::panic::catch_unwind(|| linesweeper::binary_op(a, b, linesweeper::FillRule::NonZero, op)).ok()?.ok()?;
+    let contours = sharex_panic::catch_unwind(|| linesweeper::binary_op(a, b, linesweeper::FillRule::NonZero, op)).ok()?.ok()?;
     let mut out = kurbo::BezPath::new();
     for contour in contours.contours() {
         out.extend(contour.path.elements().iter().copied());

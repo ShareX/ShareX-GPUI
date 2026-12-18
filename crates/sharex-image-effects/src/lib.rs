@@ -33,7 +33,7 @@ pub fn apply_preset(preset: &ImageEffectPreset, image: &RgbaImage) -> Option<Rgb
 /// the effect fails, as when a C# effect throws: values the user typed can ask for an image too large to make (a
 /// canvas margin of a million pixels), which must fail the effect, not the app.
 pub fn apply_effect(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_effect(effect, image))).unwrap_or(None)
+    sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_effect(effect, image))).unwrap_or(None)
 }
 
 fn run_effect(effect: &PresetEffect, image: RgbaImage) -> Option<RgbaImage> {

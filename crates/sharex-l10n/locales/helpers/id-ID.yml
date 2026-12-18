@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Persentase gambar"
   Error: "Eror"
   ErrorWindow_Continue: "Lanjutkan"
+  ErrorWindow_Crashed: "ShareX tertutup karena kesalahan yang tidak terduga. Silakan kirim laporan bug dengan detail di bawah ini."
   ErrorWindow_Description: "Tinjau detail di bawah atau gunakan opsi dukungan yang tersedia."
   ErrorWindow_Heading: "Terjadi kesalahan"
   ErrorWindow_OK: "OK"

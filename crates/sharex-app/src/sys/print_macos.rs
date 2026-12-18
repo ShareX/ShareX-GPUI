@@ -126,7 +126,7 @@ fn slot_runner<G: FnOnce(MainThreadMarker) -> T, T>(_: &Option<G>, _: &Option<T>
 /// unwinding into AppKit.
 fn on_main<R: Send, F: FnOnce(MainThreadMarker) -> R + Send>(f: F) -> Result<R, String> {
     let caught = move |mtm: MainThreadMarker| {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(mtm))).map_err(|_| "printing failed on the main thread".to_string())
+        sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(mtm))).map_err(|_| "printing failed on the main thread".to_string())
     };
     if let Some(mtm) = MainThreadMarker::new() {
         return caught(mtm);
@@ -187,7 +187,7 @@ pub fn print_page(_owner: isize, show_dialog: bool, printer_override: &str, rend
         return Ok(PrintOutcome::default());
     };
     let (page, invalid_override) = (settings.page, settings.invalid_override);
-    let encoded = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| encode_page(render(page)))) {
+    let encoded = match sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(|| encode_page(render(page)))) {
         Ok(Ok(encoded)) => encoded,
         failed => {
             let error = match failed {

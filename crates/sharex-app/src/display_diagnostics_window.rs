@@ -87,7 +87,7 @@ impl DisplayDiagnosticsWindow {
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (app, inputs) = gather(window, cx);
         let generated = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %:z").to_string();
-        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let built = sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             let system = crate::sys::display::collect(inputs);
             dd::build(&dd::Snapshot { generated, app, system })
         }));

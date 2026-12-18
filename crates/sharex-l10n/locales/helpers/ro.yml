@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Procentul de imagine"
   Error: "Eroare"
   ErrorWindow_Continue: "Continuare"
+  ErrorWindow_Crashed: "ShareX s-a închis din cauza unei erori neașteptate. Trimite un raport de eroare cu detaliile de mai jos."
   ErrorWindow_Description: "Consultați detaliile de mai jos sau utilizați opțiunile de asistență disponibile."
   ErrorWindow_Heading: "A apărut o eroare"
   ErrorWindow_OK: "OK"

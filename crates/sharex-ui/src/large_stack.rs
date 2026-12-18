@@ -170,7 +170,7 @@ where
     let name = name.into().replace('\0', "");
     let (tx, rx) = futures_channel::oneshot::channel();
     let spawned = std::thread::Builder::new().name(name).stack_size(STACK_SIZE).spawn(move || {
-        let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+        let outcome = match sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
             Ok(value) => Ok(value),
             Err(payload) => {
                 let msg = panic_message(payload.as_ref());

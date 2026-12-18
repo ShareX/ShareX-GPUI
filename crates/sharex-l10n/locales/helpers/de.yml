@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Prozentsatz des Bildes"
   Error: "Fehler"
   ErrorWindow_Continue: "Fortfahren"
+  ErrorWindow_Crashed: "ShareX wurde wegen eines unerwarteten Fehlers beendet. Bitte sende einen Fehlerbericht mit den Details unten."
   ErrorWindow_Description: "Überprüfen Sie die folgenden Details oder verwenden Sie die verfügbaren Supportoptionen."
   ErrorWindow_Heading: "Ein Fehler ist aufgetreten"
   ErrorWindow_OK: "OK"

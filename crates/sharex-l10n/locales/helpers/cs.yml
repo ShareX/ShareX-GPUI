@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Procento obrázku"
   Error: "Chyba"
   ErrorWindow_Continue: "Pokračovat"
+  ErrorWindow_Crashed: "ShareX se ukončil kvůli neočekávané chybě. Odešlete prosím hlášení o chybě s podrobnostmi níže."
   ErrorWindow_Description: "Prohlédněte si podrobnosti níže nebo využijte dostupné možnosti podpory."
   ErrorWindow_Heading: "Došlo k chybě"
   ErrorWindow_OK: "OK"
