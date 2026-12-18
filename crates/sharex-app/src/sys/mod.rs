@@ -227,6 +227,20 @@ pub mod hotkeys {
     pub use super::hotkeys_protocol::{PortalEvent, PortalShortcut};
 }
 
+/// Runtime Hyprland layer rule for `^sharex-region$` (`no_anim`, `animation = none`) so the region capture overlay
+/// maps without a `layersIn` fade-in animation.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub mod hyprland_layer_rule;
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+pub mod hyprland_layer_rule {
+    pub struct WatcherHandle;
+
+    pub fn start() -> Option<WatcherHandle> {
+        None
+    }
+}
+
 /// A rectangle in desktop pixels: x, y, width, height.
 pub type DesktopRect = (i32, i32, i32, i32);
 

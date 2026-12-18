@@ -306,15 +306,43 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
     }
     let auto_hide_notification = task.general().toast_window_auto_hide;
     let auto_hide_icons = capture_settings.capture_auto_hide_desktop_icons;
+    let delay_dur = Duration::try_from_secs_f64(delay).ok().filter(|d| !d.is_zero());
+    if !auto_hide
+        && delay_dur.is_none()
+        && !auto_hide_icons
+        && !matches!(kind, CaptureKind::Window(_))
+        && crate::tray_menu::time_to_leave(cx).is_none()
+    {
+        if auto_hide_notification {
+            if crate::notification::close_active(cx) {
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(NOTIFICATION_GONE).await;
+                    if cx.update(hold_notifications) {
+                        cx.background_executor().timer(NOTIFICATION_GONE).await;
+                    }
+                    cx.update(|cx| {
+                        run_capture(kind, task, false, cx);
+                        crate::notification::release(cx);
+                    });
+                })
+                .detach();
+                return;
+            }
+            crate::notification::hold(cx);
+        }
+        run_capture(kind, task, false, cx);
+        if auto_hide_notification {
+            crate::notification::release(cx);
+        }
+        return;
+    }
     cx.spawn(async move |cx| {
         // Hidden from the task, not here: a menu item runs inside the main window's click, where the window cannot
         // be updated, so hiding it here did nothing.
         let hide = auto_hide && crate::main_window::hide_for_capture_after_frame(cx).await;
         // A delay too long for a `Duration` (an edited settings file) waits not at all, as the recording delays do,
         // rather than panicking.
-        if let Ok(delay) = Duration::try_from_secs_f64(delay)
-            && !delay.is_zero()
-        {
+        if let Some(delay) = delay_dur {
             cx.background_executor().timer(delay).await;
         }
         // `CaptureInternalAsync`: after the delay the notification closes, so one shown meanwhile is not captured,
@@ -377,6 +405,14 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
 /// cursor annotation draw it from `cursor_image`.
 pub(crate) fn capture_screen(task: &TaskSettings) -> anyhow::Result<Screenshot> {
     let mut screenshot = sharex_capture::capture_all_with_cursor(task.capture().show_cursor)?;
+    if task.capture().hdr_screenshot_color_correction {
+        screenshot.correct_hdr();
+    }
+    Ok(screenshot)
+}
+
+fn capture_screen_for_region(task: &TaskSettings) -> anyhow::Result<Screenshot> {
+    let mut screenshot = sharex_capture::capture_all_for_region(task.capture().show_cursor)?;
     if task.capture().hdr_screenshot_color_correction {
         screenshot.correct_hdr();
     }
@@ -476,7 +512,8 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
     if task.image().image_effect_only_region_capture && !matches!(kind, CaptureKind::Region | CaptureKind::LastRegion) {
         task.after_capture_job.set(sharex_core::AfterCaptureTasks::AddImageEffects, false);
     }
-    let mut screenshot = match capture_screen(&task) {
+    let interactive = opens_overlay(kind, cx);
+    let mut screenshot = match if interactive { capture_screen_for_region(&task) } else { capture_screen(&task) } {
         Ok(s) => s,
         Err(e) => {
             log::error!("capture failed: {e:#}");
@@ -484,10 +521,8 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
             return;
         }
     };
-    let cursor = sharex_capture::cursor_position();
     // `Screenshot.CaptureCursor`: the cursor is drawn into every capture but Region Capture, which shows it as an
     // annotation instead.
-    let interactive = opens_overlay(kind, cx);
     if task.capture().show_cursor && !interactive {
         draw_cursor(&mut screenshot);
     }
@@ -517,7 +552,7 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
             finish(Some(screenshot.image), meta, task, cx);
         }
         CaptureKind::ActiveMonitor => {
-            let (x, y) = cursor.unwrap_or(screenshot.origin);
+            let (x, y) = sharex_capture::cursor_position().unwrap_or(screenshot.origin);
             let rect = screenshot.monitor_at(x, y).map(|m| m.bounds);
             let image = rect.and_then(|r| screenshot.crop(r));
             // `CreateMetadata(CaptureHelpers.GetActiveScreenWorkingArea())`.

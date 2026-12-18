@@ -885,6 +885,13 @@ fn start(options: StartOptions, silent: bool, cx: &mut App) {
     bind_dev_mode_title(cx);
     // `RecentManager.InitItems`, before the main window lists its tasks.
     recent_tasks::init(cx);
+    if let Some(layer_watcher) = sys::hyprland_layer_rule::start() {
+        cx.on_app_quit(move |_| {
+            let _keep_until_quit = &layer_watcher;
+            async {}
+        })
+        .detach();
+    }
     hotkeys::init(cx);
     // `UpdateHotkeys(..., !StartupOptions.IgnoreHotkeyWarning)`.
     hotkeys::set_warn_on_failure(!options.ignore_hotkey_warning);
