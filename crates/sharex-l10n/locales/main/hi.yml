@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "मान्य HTTP, HTTPS या FTP URL दर्ज करें।"
   UnableToFindAWindowWithSpecifiedWindowTitle: "निर्दिष्ट विंडो शीर्षक वाली विंडो नहीं मिली।"
   UpdateMessageWindow_DownloadFailed: "अपडेट डाउनलोड या इंस्टॉल नहीं किया जा सका। इसे मैन्युअल रूप से पाने के लिए रिलीज़ पृष्ठ खोलें।"
-  UpdateMessageWindow_NotesCut: "रिलीज़ नोट्स यहाँ से आगे नहीं दिखाए गए हैं। शेष के लिए रिलीज़ पृष्ठ देखें।"
   UpdateMessageWindow_OpenReleasePage: "रिलीज़ पृष्ठ खोलें"
   UploadInfoManager_ShowErrors_Upload_errors: "अपलोड त्रुटियाँ"
   UploadManager_DownloadAndUploadFile_Download_failed: "डाउनलोड विफल:\n{0}"

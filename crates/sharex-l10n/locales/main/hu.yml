@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Adjon meg egy érvényes HTTP-, HTTPS- vagy FTP-URL-t."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Unable to find a ablak with specified ablak title."
   UpdateMessageWindow_DownloadFailed: "A frissítést nem sikerült letölteni vagy telepíteni. Nyissa meg a kiadás oldalát a kézi letöltéshez."
-  UpdateMessageWindow_NotesCut: "A kiadási megjegyzések itt meg vannak vágva. A többit a kiadás oldalán találja."
   UpdateMessageWindow_OpenReleasePage: "Kiadás oldalának megnyitása"
   UploadInfoManager_ShowErrors_Upload_errors: "Feltöltési hibák"
   UploadManager_DownloadAndUploadFile_Download_failed: "Sikertelen letöltés:\n{0}"

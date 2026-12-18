@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Masukkan URL HTTP, HTTPS, atau FTP yang valid."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Tidak dapat menemukan jendela dengan judul yang ditentukan."
   UpdateMessageWindow_DownloadFailed: "Pembaruan tidak dapat diunduh atau dipasang. Buka halaman rilis untuk mendapatkannya secara manual."
-  UpdateMessageWindow_NotesCut: "Catatan rilis dipotong di sini. Lihat halaman rilis untuk selengkapnya."
   UpdateMessageWindow_OpenReleasePage: "Buka halaman rilis"
   UploadInfoManager_ShowErrors_Upload_errors: "Eror pengunggahan"
   UploadManager_DownloadAndUploadFile_Download_failed: "Unduhan gagal:\n{0}"

@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "有効な HTTP、HTTPS、または FTP URL を入力してください。"
   UnableToFindAWindowWithSpecifiedWindowTitle: "指定のタイトルを持つウィンドウは見つかりません。"
   UpdateMessageWindow_DownloadFailed: "アップデートをダウンロードまたはインストールできませんでした。リリースページを開いて手動で入手してください。"
-  UpdateMessageWindow_NotesCut: "リリースノートはここで省略されています。続きはリリースページをご覧ください。"
   UpdateMessageWindow_OpenReleasePage: "リリースページを開く"
   UploadInfoManager_ShowErrors_Upload_errors: "アップロード エラー"
   UploadManager_DownloadAndUploadFile_Download_failed: "ダウンロード失敗:\n{0}"

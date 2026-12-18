@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "请输入有效的 HTTP、HTTPS 或 FTP URL。"
   UnableToFindAWindowWithSpecifiedWindowTitle: "无法找到指定窗口标题的窗口。"
   UpdateMessageWindow_DownloadFailed: "无法下载或安装更新。请打开发布页面手动获取。"
-  UpdateMessageWindow_NotesCut: "发行说明在此处截断。其余内容请参阅发布页面。"
   UpdateMessageWindow_OpenReleasePage: "打开发布页面"
   UploadInfoManager_ShowErrors_Upload_errors: "上传错误"
   UploadManager_DownloadAndUploadFile_Download_failed: "下载失败：\n{0}"

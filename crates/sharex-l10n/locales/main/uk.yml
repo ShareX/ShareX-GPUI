@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Введіть припустиму URL-адресу HTTP, HTTPS або FTP."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Не вдалося знайти вікно з вказаним заголовком."
   UpdateMessageWindow_DownloadFailed: "Не вдалося завантажити або встановити оновлення. Відкрийте сторінку випуску, щоб отримати його вручну."
-  UpdateMessageWindow_NotesCut: "Тут примітки до випуску обрізано. Решту дивіться на сторінці випуску."
   UpdateMessageWindow_OpenReleasePage: "Відкрити сторінку випуску"
   UploadInfoManager_ShowErrors_Upload_errors: "Помилки вивантаження"
   UploadManager_DownloadAndUploadFile_Download_failed: "Збій завантаження:\n{0}"

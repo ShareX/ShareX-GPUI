@@ -25,7 +25,6 @@ use gpui::{
 use sharex_core::UpdateChannel;
 use sharex_icons::app as i;
 use sharex_l10n::{helpers as h, main as m, tr};
-use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::{content_text, hsla, icon, Theme};
 use sharex_updater::extract::{self, ArchiveFormat, Budget};
 use sharex_updater::keys::ReleaseKey;
@@ -113,20 +112,6 @@ pub fn sanitize(text: &str) -> String {
             _ => true,
         })
         .collect()
-}
-
-/// The most release notes characters the window shows.
-pub const MAX_NOTES_CHARS: usize = 20_000;
-
-/// The release notes as the window shows them: sanitized and cut at [`MAX_NOTES_CHARS`]. The second value is whether
-/// they were cut.
-pub fn display_notes(body: &str) -> (String, bool) {
-    let clean = sanitize(body);
-    let clean = clean.trim();
-    match clean.char_indices().nth(MAX_NOTES_CHARS) {
-        Some((end, _)) => (clean[..end].trim_end().to_string(), true),
-        None => (clean.to_string(), false),
-    }
 }
 
 /// One release of the GitHub API (`GitHubRelease`).
@@ -818,9 +803,6 @@ impl gpui::Global for OpenUpdateWindow {}
 
 /// `UpdateMessageWindow`'s `Width`.
 const WIDTH: f32 = 400.0;
-/// The release notes (this app's own addition, D024) scroll past this height, so a long changelog doesn't make the
-/// window as tall as the screen.
-const NOTES_MAX_HEIGHT: f32 = 240.0;
 /// The width of the message card's content: the window less its margin (18), the card's padding (14) and border (1).
 const CARD_CONTENT_WIDTH: f32 = WIDTH - 2.0 * (18.0 + 14.0 + 1.0);
 
@@ -884,12 +866,10 @@ impl UpdateWindow {
 impl Render for UpdateWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
-        let notes_scroll = sharex_ui::focus::keyed_scroll("update-notes", window, cx);
         let theme = Theme::get(cx);
         let (p, font_family, lh) = (theme.palette.clone(), theme.font_family, theme.line_height);
         let (current, latest) = version_lines(CURRENT_VERSION, &self.release);
         let url = self.release.page_url();
-        let (notes, cut) = display_notes(&self.release.body);
         let offer_download = self.can_download && matches!(self.download, Download::Idle);
         // The heading row (`Grid ColumnDefinitions="Auto,*" ColumnSpacing="10"`): the download icon (21) in a 42x42
         // `Background.Panel` box with radius 6, and `HeaderText` at 20, SemiBold, in `Accent.Text`, wrapping.
@@ -910,22 +890,7 @@ impl Render for UpdateWindow {
             )
             .child(text_block(20.0, lh).flex_1().min_w_0().text_color(hsla(p.accent_text)).child(sharex_ui::line_text::wrapping(tr(h::UpdateMessageWindow_Header))));
         // `Border.message-card` (`Background.Panel`, 1px border, radius 6, padding 14) with a `StackPanel Spacing="18"`:
-        // the versions as the message (15, Normal), then this app's release notes, which scroll when long.
-        let notes_part = (!notes.is_empty() || cut).then(|| {
-            div()
-                .id("update-notes")
-                .max_h(px(NOTES_MAX_HEIGHT))
-                .overflow_y_scroll()
-                .track_scroll(&notes_scroll)
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .when(!notes.is_empty(), |d| {
-                    d.child(content_text(div()).font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).whitespace_normal().child(notes.clone()))
-                })
-                .when(cut, |d| d.child(content_text(div()).font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(tr(m::UpdateMessageWindow_NotesCut))))
-                .vertical_scroll_bar(&notes_scroll, cx)
-        });
+        // the versions as the message (15, Normal).
         // The question of the message ("Would you like to download and install it?"), and then where the download is.
         let status: Option<gpui::AnyElement> = match &self.download {
             Download::Idle if offer_download => {
@@ -958,7 +923,6 @@ impl Render for UpdateWindow {
             .flex_col()
             .gap(px(18.0))
             .child(text_block(15.0, lh).font_weight(FontWeight::NORMAL).child(format!("{current}\n{latest}")))
-            .children(notes_part)
             .children(status);
         // `StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right"`: Yes and No when the update may
         // be downloaded here, Cancel while it downloads, and the release page and Close otherwise.
@@ -1284,18 +1248,6 @@ mod tests {
         assert_eq!(Version::parse("1.0.0-rc\u{202E}1"), None);
         let release = Release { tag_name: "x\u{202E}y\u{0001}".into(), html_url: String::new(), body: String::new(), prerelease: false, draft: false, published_at: String::new() };
         assert_eq!(version_lines("0.1.0", &release).1, "Latest version: xy");
-    }
-
-    #[test]
-    fn long_notes_are_cut() {
-        let (notes, cut) = display_notes(" short \u{202E}notes ");
-        assert_eq!((notes.as_str(), cut), ("short notes", false));
-        let long = "é".repeat(MAX_NOTES_CHARS + 50);
-        let (notes, cut) = display_notes(&long);
-        assert!(cut);
-        assert_eq!(notes.chars().count(), MAX_NOTES_CHARS);
-        let exact = "x".repeat(MAX_NOTES_CHARS);
-        assert!(!display_notes(&exact).1);
     }
 
     #[test]

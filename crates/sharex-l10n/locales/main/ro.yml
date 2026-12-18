@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Introduceți un URL HTTP, HTTPS sau FTP valid."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Nu se poate găsi o fereastră cu titlul specificat."
   UpdateMessageWindow_DownloadFailed: "Actualizarea nu a putut fi descărcată sau instalată. Deschideți pagina versiunii pentru a o obține manual."
-  UpdateMessageWindow_NotesCut: "Notele de lansare sunt trunchiate aici. Consultați pagina versiunii pentru restul."
   UpdateMessageWindow_OpenReleasePage: "Deschide pagina versiunii"
   UploadInfoManager_ShowErrors_Upload_errors: "Erori la încărcare"
   UploadManager_DownloadAndUploadFile_Download_failed: "Descărcarea a eșuat:\n{0}"
