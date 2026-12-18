@@ -153,7 +153,7 @@ Real commits from `v22.0.0..HEAD` and the entries the maintainer wrote for them:
 | `Add image editor toolbar icons that follow the accent color`, `Draw the editor toolbar icons in the text color instead of the accent` | `Replaced all annotation toolbar icons with custom designed icons that better represent their respective tools.` with a `CubityFirst` badge |
 | `fixed #8925: Unify crop tool interactions` | `Updated the image editor's crop tool to match the behavior of the legacy image editor.` |
 
-Dropped from the same range: `Center the image viewer preview`, `Fix context menu hover text styling`, `fixed #8912: Fix German after-capture task translations`, `Update image to 0.25.10`, `Add external PR security review and merge skill`.
+Dropped from the same range: `Center the image viewer preview`, `Fix context menu hover text styling`, `fixed #8912: Fix German after-capture task translations`, `Update FluentFTP to 55.1.0`, `Add external PR security review and merge skill`.
 
 ## Finish
 
