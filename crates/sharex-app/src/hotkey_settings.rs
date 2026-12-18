@@ -608,7 +608,7 @@ impl Render for HotkeySettingsWindow {
                 crate::hotkeys::HotkeyStatus::Failed => (i::CIRCLE_X, p.task_cancel_border, tr(m::HotkeySettingsWindow_RegistrationFailed)),
                 crate::hotkeys::HotkeyStatus::NotConfigured => (i::CIRCLE_DASHED, p.text_secondary, tr(m::HotkeySettingsWindow_NotConfigured)),
             };
-            let task_selector = sharex_ui::a11y::name(button_frame(("task", index), &p, false, false), sharex_core::text::hotkey_type_description(job))
+            let task_selector = sharex_ui::a11y::name(button_frame(("task", index), &p, false, false), hk.task_settings.display_name())
                 .tab_stop(false)
                 .flex_1()
                 .min_w_0()
@@ -619,7 +619,7 @@ impl Render for HotkeySettingsWindow {
                 .items_center()
                 .gap(px(7.0))
                 .child(div().w(px(18.0)).flex().justify_center().child(icon(crate::menus::job_icon(job), 16.0, p.accent_icon)))
-                .child(div().flex_1().whitespace_nowrap().overflow_hidden().child(sharex_core::text::hotkey_type_description(job)))
+                .child(div().flex_1().whitespace_nowrap().overflow_hidden().child(hk.task_settings.display_name()))
                 .children(customized.then(|| {
                     div().id(("custom-mark", index)).flex().button_tip(tr(m::HotkeySettingsWindow_ThisTaskHasCustomSettings)).child(icon(i::EDIT, 14.0, p.accent_icon))
                 }))
@@ -636,7 +636,7 @@ impl Render for HotkeySettingsWindow {
                     task_cell = task_cell.child(div().absolute().top(gpui::relative(1.0)).left_0().child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(menu.clone())).with_priority(3)));
                 }
             }
-            let mut a11y = row_a11y(sharex_core::text::hotkey_type_description(job), &hotkey_text, index, selected);
+            let mut a11y = row_a11y(&hk.task_settings.display_name(), &hotkey_text, index, selected);
             a11y.focused = has_focus && current == Some(index);
             let key = SharedString::from(index.to_string());
             let (over, held) = sharex_ui::list_item::pointer_at(&key, &pointer, window, cx);
