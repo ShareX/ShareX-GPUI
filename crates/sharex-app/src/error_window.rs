@@ -1,6 +1,6 @@
 //! The Error window (`ShareX.HelpersLib/Presentation/Error/ErrorWindow.axaml` and `ErrorWindowIntegration`): a
 //! heading, the error's title in a card, the error text in a read-only monospaced text box, and Send bug report,
-//! Open log file and OK (or Continue and Quit after an unhandled exception) below.
+//! Open log file and Close (or Continue and Quit after an unhandled exception) below.
 //!
 //! Like `ErrorWindowIntegration.Show`, each call opens a new window (`window.Show()`, not a dialog): 760x560,
 //! min 620x440, `Topmost`, centred on the screen, with the text box focused and its caret at the end. Enter presses
@@ -39,7 +39,7 @@ pub struct ErrorReport {
     pub log_file: Option<PathBuf>,
     /// `bugReportPath`: Send bug report opens it, and is shown only when it is set.
     pub bug_report_url: Option<String>,
-    /// `unhandledException`: Continue and Quit instead of OK.
+    /// `unhandledException`: Continue and Quit instead of Close.
     pub unhandled_exception: bool,
 }
 
@@ -49,7 +49,7 @@ pub struct Buttons {
     pub bug_report: bool,
     pub open_log: bool,
     pub continue_quit: bool,
-    pub ok: bool,
+    pub close: bool,
 }
 
 impl Buttons {
@@ -59,7 +59,7 @@ impl Buttons {
             bug_report: report.bug_report_url.as_deref().is_some_and(|u| !u.is_empty()),
             open_log: report.log_file.as_deref().is_some_and(|p| !p.as_os_str().is_empty() && exists(p)),
             continue_quit: report.unhandled_exception,
-            ok: !report.unhandled_exception,
+            close: !report.unhandled_exception,
         }
     }
 }
@@ -78,7 +78,7 @@ pub fn task_errors(task: &TaskItem) -> Option<String> {
 }
 
 /// `WorkerTask.ShowErrorWindow`: the task's errors titled "Upload errors", with the log file and the GitHub issues
-/// page, and OK.
+/// page, and Close.
 pub fn show_task_errors(task: &TaskItem, cx: &mut App) {
     let Some(message) = task_errors(task) else { return };
     let log_file = crate::state::AppState::get(cx).paths.log_file();
@@ -95,7 +95,7 @@ pub fn show_task_errors(task: &TaskItem, cx: &mut App) {
 }
 
 /// The crash report (`sharex --crash-report`): the Error window, in a process of its own that a crashed ShareX started,
-/// with the crash's details, the log file and the GitHub issues page, and OK. The process ends with the window, or at
+/// with the crash's details, the log file and the GitHub issues page, and Close. The process ends with the window, or at
 /// once when it can't open.
 pub fn show_crash(details: String, log_file: Option<PathBuf>, cx: &mut App) {
     let report = ErrorReport {
@@ -184,7 +184,7 @@ impl ErrorWindow {
         Self { report, buttons, text, focus, _enter: enter }
     }
 
-    /// The `IsDefault` button: OK, or Continue after an unhandled exception. Both close the window.
+    /// The `IsDefault` button: Close, or Continue after an unhandled exception. Both close the window.
     fn press_default(&mut self, window: &mut Window, _: &mut Context<Self>) {
         if self.buttons.continue_quit {
             log::info!("ShareX continue.");
@@ -200,7 +200,7 @@ impl ErrorWindow {
         }
     }
 
-    /// The toolbar band (`Background.Toolbar`, padding 18,12): the 40px warning tile, the heading and the description.
+    /// The toolbar band (`Background.Toolbar`, padding 18,12): the 40px warning tile and the heading.
     fn header(&self, p: &Palette) -> gpui::Div {
         div()
             .bg(hsla(p.background_toolbar))
@@ -213,15 +213,8 @@ impl ErrorWindow {
                 crate::tool_style::header_icon_tile(i::WARNING, p),
             )
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    // Avalonia rounds each line up to whole pixels: 19px text takes 26, 13px text 18.
-                    .child(div().text_size(px(19.0)).line_height(px(26.0)).font_weight(FontWeight::SEMIBOLD).text_color(hsla(p.accent_text)).child(tr(h::ErrorWindow_Heading)))
-                    .child(div().line_height(px(18.0)).text_color(hsla(p.text_secondary)).child(tr(h::ErrorWindow_Description))),
+                // Avalonia rounds each line up to whole pixels: 19px text takes 26.
+                div().flex_1().min_w_0().text_size(px(19.0)).line_height(px(26.0)).font_weight(FontWeight::SEMIBOLD).text_color(hsla(p.accent_text)).child(tr(h::ErrorWindow_Heading)),
             )
     }
 
@@ -277,7 +270,7 @@ impl ErrorWindow {
                         crate::exit(cx);
                     }))
             })
-            .when(b.ok, |d| d.child(compact(sharex_ui::a11y::name(dialog::primary_button("ok", p), tr(h::ErrorWindow_OK))).child(tr(h::ErrorWindow_OK)).on_click(cx.listener(|this, _, window, cx| this.press_default(window, cx)))))
+            .when(b.close, |d| d.child(compact(sharex_ui::a11y::name(dialog::primary_button("close", p), tr(h::ErrorWindow_Close))).child(tr(h::ErrorWindow_Close)).on_click(cx.listener(|this, _, window, cx| this.press_default(window, cx)))))
     }
 }
 
@@ -377,10 +370,10 @@ mod tests {
             bug_report_url: Some(GITHUB_ISSUES.into()),
             unhandled_exception: false,
         };
-        assert_eq!(Buttons::of(&report, |_| true), Buttons { bug_report: true, open_log: true, continue_quit: false, ok: true });
+        assert_eq!(Buttons::of(&report, |_| true), Buttons { bug_report: true, open_log: true, continue_quit: false, close: true });
         // Open log file only while the file exists.
-        assert_eq!(Buttons::of(&report, |_| false), Buttons { bug_report: true, open_log: false, continue_quit: false, ok: true });
+        assert_eq!(Buttons::of(&report, |_| false), Buttons { bug_report: true, open_log: false, continue_quit: false, close: true });
         let unhandled = ErrorReport { log_file: None, bug_report_url: Some(String::new()), unhandled_exception: true, ..report };
-        assert_eq!(Buttons::of(&unhandled, |_| true), Buttons { bug_report: false, open_log: false, continue_quit: true, ok: false });
+        assert_eq!(Buttons::of(&unhandled, |_| true), Buttons { bug_report: false, open_log: false, continue_quit: true, close: false });
     }
 }
