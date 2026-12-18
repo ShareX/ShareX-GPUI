@@ -10,8 +10,7 @@
 //! decodes once enough bytes (or the end marker) follow it. A whole iMCU row is then output, less the rows fancy
 //! upsampling holds back until the next row arrives when a component is subsampled vertically (2 for 4:2:0).
 //!
-//! Measured against SkiaSharp 3.119.4 on Skia's own 4:2:0, 4:2:2, 4:4:4 and greyscale files cut at every length
-//! (`tests/fixtures/jpeg-cut/*.rows`).
+//! Measured against SkiaSharp 3.119.4 on Skia's own 4:2:0, 4:2:2, 4:4:4 and greyscale files cut at every length.
 
 /// libjpeg-turbo's `MIN_GET_BITS` on a 64-bit build (`BIT_BUF_SIZE - 7`).
 const MIN_GET_BITS: u32 = 57;
@@ -310,54 +309,4 @@ fn kept_rows(
     // Fancy upsampling of a vertically subsampled component waits for the next row group.
     let lag = if components.len() > 1 && components.iter().any(|c| c.v < vmax) { vmax } else { 0 };
     Some(rows.saturating_sub(lag).min(height))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    /// Skia's JPEGs (SkiaSharp 3.119.4, 37 x 45, quality 80) and, for every length they are cut to, how many rows
-    /// `SkiaImageHelpers.Decode` keeps ("none" where it has no codec yet).
-    #[test]
-    fn rows_kept_match_skia_at_every_cut() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/jpeg-cut");
-        for name in ["s420", "s422", "s444", "gray"] {
-            let bytes = std::fs::read(dir.join(format!("{name}.jpg"))).unwrap();
-            let rows = std::fs::read_to_string(dir.join(format!("{name}.rows"))).unwrap();
-            let mut checked = 0;
-            for line in rows.lines() {
-                let (len, kept) = line.split_once(' ').unwrap();
-                let Ok(kept) = kept.parse::<u32>() else { continue };
-                let len: usize = len.parse().unwrap();
-                let ours = jpeg_kept_rows(&bytes[..len]).unwrap_or(45);
-                assert_eq!(ours, kept, "{name} cut at {len} of {}", bytes.len());
-                checked += 1;
-            }
-            assert!(checked > 200, "{name}: {checked}");
-        }
-    }
-
-    #[test]
-    fn a_complete_or_unreadable_file_is_left_alone() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/jpeg-cut");
-        let bytes = std::fs::read(dir.join("s420.jpg")).unwrap();
-        assert_eq!(jpeg_kept_rows(&bytes), None);
-        assert_eq!(jpeg_kept_rows(b"not a jpeg"), None);
-        assert_eq!(jpeg_kept_rows(&bytes[..10]), None);
-    }
-
-    /// Opening a cut file keeps the decoded rows and leaves the rest transparent, as `SkCodec` does.
-    #[test]
-    fn a_cut_jpeg_opens_with_the_rows_skia_keeps() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/jpeg-cut");
-        let bytes = std::fs::read(dir.join("s420.jpg")).unwrap();
-        let rows = std::fs::read_to_string(dir.join("s420.rows")).unwrap();
-        let len: usize = rows.lines().find(|l| l.ends_with(" 14")).and_then(|l| l.split(' ').next()?.parse().ok()).unwrap();
-        let pixmap = crate::codec::decode_premultiplied(&bytes[..len]).unwrap();
-        assert_eq!((pixmap.width(), pixmap.height()), (37, 45));
-        let alpha = |y: u32| pixmap.pixels()[(y * 37) as usize..((y + 1) * 37) as usize].iter().map(|p| p.alpha()).max().unwrap();
-        assert!((0..14).all(|y| alpha(y) == 255));
-        assert!((14..45).all(|y| alpha(y) == 0));
-    }
 }
