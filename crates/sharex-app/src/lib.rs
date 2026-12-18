@@ -598,9 +598,15 @@ fn cli_hotkey_file(parameter: Option<&str>, resolve: impl FnOnce(&str) -> Option
         None => CliHotkeyFile::None,
         Some(raw) => match resolve(raw) {
             Some(path) => CliHotkeyFile::Found(path),
-            None => CliHotkeyFile::Missing(format!("Could not find file '{raw}'.")),
+            None => CliHotkeyFile::Missing(missing_file_text(raw)),
         },
     }
+}
+
+/// The error for a hotkey command's file that isn't there: "File does not exist:" and the path, as opening a file
+/// that is gone says ([`message_box::file_not_exist_box`]).
+fn missing_file_text(path: &str) -> String {
+    format!("{}\n{path}", sharex_l10n::tr(sharex_l10n::helpers::Helpers_OpenFile_File_not_exist_))
 }
 
 fn check_cli_workflow(cmd: &CliCommand, cx: &mut App) -> bool {
@@ -1276,10 +1282,10 @@ Do you want to abort the active screen recording?");
         assert_eq!(cli_hotkey_file(None, resolve_cli_file_path), CliHotkeyFile::None);
         assert_eq!(cli_hotkey_file(Some(""), resolve_cli_file_path), CliHotkeyFile::None);
         assert_eq!(cli_hotkey_file(Some(&existing), resolve_cli_file_path), CliHotkeyFile::Found(file.clone()));
-        assert_eq!(cli_hotkey_file(Some(&missing), resolve_cli_file_path), CliHotkeyFile::Missing(format!("Could not find file '{missing}'.")));
+        assert_eq!(cli_hotkey_file(Some(&missing), resolve_cli_file_path), CliHotkeyFile::Missing(missing_file_text(&missing)));
         // A folder is not a file (`File.Exists`).
         let folder = dir.to_string_lossy().into_owned();
-        assert_eq!(cli_hotkey_file(Some(&folder), resolve_cli_file_path), CliHotkeyFile::Missing(format!("Could not find file '{folder}'.")));
+        assert_eq!(cli_hotkey_file(Some(&folder), resolve_cli_file_path), CliHotkeyFile::Missing(missing_file_text(&folder)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
