@@ -17,7 +17,7 @@ use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
-use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool};
+use wayland_client::protocol::{wl_buffer, wl_callback, wl_output, wl_registry, wl_shm, wl_shm_pool};
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
 use wayland_protocols::ext::image_capture_source::v1::client::{
     ext_image_capture_source_v1, ext_output_image_capture_source_manager_v1,
@@ -301,6 +301,7 @@ struct WaylandState {
     outputs: Vec<OutputState>,
     initial_ready: bool,
     topology_dirty: bool,
+    sync_done: bool,
     ext_sessions: Vec<ExtSessionState>,
     ext_frames: Vec<ExtFrameState>,
     wlr_frames: Vec<WlrFrameState>,
@@ -318,6 +319,7 @@ impl WaylandState {
             outputs: Vec::new(),
             initial_ready: false,
             topology_dirty: false,
+            sync_done: false,
             ext_sessions: Vec::new(),
             ext_frames: Vec::new(),
             wlr_frames: Vec::new(),
@@ -375,6 +377,14 @@ impl Dispatch<wl_shm_pool::WlShmPool, ()> for WaylandState {
 
 impl Dispatch<wl_buffer::WlBuffer, ()> for WaylandState {
     fn event(_: &mut Self, _: &wl_buffer::WlBuffer, _: wl_buffer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for WaylandState {
+    fn event(state: &mut Self, _: &wl_callback::WlCallback, event: wl_callback::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if matches!(event, wl_callback::Event::Done { .. }) {
+            state.sync_done = true;
+        }
+    }
 }
 
 impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
@@ -464,7 +474,11 @@ impl Dispatch<zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1, usize> for Waylan
         };
         match event {
             zwlr_screencopy_frame_v1::Event::Buffer { format: WEnum::Value(fmt), width, height, stride } => {
-                if ShmPixelFormat::from_wl_shm(fmt).is_some() && width > 0 && height > 0 && stride >= width * 4 {
+                if ShmPixelFormat::from_wl_shm(fmt).is_some()
+                    && width > 0
+                    && height > 0
+                    && width.checked_mul(4).is_some_and(|min_stride| stride >= min_stride)
+                {
                     frame.formats.push((fmt, width, height, stride));
                 }
             }
@@ -548,7 +562,6 @@ impl Dispatch<ext_image_copy_capture_frame_v1::ExtImageCopyCaptureFrameV1, usize
 }
 
 struct ExtSessionHandle {
-    output_global: u32,
     source: ext_image_capture_source_v1::ExtImageCaptureSourceV1,
     session: ext_image_copy_capture_session_v1::ExtImageCopyCaptureSessionV1,
 }
@@ -566,29 +579,32 @@ pub(crate) struct WaylandDirectCapturer {
     queue: EventQueue<WaylandState>,
     state: WaylandState,
     shms: HashMap<u32, ShmBuffer>,
-    ext_sessions: Vec<ExtSessionHandle>,
-    ext_include_cursor: Option<bool>,
 }
 
 impl WaylandDirectCapturer {
-    pub(crate) fn connect() -> Result<Self> {
+    pub(crate) fn connect_with_deadline(deadline: Instant) -> Result<Self> {
         let conn = Connection::connect_to_env().context("no Wayland display")?;
-        Self::from_connection(conn)
+        Self::from_connection_with_deadline(conn, deadline)
     }
 
+    #[cfg(test)]
     pub(crate) fn from_connection(conn: Connection) -> Result<Self> {
+        Self::from_connection_with_deadline(conn, Instant::now() + Duration::from_secs(5))
+    }
+
+    pub(crate) fn from_connection_with_deadline(conn: Connection, deadline: Instant) -> Result<Self> {
         let mut queue: EventQueue<WaylandState> = conn.new_event_queue();
         let qh = queue.handle();
         let mut state = WaylandState::new();
         let _registry = conn.display().get_registry(&qh, ());
-        queue.roundtrip(&mut state).context("reading Wayland registry")?;
+        roundtrip_until_deadline(&conn, &mut queue, &mut state, deadline).context("reading Wayland registry")?;
 
         if let Some(mgr) = state.xdg_output_mgr.clone() {
             for out in &mut state.outputs {
                 out.xdg_output = Some(mgr.get_xdg_output(&out.wl_output, &qh, out.global_name));
             }
         }
-        queue.roundtrip(&mut state).context("reading Wayland output metadata")?;
+        roundtrip_until_deadline(&conn, &mut queue, &mut state, deadline).context("reading Wayland output metadata")?;
         state.initial_ready = true;
 
         ensure!(state.shm.is_some(), "Wayland compositor did not advertise wl_shm");
@@ -602,8 +618,6 @@ impl WaylandDirectCapturer {
             queue,
             state,
             shms: HashMap::new(),
-            ext_sessions: Vec::new(),
-            ext_include_cursor: None,
         })
     }
 
@@ -699,9 +713,6 @@ impl WaylandDirectCapturer {
             match self.capture_ext_parallel(&active, include_cursor, deadline) {
                 Ok(frames) => frames,
                 Err(ext_err) => {
-                    self.ext_sessions.clear();
-                    self.state.ext_sessions.clear();
-                    self.ext_include_cursor = None;
                     if self.state.wlr_manager.is_some() {
                         log::debug!("ext-image-copy-capture failed ({ext_err:#}); trying direct zwlr_screencopy_manager_v1");
                         self.capture_wlr_parallel(&active, include_cursor, deadline)?
@@ -713,6 +724,10 @@ impl WaylandDirectCapturer {
         } else {
             self.capture_wlr_parallel(&active, include_cursor, deadline)?
         };
+
+        // Recheck topology after dispatching frame events so hotplugs/mode changes mid-grab trigger a clean reconnect.
+        self.drain_pending()?;
+        ensure!(!self.topology_dirty(), "Wayland output topology changed during capture");
 
         let make_bgra = want_bgra && captured.len() == 1;
         let mut images = Vec::with_capacity(captured.len());
@@ -738,41 +753,6 @@ impl WaylandDirectCapturer {
         Ok(CapturedDesktop { monitors, images, bgra, logical })
     }
 
-    fn ensure_ext_sessions(&mut self, active: &[usize], include_cursor: bool, deadline: Instant) -> Result<()> {
-        let need_rebuild = self.ext_include_cursor != Some(include_cursor)
-            || self.ext_sessions.len() != active.len()
-            || self.state.ext_sessions.iter().any(|s| s.stopped)
-            || active.iter().zip(&self.ext_sessions).any(|(&idx, s)| s.output_global != self.state.outputs[idx].global_name);
-
-        if need_rebuild {
-            self.ext_sessions.clear();
-            self.state.ext_sessions.clear();
-            let ext_mgr = self.state.ext_manager.clone().context("ext_image_copy_capture_manager_v1 missing")?;
-            let src_mgr = self.state.ext_output_source_mgr.clone().context("ext_output_image_capture_source_manager_v1 missing")?;
-            let opts = if include_cursor {
-                ext_image_copy_capture_manager_v1::Options::PaintCursors
-            } else {
-                ext_image_copy_capture_manager_v1::Options::empty()
-            };
-            let qh = self.queue.handle();
-            for (slot_idx, &out_idx) in active.iter().enumerate() {
-                let out = &self.state.outputs[out_idx];
-                let source = src_mgr.create_source(&out.wl_output, &qh, ());
-                self.state.ext_sessions.push(ExtSessionState::default());
-                let session = ext_mgr.create_session(&source, opts, &qh, slot_idx);
-                self.ext_sessions.push(ExtSessionHandle {
-                    output_global: out.global_name,
-                    source,
-                    session,
-                });
-            }
-            self.ext_include_cursor = Some(include_cursor);
-            self.conn.flush().context("flushing ext-image-copy-capture session creation")?;
-        }
-
-        self.wait_ext_constraints(deadline)
-    }
-
     fn wait_ext_constraints(&mut self, deadline: Instant) -> Result<()> {
         while !self.state.ext_sessions.iter().all(|s| s.constraints_done || s.stopped) {
             dispatch_until_deadline(&self.conn, &mut self.queue, &mut self.state, deadline)?;
@@ -789,82 +769,115 @@ impl WaylandDirectCapturer {
         Ok(())
     }
 
+    /// Captures all active outputs with fresh per-grab `ext-image-copy-capture-v1` sessions (destroyed on exit)
+    /// because reusing a session across grabs lets static outputs block indefinitely until new damage arrives.
     fn capture_ext_parallel(&mut self, active: &[usize], include_cursor: bool, deadline: Instant) -> Result<Vec<CapturedFrameMeta>> {
-        self.ensure_ext_sessions(active, include_cursor, deadline)?;
         let shm_global = self.state.shm.clone().context("wl_shm missing")?;
+        let ext_mgr = self.state.ext_manager.clone().context("ext_image_copy_capture_manager_v1 missing")?;
+        let src_mgr = self.state.ext_output_source_mgr.clone().context("ext_output_image_capture_source_manager_v1 missing")?;
+        let opts = if include_cursor {
+            ext_image_copy_capture_manager_v1::Options::PaintCursors
+        } else {
+            ext_image_copy_capture_manager_v1::Options::empty()
+        };
 
-        for attempt in 0..2 {
-            if self.state.ext_sessions.iter().any(|s| s.constraints_changed || !s.constraints_done) {
-                self.wait_ext_constraints(deadline)?;
-            }
-            let qh = self.queue.handle();
-            let mut specs = Vec::with_capacity(active.len());
-            for (slot_idx, &out_idx) in active.iter().enumerate() {
-                let s = &self.state.ext_sessions[slot_idx];
-                ensure!(!s.stopped, "ext-image-copy-capture session stopped");
-                let w = s.width;
-                let h = s.height;
-                let wl_fmt = pick_preferred_format(&s.shm_formats)
-                    .context("ext-image-copy-capture offered no supported SHM format")?;
-                let pix_fmt = ShmPixelFormat::from_wl_shm(wl_fmt).context("unsupported wl_shm format")?;
-                let stride = w.checked_mul(4).context("stride overflow")?;
-                let output_global = self.state.outputs[out_idx].global_name;
-                let output_transform = self.state.outputs[out_idx].transform;
-                let need_new = self.shms.get(&output_global).is_none_or(|b| !b.matches(w, h, stride, wl_fmt));
-                if need_new {
-                    let buf = ShmBuffer::new(&shm_global, &qh, w, h, stride, wl_fmt)?;
-                    self.shms.insert(output_global, buf);
-                }
-                specs.push((output_global, pix_fmt, w, h, output_transform));
-            }
-
-            self.state.ext_frames = (0..active.len()).map(|_| ExtFrameState::default()).collect();
-            let mut frames = Vec::with_capacity(active.len());
-            for (slot_idx, &(output_global, _, w, h, _)) in specs.iter().enumerate() {
-                let frame = self.ext_sessions[slot_idx].session.create_frame(&qh, slot_idx);
-                let wl_buf = &self.shms[&output_global].buffer;
-                frame.attach_buffer(wl_buf);
-                frame.damage_buffer(0, 0, w as i32, h as i32);
-                frame.capture();
-                frames.push(frame);
-            }
-            self.conn.flush().context("flushing ext-image-copy-capture frames")?;
-
-            while self.state.ext_frames.iter().any(|f| f.outcome == ExtOutcome::Pending)
-                && !self.state.ext_sessions.iter().any(|s| s.stopped)
-            {
-                dispatch_until_deadline(&self.conn, &mut self.queue, &mut self.state, deadline)?;
-            }
-
-            for frame in frames {
-                frame.destroy();
-            }
-            let _ = self.conn.flush();
-
-            ensure!(
-                !self.state.ext_sessions.iter().any(|s| s.stopped),
-                "ext-image-copy-capture session stopped during frame"
-            );
-            if self.state.ext_frames.iter().any(|f| f.outcome == ExtOutcome::RetryConstraints) && attempt == 0 {
-                continue;
-            }
-            let mut results = Vec::with_capacity(active.len());
-            for (slot_idx, (output_global, pix_fmt, _, _, default_transform)) in specs.into_iter().enumerate() {
-                let f = &self.state.ext_frames[slot_idx];
-                ensure!(f.outcome == ExtOutcome::Ready, "ext-image-copy-capture frame failed");
-                let transform = f.transform.unwrap_or(default_transform);
-                let rotation = rotation_for_transform(transform)
-                    .with_context(|| format!("unsupported frame transform {transform:?}"))?;
-                results.push(CapturedFrameMeta {
-                    global_name: output_global,
-                    format: pix_fmt,
-                    y_invert: false,
-                    rotation,
-                });
-            }
-            return Ok(results);
+        let qh = self.queue.handle();
+        self.state.ext_sessions = Vec::with_capacity(active.len());
+        let mut sessions = Vec::with_capacity(active.len());
+        for (slot_idx, &out_idx) in active.iter().enumerate() {
+            let out = &self.state.outputs[out_idx];
+            let source = src_mgr.create_source(&out.wl_output, &qh, ());
+            self.state.ext_sessions.push(ExtSessionState::default());
+            let session = ext_mgr.create_session(&source, opts, &qh, slot_idx);
+            sessions.push(ExtSessionHandle { source, session });
         }
-        bail!("ext-image-copy-capture failed after constraint retry");
+
+        let result = (|| -> Result<Vec<CapturedFrameMeta>> {
+            self.conn.flush().context("flushing ext-image-copy-capture session creation")?;
+            self.wait_ext_constraints(deadline)?;
+
+            for attempt in 0..2 {
+                if self.state.ext_sessions.iter().any(|s| s.constraints_changed || !s.constraints_done) {
+                    self.wait_ext_constraints(deadline)?;
+                }
+                let qh = self.queue.handle();
+                let mut specs = Vec::with_capacity(active.len());
+                for (slot_idx, &out_idx) in active.iter().enumerate() {
+                    let s = &self.state.ext_sessions[slot_idx];
+                    ensure!(!s.stopped, "ext-image-copy-capture session stopped");
+                    let w = s.width;
+                    let h = s.height;
+                    let wl_fmt = pick_preferred_format(&s.shm_formats)
+                        .context("ext-image-copy-capture offered no supported SHM format")?;
+                    let pix_fmt = ShmPixelFormat::from_wl_shm(wl_fmt).context("unsupported wl_shm format")?;
+                    let stride = w.checked_mul(4).context("stride overflow")?;
+                    let output_global = self.state.outputs[out_idx].global_name;
+                    let output_transform = self.state.outputs[out_idx].transform;
+                    let need_new = self.shms.get(&output_global).is_none_or(|b| !b.matches(w, h, stride, wl_fmt));
+                    if need_new {
+                        let buf = ShmBuffer::new(&shm_global, &qh, w, h, stride, wl_fmt)?;
+                        self.shms.insert(output_global, buf);
+                    }
+                    specs.push((output_global, pix_fmt, w, h, output_transform));
+                }
+
+                self.state.ext_frames = (0..active.len()).map(|_| ExtFrameState::default()).collect();
+                let mut frames = Vec::with_capacity(active.len());
+                for (slot_idx, &(output_global, _, w, h, _)) in specs.iter().enumerate() {
+                    let frame = sessions[slot_idx].session.create_frame(&qh, slot_idx);
+                    let wl_buf = &self.shms[&output_global].buffer;
+                    frame.attach_buffer(wl_buf);
+                    frame.damage_buffer(0, 0, w as i32, h as i32);
+                    frame.capture();
+                    frames.push(frame);
+                }
+                let wait_res = (|| -> Result<()> {
+                    self.conn.flush().context("flushing ext-image-copy-capture frames")?;
+                    while self.state.ext_frames.iter().any(|f| f.outcome == ExtOutcome::Pending)
+                        && !self.state.ext_sessions.iter().any(|s| s.stopped)
+                    {
+                        dispatch_until_deadline(&self.conn, &mut self.queue, &mut self.state, deadline)?;
+                    }
+                    Ok(())
+                })();
+
+                for frame in frames {
+                    frame.destroy();
+                }
+                let _ = self.conn.flush();
+                wait_res?;
+
+                ensure!(
+                    !self.state.ext_sessions.iter().any(|s| s.stopped),
+                    "ext-image-copy-capture session stopped during frame"
+                );
+                if self.state.ext_frames.iter().any(|f| f.outcome == ExtOutcome::RetryConstraints) && attempt == 0 {
+                    continue;
+                }
+                let mut results = Vec::with_capacity(active.len());
+                for (slot_idx, (output_global, pix_fmt, _, _, default_transform)) in specs.into_iter().enumerate() {
+                    let f = &self.state.ext_frames[slot_idx];
+                    ensure!(f.outcome == ExtOutcome::Ready, "ext-image-copy-capture frame failed");
+                    let transform = f.transform.unwrap_or(default_transform);
+                    let rotation = rotation_for_transform(transform)
+                        .with_context(|| format!("unsupported frame transform {transform:?}"))?;
+                    results.push(CapturedFrameMeta {
+                        global_name: output_global,
+                        format: pix_fmt,
+                        y_invert: false,
+                        rotation,
+                    });
+                }
+                return Ok(results);
+            }
+            bail!("ext-image-copy-capture failed after constraint retry");
+        })();
+
+        drop(sessions);
+        self.state.ext_sessions.clear();
+        self.state.ext_frames.clear();
+        let _ = self.conn.flush();
+        result
     }
 
     fn capture_wlr_parallel(&mut self, active: &[usize], include_cursor: bool, deadline: Instant) -> Result<Vec<CapturedFrameMeta>> {
@@ -905,7 +918,7 @@ impl WaylandDirectCapturer {
                     let buf = ShmBuffer::new(&shm_global, &qh, w, h, stride, wl_fmt)?;
                     self.shms.insert(output_global, buf);
                 }
-                specs.push((output_global, pix_fmt, f.y_invert, rotation));
+                specs.push((output_global, pix_fmt, rotation));
             }
 
             for (slot_idx, (output_global, ..)) in specs.iter().enumerate() {
@@ -922,10 +935,12 @@ impl WaylandDirectCapturer {
 
             Ok(specs
                 .into_iter()
-                .map(|(global_name, format, y_invert, rotation)| CapturedFrameMeta {
+                .enumerate()
+                .map(|(slot_idx, (global_name, format, rotation))| CapturedFrameMeta {
                     global_name,
                     format,
-                    y_invert,
+                    // `zwlr_screencopy_frame_v1.flags` arrives after `copy` and before `ready`.
+                    y_invert: self.state.wlr_frames[slot_idx].y_invert,
                     rotation,
                 })
                 .collect())
@@ -944,6 +959,22 @@ struct CapturedFrameMeta {
     format: ShmPixelFormat,
     y_invert: bool,
     rotation: Rotation,
+}
+
+fn roundtrip_until_deadline(
+    conn: &Connection,
+    queue: &mut EventQueue<WaylandState>,
+    state: &mut WaylandState,
+    deadline: Instant,
+) -> Result<()> {
+    let qh = queue.handle();
+    state.sync_done = false;
+    let _cb = conn.display().sync(&qh, ());
+    conn.flush().context("flushing Wayland sync")?;
+    while !state.sync_done {
+        dispatch_until_deadline(conn, queue, state, deadline)?;
+    }
+    Ok(())
 }
 
 fn dispatch_until_deadline(
@@ -1327,6 +1358,7 @@ fn spawn_worker() -> Result<mpsc::Sender<CaptureJob>> {
                 if res.is_err() {
                     capturer = None;
                 }
+                drop(_guard);
                 let _ = reply.send(res);
             }
         })
@@ -1349,11 +1381,15 @@ fn run_worker_job(
             }
         }
     }
-    let mut cap = WaylandDirectCapturer::connect()?;
+    let mut cap = WaylandDirectCapturer::connect_with_deadline(deadline)?;
     let out = cap.capture_all(include_cursor, want_bgra, deadline)?;
     *capturer = Some(cap);
     Ok(out)
 }
+
+/// Grace window above the worker's internal `deadline` so a normal timeout inside `dispatch_until_deadline` returns
+/// cleanly and drops `_guard` before `capture_desktop` gives up and clears `WORKER_TX`.
+const WORKER_WAIT_GRACE: Duration = Duration::from_millis(100);
 
 /// Runs a persistent-connection Wayland capture on the worker thread, bounded by `deadline_dur` and guarded by
 /// `running` so a stalled grab never piles up concurrent worker threads.
@@ -1396,7 +1432,7 @@ pub(crate) fn capture_desktop(
         reply_rx
     };
     drop(guard);
-    match rx.recv_timeout(deadline_dur) {
+    match rx.recv_timeout(deadline_dur + WORKER_WAIT_GRACE) {
         Ok(res) => res,
         Err(_) => {
             if let Ok(mut g) = WORKER_TX.lock() {
@@ -1499,5 +1535,422 @@ mod tests {
             Some(wl_shm::Format::Xrgb8888)
         );
         assert_eq!(pick_preferred_format(&[wl_shm::Format::Nv12]), None);
+    }
+
+    #[test]
+    fn wlr_buffer_event_rejects_overflowing_width_stride() {
+        let (client_sock, server_sock) = std::os::unix::net::UnixStream::pair().unwrap();
+        // `width = (u32::MAX / 4) + 1` wraps `width * 4` to 0 in unchecked u32 arithmetic, which would wrongly pass `stride >= 0`.
+        let server = run_mock_wayland_server(
+            server_sock,
+            MockBackend::Wlr {
+                y_invert_after_copy: false,
+                mutate_mode_on_capture: false,
+                override_buffer_event: Some(((u32::MAX / 4) + 1, 1, 4)),
+            },
+            2,
+            2,
+            vec![0; 16],
+        );
+        let conn = Connection::from_socket(client_sock).unwrap();
+        let mut cap = WaylandDirectCapturer::from_connection(conn).unwrap();
+        let err = cap
+            .capture_all(false, false, Instant::now() + Duration::from_secs(2))
+            .err()
+            .expect("overflowing width*4 must be rejected by Buffer event handler");
+        assert!(err.to_string().contains("no supported SHM format"), "unexpected err: {err:#}");
+        drop(cap);
+        server.join().unwrap();
+    }
+
+    #[derive(Clone, Copy)]
+    enum MockBackend {
+        Wlr {
+            y_invert_after_copy: bool,
+            mutate_mode_on_capture: bool,
+            override_buffer_event: Option<(u32, u32, u32)>,
+        },
+        Ext,
+    }
+
+    #[derive(Default)]
+    struct MockServerStats {
+        ext_sessions_created: usize,
+        ext_sessions_destroyed: usize,
+        shm_pools_created: usize,
+    }
+
+    fn wire(object: u32, opcode: u16, body: &[u8]) -> Vec<u8> {
+        let mut msg = Vec::with_capacity(8 + body.len());
+        msg.extend_from_slice(&object.to_ne_bytes());
+        msg.extend_from_slice(&(((8 + body.len()) as u32) << 16 | u32::from(opcode)).to_ne_bytes());
+        msg.extend_from_slice(body);
+        msg
+    }
+
+    fn words(vals: &[u32]) -> Vec<u8> {
+        vals.iter().flat_map(|v| v.to_ne_bytes()).collect()
+    }
+
+    fn wire_string(s: &str) -> Vec<u8> {
+        let mut out = words(&[s.len() as u32 + 1]);
+        out.extend_from_slice(s.as_bytes());
+        out.resize(4 + (s.len() + 1).div_ceil(4) * 4, 0);
+        out
+    }
+
+    fn read_wire_string(body: &[u8]) -> Option<(&str, usize)> {
+        let len = u32::from_ne_bytes(body.get(..4)?.try_into().ok()?) as usize;
+        let s = std::str::from_utf8(body.get(4..4 + len.checked_sub(1)?)?).ok()?;
+        let next = 4 + len.div_ceil(4) * 4;
+        Some((s, next))
+    }
+
+    fn recv_with_fds(fd: std::os::fd::BorrowedFd<'_>, buf: &mut [u8], fds: &mut Vec<OwnedFd>) -> std::io::Result<usize> {
+        let mut iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
+        let mut cmsg_buf = [0u8; 64];
+        let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cmsg_buf.as_mut_ptr().cast();
+        msg.msg_controllen = cmsg_buf.len() as _;
+        let n = unsafe { libc::recvmsg(fd.as_raw_fd(), &mut msg, 0) };
+        if n < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        unsafe {
+            let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
+            while !cmsg.is_null() {
+                if (*cmsg).cmsg_level == libc::SOL_SOCKET && (*cmsg).cmsg_type == libc::SCM_RIGHTS {
+                    let data_len = (*cmsg).cmsg_len as usize - libc::CMSG_LEN(0) as usize;
+                    let count = data_len / std::mem::size_of::<std::os::fd::RawFd>();
+                    let ptr = libc::CMSG_DATA(cmsg) as *const std::os::fd::RawFd;
+                    for i in 0..count {
+                        let raw = ptr.add(i).read_unaligned();
+                        fds.push(OwnedFd::from_raw_fd(raw));
+                    }
+                }
+                cmsg = libc::CMSG_NXTHDR(&msg, cmsg);
+            }
+        }
+        Ok(n as usize)
+    }
+
+    fn run_mock_wayland_server(
+        server_stream: std::os::unix::net::UnixStream,
+        backend: MockBackend,
+        width: u32,
+        height: u32,
+        pixels_bgra: Vec<u8>,
+    ) -> std::thread::JoinHandle<MockServerStats> {
+        use std::collections::VecDeque;
+        use std::io::Write;
+        use std::os::fd::AsFd;
+        use std::os::unix::fs::FileExt;
+
+        std::thread::spawn(move || {
+            let mut stream = server_stream;
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut stats = MockServerStats::default();
+            let mut rx_buf = Vec::new();
+            let mut fds: VecDeque<OwnedFd> = VecDeque::new();
+
+            #[derive(Clone, Copy)]
+            enum Obj {
+                Display,
+                Registry,
+                Shm,
+                ShmPool,
+                Buffer,
+                Output,
+                WlrMgr,
+                WlrFrame,
+                ExtMgr,
+                ExtSrcMgr,
+                ExtSrc,
+                ExtSession,
+                ExtFrame { buf_id: Option<u32> },
+            }
+
+            let mut objs: HashMap<u32, Obj> = HashMap::from([(1, Obj::Display)]);
+            let mut pools: HashMap<u32, File> = HashMap::new();
+            let mut buffers: HashMap<u32, u32> = HashMap::new();
+            let mut output_ids: Vec<u32> = Vec::new();
+            let mut tmp = [0u8; 4096];
+
+            loop {
+                while rx_buf.len() < 8 {
+                    let mut got_fds = Vec::new();
+                    match recv_with_fds(stream.as_fd(), &mut tmp, &mut got_fds) {
+                        Ok(0) => return stats,
+                        Ok(n) => {
+                            rx_buf.extend_from_slice(&tmp[..n]);
+                            fds.extend(got_fds);
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => return stats,
+                    }
+                }
+                let obj_id = u32::from_ne_bytes(rx_buf[0..4].try_into().unwrap());
+                let word = u32::from_ne_bytes(rx_buf[4..8].try_into().unwrap());
+                let size = (word >> 16) as usize;
+                let opcode = (word & 0xffff) as u16;
+                while rx_buf.len() < size {
+                    let mut got_fds = Vec::new();
+                    match recv_with_fds(stream.as_fd(), &mut tmp, &mut got_fds) {
+                        Ok(0) => return stats,
+                        Ok(n) => {
+                            rx_buf.extend_from_slice(&tmp[..n]);
+                            fds.extend(got_fds);
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => return stats,
+                    }
+                }
+                let body = rx_buf[8..size].to_vec();
+                rx_buf.drain(..size);
+
+                let Some(kind) = objs.get(&obj_id).copied() else { continue };
+                match (kind, opcode) {
+                    (Obj::Display, 0) => {
+                        // sync(callback)
+                        let cb = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        let _ = stream.write_all(&wire(cb, 0, &words(&[1])));
+                        let _ = stream.write_all(&wire(1, 1, &words(&[cb])));
+                    }
+                    (Obj::Display, 1) => {
+                        // get_registry(registry)
+                        let reg = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        objs.insert(reg, Obj::Registry);
+                        let mut globals: Vec<(u32, &str, u32)> = vec![(1, "wl_shm", 1), (2, "wl_output", 4)];
+                        match backend {
+                            MockBackend::Wlr { .. } => globals.push((3, "zwlr_screencopy_manager_v1", 3)),
+                            MockBackend::Ext => {
+                                globals.push((4, "ext_image_copy_capture_manager_v1", 1));
+                                globals.push((5, "ext_output_image_capture_source_manager_v1", 1));
+                            }
+                        }
+                        for (name, iface, ver) in globals {
+                            let mut payload = words(&[name]);
+                            payload.extend(wire_string(iface));
+                            payload.extend(words(&[ver]));
+                            let _ = stream.write_all(&wire(reg, 0, &payload));
+                        }
+                    }
+                    (Obj::Registry, 0) => {
+                        // bind(name, iface, version, id)
+                        let (iface, next) = read_wire_string(&body[4..]).unwrap();
+                        let new_id = u32::from_ne_bytes(body[4 + next + 4..4 + next + 8].try_into().unwrap());
+                        match iface {
+                            "wl_shm" => {
+                                objs.insert(new_id, Obj::Shm);
+                            }
+                            "wl_output" => {
+                                objs.insert(new_id, Obj::Output);
+                                output_ids.push(new_id);
+                                let mut geom = words(&[0, 0, 500, 300, 0]);
+                                geom.extend(wire_string("Mock"));
+                                geom.extend(wire_string("MockOut"));
+                                geom.extend(words(&[0]));
+                                let _ = stream.write_all(&wire(new_id, 0, &geom));
+                                let _ = stream.write_all(&wire(new_id, 1, &words(&[1, width, height, 60000])));
+                                let _ = stream.write_all(&wire(new_id, 3, &words(&[1])));
+                                let _ = stream.write_all(&wire(new_id, 4, &wire_string("MOCK-1")));
+                                let _ = stream.write_all(&wire(new_id, 2, &[]));
+                            }
+                            "zwlr_screencopy_manager_v1" => {
+                                objs.insert(new_id, Obj::WlrMgr);
+                            }
+                            "ext_image_copy_capture_manager_v1" => {
+                                objs.insert(new_id, Obj::ExtMgr);
+                            }
+                            "ext_output_image_capture_source_manager_v1" => {
+                                objs.insert(new_id, Obj::ExtSrcMgr);
+                            }
+                            _ => {}
+                        }
+                    }
+                    (Obj::Shm, 0) => {
+                        // create_pool(id, fd, size)
+                        let pool_id = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        objs.insert(pool_id, Obj::ShmPool);
+                        let fd = fds.pop_front().expect("memfd for create_pool");
+                        pools.insert(pool_id, File::from(fd));
+                        stats.shm_pools_created += 1;
+                    }
+                    (Obj::ShmPool, 0) => {
+                        // create_buffer(id, offset, width, height, stride, format)
+                        let buf_id = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        objs.insert(buf_id, Obj::Buffer);
+                        buffers.insert(buf_id, obj_id);
+                    }
+                    (Obj::ShmPool, 1) => {
+                        pools.remove(&obj_id);
+                        objs.remove(&obj_id);
+                        let _ = stream.write_all(&wire(1, 1, &words(&[obj_id])));
+                    }
+                    (Obj::Buffer, 0) => {
+                        buffers.remove(&obj_id);
+                        objs.remove(&obj_id);
+                        let _ = stream.write_all(&wire(1, 1, &words(&[obj_id])));
+                    }
+                    (Obj::WlrMgr, 0) => {
+                        // capture_output(frame, overlay_cursor, output)
+                        let frame_id = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        objs.insert(frame_id, Obj::WlrFrame);
+                        let (bw, bh, bs) = match backend {
+                            MockBackend::Wlr { override_buffer_event: Some(ov), .. } => ov,
+                            _ => (width, height, width * 4),
+                        };
+                        // wl_shm::Format::Argb8888 = 0
+                        let _ = stream.write_all(&wire(frame_id, 0, &words(&[0, bw, bh, bs])));
+                        let _ = stream.write_all(&wire(frame_id, 6, &[]));
+                    }
+                    (Obj::WlrFrame, 0) => {
+                        // copy(buffer)
+                        let buf_id = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        if let Some(pool_id) = buffers.get(&buf_id)
+                            && let Some(file) = pools.get(pool_id)
+                        {
+                            file.write_all_at(&pixels_bgra, 0).unwrap();
+                        }
+                        if let MockBackend::Wlr { y_invert_after_copy, mutate_mode_on_capture, .. } = backend {
+                            if mutate_mode_on_capture
+                                && let Some(&out_id) = output_ids.first()
+                            {
+                                let _ = stream.write_all(&wire(out_id, 1, &words(&[1, width + 10, height, 60000])));
+                                let _ = stream.write_all(&wire(out_id, 2, &[]));
+                            }
+                            if y_invert_after_copy {
+                                // zwlr_screencopy_frame_v1.flags(YInvert = 1) sent AFTER copy and BEFORE ready
+                                let _ = stream.write_all(&wire(obj_id, 1, &words(&[1])));
+                            }
+                        }
+                        let _ = stream.write_all(&wire(obj_id, 2, &words(&[0, 0, 0])));
+                    }
+                    (Obj::WlrFrame, 1) => {
+                        objs.remove(&obj_id);
+                        let _ = stream.write_all(&wire(1, 1, &words(&[obj_id])));
+                    }
+                    (Obj::ExtSrcMgr, 0) => {
+                        let src_id = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        objs.insert(src_id, Obj::ExtSrc);
+                    }
+                    (Obj::ExtSrc, 0) => {
+                        objs.remove(&obj_id);
+                        let _ = stream.write_all(&wire(1, 1, &words(&[obj_id])));
+                    }
+                    (Obj::ExtMgr, 0) => {
+                        let sess_id = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        objs.insert(sess_id, Obj::ExtSession);
+                        stats.ext_sessions_created += 1;
+                        let _ = stream.write_all(&wire(sess_id, 0, &words(&[width, height])));
+                        // Xrgb8888 = 1
+                        let _ = stream.write_all(&wire(sess_id, 1, &words(&[1])));
+                        let _ = stream.write_all(&wire(sess_id, 4, &[]));
+                    }
+                    (Obj::ExtSession, 0) => {
+                        let frame_id = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        objs.insert(frame_id, Obj::ExtFrame { buf_id: None });
+                    }
+                    (Obj::ExtSession, 1) => {
+                        stats.ext_sessions_destroyed += 1;
+                        objs.remove(&obj_id);
+                        let _ = stream.write_all(&wire(1, 1, &words(&[obj_id])));
+                    }
+                    (Obj::ExtFrame { .. }, 1) => {
+                        // attach_buffer
+                        let buf_id = u32::from_ne_bytes(body[0..4].try_into().unwrap());
+                        objs.insert(obj_id, Obj::ExtFrame { buf_id: Some(buf_id) });
+                    }
+                    (Obj::ExtFrame { buf_id: Some(buf_id) }, 3) => {
+                        // capture
+                        if let Some(pool_id) = buffers.get(&buf_id)
+                            && let Some(file) = pools.get(pool_id)
+                        {
+                            file.write_all_at(&pixels_bgra, 0).unwrap();
+                        }
+                        let _ = stream.write_all(&wire(obj_id, 0, &words(&[0])));
+                        let _ = stream.write_all(&wire(obj_id, 3, &[]));
+                    }
+                    (Obj::ExtFrame { .. }, 0) => {
+                        objs.remove(&obj_id);
+                        let _ = stream.write_all(&wire(1, 1, &words(&[obj_id])));
+                    }
+                    _ => {}
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn wlr_reads_y_invert_after_copy_and_before_ready() {
+        let (client_sock, server_sock) = std::os::unix::net::UnixStream::pair().unwrap();
+        // 2x2 BGRA8: row 0 = blue (0,0,255), green (0,255,0); row 1 = red (255,0,0), white (255,255,255).
+        let bgra = vec![
+            255, 0, 0, 255, 0, 255, 0, 255, // row 0
+            0, 0, 255, 255, 255, 255, 255, 255, // row 1
+        ];
+        let server = run_mock_wayland_server(
+            server_sock,
+            MockBackend::Wlr { y_invert_after_copy: true, mutate_mode_on_capture: false, override_buffer_event: None },
+            2,
+            2,
+            bgra,
+        );
+        let conn = Connection::from_socket(client_sock).unwrap();
+        let mut cap = WaylandDirectCapturer::from_connection(conn).unwrap();
+        let desktop = cap.capture_all(false, false, Instant::now() + Duration::from_secs(2)).unwrap();
+        drop(cap);
+        server.join().unwrap();
+
+        let img = &desktop.images[0];
+        // Because `flags(YInvert)` arrived after `copy` and before `ready`, row 1 must be at top!
+        assert_eq!(img.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(img.get_pixel(1, 0).0, [255, 255, 255, 255]);
+        assert_eq!(img.get_pixel(0, 1).0, [0, 0, 255, 255]);
+        assert_eq!(img.get_pixel(1, 1).0, [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn ext_creates_and_destroys_fresh_session_per_grab_while_reusing_shm() {
+        let (client_sock, server_sock) = std::os::unix::net::UnixStream::pair().unwrap();
+        let bgra = vec![10, 20, 30, 0, 40, 50, 60, 0];
+        let server = run_mock_wayland_server(server_sock, MockBackend::Ext, 2, 1, bgra);
+
+        let conn = Connection::from_socket(client_sock).unwrap();
+        let mut cap = WaylandDirectCapturer::from_connection(conn).unwrap();
+        let first = cap.capture_all(false, true, Instant::now() + Duration::from_secs(2)).unwrap();
+        let second = cap.capture_all(false, true, Instant::now() + Duration::from_secs(2)).unwrap();
+        drop(cap);
+
+        let stats = server.join().unwrap();
+        assert_eq!(first.images[0].get_pixel(0, 0).0, [30, 20, 10, 255]);
+        assert_eq!(second.images[0].get_pixel(1, 0).0, [60, 50, 40, 255]);
+        assert_eq!(stats.ext_sessions_created, 2, "must create a fresh ext session per grab");
+        assert_eq!(stats.ext_sessions_destroyed, 2, "must destroy each ext session after grab");
+        assert_eq!(stats.shm_pools_created, 1, "must reuse SHM buffer pool across grabs");
+    }
+
+    #[test]
+    fn capture_all_rechecks_topology_dirty_after_frame_dispatch() {
+        let (client_sock, server_sock) = std::os::unix::net::UnixStream::pair().unwrap();
+        let bgra = vec![0; 2 * 2 * 4];
+        let server = run_mock_wayland_server(
+            server_sock,
+            MockBackend::Wlr { y_invert_after_copy: false, mutate_mode_on_capture: true, override_buffer_event: None },
+            2,
+            2,
+            bgra,
+        );
+        let conn = Connection::from_socket(client_sock).unwrap();
+        let mut cap = WaylandDirectCapturer::from_connection(conn).unwrap();
+        let err = cap
+            .capture_all(false, false, Instant::now() + Duration::from_secs(2))
+            .err()
+            .expect("mid-grab output mode change must fail so worker reconnects");
+        assert!(err.to_string().contains("topology changed"), "unexpected err: {err:#}");
+        drop(cap);
+        server.join().unwrap();
     }
 }
