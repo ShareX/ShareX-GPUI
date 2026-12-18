@@ -27,19 +27,3 @@ pub(crate) fn temp_files(names: &[&str]) -> (PathBuf, Vec<PathBuf>) {
         .collect();
     (dir, files)
 }
-
-/// A file of the C# app's sources under `legacy/` (the path relative to it), read at run time so the build never needs
-/// that folder. The repository does not track `legacy/`; `scripts/fetch-legacy.sh` puts it next to the workspace.
-/// `None` (the test skips) when it is not there, unless `SHAREX_REQUIRE_LEGACY` is set (CI sets it where it fetches
-/// `legacy/`), so a missing folder cannot pass for a passing test there.
-pub(crate) fn legacy_source(path: &str) -> Option<String> {
-    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../legacy").join(path);
-    match std::fs::read_to_string(&file) {
-        Ok(text) => Some(text),
-        Err(e) if std::env::var_os("SHAREX_REQUIRE_LEGACY").is_some() => panic!("{}: {e}", file.display()),
-        Err(_) => {
-            eprintln!("SKIPPED: no legacy/{path} (run scripts/fetch-legacy.sh)");
-            None
-        }
-    }
-}

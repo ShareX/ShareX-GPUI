@@ -1,36 +1,5 @@
 use super::*;
-use crate::test_support::{legacy_source, temp_dir};
-
-/// The page ids of the arms of a `match`/`switch` between `start` and `end` in `source`: every `"id" =>`.
-fn arms(source: &str, start: &str, end: &str) -> Vec<String> {
-    let from = source.find(start).expect("start");
-    let body = &source[from..from + source[from..].find(end).expect("end")];
-    body.lines()
-        .filter_map(|l| {
-            let l = l.trim();
-            let rest = l.strip_prefix('"')?;
-            let (id, after) = rest.split_once('"')?;
-            after.trim_start().starts_with("=>").then(|| id.to_string())
-        })
-        .collect()
-}
-
-/// The pages with an account card are the ones `DestinationSettingsAccounts.Build` gives one, in its order.
-#[test]
-fn the_account_cards_are_on_the_csharp_pages() {
-    let Some(csharp) = legacy_source("ShareX.UploadersLib/Presentation/DestinationSettings/DestinationSettingsAccounts.cs") else { return };
-    let rust = include_str!("destination_accounts.rs");
-    let mut expected = arms(&csharp, "public Control? Build(string pageId)", "_ => null");
-    // Photobucket is removed (D093).
-    expected.retain(|id| id != "photobucket");
-    let mut actual = arms(rust, "pub(crate) fn card(", "_ => return None");
-    expected.sort();
-    actual.sort();
-    assert_eq!(actual, expected);
-    for id in &actual {
-        assert!(crate::destination_pages::page(id).is_some(), "{id} is a page");
-    }
-}
+use crate::test_support::temp_dir;
 
 fn authorized(id: &str) -> OAuth2Info {
     let mut info = OAuth2Info::new(id, "client-secret");

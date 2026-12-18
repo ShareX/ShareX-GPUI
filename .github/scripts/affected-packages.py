@@ -4,9 +4,9 @@
 Usage: affected-packages.py <base-commit> <head-commit>
 
 Prints `--workspace` when a change can reach every package (the root Cargo.toml or Cargo.lock, the toolchain or cargo
-config, the CI files, or scripts/legacy.rev, the C# app the tests compare with). Other files outside a package
-are ignored. Otherwise prints `-p <name>` for each package that changed plus every workspace package that depends on
-one of them, directly or not (normal, dev and build dependencies). Prints nothing when no package changed.
+config, or the CI files). Other files outside a package are ignored. Otherwise prints `-p <name>` for each package
+that changed plus every workspace package that depends on one of them, directly or not (normal, dev and build
+dependencies). Prints nothing when no package changed.
 """
 
 import json
@@ -22,8 +22,6 @@ GLOBAL_FILES = {
     "rust-toolchain",
     "rust-toolchain.toml",
     ".github/workflows/rust.yml",
-    "scripts/legacy.rev",
-    "scripts/fetch-legacy.sh",
     "crates/profile_dirs.rs",
 }
 GLOBAL_DIRS = (".cargo/", ".github/scripts/")
