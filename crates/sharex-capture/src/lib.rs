@@ -137,6 +137,9 @@ impl WindowKind {
 pub struct Screenshot {
     /// The composed virtual screen.
     pub image: RgbaImage,
+    /// Optional straight-BGRA bytes (`alpha = 255`, same dimensions as `image`), pre-built on the Wayland direct
+    /// capture path so Region Capture can upload GPU tiles without swizzling RGBA back to BGRA.
+    pub bgra: Option<Vec<u8>>,
     /// Desktop position of the image's top-left pixel.
     pub origin: (i32, i32),
     pub monitors: Vec<MonitorInfo>,
@@ -379,6 +382,15 @@ pub(crate) struct DirectCapture {
     pub pointer: Option<(i32, i32)>,
 }
 
+/// Full desktop captured in a single Wayland connection (monitors + pixels + optional BGRA + pointer).
+pub(crate) struct DirectDesktop {
+    pub monitors: Vec<MonitorInfo>,
+    pub images: Vec<RgbaImage>,
+    pub bgra: Option<Vec<u8>>,
+    pub logical: Vec<(f64, f64, f64, f64)>,
+    pub raw_pointer: Option<(f64, f64)>,
+}
+
 /// Lists the rectangles Region Capture can select by hovering: visible top-level windows topmost first, with
 /// their client areas and (on Windows) child controls. Minimized and empty windows are skipped.
 pub fn windows() -> Vec<WindowInfo> {
@@ -471,9 +483,58 @@ pub fn capture_all() -> Result<Screenshot> {
 /// the pixels, and [`cursor_image`] has it for the caller to draw (Windows, X11) or there is none (macOS, other
 /// compositors).
 pub fn capture_all_with_cursor(include_cursor: bool) -> Result<Screenshot> {
+    capture_all_impl(include_cursor, false)
+}
+
+/// [`capture_all_with_cursor`], also retaining pre-built BGRA bytes on [`Screenshot::bgra`] when captured from a
+/// single-pass BGRA/BGRx Wayland buffer so Region Capture can skip RGBA->BGRA tile swizzling.
+pub fn capture_all_for_region(include_cursor: bool) -> Result<Screenshot> {
+    capture_all_impl(include_cursor, true)
+}
+
+fn retain_matching_bgra(
+    bgra: Option<Vec<u8>>,
+    captured_dims: Option<(u32, u32)>,
+    composed_dims: (u32, u32),
+) -> Option<Vec<u8>> {
+    if captured_dims != Some(composed_dims) {
+        return None;
+    }
+    let expected_len = (composed_dims.0 as usize)
+        .checked_mul(composed_dims.1 as usize)
+        .and_then(|px| px.checked_mul(4))?;
+    bgra.filter(|b| b.len() == expected_len)
+}
+
+fn capture_all_impl(include_cursor: bool, want_bgra: bool) -> Result<Screenshot> {
     profile::mark("capture: start");
     // Hyprland lists its own windows (xcap sees none of the native Wayland ones); elsewhere they are listed first.
     let compositor_windows = sys::spawn_window_list();
+    if let Some(desktop) = sys::try_direct_wayland_desktop(include_cursor, want_bgra) {
+        let mut infos = desktop.monitors;
+        let shots = desktop.images;
+        let logical = desktop.logical;
+        let raw_pointer = desktop.raw_pointer;
+        let early = compositor_windows.is_none().then(windows);
+        profile::mark("capture: monitors grabbed (direct)");
+        for (info, shot) in infos.iter_mut().zip(&shots) {
+            if should_adopt_captured_size(std::env::consts::OS, (info.bounds.width, info.bounds.height), shot.dimensions(), info.scale_factor) {
+                info.bounds.width = shot.width();
+                info.bounds.height = shot.height();
+            }
+        }
+        if std::env::consts::OS == "linux" {
+            close_monitor_gaps(&mut infos);
+        }
+        let pointer = sys::wayland_pointer_to_desktop(raw_pointer, &logical, &infos);
+        let bounds = infos.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)).context("no monitors")?;
+        let windows = early.unwrap_or_else(|| compositor_windows.and_then(|l| l.collect(&infos)).unwrap_or_else(windows));
+        let captured_dims = (shots.len() == 1).then(|| shots[0].dimensions());
+        let image = compose(bounds, &infos, shots);
+        let bgra = retain_matching_bgra(desktop.bgra, captured_dims, image.dimensions());
+        profile::mark("capture: composed");
+        return Ok(Screenshot { image, bgra, origin: (bounds.x, bounds.y), monitors: infos, windows, pointer });
+    }
     let early = compositor_windows.is_none().then(windows);
     let Listed { xcap: list, mut infos } = list_monitors()?;
     profile::mark("capture: windows and monitors listed");
@@ -509,7 +570,7 @@ pub fn capture_all_with_cursor(include_cursor: bool) -> Result<Screenshot> {
     let windows = early.unwrap_or_else(|| compositor_windows.and_then(|l| l.collect(&infos)).unwrap_or_else(windows));
     let image = compose(bounds, &infos, shots);
     profile::mark("capture: composed");
-    Ok(Screenshot { image, origin: (bounds.x, bounds.y), monitors: infos, windows, pointer })
+    Ok(Screenshot { image, bgra: None, origin: (bounds.x, bounds.y), monitors: infos, windows, pointer })
 }
 
 /// The virtual screen `bounds` from one image per monitor (`shots[i]` for `infos[i]`), resized to its bounds where
@@ -1269,7 +1330,7 @@ impl Screenshot {
     pub fn restrict_to(&self, monitor: usize) -> Option<Screenshot> {
         let m = self.monitors.get(monitor)?.clone();
         let image = self.crop(m.bounds)?;
-        Some(Screenshot { image, origin: (m.bounds.x, m.bounds.y), monitors: vec![m], windows: self.windows.clone(), pointer: self.pointer })
+        Some(Screenshot { image, bgra: None, origin: (m.bounds.x, m.bounds.y), monitors: vec![m], windows: self.windows.clone(), pointer: self.pointer })
     }
 }
 
@@ -1390,6 +1451,24 @@ fn hdr_outputs(rect: PixelRect) -> Vec<hdr::CorrectedOutput> {
 impl Screenshot {
     /// [`correct_hdr`] on the whole virtual screen.
     pub fn correct_hdr(&mut self) -> bool {
-        correct_hdr(&mut self.image, self.origin)
+        let changed = correct_hdr(&mut self.image, self.origin);
+        if changed {
+            self.bgra = None;
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod bgra_retention_tests {
+    use super::retain_matching_bgra;
+
+    #[test]
+    fn rejects_bgra_when_dimensions_reshape_with_same_byte_len() {
+        let bytes = vec![0u8; 4 * 2 * 4];
+        assert!(retain_matching_bgra(Some(bytes.clone()), Some((4, 2)), (4, 2)).is_some());
+        // Reshaped 4x2 -> 2x4 has the identical byte length (32 bytes) but different dimensions.
+        assert!(retain_matching_bgra(Some(bytes.clone()), Some((4, 2)), (2, 4)).is_none());
+        assert!(retain_matching_bgra(Some(bytes), None, (4, 2)).is_none());
     }
 }

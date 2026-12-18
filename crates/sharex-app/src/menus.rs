@@ -3,7 +3,7 @@
 use crate::destination_menu_model::{
     destinations_menu_model, DestinationMenuItem, DestinationSection, DestinationSectionKind,
 };
-use crate::jobs::{self, CaptureKind};
+use crate::jobs::{self, CaptureKind, MonitorTarget};
 use crate::state::AppState;
 use gpui::App;
 use sharex_core::settings::TaskSettings;
@@ -106,7 +106,7 @@ pub use sharex_core::shell::open_url;
 fn capture(kind: CaptureKind, hide: bool) -> impl Fn(&mut App) + 'static {
     move |cx| {
         let task = AppState::get(cx).default_task_settings();
-        jobs::capture(kind, task, hide, cx);
+        jobs::capture(kind.clone(), task, hide, cx);
     }
 }
 
@@ -184,9 +184,14 @@ fn monitor_menu(_: &App, hide: bool) -> Vec<FlyoutEntry> {
         .iter()
         .enumerate()
         .map(|(index, mon)| {
+            let target = MonitorTarget {
+                id: mon.id,
+                name: mon.name.clone(),
+                bounds: mon.bounds,
+            };
             FlyoutEntry::item(format!("{}. {}x{}", index + 1, mon.bounds.width, mon.bounds.height), i::MONITOR, move |cx| {
                 let task = AppState::get(cx).default_task_settings();
-                jobs::capture(CaptureKind::Monitor(index), task, hide, cx);
+                jobs::capture(CaptureKind::Monitor(target.clone()), task, hide, cx);
             })
         })
         .collect()

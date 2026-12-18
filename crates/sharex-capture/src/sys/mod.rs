@@ -158,6 +158,28 @@ pub(crate) fn prewarm_desktop_wallpaper() {
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) fn prewarm_desktop_wallpaper() {}
 
+/// [`linux::try_direct_wayland_desktop`]; only Linux has a Wayland direct capture path.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn try_direct_wayland_desktop(_include_cursor: bool, _want_bgra: bool) -> Option<crate::DirectDesktop> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) use linux::try_direct_wayland_desktop;
+
+/// Maps a logical compositor pointer coordinate to desktop pixels using final post-gap-correction monitor bounds.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn wayland_pointer_to_desktop(
+    _raw: Option<(f64, f64)>,
+    _logical: &[(f64, f64, f64, f64)],
+    _monitors: &[crate::MonitorInfo],
+) -> Option<(i32, i32)> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) use linux::wayland_pointer_to_desktop;
+
 /// [`linux::direct_capture`]; the other systems always capture through xcap.
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn direct_capture(_monitors: &[crate::MonitorInfo], _include_cursor: bool) -> Option<crate::DirectCapture> {

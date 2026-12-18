@@ -276,13 +276,48 @@ pub fn execute_job_awaited(job: HotkeyType, done: JobDone, cx: &mut App) {
     }
 }
 
+/// Identifies a monitor selected from the menu across differing enumeration orders (xcap/RandR vs Wayland registry).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorTarget {
+    pub id: u32,
+    pub name: String,
+    pub bounds: PixelRect,
+}
+
+fn identities_compatible(monitor: &sharex_capture::MonitorInfo, target: &MonitorTarget) -> bool {
+    let id_ok = target.id == 0 || monitor.id == 0 || monitor.id == target.id;
+    let name_ok = target.name.is_empty() || monitor.name.is_empty() || monitor.name == target.name;
+    id_ok && name_ok
+}
+
+fn resolve_monitor<'a>(monitors: &'a [sharex_capture::MonitorInfo], target: &MonitorTarget) -> Option<&'a sharex_capture::MonitorInfo> {
+    let unique = |matches: Vec<&'a sharex_capture::MonitorInfo>| (matches.len() == 1).then(|| matches[0]);
+    if target.id != 0
+        && let Some(found) = unique(monitors.iter().filter(|m| m.id == target.id && identities_compatible(m, target)).collect())
+    {
+        return Some(found);
+    }
+    if !target.name.is_empty()
+        && let Some(found) = unique(monitors.iter().filter(|m| m.name == target.name && identities_compatible(m, target)).collect())
+    {
+        return Some(found);
+    }
+    if target.bounds.width > 0
+        && target.bounds.height > 0
+        && let Some(found) = unique(monitors.iter().filter(|m| m.bounds == target.bounds && identities_compatible(m, target)).collect())
+    {
+        return Some(found);
+    }
+    None
+}
+
 /// The capture modes (`CaptureType`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptureKind {
     Fullscreen,
     ActiveWindow,
     ActiveMonitor,
-    Monitor(usize),
+    Monitor(MonitorTarget),
     /// A window by its native handle (`CaptureWindow`): restored and activated first.
     Window(u64),
     Region,
@@ -306,15 +341,43 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
     }
     let auto_hide_notification = task.general().toast_window_auto_hide;
     let auto_hide_icons = capture_settings.capture_auto_hide_desktop_icons;
+    let delay_dur = Duration::try_from_secs_f64(delay).ok().filter(|d| !d.is_zero());
+    if !auto_hide
+        && delay_dur.is_none()
+        && !auto_hide_icons
+        && !matches!(kind, CaptureKind::Window(_))
+        && crate::tray_menu::time_to_leave(cx).is_none()
+    {
+        if auto_hide_notification {
+            if crate::notification::close_active(cx) {
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(NOTIFICATION_GONE).await;
+                    if cx.update(hold_notifications) {
+                        cx.background_executor().timer(NOTIFICATION_GONE).await;
+                    }
+                    cx.update(|cx| {
+                        run_capture(kind, task, false, cx);
+                        crate::notification::release(cx);
+                    });
+                })
+                .detach();
+                return;
+            }
+            crate::notification::hold(cx);
+        }
+        run_capture(kind, task, false, cx);
+        if auto_hide_notification {
+            crate::notification::release(cx);
+        }
+        return;
+    }
     cx.spawn(async move |cx| {
         // Hidden from the task, not here: a menu item runs inside the main window's click, where the window cannot
         // be updated, so hiding it here did nothing.
         let hide = auto_hide && crate::main_window::hide_for_capture_after_frame(cx).await;
         // A delay too long for a `Duration` (an edited settings file) waits not at all, as the recording delays do,
         // rather than panicking.
-        if let Ok(delay) = Duration::try_from_secs_f64(delay)
-            && !delay.is_zero()
-        {
+        if let Some(delay) = delay_dur {
             cx.background_executor().timer(delay).await;
         }
         // `CaptureInternalAsync`: after the delay the notification closes, so one shown meanwhile is not captured,
@@ -352,7 +415,7 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
             cx.background_executor().timer(left).await;
         }
         cx.update(|cx| {
-            let overlay = opens_overlay(kind, cx);
+            let overlay = opens_overlay(&kind, cx);
             run_capture(kind, task, hide, cx);
             if auto_hide_notification {
                 crate::notification::release(cx);
@@ -377,6 +440,14 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
 /// cursor annotation draw it from `cursor_image`.
 pub(crate) fn capture_screen(task: &TaskSettings) -> anyhow::Result<Screenshot> {
     let mut screenshot = sharex_capture::capture_all_with_cursor(task.capture().show_cursor)?;
+    if task.capture().hdr_screenshot_color_correction {
+        screenshot.correct_hdr();
+    }
+    Ok(screenshot)
+}
+
+fn capture_screen_for_region(task: &TaskSettings) -> anyhow::Result<Screenshot> {
+    let mut screenshot = sharex_capture::capture_all_for_region(task.capture().show_cursor)?;
     if task.capture().hdr_screenshot_color_correction {
         screenshot.correct_hdr();
     }
@@ -465,8 +536,8 @@ fn window_content(handle: u64, rect: PixelRect, task: &TaskSettings, screenshot:
 }
 
 /// Whether a capture of `kind` opens Region Capture's overlay: a region, or the last region when there is none yet.
-fn opens_overlay(kind: CaptureKind, cx: &App) -> bool {
-    kind == CaptureKind::Region || (kind == CaptureKind::LastRegion && AppState::get(cx).last_region.is_none())
+fn opens_overlay(kind: &CaptureKind, cx: &App) -> bool {
+    *kind == CaptureKind::Region || (*kind == CaptureKind::LastRegion && AppState::get(cx).last_region.is_none())
 }
 
 /// With `restore_main_window` (the main window was hidden for this capture), a capture without an overlay brings the
@@ -476,7 +547,8 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
     if task.image().image_effect_only_region_capture && !matches!(kind, CaptureKind::Region | CaptureKind::LastRegion) {
         task.after_capture_job.set(sharex_core::AfterCaptureTasks::AddImageEffects, false);
     }
-    let mut screenshot = match capture_screen(&task) {
+    let interactive = opens_overlay(&kind, cx);
+    let mut screenshot = match if interactive { capture_screen_for_region(&task) } else { capture_screen(&task) } {
         Ok(s) => s,
         Err(e) => {
             log::error!("capture failed: {e:#}");
@@ -484,10 +556,8 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
             return;
         }
     };
-    let cursor = sharex_capture::cursor_position();
     // `Screenshot.CaptureCursor`: the cursor is drawn into every capture but Region Capture, which shows it as an
     // annotation instead.
-    let interactive = opens_overlay(kind, cx);
     if task.capture().show_cursor && !interactive {
         draw_cursor(&mut screenshot);
     }
@@ -517,7 +587,7 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
             finish(Some(screenshot.image), meta, task, cx);
         }
         CaptureKind::ActiveMonitor => {
-            let (x, y) = cursor.unwrap_or(screenshot.origin);
+            let (x, y) = sharex_capture::cursor_position().unwrap_or(screenshot.origin);
             let rect = screenshot.monitor_at(x, y).map(|m| m.bounds);
             let image = rect.and_then(|r| screenshot.crop(r));
             // `CreateMetadata(CaptureHelpers.GetActiveScreenWorkingArea())`.
@@ -533,8 +603,8 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
             let meta = TaskMetadata { window_title: Some(window.title), process_name: Some(window.app_name), ..Default::default() };
             finish(image, meta, task, cx);
         }
-        CaptureKind::Monitor(index) => {
-            let rect = screenshot.monitors.get(index).map(|m| m.bounds);
+        CaptureKind::Monitor(target) => {
+            let rect = resolve_monitor(&screenshot.monitors, &target).map(|m| m.bounds);
             let image = rect.and_then(|r| screenshot.crop(r));
             // `CaptureMonitor`: `CreateMetadata(MonitorRectangle)`, the whole monitor.
             let meta = rect.map(foreground_metadata).unwrap_or_default();
@@ -1509,5 +1579,76 @@ mod region_options_tests {
         let options = region_options(&rc);
         assert!(!options.detect_controls);
         assert!(options.detect_windows);
+    }
+}
+
+#[cfg(test)]
+mod monitor_resolve_tests {
+    use super::{MonitorTarget, resolve_monitor};
+    use sharex_capture::{MonitorInfo, PixelRect};
+
+    fn mon(id: u32, name: &str, x: i32, y: i32, w: u32, h: u32) -> MonitorInfo {
+        MonitorInfo {
+            name: name.into(),
+            primary: false,
+            bounds: PixelRect { x, y, width: w, height: h },
+            scale_factor: 1.0,
+            logical: (x as f32, y as f32, w as f32, h as f32),
+            id,
+        }
+    }
+
+    #[test]
+    fn matches_monitor_across_reordered_lists_and_rejects_missing() {
+        // Menu enumerated in xcap/RandR order: [DP-1, eDP-1]; direct capture returned [eDP-1, DP-1].
+        let captured = vec![mon(0, "eDP-1", 0, 0, 1920, 1080), mon(0, "DP-1", 1920, 0, 3840, 2160)];
+        let target_dp1 = MonitorTarget {
+            id: 42,
+            name: "DP-1".into(),
+            bounds: PixelRect { x: 1920, y: 0, width: 3840, height: 2160 },
+        };
+        let resolved = resolve_monitor(&captured, &target_dp1).expect("matches DP-1 by name");
+        assert_eq!(resolved.name, "DP-1");
+        assert_eq!(resolved.bounds.x, 1920);
+
+        // Identical resolution monitors with empty names still disambiguate by bounds.
+        let unnamed = vec![mon(0, "", 1920, 0, 1920, 1080), mon(0, "", 0, 0, 1920, 1080)];
+        let target_right = MonitorTarget {
+            id: 0,
+            name: String::new(),
+            bounds: PixelRect { x: 1920, y: 0, width: 1920, height: 1080 },
+        };
+        assert_eq!(resolve_monitor(&unnamed, &target_right).unwrap().bounds.x, 1920);
+
+        // Disconnected monitor on multi-monitor desktop must not silently capture another monitor.
+        let missing = MonitorTarget {
+            id: 99,
+            name: "HDMI-A-1".into(),
+            bounds: PixelRect { x: 5760, y: 0, width: 1920, height: 1080 },
+        };
+        assert!(resolve_monitor(&captured, &missing).is_none());
+    }
+
+    #[test]
+    fn two_screens_becoming_one_does_not_capture_remaining_wrong_screen() {
+        // User selected screen 0 (DP-1, 1920x1080 at 0,0) from a two-monitor layout.
+        let selected = MonitorTarget {
+            id: 1,
+            name: "DP-1".into(),
+            bounds: PixelRect { x: 0, y: 0, width: 1920, height: 1080 },
+        };
+
+        // Case 1: DP-1 disconnects; remaining HDMI-A-1 stays alone with different bounds.
+        let remaining_different_bounds = vec![mon(2, "HDMI-A-1", 0, 0, 2560, 1440)];
+        assert!(resolve_monitor(&remaining_different_bounds, &selected).is_none());
+
+        // Case 2: DP-1 disconnects; remaining HDMI-A-1 shifts into the exact reused bounds (0,0,1920,1080)
+        // with a conflicting non-empty name (including when Wayland capture reports id: 0).
+        let remaining_reused_bounds_name = vec![mon(0, "HDMI-A-1", 0, 0, 1920, 1080)];
+        assert!(resolve_monitor(&remaining_reused_bounds_name, &selected).is_none());
+
+        // Case 3: DP-1 disconnects; remaining screen reuses exact bounds with an empty name and conflicting id.
+        let remaining_reused_bounds_id = vec![mon(2, "", 0, 0, 1920, 1080)];
+        assert!(resolve_monitor(&remaining_reused_bounds_id, &selected).is_none());
     }
 }

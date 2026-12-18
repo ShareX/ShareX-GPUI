@@ -28,7 +28,7 @@ pub(crate) mod geometry;
 pub(crate) mod wayland;
 pub(crate) mod x11;
 
-use crate::{DirectCapture, MonitorInfo, PixelRect, WindowInfo, WindowKind};
+use crate::{DirectCapture, DirectDesktop, MonitorInfo, PixelRect, WindowInfo, WindowKind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -63,6 +63,49 @@ pub(crate) fn window_rects(rects: &mut [&mut PixelRect]) {
     for rect in rects {
         **rect = geometry::from_xwayland(**rect, &x, &monitors);
     }
+}
+
+/// Single-connection direct Wayland enumeration + capture (`ext-image-copy-capture-v1` preferred,
+/// `zwlr_screencopy_manager_v1` v3 fallback), with persistent SHM buffer reuse and parallel multi-output capture.
+/// Returns `None` when the session is not Wayland, `SHAREX_CAPTURE_DIRECT=0`, or neither direct protocol succeeds,
+/// allowing the caller to fall back to `list_monitors` + `libwayshot`/`xcap`.
+pub(crate) fn try_direct_wayland_desktop(include_cursor: bool, want_bgra: bool) -> Option<DirectDesktop> {
+    if !wayland_display() || std::env::var("SHAREX_CAPTURE_DIRECT").is_ok_and(|v| v == "0") {
+        return None;
+    }
+    let pointer = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")
+        .is_some()
+        .then(|| std::thread::Builder::new().name("hyprland-cursorpos".into()).spawn(wayland::hyprland_ipc::cursor_position).ok())
+        .flatten();
+    let desktop = match wayland::ext_copy::capture_desktop(&DIRECT_DESKTOP_RUNNING, include_cursor, want_bgra, GRAB_DEADLINE) {
+        Ok(d) => d,
+        Err(e) => {
+            log::debug!("direct Wayland capture (ext_copy/wlr) unavailable, falling back: {e:#}");
+            return None;
+        }
+    };
+    let raw_pointer = pointer.and_then(|h| h.join().ok()).flatten();
+    Some(DirectDesktop {
+        monitors: desktop.monitors,
+        images: desktop.images,
+        bgra: desktop.bgra,
+        logical: desktop.logical,
+        raw_pointer,
+    })
+}
+
+/// Maps a Hyprland logical pointer position onto final post-gap-correction monitor bounds.
+pub(crate) fn wayland_pointer_to_desktop(
+    raw: Option<(f64, f64)>,
+    logical: &[(f64, f64, f64, f64)],
+    monitors: &[MonitorInfo],
+) -> Option<(i32, i32)> {
+    let p = raw?;
+    let bounds: Vec<(i32, i32, u32, u32)> = monitors
+        .iter()
+        .map(|m| (m.bounds.x, m.bounds.y, m.bounds.width, m.bounds.height))
+        .collect();
+    wayland::hyprland_ipc::logical_to_desktop(p, logical, &bounds)
 }
 
 /// The monitors' pixels without xcap (wlr-screencopy), with the pointer read from Hyprland meanwhile. `None` when
@@ -209,6 +252,8 @@ const NO_XCAP_GRAB_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Set while a direct grab runs, so one that never returns keeps later captures on xcap instead of piling up threads.
 static GRAB_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Separate guard for the single-connection Wayland desktop path so its timeout never blocks fallback `direct_capture_required`.
+static DIRECT_DESKTOP_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// What [`with_deadline`] got.
 #[derive(Debug, PartialEq)]
@@ -281,5 +326,37 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(with_deadline(&RUNNING, Duration::from_secs(1), || 4), Deadline::Done(4));
+    }
+
+    #[test]
+    fn pointer_mapping_uses_post_gap_correction_monitor_bounds() {
+        // Two touching 1.25x monitors: 1707 logical + 1707 logical; second monitor's rounded x=2134 overlaps by 1px
+        // with first monitor's adopted width 2135, so `close_monitor_gaps` shifts monitor 1 to x=2135.
+        let mut monitors = vec![
+            MonitorInfo {
+                name: "DP-1".into(),
+                primary: true,
+                bounds: PixelRect { x: 0, y: 0, width: 2135, height: 1200 },
+                scale_factor: 1.25,
+                logical: (0.0, 0.0, 1707.0, 960.0),
+                id: 0,
+            },
+            MonitorInfo {
+                name: "DP-2".into(),
+                primary: false,
+                bounds: PixelRect { x: 2134, y: 0, width: 2135, height: 1200 },
+                scale_factor: 1.25,
+                logical: (1707.0, 0.0, 1707.0, 960.0),
+                id: 0,
+            },
+        ];
+        let logical = vec![(0.0, 0.0, 1707.0, 960.0), (1707.0, 0.0, 1707.0, 960.0)];
+        // Pointer at the left edge of monitor 2 in logical coordinates: (1707.0, 100.0).
+        let before = wayland_pointer_to_desktop(Some((1707.0, 100.0)), &logical, &monitors);
+        assert_eq!(before, Some((2134, 125)));
+
+        crate::close_monitor_gaps(&mut monitors);
+        let after = wayland_pointer_to_desktop(Some((1707.0, 100.0)), &logical, &monitors);
+        assert_eq!(after, Some((2135, 125)));
     }
 }
