@@ -1,5 +1,6 @@
 //! Backblaze B2 Cloud Storage uploader (`ShareX.UploadersLib/FileUploaders/BackblazeB2.cs`).
 
+use crate::UploadData;
 use crate::config::UploadersConfig;
 use crate::http::{self, Body, Job, Method, ResponseInfo};
 use crate::result::UploadResult;
@@ -8,7 +9,6 @@ use crate::url;
 use serde::Deserialize;
 use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
-use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const B2_AUTHORIZE_URL: &str = "https://api.backblazeb2.com/b2api/v1/b2_authorize_account";
@@ -68,7 +68,7 @@ struct B2Bucket {
 }
 
 /// Uploads `data` as `file_name` to Backblaze B2 (`BackblazeB2.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     upload_with_endpoint(job, config, data, file_name, B2_AUTHORIZE_URL, true)
 }
 
@@ -76,7 +76,7 @@ pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &
 pub fn upload_with_endpoint(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     authorize_url: &str,
     backoff: bool,
@@ -122,7 +122,13 @@ pub fn upload_with_endpoint(
         return result;
     }
 
-    let sha1_hex = crate::crypto::sha1_hex(&data);
+    let sha1_hex = match crate::crypto::sha1_hex_of(&data) {
+        Ok(hash) => hash,
+        Err(err) => {
+            result.errors.push(tr(s::BackblazeB2_Upload_failed_with_error).replace("{0}", &err.to_string()));
+            return result;
+        }
+    };
     let mut upload_url: Option<B2UploadUrl> = None;
 
     for tries in 1..=MAX_TRIES {
@@ -279,7 +285,7 @@ fn get_upload_url(job: &Job, auth: &B2Authorization, bucket_id: &str) -> Result<
     serde_json::from_str(&res.text).map_err(|e| tr(s::BackblazeB2_Could_not_parse_response).replace("{0}", "b2_get_upload_url").replace("{1}", &e.to_string()))
 }
 
-fn upload_file(job: &Job, upload_url: &B2UploadUrl, destination_path: &str, data: Arc<[u8]>, sha1_hex: &str) -> UploadAttempt {
+fn upload_file(job: &Job, upload_url: &B2UploadUrl, destination_path: &str, data: UploadData, sha1_hex: &str) -> UploadAttempt {
     let base_name = destination_path.rsplit('/').next().unwrap_or(destination_path);
     let safe_name = base_name.replace(['\\', '"', '\r', '\n'], "_");
     let content_disposition = format!("inline; filename=\"{safe_name}\"");

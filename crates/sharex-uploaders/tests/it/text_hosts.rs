@@ -1,3 +1,4 @@
+use sharex_uploaders::UploadData;
 use base64::Engine as _;
 use serde_json::Value;
 use sharex_uploaders::config::{
@@ -474,7 +475,7 @@ fn dispatch_and_instances_support_text_hosts() {
     // With the built-in Paste.ee key this would upload to paste.ee itself, so it only runs in a build without it.
     if sharex_uploaders::api_keys::PASTE_EE_KEY.is_empty() {
         let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
-        let res = upload(&Job::default(), &cfg_pbin, &dests, DataKind::Text, Arc::from(b"hi".to_vec()), "a.txt", &interaction);
+        let res = upload(&Job::default(), &cfg_pbin, &dests, DataKind::Text, UploadData::from(b"hi".to_vec()), "a.txt", &interaction);
         assert!(!res.errors.is_empty());
         assert!(res.errors.iter().any(|e| e.to_lowercase().contains("api key")));
     }

@@ -5,6 +5,7 @@
 //! port 465) with RFC 5321 SMTP, RFC 4954 `AUTH PLAIN`/`AUTH LOGIN`, RFC 5322 headers, and
 //! RFC 2045/2046 MIME attachments.
 
+use crate::UploadData;
 use crate::config::UploadersConfig;
 use crate::custom::Interaction;
 use crate::http::Job;
@@ -99,7 +100,7 @@ pub fn check_config(config: &UploadersConfig) -> bool {
 pub fn upload(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -110,7 +111,7 @@ pub fn upload(
 pub fn upload_with_security(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
     security: SmtpSecurity,
@@ -151,13 +152,21 @@ pub fn upload_with_security(
         }
     };
     smtp_cfg.security = security;
+    // The MIME message carries the attachment base64-encoded, so it is read whole.
+    let attachment = match data.read_all() {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            result.errors.push(e.to_string());
+            return result;
+        }
+    };
 
     let message = EmailMessage {
         from: &smtp_cfg.from_email,
         to: &to_email,
         subject: &subject,
         body: &body,
-        attachment: Some((file_name, data.as_ref())),
+        attachment: Some((file_name, &attachment)),
     };
 
     match send_email(job, &smtp_cfg, &message) {

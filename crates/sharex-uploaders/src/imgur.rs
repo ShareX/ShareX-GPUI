@@ -1,5 +1,6 @@
 //! Imgur anonymous and OAuth 2.0 account uploader (`ShareX.UploadersLib/ImageUploaders/Imgur.cs`).
 
+use crate::UploadData;
 use crate::config::{AccountType, ImgurAlbumData, ImgurImageData, ImgurThumbnailType, UploadersConfig};
 use crate::http::{self, Body, Job, Method, Multipart};
 use crate::oauth::{OAuth2Info, OAuth2Token};
@@ -9,7 +10,6 @@ use crate::url;
 use serde_json::Value;
 use sharex_l10n::{tr, uploaders as s};
 use std::path::Path;
-use std::sync::Arc;
 
 pub const IMGUR_API_BASE: &str = "https://api.imgur.com";
 const INVALID_TOKEN_MESSAGE: &str = "The access token provided is invalid.";
@@ -162,7 +162,7 @@ pub fn get_album_images_at(
 }
 
 /// Uploads an image or video to Imgur using anonymous or authenticated account mode (`Imgur.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     // The refreshed token goes back to the caller to store (#1799).
     crate::oauth::refreshed::upload_refreshing(crate::oauth::OAuthAccount::Imgur, config, |auth| upload_with_auth(job, config, auth, data, file_name, IMGUR_API_BASE))
 }
@@ -173,7 +173,7 @@ pub fn upload_with_auth(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_base: &str,
 ) -> UploadResult {
@@ -184,7 +184,7 @@ fn internal_upload(
     job: &Job,
     config: &UploadersConfig,
     mut auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_base: &str,
     refresh_token_on_error: bool,

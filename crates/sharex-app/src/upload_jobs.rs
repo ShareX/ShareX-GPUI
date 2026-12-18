@@ -9,7 +9,7 @@ use sharex_core::settings::TaskSettings;
 use sharex_core::task_helpers::{self, ExistingFile, TaskMetadata};
 use sharex_core::{AfterCaptureTasks, TaskJob, TaskStatus};
 use sharex_l10n::{main as m, tr};
-use sharex_uploaders::DataKind;
+use sharex_uploaders::{DataKind, UploadData};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -120,14 +120,14 @@ fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, task: TaskSett
             None => file_name(&path),
         }
     };
-    // Listed right away, so several files keep their order; the file is read, and an image decoded for its thumbnail,
-    // off the UI thread (a video can be gigabytes).
+    // Listed right away, so several files keep their order. The file is sent as it is read (a video can be gigabytes),
+    // and only an image is loaded, off the UI thread, for its thumbnail.
     let id = add_task(file_name, Some(path.clone()), kind, None, cx);
     let source = path.clone();
     let reading = sharex_ui::large_stack::spawn("file-upload-read", move || {
-        let data = Arc::<[u8]>::from(std::fs::read(&source)?);
+        let data = UploadData::from_file(&source)?;
         // Images get a thumbnail in the task list.
-        let image = (kind == DataKind::Image).then(|| image::load_from_memory(&data).ok().map(|i| Arc::new(i.to_rgba8()))).flatten();
+        let image = (kind == DataKind::Image).then(|| image::open(&source).ok().map(|i| Arc::new(i.to_rgba8()))).flatten();
         Ok::<_, std::io::Error>((data, image))
     });
     cx.spawn(async move |cx| {
@@ -507,7 +507,7 @@ fn save_text_and_upload(id: u64, text: String, path: Option<PathBuf>, task: Task
             Err(e) => log::error!("saving the text failed: {e}"),
         }
     }
-    crate::upload::start(id, Payload::Data(DataKind::Text, Arc::from(text.into_bytes())), TEXT_UPLOAD_JOB, task, file_path, TaskMetadata::default(), cx);
+    crate::upload::start(id, Payload::Data(DataKind::Text, UploadData::from(text.into_bytes())), TEXT_UPLOAD_JOB, task, file_path, TaskMetadata::default(), cx);
 }
 
 fn html_encode(text: &str) -> String {

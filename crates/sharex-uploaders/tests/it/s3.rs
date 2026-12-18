@@ -1,5 +1,6 @@
 //! Tests for Amazon S3 (AWS SigV4, single/multipart upload, ListObjectsV2, DeleteObject) and Lambda.
 
+use sharex_uploaders::UploadData;
 use sharex_uploaders::config::{AmazonS3Settings, AmazonS3StorageClass, LambdaSettings};
 use sharex_uploaders::http::Method;
 use sharex_uploaders::{Job, s3};
@@ -139,7 +140,7 @@ fn s3_single_put_path_style_signed_payload() {
         ..Default::default()
     };
 
-    let result = s3::upload_with_part_size(&Job::default(), &settings, Arc::from(b"image-data".to_vec()), "pic 1.png", 1024);
+    let result = s3::upload_with_part_size(&Job::default(), &settings, UploadData::from(b"image-data".to_vec()), "pic 1.png", 1024);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert!(result.is_success);
     assert_eq!(result.url, format!("{address}/shots/uploads/pic%201.png"));
@@ -152,6 +153,43 @@ fn s3_single_put_path_style_signed_payload() {
     assert!(lower.contains("x-amz-acl: public-read"), "{}", reqs[0]);
     assert!(lower.contains("authorization: aws4-hmac-sha256 credential=akid/"), "{}", reqs[0]);
     assert!(reqs[0].contains("image-data"), "{}", reqs[0]);
+}
+
+/// A file is sent from disk in parts, each signed with the hash of its own bytes.
+#[test]
+fn s3_multipart_upload_streams_a_file() {
+    let (address, recorded) = serve_sequence(vec![
+        MockResp::ok("<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>"),
+        MockResp::ok_etag("\"etag-1\""),
+        MockResp::ok_etag("\"etag-2\""),
+        MockResp::ok("<CompleteMultipartUploadResult/>"),
+    ]);
+    let settings = AmazonS3Settings {
+        access_key_id: Some("AKID".into()),
+        secret_access_key: Some("SECRET".into()),
+        endpoint: Some(address),
+        use_path_style: true,
+        bucket: Some("media".into()),
+        object_prefix: Some(String::new()),
+        use_multipart_upload: true,
+        signed_payload: true,
+        set_public_acl: false,
+        ..Default::default()
+    };
+    let dir = std::env::temp_dir().join(format!("sharex-s3-stream-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("big.bin");
+    std::fs::write(&path, b"0123456789").unwrap();
+    let result = s3::upload_with_part_size(&Job::default(), &settings, UploadData::from_file(&path).unwrap(), "big.bin", 6);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    let reqs = recorded.lock().unwrap();
+    assert_eq!(reqs.len(), 4);
+    for (req, part) in [(&reqs[1], "012345"), (&reqs[2], "6789")] {
+        assert!(req.ends_with(&format!("\r\n\r\n{part}")), "{req}");
+        let hash = sharex_uploaders::crypto::sha256_hex(part.as_bytes());
+        assert!(req.to_ascii_lowercase().contains(&format!("x-amz-content-sha256: {hash}")), "{req}");
+    }
 }
 
 #[test]
@@ -174,7 +212,7 @@ fn s3_multipart_upload_and_abort_on_failure() {
         set_public_acl: false,
         ..Default::default()
     };
-    let result = s3::upload_with_part_size(&Job::default(), &settings, Arc::from(b"0123456789".to_vec()), "big.bin", 6);
+    let result = s3::upload_with_part_size(&Job::default(), &settings, UploadData::from(b"0123456789".to_vec()), "big.bin", 6);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert!(result.is_success);
     let reqs = recorded.lock().unwrap();
@@ -193,7 +231,7 @@ fn s3_multipart_upload_and_abort_on_failure() {
         MockResp::ok(""),
     ]);
     let s2 = AmazonS3Settings { endpoint: Some(addr2), ..settings };
-    let failed = s3::upload_with_part_size(&Job::default(), &s2, Arc::from(b"abc".to_vec()), "bad.bin", 6);
+    let failed = s3::upload_with_part_size(&Job::default(), &s2, UploadData::from(b"abc".to_vec()), "bad.bin", 6);
     assert!(failed.is_error());
     let reqs2 = rec2.lock().unwrap();
     assert_eq!(reqs2.len(), 3);
@@ -223,7 +261,7 @@ fn s3_list_objects_and_delete_and_lambda_upload() {
 
     // Lambda uploader (including legacy λ.pw normalization).
     let lambda = LambdaSettings { user_api_key: "lam-key".into(), upload_url: "https://λ.pw/".into() };
-    let lres = s3::lambda_upload_to(&Job::default(), &lambda, Arc::from(b"data".to_vec()), "f.png", &format!("{address}/api/upload"));
+    let lres = s3::lambda_upload_to(&Job::default(), &lambda, UploadData::from(b"data".to_vec()), "f.png", &format!("{address}/api/upload"));
     assert!(lres.errors.is_empty(), "{:?}", lres.errors);
     assert_eq!(lres.url, "https://lbda.net/abc123.png");
     let reqs = recorded.lock().unwrap();
@@ -247,7 +285,7 @@ fn s3_tells_the_url_before_it_sends_the_file() {
     let told: Arc<Mutex<Vec<(String, usize)>>> = Arc::default();
     let (seen, requests) = (told.clone(), recorded.clone());
     let job = Job { early_url: Some(Arc::new(move |url: &str| seen.lock().unwrap().push((url.to_string(), requests.lock().unwrap().len())))), ..Job::default() };
-    let result = s3::upload_with_part_size(&job, &settings, Arc::from(b"image-data".to_vec()), "early.png", 1024);
+    let result = s3::upload_with_part_size(&job, &settings, UploadData::from(b"image-data".to_vec()), "early.png", 1024);
     assert!(result.is_success, "{:?}", result.errors);
     // Once, with the URL the upload ends with, while no request had reached the server yet.
     assert_eq!(*told.lock().unwrap(), [(result.url.clone(), 0)]);
@@ -486,7 +524,7 @@ mod remote_storage {
             other => panic!("{other:?}"),
         }
 
-        p.upload(&job, "shots", "new file.png", b"\x89PNG").unwrap();
+        p.upload(&job, "shots", "new file.png", &UploadData::from(b"\x89PNG")).unwrap();
         assert_eq!(fake.bucket.lock().unwrap().objects.get("shots/new file.png").unwrap(), b"\x89PNG");
         let (line, headers) = fake.bucket.lock().unwrap().requests.last().cloned().unwrap();
         assert!(line.starts_with("PUT /bkt/shots/new%20file.png"), "{line}");
@@ -544,6 +582,6 @@ mod remote_storage {
         assert!(requests(&fake).is_empty());
 
         let off = s3_provider(settings(&fake.endpoint), false);
-        assert_eq!(off.upload(&Job::default(), "", "a.txt", b"x"), Err(RemoteStorageError::Invalid("Uploading is disabled.".into())));
+        assert_eq!(off.upload(&Job::default(), "", "a.txt", &UploadData::from(b"x")), Err(RemoteStorageError::Invalid("Uploading is disabled.".into())));
     }
 }

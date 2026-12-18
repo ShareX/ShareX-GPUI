@@ -6,6 +6,7 @@
 //! extension wins (`tar.gz` before `gz`), matching is case-insensitive on every OS, and a route whose
 //! target is missing stops before sending any bytes rather than silently redirecting.
 
+use crate::UploadData;
 use crate::config::UploadersConfig;
 use crate::crypto;
 use crate::custom::{CustomUploaderDestinationType, CustomUploaderItem, Interaction};
@@ -1120,7 +1121,7 @@ pub fn upload_resolved(
     config: &UploadersConfig,
     routes: &FileTypeRouteTable,
     target: &RouteTarget,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -1135,7 +1136,7 @@ pub fn upload_resolved_with_secrets(
     routes: &FileTypeRouteTable,
     secrets: Option<&dyn SecretStore>,
     target: &RouteTarget,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -1203,7 +1204,7 @@ fn upload_custom_index(
     config: &UploadersConfig,
     index: usize,
     destination_type: CustomUploaderDestinationType,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -1215,7 +1216,10 @@ fn upload_custom_index(
         CustomUploaderDestinationType::ImageUploader
     };
     let text_input = if kind == CustomUploaderDestinationType::TextUploader {
-        String::from_utf8_lossy(&data).into_owned()
+        match data.text_lossy() {
+            Ok(text) => text,
+            Err(e) => return UploadResult::error(e.to_string()),
+        }
     } else {
         String::new()
     };
@@ -1233,7 +1237,7 @@ pub fn upload_with_routes(
     filters: &[UploaderFilter],
     explicit_override: Option<&RouteTarget>,
     kind: DataKind,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -1251,7 +1255,7 @@ pub fn upload_with_routes_for_task(
     filters: &[UploaderFilter],
     explicit_override: Option<&RouteTarget>,
     kind: DataKind,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -1285,7 +1289,7 @@ pub fn upload_with_routes_for_task_with_secrets(
     filters: &[UploaderFilter],
     explicit_override: Option<&RouteTarget>,
     kind: DataKind,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -1317,7 +1321,7 @@ pub fn upload_routed_for_task_with_secrets(
     filters: &[UploaderFilter],
     explicit_override: Option<&RouteTarget>,
     kind: DataKind,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> RoutedUpload {

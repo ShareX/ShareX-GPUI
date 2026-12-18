@@ -351,7 +351,7 @@ impl RemoteStorageBrowserWindow {
                 for file in &files {
                     sharex_uploaders::remote_storage::check_cancelled(job)?;
                     let name = file_name(file);
-                    let data = std::fs::read(file).map_err(|e| RemoteStorageError::Failed(e.to_string()))?;
+                    let data = sharex_uploaders::UploadData::from_file(file).map_err(|e| RemoteStorageError::Failed(e.to_string()))?;
                     p.upload(job, &folder, &name, &data)?;
                 }
                 Ok(())

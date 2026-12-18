@@ -10,6 +10,7 @@ pub mod box_storage;
 pub mod config;
 pub mod crypto;
 pub mod custom;
+pub mod data;
 pub mod dropbox;
 pub mod email;
 pub mod emoji;
@@ -51,6 +52,7 @@ pub mod text_hosts;
 pub mod url;
 pub mod youtube;
 
+pub use data::UploadData;
 pub use config::{UploadersConfig, edit_uploaders_config};
 pub use custom::{CustomUploaderDestinationType, CustomUploaderItem, EmailPromptResult, InstancePickerOption, InstancePickerPrompt, Interaction, NoInteraction, YouTubeVideoOptions};
 pub use http::{Job, Progress, ProxySettings};
@@ -188,13 +190,13 @@ fn not_available(name: &str) -> UploadResult {
 }
 
 /// Uploads with a file uploader (`FileDestination`).
-pub fn upload_file_to(job: &Job, config: &UploadersConfig, destination: &str, data: Arc<[u8]>, file_name: &str, interaction: &Arc<dyn Interaction>) -> UploadResult {
+pub fn upload_file_to(job: &Job, config: &UploadersConfig, destination: &str, data: UploadData, file_name: &str, interaction: &Arc<dyn Interaction>) -> UploadResult {
     upload_file_to_kind(job, config, destination, DataKind::File, data, file_name, interaction)
 }
 
 /// [`upload_file_to`] for data of `kind`: FTP picks its account by the data type (`FTPSelectedImage`, `FTPSelectedText`,
 /// `FTPSelectedFile`).
-pub fn upload_file_to_kind(job: &Job, config: &UploadersConfig, destination: &str, kind: DataKind, data: Arc<[u8]>, file_name: &str, interaction: &Arc<dyn Interaction>) -> UploadResult {
+pub fn upload_file_to_kind(job: &Job, config: &UploadersConfig, destination: &str, kind: DataKind, data: UploadData, file_name: &str, interaction: &Arc<dyn Interaction>) -> UploadResult {
     let config = &*remote::config_for_kind(config, kind);
     if let Some(refused) = legacy_secrets::refuse(config, destination) {
         return refused;
@@ -243,7 +245,7 @@ pub fn upload_text_to(
     job: &Job,
     config: &UploadersConfig,
     destination: &str,
-    data: Arc<[u8]>,
+    data: UploadData,
     text: &str,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
@@ -274,7 +276,7 @@ pub fn upload_to_service(
     job: &Job,
     config: &UploadersConfig,
     service: UploaderService,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -296,7 +298,10 @@ pub fn upload_to_service(
         // longer has, as Photobucket): name it as it is, not as the list's first entry.
         UploaderService::Image(other) => not_available(other),
         UploaderService::Text(dest) => {
-            let text = String::from_utf8_lossy(&data).into_owned();
+            let text = match data.text_lossy() {
+                Ok(text) => text,
+                Err(e) => return UploadResult::error(e.to_string()),
+            };
             upload_text_to(job, config, dest, data, &text, file_name, interaction)
         }
         UploaderService::File(dest) => upload_file_to(job, config, dest, data, file_name, interaction),
@@ -304,7 +309,7 @@ pub fn upload_to_service(
 }
 
 /// Uploads data of a kind with the destinations of the task (`WorkerTask.UploadImage`, `UploadText`, `UploadFile`).
-pub fn upload(job: &Job, config: &UploadersConfig, destinations: &Destinations, kind: DataKind, data: Arc<[u8]>, file_name: &str, interaction: &Arc<dyn Interaction>) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, destinations: &Destinations, kind: DataKind, data: UploadData, file_name: &str, interaction: &Arc<dyn Interaction>) -> UploadResult {
     upload_with_filters(job, config, destinations, &[], kind, data, file_name, interaction)
 }
 
@@ -316,7 +321,7 @@ pub fn upload_with_filters(
     destinations: &Destinations,
     filters: &[UploaderFilter],
     kind: DataKind,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
@@ -343,8 +348,10 @@ pub fn upload_with_filters(
                 if destinations.text == "FileUploader" {
                     upload_file_to_kind(job, config, &destinations.text_file, kind, data, file_name, interaction)
                 } else {
-                    let text = String::from_utf8_lossy(&data).into_owned();
-                    upload_text_to(job, config, &destinations.text, data, &text, file_name, interaction)
+                    match data.text_lossy() {
+                        Ok(text) => upload_text_to(job, config, &destinations.text, data, &text, file_name, interaction),
+                        Err(e) => UploadResult::error(e.to_string()),
+                    }
                 }
             }
             DataKind::File => upload_file_to_kind(job, config, &destinations.file, kind, data, file_name, interaction),

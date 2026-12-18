@@ -1,3 +1,4 @@
+use sharex_uploaders::UploadData;
 use serde_json::json;
 use sharex_core::settings::{ApplicationConfig, HotkeySettings, HotkeysConfig, TaskRouteOverride};
 use sharex_uploaders::config::{AmazonS3Settings, LocalhostAccount, UploadersConfig};
@@ -245,7 +246,7 @@ fn duplicate_instances_upload_independently_and_clone_or_delete_secrets() {
         &[],
         None,
         DataKind::Image,
-        Arc::from(b"PNG".to_vec()),
+        UploadData::from(b"PNG".to_vec()),
         "pic.png",
         &interaction,
     );
@@ -260,7 +261,7 @@ fn duplicate_instances_upload_independently_and_clone_or_delete_secrets() {
         &[],
         None,
         DataKind::File,
-        Arc::from(b"BIN".to_vec()),
+        UploadData::from(b"BIN".to_vec()),
         "dump.bin",
         &interaction,
     );

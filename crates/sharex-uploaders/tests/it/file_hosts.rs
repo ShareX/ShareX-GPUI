@@ -2,6 +2,7 @@
 //! Puush, MEGA, MediaFire, SendSpace, ImgFish, Streamable, s-ul, LobFile (Lithiio),
 //! transfer.sh, Plik, Pushbullet, and Hostr (Localhostr).
 
+use sharex_uploaders::UploadData;
 use base64::Engine as _;
 use serde_json::{Value, json};
 use sharex_uploaders::config::{
@@ -175,11 +176,11 @@ fn puush_upload_errors_login_and_delete() {
     });
 
     let job = Job::default();
-    let res = file_hosts::puush_at(&job, "secret-k", Arc::from(b"PNG".to_vec()), "shot.png", &base);
+    let res = file_hosts::puush_at(&job, "secret-k", UploadData::from(b"PNG".to_vec()), "shot.png", &base);
     assert!(res.is_success);
     assert_eq!(res.url, "https://puu.sh/abc123/shot.png");
 
-    let err_res = file_hosts::puush_at(&job, "bad-k", Arc::from(b"PNG".to_vec()), "shot.png", &base);
+    let err_res = file_hosts::puush_at(&job, "bad-k", UploadData::from(b"PNG".to_vec()), "shot.png", &base);
     assert!(!err_res.is_success);
     assert!(!err_res.errors.is_empty());
 
@@ -210,18 +211,18 @@ fn imgfish_upload_and_error() {
 
     let job = Job::default();
     let settings = ImgFishSettings { api_key: "fish-key".into(), file_id_length: 12 };
-    let res = file_hosts::imgfish_at(&job, &settings, Arc::from(b"IMG".to_vec()), "cat.png", &base);
+    let res = file_hosts::imgfish_at(&job, &settings, UploadData::from(b"IMG".to_vec()), "cat.png", &base);
     assert!(res.is_success);
     assert_eq!(res.url, "https://img.fish/abcdefgh");
     assert_eq!(res.deletion_url, "https://img.fish/del/xyz");
 
-    let err = file_hosts::imgfish_at(&job, &settings, Arc::from(b"IMG".to_vec()), "cat.png", &base);
+    let err = file_hosts::imgfish_at(&job, &settings, UploadData::from(b"IMG".to_vec()), "cat.png", &base);
     assert!(!err.is_success);
     assert_eq!(err.errors, vec!["rate limited"]);
 
     // Invalid FileIDLength rejected before HTTP
     let invalid = ImgFishSettings { api_key: String::new(), file_id_length: 4 };
-    let inv_res = file_hosts::imgfish_at(&job, &invalid, Arc::from(b"IMG".to_vec()), "cat.png", &base);
+    let inv_res = file_hosts::imgfish_at(&job, &invalid, UploadData::from(b"IMG".to_vec()), "cat.png", &base);
     assert!(!inv_res.is_success);
     assert!(!inv_res.errors.is_empty());
 
@@ -250,7 +251,7 @@ fn streamable_upload_polls_and_supports_direct_url() {
     cfg.streamable_password = "pw".into();
     cfg.streamable_use_direct_url = true;
 
-    let res = file_hosts::streamable_at(&Job::default(), &cfg, Arc::from(b"MP4".to_vec()), "clip.mp4", &base, Duration::ZERO);
+    let res = file_hosts::streamable_at(&Job::default(), &cfg, UploadData::from(b"MP4".to_vec()), "clip.mp4", &base, Duration::ZERO);
     assert!(res.is_success);
     assert_eq!(res.url, "https://cdn.streamable.com/video/mp4/vid99.mp4");
     handle.join().unwrap();
@@ -287,18 +288,18 @@ fn sul_lobfile_transfersh_and_hostr() {
     });
 
     let job = Job::default();
-    let sul_res = file_hosts::sul_at(&job, "sul-key", Arc::from(b"PNG".to_vec()), "shot.png", &base);
+    let sul_res = file_hosts::sul_at(&job, "sul-key", UploadData::from(b"PNG".to_vec()), "shot.png", &base);
     assert!(sul_res.is_success);
     assert_eq!(sul_res.url, "https://i.s-ul.eu/abc123.png");
     assert_eq!(sul_res.deletion_url, format!("{base}/delete.php?key=sul-key&file=abc123"));
 
-    let lob_res = file_hosts::lobfile_at(&job, "lob-key", Arc::from(b"BIN".to_vec()), "a.bin", &base);
+    let lob_res = file_hosts::lobfile_at(&job, "lob-key", UploadData::from(b"BIN".to_vec()), "a.bin", &base);
     assert!(lob_res.is_success);
     assert_eq!(lob_res.url, "https://lobfile.com/file/xyz.bin");
     let fetched_key = file_hosts::lobfile_fetch_api_key_at(&job, "me@example.com", "pw", &base).unwrap();
     assert_eq!(fetched_key, "lob-key-99");
 
-    let tsh_res = file_hosts::transfersh_at(&job, Arc::from(b"TXT".to_vec()), "test.txt", &base);
+    let tsh_res = file_hosts::transfersh_at(&job, UploadData::from(b"TXT".to_vec()), "test.txt", &base);
     assert!(tsh_res.is_success);
     assert_eq!(tsh_res.url, "https://transfer.sh/a1b2/test.txt");
 
@@ -306,7 +307,7 @@ fn sul_lobfile_transfersh_and_hostr() {
     cfg.localhostr_email = "me@hostr.co".into();
     cfg.localhostr_password = "pw".into();
     cfg.localhostr_direct_url = true;
-    let hostr_res = file_hosts::hostr_at(&job, &cfg, Arc::from(b"PNG".to_vec()), "shot.png", &base);
+    let hostr_res = file_hosts::hostr_at(&job, &cfg, UploadData::from(b"PNG".to_vec()), "shot.png", &base);
     assert!(hostr_res.is_success);
     assert_eq!(hostr_res.url, "http://hostr.co/file/h42/shot.png");
     assert_eq!(hostr_res.thumbnail_url, "https://hostr.co/file/150/h42/shot.png");
@@ -351,7 +352,7 @@ fn plik_upload_and_ttl_conversion() {
         has_comment: true,
         comment: "hi".into(),
     };
-    let res = file_hosts::plik_at(&Job::default(), &settings, Arc::from(b"DATA".to_vec()), "my file.png");
+    let res = file_hosts::plik_at(&Job::default(), &settings, UploadData::from(b"DATA".to_vec()), "my file.png");
     assert!(res.is_success);
     assert_eq!(res.url, format!("{base}/file/up1/f1/my%20file.png"));
     handle.join().unwrap();
@@ -418,7 +419,7 @@ fn pushbullet_file_upload_and_device_list() {
         selected_device: 0,
     };
     let job = Job::default();
-    let res = file_hosts::pushbullet_at(&job, &settings, Arc::from(b"PNG".to_vec()), "shot.png", &base, "https://www.pushbullet.com/pushes");
+    let res = file_hosts::pushbullet_at(&job, &settings, UploadData::from(b"PNG".to_vec()), "shot.png", &base, "https://www.pushbullet.com/pushes");
     assert!(res.is_success);
     assert_eq!(res.url, "https://www.pushbullet.com/pushes?push_iden=push_777");
 
@@ -483,7 +484,7 @@ fn mediafire_upload_signatures_key_rotation_and_polling() {
     let res = file_hosts::mediafire_at(
         &Job::default(),
         &cfg,
-        Arc::from(b"HELLO".to_vec()),
+        UploadData::from(b"HELLO".to_vec()),
         "hello world.txt",
         "12345",
         "apikey",
@@ -546,7 +547,7 @@ fn sendspace_anonymous_and_user_upload() {
 
     let job = Job::default();
     let anon_cfg = UploadersConfig::default();
-    let anon_res = file_hosts::sendspace_at(&job, &anon_cfg, Arc::from(b"A".to_vec()), "a.bin", "ss-key", &format!("{base}/rest/"));
+    let anon_res = file_hosts::sendspace_at(&job, &anon_cfg, UploadData::from(b"A".to_vec()), "a.bin", "ss-key", &format!("{base}/rest/"));
     assert!(anon_res.is_success, "errors: {:?}", anon_res.errors);
     assert_eq!(anon_res.url, "https://www.sendspace.com/file/anon9");
     assert_eq!(anon_res.deletion_url, "https://www.sendspace.com/delete/anon9/k");
@@ -555,7 +556,7 @@ fn sendspace_anonymous_and_user_upload() {
     user_cfg.send_space_account_type = AccountType::User;
     user_cfg.send_space_username = "alice".into();
     user_cfg.send_space_password = "pw".into();
-    let user_res = file_hosts::sendspace_at(&job, &user_cfg, Arc::from(b"B".to_vec()), "b.bin", "ss-key", &format!("{base}/rest/"));
+    let user_res = file_hosts::sendspace_at(&job, &user_cfg, UploadData::from(b"B".to_vec()), "b.bin", "ss-key", &format!("{base}/rest/"));
     assert!(user_res.is_success, "errors: {:?}", user_res.errors);
     assert_eq!(user_res.url, "http://www.sendspace.com/file/usr42");
 
@@ -624,7 +625,7 @@ fn mega_chunked_upload_decrypt_roundtrip_and_hashcash() {
     let res = mega::upload_at(
         &Job::default(),
         &cfg,
-        Arc::from(plaintext.to_vec()),
+        UploadData::from(plaintext.to_vec()),
         "secret.txt",
         &format!("{base}/cs"),
         "https://mega.nz/file/",
@@ -759,7 +760,7 @@ fn upload_file_to_dispatches_all_up26_hosts() {
         if dest == "ImgFish" {
             c.img_fish_settings.file_id_length = 0; // force config validation error without hitting network
         }
-        let res = upload_file_to(&job, &c, dest, Arc::from(b"x".to_vec()), "a.txt", &interaction);
+        let res = upload_file_to(&job, &c, dest, UploadData::from(b"x".to_vec()), "a.txt", &interaction);
         assert!(
             !res.errors.iter().any(|e| e.contains("not available in this version")),
             "{dest} still returned not_available: {:?}",
@@ -786,7 +787,7 @@ fn the_shared_folder_takes_the_account_chosen_for_the_data_type() {
     let job = sharex_uploaders::http::Job::default();
     for (kind, folder) in [(DataKind::Image, "images"), (DataKind::Text, "text"), (DataKind::File, "files")] {
         let name = format!("{folder}.bin");
-        let result = sharex_uploaders::upload_file_to_kind(&job, &config, "SharedFolder", kind, Arc::from(b"x".to_vec()), &name, &interaction);
+        let result = sharex_uploaders::upload_file_to_kind(&job, &config, "SharedFolder", kind, UploadData::from(b"x".to_vec()), &name, &interaction);
         assert!(result.is_success, "{kind:?}: {:?}", result.errors);
         assert!(root.join(folder).join(&name).is_file(), "{kind:?} went to {}", result.response);
     }

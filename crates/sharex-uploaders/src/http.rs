@@ -1,6 +1,7 @@
 //! HTTP requests of the uploaders (`Uploader.SendRequest*`): bodies streamed with progress, multipart forms,
 //! cancellation, and the error report ShareX shows when a request fails.
 
+use crate::UploadData;
 use crate::proxy_relay::{ProxyRelay, Upstream};
 use crate::url;
 use sharex_l10n::{tr, uploaders as s};
@@ -113,16 +114,17 @@ pub enum Body {
     None,
     Bytes(Vec<u8>, Option<String>),
     /// A file or data streamed with progress.
-    Stream { data: Arc<[u8]>, content_type: Option<String> },
-    /// One range of a larger upload (`SendRequestFileRangeAsync`): `data` is the bytes from `position` of a file
-    /// `total` bytes long, and its progress runs on from `position` against `total`, not from 0 to 100% per range.
-    StreamRange { data: Arc<[u8]>, content_type: Option<String>, position: u64, total: u64 },
+    Stream { data: UploadData, content_type: Option<String> },
+    /// One range of a larger upload (`SendRequestFileRangeAsync`): the `len` bytes of `data` from `position`, read
+    /// from it as they are sent. Its progress runs on from `position` against the whole data, not from 0 to 100% per
+    /// range.
+    StreamRange { data: UploadData, content_type: Option<String>, position: u64, len: u64 },
     Multipart(Multipart),
     /// A `multipart/related` body with a JSON metadata part followed by a file part.
     MultipartRelated {
         boundary: String,
         metadata_json: String,
-        data: Arc<[u8]>,
+        data: UploadData,
         file_content_type: String,
     },
 }
@@ -139,7 +141,7 @@ impl Body {
     }
 
     /// Builds a `multipart/related` body (`CreateRelatedMultipartContent`) for JSON metadata + file bytes.
-    pub fn multipart_related(metadata_json: impl Into<String>, file_name: &str, data: Arc<[u8]>) -> Self {
+    pub fn multipart_related(metadata_json: impl Into<String>, file_name: &str, data: UploadData) -> Self {
         Self::MultipartRelated {
             boundary: format!("--------------------{:x}", fastrand::u64(..)),
             metadata_json: metadata_json.into(),
@@ -162,7 +164,7 @@ fn multipart_related_parts(boundary: &str, metadata_json: &str, file_content_typ
 pub struct Multipart {
     pub boundary: String,
     pub fields: Vec<(String, String)>,
-    pub file: Option<(String, String, Arc<[u8]>)>,
+    pub file: Option<(String, String, UploadData)>,
 }
 
 impl Multipart {
@@ -170,7 +172,7 @@ impl Multipart {
         Self { boundary: format!("--------------------{:x}", fastrand::u64(..)), fields, file: None }
     }
 
-    pub fn file(mut self, form_name: &str, file_name: &str, data: Arc<[u8]>) -> Self {
+    pub fn file(mut self, form_name: &str, file_name: &str, data: UploadData) -> Self {
         self.file = Some((form_name.into(), file_name.into(), data));
         self
     }
@@ -1082,33 +1084,35 @@ fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)],
             if let Some(ct) = content_type {
                 request = request.set("Content-Type", &ct);
             }
-            let len = data.len() as u64;
+            let len = data.len();
             request = request.set("Content-Length", &len.to_string());
-            request.send(make(Box::new(Cursor::new(data)), len, (0, len)))
+            request.send(make(data.reader()?, len, (0, len)))
         }
-        Body::StreamRange { data, content_type, position, total } => {
+        Body::StreamRange { data, content_type, position, len } => {
             if let Some(ct) = content_type {
                 request = request.set("Content-Type", &ct);
             }
-            let len = data.len() as u64;
+            let total = data.len();
+            let position = position.min(total);
+            let len = len.min(total - position);
             request = request.set("Content-Length", &len.to_string());
-            request.send(make(Box::new(Cursor::new(data)), len, (0, len)).starting_at(position, total))
+            request.send(make(data.range_reader(position, len)?, len, (0, len)).starting_at(position, total))
         }
         Body::Multipart(form) => {
             let (head, tail) = form.parts();
-            let data: Arc<[u8]> = form.file.as_ref().map(|(_, _, d)| d.clone()).unwrap_or_else(|| Arc::from(Vec::new()));
-            let (h, d, t) = (head.len() as u64, data.len() as u64, tail.len() as u64);
+            let data = form.file.as_ref().map(|(_, _, d)| d.clone()).unwrap_or_else(|| UploadData::from(Vec::new()));
+            let (h, d, t) = (head.len() as u64, data.len(), tail.len() as u64);
             request = request.set("Content-Type", &form.content_type()).set("Content-Length", &(h + d + t).to_string());
-            let reader = Cursor::new(head).chain(Cursor::new(data)).chain(Cursor::new(tail));
+            let reader = Cursor::new(head).chain(data.reader()?).chain(Cursor::new(tail));
             request.send(make(Box::new(reader), h + d + t, (h, h + d)))
         }
         Body::MultipartRelated { boundary, metadata_json, data, file_content_type } => {
             let (head, tail) = multipart_related_parts(&boundary, &metadata_json, &file_content_type);
-            let (h, d, t) = (head.len() as u64, data.len() as u64, tail.len() as u64);
+            let (h, d, t) = (head.len() as u64, data.len(), tail.len() as u64);
             request = request
                 .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
                 .set("Content-Length", &(h + d + t).to_string());
-            let reader = Cursor::new(head).chain(Cursor::new(data)).chain(Cursor::new(tail));
+            let reader = Cursor::new(head).chain(data.reader()?).chain(Cursor::new(tail));
             request.send(make(Box::new(reader), h + d + t, (h, h + d)))
         }
     };
@@ -1564,7 +1568,7 @@ mod tests {
 
     #[test]
     fn multipart_layout() {
-        let form = Multipart::new(vec![("a".into(), "1".into())]).file("files[]", "x \"y\".png", Arc::from(b"DATA".to_vec()));
+        let form = Multipart::new(vec![("a".into(), "1".into())]).file("files[]", "x \"y\".png", UploadData::from(b"DATA".to_vec()));
         let (head, tail) = form.parts();
         let head = String::from_utf8(head).unwrap();
         assert!(head.contains("name=\"a\"\r\n\r\n1\r\n"));
@@ -1966,7 +1970,7 @@ mod tests {
             let (username, password) = credentials.and_then(|c| c.split_once(':')).unwrap_or(("", ""));
             let settings = ProxySettings { method: "Manual".into(), host: format!("{scheme}://{host}"), port: port.parse().unwrap(), username: username.into(), password: password.into() };
             let job = Job { proxy: Some(settings), ..Default::default() };
-            let body: Arc<[u8]> = Arc::from(vec![b'x'; 3 * 1024 * 1024]);
+            let body = UploadData::from(vec![b'x'; 3 * 1024 * 1024]);
             let result = send(&job, Method::Post, &target, &[], Body::Stream { data: body, content_type: Some("application/octet-stream".into()) });
             let shown = if password.is_empty() { proxy.to_string() } else { proxy.replace(password, "***") };
             match &result {
@@ -2025,6 +2029,34 @@ mod tests {
             }
         });
         (format!("http://127.0.0.1:{}/image.png", addr.port()), handle)
+    }
+
+    /// A file that shrank after its length was taken ends the request with an error at once, instead of leaving the
+    /// server waiting for the rest of the `Content-Length` it was told.
+    #[test]
+    fn a_streamed_file_that_shrank_fails_the_request() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Reads what the client sends and never answers; the read ends when the client closes the connection.
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                let mut buf = [0u8; 1024];
+                while matches!(stream.read(&mut buf), Ok(n) if n > 0) {}
+            }
+        });
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("sharex-http-shrunk-test-{}-{nonce}.tmp", std::process::id()));
+        std::fs::write(&path, b"0123456789").unwrap();
+        let data = UploadData::from_file(&path).unwrap();
+        std::fs::write(&path, b"01234").unwrap();
+        let started = Instant::now();
+        let url = format!("http://127.0.0.1:{}/upload", addr.port());
+        let result = send(&Job::default(), Method::Post, &url, &[], Body::Stream { data, content_type: None });
+        let _ = std::fs::remove_file(&path);
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let _ = handle.join();
     }
 
     #[test]

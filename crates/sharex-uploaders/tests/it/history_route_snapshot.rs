@@ -1,6 +1,7 @@
 //! R008 §3.3 / §3.8: the History snapshot (host and Route* tags) describes the destination that actually received
 //! the file, also after the per-upload picker swapped it.
 
+use sharex_uploaders::UploadData;
 use serde_json::json;
 use sharex_uploaders::config::{AmazonS3Settings, UploadersConfig};
 use sharex_uploaders::custom::InstancePickerPrompt;
@@ -96,7 +97,7 @@ fn upload(table: &FileTypeRouteTable, store: &MemorySecretStore, interaction: Ar
         &[],
         None,
         DataKind::Image,
-        Arc::from(b"PNG".to_vec()),
+        UploadData::from(b"PNG".to_vec()),
         "pic.png",
         &interaction,
     )

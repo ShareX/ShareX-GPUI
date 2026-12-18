@@ -1,6 +1,7 @@
 //! R008 §3.9 (credentials stay out of `FileTypeRoutes.json`), §3.3 (no dead end, no silent redirect) and SC-01 (the legacy
 //! `UploadersConfig.json` keeps working in C# ShareX).
 
+use sharex_uploaders::UploadData;
 use serde_json::json;
 use sharex_core::settings::{ApplicationConfig, HotkeysConfig};
 use sharex_uploaders::config::{AmazonS3Settings, LocalhostAccount, UploadersConfig};
@@ -300,7 +301,7 @@ fn upload_png(
         &[],
         explicit,
         DataKind::Image,
-        Arc::from(b"PNG".to_vec()),
+        UploadData::from(b"PNG".to_vec()),
         "pic.png",
         interaction,
     )

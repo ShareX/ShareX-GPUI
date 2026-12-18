@@ -1,5 +1,6 @@
 //! Google Drive API v3 OAuth 2.0 file uploader (`ShareX.UploadersLib/FileUploaders/GoogleDrive.cs`).
 
+use crate::UploadData;
 use crate::config::{GoogleDriveSharedDrive, UploadersConfig};
 use crate::http::{self, Body, Job, Method};
 use crate::oauth::oauth2::{self, OAuth2ClientConfig};
@@ -7,7 +8,6 @@ use crate::oauth::{OAuth2Info, google_oauth2_config};
 use crate::result::UploadResult;
 use crate::url;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 
 pub const API_BASE: &str = "https://www.googleapis.com";
 pub const SCOPE: &str = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile";
@@ -269,7 +269,7 @@ pub fn get_drives_at(
 }
 
 /// Uploads `data` as `file_name` to Google Drive (`GoogleDrive.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     // The refreshed token goes back to the caller to store (#1799).
     crate::oauth::refreshed::upload_refreshing(crate::oauth::OAuthAccount::GoogleDrive, config, |auth| upload_with_auth(job, config, auth, data, file_name))
 }
@@ -279,7 +279,7 @@ pub fn upload_with_auth(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
 ) -> UploadResult {
     upload_at(job, config, auth, data, file_name, API_BASE)
@@ -290,7 +290,7 @@ pub fn upload_at(
     job: &Job,
     config: &UploadersConfig,
     auth: Option<&mut OAuth2Info>,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_base: &str,
 ) -> UploadResult {
@@ -304,7 +304,7 @@ pub fn upload_with_oauth_at(
     config: &UploadersConfig,
     mut auth: Option<&mut OAuth2Info>,
     oauth_cfg: &OAuth2ClientConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     api_base: &str,
 ) -> UploadResult {

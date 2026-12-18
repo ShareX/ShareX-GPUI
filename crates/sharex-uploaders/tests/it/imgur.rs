@@ -1,9 +1,9 @@
+use sharex_uploaders::UploadData;
 use sharex_uploaders::config::{AccountType, ImgurAlbumData, ImgurThumbnailType, UploadersConfig};
 use sharex_uploaders::http::Job;
 use sharex_uploaders::imgur;
 use sharex_uploaders::oauth::{OAuth2Info, OAuth2Token};
 use crate::support::serve_sequence;
-use std::sync::Arc;
 
 #[test]
 fn imgur_pin_oauth_and_albums_pagination() {
@@ -78,7 +78,7 @@ fn imgur_user_upload_album_and_invalid_token_refresh_retry() {
         ..Default::default()
     };
 
-    let res = imgur::upload_with_auth(&Job::default(), &cfg, Some(&mut auth), Arc::from(b"PNGDATA".to_vec()), "shot.png", &base);
+    let res = imgur::upload_with_auth(&Job::default(), &cfg, Some(&mut auth), UploadData::from(b"PNGDATA".to_vec()), "shot.png", &base);
     assert!(res.is_success, "errors: {:?}", res.errors);
     assert_eq!(res.url, "https://i.imgur.com/abc123.png");
     assert_eq!(res.thumbnail_url, "https://i.imgur.com/abc123l.jpg");
@@ -106,7 +106,7 @@ fn imgur_anonymous_video_and_missing_user_login() {
         imgur_use_gifv: false,
         ..Default::default()
     };
-    let res = imgur::upload_with_auth(&Job::default(), &cfg, Some(&mut auth), Arc::from(b"WEBM".to_vec()), "clip.webm", &base);
+    let res = imgur::upload_with_auth(&Job::default(), &cfg, Some(&mut auth), UploadData::from(b"WEBM".to_vec()), "clip.webm", &base);
     assert!(res.is_success, "errors: {:?}", res.errors);
     assert_eq!(res.url, "https://i.imgur.com/vid7.webm");
     let reqs = recorded.lock().unwrap();
@@ -118,7 +118,7 @@ fn imgur_anonymous_video_and_missing_user_login() {
     // A stored account with an empty client ID uploads with the built-in one, not an empty `Client-ID`.
     let (base, recorded) = serve_sequence(vec![("200 OK", r#"{"success":true,"status":200,"data":{"id":"img8","link":"https://i.imgur.com/img8.png"}}"#)]);
     let mut empty = OAuth2Info::new("", "");
-    let res = imgur::upload_with_auth(&Job::default(), &cfg, Some(&mut empty), Arc::from(b"PNG".to_vec()), "a.png", &base);
+    let res = imgur::upload_with_auth(&Job::default(), &cfg, Some(&mut empty), UploadData::from(b"PNG".to_vec()), "a.png", &base);
     assert!(res.is_success, "errors: {:?}", res.errors);
     let reqs = recorded.lock().unwrap();
     // A build without the built-in key sends `Client-ID` alone: the HTTP client trims the space after it.
@@ -127,7 +127,7 @@ fn imgur_anonymous_video_and_missing_user_login() {
 
     // Missing user credentials fails cleanly without network call.
     let user_cfg = UploadersConfig { imgur_account_type: AccountType::User, ..Default::default() };
-    let missing = imgur::upload(&Job::default(), &user_cfg, Arc::from(b"x".to_vec()), "a.png");
+    let missing = imgur::upload(&Job::default(), &user_cfg, UploadData::from(b"x".to_vec()), "a.png");
     assert!(!missing.is_success);
     assert!(missing.is_error());
 }

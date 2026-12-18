@@ -376,7 +376,7 @@ pub(crate) fn initial_selection(count: usize, image_selected: i32) -> Option<usi
 }
 
 /// A test upload's data, file name and input.
-type TestSample = (Option<Arc<[u8]>>, &'static str, String);
+type TestSample = (Option<sharex_uploaders::UploadData>, &'static str, String);
 
 /// The data, file name and input of a test upload (`RunTestAsync`): the ShareX logo, the `text` of the Text upload
 /// dialog, or the ShareX website to shorten or share. `None` for an empty text, which cancels the test.
@@ -385,10 +385,10 @@ fn test_sample(kind: Dest, text: Option<String>) -> Option<TestSample> {
     Some(match kind {
         k if k == Dest::TextUploader => {
             let text = text.filter(|t| !t.is_empty())?;
-            (Some(Arc::from(text.as_bytes())), "Test.txt", text)
+            (Some(text.as_bytes().into()), "Test.txt", text)
         }
         k if k == Dest::URLShortener || k == Dest::URLSharingService => (None, "", "https://getsharex.com".into()),
-        _ => (Some(Arc::from(LOGO)), "Test.png", String::new()),
+        _ => (Some(LOGO.into()), "Test.png", String::new()),
     })
 }
 
@@ -2252,11 +2252,11 @@ mod message_box_tests {
     #[test]
     fn a_text_test_sends_the_text_of_the_dialog() {
         let (data, file_name, input) = test_sample(Dest::TextUploader, Some("edited".into())).unwrap();
-        assert_eq!((data.as_deref(), file_name, input.as_str()), (Some(b"edited".as_slice()), "Test.txt", "edited"));
+        assert_eq!((data.as_ref().and_then(|d| d.as_bytes()), file_name, input.as_str()), (Some(b"edited".as_slice()), "Test.txt", "edited"));
         assert!(test_sample(Dest::TextUploader, Some(String::new())).is_none());
 
         let (data, file_name, input) = test_sample(Dest::ImageUploader, None).unwrap();
-        assert!(data.is_some_and(|d| d.starts_with(b"\x89PNG")));
+        assert!(data.is_some_and(|d| d.as_bytes().is_some_and(|b| b.starts_with(b"\x89PNG"))));
         assert_eq!((file_name, input.as_str()), ("Test.png", ""));
         let (data, _, input) = test_sample(Dest::URLShortener, None).unwrap();
         assert!(data.is_none());

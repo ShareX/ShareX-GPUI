@@ -1,3 +1,4 @@
+use sharex_uploaders::UploadData;
 use base64::Engine;
 use sharex_uploaders::email::{
     self, build_mime_message, check_config, dot_stuff, parse_recipient_addresses, parse_single_address,
@@ -277,7 +278,7 @@ fn smtp_auth_plain_automatic_upload_sends_attachment_without_reporting_progress(
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
     let file_bytes: Arc<[u8]> = Arc::from(b"hello-attachment-payload".as_slice());
 
-    let result = email::upload_with_security(&job, &cfg, file_bytes, "capture.png", &interaction, SmtpSecurity::Plain);
+    let result = email::upload_with_security(&job, &cfg, UploadData::from(file_bytes), "capture.png", &interaction, SmtpSecurity::Plain);
     server.join().unwrap();
 
     assert!(result.is_success, "errors: {:?}", result.errors);
@@ -328,7 +329,7 @@ fn smtp_auth_login_and_interactive_prompt_respect_remember_last_to() {
     let result = email::upload_with_security(
         &job,
         &cfg,
-        Arc::from(b"data".as_slice()),
+        UploadData::from(b"data".as_slice()),
         "notes.txt",
         &interaction,
         SmtpSecurity::Plain,
@@ -388,7 +389,7 @@ fn email_share_url_sends_plain_body_and_handles_cancel_quietly() {
     let res_upload_cancel = email::upload_with_security(
         &upload_cancel_job,
         &cfg,
-        Arc::from(b"abc".as_slice()),
+        UploadData::from(b"abc".as_slice()),
         "a.png",
         &interaction,
         SmtpSecurity::Plain,
@@ -407,7 +408,7 @@ fn auto_security_requires_starttls_and_never_sends_password_in_plaintext() {
     let job = Job::default();
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
     // Default `email::upload` uses `SmtpSecurity::Auto` -> `StartTls` on non-465 ports.
-    let result = email::upload(&job, &cfg, Arc::from(b"secret".as_slice()), "a.png", &interaction);
+    let result = email::upload(&job, &cfg, UploadData::from(b"secret".as_slice()), "a.png", &interaction);
     server.join().unwrap();
 
     assert!(result.is_error());
@@ -431,7 +432,7 @@ fn invalid_email_config_returns_error_without_connecting() {
 
     let job = Job::default();
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
-    let up = email::upload(&job, &cfg, Arc::from(b"x".as_slice()), "x.png", &interaction);
+    let up = email::upload(&job, &cfg, UploadData::from(b"x".as_slice()), "x.png", &interaction);
     assert!(up.is_error());
     assert!(!up.is_url_expected);
 
@@ -456,7 +457,7 @@ fn a_greeting_that_is_not_utf8_fails_the_upload_instead_of_panicking() {
         cfg.email_automatic_send = true;
         cfg.email_automatic_send_to = "alice@example.com".into();
         let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
-        let result = email::upload(&Job::default(), &cfg, Arc::from(b"x".as_slice()), "a.png", &interaction);
+        let result = email::upload(&Job::default(), &cfg, UploadData::from(b"x".as_slice()), "a.png", &interaction);
         server.join().unwrap();
         assert!(result.is_error(), "{greeting:?}");
     }

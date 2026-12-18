@@ -1,5 +1,6 @@
 //! Azure Blob Storage uploader (`ShareX.UploadersLib/FileUploaders/AzureStorage.cs`).
 
+use crate::UploadData;
 use crate::config::UploadersConfig;
 use crate::crypto;
 use crate::http::{self, Body, Job, Method};
@@ -8,7 +9,6 @@ use crate::url;
 use base64::Engine as _;
 use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
-use std::sync::Arc;
 
 pub const API_VERSION: &str = "2016-05-31";
 pub const DEFAULT_ENVIRONMENT: &str = "blob.core.windows.net";
@@ -105,19 +105,19 @@ pub fn sign_put_request(
 }
 
 /// Uploads `data` as `file_name` to Azure Blob Storage (`AzureStorage.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     upload_inner(job, config, data, file_name, None, crypto::unix_now_secs())
 }
 
 /// Same as [`upload`] with an explicit base request URL and UTC timestamp, for tests and local emulators.
-pub fn upload_to(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str, request_base_url: &str, unix_secs: i64) -> UploadResult {
+pub fn upload_to(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str, request_base_url: &str, unix_secs: i64) -> UploadResult {
     upload_inner(job, config, data, file_name, Some(request_base_url), unix_secs)
 }
 
 fn upload_inner(
     job: &Job,
     config: &UploadersConfig,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     request_base_url: Option<&str>,
     unix_secs: i64,

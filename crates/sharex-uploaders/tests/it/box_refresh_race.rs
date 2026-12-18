@@ -1,10 +1,10 @@
 //! #1810: the uploads of a batch that start with the same expired Box token share one refresh.
 
+use sharex_uploaders::UploadData;
 use crate::support;
 use sharex_uploaders::box_storage::upload_config_at;
 use sharex_uploaders::oauth::{OAuth2Info, OAuth2Token, OAuthAccount};
 use sharex_uploaders::{Job, UploadersConfig};
-use std::sync::Arc;
 use std::thread;
 
 /// Box takes a refresh token once, so of the uploads that start with the same expired token only one can refresh it:
@@ -38,7 +38,7 @@ fn concurrent_box_uploads_share_one_refresh() {
             upload_config_at(
                 &Job::default(),
                 &settings,
-                Arc::from(format!("DATA{i}").into_bytes()),
+                UploadData::from(format!("DATA{i}").into_bytes()),
                 "a.png",
                 &base,
                 &base,

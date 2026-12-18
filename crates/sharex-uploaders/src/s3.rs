@@ -1,6 +1,7 @@
 //! Amazon S3 (and S3-compatible services) and Lambda file uploaders
 //! (`ShareX.UploadersLib/FileUploaders/AmazonS3.cs`, `Lambda.cs`).
 
+use crate::UploadData;
 use crate::config::{AmazonS3Settings, LambdaSettings, UploadersConfig};
 use crate::crypto::{hex_lower, hmac_sha256, sha256_hex, unix_now_secs, utc_parts};
 use crate::http::{self, Body, Job, Method, Multipart};
@@ -11,7 +12,6 @@ use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 
 const DEFAULT_REGION: &str = "us-east-1";
 const SIGNATURE_ALGORITHM: &str = "AWS4-HMAC-SHA256";
@@ -354,6 +354,11 @@ fn payload_hash(settings: &AmazonS3Settings, bytes: &[u8]) -> String {
     if settings.signed_payload { sha256_hex(bytes) } else { UNSIGNED_PAYLOAD.into() }
 }
 
+/// [`payload_hash`] of `len` bytes of `data` from `position`, read only when the payload is signed.
+fn payload_hash_of(settings: &AmazonS3Settings, data: &UploadData, position: u64, len: u64) -> std::io::Result<String> {
+    if settings.signed_payload { crate::crypto::sha256_hex_of_range(data, position, len) } else { Ok(UNSIGNED_PAYLOAD.into()) }
+}
+
 fn check_s3_config(settings: &AmazonS3Settings) -> Result<(&str, &str, &str, &str), String> {
     let access_key = settings.access_key_id.as_deref().unwrap_or("");
     let secret_key = settings.secret_access_key.as_deref().unwrap_or("");
@@ -366,7 +371,7 @@ fn check_s3_config(settings: &AmazonS3Settings) -> Result<(&str, &str, &str, &st
 }
 
 /// Uploads `data` as `file_name` to Amazon S3 or an S3-compatible service (`AmazonS3.UploadCoreAsync`).
-pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     upload_with_part_size(job, &config.amazon_s3_settings, data, file_name, DEFAULT_PART_SIZE)
 }
 
@@ -374,7 +379,7 @@ pub fn upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &
 pub fn upload_with_part_size(
     job: &Job,
     settings: &AmazonS3Settings,
-    data: Arc<[u8]>,
+    data: UploadData,
     file_name: &str,
     default_part_size: usize,
 ) -> UploadResult {
@@ -416,10 +421,16 @@ fn upload_single(
     access_key: &str,
     secret_key: &str,
     content_type: &str,
-    data: Arc<[u8]>,
+    data: UploadData,
     result: &mut UploadResult,
 ) -> bool {
-    let hashed = payload_hash(settings, &data);
+    let hashed = match payload_hash_of(settings, &data, 0, data.len()) {
+        Ok(hash) => hash,
+        Err(e) => {
+            result.errors.push(e.to_string());
+            return false;
+        }
+    };
     let extra = object_headers(settings);
     let headers = create_signed_headers(
         Method::Put,
@@ -452,12 +463,12 @@ fn upload_multipart(
     access_key: &str,
     secret_key: &str,
     content_type: &str,
-    data: Arc<[u8]>,
+    data: UploadData,
     default_part_size: usize,
     result: &mut UploadResult,
 ) -> bool {
-    let min_for_count = data.len().div_ceil(MAXIMUM_PART_COUNT);
-    let part_size = default_part_size.max(min_for_count).max(1);
+    let min_for_count = data.len().div_ceil(MAXIMUM_PART_COUNT as u64);
+    let part_size = (default_part_size as u64).max(min_for_count).max(1);
     let meta_job = job.without_progress();
 
     // 1. Initiate multipart upload (`POST ?uploads=`).
@@ -495,14 +506,21 @@ fn upload_multipart(
     // 2. Upload parts sequentially (tracking ETag per part).
     let mut parts: Vec<(usize, String)> = Vec::new();
     let mut failed = false;
-    for (idx, chunk) in data.chunks(part_size).enumerate() {
+    for (idx, position) in (0..data.len()).step_by(part_size as usize).enumerate() {
         if job.is_cancelled() {
             failed = true;
             break;
         }
         let part_num = idx + 1;
         let query = format!("partNumber={part_num}&uploadId={}", url::url_encode(&upload_id, false));
-        let part_hash = payload_hash(settings, chunk);
+        let part_hash = match payload_hash_of(settings, &data, position, part_size) {
+            Ok(hash) => hash,
+            Err(e) => {
+                result.errors.push(e.to_string());
+                failed = true;
+                break;
+            }
+        };
         let headers = create_signed_headers(
             Method::Put,
             req_data,
@@ -517,12 +535,7 @@ fn upload_multipart(
         );
         let part_url = request_url(req_data, &query);
         // Progress over the whole file (`UploadPartsAsync`'s one `ProgressManager`), not 0 to 100% per part.
-        let body = Body::StreamRange {
-            data: Arc::from(chunk),
-            content_type: Some(content_type.into()),
-            position: (idx * part_size) as u64,
-            total: data.len() as u64,
-        };
+        let body = Body::StreamRange { data: data.clone(), content_type: Some(content_type.into()), position, len: part_size };
         match http::request(job, &mut result.errors, Method::Put, &part_url, &headers, body) {
             Some(r) if r.is_success() => match r.header("ETag").map(str::trim).filter(|e| !e.is_empty()) {
                 Some(etag) => parts.push((part_num, etag.to_string())),
@@ -730,7 +743,7 @@ pub fn download_object(job: &Job, settings: &AmazonS3Settings, object_key: &str,
 /// `UploadObjectAsync`: puts `data` at `object_key` (multipart when the settings ask for it), with the settings'
 /// storage class and ACL. An empty object whose key ends with `/` is a folder marker. A cancelled job ends it with an
 /// empty error.
-pub fn upload_object(job: &Job, settings: &AmazonS3Settings, object_key: &str, data: Arc<[u8]>) -> Result<(), String> {
+pub fn upload_object(job: &Job, settings: &AmazonS3Settings, object_key: &str, data: UploadData) -> Result<(), String> {
     let (access_key, secret_key, _, _) = check_s3_config(settings)?;
     let object_key = normalize_object_key(object_key);
     let content_type = http::mime_type(&object_key);
@@ -788,12 +801,12 @@ fn is_s3_error_xml(xml: &str) -> bool {
 }
 
 /// Uploads to Lambda (`Lambda.cs`).
-pub fn lambda_upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
+pub fn lambda_upload(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     lambda_upload_to(job, &config.lambda_settings, data, file_name, LAMBDA_UPLOAD_ENDPOINT)
 }
 
 /// Same as [`lambda_upload`] with a configurable endpoint for tests.
-pub fn lambda_upload_to(job: &Job, settings: &LambdaSettings, data: Arc<[u8]>, file_name: &str, endpoint: &str) -> UploadResult {
+pub fn lambda_upload_to(job: &Job, settings: &LambdaSettings, data: UploadData, file_name: &str, endpoint: &str) -> UploadResult {
     let mut result = UploadResult::default();
     if settings.user_api_key.is_empty() {
         result.errors.push(invalid_config(sharex_core::destinations::FILE_DESTINATIONS.describe("Lambda")));

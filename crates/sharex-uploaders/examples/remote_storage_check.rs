@@ -9,6 +9,7 @@
 //! SFTP trusts a host key on first use and keeps it in `known_hosts` (a file in the temporary folder by default).
 //! Credentials must be in the file as plain text: this does not read the secret store.
 
+use sharex_uploaders::UploadData;
 use sharex_uploaders::remote::TransferOptions;
 use sharex_uploaders::remote_storage::{self, RemoteStorageItem, RemoteStorageProvider};
 use sharex_uploaders::{Job, UploadersConfig};
@@ -61,7 +62,7 @@ fn check(provider: &dyn RemoteStorageProvider) -> Result<(), String> {
     println!("   created {}", folder.path);
 
     let data = b"ShareX remote storage check\n";
-    provider.upload(&job, &folder.path, "a.txt", data).map_err(|e| format!("upload: {e:?}"))?;
+    provider.upload(&job, &folder.path, "a.txt", &UploadData::from(data)).map_err(|e| format!("upload: {e:?}"))?;
     let file = find(provider, &job, &folder.path, "a.txt")?;
     println!("   uploaded {} ({:?} bytes, modified {:?})", file.path, file.size, file.modified);
     if file.size.is_some_and(|s| s != data.len() as u64) {

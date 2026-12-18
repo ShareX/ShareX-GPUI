@@ -1,3 +1,4 @@
+use sharex_uploaders::UploadData;
 use base64::Engine as _;
 use sharex_uploaders::azure;
 use sharex_uploaders::config::UploadersConfig;
@@ -158,7 +159,7 @@ fn azure_put_upload_and_error_handling() {
     };
 
     let payload = b"PNG-BYTES-123".to_vec();
-    let res = azure::upload_to(&Job::default(), &cfg, Arc::from(payload.clone()), "shot 1.png", &base_url, unix_secs);
+    let res = azure::upload_to(&Job::default(), &cfg, UploadData::from(payload.clone()), "shot 1.png", &base_url, unix_secs);
     assert!(res.is_success, "errors: {:?}", res.errors);
     assert!(res.errors.is_empty());
     assert_eq!(res.url, "https://files.example.org/2026%2Fshot%201.png");
@@ -186,14 +187,14 @@ fn azure_put_upload_and_error_handling() {
 
     // HTTP 403 returns error and marks unsuccessful.
     let (err_url, _) = serve_once("403 Forbidden", "<Error><Code>AuthenticationFailed</Code></Error>");
-    let failed = azure::upload_to(&Job::default(), &cfg, Arc::from(b"x".to_vec()), "a.png", &err_url, unix_secs);
+    let failed = azure::upload_to(&Job::default(), &cfg, UploadData::from(b"x".to_vec()), "a.png", &err_url, unix_secs);
     assert!(!failed.is_success);
     assert!(failed.is_error());
 
     // Missing config validation via upload_file_to dispatch.
     let empty_cfg = UploadersConfig::default();
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
-    let missing = sharex_uploaders::upload_file_to(&Job::default(), &empty_cfg, "AzureStorage", Arc::from(b"hi".to_vec()), "a.txt", &interaction);
+    let missing = sharex_uploaders::upload_file_to(&Job::default(), &empty_cfg, "AzureStorage", UploadData::from(b"hi".to_vec()), "a.txt", &interaction);
     assert!(!missing.is_success);
     assert_eq!(missing.errors.len(), 3);
 
@@ -204,7 +205,7 @@ fn azure_put_upload_and_error_handling() {
         azure_storage_container: "uploads".into(),
         ..Default::default()
     };
-    let bad = azure::upload_to(&Job::default(), &bad_key, Arc::from(b"hi".to_vec()), "a.txt", &base_url, unix_secs);
+    let bad = azure::upload_to(&Job::default(), &bad_key, UploadData::from(b"hi".to_vec()), "a.txt", &base_url, unix_secs);
     assert!(!bad.is_success);
     assert!(bad.errors.iter().any(|e| e.contains("base64")));
 }

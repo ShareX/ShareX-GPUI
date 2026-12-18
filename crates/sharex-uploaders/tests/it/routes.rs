@@ -1,3 +1,4 @@
+use sharex_uploaders::UploadData;
 use sharex_core::settings::UploaderFilter;
 use sharex_uploaders::config::UploadersConfig;
 use sharex_uploaders::custom::{CustomUploaderDestinationType, CustomUploaderItem};
@@ -199,7 +200,7 @@ fn broken_route_stops_instead_of_silently_redirecting() {
         &[],
         None,
         DataKind::File,
-        Arc::from(b"# doc".to_vec()),
+        UploadData::from(b"# doc".to_vec()),
         "readme.md",
         &interaction,
     );
@@ -257,7 +258,7 @@ fn end_to_end_custom_uploader_route_and_cross_process_sync() {
         &[],
         None,
         DataKind::Text,
-        Arc::from(b"# Hello Docs".to_vec()),
+        UploadData::from(b"# Hello Docs".to_vec()),
         "readme.md",
         &interaction,
     );
