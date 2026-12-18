@@ -49,7 +49,7 @@ Optional when RPM signing is enabled:
 
 ## Rust Binary Payload Checklist
 
-Per `docs/rust/DEVELOPMENT.md`, a packaged Rust release folder ships:
+A packaged Rust release folder ships:
 
 - `sharex` (`sharex.exe` on Windows)
 - `sharex-trigger` (`sharex-trigger.exe` on Windows)

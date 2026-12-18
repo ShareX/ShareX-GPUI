@@ -12,7 +12,7 @@
 //! not resizable, `Topmost`, centred on the screen and activated. The task that asked waits for the answer without
 //! holding up the app or the other tasks: the reference blocks the task's worker thread, here the task awaits [`ask`].
 //!
-//! On purpose (DIFFERENCES.md): closing the window with its close button, or the window failing to open, does not
+//! On purpose: closing the window with its close button, or the window failing to open, does not
 //! save (Cancel), where the reference overwrites the file; and Use unique name takes the next free name when the one
 //! the button shows was taken meanwhile (another task's window).
 
@@ -48,7 +48,7 @@ pub enum Answer {
 }
 
 /// What closing the window with its close button (or Alt+F4), or a window that can't open, answers: Cancel. The
-/// reference overwrites the file then (`FilePath` keeps the path it was given); see DIFFERENCES.md.
+/// reference overwrites the file then (`FilePath` keeps the path it was given).
 pub const CLOSED: Answer = Answer::Cancel;
 
 /// What the window shows for an existing file, and what its buttons give.

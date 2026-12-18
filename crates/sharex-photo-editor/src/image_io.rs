@@ -276,7 +276,7 @@ fn encode_to(pixmap: &Pixmap, ext: &str, quality: u8, lossless: bool, temp: &Pat
             };
             sharex_tools::image_converter::save(&straight, temp, &options).map_err(|e| SaveError::Encode(format!("{e:#}")))
         }
-        // C# writes TIFF through GDI+, on Windows only; the `image` crate writes it everywhere (DIFFERENCES D070).
+        // C# writes TIFF through GDI+, on Windows only; the `image` crate writes it everywhere.
         ".tif" | ".tiff" => {
             let straight = codec::unpremultiply_for_encoder(pixmap);
             let mut bytes = std::io::Cursor::new(Vec::new());

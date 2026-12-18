@@ -12,7 +12,7 @@ license = "GPL-3.0-or-later"
 # UI. GPUI Kit pins the exact GPUI snapshot it was built against; pin GPUI Kit exactly as well. With its default
 # features off, the engine and Linux X11 (`x11`) must be asked for: the engine is GPUI Fast (`gpui-fast`), GPUI with
 # layout and rendering that keep what did not change between frames, through the same `gpui` paths. GPUI Kit is built
-# from ShareX's copy (`[patch.crates-io]` below): docs/rust/DEVELOPMENT.md, "GPUI Kit source".
+# from ShareX's copy (`[patch.crates-io]` below).
 gpui = { package = "gpui-kit", version = "=1.0.0", default-features = false, features = ["gpui-fast", "component", "x11"] }
 
 # Internal crates.
@@ -78,7 +78,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 
-# GPUI Fast's Linux crate (`gpui-fast-linux` 0.1.23) with twelve ShareX changes (docs/rust/DEPENDENCIES.md): it stays on the
+# GPUI Fast's Linux crate (`gpui-fast-linux` 0.1.23) with twelve ShareX changes: it stays on the
 # first Wayland seat (with a second one, ShareX ignored the keyboard and mouse, #951), it hands drags with no files to
 # ShareX, for dropped text (#436) and the image dragged with it (#1255), it reads dropped file lists whole, also when the
 # drop comes before the list (#254), it lets ShareX drag files out of a window (#422), it gives X11 windows a restore

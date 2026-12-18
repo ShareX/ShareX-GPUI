@@ -1,6 +1,6 @@
 # Builds ShareX against the GPUI Kit source in ../gpui-kit instead of the pinned ShareX/gpui-kit commit, for debugging:
 #   cargo build -p sharex --config scripts/gpui-kit-local.toml
-# See docs/rust/DEVELOPMENT.md, "GPUI Kit source". Never commit the Cargo.lock this produces.
+# The clone must be at the version Cargo.toml pins. Never commit the Cargo.lock this produces.
 [patch.crates-io]
 gpui-kit = { path = "../gpui-kit/crates/kit" }
 gpui-component = { path = "../gpui-kit/crates/component" }

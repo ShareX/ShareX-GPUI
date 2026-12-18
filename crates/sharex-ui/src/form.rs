@@ -940,7 +940,7 @@ pub fn number_box_spin(
 }
 
 /// The name of a `NumericUpDown`'s spinner button for screen readers: Avalonia's `RepeatButton`s show only a chevron and
-/// have no name, so these have one (#511, DIFFERENCES.md).
+/// have no name, so these have one (#511).
 fn spin_button_name(up: bool) -> SharedString {
     sharex_l10n::tr(if up { sharex_l10n::main::AccessibleName_Increase } else { sharex_l10n::main::AccessibleName_Decrease }).into()
 }

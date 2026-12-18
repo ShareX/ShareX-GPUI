@@ -8,7 +8,7 @@
 //! installer of Windows, in the AppImage or in the bundle of macOS. The user is then asked to restart ShareX, and
 //! the new version starts. When the install may not be updated (a Flatpak, a Snap, a program of the system), when
 //! the setting `DisableSelfUpdate` is on, or when anything about the release is not what it must be, nothing is
-//! downloaded and the window only offers the release page (DIFFERENCES.md D024). "Install dev build" is not built.
+//! downloaded and the window only offers the release page. "Install dev build" is not built.
 //!
 //! The version comparison, the release parsing and the choice of the newest release are pure and tested. The request
 //! goes through the shared http layer of `sharex-uploaders` (so the proxy settings apply) on a background thread with
@@ -67,7 +67,7 @@ pub use sharex_updater::version::Version;
 
 /// Which tags are Rust app releases. The Rust app is on the 0.x line (and will stay below the C# app's 8.x and later
 /// tags), so only versions with a major number up to this are ever offered: a C# tag such as `v22.4.0` can never be
-/// taken for an update. Documented in DIFFERENCES.md D024.
+/// taken for an update.
 pub const MAX_RUST_MAJOR: u64 = 7;
 
 /// The page of a release, built here from the tag and never taken from the response (`html_url` is not trusted).

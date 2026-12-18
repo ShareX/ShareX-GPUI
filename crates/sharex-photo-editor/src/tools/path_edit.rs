@@ -811,7 +811,7 @@ mod tests {
     /// Where a hole touches the outline at two points, linesweeper splits the result into two notched contours that
     /// meet there, where PathOps (with the first operand clockwise on screen) keeps an outline and a hole. One
     /// operation fills the same area either way, but combining the contours again leaves the hole empty, where C#
-    /// fills it back in (DIFFERENCES.md D123, #869). The shapes are `tools 116`'s rectangle and triangle: the
+    /// fills it back in (#869). The shapes are `tools 116`'s rectangle and triangle: the
     /// overlap touches the outline at (16, 8) and (16, 12).
     #[test]
     fn a_hole_touching_the_outline_twice_splits_into_notched_contours() {

@@ -4,7 +4,7 @@
 Usage: affected-packages.py <base-commit> <head-commit>
 
 Prints `--workspace` when a change can reach every package (the root Cargo.toml or Cargo.lock, the toolchain or cargo
-config, the CI files, or scripts/legacy.rev, the C# app the tests compare with). Other files outside a package (docs)
+config, the CI files, or scripts/legacy.rev, the C# app the tests compare with). Other files outside a package
 are ignored. Otherwise prints `-p <name>` for each package that changed plus every workspace package that depends on
 one of them, directly or not (normal, dev and build dependencies). Prints nothing when no package changed.
 """

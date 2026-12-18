@@ -1629,7 +1629,7 @@ Do you want to abort the active screen recording?");
 
     #[test]
     fn silent_startup_opens_the_photo_editor_without_main_window() {
-        // `-PixelEditor` opens nothing: the Rust app has no Pixel editor (DIFFERENCES.md).
+        // `-PixelEditor` opens nothing: the Rust app has no Pixel editor.
         for (flag, expected_title) in [("-PhotoEditor", Some("ShareX - Photo editor")), ("-PixelEditor", None)] {
             let dir = temp_dir(&format!("silent-startup-{}", flag.trim_start_matches('-')));
             let state = sandbox_state(&dir);

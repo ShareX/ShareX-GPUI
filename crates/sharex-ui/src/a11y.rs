@@ -193,7 +193,7 @@ pub fn name<E: StatefulInteractiveElement>(element: E, name: impl Into<SharedStr
 /// `ToolTip.Tip` (`AutomationProperties.HelpText`): the accessibility help on macOS, where Avalonia puts `HelpText`
 /// too, AT-SPI's description on Linux (X11 and Wayland), and UI Automation's `FullDescription` on Windows. Windows
 /// screen readers find C#'s text under `HelpText`, which AccessKit 0.34 fills only from an empty text box's
-/// placeholder (DIFFERENCES.md). A no-op on an element that isn't a node (no id or no role).
+/// placeholder. A no-op on an element that isn't a node (no id or no role).
 pub fn help_text<E: StatefulInteractiveElement>(element: E, text: impl Into<SharedString>) -> E {
     match non_empty(text.into()) {
         Some(text) => element.aria_description(text),

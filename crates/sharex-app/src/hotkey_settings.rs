@@ -372,7 +372,7 @@ impl Focusable for HotkeySettingsWindow {
 }
 
 /// What a hotkey row reports to screen readers: an option named after its task, with its hotkey read after it. The
-/// C# rows are named after their type (`HotkeySettingsItem`), which tells nothing (DIFFERENCES.md). The row the
+/// C# rows are named after their type (`HotkeySettingsItem`), which tells nothing. The row the
 /// keyboard is on claims the focus while the list has it (set by the caller).
 fn row_a11y(task: &str, hotkey: &str, index: usize, selected: bool) -> sharex_ui::a11y::OptionA11y {
     sharex_ui::a11y::OptionA11y::new(task.to_string(), index, selected, false).description(hotkey.to_string())

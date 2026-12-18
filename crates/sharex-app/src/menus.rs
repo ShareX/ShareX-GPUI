@@ -268,7 +268,7 @@ fn workflow_entries(hotkeys: &[sharex_core::settings::HotkeySettings], only_edit
 
 /// Whether ShareX offers `job` on this platform: the Borderless window and the Mouse highlighter only where they can
 /// run (D164, #1532). ShareX lists them everywhere and they can only fail. A hotkey already set to one still runs it.
-/// The Pixel editor is never offered: the Rust app has none (DIFFERENCES.md), so a hotkey kept from older settings
+/// The Pixel editor is never offered: the Rust app has none, so a hotkey kept from older settings
 /// stays listed and does nothing.
 pub fn job_offered(job: HotkeyType) -> bool {
     offered_with(job, sharex_tools::borderless_window::available(), sharex_tools::mouse_highlighter::AVAILABLE)

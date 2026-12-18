@@ -725,7 +725,7 @@ fn kind(v: &Value) -> Kind {
 
 /// `EqualsWithStringCoercion` (and `EqualsWithStrictMatch` when `strict`). Strings never equal numbers here; the
 /// coercion in Newtonsoft is for dates, GUIDs and URIs. Newtonsoft reads ISO date strings as dates; this parser keeps
-/// them as the strings they are (DIFFERENCES.md D260).
+/// them as the strings they are.
 fn equals(a: &Value, b: &Value, _strict: bool) -> bool {
     let (ka, kb) = (kind(a), kind(b));
     let numeric = |k| matches!(k, Kind::Integer | Kind::Float);

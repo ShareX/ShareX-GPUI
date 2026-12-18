@@ -23,7 +23,7 @@ use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
 
 /// The picker of a color: a `ColorView` in a `Button.Flyout` (`MonitorTestWindow.axaml:136`, `:182`, `:196`), which has
 /// no eyedropper. The gradient colors keep their alpha. `RgbColor`'s setter drops it, so the RGB picker has no alpha
-/// bar either (a difference from C#, whose bar snaps back to opaque: `DIFFERENCES.md`).
+/// bar either (a difference from C#, whose bar snaps back to opaque).
 fn picker_kind(target: ColorTarget) -> ColorPickerKind {
     match target {
         ColorTarget::Rgb => ColorPickerKind::FlyoutViewOpaque,

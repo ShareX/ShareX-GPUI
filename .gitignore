@@ -48,4 +48,3 @@ ResXManager.config.xml
 !crates/*/assets/**/*.json
 !crates/*/tests/**/*.json
 !crates/*/src/**/testdata/**/*.json
-!docs/**/*.json

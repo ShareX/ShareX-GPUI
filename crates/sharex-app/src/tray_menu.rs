@@ -208,7 +208,7 @@ fn show_only_menu(menu: &Entity<FlyoutMenu>, shown: &RefCell<Option<ShownRegion>
 /// Whether the press that closes the menu goes on to the window under it, as a C# `ContextMenu`'s does: on Windows and
 /// X11, where the window is cut to the menu and the press is still seen ([`watch_outside_clicks`], the activation). Not
 /// on Wayland, where a client hears nothing of a press on another client's surface, so a menu that let it through would
-/// stay open; there the press only closes the menu, as Wayland's own popups do (`DIFFERENCES.md` D154, #1434). Not on
+/// stay open; there the press only closes the menu, as Wayland's own popups do (#1434). Not on
 /// macOS yet, where the window can't be cut.
 fn passes_closing_press(os: &str, wayland: bool) -> bool {
     match os {
