@@ -20,7 +20,7 @@ fn disable_transitions(hwnd: HWND) -> bool {
 /// hidden. Setting the attribute twice is harmless.
 unsafe extern "system" fn on_message(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 && lparam != 0 {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let message = unsafe { &*(lparam as *const CWPSTRUCT) };
             if (message.message == WM_CREATE || (message.message == WM_SHOWWINDOW && message.wParam != 0))
                 && (unsafe { GetWindowLongW(message.hwnd, GWL_STYLE) } as u32 & WS_CHILD) == 0

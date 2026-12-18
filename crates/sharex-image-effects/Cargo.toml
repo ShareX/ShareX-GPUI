@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sharex-panic.workspace = true
 sharex-core.workspace = true
 sharex-imaging.workspace = true
 image.workspace = true

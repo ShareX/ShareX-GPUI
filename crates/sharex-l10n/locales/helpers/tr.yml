@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Resim yüzdesi"
   Error: "Hata"
   ErrorWindow_Continue: "Devam et"
+  ErrorWindow_Crashed: "ShareX beklenmeyen bir hata nedeniyle kapandı. Lütfen aşağıdaki ayrıntılarla bir hata raporu gönderin."
   ErrorWindow_Description: "Aşağıdaki ayrıntıları inceleyin veya kullanılabilir destek seçeneklerini kullanın."
   ErrorWindow_Heading: "Bir hata oluştu"
   ErrorWindow_OK: "Tamam"

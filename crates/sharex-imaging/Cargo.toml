@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sharex-panic.workspace = true
 image.workspace = true
 # Converting embedded ICC profiles to sRGB on decode. The same version `image` already builds, so no new code.
 moxcms = "0.8"

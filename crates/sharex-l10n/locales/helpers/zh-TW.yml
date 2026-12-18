@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "圖片的百分比"
   Error: "錯誤"
   ErrorWindow_Continue: "繼續"
+  ErrorWindow_Crashed: "ShareX 因未預期的錯誤而關閉。請將下方的詳細資訊隨錯誤回報一併送出。"
   ErrorWindow_Description: "請檢閱下方詳細資料或使用可用的支援選項。"
   ErrorWindow_Heading: "發生錯誤"
   ErrorWindow_OK: "確定"

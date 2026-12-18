@@ -289,7 +289,7 @@ impl PhotoEditorWindow {
 
     /// Runs `f` for command `id`, reporting a failure as `Execute`'s try/catch does.
     fn run_reporting(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>)) {
-        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, window, cx)));
+        let run = sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, window, cx)));
         if let Err(panic) = run {
             let reason = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
             let text = crate::commands::get(id).map(|c| c.text.replace("...", "")).unwrap_or_else(|| id.to_string());

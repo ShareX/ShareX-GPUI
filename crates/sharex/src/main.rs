@@ -143,16 +143,101 @@ fn take_restart_after(args: Vec<String>) -> (Vec<String>, Option<u32>) {
     (out, pid)
 }
 
+/// The options that set this process up (data folder, sandbox, hotkeys, single instance).
+fn process_setup_args(args: &[String]) -> Vec<String> {
+    args.iter().filter(|a| (a.starts_with('-') || a.starts_with('/')) && sharex_app::is_process_setup_flag(a.trim_start_matches(['-', '/']))).cloned().collect()
+}
+
+/// `--crash-report <file>`: the text of the crash to show, which the crashed ShareX wrote to `file`.
+const CRASH_REPORT: &str = "--crash-report";
+/// `--crash-log <file>`: with `--crash-report`, the crashed ShareX's log file.
+const CRASH_LOG: &str = "--crash-log";
+
+/// What a crash report process shows: the crash's text file, the log file, and the other arguments (the crashed
+/// ShareX's [`process_setup_args`], which find its data folder).
+#[derive(Debug, PartialEq, Eq)]
+struct CrashReport {
+    file: PathBuf,
+    log_file: Option<PathBuf>,
+    args: Vec<String>,
+}
+
+/// The crash report this process is started to show, or `None` for a normal start.
+fn take_crash_report(args: &[String]) -> Option<CrashReport> {
+    let mut file = None;
+    let mut log_file = None;
+    let mut rest = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            CRASH_REPORT => file = iter.next().map(PathBuf::from),
+            CRASH_LOG => log_file = iter.next().map(PathBuf::from),
+            _ => rest.push(arg.clone()),
+        }
+    }
+    Some(CrashReport { file: file?, log_file, args: rest })
+}
+
+/// The file a crashed ShareX writes its crash to, for the crash report process to read.
+fn crash_file(pid: u32) -> PathBuf {
+    std::env::temp_dir().join(format!("ShareX-crash-{pid}.txt"))
+}
+
+/// Whether `file` is one [`crash_file`] names, which the crash report removes once read: never another file passed to
+/// `--crash-report`.
+fn is_crash_file(file: &std::path::Path) -> bool {
+    file.parent() == Some(std::env::temp_dir().as_path())
+        && file.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("ShareX-crash-")?.strip_suffix(".txt")).is_some_and(|pid| pid.parse::<u32>().is_ok())
+}
+
+/// Shows the crash report window until it is closed. The crash file is removed once read.
+fn show_crash_report(crash: CrashReport) {
+    let details = match std::fs::read_to_string(&crash.file) {
+        Ok(text) => text,
+        Err(e) => return log::error!("cannot read the crash report {}: {e}", crash.file.display()),
+    };
+    if is_crash_file(&crash.file) {
+        let _ = std::fs::remove_file(&crash.file);
+    }
+    let startup = sharex_core::AppPaths::detect_startup(&crash.args);
+    let log_file = crash.log_file;
+    sharex_ui::run(move |cx| {
+        gpui::init(cx);
+        sharex_app::show_crash_report(startup, details, log_file, cx);
+    });
+}
+
+/// The text a crash report shows: the ShareX version and the system, then the crash.
+fn crash_text(details: &str) -> String {
+    format!("ShareX {} ({} {})\n\n{details}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Called by the panic hook when this ShareX crashes ([`sharex_core::debug_log::report_crashes`]): writes the crash to a
+/// file in the temporary folder and starts ShareX again to show it, with the same data folder options (`setup_args`).
+/// The crashed process can't show a window any more: it aborts once the hook returns.
+fn start_crash_report(details: &str, log_file: Option<&std::path::Path>, setup_args: &[String]) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let file = crash_file(std::process::id());
+    if let Err(e) = std::fs::write(&file, crash_text(details)) {
+        return eprintln!("cannot write the crash report {}: {e}", file.display());
+    }
+    let mut command = std::process::Command::new(exe);
+    command.args(setup_args).arg(CRASH_REPORT).arg(&file);
+    if let Some(log_file) = log_file {
+        command.arg(CRASH_LOG).arg(log_file);
+    }
+    if let Err(e) = command.spawn() {
+        eprintln!("cannot start the crash report: {e}");
+        let _ = std::fs::remove_file(&file);
+    }
+}
+
 /// `RestartIfRequested`: starts ShareX again with the options that set this process up (data folder, sandbox, hotkeys,
 /// single instance), as administrator with `-silent` when asked, after this process exits.
 fn restart(as_admin: bool, args: &[String]) {
     // The launcher when it started this program, so that it keeps track of the ShareX that runs.
     let Some(exe) = sharex_core::paths::effective_executable_path() else { return log::error!("restart: the executable path is unknown") };
-    let mut next: Vec<String> = args
-        .iter()
-        .filter(|a| (a.starts_with('-') || a.starts_with('/')) && sharex_app::is_process_setup_flag(a.trim_start_matches(['-', '/'])))
-        .cloned()
-        .collect();
+    let mut next = process_setup_args(args);
     if as_admin {
         next.push("-silent".into());
     }
@@ -174,6 +259,14 @@ fn main() {
     if let Some(pid) = restart_after {
         sys::wait_for_exit(pid, std::time::Duration::from_secs(10));
     }
+    // The crash report of a ShareX that crashed. This process reports none of its own, so a crash here starts no other.
+    if let Some(crash) = take_crash_report(&raw_args) {
+        init_logger();
+        show_crash_report(crash);
+        return;
+    }
+    let setup_args = process_setup_args(&raw_args);
+    sharex_core::debug_log::report_crashes(Box::new(move |details, log_file| start_crash_report(details, log_file, &setup_args)));
     if let Some(exit) = early_exit(&raw_args) {
         attach_parent_console();
         match exit {
@@ -611,6 +704,37 @@ mod tests {
         let hook = arm.find("close_windows_through_gpui(cx)").expect("the arm installs the close hook");
         let open = arm.find("open_editor_window(").expect("the arm opens the editor");
         assert!(hook < open);
+    }
+
+    #[test]
+    fn a_crash_report_start_is_found_with_its_files_and_setup_options() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(take_crash_report(&args(&["-portable", "-RectangleRegion"])), None);
+        assert_eq!(take_crash_report(&args(&["--crash-log", "log.txt"])), None, "a log without a report is a normal start");
+        assert_eq!(
+            take_crash_report(&args(&["-portable", "--crash-report", "c.txt", "--crash-log", "log.txt"])),
+            Some(CrashReport { file: PathBuf::from("c.txt"), log_file: Some(PathBuf::from("log.txt")), args: args(&["-portable"]) })
+        );
+        assert_eq!(
+            take_crash_report(&args(&["--crash-report", "c.txt"])),
+            Some(CrashReport { file: PathBuf::from("c.txt"), log_file: None, args: Vec::new() })
+        );
+    }
+
+    #[test]
+    fn only_a_crash_file_is_removed_after_the_report_reads_it() {
+        assert!(is_crash_file(&crash_file(1234)));
+        assert!(!is_crash_file(&std::env::temp_dir().join("ShareX-crash-x.txt")));
+        assert!(!is_crash_file(&std::env::temp_dir().join("notes.txt")));
+        assert!(!is_crash_file(&std::env::temp_dir().join("sub").join("ShareX-crash-1234.txt")));
+        assert!(!is_crash_file(std::path::Path::new("ShareX-crash-1234.txt")));
+    }
+
+    #[test]
+    fn a_crash_report_names_the_version_and_the_system() {
+        let text = crash_text("thread 'main' panicked at a.rs:1:2:\nboom");
+        assert!(text.starts_with(&format!("ShareX {} ({} ", env!("CARGO_PKG_VERSION"), std::env::consts::OS)), "{text}");
+        assert!(text.ends_with("\n\nthread 'main' panicked at a.rs:1:2:\nboom"), "{text}");
     }
 
     #[test]

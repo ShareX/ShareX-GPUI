@@ -625,7 +625,7 @@ impl PhotoEditorWindow {
         // The reference catches what the edit throws (out of memory, a size too big for a bitmap) and says so, the
         // document untouched; the edit runs on the copy, so nothing is half done.
         // The state is captured inside the catch too: a panic on the background thread must still end the busy layer.
-        let run = move || match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let run = move || match sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             if !edit(&mut work)? {
                 return Ok(None);
             }

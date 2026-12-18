@@ -108,6 +108,7 @@ helpers:
   DrawImageSizeMode_PercentageOfWatermark: "Percentage of kép"
   Error: "Hiba"
   ErrorWindow_Continue: "Folytatás"
+  ErrorWindow_Crashed: "A ShareX váratlan hiba miatt bezárult. Kérjük, küldjön hibajelentést az alábbi részletekkel."
   ErrorWindow_Description: "Tekintse át az alábbi részleteket, vagy használja az elérhető támogatási lehetőségeket."
   ErrorWindow_Heading: "Hiba történt"
   ErrorWindow_OK: "OK"
