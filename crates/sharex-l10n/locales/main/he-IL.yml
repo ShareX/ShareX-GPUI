@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "הזן כתובת HTTP, HTTPS או FTP תקינה."
   UnableToFindAWindowWithSpecifiedWindowTitle: "לא ניתן למצוא חלון עם כותרת החלון שצוינה."
   UpdateMessageWindow_DownloadFailed: "לא ניתן היה להוריד או להתקין את העדכון. פתח את דף הגרסה כדי להשיג אותו ידנית."
-  UpdateMessageWindow_NotesCut: "הערות הגרסה נקטעות כאן. את השאר ניתן לראות בדף הגרסה."
   UpdateMessageWindow_OpenReleasePage: "פתח את דף הגרסה"
   UploadInfoManager_ShowErrors_Upload_errors: "שגיאות העלאה"
   UploadManager_DownloadAndUploadFile_Download_failed: "הורדה נכשלה:\n{0}"

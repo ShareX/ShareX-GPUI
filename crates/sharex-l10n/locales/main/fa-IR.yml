@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "یک نشانی معتبر HTTP،‏ HTTPS یا FTP وارد کنید."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Unable to find a پنجره with specified پنجره title."
   UpdateMessageWindow_DownloadFailed: "به‌روزرسانی دانلود یا نصب نشد. صفحهٔ انتشار را باز کنید تا آن را به‌صورت دستی دریافت کنید."
-  UpdateMessageWindow_NotesCut: "یادداشت‌های انتشار در اینجا کوتاه شده‌اند. برای دیدن بقیه، صفحهٔ انتشار را ببینید."
   UpdateMessageWindow_OpenReleasePage: "باز کردن صفحهٔ انتشار"
   UploadInfoManager_ShowErrors_Upload_errors: "آپلود خطاها"
   UploadManager_DownloadAndUploadFile_Download_failed: "دانلود با مشکل مواجه شد:\n{0}"

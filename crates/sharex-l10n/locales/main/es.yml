@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Introduce una URL HTTP, HTTPS o FTP válida."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Unable to find a ventana with specified ventana title."
   UpdateMessageWindow_DownloadFailed: "No se ha podido descargar ni instalar la actualización. Abre la página de la versión para obtenerla manualmente."
-  UpdateMessageWindow_NotesCut: "Las notas de la versión se cortan aquí. Consulta la página de la versión para ver el resto."
   UpdateMessageWindow_OpenReleasePage: "Abrir página de la versión"
   UploadInfoManager_ShowErrors_Upload_errors: "Errores de subir"
   UploadManager_DownloadAndUploadFile_Download_failed: "Descarga fallida: {0}"

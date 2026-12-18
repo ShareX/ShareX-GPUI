@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Ange en giltig HTTP-, HTTPS- eller FTP-URL."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Det går inte att hitta ett fönster med den angivna fönsterrubriken."
   UpdateMessageWindow_DownloadFailed: "Uppdateringen kunde inte laddas ned eller installeras. Öppna versionssidan för att hämta den manuellt."
-  UpdateMessageWindow_NotesCut: "Versionsinformationen är avkortad här. Se versionssidan för resten."
   UpdateMessageWindow_OpenReleasePage: "Öppna versionssidan"
   UploadInfoManager_ShowErrors_Upload_errors: "Uppladdningsfel"
   UploadManager_DownloadAndUploadFile_Download_failed: "Hämtningen misslyckades:\n{0}"

@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "請輸入有效的 HTTP、HTTPS 或 FTP URL。"
   UnableToFindAWindowWithSpecifiedWindowTitle: "無法找到符合指定的視窗標題的視窗。"
   UpdateMessageWindow_DownloadFailed: "無法下載或安裝更新。請開啟發行頁面手動取得。"
-  UpdateMessageWindow_NotesCut: "版本資訊在此處截斷。其餘內容請參閱發行頁面。"
   UpdateMessageWindow_OpenReleasePage: "開啟發行頁面"
   UploadInfoManager_ShowErrors_Upload_errors: "上傳錯誤"
   UploadManager_DownloadAndUploadFile_Download_failed: "下載失敗：\n{0}"

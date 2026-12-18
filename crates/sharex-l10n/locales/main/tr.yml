@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Geçerli bir HTTP, HTTPS veya FTP URL'si girin."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Belirtilen pencere başlığına sahip bir pencere bulunamadı."
   UpdateMessageWindow_DownloadFailed: "Güncelleme indirilemedi veya yüklenemedi. Elle almak için sürüm sayfasını açın."
-  UpdateMessageWindow_NotesCut: "Sürüm notları burada kesiliyor. Devamı için sürüm sayfasına bakın."
   UpdateMessageWindow_OpenReleasePage: "Sürüm sayfasını aç"
   UploadInfoManager_ShowErrors_Upload_errors: "Yükleme hataları"
   UploadManager_DownloadAndUploadFile_Download_failed: "İndirme başarısız:\n{0}"

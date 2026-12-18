@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Zadejte platnou adresu URL HTTP, HTTPS nebo FTP."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Okno se zadaným názvem nelze najít."
   UpdateMessageWindow_DownloadFailed: "Aktualizaci se nepodařilo stáhnout ani nainstalovat. Otevřete stránku vydání a získejte ji ručně."
-  UpdateMessageWindow_NotesCut: "Poznámky k verzi jsou zde zkráceny. Zbytek najdete na stránce vydání."
   UpdateMessageWindow_OpenReleasePage: "Otevřít stránku vydání"
   UploadInfoManager_ShowErrors_Upload_errors: "Chyby nahrávání"
   UploadManager_DownloadAndUploadFile_Download_failed: "Stažení se nezdařilo:\n{0}"

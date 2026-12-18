@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Voer een geldige HTTP-, HTTPS- of FTP-URL in."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Unable to find a venster with specified venster titel."
   UpdateMessageWindow_DownloadFailed: "De update kon niet worden gedownload of geïnstalleerd. Open de releasepagina om hem handmatig te downloaden."
-  UpdateMessageWindow_NotesCut: "De releaseopmerkingen worden hier afgekapt. Zie de releasepagina voor de rest."
   UpdateMessageWindow_OpenReleasePage: "Releasepagina openen"
   UploadInfoManager_ShowErrors_Upload_errors: "Upload fouten"
   UploadManager_DownloadAndUploadFile_Download_failed: "Download mislukt:\n{0}"

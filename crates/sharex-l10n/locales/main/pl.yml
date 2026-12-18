@@ -1287,7 +1287,6 @@ main:
   URLUploadWindow_Validation: "Wprowadź prawidłowy adres URL HTTP, HTTPS lub FTP."
   UnableToFindAWindowWithSpecifiedWindowTitle: "Nie można znaleźć okna o określonej nazwie."
   UpdateMessageWindow_DownloadFailed: "Nie udało się pobrać ani zainstalować aktualizacji. Otwórz stronę wydania, aby pobrać ją ręcznie."
-  UpdateMessageWindow_NotesCut: "Informacje o wydaniu zostały tu obcięte. Resztę znajdziesz na stronie wydania."
   UpdateMessageWindow_OpenReleasePage: "Otwórz stronę wydania"
   UploadInfoManager_ShowErrors_Upload_errors: "Błędy przy przesyłaniu"
   UploadManager_DownloadAndUploadFile_Download_failed: "Pobieranie nie powiodło się:\n{0}"
