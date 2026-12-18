@@ -546,16 +546,6 @@ impl PhotoDocument {
         self.committed(s::EditorCommands_NewFillLayer)
     }
 
-    /// A solid color fill layer's content.
-    pub fn solid_fill(color: Color) -> FillContent {
-        FillContent { fill_kind: FillKind::SolidColor, color, ..FillContent::default() }
-    }
-
-    /// A gradient fill layer's content.
-    pub fn gradient_fill(gradient: GradientDefinition) -> FillContent {
-        FillContent { fill_kind: FillKind::Gradient, gradient, ..FillContent::default() }
-    }
-
     /// A pattern fill layer's content.
     pub fn pattern_fill(pattern: PatternDefinition) -> FillContent {
         FillContent { fill_kind: FillKind::Pattern, pattern: Some(pattern), ..FillContent::default() }

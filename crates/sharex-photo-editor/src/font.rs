@@ -448,12 +448,6 @@ impl Font {
         resolve(family, weight(false), false).is_some() && (!sys::matches_through_aliases() || listed(family))
     }
 
-    /// Whether two fonts draw with the same face (the same file, face in it and variable font axis values), whatever
-    /// their sizes.
-    pub fn same_face(&self, other: &Font) -> bool {
-        self.face == other.face && self.axes == other.axes
-    }
-
     /// The version of the FreeType library glyphs are drawn with on Linux (major, minor, patch), whose hinting and
     /// rasterising change a few pixels from one version to the next; `None` on other systems.
     pub fn glyph_engine_version() -> Option<(u32, u32, u32)> {

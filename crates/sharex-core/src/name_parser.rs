@@ -171,11 +171,6 @@ impl TimeZone {
         Self::resolve(id, None)
     }
 
-    /// Constructs a `TimeZone` from a zone id (`TimeZone::parse`).
-    pub fn from_id(id: &str) -> Self {
-        Self::parse(id)
-    }
-
     /// `TimeZoneInfo.GetSystemTimeZones` as `(id, display name)`: on Windows the system's zones by their Windows
     /// ids, sorted by base offset and then by display name ordinally, as .NET sorts them ("(UTC) Coordinated
     /// Universal Time" for `UTC` under an English UI language); elsewhere the IANA zones of `chrono_tz`, sorted by standard offset and then id.
@@ -1249,7 +1244,7 @@ mod tests {
             assert!(utc.1.starts_with("(UTC) "), "{}", utc.1);
         }
         // A Windows id still resolves for the file names.
-        assert_eq!(TimeZone::from_id("Tokyo Standard Time").iana_id(), Some("Asia/Tokyo"));
+        assert_eq!(TimeZone::parse("Tokyo Standard Time").iana_id(), Some("Asia/Tokyo"));
     }
     use chrono::TimeZone as _;
     #[test]
@@ -1685,15 +1680,15 @@ mod tests {
             "(UTC+12:45) Pacific/Chatham".into()
         )));
 
-        let tokyo = TimeZone::from_id("Asia/Tokyo");
+        let tokyo = TimeZone::parse("Asia/Tokyo");
         assert_eq!(tokyo.id(), "Asia/Tokyo");
         assert_eq!(tokyo.iana_id(), Some("Asia/Tokyo"));
 
-        let win = TimeZone::from_id("W. Europe Standard Time");
+        let win = TimeZone::parse("W. Europe Standard Time");
         assert_eq!(win.id(), "W. Europe Standard Time");
         assert_eq!(win.iana_id(), Some("Europe/Berlin"));
 
-        let unknown = TimeZone::from_id("Mars/Phobos");
+        let unknown = TimeZone::parse("Mars/Phobos");
         assert_eq!(unknown.id(), "Mars/Phobos");
         assert_eq!(unknown.iana_id(), None);
     }

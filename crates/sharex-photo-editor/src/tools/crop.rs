@@ -71,11 +71,6 @@ impl Default for CropTool {
 }
 
 impl CropTool {
-    /// The box, as its center, size and angle in degrees.
-    pub fn crop_box(&self) -> (Point, Size, f32) {
-        (self.center, self.size, self.angle)
-    }
-
     /// Whether the box is shown (from the first activation or press on).
     pub fn is_active(&self) -> bool {
         self.active

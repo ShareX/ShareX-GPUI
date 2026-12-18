@@ -570,14 +570,6 @@ impl PhotoDocument {
         }
     }
 
-    /// The active path itself.
-    pub fn active_vector_path(&self) -> Option<&VectorPath> {
-        match self.active_path? {
-            ActivePath::Saved(i) => self.paths.get(i).map(|p| &p.path),
-            ActivePath::Work => self.work_path.as_ref(),
-        }
-    }
-
     /// The surfaces the live document holds, for the history's memory estimate (`LiveSurfaces`).
     pub(crate) fn for_each_live_surface(&self, f: &mut dyn FnMut(usize, u64)) {
         self.root.for_each_surface(f);

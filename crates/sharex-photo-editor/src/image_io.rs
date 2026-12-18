@@ -72,12 +72,6 @@ pub fn is_supported(path: &Path) -> bool {
     formats().iter().any(|f| f.extensions.contains(&ext.as_str()))
 }
 
-/// The open dialog's filter (`BuildOpenFilter`): every extension, in the C# app's English wording.
-pub fn build_open_filter() -> String {
-    let all: Vec<String> = formats().iter().flat_map(|f| f.extensions.iter().map(|e| format!("*{e}"))).collect();
-    format!("All supported images|{}", all.join(";"))
-}
-
 /// Why a document did not open, with the message the C# app shows (`FileNotFoundException`,
 /// `DocumentOpenException`).
 #[derive(Debug)]
