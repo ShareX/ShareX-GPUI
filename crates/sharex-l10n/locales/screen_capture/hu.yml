@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Régió felvétele"
   FFmpegOptionsWindow_AMF_balanced: "Kiegyensúlyozott"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Általános átkódolás"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Kiváló minőségű átkódolás"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Kiváló minőségű animáció nagy fájlokkal és hangsáv nélkül."
   FFmpegOptionsWindow_Codec_animated_WebP: "Animált WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Tömör animált képek hangsáv nélkül."
-  FFmpegOptionsWindow_Codec_video_encoding: "Videokódolás"
   FFmpegOptionsWindow_Constant_rate_factor: "Állandó sebességtényező (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Egyéni parancsok helyőrzői: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ és $output$."
   FFmpegOptionsWindow_Description: "Válassza ki, mit rögzítsen, és hogyan kódolja az FFmpeg."

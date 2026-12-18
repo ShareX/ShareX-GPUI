@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "التقاط منطقة"
   FFmpegOptionsWindow_AMF_balanced: "متوازن"
   FFmpegOptionsWindow_AMF_generic_transcoding: "تحويل ترميز عام"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "تحويل ترميز عالي الجودة"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "رسوم متحركة عالية الجودة بملفات كبيرة وبدون مسار صوتي."
   FFmpegOptionsWindow_Codec_animated_WebP: "WebP متحرك"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "صور متحركة مضغوطة بدون مسار صوتي."
-  FFmpegOptionsWindow_Codec_video_encoding: "ترميز الفيديو"
   FFmpegOptionsWindow_Constant_rate_factor: "عامل المعدل الثابت (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "عناصر نائبة للأوامر المخصصة: $fps$ و$area_x$ و$area_y$ و$area_width$ و$area_height$ و$cursor$ و$duration$ و$output$."
   FFmpegOptionsWindow_Description: "اختر ما تريد التقاطه وكيف ينبغي لـ FFmpeg ترميزه."

@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "領域キャプチャー"
   FFmpegOptionsWindow_AMF_balanced: "バランス"
   FFmpegOptionsWindow_AMF_generic_transcoding: "汎用トランスコード"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "高品質トランスコード"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "ファイルは大きくなりますが、高品質で音声トラックを含まないアニメーションです。"
   FFmpegOptionsWindow_Codec_animated_WebP: "アニメーション WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "音声トラックを含まないコンパクトなアニメーション画像です。"
-  FFmpegOptionsWindow_Codec_video_encoding: "動画エンコード"
   FFmpegOptionsWindow_Constant_rate_factor: "固定レート係数 (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "カスタムコマンドのプレースホルダー: $fps$、$area_x$、$area_y$、$area_width$、$area_height$、$cursor$、$duration$、$output$。"
   FFmpegOptionsWindow_Description: "キャプチャ対象と FFmpeg のエンコード方法を選択します。"

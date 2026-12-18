@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Regio vastleggen"
   FFmpegOptionsWindow_AMF_balanced: "Gebalanceerd"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Algemene transcodering"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Transcodering van hoge kwaliteit"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Animatie van hoge kwaliteit met grote bestanden en zonder audiospoor."
   FFmpegOptionsWindow_Codec_animated_WebP: "Geanimeerde WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Compacte geanimeerde afbeeldingen zonder audiospoor."
-  FFmpegOptionsWindow_Codec_video_encoding: "Videocodering"
   FFmpegOptionsWindow_Constant_rate_factor: "Constante kwaliteitsfactor (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Tijdelijke aanduidingen voor aangepaste opdrachten: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ en $output$."
   FFmpegOptionsWindow_Description: "Kies wat u wilt vastleggen en hoe FFmpeg dit moet coderen."

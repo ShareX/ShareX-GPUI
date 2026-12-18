@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Zachycení oblasti"
   FFmpegOptionsWindow_AMF_balanced: "Vyvážené"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Obecné překódování"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Překódování ve vysoké kvalitě"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Vysoce kvalitní animace s velkými soubory a bez zvukové stopy."
   FFmpegOptionsWindow_Codec_animated_WebP: "Animovaný WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Kompaktní animované obrázky bez zvukové stopy."
-  FFmpegOptionsWindow_Codec_video_encoding: "Kódování videa"
   FFmpegOptionsWindow_Constant_rate_factor: "Faktor konstantní kvality (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Zástupné symboly vlastního příkazu: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ a $output$."
   FFmpegOptionsWindow_Description: "Zvolte, co se má zachytit a jak to má FFmpeg zakódovat."

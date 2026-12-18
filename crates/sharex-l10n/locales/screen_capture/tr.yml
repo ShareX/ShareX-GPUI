@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Yakalama bölgesi"
   FFmpegOptionsWindow_AMF_balanced: "Dengeli"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Genel kod dönüştürme"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Yüksek kaliteli kod dönüştürme"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Büyük dosyalar oluşturan, ses parçası içermeyen yüksek kaliteli animasyon."
   FFmpegOptionsWindow_Codec_animated_WebP: "Animasyonlu WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Ses parçası olmayan küçük boyutlu animasyonlu görüntüler."
-  FFmpegOptionsWindow_Codec_video_encoding: "Video kodlaması"
   FFmpegOptionsWindow_Constant_rate_factor: "Sabit Hız Faktörü (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Özel komut yer tutucuları: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ ve $output$."
   FFmpegOptionsWindow_Description: "Neyin yakalanacağını ve FFmpeg'in bunu nasıl kodlayacağını seçin."

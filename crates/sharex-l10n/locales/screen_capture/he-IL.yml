@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "צלם אזור"
   FFmpegOptionsWindow_AMF_balanced: "מאוזן"
   FFmpegOptionsWindow_AMF_generic_transcoding: "המרת קידוד כללית"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "המרת קידוד באיכות גבוהה"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "הנפשה באיכות גבוהה עם קבצים גדולים וללא רצועת שמע."
   FFmpegOptionsWindow_Codec_animated_WebP: "WebP מונפש"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "תמונות מונפשות קומפקטיות ללא רצועת שמע."
-  FFmpegOptionsWindow_Codec_video_encoding: "קידוד וידאו"
   FFmpegOptionsWindow_Constant_rate_factor: "מקדם קצב קבוע (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "מצייני מיקום לפקודות מותאמות אישית: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ ו-$output$."
   FFmpegOptionsWindow_Description: "בחר מה ללכוד וכיצד FFmpeg יקודד אותו."

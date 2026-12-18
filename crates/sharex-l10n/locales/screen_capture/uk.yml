@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Захоплення області"
   FFmpegOptionsWindow_AMF_balanced: "Збалансовано"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Звичайне перекодування"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Високоякісне перекодування"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Високоякісна анімація з великими файлами та без звукової доріжки."
   FFmpegOptionsWindow_Codec_animated_WebP: "Анімований WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Компактні анімовані зображення без звукової доріжки."
-  FFmpegOptionsWindow_Codec_video_encoding: "Кодування відео"
   FFmpegOptionsWindow_Constant_rate_factor: "Постійний коефіцієнт якості (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Заповнювачі власних команд: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ і $output$."
   FFmpegOptionsWindow_Description: "Виберіть, що захоплювати та як FFmpeg має це кодувати."

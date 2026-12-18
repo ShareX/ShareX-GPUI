@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Ambil area"
   FFmpegOptionsWindow_AMF_balanced: "Seimbang"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Transkode umum"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Transkode berkualitas tinggi"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Animasi berkualitas tinggi dengan berkas besar dan tanpa trek audio."
   FFmpegOptionsWindow_Codec_animated_WebP: "WebP animasi"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Gambar animasi ringkas tanpa trek audio."
-  FFmpegOptionsWindow_Codec_video_encoding: "Enkode video"
   FFmpegOptionsWindow_Constant_rate_factor: "Faktor Laju Konstan (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Placeholder perintah khusus: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$, dan $output$."
   FFmpegOptionsWindow_Description: "Pilih apa yang akan ditangkap dan cara FFmpeg mengodekannya."

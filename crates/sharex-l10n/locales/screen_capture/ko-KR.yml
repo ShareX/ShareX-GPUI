@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "영역 촬영"
   FFmpegOptionsWindow_AMF_balanced: "균형"
   FFmpegOptionsWindow_AMF_generic_transcoding: "일반 트랜스코딩"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "고품질 트랜스코딩"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "파일은 크지만 오디오 트랙이 없는 고품질 애니메이션입니다."
   FFmpegOptionsWindow_Codec_animated_WebP: "애니메이션 WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "오디오 트랙이 없는 압축된 애니메이션 이미지입니다."
-  FFmpegOptionsWindow_Codec_video_encoding: "비디오 인코딩"
   FFmpegOptionsWindow_Constant_rate_factor: "고정 비율 계수(CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "사용자 지정 명령 자리 표시자: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$, $output$."
   FFmpegOptionsWindow_Description: "캡처할 항목과 FFmpeg의 인코딩 방법을 선택하세요."

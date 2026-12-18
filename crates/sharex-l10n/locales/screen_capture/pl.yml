@@ -1,5 +1,4 @@
 screen_capture:
-  BaseRegionForm_InitializeComponent_Region_capture: "Przechwytywanie regionu"
   FFmpegOptionsWindow_AMF_balanced: "Zrównoważone"
   FFmpegOptionsWindow_AMF_generic_transcoding: "Ogólne transkodowanie"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "Transkodowanie w wysokiej jakości"
@@ -54,7 +53,6 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Animacja wysokiej jakości z dużymi plikami i bez ścieżki dźwiękowej."
   FFmpegOptionsWindow_Codec_animated_WebP: "Animowany WebP"
   FFmpegOptionsWindow_Codec_animated_WebP_hint: "Kompaktowe animowane obrazy bez ścieżki dźwiękowej."
-  FFmpegOptionsWindow_Codec_video_encoding: "Kodowanie wideo"
   FFmpegOptionsWindow_Constant_rate_factor: "Stały współczynnik jakości (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Symbole zastępcze poleceń niestandardowych: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ i $output$."
   FFmpegOptionsWindow_Description: "Wybierz, co przechwycić i jak FFmpeg ma to zakodować."
