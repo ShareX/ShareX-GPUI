@@ -1275,7 +1275,7 @@ struct DateTime {
 }
 
 impl DateTime {
-    /// The UTC date and time `unix_ms` milliseconds after 1970-01-01 (Howard Hinnant's `civil_from_days`).
+    /// The date and time `unix_ms` milliseconds after 1970-01-01 (Howard Hinnant's `civil_from_days`).
     fn from_unix_ms(unix_ms: i64) -> Self {
         let days = unix_ms.div_euclid(86_400_000);
         let ms_of_day = unix_ms.rem_euclid(86_400_000);
@@ -1306,18 +1306,20 @@ const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "Jun
 const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /// `DrawingEffectHelpers.ExpandTextVariables`: environment variables, then the `%width`, `%height`, date and time,
-/// user and computer name tokens, matched ignoring case. The time is UTC (`DateTime.Now` is local in C#), and month
-/// and day names are English in both the current-culture and invariant tokens.
+/// user and computer name tokens, matched ignoring case. The time is local (`DateTime.Now`), `%unix` the UTC instant;
+/// month and day names are English in both the current-culture and invariant tokens.
 fn expand_text_variables(text: &str, image_size: (i32, i32)) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let now = chrono::Local::now();
+    // The wall clock as milliseconds after the epoch: the UTC instant moved by the local offset.
+    let local_ms = now.timestamp_millis() + i64::from(chrono::Offset::fix(now.offset()).local_minus_utc()) * 1000;
     let env = |names: &[&str]| names.iter().find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty()));
     let user = env(&["USERNAME", "USER", "LOGNAME"]).unwrap_or_default();
     let machine = env(&["COMPUTERNAME", "HOSTNAME"]).unwrap_or_default();
     let domain = env(&["USERDOMAIN"]).unwrap_or_else(|| machine.clone());
-    expand_tokens(&expand_environment(text), image_size, DateTime::from_unix_ms(now_ms), now_ms.div_euclid(1000), &user, &domain, &machine)
+    expand_tokens(&expand_environment(text), image_size, DateTime::from_unix_ms(local_ms), now.timestamp(), &user, &domain, &machine)
 }
 
 /// The token replacements of [`expand_text_variables`], in their order.

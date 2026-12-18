@@ -1033,11 +1033,12 @@ impl NameParser {
             Some(tz) => tz.convert(instant),
             None => instant.naive_local(),
         };
+        // `%mon2` and `%w2` are the English names, `%mon` and `%w` the names in the user's language.
         let month_en = now.format("%B").to_string();
         let day_en = now.format("%A").to_string();
         s = s
             .replace("%mon2", &month_en)
-            .replace("%mon", &month_en)
+            .replace("%mon", &crate::locale::month_name(now.month(), false))
             .replace("%yy", &now.format("%y").to_string())
             .replace("%y", &now.year().to_string())
             .replace("%mo", &pad(now.month().to_string(), 2))
@@ -1061,7 +1062,7 @@ impl NameParser {
             )
             .replace("%wy", &week_of_year(now.date()).to_string())
             .replace("%w2", &day_en)
-            .replace("%w", &day_en)
+            .replace("%w", &crate::locale::day_name(now.weekday(), false))
             .replace("%pm", if now.hour() >= 12 { "PM" } else { "AM" });
         // `%unix` is the UTC instant itself (`DateTimeOffset.UtcNow`), whatever zone the entries use.
         s = s.replace(
@@ -1259,6 +1260,15 @@ mod tests {
         assert!(r.chars().all(|c| c.is_ascii_alphanumeric()));
         assert!(!NameParser::parse_with(NameParserType::FileName, "%ranimal").is_empty());
         assert!(!NameParser::parse_with(NameParserType::FileName, "%remoji").is_empty());
+    }
+
+    #[test]
+    fn month_and_day_names_in_english_and_in_the_users_language() {
+        let at = Local.with_ymd_and_hms(2026, 3, 4, 12, 0, 0).unwrap();
+        let mut p = NameParser::new(NameParserType::Text);
+        assert_eq!(p.parse_at("%mon2 %w2", at), "March Wednesday");
+        let local = format!("{} {}", crate::locale::month_name(3, false), crate::locale::day_name(chrono::Weekday::Wed, false));
+        assert_eq!(p.parse_at("%mon %w", at), local);
     }
 
     #[test]
