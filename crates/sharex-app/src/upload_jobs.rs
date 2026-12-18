@@ -101,6 +101,13 @@ fn upload_file_unprocessed(path: PathBuf, task: TaskSettings, cx: &mut App) {
     upload_existing_file(path, None, task, cx);
 }
 
+/// The image of a file being uploaded, for its thumbnail in the task list, read as its content says (as the bytes
+/// were before files were streamed): a file whose extension is not its format still shows.
+pub(crate) fn thumbnail_image(path: &std::path::Path) -> Option<Arc<image::RgbaImage>> {
+    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    Some(Arc::new(reader.decode().ok()?.to_rgba8()))
+}
+
 /// The upload of a file that exists. `original` is the file an action replaced: the task keeps its name with the new
 /// file's extension (`ChangeFileNameExtension`).
 fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
@@ -127,7 +134,7 @@ fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, task: TaskSett
     let reading = sharex_ui::large_stack::spawn("file-upload-read", move || {
         let data = UploadData::from_file(&source)?;
         // Images get a thumbnail in the task list.
-        let image = (kind == DataKind::Image).then(|| image::open(&source).ok().map(|i| Arc::new(i.to_rgba8()))).flatten();
+        let image = (kind == DataKind::Image).then(|| thumbnail_image(&source)).flatten();
         Ok::<_, std::io::Error>((data, image))
     });
     cx.spawn(async move |cx| {
@@ -805,6 +812,20 @@ mod tests {
         assert!(is_url(" http://x.io "));
         assert!(!is_url("https://a b"));
         assert!(!is_url("example.com"));
+    }
+
+    #[test]
+    fn a_thumbnail_is_read_by_content_not_extension() {
+        let dir = std::env::temp_dir().join(format!("sharex-thumbnail-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A PNG saved with a JPEG name.
+        let path = dir.join("shot.jpg");
+        image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255])).save_with_format(&path, image::ImageFormat::Png).unwrap();
+        let image = thumbnail_image(&path).expect("the image is read");
+        assert_eq!(image.dimensions(), (3, 2));
+        std::fs::write(&path, b"not an image").unwrap();
+        assert!(thumbnail_image(&path).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
