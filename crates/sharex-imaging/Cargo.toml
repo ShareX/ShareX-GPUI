@@ -13,3 +13,5 @@ tiny-skia.workspace = true
 sharex-render.workspace = true
 sharex-theme.workspace = true
 anyhow.workspace = true
+# The local time of the Text effect's date and time tokens (`DateTime.Now`); the version the workspace already builds.
+chrono.workspace = true

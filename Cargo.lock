@@ -8300,6 +8300,7 @@ name = "sharex-imaging"
 version = "0.4.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "image",
  "moxcms",
  "sharex-render",
