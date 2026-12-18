@@ -190,25 +190,6 @@ impl History {
         HistoryEntry::new(self.next_id, name, state)
     }
 
-    /// Renames the current entry, when an operation is refined after it was recorded (`RenameCurrent`).
-    pub fn rename_current(&mut self, name: impl Into<String>) {
-        if let Ok(i) = usize::try_from(self.index)
-            && let Some(entry) = self.entries.get_mut(i)
-        {
-            entry.name = name.into();
-            self.changed();
-        }
-    }
-
-    /// Deletes a snapshot (`DeleteSnapshot`).
-    pub fn delete_snapshot(&mut self, id: EntryId) {
-        self.snapshots.retain(|s| s.id != id);
-        if self.source == Some(id) {
-            self.source = self.snapshots.first().or(self.entries.first()).map(|e| e.id);
-        }
-        self.changed();
-    }
-
     /// Discards the states after the current one, the redo chain (`DiscardRedo`).
     pub fn discard_redo(&mut self) {
         if !self.can_redo() {

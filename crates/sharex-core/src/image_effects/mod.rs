@@ -142,11 +142,6 @@ impl PresetEffect {
         self.props.insert(at, (name.to_string(), value));
     }
 
-    /// The properties in order, `$type`, `Enabled` and `Name` included.
-    pub fn raw_props(&self) -> &[(String, Value)] {
-        &self.props
-    }
-
     /// `ImageEffect.Enabled`, true when missing.
     pub fn enabled(&self) -> bool {
         self.raw("Enabled").and_then(Value::as_bool).unwrap_or(true)

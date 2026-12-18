@@ -21,6 +21,7 @@ const NUMBERS: &str = "0123456789";
 const ALPHANUMERIC: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const ALPHANUMERIC_INVERSE: &str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const HEXADECIMAL: &str = "0123456789ABCDEF";
+const HEXADECIMAL_LOWER: &str = "0123456789abcdef";
 const BASE56: &str = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
 
 const ADJECTIVES: &str = include_str!("../assets/adjectives.txt");
@@ -33,22 +34,33 @@ fn emojis() -> &'static [String] {
     LIST.get_or_init(|| EMOJI_LIST.lines().filter(|l| !l.is_empty()).map(str::to_string).collect())
 }
 
-fn random_line(text: &str) -> String {
-    let lines: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    if lines.is_empty() {
-        String::new()
-    } else {
-        lines[fastrand::usize(..lines.len())].to_string()
-    }
+/// The non-empty, trimmed lines of `text`.
+fn non_empty_lines(text: &str) -> Vec<&str> {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).collect()
 }
 
+/// The adjectives and the animals, split once instead of on every `%radjective` and `%ranimal`.
+fn adjectives() -> &'static [&'static str] {
+    static LIST: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| non_empty_lines(ADJECTIVES))
+}
+
+fn animals() -> &'static [&'static str] {
+    static LIST: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| non_empty_lines(ANIMALS))
+}
+
+fn random_item<'a>(items: &[&'a str]) -> &'a str {
+    if items.is_empty() { "" } else { items[fastrand::usize(..items.len())] }
+}
+
+fn random_line(text: &str) -> String {
+    random_item(&non_empty_lines(text)).to_string()
+}
+
+/// A random character of an ASCII alphabet.
 fn random_char(chars: &str) -> char {
-    let v: Vec<char> = chars.chars().collect();
-    v[fastrand::usize(..v.len())]
+    char::from(chars.as_bytes()[fastrand::usize(..chars.len())])
 }
 
 fn title_case(s: &str) -> String {
@@ -157,11 +169,6 @@ impl TimeZone {
     /// UTC (the settings reader, which knows the stored offset, prefers that over UTC).
     pub fn parse(id: &str) -> Self {
         Self::resolve(id, None)
-    }
-
-    /// Constructs a `TimeZone` from a zone id (`TimeZone::parse`).
-    pub fn from_id(id: &str) -> Self {
-        Self::parse(id)
     }
 
     /// `TimeZoneInfo.GetSystemTimeZones` as `(id, display name)`: on Windows the system's zones by their Windows
@@ -1147,8 +1154,8 @@ impl NameParser {
             s = s.replace("%n", if cfg!(windows) { "\r\n" } else { "\n" });
         }
 
-        s = replace_all(&s, "%radjective", || title_case(&random_line(ADJECTIVES)));
-        s = replace_all(&s, "%ranimal", || title_case(&random_line(ANIMALS)));
+        s = replace_all(&s, "%radjective", || title_case(random_item(adjectives())));
+        s = replace_all(&s, "%ranimal", || title_case(random_item(animals())));
         for (t, args) in entries_with_args(&s, "%rf") {
             if !self.allow_file_read {
                 s = s.replace(&t, "");
@@ -1168,9 +1175,7 @@ impl NameParser {
             ("%rna", &|| random_char(BASE56).to_string()),
             ("%rn", &|| random_char(NUMBERS).to_string()),
             ("%ra", &|| random_char(ALPHANUMERIC).to_string()),
-            ("%rx", &|| {
-                random_char(&HEXADECIMAL.to_lowercase()).to_string()
-            }),
+            ("%rx", &|| random_char(HEXADECIMAL_LOWER).to_string()),
             ("%rX", &|| random_char(HEXADECIMAL).to_string()),
             ("%remoji", &|| {
                 let list = emojis();
@@ -1239,7 +1244,7 @@ mod tests {
             assert!(utc.1.starts_with("(UTC) "), "{}", utc.1);
         }
         // A Windows id still resolves for the file names.
-        assert_eq!(TimeZone::from_id("Tokyo Standard Time").iana_id(), Some("Asia/Tokyo"));
+        assert_eq!(TimeZone::parse("Tokyo Standard Time").iana_id(), Some("Asia/Tokyo"));
     }
     use chrono::TimeZone as _;
     #[test]
@@ -1675,15 +1680,15 @@ mod tests {
             "(UTC+12:45) Pacific/Chatham".into()
         )));
 
-        let tokyo = TimeZone::from_id("Asia/Tokyo");
+        let tokyo = TimeZone::parse("Asia/Tokyo");
         assert_eq!(tokyo.id(), "Asia/Tokyo");
         assert_eq!(tokyo.iana_id(), Some("Asia/Tokyo"));
 
-        let win = TimeZone::from_id("W. Europe Standard Time");
+        let win = TimeZone::parse("W. Europe Standard Time");
         assert_eq!(win.id(), "W. Europe Standard Time");
         assert_eq!(win.iana_id(), Some("Europe/Berlin"));
 
-        let unknown = TimeZone::from_id("Mars/Phobos");
+        let unknown = TimeZone::parse("Mars/Phobos");
         assert_eq!(unknown.id(), "Mars/Phobos");
         assert_eq!(unknown.iana_id(), None);
     }

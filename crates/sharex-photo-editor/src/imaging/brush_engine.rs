@@ -383,30 +383,6 @@ impl BrushStroke {
         }
     }
 
-    /// The stroke's coverage as a document-sized mask (`GetCoverageMask`, for the healing tools).
-    pub fn coverage_mask(&self, document_width: i32, document_height: i32) -> Mask {
-        let mut mask = Mask::new(document_width, document_height, 0);
-        let Some(coverage) = &self.coverage else { return mask };
-        let data = mask.make_mut();
-        for y in 0..self.height {
-            let dy = y + self.offset.y;
-            if dy < 0 || dy >= document_height {
-                continue;
-            }
-            for x in 0..self.width {
-                let dx = x + self.offset.x;
-                if dx < 0 || dx >= document_width {
-                    continue;
-                }
-                let c = coverage[(y * self.width + x) as usize];
-                if c > 0 {
-                    data.set(dx, dy, (c >> 8) as u8);
-                }
-            }
-        }
-        mask
-    }
-
     /// The stroke's coverage as a mask in target coordinates (`GetLocalCoverageMask`): above `threshold` as 255
     /// when there is a threshold, else the coverage itself.
     pub fn local_coverage_mask(&self, threshold: u8) -> Mask {
@@ -445,14 +421,6 @@ impl BrushStroke {
                 let i = (y * self.width + x) as usize;
                 color::store(&mut data[i * 4..i * 4 + 4], base[i]);
             }
-        }
-    }
-
-    /// The pixel before the stroke started (`BasePixel`; accumulate mode only, else transparent).
-    pub fn base_pixel(&self, x: i32, y: i32) -> u32 {
-        match &self.base_color {
-            Some(base) if x >= 0 && y >= 0 && x < self.width && y < self.height => base[(y * self.width + x) as usize],
-            _ => 0,
         }
     }
 }

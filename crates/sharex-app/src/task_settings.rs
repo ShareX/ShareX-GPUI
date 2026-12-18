@@ -1130,7 +1130,7 @@ impl Pages {
                         if let Some(id) = tz_ids_set.get(idx) {
                             t.update(cx, |task, defaults| {
                                 task.ensure_section("UploadSettings", defaults);
-                                task.upload_settings.get_or_insert_with(Default::default).custom_time_zone = name_parser::TimeZone::from_id(id);
+                                task.upload_settings.get_or_insert_with(Default::default).custom_time_zone = name_parser::TimeZone::parse(id);
                             });
                         }
                     },
@@ -3019,16 +3019,16 @@ mod tests {
         assert_eq!(ids[time_zone_index(&ids, &name_parser::TimeZone::utc())], "UTC");
         // Windows lists its own zones by Windows id, elsewhere the IANA zones are listed.
         let pick = |windows: &'static str, iana: &'static str| if cfg!(windows) { windows } else { iana };
-        assert_eq!(ids[time_zone_index(&ids, &name_parser::TimeZone::from_id("Asia/Tokyo"))], pick("Tokyo Standard Time", "Asia/Tokyo"));
-        assert_eq!(ids[time_zone_index(&ids, &name_parser::TimeZone::from_id("W. Europe Standard Time"))], pick("W. Europe Standard Time", "Europe/Berlin"));
-        assert_eq!(ids[time_zone_index(&ids, &name_parser::TimeZone::from_id("Mars/Phobos"))], "UTC");
+        assert_eq!(ids[time_zone_index(&ids, &name_parser::TimeZone::parse("Asia/Tokyo"))], pick("Tokyo Standard Time", "Asia/Tokyo"));
+        assert_eq!(ids[time_zone_index(&ids, &name_parser::TimeZone::parse("W. Europe Standard Time"))], pick("W. Europe Standard Time", "Europe/Berlin"));
+        assert_eq!(ids[time_zone_index(&ids, &name_parser::TimeZone::parse("Mars/Phobos"))], "UTC");
     }
 
     #[test]
     fn file_naming_preview_parser_wires_custom_time_zone() {
         let instant = chrono::Utc.with_ymd_and_hms(2026, 7, 15, 12, 0, 0).unwrap().with_timezone(&chrono::Local);
         let mut upload = sharex_core::settings::TaskSettingsUpload::default();
-        upload.custom_time_zone = name_parser::TimeZone::from_id("Asia/Tokyo");
+        upload.custom_time_zone = name_parser::TimeZone::parse("Asia/Tokyo");
         upload.use_custom_time_zone = false;
 
         let p_off = build_file_naming_preview_parser(&upload, 5, false);
@@ -3038,7 +3038,7 @@ mod tests {
 
         upload.use_custom_time_zone = true;
         let mut p_on = build_file_naming_preview_parser(&upload, 5, true);
-        assert_eq!(p_on.custom_time_zone, Some(name_parser::TimeZone::from_id("Asia/Tokyo")));
+        assert_eq!(p_on.custom_time_zone, Some(name_parser::TimeZone::parse("Asia/Tokyo")));
         assert_eq!(p_on.process_name.as_deref(), Some("ShareX"));
         assert!(p_on.window_text.is_some());
         assert_eq!(p_on.parse_at("%pn_%y-%mo-%d_%h-%mi", instant), "ShareX_2026-07-15_21-00");

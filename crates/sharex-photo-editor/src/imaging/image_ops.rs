@@ -12,7 +12,7 @@ pub use crate::transforms::{quad_to_rect, rect_to_quad, resize_image_pixels as r
 use crate::color::{self, Color, scale_pixel};
 use crate::geometry::{Matrix, Point, PointI, RectI};
 use crate::resample::{self, ResampleMethod};
-use crate::surface::{Mask, MaskData, bounds_where, new_pixmap};
+use crate::surface::{Mask, new_pixmap};
 
 /// `ImageOps.CreateBitmap`: a transparent pixmap of at least 1 x 1.
 pub fn create_bitmap(width: i32, height: i32) -> Pixmap {
@@ -22,16 +22,6 @@ pub fn create_bitmap(width: i32, height: i32) -> Pixmap {
 /// `ImageOps.ToPremulArray`: the pixels as `0xAARRGGBB` values, row by row.
 pub fn to_premul_array(pixmap: &Pixmap) -> Vec<u32> {
     pixmap.data().chunks_exact(4).map(color::load).collect()
-}
-
-/// `ImageOps.GetOpaqueBounds(bitmap, threshold)`: bounds of the pixels whose alpha is above `threshold`, or empty.
-pub fn opaque_bounds_above(pixmap: &Pixmap, threshold: i32) -> RectI {
-    bounds_where(pixmap.width() as i32, pixmap.height() as i32, pixmap.data().chunks_exact(4).map(|px| px[3] as i32 > threshold))
-}
-
-/// `ImageOps.GetOpaqueBounds` on an `Alpha8` bitmap: bounds of the mask values above `threshold`, or empty.
-pub fn mask_bounds_above(mask: &MaskData, threshold: i32) -> RectI {
-    bounds_where(mask.width(), mask.height(), mask.data().iter().map(|&v| v as i32 > threshold))
 }
 
 /// `ImageOps.Flip`: the image mirrored left to right or top to bottom, at the same size.
