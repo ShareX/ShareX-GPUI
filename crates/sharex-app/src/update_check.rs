@@ -905,11 +905,12 @@ impl Render for UpdateWindow {
                 .map(|d| sharex_ui::focus::tab_stop(d, true, &p))
                 .child(tr(m::UpdateMessageWindow_ViewChangelog)),
         );
-        // The question of the message ("Would you like to download and install it?"), and then where the download is.
+        // The question of the message ("Would you like to download and install it?"), at the top of the card as in
+        // `UpdateMessageBox`.
+        let question = offer_download
+            .then(|| text_block(15.0, lh).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(tr(h::UpdateMessageBox_UpdateMessageBox_))));
+        // Where the download is, under the versions.
         let status: Option<gpui::AnyElement> = match &self.download {
-            Download::Idle if offer_download => {
-                Some(text_block(15.0, lh).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(tr(h::UpdateMessageBox_UpdateMessageBox_))).into_any_element())
-            }
             Download::Idle => None,
             Download::Downloading { since, .. } => Some(
                 div()
@@ -936,6 +937,7 @@ impl Render for UpdateWindow {
             .flex()
             .flex_col()
             .gap(px(18.0))
+            .children(question)
             .child(text_block(15.0, lh).font_weight(FontWeight::NORMAL).child(format!("{current}\n{latest}")))
             .child(changelog)
             .children(status);
