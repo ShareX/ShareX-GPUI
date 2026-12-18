@@ -229,10 +229,10 @@ pub mod hotkeys {
 
 /// Runtime Hyprland layer rule for `^sharex-region$` (`no_anim`, `animation = none`) so the region capture overlay
 /// maps without a `layersIn` fade-in animation.
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(target_os = "linux")]
 pub mod hyprland_layer_rule;
 
-#[cfg(not(all(unix, not(target_os = "macos"))))]
+#[cfg(not(target_os = "linux"))]
 pub mod hyprland_layer_rule {
     pub struct WatcherHandle;
 

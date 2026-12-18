@@ -8120,6 +8120,7 @@ dependencies = [
  "image",
  "indexmap",
  "ksni",
+ "libc",
  "log",
  "notify",
  "notify-rust",
