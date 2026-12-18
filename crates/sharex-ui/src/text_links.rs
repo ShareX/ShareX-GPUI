@@ -83,7 +83,7 @@ fn trim_trailing_punctuation(value: &str) -> &str {
 struct Marked(HashSet<EntityId>);
 impl Global for Marked {}
 
-/// Underlines the links in `state`'s text from now on, in `ShareX.Brush.Link` ([`Palette::link`]), as long as the box
+/// Underlines the links in `state`'s text from now on, in `ShareX.Brush.Link` ([`sharex_theme::Palette::link`]), as long as the box
 /// lives. The underlines go in with the selection colour [`crate::text_selection`] keeps on the box, so they follow
 /// every edit, and the theme and accent.
 pub fn underline(state: &Entity<TextareaState>, cx: &mut App) {

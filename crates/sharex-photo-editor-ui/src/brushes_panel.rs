@@ -72,7 +72,7 @@ pub(crate) struct BrushesPanel {
     /// The preset row the keyboard is on (the last one put on the tool from the list).
     list_row: Option<usize>,
     list_scroll: gpui::ScrollHandle,
-    /// A row to bring into view in the panel, done once the rows are laid out ([`reveal_probe`]).
+    /// A row to bring into view in the panel, done once the rows are laid out ([`PhotoEditorWindow::reveal_probe`]).
     reveal: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     /// The rows' bounds as laid out this frame (in the list's scroll).
     row_bounds: std::rc::Rc<std::cell::RefCell<Vec<gpui::Bounds<gpui::Pixels>>>>,
