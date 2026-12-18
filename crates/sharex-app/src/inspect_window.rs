@@ -1096,7 +1096,7 @@ impl Render for Picker {
                 window.paint_quad(fill(bounds, hsla(Rgba8::BLACK.with_alpha(SHADE_ALPHA))));
                 // `StandardCursorType.Cross`: the picker keeps the system crosshair.
                 window.set_cursor_style(sharex_ui::cursor::system_crosshair(), &hitbox);
-                let v = entity.clone();
+                let v = entity;
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Bubble {
                         v.update(cx, |this, cx| this.on_mouse_up(e, window, cx));

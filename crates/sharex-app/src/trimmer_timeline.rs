@@ -162,7 +162,7 @@ pub(crate) fn timeline<V: TimelineHost>(
 
             // `OnPointerPressed`, `OnPointerMoved`, `OnPointerReleased`: the drag goes on outside the control.
             let duration = model.duration;
-            let (down_view, focus, hb) = (view.clone(), paint_focus.clone(), hitbox.clone());
+            let (down_view, focus, hb) = (view.clone(), paint_focus.clone(), hitbox);
             window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble || e.button != MouseButton::Left || !hb.is_hovered(window) {
                     return;

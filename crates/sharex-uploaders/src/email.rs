@@ -268,8 +268,8 @@ pub fn send_email(job: &Job, config: &SmtpConfig, message: &EmailMessage<'_>) ->
         return Err(tr(s::Email_Port_invalid).into());
     }
 
-    let from_addr = parse_single_address(message.from).map_err(|e| tr(s::Email_Invalid_sender).replace("{0}", &e.to_string()))?;
-    let recipients = parse_recipient_addresses(message.to).map_err(|e| tr(s::Email_Invalid_recipient).replace("{0}", &e.to_string()))?;
+    let from_addr = parse_single_address(message.from).map_err(|e| tr(s::Email_Invalid_sender).replace("{0}", &e))?;
+    let recipients = parse_recipient_addresses(message.to).map_err(|e| tr(s::Email_Invalid_recipient).replace("{0}", &e))?;
     let ehlo_domain = extract_ehlo_domain(&from_addr);
     let raw_message = build_mime_message(message, &ehlo_domain)?;
 

@@ -524,7 +524,7 @@ impl AnalyzeImageWindow {
                                 let scale = (bw / iw as f32).min(bh / ih as f32);
                                 let (w, h) = (iw as f32 * scale, ih as f32 * scale);
                                 let r = Bounds::new(point(bounds.origin.x + px((bw - w) / 2.0), bounds.origin.y + px((bh - h) / 2.0)), size(px(w), px(h)));
-                                let _ = window.paint_image(r, r, Corners::default(), image.clone(), 0, false);
+                                let _ = window.paint_image(r, r, Corners::default(), image, 0, false);
                             },
                         )
                         .size_full(),

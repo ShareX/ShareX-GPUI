@@ -377,7 +377,7 @@ impl Render for FileExistWindow {
                     .text_ellipsis()
                     .text_font("Cascadia Mono")
                     .font_weight(FontWeight::NORMAL)
-                    .tip(path_tip.clone())
+                    .tip(path_tip)
                     .child(path.clone()),
             );
 
@@ -429,7 +429,7 @@ impl Render for FileExistWindow {
                         gpui::canvas(
                             move |_, window, _| {
                                 let h = height.get();
-                                let fit = fit.clone();
+                                let fit = fit;
                                 if h > 0.0 && fit.borrow().needs(h, window) {
                                     window.on_next_frame(move |window, cx| fit_window(&fit, h, Placement::CenterScreen, window, cx));
                                 }

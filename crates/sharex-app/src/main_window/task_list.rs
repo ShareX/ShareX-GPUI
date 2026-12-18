@@ -463,7 +463,7 @@ impl MainWindow {
             .child(
                 cell(title_text, Some(columns.width(0)))
                     .id(("task-row-title", id as usize))
-                    .tip(title_tip.clone()),
+                    .tip(title_tip),
             )
             .child(cell(cells.status, Some(columns.width(1))))
             .child(cell(cells.progress, Some(columns.width(2))))
@@ -473,7 +473,7 @@ impl MainWindow {
             .child(
                 cell(cells.url, None)
                     .id(("task-row-url", id as usize))
-                    .when_some(url_tip, |d, tip| d.tip(tip.clone())),
+                    .when_some(url_tip, |d, tip| d.tip(tip)),
             );
         // `TaskTile`: a list item named after its file, focused when the arrow keys move to it (`FocusTaskItem`).
         sharex_ui::a11y::list_item(div().id(("task-row", id as usize)), a11y_name, keyboard_focused, Self::focus_task_listener(id, cx))

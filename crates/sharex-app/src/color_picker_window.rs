@@ -555,7 +555,7 @@ impl ColorPickerWindow {
                         }
                     });
                 });
-                let v = entity.clone();
+                let v = entity;
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
                         return;

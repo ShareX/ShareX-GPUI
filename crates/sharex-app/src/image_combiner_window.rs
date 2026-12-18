@@ -613,7 +613,7 @@ impl ImageCombinerWindow {
                     move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
                         let (x, y, bw, bh) = uniform_bounds(f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), w, h);
                         let target = Bounds::new(point(px(x), px(y)), size(px(bw), px(bh)));
-                        let _ = window.paint_image(target, target, Corners::default(), image.clone(), 0, false);
+                        let _ = window.paint_image(target, target, Corners::default(), image, 0, false);
                     },
                 )
                 .absolute()

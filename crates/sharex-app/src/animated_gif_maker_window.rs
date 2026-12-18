@@ -549,7 +549,7 @@ impl AnimatedGifMakerWindow {
                         let target_size = size(px(w * scale), px(h * scale));
                         let origin = inner.origin + gpui::point((inner.size.width - target_size.width) / 2.0, (inner.size.height - target_size.height) / 2.0);
                         let target = Bounds::new(origin, target_size);
-                        let _ = window.paint_image(target, target, Corners::default(), image.clone(), 0, false);
+                        let _ = window.paint_image(target, target, Corners::default(), image, 0, false);
                     },
                 )
                 .size_full()

@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn a_retired_key_is_refused() {
         let (bytes, signature) = signed(&manifest_bytes());
-        let mut keys = test_keyring().clone();
+        let mut keys = test_keyring();
         keys[0].valid_until = Some("2020-01-01");
         let error = verify_at(&bytes, &signature, &keys, now(), running_version()).expect_err("the key is retired");
         assert!(matches!(error, UpdaterError::UnknownKey(_)), "{error}");

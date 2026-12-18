@@ -442,7 +442,7 @@ impl Render for QrCodeWindow {
                 let size = (f32::from(bounds.size.width).min(f32::from(bounds.size.height)) + 2.0 - 48.0).floor().max(64.0) as u32;
                 if available.get() != size {
                     available.set(size);
-                    let entity = entity.clone();
+                    let entity = entity;
                     cx.defer(move |cx| {
                         let _ = entity.update(cx, |this, cx| {
                             if this.size == 0 {
@@ -469,7 +469,7 @@ impl Render for QrCodeWindow {
                                 let scale = (bw / iw as f32).min(bh / ih as f32);
                                 let (w, h) = (iw as f32 * scale, ih as f32 * scale);
                                 let r = Bounds::new(point(bounds.origin.x + px((bw - w) / 2.0), bounds.origin.y + px((bh - h) / 2.0)), size(px(w), px(h)));
-                                let _ = window.paint_image(r, r, Corners::default(), image.clone(), 0, false);
+                                let _ = window.paint_image(r, r, Corners::default(), image, 0, false);
                             },
                         )
                         .size_full(),

@@ -511,7 +511,7 @@ impl AfterUploadWindow {
                             .text_ellipsis()
                             .text_font("Cascadia Mono")
                             .text_size(px(12.0))
-                            .tip(text.clone())
+                            .tip(text)
                             .child(item.text.clone()),
                     )
                     .when(focused && selected, |d| d.child(sharex_ui::combo::focus_ring(p)))

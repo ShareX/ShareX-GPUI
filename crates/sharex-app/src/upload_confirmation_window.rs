@@ -145,7 +145,7 @@ fn open_prompt(prompt: PendingPrompt, cx: &mut App) {
     // `Width="440"`, `SizeToContent="Height"`, `CanResize="False"`, `CenterScreen`, no owner; the height follows the
     // content.
     let bounds = sharex_ui::window_place::centered(None, gpui::size(px(440.0), px(170.0)), cx);
-    let title = SharedString::from(texts.title.clone());
+    let title = SharedString::from(texts.title);
     let options = gpui::WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(gpui::TitlebarOptions { title: Some(title.clone()), appears_transparent: false, traffic_light_position: None }),
@@ -333,7 +333,7 @@ impl Render for UploadConfirmationWindow {
                         gpui::canvas(
                             move |_, window, _| {
                                 let h = height.get();
-                                let fit = fit.clone();
+                                let fit = fit;
                                 if h > 0.0 && fit.borrow().needs(h, window) {
                                     window.on_next_frame(move |window, cx| fit_window(&fit, h, Placement::CenterScreen, window, cx));
                                 }

@@ -618,7 +618,7 @@ impl Render for PrintPreview {
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
                 let target = crate::after_upload_window::uniform(bounds, w, h);
-                let _ = window.paint_image(target, target, Corners::default(), page.clone(), 0, false);
+                let _ = window.paint_image(target, target, Corners::default(), page, 0, false);
             },
         )
         .size_full();

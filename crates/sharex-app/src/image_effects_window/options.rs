@@ -779,7 +779,7 @@ impl ImageEffectsWindow {
                         .child(sharex_ui::line_text::wrapping(fx::prop_label(prop)));
                     if !description.is_empty() {
                         let tip = SharedString::from(description);
-                        label = label.tip(tip.clone());
+                        label = label.tip(tip);
                     }
                     rows = rows.child(div().min_h(px(36.0)).flex().items_center().gap(px(gap)).child(label).child(div().flex_1().min_w_0().child(self.editor(row, p, window, cx))));
                 }

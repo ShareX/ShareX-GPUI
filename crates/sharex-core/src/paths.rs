@@ -1137,7 +1137,7 @@ mod tests {
         unsafe {
             std::env::set_var(LAUNCHER_PATH_ENV, &launcher);
         }
-        assert_eq!(launcher_path(), Some(launcher.clone()));
+        assert_eq!(launcher_path(), Some(launcher));
 
         // A relative path is not accepted: the launcher path must be absolute.
         unsafe {

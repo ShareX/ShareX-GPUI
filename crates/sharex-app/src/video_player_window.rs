@@ -370,7 +370,7 @@ impl VideoPlayerWindow {
                     .child(icon(key, 13.0, Rgba8::rgb(0xFFFFFF))),
                 tip.clone(),
             )
-            .button_tip_if_enabled(enabled, tip.clone())
+            .button_tip_if_enabled(enabled, tip)
         };
         let play_tip: SharedString = if self.playing { tr(t::AnimatedGifTrimmer_Pause) } else { tr(t::AnimatedGifTrimmer_Play) }.into();
         let mute_tip: SharedString = if self.sound_off() { tr(t::VideoPlayer_Unmute) } else { tr(t::VideoPlayer_Mute) }.into();

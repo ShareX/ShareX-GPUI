@@ -284,7 +284,7 @@ pub fn init(cx: &mut App) {
                 },
                 last_trigger: None,
                 session_type: profile.session_type,
-                compositor: profile.compositor.clone(),
+                compositor: profile.compositor,
             });
             register_all(cx);
             cx.spawn(async move |cx| {
@@ -307,7 +307,7 @@ pub fn init(cx: &mut App) {
                     },
                     last_trigger: None,
                     session_type: profile.session_type,
-                    compositor: profile.compositor.clone(),
+                    compositor: profile.compositor,
                 });
                 cx.on_app_quit(|cx| {
                     shutdown(cx);
@@ -328,7 +328,7 @@ pub fn init(cx: &mut App) {
                     backend: BackendState::TriggerOnly,
                     last_trigger: None,
                     session_type: profile.session_type,
-                    compositor: profile.compositor.clone(),
+                    compositor: profile.compositor,
                 });
             }
         }
