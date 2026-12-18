@@ -608,6 +608,12 @@ impl CustomUploaderItem {
     }
 }
 
+/// `Regex.Replace(text, pattern, replacement)` with .NET's pattern and replacement syntax (`$1`, `${name}`, `$&`, ...),
+/// as the URL regex replace of the upload settings runs it. An error for a pattern .NET or `fancy_regex` rejects.
+pub fn dotnet_regex_replace(text: &str, pattern: &str, replacement: &str) -> Result<String, String> {
+    dotnet_regex::DotNetRegex::new(pattern)?.replace_all(text, replacement)
+}
+
 /// `Replace(from, to, StringComparison.OrdinalIgnoreCase)` for the ASCII placeholders it is used with. ASCII
 /// lowercasing keeps every byte where it was, so the positions found in the lowered text hold in `text` whatever
 /// else the body holds (a full lowercase changes `İ`'s length, which made this skip the placeholders).

@@ -8113,7 +8113,6 @@ dependencies = [
  "chrono",
  "dirs 7.0.0",
  "ed25519-dalek",
- "fancy-regex",
  "flate2",
  "futures-lite",
  "global-hotkey",

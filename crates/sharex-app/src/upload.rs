@@ -599,8 +599,9 @@ fn begin(
         let elapsed = started.elapsed().as_millis();
         if !job.is_cancelled() && !result.url.is_empty() && !shorten_only && !share_only {
             if upload_settings.url_regex_replace {
-                if let Ok(re) = fancy_regex::Regex::new(&upload_settings.url_regex_replace_pattern) {
-                    result.url = re.replace_all(&result.url, upload_settings.url_regex_replace_replacement.as_str()).into_owned();
+                // `Regex.Replace`: the pattern and the replacement are .NET's (`$1_thumb` is group 1, then `_thumb`).
+                if let Ok(url) = sharex_uploaders::custom::dotnet_regex_replace(&result.url, &upload_settings.url_regex_replace_pattern, &upload_settings.url_regex_replace_replacement) {
+                    result.url = url;
                 }
             }
             if advanced.result_force_https {

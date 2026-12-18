@@ -56,13 +56,128 @@ impl DotNetRegex {
         } else {
             self.names.get(group).copied()
         };
-        let value = number
-            .and_then(|n| self.numbered.get(&n))
-            .and_then(|parts| parts.iter().rev().find_map(|&i| captures.get(i)))
-            .map(|m| m.as_str().to_string())
-            .unwrap_or_default();
-        Ok(Some(value))
+        let value = number.map(|n| self.group_text(&captures, n)).unwrap_or_default();
+        Ok(Some(value.to_string()))
     }
+
+    /// The text of .NET group `n` in a match: empty when it doesn't exist or didn't take part.
+    fn group_text<'t>(&self, captures: &fancy_regex::Captures<'t, str>, n: usize) -> &'t str {
+        self.numbered
+            .get(&n)
+            .and_then(|parts| parts.iter().rev().find_map(|&i| captures.get(i)))
+            .map_or("", |m| m.as_str())
+    }
+
+    /// `Regex.Replace(text, replacement)`: every match replaced, with .NET's substitutions in `replacement` (`$1`,
+    /// `${name}`, `$$`, `$&`, `` $` ``, `$'`, `$+`, `$_`). A `$` that starts none of them, or names a group the pattern
+    /// doesn't have, is kept as it is, as .NET keeps it.
+    pub fn replace_all(&self, text: &str, replacement: &str) -> Result<String> {
+        let parts = self.parse_replacement(replacement);
+        let last_group = self.numbered.keys().next_back().copied().unwrap_or(0);
+        let mut out = String::with_capacity(text.len());
+        let mut end = 0;
+        for captures in self.regex.captures_iter(text) {
+            let captures = captures.map_err(|e| format!("Regex: {e}"))?;
+            let whole = captures.get(0).expect("a match has group 0");
+            out.push_str(&text[end..whole.start()]);
+            for part in &parts {
+                match part {
+                    Substitution::Text(s) => out.push_str(s),
+                    Substitution::Group(n) => out.push_str(self.group_text(&captures, *n)),
+                    Substitution::LastGroup => out.push_str(self.group_text(&captures, last_group)),
+                    Substitution::Before => out.push_str(&text[..whole.start()]),
+                    Substitution::After => out.push_str(&text[whole.end()..]),
+                    Substitution::Input => out.push_str(text),
+                }
+            }
+            end = whole.end();
+        }
+        out.push_str(&text[end..]);
+        Ok(out)
+    }
+
+    /// A .NET replacement pattern (`RegexParser.ScanReplacement`, `ScanDollar`) as its pieces.
+    fn parse_replacement(&self, replacement: &str) -> Vec<Substitution> {
+        let mut parts = Vec::new();
+        let mut text = String::new();
+        let mut rest = replacement;
+        while let Some(at) = rest.find('$') {
+            text.push_str(&rest[..at]);
+            let after = &rest[at + 1..];
+            let (part, used) = self.scan_dollar(after);
+            match part {
+                Some(part) => {
+                    if !text.is_empty() {
+                        parts.push(Substitution::Text(std::mem::take(&mut text)));
+                    }
+                    parts.push(part);
+                    rest = &after[used..];
+                }
+                None if after.starts_with('$') => {
+                    text.push('$');
+                    rest = &after[1..];
+                }
+                None => {
+                    text.push('$');
+                    rest = after;
+                }
+            }
+        }
+        text.push_str(rest);
+        if !text.is_empty() {
+            parts.push(Substitution::Text(text));
+        }
+        parts
+    }
+
+    /// What follows a `$`, and how many bytes of it that takes; `None` for a `$` that is kept as text (`$$` included,
+    /// which the caller turns into one `$`).
+    fn scan_dollar(&self, after: &str) -> (Option<Substitution>, usize) {
+        let group = |n: usize| self.numbered.contains_key(&n).then_some(Substitution::Group(n));
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0 {
+            // Every digit counts, and the number has to be a group (`ScanDecimal`, then `IsCaptureSlot`).
+            let number = after[..digits].parse::<usize>().ok().and_then(group);
+            return (number, digits);
+        }
+        if let Some(braced) = after.strip_prefix('{')
+            && let Some(close) = braced.find('}')
+        {
+            let name = &braced[..close];
+            let part = if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
+                name.parse::<usize>().ok().and_then(group)
+            } else if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                self.names.get(name).copied().and_then(group)
+            } else {
+                None
+            };
+            return (part, close + 2);
+        }
+        let part = match after.chars().next() {
+            Some('&') => Some(Substitution::Group(0)),
+            Some('`') => Some(Substitution::Before),
+            Some('\'') => Some(Substitution::After),
+            Some('+') => Some(Substitution::LastGroup),
+            Some('_') => Some(Substitution::Input),
+            _ => None,
+        };
+        (part, 1)
+    }
+}
+
+/// A piece of a replacement pattern.
+enum Substitution {
+    Text(String),
+    /// `$1`, `${1}`, `${name}`, `$&` (group 0).
+    Group(usize),
+    /// `$+`: the group with the highest number.
+    LastGroup,
+    /// `` $` ``: the input before the match.
+    Before,
+    /// `$'`: the input after the match.
+    After,
+    /// `$_`: the whole input.
+    Input,
 }
 
 struct Translated {
@@ -772,6 +887,22 @@ mod tests {
         assert!(DotNetRegex::new(r"a+?").is_ok());
         assert!(error(r"\p{IsNotABlock}").contains("unknown property"));
         assert!(error(r"\k<nope>").contains("undefined group name"));
+    }
+
+    #[test]
+    fn replaces_with_dotnet_substitutions() {
+        let replace = |pattern: &str, input: &str, replacement: &str| DotNetRegex::new(pattern).unwrap().replace_all(input, replacement).unwrap();
+        // The number is every digit after `$`, so a letter or `_` after it is text, not part of a group name.
+        assert_eq!(replace(r"(\w+)\.png", "a.png b.png", "$1_thumb.jpg"), "a_thumb.jpg b_thumb.jpg");
+        assert_eq!(replace(r"(?<name>\w+)@(\w+)", "me@host", "${name} at $1"), "me at host");
+        assert_eq!(replace(r"(?<name>\w+)@(\w+)", "me@host", "${2}/${name}"), "me/me");
+        assert_eq!(replace("b", "abc", "[$&|$`|$'|$_]"), "a[b|a|c|abc]c");
+        assert_eq!(replace("(a)(b)?", "a", "<$+>"), "<>");
+        // `$$` is one `$`; a `$` before anything else, or before a group that doesn't exist, stays as it is.
+        assert_eq!(replace("x", "x", "$$1 $abc $9 ${nope} $"), "$1 $abc $9 ${nope} $");
+        assert_eq!(replace("^http:", "http://a/http:", "https:"), "https://a/http:");
+        assert_eq!(replace("z", "abc", "$1"), "abc");
+        assert_eq!(replace("", "ab", "-"), "-a-b-");
     }
 
     #[test]
