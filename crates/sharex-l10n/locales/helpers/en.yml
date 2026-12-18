@@ -109,7 +109,7 @@ helpers:
   Error: "Error"
   ErrorWindow_Close: "Close"
   ErrorWindow_Continue: "Continue"
-  ErrorWindow_Crashed: "ShareX closed because of an unexpected error. You can send a bug report with the details below to help us fix it."
+  ErrorWindow_Crashed: "ShareX closed because of an unexpected error.\nYou can send a bug report with the details below to help us fix it."
   ErrorWindow_Heading: "An error occurred"
   ErrorWindow_Open_log_file: "Open log file"
   ErrorWindow_Quit: "Quit"

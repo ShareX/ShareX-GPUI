@@ -109,7 +109,7 @@ helpers:
   Error: "Eror"
   ErrorWindow_Close: "Tutup"
   ErrorWindow_Continue: "Lanjutkan"
-  ErrorWindow_Crashed: "ShareX tertutup karena kesalahan yang tidak terduga. Anda dapat mengirim laporan bug dengan detail di bawah ini untuk membantu kami memperbaikinya."
+  ErrorWindow_Crashed: "ShareX tertutup karena kesalahan yang tidak terduga.\nAnda dapat mengirim laporan bug dengan detail di bawah ini untuk membantu kami memperbaikinya."
   ErrorWindow_Heading: "Terjadi kesalahan"
   ErrorWindow_Open_log_file: "Buka berkas log"
   ErrorWindow_Quit: "Keluar"

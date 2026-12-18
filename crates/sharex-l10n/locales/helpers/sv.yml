@@ -109,7 +109,7 @@ helpers:
   Error: "Fel"
   ErrorWindow_Close: "Stäng"
   ErrorWindow_Continue: "Fortsätt"
-  ErrorWindow_Crashed: "ShareX stängdes på grund av ett oväntat fel. Du kan skicka en felrapport med informationen nedan för att hjälpa oss att åtgärda det."
+  ErrorWindow_Crashed: "ShareX stängdes på grund av ett oväntat fel.\nDu kan skicka en felrapport med informationen nedan för att hjälpa oss att åtgärda det."
   ErrorWindow_Heading: "Ett fel inträffade"
   ErrorWindow_Open_log_file: "Öppna loggfil"
   ErrorWindow_Quit: "Avsluta"

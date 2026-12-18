@@ -109,7 +109,7 @@ helpers:
   Error: "Chyba"
   ErrorWindow_Close: "Zavřít"
   ErrorWindow_Continue: "Pokračovat"
-  ErrorWindow_Crashed: "ShareX se ukončil kvůli neočekávané chybě. Můžete odeslat hlášení o chybě s podrobnostmi níže a pomoci nám ji opravit."
+  ErrorWindow_Crashed: "ShareX se ukončil kvůli neočekávané chybě.\nMůžete odeslat hlášení o chybě s podrobnostmi níže a pomoci nám ji opravit."
   ErrorWindow_Heading: "Došlo k chybě"
   ErrorWindow_Open_log_file: "Otevřít soubor protokolu"
   ErrorWindow_Quit: "Ukončit"

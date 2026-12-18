@@ -109,7 +109,7 @@ helpers:
   Error: "Lỗi"
   ErrorWindow_Close: "Đóng"
   ErrorWindow_Continue: "Tiếp tục"
-  ErrorWindow_Crashed: "ShareX đã đóng do một lỗi không mong muốn. Bạn có thể gửi báo cáo lỗi kèm các chi tiết bên dưới để giúp chúng tôi khắc phục."
+  ErrorWindow_Crashed: "ShareX đã đóng do một lỗi không mong muốn.\nBạn có thể gửi báo cáo lỗi kèm các chi tiết bên dưới để giúp chúng tôi khắc phục."
   ErrorWindow_Heading: "Đã xảy ra lỗi"
   ErrorWindow_Open_log_file: "Mở tệp nhật ký"
   ErrorWindow_Quit: "Thoát"

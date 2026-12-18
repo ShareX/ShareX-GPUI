@@ -109,7 +109,7 @@ helpers:
   Error: "Помилка"
   ErrorWindow_Close: "Закрити"
   ErrorWindow_Continue: "Продовжити"
-  ErrorWindow_Crashed: "ShareX закрився через неочікувану помилку. Ви можете надіслати звіт про помилку з наведеними нижче відомостями, щоб допомогти нам її виправити."
+  ErrorWindow_Crashed: "ShareX закрився через неочікувану помилку.\nВи можете надіслати звіт про помилку з наведеними нижче відомостями, щоб допомогти нам її виправити."
   ErrorWindow_Heading: "Сталася помилка"
   ErrorWindow_Open_log_file: "Відкрити файл журналу"
   ErrorWindow_Quit: "Вийти"

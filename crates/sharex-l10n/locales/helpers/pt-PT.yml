@@ -109,7 +109,7 @@ helpers:
   Error: "Erro"
   ErrorWindow_Close: "Fechar"
   ErrorWindow_Continue: "Continuar"
-  ErrorWindow_Crashed: "O ShareX foi fechado devido a um erro inesperado. Pode enviar um relatório de erro com os detalhes abaixo para nos ajudar a corrigi-lo."
+  ErrorWindow_Crashed: "O ShareX foi fechado devido a um erro inesperado.\nPode enviar um relatório de erro com os detalhes abaixo para nos ajudar a corrigi-lo."
   ErrorWindow_Heading: "Ocorreu um erro"
   ErrorWindow_Open_log_file: "Abrir ficheiro de registo"
   ErrorWindow_Quit: "Sair"

@@ -109,7 +109,7 @@ helpers:
   Error: "Hiba"
   ErrorWindow_Close: "Bezárás"
   ErrorWindow_Continue: "Folytatás"
-  ErrorWindow_Crashed: "A ShareX váratlan hiba miatt bezárult. Az alábbi részletekkel hibajelentést küldhet, hogy segítsen kijavítani."
+  ErrorWindow_Crashed: "A ShareX váratlan hiba miatt bezárult.\nAz alábbi részletekkel hibajelentést küldhet, hogy segítsen kijavítani."
   ErrorWindow_Heading: "Hiba történt"
   ErrorWindow_Open_log_file: "Naplófájl megnyitása"
   ErrorWindow_Quit: "Kilépés"

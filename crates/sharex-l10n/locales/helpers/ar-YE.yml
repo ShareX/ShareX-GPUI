@@ -109,7 +109,7 @@ helpers:
   Error: "خطأ"
   ErrorWindow_Close: "إغلاق"
   ErrorWindow_Continue: "متابعة"
-  ErrorWindow_Crashed: "أُغلق ShareX بسبب خطأ غير متوقع. يمكنك إرسال تقرير خطأ مع التفاصيل أدناه لمساعدتنا على إصلاحه."
+  ErrorWindow_Crashed: "أُغلق ShareX بسبب خطأ غير متوقع.\nيمكنك إرسال تقرير خطأ مع التفاصيل أدناه لمساعدتنا على إصلاحه."
   ErrorWindow_Heading: "حدث خطأ"
   ErrorWindow_Open_log_file: "فتح ملف السجل"
   ErrorWindow_Quit: "إنهاء"

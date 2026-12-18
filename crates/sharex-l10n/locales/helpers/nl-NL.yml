@@ -109,7 +109,7 @@ helpers:
   Error: "Fout"
   ErrorWindow_Close: "Sluiten"
   ErrorWindow_Continue: "Doorgaan"
-  ErrorWindow_Crashed: "ShareX is gesloten door een onverwachte fout. Je kunt een foutrapport met de onderstaande details sturen om ons te helpen het op te lossen."
+  ErrorWindow_Crashed: "ShareX is gesloten door een onverwachte fout.\nJe kunt een foutrapport met de onderstaande details sturen om ons te helpen het op te lossen."
   ErrorWindow_Heading: "Er is een fout opgetreden"
   ErrorWindow_Open_log_file: "Logboekbestand openen"
   ErrorWindow_Quit: "Afsluiten"

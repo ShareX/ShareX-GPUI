@@ -109,7 +109,7 @@ helpers:
   Error: "ข้อผิดพลาด"
   ErrorWindow_Close: "ปิด"
   ErrorWindow_Continue: "ดำเนินการต่อ"
-  ErrorWindow_Crashed: "ShareX ปิดตัวลงเนื่องจากเกิดข้อผิดพลาดที่ไม่คาดคิด คุณสามารถส่งรายงานข้อบกพร่องพร้อมรายละเอียดด้านล่างเพื่อช่วยให้เราแก้ไขได้"
+  ErrorWindow_Crashed: "ShareX ปิดตัวลงเนื่องจากเกิดข้อผิดพลาดที่ไม่คาดคิด\nคุณสามารถส่งรายงานข้อบกพร่องพร้อมรายละเอียดด้านล่างเพื่อช่วยให้เราแก้ไขได้"
   ErrorWindow_Heading: "เกิดข้อผิดพลาด"
   ErrorWindow_Open_log_file: "เปิด ไฟล์บันทึก"
   ErrorWindow_Quit: "ออก"

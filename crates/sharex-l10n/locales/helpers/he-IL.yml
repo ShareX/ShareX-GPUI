@@ -109,7 +109,7 @@ helpers:
   Error: "שגיאה"
   ErrorWindow_Close: "סגירה"
   ErrorWindow_Continue: "המשך"
-  ErrorWindow_Crashed: "ShareX נסגר בגלל שגיאה לא צפויה. אפשר לשלוח דיווח על באג עם הפרטים שלהלן כדי לעזור לנו לתקן אותה."
+  ErrorWindow_Crashed: "ShareX נסגר בגלל שגיאה לא צפויה.\nאפשר לשלוח דיווח על באג עם הפרטים שלהלן כדי לעזור לנו לתקן אותה."
   ErrorWindow_Heading: "אירעה שגיאה"
   ErrorWindow_Open_log_file: "פתיחת קובץ יומן"
   ErrorWindow_Quit: "יציאה"

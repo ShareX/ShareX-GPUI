@@ -109,7 +109,7 @@ helpers:
   Error: "خطا"
   ErrorWindow_Close: "بستن"
   ErrorWindow_Continue: "ادامه"
-  ErrorWindow_Crashed: "ShareX به دلیل یک خطای غیرمنتظره بسته شد. می‌توانید گزارش خطا را همراه با جزئیات زیر ارسال کنید تا به ما در رفع آن کمک کنید."
+  ErrorWindow_Crashed: "ShareX به دلیل یک خطای غیرمنتظره بسته شد.\nمی‌توانید گزارش خطا را همراه با جزئیات زیر ارسال کنید تا به ما در رفع آن کمک کنید."
   ErrorWindow_Heading: "خطایی رخ داد"
   ErrorWindow_Open_log_file: "باز کردن فایل گزارش"
   ErrorWindow_Quit: "خروج"

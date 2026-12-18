@@ -109,7 +109,7 @@ helpers:
   Error: "त्रुटि"
   ErrorWindow_Close: "बंद करें"
   ErrorWindow_Continue: "जारी रखें"
-  ErrorWindow_Crashed: "ShareX एक अप्रत्याशित त्रुटि के कारण बंद हो गया। इसे ठीक करने में हमारी मदद के लिए आप नीचे दिए गए विवरण के साथ बग रिपोर्ट भेज सकते हैं।"
+  ErrorWindow_Crashed: "ShareX एक अप्रत्याशित त्रुटि के कारण बंद हो गया।\nइसे ठीक करने में हमारी मदद के लिए आप नीचे दिए गए विवरण के साथ बग रिपोर्ट भेज सकते हैं।"
   ErrorWindow_Heading: "एक त्रुटि हुई"
   ErrorWindow_Open_log_file: "लॉग फ़ाइल खोलें"
   ErrorWindow_Quit: "बंद करें"

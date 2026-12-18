@@ -109,7 +109,7 @@ helpers:
   Error: "Hata"
   ErrorWindow_Close: "Kapat"
   ErrorWindow_Continue: "Devam et"
-  ErrorWindow_Crashed: "ShareX beklenmeyen bir hata nedeniyle kapandı. Düzeltmemize yardımcı olmak için aşağıdaki ayrıntılarla bir hata raporu gönderebilirsiniz."
+  ErrorWindow_Crashed: "ShareX beklenmeyen bir hata nedeniyle kapandı.\nDüzeltmemize yardımcı olmak için aşağıdaki ayrıntılarla bir hata raporu gönderebilirsiniz."
   ErrorWindow_Heading: "Bir hata oluştu"
   ErrorWindow_Open_log_file: "Günlük dosyasını aç"
   ErrorWindow_Quit: "Çık"

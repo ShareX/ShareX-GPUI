@@ -109,7 +109,7 @@ helpers:
   Error: "错误"
   ErrorWindow_Close: "关闭"
   ErrorWindow_Continue: "继续"
-  ErrorWindow_Crashed: "ShareX 因意外错误而关闭。你可以随附以下详细信息发送错误报告，帮助我们修复此问题。"
+  ErrorWindow_Crashed: "ShareX 因意外错误而关闭。\n你可以随附以下详细信息发送错误报告，帮助我们修复此问题。"
   ErrorWindow_Heading: "发生错误"
   ErrorWindow_Open_log_file: "打开日志文件"
   ErrorWindow_Quit: "退出"
