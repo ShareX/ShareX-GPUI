@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "benchmarking/parity"]
+members = ["crates/*"]
 default-members = ["crates/sharex"]
 
 [workspace.package]

@@ -6,11 +6,11 @@ name: Rust
 on:
   push:
     branches: [rust]
-    paths: ["crates/**", "benchmarking/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/legacy.rev", "scripts/fetch-legacy.sh", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/legacy.rev", "scripts/fetch-legacy.sh", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
   pull_request:
     branches: [rust]
     types: [opened, synchronize, reopened, labeled]
-    paths: ["crates/**", "benchmarking/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/legacy.rev", "scripts/fetch-legacy.sh", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/legacy.rev", "scripts/fetch-legacy.sh", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
   schedule:
     # 15:00 UTC is 01:00 in Brisbane. Skipped when nothing Rust changed in the last day.
     - cron: "0 15 * * *"
@@ -45,7 +45,7 @@ jobs:
           fetch-depth: 100
       - id: check
         run: |
-          last=$(git log -1 --format=%ct -- crates benchmarking scripts/legacy.rev Cargo.toml Cargo.lock .github/workflows/rust.yml .github/scripts)
+          last=$(git log -1 --format=%ct -- crates scripts/legacy.rev Cargo.toml Cargo.lock .github/workflows/rust.yml .github/scripts)
           age=$(( $(date +%s) - ${last:-0} ))
           echo "Last Rust change ${age}s ago"
           echo "changed=$([ "$age" -lt 90000 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
