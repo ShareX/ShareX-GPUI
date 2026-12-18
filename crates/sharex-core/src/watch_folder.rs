@@ -111,15 +111,22 @@ pub fn wait_until_complete(mut size: impl FnMut() -> Option<u64>, mut sleep: imp
     loop {
         match size() {
             Some(current) => {
+                // In a row: a size that changed starts the count again, so a file still being written in bursts is
+                // not taken while it grows.
                 if current > 0 && previous == Some(current) {
                     stable += 1;
+                } else {
+                    stable = 0;
                 }
                 previous = Some(current);
                 if stable >= 4 {
                     return true;
                 }
             }
-            None => previous = None,
+            None => {
+                previous = None;
+                stable = 0;
+            }
         }
         if elapsed >= Duration::from_millis(5000) {
             return false;
@@ -180,6 +187,16 @@ mod tests {
         ));
         // Seven reads, six waits between them.
         assert_eq!(slept, Duration::from_millis(1000 + 250 * 6));
+        // A file that keeps growing between equal pairs of reads is not complete.
+        let growing = [Some(10), Some(10), Some(20), Some(20), Some(30), Some(30), Some(40), Some(40), Some(50)];
+        let mut i = 0;
+        assert!(!wait_until_complete(
+            || {
+                i += 1;
+                growing.get(i - 1).copied().unwrap_or(Some(60 + i as u64))
+            },
+            |_| {}
+        ));
         // Empty or always locked: never.
         assert!(!wait_until_complete(|| Some(0), |_| {}));
         assert!(!wait_until_complete(|| None, |_| {}));
