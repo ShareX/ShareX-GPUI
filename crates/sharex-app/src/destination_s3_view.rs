@@ -403,8 +403,6 @@ impl<V> Clone for S3Hooks<V> {
 }
 impl<V> Copy for S3Hooks<V> {}
 
-/// The label column of a `Row` (`ColumnDefinitions="210,*"`, `ColumnSpacing=8`).
-
 /// The page: the title, the Settings card and the Advanced card, then a note naming the members only the JSON view edits.
 pub(crate) fn render<V: 'static>(
     form: &SettingsForm,
