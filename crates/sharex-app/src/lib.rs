@@ -301,7 +301,8 @@ impl StartOptions {
                     last_command_idx = None;
                     continue;
                 }
-                let parameterless = is_parameterless_startup_flag(name);
+                // `-AutoClose` is a flag too: a file or URL after it is what to upload, not its value.
+                let parameterless = is_parameterless_startup_flag(name) || name.eq_ignore_ascii_case("AutoClose");
                 commands.push(CliCommand { command: name.to_string(), parameter: None, is_command: true });
                 last_command_idx = if parameterless { None } else { Some(commands.len() - 1) };
             } else if is_slash_startup_flag(raw) {
@@ -1319,10 +1320,13 @@ Do you want to abort the active screen recording?");
         assert!(!slash.ignore_hotkey_warning);
         assert!(StartOptions::parse(vec!["-NoHotkeys".into()]).ignore_hotkey_warning);
         assert!(StartOptions::parse(vec!["/nohotkeys".into()]).ignore_hotkey_warning);
-        // `-AutoClose`, which takes the argument after it as its parameter, as `CLIManager.ParseCommands` does.
         let auto_close = StartOptions::parse(vec!["-AutoClose".into(), "-PrintScreen".into()]);
         assert!(auto_close.auto_close && auto_close.job == Some(HotkeyType::PrintScreen));
         assert!(!slash.auto_close);
+        // Like the other flags, `-AutoClose` takes no value: the URL after it is uploaded, not dropped as its parameter.
+        let auto_close_url = StartOptions::parse(vec!["-AutoClose".into(), "https://example.com/a.png".into()]);
+        assert!(auto_close_url.auto_close);
+        assert_eq!(auto_close_url.urls, ["https://example.com/a.png"]);
 
         let double_dash = StartOptions::parse(vec![
             "--silent".into(),
