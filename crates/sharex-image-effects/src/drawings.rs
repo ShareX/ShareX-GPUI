@@ -1026,6 +1026,13 @@ fn draw_sampled(canvas: &mut Pixmap, sampler: &Sampler, rect: Option<Rect>, ctm:
         }
     };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min((y1 - y0) as usize).max(1);
+    // Below about 64k pixels the threads cost more than they save: a particle is drawn this way, up to 1000 a preset.
+    if threads <= 1 || i64::from(x1 - x0) * i64::from(y1 - y0) < 65_536 {
+        for (j, row) in rows.chunks_mut(width).enumerate() {
+            draw_row(y0 + j as i32, row);
+        }
+        return;
+    }
     let rows_per_chunk = ((y1 - y0) as usize).div_ceil(threads);
     std::thread::scope(|scope| {
         for (i, chunk) in rows.chunks_mut(rows_per_chunk * width).enumerate() {
