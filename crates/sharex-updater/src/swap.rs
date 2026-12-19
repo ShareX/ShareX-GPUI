@@ -19,12 +19,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The switches the installer of Windows is started with.
-///
-/// The installer is silent, it closes the ShareX that is running and it starts it again when it is done, so
-/// that the user does not have to do anything after asking for the update.
-pub use crate::sys::WINDOWS_INSTALLER_SWITCHES;
-
 /// What was put in a slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StagedSlot {

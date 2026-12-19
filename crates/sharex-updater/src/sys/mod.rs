@@ -84,11 +84,6 @@ pub fn create_dir_with_mode(path: &Path, mode: u32) -> Result<()> {
     }
 }
 
-/// Creates a folder and every folder above it that is missing.
-pub fn create_dir_all(path: &Path) -> Result<()> {
-    create_dir_all_with_mode(path, PRIVATE_DIR)
-}
-
 /// Creates a folder and every folder above it that is missing, with the given mode.
 ///
 /// Stops as soon as it reaches a folder that already exists (or the filesystem root), so it never calls

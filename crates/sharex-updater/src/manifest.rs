@@ -327,59 +327,6 @@ struct KeyId {
     key_id: String,
 }
 
-/// What this build knows about itself and about the last release it took.
-#[derive(Debug, Clone)]
-pub struct LocalState {
-    /// The version that is running.
-    pub current_version: String,
-    /// The `seq` of the last manifest that was applied.
-    pub last_seq: u64,
-    /// The versions that failed to start and must not be offered again.
-    pub failed_versions: Vec<String>,
-}
-
-/// What the user asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InstallRequest {
-    /// The channel the user follows.
-    pub channel: Channel,
-    /// Whether the user asked for this update in this moment. A pre-release is installed only then.
-    pub explicit: bool,
-}
-
-/// Whether this manifest may be installed over what is running.
-///
-/// Three things have to hold at the same time: the channel, the version and the number of the manifest. A pre-release
-/// is never installed without the user asking for it, an older version is never installed over a newer one, and a
-/// manifest that was already taken (or an older one) is never taken again.
-pub fn check_installable(manifest: &ReleaseManifest, local: &LocalState, request: &InstallRequest) -> Result<()> {
-    check_channel(manifest, request.channel)?;
-    if manifest.channel == Channel::Prerelease && !request.explicit {
-        return Err(UpdaterError::Channel("a pre-release is installed only when the user asks for it".into()));
-    }
-
-    let Some(new_version) = Version::parse(&manifest.version) else {
-        return Err(UpdaterError::Manifest(format!("the manifest holds the version {:?}", manifest.version)));
-    };
-    let Some(current) = Version::parse(&local.current_version) else {
-        return Err(UpdaterError::Manifest(format!("the running version is {:?}", local.current_version)));
-    };
-    check_not_failed(manifest, &local.failed_versions)?;
-    if new_version <= current {
-        return Err(UpdaterError::Downgrade(format!(
-            "{} is not newer than the running {current}",
-            manifest.version
-        )));
-    }
-    if manifest.seq <= local.last_seq {
-        return Err(UpdaterError::Downgrade(format!(
-            "the manifest number {} is not newer than the last one ({})",
-            manifest.seq, local.last_seq
-        )));
-    }
-    Ok(())
-}
-
 /// Whether the release is for the channel the user follows.
 ///
 /// The channel is the one the signed manifest names, not the flag of the release page: the page is written by
@@ -603,51 +550,21 @@ mod tests {
     }
 
     #[test]
-    fn an_older_version_is_refused() {
-        let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes()).unwrap();
-        let local = LocalState { current_version: "0.3.0".into(), last_seq: 0, failed_versions: Vec::new() };
-        let request = InstallRequest { channel: Channel::Stable, explicit: false };
-        let error = check_installable(&manifest, &local, &request).expect_err("the version is not newer");
-        assert!(matches!(error, UpdaterError::Downgrade(_)), "{error}");
-    }
-
-    #[test]
-    fn an_old_manifest_number_is_refused() {
-        let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes()).unwrap();
-        let local = LocalState { current_version: "0.2.0".into(), last_seq: 17, failed_versions: Vec::new() };
-        let request = InstallRequest { channel: Channel::Stable, explicit: false };
-        let error = check_installable(&manifest, &local, &request).expect_err("the manifest was already taken");
-        assert!(matches!(error, UpdaterError::Downgrade(_)), "{error}");
-    }
-
-    #[test]
     fn a_version_that_failed_to_start_is_not_offered_again() {
         let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes()).unwrap();
-        let local = LocalState {
-            current_version: "0.2.0".into(),
-            last_seq: 0,
-            failed_versions: vec!["0.3.0".to_string()],
-        };
-        let request = InstallRequest { channel: Channel::Stable, explicit: false };
-        let error = check_installable(&manifest, &local, &request).expect_err("the version is on the skiplist");
+        let error = check_not_failed(&manifest, &["0.3.0".to_string()]).expect_err("the version is on the skiplist");
         assert!(matches!(error, UpdaterError::Downgrade(_)), "{error}");
+        check_not_failed(&manifest, &["0.2.0".to_string()]).expect("another version failed");
     }
 
     #[test]
-    fn a_pre_release_is_not_installed_without_the_user_asking() {
-        let mut manifest = manifest_bytes();
-        let text = String::from_utf8(manifest.clone()).unwrap();
-        manifest = text.replace("\"channel\": \"stable\"", "\"channel\": \"prerelease\"").into_bytes();
+    fn a_pre_release_is_only_for_the_pre_release_channel() {
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let manifest = text.replace("\"channel\": \"stable\"", "\"channel\": \"prerelease\"").into_bytes();
         let manifest: ReleaseManifest = serde_json::from_slice(&manifest).unwrap();
-        let local = LocalState { current_version: "0.2.0".into(), last_seq: 0, failed_versions: Vec::new() };
-        let stable = InstallRequest { channel: Channel::Stable, explicit: true };
-        let error = check_installable(&manifest, &local, &stable).expect_err("a pre-release is not for the stable channel");
+        let error = check_channel(&manifest, Channel::Stable).expect_err("a pre-release is not for the stable channel");
         assert!(matches!(error, UpdaterError::Channel(_)), "{error}");
-        let prerelease = InstallRequest { channel: Channel::Prerelease, explicit: false };
-        let error = check_installable(&manifest, &local, &prerelease).expect_err("a pre-release needs the user");
-        assert!(matches!(error, UpdaterError::Channel(_)), "{error}");
-        let asked = InstallRequest { channel: Channel::Prerelease, explicit: true };
-        check_installable(&manifest, &local, &asked).expect("the user asked for it");
+        check_channel(&manifest, Channel::Prerelease).expect("the user follows the pre-releases");
     }
 
     #[test]
