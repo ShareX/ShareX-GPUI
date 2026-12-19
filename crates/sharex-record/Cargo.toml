@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 sharex-core.workspace = true
 sharex-session.workspace = true
+sharex-l10n.workspace = true
 image.workspace = true
 # The GIF writer writes partial frames with one global palette, which `image`'s encoder cannot do.
 # Same version `image` already builds; no new code.

@@ -8463,6 +8463,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "pipewire",
  "sharex-core",
+ "sharex-l10n",
  "sharex-session",
  "uuid",
  "wayland-client",

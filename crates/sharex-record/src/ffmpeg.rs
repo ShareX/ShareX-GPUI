@@ -11,6 +11,7 @@ use sharex_core::enums::{
     FFmpegVideoCodec,
 };
 use sharex_core::settings::FFmpegOptions;
+use sharex_l10n::{screen_capture as sc, tr};
 use sharex_session::{Os, SessionProfile, SessionType};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -467,8 +468,8 @@ pub fn list_ffmpeg_devices(ffmpeg_path: &Path, platform: CapturePlatform) -> Res
             // Verify FFmpeg exists first so callers get accurate status when missing.
             let _ = probe_ffmpeg_version(ffmpeg_path)?;
             let mut audio_devices = vec![
-                FfmpegCaptureDevice::new(DEVICE_PULSE_DEFAULT, "PulseAudio / PipeWire (default)"),
-                FfmpegCaptureDevice::new(DEVICE_ALSA_DEFAULT, "ALSA (default)"),
+                FfmpegCaptureDevice::new(DEVICE_PULSE_DEFAULT, tr(sc::FFmpegOptionsWindow_Source_PulseDefault)),
+                FfmpegCaptureDevice::new(DEVICE_ALSA_DEFAULT, tr(sc::FFmpegOptionsWindow_Source_AlsaDefault)),
             ];
             let mics = crate::list_microphones().unwrap_or_default();
             let system_audio = crate::list_system_audio_devices().unwrap_or_default();
@@ -484,14 +485,8 @@ pub fn list_ffmpeg_devices(ffmpeg_path: &Path, platform: CapturePlatform) -> Res
 }
 
 /// Builds the full video and audio source lists for the UI given `platform` and discovered devices.
-pub fn build_source_lists(
-    platform: CapturePlatform,
-    none_label: &str,
-    gdi_label: &str,
-    dda_label: &str,
-    discovered: &FfmpegDevices,
-) -> (Vec<FfmpegCaptureDevice>, Vec<FfmpegCaptureDevice>) {
-    let none = FfmpegCaptureDevice::new(FFmpegOptions::DEVICE_NONE, none_label);
+pub fn build_source_lists(platform: CapturePlatform, discovered: &FfmpegDevices) -> (Vec<FfmpegCaptureDevice>, Vec<FfmpegCaptureDevice>) {
+    let none = FfmpegCaptureDevice::new(FFmpegOptions::DEVICE_NONE, tr(sc::FFmpegOptionsWindow_None));
     let mut video_sources = vec![none.clone()];
     let mut audio_sources = vec![none];
 
@@ -499,37 +494,37 @@ pub fn build_source_lists(
         CapturePlatform::Windows => {
             video_sources.push(FfmpegCaptureDevice::new(
                 FFmpegOptions::DEVICE_GDI_GRAB,
-                gdi_label,
+                tr(sc::FFmpegOptionsWindow_Source_GDI),
             ));
             video_sources.push(FfmpegCaptureDevice::new(
                 FFmpegOptions::DEVICE_DDA_GRAB,
-                dda_label,
+                tr(sc::FFmpegOptionsWindow_Source_DDA),
             ));
         }
         CapturePlatform::MacOs => {
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_AVFOUNDATION,
-                "Desktop capture (AVFoundation)",
+                tr(sc::FFmpegOptionsWindow_Source_AVFoundation),
             ));
         }
         CapturePlatform::LinuxX11 => {
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_X11_GRAB,
-                "Desktop capture (x11grab)",
+                tr(sc::FFmpegOptionsWindow_Source_X11Grab),
             ));
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_RAWVIDEO_PIPE,
-                "Raw video pipe (stdin)",
+                tr(sc::FFmpegOptionsWindow_Source_RawVideoPipe),
             ));
         }
         CapturePlatform::LinuxWayland => {
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_RAWVIDEO_PIPE,
-                "Wayland capture pipe (rawvideo)",
+                tr(sc::FFmpegOptionsWindow_Source_WaylandPipe),
             ));
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_X11_GRAB,
-                "Desktop capture (x11grab)",
+                tr(sc::FFmpegOptionsWindow_Source_X11Grab),
             ));
         }
     }

@@ -116,9 +116,15 @@ screen_capture:
   FFmpegOptionsWindow_Screen_recording: "Screen recording"
   FFmpegOptionsWindow_Slow_presets_warning: "Slow presets can cause dropped frames during screen recording. Fast or faster is recommended."
   # Desktop capture using the Windows Desktop Duplication API. Preserve the API name; translate the surrounding label.
+  FFmpegOptionsWindow_Source_AVFoundation: "Desktop capture (AVFoundation)"
+  FFmpegOptionsWindow_Source_AlsaDefault: "ALSA (default)"
   FFmpegOptionsWindow_Source_DDA: "Desktop capture (Desktop Duplication API)"
   # Desktop capture using the Windows Graphics Device Interface. Keep GDI unchanged.
   FFmpegOptionsWindow_Source_GDI: "Desktop capture (GDI)"
+  FFmpegOptionsWindow_Source_PulseDefault: "PulseAudio / PipeWire (default)"
+  FFmpegOptionsWindow_Source_RawVideoPipe: "Raw video pipe (stdin)"
+  FFmpegOptionsWindow_Source_WaylandPipe: "Wayland capture pipe (rawvideo)"
+  FFmpegOptionsWindow_Source_X11Grab: "Desktop capture (x11grab)"
   FFmpegOptionsWindow_Sources: "Sources"
   FFmpegOptionsWindow_Target_bitrate: "Target bitrate (kbps)"
   FFmpegOptionsWindow_Title: "ShareX - Screen recording options"
