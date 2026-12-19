@@ -2419,6 +2419,8 @@ impl RecorderBackend for FfmpegRecorder {
             if region.width < 2 || region.height < 2 {
                 bail!("Recording region must be at least 2 x 2 pixels.");
             }
+            // As the other backends: the segments are joined with `-c copy`, so they keep the size and the target.
+            self.options.validate_resume_region(region)?;
             self.options.target = RecordingTarget::Region(region);
         }
         self.spawn_segment()?;
