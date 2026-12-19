@@ -700,7 +700,7 @@ fn editor_card(state: &Entity<TextareaState>, readonly: bool, p: &Palette) -> gp
         // The extra-small textarea pads its text 4 left and right and 0 above and below, so 7 more makes the 11.
         .px(px(7.0))
         .py(px(11.0))
-        .text_font("Cascadia Mono")
+        .text_font(crate::main_window::monospace_font())
         .text_size(px(12.0))
         .font_weight(FontWeight::NORMAL)
         .child(sharex_ui::text_menu::frame(true))

@@ -671,7 +671,7 @@ impl Render for DisplayDiagnosticsWindow {
                                     .py(px(9.0))
                                     .bg(hsla(p.control_background))
                                     .rounded(px(3.0))
-                                    .text_font("Cascadia Mono")
+                                    .text_font(crate::main_window::monospace_font())
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(hsla(p.text))

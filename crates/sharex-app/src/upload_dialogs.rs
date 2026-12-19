@@ -1762,7 +1762,7 @@ impl PromptDialog {
                         // `Padding="10"`: the extra-small textarea pads its text 4 left and right and 0 above and below.
                         .px(px(6.0))
                         .py(px(10.0))
-                        .text_font("Cascadia Mono")
+                        .text_font(crate::main_window::monospace_font())
                         .text_size(px(12.0))
                         .font_weight(FontWeight::NORMAL)
                         // Named after the title, now only in the title bar (D034). Cascadia Mono 12 lines are 14 apart in ShareX.
