@@ -291,6 +291,10 @@ pub struct Staging<'a> {
 pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
     let verified = read_manifest(staging)?;
     let release = &verified.manifest;
+    // An expired manifest is a warning and not a refusal: a computer with the wrong clock still gets updates.
+    if verified.expired {
+        log::warn!("the manifest of {} expired at {}", release.version, verified.expires_at.map_or_else(String::new, |at| at.to_rfc3339()));
+    }
 
     // The manifest has to be the one of the release that was found.
     let found = Version::parse(&release.version).ok_or_else(|| format!("the manifest holds the version {:?}", release.version))?;
