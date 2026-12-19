@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "繪圖"
   EffectBrowserPanel_Category_Filters: "篩選器"
   EffectBrowserPanel_Category_Manipulations: "轉換"
+  EffectBrowserPanel_EffectApplied: "已套用{0}。"
   EffectBrowserPanel_Effect_add_noise: "新增雜訊"
   EffectBrowserPanel_Effect_alpha: "Alpha 色版"
   EffectBrowserPanel_Effect_anaglyph_3d: "紅藍 3D"

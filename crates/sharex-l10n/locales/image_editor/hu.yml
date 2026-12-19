@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Rajzok"
   EffectBrowserPanel_Category_Filters: "Szűrők"
   EffectBrowserPanel_Category_Manipulations: "Átalakítások"
+  EffectBrowserPanel_EffectApplied: "{0} alkalmazva."
   EffectBrowserPanel_Effect_add_noise: "Zaj hozzáadása"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglif 3D"

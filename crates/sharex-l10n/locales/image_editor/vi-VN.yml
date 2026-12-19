@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Hình vẽ"
   EffectBrowserPanel_Category_Filters: "Bộ lọc"
   EffectBrowserPanel_Category_Manipulations: "Biến đổi"
+  EffectBrowserPanel_EffectApplied: "Đã áp dụng {0}."
   EffectBrowserPanel_Effect_add_noise: "Thêm nhiễu"
   EffectBrowserPanel_Effect_alpha: "Alpha"
   EffectBrowserPanel_Effect_anaglyph_3d: "Ảnh nổi anaglyph 3D"

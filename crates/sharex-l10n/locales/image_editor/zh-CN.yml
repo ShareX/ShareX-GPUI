@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "绘图"
   EffectBrowserPanel_Category_Filters: "筛选器"
   EffectBrowserPanel_Category_Manipulations: "变换"
+  EffectBrowserPanel_EffectApplied: "已应用{0}。"
   EffectBrowserPanel_Effect_add_noise: "添加噪点"
   EffectBrowserPanel_Effect_alpha: "Alpha 通道"
   EffectBrowserPanel_Effect_anaglyph_3d: "红蓝 3D"

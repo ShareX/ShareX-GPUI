@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Disegni"
   EffectBrowserPanel_Category_Filters: "Filtri"
   EffectBrowserPanel_Category_Manipulations: "Trasformazioni"
+  EffectBrowserPanel_EffectApplied: "Effetto applicato: {0}."
   EffectBrowserPanel_Effect_add_noise: "Aggiungi disturbo"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglifo 3D"

@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Desene"
   EffectBrowserPanel_Category_Filters: "Filtre"
   EffectBrowserPanel_Category_Manipulations: "Transformări"
+  EffectBrowserPanel_EffectApplied: "S-a aplicat {0}."
   EffectBrowserPanel_Effect_add_noise: "Adaugă zgomot"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglifă 3D"

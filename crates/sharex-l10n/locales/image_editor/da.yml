@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Tegninger"
   EffectBrowserPanel_Category_Filters: "Filter"
   EffectBrowserPanel_Category_Manipulations: "Transformationer"
+  EffectBrowserPanel_EffectApplied: "{0} anvendt."
   EffectBrowserPanel_Effect_add_noise: "Tilføj brus"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglyf 3D"

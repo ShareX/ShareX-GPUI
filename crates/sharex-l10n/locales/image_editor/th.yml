@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "ภาพวาด"
   EffectBrowserPanel_Category_Filters: "ตัวกรอง"
   EffectBrowserPanel_Category_Manipulations: "การปรับแต่ง"
+  EffectBrowserPanel_EffectApplied: "ใช้ {0} แล้ว"
   EffectBrowserPanel_Effect_add_noise: "เพิ่มสัญญาณรบกวน"
   EffectBrowserPanel_Effect_alpha: "อัลฟา"
   EffectBrowserPanel_Effect_anaglyph_3d: "แอนะกลิฟ 3 มิติ"

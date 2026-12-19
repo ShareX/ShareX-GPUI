@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Gambar"
   EffectBrowserPanel_Category_Filters: "Filter"
   EffectBrowserPanel_Category_Manipulations: "Manipulasi"
+  EffectBrowserPanel_EffectApplied: "{0} diterapkan."
   EffectBrowserPanel_Effect_add_noise: "Tambahkan derau"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglif 3D"

@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Çizimler"
   EffectBrowserPanel_Category_Filters: "Filtreler"
   EffectBrowserPanel_Category_Manipulations: "Dönüştürmeler"
+  EffectBrowserPanel_EffectApplied: "{0} uygulandı."
   EffectBrowserPanel_Effect_add_noise: "Gürültü ekle"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglif 3B"

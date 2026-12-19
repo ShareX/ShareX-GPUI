@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Tekeningen"
   EffectBrowserPanel_Category_Filters: "Filters"
   EffectBrowserPanel_Category_Manipulations: "Manipulaties"
+  EffectBrowserPanel_EffectApplied: "{0} toegepast."
   EffectBrowserPanel_Effect_add_noise: "Ruis toevoegen"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglyf 3D"

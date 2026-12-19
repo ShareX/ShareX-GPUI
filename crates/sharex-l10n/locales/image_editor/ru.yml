@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Рисование"
   EffectBrowserPanel_Category_Filters: "Фильтры"
   EffectBrowserPanel_Category_Manipulations: "Преобразования"
+  EffectBrowserPanel_EffectApplied: "Применено: {0}."
   EffectBrowserPanel_Effect_add_noise: "Добавить шум"
   EffectBrowserPanel_Effect_alpha: "Альфа"
   EffectBrowserPanel_Effect_anaglyph_3d: "Анаглиф 3D"
