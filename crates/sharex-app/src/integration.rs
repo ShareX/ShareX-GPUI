@@ -62,9 +62,13 @@ impl AppLocation {
         AppLocation { application: format!("\"{exe}\""), file_icon: format!("\"{icon}\"") }
     }
 
-    /// The running executable (`Environment.ProcessPath`).
+    /// The program to start (`Environment.ProcessPath`): the launcher and not the copy of the program in a slot, as
+    /// the Send To shortcut and the browser hosts use, so the commands outlive an update. The file icon stays the one
+    /// next to the running program, which ships beside it.
     pub fn current() -> Option<Self> {
-        std::env::current_exe().ok().map(|exe| Self::new(&exe))
+        let exe = sharex_core::paths::effective_executable_path()?;
+        let running = std::env::current_exe().ok()?;
+        Some(AppLocation { file_icon: Self::new(&running).file_icon, ..Self::new(&exe) })
     }
 }
 
