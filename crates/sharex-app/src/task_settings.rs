@@ -1004,7 +1004,12 @@ impl Pages {
         const SECTION: &str = "UseDefaultCaptureSettings";
         let g = Some(SECTION);
         const ACTIONS: &[&str] = &["None", "CancelCapture", "RemoveShapeCancelCapture", "RemoveShape", "SwapToolType", "CaptureFullscreen", "CaptureActiveMonitor", "CaptureLastRegion", "CaptureSelection"];
-        let r = |name: &str| -> &'static str { Box::leak(format!("CaptureSettings.RegionCaptureOptions.{name}").into_boxed_str()) };
+        // A literal, as the page is rebuilt on every render.
+        macro_rules! r {
+            ($name:literal) => {
+                concat!("CaptureSettings.RegionCaptureOptions.", $name)
+            };
+        }
         Page {
             id: "capture-region",
             level: 0,
@@ -1016,17 +1021,17 @@ impl Pages {
                     vec![
                         // Multi region mode keeps regions open for editing, so it always overrides quick capture
                         // (`BindEnabled(quickCapture, multiRegion, invert: true)`).
-                        self.check(m::TaskSettingsWindow_QuickCapture, r("QuickCapture"), g).enabled_when(self.own_and(SECTION, r("MultiRegionMode"), true)),
-                        self.check(m::TaskSettingsWindow_MultiRegionMode, r("MultiRegionMode"), g),
-                        self.check(m::TaskSettingsWindow_DetectWindowRegions, r("DetectWindows"), g),
-                        self.check(m::TaskSettingsWindow_AlsoDetectControlsInsideWindows, r("DetectControls"), g).enabled_when(self.own_and(SECTION, r("DetectWindows"), false)),
-                        self.check(m::TaskSettingsWindow_RestrictCaptureAndCursorToTheActiveMonitor, r("ActiveMonitorMode"), g),
-                        self.number(m::TaskSettingsWindow_BackgroundDimStrengthPercent, r("BackgroundDimStrength"), 0.0, 100.0).enabled_when(self.own(SECTION)),
-                        self.check(m::TaskSettingsWindow_DimHoveredWindowsAndControls, r("DimAllExceptSelection"), g),
-                        self.check(m::TaskSettingsWindow_CompactRegionCaptureToolbar, r("CompactToolbar"), g),
-                        self.check(m::TaskSettingsWindow_UseCustomToolbarButtonSize, r("UseCustomToolbarButtonSize"), g),
-                        self.number(m::TaskSettingsWindow_ToolbarButtonSizePixels, r("ToolbarButtonSize"), 16.0, 96.0)
-                            .enabled_when(self.own_and(SECTION, r("UseCustomToolbarButtonSize"), false)),
+                        self.check(m::TaskSettingsWindow_QuickCapture, r!("QuickCapture"), g).enabled_when(self.own_and(SECTION, r!("MultiRegionMode"), true)),
+                        self.check(m::TaskSettingsWindow_MultiRegionMode, r!("MultiRegionMode"), g),
+                        self.check(m::TaskSettingsWindow_DetectWindowRegions, r!("DetectWindows"), g),
+                        self.check(m::TaskSettingsWindow_AlsoDetectControlsInsideWindows, r!("DetectControls"), g).enabled_when(self.own_and(SECTION, r!("DetectWindows"), false)),
+                        self.check(m::TaskSettingsWindow_RestrictCaptureAndCursorToTheActiveMonitor, r!("ActiveMonitorMode"), g),
+                        self.number(m::TaskSettingsWindow_BackgroundDimStrengthPercent, r!("BackgroundDimStrength"), 0.0, 100.0).enabled_when(self.own(SECTION)),
+                        self.check(m::TaskSettingsWindow_DimHoveredWindowsAndControls, r!("DimAllExceptSelection"), g),
+                        self.check(m::TaskSettingsWindow_CompactRegionCaptureToolbar, r!("CompactToolbar"), g),
+                        self.check(m::TaskSettingsWindow_UseCustomToolbarButtonSize, r!("UseCustomToolbarButtonSize"), g),
+                        self.number(m::TaskSettingsWindow_ToolbarButtonSizePixels, r!("ToolbarButtonSize"), 16.0, 96.0)
+                            .enabled_when(self.own_and(SECTION, r!("UseCustomToolbarButtonSize"), false)),
                         Row::button(s(m::TaskSettingsWindow_CustomizeToolbarWithEllipsis), { let t = self.t; move |_, cx| open_region_toolbar_editor(t, cx) })
                             .enabled_when(self.own(SECTION)),
                     ],
@@ -1034,29 +1039,29 @@ impl Pages {
                 Card::new(
                     s(m::TaskSettingsWindow_MouseActions),
                     vec![
-                        self.combo(m::TaskSettingsWindow_RightClick, r("RegionCaptureActionRightClick"), "RegionCaptureAction", ACTIONS, g),
-                        self.combo(m::TaskSettingsWindow_MiddleClick, r("RegionCaptureActionMiddleClick"), "RegionCaptureAction", ACTIONS, g),
-                        self.combo(m::TaskSettingsWindow_Mouse4Click, r("RegionCaptureActionX1Click"), "RegionCaptureAction", ACTIONS, g),
-                        self.combo(m::TaskSettingsWindow_Mouse5Click, r("RegionCaptureActionX2Click"), "RegionCaptureAction", ACTIONS, g),
-                        self.combo(m::TaskSettingsWindow_MouseWheel, r("MagnifierScrollAction"), "RegionCaptureMagnifierScrollAction", &["Resize", "Zoom"], g)
+                        self.combo(m::TaskSettingsWindow_RightClick, r!("RegionCaptureActionRightClick"), "RegionCaptureAction", ACTIONS, g),
+                        self.combo(m::TaskSettingsWindow_MiddleClick, r!("RegionCaptureActionMiddleClick"), "RegionCaptureAction", ACTIONS, g),
+                        self.combo(m::TaskSettingsWindow_Mouse4Click, r!("RegionCaptureActionX1Click"), "RegionCaptureAction", ACTIONS, g),
+                        self.combo(m::TaskSettingsWindow_Mouse5Click, r!("RegionCaptureActionX2Click"), "RegionCaptureAction", ACTIONS, g),
+                        self.combo(m::TaskSettingsWindow_MouseWheel, r!("MagnifierScrollAction"), "RegionCaptureMagnifierScrollAction", &["Resize", "Zoom"], g)
                             .tooltip(tr(m::TaskSettingsWindow_MouseWheelTooltip)),
                     ],
                 ),
                 Card::new(
                     s(m::TaskSettingsWindow_InformationAndMagnifier),
                     vec![
-                        self.check(m::TaskSettingsWindow_ShowPositionAndSizeInfo, r("ShowInfo"), g),
-                        self.check(m::TaskSettingsWindow_UseCustomInfoText, r("UseCustomInfoText"), g),
+                        self.check(m::TaskSettingsWindow_ShowPositionAndSizeInfo, r!("ShowInfo"), g),
+                        self.check(m::TaskSettingsWindow_UseCustomInfoText, r!("UseCustomInfoText"), g),
                         // `Check(..., customInfo), customInfoText`: the box under its check box, across the card,
                         // enabled while it is ticked (`BindEnabled(customInfoText, customInfo)`).
-                        self.bare_text(r("CustomInfoText")).code_menu(code_menu::PIXEL_INFO.to_vec()).enabled_when(self.own_and(SECTION, r("UseCustomInfoText"), false)),
-                        self.check(m::TaskSettingsWindow_ShowMagnifierNearCursor, r("ShowMagnifier"), g),
-                        self.check(m::TaskSettingsWindow_UseSquareMagnifier, r("UseSquareMagnifier"), g).enabled_when(self.own_and(SECTION, r("ShowMagnifier"), false)),
-                        self.number(m::TaskSettingsWindow_MagnifierSize, r("MagnifierSize"), 50.0, 500.0).enabled_when(self.own_and(SECTION, r("ShowMagnifier"), false)),
-                        self.number(m::TaskSettingsWindow_MagnifierPixelCount, r("MagnifierPixelCount"), 3.0, 35.0).enabled_when(self.own_and(SECTION, r("ShowMagnifier"), false)),
-                        self.check(m::TaskSettingsWindow_ShowCenterCrosshair, r("ShowCenterCrosshair"), g),
-                        self.check(m::TaskSettingsWindow_ShowScreenWideCrosshair, r("ShowScreenCrosshair"), g),
-                        self.check(m::TaskSettingsWindow_ShowFPS, r("ShowFPS"), g),
+                        self.bare_text(r!("CustomInfoText")).code_menu(code_menu::PIXEL_INFO.to_vec()).enabled_when(self.own_and(SECTION, r!("UseCustomInfoText"), false)),
+                        self.check(m::TaskSettingsWindow_ShowMagnifierNearCursor, r!("ShowMagnifier"), g),
+                        self.check(m::TaskSettingsWindow_UseSquareMagnifier, r!("UseSquareMagnifier"), g).enabled_when(self.own_and(SECTION, r!("ShowMagnifier"), false)),
+                        self.number(m::TaskSettingsWindow_MagnifierSize, r!("MagnifierSize"), 50.0, 500.0).enabled_when(self.own_and(SECTION, r!("ShowMagnifier"), false)),
+                        self.number(m::TaskSettingsWindow_MagnifierPixelCount, r!("MagnifierPixelCount"), 3.0, 35.0).enabled_when(self.own_and(SECTION, r!("ShowMagnifier"), false)),
+                        self.check(m::TaskSettingsWindow_ShowCenterCrosshair, r!("ShowCenterCrosshair"), g),
+                        self.check(m::TaskSettingsWindow_ShowScreenWideCrosshair, r!("ShowScreenCrosshair"), g),
+                        self.check(m::TaskSettingsWindow_ShowFPS, r!("ShowFPS"), g),
                     ],
                 ),
             ],
