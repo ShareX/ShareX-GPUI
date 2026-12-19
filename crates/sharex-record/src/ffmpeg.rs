@@ -1787,8 +1787,12 @@ struct ProcessSummary {
     video_frames: u64,
     /// Frames ShareX wrote into FFmpeg's stdin, when it fed them.
     frames_fed: Option<u64>,
+    /// The last [`LOG_TAIL_LINES`] lines FFmpeg wrote to stderr.
     stderr_log: String,
 }
+
+/// How many of FFmpeg's last stderr lines an error shows.
+const LOG_TAIL_LINES: usize = 8;
 
 impl ProcessSummary {
     /// A complete run that wrote `video_frames` frames, before the capture's own outcome is known.
@@ -1832,10 +1836,13 @@ impl RunningFfmpeg {
         let stderr = child.stderr.take();
         let reader_handle = thread::spawn(move || {
             let mut parser = FfmpegProgressParser::default();
-            let mut full_log = String::new();
+            // Only the last lines go into an error; progress lines come all through a recording, so the rest is not kept.
+            let mut log_tail: std::collections::VecDeque<String> = std::collections::VecDeque::with_capacity(LOG_TAIL_LINES + 1);
             let mut on_line = |line: &str| {
-                full_log.push_str(line);
-                full_log.push('\n');
+                log_tail.push_back(line.to_string());
+                if log_tail.len() > LOG_TAIL_LINES {
+                    log_tail.pop_front();
+                }
                 if let Some(pct) = parser.feed_line(line)
                     && track_progress
                 {
@@ -1865,7 +1872,7 @@ impl RunningFfmpeg {
                     on_line(&tail);
                 }
             }
-            ProcessSummary::new(parser.video_frames, full_log)
+            ProcessSummary::new(parser.video_frames, Vec::from(log_tail).join("\n"))
         });
 
         Ok(Self {
@@ -1968,16 +1975,7 @@ impl RunningFfmpeg {
                 summary.complete = false;
                 return Ok(summary);
             }
-            let tail = summary
-                .stderr_log
-                .lines()
-                .rev()
-                .take(8)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect::<Vec<_>>()
-                .join("\n");
+            let tail = &summary.stderr_log;
             bail!(
                 "FFmpeg exited with status {}{}",
                 status,
