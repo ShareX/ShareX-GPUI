@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Installs and runs each Linux package the Release workflow built, on the runner and in a Fedora container.
+#
+# Usage: linux-smoke-test.sh <package-dir> <version> <arch>
+# Set HAS_LINUX_GPG_KEY=true when the packages were signed, so the .rpm signature is checked too.
+set -euo pipefail
+
+pkg_dir="$1"
+version="$2"
+arch="$3"
+base="ShareX-$version-linux-$arch"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+echo "::group::Tarball (install.sh into a scratch prefix)"
+mkdir -p "$work/tar" "$work/home/.config"
+tar -C "$work/tar" -xzf "$pkg_dir/$base.tar.gz"
+HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" PREFIX="$work/local" "$work/tar/$base/install.sh"
+"$work/local/bin/sharex" --version
+"$work/local/bin/sharex-trigger" --version
+# A PREFIX outside ~/.local runs from the launcher's slots, which carry the bundled FFmpeg.
+app="$work/local/lib/sharex/app"
+test -x "$app/sharex-launcher"
+test -x "$app/slot_a/ffmpeg"
+test -f "$app/slot_a/Licenses/FFmpeg_license.txt"
+"$app/slot_a/ffmpeg" -version > /dev/null
+echo "::endgroup::"
+
+# The .deb and .rpm depend on the distribution's FFmpeg instead of bundling one.
+echo "::group::.deb"
+sudo apt-get install -yq "$pkg_dir/$base.deb"
+/usr/bin/sharex --version
+/usr/bin/sharex-trigger --version
+test ! -e /usr/lib/sharex/app/ffmpeg
+test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+command -v ffmpeg > /dev/null
+sudo apt-get remove -yq sharex
+echo "::endgroup::"
+
+echo "::group::AppImage"
+(cd "$work" && "$pkg_dir/$base.AppImage" --appimage-extract > /dev/null)
+"$work/squashfs-root/AppRun" --version
+"$work/squashfs-root/AppRun" --trigger --version
+test -x "$work/squashfs-root/usr/lib/sharex/app/ffmpeg"
+test -f "$work/squashfs-root/usr/lib/sharex/app/Licenses/FFmpeg_license.txt"
+"$work/squashfs-root/usr/lib/sharex/app/ffmpeg" -version > /dev/null
+echo "::endgroup::"
+
+echo "::group::.rpm on Fedora"
+docker run --rm \
+  -v "$pkg_dir:/package:ro" \
+  -e RPM="/package/$base.rpm" \
+  -e SIGNED="${HAS_LINUX_GPG_KEY:-false}" \
+  registry.fedoraproject.org/fedora:latest \
+  bash -euo pipefail -c '
+    if [ "$SIGNED" = "true" ]; then
+      rpmkeys --import /package/RPM-GPG-KEY-ShareX.asc
+      rpmkeys -K "$RPM"
+    fi
+    dnf install -yq "$RPM"
+    /usr/bin/sharex --version
+    /usr/bin/sharex-trigger --version
+    test ! -e /usr/lib/sharex/app/ffmpeg
+    test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+    command -v ffmpeg > /dev/null
+  '
+echo "::endgroup::"

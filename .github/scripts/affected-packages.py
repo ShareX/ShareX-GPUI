@@ -22,9 +22,10 @@ GLOBAL_FILES = {
     "rust-toolchain",
     "rust-toolchain.toml",
     ".github/workflows/ci.yml",
+    ".github/scripts/affected-packages.py",
     "crates/profile_dirs.rs",
 }
-GLOBAL_DIRS = (".cargo/", ".github/scripts/")
+GLOBAL_DIRS = (".cargo/",)
 
 
 def run(*args: str) -> str:

@@ -264,7 +264,8 @@ else
 
   if [ -n "$out" ]; then
     # Bundle a pinned BtbN GPL build of FFmpeg 9.1 into the portable tarball (and the AppImage built from it),
-    # matching the Windows release. ShareX looks beside its executable for `ffmpeg`.
+    # matching the Windows release. ShareX looks beside its executable for `ffmpeg`. The Windows package pins the same
+    # autobuild (.github/workflows/release.yml, windows-package); move both together.
     case "$rid" in
       linux-x64)
         ffmpeg_dir="ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1"

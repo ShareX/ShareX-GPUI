@@ -1,8 +1,24 @@
 name: Release
 
-# Builds and packages ShareX-GPUI across Windows (x64, arm64), macOS (arm64), and Linux (x64, arm64).
-# Runs on tagged releases (`vX.Y.Z`), which publish a draft GitHub Release, or manual workflow_dispatch, which only
-# stages downloadable run artifacts and checksums (a run started by hand never publishes or signs).
+# Builds and packages ShareX for Windows (x64, arm64), macOS (arm64) and Linux (x64, arm64).
+#
+#   push of a vX.Y.Z tag   A release: builds every platform, signs what it can and publishes a draft GitHub Release.
+#   workflow_dispatch      A test build: only uploads the packages as run artifacts. It never signs or publishes.
+#
+# How the jobs fit together:
+#
+#   prepare ─┬─ windows ── windows-package ─┐
+#            ├─ macos ──────────────────────┼─ release
+#            └─ linux ──────────────────────┘
+#
+# Rules that keep a release trustworthy:
+#   - The Windows signing credential is only reachable from windows-package, which compiles nothing and runs no code of
+#     the crates, so no build script of a dependency ever runs next to it.
+#   - Release builds restore no cache: any run on rust can write a cache, and what a release builds gets signed.
+#   - Every action is pinned to a commit; Dependabot moves the pins.
+#   - Values that come from the run (tag, version, inputs) reach scripts through env, never through ${{ }} inside run.
+#
+# The manifest the updater reads is signed afterwards, by hand, with sign-release.yml.
 on:
   push:
     tags:
@@ -13,19 +29,12 @@ on:
       profile:
         description: Cargo build profile
         type: choice
-        options:
-          - release-fast
-          - release
-          - dist
+        options: [release-fast, release, dist]
         default: release-fast
       platforms:
-        description: Target platforms to build and package
+        description: Platforms to build
         type: choice
-        options:
-          - all
-          - windows
-          - macos
-          - linux
+        options: [all, windows, macos, linux]
         default: all
 
 permissions:
@@ -34,24 +43,28 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # While ShareX is in beta, releases keep the Dev flag (main_window::DEV). To build tagged releases without it, set:
+  # SHAREX_DEV: ${{ startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push' && 'false' || 'true' }}
 
 jobs:
   prepare:
-    name: Prepare release metadata
+    name: Prepare
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.meta.outputs.version }}
       profile: ${{ steps.meta.outputs.profile }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
       is_tag: ${{ steps.meta.outputs.is_tag }}
-      # Whether the Windows binaries are signed in this run: only for a release tag, and only once the signing account
-      # is set up (the repository variable SIGNING_ENDPOINT; the Azure IDs are secrets of the windows-signing
-      # environment). A run started by hand never signs, whatever branch it runs on.
+      windows: ${{ steps.meta.outputs.windows }}
+      macos: ${{ steps.meta.outputs.macos }}
+      linux: ${{ steps.meta.outputs.linux }}
+      # Windows binaries are signed for a release tag only, and only once the signing account is set up (the variable
+      # SIGNING_ENDPOINT, and the Azure IDs as secrets of the windows-signing environment).
       sign_windows: ${{ steps.meta.outputs.is_tag == 'true' && vars.SIGNING_ENDPOINT != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -60,93 +73,40 @@ jobs:
       - name: Check third-party notices can be written
         run: python3 scripts/third-party-notices.py --check
 
-      - id: meta
-        shell: bash
+      - name: Resolve version, profile and platforms
+        id: meta
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cargo_version="$(python3 - <<'PY'
-          import re
-          from pathlib import Path
-          in_section = False
-          for line in Path("Cargo.toml").read_text(encoding="utf-8").splitlines():
-              s = line.strip()
-              if s.startswith("["):
-                  in_section = (s == "[workspace.package]")
-                  continue
-              if in_section:
-                  m = re.match(r'^version\s*=\s*"([^"]+)"', s)
-                  if m:
-                      print(m.group(1))
-                      raise SystemExit(0)
-          raise SystemExit("Error: [workspace.package] version not found in Cargo.toml")
-          PY
-          )"
-
-          # Only a pushed tag is a release: a run started by hand on a tag builds with the profile it asks for, and is
-          # never signed or published.
-          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == refs/tags/v* ]]; then
-            tag_ver="${GITHUB_REF_NAME#v}"
-            if [[ "$tag_ver" != "$cargo_version" && "${tag_ver%%-*}" != "$cargo_version" ]]; then
-              echo "Error: tag '${GITHUB_REF_NAME}' does not match Cargo.toml [workspace.package] version '$cargo_version'." >&2
-              exit 1
-            fi
-            # A release is built only from a commit that is on rust: a tag can be pushed on any commit, and the
-            # build of a tag is the one that gets signed. "identical" or "behind" means rust holds the commit.
-            on_rust="$(gh api "repos/${GITHUB_REPOSITORY}/compare/rust...${GITHUB_SHA}" --jq .status)"
-            if [[ "$on_rust" != "identical" && "$on_rust" != "behind" ]]; then
-              echo "Error: tag '${GITHUB_REF_NAME}' points at ${GITHUB_SHA}, which is not on rust ($on_rust)." >&2
-              exit 1
-            fi
-            version="$tag_ver"
-            if [[ "$tag_ver" == 0.* || "$tag_ver" == *-* ]]; then
-              profile="release-fast"
-            else
-              profile="release"
-            fi
-            prerelease=""
-            is_tag="true"
-          else
-            version="$cargo_version"
-            profile="${{ inputs.profile || 'release-fast' }}"
-            prerelease="dev${GITHUB_RUN_NUMBER}"
-            is_tag="false"
-          fi
-
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "profile=$profile" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
-          echo "is_tag=$is_tag" >> "$GITHUB_OUTPUT"
-          echo "Resolved release version=$version profile=$profile is_tag=$is_tag prerelease=${prerelease:-<none>}"
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+        run: bash .github/scripts/release-meta.sh
 
   windows:
-    name: Windows (${{ matrix.arch }})
+    name: Windows build (${{ matrix.arch }})
     needs: prepare
-    if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'windows'
-    runs-on: ${{ matrix.runner }}
+    if: needs.prepare.outputs.windows == 'true'
+    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
-            target: x86_64-pc-windows-msvc
-            linker_env: CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
-            runner: windows-latest
-          - arch: arm64
-            target: aarch64-pc-windows-msvc
-            linker_env: CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER
-            runner: windows-latest
+          - { arch: x64, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, target: aarch64-pc-windows-msvc }
+    env:
+      PROFILE: ${{ needs.prepare.outputs.profile }}
+      TARGET: ${{ matrix.target }}
+      OUT: target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          persist-credentials: false
 
+      # Real-time scanning of every object file roughly doubles the build time.
       - name: Exclude build directories from Windows Defender
         shell: pwsh
         run: |
-          $paths = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.cargo", "$env:LOCALAPPDATA\sharex-build\onnxruntime") | Where-Object { $_ }
-          foreach ($p in $paths) {
-            try { Add-MpPreference -ExclusionPath $p -ErrorAction SilentlyContinue } catch {}
+          foreach ($path in @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.cargo", "$env:LOCALAPPDATA\sharex-build")) {
+            try { Add-MpPreference -ExclusionPath $path -ErrorAction SilentlyContinue } catch {}
           }
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -154,37 +114,19 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
 
-      - name: Configure lld-link linker
+      - name: Link with lld-link when it is installed
         shell: pwsh
         run: |
-          $lld = Get-Command "lld-link.exe" -ErrorAction SilentlyContinue
-          if (-not $lld -and (Test-Path "C:\Program Files\LLVM\bin\lld-link.exe")) {
-            "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            $lld = Get-Command "C:\Program Files\LLVM\bin\lld-link.exe"
+          $llvm = 'C:\Program Files\LLVM\bin'
+          if (-not (Get-Command lld-link.exe -ErrorAction SilentlyContinue)) {
+            if (-not (Test-Path "$llvm\lld-link.exe")) {
+              Write-Host 'lld-link.exe not found; using link.exe.'
+              exit 0
+            }
+            $llvm | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
           }
-          if ($lld) {
-            "${{ matrix.linker_env }}=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            Write-Host "Using linker: $($lld.Source)"
-          } else {
-            Write-Host "lld-link.exe not found; falling back to MSVC link.exe"
-          }
-
-      # A release tag builds from nothing that another run left behind: a cache can be written by any workflow run on
-      # rust, and what a release builds is what gets signed. Runs by hand keep the caches.
-      - name: Cache ONNX Runtime binaries
-        if: needs.prepare.outputs.is_tag != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/AppData/Local/sharex-build/onnxruntime
-          key: onnxruntime-Windows-${{ matrix.arch }}-${{ hashFiles('crates/sharex-onnx/build.rs') }}
-          restore-keys: |
-            onnxruntime-Windows-${{ matrix.arch }}-
-
-      - if: needs.prepare.outputs.is_tag != 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          prefix-key: v4-release-${{ matrix.target }}-${{ needs.prepare.outputs.profile }}
-          save-if: false
+          $linker = 'CARGO_TARGET_' + $env:TARGET.ToUpper().Replace('-', '_') + '_LINKER'
+          "$linker=lld-link" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Set API keys
         shell: pwsh
@@ -192,52 +134,43 @@ jobs:
           API_KEYS: ${{ secrets.API_KEYS }}
         run: ./scripts/api-keys-env.ps1
 
-      - name: Build Windows binaries
+      - name: Build
         shell: pwsh
-        # ShareX is in beta, so a release tag keeps the Dev flag (main_window::DEV) too. Uncomment to build releases
-        # without it again.
-        # env:
-        #   # A release tag builds without the Dev flag (main_window::DEV); every other build keeps it.
-        #   SHAREX_DEV: ${{ needs.prepare.outputs.is_tag == 'true' && 'false' || 'true' }}
-        run: |
-          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ matrix.target }}" -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
+        run: cargo build --locked --profile $env:PROFILE --target $env:TARGET -p sharex -p sharex-trigger -p sharex-native-messaging-host
 
-      - name: Smoke check x64 binary
+      - name: Smoke check
         if: matrix.arch == 'x64'
         shell: pwsh
         run: |
-          & "target\${{ matrix.target }}\${{ needs.prepare.outputs.profile }}\sharex.exe" --version
-          & "target\${{ matrix.target }}\${{ needs.prepare.outputs.profile }}\sharex-trigger.exe" --version
+          & "$env:OUT/sharex.exe" --version
+          & "$env:OUT/sharex-trigger.exe" --version
 
-      # The notices are written from Cargo.lock with `cargo metadata`, so they are written here, where the toolchain is,
-      # and the packaging job (which has no toolchain and runs no build) takes them as they are.
+      # Written here, where the toolchain is (it reads Cargo.lock through `cargo metadata`); windows-package has none.
       - name: Write third-party notices
         shell: pwsh
         run: |
-          python scripts/third-party-notices.py --output "target\${{ matrix.target }}\${{ needs.prepare.outputs.profile }}\Licenses\ThirdPartyNotices.txt"
-          if ($LASTEXITCODE -ne 0) { throw "scripts/third-party-notices.py failed" }
+          python scripts/third-party-notices.py --output "$env:OUT/Licenses/ThirdPartyNotices.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'scripts/third-party-notices.py failed' }
 
-      # Unsigned: the binaries are signed in the packaging job, which builds nothing.
-      - name: Upload Windows build
+      # Unsigned: windows-package signs them.
+      - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-build-${{ matrix.arch }}
           path: |
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/sharex.exe
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/sharex-trigger.exe
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/sharex-native-messaging-host.exe
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/*.dll
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/host-manifest-*.json
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/ShareX_File_Icon.ico
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/Licenses/
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/Models/
+            ${{ env.OUT }}/sharex.exe
+            ${{ env.OUT }}/sharex-trigger.exe
+            ${{ env.OUT }}/sharex-native-messaging-host.exe
+            ${{ env.OUT }}/*.dll
+            ${{ env.OUT }}/host-manifest-*.json
+            ${{ env.OUT }}/ShareX_File_Icon.ico
+            ${{ env.OUT }}/Licenses/
+            ${{ env.OUT }}/Models/
           if-no-files-found: error
           retention-days: 3
 
-  # Signs and packages the Windows build. This is the only job that can reach the code signing account: it runs in the
-  # windows-signing environment (reviewers approve each run, and only release tags may deploy to it), the Azure
-  # federated credential trusts that environment alone, and the job compiles nothing, restores no cache and runs no
-  # code of the crates: a build script of a dependency never runs where the signing credential is.
+  # The only job that can reach the code signing account. For a release tag it runs in the windows-signing environment,
+  # which the Azure federated credential trusts. It builds nothing and restores no cache.
   windows-package:
     name: Windows package (${{ matrix.arch }})
     needs: [prepare, windows]
@@ -245,18 +178,27 @@ jobs:
     environment: ${{ needs.prepare.outputs.sign_windows == 'true' && 'windows-signing' || '' }}
     permissions:
       contents: read
-      id-token: write
+      id-token: write # Azure login
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        # FFmpeg: BtbN's GPL build of FFmpeg 9.1, as the C# release ships. Pinned to the same autobuild as
+        # packaging/linux/install-linux.sh; move both together.
+        include:
+          - arch: x64
+            ffmpeg: ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1
+            ffmpeg_sha256: 9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14
+          - arch: arm64
+            ffmpeg: ffmpeg-n9.1-7-gb19b76de55-winarm64-gpl-9.1
+            ffmpeg_sha256: aacf1a4bb73a3da118361d0a7e02dc9a3ebbd805b9218994b1a1cfad2579b73f
     env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.prepare.outputs.version }}
       SIGN: ${{ needs.prepare.outputs.sign_windows }}
       PREBUILT: ${{ github.workspace }}\prebuilt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
           persist-credentials: false
 
       - name: Download Windows build
@@ -265,49 +207,41 @@ jobs:
           name: windows-build-${{ matrix.arch }}
           path: prebuilt
 
-      # FFmpeg for screen recording and the video tools: BtbN's latest GPL build of FFmpeg 9.1, as the C# release ships.
       # ffmpeg.exe goes next to sharex.exe, where resolve_ffmpeg_path finds it, and is signed below with ShareX's
-      # executables; its licence goes into Licenses\. The archive is only unpacked here, nothing in it is run.
+      # executables. The archive is checked against its pinned hash and only unpacked; nothing in it runs here.
       - name: Download FFmpeg
         shell: pwsh
         env:
-          FFMPEG_VERSION: "9.1"
+          FFMPEG: ${{ matrix.ffmpeg }}
+          FFMPEG_SHA256: ${{ matrix.ffmpeg_sha256 }}
         run: |
-          $platform = if ("${{ matrix.arch }}" -eq "arm64") { "winarm64" } else { "win64" }
-          $name = "ffmpeg-n$env:FFMPEG_VERSION-latest-$platform-gpl-$env:FFMPEG_VERSION"
-          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
-          $extract = Join-Path $env:RUNNER_TEMP "ffmpeg"
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$name.zip" -OutFile $archive
-          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
-          foreach ($file in @("bin\ffmpeg.exe", "LICENSE.txt")) {
-            if (-not (Test-Path -LiteralPath (Join-Path $extract "$name\$file") -PathType Leaf)) {
-              throw "$file was not found in $name.zip"
-            }
-          }
-          Copy-Item -LiteralPath (Join-Path $extract "$name\bin\ffmpeg.exe") -Destination (Join-Path $env:PREBUILT "ffmpeg.exe") -Force
-          Copy-Item -LiteralPath (Join-Path $extract "$name\LICENSE.txt") -Destination (Join-Path $env:PREBUILT "Licenses\FFmpeg_license.txt") -Force
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/$env:FFMPEG.zip" -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
+          if ($hash -ne $env:FFMPEG_SHA256) { throw "$env:FFMPEG.zip has SHA-256 $hash, expected $env:FFMPEG_SHA256" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          Copy-Item "$dir\$env:FFMPEG\bin\ffmpeg.exe" "$env:PREBUILT\ffmpeg.exe" -Force
+          Copy-Item "$dir\$env:FFMPEG\LICENSE.txt" "$env:PREBUILT\Licenses\FFmpeg_license.txt" -Force
 
-      # ONNX Runtime and DirectML come from Microsoft's NuGet packages with Microsoft's own signature. They are shipped
-      # as they are: the ShareX certificate signs ShareX's executables only, and a library that has lost Microsoft's
-      # signature, or never had it, does not go into a release.
+      # ONNX Runtime and DirectML ship with Microsoft's own signature; the ShareX certificate signs only ShareX's
+      # executables. A library without a valid Microsoft signature does not go into a release.
       - name: Check the Microsoft libraries carry Microsoft's signature
         shell: pwsh
         run: |
-          $dir = $env:PREBUILT
-          foreach ($name in @("onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll")) {
-            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $dir $name)
-            $subject = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { "no signer" }
-            if ($signature.Status -ne "Valid" -or $subject -notmatch "(^|, )O=Microsoft Corporation(,|$)") {
+          foreach ($name in 'onnxruntime.dll', 'onnxruntime_providers_shared.dll', 'DirectML.dll') {
+            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $env:PREBUILT $name)
+            $subject = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'no signer' }
+            if ($signature.Status -ne 'Valid' -or $subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
               throw "${name}: signature $($signature.Status), signed by $subject"
             }
             Write-Host "${name}: signed by $subject"
           }
 
-      - name: Ensure Inno Setup 6 is installed
+      - name: Install Inno Setup 6
         shell: pwsh
         run: |
-          $iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
-          if (-not $iscc -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup -y --no-progress
           }
 
@@ -319,9 +253,8 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # The action would restore the signing module, signtool and the Artifact Signing library from the Actions cache,
-      # which any workflow run on `rust` can write, and run them here with the Azure login. They are downloaded from
-      # the PowerShell Gallery and nuget.org instead, at the versions the action pins.
+      # cache-dependencies: false, so the signing tools come from the PowerShell Gallery and nuget.org at the versions
+      # the action pins, and not from the Actions cache, which any run on rust can write.
       - name: Sign Windows binaries
         if: env.SIGN == 'true'
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
@@ -336,74 +269,55 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
-      # When signing, Inno Setup signs the uninstaller it puts in the setup, then the setup, with the module the step
-      # above installed and the Azure login above (packaging/windows/sign-file.ps1).
-      - name: Package portable zip and setup installer
+      # When signing, Inno Setup also signs the uninstaller and the setup (packaging/windows/sign-file.ps1).
+      - name: Package portable zip and setup
         shell: pwsh
         env:
           SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
           SIGNING_ACCOUNT_NAME: ${{ vars.SIGNING_ACCOUNT_NAME }}
           CERTIFICATE_PROFILE_NAME: ${{ vars.CERTIFICATE_PROFILE_NAME }}
         run: |
-          .\packaging\windows\package-windows.ps1 `
-            -Arch "${{ matrix.arch }}" `
-            -Version "${{ needs.prepare.outputs.version }}" `
-            -PrebuiltDir "${{ env.PREBUILT }}" `
-            -UsePrebuiltNotices `
-            -Sign:($env:SIGN -eq 'true') `
-            -OutputDir "${{ runner.temp }}\package"
+          ./packaging/windows/package-windows.ps1 -Arch $env:ARCH -Version $env:VERSION -PrebuiltDir $env:PREBUILT `
+            -UsePrebuiltNotices -Sign:($env:SIGN -eq 'true') -OutputDir "$env:RUNNER_TEMP\package"
 
-      - name: Upload Windows artifacts
+      - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ShareX-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}
+          name: ShareX-${{ env.VERSION }}-windows-${{ matrix.arch }}
           path: |
-            ${{ runner.temp }}\package\ShareX-${{ needs.prepare.outputs.version }}-setup-${{ matrix.arch }}.exe
-            ${{ runner.temp }}\package\ShareX-${{ needs.prepare.outputs.version }}-portable-${{ matrix.arch }}.zip
+            ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-setup-${{ matrix.arch }}.exe
+            ${{ runner.temp }}\package\ShareX-${{ env.VERSION }}-portable-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   macos:
     name: macOS (${{ matrix.arch }})
     needs: prepare
-    if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'macos'
-    runs-on: ${{ matrix.runner }}
+    if: needs.prepare.outputs.macos == 'true'
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
+        # No x64: Microsoft's ONNX Runtime package has no Intel macOS library.
         include:
-          - arch: arm64
-            target: aarch64-apple-darwin
-            runner: macos-latest
-          # x86_64-apple-darwin omitted: Microsoft's ONNX Runtime NuGet package has no Intel macOS library.
+          - { arch: arm64, target: aarch64-apple-darwin }
     env:
-      HAS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
-      MACOS_NOTARY_TIMEOUT: 14400
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PROFILE: ${{ needs.prepare.outputs.profile }}
+      TARGET: ${{ matrix.target }}
+      OUT: target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}
       MACOSX_DEPLOYMENT_TARGET: "13.4"
+      MACOS_NOTARY_TIMEOUT: 14400
+      HAS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
-
-      # As on Windows: a release tag builds without caches.
-      - name: Cache ONNX Runtime binaries
-        if: needs.prepare.outputs.is_tag != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/Library/Caches/sharex-build/onnxruntime
-          key: onnxruntime-macOS-${{ matrix.arch }}-${{ hashFiles('crates/sharex-onnx/build.rs') }}
-          restore-keys: |
-            onnxruntime-macOS-${{ matrix.arch }}-
-
-      - if: needs.prepare.outputs.is_tag != 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          prefix-key: v4-release-${{ matrix.target }}-${{ needs.prepare.outputs.profile }}
-          save-if: false
 
       - name: Set API keys
         shell: pwsh
@@ -411,16 +325,10 @@ jobs:
           API_KEYS: ${{ secrets.API_KEYS }}
         run: ./scripts/api-keys-env.ps1
 
-      - name: Build macOS binaries
-        shell: bash
-        # ShareX is in beta, so a release tag keeps the Dev flag (main_window::DEV) too. Uncomment to build releases
-        # without it again.
-        # env:
-        #   # A release tag builds without the Dev flag (main_window::DEV); every other build keeps it.
-        #   SHAREX_DEV: ${{ needs.prepare.outputs.is_tag == 'true' && 'false' || 'true' }}
-        run: |
-          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ matrix.target }}" -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
+      - name: Build
+        run: cargo build --locked --profile "$PROFILE" --target "$TARGET" -p sharex -p sharex-trigger -p sharex-native-messaging-host
 
+      # After the build, so no build script ever runs with the signing keychain unlocked.
       - name: Import signing certificate
         if: env.HAS_SIGNING_CERTIFICATE == 'true'
         env:
@@ -444,30 +352,34 @@ jobs:
           echo "MACOS_SIGN_IDENTITY=$MACOS_SIGN_IDENTITY" >> "$GITHUB_ENV"
           if [ -n "$MACOS_NOTARY_KEY" ]; then
             echo "$MACOS_NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
-            { echo "MACOS_NOTARY_KEY=$RUNNER_TEMP/notary.p8"; echo "MACOS_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"; echo "MACOS_NOTARY_ISSUER=$MACOS_NOTARY_ISSUER"; } >> "$GITHUB_ENV"
+            {
+              echo "MACOS_NOTARY_KEY=$RUNNER_TEMP/notary.p8"
+              echo "MACOS_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"
+              echo "MACOS_NOTARY_ISSUER=$MACOS_NOTARY_ISSUER"
+            } >> "$GITHUB_ENV"
           fi
 
       - name: Package ShareX.app (.dmg and .zip)
-        run: |
-          ./packaging/macos/package-macos.sh \
-            --prebuilt-dir "target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}" \
-            --version "${{ needs.prepare.outputs.version }}" \
-            "${{ matrix.arch }}" \
-            "$RUNNER_TEMP/package"
-          ditto -x -k "$RUNNER_TEMP/package/ShareX-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}.zip" "$RUNNER_TEMP/app"
-          plutil -lint "$RUNNER_TEMP/app/ShareX.app/Contents/Info.plist"
-          codesign --verify --strict --deep "$RUNNER_TEMP/app/ShareX.app"
-          hdiutil verify "$RUNNER_TEMP/package/ShareX-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}.dmg"
-          if xcrun stapler validate -q "$RUNNER_TEMP/app/ShareX.app" 2>/dev/null; then
-            spctl --assess --type execute --verbose "$RUNNER_TEMP/app/ShareX.app"
-          fi
-          "$RUNNER_TEMP/app/ShareX.app/Contents/MacOS/sharex" --version
-          "$RUNNER_TEMP/app/ShareX.app/Contents/MacOS/sharex-trigger" --version
+        run: ./packaging/macos/package-macos.sh --prebuilt-dir "$OUT" --version "$VERSION" "$ARCH" "$RUNNER_TEMP/package"
 
-      - name: Upload macOS artifacts
+      - name: Check the package
+        run: |
+          base="$RUNNER_TEMP/package/ShareX-$VERSION-macos-$ARCH"
+          app="$RUNNER_TEMP/app/ShareX.app"
+          ditto -x -k "$base.zip" "$RUNNER_TEMP/app"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --strict --deep "$app"
+          hdiutil verify "$base.dmg"
+          if xcrun stapler validate -q "$app" 2> /dev/null; then
+            spctl --assess --type execute --verbose "$app"
+          fi
+          "$app/Contents/MacOS/sharex" --version
+          "$app/Contents/MacOS/sharex-trigger" --version
+
+      - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ShareX-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}
+          name: ShareX-${{ env.VERSION }}-macos-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/package/*.dmg
             ${{ runner.temp }}/package/*.zip
@@ -476,87 +388,67 @@ jobs:
       - name: Remove signing keychain
         if: always()
         run: |
-          [ -f "$RUNNER_TEMP/signing.keychain-db" ] && security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          fi
           rm -f "$RUNNER_TEMP/notary.p8"
 
   linux:
     name: Linux (${{ matrix.arch }})
     needs: prepare
-    if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'linux'
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    if: needs.prepare.outputs.linux == 'true'
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        # The packaging tools are pinned by version (env below) and by hash (here).
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            cpu: x86_64
+            nfpm_cpu: x86_64
+            nfpm_sha256: 6d7f9a28b2f397934403950fcbba83f598b08d02edbe79a0815b3b4897341750
+            appimagetool_sha256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+            runtime_sha256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            cpu: aarch64
+            nfpm_cpu: arm64
+            nfpm_sha256: a9a75213763783b7669719e505474c748c5ad7dc66591a195619deb50f85c2f4
+            appimagetool_sha256: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+            runtime_sha256: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
     env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PROFILE: ${{ needs.prepare.outputs.profile }}
+      TARGET: ${{ matrix.target }}
+      OUT: target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}
+      NFPM_VERSION: 2.48.0
+      APPIMAGETOOL_VERSION: 1.9.1
+      APPIMAGE_RUNTIME_VERSION: "20251108"
       HAS_LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          persist-credentials: false
 
-      - name: Set Linux target metadata
-        id: target
+      - name: Install build dependencies
         run: |
-          case "${{ matrix.arch }}" in
-            x64)
-              echo "target=x86_64-unknown-linux-gnu" >> "$GITHUB_OUTPUT"
-              echo "linker_env=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER" >> "$GITHUB_OUTPUT"
-              echo "tools=x86_64" >> "$GITHUB_OUTPUT"
-              echo "nfpm=nfpm_2.48.0_Linux_x86_64.tar.gz" >> "$GITHUB_OUTPUT"
-              echo "nfpm_sha256=6d7f9a28b2f397934403950fcbba83f598b08d02edbe79a0815b3b4897341750" >> "$GITHUB_OUTPUT"
-              echo "appimagetool_sha256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" >> "$GITHUB_OUTPUT"
-              echo "runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d" >> "$GITHUB_OUTPUT"
-              ;;
-            arm64)
-              echo "target=aarch64-unknown-linux-gnu" >> "$GITHUB_OUTPUT"
-              echo "linker_env=CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER" >> "$GITHUB_OUTPUT"
-              echo "tools=aarch64" >> "$GITHUB_OUTPUT"
-              echo "nfpm=nfpm_2.48.0_Linux_arm64.tar.gz" >> "$GITHUB_OUTPUT"
-              echo "nfpm_sha256=a9a75213763783b7669719e505474c748c5ad7dc66591a195619deb50f85c2f4" >> "$GITHUB_OUTPUT"
-              echo "appimagetool_sha256=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158" >> "$GITHUB_OUTPUT"
-              echo "runtime_sha256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Unsupported arch: ${{ matrix.arch }}" >&2
-              exit 1
-              ;;
-          esac
-
-      - name: Install Linux dependencies
-        run: |
-          if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends \
-              gcc g++ clang mold libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
-              libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
-              libssl-dev libzstd-dev libasound2-dev libvulkan1 desktop-file-utils
-          else
-            echo "Non-Debian host: using preinstalled system dependencies"
-          fi
-          echo "${{ steps.target.outputs.linker_env }}=clang" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ clang mold libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
+            libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
+            libssl-dev libzstd-dev libasound2-dev libvulkan1 desktop-file-utils
+          linker="CARGO_TARGET_${TARGET^^}_LINKER"
+          echo "${linker//-/_}=clang" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
-          targets: ${{ steps.target.outputs.target }}
-
-      # As on Windows: a release tag builds without caches.
-      - name: Cache ONNX Runtime binaries
-        if: needs.prepare.outputs.is_tag != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/sharex-build/onnxruntime
-          key: onnxruntime-Linux-${{ matrix.arch }}-${{ hashFiles('crates/sharex-onnx/build.rs') }}
-          restore-keys: |
-            onnxruntime-Linux-${{ matrix.arch }}-
-
-      - if: needs.prepare.outputs.is_tag != 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          prefix-key: v4-release-${{ steps.target.outputs.target }}-${{ needs.prepare.outputs.profile }}
-          save-if: false
+          targets: ${{ matrix.target }}
 
       - name: Set API keys
         shell: pwsh
@@ -564,46 +456,48 @@ jobs:
           API_KEYS: ${{ secrets.API_KEYS }}
         run: ./scripts/api-keys-env.ps1
 
-      - name: Build Linux binaries
-        # ShareX is in beta, so a release tag keeps the Dev flag (main_window::DEV) too. Uncomment to build releases
-        # without it again.
-        # env:
-        #   # A release tag builds without the Dev flag (main_window::DEV); every other build keeps it.
-        #   SHAREX_DEV: ${{ needs.prepare.outputs.is_tag == 'true' && 'false' || 'true' }}
-        run: |
-          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ steps.target.outputs.target }}" -p sharex -p sharex-launcher -p sharex-trigger -p sharex-native-messaging-host --locked
+      - name: Build
+        run: cargo build --locked --profile "$PROFILE" --target "$TARGET" -p sharex -p sharex-launcher -p sharex-trigger -p sharex-native-messaging-host
 
-      - name: Install Linux packaging tools
+      - name: Install packaging tools
+        env:
+          CPU: ${{ matrix.cpu }}
+          NFPM_CPU: ${{ matrix.nfpm_cpu }}
+          NFPM_SHA256: ${{ matrix.nfpm_sha256 }}
+          APPIMAGETOOL_SHA256: ${{ matrix.appimagetool_sha256 }}
+          RUNTIME_SHA256: ${{ matrix.runtime_sha256 }}
         run: |
           tools="$RUNNER_TEMP/tools"
-          rm -rf "$tools"
           mkdir -p "$tools"
-          curl -fsSL -o "$tools/nfpm.tar.gz" "https://github.com/goreleaser/nfpm/releases/download/v2.48.0/${{ steps.target.outputs.nfpm }}"
-          curl -fsSL -o "$tools/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${{ steps.target.outputs.tools }}.AppImage"
-          curl -fsSL -o "$tools/runtime" "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${{ steps.target.outputs.tools }}"
+          curl -fsSL -o "$tools/nfpm.tar.gz" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_$NFPM_CPU.tar.gz"
+          curl -fsSL -o "$tools/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-$CPU.AppImage"
+          curl -fsSL -o "$tools/runtime" "https://github.com/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME_VERSION/runtime-$CPU"
           sha256sum -c - <<SUMS
-          ${{ steps.target.outputs.nfpm_sha256 }}  $tools/nfpm.tar.gz
-          ${{ steps.target.outputs.appimagetool_sha256 }}  $tools/appimagetool
-          ${{ steps.target.outputs.runtime_sha256 }}  $tools/runtime
+          $NFPM_SHA256  $tools/nfpm.tar.gz
+          $APPIMAGETOOL_SHA256  $tools/appimagetool
+          $RUNTIME_SHA256  $tools/runtime
           SUMS
           tar -C "$tools" -xzf "$tools/nfpm.tar.gz" nfpm
           chmod +x "$tools/appimagetool"
 
-      - name: Import Linux GPG signing key
+      # After the build, so no build script ever sees the key.
+      - name: Import GPG signing key
         if: env.HAS_LINUX_GPG_KEY == 'true'
         env:
           LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY }}
         run: |
           key_file="$RUNNER_TEMP/linux-signing.key"
-          if [[ "$LINUX_GPG_KEY" == *"-----BEGIN PGP"* ]]; then
-            printf '%s\n' "$LINUX_GPG_KEY" > "$key_file"
-          else
-            printf '%s' "$LINUX_GPG_KEY" | base64 --decode > "$key_file"
-          fi
-          chmod 600 "$key_file"
+          (
+            umask 077
+            if [[ "$LINUX_GPG_KEY" == *"-----BEGIN PGP"* ]]; then
+              printf '%s\n' "$LINUX_GPG_KEY" > "$key_file"
+            else
+              printf '%s' "$LINUX_GPG_KEY" | base64 --decode > "$key_file"
+            fi
+          )
           echo "LINUX_GPG_KEY_FILE=$key_file" >> "$GITHUB_ENV"
 
-      - name: Package Linux formats (.tar.gz, .deb, .rpm, .AppImage)
+      - name: Package (.tar.gz, .deb, .rpm, .AppImage)
         env:
           NFPM: ${{ runner.temp }}/tools/nfpm
           APPIMAGETOOL: ${{ runner.temp }}/tools/appimagetool
@@ -613,94 +507,23 @@ jobs:
           LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
           LINUX_GPG_KEY_ID: ${{ secrets.LINUX_GPG_KEY_ID }}
         run: |
-          rm -rf "$RUNNER_TEMP/package"
-          mkdir -p "$RUNNER_TEMP/package"
-          ./packaging/linux/install-linux.sh \
-            --prebuilt-dir "target/${{ steps.target.outputs.target }}/${{ needs.prepare.outputs.profile }}" \
-            --version "${{ needs.prepare.outputs.version }}" \
-            --arch "${{ matrix.arch }}" \
-            --package "$RUNNER_TEMP/package"
-          ./packaging/linux/package-linux.sh \
-            "$RUNNER_TEMP/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz" \
-            "$RUNNER_TEMP/package"
+          package="$RUNNER_TEMP/package"
+          mkdir -p "$package"
+          ./packaging/linux/install-linux.sh --prebuilt-dir "$OUT" --version "$VERSION" --arch "$ARCH" --package "$package"
+          ./packaging/linux/package-linux.sh "$package/ShareX-$VERSION-linux-$ARCH.tar.gz" "$package"
 
-      - name: Smoke check tarball, .deb, and AppImage
-        run: |
-          ver="${{ needs.prepare.outputs.version }}"
-          arch="${{ matrix.arch }}"
+      - name: Smoke test the packages
+        run: bash .github/scripts/linux-smoke-test.sh "$RUNNER_TEMP/package" "$VERSION" "$ARCH"
 
-          rm -rf "$RUNNER_TEMP/tar-extract" "$RUNNER_TEMP/local" "$RUNNER_TEMP/fakehome" "$RUNNER_TEMP/appimage-check"
-          mkdir -p "$RUNNER_TEMP/tar-extract" "$RUNNER_TEMP/fakehome/.config"
-          tar -C "$RUNNER_TEMP/tar-extract" -xzf "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.tar.gz"
-          HOME="$RUNNER_TEMP/fakehome" XDG_CONFIG_HOME="$RUNNER_TEMP/fakehome/.config" PREFIX="$RUNNER_TEMP/local" \
-            "$RUNNER_TEMP/tar-extract/ShareX-${ver}-linux-${arch}/install.sh"
-          "$RUNNER_TEMP/local/bin/sharex" --version
-          "$RUNNER_TEMP/local/bin/sharex-trigger" --version
-          # A user's install runs from the launcher's slots (beside the launcher for a PREFIX outside ~/.local).
-          test -x "$RUNNER_TEMP/local/lib/sharex/app/sharex-launcher"
-          test -x "$RUNNER_TEMP/local/lib/sharex/app/slot_a/ffmpeg"
-          test -f "$RUNNER_TEMP/local/lib/sharex/app/slot_a/Licenses/FFmpeg_license.txt"
-          "$RUNNER_TEMP/local/lib/sharex/app/slot_a/ffmpeg" -version >/dev/null
-
-          if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get install -yq "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.deb"
-            /usr/bin/sharex --version
-            /usr/bin/sharex-trigger --version
-            test ! -e /usr/lib/sharex/app/ffmpeg
-            test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
-            command -v ffmpeg >/dev/null
-            sudo apt-get remove -yq sharex
-          else
-            ar t "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.deb" | grep -q '^data\.tar'
-          fi
-
-          mkdir -p "$RUNNER_TEMP/appimage-check"
-          (cd "$RUNNER_TEMP/appimage-check" && "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.AppImage" --appimage-extract >/dev/null)
-          "$RUNNER_TEMP/appimage-check/squashfs-root/AppRun" --version
-          "$RUNNER_TEMP/appimage-check/squashfs-root/AppRun" --trigger --version
-          test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex/app/ffmpeg"
-          test -f "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex/app/Licenses/FFmpeg_license.txt"
-          "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex/app/ffmpeg" -version >/dev/null
-
-      - name: Verify .rpm installation on Fedora
-        run: |
-          ver="${{ needs.prepare.outputs.version }}"
-          arch="${{ matrix.arch }}"
-          if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-            if [ "${{ env.HAS_LINUX_GPG_KEY }}" = "true" ]; then
-              docker run --rm -v "$RUNNER_TEMP/package:/package:ro" registry.fedoraproject.org/fedora:latest bash -euo pipefail -c '
-                rpmkeys --import /package/RPM-GPG-KEY-ShareX.asc
-                rpmkeys -K "/package/ShareX-$0-linux-$1.rpm"
-                dnf install -yq "/package/ShareX-$0-linux-$1.rpm"
-                /usr/bin/sharex --version
-                /usr/bin/sharex-trigger --version
-                test ! -e /usr/lib/sharex/app/ffmpeg
-                test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
-                command -v ffmpeg >/dev/null
-              ' "$ver" "$arch"
-            else
-              docker run --rm -v "$RUNNER_TEMP/package:/package:ro" registry.fedoraproject.org/fedora:latest bash -euo pipefail -c '
-                dnf install -yq "/package/ShareX-$0-linux-$1.rpm"
-                /usr/bin/sharex --version
-                /usr/bin/sharex-trigger --version
-                test ! -e /usr/lib/sharex/app/ffmpeg
-                test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
-                command -v ffmpeg >/dev/null
-              ' "$ver" "$arch"
-            fi
-          else
-            file "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.rpm" | grep -qi 'RPM'
-          fi
-
-      - name: Upload Linux artifacts
+      - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}
+          name: ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}
           path: |
-            ${{ runner.temp }}/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
-            ${{ runner.temp }}/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.deb
-            ${{ runner.temp }}/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.rpm
-            ${{ runner.temp }}/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.AppImage
+            ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.deb
+            ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.rpm
+            ${{ runner.temp }}/package/ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: error
 
       - name: Upload RPM GPG public key
@@ -711,127 +534,89 @@ jobs:
           path: ${{ runner.temp }}/package/RPM-GPG-KEY-ShareX.asc
           if-no-files-found: error
 
-      - name: Remove Linux GPG signing key
+      - name: Remove GPG signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/linux-signing.key"
 
+  # Collects the packages, writes the updater manifest and the checksum table, and for a tag creates the draft release.
+  # A run by hand stops after the checksums: its packages stay attached to the run.
   release:
     name: Release
     needs: [prepare, windows, windows-package, macos, linux]
+    # Runs when nothing failed; platforms a run by hand left out are skipped. A tag needs every platform.
     if: >-
-      always() &&
-      !cancelled() &&
+      always() && !cancelled() &&
       needs.prepare.result == 'success' &&
-      (needs.windows.result == 'success' || needs.windows.result == 'skipped') &&
-      (needs.windows-package.result == 'success' || needs.windows-package.result == 'skipped') &&
-      (needs.macos.result == 'success' || needs.macos.result == 'skipped') &&
-      (needs.linux.result == 'success' || needs.linux.result == 'skipped')
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      (needs.prepare.outputs.is_tag != 'true' || !contains(needs.*.result, 'skipped'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      IS_TAG: ${{ needs.prepare.outputs.is_tag }}
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      # The script that writes the manifest of the release is in the repository. The checkout comes first because it
-      # cleans the workspace, and the artifacts are downloaded after it. The action is pinned to a commit, like the
-      # one of the signing workflow: a tag that moves under a job that holds a token is a way into the release.
+      # Checkout cleans the workspace, so it comes before the downloads.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          persist-credentials: false
 
-      - name: Clean output directory
-        run: rm -rf Output RELEASE_BODY.md
-
-      # The packages and the RPM key only: the unsigned Windows builds (windows-build-*) are not release assets.
-      - name: Download build artifacts
+      # The packages and the RPM key only; the unsigned Windows builds (windows-build-*) are not release assets.
+      - name: Download packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: Output
           pattern: ShareX-*
           merge-multiple: true
 
-      - name: Download the RPM signing key
+      - name: Download RPM signing key
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: Output
           pattern: RPM-GPG-KEY-*
           merge-multiple: true
 
-      # The manifest of the release: the one file the updater reads before it installs anything. It is written here
-      # and signed by .github/workflows/sign-release.yml, so the signing key never comes near the build.
-      - name: Generate the release manifest
+      # The manifest is the one file the updater reads before it installs anything. sign-release.yml signs it later, so
+      # the signing key never comes near a build.
+      - name: Write the release manifest
         env:
           GH_TOKEN: ${{ github.token }}
-          # The tag and the version are read from the environment and are never written into the script: a value
-          # that is read from the environment cannot become a command.
-          RELEASE_TAG: ${{ github.ref_name }}
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          version="$RELEASE_VERSION"
-          if [[ "$version" == *-* ]]; then
-            channel="prerelease"
-          else
-            channel="stable"
-          fi
+          channel="stable"
+          [[ "$VERSION" == *-* ]] && channel="prerelease"
 
-          # The number of the manifest only ever grows, over every channel: every release of the repository takes the
-          # next one. The release of this tag is not counted, so running the workflow again for the same tag gives
-          # the same manifest.
-          #
-          # The ids are collected first and counted afterwards: a call that fails has to fail the job, and the count
-          # of a pipe is the count of the end of the pipe, which is zero even when the call failed.
-          release_ids="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.tag_name != env.RELEASE_TAG) | .id')"
-          others="$(printf '%s\n' "$release_ids" | sed '/^[[:space:]]*$/d' | wc -l | tr -d '[:space:]')"
-          seq=$((others + 1))
+          # The sequence number only grows, across every channel: one more than the number of other releases, so a
+          # re-run for the same tag writes the same manifest. The ids are collected before counting so a failed call
+          # fails the step.
+          ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name != env.RELEASE_TAG) | .id')"
+          seq=$(( $(grep -c . <<< "$ids" || true) + 1 ))
 
           python3 scripts/build-release-manifest.py \
             --dir Output \
-            --version "$version" \
+            --version "$VERSION" \
             --seq "$seq" \
             --channel "$channel" \
             --key-id sharex-release-2026-01 \
             --min-updater-version 0.1.0 \
             --out Output/sharex-release.json
 
-      - name: Create release body and SHA256 table
-        env:
-          # The tag and the kind of the run are read from the environment and are never written into the script: a
-          # value that is read from the environment cannot become a command.
-          RELEASE_TAG: ${{ github.ref_name }}
-          IS_TAG: ${{ needs.prepare.outputs.is_tag }}
-        run: |
-          mkdir -p Output
-          table="$(
-            find Output -maxdepth 1 -type f ! -name '*.sha256' -printf '%f\n' | sort | while IFS= read -r fname; do
-              hash="$(sha256sum "Output/$fname" | awk '{print toupper($1)}')"
-              printf '| %s | `%s` |\n' "$fname" "$hash"
-            done
-          )"
-
-          {
-            if [[ "$IS_TAG" == "true" ]]; then
-              printf '**Changelog:** https://getsharex.com/changelog#%s\n\n' "$RELEASE_TAG"
-            fi
-            printf '| File | SHA256 |\n| --- | --- |\n%s\n' "$table"
-          } > RELEASE_BODY.md
-
-          cat RELEASE_BODY.md >> "$GITHUB_STEP_SUMMARY"
-          cat RELEASE_BODY.md
+      - name: Write release notes and checksums
+        run: bash .github/scripts/release-body.sh Output RELEASE_BODY.md
 
       - name: Note that no release is published
-        if: needs.prepare.outputs.is_tag != 'true'
-        run: |
-          echo "No GitHub Release is created for a run started by hand; the artifacts stay attached to this workflow run." >> "$GITHUB_STEP_SUMMARY"
+        if: env.IS_TAG != 'true'
+        run: echo "A run started by hand creates no GitHub Release; the packages are attached to this run." >> "$GITHUB_STEP_SUMMARY"
 
-      # The release is a draft: the release skill publishes it and marks it as the latest release, after every
-      # asset is there. A tag with a pre-release in it is a pre-release, a stable tag is a stable release.
-      - name: Publish GitHub Release (draft)
-        if: needs.prepare.outputs.is_tag == 'true'
+      # A draft: the publish-release skill publishes it once every asset is there.
+      - name: Create draft GitHub Release
+        if: env.IS_TAG == 'true'
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
-          repository: ${{ github.repository }}
           token: ${{ github.token }}
           tag_name: ${{ github.ref_name }}
-          name: ShareX ${{ needs.prepare.outputs.version }}
+          name: ShareX ${{ env.VERSION }}
           body_path: RELEASE_BODY.md
           draft: true
-          prerelease: ${{ contains(needs.prepare.outputs.version, '-') }}
+          prerelease: ${{ contains(env.VERSION, '-') }}
           files: Output/*
