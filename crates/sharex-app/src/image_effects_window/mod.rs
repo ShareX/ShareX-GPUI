@@ -175,14 +175,14 @@ fn target_of(task: &TaskSettings) -> Target {
 /// when no image is picked or it can't be read.
 pub fn show_tool(path: Option<PathBuf>, task: Option<TaskSettings>, cx: &mut App) {
     match path {
-        Some(path) => open_file(&path, task, cx),
+        Some(path) => open_file(path, task, cx),
         None => {
             let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_file_types()), cx);
             cx.spawn(async move |cx| {
                 if let Ok(Ok(Some(paths))) = receiver.await
                     && let Some(path) = paths.into_iter().next()
                 {
-                    cx.update(|cx| open_file(&path, task, cx));
+                    cx.update(|cx| open_file(path, task, cx));
                 }
             })
             .detach();
@@ -190,14 +190,21 @@ pub fn show_tool(path: Option<PathBuf>, task: Option<TaskSettings>, cx: &mut App
     }
 }
 
-fn open_file(path: &Path, task: Option<TaskSettings>, cx: &mut App) {
-    let img = match sharex_imaging::load_image(path) {
-        Ok(img) => img,
-        Err(e) => {
-            log::warn!("failed to open {} for image effects: {e}", path.display());
-            return;
-        }
-    };
+/// Decodes the image off the UI thread, as the other tools do, then opens the window.
+fn open_file(path: PathBuf, task: Option<TaskSettings>, cx: &mut App) {
+    cx.spawn(async move |cx| match decode(path.clone()).await {
+        Ok(img) => cx.update(|cx| open_decoded(img, &path, task, cx)),
+        Err(e) => log::warn!("failed to open {} for image effects: {e}", path.display()),
+    })
+    .detach();
+}
+
+/// `sharex_imaging::load_image` on a thread of its own: a large image takes a while to decode.
+async fn decode(path: PathBuf) -> anyhow::Result<RgbaImage> {
+    sharex_ui::large_stack::spawn("image-effects-load", move || sharex_imaging::load_image(&path)).await?
+}
+
+fn open_decoded(img: RgbaImage, path: &Path, task: Option<TaskSettings>, cx: &mut App) {
     let file_path = path.to_string_lossy().into_owned();
     match task {
         Some(task) if target_of(&task) == Target::Unsaved => {
@@ -767,9 +774,13 @@ impl ImageEffectsWindow {
 
     /// `LoadImageFile`: an image file that can't be read leaves the image as it is.
     fn load_image_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        if let Ok(img) = sharex_imaging::load_image(path) {
-            self.replace_source(img, path.to_string_lossy().into_owned(), window, cx);
-        }
+        let path = path.to_path_buf();
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(img) = decode(path.clone()).await {
+                let _ = this.update_in(cx, |this, window, cx| this.replace_source(img, path.to_string_lossy().into_owned(), window, cx));
+            }
+        })
+        .detach();
     }
 
     fn replace_source(&mut self, image: RgbaImage, file_path: String, window: &mut Window, cx: &mut Context<Self>) {
