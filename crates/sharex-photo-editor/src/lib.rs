@@ -70,6 +70,8 @@ pub use adjustment::{AdjustmentKind, AdjustmentSettings, ColorLut};
 pub use kinds::{AdjustmentContent, FillContent, FillKind, FrameContent, SmartFilter, SmartFilterRecipe, SmartObjectContent};
 pub use layer::{GroupContent, Layer, LayerContent, LayerId, LayerKind, RasterContent};
 pub use resample::{ResampleMethod, Sampling};
+/// C#'s `string.Format` of a catalog string, in one pass, so text put in for `{0}` is never read for `{1}`.
+pub use tools::format_args as string_format;
 pub use resources::{BrushPreset, BrushTipShape, GradientDefinition, GradientStop, GradientType, PatternDefinition};
 pub use style::LayerStyle;
 pub use transforms::CanvasAnchor;

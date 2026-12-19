@@ -265,7 +265,7 @@ pub(crate) fn can_cover(doc: &PhotoDocument, layer: LayerId) -> bool {
 
 /// `string.Format` with one argument.
 fn format1(template: &str, arg: &str) -> String {
-    template.replacen("{0}", arg, 1)
+    sharex_photo_editor::string_format(template, &[arg])
 }
 
 /// `EditableRaster`: the active pixel layer that can be edited, or the message saying why not.

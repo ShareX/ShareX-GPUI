@@ -14,11 +14,7 @@ use sharex_photo_editor::{compositor, transforms};
 use crate::dialogs;
 use crate::form::{FormView, cell};
 use crate::window::PhotoEditorWindow;
-
-/// `string.Format` with positional arguments.
-fn format(template: &str, args: &[&str]) -> String {
-    args.iter().enumerate().fold(template.to_string(), |text, (i, a)| text.replace(&format!("{{{i}}}"), a))
-}
+use sharex_photo_editor::string_format as format;
 
 /// Select and Mask's settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

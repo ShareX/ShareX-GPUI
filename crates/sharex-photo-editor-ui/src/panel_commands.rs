@@ -22,7 +22,7 @@ fn committed(doc: &mut PhotoDocument, name: sharex_l10n::Key) -> CommandOutcome 
 }
 
 fn format1(template: &str, arg: &str) -> String {
-    template.replacen("{0}", arg, 1)
+    sharex_photo_editor::string_format(template, &[arg])
 }
 
 /// `NewChannel`: an empty alpha channel "Alpha {n}", active and shown.
