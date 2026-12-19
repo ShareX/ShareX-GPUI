@@ -23,7 +23,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATES = REPO / "packaging" / "licenses"
 
-# The executables and targets of .github/workflows/build.yml.
+# The executables and targets of .github/workflows/release.yml.
 BINARIES = ("sharex", "sharex-trigger", "sharex-native-messaging-host", "sharex-launcher")
 TARGETS = (
     "x86_64-pc-windows-msvc",

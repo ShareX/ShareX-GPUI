@@ -21,7 +21,7 @@ GLOBAL_FILES = {
     "Cargo.lock",
     "rust-toolchain",
     "rust-toolchain.toml",
-    ".github/workflows/rust.yml",
+    ".github/workflows/ci.yml",
     "crates/profile_dirs.rs",
 }
 GLOBAL_DIRS = (".cargo/", ".github/scripts/")
