@@ -895,15 +895,20 @@ pub fn top_level_label(name: &str, prefixes: &[&str]) -> String {
     if name == "LocalhostAccountList" {
         return sharex_l10n::tr(s::DestinationSettings_Accounts).into();
     }
+    match unprefixed(name, prefixes) {
+        "" => sharex_l10n::tr(s::DestinationSettings_Settings).into(),
+        rest => format_label(rest),
+    }
+}
+
+/// The property's name without the longest of the page's prefixes it starts with (ignoring case).
+fn unprefixed<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
     let prefix = prefixes
         .iter()
         .filter(|p| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p))
         .map(|p| p.len())
         .max();
-    match &name[prefix.unwrap_or(0)..] {
-        "" => sharex_l10n::tr(s::DestinationSettings_Settings).into(),
-        rest => format_label(rest),
-    }
+    &name[prefix.unwrap_or(0)..]
 }
 
 /// The cards page `def` builds from the settings' properties (`BuildPage`): a card for each list and class in
@@ -931,7 +936,12 @@ pub fn sections(def: &PageDef) -> Vec<Section> {
                     })
                     .collect();
                 if !editors.is_empty() {
-                    let title = if label == "Settings" || label == "Uploader" { settings.clone() } else { label };
+                    // By the untranslated name: `label` is in the current language.
+                    let title = if matches!(unprefixed(member.name, def.prefixes), "Settings" | "Uploader") {
+                        settings.clone()
+                    } else {
+                        label
+                    };
                     cards.push(Section::Card { title, editors });
                 }
             }
