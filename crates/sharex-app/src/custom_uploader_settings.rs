@@ -730,7 +730,12 @@ impl CustomUploaderSettings {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
                 if let Some(dir) = paths.into_iter().next() {
-                    let exported = items.iter().filter(|i| Self::export_error(i).is_none()).filter(|i| std::fs::write(dir.join(i.file_name()), i.to_json()).is_ok()).count();
+                    let mut names = std::collections::HashSet::new();
+                    let exported = items
+                        .iter()
+                        .filter(|i| Self::export_error(i).is_none())
+                        .filter(|i| std::fs::write(dir.join(unique_file_name(&i.file_name(), &mut names)), i.to_json()).is_ok())
+                        .count();
                     let _ = this.update(cx, |this, cx| {
                         this.status = tr(m::CustomUploaderSettingsWindow_ExportedCount).replace("{0}", &exported.to_string());
                         cx.notify();
@@ -1968,9 +1973,29 @@ fn update_folder(dir: &Path) -> usize {
         .count()
 }
 
+/// `name`, or `name (2)`, `name (3)` and so on when an earlier file of the same export took it, ignoring case as the
+/// file systems that matter do: two uploaders with the same name would otherwise end up in one file.
+fn unique_file_name(name: &str, taken: &mut std::collections::HashSet<String>) -> String {
+    let (stem, ext) = name.rsplit_once('.').map_or((name, ""), |(s, e)| (s, e));
+    let mut candidate = name.to_string();
+    let mut n = 2;
+    while !taken.insert(candidate.to_lowercase()) {
+        candidate = if ext.is_empty() { format!("{stem} ({n})") } else { format!("{stem} ({n}).{ext}") };
+        n += 1;
+    }
+    candidate
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_all_gives_uploaders_with_the_same_name_their_own_files() {
+        let mut taken = std::collections::HashSet::new();
+        let names: Vec<String> = ["Name.sxcu", "name.sxcu", "Imgur.sxcu", "Name.sxcu"].iter().map(|n| unique_file_name(n, &mut taken)).collect();
+        assert_eq!(names, ["Name.sxcu", "name (2).sxcu", "Imgur.sxcu", "Name (3).sxcu"]);
+    }
 
     /// [A, B, C] with A removed: a kind that used A uses the last one (C), as in C#; one that used C still does.
     #[test]
