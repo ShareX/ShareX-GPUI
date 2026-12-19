@@ -334,7 +334,7 @@ pub fn is_on(homes: &Homes, exe: &Path, action: Action) -> bool {
 pub fn set(homes: &Homes, exe: &Path, labels: &Labels, action: Action, on: bool, detect: &Detect) -> Result<(), String> {
     let exe_text = exe.to_string_lossy();
     if on && (exe_text.is_empty() || exe_text.contains(['\n', '\r', '\0'])) {
-        return Err("The path of the ShareX executable cannot be used in a menu entry.".into());
+        return Err(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_ExecutableNotUsableInMenu).into());
     }
     let mut errors = Vec::new();
     let label = labels.get(action);
@@ -366,7 +366,7 @@ pub fn set(homes: &Homes, exe: &Path, labels: &Labels, action: Action, on: bool,
 }
 
 fn not_ours() -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::AlreadyExists, "a file with this name exists and was not created by ShareX")
+    std::io::Error::new(std::io::ErrorKind::AlreadyExists, sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_FileInTheWay))
 }
 
 /// Writes a file through a temp file in the same folder and a rename, unless one that is not ShareX's (or a symlink)
@@ -600,7 +600,7 @@ mod tests {
         std::fs::write(&foreign, "[Desktop Entry]\nName=Mine\n").unwrap();
         let d = detect(&data, &["dolphin", "nemo"]);
         let err = set(&homes(&data), &exe(), &labels(), Action::Upload, true, &d).unwrap_err();
-        assert!(err.contains("was not created by ShareX"), "{err}");
+        assert!(err.contains(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_FileInTheWay)), "{err}");
         assert!(data.join("nemo/actions/sharex-upload.nemo_action").is_file(), "the other manager was still written");
         assert_eq!(std::fs::read_to_string(&foreign).unwrap(), "[Desktop Entry]\nName=Mine\n");
         set(&homes(&data), &exe(), &labels(), Action::Upload, false, &d).unwrap();
