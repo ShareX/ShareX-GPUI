@@ -8,7 +8,6 @@ license.workspace = true
 [dependencies]
 sharex-panic.workspace = true
 image.workspace = true
-rayon.workspace = true
 xcap.workspace = true
 anyhow.workspace = true
 log.workspace = true
@@ -17,6 +16,8 @@ log.workspace = true
 # Direct Wayland capture (`ext-image-copy-capture-v1`, direct `zwlr_screencopy_manager_v1`), SHM buffers, and fallback.
 libc = "0.2"
 memmap2 = "0.9"
+# Converting large SHM frames to RGBA on several threads.
+rayon.workspace = true
 libwayshot-xcap = "0.3.3"
 # Hyprland's window list.
 serde_json.workspace = true
