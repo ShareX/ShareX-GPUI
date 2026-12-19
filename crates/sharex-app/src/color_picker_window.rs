@@ -238,6 +238,9 @@ pub struct ColorPickerWindow {
     inputs: Vec<(Field, Entity<InputState>)>,
     copy_menu: Option<Entity<FlyoutMenu>>,
     area: Option<AreaImages>,
+    /// Area images replaced since the last render, freed from the sprite atlas at the next one: a drag makes a new pair
+    /// on every move.
+    stale: Vec<Arc<RenderImage>>,
     /// A press on the box (`false`) or the slider (`true`) being dragged.
     drag: Option<bool>,
     /// The palette panel's two rows (the radio buttons and the colors), for the Grid's `RowSpacing="10"` (#1087).
@@ -280,6 +283,7 @@ impl ColorPickerWindow {
             inputs,
             copy_menu: None,
             area: None,
+            stale: Vec::new(),
             drag: None,
             palette_rows: Default::default(),
             focus: cx.focus_handle(),
@@ -472,7 +476,9 @@ impl ColorPickerWindow {
             let (bw, sw, h) = (bw.round() as u32, sw.round() as u32, AREA_HEIGHT as u32);
             let color_box = render_image(bw, h, model::render(self.style, false, bw, h, self.color));
             let slider = render_image(sw, h, model::render(self.style, true, sw, h, self.color));
-            self.area = Some(AreaImages { key, color_box, slider });
+            if let Some(old) = self.area.replace(AreaImages { key, color_box, slider }) {
+                self.stale.extend([old.color_box, old.slider]);
+            }
         }
         let a = self.area.as_ref().expect("just made");
         (a.color_box.clone(), a.slider.clone())
@@ -812,6 +818,9 @@ impl Layout {
 impl Render for ColorPickerWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
+        for image in self.stale.drain(..) {
+            let _ = window.drop_image(image);
+        }
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
 
