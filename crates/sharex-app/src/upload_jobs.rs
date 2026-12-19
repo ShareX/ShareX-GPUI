@@ -350,17 +350,20 @@ pub fn is_url(text: &str) -> bool {
     (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("ftp://")) && !t.contains(char::is_whitespace) && t.len() > 8
 }
 
-/// `UploadManager.ClipboardUpload`: the clipboard's image, text or files.
+/// `UploadManager.ClipboardUpload`: the clipboard's image, else its text, else its files, in that order as C# and the
+/// clipboard upload window read them.
 pub fn clipboard_upload(task: TaskSettings, cx: &mut App) {
     let Ok(mut clipboard) = arboard::Clipboard::new() else { return };
     if let Ok(img) = clipboard.get_image() {
         if let Some(image) = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned()) {
             process_image_upload(image, task, cx);
         }
-    } else if let Ok(files) = clipboard.get().file_list() {
-        upload_files(files, task, cx);
-    } else if let Ok(text) = clipboard.get_text() {
+    } else if let Some(text) = clipboard.get_text().ok().filter(|t| !t.is_empty()) {
         process_text_upload(text, task, cx);
+    } else if let Ok(files) = clipboard.get().file_list()
+        && !files.is_empty()
+    {
+        upload_files(files, task, cx);
     }
 }
 
