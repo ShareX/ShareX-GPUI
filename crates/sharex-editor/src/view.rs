@@ -373,12 +373,14 @@ impl EditorView {
         }
     }
 
+    /// "ShareX - Image editor - {width}x{height}", then the file name when there is one, in the app's language.
     pub fn title(&self) -> String {
         let (w, h) = (self.editor.document.width(), self.editor.document.height());
+        let editor = sharex_l10n::tr(sharex_l10n::helpers::HotkeyType_ImageEditor);
         let name = self.file_path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         match name {
-            Some(n) => format!("ShareX - Image Editor - {w}x{h} - {n}"),
-            None => format!("ShareX - Image Editor - {w}x{h}"),
+            Some(n) => format!("ShareX - {editor} - {w}x{h} - {n}"),
+            None => format!("ShareX - {editor} - {w}x{h}"),
         }
     }
 
