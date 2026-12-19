@@ -14,7 +14,7 @@ pub(crate) struct ModelConfig {
 impl ModelConfig {
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         if !path.is_file() {
-            bail!("The OCR model configuration file is missing.");
+            bail!("{}", sharex_l10n::tr(sharex_l10n::tools::OCR_ModelConfigMissing));
         }
         let text = std::fs::read_to_string(path).with_context(|| format!("Failed to read {}", path.display()))?;
         Ok(Self::parse(&text))

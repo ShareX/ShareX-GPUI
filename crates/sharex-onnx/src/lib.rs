@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::anyhow;
+use sharex_l10n::{tools as t, tr};
 
 #[cfg(windows)]
 mod signature;
@@ -36,11 +37,11 @@ pub fn environment() -> anyhow::Result<&'static ort::environment::Environment> {
         signature::check_libraries(&path)?;
     }
     if !path.is_file() {
-        return Err(anyhow!("ONNX Runtime is missing: {} was not found.", path.display()));
+        return Err(anyhow!("{}", tr(t::Onnx_RuntimeMissing).replace("{0}", &path.display().to_string())));
     }
     // `ort` reads `ORT_DYLIB_PATH` itself only when its API is used before a library is loaded. This loads one first,
     // and every session is built on the environment it returns, so that never happens.
-    let builder = ort::init_from(&path).map_err(|e| anyhow!("ONNX Runtime could not be loaded: {e}"))?;
+    let builder = ort::init_from(&path).map_err(|e| anyhow!("{}", tr(t::Onnx_RuntimeNotLoaded).replace("{0}", &e.to_string())))?;
     let environment = builder.with_name("ShareX").build()?;
     Ok(ENVIRONMENT.get_or_init(|| environment))
 }

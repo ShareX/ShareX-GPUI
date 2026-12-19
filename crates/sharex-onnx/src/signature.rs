@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::anyhow;
+use sharex_l10n::{tools as t, tr};
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Security::Cryptography::{CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW};
 use windows_sys::Win32::Security::WinTrust::{
@@ -56,12 +57,12 @@ pub(crate) fn check(path: &Path, own: impl FnOnce() -> Option<String>) -> anyhow
         .read(true)
         .share_mode(FILE_SHARE_READ)
         .open(path)
-        .map_err(|e| anyhow!("ONNX Runtime could not be loaded: {}: {e}", path.display()))?;
+        .map_err(|e| anyhow!("{}", tr(t::Onnx_RuntimeNotLoaded).replace("{0}", &format!("{}: {e}", path.display()))))?;
     let name = signer(path, &file);
     if name.as_deref() == Some(MICROSOFT) || (name.is_some() && own() == name) {
         return Ok(file);
     }
-    Err(anyhow!("ONNX Runtime could not be loaded: {} is not signed by Microsoft.", path.display()))
+    Err(anyhow!("{}", tr(t::Onnx_RuntimeNotSigned).replace("{0}", &path.display().to_string())))
 }
 
 /// The name of the certificate that signed `file` (at `path`) when its embedded Authenticode signature is valid and

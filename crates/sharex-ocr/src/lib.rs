@@ -195,7 +195,7 @@ fn find_model_folder(models_folder: &Path, model_names: &[&str], built_in_model_
 pub(crate) fn model_path(model_folder: &Path) -> anyhow::Result<PathBuf> {
     let path = model_folder.join(MODEL_FILE_NAME);
     if !path.is_file() {
-        bail!("The OCR model file is missing.");
+        bail!("{}", sharex_l10n::tr(sharex_l10n::tools::OCR_ModelFileMissing));
     }
     Ok(path)
 }
