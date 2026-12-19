@@ -159,17 +159,6 @@ pub fn clipboard_file_is_readable(path: &Path) -> bool {
     path_is_local(path) && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_BYTES)
 }
 
-/// The image in a clipboard file list's `path`, when it is an image file that is [`clipboard_file_is_readable`], decoded
-/// with the size limits.
-pub fn decode_clipboard_file(path: &Path) -> Option<image::RgbaImage> {
-    if !crate::files::is_image_file(path) || !clipboard_file_is_readable(path) {
-        return None;
-    }
-    let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    reader.limits(limits());
-    reader.decode().ok().map(|i| i.to_rgba8())
-}
-
 /// Whether a clipboard read started for `target` at request number `started` still has a place to land: no newer
 /// request began (`now`) and the editor's target (the active document, or "a new one") is the same.
 pub fn is_current<T: PartialEq>(started: u64, now: u64, target_started: &T, target_now: &T) -> bool {
@@ -335,13 +324,9 @@ mod tests {
         let file = dir.join("a.png");
         std::fs::write(&file, png(3, 3)).unwrap();
         assert!(clipboard_file_is_readable(&file));
-        assert_eq!(decode_clipboard_file(&file).unwrap().dimensions(), (3, 3));
-        // A folder, a missing file and a file that is no image by its name.
+        // A folder and a missing file.
         assert!(!clipboard_file_is_readable(&dir));
         assert!(!clipboard_file_is_readable(&dir.join("missing.png")));
-        let text = dir.join("a.txt");
-        std::fs::write(&text, png(1, 1)).unwrap();
-        assert!(decode_clipboard_file(&text).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -355,7 +340,6 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         // Not opened (an open for reading would block forever with no writer).
         assert!(!clipboard_file_is_readable(&fifo));
-        assert!(decode_clipboard_file(&fifo).is_none());
         let _ = std::fs::remove_file(&fifo);
     }
 

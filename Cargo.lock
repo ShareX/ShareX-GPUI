@@ -8243,6 +8243,7 @@ dependencies = [
  "serde_json",
  "sharex-annotate",
  "sharex-capture",
+ "sharex-core",
  "sharex-icons",
  "sharex-imaging",
  "sharex-l10n",
