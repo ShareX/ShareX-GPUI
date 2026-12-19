@@ -45,7 +45,8 @@ jobs:
           fetch-depth: 100
       - id: check
         run: |
-          last=$(git log -1 --format=%ct -- crates Cargo.toml Cargo.lock .github/workflows/rust.yml .github/scripts)
+          # The same paths as the push and pull request triggers above.
+          last=$(git log -1 --format=%ct -- crates Cargo.toml Cargo.lock .github/workflows/rust.yml .github/scripts scripts/third-party-notices.py packaging/licenses scripts/build-release-manifest.py scripts/test-build-release-manifest.py)
           age=$(( $(date +%s) - ${last:-0} ))
           echo "Last Rust change ${age}s ago"
           echo "changed=$([ "$age" -lt 90000 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
