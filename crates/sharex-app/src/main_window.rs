@@ -463,7 +463,6 @@ fn closing(window: &mut Window, cx: &mut App) -> bool {
     }
 }
 
-/// `Close()`: the caption's close button and Escape, as the system's close does it ([`closing`]).
 /// The maximize button's tooltip names what a click does now: Restore while the window is maximized, else Maximize.
 fn maximize_tip(maximized: bool) -> sharex_l10n::Key {
     if maximized {
@@ -473,6 +472,7 @@ fn maximize_tip(maximized: bool) -> sharex_l10n::Key {
     }
 }
 
+/// `Close()`: the caption's close button and Escape, as the system's close does it ([`closing`]).
 fn close(window: &mut Window, cx: &mut App) {
     if closing(window, cx) {
         window.remove_window();
