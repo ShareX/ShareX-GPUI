@@ -16,7 +16,7 @@ name = "sharex-launcher"
 path = "src/main.rs"
 
 [dependencies]
-# The whole state machine of the slots: the signed manifest, the safe extraction and the A/B slots. Nothing
+# The whole state machine of the slots: the release manifest, the safe extraction and the A/B slots. Nothing
 # else: the launcher stays small, and it must not pull a windowing library in.
 sharex-updater.workspace = true
 

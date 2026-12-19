@@ -1,48 +1,4 @@
-//! The fixtures the tests share: a key to sign with, a keyring that holds it and a manifest to sign.
-
-use crate::keys::ReleaseKey;
-use ed25519_dalek::{Signer, SigningKey};
-
-/// The seed of the key the tests sign with. It is a test key and it signs nothing outside the tests.
-pub const TEST_SEED: [u8; 32] = [
-    7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-];
-
-/// The id the test keyring gives the test key.
-pub const TEST_KEY_ID: &str = "sharex-release-2026-01";
-
-/// The signing key of the tests.
-pub fn test_signing_key() -> SigningKey {
-    SigningKey::from_bytes(&TEST_SEED)
-}
-
-/// The keyring of the tests: the test key under the id the manifests name.
-pub fn test_keyring() -> Vec<ReleaseKey> {
-    vec![ReleaseKey {
-        id: TEST_KEY_ID,
-        key: test_signing_key().verifying_key().to_bytes(),
-        valid_until: Some("2028-01-01"),
-    }]
-}
-
-/// The keyring of the tests with the key under another id, to check that a key this build does not know is refused.
-pub fn test_keyring_with_id(id: &'static str) -> Vec<ReleaseKey> {
-    vec![ReleaseKey {
-        id,
-        key: test_signing_key().verifying_key().to_bytes(),
-        valid_until: Some("2028-01-01"),
-    }]
-}
-
-/// Signs bytes with the test key.
-pub fn sign(bytes: &[u8]) -> Vec<u8> {
-    test_signing_key().sign(bytes).to_bytes().to_vec()
-}
-
-/// Signs bytes with the test key and returns the bytes and the signature.
-pub fn signed(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    (bytes.to_vec(), sign(bytes))
-}
+//! The fixtures the tests share: a release manifest as the release page would serve it.
 
 /// A manifest as the release page would serve it.
 ///
@@ -53,7 +9,6 @@ pub fn manifest_bytes() -> Vec<u8> {
   "schema": 1,
   "product": "sharex-rust",
   "repo": "ShareX/ShareX-GPUI",
-  "key_id": "sharex-release-2026-01",
   "seq": 17,
   "version": "0.3.0",
   "channel": "stable",

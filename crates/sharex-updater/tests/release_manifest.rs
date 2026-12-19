@@ -1,25 +1,15 @@
 //! The manifest of a release is the one the release workflow writes: this test builds one with the script of that
-//! workflow, signs it with a key that exists nowhere else, and reads it back with the updater.
+//! workflow and reads it back with the updater.
 //!
-//! The signature covers the exact bytes of the file, so the bytes the script wrote are the bytes that are signed and
-//! the bytes that are parsed. A generator that wrote a field the reader does not know, or a file of a payload that the
-//! reader would not find, is caught here and not by a user.
+//! A generator that wrote a field the reader does not know, or a file of a payload that the reader would not find,
+//! is caught here and not by a user.
 
 use chrono::{TimeZone, Utc};
-use ed25519_dalek::{Signer, SigningKey};
-use sharex_updater::keys::ReleaseKey;
 use sharex_updater::manifest::{self, ArtifactKind, Channel, ReleaseManifest};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-/// The id the manifest names.
-const KEY_ID: &str = "sharex-release-2026-01";
-
-/// The seed of the key of this test. It signs nothing outside this test: the key of the release lives on the machine
-/// of the person who releases, and the keyring of the updater holds another one.
-const TEST_SEED: [u8; 32] = [9; 32];
 
 /// The root of the repository, which holds the script that writes the manifest.
 fn repo_root() -> PathBuf {
@@ -115,8 +105,6 @@ fn a_manifest(directory: &Path) -> Vec<u8> {
         .arg("42")
         .arg("--channel")
         .arg("stable")
-        .arg("--key-id")
-        .arg(KEY_ID)
         .arg("--min-updater-version")
         .arg("0.1.0")
         .arg("--issued-at")
@@ -127,15 +115,6 @@ fn a_manifest(directory: &Path) -> Vec<u8> {
         .expect("the generator runs");
     assert!(status.success(), "the generator wrote the manifest");
     fs::read(&out).expect("the manifest is read")
-}
-
-/// The keyring of this test: the key of the test under the id the manifest names.
-fn keyring(signing_key: &SigningKey) -> Vec<ReleaseKey> {
-    vec![ReleaseKey {
-        id: KEY_ID,
-        key: signing_key.verifying_key().to_bytes(),
-        valid_until: Some("2028-01-01"),
-    }]
 }
 
 #[test]
@@ -160,19 +139,14 @@ fn the_manifest_of_the_release_workflow_is_read_by_the_updater() {
     assert_eq!(parsed.channel, Channel::Stable);
     assert_eq!(parsed.artifacts.len(), 4);
 
-    // The signature covers the exact bytes, so it is made over them and over nothing else.
-    let signing_key = SigningKey::from_bytes(&TEST_SEED);
-    let signature = signing_key.sign(&bytes).to_bytes();
     let now = Utc.with_ymd_and_hms(2026, 12, 12, 1, 0, 0).single().expect("a time");
-    let verified = manifest::verify_at(&bytes, &signature, &keyring(&signing_key), now, "0.3.0")
-        .expect("the manifest verifies");
-    assert_eq!(verified.manifest.version, "0.3.0");
-    assert_eq!(verified.manifest.seq, 42);
-    assert_eq!(verified.key_id, KEY_ID);
-    assert!(!verified.expired);
+    let checked = manifest::parse_at(&bytes, now, "0.3.0").expect("the manifest parses");
+    assert_eq!(checked.manifest.version, "0.3.0");
+    assert_eq!(checked.manifest.seq, 42);
+    assert!(!checked.expired);
 
     // The artifact of a system is the one the manifest names for it, never the one whose file name looks right.
-    let slot = manifest::select_artifact(&verified.manifest, "windows", "x86_64", ArtifactKind::Slot)
+    let slot = manifest::select_artifact(&checked.manifest, "windows", "x86_64", ArtifactKind::Slot)
         .expect("the windows slot is there");
     assert_eq!(slot.id, "windows-x64-slot");
     assert_eq!(slot.files.len(), 2);
@@ -181,49 +155,23 @@ fn the_manifest_of_the_release_workflow_is_read_by_the_updater() {
     assert_eq!(slot.files[0].size, 7);
     assert_eq!(slot.files[1].path, "Models/model.onnx");
 
-    let linux = manifest::select_artifact(&verified.manifest, "linux", "x86_64", ArtifactKind::Slot)
+    let linux = manifest::select_artifact(&checked.manifest, "linux", "x86_64", ArtifactKind::Slot)
         .expect("the linux slot is there");
     assert_eq!(linux.id, "linux-x64-slot");
     assert_eq!(linux.files[0].path, "ShareX-0.3.0-linux-x64/app/sharex");
 
-    let macos = manifest::select_artifact(&verified.manifest, "macos", "aarch64", ArtifactKind::MacOsApp)
+    let macos = manifest::select_artifact(&checked.manifest, "macos", "aarch64", ArtifactKind::MacOsApp)
         .expect("the macos app is there");
     assert_eq!(macos.id, "macos-arm64-app");
     assert_eq!(macos.files[0].path, "ShareX.app/Contents/MacOS/sharex");
 
-    let installer = manifest::select_artifact(&verified.manifest, "windows", "x86_64", ArtifactKind::Installer)
+    let installer = manifest::select_artifact(&checked.manifest, "windows", "x86_64", ArtifactKind::Installer)
         .expect("the installer is there");
     assert_eq!(installer.id, "windows-x64-setup");
     assert!(installer.files.is_empty());
 
     // There is no installer of another system in this release, and the updater does not guess one.
-    assert!(manifest::select_artifact(&verified.manifest, "windows", "aarch64", ArtifactKind::Installer).is_err());
-
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn a_manifest_that_was_changed_after_it_was_signed_is_refused() {
-    let _python = python().expect("no python on this machine: the generator of the manifest cannot be run");
-
-    let directory = std::env::temp_dir().join(format!("sharex-release-manifest-tampered-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the directory of the test");
-    a_release(&directory);
-
-    let bytes = a_manifest(&directory);
-    let signing_key = SigningKey::from_bytes(&TEST_SEED);
-    let signature = signing_key.sign(&bytes).to_bytes();
-
-    // The version is changed and the signature is not: the bytes that are signed are not the bytes that are read.
-    let text = String::from_utf8(bytes.clone()).expect("the manifest is text");
-    let tampered = text.replace("\"seq\": 42", "\"seq\": 43").into_bytes();
-    assert_ne!(tampered, bytes);
-
-    let now = Utc.with_ymd_and_hms(2026, 12, 12, 1, 0, 0).single().expect("a time");
-    let error = manifest::verify_at(&tampered, &signature, &keyring(&signing_key), now, "0.3.0")
-        .expect_err("the manifest is not signed");
-    assert!(matches!(error, sharex_updater::error::UpdaterError::Signature(_)), "{error}");
+    assert!(manifest::select_artifact(&checked.manifest, "windows", "aarch64", ArtifactKind::Installer).is_err());
 
     let _ = fs::remove_dir_all(&directory);
 }

@@ -351,6 +351,37 @@ pub fn authenticode_signer(path: &Path) -> Result<Option<AuthenticodeSigner>> {
     platform::authenticode_signer(path)
 }
 
+/// Requires `target` to carry the same Authenticode signer (subject and issuer) as the reference executable.
+///
+/// If `reference_signer` is `None` (an unsigned developer build), any `target_signer` is allowed. If
+/// `reference_signer` is `Some`, `target_signer` must match both subject and issuer; renewed certificates from the
+/// same CA for the same publisher keep the same subject and issuer.
+pub fn require_same_signer(
+    target: &Path,
+    reference_label: &str,
+    reference_signer: Option<&AuthenticodeSigner>,
+    target_signer: Option<&AuthenticodeSigner>,
+) -> Result<()> {
+    let Some(expected) = reference_signer else {
+        return Ok(());
+    };
+    match target_signer {
+        Some(signer) if signer == expected => Ok(()),
+        Some(signer) => Err(UpdaterError::State(format!(
+            "{} is signed by {} (issued by {}), and not by {} (issued by {}) like {reference_label}",
+            target.display(),
+            signer.subject,
+            signer.issuer,
+            expected.subject,
+            expected.issuer
+        ))),
+        None => Err(UpdaterError::State(format!(
+            "{} is not signed, and {reference_label} is",
+            target.display()
+        ))),
+    }
+}
+
 /// Exchanges two paths in one step.
 ///
 /// Only macOS can do this: `renameatx_np` with `RENAME_SWAP` swaps the two names without a moment in which
@@ -374,4 +405,49 @@ pub fn macos_team_id_of(app: &Path) -> Result<Option<String>> {
 /// Whether the bundle of macOS is notarized: the stapler says so.
 pub fn macos_verify_notarization(app: &Path) -> Result<()> {
     platform::macos_verify_notarization(app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn signer(subject: &str, issuer: &str) -> AuthenticodeSigner {
+        AuthenticodeSigner {
+            subject: subject.to_string(),
+            issuer: issuer.to_string(),
+        }
+    }
+
+    #[test]
+    fn signed_running_program_requires_installer_with_same_signer() {
+        let installer = Path::new("ShareX-0.4.0-setup-x64.exe");
+        let publisher = signer("CN=ShareX, O=ShareX", "CN=Trusted Signing CA, O=Microsoft");
+
+        // Renewed certificate with the same subject and issuer is accepted.
+        let renewed = signer("CN=ShareX, O=ShareX", "CN=Trusted Signing CA, O=Microsoft");
+        assert!(require_same_signer(installer, "the running program", Some(&publisher), Some(&renewed)).is_ok());
+
+        // Different publisher subject is refused.
+        let other_subject = signer("CN=Mallory, O=Mallory", "CN=Trusted Signing CA, O=Microsoft");
+        let err = require_same_signer(installer, "the running program", Some(&publisher), Some(&other_subject))
+            .expect_err("different publisher must be refused");
+        assert!(err.to_string().contains("like the running program"), "{err}");
+
+        // Different issuer CA is refused.
+        let other_issuer = signer("CN=ShareX, O=ShareX", "CN=Untrusted CA, O=Elsewhere");
+        assert!(require_same_signer(installer, "the running program", Some(&publisher), Some(&other_issuer)).is_err());
+
+        // Unsigned installer is refused when the running copy is signed.
+        let err = require_same_signer(installer, "the running program", Some(&publisher), None)
+            .expect_err("unsigned installer must be refused");
+        assert!(err.to_string().contains("is not signed"), "{err}");
+    }
+
+    #[test]
+    fn unsigned_dev_build_allows_installer_regardless_of_signer() {
+        let installer = Path::new("ShareX-0.4.0-setup-x64.exe");
+        let someone = signer("CN=Someone, O=Someone", "CN=Some CA, O=Some CA");
+        assert!(require_same_signer(installer, "the running program", None, None).is_ok());
+        assert!(require_same_signer(installer, "the running program", None, Some(&someone)).is_ok());
+    }
 }

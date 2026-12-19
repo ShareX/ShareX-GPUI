@@ -1,16 +1,12 @@
 [package]
 name = "sharex-updater"
-description = "The signed release manifest, the safe archive extraction and the A/B slot state machine of the updater."
+description = "The release manifest, the safe archive extraction and the A/B slot state machine of the updater."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-base64 = "0.23"
 chrono.workspace = true
-# Raw Ed25519 over the exact bytes of the manifest: no minisign binary, no second executable on the attack surface, and
-# the key is 32 bytes a user can compare out of band. The version is the one already in Cargo.lock (through russh).
-ed25519-dalek = "3.0.0"
 flate2 = "1"
 serde.workspace = true
 serde_json.workspace = true

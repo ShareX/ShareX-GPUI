@@ -13,10 +13,6 @@ pub enum UpdaterError {
     Io(String),
     /// The bytes are not a manifest this build can read.
     Manifest(String),
-    /// The signature does not verify over the bytes, or it is not a signature at all.
-    Signature(String),
-    /// The manifest names a key this build does not have, or one that is past its time.
-    UnknownKey(String),
     /// The manifest is for another product, another repository, another schema or another system.
     NotForUs(String),
     /// The manifest is not newer than what is running: a downgrade or a replay of an old one.
@@ -37,8 +33,6 @@ impl UpdaterError {
         match self {
             UpdaterError::Io(m)
             | UpdaterError::Manifest(m)
-            | UpdaterError::Signature(m)
-            | UpdaterError::UnknownKey(m)
             | UpdaterError::NotForUs(m)
             | UpdaterError::Downgrade(m)
             | UpdaterError::Channel(m)

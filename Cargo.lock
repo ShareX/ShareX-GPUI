@@ -8111,7 +8111,6 @@ dependencies = [
  "block2 0.6.2",
  "chrono",
  "dirs 7.0.0",
- "ed25519-dalek",
  "flate2",
  "futures-lite",
  "global-hotkey",
@@ -8591,9 +8590,7 @@ dependencies = [
 name = "sharex-updater"
 version = "0.4.0"
 dependencies = [
- "base64 0.23.1",
  "chrono",
- "ed25519-dalek",
  "flate2",
  "libc",
  "serde",

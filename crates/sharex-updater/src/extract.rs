@@ -43,7 +43,7 @@ impl Budget {
     ///
     /// The budget is not made of the size of the download: a payload is compressed, so the bytes that came over the
     /// wire are fewer than the bytes that are written, and a payload that is compressed well is still a payload.
-    /// What may be written is what the signed manifest lists, and that is what the budget is made of.
+    /// What may be written is what the manifest lists, and that is what the budget is made of.
     pub fn for_files(files: &[ManifestFile]) -> Budget {
         let mut total = 0u64;
         for file in files {

@@ -33,7 +33,6 @@ FIELDS = [
     "schema",
     "product",
     "repo",
-    "key_id",
     "seq",
     "version",
     "channel",
@@ -154,7 +153,6 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(manifest["schema"], 1)
         self.assertEqual(manifest["product"], "sharex-rust")
         self.assertEqual(manifest["repo"], "ShareX/ShareX-GPUI")
-        self.assertEqual(manifest["key_id"], "sharex-release-2026-01")
         self.assertEqual(manifest["seq"], 7)
         self.assertEqual(manifest["version"], "0.3.0")
         self.assertEqual(manifest["channel"], "stable")
