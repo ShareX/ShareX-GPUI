@@ -67,6 +67,10 @@ pub fn stage_into_inactive_slot(
         ))
     })?;
 
+    // Loading the state checks the root (not a link, not writable by others, the user's own) before anything is
+    // written into it.
+    let mut state = store.load()?;
+
     let budget = Budget::for_files(&artifact.files);
     let (staging, _extracted) = extract::extract_into_staging(
         archive_bytes,
@@ -77,7 +81,6 @@ pub fn stage_into_inactive_slot(
     )?;
 
     // The slot that is not running takes the new payload.
-    let mut state = store.load()?;
     let slot = state.active.other();
     let target = store.slot_dir(slot);
 
