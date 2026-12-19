@@ -54,10 +54,6 @@ fn ocr(hide: bool) -> impl Fn(&mut App) + 'static {
     }
 }
 
-fn not_ported(name: &'static str) -> impl Fn(&mut App) + 'static {
-    move |cx| crate::main_window::show_message(&format!("{name}: not available yet in this version."), cx)
-}
-
 /// Whether a separator goes immediately before `section` in the main window navigation: the four group starts
 /// (`AfterCaptureTasks`, `ApplicationSettings`, `ScreenshotsFolder`, `Debug`), which sit at indices 4, 7, 12 and 16
 /// when all sections are shown and stay on their groups when upload entries are left out.
@@ -393,7 +389,8 @@ fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
         badge: None,
         visible: !hidden.iter().any(|h| h == id),
         enabled: true,
-        action: Rc::new(not_ported(label)),
+        // Every tool below sets its own action.
+        action: Rc::new(|_| {}),
     };
     macro_rules! t {
         ($key:ident, $icon:expr) => {
