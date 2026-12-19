@@ -24,17 +24,6 @@ pub fn to_premul_array(pixmap: &Pixmap) -> Vec<u32> {
     pixmap.data().chunks_exact(4).map(color::load).collect()
 }
 
-/// `ImageOps.Flip`: the image mirrored left to right or top to bottom, at the same size.
-pub fn flip(source: &Pixmap, horizontal: bool) -> Pixmap {
-    let (w, h) = (source.width() as f32, source.height() as f32);
-    let matrix = if horizontal {
-        Matrix::new([-1.0, 0.0, w, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
-    } else {
-        Matrix::new([1.0, 0.0, 0.0, 0.0, -1.0, h, 0.0, 0.0, 1.0])
-    };
-    transform(source, &matrix, source.width() as i32, source.height() as i32, ResampleMethod::NearestNeighbor)
-}
-
 /// `ImageOps.ExtractMasked`: the pixels of `source` (placed at `source_offset` in the document) under the document
 /// rectangle `rect`, each scaled by the mask's coverage. Pixels outside the source or the mask stay transparent.
 pub fn extract_masked(source: &Pixmap, source_offset: PointI, mask: &Mask, rect: RectI) -> Pixmap {
@@ -64,32 +53,6 @@ pub fn extract_masked(source: &Pixmap, source_offset: PointI, mask: &Mask, rect:
         }
     }
     result
-}
-
-/// `ImageOps.EraseMasked`: erases the pixels of `target` (placed at `target_offset`) under the mask inside the
-/// document rectangle `rect`, in proportion to the coverage.
-pub fn erase_masked(target: &mut Pixmap, target_offset: PointI, mask: &Mask, rect: RectI) {
-    let (tw, th) = (target.width() as i32, target.height() as i32);
-    let data = target.data_mut();
-    for dy in rect.top.max(0)..rect.bottom.min(mask.height()) {
-        let ty = dy - target_offset.y;
-        if ty < 0 || ty >= th {
-            continue;
-        }
-        for dx in rect.left.max(0)..rect.right.min(mask.width()) {
-            let tx = dx - target_offset.x;
-            if tx < 0 || tx >= tw {
-                continue;
-            }
-            let coverage = mask.get(dx, dy);
-            if coverage == 0 {
-                continue;
-            }
-            let i = (ty * tw + tx) as usize * 4;
-            let p = scale_pixel(color::load(&data[i..i + 4]), 255 - coverage as i32);
-            color::store(&mut data[i..i + 4], p);
-        }
-    }
 }
 
 /// `ImageOps.GetPixel`: the premultiplied pixel at a position, transparent outside.

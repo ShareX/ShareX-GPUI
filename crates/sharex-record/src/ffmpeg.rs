@@ -7,8 +7,7 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use sharex_core::enums::{
-    FFmpegAMFQuality, FFmpegAMFUsage, FFmpegAudioCodec, FFmpegNVENCPreset, FFmpegNVENCTune,
-    FFmpegPaletteGenStatsMode, FFmpegPaletteUseDither, FFmpegPreset, FFmpegQSVPreset,
+    FFmpegAudioCodec, FFmpegPaletteGenStatsMode, FFmpegPaletteUseDither, FFmpegPreset,
     FFmpegVideoCodec,
 };
 use sharex_core::settings::FFmpegOptions;
@@ -1342,9 +1341,9 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
         FFmpegVideoCodec::h264_nvenc | FFmpegVideoCodec::hevc_nvenc => {
             args.extend([
                 "-preset".into(),
-                nvenc_preset_cli_name(ffmpeg.nvenc_preset).into(),
+                ffmpeg.nvenc_preset.name().into(),
                 "-tune".into(),
-                nvenc_tune_cli_name(ffmpeg.nvenc_tune).into(),
+                ffmpeg.nvenc_tune.name().into(),
                 "-b:v".into(),
                 format!("{}k", ffmpeg.nvenc_bitrate),
                 "-movflags".into(),
@@ -1354,9 +1353,9 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
         FFmpegVideoCodec::h264_amf | FFmpegVideoCodec::hevc_amf => {
             args.extend([
                 "-usage".into(),
-                amf_usage_cli_name(ffmpeg.amf_usage).into(),
+                ffmpeg.amf_usage.name().into(),
                 "-quality".into(),
-                amf_quality_cli_name(ffmpeg.amf_quality).into(),
+                ffmpeg.amf_quality.name().into(),
                 "-b:v".into(),
                 format!("{}k", ffmpeg.amf_bitrate),
                 "-pix_fmt".into(),
@@ -1366,7 +1365,7 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
         FFmpegVideoCodec::h264_qsv | FFmpegVideoCodec::hevc_qsv => {
             args.extend([
                 "-preset".into(),
-                qsv_preset_cli_name(ffmpeg.qsv_preset).into(),
+                ffmpeg.qsv_preset.name().into(),
                 "-b:v".into(),
                 format!("{}k", ffmpeg.qsv_bitrate),
             ]);
@@ -1436,26 +1435,6 @@ fn append_audio_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions) {
             ]);
         }
     }
-}
-
-fn nvenc_preset_cli_name(p: FFmpegNVENCPreset) -> &'static str {
-    p.name()
-}
-
-fn nvenc_tune_cli_name(t: FFmpegNVENCTune) -> &'static str {
-    t.name()
-}
-
-fn amf_usage_cli_name(u: FFmpegAMFUsage) -> &'static str {
-    u.name()
-}
-
-fn amf_quality_cli_name(q: FFmpegAMFQuality) -> &'static str {
-    q.name()
-}
-
-fn qsv_preset_cli_name(p: FFmpegQSVPreset) -> &'static str {
-    p.name()
 }
 
 /// Expands ShareX custom command placeholders (`$fps$`, `$area_x$`, ..., `$output$`).
