@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "フィルター"
   TaskSettingsWindow_FolderPath: "フォルダーのパス"
   TaskSettingsWindow_Format: "形式:"
+  TaskSettingsWindow_FormatCmdPlusClick: "形式（Cmd + クリック）:"
   TaskSettingsWindow_FormatCtrlPlusClick: "形式（Ctrl + クリック）:"
   TaskSettingsWindow_GIFFPS: "GIF FPS:"
   TaskSettingsWindow_GIFQuality: "GIF 品質:"

@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Filtry"
   TaskSettingsWindow_FolderPath: "Cesta ke složce"
   TaskSettingsWindow_Format: "Formát:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Formát (Cmd + kliknutí):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Formát (Ctrl + kliknutí):"
   TaskSettingsWindow_GIFFPS: "FPS obrázku GIF:"
   TaskSettingsWindow_GIFQuality: "Kvalita GIF:"

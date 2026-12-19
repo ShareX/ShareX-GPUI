@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "फ़िल्टर"
   TaskSettingsWindow_FolderPath: "फ़ोल्डर पथ"
   TaskSettingsWindow_Format: "प्रारूप:"
+  TaskSettingsWindow_FormatCmdPlusClick: "प्रारूप (Cmd + क्लिक):"
   TaskSettingsWindow_FormatCtrlPlusClick: "प्रारूप (Ctrl + क्लिक):"
   TaskSettingsWindow_GIFFPS: "GIF FPS:"
   TaskSettingsWindow_GIFQuality: "GIF गुणवत्ता:"

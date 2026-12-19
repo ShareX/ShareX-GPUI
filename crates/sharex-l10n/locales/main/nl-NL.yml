@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Filters"
   TaskSettingsWindow_FolderPath: "Mappad"
   TaskSettingsWindow_Format: "Indeling:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Indeling (Cmd + klikken):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Indeling (Ctrl + klikken):"
   TaskSettingsWindow_GIFFPS: "GIF-FPS:"
   TaskSettingsWindow_GIFQuality: "GIF-kwaliteit:"

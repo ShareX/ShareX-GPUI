@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Szűrők"
   TaskSettingsWindow_FolderPath: "Mappa elérési útja"
   TaskSettingsWindow_Format: "Formátum:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Formátum (Cmd + kattintás):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Formátum (Ctrl + kattintás):"
   TaskSettingsWindow_GIFFPS: "GIF FPS:"
   TaskSettingsWindow_GIFQuality: "GIF-minőség:"

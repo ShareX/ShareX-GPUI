@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "מסננים"
   TaskSettingsWindow_FolderPath: "נתיב תיקייה"
   TaskSettingsWindow_Format: "תבנית:"
+  TaskSettingsWindow_FormatCmdPlusClick: "תבנית (Cmd + לחיצה):"
   TaskSettingsWindow_FormatCtrlPlusClick: "תבנית (Ctrl + לחיצה):"
   TaskSettingsWindow_GIFFPS: "FPS של GIF:"
   TaskSettingsWindow_GIFQuality: "איכות GIF:"

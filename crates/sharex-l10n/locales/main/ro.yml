@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Filtre"
   TaskSettingsWindow_FolderPath: "Calea folderului"
   TaskSettingsWindow_Format: "Format:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Format (Cmd + clic):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Format (Ctrl + clic):"
   TaskSettingsWindow_GIFFPS: "FPS GIF:"
   TaskSettingsWindow_GIFQuality: "Calitate GIF:"

@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "ตัวกรอง"
   TaskSettingsWindow_FolderPath: "เส้นทางโฟลเดอร์"
   TaskSettingsWindow_Format: "รูปแบบ:"
+  TaskSettingsWindow_FormatCmdPlusClick: "รูปแบบ (Cmd + คลิก):"
   TaskSettingsWindow_FormatCtrlPlusClick: "รูปแบบ (Ctrl + คลิก):"
   TaskSettingsWindow_GIFFPS: "GIF FPS:"
   TaskSettingsWindow_GIFQuality: "GIF คุณภาพ:"

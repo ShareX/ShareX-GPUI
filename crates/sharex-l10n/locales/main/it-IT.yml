@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Filtri"
   TaskSettingsWindow_FolderPath: "Percorso cartella"
   TaskSettingsWindow_Format: "Formato:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Formato (Cmd + clic):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Formato (Ctrl + clic):"
   TaskSettingsWindow_GIFFPS: "FPS GIF:"
   TaskSettingsWindow_GIFQuality: "Qualità GIF:"

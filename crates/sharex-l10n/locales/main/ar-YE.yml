@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "عوامل التصفية"
   TaskSettingsWindow_FolderPath: "مسار المجلد"
   TaskSettingsWindow_Format: "التنسيق:"
+  TaskSettingsWindow_FormatCmdPlusClick: "التنسيق (Cmd + نقر):"
   TaskSettingsWindow_FormatCtrlPlusClick: "التنسيق (Ctrl + نقر):"
   TaskSettingsWindow_GIFFPS: "FPS لملف GIF:"
   TaskSettingsWindow_GIFQuality: "جودة GIF:"

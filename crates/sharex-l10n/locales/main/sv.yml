@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Filter"
   TaskSettingsWindow_FolderPath: "Mappsökväg"
   TaskSettingsWindow_Format: "Format:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Format (Cmd + klick):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Format (Ctrl + klick):"
   TaskSettingsWindow_GIFFPS: "FPS för GIF:"
   TaskSettingsWindow_GIFQuality: "GIF-kvalitet:"

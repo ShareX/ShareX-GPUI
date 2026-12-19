@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Filtreler"
   TaskSettingsWindow_FolderPath: "Klasör yolu"
   TaskSettingsWindow_Format: "Biçim:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Biçim (Cmd + tıklama):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Biçim (Ctrl + tıklama):"
   TaskSettingsWindow_GIFFPS: "GIF FPS değeri:"
   TaskSettingsWindow_GIFQuality: "GIF kalitesi:"

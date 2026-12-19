@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Bộ lọc"
   TaskSettingsWindow_FolderPath: "Đường dẫn thư mục"
   TaskSettingsWindow_Format: "Định dạng:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Định dạng (Cmd + nhấp):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Định dạng (Ctrl + nhấp):"
   TaskSettingsWindow_GIFFPS: "FPS GIF:"
   TaskSettingsWindow_GIFQuality: "Chất lượng GIF:"

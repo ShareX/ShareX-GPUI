@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "Фільтри"
   TaskSettingsWindow_FolderPath: "Шлях до папки"
   TaskSettingsWindow_Format: "Формат:"
+  TaskSettingsWindow_FormatCmdPlusClick: "Формат (Cmd + клацання):"
   TaskSettingsWindow_FormatCtrlPlusClick: "Формат (Ctrl + клацання):"
   TaskSettingsWindow_GIFFPS: "FPS GIF:"
   TaskSettingsWindow_GIFQuality: "Якість GIF:"

@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "فیلترها"
   TaskSettingsWindow_FolderPath: "مسیر پوشه"
   TaskSettingsWindow_Format: "قالب:"
+  TaskSettingsWindow_FormatCmdPlusClick: "قالب (Cmd + کلیک):"
   TaskSettingsWindow_FormatCtrlPlusClick: "قالب (Ctrl + کلیک):"
   TaskSettingsWindow_GIFFPS: "FPS فایل GIF:"
   TaskSettingsWindow_GIFQuality: "کیفیت GIF:"

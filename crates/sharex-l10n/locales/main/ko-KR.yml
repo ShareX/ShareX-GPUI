@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "필터"
   TaskSettingsWindow_FolderPath: "폴더 경로"
   TaskSettingsWindow_Format: "형식:"
+  TaskSettingsWindow_FormatCmdPlusClick: "형식(Cmd + 클릭):"
   TaskSettingsWindow_FormatCtrlPlusClick: "형식(Ctrl + 클릭):"
   TaskSettingsWindow_GIFFPS: "GIF FPS:"
   TaskSettingsWindow_GIFQuality: "GIF 품질:"

@@ -1046,6 +1046,7 @@ main:
   TaskSettingsWindow_Filters: "篩選器"
   TaskSettingsWindow_FolderPath: "資料夾路徑"
   TaskSettingsWindow_Format: "格式："
+  TaskSettingsWindow_FormatCmdPlusClick: "格式（Cmd + 按一下）："
   TaskSettingsWindow_FormatCtrlPlusClick: "格式（Ctrl + 按一下）："
   TaskSettingsWindow_GIFFPS: "GIF FPS："
   TaskSettingsWindow_GIFQuality: "GIF 品質："
