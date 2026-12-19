@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Tiếp tục"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Sửa menu này..."
   ScreenColorPicker: "Bộ chọn màu màn hình"
+  ScreenRecord_OutputExists: "{0} đã tồn tại. Bản ghi đã hoàn tất nằm trong {1}."
+  ScreenRecord_OutputNotMoved: "Quá trình ghi đã hoàn tất, nhưng không thể di chuyển đến {0}: {1}\nBản ghi đã hoàn tất nằm trong {2}."
   ScreenRecorderBar_Bar: "Thanh"
   ScreenRecorderBar_Camera: "Máy ảnh"
   ScreenRecorderBar_Capture: "Thu hình"

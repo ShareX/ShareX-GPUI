@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Lanjut"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Edit menu ini..."
   ScreenColorPicker: "Pemilih warna layar"
+  ScreenRecord_OutputExists: "{0} sudah ada. Rekaman yang selesai ada di {1}."
+  ScreenRecord_OutputNotMoved: "Perekaman selesai, tetapi tidak dapat dipindahkan ke {0}: {1}\nRekaman yang selesai ada di {2}."
   ScreenRecorderBar_Bar: "Bilah"
   ScreenRecorderBar_Camera: "Kamera"
   ScreenRecorderBar_Capture: "Pengambilan"

@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Doorgaan"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Dit menu bewerken..."
   ScreenColorPicker: "Scherm kleur picker"
+  ScreenRecord_OutputExists: "{0} bestaat al. De voltooide opname staat in {1}."
+  ScreenRecord_OutputNotMoved: "De opname is voltooid, maar kon niet worden verplaatst naar {0}: {1}\nDe voltooide opname staat in {2}."
   ScreenRecorderBar_Bar: "Balk"
   ScreenRecorderBar_Camera: "Camera"
   ScreenRecorderBar_Capture: "Vastleggen"

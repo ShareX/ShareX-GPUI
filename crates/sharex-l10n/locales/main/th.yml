@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "ดำเนินการต่อ"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "แก้ไข นี้ เมนู..."
   ScreenColorPicker: "หน้าจอ ตัวเลือกสี"
+  ScreenRecord_OutputExists: "มี {0} อยู่แล้ว การบันทึกที่เสร็จสมบูรณ์อยู่ใน {1}"
+  ScreenRecord_OutputNotMoved: "การบันทึกเสร็จสิ้น แต่ไม่สามารถย้ายไปยัง {0} ได้: {1}\nการบันทึกที่เสร็จสมบูรณ์อยู่ใน {2}"
   ScreenRecorderBar_Bar: "แถบ"
   ScreenRecorderBar_Camera: "กล้อง"
   ScreenRecorderBar_Capture: "การจับภาพ"

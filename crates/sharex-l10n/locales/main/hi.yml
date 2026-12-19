@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "जारी रखें"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "यह मेनू संपादित करें..."
   ScreenColorPicker: "स्क्रीन रंग चयनकर्ता"
+  ScreenRecord_OutputExists: "{0} पहले से मौजूद है। पूरी हुई रिकॉर्डिंग {1} में है।"
+  ScreenRecord_OutputNotMoved: "रिकॉर्डिंग पूरी हो गई, लेकिन उसे {0} में नहीं ले जाया जा सका: {1}\nपूरी हुई रिकॉर्डिंग {2} में है।"
   ScreenRecorderBar_Bar: "बार"
   ScreenRecorderBar_Camera: "कैमरा"
   ScreenRecorderBar_Capture: "कैप्चर"

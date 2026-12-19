@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "続行"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "このメニューを編集..."
   ScreenColorPicker: "スクリーン カラーピッカー"
+  ScreenRecord_OutputExists: "{0} は既に存在します。完了した録画は {1} にあります。"
+  ScreenRecord_OutputNotMoved: "録画は完了しましたが、{0} に移動できませんでした: {1}\n完了した録画は {2} にあります。"
   ScreenRecorderBar_Bar: "バー"
   ScreenRecorderBar_Camera: "カメラ"
   ScreenRecorderBar_Capture: "キャプチャ"

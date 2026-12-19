@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Continuare"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Editați acest meniu..."
   ScreenColorPicker: "Selector de culori de pe ecran"
+  ScreenRecord_OutputExists: "{0} există deja. Înregistrarea finalizată se află în {1}."
+  ScreenRecord_OutputNotMoved: "Înregistrarea s-a terminat, dar nu a putut fi mutată în {0}: {1}\nÎnregistrarea finalizată se află în {2}."
   ScreenRecorderBar_Bar: "Bară"
   ScreenRecorderBar_Camera: "Cameră"
   ScreenRecorderBar_Capture: "Captură"

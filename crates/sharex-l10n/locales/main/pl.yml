@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Kontynuuj"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Edytuj to menu..."
   ScreenColorPicker: "Selektor kolorów ekranu"
+  ScreenRecord_OutputExists: "{0} już istnieje. Ukończone nagranie znajduje się w {1}."
+  ScreenRecord_OutputNotMoved: "Nagrywanie zakończyło się, ale nie udało się przenieść nagrania do {0}: {1}\nUkończone nagranie znajduje się w {2}."
   ScreenRecorderBar_Bar: "Pasek"
   ScreenRecorderBar_Camera: "Kamera"
   ScreenRecorderBar_Capture: "Przechwytywanie"

@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "استئناف"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "تعديل هذه القائمة..."
   ScreenColorPicker: "منتقي الألوان"
+  ScreenRecord_OutputExists: "{0} موجود بالفعل. التسجيل المكتمل موجود في {1}."
+  ScreenRecord_OutputNotMoved: "اكتمل التسجيل، لكن تعذر نقله إلى {0}: {1}\nالتسجيل المكتمل موجود في {2}."
   ScreenRecorderBar_Bar: "الشريط"
   ScreenRecorderBar_Camera: "الكاميرا"
   ScreenRecorderBar_Capture: "التقاط"

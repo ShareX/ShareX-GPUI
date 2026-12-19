@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Fortsæt"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Rediger denne menuen..."
   ScreenColorPicker: "Skærmfarvevælger"
+  ScreenRecord_OutputExists: "{0} findes allerede. Den færdige optagelse ligger i {1}."
+  ScreenRecord_OutputNotMoved: "Optagelsen er færdig, men kunne ikke flyttes til {0}: {1}\nDen færdige optagelse ligger i {2}."
   ScreenRecorderBar_Bar: "Værktøjslinje"
   ScreenRecorderBar_Camera: "Kamera"
   ScreenRecorderBar_Capture: "Optagelse"

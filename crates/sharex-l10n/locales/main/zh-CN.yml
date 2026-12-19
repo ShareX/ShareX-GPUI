@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "继续"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "编辑此菜单..."
   ScreenColorPicker: "屏幕拾色器"
+  ScreenRecord_OutputExists: "{0} 已存在。已完成的录制位于 {1}。"
+  ScreenRecord_OutputNotMoved: "录制已完成，但无法移动到 {0}：{1}\n已完成的录制位于 {2}。"
   ScreenRecorderBar_Bar: "工具栏"
   ScreenRecorderBar_Camera: "摄像头"
   ScreenRecorderBar_Capture: "采集"

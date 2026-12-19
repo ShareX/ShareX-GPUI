@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Fortsätt"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Redigera den här menyn..."
   ScreenColorPicker: "Skärmfärgväljare"
+  ScreenRecord_OutputExists: "{0} finns redan. Den färdiga inspelningen finns i {1}."
+  ScreenRecord_OutputNotMoved: "Inspelningen blev klar, men kunde inte flyttas till {0}: {1}\nDen färdiga inspelningen finns i {2}."
   ScreenRecorderBar_Bar: "Verktygsfält"
   ScreenRecorderBar_Camera: "Kamera"
   ScreenRecorderBar_Capture: "Inspelning"

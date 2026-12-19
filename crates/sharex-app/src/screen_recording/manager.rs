@@ -92,12 +92,21 @@ pub fn commit_temp_output(
     final_path: &Path,
     replace_existing: bool,
 ) -> anyhow::Result<()> {
+    // The messages are shown to the user (the recording's error box).
+    let not_moved = |error: String| {
+        anyhow::anyhow!(
+            "{}",
+            tr(m::ScreenRecord_OutputNotMoved)
+                .replace("{0}", &final_path.display().to_string())
+                .replace("{1}", &error)
+                .replace("{2}", &temp_path.display().to_string())
+        )
+    };
     if !replace_existing && final_path.exists() {
-        anyhow::bail!(
-            "Output file '{}' already exists and replace_existing is false; completed recording kept at '{}'.",
-            final_path.display(),
-            temp_path.display()
-        );
+        return Err(anyhow::anyhow!(
+            "{}",
+            tr(m::ScreenRecord_OutputExists).replace("{0}", &final_path.display().to_string()).replace("{1}", &temp_path.display().to_string())
+        ));
     }
     if let Some(parent) = final_path.parent()
         && !parent.as_os_str().is_empty()
@@ -108,19 +117,9 @@ pub fn commit_temp_output(
         Ok(()) => Ok(()),
         Err(err) if replace_existing && final_path.exists() => {
             std::fs::remove_file(final_path)?;
-            std::fs::rename(temp_path, final_path).map_err(|e| {
-                anyhow::anyhow!(
-                    "The recording finished, but its output could not be moved to '{}': {e} (original error: {err}). The completed recording is available at '{}'.",
-                    final_path.display(),
-                    temp_path.display()
-                )
-            })
+            std::fs::rename(temp_path, final_path).map_err(|e| not_moved(format!("{e} ({err})")))
         }
-        Err(err) => anyhow::bail!(
-            "The recording finished, but its output could not be moved to '{}': {err}. The completed recording is available at '{}'.",
-            final_path.display(),
-            temp_path.display()
-        ),
+        Err(err) => Err(not_moved(err.to_string())),
     }
 }
 

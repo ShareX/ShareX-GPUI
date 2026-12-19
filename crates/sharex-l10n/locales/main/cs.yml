@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Pokračovat"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Upravit tuto nabídku..."
   ScreenColorPicker: "Výběr barvy z obrazovky"
+  ScreenRecord_OutputExists: "Soubor {0} již existuje. Dokončená nahrávka je v {1}."
+  ScreenRecord_OutputNotMoved: "Nahrávání skončilo, ale nepodařilo se ji přesunout do {0}: {1}\nDokončená nahrávka je v {2}."
   ScreenRecorderBar_Bar: "Panel"
   ScreenRecorderBar_Camera: "Kamera"
   ScreenRecorderBar_Capture: "Zachycení"

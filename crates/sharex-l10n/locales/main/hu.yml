@@ -898,6 +898,8 @@ main:
   QuickTaskMenu_ShowMenu_Continue: "Folytatás"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Menü szerkesztése..."
   ScreenColorPicker: "Képernyő szín picker"
+  ScreenRecord_OutputExists: "A(z) {0} már létezik. Az elkészült felvétel itt van: {1}."
+  ScreenRecord_OutputNotMoved: "A felvétel elkészült, de nem sikerült áthelyezni ide: {0}: {1}\nAz elkészült felvétel itt van: {2}."
   ScreenRecorderBar_Bar: "Sáv"
   ScreenRecorderBar_Camera: "Kamera"
   ScreenRecorderBar_Capture: "Rögzítés"
