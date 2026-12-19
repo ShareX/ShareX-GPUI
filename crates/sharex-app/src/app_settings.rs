@@ -213,7 +213,7 @@ fn screenshots_folder_preview(paths: &sharex_core::paths::AppPaths, config: &sha
     );
     // `Path.GetFullPath` throws on a null character, which the preview shows instead of a path.
     if folder.to_string_lossy().contains('\0') {
-        return format!("{error_prefix} Null character in path.");
+        return format!("{error_prefix} {}", tr(m::ApplicationSettingsWindow_NullCharacterInPath));
     }
     folder.display().to_string()
 }

@@ -253,7 +253,7 @@ pub fn send_to_enabled() -> bool {
 /// `IntegrationHelpers.CreateSendToMenuButton` (`ShortcutHelpers.SetShortcut`): creates the shortcut, replacing an
 /// old one, or deletes it. Returns the error to show, as `SetShortcut` shows it in a message box.
 pub fn set_send_to(on: bool) -> Result<(), String> {
-    let Some(folder) = sys::send_to_folder() else { return Err("The Send To folder could not be found.".into()) };
+    let Some(folder) = sys::send_to_folder() else { return Err(tr(m::IntegrationHelpers_SendToFolderNotFound).into()) };
     let shortcut = send_to_shortcut(&folder);
     let result = if on {
         match sharex_core::paths::effective_executable_path() {
@@ -401,7 +401,7 @@ pub mod file_manager {
     /// sandbox there is nothing to write (the file managers are outside).
     pub fn resolve_exe(appimage: Option<std::ffi::OsString>, appdir: Option<std::ffi::OsString>, flatpak: bool, current: std::io::Result<std::path::PathBuf>) -> Result<std::path::PathBuf, String> {
         if flatpak {
-            return Err("File manager entries are not available in a Flatpak sandbox.".into());
+            return Err(tr(m::IntegrationHelpers_FileManagerFlatpak).into());
         }
         crate::sys::startup::own_launch_path(appimage, appdir, current).map_err(|e| e.to_string())
     }
@@ -433,7 +433,7 @@ pub mod file_manager {
 
     /// Turns the option on or off; the error is shown to the user. Turning off in a Flatpak sandbox does nothing.
     pub fn set(action: Action, on: bool) -> Result<(), String> {
-        let Some(homes) = homes() else { return Err("The data or config folder could not be found.".into()) };
+        let Some(homes) = homes() else { return Err(tr(m::IntegrationHelpers_DataFolderNotFound).into()) };
         let exe = match current_exe() {
             Ok(exe) => exe,
             Err(_) if !on => return Ok(()),
