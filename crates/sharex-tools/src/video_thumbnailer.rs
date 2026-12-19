@@ -369,8 +369,14 @@ pub fn contact_sheet(frames: &[Thumbnail], info: Option<&str>, options: &Options
                 }
             }
             let frame = &images[index];
-            let frame = if frame.dimensions() != (tw, th) { sharex_imaging::effects::resize_smooth(frame, tw, th) } else { frame.clone() };
-            blit(&mut pixmap, &frame, x, y);
+            let resized;
+            let frame = if frame.dimensions() != (tw, th) {
+                resized = sharex_imaging::effects::resize_smooth(frame, tw, th);
+                &resized
+            } else {
+                frame
+            };
+            blit(&mut pixmap, frame, x, y);
             if options.draw_border {
                 // `DrawRectangleProper`: a 1px line on the frame's outermost pixels.
                 let black = fill([0, 0, 0, 255]);
