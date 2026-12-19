@@ -70,9 +70,10 @@ fn ping_command(host: Ipv4Addr, timeout: Duration) -> Result<f64, PingError> {
     if output.status.success() {
         return Ok(reply_time(&String::from_utf8_lossy(&output.stdout)).unwrap_or(elapsed));
     }
-    // 1 is "no reply"; anything else is an error the command explains.
+    // "No reply" is 1 on Linux (iputils, BusyBox) and 2 on macOS; anything else is an error the command explains.
     match output.status.code() {
         Some(1) => Err(PingError::TimedOut),
+        Some(2) if cfg!(target_os = "macos") => Err(PingError::TimedOut),
         _ => Err(PingError::Failed(String::from_utf8_lossy(&output.stderr).trim().to_string())),
     }
 }
