@@ -1322,7 +1322,7 @@ fn open_prompt(req: PromptRequest, cx: &mut App) {
         PromptRequest::PickInstance { prompt, reply } => {
             // The picker shows the file, the route and the reason above the Select-style option list.
             let h = (250.0 + prompt.compatible_instances.len().min(8) as f32 * 38.0).clamp(340.0, 560.0);
-            ("ShareX - Choose destination".to_string(), 480.0, h, 360.0, 260.0, true, PromptReply::Value(Arc::new(Mutex::new(Some(reply.clone())))))
+            (format!("ShareX - {}", tr(m::InstancePickerWindow_ChooseDestination)), 480.0, h, 360.0, 260.0, true, PromptReply::Value(Arc::new(Mutex::new(Some(reply.clone())))))
         }
     };
     let bounds = sharex_ui::window_place::centered(None, gpui::size(px(width), px(height)), cx);
