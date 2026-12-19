@@ -10,7 +10,6 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::UI::Shell::{ITaskbarList3, TaskbarList, TBPF_NOPROGRESS};
 
-
 /// `s` as a NUL-terminated UTF-16 string for a Win32 call.
 pub(super) fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -22,14 +21,18 @@ pub(super) fn from_wide(buffer: &[u16]) -> String {
     let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
     String::from_utf16_lossy(&buffer[..end])
 }
-/// The user's UI language (`CultureInfo.CurrentUICulture`): the user's locale name, `en` when there is none.
+/// The user's UI language (`CultureInfo.CurrentUICulture`): the name of the user's display language, `en` when there
+/// is none. Not the regional format (`GetUserDefaultLocaleName`), which gave a German UI to English Windows with German
+/// formats.
 pub fn system_language() -> String {
     unsafe extern "system" {
-        fn GetUserDefaultLocaleName(name: *mut u16, len: i32) -> i32;
+        fn GetUserDefaultUILanguage() -> u16;
+        fn LCIDToLocaleName(locale: u32, name: *mut u16, len: i32, flags: u32) -> i32;
     }
     let mut buf = [0u16; 85];
-    // SAFETY: `buf` is writable for the length passed; the call writes at most that many characters.
-    let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    // SAFETY: `GetUserDefaultUILanguage` takes no arguments; `buf` is writable for the length passed, and
+    // `LCIDToLocaleName` writes at most that many characters.
+    let n = unsafe { LCIDToLocaleName(u32::from(GetUserDefaultUILanguage()), buf.as_mut_ptr(), buf.len() as i32, 0) };
     if n > 1 {
         return String::from_utf16_lossy(&buf[..n as usize - 1]);
     }
