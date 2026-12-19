@@ -16,7 +16,10 @@ pub const TOKEN_ENDPOINT: &str = "https://login.microsoftonline.com/common/oauth
 pub const GRAPH_API_BASE: &str = "https://graph.microsoft.com";
 pub const SCOPE: &str = "offline_access files.readwrite";
 pub const CALLBACK_URL: &str = "https://getsharex.com/callback/";
-pub const MAX_SEGMENT_SIZE: usize = 64 * 1024 * 1024;
+/// The size of each upload session request: Microsoft Graph takes ranges that are a multiple of 320 KiB and under 60 MiB
+/// (C# sends 64 MiB, which is neither).
+pub const MAX_SEGMENT_SIZE: usize = 180 * 320 * 1024;
+const _: () = assert!(MAX_SEGMENT_SIZE % (320 * 1024) == 0 && MAX_SEGMENT_SIZE < 60 * 1024 * 1024);
 
 /// `OneDriveLinkType` (`OneDrive.cs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
