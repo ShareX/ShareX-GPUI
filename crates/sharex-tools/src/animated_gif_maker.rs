@@ -45,12 +45,13 @@ pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
     (((f64::from(width) * scale).round_ties_even() as u32).max(1), ((f64::from(height) * scale).round_ties_even() as u32).max(1))
 }
 
-/// A frame fitted to `canvas` (`ImageResizerService.Resize(source, width, height, ImageResizeMode.Fit)`).
-fn fit(source: &RgbaImage, canvas: (u32, u32)) -> Result<RgbaImage> {
+/// A frame fitted to `canvas` (`ImageResizerService.Resize(source, width, height, ImageResizeMode.Fit)`): the frame
+/// itself when it already has that size.
+fn fit(source: RgbaImage, canvas: (u32, u32)) -> Result<RgbaImage> {
     if source.dimensions() == canvas {
-        return Ok(source.clone());
+        return Ok(source);
     }
-    image_resizer::resize_any_size(source, canvas.0, canvas.1, ImageResizeMode::Fit)
+    image_resizer::resize_any_size(&source, canvas.0, canvas.1, ImageResizeMode::Fit)
 }
 
 /// `CreatePreviewFrames`: every image fitted to the first one's size, scaled down for the preview.
@@ -59,9 +60,9 @@ pub fn create_preview_frames(files: &[impl AsRef<Path>]) -> Result<Vec<RgbaImage
     let first = load(files[0].as_ref())?;
     let canvas = preview_size(first.width(), first.height());
     let mut frames = Vec::with_capacity(files.len());
-    frames.push(fit(&first, canvas)?);
+    frames.push(fit(first, canvas)?);
     for file in &files[1..] {
-        frames.push(fit(&load(file.as_ref())?, canvas)?);
+        frames.push(fit(load(file.as_ref())?, canvas)?);
     }
     Ok(frames)
 }
@@ -93,7 +94,7 @@ fn write(path: &Path, files: &[impl AsRef<Path>], delay: u32, loop_animation: bo
     let first = load(files[0].as_ref())?;
     let canvas = first.dimensions();
     let mut writer = BufWriter::new(File::create(path)?);
-    let mut add = |frame: &RgbaImage, first_frame: bool| -> Result<()> {
+    let mut add = |frame: RgbaImage, first_frame: bool| -> Result<()> {
         let indexed = quantize(&fit(frame, canvas)?, GifQuality::Adaptive)?;
         if first_frame {
             indexed.write_header(&mut writer)?;
@@ -104,9 +105,9 @@ fn write(path: &Path, files: &[impl AsRef<Path>], delay: u32, loop_animation: bo
         }
         indexed.write_frame(&mut writer, delay)
     };
-    add(&first, true)?;
+    add(first, true)?;
     for file in &files[1..] {
-        add(&load(file.as_ref())?, false)?;
+        add(load(file.as_ref())?, false)?;
     }
     writer.write_all(&[0x3B])?;
     writer.flush()?;
