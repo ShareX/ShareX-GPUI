@@ -304,18 +304,31 @@ pub fn launch_installer(path: &Path, expected_sha256: &Digest) -> Result<()> {
     platform::launch_installer(path, expected_sha256)
 }
 
+/// The SHA-256 digest of everything `reader` gives, hashed as it is read.
+pub(crate) fn digest_of_reader(reader: &mut impl std::io::Read) -> std::io::Result<Digest> {
+    use sha2::Digest as _;
+
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let n = match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        hasher.update(&buffer[..n]);
+    }
+    Ok(Digest::from_bytes(hasher.finalize().into()))
+}
+
 /// Checks that the bytes of an open file are the ones expected.
 ///
 /// The file is read through the handle that is given, not opened again by its name, so that the bytes that are
 /// hashed are the ones of the file the caller holds.
 pub(crate) fn check_digest_of_open_file(file: &mut std::fs::File, path: &Path, expected: &Digest) -> Result<()> {
-    use sha2::Digest as _;
-    use std::io::Read;
-
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)
+    let digest = digest_of_reader(file)
         .map_err(|error| UpdaterError::Io(format!("reading {}: {error}", path.display())))?;
-    let digest = Digest::from_bytes(sha2::Sha256::digest(&bytes).into());
     if &digest != expected {
         return Err(UpdaterError::Digest(format!(
             "{} hashes to {digest}, and not to {expected}",
