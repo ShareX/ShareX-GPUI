@@ -193,10 +193,26 @@ impl GradientDefinition {
 
     /// Fills `rect` of `target` (in the target's coordinates moved by `offset`) with the gradient between `start` and
     /// `end` (`CreateShader(start, end)`): linear, radial around `start`, angle (sweep) around `start`, reflected
-    /// about `start`; Diamond is drawn linear here, as C#'s shader does.
+    /// about `start`; Diamond is drawn linear here, as C#'s shader does. Dithered when the gradient's Dither is on.
     pub fn fill(&self, target: &mut Pixmap, rect: Rect, start: Point, end: Point, offset: Transform) {
+        self.fill_with_dither(target, rect, start, end, offset, self.dither);
+    }
+
+    /// Draws the gradient dithered over `rect` of an unmoved `target`, in the given shape ([`fill_dithered`]).
+    pub(crate) fn fill_shape_dithered(&self, target: &mut Pixmap, rect: Rect, shape: &GradientShape) {
+        let (colors, positions) = self.shader_stops();
+        fill_dithered(target, rect, Transform::identity(), shape, &colors, &positions);
+    }
+
+    /// [`Self::fill`] with dithering chosen by the caller (the Gradient tool has its own Dither option).
+    pub fn fill_with_dither(&self, target: &mut Pixmap, rect: Rect, start: Point, end: Point, offset: Transform, dither: bool) {
         let (colors, positions) = self.shader_stops();
         if colors.is_empty() {
+            return;
+        }
+        if dither {
+            let shape = GradientShape::new(self.gradient_type, false, start, end, offset);
+            fill_dithered(target, rect, offset, &shape, &colors, &positions);
             return;
         }
         let length = Point::distance(start, end);
@@ -301,6 +317,127 @@ fn sweep_fill(target: &mut Pixmap, rect: Rect, center: Point, angle: f32, colors
             color::store(&mut data[i..i + 4], crate::blend::composite_pixel(d, c[0], c[1], c[2], c[3], crate::LayerBlendMode::Normal, false));
         }
     }
+}
+
+/// Where a pixel center falls along a gradient, by its shape (`t` from 0 at the start to 1 at the end).
+pub(crate) enum GradientShape {
+    /// Along `start` to `start + d`; `inv_len2` is `1 / |d|^2`, 0 when the points meet (the last color everywhere,
+    /// as Skia draws a gradient of no length).
+    Linear { start: Point, d: Point, inv_len2: f32 },
+    /// Linear in both directions from the start (Reflected).
+    Reflected { start: Point, d: Point, inv_len2: f32 },
+    Radial { center: Point, radius: f32 },
+    /// The Angle gradient: Skia's sweep through the matrix [`sweep_fill`] uses.
+    Sweep { m: [f32; 9] },
+    /// The Gradient tool's Diamond: the distance along and across the drag, added (`RenderGradient`).
+    Diamond { start: Point, u: Point, v: Point, length: f32 },
+}
+
+impl GradientShape {
+    /// The shape of a `gradient_type` gradient from `start` to `end`, for pixels of a target moved by `offset`.
+    /// `diamond` draws Diamond as a diamond (the Gradient tool); otherwise it is linear, as C#'s shader draws it.
+    pub(crate) fn new(gradient_type: GradientType, diamond: bool, start: Point, end: Point, offset: Transform) -> Self {
+        let d = end - start;
+        let len2 = d.x * d.x + d.y * d.y;
+        let inv_len2 = if len2 > f32::EPSILON { 1.0 / len2 } else { 0.0 };
+        match gradient_type {
+            GradientType::Diamond if diamond => {
+                let length = crate::imaging::color_math::max_nan(0.5, len2.sqrt());
+                let u = Point::new(d.x / length, d.y / length);
+                Self::Diamond { start, u, v: Point::new(-u.y, u.x), length }
+            }
+            GradientType::Radial => Self::Radial { center: start, radius: Point::distance(start, end).max(0.5) },
+            GradientType::Reflected => Self::Reflected { start, d, inv_len2 },
+            GradientType::Angle => {
+                let angle = d.y.atan2(d.x) * 180.0 / std::f32::consts::PI;
+                let local = Matrix::rotation_degrees_about(angle, start.x, start.y);
+                let total = Matrix::concat(&Matrix::translation(offset.tx, offset.ty), &local);
+                // A matrix that cannot be inverted draws nothing in `sweep_fill`; the first color is as good here.
+                let m = skia_invert(&total).map_or([0.0; 9], |inverse| Matrix::concat(&Matrix::translation(-start.x, -start.y), &inverse).values);
+                Self::Sweep { m }
+            }
+            _ => Self::Linear { start, d, inv_len2 },
+        }
+    }
+
+    /// `t` at the target pixel center (`px`, `py`); `p` is that center in document coordinates.
+    fn t(&self, px: f32, py: f32, p: Point) -> f32 {
+        let along = |start: Point, d: Point, inv_len2: f32| {
+            if inv_len2 == 0.0 { 1.0 } else { ((p.x - start.x) * d.x + (p.y - start.y) * d.y) * inv_len2 }
+        };
+        match *self {
+            Self::Linear { start, d, inv_len2 } => along(start, d, inv_len2),
+            Self::Reflected { start, d, inv_len2 } => along(start, d, inv_len2).abs(),
+            Self::Radial { center, radius } => Point::distance(p, center) / radius,
+            Self::Sweep { m } => unit_angle(px.mul_add(m[0], py.mul_add(m[1], m[2])), px.mul_add(m[3], py.mul_add(m[4], m[5]))),
+            Self::Diamond { start, u, v, length } => {
+                let (dx, dy) = (p.x - start.x, p.y - start.y);
+                ((dx * u.x + dy * u.y).abs() + (dx * v.x + dy * v.y).abs()) / length
+            }
+        }
+    }
+}
+
+/// The 8 x 8 ordered dither matrix Skia's dither stage uses (a Bayer matrix).
+const BAYER_8X8: [[u8; 8]; 8] = [
+    [0, 32, 8, 40, 2, 34, 10, 42],
+    [48, 16, 56, 24, 50, 18, 58, 26],
+    [12, 44, 4, 36, 14, 46, 6, 38],
+    [60, 28, 52, 20, 62, 30, 54, 22],
+    [3, 35, 11, 43, 1, 33, 9, 41],
+    [51, 19, 59, 27, 49, 17, 57, 25],
+    [15, 47, 7, 39, 13, 45, 5, 37],
+    [63, 31, 55, 23, 61, 29, 53, 21],
+];
+
+/// The dither offset of pixel (`x`, `y`) in levels: under half a level either way, so a flat color stays flat and
+/// only values between two levels spread over both, which breaks a smooth gradient's banding up.
+fn dither_offset(x: i32, y: i32) -> f32 {
+    (BAYER_8X8[(y & 7) as usize][(x & 7) as usize] as f32 + 0.5) / 64.0 - 0.5
+}
+
+/// Draws the gradient over `rect` (document coordinates, the target moved by `offset`) with Source Over, computing each
+/// pixel's color in floating point and adding [`dither_offset`] to the premultiplied color channels before rounding
+/// to 8 bits (`SKPaint.IsDither`). Alpha is not dithered, and a channel never exceeds alpha.
+pub(crate) fn fill_dithered(target: &mut Pixmap, rect: Rect, offset: Transform, shape: &GradientShape, colors: &[Color], positions: &[f32]) {
+    if colors.is_empty() {
+        return;
+    }
+    let (w, h) = (target.width() as i32, target.height() as i32);
+    let (ox, oy) = (offset.tx, offset.ty);
+    let x0 = ((rect.left + ox).floor() as i32).max(0);
+    let x1 = ((rect.right + ox).ceil() as i32).min(w);
+    let y0 = ((rect.top + oy).floor() as i32).max(0);
+    let y1 = ((rect.bottom + oy).ceil() as i32).min(h);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let stride = w as usize * 4;
+    crate::imaging::par_chunks_mut(target.data_mut(), stride, |start_byte, row| {
+        let y = (start_byte / stride) as i32;
+        if y < y0 || y >= y1 {
+            return;
+        }
+        let py = y as f32 + 0.5;
+        for x in x0..x1 {
+            let px = x as f32 + 0.5;
+            let t = shape.t(px, py, Point::new(px - ox, py - oy)).clamp(0.0, 1.0);
+            let c = gradient_at(colors, positions, t);
+            let alpha = (c[3] * 255.0).round().clamp(0.0, 255.0);
+            if alpha <= 0.0 {
+                continue;
+            }
+            let dither = dither_offset(x, y);
+            let channel = |v: f32| (v * c[3] * 255.0 + dither).round().clamp(0.0, alpha) as u32;
+            let (sa, sr, sg, sb) = (alpha as u32, channel(c[0]), channel(c[1]), channel(c[2]));
+            let i = x as usize * 4;
+            let d = color::load(&row[i..i + 4]);
+            let keep = 255 - sa;
+            let over = |s: u32, shift: u32| s + (((d >> shift) & 0xFF) * keep + 127) / 255;
+            let p = (over(sa, 24) << 24) | (over(sr, 16) << 16) | (over(sg, 8) << 8) | over(sb, 0);
+            color::store(&mut row[i..i + 4], p);
+        }
+    });
 }
 
 /// The unpremultiplied color at `t` with clamped ends, as Skia interpolates gradient stops: `t` falls in the last

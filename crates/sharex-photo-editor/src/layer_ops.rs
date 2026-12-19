@@ -423,11 +423,16 @@ pub fn erase_masked(doc: &mut PhotoDocument, layer: LayerId, coverage: Option<&M
 }
 
 /// A gradient drawn into a document-sized image (`RenderGradient`). Diamond comes from the gradient's 256 entry
-/// table; the other types are Skia's shaders. C# dithers those when `dither` is set, which this does not: the
-/// difference is at most a level here and there.
+/// table; the other types are Skia's shaders. With `dither` every type is drawn from the stops in floating point and
+/// dithered, as C# has Skia dither them, so a smooth gradient shows no bands.
 pub fn render_gradient(gradient: &GradientDefinition, start: Point, end: Point, width: i32, height: i32, dither: bool) -> Pixmap {
-    let _ = dither;
     let mut result = crate::surface::new_pixmap(width, height);
+    let area = crate::geometry::Rect::new(0.0, 0.0, width as f32, height as f32);
+    if dither {
+        let shape = crate::resources::GradientShape::new(gradient.gradient_type, true, start, end, tiny_skia::Transform::identity());
+        gradient.fill_shape_dithered(&mut result, area, &shape);
+        return result;
+    }
     if gradient.gradient_type == GradientType::Diamond {
         let lut = gradient.build_lut();
         let (ax, ay) = (end.x - start.x, end.y - start.y);
@@ -445,8 +450,7 @@ pub fn render_gradient(gradient: &GradientDefinition, start: Point, end: Point, 
         });
         return result;
     }
-    let area = crate::geometry::Rect::new(0.0, 0.0, width as f32, height as f32);
-    gradient.fill(&mut result, area, start, end, tiny_skia::Transform::identity());
+    gradient.fill_with_dither(&mut result, area, start, end, tiny_skia::Transform::identity(), false);
     result
 }
 
@@ -661,5 +665,72 @@ mod tests {
         disjoint.make_mut().set(14, 77, 255);
         disjoint.make_mut().set(99, 40, 128);
         assert_eq!(disjoint.bounds(), RectI::new(14, 12, 100, 78));
+    }
+
+    /// The premultiplied RGBA bytes of pixel (`x`, `y`).
+    fn px(p: &Pixmap, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * p.width() + x) * 4) as usize;
+        p.data()[i..i + 4].try_into().unwrap()
+    }
+
+    /// Dithering spreads a value between two levels over both of them, keeping each 8 x 8 block's average, so a
+    /// gradient too long for its levels has no bands; every pixel stays within a level of the undithered one.
+    #[test]
+    fn a_dithered_gradient_keeps_its_average_and_varies_between_levels() {
+        let g = GradientDefinition::two_color(Color::rgb(0, 0, 0), Color::rgb(40, 40, 40), "test");
+        let (w, h) = (512, 8);
+        let (start, end) = (Point::new(0.0, 4.0), Point::new(w as f32, 4.0));
+        let plain = render_gradient(&g, start, end, w, h, false);
+        let dithered = render_gradient(&g, start, end, w, h, true);
+        let mut mixed = 0;
+        for x in 0..w as u32 {
+            let values: Vec<i32> = (0..h as u32).map(|y| px(&dithered, x, y)[0] as i32).collect();
+            for y in 0..h as u32 {
+                assert_eq!(px(&dithered, x, y)[3], 255);
+                assert!((px(&dithered, x, y)[0] as i32 - px(&plain, x, y)[0] as i32).abs() <= 1, "({x}, {y})");
+            }
+            let exact = 40.0 * (x as f32 + 0.5) / w as f32;
+            let mean = values.iter().sum::<i32>() as f32 / h as f32;
+            assert!((mean - exact).abs() <= 0.5, "column {x}: {mean} for {exact}");
+            if values.iter().any(|&v| v != values[0]) {
+                mixed += 1;
+            }
+        }
+        assert!(mixed > w / 2, "only {mixed} columns are dithered");
+    }
+
+    /// Outside the gradient, where the color is a stop's own, every pixel is exactly that color.
+    #[test]
+    fn dithering_leaves_flat_color_flat() {
+        let g = GradientDefinition::two_color(Color::rgb(10, 200, 77), Color::rgb(250, 3, 128), "test");
+        for gradient_type in GradientType::ALL {
+            let g = GradientDefinition { gradient_type, ..g.clone() };
+            let out = render_gradient(&g, Point::new(20.0, 20.0), Point::new(28.0, 20.0), 64, 64, true);
+            // Past the end (an Angle gradient has none: it goes all the way round).
+            if gradient_type != GradientType::Angle {
+                assert_eq!(px(&out, 63, 63), [250, 3, 128, 255], "{gradient_type:?}");
+            }
+        }
+        let linear = render_gradient(&g, Point::new(20.0, 0.0), Point::new(28.0, 0.0), 64, 16, true);
+        for y in 0..16 {
+            for x in 0..20 {
+                assert_eq!(px(&linear, x, y), [10, 200, 77, 255]);
+            }
+        }
+    }
+
+    /// Transparent stops: alpha is not dithered and no color channel goes over it.
+    #[test]
+    fn dithering_keeps_premultiplied_colors_valid() {
+        let g = GradientDefinition::two_color(Color::rgba(255, 128, 0, 0), Color::rgba(255, 128, 0, 255), "test");
+        let plain = render_gradient(&g, Point::new(0.0, 0.0), Point::new(300.0, 0.0), 300, 8, false);
+        let out = render_gradient(&g, Point::new(0.0, 0.0), Point::new(300.0, 0.0), 300, 8, true);
+        for y in 0..8 {
+            for x in 0..300 {
+                let [r, g, b, a] = px(&out, x, y);
+                assert!(r <= a && g <= a && b <= a, "({x}, {y})");
+                assert!((a as i32 - px(&plain, x, y)[3] as i32).abs() <= 1, "({x}, {y})");
+            }
+        }
     }
 }
