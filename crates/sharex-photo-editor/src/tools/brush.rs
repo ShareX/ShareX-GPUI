@@ -9,7 +9,7 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::{
-    EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, base_key_down, dotnet_fixed, format1,
+    EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, base_key_down, format1,
     push_history, require_editable_layer,
 };
 use crate::adjustment::{AdjustmentKind, AdjustmentSettings};
@@ -462,11 +462,6 @@ impl BrushBase {
         }
         true
     }
-}
-
-/// The brush size the picker's button shows (`{size:0}`).
-pub fn picker_size_text(size: f32) -> String {
-    dotnet_fixed(size, 0)
 }
 
 pub(crate) fn blend_mode_option(value: LayerBlendMode) -> ToolOption {

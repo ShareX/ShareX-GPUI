@@ -59,11 +59,6 @@ impl Surface {
         Arc::make_mut(&mut self.0)
     }
 
-    /// True when a history state or another layer holds the same pixels (`Frozen`).
-    pub fn is_shared(&self) -> bool {
-        Arc::strong_count(&self.0) > 1
-    }
-
     /// A copy that shares nothing (`PixelSurface.Clone`).
     pub fn deep_clone(&self) -> Self {
         Self(Arc::new((*self.0).clone()))
@@ -203,10 +198,6 @@ impl Mask {
     /// The values for writing, copied first when they are shared.
     pub fn make_mut(&mut self) -> &mut MaskData {
         Arc::make_mut(&mut self.0)
-    }
-
-    pub fn is_shared(&self) -> bool {
-        Arc::strong_count(&self.0) > 1
     }
 
     pub fn deep_clone(&self) -> Self {

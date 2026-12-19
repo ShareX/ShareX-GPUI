@@ -36,7 +36,7 @@ pub use annotation::{CountTool, NoteTool};
 pub use artboard::ArtboardTool;
 pub use brush::{
     AdjustmentBrushKind, AdjustmentBrushTool, BrushBase, BrushKind, BrushKindBrush, BrushTool, ColorReplacementKind, ColorReplacementTool, MixerBrushTool, MixerKind,
-    PaintSurface, PaintTarget, Painting, PencilKind, PencilTool, picker_size_text, stroke_path,
+    PaintSurface, PaintTarget, Painting, PencilKind, PencilTool, stroke_path,
 };
 pub use paint::{
     ArtHistoryBrushKind, ArtHistoryBrushTool, ArtStyle, BackgroundEraserKind, BackgroundEraserTool, BlurKind, BlurTool, DodgeBurnKind, DodgeBurnTool,
