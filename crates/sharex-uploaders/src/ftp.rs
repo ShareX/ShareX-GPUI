@@ -236,15 +236,6 @@ impl FtpAccount {
         parser.parse(&home).unwrap_or(home)
     }
 
-    /// `GetFtpPath`.
-    pub fn ftp_path(&self, file_name: &str) -> String {
-        let address = self.ftp_address();
-        if address.is_empty() {
-            return String::new();
-        }
-        url::combine(&address, &self.sub_folder_path(Some(file_name), NameParserType::FilePath))
-    }
-
     /// `GetUriPath`: the URL of `file_name` in `sub_folder` (the account's own sub folder when `None`), built the way
     /// `System.UriBuilder` does, bugs included (see the tests: a scheme typed into the home path becomes the host).
     pub fn uri_path(&self, file_name: &str, sub_folder: Option<&str>) -> Result<String, UrlError> {
@@ -535,13 +526,12 @@ mod tests {
     }
 
     #[test]
-    fn the_ftp_address_and_path_follow_the_protocol() {
+    fn the_ftp_address_follows_the_protocol() {
         let mut a = account("example.com", "", "up");
         assert_eq!(a.ftp_address(), "ftp://example.com:21");
         a.protocol = FtpProtocol::SFTP;
         a.port = 22;
         assert_eq!(a.ftp_address(), "sftp://example.com:22");
-        assert_eq!(a.ftp_path("a.png"), "sftp://example.com:22/up/a.png");
         assert_eq!(account("", "", "").ftp_address(), "");
         assert_eq!(FtpAccount { host: None, ..Default::default() }.ftp_address(), "");
     }

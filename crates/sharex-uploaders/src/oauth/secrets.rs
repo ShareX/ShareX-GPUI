@@ -193,6 +193,7 @@ impl FileSecretStore {
     }
 
     /// Creates a store protected by a caller-provided 32-byte key.
+    #[cfg(test)]
     pub fn with_key(path: impl Into<PathBuf>, key: [u8; 32]) -> Self {
         Self { path: path.into(), key_source: KeySource::RawKey(key), lock: Mutex::new(()) }
     }

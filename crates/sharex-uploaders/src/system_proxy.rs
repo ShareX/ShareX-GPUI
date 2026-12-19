@@ -22,11 +22,6 @@ impl InternetProxyConfig {
         self.auto_detect || self.auto_config_url.as_deref().is_some_and(|u| !u.is_empty())
     }
 
-    /// `WinInetProxyHelper.ManualSettingsUsed`: a manual proxy.
-    pub fn manual_settings_used(&self) -> bool {
-        self.proxy.as_deref().is_some_and(|p| !p.trim().is_empty())
-    }
-
     /// The manual proxy for `target` (`HttpWindowsProxy.GetProxy` once auto settings gave
     /// nothing): none when the manual settings are off or bypass the target, else
     /// `http://host:port` for the target's scheme.
@@ -217,7 +212,7 @@ mod tests {
     #[test]
     fn manual_settings_pick_the_targets_proxy() {
         let config = InternetProxyConfig { proxy: s("http=a:1;https=b:2"), bypass: s("*.local.test;<local>"), ..Default::default() };
-        assert!(config.manual_settings_used() && !config.auto_settings_used());
+        assert!(!config.auto_settings_used());
         assert_eq!(config.manual_proxy_for("https://api.example.com/upload").as_deref(), Some("http://b:2"));
         assert_eq!(config.manual_proxy_for("http://api.example.com/upload").as_deref(), Some("http://a:1"));
         assert_eq!(config.manual_proxy_for("https://x.local.test/"), None);
@@ -230,6 +225,6 @@ mod tests {
         assert_eq!(plain.manual_proxy_for("http://intranet/").as_deref(), Some("http://p:3128"));
         assert_eq!(InternetProxyConfig::default().manual_proxy_for("http://example.com/"), None);
         let auto = InternetProxyConfig { auto_detect: true, ..Default::default() };
-        assert!(auto.auto_settings_used() && !auto.manual_settings_used());
+        assert!(auto.auto_settings_used());
     }
 }

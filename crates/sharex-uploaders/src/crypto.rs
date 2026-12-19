@@ -630,12 +630,6 @@ pub(crate) fn aes128_encrypt_block_expanded(round_keys: &[[u8; 16]; 11], input: 
     s
 }
 
-/// Decrypts a single 16-byte block with AES-128 (FIPS 197).
-pub fn aes128_decrypt_block(key: &[u8; 16], input: &[u8; 16]) -> [u8; 16] {
-    let round_keys = aes128_key_expansion(key);
-    aes128_decrypt_block_expanded(&round_keys, input)
-}
-
 pub(crate) fn aes128_decrypt_block_expanded(round_keys: &[[u8; 16]; 11], input: &[u8; 16]) -> [u8; 16] {
     let mut s = *input;
     for (dst, rk) in s.iter_mut().zip(round_keys[10].iter()) {
@@ -1134,7 +1128,7 @@ mod tests {
         ];
         let ct = aes128_encrypt_block(&key, &pt);
         assert_eq!(hex_lower(&ct), "3925841d02dc09fbdc118597196a0b32");
-        assert_eq!(aes128_decrypt_block(&key, &ct), pt);
+        assert_eq!(aes128_decrypt_block_expanded(&aes128_key_expansion(&key), &ct), pt);
 
         let ecb = aes128_ecb_transform(&key, &pt, true).unwrap();
         assert_eq!(ecb, ct);

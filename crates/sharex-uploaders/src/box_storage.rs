@@ -181,16 +181,6 @@ fn check_auth(
     info.bearer_header()
 }
 
-/// Lists items inside a Box folder (`Box.GetFilesAsync`).
-pub fn get_files(
-    job: &Job,
-    errors: &mut Vec<String>,
-    auth: &mut OAuth2Info,
-    folder_id: &str,
-) -> Option<BoxFileInfo> {
-    get_files_with_coordinator(job, errors, auth, folder_id, None)
-}
-
 /// Lists items inside a Box folder (`Box.GetFilesAsync`), coordinating token refresh with concurrent uploads.
 pub fn get_files_with_coordinator(
     job: &Job,
@@ -202,17 +192,6 @@ pub fn get_files_with_coordinator(
     get_files_at_with_coordinator(job, errors, auth, folder_id, API_BASE, TOKEN_URL, coordinator)
 }
 
-/// Lists items inside a Box folder against configurable API and token URLs, for tests.
-pub fn get_files_at(
-    job: &Job,
-    errors: &mut Vec<String>,
-    auth: &mut OAuth2Info,
-    folder_id: &str,
-    api_base: &str,
-    token_url: &str,
-) -> Option<BoxFileInfo> {
-    get_files_at_with_coordinator(job, errors, auth, folder_id, api_base, token_url, None)
-}
 
 /// Lists items inside a Box folder against configurable API and token URLs with an optional [`RefreshCoordinator`].
 pub fn get_files_at_with_coordinator(
@@ -388,7 +367,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(auth.token.as_ref().unwrap().access_token, "box-tok-1");
 
-        let items = get_files_at(&Job::default(), &mut errors, &mut auth, "99", &base, &token_url).unwrap();
+        let items = get_files_at_with_coordinator(&Job::default(), &mut errors, &mut auth, "99", &base, &token_url, None).unwrap();
         assert_eq!(items.entries.len(), 1);
         assert_eq!(items.entries[0].id, "99");
 
