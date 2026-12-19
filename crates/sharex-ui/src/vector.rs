@@ -12,7 +12,7 @@ const MAX_MARKUPS: usize = 256;
 
 /// The drawing of `svg` at `w` x `h` pixels, from the cache or drawn now.
 fn drawing(svg: &str, w: u32, h: u32) -> Option<Arc<RenderImage>> {
-    let mut map = cache().lock().unwrap();
+    let mut map = cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(found) = map.get(svg).and_then(|sizes| sizes.get(&(w, h))) {
         return found.clone();
     }

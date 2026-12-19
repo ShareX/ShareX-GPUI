@@ -26,7 +26,7 @@ pub fn render_image(key: &'static str, color: Rgba8, size_px: f32, dx: f32, dy: 
     let q = |v: f32| (v * 8.0).round() as u32;
     let cache_key = (key, color.to_u32_rgba(), q(size_px), q(dx), q(dy), pack, dark);
     let (dx, dy) = (q(dx) as f32 / 8.0, q(dy) as f32 / 8.0);
-    let mut map = cache().lock().unwrap();
+    let mut map = cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Each accent colour dragged through in Application settings is a new colour for every accent icon: the cache
     // starts again past this many drawings rather than keep them all for the session.
     if map.len() >= MAX_ICONS && !map.contains_key(&cache_key) {
