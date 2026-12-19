@@ -5,15 +5,20 @@ use chrono::Datelike;
 use sharex_l10n::{history as s, tr};
 
 /// Counts values in first-seen order, then sorts by count, most first (a stable sort like `OrderByDescending`).
-fn count<K: PartialEq + Clone>(values: impl Iterator<Item = K>) -> Vec<(K, usize)> {
+/// An index by value keeps this linear in a large history with many distinct extensions or hosts.
+fn count<K: Eq + std::hash::Hash + Clone>(values: impl Iterator<Item = K>) -> Vec<(K, usize)> {
     let mut groups: Vec<(K, usize)> = Vec::new();
+    let mut index: std::collections::HashMap<K, usize> = std::collections::HashMap::new();
     for v in values {
-        match groups.iter_mut().find(|(k, _)| *k == v) {
-            Some(g) => g.1 += 1,
-            None => groups.push((v, 1)),
+        match index.get(&v) {
+            Some(&i) => groups[i].1 += 1,
+            None => {
+                index.insert(v.clone(), groups.len());
+                groups.push((v, 1));
+            }
         }
     }
-    groups.sort_by(|a, b| b.1.cmp(&a.1));
+    groups.sort_by_key(|g| std::cmp::Reverse(g.1));
     groups
 }
 
@@ -43,7 +48,7 @@ pub fn output_stats(items: &[HistoryItem]) -> String {
     out.push_str(tr(s::HistoryHelpers_YearlyUsages));
     out.push('\n');
     let mut years: Vec<(i32, usize)> = count(items.iter().map(|i| i.date_time.map(|d| d.year()).unwrap_or(1)));
-    years.sort_by(|a, b| b.0.cmp(&a.0));
+    years.sort_by_key(|y| std::cmp::Reverse(y.0));
     let years: Vec<String> = years.into_iter().map(|(y, n)| format!("{y}: {n} ({}%)", percent(n))).collect();
     out.push_str(&years.join("\n"));
     out.push_str("\n\n");
