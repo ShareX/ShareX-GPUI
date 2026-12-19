@@ -477,6 +477,8 @@ impl ScrollingCaptureWindow {
             .ok();
         cx.spawn_in(window, async move |this, cx| {
             let (status, result) = rx.recv().await.unwrap_or((ScrollingStatus::Failed, None));
+            // Shared with the tile thread rather than copied: the stitched image can be hundreds of megabytes.
+            let result = result.map(Arc::new);
             let tiles = match &result {
                 Some(image) => {
                     let image = image.clone();
@@ -495,7 +497,7 @@ impl ScrollingCaptureWindow {
         }
     }
 
-    fn captured(&mut self, status: ScrollingStatus, result: Option<RgbaImage>, tiles: Option<Vec<Tile>>, window: &mut Window, cx: &mut Context<Self>) {
+    fn captured(&mut self, status: ScrollingStatus, result: Option<Arc<RgbaImage>>, tiles: Option<Vec<Tile>>, window: &mut Window, cx: &mut Context<Self>) {
         self.close_border(cx);
         self.capturing = false;
         self.busy = false;
@@ -504,7 +506,7 @@ impl ScrollingCaptureWindow {
         // `LoadImage`: the preview at the top left.
         if let Some(image) = result {
             self.preview_size = image.dimensions();
-            self.result = Some(Arc::new(image));
+            self.result = Some(image);
             self.preview = tiles.unwrap_or_default();
             self.scroll.set_offset(point(px(0.0), px(0.0)));
         }
