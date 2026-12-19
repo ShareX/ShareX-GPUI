@@ -1083,7 +1083,7 @@ fn launch_recording_window_and_runner(
             use_native,
         };
 
-        std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("sharex-screen-record".into())
             .spawn(move || {
                 let session = RecordingSession::new(config, move |opts, cbs| {
@@ -1101,10 +1101,12 @@ fn launch_recording_window_and_runner(
                 session.run(&cmd_rx, |ev| {
                     let _ = ev_tx.try_send(ev);
                 });
-            })
-            .ok();
+            });
+        // Without the thread the events below never come: the closed channel ends the loop and resets the recording.
+        let start_error = spawned.err().map(|e| format!("{e:#}"));
 
         cx.spawn(async move |cx| {
+            let mut finished = false;
             while let Ok(ev) = ev_rx.recv().await {
                 let done = cx.update(|cx| match ev {
                     RunnerEvent::State(state) => {
@@ -1158,8 +1160,27 @@ fn launch_recording_window_and_runner(
                     }
                 });
                 if done {
+                    finished = true;
                     break;
                 }
+            }
+            // The recorder thread did not start, or ended without saying how: nothing is recording any more.
+            if !finished {
+                let _ = cx.update(|cx| {
+                    stop_recording_highlighter(cx);
+                    let _ = record_window.update(cx, |view, win, _| {
+                        view.remove_tray();
+                        win.remove_window();
+                    });
+                    cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                    match start_error {
+                        Some(e) => {
+                            log::error!("the screen recorder thread could not start: {e}");
+                            sharex_ui::message_box::show_error(e, "ShareX".into(), |_| {}, cx);
+                        }
+                        None => log::error!("the screen recorder thread ended without a result"),
+                    }
+                });
             }
         })
         .detach();
