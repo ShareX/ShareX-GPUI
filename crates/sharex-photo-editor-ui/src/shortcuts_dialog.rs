@@ -293,7 +293,7 @@ impl Render for ShortcutsView {
                 .on_key_down(cx.listener(move |v, e: &KeyDownEvent, _, cx| v.key_down(&id, e, cx)))
                 // The list's scroll viewer brings the box with the keyboard into view.
                 .child(sharex_ui::focus::reveal(&focus))
-                .child(if text.is_empty() { div().text_color(hsla(c::PLACEHOLDER)).child("none") } else { div().whitespace_nowrap().overflow_hidden().child(text) });
+                .child(if text.is_empty() { div().text_color(hsla(c::PLACEHOLDER)).child(tr(s::ShortcutsDialog_None)) } else { div().whitespace_nowrap().overflow_hidden().child(text) });
             let name = format!("{}  ({})", command.text.replace("...", ""), command.id);
             rows.push(div().flex().items_center().gap(px(0.0)).child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(name)).child(gesture).into_any_element());
         }
