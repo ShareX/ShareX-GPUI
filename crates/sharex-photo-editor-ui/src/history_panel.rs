@@ -81,8 +81,30 @@ impl PhotoEditorWindow {
     }
 }
 
-/// `HistoryIcon`: an icon for a history state from its operation's (English) name.
+/// `HistoryIcon`: an icon for a history state from its operation's name. The states are named in the UI language and
+/// the icon is chosen by the English words of the name, so a name that is a catalog string is matched by its English
+/// text; others (a count in the name, an English name) by themselves. Kept per name, as the panel draws every state.
 pub fn history_icon(name: &str) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static ICONS: Mutex<Option<(&'static str, HashMap<String, &'static str>)>> = Mutex::new(None);
+    let mut icons = ICONS.lock().unwrap_or_else(|e| e.into_inner());
+    let language = sharex_l10n::language();
+    if icons.as_ref().is_none_or(|(l, _)| *l != language) {
+        *icons = Some((language, HashMap::new()));
+    }
+    let (_, map) = icons.as_mut().expect("just set");
+    if let Some(icon) = map.get(name) {
+        return icon;
+    }
+    let english = sharex_l10n::english_of(s::CATALOG, name).unwrap_or(name);
+    let icon = icon_for_english(english);
+    map.insert(name.to_string(), icon);
+    icon
+}
+
+/// [`history_icon`] for a name in English.
+fn icon_for_english(name: &str) -> &'static str {
     let n = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
     if has(&["open", "new document", "duplicate image"]) {
