@@ -22,7 +22,6 @@ sharex-session.workspace = true
 sharex-theme.workspace = true
 sharex-ui.workspace = true
 sharex-uploaders.workspace = true
-image.workspace = true
 log.workspace = true
 env_logger.workspace = true
 serde_json.workspace = true
