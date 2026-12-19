@@ -671,14 +671,9 @@ fn downloaded_file_name(server_name: Option<String>, current: String) -> String 
     server_name.map(|n| sharex_core::name_parser::sanitize_file_name(&n)).filter(|n| !n.is_empty()).unwrap_or(current)
 }
 
-/// Downloads `url` into the screenshots folder and uploads the resulting file.
-pub fn download_and_upload_url(url: String, task: TaskSettings, cx: &mut App) {
-    download_and_upload_file(url, task, cx);
-}
-
 /// Handles `NativeMessagingAction::UploadImage`: decodes `data:image/...;base64,...` data URLs directly,
 /// downloads and processes remote images when `ProcessImagesDuringExtensionUpload` is enabled, or falls back to
-/// `download_and_upload_url`.
+/// [`download_and_upload_file`].
 pub fn upload_data_url_or_download_image(url: String, task: TaskSettings, cx: &mut App) {
     // Decoded off the UI thread: a page's image can be megabytes of base64.
     if is_data_url(&url) {
@@ -720,13 +715,13 @@ fn download_image(url: String, task: TaskSettings, cx: &mut App) {
             .await;
             cx.update(|cx| match loaded {
                 Some(image) => crate::tasks::run_capture_task(image, TaskMetadata::default(), task, cx),
-                None => download_and_upload_url(url, task, cx),
+                None => download_and_upload_file(url, task, cx),
             });
         })
         .detach();
         return;
     }
-    download_and_upload_url(url, task, cx);
+    download_and_upload_file(url, task, cx);
 }
 
 /// Whether `url` starts with `data:`. `get`, not `[..5]`: the URL comes from the browser and byte 5 can fall inside a

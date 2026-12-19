@@ -654,7 +654,7 @@ fn native_messaging_job(input: NativeMessagingInput) -> Option<NativeMessagingJo
 fn dispatch_native_messaging_input(input: NativeMessagingInput, task: TaskSettings, cx: &mut App) {
     match native_messaging_job(input) {
         Some(NativeMessagingJob::UploadImage(url)) => upload_jobs::upload_data_url_or_download_image(url, task, cx),
-        Some(NativeMessagingJob::DownloadAndUpload(url)) => upload_jobs::download_and_upload_url(url, task, cx),
+        Some(NativeMessagingJob::DownloadAndUpload(url)) => upload_jobs::download_and_upload_file(url, task, cx),
         Some(NativeMessagingJob::UploadText(text)) => upload_jobs::upload_text(text, task, false, cx),
         Some(NativeMessagingJob::ShortenUrl(url)) => upload_jobs::shorten_url(url, task, cx),
         None => {}
@@ -724,7 +724,7 @@ fn use_command_line_args(options: &StartOptions, cx: &mut App) {
         if !options.urls.is_empty() {
             let task = AppState::get(cx).default_task_settings();
             for url in &options.urls {
-                upload_jobs::download_and_upload_url(url.clone(), task.clone(), cx);
+                upload_jobs::download_and_upload_file(url.clone(), task.clone(), cx);
             }
         }
         if !options.files.is_empty() {
@@ -757,7 +757,7 @@ fn use_command_line_args(options: &StartOptions, cx: &mut App) {
 
         if upload_jobs::is_valid_http_url(&cmd.command) {
             let task = explicit_task.clone().unwrap_or_else(|| AppState::get(cx).default_task_settings());
-            upload_jobs::download_and_upload_url(cmd.command.trim().to_string(), task, cx);
+            upload_jobs::download_and_upload_file(cmd.command.trim().to_string(), task, cx);
         } else if let Some(path) = resolve_cli_existing_path(&cmd.command) {
             files_to_upload.push(path);
         }
