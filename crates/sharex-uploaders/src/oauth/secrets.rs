@@ -299,7 +299,8 @@ impl FileSecretStore {
                 if iterations == 0 {
                     return Err(SecretError::Corrupted("zero PBKDF2 iterations".into()));
                 }
-                Ok(pbkdf2_hmac_sha256(pass.as_bytes(), salt, iterations))
+                let key = crypto::pbkdf2_hmac_sha256(pass.as_bytes(), salt, iterations, 32);
+                Ok(key.try_into().expect("PBKDF2 gives the 32 bytes asked for"))
             }
         }
     }
@@ -451,22 +452,6 @@ fn xor_sha256_ctr(enc_key: &[u8; 32], nonce: &[u8], data: &[u8]) -> Vec<u8> {
         }
     }
     out
-}
-
-/// RFC 2898 PBKDF2-HMAC-SHA256 deriving a 32-byte key (single block, `dkLen = 32`).
-pub(crate) fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
-    let mut first = Vec::with_capacity(salt.len() + 4);
-    first.extend_from_slice(salt);
-    first.extend_from_slice(&1u32.to_be_bytes());
-    let mut u = crypto::hmac_sha256(password, &first);
-    let mut acc = u;
-    for _ in 1..iterations {
-        u = crypto::hmac_sha256(password, &u);
-        for (a, b) in acc.iter_mut().zip(u.iter()) {
-            *a ^= *b;
-        }
-    }
-    acc
 }
 
 fn derive_local_key(path: &Path) -> [u8; 32] {
