@@ -224,8 +224,6 @@ impl Renderer {
         pixmap
     }
 
-    /// Draws the effect of annotation `id` from a whole-image copy while it is dragged, as ShareX does: the copy is made
-    /// once per effect setting, so moving and resizing only fill the shape from it. `None` draws effects exactly.
     /// The emoji drawn as a `size` square. While it is being resized (`interactive`) a cached drawing of a near size
     /// is scaled instead, and a new one is drawn with room to grow, so a drag draws the emoji a few times instead of
     /// on every frame (`RenderInteractiveStickerBitmap`). The exact size is drawn once the drag ends.
@@ -288,6 +286,8 @@ impl Renderer {
         outline
     }
 
+    /// Draws the effect of annotation `id` from a whole-image copy while it is dragged, as ShareX does: the copy is made
+    /// once per effect setting, so moving and resizing only fill the shape from it. `None` draws effects exactly.
     pub fn set_interacting(&mut self, id: Option<Uuid>) {
         self.interacting = id;
     }

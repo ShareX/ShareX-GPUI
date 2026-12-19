@@ -57,7 +57,8 @@ fn dispatch(group: EffectGroup, effect: &PresetEffect, image: RgbaImage) -> Appl
 }
 
 /// Whether an effect type is ported yet; until then [`apply_effect`] leaves the image as it is.
-pub fn is_ported(type_name: &str) -> bool {
+#[cfg(test)]
+fn is_ported(type_name: &str) -> bool {
     let Some(def) = sharex_core::image_effects::effect_def(type_name) else {
         return false;
     };

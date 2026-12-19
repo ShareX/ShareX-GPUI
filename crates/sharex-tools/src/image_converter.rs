@@ -376,19 +376,6 @@ pub struct ConvertOptions {
     pub background_color: Rgba<u8>,
 }
 
-impl ConvertOptions {
-    /// `ImageConverterViewModel.GetEncoderQuality`: the quality value the view model passes to the
-    /// encoder, which is the lossless compression effort for lossless WebP and the plain quality for
-    /// everything else.
-    pub fn encoder_quality(&self) -> u8 {
-        if self.format == ImageConverterOutputFormat::Webp && self.webp_lossless {
-            self.webp_compression_effort
-        } else {
-            self.quality
-        }
-    }
-}
-
 impl Default for ConvertOptions {
     /// The view model's starting state, field by field.
     fn default() -> Self {
@@ -515,13 +502,6 @@ pub fn can_convert(has_images: bool, output_folder: &Path, output_file_name: &st
 /// cannot be decoded, like the null of the legacy code.
 pub fn load_image(file_path: &Path) -> Option<RgbaImage> {
     crate::image_resizer::load_image(file_path)
-}
-
-/// `ConvertImages`' name building: replace every [`FILE_NAME_TOKEN`] in the template with the source
-/// image's name without its extension, case-sensitively, like `string.Replace(...,
-/// StringComparison.Ordinal)`.
-pub fn output_file_name(file_name_template: &str, source_name: &str) -> String {
-    crate::image_resizer::output_file_name(file_name_template, source_name)
 }
 
 /// `Path.GetFileNameWithoutExtension` for the token: the final component of `file_path`, cut at its
@@ -2333,19 +2313,6 @@ mod tests {
                 background_color: WHITE,
             }
         );
-    }
-
-    #[test]
-    fn encoder_quality_follows_the_view_model_rule() {
-        // GetEncoderQuality: the effort for lossless WebP, the plain quality for everything else.
-        let mut settings = ConvertOptions::default();
-        assert_eq!(settings.encoder_quality(), 90);
-        settings.format = ImageConverterOutputFormat::Webp;
-        assert_eq!(settings.encoder_quality(), 90); // Lossy WebP uses the quality.
-        settings.webp_lossless = true;
-        assert_eq!(settings.encoder_quality(), 75); // Lossless uses the effort.
-        settings.format = ImageConverterOutputFormat::Jpeg;
-        assert_eq!(settings.encoder_quality(), 90); // Only WebP lossless reads the effort.
     }
 
     #[test]
