@@ -263,8 +263,13 @@ pub fn send(loc: &Location, args: &[String]) -> Result<(), SendError> {
             Err(e) if e.kind() == WouldBlock && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(e) if matches!(e.kind(), NotFound | ConnectionRefused | WouldBlock) => {
+            Err(e) if matches!(e.kind(), NotFound | ConnectionRefused) => {
                 return Err(SendError::NotRunning(format!("ShareX is not running ({}): {e}", loc.describe())));
+            }
+            // Still not ready after the retries: ShareX is running but busy (every pipe instance serving someone) or
+            // still starting (its socket not private yet), which is not "not running".
+            Err(e) if e.kind() == WouldBlock => {
+                return Err(SendError::Failed(format!("ShareX is busy, try again ({}): {e}", loc.describe())));
             }
             Err(e) if e.kind() == PermissionDenied => {
                 return Err(SendError::PermissionDenied(format!("the channel at {} is not ours: {e}", loc.describe())));

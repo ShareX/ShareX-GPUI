@@ -2,8 +2,7 @@
 //! check dialogs use too: the header line height, the card, the compact button and closing. The report window itself
 //! opens only from the routes window, so it is built with the `routes-ui` feature.
 //!
-//! The card and close helpers are the upload dialogs' own; the header and button helpers mirror the private ones in
-//! `upload_dialogs.rs` so these windows match the other dialogs' layout.
+//! The upload dialogs take these helpers from here too, so every one of these windows has the same layout.
 
 #[cfg(feature = "routes-ui")]
 mod report;
@@ -16,9 +15,15 @@ use sharex_theme::Palette;
 use sharex_ui::controls::{text_button_frame, ButtonContent};
 use sharex_ui::hsla;
 
-/// The height of a one-line `TextBlock`: Avalonia rounds the line height up to whole pixels.
+/// The height of a one-line `TextBlock`: Avalonia rounds the line height up to whole device pixels, at the scale of the
+/// window being drawn.
 pub(crate) fn line_box(font_size: f32, line_height: f32) -> gpui::Pixels {
-    px((font_size * line_height).ceil())
+    px(line_box_at(font_size, line_height, sharex_ui::border::scale()))
+}
+
+/// [`line_box`] at `scale`.
+pub(crate) fn line_box_at(font_size: f32, line_height: f32, scale: f32) -> f32 {
+    sharex_ui::layout_round::round_up(font_size * line_height, scale)
 }
 
 /// Closes a dialog window after the current event.
@@ -41,10 +46,11 @@ pub(crate) fn dialog_button(id: &'static str, label: &'static str, min_width: f3
     // `Button.primary`: the accent with `Accent.Border`; disabled, the normal control background at 35% with the accent
     // foreground and border kept. The other buttons hold a string.
     let content = if primary { ButtonContent::Primary } else { ButtonContent::Text };
+    // Named after its text.
     sharex_ui::a11y::name(text_button_frame(id, content, enabled, p), label)
         .min_w(px(min_width))
         .h(px(40.0))
-        .px(px(14.0))
+        .px(px(sharex_ui::layout_round::round(14.0, sharex_ui::border::scale())))
         .flex()
         .items_center()
         .justify_center()

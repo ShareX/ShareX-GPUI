@@ -12,8 +12,9 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     }
+    // `winresource` is a build dependency of Windows hosts only; the resources go into Windows executables only.
     #[cfg(windows)]
-    {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let icon = "../sharex-app/assets/ShareX.ico";
         println!("cargo:rerun-if-changed={icon}");
         // GPUI Fast (`gpui-fast-windows`, enabled by GPUI Kit 1.0) embeds the application manifest (Common Controls 6,

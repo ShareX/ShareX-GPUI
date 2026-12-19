@@ -846,7 +846,7 @@ impl Render for ColorPickerView {
             .flex()
             .flex_col()
             .items_center()
-            .child(div().text_color(hsla(c::TEXT_DIM)).child("new"))
+            .child(div().text_color(hsla(c::TEXT_DIM)).child(tr(s::ColorPickerDialog_New)))
             .child(
                 div()
                     .scaled_border(1.0)
@@ -867,7 +867,7 @@ impl Render for ColorPickerView {
                             })),
                     ),
             )
-            .child(div().text_color(hsla(c::TEXT_DIM)).child("current"));
+            .child(div().text_color(hsla(c::TEXT_DIM)).child(tr(s::ColorPickerDialog_Current)));
         let web = nearest_web_color(color);
         let warning = (web != color).then(|| {
             div()

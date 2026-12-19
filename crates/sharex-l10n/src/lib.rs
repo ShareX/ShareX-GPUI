@@ -92,6 +92,13 @@ pub fn tr_name(catalog: usize, name: &str) -> Option<&'static str> {
     (!s.is_empty()).then_some(s)
 }
 
+/// The English text of the string of `catalog` whose text in the selected language is `text`, for code that has only
+/// the shown text and needs to know which string it is. A linear search: callers that ask often keep the answer.
+pub fn english_of(catalog: usize, text: &str) -> Option<&'static str> {
+    let key_count = *CATALOG_KEY_COUNTS.get(catalog)?;
+    (0..key_count).map(|index| Key { catalog, index }).find(|&key| tr(key) == text).and_then(|key| slot(key, 0))
+}
+
 /// The key named `name` in `catalog`, by binary search of the catalog's sorted names.
 fn find(catalog: usize, name: &str) -> Option<Key> {
     let key_count = *CATALOG_KEY_COUNTS.get(catalog)?;
@@ -177,6 +184,16 @@ mod tests {
         }
         set_language("en");
         assert_eq!(language(), "en");
+    }
+
+    /// A shown text is traced back to its English text, as the Photo editor's history picks its icons by it.
+    #[test]
+    fn a_translated_text_gives_its_english_text() {
+        let _guard = LANG_LOCK.lock().unwrap();
+        set_language("de");
+        assert_eq!(english_of(photo_editor::CATALOG, "Ebene durch Kopie"), Some("Layer via Copy"));
+        assert_eq!(english_of(photo_editor::CATALOG, "Layer via Copy 2"), None);
+        set_language("en");
     }
 
     /// Every language translates every key (an empty translation counts as missing). When a string is added to an

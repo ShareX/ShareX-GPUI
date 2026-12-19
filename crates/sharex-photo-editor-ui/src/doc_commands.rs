@@ -265,7 +265,7 @@ pub(crate) fn can_cover(doc: &PhotoDocument, layer: LayerId) -> bool {
 
 /// `string.Format` with one argument.
 fn format1(template: &str, arg: &str) -> String {
-    template.replacen("{0}", arg, 1)
+    sharex_photo_editor::string_format(template, &[arg])
 }
 
 /// `EditableRaster`: the active pixel layer that can be edited, or the message saying why not.
@@ -619,7 +619,7 @@ impl PhotoEditorWindow {
         let doc_id = entry.id;
         let doc = &entry.doc;
         let before = doc.capture_state();
-        let mut work = PhotoDocument::with_options(doc.width(), doc.height(), doc.resolution, false, None);
+        let mut work = PhotoDocument::untitled_copy(doc.width(), doc.height(), doc.resolution);
         work.restore_state(&before);
         let pixels = work.root().surface_pixels();
         // The reference catches what the edit throws (out of memory, a size too big for a bitmap) and says so, the
@@ -702,7 +702,7 @@ impl PhotoEditorWindow {
     fn duplicate_document(&mut self, cx: &mut Context<Self>) {
         let Some(entry) = self.active_entry() else { return };
         let source = &entry.doc;
-        let mut copy = PhotoDocument::with_options(source.width(), source.height(), source.resolution, false, None);
+        let mut copy = PhotoDocument::untitled_copy(source.width(), source.height(), source.resolution);
         copy.restore_state(&source.capture_state());
         if let LayerContent::Group(root) = &mut copy.root_mut().content {
             root.children = root.children.iter().map(|l| l.duplicate()).collect();

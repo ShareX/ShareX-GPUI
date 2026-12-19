@@ -182,10 +182,7 @@ impl MetadataState {
 
     /// `MetadataCountText`: "1 tag", or "{0:N0} tags".
     pub fn count_text(&self) -> String {
-        match self.entries.len() {
-            1 => tr(s::MetadataViewModel_One_tag).into(),
-            n => tr(s::MetadataViewModel_Tag_count).replace("{0:N0}", &sharex_core::locale::number(n as i64)),
-        }
+        tag_count_text(self.entries.len())
     }
 
     /// `CanOpen`.
@@ -575,8 +572,8 @@ fn group_card(index: usize, group: &MetadataGroup, p: &Palette, window: &mut Win
         .flex()
         .items_center()
         .child(section_heading(group.name.clone(), p).flex_1().min_w_0())
-        // `StringFormat={}{0} tags`: not localized, and "1 tags" for one.
-        .child(div().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(format!("{} tags", entries.len())));
+        // `StringFormat={}{0} tags` in C#, translated here, and "1 tag" for one.
+        .child(div().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(tag_count_text(entries.len())));
     let mut card = div().flex().flex_col().scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).overflow_hidden().child(header);
     for (ei, e) in entries.iter().enumerate() {
         card = card.child(entry_row(index, ei, e, p, window, cx));
@@ -660,6 +657,14 @@ impl Render for MetadataWindow {
             }))
             .child(div().size_full().p(px(16.0)).flex().flex_col().gap(px(12.0)).child(self.file_panel(&p, cx)).child(self.metadata_panel(&p, window, cx)))
             .when(self.state.confirming_strip, |d| d.child(self.confirm_overlay(&p, cx)))
+    }
+}
+
+/// "1 tag", or "{0:N0} tags", in the current language.
+fn tag_count_text(n: usize) -> String {
+    match n {
+        1 => tr(s::MetadataViewModel_One_tag).into(),
+        n => tr(s::MetadataViewModel_Tag_count).replace("{0:N0}", &sharex_core::locale::number(n as i64)),
     }
 }
 

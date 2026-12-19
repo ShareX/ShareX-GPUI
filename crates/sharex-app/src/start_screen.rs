@@ -375,7 +375,9 @@ pub struct StartScreen {
     lists: HashMap<&'static str, FocusHandle>,
     on_closed: Rc<RefCell<Option<OnClosed>>>,
     logo: Option<(u32, Arc<RenderImage>)>,
-    minis: HashMap<(u8, u32, u32, u32), Arc<RenderImage>>,
+    /// Each theme's preview, with the scale and accent colours it was drawn for: one each, the old one freed when they
+    /// change (dragging the accent colour changes them on every move).
+    minis: HashMap<u8, ((u32, u32, u32), Arc<RenderImage>)>,
     glyph: Option<(f32, bool, Arc<RenderImage>)>,
     language_open: bool,
     picker: Option<(Entity<ColorPicker>, Subscription)>,
@@ -496,12 +498,16 @@ impl StartScreen {
 
     fn mini(&mut self, choice: ThemeChoice, p: &Palette, window: &mut Window) -> Option<Arc<RenderImage>> {
         let scale = window.scale_factor();
-        let key = (choice as u8, (scale * 100.0).round() as u32, p.accent_start.to_u32_rgba(), p.accent_end.to_u32_rgba());
-        if let Some(image) = self.minis.get(&key) {
+        let key = ((scale * 100.0).round() as u32, p.accent_start.to_u32_rgba(), p.accent_end.to_u32_rgba());
+        if let Some((k, image)) = self.minis.get(&(choice as u8))
+            && *k == key
+        {
             return Some(image.clone());
         }
         let image = svg_image(mini_window_svg(choice, p.accent_start, p.accent_end).as_bytes(), MINI_W, MINI_H, scale)?;
-        self.minis.insert(key, image.clone());
+        if let Some((_, old)) = self.minis.insert(choice as u8, (key, image.clone())) {
+            let _ = window.drop_image(old);
+        }
         Some(image)
     }
 
@@ -523,7 +529,9 @@ impl StartScreen {
             opacity as f32 / 255.0
         );
         let image = svg_image(svg.as_bytes(), 12.0, GLYPH_H, scale)?;
-        self.glyph = Some((scale, dark, image.clone()));
+        if let Some((_, _, old)) = self.glyph.replace((scale, dark, image.clone())) {
+            let _ = window.drop_image(old);
+        }
         Some(image)
     }
 

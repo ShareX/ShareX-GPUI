@@ -635,7 +635,7 @@ fn place_at(physical: (i32, i32)) -> Option<MenuPlace> {
     let monitor = monitors.iter().find(|m| m.bounds.contains(physical.0, physical.1)).or(monitors.first())?;
     let bounds = (monitor.bounds.x, monitor.bounds.y, monitor.bounds.width as i32, monitor.bounds.height as i32);
     let work = crate::sys::monitor_work_areas().into_iter().find(|(b, _)| *b == bounds).map_or(bounds, |(_, w)| w);
-    Some(work_area_place(physical, bounds, monitor.logical, monitor.scale_factor.max(0.1), work))
+    Some(work_area_place(physical, bounds, monitor.logical, crate::notification::desktop_scale(monitor), work))
 }
 
 /// [`place_at`] for a monitor at `bounds` in desktop pixels and `logical` in global logical coordinates, `scale` device

@@ -339,6 +339,7 @@ impl FfmpegOptionsModel {
             draw_cursor: self.draw_cursor,
             platform: self.platform,
             monitor_index: 0,
+            screens: Vec::new(),
             x11_display: Some(":0.0".into()),
             rawvideo_pixel_format: "bgra".into(),
             ffmpeg: self.options.clone(),

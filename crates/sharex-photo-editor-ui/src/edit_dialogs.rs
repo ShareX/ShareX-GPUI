@@ -19,11 +19,7 @@ use crate::dialogs;
 use crate::doc_commands::{can_cover, could_not_complete, editable_raster};
 use crate::form::{FormView, cell};
 use crate::window::PhotoEditorWindow;
-
-/// `string.Format` with positional arguments.
-fn format(template: &str, args: &[&str]) -> String {
-    args.iter().enumerate().fold(template.to_string(), |text, (i, a)| text.replace(&format!("{{{i}}}"), a))
-}
+use sharex_photo_editor::string_format as format;
 
 /// A raster layer's content.
 fn raster_of(doc: &mut PhotoDocument, id: LayerId) -> Option<&mut RasterContent> {

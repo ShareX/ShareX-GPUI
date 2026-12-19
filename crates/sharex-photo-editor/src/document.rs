@@ -104,9 +104,20 @@ impl PhotoDocument {
     /// `new PhotoDocument(width, height, resolution, createBackground, background)`: an opaque fill makes a locked
     /// Background layer, a translucent one a normal "Layer 0".
     pub fn with_options(width: i32, height: i32, resolution: f32, create_background: bool, background: Option<Color>) -> Self {
+        let title = format1(sharex_l10n::tr(s::PhotoDocument_UntitledNumber), UNTITLED.fetch_add(1, Ordering::Relaxed) + 1);
+        Self::titled(width, height, resolution, create_background, background, title)
+    }
+
+    /// An empty document that takes another one's state ([`Self::restore_state`]), for the copies the Rust app makes
+    /// where C# makes none (a background edit's work copy, Duplicate Image): it takes no "Untitled N" number, so the
+    /// next new document is numbered as in C#.
+    pub fn untitled_copy(width: i32, height: i32, resolution: f32) -> Self {
+        Self::titled(width, height, resolution, false, None, String::new())
+    }
+
+    fn titled(width: i32, height: i32, resolution: f32, create_background: bool, background: Option<Color>, title: String) -> Self {
         let mut root = Layer::group("Root");
         root.blend_mode = LayerBlendMode::Normal;
-        let title = format1(sharex_l10n::tr(s::PhotoDocument_UntitledNumber), UNTITLED.fetch_add(1, Ordering::Relaxed) + 1);
         let mut doc = Self {
             width: width.max(1),
             height: height.max(1),

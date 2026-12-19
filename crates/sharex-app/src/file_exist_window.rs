@@ -375,7 +375,7 @@ impl Render for FileExistWindow {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_font("Cascadia Mono")
+                    .text_font(crate::main_window::monospace_font())
                     .font_weight(FontWeight::NORMAL)
                     .tip(path_tip)
                     .child(path.clone()),

@@ -69,9 +69,12 @@ fn update_actions(t: Target, cx: &mut App, f: impl FnOnce(&mut Vec<ExternalProgr
     cx.refresh_windows();
 }
 
-/// `AddDefaultExternalPrograms` when the page is built: the image programs found on this system, once by name.
+/// `AddDefaultExternalPrograms` when the page is built: the image programs found on this system, once by name. They
+/// join the target's own list (the defaults' when it has none yet), the one they are added to, and not the list shown,
+/// which for a hotkey using the default actions is the defaults' and would let a name its own list has in twice.
 pub(super) fn add_default_programs(t: Target, cx: &mut App) {
-    let mut list = actions(t, cx);
+    let raw = t.raw(cx);
+    let mut list = raw.external_programs.clone().or_else(|| crate::state::AppState::get(cx).config.default_task_settings.external_programs.clone()).unwrap_or_default();
     let before = list.len();
     sharex_core::external_program::add_default_programs(&mut list, sharex_core::sys::search_program_path);
     if list.len() != before {

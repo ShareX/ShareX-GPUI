@@ -525,10 +525,6 @@ pub fn radius_to_sigma(radius: f32) -> f32 {
     if radius > 0.0 { 0.577_35 * radius + 0.5 } else { 0.0 }
 }
 
-pub fn size(w: u32, h: u32) -> Option<IntSize> {
-    IntSize::from_wh(w, h)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

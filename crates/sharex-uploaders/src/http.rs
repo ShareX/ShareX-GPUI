@@ -206,7 +206,6 @@ impl Multipart {
     }
 }
 
-/// `MimeTypes.GetMimeTypeFromFileName`.
 /// The `Authorization: Basic` header for `username` and `password` (`CreateAuthenticationHeader`).
 pub(crate) fn basic_auth_header(username: &str, password: &str) -> (String, String) {
     use base64::Engine;
@@ -214,6 +213,7 @@ pub(crate) fn basic_auth_header(username: &str, password: &str) -> (String, Stri
     ("Authorization".to_string(), format!("Basic {token}"))
 }
 
+/// `MimeTypes.GetMimeTypeFromFileName`.
 pub fn mime_type(file_name: &str) -> String {
     mime_guess::from_path(file_name).first_raw().unwrap_or("application/octet-stream").to_string()
 }

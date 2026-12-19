@@ -99,14 +99,14 @@ pub(crate) fn on_target_screen(cx: &mut App, open: impl FnOnce(Option<sharex_ui:
 }
 
 /// `TaskHelpers.OpenPhotoEditor(filePaths, image, taskSettings)`: the editor with the files (and the image, titled
-/// "Screenshot"), run with `task` or the default task settings.
+/// "Screenshot" in the current language), run with `task` or the default task settings.
 /// Deferred, as `Show` posts to the UI thread: the Tools menu and the task menu run inside the main window's update,
 /// where its display can't be read.
 pub fn open(files: Vec<PathBuf>, image: Option<image::RgbaImage>, task: Option<TaskSettings>, cx: &mut App) {
     cx.defer(move |cx| {
         let task = task.unwrap_or_else(|| AppState::get(cx).default_task_settings());
         let services = services(&task, cx);
-        open_in_front(cx, |cx| sharex_photo_editor_ui::show(services, files, image.map(|i| (i, Some("Screenshot".to_string()))), cx));
+        open_in_front(cx, |cx| sharex_photo_editor_ui::show(services, files, image.map(|i| (i, None)), cx));
     });
 }
 
@@ -116,6 +116,6 @@ pub fn open_task(image: image::RgbaImage, task: &TaskSettings, done: impl FnOnce
     let task = task.clone();
     cx.defer(move |cx| {
         let services = services(&task, cx);
-        open_in_front(cx, |cx| sharex_photo_editor_ui::show_task(services, image, Some("Screenshot".to_string()), Box::new(done), cx));
+        open_in_front(cx, |cx| sharex_photo_editor_ui::show_task(services, image, None, Box::new(done), cx));
     });
 }

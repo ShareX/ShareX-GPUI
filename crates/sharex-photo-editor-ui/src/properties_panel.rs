@@ -580,8 +580,8 @@ impl PhotoEditorWindow {
         let (w, h) = (smart.source.width(), smart.source.height());
         let filters: Vec<(String, bool)> = smart.filters.iter().map(|f| (f.name.clone(), f.enabled)).collect();
         items.push(header(tr(s::PropertiesPanel_SmartObject)));
-        // C# writes this line in English.
-        items.push(text(format!("Source: {w} × {h} px\nTransforms are non-destructive.")));
+        // English in C#; translated here.
+        items.push(text(sharex_photo_editor::string_format(tr(s::PropertiesPanel_SmartObjectSource), &[&w.to_string(), &h.to_string()])));
         if !filters.is_empty() {
             items.push(header(tr(s::PropertiesPanel_SmartFilters)));
             for (n, (name, on)) in filters.into_iter().enumerate() {

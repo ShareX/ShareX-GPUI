@@ -2,7 +2,7 @@
 //! (`TextUploadWindow`) and the clipboard content viewer (`ClipboardUploadWindow`). They share one layout: a
 //! toolbar-colored header with an icon tile, a card holding the input or preview, and Cancel and the action button.
 
-use crate::migration_report::{card, close};
+use crate::migration_report::{card, close, dialog_button, line_box, line_box_at};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::image_preview::{image_preview, PreviewImage};
@@ -601,16 +601,6 @@ fn button_width(label: &str, min_width: f32, scale: f32, window: &Window) -> f32
     (text + frame).max(sharex_ui::layout_round::round_up(min_width, scale))
 }
 
-/// The height of a one-line `TextBlock`: Avalonia rounds the line height up to whole device pixels, at the scale of the
-/// window being drawn.
-fn line_box(font_size: f32, line_height: f32) -> gpui::Pixels {
-    px(line_box_at(font_size, line_height, sharex_ui::border::scale()))
-}
-
-fn line_box_at(font_size: f32, line_height: f32, scale: f32) -> f32 {
-    sharex_ui::layout_round::round_up(font_size * line_height, scale)
-}
-
 /// The header's `StackPanel Spacing="2"`: the heading (19px) and, where there is one, the subtitle (13px). Returns the
 /// gap before the subtitle and the panel's height, which Avalonia rounds as a whole (#1087).
 fn header_text_stack(subtitle: bool, line_height: f32, scale: f32) -> (f32, f32) {
@@ -698,24 +688,6 @@ fn multi_line_height() -> f32 {
 /// Avalonia rounds a `TextBlock` (18 at 100%).
 fn field_label(text: &'static str, p: &Palette) -> gpui::Div {
     div().flex_none().h(px(sharex_ui::form::text_block_line_scaled(13.0))).text_color(hsla(p.text_secondary)).child(text)
-}
-
-/// `Button.compact`: at least `min_width` wide, padding 14,5, 40px tall like ShareX's buttons; the primary one is
-/// filled with the accent.
-fn dialog_button(id: &'static str, label: &'static str, min_width: f32, primary: bool, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    // `Button.primary`: the accent with `Accent.Border`; disabled, the normal control background at 35% with the accent
-    // foreground and border kept. The other buttons hold a string.
-    let content = if primary { ButtonContent::Primary } else { ButtonContent::Text };
-    // Named after its text.
-    sharex_ui::a11y::name(text_button_frame(id, content, enabled, p), label)
-        .min_w(px(min_width))
-        .h(px(40.0))
-        .px(px(sharex_ui::layout_round::round(14.0, sharex_ui::border::scale())))
-        .flex()
-        .items_center()
-        .justify_center()
-        .font_weight(FontWeight::NORMAL)
-        .child(label)
 }
 
 impl Render for UploadDialog {
@@ -1081,6 +1053,7 @@ impl AppInteraction {
     }
 
     /// Creates a headless [`AppInteraction`] that always resolves via default fallbacks without opening windows.
+    #[cfg(test)]
     pub fn headless() -> Self {
         Self { sender: None }
     }
@@ -1322,7 +1295,7 @@ fn open_prompt(req: PromptRequest, cx: &mut App) {
         PromptRequest::PickInstance { prompt, reply } => {
             // The picker shows the file, the route and the reason above the Select-style option list.
             let h = (250.0 + prompt.compatible_instances.len().min(8) as f32 * 38.0).clamp(340.0, 560.0);
-            ("ShareX - Choose destination".to_string(), 480.0, h, 360.0, 260.0, true, PromptReply::Value(Arc::new(Mutex::new(Some(reply.clone())))))
+            (format!("ShareX - {}", tr(m::InstancePickerWindow_ChooseDestination)), 480.0, h, 360.0, 260.0, true, PromptReply::Value(Arc::new(Mutex::new(Some(reply.clone())))))
         }
     };
     let bounds = sharex_ui::window_place::centered(None, gpui::size(px(width), px(height)), cx);
@@ -1762,7 +1735,7 @@ impl PromptDialog {
                         // `Padding="10"`: the extra-small textarea pads its text 4 left and right and 0 above and below.
                         .px(px(6.0))
                         .py(px(10.0))
-                        .text_font("Cascadia Mono")
+                        .text_font(crate::main_window::monospace_font())
                         .text_size(px(12.0))
                         .font_weight(FontWeight::NORMAL)
                         // Named after the title, now only in the title bar (D034). Cascadia Mono 12 lines are 14 apart in ShareX.

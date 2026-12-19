@@ -6,7 +6,6 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
-use std::time::SystemTime;
 
 use sharex_l10n::photo_editor as s;
 use tiny_skia::Pixmap;
@@ -83,13 +82,11 @@ pub struct HistoryEntry {
     id: EntryId,
     pub name: String,
     state: Arc<DocumentState>,
-    pub icon: Option<String>,
-    pub time: SystemTime,
 }
 
 impl HistoryEntry {
     fn new(id: EntryId, name: String, state: Arc<DocumentState>) -> Self {
-        Self { id, name, state, icon: None, time: SystemTime::now() }
+        Self { id, name, state }
     }
 
     pub fn id(&self) -> EntryId {

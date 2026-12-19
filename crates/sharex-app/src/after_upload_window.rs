@@ -509,7 +509,7 @@ impl AfterUploadWindow {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_font("Cascadia Mono")
+                            .text_font(crate::main_window::monospace_font())
                             .text_size(px(12.0))
                             .tip(text)
                             .child(item.text.clone()),

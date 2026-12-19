@@ -24,6 +24,10 @@ pub(crate) fn create_native_recorder(
     )?))
 }
 
+pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
+    capture::desktop_screens()
+}
+
 pub(crate) fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
     devices::list_system_audio_devices()
 }

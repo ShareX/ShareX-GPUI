@@ -42,6 +42,7 @@ pub struct Manager {
 }
 
 impl Manager {
+    #[cfg(test)]
     pub fn is_borderless(&self, h: Handle) -> bool {
         self.saved.lock().is_ok_and(|s| s.contains_key(&h))
     }

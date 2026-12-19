@@ -206,7 +206,7 @@ fn export(cx: &mut App) {
     };
     let history_db = history.then(|| AppState::get(cx).paths.history_file());
     // `FileTypeChoices`: ShareX backup, then All (`FilePickerFileTypes.All`).
-    let types = [sharex_ui::save_dialog::FileType::new(tr(m::ApplicationSettingsWindow_ShareXBackup), &[ARCHIVE_EXTENSION]), sharex_ui::save_dialog::FileType::all("All")];
+    let types = [sharex_ui::save_dialog::FileType::new(tr(m::ApplicationSettingsWindow_ShareXBackup), &[ARCHIVE_EXTENSION]), sharex_ui::open_dialog::all_files()];
     let receiver = sharex_ui::save_dialog::prompt_for_new_path(&start_directory(), Some(&suggested_name()), &types, cx);
     cx.spawn(async move |cx| {
         let path = match receiver.await {

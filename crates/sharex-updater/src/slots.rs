@@ -470,13 +470,11 @@ fn validate_exe_rel_path(rel: &str) -> Result<PathBuf> {
     Ok(clean)
 }
 
-/// The digest of the bytes of a file.
+/// The digest of the bytes of a file, read in pieces rather than whole into memory.
 pub fn digest_of_file(path: &Path) -> Result<Digest> {
-    use sha2::Digest as _;
-
-    let bytes = std::fs::read(path)
-        .map_err(|error| UpdaterError::Io(format!("reading {}: {error}", path.display())))?;
-    Ok(Digest::from_bytes(sha2::Sha256::digest(&bytes).into()))
+    let read_error = |error: std::io::Error| UpdaterError::Io(format!("reading {}: {error}", path.display()));
+    let mut file = std::fs::File::open(path).map_err(read_error)?;
+    crate::sys::digest_of_reader(&mut file).map_err(read_error)
 }
 
 #[cfg(test)]

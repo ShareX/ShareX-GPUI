@@ -142,10 +142,10 @@ pub struct ThumbCache {
     stale: Vec<Arc<RenderImage>>,
 }
 
-/// The layer `id` in the current history state, when there is one.
-fn committed(doc: &PhotoDocument, id: LayerId) -> Option<Layer> {
+/// The layer `id` in the current history state, when there is one: borrowed, as a group's copy would be its whole tree.
+fn committed(doc: &PhotoDocument, id: LayerId) -> Option<&Layer> {
     let entry = doc.history().current()?;
-    entry.state().root().descendants().into_iter().find(|l| l.id() == id).cloned()
+    entry.state().root().descendants().into_iter().find(|l| l.id() == id)
 }
 
 fn revision(doc: &PhotoDocument) -> (u64, u64, i32, i32) {
@@ -195,7 +195,7 @@ impl ThumbCache {
             }
         }
         let image = to_image(&fit_in_box(&mask_thumbnail(mask, MASK_SIZE), MASK_SIZE));
-        let frozen = committed(doc, layer.id()).and_then(|l| l.mask).filter(|m| m.ptr_eq(mask)).map(|_| (mask.downgrade(), PointI::default()));
+        let frozen = committed(doc, layer.id()).and_then(|l| l.mask.as_ref()).filter(|m| m.ptr_eq(mask)).map(|_| (mask.downgrade(), PointI::default()));
         if let Some(old) = self.masks.insert(layer.id(), Cached { revision: now, frozen, image: image.clone() }) {
             self.stale.push(old.image);
         }

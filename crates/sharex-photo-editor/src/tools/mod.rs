@@ -36,7 +36,7 @@ pub use annotation::{CountTool, NoteTool};
 pub use artboard::ArtboardTool;
 pub use brush::{
     AdjustmentBrushKind, AdjustmentBrushTool, BrushBase, BrushKind, BrushKindBrush, BrushTool, ColorReplacementKind, ColorReplacementTool, MixerBrushTool, MixerKind,
-    PaintSurface, PaintTarget, Painting, PencilKind, PencilTool, picker_size_text, stroke_path,
+    PaintSurface, PaintTarget, Painting, PencilKind, PencilTool, stroke_path,
 };
 pub use paint::{
     ArtHistoryBrushKind, ArtHistoryBrushTool, ArtStyle, BackgroundEraserKind, BackgroundEraserTool, BlurKind, BlurTool, DodgeBurnKind, DodgeBurnTool,
@@ -951,7 +951,7 @@ pub(crate) fn report_failure(host: &mut dyn EditorHost, busy_message: &str, reas
 }
 
 /// The C# `string.Format` of a catalog string: each `{n}` or `{n:format}` replaced by `args[n]`, already formatted.
-pub(crate) fn format_args(template: &str, args: &[&str]) -> String {
+pub fn format_args(template: &str, args: &[&str]) -> String {
     let mut out = String::new();
     let mut rest = template;
     while let Some(start) = rest.find('{') {

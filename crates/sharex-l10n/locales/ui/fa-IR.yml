@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "همه"
+  FileDialog_All_images: "همه تصاویر"
   FileDialog_Open_file: "باز کردن فایل"
   FileDialog_Open_folder: "باز کردن پوشه"
   FileDialog_Save_file: "ذخیره فایل"

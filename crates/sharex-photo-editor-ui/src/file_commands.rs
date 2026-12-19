@@ -12,14 +12,10 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use sharex_ui::text_undo::SetText as _;
+use sharex_photo_editor::string_format as format;
 
 /// What a save calls when it's done: whether the document was saved.
 pub type Then = Box<dyn FnOnce(&mut PhotoEditorWindow, bool, &mut Window, &mut Context<PhotoEditorWindow>)>;
-
-/// `string.Format` with one or two arguments.
-fn format(template: &str, args: &[&str]) -> String {
-    args.iter().enumerate().fold(template.to_string(), |t, (i, a)| t.replacen(&format!("{{{i}}}"), a, 1))
-}
 
 /// Whether saving the document to a flat image would lose something: more than one layer, a layer that isn't pixels,
 /// alpha channels or paths.

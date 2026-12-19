@@ -156,6 +156,8 @@ pub struct AnalyzeImageWindow {
     task: TaskSettings,
     options: AIOptions,
     image: Option<Loaded>,
+    /// Previews replaced since the last render, freed from the sprite atlas at the next one.
+    stale: Vec<Arc<RenderImage>>,
     prompt: Entity<TextareaState>,
     result: Entity<TextareaState>,
     /// `ResultText`, its line endings CR LF.
@@ -190,6 +192,7 @@ impl AnalyzeImageWindow {
             task,
             options,
             image: None,
+            stale: Vec::new(),
             prompt,
             result,
             result_text: String::new(),
@@ -253,7 +256,9 @@ impl AnalyzeImageWindow {
     fn set_image(&mut self, path: Option<PathBuf>, image: RgbaImage, cx: &mut Context<Self>) {
         let image = Arc::new(image);
         let render = sharex_ui::to_render_image((*image).clone());
-        self.image = Some(Loaded { path, image, render });
+        if let Some(old) = self.image.replace(Loaded { path, image, render }) {
+            self.stale.push(old.render);
+        }
         self.error.clear();
         cx.notify();
     }
@@ -607,6 +612,9 @@ fn busy_bar(p: &Palette) -> impl IntoElement {
 impl Render for AnalyzeImageWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
+        for image in self.stale.drain(..) {
+            let _ = window.drop_image(image);
+        }
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
         // Options saved in another window count here too.

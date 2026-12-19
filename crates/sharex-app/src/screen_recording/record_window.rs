@@ -102,7 +102,8 @@ pub fn displayed_toolbar_width(
     }
 }
 
-/// Formats a recording duration as `mm:ss:ff` (centiseconds), matching `value.ToString("mm\\:ss\\:ff")`.
+/// Formats a recording duration as `mm:ss:ff` (centiseconds), as `value.ToString("mm\\:ss\\:ff")` does, except that
+/// the minutes keep counting past an hour (up to 99, so the text keeps its width) where .NET's `mm` starts again at 0.
 pub fn format_timer(duration: Duration) -> String {
     let total_cs = (duration.as_millis() / 10) as u64;
     let cs = total_cs % 100;
@@ -1351,7 +1352,7 @@ impl Render for ScreenRecordWindow {
                     .child(div().size(px(8.0)).rounded_full().bg(hsla(dot_color)))
                     .child(
                         div()
-                            .text_font("Cascadia Mono")
+                            .text_font(crate::main_window::monospace_font())
                             .text_size(px(14.0))
                             .child(timer_str),
                     )

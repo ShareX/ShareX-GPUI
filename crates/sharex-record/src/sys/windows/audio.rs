@@ -22,9 +22,9 @@ use windows::Win32::System::Threading::{
 };
 use windows_core::{GUID, HSTRING, w};
 
-/// Hidden session flag (`AUDCLNT_STREAMFLAGS_EXPIRE_WHEN_UNOWNED` / hidden session bit `0x2000_0000`)
-/// so muting ShareX in the Windows volume mixer never silences captured system loopback audio.
-const AUDCLNT_STREAMFLAGS_SESSION_HIDDEN: u32 = 0x2000_0000;
+/// `AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE`: the loopback capture's session is hidden from the Windows volume mixer, so muting
+/// ShareX there never silences the captured system audio.
+const AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE: u32 = windows::Win32::Media::Audio::AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE;
 
 /// Thin `Send` wrapper for Win32 `HANDLE` owned by `WasapiCapture`.
 struct OwnedEvent(HANDLE);
@@ -305,7 +305,7 @@ fn open_endpoint(
         | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
         | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
         | if loopback {
-            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_SESSION_HIDDEN
+            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE
         } else {
             0
         };

@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "すべて"
+  FileDialog_All_images: "すべての画像"
   FileDialog_Open_file: "ファイルを開く"
   FileDialog_Open_folder: "フォルダーを開く"
   FileDialog_Save_file: "ファイルを保存"

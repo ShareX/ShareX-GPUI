@@ -289,26 +289,17 @@ impl Pages {
     /// `ToastMonitorCombo`: Active monitor, Primary monitor, then each other monitor connected now as "Monitor 2: name
     /// (size at position)", and a monitor saved but not connected as "Monitor 2 (not connected)", so opening the
     /// settings keeps it. Choosing one sets `ToastWindowMonitor` and `ToastWindowMonitorDeviceName` together.
-    fn toast_monitor_combo(&self, section: Option<&'static str>, cx: &App) -> Row {
+    fn toast_monitor_combo(&self, section: Option<&'static str>, screens: &[ToastScreen], cx: &App) -> Row {
         const MONITOR: &str = "GeneralSettings.ToastWindowMonitor";
         const DEVICE: &str = "GeneralSettings.ToastWindowMonitorDeviceName";
         let t = self.t;
-        let names = sharex_capture::monitor_display_names();
-        let screens: Vec<ToastScreen> = sharex_capture::monitors()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|m| {
-                let display_name = names.iter().find(|(device, _)| device.eq_ignore_ascii_case(&m.name)).map(|(_, n)| n.clone()).unwrap_or_default();
-                ToastScreen { device: m.name, display_name, primary: m.primary, bounds: (m.bounds.x, m.bounds.y, m.bounds.width, m.bounds.height) }
-            })
-            .collect();
         let saved = move |cx: &App| {
             let monitor = t.get(MONITOR, cx).as_str().unwrap_or("ActiveMonitor").to_string();
             let device = t.get(DEVICE, cx).as_str().unwrap_or_default().to_string();
             (monitor, device)
         };
         // The list as the page opens, as `ToastMonitorCombo` builds it once.
-        let choices = std::rc::Rc::new(toast_monitor_choices(&screens, &saved(cx)));
+        let choices = std::rc::Rc::new(toast_monitor_choices(screens, &saved(cx)));
         let titles = choices.iter().map(|c| SharedString::from(c.title.clone())).collect();
         let (get, set) = (choices.clone(), choices);
         let row = Row::combo(
@@ -561,7 +552,7 @@ impl Pages {
                     g,
                 )
                 .enabled_when(toast()),
-                self.toast_monitor_combo(g, cx).enabled_when(toast()),
+                self.toast_monitor_combo(g, &ui.read(cx).toast_screens, cx).enabled_when(toast()),
                 self.size_number(m::TaskSettingsWindow_Width, "GeneralSettings.ToastWindowSize", true, 100.0, 2000.0).enabled_when(toast()),
                 self.size_number(m::TaskSettingsWindow_Height, "GeneralSettings.ToastWindowSize", false, 50.0, 2000.0).enabled_when(toast()),
                 self.combo(m::TaskSettingsWindow_LeftClickAction, "GeneralSettings.ToastWindowLeftClickAction", "ToastClickAction", TOAST_ACTIONS, g).enabled_when(toast()),
@@ -1004,7 +995,12 @@ impl Pages {
         const SECTION: &str = "UseDefaultCaptureSettings";
         let g = Some(SECTION);
         const ACTIONS: &[&str] = &["None", "CancelCapture", "RemoveShapeCancelCapture", "RemoveShape", "SwapToolType", "CaptureFullscreen", "CaptureActiveMonitor", "CaptureLastRegion", "CaptureSelection"];
-        let r = |name: &str| -> &'static str { Box::leak(format!("CaptureSettings.RegionCaptureOptions.{name}").into_boxed_str()) };
+        // A literal, as the page is rebuilt on every render.
+        macro_rules! r {
+            ($name:literal) => {
+                concat!("CaptureSettings.RegionCaptureOptions.", $name)
+            };
+        }
         Page {
             id: "capture-region",
             level: 0,
@@ -1016,17 +1012,17 @@ impl Pages {
                     vec![
                         // Multi region mode keeps regions open for editing, so it always overrides quick capture
                         // (`BindEnabled(quickCapture, multiRegion, invert: true)`).
-                        self.check(m::TaskSettingsWindow_QuickCapture, r("QuickCapture"), g).enabled_when(self.own_and(SECTION, r("MultiRegionMode"), true)),
-                        self.check(m::TaskSettingsWindow_MultiRegionMode, r("MultiRegionMode"), g),
-                        self.check(m::TaskSettingsWindow_DetectWindowRegions, r("DetectWindows"), g),
-                        self.check(m::TaskSettingsWindow_AlsoDetectControlsInsideWindows, r("DetectControls"), g).enabled_when(self.own_and(SECTION, r("DetectWindows"), false)),
-                        self.check(m::TaskSettingsWindow_RestrictCaptureAndCursorToTheActiveMonitor, r("ActiveMonitorMode"), g),
-                        self.number(m::TaskSettingsWindow_BackgroundDimStrengthPercent, r("BackgroundDimStrength"), 0.0, 100.0).enabled_when(self.own(SECTION)),
-                        self.check(m::TaskSettingsWindow_DimHoveredWindowsAndControls, r("DimAllExceptSelection"), g),
-                        self.check(m::TaskSettingsWindow_CompactRegionCaptureToolbar, r("CompactToolbar"), g),
-                        self.check(m::TaskSettingsWindow_UseCustomToolbarButtonSize, r("UseCustomToolbarButtonSize"), g),
-                        self.number(m::TaskSettingsWindow_ToolbarButtonSizePixels, r("ToolbarButtonSize"), 16.0, 96.0)
-                            .enabled_when(self.own_and(SECTION, r("UseCustomToolbarButtonSize"), false)),
+                        self.check(m::TaskSettingsWindow_QuickCapture, r!("QuickCapture"), g).enabled_when(self.own_and(SECTION, r!("MultiRegionMode"), true)),
+                        self.check(m::TaskSettingsWindow_MultiRegionMode, r!("MultiRegionMode"), g),
+                        self.check(m::TaskSettingsWindow_DetectWindowRegions, r!("DetectWindows"), g),
+                        self.check(m::TaskSettingsWindow_AlsoDetectControlsInsideWindows, r!("DetectControls"), g).enabled_when(self.own_and(SECTION, r!("DetectWindows"), false)),
+                        self.check(m::TaskSettingsWindow_RestrictCaptureAndCursorToTheActiveMonitor, r!("ActiveMonitorMode"), g),
+                        self.number(m::TaskSettingsWindow_BackgroundDimStrengthPercent, r!("BackgroundDimStrength"), 0.0, 100.0).enabled_when(self.own(SECTION)),
+                        self.check(m::TaskSettingsWindow_DimHoveredWindowsAndControls, r!("DimAllExceptSelection"), g),
+                        self.check(m::TaskSettingsWindow_CompactRegionCaptureToolbar, r!("CompactToolbar"), g),
+                        self.check(m::TaskSettingsWindow_UseCustomToolbarButtonSize, r!("UseCustomToolbarButtonSize"), g),
+                        self.number(m::TaskSettingsWindow_ToolbarButtonSizePixels, r!("ToolbarButtonSize"), 16.0, 96.0)
+                            .enabled_when(self.own_and(SECTION, r!("UseCustomToolbarButtonSize"), false)),
                         Row::button(s(m::TaskSettingsWindow_CustomizeToolbarWithEllipsis), { let t = self.t; move |_, cx| open_region_toolbar_editor(t, cx) })
                             .enabled_when(self.own(SECTION)),
                     ],
@@ -1034,29 +1030,29 @@ impl Pages {
                 Card::new(
                     s(m::TaskSettingsWindow_MouseActions),
                     vec![
-                        self.combo(m::TaskSettingsWindow_RightClick, r("RegionCaptureActionRightClick"), "RegionCaptureAction", ACTIONS, g),
-                        self.combo(m::TaskSettingsWindow_MiddleClick, r("RegionCaptureActionMiddleClick"), "RegionCaptureAction", ACTIONS, g),
-                        self.combo(m::TaskSettingsWindow_Mouse4Click, r("RegionCaptureActionX1Click"), "RegionCaptureAction", ACTIONS, g),
-                        self.combo(m::TaskSettingsWindow_Mouse5Click, r("RegionCaptureActionX2Click"), "RegionCaptureAction", ACTIONS, g),
-                        self.combo(m::TaskSettingsWindow_MouseWheel, r("MagnifierScrollAction"), "RegionCaptureMagnifierScrollAction", &["Resize", "Zoom"], g)
+                        self.combo(m::TaskSettingsWindow_RightClick, r!("RegionCaptureActionRightClick"), "RegionCaptureAction", ACTIONS, g),
+                        self.combo(m::TaskSettingsWindow_MiddleClick, r!("RegionCaptureActionMiddleClick"), "RegionCaptureAction", ACTIONS, g),
+                        self.combo(m::TaskSettingsWindow_Mouse4Click, r!("RegionCaptureActionX1Click"), "RegionCaptureAction", ACTIONS, g),
+                        self.combo(m::TaskSettingsWindow_Mouse5Click, r!("RegionCaptureActionX2Click"), "RegionCaptureAction", ACTIONS, g),
+                        self.combo(m::TaskSettingsWindow_MouseWheel, r!("MagnifierScrollAction"), "RegionCaptureMagnifierScrollAction", &["Resize", "Zoom"], g)
                             .tooltip(tr(m::TaskSettingsWindow_MouseWheelTooltip)),
                     ],
                 ),
                 Card::new(
                     s(m::TaskSettingsWindow_InformationAndMagnifier),
                     vec![
-                        self.check(m::TaskSettingsWindow_ShowPositionAndSizeInfo, r("ShowInfo"), g),
-                        self.check(m::TaskSettingsWindow_UseCustomInfoText, r("UseCustomInfoText"), g),
+                        self.check(m::TaskSettingsWindow_ShowPositionAndSizeInfo, r!("ShowInfo"), g),
+                        self.check(m::TaskSettingsWindow_UseCustomInfoText, r!("UseCustomInfoText"), g),
                         // `Check(..., customInfo), customInfoText`: the box under its check box, across the card,
                         // enabled while it is ticked (`BindEnabled(customInfoText, customInfo)`).
-                        self.bare_text(r("CustomInfoText")).code_menu(code_menu::PIXEL_INFO.to_vec()).enabled_when(self.own_and(SECTION, r("UseCustomInfoText"), false)),
-                        self.check(m::TaskSettingsWindow_ShowMagnifierNearCursor, r("ShowMagnifier"), g),
-                        self.check(m::TaskSettingsWindow_UseSquareMagnifier, r("UseSquareMagnifier"), g).enabled_when(self.own_and(SECTION, r("ShowMagnifier"), false)),
-                        self.number(m::TaskSettingsWindow_MagnifierSize, r("MagnifierSize"), 50.0, 500.0).enabled_when(self.own_and(SECTION, r("ShowMagnifier"), false)),
-                        self.number(m::TaskSettingsWindow_MagnifierPixelCount, r("MagnifierPixelCount"), 3.0, 35.0).enabled_when(self.own_and(SECTION, r("ShowMagnifier"), false)),
-                        self.check(m::TaskSettingsWindow_ShowCenterCrosshair, r("ShowCenterCrosshair"), g),
-                        self.check(m::TaskSettingsWindow_ShowScreenWideCrosshair, r("ShowScreenCrosshair"), g),
-                        self.check(m::TaskSettingsWindow_ShowFPS, r("ShowFPS"), g),
+                        self.bare_text(r!("CustomInfoText")).code_menu(code_menu::PIXEL_INFO.to_vec()).enabled_when(self.own_and(SECTION, r!("UseCustomInfoText"), false)),
+                        self.check(m::TaskSettingsWindow_ShowMagnifierNearCursor, r!("ShowMagnifier"), g),
+                        self.check(m::TaskSettingsWindow_UseSquareMagnifier, r!("UseSquareMagnifier"), g).enabled_when(self.own_and(SECTION, r!("ShowMagnifier"), false)),
+                        self.number(m::TaskSettingsWindow_MagnifierSize, r!("MagnifierSize"), 50.0, 500.0).enabled_when(self.own_and(SECTION, r!("ShowMagnifier"), false)),
+                        self.number(m::TaskSettingsWindow_MagnifierPixelCount, r!("MagnifierPixelCount"), 3.0, 35.0).enabled_when(self.own_and(SECTION, r!("ShowMagnifier"), false)),
+                        self.check(m::TaskSettingsWindow_ShowCenterCrosshair, r!("ShowCenterCrosshair"), g),
+                        self.check(m::TaskSettingsWindow_ShowScreenWideCrosshair, r!("ShowScreenCrosshair"), g),
+                        self.check(m::TaskSettingsWindow_ShowFPS, r!("ShowFPS"), g),
                     ],
                 ),
             ],
@@ -1853,6 +1849,8 @@ struct TaskSettingsUiState {
     /// when its pattern, the auto increment number or the time zone changes (`UpdateNameFormatPreviews`), not on
     /// every render.
     name_previews: NamePreviews,
+    /// The monitors connected as the window opened, for the toast monitor list (`ToastMonitorCombo` builds it once).
+    toast_screens: Vec<ToastScreen>,
 }
 
 type NamePreviews = Rc<std::cell::RefCell<[Option<(NamePreviewKey, SharedString)>; 2]>>;
@@ -1874,8 +1872,22 @@ impl TaskSettingsUiState {
             screen_recorder: screen_recorder::ScreenRecorderUiState::new(),
             settings_view: None,
             name_previews: NamePreviews::default(),
+            toast_screens: toast_screens(),
         }
     }
+}
+
+/// The monitors connected now, with their display names, for the toast monitor list.
+fn toast_screens() -> Vec<ToastScreen> {
+    let names = sharex_capture::monitor_display_names();
+    sharex_capture::monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| {
+            let display_name = names.iter().find(|(device, _)| device.eq_ignore_ascii_case(&m.name)).map(|(_, n)| n.clone()).unwrap_or_default();
+            ToastScreen { device: m.name, display_name, primary: m.primary, bounds: (m.bounds.x, m.bounds.y, m.bounds.width, m.bounds.height) }
+        })
+        .collect()
 }
 
 /// Whether a hotkey's screenshots folder box and its "Browse..." are enabled: while "Override screenshots folder" is

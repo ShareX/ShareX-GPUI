@@ -15,6 +15,7 @@ sharex-l10n.workspace = true
 sharex-theme.workspace = true
 sharex-imaging.workspace = true
 sharex-capture.workspace = true
+sharex-core.workspace = true
 image.workspace = true
 tiny-skia.workspace = true
 arboard.workspace = true

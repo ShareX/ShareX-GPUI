@@ -490,7 +490,7 @@ impl RemoteStorageBrowserWindow {
         let Some(item) = self.model.selected_item().cloned().filter(|_| self.commands().download) else { return };
         self.menu = None;
         // `FilePickerSaveOptions { Title = SaveDownloadedFile, FileTypeChoices = [FilePickerFileTypes.All] }`.
-        let types = vec![sharex_ui::save_dialog::FileType::all("All")];
+        let types = vec![sharex_ui::open_dialog::all_files()];
         let directory = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_default();
         let title = tr(t::RemoteStorageBrowser_SaveDownloadedFile);
         let picked = sharex_ui::save_dialog::prompt_for_new_path_titled(&directory, Some(&item.name), &types, Some(title), cx);

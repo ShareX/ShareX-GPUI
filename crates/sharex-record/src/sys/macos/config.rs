@@ -114,18 +114,6 @@ pub(crate) fn desktop_pixels_per_point(displays: &[MacDisplayInfo]) -> f64 {
         .fold(1.0_f64, f64::max)
 }
 
-/// Converts a Cocoa bottom-left `y` coordinate (with rectangle `height`) into CoreGraphics
-/// top-left display coordinates relative to the primary display height in points.
-pub fn cocoa_y_to_quartz_y(cocoa_y: f64, rect_height: f64, primary_display_height: f64) -> f64 {
-    primary_display_height - cocoa_y - rect_height
-}
-
-/// Converts a CoreGraphics top-left `y` coordinate (with rectangle `height`) into Cocoa
-/// bottom-left coordinates relative to the primary display height in points.
-pub fn quartz_y_to_cocoa_y(quartz_y: f64, rect_height: f64, primary_display_height: f64) -> f64 {
-    primary_display_height - quartz_y - rect_height
-}
-
 /// Aligns output dimensions for H.264 MP4 (even dimensions >= 2) while keeping GIF exact.
 pub fn normalize_output_dimensions(width: u32, height: u32, is_gif: bool) -> Result<(u32, u32)> {
     let (w, h) = if is_gif {
@@ -808,14 +796,6 @@ mod tests {
             pixel_width: 1920,
             pixel_height: 1080,
         }
-    }
-
-    #[test]
-    fn cocoa_quartz_y_flip_round_trips() {
-        let primary_h = 900.0;
-        let qy = cocoa_y_to_quartz_y(100.0, 200.0, primary_h);
-        assert_eq!(qy, 600.0);
-        assert_eq!(quartz_y_to_cocoa_y(qy, 200.0, primary_h), 100.0);
     }
 
     #[test]

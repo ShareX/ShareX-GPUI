@@ -35,7 +35,7 @@ pub fn show(cx: &mut App) {
     };
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
-        cx.new(|cx| ImageComparerWindow { images: [None, None], comparison: None, mode: Mode::Slider, slider: cx.new(|_| ComparisonSlider::new()), focus: cx.focus_handle() })
+        cx.new(|cx| ImageComparerWindow { images: [None, None], comparison: None, comparison_version: 0, stale: Vec::new(), mode: Mode::Slider, slider: cx.new(|_| ComparisonSlider::new()), focus: cx.focus_handle() })
     });
     sharex_ui::open_detached(opened, "image comparer", cx);
 }
@@ -63,6 +63,10 @@ struct ComparisonView {
 pub struct ImageComparerWindow {
     images: [Option<Chosen>; 2],
     comparison: Option<ComparisonView>,
+    /// Counts the comparisons started, so one that finishes after a newer one started is dropped.
+    comparison_version: u64,
+    /// Difference images replaced since the last render, freed from the sprite atlas at the next one.
+    stale: Vec<Arc<RenderImage>>,
     mode: Mode,
     slider: Entity<ComparisonSlider>,
     focus: gpui::FocusHandle,
@@ -102,7 +106,11 @@ impl ImageComparerWindow {
 
     /// `UpdateComparison`, the comparison off the UI thread.
     fn update_comparison(&mut self, cx: &mut Context<Self>) {
-        self.comparison = None;
+        if let Some(old) = self.comparison.take() {
+            self.stale.push(old.diff);
+        }
+        self.comparison_version += 1;
+        let version = self.comparison_version;
         cx.notify();
         let (Some(a), Some(b)) = (&self.images[0], &self.images[1]) else { return };
         let (a, b) = (a.image.clone(), b.image.clone());
@@ -117,6 +125,10 @@ impl ImageComparerWindow {
             };
             let diff = sharex_ui::to_render_image(comparison.diff.clone());
             let _ = this.update(cx, |this, cx| {
+                // C# compares on the UI thread, so the last images picked always win.
+                if this.comparison_version != version {
+                    return;
+                }
                 this.comparison = Some(ComparisonView { comparison, diff });
                 cx.notify();
             });
@@ -169,6 +181,9 @@ impl ImageComparerWindow {
 impl Render for ImageComparerWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
+        for image in self.stale.drain(..) {
+            let _ = window.drop_image(image);
+        }
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
         let similarity = match &self.comparison {

@@ -58,15 +58,19 @@ pub fn try_run(args: &[String]) -> Option<i32> {
     let app_config: ApplicationConfig = settings::load(&paths.application_config_file(), Some(&backup));
     let custom_dir = app_config.custom_uploaders_config_path.as_deref().unwrap_or("");
     let uploaders_path = paths.uploaders_config_file_for(&app_config);
-    let uploaders = UploadersConfig::load(&uploaders_path, Some(&backup));
+    let mut uploaders = UploadersConfig::load(&uploaders_path, Some(&backup));
+    // As the app does, so custom uploaders saved with the old syntax run the same way.
+    uploaders.backward_compatibility();
     let routes_store = RouteStore::load(paths.file_type_routes_file(custom_dir), paths.sandbox);
     let secret_store = PlatformSecretStore::for_personal_folder(&paths.personal_folder);
     let rest = &args[sub_idx + 1..];
     if !paths.sandbox {
         secret_store.migrate_fallback();
     }
-    // Credentials an earlier build wrote into FileTypeRoutes.json move to the secret store (R008 §3.9).
-    if routes_store.snapshot().instances.iter().any(|i| instances::has_inline_secrets(&i.settings))
+    // Credentials an earlier build wrote into FileTypeRoutes.json move to the secret store (R008 §3.9). Not in sandbox
+    // mode, which keeps everything in its own folder, as the app does.
+    if !paths.sandbox
+        && routes_store.snapshot().instances.iter().any(|i| instances::has_inline_secrets(&i.settings))
         && let Err(e) = routes_store.update(|t| t.seal_inline_secrets(&secret_store))
     {
         eprintln!("Warning: {e}");

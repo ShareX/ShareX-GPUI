@@ -388,7 +388,8 @@ pub struct GoogleDriveSharedDrive {
 
 impl Default for GoogleDriveSharedDrive {
     fn default() -> Self {
-        Self { id: String::new(), name: "My drive".into() }
+        // `GoogleDrive.MyDrive`: named from the resources, as the OneDrive root folder is.
+        Self { id: String::new(), name: sharex_l10n::tr(sharex_l10n::uploaders::GoogleDrive_My_drive).into() }
     }
 }
 
@@ -1311,11 +1312,6 @@ impl UploadersConfig {
         sharex_core::settings::load_with_reported(path, backup_folder, |raw| Ok(Self::from_legacy_value(raw)?))
     }
 
-    /// The settings of an `UploadersConfig.json` text, reading the values legacy ShareX saved encrypted.
-    pub fn from_legacy_json(text: &str) -> serde_json::Result<Self> {
-        Self::from_legacy_value(serde_json::from_str(sharex_core::settings::strip_bom(text))?)
-    }
-
     /// The settings of an `UploadersConfig.json` value: every `$DPAPIEncrypted$` value at an
     /// [`crate::legacy_secrets::ENCRYPTED_MEMBERS`] (`[JsonEncrypt]`) path is decrypted (Windows, the user that
     /// saved it) or emptied, and remembered so that [`Self::save`] writes it back unchanged.
@@ -1422,7 +1418,7 @@ mod tests {
             assert_eq!(cfg.legacy_secrets.counts(), (3, 3));
             assert!(!format!("{cfg:?}").contains("AQAAANCM"));
         }
-        assert_eq!(UploadersConfig::from_legacy_json(&text).unwrap(), cfg);
+        assert_eq!(UploadersConfig::from_legacy_value(serde_json::from_str(sharex_core::settings::strip_bom(&text)).unwrap()).unwrap(), cfg);
         cfg.email_password = "entered again".into();
         cfg.save(&path, None).unwrap();
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();

@@ -474,7 +474,7 @@ impl PhotoDocument {
 
     /// Layer > Flatten Image: one Background layer, the flattened image on white (`Flatten`).
     pub fn flatten_image(&mut self) -> CommandOutcome {
-        let flat = flatten_onto(&compositor::flatten(self), Color::WHITE);
+        let flat = crate::image_io::flatten_onto(&compositor::flatten(self), Color::WHITE);
         let mut background = Layer::raster(tr(s::LayerNames_Background), Surface::from_pixmap(flat), PointI::default());
         background.is_background = true;
         background.lock_position = true;
@@ -498,7 +498,7 @@ impl PhotoDocument {
             layer_ops::unlock_background(self.find_layer_mut(other).expect("layer"));
         }
         let rendered = compositor::render_layer(self, self.find_layer(id).expect("layer"), true);
-        let mut layer = Layer::raster(tr(s::LayerNames_Background), Surface::from_pixmap(flatten_onto(&rendered, background)), PointI::default());
+        let mut layer = Layer::raster(tr(s::LayerNames_Background), Surface::from_pixmap(crate::image_io::flatten_onto(&rendered, background)), PointI::default());
         layer.is_background = true;
         layer.lock_position = true;
         layer.lock_transparency = true;
@@ -695,12 +695,4 @@ impl PhotoDocument {
         }
         self.committed(s::EditorCommands_HideLayers)
     }
-}
-
-/// The image drawn over a solid color (`ImageIO.FlattenOnto`).
-pub fn flatten_onto(image: &tiny_skia::Pixmap, background: Color) -> tiny_skia::Pixmap {
-    let mut result = crate::surface::new_pixmap(image.width() as i32, image.height() as i32);
-    crate::surface::fill_pixmap(&mut result, background.premultiplied());
-    crate::skia::draw(&mut result, image, 0, 0, crate::skia::SkBlend::SrcOver, 255);
-    result
 }

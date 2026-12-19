@@ -255,7 +255,7 @@ impl BrushKind for HealingBrushKind {
             return false;
         }
         if self.clone.source.is_none() {
-            host.show_message("Alt-click to define a source point for the Healing Brush.".into());
+            host.show_message(tr(s::StampTools_NoHealingSource).into());
             return false;
         }
         true

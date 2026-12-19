@@ -139,7 +139,6 @@ pub struct Palette {
 
     pub task_cancel_background: Rgba8,
     pub task_cancel_border: Rgba8,
-    pub task_continue_background: Rgba8,
     pub task_continue_border: Rgba8,
     pub task_foreground: Rgba8,
 
@@ -249,7 +248,6 @@ impl Palette {
 
             task_cancel_background: Rgba8::rgb(0xDC2626),
             task_cancel_border: Rgba8::rgb(0xEF4444),
-            task_continue_background: Rgba8::rgb(0x10B981),
             task_continue_border: Rgba8::rgb(0x13DD9A),
             task_foreground: Rgba8::rgb(0xFFFFFF),
 
@@ -299,7 +297,6 @@ impl Palette {
 
             task_cancel_background: Rgba8::rgb(0xDC2626),
             task_cancel_border: Rgba8::rgb(0xEF4444),
-            task_continue_background: Rgba8::rgb(0x10B981),
             task_continue_border: Rgba8::rgb(0x13DD9A),
             task_foreground: Rgba8::rgb(0xFFFFFF),
 
@@ -407,13 +404,6 @@ impl Palette {
     pub fn placeholder(&self) -> Rgba8 {
         Rgba8 { a: 0x4C, ..self.text_strong }
     }
-
-    /// Fluent's `RepeatButtonBackgroundDisabled` (`SystemControlBackgroundBaseLowBrush`, the base colour at 0x33) over
-    /// `under`, flattened: a spinner button at the end of its range. Measured on the C# QR code window's size box at
-    /// 0, #1112: #585858 over the dark #2E2E2E and #C4C4C6 over the light #F5F5F7.
-    pub fn repeat_button_disabled_over(&self, under: Rgba8) -> Rgba8 {
-        approach(under, self.text_strong, 0x33 as f32 / 255.0)
-    }
 }
 
 impl Palette {
@@ -514,10 +504,12 @@ mod tests {
 
     #[test]
     fn spinner_and_placeholder_brushes_match_the_reference() {
-        // The QR code window's size box at 0 (#1112): its disabled down button over the box's control background.
+        // The QR code window's size box at 0 (#1112): its disabled down button (Fluent's `RepeatButtonBackgroundDisabled`,
+        // the base colour at 0x33, as `sharex_ui::form::number_spinner_look` fills it) over the box's control
+        // background: #585858 over the dark #2E2E2E and #C4C4C6 over the light #F5F5F7.
         let (dark, light) = (Palette::dark(), Palette::light());
-        assert_eq!(dark.repeat_button_disabled_over(dark.control_background), Rgba8::rgb(0x585858));
-        assert_eq!(light.repeat_button_disabled_over(light.control_background), Rgba8::rgb(0xC4C4C6));
+        assert_eq!(over(Rgba8 { a: 0x33, ..dark.text_strong }, 0x2E), 0x58);
+        assert_eq!(over(Rgba8 { a: 0x33, ..light.text_strong }, 0xF5), 0xC4);
         // The Hash checker's placeholders over each theme's control background.
         assert_eq!(over(light.placeholder(), 0xF5), 0xAC);
         assert_eq!(over(dark.placeholder(), 0x2E), 0x6C);

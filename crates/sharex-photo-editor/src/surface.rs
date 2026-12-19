@@ -38,6 +38,11 @@ impl Surface {
         Self(Arc::new(pixmap))
     }
 
+    /// A surface over pixels someone else holds too: nothing is copied until it is written ([`Self::make_mut`]).
+    pub fn from_shared(pixmap: Arc<Pixmap>) -> Self {
+        Self(pixmap)
+    }
+
     pub fn width(&self) -> i32 {
         self.0.width() as i32
     }
@@ -57,11 +62,6 @@ impl Surface {
     /// The pixels for writing, copied first when they are shared (`GetWritableSurface`).
     pub fn make_mut(&mut self) -> &mut Pixmap {
         Arc::make_mut(&mut self.0)
-    }
-
-    /// True when a history state or another layer holds the same pixels (`Frozen`).
-    pub fn is_shared(&self) -> bool {
-        Arc::strong_count(&self.0) > 1
     }
 
     /// A copy that shares nothing (`PixelSurface.Clone`).
@@ -203,10 +203,6 @@ impl Mask {
     /// The values for writing, copied first when they are shared.
     pub fn make_mut(&mut self) -> &mut MaskData {
         Arc::make_mut(&mut self.0)
-    }
-
-    pub fn is_shared(&self) -> bool {
-        Arc::strong_count(&self.0) > 1
     }
 
     pub fn deep_clone(&self) -> Self {

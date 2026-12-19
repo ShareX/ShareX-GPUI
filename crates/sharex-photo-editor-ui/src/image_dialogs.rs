@@ -28,6 +28,7 @@ use crate::dialogs;
 use crate::doc_commands::{alloc_failed, could_not, fits_bitmap};
 use crate::form::{FormView, cell};
 use crate::window::PhotoEditorWindow;
+use sharex_photo_editor::string_format as format;
 
 /// The types of `PickOpenFilesAsync` (Open, Place Embedded, Place into Frame): All supported images, then each format
 /// the editor opens (`ImageIO.Formats`), then every file. An extension loses the format's dot.
@@ -39,11 +40,6 @@ pub(crate) fn open_file_types() -> Vec<FileType> {
     types.extend(formats.iter().map(|f| FileType::new(f.name.clone(), &extensions(f))));
     types.push(sharex_ui::open_dialog::all_files());
     types
-}
-
-/// `string.Format` with positional arguments.
-fn format(template: &str, args: &[&str]) -> String {
-    args.iter().enumerate().fold(template.to_string(), |text, (i, a)| text.replace(&format!("{{{i}}}"), a))
 }
 
 /// `NewDocumentDialog`'s presets with a size (the clipboard's only when it holds an image): the name and the size.

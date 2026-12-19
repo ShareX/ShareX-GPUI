@@ -122,20 +122,25 @@ impl AppState {
 
     /// The hotkey whose own tools settings `task` uses, if any.
     fn own_tools_hotkey(&self, task: &TaskSettings) -> Option<usize> {
-        self.own_hotkey(task, |t| t.use_default_tools_settings)
+        self.own_hotkey(task, |t| t.use_default_tools_settings, |a, b| a.tools_settings == b.tools_settings)
     }
 
     /// The hotkey whose own capture settings `task` uses, if any.
     pub(crate) fn own_capture_hotkey(&self, task: &TaskSettings) -> Option<usize> {
-        self.own_hotkey(task, |t| t.use_default_capture_settings)
+        self.own_hotkey(task, |t| t.use_default_capture_settings, |a, b| a.capture_settings == b.capture_settings)
     }
 
-    /// The hotkey `task` came from, when neither uses the default settings for a part (`uses_default`).
-    fn own_hotkey(&self, task: &TaskSettings, uses_default: impl Fn(&TaskSettings) -> bool) -> Option<usize> {
+    /// The hotkey `task` came from, when neither uses the default settings for a part (`uses_default`). Of hotkeys with
+    /// the same job and description, the one whose part is the same as the task's (`same_part`), so a second such hotkey
+    /// does not save into the first.
+    fn own_hotkey(&self, task: &TaskSettings, uses_default: impl Fn(&TaskSettings) -> bool, same_part: impl Fn(&TaskSettings, &TaskSettings) -> bool) -> Option<usize> {
         if task.is_using_default_settings() || uses_default(task) {
             return None;
         }
-        self.hotkeys.hotkeys.iter().position(|h| h.task_settings.job == task.job && h.task_settings.description == task.description && !uses_default(&h.task_settings))
+        let candidates = || {
+            self.hotkeys.hotkeys.iter().enumerate().filter(|(_, h)| h.task_settings.job == task.job && h.task_settings.description == task.description && !uses_default(&h.task_settings))
+        };
+        candidates().find(|(_, h)| same_part(&h.task_settings, task)).or_else(|| candidates().next()).map(|(i, _)| i)
     }
 
     pub fn load(paths: AppPaths) -> Self {

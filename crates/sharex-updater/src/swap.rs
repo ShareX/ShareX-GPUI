@@ -19,12 +19,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The switches the installer of Windows is started with.
-///
-/// The installer is silent, it closes the ShareX that is running and it starts it again when it is done, so
-/// that the user does not have to do anything after asking for the update.
-pub use crate::sys::WINDOWS_INSTALLER_SWITCHES;
-
 /// What was put in a slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StagedSlot {
@@ -67,6 +61,10 @@ pub fn stage_into_inactive_slot(
         ))
     })?;
 
+    // Loading the state checks the root (not a link, not writable by others, the user's own) before anything is
+    // written into it.
+    let mut state = store.load()?;
+
     let budget = Budget::for_files(&artifact.files);
     let (staging, _extracted) = extract::extract_into_staging(
         archive_bytes,
@@ -77,7 +75,6 @@ pub fn stage_into_inactive_slot(
     )?;
 
     // The slot that is not running takes the new payload.
-    let mut state = store.load()?;
     let slot = state.active.other();
     let target = store.slot_dir(slot);
 

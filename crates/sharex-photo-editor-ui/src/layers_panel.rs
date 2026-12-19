@@ -1173,7 +1173,7 @@ fn layer_row(
             .id(("pe-layer-thumb", n))
             .flex_none()
             .cursor_pointer()
-            .tip_styled("Ctrl-click loads the layer transparency as a selection", crate::window::tooltip_style())
+            .tip_styled(tr(s::LayersPanel_LayerThumbnailTip), crate::window::tooltip_style())
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, window, cx| {
                 if crate::menu_bar::ctrl_held(&e.modifiers) {
                     cx.stop_propagation();

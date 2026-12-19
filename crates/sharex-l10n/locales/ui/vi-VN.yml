@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "Tất cả"
+  FileDialog_All_images: "Tất cả hình ảnh"
   FileDialog_Open_file: "Mở tệp"
   FileDialog_Open_folder: "Mở thư mục"
   FileDialog_Save_file: "Lưu tệp"

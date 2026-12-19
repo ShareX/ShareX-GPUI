@@ -111,7 +111,7 @@ impl Theme {
             line_height,
             content_font_family: fonts::INTER,
             content_line_height: fonts::INTER_LINE_HEIGHT,
-            font_size: 13.0,
+            font_size: sharex_theme::fonts::DEFAULT_SIZE,
             always_expand_scroll_bars: false,
         }
     }

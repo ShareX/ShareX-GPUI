@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "Összes"
+  FileDialog_All_images: "Összes kép"
   FileDialog_Open_file: "Fájl megnyitása"
   FileDialog_Open_folder: "Mappa megnyitása"
   FileDialog_Save_file: "Fájl mentése"

@@ -183,15 +183,6 @@ pub fn image_details(width: u32, height: u32) -> String {
     tr(t::ClipboardViewerViewModel_Image_details).replace("{0}", &width.to_string()).replace("{1}", &height.to_string())
 }
 
-/// Converts RGBA pixels to BGRA for GPUI's `RenderImage`, keeping alpha.
-pub fn to_bgra(image: &RgbaImage) -> RgbaImage {
-    let mut bgra = image.clone();
-    for px in bgra.pixels_mut() {
-        px.0.swap(0, 2);
-    }
-    bgra
-}
-
 /// A message of the resx: its `\n` is a line break.
 fn message(key: sharex_l10n::Key, argument: &str) -> String {
     tr(key).replace("\\n", "\n").replace("{0}", argument)
@@ -282,7 +273,7 @@ struct ClipboardRead {
 impl ClipboardRead {
     /// Runs on the worker: the BGRA copy of a large image is the slow part.
     fn new(snapshot: ClipboardSnapshot) -> Self {
-        let render = snapshot.image.as_deref().map(|image| Arc::new(RenderImage::new([image::Frame::new(to_bgra(image))])));
+        let render = snapshot.image.as_deref().map(|image| sharex_ui::to_render_image(image.clone()));
         Self { snapshot, render }
     }
 }
@@ -848,17 +839,6 @@ mod tests {
     #[test]
     fn the_error_message_breaks_the_line() {
         assert_eq!(message(t::ClipboardViewerViewModel_Unable_read_clipboard, "boom"), "Unable to read the clipboard\nboom");
-    }
-
-    #[test]
-    fn to_bgra_swaps_red_and_blue_and_keeps_alpha_and_size() {
-        let mut image = RgbaImage::new(3, 2);
-        image.put_pixel(1, 1, image::Rgba([1, 2, 3, 4]));
-        image.put_pixel(2, 0, image::Rgba([10, 20, 30, 255]));
-        let bgra = to_bgra(&image);
-        assert_eq!((bgra.width(), bgra.height()), (3, 2));
-        assert_eq!(bgra.get_pixel(1, 1).0, [3, 2, 1, 4]);
-        assert_eq!(bgra.get_pixel(2, 0).0, [30, 20, 10, 255]);
     }
 
     /// D049: on every platform the viewer lists only the four formats arboard reads, in this order.

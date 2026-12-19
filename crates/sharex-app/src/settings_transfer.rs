@@ -401,7 +401,10 @@ pub fn reset(state: &mut AppState) -> Result<Outcome, TransferError> {
     outcome.default_account_instances = state.routes.snapshot().instances.iter().filter(|i| i.secret_ref.is_none()).map(|i| i.name.clone()).collect();
     state.config = config;
     state.hotkeys = hotkeys;
+    // The uploads that are running keep sharing their token refreshes, as after an import (#1810).
+    let coordinator = state.uploaders.refresh_coordinator.clone();
     state.uploaders = uploaders;
+    state.uploaders.refresh_coordinator = coordinator;
     // `ResetSettings` loads the new files, which runs the backward compatibility tasks: with the `DisableUpload`
     // policy the default after capture tasks lose the upload.
     let upload_disabled = sharex_core::sys::disable_upload_policy();
