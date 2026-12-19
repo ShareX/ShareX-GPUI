@@ -385,10 +385,10 @@ impl ImageEffectsWindow {
                 sharex_ui::a11y::name(dialog::button("effects-continue", p), tr(s::ImageEffectsWindow_Continue))
                     .track_focus(&self.continue_focus)
                     .child(tr(s::ImageEffectsWindow_Continue))
-                    .on_click(cx.listener(|this, _, window, cx| this.close(true, window, cx))),
+                    .on_click(cx.listener(|this, _, window, _| this.close(window))),
             );
         }
-        bar.child(sharex_ui::a11y::name(dialog::button("effects-close", p), close_text).child(close_text).on_click(cx.listener(|this, _, window, cx| this.close(false, window, cx))))
+        bar.child(sharex_ui::a11y::name(dialog::button("effects-close", p), close_text).child(close_text).on_click(cx.listener(|this, _, window, _| this.close(window))))
     }
 }
 

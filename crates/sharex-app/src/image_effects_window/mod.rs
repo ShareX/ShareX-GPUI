@@ -413,8 +413,6 @@ pub struct ImageEffectsWindow {
     /// Editor mode's Continue button, focused as the window opens.
     pub(super) continue_focus: FocusHandle,
     list_scroll: ScrollHandle,
-    /// Editor mode: whether Continue closed the window.
-    accepted: bool,
     target: Target,
     /// The workflow Upload image runs with (the default task settings without one).
     task: Option<TaskSettings>,
@@ -500,7 +498,6 @@ impl ImageEffectsWindow {
             list_focus: cx.focus_handle().tab_stop(true),
             continue_focus: cx.focus_handle().tab_stop(true),
             list_scroll: ScrollHandle::new(),
-            accepted: false,
             target,
             task,
             seen_generation: presets_generation(),
@@ -863,9 +860,8 @@ impl ImageEffectsWindow {
         cx.notify();
     }
 
-    fn close(&mut self, accepted: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.accepted = accepted;
-        let _ = cx;
+    /// Continue and Close both close the window: the selected preset is used either way.
+    fn close(&mut self, window: &mut Window) {
         window.remove_window();
     }
 
@@ -890,7 +886,7 @@ impl ImageEffectsWindow {
             "delete" if self.model.effect().is_some() && !self.typing(window, cx) => self.command(EffectsModel::remove_effect, window, cx),
             "f5" => self.refresh_preview(Duration::ZERO, window, cx),
             "escape" if self.open_combo.is_none() && self.picker.is_none() && self.gradient.is_none() && self.add_menu.is_none() => {
-                self.close(false, window, cx)
+                self.close(window)
             }
             _ => return,
         }
@@ -944,8 +940,6 @@ impl ImageEffectsWindow {
     }
 }
 
-/// `SaveImage`: the result in the format its extension names, flattened onto white for the formats without alpha
-/// (JPEG, BMP), which the image crate would refuse an RGBA image for.
 #[cfg(test)]
 mod tests {
     use super::*;
