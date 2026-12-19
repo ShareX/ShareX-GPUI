@@ -677,7 +677,7 @@ photo_editor:
   EditorCommands_Undo: "Deshacer"
   EditorCommands_UngroupLayers: "Desagrupar capas"
   EditorCommands_UnlinkLayers: "Desvincular capas"
-  EditorCommands_UploadWithShareX: "Subir with ShareX"
+  EditorCommands_UploadWithShareX: "Subir con ShareX"
   EditorCommands_Vertical: "Vertical"
   EditorCommands_VerticalCenters: "Centros verticales"
   EditorCommands_WidthColon: "Anchura:"

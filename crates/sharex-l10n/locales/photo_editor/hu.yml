@@ -677,7 +677,7 @@ photo_editor:
   EditorCommands_Undo: "Visszavonás"
   EditorCommands_UngroupLayers: "Rétegcsoport bontása"
   EditorCommands_UnlinkLayers: "Rétegek szétválasztása"
-  EditorCommands_UploadWithShareX: "Feltöltés with ShareX"
+  EditorCommands_UploadWithShareX: "Feltöltés a ShareX-szel"
   EditorCommands_Vertical: "Függőleges"
   EditorCommands_VerticalCenters: "Függőleges középpontok"
   EditorCommands_WidthColon: "Szélesség:"

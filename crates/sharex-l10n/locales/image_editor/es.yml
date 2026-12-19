@@ -95,7 +95,7 @@ image_editor:
   EditorView_Crop: "Recortar"
   EditorView_Cut: "Cortar"
   EditorView_Delete: "Eliminar"
-  EditorView_Deleteall: "Eliminar all"
+  EditorView_Deleteall: "Eliminar todo"
   EditorView_Duplicate: "Duplicar"
   EditorView_Editbackgroundcolor: "Editar color de fondo"
   EditorView_Editgradientcolor1: "Editar color de degradado 1"

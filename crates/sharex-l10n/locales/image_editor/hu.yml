@@ -95,7 +95,7 @@ image_editor:
   EditorView_Crop: "Körülvágás"
   EditorView_Cut: "Kivágás"
   EditorView_Delete: "Törlés"
-  EditorView_Deleteall: "Törlés all"
+  EditorView_Deleteall: "Összes törlése"
   EditorView_Duplicate: "Másolat készítése"
   EditorView_Editbackgroundcolor: "Háttérszín szerkesztése"
   EditorView_Editgradientcolor1: "1. színátmenetszín szerkesztése"
