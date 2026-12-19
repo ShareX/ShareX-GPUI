@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Zobrazit okno „Po zachycení“"
   AfterCaptureTasks_ShowBeforeUploadWindow: "Zobrazit okno „Před nahráním“"
   AfterCaptureTasks_ShowInExplorer: "Zobrazit soubor v průzkumníku"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Zobrazit soubor ve Finderu"
   AfterCaptureTasks_ShowQuickTaskMenu: "Zobrazit nabídku rychlých úloh"
   AfterCaptureTasks_UploadImageToHost: "Nahrát obrázek na server"
   AfterUploadTasks_CopyURLToClipboard: "Kopírovat adresu URL do schránky"

@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "הצג חלון \"לאחר צילום מסך\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "הצג חלון \"לפני העלאה\""
   AfterCaptureTasks_ShowInExplorer: "הצג קובץ בסייר הקבצים"
+  AfterCaptureTasks_ShowInExplorer_macOS: "הצג קובץ ב-Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "הצג תפריט משימות מהיר"
   AfterCaptureTasks_UploadImageToHost: "העלה תמונה למארח"
   AfterUploadTasks_CopyURLToClipboard: "העתק כתובת URL ללוח הגזירה"

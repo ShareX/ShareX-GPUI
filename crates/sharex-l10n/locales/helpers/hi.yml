@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "\"चित्र लेने के बाद\" विंडो दिखाएँ"
   AfterCaptureTasks_ShowBeforeUploadWindow: "\"अपलोड से पहले\" विंडो दिखाएँ"
   AfterCaptureTasks_ShowInExplorer: "फ़ाइल Explorer में दिखाएँ"
+  AfterCaptureTasks_ShowInExplorer_macOS: "फ़ाइल Finder में दिखाएँ"
   AfterCaptureTasks_ShowQuickTaskMenu: "त्वरित कार्य मेनू दिखाएँ"
   AfterCaptureTasks_UploadImageToHost: "छवि होस्ट पर अपलोड करें"
   AfterUploadTasks_CopyURLToClipboard: "URL क्लिपबोर्ड पर कॉपी करें"

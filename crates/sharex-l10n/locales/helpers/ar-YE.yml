@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "عرض نافذة ما بعد الالتقاط"
   AfterCaptureTasks_ShowBeforeUploadWindow: "عرض نافذة ما قبل الرفع"
   AfterCaptureTasks_ShowInExplorer: "عرض الملف في متصفح الملفات"
+  AfterCaptureTasks_ShowInExplorer_macOS: "عرض الملف في Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "عرض قائمة المهام السريعة"
   AfterCaptureTasks_UploadImageToHost: "رفع الصورة إلى مضيف"
   AfterUploadTasks_CopyURLToClipboard: "نسخ العنوان إلى الحافظة"

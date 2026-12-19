@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "\"Yakalama sonrası\" penceresini göster"
   AfterCaptureTasks_ShowBeforeUploadWindow: "\"Yükleme öncesi\" penceresini göster"
   AfterCaptureTasks_ShowInExplorer: "Dosyayı klasörde göster"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Dosyayı Finder'da göster"
   AfterCaptureTasks_ShowQuickTaskMenu: "Hızlı görev menüsünü göster"
   AfterCaptureTasks_UploadImageToHost: "Resimi yükle"
   AfterUploadTasks_CopyURLToClipboard: "Adresi panoya kopyala"

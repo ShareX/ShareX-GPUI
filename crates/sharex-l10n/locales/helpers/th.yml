@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "แสดง \"หลังจับภาพ\" หน้าต่าง"
   AfterCaptureTasks_ShowBeforeUploadWindow: "แสดง \"ก่อนอัปโหลด\" หน้าต่าง"
   AfterCaptureTasks_ShowInExplorer: "แสดง ไฟล์ ใน ตัวสำรวจไฟล์"
+  AfterCaptureTasks_ShowInExplorer_macOS: "แสดงไฟล์ใน Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "แสดงเมนูงานด่วน"
   AfterCaptureTasks_UploadImageToHost: "อัปโหลดรูปภาพไปยังโฮสต์"
   AfterUploadTasks_CopyURLToClipboard: "คัดลอก URL ไปยังคลิปบอร์ด"

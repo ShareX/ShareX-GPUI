@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Hiện cửa sổ \"Sau khi chụp\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "Hiện cửa sổ \"Trước khi tải lên\""
   AfterCaptureTasks_ShowInExplorer: "Hiện tệp trong trình duyệt tệp/explorer"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Hiện tệp trong Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "Hiện menu tác vụ nhanh"
   AfterCaptureTasks_UploadImageToHost: "Tải ảnh lên nơi lưu trữ"
   AfterUploadTasks_CopyURLToClipboard: "Chép URL vào vùng nhớ tạm"

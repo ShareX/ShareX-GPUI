@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Afișați fereastra \"După captură\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "Afișați fereastra \"Înainte de încărcare\""
   AfterCaptureTasks_ShowInExplorer: "Afișați fișierul în explorer"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Afișați fișierul în Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "Afișați meniul de sarcini rapide"
   AfterCaptureTasks_UploadImageToHost: "Încărcați imaginea la gazdă"
   AfterUploadTasks_CopyURLToClipboard: "Copiați URL-ul în clipboard"

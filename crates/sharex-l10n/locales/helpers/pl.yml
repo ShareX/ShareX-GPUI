@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Pokaż okno \"Po przechwyceniu\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "Pokaż okno \"Przed przesłaniem\""
   AfterCaptureTasks_ShowInExplorer: "Pokaż plik w eksploratorze"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Pokaż plik w Finderze"
   AfterCaptureTasks_ShowQuickTaskMenu: "Pokaż menu szybkich zadań"
   AfterCaptureTasks_UploadImageToHost: "Prześlij obraz do hosta"
   AfterUploadTasks_CopyURLToClipboard: "Skopiuj link do schowka"

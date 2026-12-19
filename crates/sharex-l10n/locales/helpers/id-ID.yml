@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Tampilkan jendela \"Setelah mengambil\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "Tampilkan jendela \"Sebelum mengunggah\""
   AfterCaptureTasks_ShowInExplorer: "Tampilkan file di explorer"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Tampilkan file di Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "Tampilkan menu tugas cepat"
   AfterCaptureTasks_UploadImageToHost: "Unggah gambar ke host"
   AfterUploadTasks_CopyURLToClipboard: "Salin URL ke papan klip"

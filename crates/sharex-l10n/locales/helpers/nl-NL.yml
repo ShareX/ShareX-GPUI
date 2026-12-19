@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Weergeven \"After opname\" venster"
   AfterCaptureTasks_ShowBeforeUploadWindow: "Weergeven \"Before uploaden\" venster"
   AfterCaptureTasks_ShowInExplorer: "Weergeven bestand in explorer"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Bestand weergeven in Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "Weergeven sneltaakmenu"
   AfterCaptureTasks_UploadImageToHost: "Upload afbeelding naar server"
   AfterUploadTasks_CopyURLToClipboard: "Kopieer link naar klembord"

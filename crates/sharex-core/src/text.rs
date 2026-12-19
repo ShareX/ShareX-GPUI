@@ -11,11 +11,10 @@ fn describe_on(type_name: &str, value: &'static str, macos: bool) -> &'static st
     override_for_platform(type_name, value, sharex_l10n::enum_description(type_name, value, value), macos)
 }
 
-/// Replaces the Windows-specific English `"Show file in explorer"` label with `"Show file in Finder"` on macOS (D168).
-/// Non-English translations keep their localized text rather than falling back to English.
+/// Names the Finder, not Windows' Explorer, in "Show file in explorer" on macOS (D168), in every language.
 fn override_for_platform(type_name: &str, value: &'static str, label: &'static str, macos: bool) -> &'static str {
-    if macos && type_name == "AfterCaptureTasks" && value == "ShowInExplorer" && label == "Show file in explorer" {
-        return "Show file in Finder";
+    if macos && type_name == "AfterCaptureTasks" && value == "ShowInExplorer" {
+        return sharex_l10n::tr(sharex_l10n::helpers::AfterCaptureTasks_ShowInExplorer_macOS);
     }
     label
 }
@@ -64,10 +63,6 @@ mod tests {
         assert_eq!(describe_on("AfterCaptureTasks", "ShowInExplorer", true), "Show file in Finder");
         assert_eq!(describe_on("AfterCaptureTasks", "ShowInExplorer", false), "Show file in explorer");
         assert_eq!(describe_on("AfterCaptureTasks", "SaveImageToFile", true), "Save image to file");
-        assert_eq!(
-            override_for_platform("AfterCaptureTasks", "ShowInExplorer", "Datei im Explorer anzeigen", true),
-            "Datei im Explorer anzeigen"
-        );
         let expected = describe_on("AfterCaptureTasks", "ShowInExplorer", crate::sys::MACOS_LABELS);
         assert_eq!(after_capture_task_description(AfterCaptureTasks::ShowInExplorer), expected);
         assert_eq!(enum_description("AfterCaptureTasks", "ShowInExplorer"), expected);

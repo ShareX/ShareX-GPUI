@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "「キャプチャー後」ウィンドウを表示"
   AfterCaptureTasks_ShowBeforeUploadWindow: "「アップロード前」ウィンドウを表示"
   AfterCaptureTasks_ShowInExplorer: "エクスプローラでファイルを表示"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Finder でファイルを表示"
   AfterCaptureTasks_ShowQuickTaskMenu: "クイック タスク メニューを表示"
   AfterCaptureTasks_UploadImageToHost: "画像をホストにアップロード"
   AfterUploadTasks_CopyURLToClipboard: "URLをクリップボードにコピー"

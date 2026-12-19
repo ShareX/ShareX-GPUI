@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Показать окно «После захвата»"
   AfterCaptureTasks_ShowBeforeUploadWindow: "Показать окно «Перед загрузкой»"
   AfterCaptureTasks_ShowInExplorer: "Показать файл в проводнике"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Показать файл в Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "Открыть меню быстрых задач"
   AfterCaptureTasks_UploadImageToHost: "Загрузить изображение на сервер"
   AfterUploadTasks_CopyURLToClipboard: "Скопировать ссылку в буфер обмена"

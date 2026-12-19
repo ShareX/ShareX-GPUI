@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Show \"After capture\" window"
   AfterCaptureTasks_ShowBeforeUploadWindow: "Show \"Before upload\" window"
   AfterCaptureTasks_ShowInExplorer: "Show file in explorer"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Show file in Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "Show quick task menu"
   AfterCaptureTasks_UploadImageToHost: "Upload image to host"
   AfterUploadTasks_CopyURLToClipboard: "Copy URL to clipboard"

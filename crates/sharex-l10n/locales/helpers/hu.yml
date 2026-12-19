@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "\"Rögzítés után\" ablak megjelenítése"
   AfterCaptureTasks_ShowBeforeUploadWindow: "\"Feltöltés előtt\" ablak megjelenítése"
   AfterCaptureTasks_ShowInExplorer: "Fájl megjelenítése az Intézőben"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Fájl megjelenítése a Finderben"
   AfterCaptureTasks_ShowQuickTaskMenu: "Gyors feladat menü megjelenítése"
   AfterCaptureTasks_UploadImageToHost: "Kép feltöltése hosztra"
   AfterUploadTasks_CopyURLToClipboard: "URL másolása a vágólapra"

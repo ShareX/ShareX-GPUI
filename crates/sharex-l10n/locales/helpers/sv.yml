@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Visa fönstret \"Efter bildtagning\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "Visa fönstret \"Före uppladdning\""
   AfterCaptureTasks_ShowInExplorer: "Visa filen i Utforskaren"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Visa filen i Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "Visa snabbuppgiftsmenyn"
   AfterCaptureTasks_UploadImageToHost: "Ladda upp bild till värd"
   AfterUploadTasks_CopyURLToClipboard: "Kopiera URL till urklipp"

@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "顯示「擷取後」視窗"
   AfterCaptureTasks_ShowBeforeUploadWindow: "顯示「上傳前」視窗"
   AfterCaptureTasks_ShowInExplorer: "在檔案總管中顯示檔案"
+  AfterCaptureTasks_ShowInExplorer_macOS: "在 Finder 中顯示檔案"
   AfterCaptureTasks_ShowQuickTaskMenu: "顯示快速排程選單"
   AfterCaptureTasks_UploadImageToHost: "上傳圖片"
   AfterUploadTasks_CopyURLToClipboard: "將網址複製到剪貼簿"

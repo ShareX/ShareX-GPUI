@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "显示\"截图后\"窗口"
   AfterCaptureTasks_ShowBeforeUploadWindow: "显示\"上传前\"窗口"
   AfterCaptureTasks_ShowInExplorer: "在资源管理器中显示文件"
+  AfterCaptureTasks_ShowInExplorer_macOS: "在访达中显示文件"
   AfterCaptureTasks_ShowQuickTaskMenu: "显示快速任务菜单"
   AfterCaptureTasks_UploadImageToHost: "上传图片"
   AfterUploadTasks_CopyURLToClipboard: "URL 复制到剪贴板"

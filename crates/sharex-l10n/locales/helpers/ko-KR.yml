@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "\"촬영 뒤\" 창 띄우기"
   AfterCaptureTasks_ShowBeforeUploadWindow: "\"업로드 전\" 창 띄우기"
   AfterCaptureTasks_ShowInExplorer: "탐색기 창에서 파일 보여주기"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Finder에서 파일 보기"
   AfterCaptureTasks_ShowQuickTaskMenu: "간편 작업 메뉴 보이기"
   AfterCaptureTasks_UploadImageToHost: "이미지를 업로드하기"
   AfterUploadTasks_CopyURLToClipboard: "URL을 클립보드에 복사하기"

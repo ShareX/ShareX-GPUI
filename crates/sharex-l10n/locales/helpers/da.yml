@@ -22,6 +22,7 @@ helpers:
   AfterCaptureTasks_ShowAfterCaptureWindow: "Vis vinduet \"Efter optagelse\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "Vis vinduet \"Før upload\""
   AfterCaptureTasks_ShowInExplorer: "Vis filen i Stifinder"
+  AfterCaptureTasks_ShowInExplorer_macOS: "Vis filen i Finder"
   AfterCaptureTasks_ShowQuickTaskMenu: "Vis menuen Hurtige opgaver"
   AfterCaptureTasks_UploadImageToHost: "Upload billede til vært"
   AfterUploadTasks_CopyURLToClipboard: "Kopiér URL til udklipsholder"
