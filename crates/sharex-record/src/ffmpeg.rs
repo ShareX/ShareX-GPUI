@@ -1894,6 +1894,7 @@ impl RunningFfmpeg {
     }
 
     /// Writes one raw BGRA frame to FFmpeg's stdin when running in Wayland rawvideo pipe mode.
+    #[cfg(test)]
     fn write_raw_frame(&self, bgra: &[u8]) -> Result<()> {
         if !self.rawvideo_mode {
             bail!("Cannot write raw video frames when FFmpeg is not running in rawvideo pipe mode.");
@@ -2137,12 +2138,14 @@ impl FfmpegRecorder {
     }
 
     /// Overrides the graceful-stop timeout before killing FFmpeg.
+    #[cfg(test)]
     pub fn with_stop_timeout(mut self, timeout: Duration) -> Self {
         self.stop_timeout = timeout;
         self
     }
 
     /// Overrides the X11 `DISPLAY` string used for `x11grab`.
+    #[cfg(test)]
     pub fn with_x11_display(mut self, display: impl Into<String>) -> Self {
         self.x11_display = Some(display.into());
         self
@@ -2155,7 +2158,9 @@ impl FfmpegRecorder {
         self
     }
 
-    /// Pushes a raw BGRA frame into FFmpeg's stdin when running in Wayland `rawvideo` pipe mode.
+    /// Pushes a raw BGRA frame into FFmpeg's stdin when running in Wayland `rawvideo` pipe mode. Test-only: a recording
+    /// feeds its frames through the frame feeder, which holds the stdin.
+    #[cfg(test)]
     pub fn push_raw_frame(&self, bgra: &[u8]) -> Result<()> {
         let Some((proc, _)) = &self.active_process else {
             bail!("FFmpeg recorder is not currently recording a segment.");
