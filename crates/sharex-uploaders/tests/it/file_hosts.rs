@@ -333,7 +333,7 @@ fn plik_upload_and_ttl_conversion() {
             "id": "up1",
             "uploadToken": "tok-up-1",
             "files": {
-                "0": { "id": "f1", "fileName": "my file.png" }
+                "0": { "id": "f1", "fileName": "my file #1.png" }
             }
         })),
         _ => MockResp::ok_json(json!({ "id": "f1", "status": "uploaded" })),
@@ -352,13 +352,14 @@ fn plik_upload_and_ttl_conversion() {
         has_comment: true,
         comment: "hi".into(),
     };
-    let res = file_hosts::plik_at(&Job::default(), &settings, UploadData::from(b"DATA".to_vec()), "my file.png");
+    let res = file_hosts::plik_at(&Job::default(), &settings, UploadData::from(b"DATA".to_vec()), "my file #1.png");
     assert!(res.is_success);
-    assert_eq!(res.url, format!("{base}/file/up1/f1/my%20file.png"));
+    assert_eq!(res.url, format!("{base}/file/up1/f1/my%20file%20%231.png"));
     handle.join().unwrap();
 
     let reqs = recorded.lock().unwrap();
     assert_eq!(reqs[0].target, "/upload");
+    assert_eq!(reqs[1].target, "/file/up1/f1/my%20file%20%231.png");
     assert_eq!(reqs[0].header("x-pliktoken"), Some("plik-token"));
     let meta: Value = serde_json::from_slice(&reqs[0].body).unwrap();
     assert_eq!(meta["ttl"], 1800);

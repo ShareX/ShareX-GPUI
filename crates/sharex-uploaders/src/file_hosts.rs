@@ -935,11 +935,12 @@ pub fn plik_at(job: &Job, settings: &PlikSettings, data: UploadData, file_name: 
         .unwrap_or(file_name)
         .to_string();
 
-    let file_upload_url = format!("{base_url}/file/{upload_id}/{file_id}/{file_name}");
-    if !send_file(job, &mut result, &file_upload_url, &headers, "file", file_name, data, Vec::new()) {
+    // The name as the server registered it, encoded: a `#` or `?` in it would otherwise end the path.
+    let file_url = format!("{base_url}/file/{upload_id}/{file_id}/{}", url::url_encode(&act_file_name, false));
+    if !send_file(job, &mut result, &file_url, &headers, "file", file_name, data, Vec::new()) {
         return result;
     }
-    result.url = format!("{base_url}/file/{upload_id}/{file_id}/{}", url::url_encode(&act_file_name, false));
+    result.url = file_url;
     result
 }
 
