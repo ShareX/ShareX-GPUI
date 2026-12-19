@@ -966,7 +966,8 @@ fn begin_live_recording(
     };
 
     cx.spawn(async move |cx| {
-        let native_overwrite_candidate = use_native && requested_path.exists();
+        // Both recorders write a temp file that replaces this one only when the user chose to overwrite it.
+        let overwrite_candidate = requested_path.exists();
         let resolved_path =
             crate::file_exist_window::handle_exists_file(requested_path.clone(), file_exist_action, cx)
                 .await;
@@ -975,7 +976,7 @@ fn begin_live_recording(
                 cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
                 return;
             };
-            let replace_existing = native_overwrite_candidate && final_path == requested_path;
+            let replace_existing = overwrite_candidate && final_path == requested_path;
             launch_recording_window_and_runner(
                 is_gif,
                 start_method,
