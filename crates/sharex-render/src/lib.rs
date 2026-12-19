@@ -347,9 +347,17 @@ impl Renderer {
     /// A processed copy of the pixels under an effect annotation, cached by its geometry and settings.
     fn region(&mut self, a: &Annotation, source: &Arc<Pixmap>, bounds: IntRect, make: impl FnOnce(&Pixmap) -> Pixmap) -> Option<Arc<(Pixmap, IntRect)>> {
         use std::hash::{Hash, Hasher};
+        // The settings' text goes straight into the hasher: this runs for every effect annotation on every draw.
+        struct HashWrite<'a, H: Hasher>(&'a mut H);
+        impl<H: Hasher> std::fmt::Write for HashWrite<'_, H> {
+            fn write_str(&mut self, s: &str) -> std::fmt::Result {
+                self.0.write(s.as_bytes());
+                Ok(())
+            }
+        }
         let mut h = std::collections::hash_map::DefaultHasher::new();
         bounds.hash(&mut h);
-        format!("{:?}{:?}", a.kind, a.fill_color).hash(&mut h);
+        let _ = std::fmt::Write::write_fmt(&mut HashWrite(&mut h), format_args!("{:?}{:?}", a.kind, a.fill_color));
         let key = (a.id, h.finish());
         if let Some(r) = self.regions.get(&key) {
             return Some(r.clone());
