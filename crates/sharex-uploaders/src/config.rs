@@ -388,7 +388,8 @@ pub struct GoogleDriveSharedDrive {
 
 impl Default for GoogleDriveSharedDrive {
     fn default() -> Self {
-        Self { id: String::new(), name: "My drive".into() }
+        // `GoogleDrive.MyDrive`: named from the resources, as the OneDrive root folder is.
+        Self { id: String::new(), name: sharex_l10n::tr(sharex_l10n::uploaders::GoogleDrive_My_drive).into() }
     }
 }
 
