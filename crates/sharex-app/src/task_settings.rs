@@ -289,26 +289,17 @@ impl Pages {
     /// `ToastMonitorCombo`: Active monitor, Primary monitor, then each other monitor connected now as "Monitor 2: name
     /// (size at position)", and a monitor saved but not connected as "Monitor 2 (not connected)", so opening the
     /// settings keeps it. Choosing one sets `ToastWindowMonitor` and `ToastWindowMonitorDeviceName` together.
-    fn toast_monitor_combo(&self, section: Option<&'static str>, cx: &App) -> Row {
+    fn toast_monitor_combo(&self, section: Option<&'static str>, screens: &[ToastScreen], cx: &App) -> Row {
         const MONITOR: &str = "GeneralSettings.ToastWindowMonitor";
         const DEVICE: &str = "GeneralSettings.ToastWindowMonitorDeviceName";
         let t = self.t;
-        let names = sharex_capture::monitor_display_names();
-        let screens: Vec<ToastScreen> = sharex_capture::monitors()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|m| {
-                let display_name = names.iter().find(|(device, _)| device.eq_ignore_ascii_case(&m.name)).map(|(_, n)| n.clone()).unwrap_or_default();
-                ToastScreen { device: m.name, display_name, primary: m.primary, bounds: (m.bounds.x, m.bounds.y, m.bounds.width, m.bounds.height) }
-            })
-            .collect();
         let saved = move |cx: &App| {
             let monitor = t.get(MONITOR, cx).as_str().unwrap_or("ActiveMonitor").to_string();
             let device = t.get(DEVICE, cx).as_str().unwrap_or_default().to_string();
             (monitor, device)
         };
         // The list as the page opens, as `ToastMonitorCombo` builds it once.
-        let choices = std::rc::Rc::new(toast_monitor_choices(&screens, &saved(cx)));
+        let choices = std::rc::Rc::new(toast_monitor_choices(screens, &saved(cx)));
         let titles = choices.iter().map(|c| SharedString::from(c.title.clone())).collect();
         let (get, set) = (choices.clone(), choices);
         let row = Row::combo(
@@ -561,7 +552,7 @@ impl Pages {
                     g,
                 )
                 .enabled_when(toast()),
-                self.toast_monitor_combo(g, cx).enabled_when(toast()),
+                self.toast_monitor_combo(g, &ui.read(cx).toast_screens, cx).enabled_when(toast()),
                 self.size_number(m::TaskSettingsWindow_Width, "GeneralSettings.ToastWindowSize", true, 100.0, 2000.0).enabled_when(toast()),
                 self.size_number(m::TaskSettingsWindow_Height, "GeneralSettings.ToastWindowSize", false, 50.0, 2000.0).enabled_when(toast()),
                 self.combo(m::TaskSettingsWindow_LeftClickAction, "GeneralSettings.ToastWindowLeftClickAction", "ToastClickAction", TOAST_ACTIONS, g).enabled_when(toast()),
@@ -1858,6 +1849,8 @@ struct TaskSettingsUiState {
     /// when its pattern, the auto increment number or the time zone changes (`UpdateNameFormatPreviews`), not on
     /// every render.
     name_previews: NamePreviews,
+    /// The monitors connected as the window opened, for the toast monitor list (`ToastMonitorCombo` builds it once).
+    toast_screens: Vec<ToastScreen>,
 }
 
 type NamePreviews = Rc<std::cell::RefCell<[Option<(NamePreviewKey, SharedString)>; 2]>>;
@@ -1879,8 +1872,22 @@ impl TaskSettingsUiState {
             screen_recorder: screen_recorder::ScreenRecorderUiState::new(),
             settings_view: None,
             name_previews: NamePreviews::default(),
+            toast_screens: toast_screens(),
         }
     }
+}
+
+/// The monitors connected now, with their display names, for the toast monitor list.
+fn toast_screens() -> Vec<ToastScreen> {
+    let names = sharex_capture::monitor_display_names();
+    sharex_capture::monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| {
+            let display_name = names.iter().find(|(device, _)| device.eq_ignore_ascii_case(&m.name)).map(|(_, n)| n.clone()).unwrap_or_default();
+            ToastScreen { device: m.name, display_name, primary: m.primary, bounds: (m.bounds.x, m.bounds.y, m.bounds.width, m.bounds.height) }
+        })
+        .collect()
 }
 
 /// Whether a hotkey's screenshots folder box and its "Browse..." are enabled: while "Override screenshots folder" is
