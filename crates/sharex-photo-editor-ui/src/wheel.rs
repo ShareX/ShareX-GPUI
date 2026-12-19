@@ -10,9 +10,8 @@ pub enum WheelAction {
     Pan(f64, f64),
 }
 
-/// One wheel step. `notches` is (x, y) in wheel notches, positive up and left as Avalonia's `Delta`; `pixels` is set
-/// instead for a touchpad's precise scrolling. Ctrl or Alt zooms by 1.2 per notch, Shift pans sideways, anything
-/// else pans 60px per notch.
+/// One wheel step. `notches` is (x, y) in wheel notches, positive up and left as Avalonia's `Delta`. Ctrl or Alt zooms
+/// by 1.2 per notch, Shift pans sideways, anything else pans 60px per notch.
 pub fn wheel_action(notches: (f64, f64), control_or_alt: bool, shift: bool) -> WheelAction {
     let (dx, dy) = notches;
     if control_or_alt {
