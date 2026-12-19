@@ -17,7 +17,8 @@ Usage: install-linux.sh [options]
 
 Options:
   --package <dir>        Create ShareX-<version>-linux-<arch>.tar.gz in <dir>
-  --prebuilt-dir <dir>   Use prebuilt sharex, sharex-trigger, sharex-native-messaging-host, and Models/ from <dir>
+  --prebuilt-dir <dir>   Use prebuilt sharex, sharex-launcher, sharex-trigger, sharex-native-messaging-host, and Models/
+                         from <dir>
   --version <X.Y.Z>      Override version (default: [workspace.package] version in Cargo.toml)
   --arch <x64|arm64>     Override target architecture label (default: from uname -m)
   --uninstall            Uninstall ShareX from PREFIX
