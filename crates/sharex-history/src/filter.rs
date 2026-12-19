@@ -103,7 +103,8 @@ impl HistoryFilter {
                 return false;
             }
             if self.filter_date {
-                let Some(date) = item.date_time.map(|d| d.naive_local().date()) else { return false };
+                // The day in the system time zone, the day the History window shows for the item.
+                let Some(date) = item.date_time.map(|d| d.with_timezone(&chrono::Local).date_naive()) else { return false };
                 if self.from_date.is_some_and(|f| date < f) || self.to_date.is_some_and(|t| date > t) {
                     return false;
                 }
