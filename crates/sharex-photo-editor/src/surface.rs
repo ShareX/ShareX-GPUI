@@ -38,6 +38,11 @@ impl Surface {
         Self(Arc::new(pixmap))
     }
 
+    /// A surface over pixels someone else holds too: nothing is copied until it is written ([`Self::make_mut`]).
+    pub fn from_shared(pixmap: Arc<Pixmap>) -> Self {
+        Self(pixmap)
+    }
+
     pub fn width(&self) -> i32 {
         self.0.width() as i32
     }

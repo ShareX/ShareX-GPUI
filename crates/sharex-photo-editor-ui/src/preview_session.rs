@@ -180,7 +180,8 @@ impl PhotoEditorWindow {
         if raster.surface.width() != backup.width() as i32 || raster.surface.height() != backup.height() as i32 {
             return;
         }
-        *raster.surface.make_mut() = (*backup).clone();
+        // The backup's pixels, shared: writing into the old surface first copied it, only to overwrite the copy.
+        raster.surface = sharex_photo_editor::surface::Surface::from_shared(backup);
         let mut dirty = region;
         dirty.offset(offset.x, offset.y);
         doc.invalidate(Some(dirty));
