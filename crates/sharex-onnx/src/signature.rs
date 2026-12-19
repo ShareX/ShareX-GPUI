@@ -43,7 +43,9 @@ pub(crate) fn check_libraries(library: &Path) -> anyhow::Result<()> {
     for path in libraries.iter().filter(|p| p.is_file()) {
         held.push(check(path, || own.get_or_insert_with(&own_signer).clone())?);
     }
-    HELD.lock().unwrap_or_else(|e| e.into_inner()).extend(held);
+    // A load that failed is checked again on the next try: the new handles take the place of the old ones (opened
+    // before those close, so the files stay held), rather than piling up on every try.
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = held;
     Ok(())
 }
 
