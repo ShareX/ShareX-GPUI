@@ -1,5 +1,5 @@
-//! Starting ShareX and showing a message box. The C# host is Windows-only, and only Windows registers it; the other
-//! systems get a plain process start and a line on standard error, so the host builds and its tests run everywhere.
+//! Starting ShareX and showing a message box. The C# host is Windows-only; here macOS and Linux register it too, with
+//! manifest files (#500), and get a plain process start and a line on standard error instead of a message box.
 
 /// The icon of a message box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
