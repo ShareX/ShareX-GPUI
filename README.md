@@ -2,7 +2,7 @@
 <h3 align="center">Screen capture, file sharing and productivity tool</h3>
 <br>
 <div align="center">
-  <a href="https://github.com/ShareX/ShareX-GPUI/actions/workflows/rust.yml"><img src="https://img.shields.io/github/actions/workflow/status/ShareX/ShareX-GPUI/rust.yml?branch=rust&label=Build&cacheSeconds=3600" alt="GitHub Workflow Status"/></a>
+  <a href="https://github.com/ShareX/ShareX-GPUI/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ShareX/ShareX-GPUI/ci.yml?branch=rust&label=CI&cacheSeconds=3600" alt="GitHub Workflow Status"/></a>
   <a href="./LICENSE.txt"><img src="https://img.shields.io/github/license/ShareX/ShareX?label=License&color=brightgreen&cacheSeconds=3600" alt="License"/></a>
   <a href="https://github.com/ShareX/ShareX/releases/latest"><img src="https://img.shields.io/github/v/release/ShareX/ShareX?label=Release&color=brightgreen&cacheSeconds=3600" alt="Release"/></a>
   <a href="https://getsharex.com/downloads"><img src="https://img.shields.io/github/downloads/ShareX/ShareX/total?label=Downloads&cacheSeconds=3600" alt="Downloads"/></a>

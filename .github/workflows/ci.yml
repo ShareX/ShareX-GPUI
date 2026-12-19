@@ -1,4 +1,4 @@
-name: Rust
+name: CI
 
 # The repo is public, so standard runners cost nothing and every run covers Linux, Windows and macOS. Pull requests and
 # pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py); nightly, a run by
@@ -6,11 +6,11 @@ name: Rust
 on:
   push:
     branches: [rust]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
   pull_request:
     branches: [rust]
     types: [opened, synchronize, reopened, labeled]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/rust.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
   schedule:
     # 15:00 UTC is 01:00 in Brisbane. Skipped when nothing Rust changed in the last day.
     - cron: "0 15 * * *"
@@ -18,7 +18,7 @@ on:
 
 # Adding any other label must not cancel a run in progress, so those events get a group of their own (and skip below).
 concurrency:
-  group: rust-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:full') && github.run_id || 'ci' }}
+  group: ci-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:full') && github.run_id || 'ci' }}
   cancel-in-progress: true
 
 # The jobs only check out the code and use the caches, so the token needs nothing more than read access.
@@ -43,7 +43,7 @@ jobs:
       - id: check
         run: |
           # The same paths as the push and pull request triggers above.
-          last=$(git log -1 --format=%ct -- crates Cargo.toml Cargo.lock .github/workflows/rust.yml .github/scripts scripts/third-party-notices.py packaging/licenses scripts/build-release-manifest.py scripts/test-build-release-manifest.py)
+          last=$(git log -1 --format=%ct -- crates Cargo.toml Cargo.lock .github/workflows/ci.yml .github/scripts scripts/third-party-notices.py packaging/licenses scripts/build-release-manifest.py scripts/test-build-release-manifest.py)
           age=$(( $(date +%s) - ${last:-0} ))
           echo "Last Rust change ${age}s ago"
           echo "changed=$([ "$age" -lt 90000 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"

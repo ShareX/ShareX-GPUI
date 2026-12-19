@@ -2,7 +2,7 @@ name: Sign release
 
 # Signs the manifest of a release and puts the signature next to it on the GitHub Release.
 #
-# The manifest is written by the build workflow (.github/workflows/build.yml) and signed here, over its exact bytes,
+# The manifest is written by the release workflow (.github/workflows/release.yml) and signed here, over its exact bytes,
 # with the key of the release-signing environment. The key is an environment secret: this workflow is the only one
 # that asks for it, the build workflow never mentions it, and a reviewer approves every run before the key is given.
 # Run it from the tag of the release, as the environment only lets `v*` tags deploy to it. Whatever ref it runs from,

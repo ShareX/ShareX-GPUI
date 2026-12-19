@@ -10,7 +10,7 @@ Use this skill only when explicitly asked to publish a ShareX release. Local bui
 Release asset names, titles, and release-body format follow `https://github.com/ShareX/ShareX.git` (`.github/workflows/build.yml` and `.github/workflows/platform.yml`). See [references/artifact-naming.md](references/artifact-naming.md) for the complete asset matrix and Windows PowerShell fallback.
 
 > [!NOTE]
-> `.github/workflows/build.yml` (`name: Release`) builds and packages Windows, macOS, and Linux release assets on `v*` tags (matching `--workflow Release` by default), and `.github/workflows/rust.yml` runs the PR/branch/nightly CI checks. For manual dispatch testing without publishing a GitHub release, run `build.yml` with `dry_run=true`.
+> `.github/workflows/release.yml` (`name: Release`) builds and packages Windows, macOS, and Linux release assets on `v*` tags (matching `--workflow Release` by default), and `.github/workflows/ci.yml` (`name: CI`) runs the PR/branch/nightly CI checks. A manual dispatch of `release.yml` (choose `profile` and `platforms`) only stages run artifacts; it never signs or publishes a GitHub release.
 
 ## Overview
 
