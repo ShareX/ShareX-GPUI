@@ -1,21 +1,16 @@
-//! The signed release manifest: what a release says it is, and the checks that say whether this build may take it.
+//! The release manifest: what a release says it is, and the checks that say whether this build may take it.
 //!
-//! The manifest is one JSON file (`sharex-release.json`) and one signature file next to it
-//! (`sharex-release.json.sig`, 64 raw bytes). The signature covers the exact bytes of the JSON file: no
-//! canonicalisation, no re-serialising. The bytes are verified first and the same bytes are parsed afterwards, so a
-//! parser that re-writes the JSON before it checks the signature cannot be tricked into checking something else.
-//!
-//! The manifest is for one product and one repository, for one system (`os` and `arch`), and for one channel. It
-//! carries a `seq` that only ever grows, so an old manifest cannot be played again, and a `version` that has to be
-//! newer than the one that is running, so a signed old release cannot be installed over a newer one.
+//! The manifest is one JSON file (`sharex-release.json`) for one product and one repository, for one system (`os`
+//! and `arch`), and for one channel. It carries a `seq` that only ever grows, so an old manifest cannot be played
+//! again, and a `version` that has to be newer than the one that is running, so an old release cannot be installed
+//! over a newer one. Platform trust comes from OS code signing (Authenticode on Windows, Developer ID +
+//! notarization on macOS) and package managers on Linux.
 //!
 //! Everything here is a pure function of its arguments: the clock is passed in, so every rule is tested.
 
 use crate::error::{Result, UpdaterError};
-use crate::keys::{self, ReleaseKey};
 use crate::version::Version;
 use chrono::{DateTime, Duration, Utc};
-use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 
@@ -194,8 +189,6 @@ pub struct ReleaseManifest {
     pub product: String,
     /// The repository the release comes from.
     pub repo: String,
-    /// The id of the key the manifest was signed with.
-    pub key_id: String,
     /// The number of the manifest. It only ever grows, over every channel, so an old manifest cannot be played again.
     pub seq: u64,
     /// The version of the release.
@@ -215,13 +208,11 @@ pub struct ReleaseManifest {
     pub artifacts: Vec<Artifact>,
 }
 
-/// A manifest whose signature was checked.
+/// A manifest that passed the updater's checks (schema, product, repository, dates, and minimum updater version).
 #[derive(Debug, Clone)]
-pub struct VerifiedManifest {
+pub struct ParsedManifest {
     /// The manifest itself.
     pub manifest: ReleaseManifest,
-    /// The id of the key it was signed with.
-    pub key_id: &'static str,
     /// When it says it expires.
     pub expires_at: Option<DateTime<Utc>>,
     /// Whether it is already past that day. A warning, not a refusal.
@@ -236,54 +227,22 @@ pub fn running_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// Checks the signature of a manifest and reads it, with the keys of this build and the current time.
-pub fn verify(bytes: &[u8], signature: &[u8]) -> Result<VerifiedManifest> {
-    verify_at(bytes, signature, keys::keyring()?, Utc::now(), running_version())
+/// Reads and validates a release manifest with the current time and this build's updater version.
+pub fn parse(bytes: &[u8]) -> Result<ParsedManifest> {
+    parse_at(bytes, Utc::now(), running_version())
 }
 
-/// Checks the signature of a manifest and reads it.
-///
-/// The bytes are verified first and the same bytes are parsed afterwards. Nothing is re-serialised in between: a
-/// manifest that is signed as one thing and read as another is a vulnerability, not a style choice.
+/// Reads and validates a release manifest.
 ///
 /// The version of the updater that reads the manifest is passed in and not read from the build: the manifest says the
 /// oldest updater that may take it, and the launcher may be a program of its own.
-pub fn verify_at(
+pub fn parse_at(
     bytes: &[u8],
-    signature: &[u8],
-    keyring: &[ReleaseKey],
     now: DateTime<Utc>,
     updater_version: &str,
-) -> Result<VerifiedManifest> {
-    let key_bytes: [u8; 64] = signature
-        .try_into()
-        .map_err(|_| UpdaterError::Signature(format!("the signature is {} bytes, not 64", signature.len())))?;
-
-    // The key id is read from the bytes before they are verified, to know which key to try. It is not trusted: the
-    // manifest that is read afterwards has to name the same key, and the signature has to verify over these bytes.
-    let probe: KeyId = serde_json::from_slice(bytes)
-        .map_err(|error| UpdaterError::Manifest(format!("the manifest is not readable: {error}")))?;
-    let key = keys::find(keyring, &probe.key_id)
-        .ok_or_else(|| UpdaterError::UnknownKey(format!("this build does not know the key {}", probe.key_id)))?;
-    if !key.is_valid_at(now) {
-        return Err(UpdaterError::UnknownKey(match key.valid_until {
-            Some(day) => format!("the key {} may not be used after {day}", key.id),
-            None => format!("the key {} may not be used", key.id),
-        }));
-    }
-
-    let verifying_key = VerifyingKey::from_bytes(&key.key)
-        .map_err(|error| UpdaterError::UnknownKey(format!("the key {} is not a public key: {error}", key.id)))?;
-    let signature = Signature::from_bytes(&key_bytes);
-    verifying_key
-        .verify_strict(bytes, &signature)
-        .map_err(|error| UpdaterError::Signature(format!("the signature does not verify: {error}")))?;
-
+) -> Result<ParsedManifest> {
     let manifest: ReleaseManifest = serde_json::from_slice(bytes)
         .map_err(|error| UpdaterError::Manifest(format!("the manifest is not readable: {error}")))?;
-    if manifest.key_id != key.id {
-        return Err(UpdaterError::UnknownKey(format!("the manifest names the key {} but was signed with {}", manifest.key_id, key.id)));
-    }
     if manifest.schema != SCHEMA {
         return Err(UpdaterError::NotForUs(format!("the manifest is schema {}, this build reads schema {SCHEMA}", manifest.schema)));
     }
@@ -313,25 +272,17 @@ pub fn verify_at(
         }
     }
 
-    Ok(VerifiedManifest {
+    Ok(ParsedManifest {
         manifest,
-        key_id: key.id,
         expires_at,
         expired,
     })
 }
 
-/// The one field that is read before the bytes are verified.
-#[derive(Deserialize)]
-struct KeyId {
-    key_id: String,
-}
-
 /// Whether the release is for the channel the user follows.
 ///
-/// The channel is the one the signed manifest names, not the flag of the release page: the page is written by
-/// whoever made the release. A stable release is offered on both channels, since someone who follows the
-/// pre-releases may take it; a pre-release only on the pre-release channel.
+/// The channel is the one the manifest names, not the flag of the release page. A stable release is offered on both
+/// channels, since someone who follows the pre-releases may take it; a pre-release only on the pre-release channel.
 pub fn check_channel(manifest: &ReleaseManifest, channel: Channel) -> Result<()> {
     if manifest.channel == Channel::Prerelease && channel != Channel::Prerelease {
         return Err(UpdaterError::Channel("a pre-release is not for the stable channel".into()));
@@ -412,140 +363,91 @@ fn parse_time(text: &str) -> Option<DateTime<Utc>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{manifest_bytes, signed, test_keyring, test_keyring_with_id};
+    use crate::tests::manifest_bytes;
 
     fn now() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-12-11T00:00:00Z").unwrap().with_timezone(&Utc)
     }
 
     #[test]
-    fn a_signed_manifest_is_read() {
-        let (bytes, signature) = signed(&manifest_bytes());
-        let verified = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect("the manifest verifies");
-        assert_eq!(verified.manifest.version, "0.3.0");
-        assert_eq!(verified.manifest.seq, 17);
-        assert_eq!(verified.key_id, "sharex-release-2026-01");
-        assert!(!verified.expired);
-    }
-
-    #[test]
-    fn a_forged_signature_is_refused() {
-        let (bytes, mut signature) = signed(&manifest_bytes());
-        signature[0] ^= 0xff;
-        let error = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect_err("the signature is not good");
-        assert!(matches!(error, UpdaterError::Signature(_)), "{error}");
-    }
-
-    #[test]
-    fn a_tampered_manifest_is_refused() {
-        let (bytes, signature) = signed(&manifest_bytes());
-        // Change the version without changing the signature: the signature covers the exact bytes.
-        let text = String::from_utf8(bytes.clone()).unwrap();
-        let tampered = text.replace("0.3.0", "9.9.9").into_bytes();
-        assert_ne!(tampered, bytes);
-        let error = verify_at(&tampered, &signature, &test_keyring(), now(), running_version()).expect_err("the manifest is not signed");
-        assert!(matches!(error, UpdaterError::Signature(_)), "{error}");
-    }
-
-    #[test]
-    fn a_signature_of_another_length_is_refused() {
-        let (bytes, _) = signed(&manifest_bytes());
-        let error = verify_at(&bytes, &[0u8; 10], &test_keyring(), now(), running_version()).expect_err("the signature is not 64 bytes");
-        assert!(matches!(error, UpdaterError::Signature(_)), "{error}");
-    }
-
-    #[test]
-    fn an_unknown_key_is_refused() {
-        let (bytes, signature) = signed(&manifest_bytes());
-        let error = verify_at(&bytes, &signature, &test_keyring_with_id("some-other-key"), now(), running_version()).expect_err("the key is not ours");
-        assert!(matches!(error, UpdaterError::UnknownKey(_)), "{error}");
-    }
-
-    #[test]
-    fn a_retired_key_is_refused() {
-        let (bytes, signature) = signed(&manifest_bytes());
-        let mut keys = test_keyring();
-        keys[0].valid_until = Some("2020-01-01");
-        let error = verify_at(&bytes, &signature, &keys, now(), running_version()).expect_err("the key is retired");
-        assert!(matches!(error, UpdaterError::UnknownKey(_)), "{error}");
+    fn a_valid_manifest_is_read() {
+        let bytes = manifest_bytes();
+        let parsed = parse_at(&bytes, now(), running_version()).expect("the manifest parses");
+        assert_eq!(parsed.manifest.version, "0.3.0");
+        assert_eq!(parsed.manifest.seq, 17);
+        assert!(!parsed.expired);
     }
 
     #[test]
     fn an_unknown_field_is_refused() {
-        let mut manifest = manifest_bytes();
-        let text = String::from_utf8(manifest.clone()).unwrap();
-        manifest = text.replace("\"seq\": 17", "\"seq\": 17, \"extra\": 1").into_bytes();
-        let (bytes, signature) = signed(&manifest);
-        let error = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect_err("the manifest holds a field we do not know");
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text.replace("\"seq\": 17", "\"seq\": 17, \"extra\": 1").into_bytes();
+        let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest holds a field we do not know");
         assert!(matches!(error, UpdaterError::Manifest(_)), "{error}");
     }
 
     #[test]
     fn a_repeated_field_is_refused() {
-        let mut manifest = manifest_bytes();
-        let text = String::from_utf8(manifest.clone()).unwrap();
-        manifest = text.replace("\"seq\": 17", "\"seq\": 17, \"seq\": 18").into_bytes();
-        let (bytes, signature) = signed(&manifest);
-        let error = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect_err("the manifest holds the same field twice");
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text.replace("\"seq\": 17", "\"seq\": 17, \"seq\": 18").into_bytes();
+        let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest holds the same field twice");
         assert!(matches!(error, UpdaterError::Manifest(_)), "{error}");
     }
 
     #[test]
     fn a_manifest_of_another_product_is_refused() {
-        let mut manifest = manifest_bytes();
-        let text = String::from_utf8(manifest.clone()).unwrap();
-        manifest = text.replace("\"product\": \"sharex-rust\"", "\"product\": \"sharex-csharp\"").into_bytes();
-        let (bytes, signature) = signed(&manifest);
-        let error = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect_err("the manifest is for another product");
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text.replace("\"product\": \"sharex-rust\"", "\"product\": \"sharex-csharp\"").into_bytes();
+        let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest is for another product");
+        assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
+    }
+
+    #[test]
+    fn a_manifest_of_another_repo_is_refused() {
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text.replace("\"repo\": \"ShareX/ShareX-GPUI\"", "\"repo\": \"Other/Repo\"").into_bytes();
+        let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest is for another repo");
         assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
     }
 
     #[test]
     fn a_manifest_of_another_schema_is_refused() {
-        let mut manifest = manifest_bytes();
-        let text = String::from_utf8(manifest.clone()).unwrap();
-        manifest = text.replace("\"schema\": 1", "\"schema\": 2").into_bytes();
-        let (bytes, signature) = signed(&manifest);
-        let error = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect_err("the manifest is another schema");
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text.replace("\"schema\": 1", "\"schema\": 2").into_bytes();
+        let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest is another schema");
         assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
     }
 
     #[test]
     fn a_manifest_dated_in_the_future_is_refused() {
-        let mut manifest = manifest_bytes();
-        let text = String::from_utf8(manifest.clone()).unwrap();
-        manifest = text.replace("2026-12-11T00:00:00Z", "2026-12-20T00:00:00Z").into_bytes();
-        let (bytes, signature) = signed(&manifest);
-        let error = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect_err("the manifest is dated in the future");
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text.replace("2026-12-11T00:00:00Z", "2026-12-20T00:00:00Z").into_bytes();
+        let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest is dated in the future");
         assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
     }
 
     #[test]
     fn an_expired_manifest_is_only_a_warning() {
-        let mut manifest = manifest_bytes();
-        let text = String::from_utf8(manifest.clone()).unwrap();
-        manifest = text.replace("2027-06-11T00:00:00Z", "2026-01-01T00:00:00Z").into_bytes();
-        let (bytes, signature) = signed(&manifest);
-        let verified = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect("the manifest verifies");
-        assert!(verified.expired);
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text.replace("2027-06-11T00:00:00Z", "2026-01-01T00:00:00Z").into_bytes();
+        let parsed = parse_at(&bytes, now(), running_version()).expect("the manifest parses");
+        assert!(parsed.expired);
     }
 
     #[test]
     fn a_manifest_that_needs_a_newer_updater_is_refused() {
-        let mut manifest = manifest_bytes();
-        let text = String::from_utf8(manifest.clone()).unwrap();
-        manifest = text.replace("\"min_updater_version\": \"0.2.0\"", "\"min_updater_version\": \"99.0.0\"").into_bytes();
-        let (bytes, signature) = signed(&manifest);
-        let error = verify_at(&bytes, &signature, &test_keyring(), now(), running_version()).expect_err("the manifest needs a newer updater");
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text.replace("\"min_updater_version\": \"0.2.0\"", "\"min_updater_version\": \"99.0.0\"").into_bytes();
+        let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest needs a newer updater");
         assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
     }
 
     #[test]
     fn a_manifest_that_needs_a_newer_updater_than_the_one_that_reads_it_is_refused() {
-        let (bytes, signature) = signed(&manifest_bytes());
+        let bytes = manifest_bytes();
         // The manifest needs updater 0.2.0 and the updater that reads it is 0.1.0: the version of the updater that
         // runs is passed in, so the rule is the same for every build of it.
-        let error = verify_at(&bytes, &signature, &test_keyring(), now(), "0.1.0").expect_err("the manifest needs a newer updater");
+        let error = parse_at(&bytes, now(), "0.1.0").expect_err("the manifest needs a newer updater");
         assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
     }
 

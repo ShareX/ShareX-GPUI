@@ -425,6 +425,10 @@ pub fn launch_installer(path: &Path, expected_sha256: &crate::manifest::Digest) 
         return Err(UpdaterError::State(format!("{} is not a file of its own", path.display())));
     }
     crate::sys::check_digest_of_open_file(&mut file, path, expected_sha256)?;
+    // While the installer is locked against writes/renames/deletes by `file`, require its Authenticode signer
+    // to match the running ShareX executable (unsigned dev builds are allowed).
+    let running = crate::sys::current_executable()?;
+    check_installer_signed_like_running(&running, path)?;
 
     let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
     let target: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -452,6 +456,18 @@ pub fn launch_installer(path: &Path, expected_sha256: &crate::manifest::Digest) 
         return Err(UpdaterError::Io(format!("starting {}: {error}", path.display())));
     }
     Ok(())
+}
+
+/// Checks that the downloaded installer is signed by the same Authenticode publisher as the running program.
+///
+/// A running program whose own signature does not verify refuses to start anything. An unsigned developer build
+/// allows any installer.
+fn check_installer_signed_like_running(running: &Path, installer: &Path) -> Result<()> {
+    let Some(expected) = authenticode_signer(running)? else {
+        return Ok(());
+    };
+    let signer = authenticode_signer(installer)?;
+    crate::sys::require_same_signer(installer, "the running program", Some(&expected), signer.as_ref())
 }
 
 /// The signer of a program, when its Authenticode signature verifies.

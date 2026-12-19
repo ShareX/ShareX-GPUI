@@ -24,8 +24,8 @@ pub enum InstallMode {
         /// The folder the installer is put in.
         installer_dir: PathBuf,
     },
-    /// An AppImage: one file that is swapped in place, by writing the new file next to the old one and renaming it
-    /// over it.
+    /// An AppImage: one file that is swapped in place.
+    /// Note: `detect()` no longer produces this variant because Linux installs are notify-only.
     LinuxAppImage {
         /// The file of the AppImage.
         path: PathBuf,
@@ -101,19 +101,12 @@ pub fn detect(context: &InstallContext) -> InstallMode {
             reason: "the program runs inside a Snap, which the system package manager owns".to_string(),
         };
     }
-    // An AppImage is one file: it is swapped in place, when its folder may be written.
-    if let Some(appimage) = &context.appimage {
-        let Some(folder) = folder_of(appimage) else {
-            return InstallMode::NotifyOnly {
-                reason: "the path of the AppImage has no folder".to_string(),
-            };
+    // Linux AppImage installs notify only: without OS-level code signing on Linux, the updater offers the release
+    // page instead of swapping the binary in place.
+    if context.appimage.is_some() {
+        return InstallMode::NotifyOnly {
+            reason: "Linux AppImage installs notify only; download the new release from the release page".to_string(),
         };
-        if !writable(&folder) {
-            return InstallMode::NotifyOnly {
-                reason: format!("the folder {} of the AppImage cannot be written", folder.display()),
-            };
-        }
-        return InstallMode::LinuxAppImage { path: appimage.clone() };
     }
     match context.os.as_str() {
         "windows" => detect_windows(context),
@@ -222,6 +215,9 @@ fn detect_macos(context: &InstallContext) -> InstallMode {
 }
 
 /// A program of Linux.
+///
+/// Linux installs (system packages, tarballs, AppImages) are notify-only: updates come from the package manager or
+/// the release page.
 fn detect_linux(context: &InstallContext) -> InstallMode {
     if let Some(folder) = folder_of(&context.exe_path)
         && is_system_folder(&folder)
@@ -230,21 +226,8 @@ fn detect_linux(context: &InstallContext) -> InstallMode {
             reason: format!("the program is in {}, which the system package manager owns", folder.display()),
         };
     }
-    let root = context
-        .xdg_data_home
-        .as_ref()
-        .map(|data| data.join("sharex").join("updater"))
-        .or_else(|| {
-            context
-                .home
-                .as_ref()
-                .map(|home| home.join(".local").join("share").join("sharex").join("updater"))
-        });
-    match root {
-        Some(root) => InstallMode::AbSlot { root },
-        None => InstallMode::NotifyOnly {
-            reason: "the folder of the user is not known".to_string(),
-        },
+    InstallMode::NotifyOnly {
+        reason: "Linux installs notify only; update through your package manager or the release page".to_string(),
     }
 }
 
@@ -315,16 +298,11 @@ mod tests {
     }
 
     #[test]
-    fn a_program_of_the_user_gets_two_slots() {
-        let folder = temp_dir("ab-slot");
+    fn a_linux_user_install_is_only_reported() {
+        let folder = temp_dir("linux-user");
         let context = linux_context(&folder.join("sharex"));
         let mode = detect(&context);
-        assert_eq!(
-            mode,
-            InstallMode::AbSlot {
-                root: PathBuf::from("/home/user/.local/share/sharex/updater")
-            }
-        );
+        assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{mode:?}");
     }
 
     #[test]
@@ -340,12 +318,12 @@ mod tests {
     }
 
     #[test]
-    fn an_appimage_is_swapped_in_place_when_its_folder_may_be_written() {
+    fn an_appimage_is_only_reported() {
         let folder = temp_dir("appimage");
         let appimage = folder.join("ShareX-x86_64.AppImage");
         let mut context = linux_context(&appimage);
-        context.appimage = Some(appimage.clone());
-        assert_eq!(detect(&context), InstallMode::LinuxAppImage { path: appimage });
+        context.appimage = Some(appimage);
+        assert!(matches!(detect(&context), InstallMode::NotifyOnly { .. }));
     }
 
     #[test]

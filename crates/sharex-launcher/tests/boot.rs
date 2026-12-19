@@ -98,7 +98,6 @@ fn manifest_for(program: &[u8], archive: &[u8]) -> (ReleaseManifest, Artifact) {
         schema: sharex_updater::manifest::SCHEMA,
         product: sharex_updater::manifest::PRODUCT.to_string(),
         repo: sharex_updater::manifest::REPO.to_string(),
-        key_id: "sharex-release-2026-01".to_string(),
         seq: 17,
         version: "0.3.0".to_string(),
         channel: Channel::Stable,

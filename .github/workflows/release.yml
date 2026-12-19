@@ -17,8 +17,6 @@ name: Release
 #   - Release builds restore no cache: any run on rust can write a cache, and what a release builds gets signed.
 #   - Every action is pinned to a commit; Dependabot moves the pins.
 #   - Values that come from the run (tag, version, inputs) reach scripts through env, never through ${{ }} inside run.
-#
-# The manifest the updater reads is signed afterwards, by hand, with sign-release.yml.
 on:
   push:
     tags:
@@ -577,8 +575,7 @@ jobs:
           pattern: RPM-GPG-KEY-*
           merge-multiple: true
 
-      # The manifest is the one file the updater reads before it installs anything. sign-release.yml signs it later, so
-      # the signing key never comes near a build.
+      # The manifest is the one file the updater reads before it installs anything.
       - name: Write the release manifest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -597,7 +594,6 @@ jobs:
             --version "$VERSION" \
             --seq "$seq" \
             --channel "$channel" \
-            --key-id sharex-release-2026-01 \
             --min-updater-version 0.1.0 \
             --out Output/sharex-release.json
 

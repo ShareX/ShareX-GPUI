@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Writes sharex-release.json, the manifest of a ShareX-GPUI release that the updater verifies (#1823).
+"""Writes sharex-release.json, the manifest of a ShareX-GPUI release that the updater reads (#1823).
 
     python3 scripts/build-release-manifest.py --dir Output --version 0.3.0 --seq 7 \
-        --channel stable --key-id sharex-release-2026-01 --min-updater-version 0.1.0 \
+        --channel stable --min-updater-version 0.1.0 \
         --out Output/sharex-release.json
 
 The manifest is the one file the updater reads before it installs anything: it names the artifacts of a release, the
-system each one is for, and the digest of every file inside a payload. It is signed over its exact bytes, and the
-signature is made somewhere else (.github/workflows/sign-release.yml), so the signing key never comes near the build.
+system each one is for, and the digest of every file inside a payload. Platform trust comes from OS code signing
+(Authenticode on Windows, Developer ID + notarization on macOS) and package managers on Linux.
 
 The JSON holds the fields of crates/sharex-updater/src/manifest.rs and nothing else: the reader refuses a field it
 does not know. The systems and the architectures are named the way Rust names them (std::env::consts::OS and ARCH),
@@ -47,9 +47,6 @@ OS_LINUX = "linux"
 OS_MACOS = "macos"
 ARCH_X86_64 = "x86_64"
 ARCH_AARCH64 = "aarch64"
-
-# The key the manifest is signed with. The id is the one the keyring of the updater knows.
-DEFAULT_KEY_ID = "sharex-release-2026-01"
 
 # The oldest updater that reads this manifest. Every updater from this version on speaks schema 1.
 DEFAULT_MIN_UPDATER_VERSION = "0.1.0"
@@ -223,7 +220,6 @@ def build_manifest(args):
         "schema": SCHEMA,
         "product": PRODUCT,
         "repo": REPO,
-        "key_id": args.key_id,
         "seq": args.seq,
         "version": args.version,
         "channel": args.channel,
@@ -239,12 +235,11 @@ def build_manifest(args):
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(description="Writes the signed release manifest of a ShareX-GPUI release.")
+    parser = argparse.ArgumentParser(description="Writes the release manifest of a ShareX-GPUI release.")
     parser.add_argument("--dir", required=True, help="the directory that holds the artifacts of the release")
     parser.add_argument("--version", required=True, help="the version of the release, X.Y.Z")
     parser.add_argument("--seq", required=True, type=int, help="the number of the manifest; it only ever grows")
     parser.add_argument("--channel", required=True, choices=("stable", "prerelease"), help="the channel of the release")
-    parser.add_argument("--key-id", default=DEFAULT_KEY_ID, help="the id of the key the manifest is signed with")
     parser.add_argument(
         "--min-updater-version",
         default=DEFAULT_MIN_UPDATER_VERSION,
@@ -274,7 +269,6 @@ def main(argv):
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    # The signature covers the exact bytes of this file, so the bytes are written once and never written again.
     out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     print(f"Wrote {out} with {len(manifest['artifacts'])} artifacts (seq {manifest['seq']}, {manifest['channel']}).")
     for artifact in manifest["artifacts"]:

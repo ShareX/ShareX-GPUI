@@ -37,7 +37,7 @@ sharex-theme.workspace = true
 sharex-tools.workspace = true
 sharex-ocr.workspace = true
 sharex-background-remover.workspace = true
-# The signed release manifest, the A/B slots and the swaps of the AppImage and the bundle of macOS: the app
+# The release manifest, the A/B slots and the macOS bundle swap: the app
 # stages a new version in the background and puts it in place when the user asks for it.
 sharex-updater.workspace = true
 sharex-ui.workspace = true
@@ -60,9 +60,8 @@ dirs.workspace = true
 raw-window-handle = "0.6"
 
 [dev-dependencies]
-# The tests of the update stage sign a manifest of their own: the key of the tests, a gzipped tarball for the
-# payload of a slot and the tarball itself. All three are already in Cargo.lock through sharex-updater.
-ed25519-dalek = "3.0.0"
+# The tests of the update stage build a gzipped tarball for the payload of a slot. Both are already in Cargo.lock
+# through sharex-updater.
 flate2 = "1"
 tar = "0.4"
 

@@ -17,7 +17,7 @@ mod platform {
     pub use super::windows::*;
 }
 
-use sharex_updater::error::{Result, UpdaterError};
+use sharex_updater::error::Result;
 use sharex_updater::sys::AuthenticodeSigner;
 use std::path::{Path, PathBuf};
 
@@ -61,21 +61,7 @@ fn require_same_signer(
     launcher_signer: Option<&AuthenticodeSigner>,
     program_signer: Option<&AuthenticodeSigner>,
 ) -> Result<()> {
-    let Some(expected) = launcher_signer else {
-        return Ok(());
-    };
-    match program_signer {
-        Some(signer) if signer == expected => Ok(()),
-        Some(signer) => Err(UpdaterError::State(format!(
-            "{} is signed by {} (issued by {}), and not by {} (issued by {}) like the launcher",
-            program.display(),
-            signer.subject,
-            signer.issuer,
-            expected.subject,
-            expected.issuer
-        ))),
-        None => Err(UpdaterError::State(format!("{} is not signed, and the launcher is", program.display()))),
-    }
+    sharex_updater::sys::require_same_signer(program, "the launcher", launcher_signer, program_signer)
 }
 
 #[cfg(test)]

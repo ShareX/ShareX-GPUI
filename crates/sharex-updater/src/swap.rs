@@ -2,7 +2,7 @@
 //!
 //! There are four ways to install a release, one per system, and the same rules hold for all of them:
 //!
-//! - The bytes are checked against the signed manifest before anything is written.
+//! - The bytes are checked against the manifest before anything is written.
 //! - The new files are written next to the old ones and put in place with a rename, so that a crash never
 //!   leaves half of a version behind.
 //! - The old files are kept until the new ones are proved to work: the slot that is left over is taken away at
@@ -148,7 +148,7 @@ fn swap_directory(staging: &Path, target: &Path, root: &Path) -> Result<()> {
 /// Writes the installer of a release into the folder of the updates of Windows.
 ///
 /// The installer is a file the user may run, so it is checked against the manifest first: the digest and the
-/// size it has are the ones the signed manifest says. It is written to a file of its own in the same folder
+/// size it has are the ones the manifest says. It is written to a file of its own in the same folder
 /// and renamed over the old one, so that the folder never holds half of an installer.
 ///
 /// The folder is the updates folder in the local data of the user: the user may write there, and the
@@ -174,15 +174,18 @@ pub fn prepare_windows_installer(
 /// done. The path of the installer is absolute, so that the installer of another program in the folder of the
 /// programs is never the one that runs.
 ///
-/// The file is hashed again right before it is started: the file that is in the folder is the one that runs,
-/// and it may have been changed since the signed manifest was checked. The hash and the start are one call of
-/// the system, so that on Windows the file stays locked against writes and deletes from the moment it is hashed
-/// until the installer has started.
+/// The file is hashed again right before it is started, and on Windows its Authenticode signer must match the
+/// running program's signer (unsigned dev builds are allowed): the file that is in the folder is the one that runs,
+/// and it may have been changed since the manifest was checked. The hash, signer check, and start happen while the
+/// handle stays locked against writes and deletes until the installer has started.
 pub fn launch_windows_installer(path: &Path, expected_sha256: &Digest) -> Result<()> {
     sys::launch_installer(path, expected_sha256)
 }
 
 /// Puts a new AppImage in the place of the old one.
+///
+/// Note: Linux AppImage installs are now notify-only in `mode::detect`, so this helper is currently unreachable
+/// from the app's update flow.
 ///
 /// The new file is written next to the old one, in the same folder, so that the rename over it is on the same
 /// file system and is atomic. The old file is kept as a `.prev` file, which is what a rollback uses. The path
@@ -383,7 +386,6 @@ mod tests {
             schema: crate::manifest::SCHEMA,
             product: crate::manifest::PRODUCT.to_string(),
             repo: crate::manifest::REPO.to_string(),
-            key_id: "sharex-release-2026-01".to_string(),
             seq: 17,
             version: "0.3.0".to_string(),
             channel: crate::manifest::Channel::Stable,
@@ -496,7 +498,6 @@ mod tests {
             schema: crate::manifest::SCHEMA,
             product: crate::manifest::PRODUCT.to_string(),
             repo: crate::manifest::REPO.to_string(),
-            key_id: "sharex-release-2026-01".to_string(),
             seq: 17,
             version: "0.3.0".to_string(),
             channel: crate::manifest::Channel::Stable,

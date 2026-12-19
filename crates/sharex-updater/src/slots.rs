@@ -380,7 +380,7 @@ impl SlotStore {
     ///
     /// This is only for a root that the updater never wrote: the digest of the program that is there is taken
     /// as it is, and every start after that one is checked against it. A slot that the updater staged always
-    /// has the digest of the signed manifest, and this is never called for it.
+    /// has the digest of the manifest, and this is never called for it.
     pub fn remember_active_digest(&self, state: &mut SlotState, digest: Digest) -> Result<()> {
         state.active_sha256 = Some(digest);
         self.save(state)
