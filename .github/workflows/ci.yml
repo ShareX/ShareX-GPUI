@@ -1,27 +1,36 @@
 name: CI
 
-# The repo is public, so standard runners cost nothing and every run covers Linux, Windows and macOS. Pull requests and
-# pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py); nightly, a run by
-# hand and a pull request labelled `ci:full` test the full workspace.
+# Tests the Rust workspace on Linux, Windows and macOS.
+#
+# Pull requests and pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py).
+# The nightly run, a run by hand and a pull request labelled `ci:full` test the whole workspace.
 on:
   push:
     branches: [rust]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
+    paths: &paths
+      - "crates/**"
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/ci.yml
+      - .github/scripts/affected-packages.py
+      - scripts/third-party-notices.py
+      - "packaging/licenses/**"
+      - scripts/build-release-manifest.py
+      - scripts/test-build-release-manifest.py
   pull_request:
     branches: [rust]
     types: [opened, synchronize, reopened, labeled]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml", ".github/scripts/**", "scripts/third-party-notices.py", "packaging/licenses/**", "scripts/build-release-manifest.py", "scripts/test-build-release-manifest.py"]
+    paths: *paths
   schedule:
-    # 15:00 UTC is 01:00 in Brisbane. Skipped when nothing Rust changed in the last day.
-    - cron: "0 15 * * *"
+    - cron: "0 15 * * *" # 01:00 in Brisbane
   workflow_dispatch:
 
-# Adding any other label must not cancel a run in progress, so those events get a group of their own (and skip below).
+# A new push cancels the run in progress. Adding a label other than ci:full gets a group of its own, so it cancels
+# nothing (and its run skips below).
 concurrency:
   group: ci-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ci:full') && github.run_id || 'ci' }}
   cancel-in-progress: true
 
-# The jobs only check out the code and use the caches, so the token needs nothing more than read access.
 permissions:
   contents: read
 
@@ -30,7 +39,7 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # Nightly only: is there anything new to test?
+  # Nightly only: skip the run when no package changed in the last day.
   changes:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
@@ -39,16 +48,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 100
+          fetch-depth: 200
+          persist-credentials: false
+
       - id: check
         run: |
-          # The same paths as the push and pull request triggers above.
-          last=$(git log -1 --format=%ct -- crates Cargo.toml Cargo.lock .github/workflows/ci.yml .github/scripts scripts/third-party-notices.py packaging/licenses scripts/build-release-manifest.py scripts/test-build-release-manifest.py)
-          age=$(( $(date +%s) - ${last:-0} ))
-          echo "Last Rust change ${age}s ago"
-          echo "changed=$([ "$age" -lt 90000 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          base="$(git rev-list -1 --before='25 hours ago' HEAD)"
+          if [ -z "$base" ] || [ -n "$(python3 .github/scripts/affected-packages.py "$base" HEAD)" ]; then
+            changed=true
+          else
+            changed=false
+          fi
+          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
 
-  build:
+  test:
     name: ${{ matrix.os }}
     needs: changes
     if: >-
@@ -63,8 +76,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A pull request checks out its merge commit: HEAD^1 is rust, so HEAD^1..HEAD is the change.
+          # A pull request checks out its merge commit, so HEAD^1 is rust and HEAD^1..HEAD is the change.
           fetch-depth: 2
+          persist-credentials: false
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -79,23 +93,29 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
+      # Prints the `cargo test` package arguments; empty means no package changed. Skipped for full runs.
       - name: Choose packages
         id: packages
-        if: (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci:full')) || github.event_name == 'push'
+        if: github.event_name == 'push' || (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci:full'))
         shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            args=$(python3 .github/scripts/affected-packages.py HEAD^1 HEAD)
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            base="HEAD^1"
           else
-            before="${{ github.event.before }}"
-            if [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ]; then
-              git cat-file -e "$before^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$before" 2>/dev/null || true
+            base="$BEFORE"
+            # A new branch has no "before" commit, and a force push can leave one that is gone.
+            if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+              base=""
+            elif [ -n "$base" ] && ! git cat-file -e "$base^{commit}" 2> /dev/null; then
+              git fetch --quiet --depth=1 origin "$base" 2> /dev/null || base=""
             fi
-            if [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$before^{commit}" 2>/dev/null; then
-              args=$(python3 .github/scripts/affected-packages.py "$before" HEAD)
-            else
-              args="--workspace"
-            fi
+          fi
+          if [ -n "$base" ]; then
+            args="$(python3 .github/scripts/affected-packages.py "$base" HEAD)"
+          else
+            args="--workspace"
           fi
           echo "Testing: ${args:-nothing}"
           echo "args=$args" >> "$GITHUB_OUTPUT"
@@ -111,9 +131,9 @@ jobs:
           restore-keys: |
             onnxruntime-${{ runner.os }}-
 
-      # Only the whole-workspace runs on rust (nightly, or started by hand) save the cache; everything else restores it.
-      # A push builds only the packages it reaches, and a cache key is saved once, so a push could fill it with a few
-      # packages until the next lock change. A new prefix starts a cache for the updated ci profile.
+      # Only whole-workspace runs on rust (nightly or by hand) save the build cache; everything else restores it. A
+      # push builds only the packages it reaches, and a cache key is saved once, so it would fill the cache with a few
+      # packages until the next lock change. Bump the prefix when the ci profile changes.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           prefix-key: v4-ci
@@ -122,29 +142,31 @@ jobs:
       - name: Check third-party notices can be written
         if: runner.os == 'Linux'
         run: python3 scripts/third-party-notices.py --check
-      # The release workflow writes the manifest the updater reads with this script; its tests hold it to that format.
+
+      # release.yml writes the updater manifest with this script; the tests hold it to the format the updater reads.
       - name: Test the release manifest generator
         if: runner.os == 'Linux'
         run: python3 -m unittest scripts/test-build-release-manifest.py
 
-      # `cargo test` builds libs, test binaries and binaries; `--lib --tests --bins` skips compiling examples that have no tests.
-      # `--no-fail-fast` runs every test binary even after one fails, and the routes-ui run goes ahead too, so one red
-      # test doesn't hide the others (#1738); the step still fails if any did.
-      # `--profile ci` (Cargo.toml): nothing optimised, no debug info. The dev profile optimises every dependency, which
-      # made cold runs take 35 to 43 minutes and a debug build about 22 GB (measured), more than the Linux runner has free
-      # (rust-lld died with a bus error while linking tests).
+      # --lib --tests --bins: skip compiling examples, which have no tests.
+      # --no-fail-fast: run every test binary (and the routes-ui run) even after one fails; the step still fails.
+      # --profile ci (Cargo.toml): no optimisation and no debug info. With the dev profile cold runs took 35-43 minutes
+      # and a debug build needed about 22 GB, more than the Linux runner has free.
       - name: Test
         shell: bash
+        env:
+          ARGS: ${{ steps.packages.outputs.args }}
+          CHOSEN: ${{ steps.packages.outcome == 'success' }}
         run: |
-          args="${{ steps.packages.outputs.args }}"
-          if [ "${{ steps.packages.outcome }}" = "success" ] && [ -z "$args" ]; then
+          if [ "$CHOSEN" = "true" ] && [ -z "$ARGS" ]; then
             echo "No package changed."
             exit 0
           fi
-          effective="${args:---workspace}"
+          packages="${ARGS:---workspace}"
           status=0
-          cargo test $effective --lib --tests --bins --locked --profile ci --no-fail-fast || status=$?
-          if [ "$effective" = "--workspace" ] || [[ " $effective " == *" -p sharex-app "* ]]; then
+          # $packages is split on purpose: it holds several arguments.
+          cargo test $packages --lib --tests --bins --locked --profile ci --no-fail-fast || status=$?
+          if [ "$packages" = "--workspace" ] || [[ " $packages " == *" -p sharex-app "* ]]; then
             cargo test -p sharex-app --features routes-ui --lib --locked --profile ci --no-fail-fast || status=$?
           fi
           exit $status
