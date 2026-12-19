@@ -14,12 +14,7 @@ pub mod skia;
 #[cfg(test)]
 mod test_util;
 
-pub use helpers::premultiplied_round_trip;
-
-pub use manipulations::{
-    auto_crop, crop, flip, resize_canvas, resize_image, resize_smooth, resize_target_size, rotate, rotate_180, rotate_90_clockwise,
-    rotate_90_counter_clockwise, ResizeAnchor,
-};
+pub use manipulations::{auto_crop, resize_image, resize_smooth, resize_target_size, ResizeAnchor};
 
 use image::RgbaImage;
 use std::sync::OnceLock;
