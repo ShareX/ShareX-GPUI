@@ -39,6 +39,7 @@ pub(crate) fn is_upload_preset(preset: &QuickTaskInfo) -> bool {
 
 /// The menu's rows: Continue, a separator, the presets (one without after capture tasks is a separator) and a
 /// separator after them when there are any, "Edit this menu...", a separator and Cancel.
+#[cfg(test)]
 pub fn rows(presets: &[QuickTaskInfo]) -> Vec<Row> {
     rows_for(presets, false)
 }
