@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "Vše"
+  FileDialog_All_images: "Všechny obrázky"
   FileDialog_Open_file: "Otevřít soubor"
   FileDialog_Open_folder: "Otevřít složku"
   FileDialog_Save_file: "Uložit soubor"

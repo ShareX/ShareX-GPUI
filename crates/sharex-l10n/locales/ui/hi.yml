@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "सभी"
+  FileDialog_All_images: "सभी छवियाँ"
   FileDialog_Open_file: "फ़ाइल खोलें"
   FileDialog_Open_folder: "फ़ोल्डर खोलें"
   FileDialog_Save_file: "फ़ाइल सहेजें"

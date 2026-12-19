@@ -93,12 +93,12 @@ impl OpenOptions {
 
 /// Every file (`FilePickerFileTypes.All`: "All", `*.*`).
 pub fn all_files() -> FileType {
-    FileType::all("All")
+    FileType::all(sharex_l10n::tr(sharex_l10n::ui::FileDialog_All))
 }
 
 /// `FilePickerFileTypes.ImageAll`: "All Images", the formats Avalonia lists for an image picker.
 pub fn image_all() -> FileType {
-    FileType::new("All Images", &["png", "jpg", "jpeg", "gif", "bmp", "webp"])
+    FileType::new(sharex_l10n::tr(sharex_l10n::ui::FileDialog_All_images), &["png", "jpg", "jpeg", "gif", "bmp", "webp"])
 }
 
 /// `FileTypeFilter = [FilePickerFileTypes.ImageAll]`, the file types of most image pickers.

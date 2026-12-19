@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "Tümü"
+  FileDialog_All_images: "Tüm resimler"
   FileDialog_Open_file: "Dosya aç"
   FileDialog_Open_folder: "Klasör aç"
   FileDialog_Save_file: "Dosyayı kaydet"

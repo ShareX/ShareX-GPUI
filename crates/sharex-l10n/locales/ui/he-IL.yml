@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "הכול"
+  FileDialog_All_images: "כל התמונות"
   FileDialog_Open_file: "פתיחת קובץ"
   FileDialog_Open_folder: "פתיחת תיקייה"
   FileDialog_Save_file: "שמירת קובץ"

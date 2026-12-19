@@ -1,4 +1,6 @@
 ui:
+  FileDialog_All: "Wszystkie"
+  FileDialog_All_images: "Wszystkie obrazy"
   FileDialog_Open_file: "Otwórz plik"
   FileDialog_Open_folder: "Otwórz folder"
   FileDialog_Save_file: "Zapisz plik"
