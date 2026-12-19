@@ -476,11 +476,9 @@ impl VideoTrimmerWindow {
             c.store(true, Ordering::Relaxed);
             self.loading = false;
         }
+        // Only the export's Cancel button calls this, while it exports: the export reports its own cancellation.
         if let Some(c) = &self.export_cancel {
             c.store(true, Ordering::Relaxed);
-        }
-        if !self.exporting {
-            self.status = tr(t::VideoTrimmer_Cancelled).to_owned();
         }
         cx.notify();
     }
