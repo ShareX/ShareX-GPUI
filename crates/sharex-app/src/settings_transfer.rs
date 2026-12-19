@@ -191,6 +191,16 @@ fn io_error(message: String) -> TransferError {
     TransferError::Io(std::io::Error::other(message))
 }
 
+/// `error`, then which settings could not be put back after it and the backup folder that has them.
+fn with_not_restored(error: String, not_restored: &[String], backup: Option<&Path>) -> String {
+    if not_restored.is_empty() {
+        return error;
+    }
+    let folder = backup.map_or_else(String::new, |b| b.display().to_string());
+    let note = sharex_l10n::tr(sharex_l10n::main::SettingManager_PreviousSettingsNotRestored).replace("{0}", &not_restored.join("; ")).replace("{1}", &folder);
+    format!("{error}\n\n{note}")
+}
+
 /// The text of the imported `ApplicationConfig.json` with this computer's folders for the hotkeys and uploaders
 /// files, which are machine specific like `PersonalPath.cfg` and not the backup's to set: the import writes those
 /// files where this computer reads them, and a backup cannot name a folder to write into. The browser program
@@ -308,15 +318,11 @@ pub fn apply_import(state: &mut AppState, prepared: PreparedImport, secrets: &dy
                 *t = before;
                 Ok(())
             }) {
-                problems.push(format!("destinations: {e}"));
+                problems.push(format!("{}: {e}", transfer::FILE_TYPE_ROUTES_NAME));
             }
             undo_sealing(secrets, &sealed);
         }
-        let mut message = failure.error.to_string();
-        if !problems.is_empty() {
-            message.push_str(&format!(". The previous settings could not be put back for: {}. They are in {}", problems.join("; "), outcome.backup.as_deref().map_or_else(String::new, |b| b.display().to_string())));
-        }
-        return Err(io_error(message));
+        return Err(io_error(with_not_restored(failure.error.to_string(), &problems, outcome.backup.as_deref())));
     }
     // 5. The running settings, after the changes ShareX makes to settings it loads (`LoadAllSettings` runs the
     // backward compatibility tasks).
@@ -391,11 +397,8 @@ pub fn reset(state: &mut AppState) -> Result<Outcome, TransferError> {
         })();
         if let Err(e) = result {
             let failed = transfer::restore_files(outcome.backup.as_deref(), &files);
-            let mut message = format!("{e:#}");
-            if !failed.is_empty() {
-                message.push_str(&format!(". The previous settings could not be put back for: {}. They are in {}", failed.iter().map(|(f, e)| format!("{}: {e}", f.display())).collect::<Vec<_>>().join("; "), outcome.backup.as_deref().map_or_else(String::new, |b| b.display().to_string())));
-            }
-            return Err(io_error(message));
+            let failed: Vec<String> = failed.iter().map(|(f, e)| format!("{}: {e}", f.display())).collect();
+            return Err(io_error(with_not_restored(format!("{e:#}"), &failed, outcome.backup.as_deref())));
         }
     }
     outcome.default_account_instances = state.routes.snapshot().instances.iter().filter(|i| i.secret_ref.is_none()).map(|i| i.name.clone()).collect();
