@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "그리기"
   EffectBrowserPanel_Category_Filters: "필터"
   EffectBrowserPanel_Category_Manipulations: "변형"
+  EffectBrowserPanel_EffectApplied: "{0}을(를) 적용했습니다."
   EffectBrowserPanel_Effect_add_noise: "노이즈 추가"
   EffectBrowserPanel_Effect_alpha: "알파"
   EffectBrowserPanel_Effect_anaglyph_3d: "애너글리프 3D"

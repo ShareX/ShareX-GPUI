@@ -45,7 +45,6 @@ pub struct PaintTarget {
     /// The raster layer painted, for its pixels.
     pub layer: Option<LayerId>,
     pub lock_transparency: bool,
-    pub description: String,
 }
 
 impl PaintTarget {
@@ -153,11 +152,10 @@ impl BrushBase {
         let masks = kind.supports_mask_targets();
         if masks && doc.quick_mask {
             self.quick_mask = Some(doc.selection().cloned().unwrap_or_else(|| Mask::new(w, h, 255)));
-            return Some(PaintTarget { surface: PaintSurface::QuickMask, offset: PointI::new(0, 0), layer: None, lock_transparency: false, description: "Quick Mask".into() });
+            return Some(PaintTarget { surface: PaintSurface::QuickMask, offset: PointI::new(0, 0), layer: None, lock_transparency: false });
         }
         if masks && let Some(i) = doc.active_channel.filter(|&i| i < doc.channels.len()) {
-            let name = doc.channels[i].name.clone();
-            return Some(PaintTarget { surface: PaintSurface::Channel(i), offset: PointI::new(0, 0), layer: None, lock_transparency: false, description: name });
+            return Some(PaintTarget { surface: PaintSurface::Channel(i), offset: PointI::new(0, 0), layer: None, lock_transparency: false });
         }
         if doc.editing_mask
             && let Some(id) = doc.active_layer.filter(|&id| doc.find_layer(id).is_some_and(|l| l.mask.is_some()))
@@ -167,7 +165,7 @@ impl BrushBase {
                 host.show_message(message);
                 return None;
             }
-            return Some(PaintTarget { surface: PaintSurface::LayerMask(id), offset: PointI::new(0, 0), layer: None, lock_transparency: false, description: "Layer Mask".into() });
+            return Some(PaintTarget { surface: PaintSurface::LayerMask(id), offset: PointI::new(0, 0), layer: None, lock_transparency: false });
         }
         let id = require_editable_layer(host, kind.name())?;
         let doc = host.document_mut()?;
@@ -176,7 +174,7 @@ impl BrushBase {
         raster.ensure_covers(bounds);
         let offset = raster.offset;
         let layer = doc.find_layer(id)?;
-        Some(PaintTarget { surface: PaintSurface::Layer(id), offset, layer: Some(id), lock_transparency: layer.lock_transparency, description: layer.name.clone() })
+        Some(PaintTarget { surface: PaintSurface::Layer(id), offset, layer: Some(id), lock_transparency: layer.lock_transparency })
     }
 
     /// Runs `f` on the target's pixels (`PaintTarget.Surface`). The quick mask is the base's own copy; the
@@ -250,7 +248,7 @@ impl BrushBase {
         }
         let Some(target) = self.resolve_target(host, kind) else { return };
         self.target = Some(target.clone());
-        let quick = host.document().is_some_and(|d| d.quick_mask) && target.description == "Quick Mask";
+        let quick = target.surface == PaintSurface::QuickMask;
         let selection = if quick { None } else { host.document().and_then(|d| d.selection().cloned()) };
         let (tip, mode) = (self.tip.clone(), kind.stroke_mode());
         let Some(mut stroke) = self.with_target(host, |t| BrushStroke::new(t, target.offset, tip, mode)) else { return };

@@ -194,10 +194,6 @@ impl IntRect {
         let b = self.bottom().min(other.bottom());
         (r > x && b > y).then(|| IntRect { x, y, width: (r - x) as u32, height: (b - y) as u32 })
     }
-
-    pub fn to_rect(&self) -> Rect {
-        Rect::from_xywh(self.x as f32, self.y as f32, self.width as f32, self.height as f32)
-    }
 }
 
 /// Distance from `p` to the segment `a`..`b`.

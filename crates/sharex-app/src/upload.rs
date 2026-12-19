@@ -743,13 +743,13 @@ fn add_errors(result: &mut UploadResult, other: UploadResult) {
     }
 }
 
-/// Whether the upload succeeded: the condition the after upload jobs also need (`DoAfterUploadJobs` runs when
-/// the result is not an error and there is a URL, unless none was expected), and never a stopped upload.
 /// Whether a finished upload expected a URL (`IsURLExpected`), reported no error and still has no URL.
 fn url_missing(cancelled: bool, result: &UploadResult) -> bool {
     !cancelled && result.is_url_expected && !result.is_error() && result.url.is_empty()
 }
 
+/// Whether the upload succeeded: the condition the after upload jobs also need (`DoAfterUploadJobs` runs when
+/// the result is not an error and there is a URL, unless none was expected), and never a stopped upload.
 fn upload_succeeded(cancelled: bool, result: &UploadResult, url: &str) -> bool {
     !cancelled && !result.is_error() && (!url.is_empty() || !result.is_url_expected)
 }

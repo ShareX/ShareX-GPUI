@@ -33,8 +33,12 @@ pub fn passed_threshold(start: Point<Pixels>, current: Point<Pixels>, threshold:
     (current.x - start.x).abs() >= threshold.width || (current.y - start.y).abs() >= threshold.height
 }
 
+/// Whether the file system ignores the case of file names: Windows and macOS.
+const IGNORE_CASE: bool = cfg!(any(windows, target_os = "macos"));
+
 /// The files of `paths` that can be dragged: not blank, an existing file (`File.Exists`, so not a folder), each once
-/// whatever its case (`Distinct(StringComparer.OrdinalIgnoreCase)`), in the order given.
+/// in the order given. Case is ignored (`Distinct(StringComparer.OrdinalIgnoreCase)`) where the file system
+/// ignores it ([`IGNORE_CASE`]): elsewhere `Shot.png` and `shot.png` are two files.
 pub fn draggable_files<S: AsRef<str>>(paths: impl IntoIterator<Item = S>, exists: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     let mut seen = std::collections::HashSet::new();
     let mut files = Vec::new();
@@ -43,7 +47,8 @@ pub fn draggable_files<S: AsRef<str>>(paths: impl IntoIterator<Item = S>, exists
         if path.trim().is_empty() || !exists(Path::new(path)) {
             continue;
         }
-        if seen.insert(path.to_lowercase()) {
+        let key = if IGNORE_CASE { path.to_lowercase() } else { path.to_string() };
+        if seen.insert(key) {
             files.push(PathBuf::from(path));
         }
     }
@@ -191,7 +196,11 @@ mod tests {
     fn draggable_files_keep_existing_files_once() {
         let exists = |p: &Path| !p.to_string_lossy().contains("missing");
         let files = draggable_files(["C:/a/One.png", "", "   ", "C:/a/missing.png", "c:/A/one.PNG", "C:/a/two.txt"], exists);
-        assert_eq!(files, [PathBuf::from("C:/a/One.png"), PathBuf::from("C:/a/two.txt")]);
+        if IGNORE_CASE {
+            assert_eq!(files, [PathBuf::from("C:/a/One.png"), PathBuf::from("C:/a/two.txt")]);
+        } else {
+            assert_eq!(files, [PathBuf::from("C:/a/One.png"), PathBuf::from("c:/A/one.PNG"), PathBuf::from("C:/a/two.txt")]);
+        }
         assert!(draggable_files(["https://example.com/a.png"], |_| false).is_empty(), "a URL-only entry has no file");
     }
 

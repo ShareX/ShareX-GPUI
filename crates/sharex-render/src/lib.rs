@@ -149,9 +149,10 @@ pub fn effect_copy(source: &Pixmap, key: EffectKey, blurred: Option<&Pixmap>) ->
     }
 }
 
-/// The key of a whole-image blur by `sigma`.
+/// The key of a whole-image blur by `sigma`: the spotlight's `blur` (x100) it came from. Rounded, as `blur / 100`
+/// times 100 can land just under it, and truncating gave two strengths one key.
 fn blur_key(sigma: f32) -> u32 {
-    (sigma * 100.0) as u32
+    (sigma * 100.0).round() as u32
 }
 
 /// Where and how to draw.
@@ -996,6 +997,13 @@ mod tests {
     use super::*;
     use sharex_annotate::{ArrowStyle, Editor, EditorOptions, EditorTool, Modifiers};
     use tiny_skia::PixmapPaint;
+
+    #[test]
+    fn each_spotlight_blur_has_its_own_key() {
+        for blur in 1..=10_000u32 {
+            assert_eq!(blur_key(blur as f32 / 100.0), blur);
+        }
+    }
 
     #[test]
     fn an_image_key_never_matches_an_image_made_after_its_own_was_freed() {

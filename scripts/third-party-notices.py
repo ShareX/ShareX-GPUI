@@ -64,7 +64,6 @@ NESTED = {
     ("ring", "src/polyfill/once_cell/LICENSE-APACHE"): True,
     ("ring", "src/polyfill/once_cell/LICENSE-MIT"): True,
     ("ring", "third_party/fiat/LICENSE"): True,
-    ("rustybuzz", "scripts/ms-use/COPYING"): True,  # the data its Universal Shaping Engine tables are made from
     ("tiff", "tests/COPYRIGHT"): False,
     ("ttf-parser", "tests/fonts/colr_1_LICENSE"): False,
     ("tracing-core", "src/spin/LICENSE"): True,

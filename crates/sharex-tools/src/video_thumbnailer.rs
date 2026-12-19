@@ -273,6 +273,9 @@ pub fn take_thumbnails(
     let mut frames = Vec::new();
     for (i, t) in frame_times(info.duration, options.count, options.random_frame, clock_rng()).into_iter().enumerate() {
         let path = folder.join(format!("{stem}-{t}.{}", options.extension));
+        // FFmpeg overwrites the file (`-y`), but writes none for a time past the last frame: a frame an earlier run
+        // left (Keep screenshots) must not be taken for this one.
+        let _ = std::fs::remove_file(&path);
         let mut child = frame_command(ffmpeg, video, t, &path)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

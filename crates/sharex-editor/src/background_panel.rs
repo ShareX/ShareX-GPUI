@@ -274,12 +274,15 @@ impl EditorView {
         if !self.background.open {
             return None;
         }
-        let o = self.editor.options.clone();
+        // Only the image path is copied out of the options: the image fills look up pictures through `self`.
+        let o = &self.editor.options;
+        let (margin, padding, smart_padding) = (o.background_margin, o.background_padding, o.background_smart_padding);
+        let (corner_radius, shadow_radius, shadow_color) = (o.background_rounded_corner, o.background_shadow_radius, o.shadow_color);
         let fill = match o.background_type.as_str() {
             "Gradient" => Fill::Gradient(o.background_gradient_color1, o.background_gradient_color2),
             "Color" => Fill::Color(o.background_color),
             // A chosen image covers the frame (`DesktopWallpaperLayout.Fill`).
-            "Image" => match self.background_picture(&o.background_image_path) {
+            "Image" => match self.background_picture(&o.background_image_path.clone()) {
                 Some(img) => Fill::Image(img, background::PictureLayout::Fill),
                 None => Fill::Transparent,
             },
@@ -294,14 +297,14 @@ impl EditorView {
             }
             _ => Fill::Transparent,
         };
-        let smart = o.background_smart_padding && self.can_smart_pad();
+        let smart = smart_padding && self.can_smart_pad();
         Some(Settings {
-            margin: o.background_margin.max(0.0) as f32,
-            padding: o.background_padding.max(0.0) as f32,
+            margin: margin.max(0.0) as f32,
+            padding: padding.max(0.0) as f32,
             smart_padding: smart,
-            corner_radius: o.background_rounded_corner.max(0.0) as f32,
-            shadow_radius: o.background_shadow_radius.max(0.0) as f32,
-            shadow_color: o.shadow_color,
+            corner_radius: corner_radius.max(0.0) as f32,
+            shadow_radius: shadow_radius.max(0.0) as f32,
+            shadow_color,
             ratio: self.background.ratio.map(|(w, h)| w as f32 / h as f32),
             fill,
         })

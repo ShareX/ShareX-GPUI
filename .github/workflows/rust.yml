@@ -28,9 +28,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  # CI uses the `ci` profile (Cargo.toml): nothing optimised, no debug info. The dev profile optimises every dependency,
-  # which made cold runs take 35 to 43 minutes and a debug build about 22 GB (measured), more than the Linux runner has
-  # free (rust-lld died with a bus error while linking tests).
 
 jobs:
   # Nightly only: is there anything new to test?
@@ -133,6 +130,9 @@ jobs:
       # `cargo test` builds libs, test binaries and binaries; `--lib --tests --bins` skips compiling examples that have no tests.
       # `--no-fail-fast` runs every test binary even after one fails, and the routes-ui run goes ahead too, so one red
       # test doesn't hide the others (#1738); the step still fails if any did.
+      # `--profile ci` (Cargo.toml): nothing optimised, no debug info. The dev profile optimises every dependency, which
+      # made cold runs take 35 to 43 minutes and a debug build about 22 GB (measured), more than the Linux runner has free
+      # (rust-lld died with a bus error while linking tests).
       - name: Test
         shell: bash
         run: |

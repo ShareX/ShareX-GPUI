@@ -1047,6 +1047,22 @@ pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(Strin
     Ok(info)
 }
 
+/// The response's header lines in order, each with its own value: `header` gives a repeated header's first value for
+/// every line (two `Set-Cookie` lines showed the first cookie twice). The names are lowercase, as ureq gives them.
+fn response_headers(response: &ureq::Response) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashMap::<String, usize>::new();
+    response
+        .headers_names()
+        .into_iter()
+        .filter_map(|name| {
+            let index = seen.entry(name.clone()).or_default();
+            let value = response.all(&name).get(*index).map(|v| v.to_string());
+            *index += 1;
+            Some((name, value?))
+        })
+        .collect()
+}
+
 fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, follow: bool, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
     let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(url));
     let client = agent(proxy_url.as_deref(), follow, timeout)?;
@@ -1135,7 +1151,7 @@ fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)],
         status: response.status(),
         status_text: response.status_text().to_string(),
         url: response.get_url().to_string(),
-        headers: response.headers_names().iter().filter_map(|n| response.header(n).map(|v| (n.clone(), v.to_string()))).collect(),
+        headers: response_headers(&response),
         text: String::new(),
         bytes: Vec::new(),
     };

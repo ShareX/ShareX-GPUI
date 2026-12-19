@@ -404,7 +404,7 @@ impl EditorView {
             EffectKind::Image => {
                 let changes = self.editor.apply_image_operation(result(), ImageTransform::None);
                 // `ShowEffectAppliedNotification("Applied {Name}")`.
-                (changes, Some((app::SPARKLES, format!("Applied {}.", def.name))))
+                (changes, Some((app::SPARKLES, tr(s::EffectBrowserPanel_EffectApplied).replace("{0}", effect_name(def)))))
             }
             EffectKind::Operation(op) => match op {
                 Operation::AutoCrop => {
@@ -510,7 +510,7 @@ impl EditorView {
     fn browse_effect_file(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.as_ref() else { return };
         let label = session.def.params[index].label;
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(format!("Select {label}").into()) });
+        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr(sharex_l10n::image_effects::ImageEffectOptionsPanel_Select_property).replace("{0}", label).into()) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = receiver.await else { return };
             let Some(path) = paths.into_iter().next() else { return };

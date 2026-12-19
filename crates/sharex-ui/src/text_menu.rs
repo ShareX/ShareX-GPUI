@@ -129,14 +129,15 @@ impl Command {
     /// The items in their order.
     pub const ALL: [Command; 3] = [Command::Cut, Command::Copy, Command::Paste];
 
-    /// `StringTextFlyoutCutText`, `StringTextFlyoutCopyText` and `StringTextFlyoutPasteText`: Avalonia does not
-    /// translate them, and ShareX doesn't override them.
+    /// `StringTextFlyoutCutText`, `StringTextFlyoutCopyText` and `StringTextFlyoutPasteText`, which Avalonia leaves in
+    /// English: here in the language of the app's Edit menu.
     pub fn label(self) -> &'static str {
-        match self {
-            Command::Cut => "Cut",
-            Command::Copy => "Copy",
-            Command::Paste => "Paste",
-        }
+        use sharex_l10n::{photo_editor as s, tr};
+        tr(match self {
+            Command::Cut => s::EditorCommands_Cut,
+            Command::Copy => s::EditorCommands_Copy,
+            Command::Paste => s::EditorCommands_Paste,
+        })
     }
 
     /// `TextBox.CutGesture`, `CopyGesture` and `PasteGesture` as the item shows them.

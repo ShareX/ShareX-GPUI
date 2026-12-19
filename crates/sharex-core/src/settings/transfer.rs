@@ -15,6 +15,7 @@
 
 use super::{ApplicationConfig, HotkeysConfig, SHAREX_VERSION};
 use crate::files::with_suffix;
+use sharex_l10n::{main as m, tr};
 use std::fmt;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -37,7 +38,8 @@ pub const MAX_UNCOMPRESSED_SIZE: u64 = 1_000_000_000;
 /// so it is only bound by [`MAX_UNCOMPRESSED_SIZE`].
 pub const MAX_SETTINGS_ENTRY_SIZE: u64 = 64 * 1024 * 1024;
 
-/// Why an archive could not be imported. `Display` is the reason shown after "Error while importing backup:".
+/// Why an archive could not be imported. `Display` is the reason shown after "Error while importing backup:", in the
+/// language of the app.
 #[derive(Debug)]
 pub enum TransferError {
     /// Not a ZIP archive, or cut short: the end of the archive (its central directory) cannot be read.
@@ -60,14 +62,18 @@ pub enum TransferError {
 
 impl fmt::Display for TransferError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = |key, args: &[&str]| args.iter().enumerate().fold(tr(key).to_string(), |t, (i, a)| t.replace(&format!("{{{i}}}"), a));
         match self {
-            Self::NotAnArchive(reason) => write!(f, "The file is not a complete ShareX backup ({reason})."),
-            Self::Damaged { name, reason } => write!(f, "{name} cannot be read from the backup ({reason})."),
-            Self::TooLarge => write!(f, "The backup is too large when unpacked."),
-            Self::DuplicateEntry(name) => write!(f, "{name} is in the backup more than once."),
-            Self::NewerVersion { name, found } => write!(f, "{name} was saved by ShareX {found}, which is newer than this version ({SHAREX_VERSION})."),
-            Self::InvalidSettings { name, reason } => write!(f, "{name} is not valid: {reason}"),
-            Self::NoSettings => write!(f, "The backup has no settings files ({APPLICATION_CONFIG_NAME}, {UPLOADERS_CONFIG_NAME}, {HOTKEYS_CONFIG_NAME})."),
+            Self::NotAnArchive(reason) => f.write_str(&text(m::SettingManager_BackupNotAnArchive, &[reason])),
+            Self::Damaged { name, reason } => f.write_str(&text(m::SettingManager_BackupEntryDamaged, &[name, reason])),
+            Self::TooLarge => f.write_str(tr(m::SettingManager_BackupTooLarge)),
+            Self::DuplicateEntry(name) => f.write_str(&text(m::SettingManager_BackupDuplicateEntry, &[name])),
+            Self::NewerVersion { name, found } => f.write_str(&text(m::SettingManager_BackupNewerVersion, &[name, found, SHAREX_VERSION])),
+            Self::InvalidSettings { name, reason } => f.write_str(&text(m::SettingManager_BackupInvalidSettings, &[name, reason])),
+            Self::NoSettings => {
+                let names = format!("{APPLICATION_CONFIG_NAME}, {UPLOADERS_CONFIG_NAME}, {HOTKEYS_CONFIG_NAME}");
+                f.write_str(&text(m::SettingManager_BackupNoSettings, &[&names]))
+            }
             Self::Io(e) => write!(f, "{e}"),
         }
     }

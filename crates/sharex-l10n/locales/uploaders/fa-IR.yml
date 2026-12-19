@@ -288,7 +288,7 @@ uploaders:
   FileDestination_AzureStorage: "Azure Storage"
   FileDestination_BackblazeB2: "Backblaze B2"
   FileDestination_Box: "Box"
-  FileDestination_CustomFileUploader: "سفارشی فایل بارگذاریer"
+  FileDestination_CustomFileUploader: "بارگذار سفارشی فایل"
   FileDestination_Dropbox: "Dropbox"
   FileDestination_Email: "ایمیل:"
   FileDestination_FTP: "FTP"

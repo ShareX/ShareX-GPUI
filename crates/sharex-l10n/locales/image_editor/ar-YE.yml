@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "الرسم"
   EffectBrowserPanel_Category_Filters: "عوامل التصفية"
   EffectBrowserPanel_Category_Manipulations: "التحويلات"
+  EffectBrowserPanel_EffectApplied: "تم تطبيق {0}."
   EffectBrowserPanel_Effect_add_noise: "إضافة ضوضاء"
   EffectBrowserPanel_Effect_alpha: "ألفا"
   EffectBrowserPanel_Effect_anaglyph_3d: "صورة مجسمة 3D"

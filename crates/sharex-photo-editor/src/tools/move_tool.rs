@@ -237,8 +237,9 @@ impl Tool for MoveTool {
             return;
         }
         let settings = host.settings();
-        self.guide_index = self.hit_guide(host, input.doc);
-        if self.guide_index >= 0 && !settings.lock_guides {
+        // A locked guide is not there for the tool: the press moves the layers under it.
+        self.guide_index = if settings.lock_guides { -1 } else { self.hit_guide(host, input.doc) };
+        if self.guide_index >= 0 {
             self.moving = true;
             return;
         }

@@ -43,7 +43,7 @@ uploaders:
   CustomUploaderBody_MultipartFormData: "Űrlapadatok (multipart/form-data)"
   CustomUploaderBody_None: "Nincs törzs"
   CustomUploaderBody_XML: "XML (application/xml)"
-  CustomUploaderItem_File_form_name_must_be_configured: "\"Fájl form név\" must be configured."
+  CustomUploaderItem_File_form_name_must_be_configured: "A \"Fájl űrlapneve\" megadása kötelező."
   CustomUploaderItem_Request_URL_must_be_configured: "A \"Kérés URL-je\" beállítása kötelező."
   CustomUploaderItem_Unable_to_parse_response: "A(z) ({0}) gazdagép által visszaadott válasz nem dolgozható fel."
   CustomUploaderItem_Unsupported_custom_uploader: "Nem támogatott egyéni feltöltő"

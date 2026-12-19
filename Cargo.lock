@@ -8370,6 +8370,7 @@ dependencies = [
  "anyhow",
  "image",
  "ort",
+ "sharex-l10n",
  "sharex-onnx",
 ]
 
@@ -8380,6 +8381,7 @@ dependencies = [
  "anyhow",
  "ort",
  "sha2",
+ "sharex-l10n",
  "ureq",
  "windows-sys 0.101.0",
  "zip",
@@ -8463,6 +8465,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "pipewire",
  "sharex-core",
+ "sharex-l10n",
  "sharex-session",
  "uuid",
  "wayland-client",

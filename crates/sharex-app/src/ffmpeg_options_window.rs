@@ -261,13 +261,7 @@ impl FfmpegOptionsModel {
         platform: CapturePlatform,
     ) -> Self {
         initial.fix_sources();
-        let (video_sources, audio_sources) = build_source_lists(
-            platform,
-            tr(sc::FFmpegOptionsWindow_None),
-            tr(sc::FFmpegOptionsWindow_Source_GDI),
-            tr(sc::FFmpegOptionsWindow_Source_DDA),
-            &FfmpegDevices::default(),
-        );
+        let (video_sources, audio_sources) = build_source_lists(platform, &FfmpegDevices::default());
         let mut model = Self {
             options: initial,
             fps: fps.max(1) as u32,
@@ -384,13 +378,7 @@ impl FfmpegOptionsModel {
         match result {
             Ok(devices) => {
                 let extra_count = devices.video_devices.len() + devices.audio_devices.len();
-                let (video_sources, audio_sources) = build_source_lists(
-                    self.platform,
-                    tr(sc::FFmpegOptionsWindow_None),
-                    tr(sc::FFmpegOptionsWindow_Source_GDI),
-                    tr(sc::FFmpegOptionsWindow_Source_DDA),
-                    &devices,
-                );
+                let (video_sources, audio_sources) = build_source_lists(self.platform, &devices);
                 self.video_sources = video_sources;
                 self.audio_sources = audio_sources;
                 self.ensure_selected_sources_present();
@@ -406,13 +394,7 @@ impl FfmpegOptionsModel {
                 };
             }
             Err(err) => {
-                let (video_sources, audio_sources) = build_source_lists(
-                    self.platform,
-                    tr(sc::FFmpegOptionsWindow_None),
-                    tr(sc::FFmpegOptionsWindow_Source_GDI),
-                    tr(sc::FFmpegOptionsWindow_Source_DDA),
-                    &FfmpegDevices::default(),
-                );
+                let (video_sources, audio_sources) = build_source_lists(self.platform, &FfmpegDevices::default());
                 self.video_sources = video_sources;
                 self.audio_sources = audio_sources;
                 self.ensure_selected_sources_present();

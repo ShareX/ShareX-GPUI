@@ -1683,13 +1683,12 @@ impl Pages {
 }
 
 /// A text row's label. The screen color picker's Format (Ctrl + click) row names Cmd on macOS, where the picker takes
-/// Cmd+click (`Modifiers::secondary`), in English only: other languages keep their translation (D172).
+/// Cmd+click (`Modifiers::secondary`), in every language (D172).
 fn row_label_text(label: Key, cmd_click: bool) -> &'static str {
-    let text = tr(label);
-    if cmd_click && label == m::TaskSettingsWindow_FormatCtrlPlusClick && text == "Format (Ctrl + click):" {
-        return "Format (Cmd + click):";
+    if cmd_click && label == m::TaskSettingsWindow_FormatCtrlPlusClick {
+        return tr(m::TaskSettingsWindow_FormatCmdPlusClick);
     }
-    text
+    tr(label)
 }
 
 const PNG_FILTER_ENTRIES: &[(&str, Key)] = &[
@@ -2653,14 +2652,12 @@ mod tests {
         assert_eq!(opened_titles.borrow().iter().filter(|t| t.as_str() == title).count(), 2, "{:?}", opened_titles.borrow());
     }
 
-    /// D172: the picker's Ctrl+click format row names Cmd where the picker takes Cmd+click, and only in English.
+    /// D172: the picker's Ctrl+click format row names Cmd where the picker takes Cmd+click.
     #[test]
     fn the_picker_format_row_names_cmd_on_macos() {
         let key = m::TaskSettingsWindow_FormatCtrlPlusClick;
         assert_eq!(row_label_text(key, false), tr(key));
-        if tr(key) == "Format (Ctrl + click):" {
-            assert_eq!(row_label_text(key, true), "Format (Cmd + click):");
-        }
+        assert_eq!(row_label_text(key, true), tr(m::TaskSettingsWindow_FormatCmdPlusClick));
         assert_eq!(row_label_text(m::TaskSettingsWindow_Format, true), tr(m::TaskSettingsWindow_Format));
     }
 

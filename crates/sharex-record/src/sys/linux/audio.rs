@@ -15,7 +15,7 @@ use pipewire::stream::{StreamFlags, StreamRc, StreamState};
 use std::io::{Cursor, Read};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -247,6 +247,9 @@ fn list_pipewire_nodes_by_class(target_class: &str) -> Vec<AudioDevice> {
 pub struct AudioCaptureStream {
     stop_flag: Arc<AtomicBool>,
     pw_quit: Option<pipewire::channel::Sender<()>>,
+    /// The `parec` fallback, until its reader has stopped and reaped it: [`Self::stop`] kills it so a reader blocked on
+    /// a stalled `parec` returns.
+    parec: Option<Arc<Mutex<Option<Child>>>>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -468,6 +471,7 @@ impl AudioCaptureStream {
             Ok(Ok(())) => Ok(Self {
                 stop_flag,
                 pw_quit: Some(pw_quit),
+                parec: None,
                 worker: Some(worker),
             }),
             Ok(Err(err)) => {
@@ -522,6 +526,8 @@ impl AudioCaptureStream {
             .context("parec stdout pipe unavailable")?;
         let stop_flag = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop_flag);
+        let parec = Arc::new(Mutex::new(Some(child)));
+        let worker_parec = Arc::clone(&parec);
 
         let worker = thread::Builder::new()
             .name(format!("sharex-parec-{source_index}"))
@@ -553,14 +559,17 @@ impl AudioCaptureStream {
                     );
                     first = false;
                 }
-                let _ = child.kill();
-                let _ = child.wait();
+                if let Some(mut child) = worker_parec.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
             })
             .context("spawning parec reader thread")?;
 
         Ok(Self {
             stop_flag,
             pw_quit: None,
+            parec: Some(parec),
             worker: Some(worker),
         })
     }
@@ -569,6 +578,11 @@ impl AudioCaptureStream {
         self.stop_flag.store(true, Ordering::Release);
         if let Some(tx) = self.pw_quit.take() {
             let _ = tx.send(());
+        }
+        if let Some(parec) = self.parec.take()
+            && let Some(child) = parec.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+        {
+            let _ = child.kill();
         }
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();

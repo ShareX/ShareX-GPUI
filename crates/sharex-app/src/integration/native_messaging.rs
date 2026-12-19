@@ -3,6 +3,7 @@
 //! the system, so the macOS layout is tested on Linux too; `sys::shell::NATIVE_MESSAGING` picks this system's layout.
 
 use super::Browser;
+use sharex_l10n::{main as m, tr};
 use std::path::{Path, PathBuf};
 
 /// Where the browsers read native messaging manifests.
@@ -83,7 +84,6 @@ pub fn target_manifests(home: &Path, layout: Layout, browser: Browser) -> Vec<Pa
 
 /// The error turning on shows when none of the browsers is there (macOS only: Linux always has a manifest to write).
 pub fn not_installed(browser: Browser) -> &'static str {
-    use sharex_l10n::{main as m, tr};
     match browser {
         Browser::Chrome => tr(m::IntegrationHelpers_ChromeNotFound),
         Browser::Firefox => tr(m::IntegrationHelpers_FirefoxNotFound),
@@ -148,7 +148,7 @@ pub fn set_in(home: &Path, layout: Layout, browser: Browser, host: &Path, on: bo
         if std::fs::symlink_metadata(&manifest).is_ok_and(|m| m.is_file())
             && let Err(e) = std::fs::remove_file(&manifest)
         {
-            errors.push(format!("Removing {} failed: {e}", manifest.display()));
+            errors.push(format!("{}: {e}", manifest.display()));
             not_removed.push(manifest);
         }
     }
@@ -158,7 +158,7 @@ pub fn set_in(home: &Path, layout: Layout, browser: Browser, host: &Path, on: bo
         let contents = manifest_json(browser, host);
         for manifest in targets.iter().filter(|m| !not_removed.contains(m)) {
             if let Err(e) = write(manifest, &contents) {
-                errors.push(format!("Writing {} failed: {e}", manifest.display()));
+                errors.push(format!("{}: {e}", manifest.display()));
             }
         }
     }
@@ -169,7 +169,7 @@ pub fn set_in(home: &Path, layout: Layout, browser: Browser, host: &Path, on: bo
 /// in the way (a symlink, a folder) is left alone.
 fn write(path: &Path, contents: &str) -> std::io::Result<()> {
     if std::fs::symlink_metadata(path).is_ok() {
-        return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("{} is in the way and was not replaced.", path.display())));
+        return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, tr(m::IntegrationHelpers_FileInTheWay)));
     }
     let parent = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
@@ -185,14 +185,14 @@ fn write(path: &Path, contents: &str) -> std::io::Result<()> {
 /// exits, and a Flatpak's or Snap's is a path only the sandbox sees. `exists` says whether the host file is there.
 pub fn resolve_host(appimage: bool, sandboxed: bool, exe: std::io::Result<PathBuf>, exists: impl Fn(&Path) -> bool) -> Result<PathBuf, String> {
     if appimage {
-        return Err("Browser extension support is not available when ShareX runs as an AppImage.".into());
+        return Err(tr(m::IntegrationHelpers_BrowserExtensionAppImage).into());
     }
     if sandboxed {
-        return Err("Browser extension support is not available in a Flatpak or Snap sandbox.".into());
+        return Err(tr(m::IntegrationHelpers_BrowserExtensionSandbox).into());
     }
     let host = host_path(&exe.map_err(|e| e.to_string())?);
     if !exists(&host) {
-        return Err(format!("File not found: {}", host.display()));
+        return Err(format!("{} {}", tr(sharex_l10n::helpers::Helpers_OpenFile_File_not_exist_), host.display()));
     }
     Ok(host)
 }
@@ -229,7 +229,7 @@ pub fn partly_enabled(layout: Layout, browser: Browser) -> bool {
 
 /// Registers or removes the host; the error is shown to the user. Turning off works without a host.
 pub fn set(layout: Layout, browser: Browser, on: bool) -> Result<(), String> {
-    let Some(home) = dirs::home_dir() else { return Err("The home folder could not be found.".into()) };
+    let Some(home) = dirs::home_dir() else { return Err(tr(m::IntegrationHelpers_HomeFolderNotFound).into()) };
     let host = match current_host() {
         Ok(host) => host,
         Err(_) if !on => PathBuf::new(),
@@ -395,7 +395,7 @@ mod tests {
         }
         std::fs::write(folders[0].join("NativeMessagingHosts"), "").unwrap();
         let error = set_in(&home, layout, Browser::Chrome, host, true).unwrap_err();
-        assert!(error.starts_with(&format!("Writing {} failed", all[0].display())) && !error.contains('\n'), "{error}");
+        assert!(error.starts_with(&format!("{}: ", all[0].display())) && !error.contains('\n'), "{error}");
         assert!(all[2].is_file() && all[3].is_file());
         assert!(!is_registered_in(&home, layout, Browser::Chrome, host));
         // Brave's and Edge's were written, so the box stays on and unticking removes them.
@@ -476,7 +476,7 @@ mod tests {
     fn a_missing_host_an_appimage_or_a_sandbox_registers_nothing() {
         let exe = || Ok(PathBuf::from("/opt/ShareX/sharex"));
         assert_eq!(resolve_host(false, false, exe(), |_| true).unwrap(), Path::new("/opt/ShareX/sharex-native-messaging-host"));
-        assert_eq!(resolve_host(false, false, exe(), |_| false).unwrap_err(), "File not found: /opt/ShareX/sharex-native-messaging-host");
+        assert_eq!(resolve_host(false, false, exe(), |_| false).unwrap_err(), "File does not exist: /opt/ShareX/sharex-native-messaging-host");
         assert!(resolve_host(true, false, exe(), |_| true).unwrap_err().contains("AppImage"));
         assert!(resolve_host(false, true, exe(), |_| true).unwrap_err().contains("Flatpak"));
     }

@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Rysunki"
   EffectBrowserPanel_Category_Filters: "Filtry"
   EffectBrowserPanel_Category_Manipulations: "Przekształcenia"
+  EffectBrowserPanel_EffectApplied: "Zastosowano: {0}."
   EffectBrowserPanel_Effect_add_noise: "Dodaj szum"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglif 3D"

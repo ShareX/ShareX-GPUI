@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "描画"
   EffectBrowserPanel_Category_Filters: "フィルター"
   EffectBrowserPanel_Category_Manipulations: "変形"
+  EffectBrowserPanel_EffectApplied: "{0} を適用しました。"
   EffectBrowserPanel_Effect_add_noise: "ノイズを追加"
   EffectBrowserPanel_Effect_alpha: "アルファ"
   EffectBrowserPanel_Effect_anaglyph_3d: "アナグリフ3D"

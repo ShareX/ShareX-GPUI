@@ -7,11 +7,11 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use sharex_core::enums::{
-    FFmpegAMFQuality, FFmpegAMFUsage, FFmpegAudioCodec, FFmpegNVENCPreset, FFmpegNVENCTune,
-    FFmpegPaletteGenStatsMode, FFmpegPaletteUseDither, FFmpegPreset, FFmpegQSVPreset,
+    FFmpegAudioCodec, FFmpegPaletteGenStatsMode, FFmpegPaletteUseDither, FFmpegPreset,
     FFmpegVideoCodec,
 };
 use sharex_core::settings::FFmpegOptions;
+use sharex_l10n::{screen_capture as sc, tr};
 use sharex_session::{Os, SessionProfile, SessionType};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -468,8 +468,8 @@ pub fn list_ffmpeg_devices(ffmpeg_path: &Path, platform: CapturePlatform) -> Res
             // Verify FFmpeg exists first so callers get accurate status when missing.
             let _ = probe_ffmpeg_version(ffmpeg_path)?;
             let mut audio_devices = vec![
-                FfmpegCaptureDevice::new(DEVICE_PULSE_DEFAULT, "PulseAudio / PipeWire (default)"),
-                FfmpegCaptureDevice::new(DEVICE_ALSA_DEFAULT, "ALSA (default)"),
+                FfmpegCaptureDevice::new(DEVICE_PULSE_DEFAULT, tr(sc::FFmpegOptionsWindow_Source_PulseDefault)),
+                FfmpegCaptureDevice::new(DEVICE_ALSA_DEFAULT, tr(sc::FFmpegOptionsWindow_Source_AlsaDefault)),
             ];
             let mics = crate::list_microphones().unwrap_or_default();
             let system_audio = crate::list_system_audio_devices().unwrap_or_default();
@@ -485,14 +485,8 @@ pub fn list_ffmpeg_devices(ffmpeg_path: &Path, platform: CapturePlatform) -> Res
 }
 
 /// Builds the full video and audio source lists for the UI given `platform` and discovered devices.
-pub fn build_source_lists(
-    platform: CapturePlatform,
-    none_label: &str,
-    gdi_label: &str,
-    dda_label: &str,
-    discovered: &FfmpegDevices,
-) -> (Vec<FfmpegCaptureDevice>, Vec<FfmpegCaptureDevice>) {
-    let none = FfmpegCaptureDevice::new(FFmpegOptions::DEVICE_NONE, none_label);
+pub fn build_source_lists(platform: CapturePlatform, discovered: &FfmpegDevices) -> (Vec<FfmpegCaptureDevice>, Vec<FfmpegCaptureDevice>) {
+    let none = FfmpegCaptureDevice::new(FFmpegOptions::DEVICE_NONE, tr(sc::FFmpegOptionsWindow_None));
     let mut video_sources = vec![none.clone()];
     let mut audio_sources = vec![none];
 
@@ -500,37 +494,37 @@ pub fn build_source_lists(
         CapturePlatform::Windows => {
             video_sources.push(FfmpegCaptureDevice::new(
                 FFmpegOptions::DEVICE_GDI_GRAB,
-                gdi_label,
+                tr(sc::FFmpegOptionsWindow_Source_GDI),
             ));
             video_sources.push(FfmpegCaptureDevice::new(
                 FFmpegOptions::DEVICE_DDA_GRAB,
-                dda_label,
+                tr(sc::FFmpegOptionsWindow_Source_DDA),
             ));
         }
         CapturePlatform::MacOs => {
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_AVFOUNDATION,
-                "Desktop capture (AVFoundation)",
+                tr(sc::FFmpegOptionsWindow_Source_AVFoundation),
             ));
         }
         CapturePlatform::LinuxX11 => {
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_X11_GRAB,
-                "Desktop capture (x11grab)",
+                tr(sc::FFmpegOptionsWindow_Source_X11Grab),
             ));
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_RAWVIDEO_PIPE,
-                "Raw video pipe (stdin)",
+                tr(sc::FFmpegOptionsWindow_Source_RawVideoPipe),
             ));
         }
         CapturePlatform::LinuxWayland => {
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_RAWVIDEO_PIPE,
-                "Wayland capture pipe (rawvideo)",
+                tr(sc::FFmpegOptionsWindow_Source_WaylandPipe),
             ));
             video_sources.push(FfmpegCaptureDevice::new(
                 DEVICE_X11_GRAB,
-                "Desktop capture (x11grab)",
+                tr(sc::FFmpegOptionsWindow_Source_X11Grab),
             ));
         }
     }
@@ -1342,9 +1336,9 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
         FFmpegVideoCodec::h264_nvenc | FFmpegVideoCodec::hevc_nvenc => {
             args.extend([
                 "-preset".into(),
-                nvenc_preset_cli_name(ffmpeg.nvenc_preset).into(),
+                ffmpeg.nvenc_preset.name().into(),
                 "-tune".into(),
-                nvenc_tune_cli_name(ffmpeg.nvenc_tune).into(),
+                ffmpeg.nvenc_tune.name().into(),
                 "-b:v".into(),
                 format!("{}k", ffmpeg.nvenc_bitrate),
                 "-movflags".into(),
@@ -1354,9 +1348,9 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
         FFmpegVideoCodec::h264_amf | FFmpegVideoCodec::hevc_amf => {
             args.extend([
                 "-usage".into(),
-                amf_usage_cli_name(ffmpeg.amf_usage).into(),
+                ffmpeg.amf_usage.name().into(),
                 "-quality".into(),
-                amf_quality_cli_name(ffmpeg.amf_quality).into(),
+                ffmpeg.amf_quality.name().into(),
                 "-b:v".into(),
                 format!("{}k", ffmpeg.amf_bitrate),
                 "-pix_fmt".into(),
@@ -1366,7 +1360,7 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
         FFmpegVideoCodec::h264_qsv | FFmpegVideoCodec::hevc_qsv => {
             args.extend([
                 "-preset".into(),
-                qsv_preset_cli_name(ffmpeg.qsv_preset).into(),
+                ffmpeg.qsv_preset.name().into(),
                 "-b:v".into(),
                 format!("{}k", ffmpeg.qsv_bitrate),
             ]);
@@ -1436,26 +1430,6 @@ fn append_audio_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions) {
             ]);
         }
     }
-}
-
-fn nvenc_preset_cli_name(p: FFmpegNVENCPreset) -> &'static str {
-    p.name()
-}
-
-fn nvenc_tune_cli_name(t: FFmpegNVENCTune) -> &'static str {
-    t.name()
-}
-
-fn amf_usage_cli_name(u: FFmpegAMFUsage) -> &'static str {
-    u.name()
-}
-
-fn amf_quality_cli_name(q: FFmpegAMFQuality) -> &'static str {
-    q.name()
-}
-
-fn qsv_preset_cli_name(p: FFmpegQSVPreset) -> &'static str {
-    p.name()
 }
 
 /// Expands ShareX custom command placeholders (`$fps$`, `$area_x$`, ..., `$output$`).

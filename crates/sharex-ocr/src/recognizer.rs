@@ -40,7 +40,7 @@ impl TextRecognizer {
         let config = ModelConfig::load(&model_folder.join(crate::CONFIG_FILE_NAME))?;
         let dictionary = config.list("character_dict");
         if dictionary.is_empty() {
-            bail!("The OCR recognition model configuration has no character dictionary.");
+            bail!("{}", sharex_l10n::tr(sharex_l10n::tools::OCR_NoCharacterDictionary));
         }
         let mut characters = Vec::with_capacity(dictionary.len() + 2);
         characters.push(String::new());

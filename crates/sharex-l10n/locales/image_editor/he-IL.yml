@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "ציור"
   EffectBrowserPanel_Category_Filters: "מסננים"
   EffectBrowserPanel_Category_Manipulations: "עיבודים"
+  EffectBrowserPanel_EffectApplied: "{0} הוחל."
   EffectBrowserPanel_Effect_add_noise: "הוספת רעש"
   EffectBrowserPanel_Effect_alpha: "אלפא"
   EffectBrowserPanel_Effect_anaglyph_3d: "אנאגליף תלת־ממדי"

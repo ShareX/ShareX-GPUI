@@ -43,7 +43,7 @@ uploaders:
   CustomUploaderBody_MultipartFormData: "Formuliergegevens (multipart/form-data)"
   CustomUploaderBody_None: "Geen hoofdtekst"
   CustomUploaderBody_XML: "XML (application/xml)"
-  CustomUploaderItem_File_form_name_must_be_configured: "\"Bestand form name\" must be configured."
+  CustomUploaderItem_File_form_name_must_be_configured: "\"Bestandsformuliernaam\" moet worden geconfigureerd."
   CustomUploaderItem_Request_URL_must_be_configured: "“Aanvraag-URL” moet worden geconfigureerd."
   CustomUploaderItem_Unable_to_parse_response: "De door de host ({0}) geretourneerde antwoordinhoud kan niet worden verwerkt."
   CustomUploaderItem_Unsupported_custom_uploader: "Niet-ondersteunde aangepaste uploader"

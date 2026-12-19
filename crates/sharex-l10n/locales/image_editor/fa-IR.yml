@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "ترسیم‌ها"
   EffectBrowserPanel_Category_Filters: "فیلترها"
   EffectBrowserPanel_Category_Manipulations: "تبدیل‌ها"
+  EffectBrowserPanel_EffectApplied: "{0} اعمال شد."
   EffectBrowserPanel_Effect_add_noise: "افزودن نویز"
   EffectBrowserPanel_Effect_alpha: "آلفا"
   EffectBrowserPanel_Effect_anaglyph_3d: "آناگلیف سه‌بعدی"

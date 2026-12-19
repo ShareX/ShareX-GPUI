@@ -368,7 +368,7 @@ photo_editor:
   EditorCommands_CreateClippingMask: "Schnittmaske erstellen"
   EditorCommands_CreateWorkPath: "Arbeitspfad erstellen"
   EditorCommands_Crop: "Zuschneiden"
-  EditorCommands_Cut: "Schneiden"
+  EditorCommands_Cut: "Ausschneiden"
   EditorCommands_CycleScreenMode: "Bildschirmmodus wechseln"
   EditorCommands_DecreaseFontSize: "Schriftgrad verkleinern"
   EditorCommands_DefaultColors: "Standard-Vorder- und Hintergrundfarbe"

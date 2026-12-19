@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "आरेखण"
   EffectBrowserPanel_Category_Filters: "फ़िल्टर"
   EffectBrowserPanel_Category_Manipulations: "रूपांतरण"
+  EffectBrowserPanel_EffectApplied: "{0} लागू किया गया।"
   EffectBrowserPanel_Effect_add_noise: "नॉइज़ जोड़ें"
   EffectBrowserPanel_Effect_alpha: "अल्फ़ा"
   EffectBrowserPanel_Effect_anaglyph_3d: "एनाग्लिफ़ 3D"

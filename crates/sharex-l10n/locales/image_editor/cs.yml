@@ -129,6 +129,7 @@ image_editor:
   EffectBrowserPanel_Category_Drawings: "Kreslení"
   EffectBrowserPanel_Category_Filters: "Filtry"
   EffectBrowserPanel_Category_Manipulations: "Transformace"
+  EffectBrowserPanel_EffectApplied: "Použito: {0}."
   EffectBrowserPanel_Effect_add_noise: "Přidat šum"
   EffectBrowserPanel_Effect_alpha: "Alfa"
   EffectBrowserPanel_Effect_anaglyph_3d: "Anaglyf 3D"
