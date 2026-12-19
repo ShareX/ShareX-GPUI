@@ -326,10 +326,10 @@ pub fn copy_gesture(mac: bool) -> &'static str {
     if mac { "\u{2318}C" } else { "Ctrl+C" }
 }
 
-/// The context flyout's items: Copy (`StringTextFlyoutCopyText`, which Avalonia does not translate), enabled while
-/// something is selected. Each is its header and whether it is enabled.
+/// The context flyout's items: Copy (`StringTextFlyoutCopyText`, in the language of the app's Edit menu), enabled
+/// while something is selected. Each is its header and whether it is enabled.
 pub fn menu_items(can_copy: bool) -> [(&'static str, bool); 1] {
-    [("Copy", can_copy)]
+    [(crate::text_menu::Command::Copy.label(), can_copy)]
 }
 
 fn char_to_byte(text: &str, index: usize) -> usize {
