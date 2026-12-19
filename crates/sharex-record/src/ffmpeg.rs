@@ -561,6 +561,10 @@ pub struct FfmpegCommandOptions {
     pub draw_cursor: bool,
     pub platform: CapturePlatform,
     pub monitor_index: usize,
+    /// The desktop's monitors in desktop pixels and whether each is the primary one. With them `ddagrab` captures the
+    /// monitor holding most of `capture_area`, at offsets on that monitor (`ScreenRecordingOptions`); without them it
+    /// takes `monitor_index` and `capture_area` as they are.
+    pub screens: Vec<(PixelRect, bool)>,
     pub x11_display: Option<String>,
     pub rawvideo_pixel_format: String,
     pub ffmpeg: FFmpegOptions,
@@ -579,11 +583,35 @@ impl Default for FfmpegCommandOptions {
             draw_cursor: true,
             platform: CapturePlatform::current(),
             monitor_index: 0,
+            screens: Vec::new(),
             x11_display: None,
             rawvideo_pixel_format: "bgra".to_string(),
             ffmpeg: FFmpegOptions::default(),
         }
     }
+}
+
+/// The DXGI output `ddagrab` captures for `area` (desktop pixels) and the part of `area` on it, in that output's
+/// pixels (`ScreenRecordingOptions`): the screens in order with the primary first, the one with the largest
+/// intersection, else the first. `None` without screens.
+pub fn ddagrab_output(screens: &[(PixelRect, bool)], area: PixelRect) -> Option<(usize, PixelRect)> {
+    let mut ordered: Vec<PixelRect> = screens.iter().filter(|(_, primary)| *primary).map(|(b, _)| *b).collect();
+    ordered.extend(screens.iter().filter(|(_, primary)| !*primary).map(|(b, _)| *b));
+    let first = *ordered.first()?;
+    let mut best = (0, PixelRect::new(0, 0, first.width, first.height));
+    let mut best_area = 0u64;
+    for (index, screen) in ordered.iter().enumerate() {
+        let left = area.x.max(screen.x);
+        let top = area.y.max(screen.y);
+        let right = (area.x as i64 + area.width as i64).min(screen.x as i64 + screen.width as i64);
+        let bottom = (area.y as i64 + area.height as i64).min(screen.y as i64 + screen.height as i64);
+        let (w, h) = ((right - left as i64).max(0) as u64, (bottom - top as i64).max(0) as u64);
+        if w * h > best_area {
+            best_area = w * h;
+            best = (index, PixelRect::new(left - screen.x, top - screen.y, w as u32, h as u32));
+        }
+    }
+    Some(best)
 }
 
 /// Rounds width and height down to even numbers (at least 2) when codecs require 4:2:0 even dimensions.
@@ -1039,9 +1067,18 @@ pub fn build_ffmpeg_args(
                         args.push(format!("audio={}", ffmpeg.audio_source));
                     }
                     append_input_device(&mut args, "lavfi", false);
+                    // ddagrab's offsets are on the output it captures, not on the desktop.
+                    let output = (!is_custom_template).then(|| ddagrab_output(&options.screens, options.capture_area)).flatten();
+                    let (output_idx, x_str, y_str, w_str, h_str) = match output {
+                        Some((index, local)) => {
+                            let local = capture_size_rect(ffmpeg, local);
+                            (index, local.x.to_string(), local.y.to_string(), local.width.to_string(), local.height.to_string())
+                        }
+                        None => (options.monitor_index, x_str.clone(), y_str.clone(), w_str.clone(), h_str.clone()),
+                    };
                     let mut filter = format!(
                         "ddagrab=output_idx={}:draw_mouse={}:framerate={}:offset_x={}:offset_y={}:video_size={}x{}:output_fmt=bgra",
-                        options.monitor_index,
+                        output_idx,
                         if options.draw_cursor { "true" } else { "false" },
                         fps_str,
                         x_str,
@@ -1722,6 +1759,7 @@ pub fn encode_two_pass_video(
         draw_cursor: false,
         platform: CapturePlatform::current(),
         monitor_index: 0,
+        screens: Vec::new(),
         x11_display: None,
         rawvideo_pixel_format: "bgra".into(),
         ffmpeg: ffmpeg.clone(),
@@ -2242,6 +2280,7 @@ impl FfmpegRecorder {
             draw_cursor: self.options.include_cursor,
             platform: self.platform,
             monitor_index: 0,
+            screens: crate::sys::desktop_screens(),
             x11_display: self.x11_display.clone(),
             rawvideo_pixel_format: "bgra".into(),
             ffmpeg: self.ffmpeg.clone(),
@@ -2639,10 +2678,23 @@ mod tests {
             draw_cursor: true,
             platform,
             monitor_index: 0,
+            screens: Vec::new(),
             x11_display: Some(":0.0".into()),
             rawvideo_pixel_format: "bgra".into(),
             ffmpeg: FFmpegOptions::default(),
         }
+    }
+
+    #[test]
+    fn ddagrab_takes_the_monitor_with_most_of_the_area() {
+        let screens = [(PixelRect::new(1920, 0, 1920, 1080), false), (PixelRect::new(0, 0, 1920, 1080), true)];
+        // The primary screen is output 0, whatever order the system lists them in.
+        assert_eq!(ddagrab_output(&screens, PixelRect::new(100, 100, 200, 200)), Some((0, PixelRect::new(100, 100, 200, 200))));
+        // Across two screens: the one with the larger part, only that part, on its own pixels.
+        assert_eq!(ddagrab_output(&screens, PixelRect::new(1800, 50, 400, 100)), Some((1, PixelRect::new(0, 50, 280, 100))));
+        // Off every screen: the primary, whole.
+        assert_eq!(ddagrab_output(&screens, PixelRect::new(5000, 5000, 10, 10)), Some((0, PixelRect::new(0, 0, 1920, 1080))));
+        assert_eq!(ddagrab_output(&[], PixelRect::new(0, 0, 10, 10)), None);
     }
 
     #[test]
@@ -2866,6 +2918,14 @@ mod tests {
         let joined = format_cli_args(&args);
         assert!(joined.contains("-f lavfi"));
         assert!(joined.contains("ddagrab=output_idx=1:draw_mouse=true:framerate=30:offset_x=10:offset_y=20:video_size=1280x720:output_fmt=bgra,hwdownload,format=bgra"));
+
+        // With the screens known, ddagrab captures the monitor holding most of the area, at offsets on that monitor.
+        dda.screens = vec![(PixelRect::new(-1920, 0, 1920, 1080), false), (PixelRect::new(0, 0, 2560, 1440), true)];
+        dda.capture_area = PixelRect::new(-1000, 100, 801, 401);
+        let joined = format_cli_args(&build_ffmpeg_args(&dda, false).unwrap());
+        assert!(joined.contains("ddagrab=output_idx=1:draw_mouse=true:framerate=30:offset_x=920:offset_y=100:video_size=800x400:"), "{joined}");
+        dda.screens.clear();
+        dda.capture_area = base_cmd(CapturePlatform::Windows).capture_area;
 
         // Windows ddagrab with NVENC omits hwdownload
         dda.ffmpeg.video_codec = FFmpegVideoCodec::h264_nvenc;

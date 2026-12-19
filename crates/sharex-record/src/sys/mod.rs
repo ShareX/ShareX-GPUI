@@ -30,6 +30,19 @@ pub(crate) fn console_command(program: &std::path::Path) -> std::process::Comman
     command
 }
 
+/// The desktop's monitors in desktop pixels and whether each is the primary one, for FFmpeg's `ddagrab`, which captures
+/// one DXGI output at a time (Windows only; none elsewhere).
+pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::desktop_screens()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Vec::new()
+    }
+}
+
 pub(crate) fn create_native_recorder(
     options: RecordingOptions,
     callbacks: RecorderCallbacks,
