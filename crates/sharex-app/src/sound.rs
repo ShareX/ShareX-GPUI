@@ -55,7 +55,7 @@ pub fn play(sound: NotificationSound, task: &TaskSettings) {
 
 /// [`play`] with the default task settings (`PlayNotificationSoundAsync(sound)` without task settings).
 pub fn play_default(sound: NotificationSound, cx: &gpui::App) {
-    play_general(sound, &crate::state::AppState::get(cx).default_task_settings().general());
+    play_general(sound, &crate::state::AppState::get(cx).config.default_task_settings.general());
 }
 
 /// [`play`] with the task's general settings.

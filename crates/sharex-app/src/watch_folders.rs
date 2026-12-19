@@ -159,7 +159,7 @@ fn ready(task: TaskSettings, folder: WatchFolderSettings, path: PathBuf, cx: &mu
     }
     let name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
     let target = {
-        let state = AppState::get_mut(cx);
+        let state = AppState::get(cx);
         let screenshots = task_helpers::get_screenshots_folder(&state.paths, &state.config, &task, &TaskMetadata::default());
         task_helpers::handle_exists_file(screenshots.join(name), task.image().file_exist_action)
     };
