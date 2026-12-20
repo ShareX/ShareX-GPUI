@@ -9,7 +9,7 @@
 //! Destination Over, In and Out divide exactly, rounding; the paint alpha scales the source with the first;
 //! Color Burn, Color Dodge, Soft Light and the four non-separable modes run in floats. The 8-bit modes give the
 //! same bytes as Skia. The float ones can differ by 1 where Skia uses fused multiply-adds and its approximate
-//! reciprocal (`_mm256_rcp_ps`); the parity tests measure by how much.
+//! reciprocal (`_mm256_rcp_ps`).
 
 use tiny_skia::Pixmap;
 

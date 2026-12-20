@@ -1,6 +1,6 @@
 //! The Photo editor's pixel maths, ported from `legacy/ShareX.PhotoEditor/Imaging` (PE-03, #123): colour spaces,
 //! lookup tables, bitmap and mask operations, the adjustments (with Match Color and HDR Toning) and colour-similarity
-//! selection, and (in later parts) the filters, brushes and retouching the tools and the compositor use. Nothing here
+//! selection, and the filters, brushes and retouching the tools and the compositor use. Nothing here
 //! draws a window.
 //!
 //! Pixels are premultiplied RGBA `tiny_skia::Pixmap`s, read and written as the C# `0xAARRGGBB` values through

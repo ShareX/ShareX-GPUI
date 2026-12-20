@@ -86,7 +86,7 @@ pub fn shortcut(id: ToolId) -> Option<char> {
     })
 }
 
-/// Every tool ported so far (`ToolRegistry.CreateAll`). The rest of #123 adds the others.
+/// Every tool (`ToolRegistry.CreateAll`).
 fn create_all(host: &dyn EditorHost) -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(MarqueeTool::new(false)),
