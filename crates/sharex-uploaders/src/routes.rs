@@ -1525,7 +1525,13 @@ fn file_mtime(path: &Path) -> Option<SystemTime> {
 fn read_table_from_disk(path: &Path) -> (Option<SystemTime>, FileTypeRouteTable) {
     let stamp = file_mtime(path);
     let mut table = match std::fs::read_to_string(path) {
-        Ok(raw) => serde_json::from_str::<FileTypeRouteTable>(&raw).unwrap_or_default(),
+        Ok(raw) => serde_json::from_str::<FileTypeRouteTable>(&raw).unwrap_or_else(|error| {
+            // The next change writes the empty table over the file, so the routes that did not read are kept beside it.
+            let backup = path.with_extension("json.bad");
+            let kept = std::fs::copy(path, &backup).is_ok();
+            log::warn!("{} could not be read ({error}); starting with no routes{}", path.display(), if kept { format!(", the file is kept as {}", backup.display()) } else { String::new() });
+            FileTypeRouteTable::default()
+        }),
         Err(_) => FileTypeRouteTable::default(),
     };
     table.normalize();
