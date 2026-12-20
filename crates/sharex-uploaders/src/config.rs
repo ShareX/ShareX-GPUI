@@ -580,7 +580,7 @@ impl Default for BoxFileEntry {
             id: "0".into(),
             sequence_id: None,
             etag: None,
-            name: "Root folder".into(),
+            name: sharex_l10n::tr(sharex_l10n::uploaders::DestinationSettings_Root_folder).into(),
             shared_link: None,
             parent: None,
         }
