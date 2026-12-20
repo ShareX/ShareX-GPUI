@@ -583,11 +583,11 @@ jobs:
           channel="stable"
           [[ "$VERSION" == *-* ]] && channel="prerelease"
 
-          # The sequence number only grows, across every channel: one more than the number of other releases, so a
-          # re-run for the same tag writes the same manifest. The ids are collected before counting so a failed call
-          # fails the step.
+          # The sequence number only grows, across every channel: offset above ShareX-Canary's last GPUI release
+          # (v0.4.0, seq 4) so installs migrating from it never see a lower seq, and a re-run for the same tag writes
+          # the same manifest. The ids are collected before counting so a failed call fails the step.
           ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name != env.RELEASE_TAG) | .id')"
-          seq=$(( $(grep -c . <<< "$ids" || true) + 1 ))
+          seq=$(( $(grep -c . <<< "$ids" || true) + 10 ))
 
           python3 scripts/build-release-manifest.py \
             --dir Output \
