@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "'Nombre de cuenta' no puede estar vacío."
   AzureStorage_Container_must_not_be_empty: "'Contenedor' no puede estar vacío."
   AzureStorage_Invalid_access_key: "Clave de acceso de Azure Storage no válida (base64): {0}"
+  BackblazeB2_Bucket_not_found: "No se encontró el bucket {0}."
   BackblazeB2_Connection_failed: "Error de conexión."
   BackblazeB2_Could_not_authenticate: "No se pudo autenticar con B2: {0}"
   BackblazeB2_Could_not_get_upload_URL: "No se pudo obtener la URL de carga de B2: {0}"

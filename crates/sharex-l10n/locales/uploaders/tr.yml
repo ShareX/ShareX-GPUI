@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "'Hesap adı' boş olamaz."
   AzureStorage_Container_must_not_be_empty: "'Kapsayıcı' boş olamaz."
   AzureStorage_Invalid_access_key: "Geçersiz Azure Storage erişim anahtarı (base64): {0}"
+  BackblazeB2_Bucket_not_found: "{0} kovası bulunamadı."
   BackblazeB2_Connection_failed: "Bağlantı başarısız oldu."
   BackblazeB2_Could_not_authenticate: "B2 ile kimlik doğrulanamadı: {0}"
   BackblazeB2_Could_not_get_upload_URL: "B2 yükleme URL'si alınamadı: {0}"

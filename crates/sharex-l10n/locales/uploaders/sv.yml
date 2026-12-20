@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "”Kontonamn” får inte vara tomt."
   AzureStorage_Container_must_not_be_empty: "”Behållare” får inte vara tom."
   AzureStorage_Invalid_access_key: "Ogiltig åtkomstnyckel för Azure Storage (base64): {0}"
+  BackblazeB2_Bucket_not_found: "Det gick inte att hitta bucketen {0}."
   BackblazeB2_Connection_failed: "Anslutningen misslyckades."
   BackblazeB2_Could_not_authenticate: "Det gick inte att autentisera med B2: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Det gick inte att hämta B2-uppladdnings-URL: {0}"

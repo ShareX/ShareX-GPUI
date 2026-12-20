@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "‘Accountnaam’ mag niet leeg zijn."
   AzureStorage_Container_must_not_be_empty: "‘Container’ mag niet leeg zijn."
   AzureStorage_Invalid_access_key: "Ongeldige toegangssleutel voor Azure Storage (base64): {0}"
+  BackblazeB2_Bucket_not_found: "Bucket {0} niet gevonden."
   BackblazeB2_Connection_failed: "Verbinding mislukt."
   BackblazeB2_Could_not_authenticate: "Kan niet verifiëren bij B2: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Kan de B2-upload-URL niet ophalen: {0}"

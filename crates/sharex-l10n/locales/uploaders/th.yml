@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "'ชื่อบัญชี' ต้องไม่ว่างเปล่า"
   AzureStorage_Container_must_not_be_empty: "'คอนเทนเนอร์' ต้อง ไม่ ว่าง."
   AzureStorage_Invalid_access_key: "คีย์การเข้าถึง Azure Storage ไม่ถูกต้อง (base64): {0}"
+  BackblazeB2_Bucket_not_found: "ไม่พบบักเก็ต {0}"
   BackblazeB2_Connection_failed: "การเชื่อมต่อล้มเหลว"
   BackblazeB2_Could_not_authenticate: "ไม่สามารถรับรองความถูกต้องกับ B2: {0}"
   BackblazeB2_Could_not_get_upload_URL: "ไม่สามารถรับ URL อัปโหลด B2: {0}"

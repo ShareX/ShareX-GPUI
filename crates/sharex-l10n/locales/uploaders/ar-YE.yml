@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "يجب ألا يكون \"اسم الحساب\" فارغًا."
   AzureStorage_Container_must_not_be_empty: "يجب ألا تكون \"الحاوية\" فارغة."
   AzureStorage_Invalid_access_key: "مفتاح وصول Azure Storage غير صالح (base64): {0}"
+  BackblazeB2_Bucket_not_found: "تعذر العثور على الحاوية {0}."
   BackblazeB2_Connection_failed: "فشل الاتصال."
   BackblazeB2_Could_not_authenticate: "تعذرت المصادقة مع B2: ‏{0}"
   BackblazeB2_Could_not_get_upload_URL: "تعذر الحصول على عنوان رفع B2: ‏{0}"

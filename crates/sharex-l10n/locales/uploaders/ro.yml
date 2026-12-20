@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "„Numele contului” nu poate fi gol."
   AzureStorage_Container_must_not_be_empty: "„Containerul” nu poate fi gol."
   AzureStorage_Invalid_access_key: "Cheie de acces Azure Storage nevalidă (base64): {0}"
+  BackblazeB2_Bucket_not_found: "Bucketul {0} nu a fost găsit."
   BackblazeB2_Connection_failed: "Conexiunea a eșuat."
   BackblazeB2_Could_not_authenticate: "Autentificarea la B2 nu a reușit: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Nu s-a putut obține adresa URL de încărcare B2: {0}"

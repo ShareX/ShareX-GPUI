@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "”Kontonavn” får ikke være tomt."
   AzureStorage_Container_must_not_be_empty: "”Beholder” får ikke være tom."
   AzureStorage_Invalid_access_key: "Ugyldig adgangsnøgle til Azure Storage (base64): {0}"
+  BackblazeB2_Bucket_not_found: "Kunne ikke finde bucket {0}."
   BackblazeB2_Connection_failed: "Forbindelsen mislykkedes."
   BackblazeB2_Could_not_authenticate: "Det var ikke muligt at godkende med B2: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Det var ikke muligt at hente B2-upload-URL: {0}"

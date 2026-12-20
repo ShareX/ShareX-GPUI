@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "‘계정 이름’은 비워 둘 수 없습니다."
   AzureStorage_Container_must_not_be_empty: "‘컨테이너’는 비워 둘 수 없습니다."
   AzureStorage_Invalid_access_key: "잘못된 Azure Storage 액세스 키(base64): {0}"
+  BackblazeB2_Bucket_not_found: "버킷 {0}을(를) 찾을 수 없습니다."
   BackblazeB2_Connection_failed: "연결에 실패했습니다."
   BackblazeB2_Could_not_authenticate: "B2에서 인증하지 못했습니다: {0}"
   BackblazeB2_Could_not_get_upload_URL: "B2 업로드 URL을 가져오지 못했습니다: {0}"

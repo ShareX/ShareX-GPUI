@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "A „Fióknév” nem lehet üres."
   AzureStorage_Container_must_not_be_empty: "A „Tároló” nem lehet üres."
   AzureStorage_Invalid_access_key: "Érvénytelen Azure Storage hozzáférési kulcs (base64): {0}"
+  BackblazeB2_Bucket_not_found: "A(z) {0} tároló nem található."
   BackblazeB2_Connection_failed: "A kapcsolódás sikertelen."
   BackblazeB2_Could_not_authenticate: "Nem sikerült hitelesíteni a B2 szolgáltatásban: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Nem sikerült lekérni a B2 feltöltési URL-jét: {0}"

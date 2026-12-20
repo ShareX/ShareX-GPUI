@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "„שם חשבון” אינו יכול להיות ריק."
   AzureStorage_Container_must_not_be_empty: "„גורם מכיל” אינו יכול להיות ריק."
   AzureStorage_Invalid_access_key: "מפתח גישה לא חוקי של Azure Storage ‏(base64): {0}"
+  BackblazeB2_Bucket_not_found: "הדלי {0} לא נמצא."
   BackblazeB2_Connection_failed: "החיבור נכשל."
   BackblazeB2_Could_not_authenticate: "האימות מול B2 נכשל: {0}"
   BackblazeB2_Could_not_get_upload_URL: "קבלת כתובת ההעלאה של B2 נכשלה: {0}"

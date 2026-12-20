@@ -11,6 +11,8 @@ uploaders:
   AzureStorage_Container_must_not_be_empty: "'Container' must not be empty."
   # Azure Storage upload error. {0} is the technical reason.
   AzureStorage_Invalid_access_key: "Invalid Azure Storage access key (base64): {0}"
+  # B2 upload error. {0} is the bucket name.
+  BackblazeB2_Bucket_not_found: "Couldn't find bucket {0}."
   BackblazeB2_Connection_failed: "Connection failed."
   BackblazeB2_Could_not_authenticate: "Could not authenticate with B2: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Could not get B2 upload URL: {0}"

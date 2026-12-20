@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "«Ім’я облікового запису» не може бути порожнім."
   AzureStorage_Container_must_not_be_empty: "«Контейнер» не може бути порожнім."
   AzureStorage_Invalid_access_key: "Неприпустимий ключ доступу Azure Storage (base64): {0}"
+  BackblazeB2_Bucket_not_found: "Не вдалося знайти бакет {0}."
   BackblazeB2_Connection_failed: "Не вдалося підключитися."
   BackblazeB2_Could_not_authenticate: "Не вдалося автентифікуватися в B2: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Не вдалося отримати URL передавання B2: {0}"

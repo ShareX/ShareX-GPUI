@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "“Nama akun” tidak boleh kosong."
   AzureStorage_Container_must_not_be_empty: "“Kontainer” tidak boleh kosong."
   AzureStorage_Invalid_access_key: "Kunci akses Azure Storage tidak valid (base64): {0}"
+  BackblazeB2_Bucket_not_found: "Bucket {0} tidak ditemukan."
   BackblazeB2_Connection_failed: "Koneksi gagal."
   BackblazeB2_Could_not_authenticate: "Tidak dapat mengautentikasi dengan B2: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Tidak dapat memperoleh URL unggahan B2: {0}"

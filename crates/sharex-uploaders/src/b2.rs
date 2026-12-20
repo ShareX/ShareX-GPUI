@@ -231,7 +231,7 @@ fn get_bucket_id(job: &Job, auth: &B2Authorization, bucket_name: &str) -> Result
         return Err(stringify_b2_error(&res));
     }
     let parsed: B2ListBucketsResponse =
-        serde_json::from_str(&res.text).map_err(|_| "B2 upload failed: Couldn't parse b2_list_buckets response.".to_string())?;
+        serde_json::from_str(&res.text).map_err(|e| tr(s::BackblazeB2_Could_not_parse_response).replace("{0}", "b2_list_buckets").replace("{1}", &e.to_string()))?;
     parsed
         .buckets
         .unwrap_or_default()
@@ -239,7 +239,7 @@ fn get_bucket_id(job: &Job, auth: &B2Authorization, bucket_name: &str) -> Result
         .find(|b| b.bucket_name == bucket_name)
         .map(|b| b.bucket_id)
         .filter(|id| !id.trim().is_empty())
-        .ok_or_else(|| format!("B2 upload failed: Couldn't find bucket {bucket_name}."))
+        .ok_or_else(|| tr(s::BackblazeB2_Bucket_not_found).replace("{0}", bucket_name))
 }
 
 fn check_authorized(auth: &B2Authorization, bucket_id: &str, destination_path: &str) -> Result<(), String> {

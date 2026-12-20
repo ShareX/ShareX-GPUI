@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "“帳戶名”不能是空的。"
   AzureStorage_Container_must_not_be_empty: "“容器”不能是空的。"
   AzureStorage_Invalid_access_key: "Azure Storage 存取金鑰無效 (base64)：{0}"
+  BackblazeB2_Bucket_not_found: "找不到儲存貯體 {0}。"
   BackblazeB2_Connection_failed: "連線失敗。"
   BackblazeB2_Could_not_authenticate: "無法透過 B2 驗證：{0}"
   BackblazeB2_Could_not_get_upload_URL: "無法取得 B2 上傳 URL：{0}"

@@ -10,6 +10,7 @@ uploaders:
   AzureStorage_Account_name_must_not_be_empty: "„Název účtu“ nesmí být prázdný."
   AzureStorage_Container_must_not_be_empty: "„Kontejner“ nesmí být prázdný."
   AzureStorage_Invalid_access_key: "Neplatný přístupový klíč Azure Storage (base64): {0}"
+  BackblazeB2_Bucket_not_found: "Kontejner {0} nebyl nalezen."
   BackblazeB2_Connection_failed: "Připojení se nezdařilo."
   BackblazeB2_Could_not_authenticate: "Ověření u B2 se nezdařilo: {0}"
   BackblazeB2_Could_not_get_upload_URL: "Nelze získat adresu URL pro nahrání na B2: {0}"
