@@ -290,7 +290,7 @@ pub fn select_transparent_region(screen: PixelRect, lock_cursor: bool, cx: &mut 
             s.update(cx, |st, _| {
                 st.slots.insert(any.window_id(), (index, any));
             });
-            window.set_window_title("ShareX - Region capture (Transparent)");
+            window.set_window_title(&format!("ShareX - {}", sharex_l10n::tr(sharex_l10n::helpers::HotkeyType_RectangleTransparent)));
             // macOS: the whole display, menu bar included, not the part below it (#1505).
             sharex_ui::native::cover_screen(window, cx);
             if index == focused {
