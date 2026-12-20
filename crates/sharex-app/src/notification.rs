@@ -668,17 +668,23 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
-/// The installed icon's theme name and desktop entry id for this app (`sharex-rust`), when the desktop has them:
-/// the install script (or package) puts `sharex-rust.png` under an icon theme and `sharex-rust.desktop` under
-/// `applications`. Without them the notification carries the icon file instead.
+/// The installed icon's theme name and desktop entry id for this app (`sharex`), when the desktop has them:
+/// the install script (or package) puts `sharex.png` under an icon theme and `sharex.desktop` under
+/// `applications`. Without them the notification carries the icon file instead. Looked up once per run.
 fn installed_icon() -> Option<(&'static str, &'static str)> {
-    const NAME: &str = "sharex-rust";
+    static INSTALLED: std::sync::OnceLock<Option<(&'static str, &'static str)>> = std::sync::OnceLock::new();
+    *INSTALLED.get_or_init(find_installed_icon)
+}
+
+fn find_installed_icon() -> Option<(&'static str, &'static str)> {
+    const NAME: &str = "sharex";
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")));
     let mut dirs: Vec<std::path::PathBuf> = data_home.into_iter().collect();
-    let system = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    // An empty XDG_DATA_DIRS means the default, as an unset one does.
+    let system = std::env::var("XDG_DATA_DIRS").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     dirs.extend(system.split(':').filter(|d| d.starts_with('/')).map(std::path::PathBuf::from));
     let has_entry = dirs.iter().any(|d| d.join("applications").join(format!("{NAME}.desktop")).is_file());
     let has_icon = dirs.iter().any(|d| ["256x256", "128x128", "64x64", "48x48"].iter().any(|s| d.join("icons/hicolor").join(s).join("apps").join(format!("{NAME}.png")).is_file()));
