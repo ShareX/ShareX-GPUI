@@ -8,16 +8,11 @@ pub struct DestinationList {
 }
 
 impl DestinationList {
-    /// The display name of `value` (`GetLocalizedDescription`).
-    pub fn describe(&self, value: &str) -> &'static str {
-        let (name, fallback) = match self
-            .values
-            .iter()
-            .find(|(n, _)| *n == value)
-            .or(self.values.first())
-        {
-            Some((n, d)) => (*n, d.unwrap_or(n)),
-            None => return "",
+    /// The display name of `value` (`GetLocalizedDescription`). A value this version does not have (or no longer has,
+    /// as Photobucket) is named as it is, as the upload names it, not as the list's first entry.
+    pub fn describe<'a>(&self, value: &'a str) -> &'a str {
+        let Some((name, fallback)) = self.values.iter().find(|(n, _)| *n == value).map(|(n, d)| (*n, d.unwrap_or(n))) else {
+            return value;
         };
         sharex_l10n::tr_name(
             sharex_l10n::uploaders::CATALOG,
