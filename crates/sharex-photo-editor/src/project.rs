@@ -75,6 +75,21 @@ fn entry_error(e: std::io::Error, name: &str) -> ProjectError {
     }
 }
 
+/// An archive entry's bytes, refusing one larger than an image may decode to ([`codec::MAX_DECODE_BYTES`]) so that a
+/// damaged or crafted entry that inflates without end cannot take all the memory.
+fn read_entry(entry: impl Read, size: u64, name: &str) -> Result<Vec<u8>, ProjectError> {
+    let limit = crate::codec::MAX_DECODE_BYTES;
+    if size > limit {
+        return Err(invalid(format!("The project file's {name} is damaged.")));
+    }
+    let mut bytes = Vec::new();
+    entry.take(limit + 1).read_to_end(&mut bytes).map_err(|e| entry_error(e, name))?;
+    if bytes.len() as u64 > limit {
+        return Err(invalid(format!("The project file's {name} is damaged.")));
+    }
+    Ok(bytes)
+}
+
 fn invalid(message: impl Into<String>) -> ProjectError {
     ProjectError::Invalid(message.into())
 }
@@ -561,11 +576,11 @@ pub fn load(path: &Path) -> Result<PhotoDocument, ProjectError> {
 pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectError> {
     let mut zip = zip::ZipArchive::new(reader).map_err(zip_error)?;
     let text = {
-        let mut entry = zip.by_name("document.json").map_err(|_| invalid("The project file is missing document.json."))?;
-        let mut bytes = Vec::new();
+        let entry = zip.by_name("document.json").map_err(|_| invalid("The project file is missing document.json."))?;
+        let size = entry.size();
         // A damaged entry (bad deflate data or checksum) is a damaged project, as `DeflateStream`'s
         // `InvalidDataException` is in C#.
-        entry.read_to_end(&mut bytes).map_err(|e| entry_error(e, "document.json"))?;
+        let bytes = read_entry(entry, size, "document.json")?;
         String::from_utf8(bytes).map_err(|_| invalid("The project file is damaged."))?
     };
     let dto = json::parse(&text).map_err(|e| invalid(format!("The project file is damaged: {e}")))?;
@@ -664,9 +679,9 @@ impl<R: Read + Seek> Reader<R> {
 
     /// `ReadPng`: a PNG from the archive, premultiplied as `SKBitmap.Decode` does.
     fn png(&mut self, name: &str) -> Result<Pixmap, ProjectError> {
-        let mut entry = self.zip.by_name(name).map_err(|_| invalid(format!("The project file is missing {name}.")))?;
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).map_err(|e| entry_error(e, name))?;
+        let entry = self.zip.by_name(name).map_err(|_| invalid(format!("The project file is missing {name}.")))?;
+        let size = entry.size();
+        let bytes = read_entry(entry, size, name)?;
         codec::decode_premultiplied(&bytes).map_err(|_| invalid(format!("Could not decode {name}.")))
     }
 
