@@ -83,7 +83,7 @@ fn canvas(w: i32, h: i32) -> Pixmap {
 
 /// `ImageColorMatrix.Apply` of a GDI+ style matrix given by its Skia 4 x 5 form (`CreateFilter`'s transpose).
 fn color_matrix(image: &RgbaImage, m: &[f32; 20]) -> RgbaImage {
-    let read = RgbaImage::from_raw(image.width(), image.height(), lock(image).into_iter().flatten().collect()).expect("same size");
+    let read = RgbaImage::from_raw(image.width(), image.height(), lock(image).into_flattened()).expect("same size");
     skia::color_matrix(&read, m)
 }
 
