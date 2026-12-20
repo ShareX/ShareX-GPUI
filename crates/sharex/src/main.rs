@@ -336,10 +336,10 @@ fn main() {
                         Ok(image) => image,
                         Err(e) => {
                             log::error!("{e:#}");
-                            sharex_editor::blank_image()
+                            sharex_editor::blank_image(cx)
                         }
                     },
-                    None => sharex_editor::blank_image(),
+                    None => sharex_editor::blank_image(cx),
                 };
                 // Without a file the start screen opens (`ShowStartScreen`), which can download an image by URL.
                 let fetch: sharex_editor::start_screen::FetchUrl = std::sync::Arc::new(|url: &str| sharex_uploaders::http::download_bytes(&sharex_uploaders::Job::default(), url, 100 * 1024 * 1024));

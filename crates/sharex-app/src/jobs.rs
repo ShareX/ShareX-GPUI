@@ -855,7 +855,7 @@ pub fn open_image_editor(cx: &mut App) {
         ..Default::default()
     };
     crate::photo_editor::on_target_screen(cx, move |screen, cx| {
-        let opening = sharex_editor::open_editor_window(sharex_editor::blank_image(), None, options, config, screen, cx);
+        let opening = sharex_editor::open_editor_window(sharex_editor::blank_image(cx), None, options, config, screen, cx);
         log_editor_open_error(opening, cx);
     });
 }

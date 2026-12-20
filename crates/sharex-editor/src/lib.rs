@@ -36,9 +36,10 @@ use sharex_ui::window_place::TargetScreen;
 use std::path::PathBuf;
 
 /// The image the editor holds when it opens without one, under the start screen: 800 x 600 in the editor's background
-/// color (`Background.Main`), so it does not show, as ShareX shows no image there.
-pub fn blank_image() -> image::RgbaImage {
-    image::RgbaImage::from_pixel(800, 600, image::Rgba([0x27, 0x27, 0x27, 255]))
+/// color (`Background.Main`) in the current theme, so it does not show, as ShareX shows no image there.
+pub fn blank_image(cx: &App) -> image::RgbaImage {
+    let c = sharex_ui::Theme::get(cx).palette.background_main;
+    image::RgbaImage::from_pixel(800, 600, image::Rgba([c.r, c.g, c.b, 255]))
 }
 
 /// The window options the editor opens with ([`window_state::open_state`]): maximized (`WindowState="Maximized"`) or
