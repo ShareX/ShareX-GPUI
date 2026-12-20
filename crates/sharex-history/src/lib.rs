@@ -190,13 +190,14 @@ impl History {
         self.edit_many(std::slice::from_ref(item))
     }
 
-    /// Saves several edited items in one transaction (Favorite on a selection).
+    /// Saves several edited items in one transaction (Favorite on a selection). An item without a date keeps the
+    /// stored one, so a date this version could not read is not erased by an edit.
     pub fn edit_many(&mut self, items: &[HistoryItem]) -> Result<()> {
         let tx = self.connection.transaction()?;
         for item in items {
             let v = Self::values(item);
             tx.execute(
-                "UPDATE History SET FileName = ?1, FilePath = ?2, DateTime = ?3, Type = ?4, Host = ?5, URL = ?6, ThumbnailURL = ?7,
+                "UPDATE History SET FileName = ?1, FilePath = ?2, DateTime = COALESCE(?3, DateTime), Type = ?4, Host = ?5, URL = ?6, ThumbnailURL = ?7,
                  DeletionURL = ?8, ShortenedURL = ?9, Tags = ?10 WHERE Id = ?11;",
                 params![v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], item.id],
             )?;
@@ -236,6 +237,22 @@ mod tests {
         assert!(snapshot(&dir.join("History.db"), &dir.join("copy.db")).is_err());
         drop(h);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_edit_keeps_a_date_that_could_not_be_read() {
+        let path = std::env::temp_dir().join(format!("sharex-history-unread-date-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut h = History::open(&path).unwrap();
+        h.connection.execute("INSERT INTO History (FileName, DateTime) VALUES ('a.png', 'not a date');", []).unwrap();
+        let mut item = h.load().unwrap().remove(0);
+        assert!(item.date_time.is_none());
+        item.set_favorite(true);
+        h.edit(&item).unwrap();
+        let stored: String = h.connection.query_row("SELECT DateTime FROM History WHERE Id = ?1;", params![item.id], |r| r.get(0)).unwrap();
+        assert_eq!(stored, "not a date");
+        drop(h);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
