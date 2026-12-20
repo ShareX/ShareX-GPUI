@@ -250,7 +250,7 @@ pub struct Member {
     /// `[JsonEncrypt]`.
     pub encrypted: bool,
     /// `[Description]`, shown as the row's tooltip.
-    pub description: Option<&'static str>,
+    pub description: Option<sharex_l10n::Key>,
 }
 
 const fn m(name: &'static str, kind: Kind) -> Member {
@@ -262,7 +262,7 @@ const fn enc(name: &'static str) -> Member {
     Member { name, kind: Kind::Text, encrypted: true, description: None }
 }
 
-const fn tip(member: Member, description: &'static str) -> Member {
+const fn tip(member: Member, description: sharex_l10n::Key) -> Member {
     Member { description: Some(description), ..member }
 }
 
@@ -340,15 +340,15 @@ static IMAGE_SHACK: &[Member] = &[
 ];
 static FLICKR: &[Member] = &[
     m("DirectLink", Kind::Bool),
-    tip(m("Title", Kind::Text), "The title of the photo."),
-    tip(m("Description", Kind::Text), "A description of the photo. May contain some limited HTML."),
-    tip(m("Tags", Kind::Text), "A space-seperated list of tags to apply to the photo."),
-    tip(m("IsPublic", Kind::Text), "Set to 0 for no, 1 for yes. Specifies who can view the photo."),
-    tip(m("IsFriend", Kind::Text), "Set to 0 for no, 1 for yes. Specifies who can view the photo."),
-    tip(m("IsFamily", Kind::Text), "Set to 0 for no, 1 for yes. Specifies who can view the photo."),
-    tip(m("SafetyLevel", Kind::Text), "Set to 1 for Safe, 2 for Moderate, or 3 for Restricted."),
-    tip(m("ContentType", Kind::Text), "Set to 1 for Photo, 2 for Screenshot, or 3 for Other."),
-    tip(m("Hidden", Kind::Text), "Set to 1 to keep the photo in global search results, 2 to hide from public searches."),
+    tip(m("Title", Kind::Text), s::DestinationSettingsTip_Flickr_Title),
+    tip(m("Description", Kind::Text), s::DestinationSettingsTip_Flickr_Description),
+    tip(m("Tags", Kind::Text), s::DestinationSettingsTip_Flickr_Tags),
+    tip(m("IsPublic", Kind::Text), s::DestinationSettingsTip_Flickr_Visibility),
+    tip(m("IsFriend", Kind::Text), s::DestinationSettingsTip_Flickr_Visibility),
+    tip(m("IsFamily", Kind::Text), s::DestinationSettingsTip_Flickr_Visibility),
+    tip(m("SafetyLevel", Kind::Text), s::DestinationSettingsTip_Flickr_SafetyLevel),
+    tip(m("ContentType", Kind::Text), s::DestinationSettingsTip_Flickr_ContentType),
+    tip(m("Hidden", Kind::Text), s::DestinationSettingsTip_Flickr_Hidden),
 ];
 static CHEVERETO: &[Member] = &[m("UploadURL", Kind::Text), enc("APIKey")];
 static PASTEBIN: &[Member] = &[
@@ -372,48 +372,36 @@ static PRIVATEBIN: &[Member] = &[
 ];
 static SHARED_DRIVE: &[Member] = &[m("id", Kind::Text), m("name", Kind::Text)];
 static FTP_ACCOUNT: &[Member] = &[
-    tip(m("Name", Kind::Text), "Shown in the list as: Name - Server:Port"),
-    tip(m("Protocol", Kind::Choice(&FTP_PROTOCOL)), "Connection protocol"),
-    tip(m("Host", Kind::Text), "Host, e.g. google.com"),
-    tip(m("Port", INT), "Port number"),
+    tip(m("Name", Kind::Text), s::DestinationSettingsTip_Ftp_Name),
+    tip(m("Protocol", Kind::Choice(&FTP_PROTOCOL)), s::DestinationSettingsTip_Ftp_Protocol),
+    tip(m("Host", Kind::Text), s::DestinationSettingsTip_Ftp_Host),
+    tip(m("Port", INT), s::DestinationSettingsTip_Port),
     m("Username", Kind::Text),
     enc("Password"),
-    tip(m("IsActive", Kind::Bool), "Set true for active or false for passive"),
-    tip(m("SubFolderPath", Kind::Text), "FTP sub folder path, example: Screenshots.\nYou can use name parsing: %y = year, %mo = month."),
-    tip(m("BrowserProtocol", Kind::Choice(&BROWSER_PROTOCOL)), "Choose an appropriate protocol to be accessed by the browser"),
-    tip(
-        m("HttpHomePath", Kind::Text),
-        "URL = HttpHomePath + SubFolderPath + FileName\nIf HttpHomePath is empty then URL = Host + SubFolderPath + FileName\n%host = Host",
-    ),
-    tip(m("HttpHomePathAutoAddSubFolderPath", Kind::Bool), "Automatically add sub folder path to end of http home path"),
-    tip(m("HttpHomePathNoExtension", Kind::Bool), "Don't add file extension to URL"),
-    tip(m("FTPSEncryption", Kind::Choice(&FTPS_ENCRYPTION)), "Type of SSL to use. Explicit is TLS, Implicit is SSL."),
-    tip(m("FTPSCertificateLocation", Kind::Text), "Certificate file location. Optional setting."),
-    tip(m("Keypath", Kind::Text), "Key location"),
-    tip(enc("Passphrase"), "OpenSSH key passphrase"),
+    tip(m("IsActive", Kind::Bool), s::DestinationSettingsTip_Ftp_IsActive),
+    tip(m("SubFolderPath", Kind::Text), s::DestinationSettingsTip_Ftp_SubFolderPath),
+    tip(m("BrowserProtocol", Kind::Choice(&BROWSER_PROTOCOL)), s::DestinationSettingsTip_BrowserProtocol),
+    tip(m("HttpHomePath", Kind::Text), s::DestinationSettingsTip_Ftp_HttpHomePath),
+    tip(m("HttpHomePathAutoAddSubFolderPath", Kind::Bool), s::DestinationSettingsTip_HttpHomePathAutoAddSubFolderPath),
+    tip(m("HttpHomePathNoExtension", Kind::Bool), s::DestinationSettingsTip_HttpHomePathNoExtension),
+    tip(m("FTPSEncryption", Kind::Choice(&FTPS_ENCRYPTION)), s::DestinationSettingsTip_Ftp_FTPSEncryption),
+    tip(m("FTPSCertificateLocation", Kind::Text), s::DestinationSettingsTip_Ftp_FTPSCertificateLocation),
+    tip(m("Keypath", Kind::Text), s::DestinationSettingsTip_Ftp_Keypath),
+    tip(enc("Passphrase"), s::DestinationSettingsTip_Ftp_Passphrase),
 ];
 /// The FTP account member the URL preview follows.
 pub const PREVIEW_AFTER: &str = "HttpHomePathNoExtension";
 static LOCALHOST_ACCOUNT: &[Member] = &[
-    tip(m("Name", Kind::Text), "Shown in the list as: Name - LocalhostRoot:Port"),
-    tip(m("LocalhostRoot", Kind::Text), "Root folder, e.g. C:\\Inetpub\\wwwroot"),
-    tip(m("Port", INT), "Port Number"),
+    tip(m("Name", Kind::Text), s::DestinationSettingsTip_Localhost_Name),
+    tip(m("LocalhostRoot", Kind::Text), s::DestinationSettingsTip_Localhost_LocalhostRoot),
+    tip(m("Port", INT), s::DestinationSettingsTip_Port),
     m("UserName", Kind::Text),
     enc("Password"),
-    tip(
-        m("SubFolderPath", Kind::Text),
-        "Localhost Sub-folder Path, e.g. screenshots, %y = year, %mo = month. SubFolderPath will be automatically appended to HttpHomePath if HttpHomePath does not start with @",
-    ),
-    tip(
-        m("HttpHomePath", Kind::Text),
-        "HTTP Home Path, %host = Host e.g. google.com without http:// because you choose that in Remote Protocol.\nURL = HttpHomePath + SubFolderPath + FileName\nURL = Host + SubFolderPath + FileName (if HttpHomePath is empty)",
-    ),
-    tip(m("HttpHomePathAutoAddSubFolderPath", Kind::Bool), "Automatically add sub folder path to end of http home path"),
-    tip(m("HttpHomePathNoExtension", Kind::Bool), "Don't add file extension to URL"),
-    tip(
-        m("RemoteProtocol", Kind::Choice(&BROWSER_PROTOCOL)),
-        "Choose an appropriate protocol to be accessed by the browser. Use 'file' for Shared Folders. RemoteProtocol will always be 'file' if HTTP Home Path is empty. ",
-    ),
+    tip(m("SubFolderPath", Kind::Text), s::DestinationSettingsTip_Localhost_SubFolderPath),
+    tip(m("HttpHomePath", Kind::Text), s::DestinationSettingsTip_Localhost_HttpHomePath),
+    tip(m("HttpHomePathAutoAddSubFolderPath", Kind::Bool), s::DestinationSettingsTip_HttpHomePathAutoAddSubFolderPath),
+    tip(m("HttpHomePathNoExtension", Kind::Bool), s::DestinationSettingsTip_HttpHomePathNoExtension),
+    tip(m("RemoteProtocol", Kind::Choice(&BROWSER_PROTOCOL)), s::DestinationSettingsTip_Localhost_RemoteProtocol),
 ];
 static LAMBDA: &[Member] = &[enc("UserAPIKey"), m("UploadURL", Kind::Text)];
 static POMF: &[Member] = &[m("UploadURL", Kind::Text), m("ResultURL", Kind::Text)];

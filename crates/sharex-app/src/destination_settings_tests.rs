@@ -27,7 +27,7 @@ fn window_texts() -> Vec<String> {
                 };
                 for editor in editors {
                     texts.push(editor.label);
-                    texts.extend(editor.member.description.map(String::from));
+                    texts.extend(editor.member.description.map(|key| sharex_l10n::tr(key).to_string()));
                     if let Kind::Choice(choices) = editor.member.kind {
                         texts.extend(choices.labels());
                     }

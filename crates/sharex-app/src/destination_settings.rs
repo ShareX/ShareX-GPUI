@@ -318,7 +318,7 @@ fn editor_row(ui: &Entity<DestinationUiState>, editor: &Editor, account: Option<
         Kind::Object(_) | Kind::List(_) | Kind::UserInfo | Kind::Hidden => return None,
     };
     Some(match editor.member.description {
-        Some(description) => row.tooltip(description),
+        Some(description) => row.tooltip(sharex_l10n::tr(description)),
         None => row,
     })
 }

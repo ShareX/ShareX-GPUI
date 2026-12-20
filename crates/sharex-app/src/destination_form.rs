@@ -243,7 +243,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                             } else {
                                 child_val.clone()
                             },
-                            description: child.description.map(str::to_string),
+                            description: child.description.map(|key| sharex_l10n::tr(key).to_string()),
                         }),
                         None => unsupported.push(dotted),
                     }
@@ -285,7 +285,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                         } else {
                             value.clone()
                         },
-                        description: member.description.map(str::to_string),
+                        description: member.description.map(|key| sharex_l10n::tr(key).to_string()),
                     });
                 }
                 None => unsupported.push(member.name.to_string()),
