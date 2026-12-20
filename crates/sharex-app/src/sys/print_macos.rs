@@ -62,7 +62,7 @@ fn job_info(show_dialog: bool, printer_override: &str) -> Result<(Retained<NSPri
         invalid_override = printer.is_none();
     }
     if printer.is_none() && !show_dialog {
-        printer = Some(NSPrintInfo::defaultPrinter().ok_or_else(|| "no printer is installed".to_string())?);
+        printer = Some(NSPrintInfo::defaultPrinter().ok_or_else(|| sharex_l10n::tr(sharex_l10n::helpers::PrintHelper_No_printer_installed).to_string())?);
     }
     if let Some(printer) = printer {
         info.setPrinter(&printer);

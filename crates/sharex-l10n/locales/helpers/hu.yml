@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Nyomtatás"
   PrintHelper_Invalid_printer_message: "A(z) «{0}» nyomtató nem létezik. A Windows alapértelmezett nyomtatója lesz használva. Az alkalmazás beállításaiban másik alapértelmezett nyomtató adható meg."
   PrintHelper_Invalid_printer_name: "Érvénytelen nyomtatónév"
+  PrintHelper_No_printer_installed: "Nincs telepítve nyomtató."
+  PrintHelper_Printing_failed: "A nyomtatás sikertelen:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Kép nagyításának engedélyezése"
   PrintWindow_Auto_rotate_image: "Kép automatikus elforgatása"
   PrintWindow_Auto_scale_image: "Kép automatikus méretezése"

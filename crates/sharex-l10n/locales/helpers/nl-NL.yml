@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Afdrukken"
   PrintHelper_Invalid_printer_message: "Printer ‘{0}’ bestaat niet. Er wordt doorgegaan met de standaardprinter van Windows. U kunt in de toepassingsinstellingen een andere standaardprinter instellen."
   PrintHelper_Invalid_printer_name: "Ongeldige printernaam"
+  PrintHelper_No_printer_installed: "Er is geen printer geïnstalleerd."
+  PrintHelper_Printing_failed: "Afdrukken mislukt:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Vergroten van afbeelding toestaan"
   PrintWindow_Auto_rotate_image: "Afbeelding automatisch draaien"
   PrintWindow_Auto_scale_image: "Afbeelding automatisch schalen"

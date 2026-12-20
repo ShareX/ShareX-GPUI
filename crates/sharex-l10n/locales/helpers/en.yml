@@ -270,6 +270,9 @@ helpers:
   PrintForm_LoadSettings_Print: "Print"
   PrintHelper_Invalid_printer_message: "Printer \"{0}\" does not exist. Continuing with the Windows default printer. You can set the default printer override in the application settings."
   PrintHelper_Invalid_printer_name: "Invalid printer name"
+  PrintHelper_No_printer_installed: "No printer is installed."
+  # Print error. {0} is the technical reason.
+  PrintHelper_Printing_failed: "Printing failed:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Allow image to enlarge"
   PrintWindow_Auto_rotate_image: "Auto rotate image"
   PrintWindow_Auto_scale_image: "Auto scale image"

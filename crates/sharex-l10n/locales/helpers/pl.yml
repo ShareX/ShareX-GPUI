@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Drukuj"
   PrintHelper_Invalid_printer_message: "Drukarka «{0}» nie istnieje. Zostanie użyta domyślna drukarka systemu Windows. Inną drukarkę domyślną można ustawić w ustawieniach aplikacji."
   PrintHelper_Invalid_printer_name: "Nieprawidłowa nazwa drukarki"
+  PrintHelper_No_printer_installed: "Nie zainstalowano żadnej drukarki."
+  PrintHelper_Printing_failed: "Drukowanie nie powiodło się:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Zezwalaj na powiększenie obrazu"
   PrintWindow_Auto_rotate_image: "Automatycznie obróć obraz"
   PrintWindow_Auto_scale_image: "Automatycznie skaluj obraz"

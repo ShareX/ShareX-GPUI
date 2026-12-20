@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Imprimir"
   PrintHelper_Invalid_printer_message: "La impresora «{0}» no existe. Se continuará con la impresora predeterminada de Windows. Puede establecer otra impresora predeterminada en la configuración de la aplicación."
   PrintHelper_Invalid_printer_name: "Nombre de impresora no válido"
+  PrintHelper_No_printer_installed: "No hay ninguna impresora instalada."
+  PrintHelper_Printing_failed: "Error al imprimir:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Permitir ampliar la imagen"
   PrintWindow_Auto_rotate_image: "Girar imagen automáticamente"
   PrintWindow_Auto_scale_image: "Escalar imagen automáticamente"

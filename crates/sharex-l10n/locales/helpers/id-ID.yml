@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Cetak"
   PrintHelper_Invalid_printer_message: "Printer «{0}» tidak ada. Proses akan dilanjutkan dengan printer bawaan Windows. Anda dapat mengatur printer bawaan pengganti di pengaturan aplikasi."
   PrintHelper_Invalid_printer_name: "Nama printer tidak valid"
+  PrintHelper_No_printer_installed: "Tidak ada printer yang terpasang."
+  PrintHelper_Printing_failed: "Pencetakan gagal:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Izinkan gambar diperbesar"
   PrintWindow_Auto_rotate_image: "Putar gambar secara otomatis"
   PrintWindow_Auto_scale_image: "Skalakan gambar secara otomatis"

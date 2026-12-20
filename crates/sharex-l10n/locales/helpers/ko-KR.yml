@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "인쇄"
   PrintHelper_Invalid_printer_message: "프린터 «{0}»이(가) 없습니다. Windows 기본 프린터로 계속합니다. 응용 프로그램 설정에서 다른 기본 프린터를 지정할 수 있습니다."
   PrintHelper_Invalid_printer_name: "잘못된 프린터 이름"
+  PrintHelper_No_printer_installed: "설치된 프린터가 없습니다."
+  PrintHelper_Printing_failed: "인쇄하지 못했습니다:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "이미지 확대 허용"
   PrintWindow_Auto_rotate_image: "이미지 자동 회전"
   PrintWindow_Auto_scale_image: "이미지 자동 배율 조정"

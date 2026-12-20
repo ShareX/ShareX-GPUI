@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "प्रिंट"
   PrintHelper_Invalid_printer_message: "प्रिंटर \"{0}\" मौजूद नहीं है। Windows के डिफ़ॉल्ट प्रिंटर के साथ जारी रखा जा रहा है। आप अनुप्रयोग सेटिंग में डिफ़ॉल्ट प्रिंटर बदल सकते हैं।"
   PrintHelper_Invalid_printer_name: "अमान्य प्रिंटर नाम"
+  PrintHelper_No_printer_installed: "कोई प्रिंटर इंस्टॉल नहीं है।"
+  PrintHelper_Printing_failed: "प्रिंट करना विफल रहा:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "छवि को बड़ा करने दें"
   PrintWindow_Auto_rotate_image: "छवि को स्वतः घुमाएँ"
   PrintWindow_Auto_scale_image: "छवि का मापक्रम स्वतः बदलें"

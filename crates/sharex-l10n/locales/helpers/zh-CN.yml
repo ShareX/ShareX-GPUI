@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "打印"
   PrintHelper_Invalid_printer_message: "打印机«{0}»不存在。将继续使用 Windows 默认打印机。您可以在应用程序设置中指定其他默认打印机。"
   PrintHelper_Invalid_printer_name: "打印机名称无效"
+  PrintHelper_No_printer_installed: "未安装打印机。"
+  PrintHelper_Printing_failed: "打印失败：\n{0}"
   PrintWindow_Allow_image_to_enlarge: "允许放大图像"
   PrintWindow_Auto_rotate_image: "自动旋转图像"
   PrintWindow_Auto_scale_image: "自动缩放图像"

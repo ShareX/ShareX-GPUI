@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Skriv ut"
   PrintHelper_Invalid_printer_message: "Skrivaren ”{0}” finns inte. Windows standardskrivare används i stället. Du kan åsidosätta standardskrivaren i programinställningarna."
   PrintHelper_Invalid_printer_name: "Ogiltigt skrivarnamn"
+  PrintHelper_No_printer_installed: "Ingen skrivare är installerad."
+  PrintHelper_Printing_failed: "Utskriften misslyckades:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Tillåt att bilden förstoras"
   PrintWindow_Auto_rotate_image: "Rotera bilden automatiskt"
   PrintWindow_Auto_scale_image: "Skala bilden automatiskt"

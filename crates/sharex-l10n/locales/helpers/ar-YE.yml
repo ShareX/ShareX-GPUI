@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "طباعة"
   PrintHelper_Invalid_printer_message: "الطابعة «{0}» غير موجودة. ستتم المتابعة باستخدام طابعة Windows الافتراضية. يمكنك تعيين تجاوز الطابعة الافتراضية في إعدادات التطبيق."
   PrintHelper_Invalid_printer_name: "اسم الطابعة غير صالح"
+  PrintHelper_No_printer_installed: "لا توجد طابعة مثبتة."
+  PrintHelper_Printing_failed: "فشلت الطباعة:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "السماح بتكبير الصورة"
   PrintWindow_Auto_rotate_image: "تدوير الصورة تلقائيًا"
   PrintWindow_Auto_scale_image: "تغيير حجم الصورة تلقائيًا"

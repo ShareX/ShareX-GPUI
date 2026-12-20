@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "พิมพ์"
   PrintHelper_Invalid_printer_message: "ไม่มีเครื่องพิมพ์ \"{0}\" จึงใช้เครื่องพิมพ์เริ่มต้นของ Windows ต่อไป คุณสามารถแทนที่เครื่องพิมพ์เริ่มต้นได้ในการตั้งค่าแอปพลิเคชัน"
   PrintHelper_Invalid_printer_name: "ไม่ถูกต้อง เครื่องพิมพ์ ชื่อ"
+  PrintHelper_No_printer_installed: "ไม่ได้ติดตั้งเครื่องพิมพ์"
+  PrintHelper_Printing_failed: "การพิมพ์ล้มเหลว:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "อนุญาตให้ขยายรูปภาพ"
   PrintWindow_Auto_rotate_image: "อัตโนมัติ หมุน รูปภาพ"
   PrintWindow_Auto_scale_image: "อัตโนมัติ มาตราส่วน รูปภาพ"

@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "چاپ"
   PrintHelper_Invalid_printer_message: "چاپگر «{0}» وجود ندارد. کار با چاپگر پیش‌فرض Windows ادامه می‌یابد. می‌توانید چاپگر پیش‌فرض جایگزین را در تنظیمات برنامه تعیین کنید."
   PrintHelper_Invalid_printer_name: "نام چاپگر نامعتبر است"
+  PrintHelper_No_printer_installed: "هیچ چاپگری نصب نشده است."
+  PrintHelper_Printing_failed: "چاپ ناموفق بود:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "اجازه بزرگ‌نمایی تصویر"
   PrintWindow_Auto_rotate_image: "چرخش خودکار تصویر"
   PrintWindow_Auto_scale_image: "مقیاس‌بندی خودکار تصویر"
