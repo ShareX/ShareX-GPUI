@@ -1348,8 +1348,17 @@ impl RegionCapture {
                 } else if area.is_valid() {
                     let key = {
                         use std::hash::{Hash, Hasher};
+                        // The bits of every coordinate, not a formatted string of the regions (and their freehand
+                        // points) each frame.
                         let mut h = std::collections::hash_map::DefaultHasher::new();
-                        format!("{area:?}{clear:?}{dim_alpha}").hash(&mut h);
+                        let rect = |h: &mut std::collections::hash_map::DefaultHasher, r: &RectD| [r.x, r.y, r.width, r.height].iter().for_each(|v| v.to_bits().hash(h));
+                        rect(&mut h, &area);
+                        for r in &clear {
+                            std::mem::discriminant(&r.shape).hash(&mut h);
+                            rect(&mut h, &r.bounds);
+                            r.points.iter().for_each(|&(x, y)| (x.to_bits(), y.to_bits()).hash(&mut h));
+                        }
+                        dim_alpha.hash(&mut h);
                         h.finish()
                     };
                     let slot = self.slots.get_mut(&id).unwrap();
