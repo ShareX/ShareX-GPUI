@@ -6,7 +6,7 @@ body:
     id: diagnose
     attributes:
       label: Output of `sharex --diagnose`
-      description: Paste it as it is. It lists the session, compositor, sandbox, distribution and the backend chosen for each feature. The issue is labelled from it.
+      description: Paste it as it is. It lists the session, compositor, sandbox, distribution and the backend chosen for each feature.
       render: text
     validations:
       required: true

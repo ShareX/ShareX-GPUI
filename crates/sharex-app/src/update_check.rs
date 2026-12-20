@@ -302,22 +302,29 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
 
     let kind = artifact_kind(staging.mode).ok_or_else(|| "this install takes no artifact of a release".to_string())?;
     let artifact = manifest::select_artifact(release, std::env::consts::OS, std::env::consts::ARCH, kind).map_err(|error| error.to_string())?;
+    // The slots refuse a manifest before the download: one that was already taken is never taken again, and a version
+    // the launcher put on the skiplist failed to start twice, so it is not put in a slot again.
+    let slot_store = match staging.mode {
+        InstallMode::AbSlot { root } => {
+            let root = staging.slot_root.clone().or_else(slot_root).unwrap_or_else(|| root.clone());
+            let store = SlotStore::new(root);
+            let state = store.load().map_err(|error| error.to_string())?;
+            if release.seq <= state.last_seq {
+                return Err(format!("the manifest {} is not newer than the last one ({})", release.seq, state.last_seq));
+            }
+            manifest::check_not_failed(release, &state.failed_versions).map_err(|error| error.to_string())?;
+            Some(store)
+        }
+        _ => None,
+    };
     let bytes = download_artifact(staging, artifact)?;
     // The bytes are what the manifest says they are, before anything is unpacked or written.
     extract::verify_download(&bytes, artifact.size, &artifact.sha256).map_err(|error| error.to_string())?;
 
     let tag = staging.tag.to_string();
     match staging.mode {
-        InstallMode::AbSlot { root } => {
-            let root = staging.slot_root.clone().or_else(slot_root).unwrap_or_else(|| root.clone());
-            let store = SlotStore::new(root);
-            // A manifest that was already taken is never taken again.
-            let state = store.load().map_err(|error| error.to_string())?;
-            if release.seq <= state.last_seq {
-                return Err(format!("the manifest {} is not newer than the last one ({})", release.seq, state.last_seq));
-            }
-            // A version the launcher put on the skiplist failed to start twice: it is not put in a slot again.
-            manifest::check_not_failed(release, &state.failed_versions).map_err(|error| error.to_string())?;
+        InstallMode::AbSlot { .. } => {
+            let store = slot_store.ok_or_else(|| "the slots are not known".to_string())?;
             swap::stage_into_inactive_slot(&store, release, artifact, &bytes).map_err(|error| error.to_string())?;
             Ok(StagedUpdate {
                 tag,
