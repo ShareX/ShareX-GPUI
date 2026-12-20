@@ -33,16 +33,6 @@ pub fn sync_dir(_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The folder of the user.
-pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|path| !path.as_os_str().is_empty())
-}
-
-/// The folder where the system keeps the data of the user.
-pub fn xdg_data_home() -> Option<PathBuf> {
-    local_app_data()
-}
-
 /// The folder of the local data of the user.
 pub fn local_app_data() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|path| !path.as_os_str().is_empty())

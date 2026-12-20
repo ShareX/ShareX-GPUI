@@ -1,12 +1,12 @@
-//! Putting a new version in place: the slot swap, the Windows installer, the AppImage and the macOS bundle.
+//! Putting a new version in place: the slot swap, the Windows installer and the macOS bundle.
 //!
-//! There are four ways to install a release, one per system, and the same rules hold for all of them:
+//! There are three ways to install a release, and the same rules hold for all of them:
 //!
 //! - The bytes are checked against the manifest before anything is written.
 //! - The new files are written next to the old ones and put in place with a rename, so that a crash never
 //!   leaves half of a version behind.
 //! - The old files are kept until the new ones are proved to work: the slot that is left over is taken away at
-//!   the next start, the AppImage keeps a `.prev` file, and the bundle of macOS is exchanged in one step.
+//!   the next start, and the bundle of macOS is exchanged in one step.
 //!
 //! Nothing here starts a program except the installer of Windows, which the user asked for.
 
@@ -180,81 +180,6 @@ pub fn prepare_windows_installer(
 /// handle stays locked against writes and deletes until the installer has started.
 pub fn launch_windows_installer(path: &Path, expected_sha256: &Digest) -> Result<()> {
     sys::launch_installer(path, expected_sha256)
-}
-
-/// Puts a new AppImage in the place of the old one.
-///
-/// Note: Linux AppImage installs are now notify-only in `mode::detect`, so this helper is currently unreachable
-/// from the app's update flow.
-///
-/// The new file is written next to the old one, in the same folder, so that the rename over it is on the same
-/// file system and is atomic. The old file is kept as a `.prev` file, which is what a rollback uses. The path
-/// of the AppImage does not change, so the desktop entries and the PATH keep working.
-///
-/// The swap is refused when the folder of the AppImage may not be written: an AppImage in /opt belongs to
-/// the system and is not ours to replace.
-///
-/// A link is refused too: the AppImage is a file of its own, and replacing the name of a link would change
-/// the file it leads to behind the back of the user.
-pub fn swap_linux_appimage(current_appimage: &Path, verified_bytes: &[u8]) -> Result<PathBuf> {
-    let folder = current_appimage
-        .parent()
-        .ok_or_else(|| UpdaterError::State(format!("{} has no folder", current_appimage.display())))?;
-    let name = current_appimage
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| UpdaterError::State(format!("{} has no name", current_appimage.display())))?;
-    // The link is not followed: the AppImage has to be a file of its own.
-    if sys::symlink_metadata_or_none(current_appimage)?.is_some_and(|metadata| sys::is_reparse_point(&metadata)) {
-        return Err(UpdaterError::State(format!(
-            "{} is a link and is not replaced",
-            current_appimage.display()
-        )));
-    }
-    if !sys::is_writable_dir(folder)? || sys::is_read_only_mount(folder) {
-        return Err(UpdaterError::State(format!(
-            "the folder {} of the AppImage cannot be written",
-            folder.display()
-        )));
-    }
-
-    let new_path = folder.join(format!("{name}.new"));
-    let prev_path = folder.join(format!("{name}.prev"));
-    let kept_prev_path = folder.join(format!("{name}.prev-kept"));
-
-    write_file_atomically(&new_path, verified_bytes, sys::EXECUTABLE_FILE)?;
-
-    // The old file becomes the .prev file, and the new one takes its place. The .prev file that was there is
-    // only taken away when the new file is in place, so that a swap that fails leaves the last good backup
-    // where it is.
-    let had_prev = sys::symlink_metadata_or_none(&prev_path)?.is_some();
-    if had_prev {
-        let _ = std::fs::remove_file(&kept_prev_path);
-        sys::rename(&prev_path, &kept_prev_path)?;
-    }
-    if let Err(error) = sys::rename(current_appimage, &prev_path) {
-        // The old file did not move: the .prev file that was there is put back and nothing else is changed.
-        if had_prev {
-            let _ = sys::rename(&kept_prev_path, &prev_path);
-        }
-        let _ = std::fs::remove_file(&new_path);
-        return Err(error);
-    }
-    if let Err(error) = sys::rename(&new_path, current_appimage) {
-        // The new file did not take the place of the old one: the old file is put back, the .prev file that
-        // was there is put back too, and the new file is taken away.
-        let _ = sys::rename(&prev_path, current_appimage);
-        if had_prev {
-            let _ = sys::rename(&kept_prev_path, &prev_path);
-        }
-        let _ = std::fs::remove_file(&new_path);
-        return Err(error);
-    }
-    if had_prev {
-        let _ = std::fs::remove_file(&kept_prev_path);
-    }
-    sys::sync_dir(folder)?;
-    Ok(prev_path)
 }
 
 /// Puts a new bundle of macOS in the place of the old one.
@@ -523,84 +448,7 @@ mod tests {
         assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
     }
 
-    #[test]
-    fn an_appimage_is_swapped_and_the_old_one_is_kept() {
-        let folder = root("appimage").root().join("apps");
-        std::fs::create_dir_all(&folder).expect("the folder is made");
-        let appimage = folder.join("ShareX.AppImage");
-        std::fs::write(&appimage, b"the old AppImage").expect("the AppImage is written");
-
-        let prev = swap_linux_appimage(&appimage, b"the new AppImage").expect("the AppImage is swapped");
-        assert_eq!(prev, folder.join("ShareX.AppImage.prev"));
-        assert_eq!(std::fs::read(&appimage).expect("the AppImage is read"), b"the new AppImage");
-        assert_eq!(std::fs::read(&prev).expect("the old AppImage is read"), b"the old AppImage");
-        assert!(!folder.join("ShareX.AppImage.new").exists(), "the new file is gone");
-
-        // The new file may be run.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&appimage).expect("the AppImage is read").permissions().mode();
-            assert_eq!(mode & 0o777, 0o755);
-        }
-    }
-
-    #[test]
-    fn an_appimage_in_a_folder_that_may_not_be_written_is_refused() {
-        let folder = root("appimage-readonly").root().join("apps");
-        std::fs::create_dir_all(&folder).expect("the folder is made");
-        let appimage = folder.join("ShareX.AppImage");
-        std::fs::write(&appimage, b"the old AppImage").expect("the AppImage is written");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).expect("the mode is set");
-            let error = swap_linux_appimage(&appimage, b"the new AppImage")
-                .expect_err("the folder may not be written");
-            assert!(matches!(error, UpdaterError::State(_)), "{error}");
-            assert_eq!(std::fs::read(&appimage).expect("the AppImage is read"), b"the old AppImage");
-            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).expect("the mode is set");
-        }
-    }
-
-    /// A link is not the AppImage: the file it leads to is not changed behind the back of the user.
-    #[test]
-    #[cfg(unix)]
-    fn an_appimage_that_is_a_link_is_not_replaced() {
-        let folder = root("appimage-link").root().join("apps");
-        std::fs::create_dir_all(&folder).expect("the folder is made");
-        let target = folder.join("ShareX.AppImage.real");
-        std::fs::write(&target, b"the old AppImage").expect("the AppImage is written");
-        let appimage = folder.join("ShareX.AppImage");
-        std::os::unix::fs::symlink(&target, &appimage).expect("the link is made");
-
-        let error = swap_linux_appimage(&appimage, b"the new AppImage")
-            .expect_err("a link is not replaced");
-        assert!(matches!(error, UpdaterError::State(_)), "{error}");
-        assert_eq!(std::fs::read(&target).expect("the AppImage is read"), b"the old AppImage");
-        assert!(!folder.join("ShareX.AppImage.new").exists(), "nothing was written");
-    }
-
-    /// A swap that fails leaves the backup of the last swap where it is.
-    #[test]
-    fn a_swap_that_fails_keeps_the_last_good_backup() {
-        let folder = root("appimage-keep-prev").root().join("apps");
-        std::fs::create_dir_all(&folder).expect("the folder is made");
-        // The AppImage is gone, but the backup of the last swap is there.
-        let appimage = folder.join("ShareX.AppImage");
-        let prev = folder.join("ShareX.AppImage.prev");
-        std::fs::write(&prev, b"the older backup").expect("the backup is written");
-
-        let error = swap_linux_appimage(&appimage, b"the new AppImage")
-            .expect_err("there is no AppImage to replace");
-        assert!(matches!(error, UpdaterError::Io(_)), "{error}");
-        // The backup that was there is still there: a swap that fails never takes it away.
-        assert_eq!(std::fs::read(&prev).expect("the backup is read"), b"the older backup");
-        assert!(!folder.join("ShareX.AppImage.new").exists(), "the new file is gone");
-        assert!(!folder.join("ShareX.AppImage.prev-kept").exists(), "nothing is left over");
-    }
-
-    /// The installer is hashed again right before it is started.
+    /// A payload whose program is in a folder of the archive records the path of the program inside the slot.
     #[test]
     fn a_nested_linux_tarball_layout_records_exe_rel_path() {
         let store = root("stage-nested");

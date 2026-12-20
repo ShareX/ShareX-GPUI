@@ -219,8 +219,6 @@ fn include_pre_release(channel: UpdateChannel) -> bool {
 pub enum StagedAction {
     /// The new version is in the slot that is not running: ShareX exits and the launcher starts it.
     RestartToSlot,
-    /// The new AppImage is ready: it is put in place when ShareX exits and starts again.
-    SwapAppImageAndRestart,
     /// The new bundle of macOS is ready: it is put in place when ShareX exits and starts again.
     SwapMacOsBundleAndRestart,
     /// The installer of Windows is ready: it is run when the user asks for it.
@@ -238,8 +236,6 @@ pub struct StagedUpdate {
     pub tag: String,
     /// What the user is asked to do.
     pub action: StagedAction,
-    /// The bytes of the new AppImage, when the AppImage is the thing that is swapped.
-    pub appimage: Option<Vec<u8>>,
     /// The bundle of macOS that is ready, when the bundle is the thing that is swapped.
     pub bundle: Option<PathBuf>,
 }
@@ -326,7 +322,6 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::RestartToSlot,
-                appimage: None,
                 bundle: None,
             })
         }
@@ -338,23 +333,14 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
                     path,
                     sha256: artifact.sha256,
                 },
-                appimage: None,
                 bundle: None,
             })
         }
-        InstallMode::LinuxAppImage { .. } => Ok(StagedUpdate {
-            tag,
-            action: StagedAction::SwapAppImageAndRestart,
-            // The bytes are kept until the app starts again: the swap happens then.
-            appimage: Some(bytes),
-            bundle: None,
-        }),
         InstallMode::MacOsBundle { bundle } => {
             let staged = stage_macos_bundle(artifact, &bytes, bundle)?;
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::SwapMacOsBundleAndRestart,
-                appimage: None,
                 bundle: Some(staged),
             })
         }
@@ -367,7 +353,6 @@ fn artifact_kind(mode: &InstallMode) -> Option<ArtifactKind> {
     match mode {
         InstallMode::AbSlot { .. } => Some(ArtifactKind::Slot),
         InstallMode::WindowsInstallerFallback { .. } => Some(ArtifactKind::Installer),
-        InstallMode::LinuxAppImage { .. } => Some(ArtifactKind::AppImage),
         InstallMode::MacOsBundle { .. } => Some(ArtifactKind::MacOsApp),
         InstallMode::NotifyOnly { .. } => None,
     }
@@ -1014,12 +999,10 @@ impl Render for UpdateWindow {
 /// Puts the downloaded update in place and starts ShareX again. `false` when that failed: the version that is
 /// running keeps running.
 ///
-/// The AppImage and the bundle of macOS are put in place first, so that the program that starts again is the new
-/// one. The installer of Windows does it itself: it closes ShareX and starts it again when it is done.
+/// The bundle of macOS is put in place first, so that the program that starts again is the new one. The installer of Windows does it itself: it closes ShareX and starts it again when it is done.
 fn apply_update(staged: StagedUpdate, cx: &mut App) -> bool {
     match staged.action {
         StagedAction::RestartToSlot => restart_to_update(cx),
-        StagedAction::SwapAppImageAndRestart => staged.appimage.is_some_and(|bytes| swap_appimage(&bytes)) && restart_to_update(cx),
         StagedAction::SwapMacOsBundleAndRestart => match staged.bundle {
             Some(bundle) if swap_macos_bundle(&bundle) => restart_to_update(cx),
             bundle => {
@@ -1068,21 +1051,6 @@ pub fn effective_executable_path() -> PathBuf {
     // The launcher when the launcher started this program: the path of it is checked, so that a path of the
     // environment that points at another program is never started.
     sharex_core::paths::effective_executable_path().unwrap_or_default()
-}
-
-/// Puts the new AppImage in the place of the old one.
-fn swap_appimage(bytes: &[u8]) -> bool {
-    let Some(path) = sharex_updater::sys::appimage_path() else {
-        log::error!("the AppImage is not known, so it was not swapped");
-        return false;
-    };
-    match swap::swap_linux_appimage(&path, bytes) {
-        Ok(_) => true,
-        Err(error) => {
-            log::error!("the AppImage was not swapped: {error}");
-            false
-        }
-    }
 }
 
 /// Exchanges the bundle of macOS with the one that is ready.
@@ -1631,7 +1599,6 @@ mod tests {
         };
         let staged = stage_update(&staging).expect("the release is staged");
         assert_eq!(staged.action, StagedAction::RestartToSlot);
-        assert!(staged.appimage.is_none());
         assert!(staged.bundle.is_none());
 
         // The program of the new version is in the slot that is not running, and the state says that it waits

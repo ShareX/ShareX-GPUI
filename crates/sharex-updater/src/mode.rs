@@ -24,12 +24,6 @@ pub enum InstallMode {
         /// The folder the installer is put in.
         installer_dir: PathBuf,
     },
-    /// An AppImage: one file that is swapped in place.
-    /// Note: `detect()` no longer produces this variant because Linux installs are notify-only.
-    LinuxAppImage {
-        /// The file of the AppImage.
-        path: PathBuf,
-    },
     /// A macOS bundle that is signed with Developer ID: the bundle is swapped as a whole.
     MacOsBundle {
         /// The bundle.
@@ -55,10 +49,6 @@ pub struct InstallContext {
     pub flatpak: bool,
     /// Whether the program runs inside a Snap.
     pub snap: bool,
-    /// The folder of the user.
-    pub home: Option<PathBuf>,
-    /// The folder where the system keeps the data of the user.
-    pub xdg_data_home: Option<PathBuf>,
     /// The folder of the local data of the user on Windows.
     pub local_app_data: Option<PathBuf>,
     /// The folder Windows keeps its programs in.
@@ -78,8 +68,6 @@ impl InstallContext {
             appimage: sys::appimage_path(),
             flatpak: sys::is_flatpak(),
             snap: sys::is_snap(),
-            home: sys::home_dir(),
-            xdg_data_home: sys::xdg_data_home(),
             local_app_data: sys::local_app_data(),
             program_files: sys::program_files(),
             program_files_x86: sys::program_files_x86(),
@@ -284,8 +272,6 @@ mod tests {
         InstallContext {
             os: "linux".to_string(),
             exe_path: exe.to_path_buf(),
-            xdg_data_home: Some(PathBuf::from("/home/user/.local/share")),
-            home: Some(PathBuf::from("/home/user")),
             ..InstallContext::default()
         }
     }
