@@ -224,8 +224,14 @@ impl FlyoutEntry {
         self.map_item(|i| i.stays_open = true)
     }
 
+    /// The shortcut shown beside the item, named as this system names it ([`crate::keys::shortcut_text`]: `Ctrl+C`
+    /// reads `Cmd+C` on macOS, where Cmd does what Ctrl does).
     pub fn gesture(self, gesture: impl Into<SharedString>) -> Self {
         let g = gesture.into();
+        let g = match crate::keys::shortcut_text(&g) {
+            std::borrow::Cow::Borrowed(_) => g,
+            std::borrow::Cow::Owned(text) => text.into(),
+        };
         self.map_item(|i| i.gesture = Some(g))
     }
 
