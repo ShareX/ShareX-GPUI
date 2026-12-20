@@ -28,18 +28,22 @@ impl EmojiEntry {
     /// How well the entry matches `search`, lower is better, `None` for no match (`GetSearchScore`): 0 the name is
     /// the search, 1 the name starts with it, 2 a keyword starts with it, 3 the name, group or a keyword contains it.
     pub fn search_score(&self, search: &str) -> Option<u8> {
-        let search = search.trim().to_lowercase();
+        self.normalized_search_score(&search.trim().to_lowercase())
+    }
+
+    /// [`EmojiEntry::search_score`] for a search that is already trimmed and lower case.
+    fn normalized_search_score(&self, search: &str) -> Option<u8> {
         if search.is_empty() {
             return None;
         }
         let name = self.name.to_lowercase();
         if name == search {
             Some(0)
-        } else if name.starts_with(&search) {
+        } else if name.starts_with(search) {
             Some(1)
-        } else if self.keywords.iter().any(|k| k.to_lowercase().starts_with(&search)) {
+        } else if self.keywords.iter().any(|k| k.to_lowercase().starts_with(search)) {
             Some(2)
-        } else if self.search_index.contains(&search) {
+        } else if self.search_index.contains(search) {
             Some(3)
         } else {
             None
@@ -88,7 +92,9 @@ pub fn query(group: &str, search: &str) -> (Vec<usize>, usize) {
     if search.trim().is_empty() {
         return (in_group, count);
     }
-    let mut scored: Vec<(u8, usize)> = in_group.into_iter().filter_map(|i| catalog()[i].search_score(search).map(|s| (s, i))).collect();
+    // The search is trimmed and lowered once, not once per entry.
+    let search = search.trim().to_lowercase();
+    let mut scored: Vec<(u8, usize)> = in_group.into_iter().filter_map(|i| catalog()[i].normalized_search_score(&search).map(|s| (s, i))).collect();
     // Stable, so equal scores keep catalog order.
     scored.sort_by_key(|&(s, _)| s);
     (scored.into_iter().map(|(_, i)| i).collect(), count)
