@@ -237,8 +237,7 @@ pub fn offer_once(cx: &mut App) {
 /// Turns each option on for this executable through the Integration page's own calls, which replace the C# app's
 /// entry, then shows the page's boxes the new state and lists any that did not take.
 fn move_here(found: &[Registration], cx: &mut App) {
-    let own = std::env::current_exe().ok();
-    let failed: Vec<Registration> = found.iter().copied().filter(|&r| !move_one(r, own.as_deref())).collect();
+    let failed: Vec<Registration> = found.iter().copied().filter(|&r| !move_one(r)).collect();
     crate::startup::refresh(cx);
     crate::app_settings::refresh_integration(cx);
     cx.refresh_windows();
@@ -253,7 +252,7 @@ fn move_here(found: &[Registration], cx: &mut App) {
 }
 
 /// Moves one option here; whether it is on for this executable afterwards.
-fn move_one(registration: Registration, own: Option<&Path>) -> bool {
+fn move_one(registration: Registration) -> bool {
     match registration {
         Registration::Startup => match crate::sys::startup::set(true) {
             Ok(()) => crate::sys::startup::state() == Ok(crate::sys::startup::StartupState::Enabled),
@@ -267,9 +266,11 @@ fn move_one(registration: Registration, own: Option<&Path>) -> bool {
             integration::shell_menu_enabled(menu)
         }
         Registration::SendTo => integration::set_send_to(true).is_ok() && integration::send_to_enabled(),
-        // Without this app's manifest beside it the host could not start, so the C# app's key is left as it is.
+        // Without this app's manifest beside it the host could not start, so the C# app's key is left as it is. The
+        // manifest is looked for where the registration points: beside the launcher when one started this program.
         Registration::Browser(browser) => {
-            if !own.is_some_and(|own| browser.manifest_path(own).is_file()) {
+            let own = sharex_core::paths::effective_executable_path();
+            if !own.is_some_and(|own| browser.manifest_path(&own).is_file()) {
                 log::error!("{browser:?} native messaging host: no {} beside this executable", browser.manifest_file_name());
                 return false;
             }
