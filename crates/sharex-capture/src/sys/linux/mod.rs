@@ -1,9 +1,10 @@
 //! Linux. The monitor list comes from xcap, which uses X11 on X11 sessions and the XDG desktop portal on Wayland
-//! for the pixels too; on compositors with wlr-screencopy [`wayland::wlr_screencopy`] grabs the pixels directly
-//! instead ([`direct_capture`]). The modules below are where the native backends of R002 P3's capability ladder go,
-//! one file per rung. Only `wlr_screencopy`, `hyprland_ipc` and `xdg_output` work today; the others are placeholders
-//! that say "Not implemented yet". `sharex-session` plans the order for the running session (`sharex --diagnose`
-//! prints it), but this crate doesn't read that plan yet: it tries wlr-screencopy and falls back to xcap.
+//! for the pixels too. On Wayland the pixels are grabbed directly where the compositor allows it: the whole desktop
+//! through [`wayland::ext_copy`] (ext-image-copy-capture, else wlr-screencopy, [`try_direct_wayland_desktop`]) and
+//! chosen monitors through [`wayland::wlr_screencopy`] ([`direct_capture`]). The modules below are where the native
+//! backends of R002 P3's capability ladder go, one file per rung; the ones that say "Not implemented yet" are
+//! placeholders. `sharex-session` plans the order for the running session (`sharex --diagnose` prints it), but this
+//! crate doesn't read that plan yet: it tries the direct grabs and falls back to xcap.
 //!
 //! [`geometry`] corrects where xcap puts the monitors.
 //!
