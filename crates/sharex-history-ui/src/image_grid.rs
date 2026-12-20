@@ -619,11 +619,21 @@ impl HistoryView {
             for index in row * columns..((row + 1) * columns).min(loaded) {
                 let item = self.items[self.filtered[index]].clone();
                 visible.insert(item.id);
-                // The file is checked on disk only until the item has a thumbnail entry.
+                // The file is checked on disk only until the item has a thumbnail entry: one with no thumbnail to load
+                // gets a failed entry, so a missing file (perhaps on a share that is gone) is not checked every frame.
                 let requested = self.grid.as_ref().is_some_and(|g| g.thumbs.contains_key(&item.id));
-                if let Some(source) = (!requested).then(|| thumbnail_source(&item.file_path, sharex_ui::FILE_THUMBNAILS, file_exists)).flatten() {
-                    let (w, h) = load_size(tw, th, scale);
-                    self.request_thumbnail(&item, source, w, h);
+                if !requested {
+                    match thumbnail_source(&item.file_path, sharex_ui::FILE_THUMBNAILS, file_exists) {
+                        Some(source) => {
+                            let (w, h) = load_size(tw, th, scale);
+                            self.request_thumbnail(&item, source, w, h);
+                        }
+                        None => {
+                            if let Some(grid) = self.grid.as_mut() {
+                                grid.thumbs.insert(item.id, Thumb::Failed);
+                            }
+                        }
+                    }
                 }
                 let selected = self.selection.contains(&item.id);
                 let thumb = self.grid.as_ref().and_then(|g| g.thumbs.get(&item.id));
