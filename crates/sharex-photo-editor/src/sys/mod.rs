@@ -90,14 +90,6 @@ pub(crate) fn glyph_index(face: GlyphFace, c: char) -> Option<u16> {
     }
 }
 
-/// The version of the system's glyph rasteriser where it has one that changes the glyphs from one version to the next
-/// (FreeType on Linux); `None` elsewhere.
-pub(crate) fn glyph_engine_version() -> Option<(u32, u32, u32)> {
-    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
-    return freetype::version();
-    #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
-    None
-}
 
 /// The system scaler context for a strike, where Skia draws glyph masks through the system (`SkScalerContext_DW` on
 /// Windows, `SkScalerContext_FreeType` on Linux); `None` elsewhere, where the core fills the outlines.
@@ -229,16 +221,6 @@ pub(crate) fn font_families() -> Option<Vec<String>> {
     return fontconfig::families();
     #[cfg(not(any(windows, all(unix, not(target_vendor = "apple"), not(target_os = "android")))))]
     None
-}
-
-/// Whether the system font manager matches a family through aliases to another family's face: fontconfig does, when it
-/// has a configuration (its metric aliases give Liberation Sans for Arial); DirectWrite matches only a family's own
-/// names, and so does the font database that stands in without either.
-pub(crate) fn matches_through_aliases() -> bool {
-    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
-    return fontconfig::available();
-    #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
-    false
 }
 
 /// Whether .NET's `StringComparer.OrdinalIgnoreCase` there compares by Unicode scalar with surrogate pairs last (ICU,

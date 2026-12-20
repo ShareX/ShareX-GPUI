@@ -40,19 +40,10 @@ use crate::font::Hinting;
 use crate::glyphs::glyph_image_fits;
 
 unsafe extern "C" {
-    // Sizes are in FreeType since 2.1, and the library version since 2.1.10, but the binding doesn't declare them.
+    // Sizes are in FreeType since 2.1, but the binding doesn't declare them.
     fn FT_New_Size(face: FT_Face, size: *mut FT_Size) -> c_int;
     fn FT_Activate_Size(size: FT_Size) -> c_int;
     fn FT_Done_Size(size: FT_Size) -> c_int;
-    fn FT_Library_Version(library: FT_Library, major: *mut c_int, minor: *mut c_int, patch: *mut c_int);
-}
-
-/// The version of the FreeType library the glyphs are drawn with (major, minor, patch).
-pub(crate) fn version() -> Option<(u32, u32, u32)> {
-    let state = state()?;
-    let (mut major, mut minor, mut patch) = (0, 0, 0);
-    unsafe { FT_Library_Version(state.library, &mut major, &mut minor, &mut patch) };
-    Some((major as u32, minor as u32, patch as u32))
 }
 
 /// `FT_LOAD_BITMAP_METRICS_ONLY` (2.7.1), which the binding doesn't declare.

@@ -13,7 +13,7 @@ use std::path::Path as FilePath;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use cosmic_text::fontdb::{self, Database, Family, Query, Source, Stretch, Style, Weight};
-use ttf_parser::{Face, GlyphId, OutlineBuilder, RawFace, Tag};
+use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 use tiny_skia::{Path, PathBuilder, Stroke};
 
 use crate::geometry::Point;
@@ -124,11 +124,6 @@ fn style(italic: bool) -> Style {
     if italic { Style::Italic } else { Style::Normal }
 }
 
-/// Whether [`families`] has `family`, ignoring case as fontconfig does.
-fn listed(family: &str) -> bool {
-    let family = family.to_lowercase();
-    families().iter().any(|f| f.to_lowercase() == family)
-}
 
 /// The installed families, ordered as .NET's `StringComparer.OrdinalIgnoreCase` orders them
 /// (`SKFontManager.Default.FontFamilies`, as the Type tools list them): the system font manager's families where it
@@ -374,38 +369,6 @@ fn glyph_path_cache() -> &'static Mutex<HashMap<GlyphPathKey, Option<Arc<Path>>>
     CACHE.get_or_init(Default::default)
 }
 
-/// The 64-bit FNV-1a hash of a face's tables, each as its tag and length (big-endian) and then its bytes, in the order
-/// of their tags, leaving out `FFTM` and `DSIG` and zeroing `checkSumAdjustment`, `created` and `modified` in `head` and
-/// `bhed`. A tag the directory lists twice counts once, with its first table. `None` (C#'s "-") where no table is
-/// left or one can't be read: empty, or past the end of the file (`TryGetTableData` fails then).
-/// The Linux glyph goldens hold it, computed the same way, for the face C# drew with.
-fn face_fingerprint(mut tables: Vec<(u32, Option<&[u8]>)>) -> Option<u64> {
-    const HASH: u64 = 0xcbf2_9ce4_8422_2325;
-    let fnv = |h: u64, bytes: &[u8]| bytes.iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    tables.retain(|&(tag, _)| !matches!(&tag.to_be_bytes(), b"FFTM" | b"DSIG"));
-    // Stable, so the first of a repeated tag stays first.
-    tables.sort_by_key(|&(tag, _)| tag);
-    tables.dedup_by_key(|&mut (tag, _)| tag);
-    if tables.is_empty() {
-        return None;
-    }
-    tables.into_iter().try_fold(HASH, |h, (tag, data)| {
-        let data = data.filter(|d| !d.is_empty())?;
-        let h = fnv(fnv(h, &tag.to_be_bytes()), &(data.len() as u32).to_be_bytes());
-        Some(if matches!(&tag.to_be_bytes(), b"head" | b"bhed") {
-            let mut data = data.to_vec();
-            for range in [8..12, 20..36] {
-                if let Some(bytes) = data.get_mut(range) {
-                    bytes.fill(0);
-                }
-            }
-            fnv(h, &data)
-        } else {
-            fnv(h, data)
-        })
-    })
-}
-
 fn face_bytes(id: fontdb::ID) -> Option<FaceBytes> {
     static CACHE: OnceLock<Mutex<FaceByteCache<FaceSourceKey>>> = OnceLock::new();
     face_bytes_in(CACHE.get_or_init(|| Mutex::new(new_face_byte_cache())), id)
@@ -438,46 +401,6 @@ impl Font {
     pub fn with_weight(family: &str, weight: u16, italic: bool, size: f32) -> Font {
         let (face, axes, glyphs) = face_for(family, weight, italic).map_or((None, Vec::new(), None), |(id, axes, glyphs)| (Some(id), axes, glyphs));
         Font { face, axes, glyphs, size, embolden: false, skew_x: 0.0, aliased: false, subpixel: true, hinting: Hinting::Normal }
-    }
-
-    /// Whether a family is installed under that name (for the system font manager where it decides, DirectWrite on
-    /// Windows). A family fontconfig only substitutes is not: it matches Arial to Liberation Sans through its metric
-    /// aliases, which [`Font::new`] draws with, as Skia does, but Arial isn't installed (#997). So where fontconfig
-    /// matches, the family must also be in its list of family names.
-    pub fn family_exists(family: &str) -> bool {
-        resolve(family, weight(false), false).is_some() && (!sys::matches_through_aliases() || listed(family))
-    }
-
-    /// The version of the FreeType library glyphs are drawn with on Linux (major, minor, patch), whose hinting and
-    /// rasterising change a few pixels from one version to the next; `None` on other systems.
-    pub fn glyph_engine_version() -> Option<(u32, u32, u32)> {
-        sys::glyph_engine_version()
-    }
-
-    /// The revision of the font file this font draws with (`head.fontRevision`, 16.16 fixed point), to tell versions of
-    /// a font apart; `None` without a face or a readable `head` table.
-    pub fn revision(&self) -> Option<u32> {
-        self.with_face(|face| {
-            let head = face.raw_face().table(Tag::from_bytes(b"head"))?;
-            Some(u32::from_be_bytes(head.get(4..8)?.try_into().ok()?))
-        })
-        .flatten()
-    }
-
-    /// A hash of the face this font draws with, to tell faces apart where the family name and `head` revision don't:
-    /// a distribution's Bold Italic file and its Bold face slanted by fontconfig are both "DejaVu Serif" 2.37 (#1738).
-    /// It covers the face's own tables (not the rest of a collection) and leaves out what only records when the file
-    /// was built, so two builds of one font hash alike: `FFTM` (FontForge's timestamps), `DSIG`, and the checksum and
-    /// dates in `head` (or `bhed`). `None` without a face, or with a table that can't be read.
-    pub fn face_fingerprint(&self) -> Option<u64> {
-        let (bytes, index) = face_bytes(self.face?)?;
-        let raw = RawFace::parse(&bytes, index).ok()?;
-        let tables: Vec<(u32, Option<&[u8]>)> = raw
-            .table_records
-            .into_iter()
-            .map(|r| (u32::from_be_bytes(r.tag.to_bytes()), raw.data.get(r.offset as usize..).and_then(|d| d.get(..r.length as usize))))
-            .collect();
-        face_fingerprint(tables)
     }
 
     pub(crate) fn with_face<R>(&self, f: impl FnOnce(&Face) -> R) -> Option<R> {
@@ -1002,42 +925,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn face_fingerprint_ignores_build_stamps_only() {
-        let head = |stamp: u8| {
-            let mut head = vec![0u8; 54];
-            head[4..8].copy_from_slice(&0x0002_5eb8u32.to_be_bytes());
-            head[8..12].fill(stamp);
-            head[20..36].fill(stamp);
-            head
-        };
-        let (glyf, fftm) = (vec![1u8, 2, 3], vec![9u8; 28]);
-        let tag = |t: &[u8; 4]| u32::from_be_bytes(*t);
-        let built = |stamp: u8, glyf: &[u8]| {
-            // The table directory's order doesn't count, nor do FontForge's or the checksum's and dates' bytes.
-            let (head, fftm) = (head(stamp), vec![stamp; 28]);
-            face_fingerprint(vec![(tag(b"glyf"), Some(glyf)), (tag(b"head"), Some(&head)), (tag(b"FFTM"), Some(&fftm))])
-        };
-        assert!(built(1, &glyf).is_some());
-        assert_eq!(built(1, &glyf), built(2, &glyf));
-        assert_eq!(built(1, &glyf), face_fingerprint(vec![(tag(b"head"), Some(&head(3))), (tag(b"glyf"), Some(&glyf))]));
-        assert_ne!(built(1, &glyf), built(1, &[1, 2, 4]));
-        let mut revised = head(1);
-        revised[7] = 0xb9;
-        let revised = face_fingerprint(vec![(tag(b"glyf"), Some(&glyf)), (tag(b"head"), Some(&revised)), (tag(b"FFTM"), Some(&fftm))]);
-        assert_ne!(built(1, &glyf), revised);
-        // A repeated tag counts once, with its first table.
-        let repeated = face_fingerprint(vec![(tag(b"glyf"), Some(&glyf)), (tag(b"head"), Some(&head(1))), (tag(b"glyf"), Some(&[5]))]);
-        assert_eq!(built(1, &glyf), repeated);
-        // Where C# writes "-": no table left, an empty one, or one past the end of the file.
-        assert_eq!(face_fingerprint(Vec::new()), None);
-        assert_eq!(face_fingerprint(vec![(tag(b"FFTM"), Some(&fftm))]), None);
-        assert_eq!(face_fingerprint(vec![(tag(b"glyf"), Some(&glyf)), (tag(b"loca"), Some(&[]))]), None);
-        assert_eq!(face_fingerprint(vec![(tag(b"glyf"), Some(&glyf)), (tag(b"loca"), None)]), None);
-        // FNV-1a 64 of the bytes "glyf", 0, 0, 0, 1, 7, worked out apart from this code.
-        assert_eq!(face_fingerprint(vec![(tag(b"glyf"), Some(&[7]))]), Some(0xbdd6_d5ee_4689_2f43));
-    }
-
-    #[test]
     fn macos_private_families_are_not_listed() {
         assert!(!user_visible(".ADT Slab Numeric", true));
         assert!(!user_visible(".SF NS", true));
@@ -1045,17 +932,6 @@ mod tests {
         assert!(user_visible(".Odd Name", false));
         if sys::HIDES_DOT_FAMILIES {
             assert!(families().iter().all(|f| !f.starts_with('.')));
-        }
-    }
-
-    #[test]
-    fn a_family_fontconfig_only_substitutes_is_not_installed() {
-        // On a Linux machine without Arial, fontconfig's metric aliases match it to Liberation Sans; the tests that
-        // compare text with C#'s Arial must then skip (#997). Where no such alias resolves, there is nothing to check.
-        for family in ["Arial", "Times New Roman", "Courier New", "Helvetica"] {
-            if sys::matches_through_aliases() && resolve(family, weight(false), false).is_some() && !listed(family) {
-                assert!(!Font::family_exists(family), "{family} is only fontconfig's substitute here");
-            }
         }
     }
 
@@ -1214,9 +1090,6 @@ mod tests {
     #[test]
     fn face_cache_and_batched_glyphs_match_direct_lookup() {
         let font = Font::new(DEFAULT_FAMILY, false, false, 24.0);
-        let rev1 = font.revision();
-        let rev2 = font.revision();
-        assert_eq!(rev1, rev2);
         let sample = "The quick brown fox jumps over 12345!";
         let expected_w: f32 = font
             .with_face(|face| {
