@@ -1485,12 +1485,21 @@ impl EditorView {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
                 if let Some(path) = paths.into_iter().next() {
-                    if let Ok(image) = sharex_imaging::load_image(&path) {
-                        let _ = this.update_in(cx, |v, window, cx| {
+                    // Decoded off the UI thread; a file that does not load is told about, as File > Open recent does.
+                    let decoded = {
+                        let path = path.clone();
+                        cx.background_spawn(async move { sharex_imaging::load_image(&path) }).await
+                    };
+                    let _ = this.update_in(cx, |v, window, cx| match decoded {
+                        Ok(image) => {
                             v.load(image, Some(path.clone()), window, cx);
                             v.notify_opened(&path, cx);
-                        });
-                    }
+                        }
+                        Err(e) => {
+                            log::warn!("cannot open {}: {e:#}", path.display());
+                            v.notify(None, &tr(s::EditorView_FailedToLoadImageFileFormat).replace("{0}", &path.display().to_string()), cx);
+                        }
+                    });
                 }
             }
         })
