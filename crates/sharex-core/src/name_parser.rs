@@ -1215,10 +1215,10 @@ impl NameParser {
     }
 }
 
+/// `Environment.MachineName`: a GUI-launched process on Linux or macOS usually has no `HOSTNAME` variable, so the
+/// system is asked.
 fn hostname() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_default()
+    crate::sys::machine_name()
 }
 
 #[cfg(test)]
