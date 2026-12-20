@@ -103,12 +103,12 @@ pub fn verify_download(bytes: &[u8], size: u64, sha256: &Digest) -> Result<()> {
 /// Unpacks the files of a payload into `dest`.
 ///
 /// Only the files the manifest lists are written. Everything else in the archive is ignored. Every file that is
-/// written is hashed again and compared with the manifest, so a payload that was changed after it was signed is
-/// refused.
+/// written is hashed again and compared with the manifest, so a payload that is not the one the manifest lists
+/// is refused.
 pub fn extract(archive: &[u8], format: ArchiveFormat, files: &[ManifestFile], dest: &Path, budget: &Budget) -> Result<Extracted> {
     let mut wanted: BTreeMap<String, &ManifestFile> = BTreeMap::new();
     for file in files {
-        // The paths of the manifest are checked as well: a signed path is still a path.
+        // The paths of the manifest are checked as well: a path the manifest lists is still a path.
         let relative = clean_path(Path::new(&file.path))?;
         check_name(&relative)?;
         let key = relative.to_string_lossy().into_owned();
@@ -727,7 +727,7 @@ mod tests {
     #[test]
     fn a_payload_that_expands_a_lot_is_unpacked() {
         // The budget is made of the files the manifest lists and not of the size of the download: four megabytes of
-        // zeros come in a few kilobytes and are still the payload the manifest signed.
+        // zeros come in a few kilobytes and are still the payload the manifest lists.
         let bytes = vec![0u8; 4 * 1024 * 1024];
         let archive = zip_of_zeros("sharex", bytes.len());
         assert!(archive.len() < 64 * 1024, "the payload is compressed well");

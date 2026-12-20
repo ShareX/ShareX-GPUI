@@ -1359,7 +1359,7 @@ mod tests {
         assert!(Version::parse(CURRENT_VERSION).is_some());
     }
 
-    // The staging of a release: an unsigned manifest, the file of the release and the install that takes it.
+    // The staging of a release: a manifest, the file of the release and the install that takes it.
 
     /// The version the test release is.
     const TEST_VERSION: &str = "0.3.0";
@@ -1577,12 +1577,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unsigned_release_is_staged_in_the_slot_that_is_not_running() {
+    fn a_release_is_staged_in_the_slot_that_is_not_running() {
         let manifest = manifest_bytes();
         let artifact = slot_archive();
-        // The staging asks for the manifest and the artifact: no .sig file is requested.
+        // The staging asks for the manifest and the artifact.
         let (base, server) = serve_bytes(vec![manifest, artifact]);
-        let root = temp_root("unsigned-staged");
+        let root = temp_root("staged");
         let mode = InstallMode::AbSlot {
             root: root.clone(),
         };
@@ -1673,14 +1673,14 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_install_is_notify_only_against_a_local_release_server_with_unsigned_manifest() {
+    fn linux_install_is_notify_only_against_a_local_release_server() {
         // Real host install-mode detection on Linux must be NotifyOnly, so the update window offers
         // the release page only and never downloads or swaps anything.
         let mode = sharex_updater::mode::detect_install_mode();
         assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{mode:?}");
         assert!(!can_self_update(&sharex_core::settings::ApplicationConfig::default()));
 
-        // Serve a release list and an unsigned manifest; only the release list should be fetched.
+        // Serve a release list and a manifest; only the release list should be fetched.
         let (base, server) = serve_bytes(vec![releases_json()]);
         let outcome = check_and_stage_with(&request(base.clone(), base), &mode, test_now());
         match outcome.status {

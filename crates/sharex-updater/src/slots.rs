@@ -368,7 +368,7 @@ impl SlotStore {
         state.active = pending.slot;
         state.active_version = pending.version;
         // The digest of the new slot comes with it, so that the next start hashes the program of the active
-        // slot again and refuses it when it is not the one that was signed.
+        // slot again and refuses it when it is not the one the manifest listed.
         state.active_sha256 = Some(pending.exe_sha256);
         state.active_exe_rel_path = pending.exe_rel_path;
         state.last_seq = state.last_seq.max(pending.seq);
