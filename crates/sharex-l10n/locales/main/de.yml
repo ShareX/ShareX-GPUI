@@ -1310,7 +1310,7 @@ main:
   UpdateMessageWindow_OpenReleasePage: "Versionsseite öffnen"
   UpdateMessageWindow_ViewChangelog: "Änderungsprotokoll anzeigen"
   UploadInfoManager_ShowErrors_Upload_errors: "Uploadfehler"
-  UploadManager_DownloadAndUploadFile_Download_failed: "Herunterladen fehlgeschlagen: {0}"
+  UploadManager_DownloadAndUploadFile_Download_failed: "Herunterladen fehlgeschlagen:\n{0}"
   UploadManager_UploadFile_File_upload: "Datei hochgeladen"
   UploadManager_UploadFolder_Folder_upload: "Ordner hochladen"
   UploadTask_CreateShareURLTask_Share_URL___0__: "URL teilen ({0})"
