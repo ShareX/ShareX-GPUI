@@ -22,7 +22,7 @@ git --no-pager log "$tag..HEAD" --no-merges --reverse --date=short --format='%h 
 git --no-pager log "$tag..HEAD" --merges --reverse --format='%h | %s'
 ```
 
-Stop and report if there is no tag or the range is empty. `Directory.build.props` is only bumped at release time, so do not read the next version from it.
+Stop and report if there is no tag or the range is empty. The `[workspace.package] version` in `Cargo.toml` is only bumped at release time, so do not read the next version from it.
 
 ## Resolve the target section
 
@@ -31,7 +31,7 @@ Open the changelog, including uncommitted changes. If the top section's version 
 Without a draft, use the version the user gave. If they gave none, bump the minor version (22.0.0 becomes 22.1.0), or the patch version when nothing qualifies as a feature. Use a major version only when the user asks for one. Use the date the user gave, otherwise today's date.
 
 ```markdown
-## [ShareX 22.1.0](https://github.com/ShareX/ShareX/releases/tag/v22.1.0) - 2026-11-01 {#v22.1.0}
+## [ShareX 22.1.0](https://github.com/<owner>/<repo>/releases/tag/v22.1.0) - 2026-11-01 {#v22.1.0}
 ```
 
 If `..\sharex.github.io\changelog.md` does not exist, output the section in the reply instead of guessing a path.
@@ -129,7 +129,7 @@ The maintainers are `Jaex` and `McoreD`, and they never get a badge. Check the e
 The badge needs a GitHub login, and `%an` is a display name: `Michael Burr` commits as `CubityFirst`. Resolve the login in this order, and never guess it from the name:
 
 1. Merge subjects: `Merge CubityFirst/ShareX#2: ...` and `Merge pull request #8703 from CubityFirst/branch`.
-2. The GitHub API: `https://api.github.com/repos/ShareX/ShareX/commits/SHA`, field `author.login`, with `gh api` or `Invoke-RestMethod`.
+2. The GitHub API: `https://api.github.com/repos/<owner>/<repo>/commits/SHA` (`<owner>/<repo>` from the `origin` remote), field `author.login`, with `gh api` or `Invoke-RestMethod`.
 
 Leave the badge off and list the entry in the report if neither resolves it. `Co-Authored-By` lines for AI tools are not contributors.
 
