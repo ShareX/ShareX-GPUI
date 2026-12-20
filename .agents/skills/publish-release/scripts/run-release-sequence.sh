@@ -10,9 +10,10 @@ Run the ShareX-GPUI release flow in strict order:
   2) sharex-changelog verification (`../sharex.github.io/changelog.md`)
   3) Build/test pre-check + version bump, commit, push, and tag (`vX.Y.Z`)
   4) Optional: monitor tag-triggered release workflow (`--monitor`)
-  5) Verify ShareX-named release assets, the release manifest & standard release body
-  6) Apply release channel policy (`--prerelease` / `--latest`)
-  7) Publish updated `changelog.md` in `../sharex.github.io`
+  5) Failure recovery (manual; see SKILL.md)
+  6) Verify ShareX-named release assets, the release manifest & standard release body
+  7) Apply release channel policy (`--prerelease` / `--latest`)
+  7b) Publish updated `changelog.md` in `../sharex.github.io`
 
 Sequence options:
   --skip-maintenance             Skip Step 1 git pull/fetch prep
@@ -759,7 +760,7 @@ if [[ $MONITOR -eq 1 ]]; then
   fi
 fi
 
-echo "Step 5/6: verifying ShareX release assets, the release manifest, and the release body for $tag_name..."
+echo "Step 6: verifying ShareX release assets, the release manifest, and the release body for $tag_name..."
 verify_release_assets "$tag_name" "$GH_TARGET_REPO"
 ensure_release_body_and_title "$tag_name" "$GH_TARGET_REPO"
 

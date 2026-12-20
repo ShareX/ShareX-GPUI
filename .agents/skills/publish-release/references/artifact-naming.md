@@ -44,6 +44,12 @@ Intel macOS (`ShareX-X.Y.Z-macos-x64.dmg` / `.zip`) is deferred: Microsoft's ONN
 | `ShareX-X.Y.Z-linux-arm64.rpm` | Fedora/RHEL ARM64 package |
 | `ShareX-X.Y.Z-linux-arm64.AppImage` | Linux ARM64 AppImage |
 
+### All platforms
+
+| Artifact | Purpose |
+| --- | --- |
+| `sharex-release.json` | Release manifest read by the updater |
+
 Optional when RPM signing is enabled:
 - `RPM-GPG-KEY-ShareX.asc`
 
@@ -52,12 +58,15 @@ Optional when RPM signing is enabled:
 A packaged Rust release folder ships:
 
 - `sharex` (`sharex.exe` on Windows)
+- `sharex-launcher` on Linux
 - `sharex-trigger` (`sharex-trigger.exe` on Windows)
 - `sharex-native-messaging-host` (`sharex-native-messaging-host.exe` on Windows)
 - `host-manifest-chrome.json` and `host-manifest-firefox.json` (copied by `sharex-native-messaging-host/build.rs` on Windows)
 - `ShareX_File_Icon.ico` (copied by `sharex/build.rs` on Windows)
 - `Models/` (`PP-OCRv6_small_det` and `PP-OCRv6_small_rec`, copied by `sharex-ocr/build.rs`)
-- `DirectML.dll` on Windows (copied by `ort` for the Background remover's GPU device)
+- ONNX Runtime for OCR and the Background remover (copied by `sharex-onnx/build.rs`): `onnxruntime.dll`, `onnxruntime_providers_shared.dll` and `DirectML.dll` on Windows, the `libonnxruntime` shared library elsewhere
+- `ffmpeg` (`ffmpeg.exe` on Windows), when the release workflow provides it
+- `Licenses/`: `ThirdPartyNotices.txt` (written from `Cargo.lock` by `scripts/third-party-notices.py`), `libjpeg-turbo_license.txt`, `FFmpeg_license.txt` and the ONNX Runtime and DirectML licences and notices
 - `Portable` (empty marker file at the root of `ShareX-X.Y.Z-portable-<arch>.zip` so ShareX stores settings in `ShareX/` beside the executable)
 
 ## GitHub Release Body Format
@@ -89,7 +98,7 @@ if ($LASTEXITCODE -eq 0) { throw "Tag vX.Y.Z already exists on origin." }
 
 # 3. After updating ../sharex.github.io/changelog.md and Cargo.toml + Cargo.lock:
 cargo test --workspace --lib --tests --bins --locked --profile ci
-cargo check --release -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
+cargo check --release -p sharex -p sharex-launcher -p sharex-trigger -p sharex-native-messaging-host --locked
 python3 scripts/third-party-notices.py --check
 git add Cargo.toml Cargo.lock
 git commit -m "chore(release): vX.Y.Z"
@@ -102,5 +111,6 @@ gh run list --repo ShareX/ShareX-GPUI --limit 10 --json databaseId,workflowName,
 Start-Sleep -Seconds 120
 gh run view <run-id> --repo ShareX/ShareX-GPUI --json status,conclusion,jobs,url
 gh release view "vX.Y.Z" --repo ShareX/ShareX-GPUI --json url,isDraft,isPrerelease,assets,body
-gh release edit "vX.Y.Z" --repo ShareX/ShareX-GPUI --draft=false --prerelease --latest=false
+# Stable vX.Y.Z is published as the latest release; use --prerelease --latest=false only for -rc/-alpha/-beta tags.
+gh release edit "vX.Y.Z" --repo ShareX/ShareX-GPUI --draft=false --prerelease=false --latest
 ```
