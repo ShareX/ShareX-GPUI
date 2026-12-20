@@ -194,9 +194,11 @@ fn running_lock(root: &Path, arguments: &[String]) -> Result<Option<File>> {
     };
     let file = open(RUNNING_LOCK)?;
     let restart = open(RESTART_LOCK)?;
-    let restarting = arguments
-        .iter()
-        .any(|argument| argument.trim_start_matches(['-', '/']).eq_ignore_ascii_case("restart-after"));
+    // Only the option counts, as in `sharex`: a file named like it is not it.
+    let restarting = arguments.iter().any(|argument| {
+        (argument.starts_with('-') || argument.starts_with('/'))
+            && argument.trim_start_matches(['-', '/']).eq_ignore_ascii_case("restart-after")
+    });
     if restarting {
         restart.lock().map_err(failed)?;
         file.lock().map_err(failed)?;
