@@ -107,10 +107,10 @@ pub fn copy_opaque_pixels(source: &RgbaImage, destination: &mut RgbaImage, offse
     for y in area.y..area.bottom() {
         let sy = (y - offset.1) as u32;
         let corner_row = sy < corner || sy >= sh - corner;
-        let edge_row = sy < EDGE || sy >= sh - EDGE;
+        let edge_row = sy < EDGE || sy >= sh.saturating_sub(EDGE);
         for x in area.x..area.right() {
             let sx = (x - offset.0) as u32;
-            let keep = edge_row || sx < EDGE || sx >= sw - EDGE || (corner_row && (sx < corner || sx >= sw - corner));
+            let keep = edge_row || sx < EDGE || sx >= sw.saturating_sub(EDGE) || (corner_row && (sx < corner || sx >= sw - corner));
             let (dx, dy) = (x as u32, y as u32);
             if !keep || destination.get_pixel(dx, dy)[3] == 255 {
                 let mut c = *source.get_pixel(sx, sy);
