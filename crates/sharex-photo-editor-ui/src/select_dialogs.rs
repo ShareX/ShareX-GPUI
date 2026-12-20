@@ -195,8 +195,7 @@ impl PhotoEditorWindow {
                     form.slider_decimal(tr(s::EditorCommands_SmoothColon), 0.0, 100.0, smooth.clone(), 1.0, "0", window, cx);
                     form.slider_decimal(tr(s::EditorCommands_FeatherColon), 0.0, 250.0, feather.clone(), 0.5, "0.0", window, cx);
                     form.slider_decimal(tr(s::EditorCommands_ContrastColon), 0.0, 100.0, contrast.clone(), 1.0, "0", window, cx);
-                    // The reference's literal label.
-                    form.slider_decimal("Shift Edge:", -100.0, 100.0, shift.clone(), 1.0, "0", window, cx);
+                    form.slider_decimal(tr(s::EditorCommands_ShiftEdgeColon), -100.0, 100.0, shift.clone(), 1.0, "0", window, cx);
                     // `Update` on every change: the refined selection shown at once.
                     form.on_any_change(move |_, _, cx| {
                         let r = Refine { smooth: smooth.get() as f32, feather: feather.get() as f32, contrast: contrast.get() as f32, shift: shift.get() as f32 / 5.0 };
