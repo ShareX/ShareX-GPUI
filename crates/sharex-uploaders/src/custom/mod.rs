@@ -508,7 +508,8 @@ impl CustomUploaderItem {
             CustomUploaderBody::XML => url::xml_encode(v),
             _ => v.to_string(),
         };
-        replace_ignore_case(&replace_ignore_case(&parser.parse(&self.data), "{input}", &encode(input.input)), "{filename}", &encode(input.file_name))
+        // One pass (`BatchReplace`): text put in for `{input}` is not searched again for `{filename}`.
+        batch_replace_ignore_case(&parser.parse(&self.data), &[("{input}", &encode(input.input)), ("{filename}", &encode(input.file_name))])
     }
 
     /// Sends the request: the file (multipart or binary), the text (form fields, JSON, XML) or nothing.
@@ -619,17 +620,25 @@ pub fn dotnet_regex_replace(text: &str, pattern: &str, replacement: &str) -> Res
 /// lowercasing keeps every byte where it was, so the positions found in the lowered text hold in `text` whatever
 /// else the body holds (a full lowercase changes `İ`'s length, which made this skip the placeholders).
 fn replace_ignore_case(text: &str, from: &str, to: &str) -> String {
-    if from.is_empty() {
-        return text.to_string();
-    }
+    batch_replace_ignore_case(text, &[(from, to)])
+}
+
+/// `StringExtensions.BatchReplace` with ASCII case ignored: one pass from left to right, trying each key in order at
+/// every position, so a replacement is never searched again.
+fn batch_replace_ignore_case(text: &str, pairs: &[(&str, &str)]) -> String {
     let lower = text.to_ascii_lowercase();
-    let from_lower = from.to_ascii_lowercase();
+    let keys: Vec<(String, &str)> = pairs.iter().filter(|(from, _)| !from.is_empty()).map(|(from, to)| (from.to_ascii_lowercase(), *to)).collect();
     let mut out = String::with_capacity(text.len());
-    let mut last = 0;
-    for (at, _) in lower.match_indices(&from_lower) {
-        out.push_str(&text[last..at]);
-        out.push_str(to);
-        last = at + from_lower.len();
+    let (mut last, mut at) = (0, 0);
+    while at < text.len() {
+        if let Some((from, to)) = keys.iter().find(|(from, _)| lower[at..].starts_with(from.as_str())) {
+            out.push_str(&text[last..at]);
+            out.push_str(to);
+            at += from.len();
+            last = at;
+        } else {
+            at += text[at..].chars().next().map_or(1, char::len_utf8);
+        }
     }
     out.push_str(&text[last..]);
     out
@@ -668,6 +677,8 @@ mod tests {
         assert_eq!(replace_ignore_case("İstanbul {Input} {INPUT}", "{input}", "x"), "İstanbul x x");
         assert_eq!(replace_ignore_case("ß{input}ß", "{input}", "y"), "ßyß");
         assert_eq!(replace_ignore_case("none", "", "z"), "none");
+        // One pass: text put in for one key is not replaced again by the next.
+        assert_eq!(batch_replace_ignore_case("{input}/{FileName}", &[("{input}", "a {filename}"), ("{filename}", "f.txt")]), "a {filename}/f.txt");
     }
 
     #[test]
