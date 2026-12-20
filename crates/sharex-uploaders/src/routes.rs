@@ -1208,8 +1208,13 @@ fn upload_custom_index(
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
+    // An uploader that takes images and text sends an image as an image, as `category_label` and `can_take_extension`
+    // route it, and anything else as text.
+    let is_image = std::path::Path::new(file_name).extension().and_then(|e| e.to_str()).is_some_and(is_override_image_ext);
     let kind = if destination_type.contains(CustomUploaderDestinationType::FileUploader) || destination_type.is_empty() {
         CustomUploaderDestinationType::FileUploader
+    } else if destination_type.contains(CustomUploaderDestinationType::ImageUploader) && is_image {
+        CustomUploaderDestinationType::ImageUploader
     } else if destination_type.contains(CustomUploaderDestinationType::TextUploader) {
         CustomUploaderDestinationType::TextUploader
     } else {
