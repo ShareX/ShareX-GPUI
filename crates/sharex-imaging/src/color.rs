@@ -1,7 +1,7 @@
 //! Color helpers shared by the color pickers and Region Capture's info text (`ColorHelpers`,
 //! `CodeMenuEntryPixelInfo`).
 
-pub use sharex_theme::KNOWN_COLORS;
+use sharex_theme::KNOWN_COLORS;
 
 fn channels(rgb: u32) -> [i32; 3] {
     [(rgb >> 16 & 0xFF) as i32, (rgb >> 8 & 0xFF) as i32, (rgb & 0xFF) as i32]
