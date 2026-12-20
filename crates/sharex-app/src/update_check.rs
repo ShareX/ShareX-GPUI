@@ -1495,9 +1495,10 @@ mod tests {
         store.save(&state).expect("the state is written");
 
         let manifest = manifest_bytes();
-        let (staged, _) = stage_into(&root, Channel::Stable, vec![manifest, slot_archive()]);
+        let (staged, requests) = stage_into(&root, Channel::Stable, vec![manifest]);
         let error = staged.err().expect("the version is on the skiplist");
         assert!(error.contains("failed to start"), "{error}");
+        assert_eq!(requests.len(), 1, "the artifact may not be asked for");
         let state = store.load().expect("the state is read");
         assert!(state.pending.is_none(), "nothing waits to be tried");
     }
