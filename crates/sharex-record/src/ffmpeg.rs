@@ -53,15 +53,6 @@ impl CapturePlatform {
         }
     }
 
-    /// The operating system associated with this capture platform.
-    pub fn os(self) -> Os {
-        match self {
-            Self::Windows => Os::Windows,
-            Self::MacOs => Os::MacOs,
-            Self::LinuxX11 | Self::LinuxWayland => Os::Linux,
-        }
-    }
-
     /// Default video source identifier for this platform.
     pub fn default_video_source(self) -> &'static str {
         match self {
@@ -2101,13 +2092,15 @@ impl FfmpegRecorder {
         })
     }
 
-    /// Overrides the FFmpeg executable path (useful for custom paths or tests).
+    /// Overrides the FFmpeg executable path.
+    #[cfg(test)]
     pub fn with_ffmpeg_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.ffmpeg_path = path.into();
         self
     }
 
-    /// Overrides the capture platform (useful for deterministic cross-platform tests).
+    /// Overrides the capture platform, for deterministic cross-platform tests.
+    #[cfg(test)]
     pub fn with_platform(mut self, platform: CapturePlatform) -> Self {
         self.platform = platform;
         self
@@ -2142,11 +2135,6 @@ impl FfmpegRecorder {
             bail!("FFmpeg recorder is not currently recording a segment.");
         };
         proc.write_raw_frame(bgra)
-    }
-
-    /// Returns the resolved FFmpeg binary path.
-    pub fn ffmpeg_path(&self) -> &Path {
-        &self.ffmpeg_path
     }
 
     fn encoder_info(&self) -> VideoEncoderInfo {
@@ -2604,17 +2592,8 @@ fn validate_ffmpeg_recording(options: &RecordingOptions, ffmpeg: &FFmpegOptions)
     options.validate_fps()
 }
 
-/// Creates an FFmpeg CLI recorder backend (`ScreenRecordUseNative = false` or `SHAREX_BACKEND_RECORD=ffmpeg`).
-pub fn create_ffmpeg_recorder(
-    options: RecordingOptions,
-    ffmpeg: FFmpegOptions,
-    callbacks: RecorderCallbacks,
-) -> Result<Box<dyn RecorderBackend>> {
-    create_ffmpeg_recorder_with_two_pass(options, ffmpeg, false, callbacks)
-}
-
-/// Creates an FFmpeg CLI recorder backend with explicit two-pass encoding control
-/// (`TaskSettingsCapture.ScreenRecordTwoPassEncoding`).
+/// Creates an FFmpeg CLI recorder backend (`ScreenRecordUseNative = false` or `SHAREX_BACKEND_RECORD=ffmpeg`) with
+/// explicit two-pass encoding control (`TaskSettingsCapture.ScreenRecordTwoPassEncoding`).
 pub fn create_ffmpeg_recorder_with_two_pass(
     options: RecordingOptions,
     ffmpeg: FFmpegOptions,
@@ -3955,7 +3934,7 @@ esac
             ..RecordingOptions::default()
         };
         let mut recorder =
-            create_ffmpeg_recorder(opts, FFmpegOptions::default(), RecorderCallbacks::default()).unwrap();
+            create_ffmpeg_recorder_with_two_pass(opts, FFmpegOptions::default(), false, RecorderCallbacks::default()).unwrap();
         recorder.prepare().unwrap();
         recorder.start().unwrap();
         thread::sleep(Duration::from_secs(1));
