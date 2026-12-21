@@ -126,11 +126,6 @@ pub fn state() -> Result<StartupState, String> {
         let folder = xdg::folder().ok_or("no configuration folder")?;
         Ok(xdg::state_in(&folder, &target))
     }
-    #[cfg(not(any(windows, unix)))]
-    {
-        let _ = target;
-        Err("starting with the system is not available on this system".into())
-    }
 }
 
 /// `StartupManager.State = Enabled or Disabled` (set).
@@ -152,11 +147,6 @@ pub fn set(enable: bool) -> Result<(), String> {
         }
         let folder = xdg::folder().ok_or("no configuration folder")?;
         xdg::set_in(&folder, &target, enable).map_err(|e| e.to_string())
-    }
-    #[cfg(not(any(windows, unix)))]
-    {
-        let _ = (target, enable);
-        Err("starting with the system is not available on this system".into())
     }
 }
 

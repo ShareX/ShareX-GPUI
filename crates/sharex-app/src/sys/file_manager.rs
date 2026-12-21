@@ -384,13 +384,10 @@ fn write_ours(path: &Path, contents: &str, executable: bool) -> std::io::Result<
     let temp = parent.join(format!(".sharex-{}.tmp", std::process::id()));
     let result = (|| {
         std::fs::write(&temp, contents)?;
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(if executable { 0o755 } else { 0o644 }))?;
         }
-        #[cfg(not(unix))]
-        let _ = executable;
         std::fs::rename(&temp, path)
     })();
     if result.is_err() {
