@@ -23,12 +23,14 @@ pub fn grow_similar(selection: &Mask, bounds: RectI, sample: &Pixmap, tolerance:
     let add = |result: Mask, more: &Mask| mask_ops::combine(Some(&result), more, SelectionMode::Add).unwrap_or(result);
     if contiguous {
         let (step_x, step_y) = ((bounds.width() / 16).max(1), (bounds.height() / 16).max(1));
+        // A selection loaded from a project need not be the document's size: seeds outside the sample can't be filled.
+        let (sample_w, sample_h) = (sample.width() as i32, sample.height() as i32);
         let mut seeds = Vec::new();
         let mut y = bounds.top;
         while y < bounds.bottom {
             let mut x = bounds.left;
             while x < bounds.right {
-                if selection_at(x, y) > 0.5 {
+                if x >= 0 && y >= 0 && x < sample_w && y < sample_h && selection_at(x, y) > 0.5 {
                     seeds.push((x, y));
                 }
                 x += step_x;
@@ -153,6 +155,16 @@ mod tests {
         let similar = grow_similar(&selection, rect, &sample, 32, false, at);
         assert!(similar.get(36, 16) > 200 && similar.get(10, 10) > 200);
         assert_eq!(similar.get(25, 5), 0);
+    }
+
+    #[test]
+    fn grow_skips_a_selection_larger_than_the_document() {
+        // A project can hold a selection of another size than its document; Grow must not seed outside the image.
+        let sample = pixmap(10, 10, |_, _| [255, 0, 0, 255]);
+        let rect = RectI::new(0, 0, 40, 40);
+        let selection = mask_ops::from_rect(rect, 40, 40);
+        let grown = grow_similar(&selection, rect, &sample, 32, true, |_, _| 1.0);
+        assert!(grown.get(5, 5) > 200);
     }
 
     #[test]
