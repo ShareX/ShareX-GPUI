@@ -487,7 +487,8 @@ pub fn import_custom_uploader(path: &Path, cx: &mut App) {
 }
 
 /// [`import_custom_uploader`] for a file, adding it as active (the tests' shortcut past the question).
-pub fn import_custom_uploader_into_state(path: &Path, state: &mut AppState) -> anyhow::Result<usize> {
+#[cfg(test)]
+fn import_custom_uploader_into_state(path: &Path, state: &mut AppState) -> anyhow::Result<usize> {
     let text = std::fs::read_to_string(path)?;
     let item = CustomUploaderItem::from_json(&text)?;
     Ok(add_custom_uploader(item, true, state))
