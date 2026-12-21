@@ -16,8 +16,12 @@ use std::fmt;
 
 /// The product a manifest must be for.
 pub const PRODUCT: &str = "sharex-rust";
-/// The repository a manifest must come from.
+/// The repository a manifest originally comes from.
 pub const REPO: &str = "ShareX/ShareX-GPUI";
+/// The repository future Rust releases move to once merged.
+pub const TARGET_REPO: &str = "ShareX/ShareX";
+/// The repositories a manifest may come from (exact match).
+pub const ALLOWED_REPOS: &[&str] = &[REPO, TARGET_REPO];
 /// The schema this build reads.
 pub const SCHEMA: u32 = 1;
 /// How far in the future a manifest may be dated before it is refused. A clock that is a little out is normal; a
@@ -222,6 +226,27 @@ pub fn running_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// Whether `repo` is one of the repositories this build accepts manifests from.
+pub fn is_allowed_repo(repo: &str) -> bool {
+    ALLOWED_REPOS.contains(&repo)
+}
+
+/// Ensures the parsed manifest came from the exact repository the release was downloaded from.
+pub fn check_repo(manifest: &ReleaseManifest, expected_repo: &str) -> Result<()> {
+    if !is_allowed_repo(expected_repo) {
+        return Err(UpdaterError::NotForUs(format!(
+            "the expected repository {expected_repo:?} is not allowed"
+        )));
+    }
+    if manifest.repo != expected_repo {
+        return Err(UpdaterError::NotForUs(format!(
+            "the manifest is from {}, not {expected_repo}",
+            manifest.repo
+        )));
+    }
+    Ok(())
+}
+
 /// Reads and validates a release manifest.
 ///
 /// The version of the updater that reads the manifest is passed in and not read from the build: the manifest says the
@@ -239,8 +264,12 @@ pub fn parse_at(
     if manifest.product != PRODUCT {
         return Err(UpdaterError::NotForUs(format!("the manifest is for {}, not {PRODUCT}", manifest.product)));
     }
-    if manifest.repo != REPO {
-        return Err(UpdaterError::NotForUs(format!("the manifest is from {}, not {REPO}", manifest.repo)));
+    if !is_allowed_repo(&manifest.repo) {
+        return Err(UpdaterError::NotForUs(format!(
+            "the manifest is from {}, not one of {}",
+            manifest.repo,
+            ALLOWED_REPOS.join(", ")
+        )));
     }
 
     let issued_at = parse_time(&manifest.issued_at)
@@ -393,11 +422,39 @@ mod tests {
     }
 
     #[test]
+    fn a_manifest_of_target_repo_is_read() {
+        let text = String::from_utf8(manifest_bytes()).unwrap();
+        let bytes = text
+            .replace("\"repo\": \"ShareX/ShareX-GPUI\"", "\"repo\": \"ShareX/ShareX\"")
+            .into_bytes();
+        let parsed = parse_at(&bytes, now(), running_version()).expect("the target repo manifest parses");
+        assert_eq!(parsed.manifest.repo, TARGET_REPO);
+        check_repo(&parsed.manifest, TARGET_REPO).expect("matching target repo passes");
+    }
+
+    #[test]
     fn a_manifest_of_another_repo_is_refused() {
         let text = String::from_utf8(manifest_bytes()).unwrap();
-        let bytes = text.replace("\"repo\": \"ShareX/ShareX-GPUI\"", "\"repo\": \"Other/Repo\"").into_bytes();
-        let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest is for another repo");
+        for bad_repo in ["Other/Repo", "sharex/sharex", "ShareX/ShareX-Fork", "ShareX/ShareX "] {
+            let bytes = text
+                .replace("\"repo\": \"ShareX/ShareX-GPUI\"", &format!("\"repo\": \"{bad_repo}\""))
+                .into_bytes();
+            let error = parse_at(&bytes, now(), running_version()).expect_err("the manifest is for another repo");
+            assert!(matches!(error, UpdaterError::NotForUs(_)), "{bad_repo}: {error}");
+        }
+    }
+
+    #[test]
+    fn check_repo_refuses_cross_repo_and_disallowed_repos() {
+        let gpui: ReleaseManifest = serde_json::from_slice(&manifest_bytes()).unwrap();
+        check_repo(&gpui, REPO).expect("matching source repo passes");
+        let error = check_repo(&gpui, TARGET_REPO).expect_err("cross-repo replay must be refused");
         assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
+        let error = check_repo(&gpui, "Other/Repo").expect_err("disallowed repo must be refused");
+        assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
+        assert!(is_allowed_repo(REPO));
+        assert!(is_allowed_repo(TARGET_REPO));
+        assert!(!is_allowed_repo("Other/Repo"));
     }
 
     #[test]
