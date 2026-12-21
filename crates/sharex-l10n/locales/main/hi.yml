@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "ShareX छवि संपादक में संपादित करें"
   IntegrationHelpers_EditWithShareXPhotoEditor: "ShareX फ़ोटो संपादक में संपादित करें"
   IntegrationHelpers_ExecutableNotUsableInMenu: "ShareX एक्ज़ीक्यूटेबल के पथ का उपयोग मेनू प्रविष्टि में नहीं किया जा सकता।"
+  IntegrationHelpers_ExecutablePathUnknown: "ShareX निष्पादन योग्य फ़ाइल का पथ नहीं मिला।"
   IntegrationHelpers_FileInTheWay: "एक ऐसी फ़ाइल मौजूद है जिसे ShareX ने नहीं बनाया है।"
   IntegrationHelpers_FileManagerFlatpak: "Flatpak सैंडबॉक्स में फ़ाइल प्रबंधक प्रविष्टियाँ उपलब्ध नहीं हैं।"
   IntegrationHelpers_FirefoxNotFound: "इस उपयोगकर्ता के लिए Firefox नहीं मिला। Firefox को एक बार खोलें, फिर पुनः प्रयास करें।"

@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "ShareX 画像エディターで編集"
   IntegrationHelpers_EditWithShareXPhotoEditor: "ShareX フォトエディターで編集"
   IntegrationHelpers_ExecutableNotUsableInMenu: "ShareX の実行ファイルのパスはメニュー項目に使用できません。"
+  IntegrationHelpers_ExecutablePathUnknown: "ShareX の実行ファイルのパスが見つかりませんでした。"
   IntegrationHelpers_FileInTheWay: "ShareX が作成していないファイルが邪魔をしています。"
   IntegrationHelpers_FileManagerFlatpak: "Flatpak サンドボックスではファイル マネージャーの項目を使用できません。"
   IntegrationHelpers_FirefoxNotFound: "このユーザーの Firefox が見つかりません。Firefox を一度開いてから、もう一度お試しください。"

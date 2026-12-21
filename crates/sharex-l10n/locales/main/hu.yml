@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "Szerkesztés a ShareX képszerkesztőben"
   IntegrationHelpers_EditWithShareXPhotoEditor: "Szerkesztés a ShareX fotószerkesztőben"
   IntegrationHelpers_ExecutableNotUsableInMenu: "A ShareX futtatható fájljának elérési útja nem használható menübejegyzésben."
+  IntegrationHelpers_ExecutablePathUnknown: "A ShareX futtatható fájljának elérési útja nem található."
   IntegrationHelpers_FileInTheWay: "Egy olyan fájl van az útban, amelyet nem a ShareX hozott létre."
   IntegrationHelpers_FileManagerFlatpak: "A fájlkezelő-bejegyzések Flatpak homokozóban nem érhetők el."
   IntegrationHelpers_FirefoxNotFound: "Ehhez a felhasználóhoz nem található Firefox. Nyissa meg egyszer a Firefoxot, majd próbálja újra."

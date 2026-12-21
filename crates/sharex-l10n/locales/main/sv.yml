@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "Redigera i ShareX bildredigerare"
   IntegrationHelpers_EditWithShareXPhotoEditor: "Redigera i ShareX fotoredigerare"
   IntegrationHelpers_ExecutableNotUsableInMenu: "Sökvägen till ShareX-programfilen kan inte användas i en menypost."
+  IntegrationHelpers_ExecutablePathUnknown: "Sökvägen till ShareX-programfilen hittades inte."
   IntegrationHelpers_FileInTheWay: "En fil som ShareX inte har skapat ligger i vägen."
   IntegrationHelpers_FileManagerFlatpak: "Filhanterarposter är inte tillgängliga i en Flatpak-sandlåda."
   IntegrationHelpers_FirefoxNotFound: "Firefox hittades inte för den här användaren. Öppna Firefox en gång och försök sedan igen."

@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "تعديل في محرر الصور الخاص بـ ShareX"
   IntegrationHelpers_EditWithShareXPhotoEditor: "تعديل في محرر الصور في ShareX"
   IntegrationHelpers_ExecutableNotUsableInMenu: "لا يمكن استخدام مسار الملف التنفيذي لـ ShareX في عنصر القائمة."
+  IntegrationHelpers_ExecutablePathUnknown: "تعذّر العثور على مسار الملف التنفيذي لـ ShareX."
   IntegrationHelpers_FileInTheWay: "يوجد ملف لم ينشئه ShareX في المسار."
   IntegrationHelpers_FileManagerFlatpak: "إدخالات مدير الملفات غير متاحة داخل بيئة Flatpak المعزولة."
   IntegrationHelpers_FirefoxNotFound: "لم يُعثر على Firefox لهذا المستخدم. افتح Firefox مرة واحدة، ثم حاول مرة أخرى."

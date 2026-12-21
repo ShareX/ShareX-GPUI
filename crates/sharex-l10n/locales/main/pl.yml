@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "Edytuj w edytorze obrazów ShareX"
   IntegrationHelpers_EditWithShareXPhotoEditor: "Edytuj w edytorze zdjęć ShareX"
   IntegrationHelpers_ExecutableNotUsableInMenu: "Ścieżka pliku wykonywalnego ShareX nie może być użyta we wpisie menu."
+  IntegrationHelpers_ExecutablePathUnknown: "Nie można ustalić ścieżki pliku wykonywalnego ShareX."
   IntegrationHelpers_FileInTheWay: "Plik, którego nie utworzył ShareX, stoi na przeszkodzie."
   IntegrationHelpers_FileManagerFlatpak: "Wpisy menedżera plików nie są dostępne w piaskownicy Flatpak."
   IntegrationHelpers_FirefoxNotFound: "Nie znaleziono przeglądarki Firefox dla tego użytkownika. Otwórz Firefox raz i spróbuj ponownie."

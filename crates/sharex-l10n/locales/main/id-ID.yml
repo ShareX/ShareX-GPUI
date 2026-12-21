@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "Edit di editor gambar ShareX"
   IntegrationHelpers_EditWithShareXPhotoEditor: "Edit di editor foto ShareX"
   IntegrationHelpers_ExecutableNotUsableInMenu: "Jalur file eksekusi ShareX tidak dapat digunakan dalam entri menu."
+  IntegrationHelpers_ExecutablePathUnknown: "Jalur file eksekusi ShareX tidak dapat ditemukan."
   IntegrationHelpers_FileInTheWay: "Ada file yang tidak dibuat oleh ShareX menghalangi."
   IntegrationHelpers_FileManagerFlatpak: "Entri pengelola file tidak tersedia di dalam sandbox Flatpak."
   IntegrationHelpers_FirefoxNotFound: "Firefox tidak ditemukan untuk pengguna ini. Buka Firefox sekali, lalu coba lagi."

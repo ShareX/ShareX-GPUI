@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "แก้ไขในตัวแก้ไขรูปภาพ ShareX"
   IntegrationHelpers_EditWithShareXPhotoEditor: "แก้ไขในตัวแก้ไขภาพถ่าย ShareX"
   IntegrationHelpers_ExecutableNotUsableInMenu: "ไม่สามารถใช้พาธของไฟล์ปฏิบัติการ ShareX ในรายการเมนูได้"
+  IntegrationHelpers_ExecutablePathUnknown: "ไม่พบพาธของไฟล์โปรแกรม ShareX"
   IntegrationHelpers_FileInTheWay: "มีไฟล์ที่ ShareX ไม่ได้สร้างขวางอยู่"
   IntegrationHelpers_FileManagerFlatpak: "รายการในตัวจัดการไฟล์ใช้ไม่ได้ในแซนด์บ็อกซ์ Flatpak"
   IntegrationHelpers_FirefoxNotFound: "ไม่พบ Firefox สำหรับผู้ใช้นี้ เปิด Firefox หนึ่งครั้ง แล้วลองอีกครั้ง"

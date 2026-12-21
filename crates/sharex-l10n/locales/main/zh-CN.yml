@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "使用ShareX图像编辑器编辑"
   IntegrationHelpers_EditWithShareXPhotoEditor: "使用ShareX照片编辑器编辑"
   IntegrationHelpers_ExecutableNotUsableInMenu: "ShareX 可执行文件的路径不能用于菜单项。"
+  IntegrationHelpers_ExecutablePathUnknown: "找不到 ShareX 可执行文件的路径。"
   IntegrationHelpers_FileInTheWay: "有一个不是 ShareX 创建的文件挡在路径上。"
   IntegrationHelpers_FileManagerFlatpak: "Flatpak 沙盒中无法使用文件管理器条目。"
   IntegrationHelpers_FirefoxNotFound: "未找到此用户的 Firefox。请先打开一次 Firefox，然后重试。"

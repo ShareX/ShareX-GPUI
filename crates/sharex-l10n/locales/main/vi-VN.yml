@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "Chỉnh sửa trong trình chỉnh sửa hình ảnh ShareX"
   IntegrationHelpers_EditWithShareXPhotoEditor: "Chỉnh sửa trong trình chỉnh sửa ảnh ShareX"
   IntegrationHelpers_ExecutableNotUsableInMenu: "Không thể dùng đường dẫn của tệp thực thi ShareX trong mục menu."
+  IntegrationHelpers_ExecutablePathUnknown: "Không tìm thấy đường dẫn của tệp thực thi ShareX."
   IntegrationHelpers_FileInTheWay: "Có một tệp không do ShareX tạo đang chắn đường."
   IntegrationHelpers_FileManagerFlatpak: "Các mục trình quản lý tệp không khả dụng trong hộp cát Flatpak."
   IntegrationHelpers_FirefoxNotFound: "Không tìm thấy Firefox cho người dùng này. Hãy mở Firefox một lần rồi thử lại."

@@ -209,7 +209,7 @@ fn current_host() -> Result<PathBuf, String> {
     // The host is registered next to the launcher, so that the path of it does not change with the slot.
     let exe = match sharex_core::paths::effective_executable_path() {
         Some(path) => Ok(path),
-        None => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "the path of the program is not known")),
+        None => Err(std::io::Error::new(std::io::ErrorKind::NotFound, tr(m::IntegrationHelpers_ExecutablePathUnknown))),
     };
     let sandboxed = Path::new("/.flatpak-info").exists() || std::env::var_os("SNAP").is_some_and(|s| !s.is_empty());
     resolve_host(is_appimage, sandboxed, exe, Path::is_file)

@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "Rediger i ShareX-billedredigering"
   IntegrationHelpers_EditWithShareXPhotoEditor: "Rediger i ShareX-fotoredigering"
   IntegrationHelpers_ExecutableNotUsableInMenu: "Stien til ShareX' programfil kan ikke bruges i et menupunkt."
+  IntegrationHelpers_ExecutablePathUnknown: "Stien til ShareX-programfilen blev ikke fundet."
   IntegrationHelpers_FileInTheWay: "En fil, som ShareX ikke har oprettet, er i vejen."
   IntegrationHelpers_FileManagerFlatpak: "Filhåndteringsposter er ikke tilgængelige i en Flatpak-sandkasse."
   IntegrationHelpers_FirefoxNotFound: "Firefox blev ikke fundet for denne bruger. Åbn Firefox én gang, og prøv igen."

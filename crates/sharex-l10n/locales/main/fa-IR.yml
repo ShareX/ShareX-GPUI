@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "ویرایش در ویرایشگر تصویر ShareX"
   IntegrationHelpers_EditWithShareXPhotoEditor: "ویرایش در ویرایشگر عکس ShareX"
   IntegrationHelpers_ExecutableNotUsableInMenu: "مسیر فایل اجرایی ShareX را نمی‌توان در ورودی منو استفاده کرد."
+  IntegrationHelpers_ExecutablePathUnknown: "مسیر فایل اجرایی ShareX پیدا نشد."
   IntegrationHelpers_FileInTheWay: "فایلی که ShareX ایجاد نکرده است سر راه قرار دارد."
   IntegrationHelpers_FileManagerFlatpak: "ورودی‌های مدیر فایل در محیط ایزوله Flatpak در دسترس نیستند."
   IntegrationHelpers_FirefoxNotFound: "Firefox برای این کاربر پیدا نشد. یک بار Firefox را باز کنید و دوباره امتحان کنید."

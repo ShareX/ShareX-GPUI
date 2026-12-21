@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "Upravit v editoru obrázků ShareX"
   IntegrationHelpers_EditWithShareXPhotoEditor: "Upravit v editoru fotografií ShareX"
   IntegrationHelpers_ExecutableNotUsableInMenu: "Cestu ke spustitelnému souboru ShareX nelze použít v položce nabídky."
+  IntegrationHelpers_ExecutablePathUnknown: "Cestu ke spustitelnému souboru ShareX se nepodařilo zjistit."
   IntegrationHelpers_FileInTheWay: "Cestu blokuje soubor, který ShareX nevytvořil."
   IntegrationHelpers_FileManagerFlatpak: "Položky správce souborů nejsou v izolovaném prostředí Flatpak k dispozici."
   IntegrationHelpers_FirefoxNotFound: "Pro tohoto uživatele nebyl nalezen Firefox. Jednou Firefox otevřete a zkuste to znovu."

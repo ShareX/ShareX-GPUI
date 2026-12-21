@@ -651,6 +651,7 @@ main:
   IntegrationHelpers_EditWithShareX: "ערוך בעורך התמונה של ShareX"
   IntegrationHelpers_EditWithShareXPhotoEditor: "ערוך בעורך התמונות של ShareX"
   IntegrationHelpers_ExecutableNotUsableInMenu: "לא ניתן להשתמש בנתיב קובץ ההפעלה של ShareX בפריט תפריט."
+  IntegrationHelpers_ExecutablePathUnknown: "הנתיב של קובץ ההפעלה של ShareX לא נמצא."
   IntegrationHelpers_FileInTheWay: "קובץ ש-ShareX לא יצר חוסם את הדרך."
   IntegrationHelpers_FileManagerFlatpak: "רשומות של מנהל הקבצים אינן זמינות בארגז חול של Flatpak."
   IntegrationHelpers_FirefoxNotFound: "Firefox לא נמצא עבור משתמש זה. פתחו את Firefox פעם אחת ונסו שוב."
