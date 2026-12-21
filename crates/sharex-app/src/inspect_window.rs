@@ -813,7 +813,7 @@ fn detail(view: &PropertyView, theme: &Theme, cx: &App) -> impl IntoElement {
                 .scaled_border(1.0)
                 .border_color(hsla(p.border))
                 .rounded(px(4.0))
-                .text_font("Consolas")
+                .text_font(crate::main_window::monospace_font())
                 .text_size(px(13.0))
                 .font_weight(FontWeight::NORMAL)
                 .text_color(hsla(p.text))

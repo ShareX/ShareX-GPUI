@@ -211,6 +211,17 @@ pub mod fonts {
         )
     }
 
+    /// The monospace family of this system (`ShareX.FontFamily.Monospace`), for hashes, hex colours and code.
+    pub fn monospace() -> &'static str {
+        if cfg!(target_os = "windows") {
+            "Cascadia Mono"
+        } else if cfg!(target_os = "macos") {
+            "Menlo"
+        } else {
+            "DejaVu Sans Mono"
+        }
+    }
+
     /// `family` at the normal weight, with the [`features`] text is shaped with: the font of a `TextRun` or a
     /// measurement. Set the weight or style with struct update syntax (`Font { weight, ..fonts::font(family) }`).
     pub fn font(family: impl Into<SharedString>) -> Font {
