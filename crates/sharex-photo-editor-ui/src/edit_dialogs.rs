@@ -399,12 +399,12 @@ impl PhotoEditorWindow {
     pub(crate) fn define_brush(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(handle), Some(i)) = (PhotoEditorWindow::handle(window), self.active) else { return };
         let doc = &self.docs[i].doc;
-        let flat = compositor::flatten(doc);
+        // Only the brush tip is kept while the prompt is open, not the whole flattened image.
         let bounds = doc.selection_bounds();
+        let tip = sharex_photo_editor::surface::crop(&compositor::flatten(doc), bounds);
         let initial = format(tr(s::EditorCommands_SampledBrushNumber), &[&(self.brush_presets.len() + 1).to_string()]);
         dialogs::prompt(handle.into(), tr(s::EditorCommands_BrushName).to_string(), tr(s::EditorCommands_NameColon).to_string(), initial, move |name, cx| {
             let Some(name) = name.filter(|n| !n.trim().is_empty()) else { return };
-            let tip = sharex_photo_editor::surface::crop(&flat, bounds);
             let _ = handle.update(cx, |v, _, cx| {
                 v.brush_presets.push(BrushPreset {
                     name,
