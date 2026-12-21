@@ -96,7 +96,7 @@ impl GradientTool {
             let data = target.data_mut();
             for y in 0..h {
                 for x in 0..w {
-                    let i = ((y * w + x) * 4) as usize;
+                    let i = (y as usize * w as usize + x as usize) * 4;
                     let (r, g, b, a) = color_math::unpack(color::load(&rendered.data()[i..i + 4]));
                     let v = color_math::luminance(r, g, b) * a * 255.0;
                     let weight = self.opacity * selection.as_ref().map_or(1.0, |m| m.get(x, y) as f32 / 255.0);
@@ -115,7 +115,7 @@ impl GradientTool {
         let doc = host.document_mut().unwrap();
         let rendered = layer_ops::render_gradient(gradient, self.start, self.end, w, h, self.dither);
         let pixel = |x: i32, y: i32| {
-            let i = ((y * w + x) * 4) as usize;
+            let i = (y as usize * w as usize + x as usize) * 4;
             color::load(&rendered.data()[i..i + 4])
         };
         let changed = layer_ops::composite_masked(doc, layer, pixel, None, self.opacity, self.blend_mode, None);

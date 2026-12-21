@@ -169,7 +169,7 @@ fn drop_shadow_only(source: &Pixmap, dx: f32, dy: f32, sigma: f32, color: Color)
     let src = colored.data();
     let at = |x: i32, y: i32, c: usize| {
         let (x, y) = (x + pad, y + pad);
-        if x < 0 || y < 0 || x >= pw || y >= ph { 0.0 } else { src[((y * pw + x) * 4) as usize + c] as f32 }
+        if x < 0 || y < 0 || x >= pw || y >= ph { 0.0 } else { src[(y as usize * pw as usize + x as usize) * 4 + c] as f32 }
     };
     let (ix, iy) = (dx.floor() as i32, dy.floor() as i32);
     let (fx, fy) = (dx - ix as f32, dy - iy as f32);
@@ -177,7 +177,7 @@ fn drop_shadow_only(source: &Pixmap, dx: f32, dy: f32, sigma: f32, color: Color)
     for y in 0..h {
         for x in 0..w {
             let (sx, sy) = (x - ix, y - iy);
-            let i = ((y * w + x) * 4) as usize;
+            let i = (y as usize * w as usize + x as usize) * 4;
             for c in 0..4 {
                 let v = (1.0 - fy) * ((1.0 - fx) * at(sx, sy, c) + fx * at(sx - 1, sy, c))
                     + fy * ((1.0 - fx) * at(sx, sy - 1, c) + fx * at(sx - 1, sy - 1, c));

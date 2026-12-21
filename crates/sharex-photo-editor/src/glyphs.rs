@@ -352,7 +352,7 @@ fn blit_sprite(target: &mut PixmapMut<'_>, x: i32, y: i32, image: &ColorImage, a
     for py in y0..y1 {
         for px in x0..x1 {
             let s = image.pixels[((py - y) as u32 * image.width + (px - x) as u32) as usize];
-            let i = ((py * tw + px) * 4) as usize;
+            let i = (py as usize * tw as usize + px as usize) * 4;
             let d = &mut data[i..i + 4];
             if alpha == 255 {
                 let scale = 256 - s[3] as u32;

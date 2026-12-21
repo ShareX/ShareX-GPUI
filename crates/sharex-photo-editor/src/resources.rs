@@ -312,7 +312,7 @@ fn sweep_fill(target: &mut Pixmap, rect: Rect, center: Point, angle: f32, colors
             let lx = px.mul_add(m[0], py.mul_add(m[1], m[2]));
             let ly = px.mul_add(m[3], py.mul_add(m[4], m[5]));
             let c = gradient_at(colors, positions, unit_angle(lx, ly));
-            let i = ((y * w + x) * 4) as usize;
+            let i = (y as usize * w as usize + x as usize) * 4;
             let d = color::load(&data[i..i + 4]);
             color::store(&mut data[i..i + 4], crate::blend::composite_pixel(d, c[0], c[1], c[2], c[3], crate::LayerBlendMode::Normal, false));
         }
@@ -485,7 +485,7 @@ impl PatternDefinition {
         // `DrawPoint` with the default paint: the one pixel, opaque.
         let point = |pixmap: &mut Pixmap, x: i32, y: i32, c: Color| {
             let w = pixmap.width() as i32;
-            let i = ((y * w + x) * 4) as usize;
+            let i = (y as usize * w as usize + x as usize) * 4;
             pixmap.data_mut()[i..i + 4].copy_from_slice(&[c.r, c.g, c.b, 255]);
         };
         let create = |name: sharex_l10n::Key, size: u32, draw: &dyn Fn(&mut Pixmap, f32)| {
@@ -567,7 +567,7 @@ impl PatternDefinition {
     pub fn sample(&self, x: i32, y: i32) -> u32 {
         let (w, h) = (self.tile.width() as i32, self.tile.height() as i32);
         let (tx, ty) = (((x % w) + w) % w, ((y % h) + h) % h);
-        let i = ((ty * w + tx) * 4) as usize;
+        let i = (ty as usize * w as usize + tx as usize) * 4;
         color::load(&self.tile.data()[i..i + 4])
     }
 }

@@ -92,7 +92,7 @@ impl FillContent {
                 let data = target.data_mut();
                 for y in y0..y1 {
                     for x in x0..x1 {
-                        let i = ((y * w + x) * 4) as usize;
+                        let i = (y as usize * w as usize + x as usize) * 4;
                         crate::color::store(&mut data[i..i + 4], p);
                     }
                 }
@@ -183,7 +183,7 @@ fn pattern_fill(target: &mut Pixmap, tile: &Pixmap, scale: f32, document_width: 
     if !scale.is_finite() || !inv.is_finite() || scale == 0.0 {
         for y in y0..y1 {
             for x in x0..x1 {
-                let d = ((y * w + x) * 4) as usize;
+                let d = (y as usize * w as usize + x as usize) * 4;
                 data[d..d + 4].copy_from_slice(&[0, 0, 0, 255]);
             }
         }
@@ -213,8 +213,8 @@ fn pattern_fill(target: &mut Pixmap, tile: &Pixmap, scale: f32, document_width: 
             }
             let lx = texel(fx >> 16, tw);
             fx = fx.wrapping_add(dx);
-            let s = ((ly * tw + lx) * 4) as usize;
-            let d = ((y * w + x) * 4) as usize;
+            let s = (ly as usize * tw as usize + lx as usize) * 4;
+            let d = (y as usize * w as usize + x as usize) * 4;
             let (sp, dp) = (crate::color::load(&src[s..s + 4]), crate::color::load(&data[d..d + 4]));
             let sa = sp >> 24;
             let out = if sa == 255 {
@@ -243,8 +243,8 @@ fn pattern_fill_float(data: &mut [u8], w: i32, tile: &Pixmap, inv: f32, (x0, x1,
         let ly = wrap(((y - oy) as f32 + 0.5) * inv, th);
         for x in x0..x1 {
             let lx = wrap(((x - ox) as f32 + 0.5) * inv, tw);
-            let s = ((ly * tw + lx) * 4) as usize;
-            let d = ((y * w + x) * 4) as usize;
+            let s = (ly as usize * tw as usize + lx as usize) * 4;
+            let d = (y as usize * w as usize + x as usize) * 4;
             let (sp, dp) = (crate::color::load(&src[s..s + 4]), crate::color::load(&data[d..d + 4]));
             let k = 256 - (sp >> 24);
             let ch = |sh: u32| ((sp >> sh) & 0xFF) + ((((dp >> sh) & 0xFF) * k) >> 8);
