@@ -884,11 +884,7 @@ fn continue_after_selection(
                         };
                         {
                             let state = AppState::get_mut(cx);
-                            res.settings.commit(
-                                &mut task,
-                                &mut state.config.default_task_settings,
-                                &mut state.hotkeys.hotkeys,
-                            );
+                            res.settings.commit(&mut task, state);
                             state.save();
                         }
                         if !res.record {

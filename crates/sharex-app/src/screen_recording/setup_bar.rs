@@ -16,7 +16,7 @@ use gpui::{
 };
 use sharex_core::enums::{CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape};
 use sharex_core::settings::{
-    HotkeySettings, MouseHighlighterOptions, TaskSettings, TaskSettingsCapture,
+    MouseHighlighterOptions, TaskSettings, TaskSettingsCapture,
 };
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr};
@@ -112,58 +112,21 @@ impl ScreenRecorderBarSettings {
         }
     }
 
-    /// Commits the draft edits to both the active recording snapshot and the persisted task
-    /// settings (either `default_task_settings` or the matching workflow hotkey).
-    pub fn commit(
-        &self,
-        recording: &mut TaskSettings,
-        default_task: &mut TaskSettings,
-        hotkeys: &mut [HotkeySettings],
-    ) {
-        let rec_cap = recording.capture_settings.get_or_insert_with(Default::default);
-        self.apply_capture(rec_cap);
+    /// Commits the draft edits to both the active recording snapshot and the persisted task settings: the hotkey whose
+    /// own capture or tools settings the recording uses, else the default task settings
+    /// ([`AppState::capture_owner_mut`], [`AppState::tools_owner_mut`]).
+    pub fn commit(&self, recording: &mut TaskSettings, state: &mut crate::state::AppState) {
+        // The owners first: of hotkeys with the same job and description, the owner is the one whose settings still
+        // equal the recording's.
+        self.apply_capture(state.capture_owner_mut(recording).capture_settings.get_or_insert_with(Default::default));
+        state.tools_owner_mut(recording).tools_settings.get_or_insert_with(Default::default).mouse_highlighter_options =
+            self.mouse_highlighter.clone();
+
+        self.apply_capture(recording.capture_settings.get_or_insert_with(Default::default));
         recording
             .tools_settings
             .get_or_insert_with(Default::default)
             .mouse_highlighter_options = self.mouse_highlighter.clone();
-
-        // Persist capture edits onto the origin task or default task settings.
-        if recording.is_using_default_settings() || recording.use_default_capture_settings {
-            let target = default_task.capture_settings.get_or_insert_with(Default::default);
-            self.apply_capture(target);
-        } else if let Some(h) = hotkeys.iter_mut().find(|h| {
-            h.task_settings.job == recording.job
-                && h.task_settings.description == recording.description
-                && !h.task_settings.use_default_capture_settings
-        }) {
-            let target = h.task_settings.capture_settings.get_or_insert_with(Default::default);
-            self.apply_capture(target);
-        } else {
-            let target = default_task.capture_settings.get_or_insert_with(Default::default);
-            self.apply_capture(target);
-        }
-
-        // Persist mouse highlighter edits onto the origin tools settings or default task settings.
-        if recording.is_using_default_settings() || recording.use_default_tools_settings {
-            default_task
-                .tools_settings
-                .get_or_insert_with(Default::default)
-                .mouse_highlighter_options = self.mouse_highlighter.clone();
-        } else if let Some(h) = hotkeys.iter_mut().find(|h| {
-            h.task_settings.job == recording.job
-                && h.task_settings.description == recording.description
-                && !h.task_settings.use_default_tools_settings
-        }) {
-            h.task_settings
-                .tools_settings
-                .get_or_insert_with(Default::default)
-                .mouse_highlighter_options = self.mouse_highlighter.clone();
-        } else {
-            default_task
-                .tools_settings
-                .get_or_insert_with(Default::default)
-                .mouse_highlighter_options = self.mouse_highlighter.clone();
-        }
     }
 
     fn apply_capture(&self, target: &mut TaskSettingsCapture) {
@@ -2798,10 +2761,15 @@ impl Render for ScreenRecorderBarWindow {
 mod tests {
     use super::*;
 
+    fn sandbox_state(name: &str) -> crate::state::AppState {
+        let dir = crate::test_support::temp_dir(name);
+        crate::state::AppState::load(sharex_core::paths::AppPaths { personal_folder: dir, portable: false, sandbox: true })
+    }
+
     #[test]
     fn setup_bar_settings_commit_writes_default_and_hotkey_overrides() {
-        let mut default_task = TaskSettings::default();
-        let mut recording = default_task.clone();
+        let mut state = sandbox_state("setup-bar-commit-default");
+        let mut recording = state.config.default_task_settings.clone();
         let mut draft = ScreenRecorderBarSettings::from_task_settings(&recording);
         draft.capture.screen_record_fps = 60;
         draft.capture.screen_record_system_audio = false;
@@ -2810,9 +2778,9 @@ mod tests {
         draft.capture.screen_record_show_button_labels = true;
         draft.mouse_highlighter.radius = 42;
 
-        let mut hotkeys = Vec::new();
-        draft.commit(&mut recording, &mut default_task, &mut hotkeys);
+        draft.commit(&mut recording, &mut state);
 
+        let default_task = &state.config.default_task_settings;
         assert_eq!(recording.capture().screen_record_fps, 60);
         assert_eq!(default_task.capture().screen_record_fps, 60);
         assert!(!default_task.capture().screen_record_system_audio);
@@ -2820,6 +2788,28 @@ mod tests {
         assert_eq!(default_task.capture().screen_record_microphone_gain, 1.75);
         assert!(default_task.capture().screen_record_show_button_labels);
         assert_eq!(default_task.tools().mouse_highlighter_options.radius, 42);
+    }
+
+    #[test]
+    fn setup_bar_settings_commit_writes_the_hotkey_the_recording_came_from() {
+        let mut state = sandbox_state("setup-bar-commit-hotkey");
+        state.hotkeys.hotkeys.clear();
+        for fps in [24, 30] {
+            let mut hotkey = sharex_core::settings::HotkeySettings::default();
+            hotkey.task_settings.job = sharex_core::HotkeyType::ScreenRecorder;
+            hotkey.task_settings.use_default_capture_settings = false;
+            hotkey.task_settings.capture_settings.get_or_insert_with(Default::default).screen_record_fps = fps;
+            state.hotkeys.hotkeys.push(hotkey);
+        }
+        // Recording from the second hotkey, the same job and description as the first.
+        let mut recording = state.hotkeys.hotkeys[1].task_settings.clone();
+        let mut draft = ScreenRecorderBarSettings::from_task_settings(&recording);
+        draft.capture.screen_record_fps = 60;
+
+        draft.commit(&mut recording, &mut state);
+
+        assert_eq!(state.hotkeys.hotkeys[0].task_settings.capture().screen_record_fps, 24);
+        assert_eq!(state.hotkeys.hotkeys[1].task_settings.capture().screen_record_fps, 60);
     }
 
     #[test]
