@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Filmkorrel"
   EffectBrowserPanel_Effect_film_strip_frame: "Filmstrookframe"
   EffectBrowserPanel_Effect_fisheye_lens: "Visooglens"
+  EffectBrowserPanel_Effect_flip: "Spiegelen"
   EffectBrowserPanel_Effect_flip_horizontal: "Horizontaal spiegelen"
   EffectBrowserPanel_Effect_flip_vertical: "Verticaal spiegelen"
   EffectBrowserPanel_Effect_fold_crease_warp: "Vouwplooi-vervorming"

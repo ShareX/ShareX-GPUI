@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "حبيبات الفيلم"
   EffectBrowserPanel_Effect_film_strip_frame: "إطار شريط فيلم"
   EffectBrowserPanel_Effect_fisheye_lens: "عدسة عين السمكة"
+  EffectBrowserPanel_Effect_flip: "قلب"
   EffectBrowserPanel_Effect_flip_horizontal: "قلب أفقي"
   EffectBrowserPanel_Effect_flip_vertical: "قلب رأسي"
   EffectBrowserPanel_Effect_fold_crease_warp: "تشويه طية"

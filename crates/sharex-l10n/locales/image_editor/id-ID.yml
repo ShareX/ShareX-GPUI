@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Butiran film"
   EffectBrowserPanel_Effect_film_strip_frame: "Bingkai pita film"
   EffectBrowserPanel_Effect_fisheye_lens: "Lensa mata ikan"
+  EffectBrowserPanel_Effect_flip: "Balik"
   EffectBrowserPanel_Effect_flip_horizontal: "Balik horizontal"
   EffectBrowserPanel_Effect_flip_vertical: "Balik vertikal"
   EffectBrowserPanel_Effect_fold_crease_warp: "Distorsi lipatan"

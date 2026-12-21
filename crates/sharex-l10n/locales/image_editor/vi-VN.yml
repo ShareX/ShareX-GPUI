@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Hạt phim"
   EffectBrowserPanel_Effect_film_strip_frame: "Khung dải phim"
   EffectBrowserPanel_Effect_fisheye_lens: "Ống kính mắt cá"
+  EffectBrowserPanel_Effect_flip: "Lật"
   EffectBrowserPanel_Effect_flip_horizontal: "Lật ngang"
   EffectBrowserPanel_Effect_flip_vertical: "Lật dọc"
   EffectBrowserPanel_Effect_fold_crease_warp: "Biến dạng nếp gấp"

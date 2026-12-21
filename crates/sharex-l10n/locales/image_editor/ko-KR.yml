@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "필름 그레인"
   EffectBrowserPanel_Effect_film_strip_frame: "필름 스트립 프레임"
   EffectBrowserPanel_Effect_fisheye_lens: "어안 렌즈"
+  EffectBrowserPanel_Effect_flip: "뒤집기"
   EffectBrowserPanel_Effect_flip_horizontal: "가로 뒤집기"
   EffectBrowserPanel_Effect_flip_vertical: "세로 뒤집기"
   EffectBrowserPanel_Effect_fold_crease_warp: "접힌 주름 왜곡"

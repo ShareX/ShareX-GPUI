@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Film greni"
   EffectBrowserPanel_Effect_film_strip_frame: "Film şeridi çerçevesi"
   EffectBrowserPanel_Effect_fisheye_lens: "Balık gözü lens"
+  EffectBrowserPanel_Effect_flip: "Çevir"
   EffectBrowserPanel_Effect_flip_horizontal: "Yatay çevir"
   EffectBrowserPanel_Effect_flip_vertical: "Dikey çevir"
   EffectBrowserPanel_Effect_fold_crease_warp: "Kat izi bükmesi"

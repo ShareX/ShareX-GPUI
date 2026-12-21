@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "底片顆粒"
   EffectBrowserPanel_Effect_film_strip_frame: "底片條邊框"
   EffectBrowserPanel_Effect_fisheye_lens: "魚眼鏡頭"
+  EffectBrowserPanel_Effect_flip: "翻轉"
   EffectBrowserPanel_Effect_flip_horizontal: "水平翻轉"
   EffectBrowserPanel_Effect_flip_vertical: "垂直翻轉"
   EffectBrowserPanel_Effect_fold_crease_warp: "摺痕扭曲"

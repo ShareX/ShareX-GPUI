@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "دانه‌بندی فیلم"
   EffectBrowserPanel_Effect_film_strip_frame: "قاب نوار فیلم"
   EffectBrowserPanel_Effect_fisheye_lens: "لنز چشم‌ماهی"
+  EffectBrowserPanel_Effect_flip: "قرینه"
   EffectBrowserPanel_Effect_flip_horizontal: "وارونگی افقی"
   EffectBrowserPanel_Effect_flip_vertical: "وارونگی عمودی"
   EffectBrowserPanel_Effect_fold_crease_warp: "اعوجاج چین‌خوردگی"

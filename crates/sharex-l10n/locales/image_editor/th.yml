@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "เกรนฟิล์ม"
   EffectBrowserPanel_Effect_film_strip_frame: "กรอบแถบฟิล์ม"
   EffectBrowserPanel_Effect_fisheye_lens: "เลนส์ตาปลา"
+  EffectBrowserPanel_Effect_flip: "พลิก"
   EffectBrowserPanel_Effect_flip_horizontal: "พลิกแนวนอน"
   EffectBrowserPanel_Effect_flip_vertical: "พลิกแนวตั้ง"
   EffectBrowserPanel_Effect_fold_crease_warp: "บิดรอยพับ"

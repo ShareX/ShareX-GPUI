@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Зерно плівки"
   EffectBrowserPanel_Effect_film_strip_frame: "Рамка з кіноплівки"
   EffectBrowserPanel_Effect_fisheye_lens: "Об’єктив «риб’яче око»"
+  EffectBrowserPanel_Effect_flip: "Віддзеркалити"
   EffectBrowserPanel_Effect_flip_horizontal: "Віддзеркалити горизонтально"
   EffectBrowserPanel_Effect_flip_vertical: "Віддзеркалити вертикально"
   EffectBrowserPanel_Effect_fold_crease_warp: "Деформація складки"

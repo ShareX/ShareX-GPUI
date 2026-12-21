@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Grain de film"
   EffectBrowserPanel_Effect_film_strip_frame: "Cadre en pellicule"
   EffectBrowserPanel_Effect_fisheye_lens: "Objectif fisheye"
+  EffectBrowserPanel_Effect_flip: "Retourner"
   EffectBrowserPanel_Effect_flip_horizontal: "Retourner horizontalement"
   EffectBrowserPanel_Effect_flip_vertical: "Retourner verticalement"
   EffectBrowserPanel_Effect_fold_crease_warp: "Déformation de pli"

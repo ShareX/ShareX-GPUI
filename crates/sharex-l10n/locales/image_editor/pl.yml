@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Ziarno filmu"
   EffectBrowserPanel_Effect_film_strip_frame: "Ramka z taśmy filmowej"
   EffectBrowserPanel_Effect_fisheye_lens: "Obiektyw rybie oko"
+  EffectBrowserPanel_Effect_flip: "Odbij"
   EffectBrowserPanel_Effect_flip_horizontal: "Odbij poziomo"
   EffectBrowserPanel_Effect_flip_vertical: "Odbij pionowo"
   EffectBrowserPanel_Effect_fold_crease_warp: "Deformacja zagięcia"

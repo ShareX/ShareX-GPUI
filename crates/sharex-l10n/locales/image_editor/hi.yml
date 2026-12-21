@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "फ़िल्म ग्रेन"
   EffectBrowserPanel_Effect_film_strip_frame: "फ़िल्म स्ट्रिप फ़्रेम"
   EffectBrowserPanel_Effect_fisheye_lens: "फ़िशआई लेंस"
+  EffectBrowserPanel_Effect_flip: "पलटें"
   EffectBrowserPanel_Effect_flip_horizontal: "क्षैतिज पलटें"
   EffectBrowserPanel_Effect_flip_vertical: "लंबवत पलटें"
   EffectBrowserPanel_Effect_fold_crease_warp: "मोड़ की सिलवट विकृति"

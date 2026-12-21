@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Filmszemcsézettség"
   EffectBrowserPanel_Effect_film_strip_frame: "Filmszalagkeret"
   EffectBrowserPanel_Effect_fisheye_lens: "Halszemoptika"
+  EffectBrowserPanel_Effect_flip: "Tükrözés"
   EffectBrowserPanel_Effect_flip_horizontal: "Vízszintes tükrözés"
   EffectBrowserPanel_Effect_flip_vertical: "Függőleges tükrözés"
   EffectBrowserPanel_Effect_fold_crease_warp: "Hajtásgyűrődés torzítása"

@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "フィルム粒子"
   EffectBrowserPanel_Effect_film_strip_frame: "フィルムストリップの枠"
   EffectBrowserPanel_Effect_fisheye_lens: "魚眼レンズ"
+  EffectBrowserPanel_Effect_flip: "反転"
   EffectBrowserPanel_Effect_flip_horizontal: "左右反転"
   EffectBrowserPanel_Effect_flip_vertical: "上下反転"
   EffectBrowserPanel_Effect_fold_crease_warp: "折り目の変形"

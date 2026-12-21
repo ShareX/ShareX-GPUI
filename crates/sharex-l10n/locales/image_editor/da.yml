@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Filmkorn"
   EffectBrowserPanel_Effect_film_strip_frame: "Filmstrimmelramme"
   EffectBrowserPanel_Effect_fisheye_lens: "Fisheye-objektiv"
+  EffectBrowserPanel_Effect_flip: "Spejlvend"
   EffectBrowserPanel_Effect_flip_horizontal: "Vend vandret"
   EffectBrowserPanel_Effect_flip_vertical: "Vend lodret"
   EffectBrowserPanel_Effect_fold_crease_warp: "Veckdeformering"

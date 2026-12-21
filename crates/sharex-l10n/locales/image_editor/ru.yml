@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Зерно плёнки"
   EffectBrowserPanel_Effect_film_strip_frame: "Рамка из киноплёнки"
   EffectBrowserPanel_Effect_fisheye_lens: "Объектив «рыбий глаз»"
+  EffectBrowserPanel_Effect_flip: "Отразить"
   EffectBrowserPanel_Effect_flip_horizontal: "Отразить по горизонтали"
   EffectBrowserPanel_Effect_flip_vertical: "Отразить по вертикали"
   EffectBrowserPanel_Effect_fold_crease_warp: "Деформация складки"

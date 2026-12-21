@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Grano de película"
   EffectBrowserPanel_Effect_film_strip_frame: "Marco de tira de película"
   EffectBrowserPanel_Effect_fisheye_lens: "Lente ojo de pez"
+  EffectBrowserPanel_Effect_flip: "Voltear"
   EffectBrowserPanel_Effect_flip_horizontal: "Voltear horizontalmente"
   EffectBrowserPanel_Effect_flip_vertical: "Voltear verticalmente"
   EffectBrowserPanel_Effect_fold_crease_warp: "Deformación de pliegue"

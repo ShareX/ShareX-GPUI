@@ -210,6 +210,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "גרעיניות סרט"
   EffectBrowserPanel_Effect_film_strip_frame: "מסגרת רצועת סרט"
   EffectBrowserPanel_Effect_fisheye_lens: "עדשת עין הדג"
+  EffectBrowserPanel_Effect_flip: "היפוך"
   EffectBrowserPanel_Effect_flip_horizontal: "היפוך אופקי"
   EffectBrowserPanel_Effect_flip_vertical: "היפוך אנכי"
   EffectBrowserPanel_Effect_fold_crease_warp: "עיוות קפל"
