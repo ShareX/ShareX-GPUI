@@ -277,14 +277,14 @@ pub fn with_existing_file(path: &std::path::Path, open: impl FnOnce(&std::path::
 }
 
 /// `MessageBox.Show(text, caption, MessageBoxButtons.OK, MessageBoxIcon.Error)` with no owner window: centred on the
-/// screen and on top (on Windows). `on_closed` runs once when the box closes, however it closes, or at once when it can't open, so
+/// screen and on top (on Windows, macOS and X11). `on_closed` runs once when the box closes, however it closes, or at once when it can't open, so
 /// whatever waits on it (the rest of the startup) always goes on.
 pub fn show_error(text: String, caption: String, on_closed: impl FnOnce(&mut App) + 'static, cx: &mut App) {
     show(MessageBox::new(text, caption, Buttons::Ok).icon(Icon::Error), None, move |_, _, cx| on_closed(cx), cx);
 }
 
 /// `MessageBox.Show` without an owner: the owner is the active window (`FindOwner`: the last active, visible window
-/// that is not a message box), or there is none and the box is centred on the screen and, on Windows, on top. For code that runs
+/// that is not a message box), or there is none and the box is centred on the screen and, on Windows, macOS and X11, on top. For code that runs
 /// outside any window (a job, a setting's setter); a window's own code passes itself to [`show`].
 pub fn show_over_active(mb: MessageBox, on_closed: impl FnOnce(DialogResult, bool, &mut App) + 'static, cx: &mut App) {
     let owner = cx.active_window().filter(|w| !open_boxes(cx).any(|b| b.window == *w));
@@ -311,7 +311,7 @@ pub fn show_over(owner: Option<AnyWindowHandle>, mb: MessageBox, on_closed: impl
     });
 }
 
-/// `MessageBox.Show`: opens the box over `owner` as its modal dialog, or centred on the screen and, on Windows, on top of
+/// `MessageBox.Show`: opens the box over `owner` as its modal dialog, or centred on the screen and, on Windows, macOS and X11, on top of
 /// everything without one. `on_closed` gets the answer and whether the check box was ticked, after the box closed
 /// (`DialogResult::None` when it went without an answer or could not open).
 pub fn show(mb: MessageBox, owner: Option<&mut Window>, on_closed: impl FnOnce(DialogResult, bool, &mut App) + 'static, cx: &mut App) {
