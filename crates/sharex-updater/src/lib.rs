@@ -1,7 +1,6 @@
 //! The updater of ShareX: the release manifest, the safe unpacking of a payload and the A/B slots.
 //!
-//! Three things live here, and they are the three things the launcher needs to install a release without being
-//! tricked into it:
+//! The app's update check and the launcher use it to install a release without being tricked into it:
 //!
 //! - The manifest of the release says what may be installed, for which system, and it may never be older than
 //!   what is running. Platform trust comes from OS code signing (Authenticode on Windows, Developer ID +
@@ -11,8 +10,8 @@
 //!   are the same file are all refused, and every file that is written is hashed again.
 //! - The slots remember which of the two folders is the good one, which one is being tried, and which versions
 //!   failed so badly that they must not be offered again.
-//!
-//! Nothing here starts a program or writes to the disk outside the slot root: the launcher owns that part.
+//! - Putting a new version in place ([`swap`]): the slot swap, the Windows installer and the macOS bundle. The installer
+//!   is written to the updates folder and started from there; the bundle is exchanged where it is installed.
 
 pub mod error;
 pub mod extract;
