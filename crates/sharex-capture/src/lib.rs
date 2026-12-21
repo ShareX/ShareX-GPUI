@@ -676,8 +676,15 @@ pub fn capture_rect_with_cursor(rect: PixelRect, include_cursor: bool) -> Result
         }
         Ok(image)
     } else {
+        // The same `rect`-sized image as on Windows, with the parts outside the screen left transparent: callers place
+        // the cursor and the HDR merge by `rect`'s origin.
         let screenshot = capture_all_impl(include_cursor, false, false)?;
-        screenshot.crop(rect).context("the rectangle is outside every monitor")
+        let screen = PixelRect { x: screenshot.origin.0, y: screenshot.origin.1, width: screenshot.image.width(), height: screenshot.image.height() };
+        let part = rect.intersect(&screen).context("the rectangle is outside every monitor")?;
+        let shot = screenshot.crop(part).context("the rectangle is outside every monitor")?;
+        let mut image = RgbaImage::new(rect.width, rect.height);
+        image::imageops::replace(&mut image, &shot, (part.x - rect.x) as i64, (part.y - rect.y) as i64);
+        Ok(image)
     }
 }
 
