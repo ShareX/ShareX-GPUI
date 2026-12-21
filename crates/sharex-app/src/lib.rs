@@ -164,24 +164,6 @@ pub struct StartOptions {
     /// `-AutoClose` (`StartupOptions.AutoClose`): ShareX exits once a task ends and none is queued or running. Only
     /// the first launch's.
     pub auto_close: bool,
-    /// `-task <name>`: workflow name whose `TaskSettings` is used for positional uploads.
-    pub task: Option<String>,
-    /// `-workflow <name>`: workflow name(s) to execute.
-    pub workflows: Vec<String>,
-    /// `-CustomUploader <file.sxcu>`: `.sxcu` files to import.
-    pub custom_uploaders: Vec<PathBuf>,
-    /// `-ImageEffect <file.sxie>`: `.sxie` files passed on the command line.
-    pub image_effects: Vec<PathBuf>,
-    /// `-NativeMessagingInput <file.json>`: `.json` native messaging files to process.
-    pub native_messaging_inputs: Vec<PathBuf>,
-    /// A job to run right away (`-RectangleRegion`, `-PrintScreen`, ...).
-    pub job: Option<HotkeyType>,
-    /// Jobs with optional existing file path parameters (`-<HotkeyType> [filePath]`).
-    pub hotkey_jobs: Vec<(HotkeyType, Option<PathBuf>)>,
-    /// Files and folders to upload (positional arguments).
-    pub files: Vec<PathBuf>,
-    /// Valid positional HTTP/HTTPS URLs to download and upload.
-    pub urls: Vec<String>,
 }
 
 /// Browser extension native messaging action (`NativeMessagingAction`).
@@ -285,7 +267,8 @@ fn resolve_cli_existing_path(raw: &str) -> Option<PathBuf> {
 }
 
 impl StartOptions {
-    /// Parses CLI arguments using `CLIManager` rules (`-command [parameter]` and positional paths/URLs).
+    /// Parses CLI arguments using `CLIManager` rules (`-command [parameter]` and positional paths/URLs). Only the flags
+    /// are read here; the commands run, and their files are looked for, in [`use_command_line_args`].
     pub fn parse(args: Vec<String>) -> Self {
         let mut commands: Vec<CliCommand> = Vec::new();
         let mut last_command_idx: Option<usize> = None;
@@ -325,46 +308,7 @@ impl StartOptions {
                     o.ignore_hotkey_warning = true;
                 } else if cmd.check_command("AutoClose") {
                     o.auto_close = true;
-                } else if cmd.check_command("task") {
-                    if let Some(name) = cmd.parameter.as_deref().filter(|s| !s.is_empty())
-                        && o.task.is_none()
-                    {
-                        o.task = Some(name.to_string());
-                    }
-                } else if cmd.check_command("workflow") {
-                    if let Some(name) = cmd.parameter.as_deref().filter(|s| !s.is_empty()) {
-                        o.workflows.push(name.to_string());
-                    }
-                } else if cmd.check_command("CustomUploader") {
-                    if let Some(p) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "sxcu")) {
-                        o.custom_uploaders.push(PathBuf::from(p));
-                    }
-                } else if cmd.check_command("ImageEffect") {
-                    if let Some(p) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "sxie")) {
-                        o.image_effects.push(PathBuf::from(p));
-                    }
-                } else if cmd.check_command("NativeMessagingInput") {
-                    if let Some(p) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "json")) {
-                        o.native_messaging_inputs.push(PathBuf::from(p));
-                    }
-                } else if let Some(job) = HotkeyType::from_name(&cmd.command).filter(|j| *j != HotkeyType::None) {
-                    match cmd.parameter.as_deref().filter(|s| !s.is_empty()) {
-                        Some(p) => {
-                            if let Some(path) = resolve_cli_file_path(p) {
-                                o.job = Some(job);
-                                o.hotkey_jobs.push((job, Some(path)));
-                            }
-                        }
-                        None => {
-                            o.job = Some(job);
-                            o.hotkey_jobs.push((job, None));
-                        }
-                    }
                 }
-            } else if upload_jobs::is_valid_http_url(&cmd.command) {
-                o.urls.push(cmd.command.trim().to_string());
-            } else if let Some(path) = resolve_cli_existing_path(&cmd.command) {
-                o.files.push(path);
             }
         }
         o
@@ -717,6 +661,22 @@ fn check_native_messaging_input(cmd: &CliCommand, task: TaskSettings, cx: &mut A
     true
 }
 
+/// What a positional argument uploads: an HTTP or HTTPS URL to download, or an existing file or folder.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CliUpload {
+    Url(String),
+    Path(PathBuf),
+}
+
+/// The upload a positional argument asks for, or `None` for an argument that is neither (`UseCommandLineArgs`).
+pub(crate) fn positional_upload(arg: &str) -> Option<CliUpload> {
+    if upload_jobs::is_valid_http_url(arg) {
+        Some(CliUpload::Url(arg.trim().to_string()))
+    } else {
+        resolve_cli_existing_path(arg).map(CliUpload::Path)
+    }
+}
+
 /// Runs parsed CLI commands and positional file/folder/URL uploads (`ShareXCLIManager.UseCommandLineArgs`).
 fn use_command_line_args(options: &StartOptions, cx: &mut App) {
     let explicit_task = find_cli_task(&options.commands, AppState::get(cx));
@@ -736,11 +696,13 @@ fn use_command_line_args(options: &StartOptions, cx: &mut App) {
             continue;
         }
 
-        if upload_jobs::is_valid_http_url(&cmd.command) {
-            let task = explicit_task.clone().unwrap_or_else(|| AppState::get(cx).default_task_settings());
-            upload_jobs::download_and_upload_file(cmd.command.trim().to_string(), task, cx);
-        } else if let Some(path) = resolve_cli_existing_path(&cmd.command) {
-            files_to_upload.push(path);
+        match positional_upload(&cmd.command) {
+            Some(CliUpload::Url(url)) => {
+                let task = explicit_task.clone().unwrap_or_else(|| AppState::get(cx).default_task_settings());
+                upload_jobs::download_and_upload_file(url, task, cx);
+            }
+            Some(CliUpload::Path(path)) => files_to_upload.push(path),
+            None => {}
         }
     }
 
@@ -1292,6 +1254,16 @@ Do you want to abort the active screen recording?");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The uploads of the positional arguments, as `use_command_line_args` runs them.
+    fn uploads(opts: &StartOptions) -> Vec<CliUpload> {
+        opts.commands.iter().filter(|c| !c.is_command).filter_map(|c| positional_upload(&c.command)).collect()
+    }
+
+    /// The parameters given to each `-<name>` command.
+    fn parameters(opts: &StartOptions, name: &str) -> Vec<String> {
+        opts.commands.iter().filter(|c| c.is_command && c.check_command(name)).filter_map(|c| c.parameter.clone()).collect()
+    }
+
     #[test]
     fn parse_silent_and_positional_files_and_urls() {
         let dir = temp_dir("positional");
@@ -1311,10 +1283,14 @@ Do you want to abort the active screen recording?");
         ]);
 
         assert!(opts.silent);
-        assert_eq!(opts.files, vec![file.clone(), sub]);
         assert_eq!(
-            opts.urls,
-            vec!["https://example.com/pic.png".to_string(), "http://example.org/doc?a=1".to_string()]
+            uploads(&opts),
+            vec![
+                CliUpload::Path(file.clone()),
+                CliUpload::Path(sub),
+                CliUpload::Url("https://example.com/pic.png".into()),
+                CliUpload::Url("http://example.org/doc?a=1".into()),
+            ]
         );
 
         let slash = StartOptions::parse(vec!["/s".into()]);
@@ -1323,12 +1299,12 @@ Do you want to abort the active screen recording?");
         assert!(StartOptions::parse(vec!["-NoHotkeys".into()]).ignore_hotkey_warning);
         assert!(StartOptions::parse(vec!["/nohotkeys".into()]).ignore_hotkey_warning);
         let auto_close = StartOptions::parse(vec!["-AutoClose".into(), "-PrintScreen".into()]);
-        assert!(auto_close.auto_close && auto_close.job == Some(HotkeyType::PrintScreen));
+        assert!(auto_close.auto_close && auto_close.commands[1].check_command("PrintScreen"));
         assert!(!slash.auto_close);
         // Like the other flags, `-AutoClose` takes no value: the URL after it is uploaded, not dropped as its parameter.
         let auto_close_url = StartOptions::parse(vec!["-AutoClose".into(), "https://example.com/a.png".into()]);
         assert!(auto_close_url.auto_close);
-        assert_eq!(auto_close_url.urls, ["https://example.com/a.png"]);
+        assert_eq!(uploads(&auto_close_url), [CliUpload::Url("https://example.com/a.png".into())]);
 
         let double_dash = StartOptions::parse(vec![
             "--silent".into(),
@@ -1339,7 +1315,7 @@ Do you want to abort the active screen recording?");
             file.to_string_lossy().into_owned(),
         ]);
         assert!(double_dash.silent);
-        assert_eq!(double_dash.files, vec![file]);
+        assert_eq!(uploads(&double_dash), vec![CliUpload::Path(file)]);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1363,11 +1339,12 @@ Do you want to abort the active screen recording?");
             "payload.JSON".into(),
         ]);
 
-        assert_eq!(opts.task.as_deref(), Some("S3 Upload"));
-        assert_eq!(opts.workflows, vec!["Capture Region".to_string()]);
-        assert_eq!(opts.custom_uploaders, vec![PathBuf::from("my.SXCU")]);
-        assert_eq!(opts.image_effects, vec![PathBuf::from("blur.sxie")]);
-        assert_eq!(opts.native_messaging_inputs, vec![PathBuf::from("payload.JSON")]);
+        assert_eq!(parameters(&opts, "task"), ["S3 Upload", "Second Ignored"]);
+        assert_eq!(parameters(&opts, "workflow"), ["Capture Region"]);
+        assert_eq!(parameters(&opts, "CustomUploader"), ["my.SXCU", "not_sxcu.json"]);
+        assert_eq!(parameters(&opts, "ImageEffect"), ["blur.sxie"]);
+        assert_eq!(parameters(&opts, "NativeMessagingInput"), ["payload.JSON"]);
+        assert!(uploads(&opts).is_empty());
     }
 
     #[test]
@@ -1378,31 +1355,19 @@ Do you want to abort the active screen recording?");
         std::fs::write(&existing, b"data").unwrap();
 
         let no_param = StartOptions::parse(vec!["-RectangleRegion".into()]);
-        assert_eq!(no_param.job, Some(HotkeyType::RectangleRegion));
-        assert_eq!(no_param.hotkey_jobs, vec![(HotkeyType::RectangleRegion, None)]);
+        assert_eq!(no_param.commands, [CliCommand { command: "RectangleRegion".into(), parameter: None, is_command: true }]);
 
-        let with_file = StartOptions::parse(vec![
-            "-FileUpload".into(),
-            existing.to_string_lossy().into_owned(),
-            "-ImageEditor".into(),
-            existing.to_string_lossy().into_owned(),
-        ]);
-        assert_eq!(with_file.job, Some(HotkeyType::ImageEditor));
-        assert_eq!(
-            with_file.hotkey_jobs,
-            vec![
-                (HotkeyType::FileUpload, Some(existing.clone())),
-                (HotkeyType::ImageEditor, Some(existing.clone())),
-            ]
-        );
-        assert!(with_file.files.is_empty());
+        let existing_text = existing.to_string_lossy().into_owned();
+        let with_file = StartOptions::parse(vec!["-FileUpload".into(), existing_text.clone(), "-ImageEditor".into(), existing_text.clone()]);
+        assert_eq!(parameters(&with_file, "FileUpload"), [existing_text.clone()]);
+        assert_eq!(parameters(&with_file, "ImageEditor"), [existing_text.clone()]);
+        assert!(uploads(&with_file).is_empty());
+        assert_eq!(cli_hotkey_file(Some(&existing_text), resolve_cli_file_path), CliHotkeyFile::Found(existing.clone()));
 
-        let with_missing = StartOptions::parse(vec![
-            "-FileUpload".into(),
-            missing.to_string_lossy().into_owned(),
-        ]);
-        assert_eq!(with_missing.job, None);
-        assert!(with_missing.hotkey_jobs.is_empty());
+        let missing_text = missing.to_string_lossy().into_owned();
+        let with_missing = StartOptions::parse(vec!["-FileUpload".into(), missing_text.clone()]);
+        assert_eq!(parameters(&with_missing, "FileUpload"), [missing_text.clone()]);
+        assert_eq!(cli_hotkey_file(Some(&missing_text), resolve_cli_file_path), CliHotkeyFile::Missing(missing_file_text(&missing_text)));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1436,7 +1401,6 @@ Do you want to abort the active screen recording?");
 
         // An empty `-task` before `-task <name>` must be skipped, matching `FirstOrDefault` in C#.
         let repeated_task = StartOptions::parse(vec!["-task".into(), "-task".into(), "Custom Bucket".into()]);
-        assert_eq!(repeated_task.task.as_deref(), Some("Custom Bucket"));
         let repeated_resolved = find_cli_task(&repeated_task.commands, &state).expect("second -task should resolve");
         assert_eq!(repeated_resolved.file_destination, "AmazonS3");
 
