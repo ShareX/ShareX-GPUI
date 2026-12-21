@@ -160,17 +160,12 @@ impl X11XShmCapturer {
         let (capture_x, capture_y) = match self.target {
             RecordingTarget::Region(_) => (region.x, region.y),
             RecordingTarget::Window(xid) => {
-                let geom = self
-                    .conn
-                    .get_geometry(xid as u32)?
-                    .reply()
-                    .context("querying X11 target window geometry")?;
+                // Fails for a window that is gone, so no other round trip is needed to check for one.
                 let pos = self
                     .conn
                     .translate_coordinates(xid as u32, self.root, 0, 0)?
                     .reply()
                     .context("translating X11 window coordinates to root")?;
-                let _ = geom;
                 (pos.dst_x as i32, pos.dst_y as i32)
             }
         };
