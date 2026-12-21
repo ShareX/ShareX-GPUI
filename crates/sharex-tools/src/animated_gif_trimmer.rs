@@ -745,6 +745,7 @@ impl GifTrimmerDocument {
 
     /// When frame `index` starts, in centiseconds. `index` may be [`GifTrimmerDocument::frame_count`], the
     /// end of the GIF.
+    #[cfg(test)]
     pub fn frame_start_centiseconds(&self, index: usize) -> u64 {
         self.starts[index]
     }
@@ -755,6 +756,7 @@ impl GifTrimmerDocument {
     }
 
     /// When frame `index` ends, in seconds.
+    #[cfg(test)]
     pub fn frame_end(&self, index: usize) -> f64 {
         self.starts[index + 1] as f64 / 100.0
     }
