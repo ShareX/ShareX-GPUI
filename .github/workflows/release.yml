@@ -594,6 +594,7 @@ jobs:
             --version "$VERSION" \
             --seq "$seq" \
             --channel "$channel" \
+            --repo "$GITHUB_REPOSITORY" \
             --min-updater-version 0.1.0 \
             --out Output/sharex-release.json
 

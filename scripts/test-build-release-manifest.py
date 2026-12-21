@@ -285,6 +285,34 @@ class ManifestTest(unittest.TestCase):
         manifest = self.build("--channel", "prerelease")
         self.assertEqual(manifest["channel"], "prerelease")
 
+    def test_repo_defaults_to_gpui_and_accepts_target_repo(self):
+        self.a_release()
+        self.assertEqual(self.build()["repo"], "ShareX/ShareX-GPUI")
+        manifest = self.build("--repo", "ShareX/ShareX")
+        self.assertEqual(manifest["repo"], "ShareX/ShareX")
+
+    def test_an_invalid_repo_refuses_the_manifest(self):
+        self.a_release()
+        message = self.fail_to_build("--repo", "Other/Repo")
+        self.assertIn("invalid choice", message)
+        args = generator.parse_args(
+            [
+                "--dir",
+                str(self.directory),
+                "--version",
+                "0.3.0",
+                "--seq",
+                "7",
+                "--channel",
+                "stable",
+                "--out",
+                str(self.out),
+            ]
+        )
+        args.repo = "Other/Repo"
+        with self.assertRaises(generator.ManifestError):
+            generator.build_manifest(args)
+
     def test_a_link_in_an_archive_refuses_the_manifest(self):
         with zipfile.ZipFile(self.directory / "ShareX-0.3.0-portable-x64.zip", "w") as archive:
             info = zipfile.ZipInfo("sharex.exe")

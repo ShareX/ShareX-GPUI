@@ -32,6 +32,8 @@ from pathlib import Path
 # The manifest of crates/sharex-updater/src/manifest.rs.
 PRODUCT = "sharex-rust"
 REPO = "ShareX/ShareX-GPUI"
+TARGET_REPO = "ShareX/ShareX"
+ALLOWED_REPOS = (REPO, TARGET_REPO)
 SCHEMA = 1
 
 # The kinds of an artifact, as the manifest names them.
@@ -211,6 +213,9 @@ def build_manifest(args):
     if not directory.is_dir():
         raise ManifestError(f"the release directory {directory} does not exist")
 
+    if args.repo not in ALLOWED_REPOS:
+        raise ManifestError(f"the repository {args.repo!r} is not allowed; expected one of {', '.join(ALLOWED_REPOS)}")
+
     artifacts = find_artifacts(directory)
     if not artifacts:
         raise ManifestError(f"the release directory {directory} holds no artifact of this release")
@@ -219,7 +224,7 @@ def build_manifest(args):
     manifest = {
         "schema": SCHEMA,
         "product": PRODUCT,
-        "repo": REPO,
+        "repo": args.repo,
         "seq": args.seq,
         "version": args.version,
         "channel": args.channel,
@@ -244,6 +249,12 @@ def parse_args(argv):
         "--min-updater-version",
         default=DEFAULT_MIN_UPDATER_VERSION,
         help="the oldest updater that reads this manifest; nothing is written when it is empty",
+    )
+    parser.add_argument(
+        "--repo",
+        default=REPO,
+        choices=ALLOWED_REPOS,
+        help="the repository the release comes from",
     )
     parser.add_argument("--out", required=True, help="the file the manifest is written to")
     parser.add_argument("--issued-at", help="when the manifest was written, as RFC 3339 (the time of the run by default)")
