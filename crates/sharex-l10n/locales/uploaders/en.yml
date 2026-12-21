@@ -367,6 +367,8 @@ uploaders:
   ImageDestination_ImageShack: "ImageShack"
   ImageDestination_Imgur: "Imgur"
   ImageDestination_Vgyme: "vgy.me"
+  # ImageShack error. {0} is ImageShack's error message, {1} its error code.
+  ImageShack_Upload_failed: "Error message: {0}\nError code: {1}"
   ImgurThumbnailType_Big_Square: "Big square"
   ImgurThumbnailType_Huge_Thumbnail: "Huge thumbnail"
   ImgurThumbnailType_Large_Thumbnail: "Large thumbnail"
@@ -733,6 +735,7 @@ uploaders:
   UrlShortenerType_VURL: "vurl.com"
   UrlShortenerType_YOURLS: "yourls.org"
   UrlShortenerType_ZeroWidthShortener: "Zero Width Shortener"
+  Vgyme_Upload_failed: "vgy.me upload failed."
   YouTubeVideoOptionsWindow_Cancel: "Cancel"
   YouTubeVideoOptionsWindow_Description: "Description"
   YouTubeVideoOptionsWindow_OK: "OK"

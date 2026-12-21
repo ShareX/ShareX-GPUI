@@ -223,7 +223,7 @@ pub fn vgyme_at(
             collect_vgyme_messages(m, &mut msgs);
         }
         if msgs.is_empty() {
-            result.errors.push("vgy.me upload failed.".into());
+            result.errors.push(tr(s::Vgyme_Upload_failed).into());
         } else {
             result.errors.extend(msgs);
         }
@@ -247,6 +247,11 @@ struct ImageShackLoginResponse {
 struct ImageShackLoginResult {
     #[serde(deserialize_with = "de_null_default")]
     auth_token: String,
+}
+
+/// ImageShack's error, as C# shows it: the message and the code.
+fn imageshack_error(message: &str, code: i64) -> String {
+    tr(s::ImageShack_Upload_failed).replace("{0}", message).replace("{1}", &code.to_string())
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -328,7 +333,7 @@ pub fn imageshack_authenticate_at(
         return true;
     }
     if let Some(err) = parsed.error {
-        errors.push(format!("Error message: {}\r\nError code: {}", err.error_message, err.error_code));
+        errors.push(imageshack_error(&err.error_message, err.error_code));
     }
     false
 }
@@ -396,7 +401,7 @@ pub fn imageshack_at(
     } else if let Some(err) = parsed.error {
         result
             .errors
-            .push(format!("Error message: {}\r\nError code: {}", err.error_message, err.error_code));
+            .push(imageshack_error(&err.error_message, err.error_code));
     }
     result
 }
