@@ -2300,10 +2300,12 @@ mod tests {
         let parent = item(FlyoutEntry::parent("Monitor", "", |_| Vec::new()));
         assert_eq!(item_a11y(&parent, false, false).control.expanded, Some(false));
         assert_eq!(item_a11y(&parent, true, false).control.expanded, Some(true));
-        // The input gesture is the keyboard shortcut; the accent run is part of the header.
+        // The input gesture is the keyboard shortcut, named as this system names it (Cmd+U on macOS); the accent run
+        // is part of the header.
         let plain = item(FlyoutEntry::item("Image uploader: Imgur", "", |_| {}).accent_text("Imgur").gesture("Ctrl+U"));
         let a = item_a11y(&plain, false, false);
-        assert_eq!((a.control.name.as_deref(), a.control.shortcut.as_deref(), a.control.toggled), (Some("Image uploader: Imgur"), Some("Ctrl+U"), None));
+        let shortcut = crate::keys::shortcut_text("Ctrl+U");
+        assert_eq!((a.control.name.as_deref(), a.control.shortcut.as_deref(), a.control.toggled), (Some("Image uploader: Imgur"), Some(&*shortcut), None));
     }
 
     #[test]
