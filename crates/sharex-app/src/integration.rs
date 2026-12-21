@@ -247,7 +247,13 @@ pub fn send_to_enabled() -> bool {
     // The shortcut starts the launcher and not the copy of the program in a slot.
     let (Some(folder), Some(exe)) = (sys::send_to_folder(), sharex_core::paths::effective_executable_path()) else { return false };
     let shortcut = send_to_shortcut(&folder);
-    shortcut.is_file() && shortcut_points_at(sys::shortcut_target(&shortcut).as_deref(), &exe)
+    if !shortcut.is_file() {
+        return false;
+    }
+    let target = sys::shortcut_target(&shortcut);
+    // The shell gives the target in long form; this copy may run from a folder written in its 8.3 short form.
+    shortcut_points_at(target.as_deref(), &exe)
+        || target.is_some_and(|t| shortcut_points_at(Some(&sys::long_path(Path::new(&t)).to_string_lossy()), &sys::long_path(&exe)))
 }
 
 /// `IntegrationHelpers.CreateSendToMenuButton` (`ShortcutHelpers.SetShortcut`): creates the shortcut, replacing an
@@ -729,8 +735,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_registered_command_lines_parse_as_the_jobs_they_name() {
-        use crate::StartOptions;
-        use sharex_core::HotkeyType;
+        use crate::{positional_upload, CliCommand, CliUpload, StartOptions};
         let dir = std::env::temp_dir().join(format!("sharex integration args {}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let image = dir.join("shot one.png");
@@ -744,21 +749,25 @@ pub(crate) mod tests {
 
         // "Upload with ShareX" on a file and on a folder: the path alone, which ShareX uploads.
         let upload = command(shell_menu_entry(ShellMenu::Upload, &app, "Upload"));
-        assert_eq!(StartOptions::parse(arguments(&upload, &image)).files, vec![image.clone()]);
-        assert_eq!(StartOptions::parse(arguments(&upload, &dir)).files, vec![dir.clone()]);
+        let uploads = |args: Vec<String>| {
+            let opts = StartOptions::parse(args);
+            opts.commands.iter().filter(|c| !c.is_command).filter_map(|c| positional_upload(&c.command)).collect::<Vec<_>>()
+        };
+        assert_eq!(uploads(arguments(&upload, &image)), [CliUpload::Path(image.clone())]);
+        assert_eq!(uploads(arguments(&upload, &dir)), [CliUpload::Path(dir.clone())]);
 
         // "-ImageEditor FILE" is caught by the `sharex` binary before `StartOptions` (WF-02, #400); "-PhotoEditor FILE"
         // runs the Photo editor job with the file.
         let photo = StartOptions::parse(arguments(&command(shell_menu_entry(ShellMenu::PhotoEditor, &app, "Photo")), &image));
-        assert_eq!(photo.hotkey_jobs, vec![(HotkeyType::PhotoEditor, Some(image.clone()))]);
+        assert_eq!(photo.commands, [CliCommand { command: "PhotoEditor".into(), parameter: Some(image.display().to_string()), is_command: true }]);
         let edit = arguments(&command(shell_menu_entry(ShellMenu::ImageEditor, &app, "Edit")), &image);
         assert_eq!(edit, vec!["-ImageEditor".to_string(), image.display().to_string()]);
 
         // Opening a `.sxcu` or `.sxie` file imports it.
         let sxcu = StartOptions::parse(arguments(&command(file_type_entry(FileType::CustomUploader, &app)), &uploader));
-        assert_eq!(sxcu.custom_uploaders, vec![uploader.clone()]);
+        assert_eq!(sxcu.commands, [CliCommand { command: "CustomUploader".into(), parameter: Some(uploader.display().to_string()), is_command: true }]);
         let sxie = StartOptions::parse(arguments(&command(file_type_entry(FileType::ImageEffect, &app)), &effect));
-        assert_eq!(sxie.image_effects, vec![effect.clone()]);
+        assert_eq!(sxie.commands, [CliCommand { command: "ImageEffect".into(), parameter: Some(effect.display().to_string()), is_command: true }]);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

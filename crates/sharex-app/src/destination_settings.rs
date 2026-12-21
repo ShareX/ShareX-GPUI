@@ -824,7 +824,7 @@ fn s3_storage_class_row(ui: &Entity<DestinationUiState>) -> Row {
 
 fn s3_preview_row() -> Row {
     Row::labeled(s3_label("URLPreview"), move |_, cx| {
-        let text = sharex_uploaders::s3::preview_url(&AppState::get(cx).uploaders.amazon_s3_settings);
+        let text = sharex_uploaders::s3::s3_preview_url(&AppState::get(cx).uploaders.amazon_s3_settings);
         preview_hint(text, cx)
     })
 }

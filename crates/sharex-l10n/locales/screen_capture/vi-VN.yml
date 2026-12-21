@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Đặt lại tất cả tùy chọn?"
   FFmpegOptionsWindow_Reset_encoding_options: "Đặt lại tùy chọn mã hóa"
   FFmpegOptionsWindow_Reset_options: "Đặt lại tùy chọn"
+  FFmpegOptionsWindow_Saved_source0: "{0} (đã lưu)"
   FFmpegOptionsWindow_Screen_recording: "Quay màn hình"
   FFmpegOptionsWindow_Slow_presets_warning: "Thiết lập sẵn chậm có thể làm mất khung hình khi quay màn hình. Nên dùng «fast» hoặc nhanh hơn."
   FFmpegOptionsWindow_Source_AVFoundation: "Ghi hình màn hình nền (AVFoundation)"

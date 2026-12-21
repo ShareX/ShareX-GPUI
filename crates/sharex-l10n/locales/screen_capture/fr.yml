@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Réinitialiser toutes les options ?"
   FFmpegOptionsWindow_Reset_encoding_options: "Réinitialiser les options d’encodage"
   FFmpegOptionsWindow_Reset_options: "Réinitialiser les options"
+  FFmpegOptionsWindow_Saved_source0: "{0} (enregistré)"
   FFmpegOptionsWindow_Screen_recording: "Enregistrement d’écran"
   FFmpegOptionsWindow_Slow_presets_warning: "Les préréglages lents peuvent entraîner des images perdues pendant l’enregistrement. « Fast » ou plus rapide est recommandé."
   FFmpegOptionsWindow_Source_AVFoundation: "Capture du bureau (AVFoundation)"

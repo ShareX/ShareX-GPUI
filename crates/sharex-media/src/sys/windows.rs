@@ -104,7 +104,7 @@ impl Player {
                     log::warn!("video playback failed: {e:#}");
                     if let Ok(mut s) = state.lock() {
                         if !matches!(s.status, Status::Invalid) {
-                            s.status = Status::Failed(e.to_string());
+                            s.status = Status::Failed(format!("{e:#}"));
                         }
                         s.playing = false;
                         s.version += 1;

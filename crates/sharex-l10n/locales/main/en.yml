@@ -662,6 +662,7 @@ main:
   IntegrationHelpers_EditWithShareX: "Edit with ShareX Image editor"
   IntegrationHelpers_EditWithShareXPhotoEditor: "Edit with ShareX Photo editor"
   IntegrationHelpers_ExecutableNotUsableInMenu: "The path of the ShareX executable cannot be used in a menu entry."
+  IntegrationHelpers_ExecutablePathUnknown: "The path of the ShareX executable could not be found."
   IntegrationHelpers_FileInTheWay: "A file that ShareX did not create is in the way."
   IntegrationHelpers_FileManagerFlatpak: "File manager entries are not available in a Flatpak sandbox."
   IntegrationHelpers_FirefoxNotFound: "Firefox was not found for this user. Open Firefox once, then try again."
@@ -669,6 +670,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo cannot start an executable whose path contains a percent sign."
   IntegrationHelpers_NoFileManagerFound: "No supported file manager found (Dolphin, Nemo, Nautilus, Thunar or Caja)."
   IntegrationHelpers_SendToFolderNotFound: "The Send To folder could not be found."
+  IntegrationHelpers_StartupSandbox: "Starting with the system is not available in a Flatpak or Snap sandbox."
   IntegrationHelpers_UploadWithShareX: "Upload with ShareX"
   # Shown when some of the options listed in IntegrationTakeover_Message could not be moved. {0} is the list of those
   # options, one per line.
@@ -980,6 +982,12 @@ main:
   StartScreen_Welcome: "Welcome to ShareX"
   TaskHelpers_AddCustomUploaderConfirmation: "Would you like to add \"{0}\" custom uploader?"
   TaskHelpers_CustomUploaderConfirmationTitle: "ShareX - Custom uploader confirmation"
+  # The kinds of upload a custom uploader would be made active for, joined with "/" into {1} of
+  # TaskHelpers_SetActiveCustomUploaderConfirmation ("... the active custom uploader for images/files?").
+  TaskHelpers_DestinationFiles: "files"
+  TaskHelpers_DestinationImages: "images"
+  TaskHelpers_DestinationTexts: "texts"
+  TaskHelpers_DestinationUrls: "URLs"
   TaskHelpers_OpenQuickScreenColorPicker_Copied_to_clipboard___0_: "Copied to clipboard: {0}"
   TaskHelpers_RemoteStorageNotConfigured: "Configure an Amazon S3, FTP, FTPS, or SFTP uploader in Destination settings before opening the remote storage browser."
   TaskHelpers_SetActiveCustomUploaderConfirmation: "Would you like to set \"{0}\" as the active custom uploader for {1}?"

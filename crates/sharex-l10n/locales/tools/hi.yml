@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "छवि"
   AnalyzeImageWindow_Options: "विकल्प..."
   AnalyzeImageWindow_Prompt: "प्रॉम्प्ट"
+  AnalyzeImageWindow_Response_unreadable: "प्रतिक्रिया पढ़ी नहीं जा सकी।"
   AnalyzeImageWindow_Result: "परिणाम"
   AnalyzeImageWindow_Select_image: "छवि चुनें..."
   AnalyzeImageWindow_Select_image_dialog: "छवि चुनें"

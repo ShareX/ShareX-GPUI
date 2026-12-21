@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Resetați toate opțiunile?"
   FFmpegOptionsWindow_Reset_encoding_options: "Resetați opțiunile de codare"
   FFmpegOptionsWindow_Reset_options: "Resetați opțiunile"
+  FFmpegOptionsWindow_Saved_source0: "{0} (salvat)"
   FFmpegOptionsWindow_Screen_recording: "Înregistrare ecran"
   FFmpegOptionsWindow_Slow_presets_warning: "Presetările lente pot cauza pierderea cadrelor în timpul înregistrării. Se recomandă „fast” sau mai rapid."
   FFmpegOptionsWindow_Source_AVFoundation: "Captură de desktop (AVFoundation)"

@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "图像"
   AnalyzeImageWindow_Options: "选项..."
   AnalyzeImageWindow_Prompt: "提示词"
+  AnalyzeImageWindow_Response_unreadable: "无法读取响应。"
   AnalyzeImageWindow_Result: "结果"
   AnalyzeImageWindow_Select_image: "选择图像..."
   AnalyzeImageWindow_Select_image_dialog: "选择图像"

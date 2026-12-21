@@ -1,7 +1,7 @@
 //! The release manifest: what a release says it is, and the checks that say whether this build may take it.
 //!
-//! The manifest is one JSON file (`sharex-release.json`) for one product and one repository, for one system (`os`
-//! and `arch`), and for one channel. It carries a `seq` that only ever grows, so an old manifest cannot be played
+//! The manifest is one JSON file (`sharex-release.json`) for one product, one repository and one channel. It lists an
+//! artifact for each system (`os` and `arch`), and [`select_artifact`] picks this system's. It carries a `seq` that only ever grows, so an old manifest cannot be played
 //! again, and a `version` that has to be newer than the one that is running, so an old release cannot be installed
 //! over a newer one. Platform trust comes from OS code signing (Authenticode on Windows, Developer ID +
 //! notarization on macOS) and package managers on Linux.

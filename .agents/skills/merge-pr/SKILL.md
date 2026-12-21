@@ -1,14 +1,14 @@
 ---
 name: merge-pr
-description: Fetch a ShareX/ShareX GitHub pull request by URL or number, review all incoming changes for malicious or unsafe behavior, and merge the reviewed revision into the current local branch with --no-ff and the PR title. Use when asked to review and merge a ShareX repository PR locally. For PRs opened in other repositories, such as forks, use merge-external-pr.
+description: Fetch a ShareX/ShareX-GPUI GitHub pull request by URL or number, review all incoming changes for malicious or unsafe behavior, and merge the reviewed revision into the current local branch with --no-ff and the PR title. Use when asked to review and merge a ShareX repository PR locally. For PRs opened in other repositories, such as forks, use merge-external-pr.
 ---
 
 # Merge a ShareX PR
 
-Given a pull request opened against `ShareX/ShareX`, fetch its head, complete a security review, and merge locally only if no unresolved security concerns remain. The merge message must be:
+Given a pull request opened against `ShareX/ShareX-GPUI`, fetch its head, complete a security review, and merge locally only if no unresolved security concerns remain. The merge message must be:
 
 ```text
-Merge ShareX/ShareX#NUMBER: PR_TITLE
+Merge ShareX/ShareX-GPUI#NUMBER: PR_TITLE
 ```
 
 Invoking this skill with a PR URL or number authorizes this conditional local merge; proceed after a successful review without another routine confirmation. Do not push, merge through GitHub, or change the PR (no comments, labels, reviews, or state changes). A URL provided only as an example while creating or discussing the skill is not an instruction to merge it.
@@ -19,9 +19,9 @@ PRs in the ShareX repository usually come from contributors' forks, so the incom
 
 Work in the user's local ShareX repository and use its current branch unless the user specified another destination. Read the trusted local instructions before fetching. Require an attached branch, a clean index and working tree (including untracked files and submodules), and no merge, rebase, cherry-pick, or revert in progress. Record the branch name and `HEAD` as `$localHead`. Stop on an unexpected destination or unfinished local work; preserve it without stashing, committing, resetting, or cleaning it automatically.
 
-Accept `https://github.com/ShareX/ShareX/pull/NUMBER`, including a trailing slash, a `/files`, `/commits`, or `/checks` tab, query parameters, or a fragment. A bare `NUMBER` or `#NUMBER` refers to the same repository. Validate the HTTPS scheme, exact `github.com` host, the `ShareX/ShareX` owner/repository (case-insensitive), and positive numeric PR number before constructing commands. Reject credentials, extra path segments, and lookalike hosts. If the URL names another repository, do not merge it with this skill; point the user to `merge-external-pr`.
+Accept `https://github.com/ShareX/ShareX-GPUI/pull/NUMBER`, including a trailing slash, a `/files`, `/commits`, or `/checks` tab, query parameters, or a fragment. A bare `NUMBER` or `#NUMBER` refers to the same repository. Validate the HTTPS scheme, exact `github.com` host, the `ShareX/ShareX-GPUI` owner/repository (case-insensitive), and positive numeric PR number before constructing commands. Reject credentials, extra path segments, and lookalike hosts. If the URL names another repository, do not merge it with this skill; point the user to `merge-external-pr`.
 
-Obtain the current PR metadata through the GitHub connector. If unavailable, use a read-only GitHub API request, such as `gh api --method GET repos/ShareX/ShareX/pulls/NUMBER`, and parse the JSON. Verify the returned PR identity (base repository `ShareX/ShareX` and number) matches the request. Capture the title as `$prTitle`, head commit SHA, head repository/branch, base branch/SHA, state, and whether it is already merged. Do not invent the title or substitute a commit subject. If identity or metadata cannot be verified, stop.
+Obtain the current PR metadata through the GitHub connector. If unavailable, use a read-only GitHub API request, such as `gh api --method GET repos/ShareX/ShareX-GPUI/pulls/NUMBER`, and parse the JSON. Verify the returned PR identity (base repository `ShareX/ShareX-GPUI` and number) matches the request. Capture the title as `$prTitle`, head commit SHA, head repository/branch, base branch/SHA, state, and whether it is already merged. Do not invent the title or substitute a commit subject. If identity or metadata cannot be verified, stop.
 
 - If the PR is closed without being merged, stop and ask before continuing; it may have been rejected.
 - If the PR's base branch differs from the local destination branch, stop and ask instead of merging into a branch the PR does not target.
@@ -33,12 +33,12 @@ Pass derived values as separate process arguments. Never execute a constructed c
 
 ## Fetch and pin the revision
 
-Fetch `refs/pull/NUMBER/head` from `ShareX/ShareX`, which owns it. Do not fetch from the contributor's head repository or use the synthetic `refs/pull/NUMBER/merge` ref. Use the explicit URL so a misconfigured `origin` cannot change the source; no remote-tracking ref is needed.
+Fetch `refs/pull/NUMBER/head` from `ShareX/ShareX-GPUI`, which owns it. Do not fetch from the contributor's head repository or use the synthetic `refs/pull/NUMBER/merge` ref. Use the explicit URL so a misconfigured `origin` cannot change the source; no remote-tracking ref is needed.
 
 For the PowerShell examples below, `$number` is the validated PR number. Check every command's exit status immediately; a failure must not fall through to a merge.
 
 ```powershell
-$fetchUrl = 'https://github.com/ShareX/ShareX.git'
+$fetchUrl = 'https://github.com/ShareX/ShareX-GPUI.git'
 $pullRef = 'refs/pull/{0}/head' -f $number
 git fetch --no-tags --recurse-submodules=no $fetchUrl $pullRef
 if ($LASTEXITCODE -ne 0) { throw 'PR fetch failed.' }
@@ -103,14 +103,14 @@ Before merging, require all of the following:
 Construct the message from data and perform the local non-fast-forward merge:
 
 ```powershell
-$mergeMessage = 'Merge ShareX/ShareX#{0}: {1}' -f $number, $prTitle
+$mergeMessage = 'Merge ShareX/ShareX-GPUI#{0}: {1}' -f $number, $prTitle
 git merge --no-ff --no-edit --no-log -m $mergeMessage $reviewedHead
 if ($LASTEXITCODE -ne 0) { throw 'Merge failed; inspect and report the Git state.' }
 ```
 
 `$reviewedHead` is the immutable commit captured from `FETCH_HEAD`; using it in the merge pins the exact fetched and reviewed code. `--no-edit` and `--no-log` keep the requested message from opening an editor or appending incoming commit subjects.
 
-For `https://github.com/ShareX/ShareX/pull/8990`, if its verified title is `Add dark mode to the hotkey settings window`, the message is `Merge ShareX/ShareX#8990: Add dark mode to the hotkey settings window`. Substitute the real number and the live title for other PRs.
+For `https://github.com/ShareX/ShareX-GPUI/pull/42`, if its verified title is `Add dark mode to the hotkey settings window`, the message is `Merge ShareX/ShareX-GPUI#42: Add dark mode to the hotkey settings window`. Substitute the real number and the live title for other PRs.
 
 Do not bypass failing hooks, signing, or repository protections to finish. If the actual merge unexpectedly conflicts, abort only the merge started by this skill when doing so preserves the user's work; otherwise leave the state intact and report it. Never use a hard reset or force a merge through a failed security gate.
 
@@ -122,7 +122,7 @@ Do not narrate progress while working. The final response is only this list, so 
 
 - **Security:** PASS | FAIL | INCOMPLETE
 - **Merge:** merged <short merge SHA> into <branch> | not merged: <short reason> | already merged
-- **PR:** ShareX/ShareX#<NUMBER>: <title> @ <short reviewed SHA>
+- **PR:** ShareX/ShareX-GPUI#<NUMBER>: <title> @ <short reviewed SHA>
 - **Summary:** <one sentence, at most about 20 words: what the PR actually changes, from the reviewed code rather than the PR description>
 
 - `PASS`: every incoming change and the merge result were reviewed and no concern remains. `FAIL`: malicious or unsafe behavior was found. `INCOMPLETE`: the review could not be finished (opaque binaries, unreadable content, unverifiable metadata, a stop before review completed, and similar).

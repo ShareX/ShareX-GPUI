@@ -396,7 +396,6 @@ fn uploaders(cx: &App) -> &Vec<CustomUploaderItem> {
     &AppState::get(cx).uploaders.custom_uploaders_list
 }
 
-/// `OnClearClick`'s question.
 /// `FixSelection`: a kind's selected uploader after the one at `removed` went. The removed one itself moves to
 /// `reset`, the last uploader; one after it moves up.
 fn fix_selection(selection: i32, removed: i32, reset: i32) -> i32 {
@@ -444,6 +443,7 @@ fn default_for_text(kinds: &[Dest]) -> Option<String> {
     (!kinds.is_empty()).then(|| tr(m::CustomUploaderSettingsWindow_DefaultFor).replace("{0}", &kinds.iter().map(|k| kind_name(*k)).collect::<Vec<_>>().join(", ")))
 }
 
+/// `OnClearClick`'s question.
 fn clear_box() -> crate::message_box::MessageBox {
     use crate::message_box::{Buttons, Icon, MessageBox};
     MessageBox::new(tr(m::CustomUploaderSettingsWindow_ClearConfirmation), tr(m::CustomUploaderSettingsWindow_ConfirmationTitle), Buttons::YesNo).icon(Icon::Question)
@@ -766,8 +766,8 @@ impl CustomUploaderSettings {
 
     /// Resolves uploader `index` (the one selected in the library) and checks `IsUploadAllowed` when not already
     /// testing.
-    fn prepare_test(testing: bool, config: &sharex_uploaders::UploadersConfig, index: Option<usize>, cx: &mut App) -> Option<CustomUploaderItem> {
-        let item = config.custom_uploaders_list.get(index?).cloned()?;
+    fn prepare_test(testing: bool, index: Option<usize>, cx: &mut App) -> Option<CustomUploaderItem> {
+        let item = uploaders(cx).get(index?).cloned()?;
         if testing || !crate::upload::is_upload_allowed(cx) {
             return None;
         }
@@ -781,7 +781,7 @@ impl CustomUploaderSettings {
         if kind != Dest::TextUploader {
             return self.run_test(kind, index, None, cx);
         }
-        if Self::prepare_test(self.testing, &AppState::get(cx).uploaders.clone(), index, cx).is_none() {
+        if Self::prepare_test(self.testing, index, cx).is_none() {
             return;
         }
         let this = cx.weak_entity();
@@ -795,10 +795,9 @@ impl CustomUploaderSettings {
 
     /// Uploads a sample of `kind` with uploader `index` (`TestAsync`); `text` is what a text uploader sends.
     fn run_test(&mut self, kind: Dest, index: Option<usize>, text: Option<String>, cx: &mut Context<Self>) {
-        let config = AppState::get(cx).uploaders.clone();
         // The test upload is a real request, so it goes through the proxy like any other.
         let proxy = crate::upload::job_proxy(&AppState::get(cx).config);
-        let Some(item) = Self::prepare_test(self.testing, &config, index, cx) else { return };
+        let Some(item) = Self::prepare_test(self.testing, index, cx) else { return };
         let Some((data, file_name, input)) = test_sample(kind, text) else {
             self.status = tr(m::CustomUploaderSettingsWindow_TestCancelled).into();
             cx.notify();
@@ -2307,8 +2306,7 @@ mod message_box_tests {
                     crate::theme::apply(cx);
                     sharex_l10n::set_language("en");
 
-                    let config = AppState::get(cx).uploaders.clone();
-                    let prepared = CustomUploaderSettings::prepare_test(false, &config, Some(0), cx);
+                    let prepared = CustomUploaderSettings::prepare_test(false, Some(0), cx);
                     assert_eq!(prepared.is_some(), should_allow, "policy={policy} setting={setting}");
                 });
 

@@ -8,27 +8,6 @@ pub use super::xdg_desktop_portal::{system_accent_color, watch_system_colors, Co
 #[cfg(target_os = "macos")]
 pub use super::appkit::{system_accent_color, watch_system_colors, ColorWatch};
 
-#[cfg(not(unix))]
-mod no_accent {
-    use sharex_theme::Rgba8;
-
-    /// The system accent color, where it can be read.
-    pub fn system_accent_color() -> Option<Rgba8> {
-        None
-    }
-
-    /// Keeps a system color watch alive; dropping it stops the notifications.
-    pub struct ColorWatch;
-
-    /// Calls `on_change` when the system's colors change. Not available here: theme changes arrive through GPUI's
-    /// window appearance observers instead.
-    pub fn watch_system_colors(_on_change: impl Fn() + Send + Sync + 'static) -> Option<ColorWatch> {
-        None
-    }
-}
-#[cfg(not(unix))]
-pub use no_accent::*;
-
 /// Asks the system to start ShareX again after an update or a restart closed it: Windows only, as in the reference.
 pub fn register_restart_after_update_or_reboot() {}
 

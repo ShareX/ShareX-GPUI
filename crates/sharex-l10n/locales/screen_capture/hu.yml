@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Minden beállítás visszaállítása?"
   FFmpegOptionsWindow_Reset_encoding_options: "Kódolási beállítások visszaállítása"
   FFmpegOptionsWindow_Reset_options: "Beállítások visszaállítása"
+  FFmpegOptionsWindow_Saved_source0: "{0} (mentett)"
   FFmpegOptionsWindow_Screen_recording: "Képernyőfelvétel"
   FFmpegOptionsWindow_Slow_presets_warning: "A lassú előbeállítások képkockák kihagyását okozhatják képernyőfelvétel közben. A „fast” vagy gyorsabb ajánlott."
   FFmpegOptionsWindow_Source_AVFoundation: "Asztal rögzítése (AVFoundation)"

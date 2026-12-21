@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Tüm seçenekler sıfırlansın mı?"
   FFmpegOptionsWindow_Reset_encoding_options: "Kodlama seçeneklerini sıfırla"
   FFmpegOptionsWindow_Reset_options: "Seçenekleri sıfırla"
+  FFmpegOptionsWindow_Saved_source0: "{0} (kayıtlı)"
   FFmpegOptionsWindow_Screen_recording: "Ekran kaydı"
   FFmpegOptionsWindow_Slow_presets_warning: "Yavaş ön ayarlar ekran kaydı sırasında karelerin atlanmasına neden olabilir. „fast“ veya daha hızlısı önerilir."
   FFmpegOptionsWindow_Source_AVFoundation: "Masaüstü yakalama (AVFoundation)"

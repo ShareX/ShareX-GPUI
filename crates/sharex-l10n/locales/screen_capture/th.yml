@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "รีเซ็ต ทั้งหมด ตัวเลือก?"
   FFmpegOptionsWindow_Reset_encoding_options: "รีเซ็ต การเข้ารหัส ตัวเลือก"
   FFmpegOptionsWindow_Reset_options: "รีเซ็ต ตัวเลือก"
+  FFmpegOptionsWindow_Saved_source0: "{0} (บันทึกไว้)"
   FFmpegOptionsWindow_Screen_recording: "บันทึกหน้าจอ"
   FFmpegOptionsWindow_Slow_presets_warning: "ค่าที่ตั้งไว้แบบช้าอาจทำให้เฟรมตกขณะบันทึกหน้าจอ แนะนำให้ใช้แบบเร็วหรือเร็วกว่า"
   FFmpegOptionsWindow_Source_AVFoundation: "การจับภาพเดสก์ท็อป (AVFoundation)"

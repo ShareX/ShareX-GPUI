@@ -432,7 +432,7 @@ impl FfmpegOptionsModel {
         {
             self.video_sources.push(FfmpegCaptureDevice::new(
                 self.options.video_source.clone(),
-                format!("{} (saved)", self.options.video_source),
+                tr(sc::FFmpegOptionsWindow_Saved_source0).replace("{0}", &self.options.video_source),
             ));
         }
         if !self.options.audio_source.is_empty()
@@ -443,7 +443,7 @@ impl FfmpegOptionsModel {
         {
             self.audio_sources.push(FfmpegCaptureDevice::new(
                 self.options.audio_source.clone(),
-                format!("{} (saved)", self.options.audio_source),
+                tr(sc::FFmpegOptionsWindow_Saved_source0).replace("{0}", &self.options.audio_source),
             ));
         }
     }
@@ -2211,7 +2211,7 @@ impl FfmpegOptionsWindow {
                     .scaled_border(1.0)
                     .border_color(hsla(p.border))
                     .bg(hsla(p.control_background))
-                    .text_font("Consolas")
+                    .text_font(crate::main_window::monospace_font())
                     .text_size(px(13.0))
                     .font_weight(FontWeight::NORMAL)
                     .text_color(hsla(p.text))
@@ -2534,7 +2534,7 @@ mod tests {
             for _ in 0..2 {
                 assert_eq!(shown_source(&model).0, shown, "{platform:?}");
                 // No "gdigrab (saved)" entry off Windows, and the config keeps its value until a source is picked.
-                assert!(!model.video_sources.iter().any(|d| d.title.ends_with("(saved)")), "{platform:?}");
+                assert!(!model.video_sources.iter().any(|d| d.title == tr(sc::FFmpegOptionsWindow_Saved_source0).replace("{0}", &d.value)), "{platform:?}");
                 assert_eq!(model.options.video_source, FFmpegOptions::DEVICE_GDI_GRAB);
                 // The same after FFmpeg listed the devices.
                 model.apply_discovered_devices(std::path::Path::new("/nonexistent/ffmpeg"), Ok(FfmpegDevices::default()));
@@ -2567,7 +2567,7 @@ mod tests {
         assert_eq!(model.selected_video_source_index(), 0);
         // A device that is not connected keeps its "(saved)" entry on every platform.
         let model = FfmpegOptionsModel::new(saved("USB Camera"), 30, 0.0, true, CapturePlatform::LinuxX11);
-        assert_eq!(shown_source(&model), ("USB Camera", "USB Camera (saved)"));
+        assert_eq!(shown_source(&model), ("USB Camera", tr(sc::FFmpegOptionsWindow_Saved_source0).replace("{0}", "USB Camera").as_str()));
     }
 
     #[test]

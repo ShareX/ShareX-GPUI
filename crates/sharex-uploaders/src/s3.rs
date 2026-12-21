@@ -256,11 +256,6 @@ pub fn s3_preview_url(settings: &AmazonS3Settings) -> String {
     s3_preview_url_at(settings, chrono::Local::now())
 }
 
-/// Alias for [`s3_preview_url`] matching the destination settings page helper name.
-pub fn preview_url(settings: &AmazonS3Settings) -> String {
-    s3_preview_url(settings)
-}
-
 /// Whether the Amazon S3 configuration has the credentials and target needed by
 /// `AmazonS3NewFileUploaderService.CheckConfig` and the remote storage browser.
 pub fn is_valid_s3_remote_storage(settings: &AmazonS3Settings) -> bool {
@@ -1058,7 +1053,6 @@ mod tests {
 
         s.bucket = Some("mybucket".into());
         assert!(is_valid_s3_remote_storage(&s));
-        assert_eq!(preview_url(&s), s3_preview_url(&s));
 
         s.endpoint = Some(String::new());
         assert!(!is_valid_s3_remote_storage(&s));

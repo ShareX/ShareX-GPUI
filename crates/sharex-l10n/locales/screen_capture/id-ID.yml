@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Atur ulang semua opsi?"
   FFmpegOptionsWindow_Reset_encoding_options: "Atur ulang opsi pengodean"
   FFmpegOptionsWindow_Reset_options: "Atur ulang opsi"
+  FFmpegOptionsWindow_Saved_source0: "{0} (tersimpan)"
   FFmpegOptionsWindow_Screen_recording: "Perekaman layar"
   FFmpegOptionsWindow_Slow_presets_warning: "Prasetel lambat dapat menyebabkan bingkai terlewat saat perekaman layar. Disarankan memakai «fast» atau yang lebih cepat."
   FFmpegOptionsWindow_Source_AVFoundation: "Perekaman desktop (AVFoundation)"

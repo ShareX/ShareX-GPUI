@@ -25,7 +25,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// `ShareX.NativeOverlay`, registered once.
+/// The window class `ShareX.TransparentCaptureBackground`, registered once.
 fn class_name() -> &'static [u16] {
     static CLASS: OnceLock<Vec<u16>> = OnceLock::new();
     CLASS.get_or_init(|| {

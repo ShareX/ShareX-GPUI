@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "Ảnh"
   AnalyzeImageWindow_Options: "Tùy chọn..."
   AnalyzeImageWindow_Prompt: "Lời nhắc"
+  AnalyzeImageWindow_Response_unreadable: "Không thể đọc phản hồi."
   AnalyzeImageWindow_Result: "Kết quả"
   AnalyzeImageWindow_Select_image: "Chọn hình ảnh..."
   AnalyzeImageWindow_Select_image_dialog: "Chọn ảnh"

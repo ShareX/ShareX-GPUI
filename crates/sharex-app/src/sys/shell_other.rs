@@ -35,6 +35,11 @@ pub fn send_to_folder() -> Option<PathBuf> {
     None
 }
 
+/// Paths have no short form here.
+pub fn long_path(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
 pub fn shortcut_target(_shortcut: &Path) -> Option<String> {
     None
 }

@@ -5,16 +5,11 @@ use crate::display_diagnostics::{OtherMonitor, OtherSnapshot, Rect, System};
 
 /// `StartupOptions.IsAdmin`: running as root.
 pub fn is_elevated() -> bool {
-    #[cfg(unix)]
-    {
-        unsafe extern "C" {
-            fn geteuid() -> u32;
-        }
-        // SAFETY: `geteuid` is a POSIX libc function with no arguments or preconditions.
-        unsafe { geteuid() == 0 }
+    unsafe extern "C" {
+        fn geteuid() -> u32;
     }
-    #[cfg(not(unix))]
-    false
+    // SAFETY: `geteuid` is a POSIX libc function with no arguments or preconditions.
+    unsafe { geteuid() == 0 }
 }
 
 fn command_abs(programs: &[&str], args: &[&str]) -> Option<String> {

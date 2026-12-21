@@ -336,8 +336,8 @@ mod tests {
                         if sx < 0 || sy < 0 || sx >= source.width() as i32 || sy >= source.height() as i32 {
                             continue;
                         }
-                        let si = ((sy * source.width() as i32 + sx) * 4) as usize;
-                        let di = ((y * tw + x) * 4) as usize;
+                        let si = (sy as usize * source.width() as usize + sx as usize) * 4;
+                        let di = (y as usize * tw as usize + x as usize) * 4;
                         let s: [u8; 4] = source.data()[si..si + 4].try_into().unwrap();
                         let d: [u8; 4] = expected.data()[di..di + 4].try_into().unwrap();
                         expected.data_mut()[di..di + 4].copy_from_slice(&pixel(s, d, mode, alpha));

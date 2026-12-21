@@ -34,7 +34,7 @@ fn sample(source: &Pixmap, x: f32, y: f32) -> [f32; 4] {
         let py = iy.saturating_add(j as i32 - 1).clamp(0, h - 1);
         for (i, wxi) in wx.iter().enumerate() {
             let px = ix.saturating_add(i as i32 - 1).clamp(0, w - 1);
-            let k = ((py * w + px) * 4) as usize;
+            let k = (py as usize * w as usize + px as usize) * 4;
             let weight = wyj * wxi;
             for (c, o) in out.iter_mut().enumerate() {
                 *o += weight * data[k + c] as f32;
@@ -138,7 +138,7 @@ pub fn draw_image(target: &mut Pixmap, source: &Pixmap, matrix: &Matrix, clip: O
             }
             let Some(p) = map_front(&inverse, Point::new(x as f32 + 0.5, y as f32 + 0.5)) else { continue };
             let s = sample(source, p.x, p.y);
-            let i = ((y * tw + x) * 4) as usize;
+            let i = (y as usize * tw as usize + x as usize) * 4;
             let d = color::load(&data[i..i + 4]);
             let sa = s[3] * cov / 255.0;
             let mut out = [0u8; 4];

@@ -29,7 +29,7 @@ pub fn imgur(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &
 pub fn pomf(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
     let Some(upload_url) = config.pomf_uploader.upload_url.clone().filter(|u| !u.is_empty()) else {
-        result.errors.push("Pomf: the upload URL is not configured.".into());
+        result.errors.push(invalid_config(sharex_core::destinations::FILE_DESTINATIONS.describe("Pomf")));
         return result;
     };
     if send_file(job, &mut result, &upload_url, &[], "files[]", file_name, data, Vec::new()) {

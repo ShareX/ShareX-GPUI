@@ -152,6 +152,8 @@ pub enum RunnerCommand {
     WakeGate,
     Pause,
     Resume(Option<PixelRect>),
+    /// The region the countdown and a restart record ([`RecordControlAction::MoveRegion`]).
+    MoveRegion(PixelRect),
     Stop,
     Abort,
     Restart,
@@ -271,7 +273,7 @@ where
                             restart_requested = true;
                             break;
                         }
-                        Ok(RunnerCommand::Resume(Some(moved))) => {
+                        Ok(RunnerCommand::MoveRegion(moved)) => {
                             current_region = moved;
                         }
                         Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -400,6 +402,10 @@ where
                         if segment_start.is_none() {
                             segment_start = Some(Instant::now());
                         }
+                    }
+                    // Moved while paused: the recorder follows on Resume, a Restart starts from here.
+                    Ok(RunnerCommand::MoveRegion(moved)) => {
+                        current_region = moved;
                     }
                     Ok(RunnerCommand::Stop) => {
                         recorder.request_stop();
@@ -566,6 +572,7 @@ struct ScreenRecordGlobal {
 enum ActivePhase {
     #[default]
     Idle,
+    /// The region is being selected, or the recording is being prepared once it is chosen.
     SelectingRegion,
     SetupBar(WindowHandle<ScreenRecorderBarWindow>),
     Recording {
@@ -878,11 +885,7 @@ fn continue_after_selection(
                         };
                         {
                             let state = AppState::get_mut(cx);
-                            res.settings.commit(
-                                &mut task,
-                                &mut state.config.default_task_settings,
-                                &mut state.hotkeys.hotkeys,
-                            );
+                            res.settings.commit(&mut task, state);
                             state.save();
                         }
                         if !res.record {
@@ -945,6 +948,9 @@ fn begin_live_recording(
     metadata: TaskMetadata,
     cx: &mut App,
 ) {
+    // Until the recording window opens (the file-exists question may wait first), record hotkeys see a recording
+    // being set up, not the setup bar that has already closed, nor nothing that would start a second one.
+    cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SelectingRegion;
     let is_gif = output == ScreenRecordOutput::GIF;
     let capture = task.capture();
     let use_native = capture.screen_record_use_native;
@@ -1034,6 +1040,7 @@ fn launch_recording_window_and_runner(
                     RecordControlAction::Stop => RunnerCommand::Stop,
                     RecordControlAction::Pause => RunnerCommand::Pause,
                     RecordControlAction::Resume(r) => RunnerCommand::Resume(r),
+                    RecordControlAction::MoveRegion(r) => RunnerCommand::MoveRegion(r),
                     RecordControlAction::Abort => RunnerCommand::Abort,
                     RecordControlAction::Restart { .. } => RunnerCommand::Restart,
                 };
@@ -1583,6 +1590,39 @@ mod tests {
         assert!(matches!(outcome, RecordingSessionOutcome::Completed { .. }));
         assert_eq!(launches.load(Ordering::Relaxed), 2);
         assert!(final_path.is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn session_restart_records_the_region_moved_before_it() {
+        let dir = temp_dir("restart-moved");
+        let final_path = dir.join("clip.mp4");
+        let targets = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let targets_clone = targets.clone();
+        let moved = PixelRect::new(100, 50, 640, 360);
+
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        cmd_tx.send(RunnerCommand::MoveRegion(moved)).unwrap();
+        cmd_tx.send(RunnerCommand::Restart).unwrap();
+        cmd_tx.send(RunnerCommand::Stop).unwrap();
+
+        let config = RecordingSessionConfig {
+            final_output_path: final_path.clone(),
+            replace_existing: true,
+            capture: TaskSettingsCapture::default(),
+            region: PixelRect::new(0, 0, 640, 360),
+            capture_window: None,
+            is_gif: false,
+            use_native: true,
+        };
+        let session = RecordingSession::new(config, move |opts, cbs| {
+            targets_clone.lock().unwrap().push(opts.target.clone());
+            Ok(Box::new(FakeRecorder::new(opts, cbs)?))
+        });
+
+        let outcome = session.run(&cmd_rx, |_| {});
+        assert!(matches!(outcome, RecordingSessionOutcome::Completed { .. }));
+        assert_eq!(targets.lock().unwrap().last(), Some(&RecordingTarget::Region(moved)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

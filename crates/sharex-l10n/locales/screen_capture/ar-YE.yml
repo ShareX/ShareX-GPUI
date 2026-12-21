@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "هل تريد إعادة تعيين جميع الخيارات؟"
   FFmpegOptionsWindow_Reset_encoding_options: "إعادة تعيين خيارات الترميز"
   FFmpegOptionsWindow_Reset_options: "إعادة تعيين الخيارات"
+  FFmpegOptionsWindow_Saved_source0: "{0} (محفوظ)"
   FFmpegOptionsWindow_Screen_recording: "تسجيل الشاشة"
   FFmpegOptionsWindow_Slow_presets_warning: "قد تتسبب الإعدادات المسبقة البطيئة في فقدان إطارات أثناء تسجيل الشاشة. يوصى باستخدام «fast» أو إعداد أسرع."
   FFmpegOptionsWindow_Source_AVFoundation: "التقاط سطح المكتب (AVFoundation)"

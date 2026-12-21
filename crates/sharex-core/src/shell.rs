@@ -115,6 +115,22 @@ fn explorer_path(windows: &Path) -> std::path::PathBuf {
     windows.join("explorer.exe")
 }
 
+/// Starts `command` and leaves it running. On Unix a thread waits for it, so it does not stay behind as a zombie
+/// process until ShareX exits; on Windows the child's handles are simply closed.
+fn spawn(command: &mut Command) -> std::io::Result<()> {
+    let child = command.spawn()?;
+    #[cfg(unix)]
+    {
+        let mut child = child;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    #[cfg(not(unix))]
+    drop(child);
+    Ok(())
+}
+
 pub fn open_url(url: &str) {
     let Some(valid) = validate_open_url(url) else {
         log::warn!("refused to open invalid URL: {}", redact_url_for_log(url));
@@ -122,19 +138,17 @@ pub fn open_url(url: &str) {
     };
     // `URLHelpers.OpenURL`: the chosen browser with the URL, and nothing else when it fails to start.
     if let Some(mut command) = url_opener(valid, browser_path()) {
-        if let Err(e) = command.spawn() {
+        if let Err(e) = spawn(&mut command) {
             log::error!("cannot open {} in the chosen browser: {e}", redact_url_for_log(valid));
         }
         return;
     }
     #[cfg(target_os = "windows")]
-    let r = Command::new(rundll32_path(&windows_folder()))
-        .args(["url.dll,FileProtocolHandler", valid])
-        .spawn();
+    let r = spawn(Command::new(rundll32_path(&windows_folder())).args(["url.dll,FileProtocolHandler", valid]));
     #[cfg(target_os = "macos")]
-    let r = Command::new("open").arg(valid).spawn();
+    let r = spawn(Command::new("open").arg(valid));
     #[cfg(all(unix, not(target_os = "macos")))]
-    let r = Command::new("xdg-open").arg(valid).spawn();
+    let r = spawn(Command::new("xdg-open").arg(valid));
     if let Err(e) = r {
         log::error!("cannot open {}: {e}", redact_url_for_log(valid));
     }
@@ -199,11 +213,11 @@ pub fn open_path(path: &Path) {
         return;
     }
     #[cfg(target_os = "windows")]
-    let result = Command::new(explorer_path(&windows_folder())).arg(path).spawn();
+    let result = spawn(Command::new(explorer_path(&windows_folder())).arg(path));
     #[cfg(target_os = "macos")]
-    let result = Command::new("open").arg(path).spawn();
+    let result = spawn(Command::new("open").arg(path));
     #[cfg(all(unix, not(target_os = "macos")))]
-    let result = Command::new("xdg-open").arg(path).spawn();
+    let result = spawn(Command::new("xdg-open").arg(path));
     if let Err(e) = result {
         log::error!("cannot open {}: {e}", path.display());
     }
@@ -217,14 +231,12 @@ pub fn show_in_explorer(path: &Path) {
     #[cfg(target_os = "windows")]
     let result = {
         use std::os::windows::process::CommandExt;
-        Command::new(explorer_path(&windows_folder())).raw_arg(select_argument(path)).spawn()
+        spawn(Command::new(explorer_path(&windows_folder())).raw_arg(select_argument(path)))
     };
     #[cfg(target_os = "macos")]
-    let result = Command::new("open").arg("-R").arg(path).spawn();
+    let result = spawn(Command::new("open").arg("-R").arg(path));
     #[cfg(all(unix, not(target_os = "macos")))]
-    let result = Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
-        .spawn();
+    let result = spawn(Command::new("xdg-open").arg(path.parent().unwrap_or(path)));
     if let Err(e) = result {
         log::error!("cannot show {}: {e}", path.display());
     }

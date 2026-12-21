@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "عکس"
   AnalyzeImageWindow_Options: "گزینه‌ها..."
   AnalyzeImageWindow_Prompt: "درخواست"
+  AnalyzeImageWindow_Response_unreadable: "پاسخ خوانده نشد."
   AnalyzeImageWindow_Result: "نتیجه"
   AnalyzeImageWindow_Select_image: "انتخاب تصویر..."
   AnalyzeImageWindow_Select_image_dialog: "انتخاب تصویر"

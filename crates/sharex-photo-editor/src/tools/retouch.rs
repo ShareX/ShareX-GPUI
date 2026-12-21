@@ -162,7 +162,7 @@ fn blend_transparent(target: &mut Pixmap, source: &Pixmap, mask: &Mask) {
             if m == 0 {
                 continue;
             }
-            let i = ((y * w + x) * 4) as usize;
+            let i = (y as usize * w as usize + x as usize) * 4;
             let (t, s) = (color::load(&target.data()[i..i + 4]), color::load(&source.data()[i..i + 4]));
             color::store(&mut target.data_mut()[i..i + 4], color_math::lerp_premul(t, s, m as f32 / 255.0 * 0.5));
         }

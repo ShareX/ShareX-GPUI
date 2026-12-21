@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Alle opties herstellen?"
   FFmpegOptionsWindow_Reset_encoding_options: "Coderingsopties herstellen"
   FFmpegOptionsWindow_Reset_options: "Opties herstellen"
+  FFmpegOptionsWindow_Saved_source0: "{0} (opgeslagen)"
   FFmpegOptionsWindow_Screen_recording: "Schermopname"
   FFmpegOptionsWindow_Slow_presets_warning: "Langzame voorinstellingen kunnen tijdens schermopname verloren frames veroorzaken. Fast of sneller wordt aanbevolen."
   FFmpegOptionsWindow_Source_AVFoundation: "Bureaubladopname (AVFoundation)"

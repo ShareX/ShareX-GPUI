@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Nulstil alle indstillinger?"
   FFmpegOptionsWindow_Reset_encoding_options: "Nulstil kodningsindstillinger"
   FFmpegOptionsWindow_Reset_options: "Nulstil indstillinger"
+  FFmpegOptionsWindow_Saved_source0: "{0} (gemt)"
   FFmpegOptionsWindow_Screen_recording: "Skærmoptagelse"
   FFmpegOptionsWindow_Slow_presets_warning: "Langsomme forudindstillinger kan føre til mistede billedrammer under skærmoptagelse. Hurtig eller hurtigere anbefales."
   FFmpegOptionsWindow_Source_AVFoundation: "Optagelse af skrivebordet (AVFoundation)"

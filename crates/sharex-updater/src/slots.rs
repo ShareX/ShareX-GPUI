@@ -276,7 +276,8 @@ impl SlotStore {
     /// The payload of a new version is in place: the slot is now the one that is being tried.
     ///
     /// The new payload goes into the slot that is not the active one, so the running program is never touched.
-    pub fn stage_complete(
+    #[cfg(test)]
+    fn stage_complete(
         &self,
         state: &mut SlotState,
         slot: Slot,
@@ -390,7 +391,8 @@ impl SlotStore {
     ///
     /// This is done right before the program is started and not when the payload was unpacked: between the two lies
     /// the window somebody of the same user waits in.
-    pub fn verify_executable(&self, slot: Slot, expected: &Digest) -> Result<PathBuf> {
+    #[cfg(test)]
+    fn verify_executable(&self, slot: Slot, expected: &Digest) -> Result<PathBuf> {
         self.verify_executable_at(slot, None, expected)
     }
 

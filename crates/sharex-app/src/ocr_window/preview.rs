@@ -124,10 +124,10 @@ pub fn hit_test(regions: &[sharex_ocr::OcrTextRegion], layout: &Layout, point: (
 }
 
 /// `UpdateCursor`: a hand shows that the image can be dragged or that the region under the pointer can be clicked.
-/// While dragging, C# shows `SizeAll`; GPUI has no move cursor, so the closed hand shows instead (D060).
+/// While dragging, the move cursor shows, as C#'s `SizeAll` ([`sharex_ui::cursor::size_all`]).
 pub fn cursor(dragging: bool, zoomed: bool, over_region: bool) -> gpui::CursorStyle {
     if dragging {
-        gpui::CursorStyle::ClosedHand
+        sharex_ui::cursor::size_all()
     } else if zoomed || over_region {
         gpui::CursorStyle::PointingHand
     } else {
@@ -228,8 +228,8 @@ mod tests {
     }
 
     #[test]
-    fn dragging_the_preview_shows_the_closed_hand() {
-        assert_eq!(cursor(true, true, false), gpui::CursorStyle::ClosedHand);
+    fn dragging_the_preview_shows_the_move_cursor() {
+        assert_eq!(cursor(true, true, false), sharex_ui::cursor::size_all());
         assert_eq!(cursor(false, true, false), gpui::CursorStyle::PointingHand);
         assert_eq!(cursor(false, false, true), gpui::CursorStyle::PointingHand);
         assert_eq!(cursor(false, false, false), gpui::CursorStyle::Arrow);

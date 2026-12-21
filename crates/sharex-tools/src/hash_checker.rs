@@ -165,10 +165,9 @@ pub fn hash_bytes(bytes: &[u8], hash_type: HashType) -> String {
     bytes_to_hex(&hasher.finalize())
 }
 
-/// `TranslatorHelper.TextToHash`: hash the UTF-8 encoding of `text` and return the hex digest,
-/// lowercase by default (legacy's `uppercase = false`) and uppercase when `uppercase` is set.
-/// Legacy callers use both: the Translate tool passes `true`, the SendSpace uploader relies on the
-/// lowercase default.
+/// `TranslatorHelper.TextToHash`: hash the UTF-8 encoding of `text` and return the hex digest, lowercase by default
+/// (legacy's `uppercase = false`) and uppercase when `uppercase` is set. No tool of this app hashes text yet.
+#[cfg(test)]
 pub fn hash_text(text: &str, hash_type: HashType, uppercase: bool) -> String {
     let mut result = hash_bytes(text.as_bytes(), hash_type);
     if uppercase {

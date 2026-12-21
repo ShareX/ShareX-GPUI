@@ -370,6 +370,7 @@ impl AnalyzeImageWindow {
             ai::parse_answer(provider, response.status, &response.status_text, &response.text).map_err(|e| match e {
                 ai::AnswerError::Api(ai::Provider::Gemini, body) => tr(t::GeminiProvider_API_error).replace("{0}", &body),
                 ai::AnswerError::Api(_, body) => tr(t::OpenRouterProvider_API_error).replace("{0}", &body),
+                ai::AnswerError::Invalid => tr(t::AnalyzeImageWindow_Response_unreadable).to_string(),
                 e => e.to_string(),
             })
         });

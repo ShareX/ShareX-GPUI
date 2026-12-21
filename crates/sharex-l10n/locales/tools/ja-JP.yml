@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "画像"
   AnalyzeImageWindow_Options: "オプション..."
   AnalyzeImageWindow_Prompt: "プロンプト"
+  AnalyzeImageWindow_Response_unreadable: "応答を読み取れませんでした。"
   AnalyzeImageWindow_Result: "結果"
   AnalyzeImageWindow_Select_image: "画像を選択..."
   AnalyzeImageWindow_Select_image_dialog: "画像を選択"

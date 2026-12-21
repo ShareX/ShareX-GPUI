@@ -122,6 +122,8 @@ impl ActiveCapturer {
                 c.capture_region(region, dst_w, dst_h, dst_bgra, timeout, stop_requested)?;
                 Ok(true)
             }
+            // The portal keeps handing out its last frame after sharing ends, which would record a still picture.
+            Self::WaylandPortal(c) if c.is_disconnected() => bail!("The screen is no longer being shared."),
             Self::WaylandPortal(c) => c.capture_frame(region, dst_w, dst_h, dst_bgra, timeout),
             Self::X11(c) => {
                 c.capture_frame(region, dst_w, dst_h, dst_bgra)?;
@@ -315,12 +317,7 @@ impl RawFrameSource for ActiveCapturer {
         timeout: Duration,
         stop: &Arc<AtomicBool>,
     ) -> Result<bool> {
-        // The portal keeps handing out its last frame after sharing ends, which would record a still picture.
-        if let Self::WaylandPortal(portal) = self
-            && portal.is_disconnected()
-        {
-            bail!("The screen is no longer being shared.");
-        }
+        // Sharing that ended is refused there, for the native recorder too.
         ActiveCapturer::capture_frame(self, region, width, height, bgra, timeout, stop)
     }
 }

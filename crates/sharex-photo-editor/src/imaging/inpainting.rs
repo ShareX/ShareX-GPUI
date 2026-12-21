@@ -352,7 +352,7 @@ fn distance(level: &Level, px: i32, py: i32, sx: i32, sy: i32, r: i32, limit: f3
             if tx < 0 || tx >= w || ux < 0 || ux >= w {
                 continue;
             }
-            let (ti, ui) = (((ty * w + tx) * 4) as usize, ((uy * w + ux) * 4) as usize);
+            let (ti, ui) = ((ty as usize * w as usize + tx as usize) * 4, (uy as usize * w as usize + ux as usize) * 4);
             let (d0, d1, d2, d3) = (img[ti] - img[ui], img[ti + 1] - img[ui + 1], img[ti + 2] - img[ui + 2], img[ti + 3] - img[ui + 3]);
             sum += d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
             count += 1;
@@ -497,7 +497,7 @@ fn vote(level: &mut Level, r: i32, nn_x: &[i32], nn_y: &[i32], dist: &[f32]) {
                     if !level.hole[ti] {
                         continue;
                     }
-                    let ui = ((uy * w + ux) * 4) as usize;
+                    let ui = (uy as usize * w as usize + ux as usize) * 4;
                     for c in 0..4 {
                         acc[ti * 4 + c] += level.img[ui + c] * wv;
                     }

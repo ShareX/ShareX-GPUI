@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "לאפס את כל האפשרויות?"
   FFmpegOptionsWindow_Reset_encoding_options: "איפוס אפשרויות הקידוד"
   FFmpegOptionsWindow_Reset_options: "איפוס אפשרויות"
+  FFmpegOptionsWindow_Saved_source0: "{0} (שמור)"
   FFmpegOptionsWindow_Screen_recording: "הקלטת מסך"
   FFmpegOptionsWindow_Slow_presets_warning: "הגדרות איטיות עלולות לגרום להשמטת מסגרות במהלך הקלטת מסך. מומלץ לבחור «fast» או מהיר יותר."
   FFmpegOptionsWindow_Source_AVFoundation: "לכידת שולחן העבודה (AVFoundation)"

@@ -41,7 +41,7 @@ fn draw(text: &str, size: f32, color: Rgba8, rotated: bool, scale: f32) -> Optio
         for x in 0..pw {
             let c = pixmap.pixel(x, y)?.demultiply();
             let (tx, ty) = if rotated { (y, pw - 1 - x) } else { (x, y) };
-            let i = ((ty * ow + tx) * 4) as usize;
+            let i = (ty as usize * ow as usize + tx as usize) * 4;
             out[i..i + 4].copy_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
         }
     }

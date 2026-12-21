@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "الصورة"
   AnalyzeImageWindow_Options: "خيارات..."
   AnalyzeImageWindow_Prompt: "المطالبة"
+  AnalyzeImageWindow_Response_unreadable: "تعذّرت قراءة الاستجابة."
   AnalyzeImageWindow_Result: "النتيجة"
   AnalyzeImageWindow_Select_image: "اختيار صورة..."
   AnalyzeImageWindow_Select_image_dialog: "تحديد صورة"

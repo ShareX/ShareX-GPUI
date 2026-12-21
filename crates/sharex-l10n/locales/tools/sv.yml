@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "Bild"
   AnalyzeImageWindow_Options: "Alternativ..."
   AnalyzeImageWindow_Prompt: "Instruktion"
+  AnalyzeImageWindow_Response_unreadable: "Svaret kunde inte läsas."
   AnalyzeImageWindow_Result: "Resultat"
   AnalyzeImageWindow_Select_image: "Välj bild..."
   AnalyzeImageWindow_Select_image_dialog: "Välj bild"

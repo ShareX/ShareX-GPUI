@@ -27,7 +27,7 @@ use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Decoded frame received from the PipeWire ScreenCast stream.
 struct PortalFrame {
@@ -650,9 +650,6 @@ fn run_pipewire_video_loop(
         loop_quit.quit();
     });
 
-    // If PipeWire connects straight to Paused/Streaming, allow a brief window before returning.
-    let deadline = Instant::now() + Duration::from_secs(4);
-    let _ = deadline;
     main_loop.run();
 
     shared.disconnected.store(true, Ordering::Release);

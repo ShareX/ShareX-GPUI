@@ -1408,15 +1408,9 @@ impl Render for MainWindow {
     }
 }
 
-/// `ShareX.FontFamily.Monospace`.
+/// `ShareX.FontFamily.Monospace` ([`sharex_ui::fonts::monospace`]).
 pub(crate) fn monospace_font() -> &'static str {
-    if cfg!(target_os = "windows") {
-        "Cascadia Mono"
-    } else if cfg!(target_os = "macos") {
-        "Menlo"
-    } else {
-        "DejaVu Sans Mono"
-    }
+    sharex_ui::fonts::monospace()
 }
 
 #[cfg(test)]

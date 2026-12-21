@@ -160,7 +160,7 @@ impl PhotoEditorWindow {
                 let weight = selection.as_ref().map_or(1.0, |m| m.get(x + offset.x, y + offset.y) as f32 / 255.0);
                 let original = pixel(&backup, x, y);
                 let value = pixel(filtered, x - region.left, y - region.top);
-                let i = ((y * width + x) * 4) as usize;
+                let i = (y as usize * width as usize + x as usize) * 4;
                 color::store(&mut data[i..i + 4], blend(original, value, weight, lock_alpha));
             }
         }
