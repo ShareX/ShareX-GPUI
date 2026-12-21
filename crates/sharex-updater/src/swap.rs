@@ -162,10 +162,20 @@ pub fn prepare_windows_installer(
     extract::verify_download(exe_bytes, artifact.size, &artifact.sha256)?;
     sys::create_dir_all_with_mode(updates_dir, sys::PRIVATE_DIR)?;
 
-    let name = format!("ShareX-{}-setup-{}.exe", manifest.version, artifact.arch.trim());
-    let path = updates_dir.join(name);
+    let path = updates_dir.join(installer_file_name(&manifest.version, &artifact.arch)?);
     write_file_atomically(&path, exe_bytes, sys::DATA_FILE)?;
     Ok(path)
+}
+
+/// `ShareX-<version>-setup-<arch>.exe`, from the parsed version (which drops build metadata) and an architecture of
+/// letters, digits and `_` only: nothing the manifest says can name a file outside the updates folder.
+fn installer_file_name(version: &str, arch: &str) -> Result<String> {
+    let version = crate::version::Version::parse(version).ok_or_else(|| UpdaterError::Manifest(format!("not a version: {version:?}")))?;
+    let arch = arch.trim();
+    if arch.is_empty() || !arch.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(UpdaterError::Manifest(format!("not an architecture: {arch:?}")));
+    }
+    Ok(format!("ShareX-{version}-setup-{arch}.exe"))
 }
 
 /// Starts the installer of a release.
@@ -446,6 +456,16 @@ mod tests {
         let error = prepare_windows_installer(&folder, &manifest, &other, installer)
             .expect_err("the installer is not the one the manifest says");
         assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
+    }
+
+    /// Build metadata and the architecture come from the manifest; neither can lead the installer out of its folder.
+    #[test]
+    fn the_installer_name_cannot_leave_the_updates_folder() {
+        assert_eq!(installer_file_name("0.5.0+build.7", "x64").unwrap(), "ShareX-0.5.0-setup-x64.exe");
+        assert_eq!(installer_file_name("v1.2.0-rc.1", " arm64 ").unwrap(), "ShareX-1.2.0-rc.1-setup-arm64.exe");
+        assert_eq!(installer_file_name("0.5.0+/../../Startup/x", "x64").unwrap(), "ShareX-0.5.0-setup-x64.exe");
+        assert!(installer_file_name("0.5.0", "../x64").is_err());
+        assert!(installer_file_name("not a version", "x64").is_err());
     }
 
     /// A payload whose program is in a folder of the archive records the path of the program inside the slot.
