@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "सभी विकल्प रीसेट करें?"
   FFmpegOptionsWindow_Reset_encoding_options: "एन्कोडिंग विकल्प रीसेट करें"
   FFmpegOptionsWindow_Reset_options: "विकल्प रीसेट करें"
+  FFmpegOptionsWindow_Saved_source0: "{0} (सहेजा गया)"
   FFmpegOptionsWindow_Screen_recording: "स्क्रीन रिकॉर्डिंग"
   FFmpegOptionsWindow_Slow_presets_warning: "धीमे प्रीसेट स्क्रीन रिकॉर्डिंग में फ़्रेम छूटने का कारण बन सकते हैं। तेज़ या अधिक तेज़ अनुशंसित है।"
   FFmpegOptionsWindow_Source_AVFoundation: "डेस्कटॉप कैप्चर (AVFoundation)"

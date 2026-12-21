@@ -113,6 +113,8 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Reset all options?"
   FFmpegOptionsWindow_Reset_encoding_options: "Reset encoding options"
   FFmpegOptionsWindow_Reset_options: "Reset options"
+  # A capture source in the video or audio source list that is saved in the settings but was not found now. {0} is its name.
+  FFmpegOptionsWindow_Saved_source0: "{0} (saved)"
   FFmpegOptionsWindow_Screen_recording: "Screen recording"
   FFmpegOptionsWindow_Slow_presets_warning: "Slow presets can cause dropped frames during screen recording. Fast or faster is recommended."
   # Desktop capture using the Windows Desktop Duplication API. Preserve the API name; translate the surrounding label.

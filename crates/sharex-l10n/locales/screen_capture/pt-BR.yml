@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Redefinir todas as opções?"
   FFmpegOptionsWindow_Reset_encoding_options: "Redefinir opções de codificação"
   FFmpegOptionsWindow_Reset_options: "Redefinir opções"
+  FFmpegOptionsWindow_Saved_source0: "{0} (salvo)"
   FFmpegOptionsWindow_Screen_recording: "Gravação de tela"
   FFmpegOptionsWindow_Slow_presets_warning: "Predefinições lentas podem causar perda de quadros durante a gravação. Recomenda-se «fast» ou mais rápida."
   FFmpegOptionsWindow_Source_AVFoundation: "Captura da área de trabalho (AVFoundation)"

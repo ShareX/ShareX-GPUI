@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Återställa alla alternativ?"
   FFmpegOptionsWindow_Reset_encoding_options: "Återställ kodningsalternativ"
   FFmpegOptionsWindow_Reset_options: "Återställ alternativ"
+  FFmpegOptionsWindow_Saved_source0: "{0} (sparad)"
   FFmpegOptionsWindow_Screen_recording: "Skärminspelning"
   FFmpegOptionsWindow_Slow_presets_warning: "Långsamma förinställningar kan leda till tappade bildrutor under skärminspelning. Snabb eller snabbare rekommenderas."
   FFmpegOptionsWindow_Source_AVFoundation: "Skrivbordsinspelning (AVFoundation)"

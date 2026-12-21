@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Alle Optionen zurücksetzen?"
   FFmpegOptionsWindow_Reset_encoding_options: "Codierungsoptionen zurücksetzen"
   FFmpegOptionsWindow_Reset_options: "Optionen zurücksetzen"
+  FFmpegOptionsWindow_Saved_source0: "{0} (gespeichert)"
   FFmpegOptionsWindow_Screen_recording: "Bildschirmaufnahme"
   FFmpegOptionsWindow_Slow_presets_warning: "Langsame Voreinstellungen können bei der Bildschirmaufnahme zu ausgelassenen Frames führen. „Fast“ oder schneller wird empfohlen."
   FFmpegOptionsWindow_Source_AVFoundation: "Desktopaufnahme (AVFoundation)"

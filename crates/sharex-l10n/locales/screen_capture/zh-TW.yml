@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "重設所有選項？"
   FFmpegOptionsWindow_Reset_encoding_options: "重設編碼選項"
   FFmpegOptionsWindow_Reset_options: "重設選項"
+  FFmpegOptionsWindow_Saved_source0: "{0}（已儲存）"
   FFmpegOptionsWindow_Screen_recording: "螢幕錄製"
   FFmpegOptionsWindow_Slow_presets_warning: "較慢的預設可能導致螢幕錄製時遺失畫面格。建議使用「fast」或更快的預設。"
   FFmpegOptionsWindow_Source_AVFoundation: "桌面擷取 (AVFoundation)"

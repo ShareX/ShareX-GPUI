@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Zresetować wszystkie opcje?"
   FFmpegOptionsWindow_Reset_encoding_options: "Resetuj opcje kodowania"
   FFmpegOptionsWindow_Reset_options: "Resetuj opcje"
+  FFmpegOptionsWindow_Saved_source0: "{0} (zapisane)"
   FFmpegOptionsWindow_Screen_recording: "Nagrywanie ekranu"
   FFmpegOptionsWindow_Slow_presets_warning: "Wolne ustawienia wstępne mogą powodować pomijanie klatek podczas nagrywania. Zalecane jest „fast” lub szybsze."
   FFmpegOptionsWindow_Source_AVFoundation: "Przechwytywanie pulpitu (AVFoundation)"

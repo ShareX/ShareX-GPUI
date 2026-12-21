@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Сбросить все параметры?"
   FFmpegOptionsWindow_Reset_encoding_options: "Сбросить параметры кодирования"
   FFmpegOptionsWindow_Reset_options: "Сбросить параметры"
+  FFmpegOptionsWindow_Saved_source0: "{0} (сохранено)"
   FFmpegOptionsWindow_Screen_recording: "Запись экрана"
   FFmpegOptionsWindow_Slow_presets_warning: "Медленные предустановки могут приводить к пропуску кадров при записи экрана. Рекомендуется «fast» или быстрее."
   FFmpegOptionsWindow_Source_AVFoundation: "Захват рабочего стола (AVFoundation)"

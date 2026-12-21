@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "همه گزینه‌ها بازنشانی شوند؟"
   FFmpegOptionsWindow_Reset_encoding_options: "بازنشانی گزینه‌های رمزگذاری"
   FFmpegOptionsWindow_Reset_options: "بازنشانی گزینه‌ها"
+  FFmpegOptionsWindow_Saved_source0: "{0} (ذخیره‌شده)"
   FFmpegOptionsWindow_Screen_recording: "ضبط صفحه"
   FFmpegOptionsWindow_Slow_presets_warning: "پیش‌تنظیم‌های کند ممکن است هنگام ضبط صفحه باعث افت فریم شوند. «fast» یا سریع‌تر توصیه می‌شود."
   FFmpegOptionsWindow_Source_AVFoundation: "ضبط دسکتاپ (AVFoundation)"

@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "すべてのオプションをリセットしますか？"
   FFmpegOptionsWindow_Reset_encoding_options: "エンコードオプションをリセット"
   FFmpegOptionsWindow_Reset_options: "オプションをリセット"
+  FFmpegOptionsWindow_Saved_source0: "{0} (保存済み)"
   FFmpegOptionsWindow_Screen_recording: "画面録画"
   FFmpegOptionsWindow_Slow_presets_warning: "低速なプリセットでは画面録画中にフレームが欠落することがあります。「fast」以上を推奨します。"
   FFmpegOptionsWindow_Source_AVFoundation: "デスクトップキャプチャ (AVFoundation)"

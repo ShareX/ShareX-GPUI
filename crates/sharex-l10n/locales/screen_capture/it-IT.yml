@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Reimpostare tutte le opzioni?"
   FFmpegOptionsWindow_Reset_encoding_options: "Reimposta opzioni di codifica"
   FFmpegOptionsWindow_Reset_options: "Reimposta opzioni"
+  FFmpegOptionsWindow_Saved_source0: "{0} (salvato)"
   FFmpegOptionsWindow_Screen_recording: "Registrazione schermo"
   FFmpegOptionsWindow_Slow_presets_warning: "Le preimpostazioni lente possono causare la perdita di fotogrammi durante la registrazione. Si consiglia «fast» o più veloce."
   FFmpegOptionsWindow_Source_AVFoundation: "Acquisizione del desktop (AVFoundation)"

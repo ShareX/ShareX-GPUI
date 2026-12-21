@@ -109,6 +109,7 @@ screen_capture:
   FFmpegOptionsWindow_Reset_all_options: "Obnovit všechny možnosti?"
   FFmpegOptionsWindow_Reset_encoding_options: "Obnovit možnosti kódování"
   FFmpegOptionsWindow_Reset_options: "Obnovit možnosti"
+  FFmpegOptionsWindow_Saved_source0: "{0} (uloženo)"
   FFmpegOptionsWindow_Screen_recording: "Nahrávání obrazovky"
   FFmpegOptionsWindow_Slow_presets_warning: "Pomalé předvolby mohou při nahrávání obrazovky způsobit vynechávání snímků. Doporučuje se rychlá nebo rychlejší předvolba."
   FFmpegOptionsWindow_Source_AVFoundation: "Zachycení plochy (AVFoundation)"
