@@ -386,11 +386,13 @@ impl EditorView {
             cx.notify();
             return;
         }
-        let preview = (session.shown_version == session.version && !Arc::ptr_eq(&session.shown, &session.original)).then(|| session.shown.clone());
-        // The original is shown again first, so an effect that ends up changing nothing leaves no preview behind.
-        self.show_effect_image(session.original, window, cx);
+        let EffectSession { def, values, original, shown, version, shown_version, .. } = session;
+        let preview = (shown_version == version && !Arc::ptr_eq(&shown, &original)).then_some(shown);
+        // The original is shown again first, so an effect that ends up changing nothing leaves no preview behind. The
+        // preview is then the image's only owner, and is taken without a copy.
+        self.show_effect_image(original, window, cx);
         let preview = preview.map(Arc::unwrap_or_clone);
-        self.run_effect(session.def, &session.values, preview, window, cx);
+        self.run_effect(def, &values, preview, window, cx);
     }
 
     /// Applies `def` to the image as one undo step and shows its notification. `preview` is the effect's result
@@ -399,7 +401,8 @@ impl EditorView {
         use sharex_icons::{app, image_editor};
         let src = self.editor.document.image.clone();
         let size = src.dimensions();
-        let result = || preview.clone().unwrap_or_else(|| def.apply(&src, values));
+        let mut preview = preview;
+        let mut result = || preview.take().unwrap_or_else(|| def.apply(&src, values));
         let (changes, note): (Changes, Option<(&'static str, String)>) = match def.kind {
             EffectKind::Image => {
                 let changes = self.editor.apply_image_operation(result(), ImageTransform::None);
