@@ -572,6 +572,7 @@ struct ScreenRecordGlobal {
 enum ActivePhase {
     #[default]
     Idle,
+    /// The region is being selected, or the recording is being prepared once it is chosen.
     SelectingRegion,
     SetupBar(WindowHandle<ScreenRecorderBarWindow>),
     Recording {
@@ -947,6 +948,9 @@ fn begin_live_recording(
     metadata: TaskMetadata,
     cx: &mut App,
 ) {
+    // Until the recording window opens (the file-exists question may wait first), record hotkeys see a recording
+    // being set up, not the setup bar that has already closed, nor nothing that would start a second one.
+    cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SelectingRegion;
     let is_gif = output == ScreenRecordOutput::GIF;
     let capture = task.capture();
     let use_native = capture.screen_record_use_native;
