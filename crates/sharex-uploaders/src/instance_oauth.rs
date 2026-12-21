@@ -710,7 +710,14 @@ pub fn refresh_before_upload_at(
     let mut errors = Vec::new();
     let ok = match uploader {
         "Imgur" => imgur::refresh_access_token_at(job, &mut errors, &mut fresh, endpoint.unwrap_or(imgur::IMGUR_API_BASE)),
-        "Box" => box_storage::refresh_token_at(job, &mut errors, &mut fresh, endpoint.unwrap_or(box_storage::TOKEN_URL)),
+        // Box takes a refresh token once: uploads that start together share the one refresh (#1810).
+        "Box" => box_storage::refresh_token_coordinated(
+            job,
+            &mut errors,
+            &mut fresh,
+            endpoint.unwrap_or(box_storage::TOKEN_URL),
+            Some(&cfg.refresh_coordinator),
+        ),
         "OneDrive" => onedrive::refresh_token_at(job, &mut errors, &mut fresh, endpoint.unwrap_or(onedrive::TOKEN_ENDPOINT)),
         _ => {
             let mut config = oauth2_client_config_for(uploader).ok_or_else(|| "no OAuth 2.0 configuration".to_string())?;

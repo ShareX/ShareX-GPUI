@@ -137,7 +137,7 @@ fn refreshed_token_with(
 
 /// Refreshes the Box access token, taking the token another upload refreshed for the same rotating refresh token
 /// when there is one (#1810).
-fn refresh_token_coordinated(
+pub(crate) fn refresh_token_coordinated(
     job: &Job,
     errors: &mut Vec<String>,
     info: &mut OAuth2Info,
