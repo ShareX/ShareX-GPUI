@@ -396,7 +396,6 @@ fn uploaders(cx: &App) -> &Vec<CustomUploaderItem> {
     &AppState::get(cx).uploaders.custom_uploaders_list
 }
 
-/// `OnClearClick`'s question.
 /// `FixSelection`: a kind's selected uploader after the one at `removed` went. The removed one itself moves to
 /// `reset`, the last uploader; one after it moves up.
 fn fix_selection(selection: i32, removed: i32, reset: i32) -> i32 {
@@ -444,6 +443,7 @@ fn default_for_text(kinds: &[Dest]) -> Option<String> {
     (!kinds.is_empty()).then(|| tr(m::CustomUploaderSettingsWindow_DefaultFor).replace("{0}", &kinds.iter().map(|k| kind_name(*k)).collect::<Vec<_>>().join(", ")))
 }
 
+/// `OnClearClick`'s question.
 fn clear_box() -> crate::message_box::MessageBox {
     use crate::message_box::{Buttons, Icon, MessageBox};
     MessageBox::new(tr(m::CustomUploaderSettingsWindow_ClearConfirmation), tr(m::CustomUploaderSettingsWindow_ConfirmationTitle), Buttons::YesNo).icon(Icon::Question)
