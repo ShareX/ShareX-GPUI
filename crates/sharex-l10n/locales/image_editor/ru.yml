@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Ризографическая печать"
   EffectBrowserPanel_Effect_rope_border: "Рамка из верёвки"
   EffectBrowserPanel_Effect_rotate_180: "Повернуть на 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Повернуть в 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D-параллелепипед / Выдавливание"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Повернуть на 90° по часовой стрелке"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Повернуть на 90° против часовой стрелки"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Поворот"

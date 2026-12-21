@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Stampa Riso"
   EffectBrowserPanel_Effect_rope_border: "Bordo in corda"
   EffectBrowserPanel_Effect_rotate_180: "Ruota di 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Ruota in 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "Scatola 3D / Estrusione"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Ruota di 90° in senso orario"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Ruota di 90° in senso antiorario"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Ruota"

@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "งานพิมพ์ริโซ"
   EffectBrowserPanel_Effect_rope_border: "ขอบเชือก"
   EffectBrowserPanel_Effect_rotate_180: "หมุน 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "หมุน 3 มิติ"
-  EffectBrowserPanel_Effect_rotate_3d_box: "กล่อง 3 มิติ / ดันนูน"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "หมุนตามเข็มนาฬิกา 90°"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "หมุนทวนเข็มนาฬิกา 90°"
   EffectBrowserPanel_Effect_rotate_custom_angle: "หมุน"

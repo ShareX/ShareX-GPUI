@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "리소 인쇄"
   EffectBrowserPanel_Effect_rope_border: "밧줄 테두리"
   EffectBrowserPanel_Effect_rotate_180: "180° 회전"
-  EffectBrowserPanel_Effect_rotate_3d: "3D 회전"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D 상자 / 돌출"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "시계 방향으로 90° 회전"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "시계 반대 방향으로 90° 회전"
   EffectBrowserPanel_Effect_rotate_custom_angle: "회전"

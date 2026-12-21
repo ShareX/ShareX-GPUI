@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "چاپ ریزو"
   EffectBrowserPanel_Effect_rope_border: "حاشیه طنابی"
   EffectBrowserPanel_Effect_rotate_180: "چرخش ۱۸۰°"
-  EffectBrowserPanel_Effect_rotate_3d: "چرخش سه‌بعدی"
-  EffectBrowserPanel_Effect_rotate_3d_box: "جعبه سه‌بعدی / اکسترود"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "چرخش ۹۰° ساعتگرد"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "چرخش ۹۰° پادساعتگرد"
   EffectBrowserPanel_Effect_rotate_custom_angle: "چرخش"

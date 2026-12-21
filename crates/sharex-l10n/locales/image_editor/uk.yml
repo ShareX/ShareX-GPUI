@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Ризографічний друк"
   EffectBrowserPanel_Effect_rope_border: "Рамка з мотузки"
   EffectBrowserPanel_Effect_rotate_180: "Повернути на 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Повернути у 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D-паралелепіпед / Видавлювання"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Повернути на 90° за годинниковою стрілкою"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Повернути на 90° проти годинникової стрілки"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Обертання"

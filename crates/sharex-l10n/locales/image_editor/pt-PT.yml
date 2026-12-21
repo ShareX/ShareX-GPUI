@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Impressão Riso"
   EffectBrowserPanel_Effect_rope_border: "Borda de corda"
   EffectBrowserPanel_Effect_rotate_180: "Rodar 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Rodar em 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "Caixa 3D / Extrusão"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Rodar 90° no sentido horário"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Rodar 90° no sentido anti-horário"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Girar"

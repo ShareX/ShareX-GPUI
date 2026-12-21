@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Cetak Riso"
   EffectBrowserPanel_Effect_rope_border: "Bingkai tali"
   EffectBrowserPanel_Effect_rotate_180: "Putar 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Putar 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "Kotak 3D / Ekstrusi"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Putar 90° searah jarum jam"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Putar 90° berlawanan arah jarum jam"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Putar"

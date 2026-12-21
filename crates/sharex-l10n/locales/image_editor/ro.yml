@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Imprimare Riso"
   EffectBrowserPanel_Effect_rope_border: "Chenar din frânghie"
   EffectBrowserPanel_Effect_rotate_180: "Rotește la 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Rotește în 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "Cutie 3D / Extrudare"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Rotește 90° în sens orar"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Rotește 90° în sens antiorar"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Rotire"

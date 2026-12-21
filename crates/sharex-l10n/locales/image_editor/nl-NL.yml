@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Riso-afdruk"
   EffectBrowserPanel_Effect_rope_border: "Touwrand"
   EffectBrowserPanel_Effect_rotate_180: "180° draaien"
-  EffectBrowserPanel_Effect_rotate_3d: "In 3D draaien"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D-doos / Extruderen"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "90° rechtsom draaien"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "90° linksom draaien"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Draaien"

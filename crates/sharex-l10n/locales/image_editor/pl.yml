@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Druk Riso"
   EffectBrowserPanel_Effect_rope_border: "Obramowanie ze sznura"
   EffectBrowserPanel_Effect_rotate_180: "Obróć o 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Obróć w 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "Prostopadłościan 3D / Wyciągnięcie"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Obróć o 90° w prawo"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Obróć o 90° w lewo"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Obrót"

@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "הדפסת ריזו"
   EffectBrowserPanel_Effect_rope_border: "מסגרת חבל"
   EffectBrowserPanel_Effect_rotate_180: "סיבוב ב־180°"
-  EffectBrowserPanel_Effect_rotate_3d: "סיבוב בתלת־ממד"
-  EffectBrowserPanel_Effect_rotate_3d_box: "תיבה תלת־ממדית / שיחול"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "סיבוב 90° עם כיוון השעון"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "סיבוב 90° נגד כיוון השעון"
   EffectBrowserPanel_Effect_rotate_custom_angle: "סיבוב"

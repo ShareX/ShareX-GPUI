@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "In Riso"
   EffectBrowserPanel_Effect_rope_border: "Viền dây thừng"
   EffectBrowserPanel_Effect_rotate_180: "Xoay 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Xoay 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "Hộp 3D / Đùn"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Xoay phải 90°"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Xoay trái 90°"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Xoay"

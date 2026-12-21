@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Riso baskı"
   EffectBrowserPanel_Effect_rope_border: "Halat kenarlığı"
   EffectBrowserPanel_Effect_rotate_180: "180° döndür"
-  EffectBrowserPanel_Effect_rotate_3d: "3B döndür"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3B kutu / Ekstrüzyon"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Saat yönünde 90° döndür"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Saat yönünün tersine 90° döndür"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Döndür"

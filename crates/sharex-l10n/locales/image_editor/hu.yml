@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Riso nyomat"
   EffectBrowserPanel_Effect_rope_border: "Kötélkeret"
   EffectBrowserPanel_Effect_rotate_180: "Elforgatás 180°-kal"
-  EffectBrowserPanel_Effect_rotate_3d: "3D elforgatás"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D doboz / Kihúzás"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Elforgatás 90°-kal jobbra"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Elforgatás 90°-kal balra"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Forgatás"

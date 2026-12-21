@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "孔版印刷"
   EffectBrowserPanel_Effect_rope_border: "繩索邊框"
   EffectBrowserPanel_Effect_rotate_180: "旋轉 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "3D 旋轉"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D 盒體 / 擠出"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "順時針旋轉 90°"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "逆時針旋轉 90°"
   EffectBrowserPanel_Effect_rotate_custom_angle: "旋轉"

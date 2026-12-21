@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Riso print"
   EffectBrowserPanel_Effect_rope_border: "Rope border"
   EffectBrowserPanel_Effect_rotate_180: "Rotate 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Rotate 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D Box / Extrude"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Rotate 90° clockwise"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Rotate 90° counter clockwise"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Rotate"

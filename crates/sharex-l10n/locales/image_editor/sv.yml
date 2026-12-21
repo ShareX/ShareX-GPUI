@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Riso-tryck"
   EffectBrowserPanel_Effect_rope_border: "Repram"
   EffectBrowserPanel_Effect_rotate_180: "Rotera 180°"
-  EffectBrowserPanel_Effect_rotate_3d: "Rotera i 3D"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D-låda / Extrudering"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Rotera 90° medurs"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Rotera 90° moturs"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Rotera"

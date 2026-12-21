@@ -300,8 +300,6 @@ image_editor:
   EffectBrowserPanel_Effect_riso_print: "Riso-Druck"
   EffectBrowserPanel_Effect_rope_border: "Seilrahmen"
   EffectBrowserPanel_Effect_rotate_180: "Um 180° drehen"
-  EffectBrowserPanel_Effect_rotate_3d: "In 3D drehen"
-  EffectBrowserPanel_Effect_rotate_3d_box: "3D-Quader / Extrudieren"
   EffectBrowserPanel_Effect_rotate_90_clockwise: "Um 90° im Uhrzeigersinn drehen"
   EffectBrowserPanel_Effect_rotate_90_counter_clockwise: "Um 90° gegen den Uhrzeigersinn drehen"
   EffectBrowserPanel_Effect_rotate_custom_angle: "Drehen"
