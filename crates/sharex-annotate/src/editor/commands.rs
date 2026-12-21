@@ -4,7 +4,7 @@
 use super::{Changes, Editor};
 use crate::geometry::{Point, Rect};
 use crate::model::*;
-use image::{Rgba, RgbaImage};
+use image::RgbaImage;
 use sharex_theme::Rgba8;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -173,7 +173,7 @@ impl Editor {
         if new_w <= 0 || new_h <= 0 || (left, top, right, bottom) == (0, 0, 0, 0) {
             return Changes::NONE;
         }
-        let mut out = RgbaImage::from_pixel(new_w as u32, new_h as u32, Rgba(color.to_array()));
+        let Some(mut out) = filled_canvas(new_w, new_h, color) else { return Changes::NONE };
         image::imageops::replace(&mut out, &**image, left, top);
         let before = self.snapshot();
         self.document.image = Arc::new(out);
@@ -204,7 +204,7 @@ impl Editor {
         }
         let image = &self.document.image;
         let c = self.options.canvas_fill_color;
-        let mut out = RgbaImage::from_pixel(image.width() + add_right as u32, image.height() + add_bottom as u32, Rgba(c.to_array()));
+        let Some(mut out) = filled_canvas(image.width() as i64 + add_right, image.height() as i64 + add_bottom, c) else { return Changes::NONE };
         image::imageops::replace(&mut out, &**image, 0, 0);
         if self.live_expand_original.is_none() {
             self.live_expand_original = Some(self.document.image.clone());
@@ -357,10 +357,26 @@ fn adjust_for_cut_out(a: &mut Annotation, bounds: Rect, start: f32, end: f32, ve
     true
 }
 
+/// A `w` x `h` canvas filled with `color`, or `None` when that much memory can't be had. The canvas can be dragged to
+/// 30000 x 30000 (3.6 GB), and a failed allocation would abort the process, so the memory is asked for first.
+fn filled_canvas(w: i64, h: i64, color: Rgba8) -> Option<RgbaImage> {
+    let (w, h) = (u32::try_from(w).ok()?, u32::try_from(h).ok()?);
+    let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    let mut pixels = Vec::new();
+    pixels.try_reserve_exact(len).ok()?;
+    pixels.resize(len, 0);
+    let fill = color.to_array();
+    for px in pixels.chunks_exact_mut(4) {
+        px.copy_from_slice(&fill);
+    }
+    RgbaImage::from_raw(w, h, pixels)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::options::EditorOptions;
+    use image::Rgba;
 
     fn editor(w: u32, h: u32) -> Editor {
         let mut img = RgbaImage::new(w, h);
