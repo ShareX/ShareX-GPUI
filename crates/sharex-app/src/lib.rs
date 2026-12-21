@@ -402,21 +402,22 @@ pub fn find_cli_workflow(name: &str, state: &AppState) -> Option<TaskSettings> {
         .map(|h| h.task_settings.clone())
 }
 
-/// `TaskHelpers.ImportCustomUploader`'s confirmation: the destinations it would be active for (`images/texts/files/urls`),
+/// `TaskHelpers.ImportCustomUploader`'s confirmation: the destinations it would be active for (`images/texts/files/URLs`, translated),
 /// or `None` for an uploader with no destination type, which is only offered to be added.
 pub fn custom_uploader_destinations_text(dest: CustomUploaderDestinationType) -> Option<String> {
+    use sharex_l10n::{main as m, tr};
     let mut list = Vec::new();
     if dest.contains(CustomUploaderDestinationType::ImageUploader) {
-        list.push("images");
+        list.push(tr(m::TaskHelpers_DestinationImages));
     }
     if dest.contains(CustomUploaderDestinationType::TextUploader) {
-        list.push("texts");
+        list.push(tr(m::TaskHelpers_DestinationTexts));
     }
     if dest.contains(CustomUploaderDestinationType::FileUploader) {
-        list.push("files");
+        list.push(tr(m::TaskHelpers_DestinationFiles));
     }
     if dest.contains(CustomUploaderDestinationType::URLShortener) || dest.contains(CustomUploaderDestinationType::URLSharingService) {
-        list.push("urls");
+        list.push(tr(m::TaskHelpers_DestinationUrls));
     }
     (!list.is_empty()).then(|| list.join("/"))
 }
@@ -1541,8 +1542,9 @@ Do you want to abort the active screen recording?");
     #[test]
     fn the_import_question_names_the_destinations() {
         use CustomUploaderDestinationType as D;
-        assert_eq!(custom_uploader_destinations_text(D::ImageUploader), Some("images".into()));
-        assert_eq!(custom_uploader_destinations_text(D::ImageUploader | D::FileUploader | D::URLShortener | D::URLSharingService), Some("images/files/urls".into()));
+        use sharex_l10n::{main as m, tr};
+        assert_eq!(custom_uploader_destinations_text(D::ImageUploader), Some(tr(m::TaskHelpers_DestinationImages).to_string()));
+        assert_eq!(custom_uploader_destinations_text(D::ImageUploader | D::FileUploader | D::URLShortener | D::URLSharingService), Some([m::TaskHelpers_DestinationImages, m::TaskHelpers_DestinationFiles, m::TaskHelpers_DestinationUrls].map(tr).join("/")));
         assert_eq!(custom_uploader_destinations_text(D::None), None);
     }
 

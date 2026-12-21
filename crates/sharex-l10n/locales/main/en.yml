@@ -980,6 +980,12 @@ main:
   StartScreen_Welcome: "Welcome to ShareX"
   TaskHelpers_AddCustomUploaderConfirmation: "Would you like to add \"{0}\" custom uploader?"
   TaskHelpers_CustomUploaderConfirmationTitle: "ShareX - Custom uploader confirmation"
+  # The kinds of upload a custom uploader would be made active for, joined with "/" into {1} of
+  # TaskHelpers_SetActiveCustomUploaderConfirmation ("... the active custom uploader for images/files?").
+  TaskHelpers_DestinationFiles: "files"
+  TaskHelpers_DestinationImages: "images"
+  TaskHelpers_DestinationTexts: "texts"
+  TaskHelpers_DestinationUrls: "URLs"
   TaskHelpers_OpenQuickScreenColorPicker_Copied_to_clipboard___0_: "Copied to clipboard: {0}"
   TaskHelpers_RemoteStorageNotConfigured: "Configure an Amazon S3, FTP, FTPS, or SFTP uploader in Destination settings before opening the remote storage browser."
   TaskHelpers_SetActiveCustomUploaderConfirmation: "Would you like to set \"{0}\" as the active custom uploader for {1}?"
