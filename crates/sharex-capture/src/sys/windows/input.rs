@@ -25,14 +25,14 @@ fn key_input(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
 }
 
-/// `SetForegroundWindow` on the selected window's top-level window: a detected control cannot be brought to the
-/// front itself.
 /// Whether `handle` is its own root window (`GetAncestor(GA_ROOT)`), not a child control.
 pub fn is_top_level(handle: u64) -> bool {
     let hwnd = handle as HWND;
     !hwnd.is_null() && unsafe { GetAncestor(hwnd, GA_ROOT) } == hwnd
 }
 
+/// `SetForegroundWindow` on the selected window's top-level window: a detected control cannot be brought to the
+/// front itself.
 pub fn activate_window(handle: u64) -> bool {
     let hwnd = handle as HWND;
     if hwnd.is_null() {
