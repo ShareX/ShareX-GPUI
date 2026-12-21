@@ -579,6 +579,8 @@ pub struct ScreenRecordWindow {
 struct DragSession {
     pointer_origin_px: (i32, i32),
     region_origin_px: (i32, i32),
+    /// The monitors' bounding box, read once when the drag starts rather than on every move.
+    screen_bounds: PixelRect,
 }
 
 impl ScreenRecordWindow {
@@ -1080,6 +1082,7 @@ impl ScreenRecordWindow {
         self.dragging = Some(DragSession {
             pointer_origin_px: pointer_px,
             region_origin_px: (self.state.recording_region.x, self.state.recording_region.y),
+            screen_bounds: super::manager::virtual_screen_bounds(),
         });
     }
 
@@ -1098,8 +1101,7 @@ impl ScreenRecordWindow {
             self.state.recording_region.width,
             self.state.recording_region.height,
         );
-        let bounds = super::manager::virtual_screen_bounds();
-        if self.state.drag_region_to(candidate, bounds) {
+        if self.state.drag_region_to(candidate, drag.screen_bounds) {
             self.reconfigure_geometry(window, cx);
             (self.on_actions)(vec![RecordControlAction::MoveRegion(self.state.recording_region)], cx);
             cx.notify();
