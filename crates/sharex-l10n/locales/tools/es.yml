@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "Imagen"
   AnalyzeImageWindow_Options: "Opciones..."
   AnalyzeImageWindow_Prompt: "Instrucción"
+  AnalyzeImageWindow_Response_unreadable: "No se ha podido leer la respuesta."
   AnalyzeImageWindow_Result: "Resultado"
   AnalyzeImageWindow_Select_image: "Seleccionar imagen..."
   AnalyzeImageWindow_Select_image_dialog: "Seleccionar imagen"

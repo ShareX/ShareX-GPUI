@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "이미지"
   AnalyzeImageWindow_Options: "옵션..."
   AnalyzeImageWindow_Prompt: "프롬프트"
+  AnalyzeImageWindow_Response_unreadable: "응답을 읽을 수 없습니다."
   AnalyzeImageWindow_Result: "결과"
   AnalyzeImageWindow_Select_image: "이미지 선택..."
   AnalyzeImageWindow_Select_image_dialog: "이미지 선택"

@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "Kép"
   AnalyzeImageWindow_Options: "Beállítások..."
   AnalyzeImageWindow_Prompt: "Utasítás"
+  AnalyzeImageWindow_Response_unreadable: "A válasz nem olvasható."
   AnalyzeImageWindow_Result: "Eredmény"
   AnalyzeImageWindow_Select_image: "Kép kiválasztása..."
   AnalyzeImageWindow_Select_image_dialog: "Kép kiválasztása"

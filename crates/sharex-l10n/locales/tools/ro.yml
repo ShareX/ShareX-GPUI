@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "Imagine"
   AnalyzeImageWindow_Options: "Opțiuni..."
   AnalyzeImageWindow_Prompt: "Prompt"
+  AnalyzeImageWindow_Response_unreadable: "Răspunsul nu a putut fi citit."
   AnalyzeImageWindow_Result: "Rezultat"
   AnalyzeImageWindow_Select_image: "Selectați imaginea..."
   AnalyzeImageWindow_Select_image_dialog: "Selectează imaginea"

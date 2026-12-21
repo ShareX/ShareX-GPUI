@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "Resim"
   AnalyzeImageWindow_Options: "Seçenekler..."
   AnalyzeImageWindow_Prompt: "İstem"
+  AnalyzeImageWindow_Response_unreadable: "Yanıt okunamadı."
   AnalyzeImageWindow_Result: "Sonuç"
   AnalyzeImageWindow_Select_image: "Görüntü seç..."
   AnalyzeImageWindow_Select_image_dialog: "Görüntü seç"

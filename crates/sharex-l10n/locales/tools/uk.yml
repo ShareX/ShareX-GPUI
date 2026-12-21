@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "Зображення"
   AnalyzeImageWindow_Options: "Параметри..."
   AnalyzeImageWindow_Prompt: "Запит"
+  AnalyzeImageWindow_Response_unreadable: "Не вдалося прочитати відповідь."
   AnalyzeImageWindow_Result: "Результат"
   AnalyzeImageWindow_Select_image: "Вибрати зображення..."
   AnalyzeImageWindow_Select_image_dialog: "Вибрати зображення"

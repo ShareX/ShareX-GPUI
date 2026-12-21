@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "Obrázek"
   AnalyzeImageWindow_Options: "Možnosti..."
   AnalyzeImageWindow_Prompt: "Pokyn"
+  AnalyzeImageWindow_Response_unreadable: "Odpověď nelze přečíst."
   AnalyzeImageWindow_Result: "Výsledek"
   AnalyzeImageWindow_Select_image: "Vybrat obrázek..."
   AnalyzeImageWindow_Select_image_dialog: "Vybrat obrázek"

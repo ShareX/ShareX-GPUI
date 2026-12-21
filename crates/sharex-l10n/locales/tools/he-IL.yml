@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "תמונה"
   AnalyzeImageWindow_Options: "אפשרויות..."
   AnalyzeImageWindow_Prompt: "הנחיה"
+  AnalyzeImageWindow_Response_unreadable: "לא ניתן היה לקרוא את התגובה."
   AnalyzeImageWindow_Result: "תוצאה"
   AnalyzeImageWindow_Select_image: "בחר תמונה..."
   AnalyzeImageWindow_Select_image_dialog: "בחירת תמונה"

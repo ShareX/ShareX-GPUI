@@ -44,6 +44,7 @@ tools:
   AnalyzeImageWindow_Image: "รูปภาพ"
   AnalyzeImageWindow_Options: "ตัวเลือก..."
   AnalyzeImageWindow_Prompt: "พรอมต์"
+  AnalyzeImageWindow_Response_unreadable: "ไม่สามารถอ่านการตอบกลับได้"
   AnalyzeImageWindow_Result: "ผลลัพธ์"
   AnalyzeImageWindow_Select_image: "เลือกรูปภาพ..."
   AnalyzeImageWindow_Select_image_dialog: "เลือกรูปภาพ"
