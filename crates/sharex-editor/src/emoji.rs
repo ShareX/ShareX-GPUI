@@ -22,11 +22,15 @@ pub struct EmojiEntry {
     /// Name, group and keywords in lowercase, for substring search (`BuildSearchIndex`).
     #[serde(skip)]
     search_index: String,
+    /// The name in lowercase, worked out once rather than on every keystroke of a search.
+    #[serde(skip)]
+    name_lower: String,
 }
 
 impl EmojiEntry {
     /// How well the entry matches `search`, lower is better, `None` for no match (`GetSearchScore`): 0 the name is
     /// the search, 1 the name starts with it, 2 a keyword starts with it, 3 the name, group or a keyword contains it.
+    #[cfg(test)]
     pub fn search_score(&self, search: &str) -> Option<u8> {
         self.normalized_search_score(&search.trim().to_lowercase())
     }
@@ -36,12 +40,12 @@ impl EmojiEntry {
         if search.is_empty() {
             return None;
         }
-        let name = self.name.to_lowercase();
+        let name = &self.name_lower;
         if name == search {
             Some(0)
         } else if name.starts_with(search) {
             Some(1)
-        } else if self.keywords.iter().any(|k| k.to_lowercase().starts_with(search)) {
+        } else if self.keywords.iter().any(|k| k.starts_with(search)) {
             Some(2)
         } else if self.search_index.contains(search) {
             Some(3)
@@ -66,6 +70,11 @@ pub fn catalog() -> &'static [EmojiEntry] {
                 index.push_str(k);
             }
             e.search_index = index.to_lowercase();
+            e.name_lower = e.name.to_lowercase();
+            // Only searched, never shown: kept in lowercase.
+            for k in &mut e.keywords {
+                *k = k.to_lowercase();
+            }
         }
         entries
     })
@@ -141,6 +150,7 @@ mod tests {
             unicode: "2764 fe0f".into(),
             keywords: vec!["love".into()],
             search_index: "red heart smileys & emotion red heart smileys & emotion love".into(),
+            name_lower: "red heart".into(),
         };
         assert_eq!(e.search_score("red heart"), Some(0));
         assert_eq!(e.search_score("red"), Some(1));
