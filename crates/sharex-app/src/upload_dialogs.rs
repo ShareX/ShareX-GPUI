@@ -320,8 +320,10 @@ impl UploadDialog {
             // However the window closes: forget it, and apply "Don't show this window again".
             cx.on_release(|this: &mut Self, cx: &mut App| {
                 cx.set_global(ClipboardWindow(None));
-                if this.show_dont_show_again {
-                    AppState::get_mut(cx).config.show_clipboard_content_viewer = !this.dont_show_again;
+                if this.show_dont_show_again && AppState::get(cx).config.show_clipboard_content_viewer == this.dont_show_again {
+                    let state = AppState::get_mut(cx);
+                    state.config.show_clipboard_content_viewer = !this.dont_show_again;
+                    state.save();
                 }
             })
             .detach();
