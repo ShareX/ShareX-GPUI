@@ -247,7 +247,13 @@ pub fn send_to_enabled() -> bool {
     // The shortcut starts the launcher and not the copy of the program in a slot.
     let (Some(folder), Some(exe)) = (sys::send_to_folder(), sharex_core::paths::effective_executable_path()) else { return false };
     let shortcut = send_to_shortcut(&folder);
-    shortcut.is_file() && shortcut_points_at(sys::shortcut_target(&shortcut).as_deref(), &exe)
+    if !shortcut.is_file() {
+        return false;
+    }
+    let target = sys::shortcut_target(&shortcut);
+    // The shell gives the target in long form; this copy may run from a folder written in its 8.3 short form.
+    shortcut_points_at(target.as_deref(), &exe)
+        || target.is_some_and(|t| shortcut_points_at(Some(&sys::long_path(Path::new(&t)).to_string_lossy()), &sys::long_path(&exe)))
 }
 
 /// `IntegrationHelpers.CreateSendToMenuButton` (`ShortcutHelpers.SetShortcut`): creates the shortcut, replacing an

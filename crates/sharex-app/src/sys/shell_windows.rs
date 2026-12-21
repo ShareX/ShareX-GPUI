@@ -124,13 +124,25 @@ pub fn send_to_folder() -> Option<PathBuf> {
 
 /// Runs `f` with COM initialized on this thread. GPUI has already initialized it on its UI thread, which only adds a
 /// reference here; balanced by `CoUninitialize` whenever the call succeeded.
-fn with_com<R>(f: impl FnOnce() -> windows::core::Result<R>) -> windows::core::Result<R> {
+pub(crate) fn with_com<R>(f: impl FnOnce() -> windows::core::Result<R>) -> windows::core::Result<R> {
     let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     let result = f();
     if initialized {
         unsafe { CoUninitialize() };
     }
     result
+}
+
+/// The long form of `path` (`GetLongPathNameW`), or `path` itself when it can't be found. The shell resolves a
+/// shortcut's target to the long path, while ShareX may run from a folder written in its 8.3 short form
+/// (`C:\Users\RUNNER~1\...`).
+pub fn long_path(path: &Path) -> PathBuf {
+    let mut buffer = vec![0u16; 1024];
+    let n = unsafe { windows::Win32::Storage::FileSystem::GetLongPathNameW(&HSTRING::from(path.as_os_str()), Some(&mut buffer)) } as usize;
+    if n == 0 || n > buffer.len() {
+        return path.to_path_buf();
+    }
+    PathBuf::from(String::from_utf16_lossy(&buffer[..n]))
 }
 
 /// The shortcut's target path (`IWshShortcut.TargetPath`), or `None` when it cannot be read.

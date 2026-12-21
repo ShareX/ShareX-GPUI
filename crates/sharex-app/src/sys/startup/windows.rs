@@ -4,12 +4,10 @@
 //! the user.
 
 use super::{StartupState, StartupTarget, SILENT_ARGUMENT};
+use crate::sys::shell;
 use std::path::{Path, PathBuf};
-use windows::core::{Interface, HSTRING};
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ,
-};
-use windows::Win32::UI::Shell::{FOLDERID_Startup, IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::{FOLDERID_Startup, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
 /// The shortcut's file name (`GetShortcutPath(Environment.SpecialFolder.Startup, "ShareX")`), which is also its value
 /// name under `StartupApproved\StartupFolder`.
@@ -27,66 +25,10 @@ pub fn folder() -> std::io::Result<PathBuf> {
     }
 }
 
-/// COM for the calls on this thread, released when dropped. The app's main thread already has it (GPUI initializes
-/// OLE); this keeps the shortcut code working on any thread, tests included.
-struct Com(bool);
-
-impl Com {
-    fn init() -> Self {
-        Com(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
-    }
-}
-
-impl Drop for Com {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
-/// Whether a shortcut to `program` starts `target`, comparing the long forms of both: the shell resolves a shortcut to
-/// the long path, while ShareX may run from a folder written in its 8.3 short form (`C:\Users\RUNNER~1\...`).
+/// Whether a shortcut to `program` starts `target`, comparing the long forms of both ([`shell::long_path`]).
 fn starts(target: &StartupTarget, program: &Path) -> bool {
-    let long = StartupTarget { path: long_path(&target.path), case_insensitive: target.case_insensitive };
-    target.matches(program) || long.matches(&long_path(program))
-}
-
-/// The long form of `path` (`GetLongPathNameW`), or `path` itself when it can't be found.
-fn long_path(path: &Path) -> PathBuf {
-    let mut buffer = vec![0u16; 1024];
-    let n = unsafe { windows::Win32::Storage::FileSystem::GetLongPathNameW(&HSTRING::from(path.as_os_str()), Some(&mut buffer)) } as usize;
-    if n == 0 || n > buffer.len() {
-        return path.to_path_buf();
-    }
-    PathBuf::from(String::from_utf16_lossy(&buffer[..n]))
-}
-
-/// The path a shortcut points to (`IWshShortcut.TargetPath`).
-fn shortcut_target(file: &Path) -> windows::core::Result<String> {
-    let _com = Com::init();
-    unsafe {
-        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-        link.cast::<IPersistFile>()?.Load(&HSTRING::from(file.as_os_str()), STGM_READ)?;
-        let mut buffer = vec![0u16; 32768];
-        link.GetPath(&mut buffer, std::ptr::null_mut(), 0)?;
-        let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-        Ok(String::from_utf16_lossy(&buffer[..len]))
-    }
-}
-
-/// `ShortcutHelpers.CreateShortcut`: the target, `-silent` and the target's folder as the working directory.
-fn create_shortcut(file: &Path, target: &Path) -> windows::core::Result<()> {
-    let _com = Com::init();
-    unsafe {
-        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-        link.SetPath(&HSTRING::from(target.as_os_str()))?;
-        link.SetArguments(&HSTRING::from(SILENT_ARGUMENT))?;
-        if let Some(folder) = target.parent() {
-            link.SetWorkingDirectory(&HSTRING::from(folder.as_os_str()))?;
-        }
-        link.cast::<IPersistFile>()?.Save(&HSTRING::from(file.as_os_str()), true)
-    }
+    let long = StartupTarget { path: shell::long_path(&target.path), case_insensitive: target.case_insensitive };
+    target.matches(program) || long.matches(&shell::long_path(program))
 }
 
 /// The shortcut's `StartupApproved\StartupFolder` value, when Windows has written one.
@@ -118,19 +60,15 @@ pub fn state_in(folder: &Path, target: &StartupTarget, approved: impl FnOnce() -
     if !file.is_file() {
         return StartupState::Disabled;
     }
-    match shortcut_target(&file) {
-        Ok(path) if !path.is_empty() && starts(target, Path::new(&path)) => {
+    match shell::shortcut_target(&file) {
+        Some(path) if !path.is_empty() && starts(target, Path::new(&path)) => {
             if disabled_by_user(approved().as_deref()) {
                 StartupState::DisabledByUser
             } else {
                 StartupState::Enabled
             }
         }
-        Ok(_) => StartupState::Disabled,
-        Err(e) => {
-            log::warn!("cannot read {}: {e}", file.display());
-            StartupState::Disabled
-        }
+        _ => StartupState::Disabled,
     }
 }
 
@@ -146,7 +84,7 @@ pub fn set_in(folder: &Path, target: &StartupTarget, enable: bool) -> std::io::R
         _ => {}
     }
     if enable {
-        create_shortcut(&file, &target.path).map_err(std::io::Error::other)?;
+        shell::create_shortcut(&file, &target.path, SILENT_ARGUMENT).map_err(std::io::Error::other)?;
     }
     Ok(())
 }
@@ -188,12 +126,14 @@ mod tests {
 
     #[test]
     fn the_shortcut_starts_sharex_silently_from_its_folder() {
+        use windows::core::{Interface, HSTRING};
+        use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ};
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
         let folder = temp_folder("create");
         let sharex = exe(&folder);
         set_in(&folder, &sharex, true).unwrap();
         let file = folder.join(FILE_NAME);
-        let _com = Com::init();
-        unsafe {
+        shell::with_com(|| unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
             link.cast::<IPersistFile>().unwrap().Load(&HSTRING::from(file.as_os_str()), STGM_READ).unwrap();
             let read = |get: &dyn Fn(&mut [u16])| {
@@ -203,8 +143,10 @@ mod tests {
             };
             assert_eq!(read(&|b| link.GetArguments(b).unwrap()), "-silent");
             assert_eq!(read(&|b| link.GetWorkingDirectory(b).unwrap()), folder.display().to_string());
-        }
-        assert!(starts(&sharex, Path::new(&shortcut_target(&file).unwrap())));
+            Ok(())
+        })
+        .unwrap();
+        assert!(starts(&sharex, Path::new(&shell::shortcut_target(&file).unwrap())));
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -213,7 +155,7 @@ mod tests {
     fn a_shortcut_made_from_a_short_path_is_still_found() {
         let folder = temp_folder("short name folder");
         let mut buffer = vec![0u16; 1024];
-        let n = unsafe { windows::Win32::Storage::FileSystem::GetShortPathNameW(&HSTRING::from(folder.as_os_str()), Some(&mut buffer)) } as usize;
+        let n = unsafe { windows::Win32::Storage::FileSystem::GetShortPathNameW(&windows::core::HSTRING::from(folder.as_os_str()), Some(&mut buffer)) } as usize;
         let short = PathBuf::from(String::from_utf16_lossy(&buffer[..n.min(buffer.len())]));
         if n == 0 || short == folder {
             // No 8.3 names on this volume.
