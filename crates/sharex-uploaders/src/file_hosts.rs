@@ -50,7 +50,7 @@ pub(crate) fn send_file(
     }
 }
 
-fn sleep_cancellable(job: &Job, delay: Duration) -> bool {
+pub(crate) fn sleep_cancellable(job: &Job, delay: Duration) -> bool {
     if delay.is_zero() {
         return !job.is_cancelled();
     }

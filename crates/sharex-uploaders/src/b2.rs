@@ -137,8 +137,7 @@ pub fn upload_with_endpoint(
         }
         if tries > 1 && backoff {
             let delay = Duration::from_millis((1u64 << (tries - 1)) * 1000);
-            std::thread::sleep(delay);
-            if job.is_cancelled() {
+            if !crate::file_hosts::sleep_cancellable(job, delay) {
                 return result;
             }
         }
