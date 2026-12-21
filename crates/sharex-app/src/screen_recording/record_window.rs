@@ -71,6 +71,9 @@ pub enum RecordControlAction {
     Pause,
     /// Resume the native in-process recorder, optionally retargeting to a moved region.
     Resume(Option<PixelRect>),
+    /// The region was dragged to a new place before the recording started, or while it is paused: what the countdown
+    /// and a restart record from then on.
+    MoveRegion(PixelRect),
     /// Abort and discard the active recording.
     Abort,
     /// Abort the active segment and restart recording from scratch.
@@ -1098,6 +1101,7 @@ impl ScreenRecordWindow {
         let bounds = super::manager::virtual_screen_bounds();
         if self.state.drag_region_to(candidate, bounds) {
             self.reconfigure_geometry(window, cx);
+            (self.on_actions)(vec![RecordControlAction::MoveRegion(self.state.recording_region)], cx);
             cx.notify();
         }
     }
