@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo نمی‌تواند فایل اجرایی‌ای را اجرا کند که مسیرش علامت درصد دارد."
   IntegrationHelpers_NoFileManagerFound: "هیچ مدیر فایل پشتیبانی‌شده‌ای پیدا نشد (Dolphin، Nemo، Nautilus، Thunar یا Caja)."
   IntegrationHelpers_SendToFolderNotFound: "پوشه «ارسال به» پیدا نشد."
+  IntegrationHelpers_StartupSandbox: "اجرا همراه با سیستم در محیط ایزولهٔ Flatpak یا Snap در دسترس نیست."
   IntegrationHelpers_UploadWithShareX: "آپلود با ShareX"
   IntegrationTakeover_Failed: "این گزینه‌ها به این ShareX منتقل نشدند:\n\n{0}\n\nمی‌توانید آن‌ها را در تنظیمات برنامه فعال کنید."
   IntegrationTakeover_Message: "یک ShareX دیگر در این رایانه هنوز این گزینه‌ها را فعال دارد:\n\n{0}\n\nآیا می‌خواهید آن‌ها را به این ShareX منتقل کنید؟ ShareX دیگر حذف نمی‌شود و می‌توانید این گزینه‌ها را بعداً در تنظیمات برنامه تغییر دهید."

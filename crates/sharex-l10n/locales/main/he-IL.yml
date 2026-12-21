@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo אינו יכול להפעיל קובץ הפעלה שהנתיב שלו מכיל סימן אחוז."
   IntegrationHelpers_NoFileManagerFound: "לא נמצא מנהל קבצים נתמך (Dolphin, Nemo, Nautilus, Thunar או Caja)."
   IntegrationHelpers_SendToFolderNotFound: "התיקייה \"שלח אל\" לא נמצאה."
+  IntegrationHelpers_StartupSandbox: "הפעלה עם המערכת אינה זמינה בארגז חול של Flatpak או Snap."
   IntegrationHelpers_UploadWithShareX: "העלה עם ShareX"
   IntegrationTakeover_Failed: "לא ניתן היה להעביר את האפשרויות הבאות ל-ShareX זה:\n\n{0}\n\nניתן להפעיל אותן בהגדרות היישום."
   IntegrationTakeover_Message: "התקנה אחרת של ShareX במחשב זה עדיין מפעילה את האפשרויות הבאות:\n\n{0}\n\nהאם להעביר אותן ל-ShareX זה? ה-ShareX האחר לא יוסר, וניתן לשנות אפשרויות אלה מאוחר יותר בהגדרות היישום."

@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo 無法啟動路徑中含有百分比符號的執行檔。"
   IntegrationHelpers_NoFileManagerFound: "找不到支援的檔案管理員（Dolphin、Nemo、Nautilus、Thunar 或 Caja）。"
   IntegrationHelpers_SendToFolderNotFound: "找不到「傳送到」資料夾。"
+  IntegrationHelpers_StartupSandbox: "在 Flatpak 或 Snap 沙箱中無法隨系統啟動。"
   IntegrationHelpers_UploadWithShareX: "使用 ShareX 上傳"
   IntegrationTakeover_Failed: "以下選項無法移至此 ShareX：\n\n{0}\n\n你可以在應用程式設定中開啟它們。"
   IntegrationTakeover_Message: "此電腦上的另一個 ShareX 仍開啟了以下選項：\n\n{0}\n\n是否要將它們移至此 ShareX？另一個 ShareX 不會被移除，你可以稍後在應用程式設定中變更這些選項。"

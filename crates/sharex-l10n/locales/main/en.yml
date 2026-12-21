@@ -670,6 +670,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo cannot start an executable whose path contains a percent sign."
   IntegrationHelpers_NoFileManagerFound: "No supported file manager found (Dolphin, Nemo, Nautilus, Thunar or Caja)."
   IntegrationHelpers_SendToFolderNotFound: "The Send To folder could not be found."
+  IntegrationHelpers_StartupSandbox: "Starting with the system is not available in a Flatpak or Snap sandbox."
   IntegrationHelpers_UploadWithShareX: "Upload with ShareX"
   # Shown when some of the options listed in IntegrationTakeover_Message could not be moved. {0} is the list of those
   # options, one per line.

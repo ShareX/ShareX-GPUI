@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo tidak dapat menjalankan berkas eksekusi yang jalurnya berisi tanda persen."
   IntegrationHelpers_NoFileManagerFound: "Tidak ditemukan pengelola berkas yang didukung (Dolphin, Nemo, Nautilus, Thunar, atau Caja)."
   IntegrationHelpers_SendToFolderNotFound: "Folder Kirim Ke tidak dapat ditemukan."
+  IntegrationHelpers_StartupSandbox: "Mulai bersama sistem tidak tersedia di dalam sandbox Flatpak atau Snap."
   IntegrationHelpers_UploadWithShareX: "Unggah dengan ShareX"
   IntegrationTakeover_Failed: "Opsi berikut tidak dapat dipindahkan ke ShareX ini:\n\n{0}\n\nAnda dapat mengaktifkannya di pengaturan aplikasi."
   IntegrationTakeover_Message: "ShareX lain di komputer ini masih mengaktifkan opsi berikut:\n\n{0}\n\nApakah Anda ingin memindahkannya ke ShareX ini? ShareX yang lain tidak dihapus, dan Anda dapat mengubah opsi ini nanti di pengaturan aplikasi."

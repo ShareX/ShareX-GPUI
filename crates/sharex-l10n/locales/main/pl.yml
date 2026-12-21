@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo nie może uruchomić pliku wykonywalnego, którego ścieżka zawiera znak procentu."
   IntegrationHelpers_NoFileManagerFound: "Nie znaleziono obsługiwanego menedżera plików (Dolphin, Nemo, Nautilus, Thunar lub Caja)."
   IntegrationHelpers_SendToFolderNotFound: "Nie można odnaleźć folderu Wyślij do."
+  IntegrationHelpers_StartupSandbox: "Uruchamianie wraz z systemem nie jest dostępne w piaskownicy Flatpak lub Snap."
   IntegrationHelpers_UploadWithShareX: "Prześlij za pomocą ShareX"
   IntegrationTakeover_Failed: "Nie udało się przenieść tych opcji do tego ShareX:\n\n{0}\n\nMożesz je włączyć w ustawieniach aplikacji."
   IntegrationTakeover_Message: "Inna instalacja ShareX na tym komputerze nadal ma włączone te opcje:\n\n{0}\n\nCzy chcesz przenieść je do tego ShareX? Druga instalacja ShareX nie zostanie usunięta, a te opcje możesz później zmienić w ustawieniach aplikacji."

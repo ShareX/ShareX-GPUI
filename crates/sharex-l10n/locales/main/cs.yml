@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo nedokáže spustit program, jehož cesta obsahuje znak procenta."
   IntegrationHelpers_NoFileManagerFound: "Nebyl nalezen žádný podporovaný správce souborů (Dolphin, Nemo, Nautilus, Thunar nebo Caja)."
   IntegrationHelpers_SendToFolderNotFound: "Složku Odeslat nelze najít."
+  IntegrationHelpers_StartupSandbox: "Spouštění se systémem není v izolovaném prostředí Flatpak nebo Snap k dispozici."
   IntegrationHelpers_UploadWithShareX: "Nahrát pomocí ShareX"
   IntegrationTakeover_Failed: "Tyto možnosti se nepodařilo přesunout do tohoto ShareX:\n\n{0}\n\nMůžete je zapnout v nastavení aplikace."
   IntegrationTakeover_Message: "Jiná instalace ShareX v tomto počítači má tyto možnosti stále zapnuté:\n\n{0}\n\nChcete je přesunout do tohoto ShareX? Druhá instalace ShareX nebude odebrána a tyto možnosti můžete později změnit v nastavení aplikace."

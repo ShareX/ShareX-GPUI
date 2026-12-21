@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo, yolunda yüzde işareti bulunan bir yürütülebilir dosyayı başlatamaz."
   IntegrationHelpers_NoFileManagerFound: "Desteklenen bir dosya yöneticisi bulunamadı (Dolphin, Nemo, Nautilus, Thunar veya Caja)."
   IntegrationHelpers_SendToFolderNotFound: "Gönder klasörü bulunamadı."
+  IntegrationHelpers_StartupSandbox: "Sistemle birlikte başlatma, Flatpak veya Snap korumalı alanında kullanılamaz."
   IntegrationHelpers_UploadWithShareX: "ShareX ile yükle"
   IntegrationTakeover_Failed: "Bu seçenekler bu ShareX'e taşınamadı:\n\n{0}\n\nBunları Uygulama ayarlarından açabilirsiniz."
   IntegrationTakeover_Message: "Bu bilgisayardaki başka bir ShareX'te bu seçenekler hâlâ açık:\n\n{0}\n\nBunları bu ShareX'e taşımak ister misiniz? Diğer ShareX kaldırılmaz ve bu seçenekleri daha sonra Uygulama ayarlarından değiştirebilirsiniz."

@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo ไม่สามารถเริ่มไฟล์ปฏิบัติการที่พาธมีเครื่องหมายเปอร์เซ็นต์ได้"
   IntegrationHelpers_NoFileManagerFound: "ไม่พบตัวจัดการไฟล์ที่รองรับ (Dolphin, Nemo, Nautilus, Thunar หรือ Caja)"
   IntegrationHelpers_SendToFolderNotFound: "ไม่พบโฟลเดอร์ ส่งไปยัง"
+  IntegrationHelpers_StartupSandbox: "การเริ่มพร้อมระบบใช้ไม่ได้ในแซนด์บ็อกซ์ Flatpak หรือ Snap"
   IntegrationHelpers_UploadWithShareX: "อัปโหลด ด้วย ShareX"
   IntegrationTakeover_Failed: "ไม่สามารถย้ายตัวเลือกเหล่านี้มายัง ShareX นี้ได้:\n\n{0}\n\nคุณสามารถเปิดตัวเลือกเหล่านี้ได้ในการตั้งค่าแอปพลิเคชัน"
   IntegrationTakeover_Message: "ShareX อีกตัวในคอมพิวเตอร์เครื่องนี้ยังเปิดตัวเลือกเหล่านี้อยู่:\n\n{0}\n\nคุณต้องการย้ายตัวเลือกเหล่านี้มายัง ShareX นี้หรือไม่ ShareX อีกตัวจะไม่ถูกลบ และคุณสามารถเปลี่ยนตัวเลือกเหล่านี้ภายหลังได้ในการตั้งค่าแอปพลิเคชัน"

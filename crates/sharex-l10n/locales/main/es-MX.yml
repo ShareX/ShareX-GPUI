@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo no puede iniciar un ejecutable cuya ruta contenga un signo de porcentaje."
   IntegrationHelpers_NoFileManagerFound: "No se encontró ningún administrador de archivos compatible (Dolphin, Nemo, Nautilus, Thunar o Caja)."
   IntegrationHelpers_SendToFolderNotFound: "No se encontró la carpeta Enviar a."
+  IntegrationHelpers_StartupSandbox: "Iniciar con el sistema no está disponible en un entorno aislado de Flatpak o Snap."
   IntegrationHelpers_UploadWithShareX: "Subir con ShareX"
   IntegrationTakeover_Failed: "No se pudieron mover estas opciones a este ShareX:\n\n{0}\n\nPuedes activarlas en la configuración de la aplicación."
   IntegrationTakeover_Message: "Otra instalación de ShareX en esta computadora todavía tiene activadas estas opciones:\n\n{0}\n\n¿Quieres moverlas a este ShareX? La otra instalación de ShareX no se elimina y puedes cambiar estas opciones más tarde en la configuración de la aplicación."

@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "A Nemo nem tud elindítani olyan programot, amelynek az elérési útja százalékjelet tartalmaz."
   IntegrationHelpers_NoFileManagerFound: "Nem található támogatott fájlkezelő (Dolphin, Nemo, Nautilus, Thunar vagy Caja)."
   IntegrationHelpers_SendToFolderNotFound: "A Küldés mappa nem található."
+  IntegrationHelpers_StartupSandbox: "A rendszerrel együtt indítás nem érhető el Flatpak vagy Snap védőkörnyezetben."
   IntegrationHelpers_UploadWithShareX: "Feltöltés a ShareX-szel"
   IntegrationTakeover_Failed: "Ezeket a beállításokat nem sikerült áthelyezni ebbe a ShareX-be:\n\n{0}\n\nBekapcsolhatja őket az alkalmazás beállításaiban."
   IntegrationTakeover_Message: "A számítógépen egy másik ShareX-nél még be vannak kapcsolva ezek a beállítások:\n\n{0}\n\nÁt szeretné helyezni őket ebbe a ShareX-be? A másik ShareX nem lesz eltávolítva, és ezeket a beállításokat később módosíthatja az alkalmazás beállításaiban."

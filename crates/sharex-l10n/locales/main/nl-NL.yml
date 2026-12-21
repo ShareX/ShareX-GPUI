@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo kan geen programma starten waarvan het pad een procentteken bevat."
   IntegrationHelpers_NoFileManagerFound: "Geen ondersteund bestandsbeheer gevonden (Dolphin, Nemo, Nautilus, Thunar of Caja)."
   IntegrationHelpers_SendToFolderNotFound: "De map Kopiëren naar kan niet worden gevonden."
+  IntegrationHelpers_StartupSandbox: "Starten met het systeem is niet beschikbaar in een Flatpak- of Snap-sandbox."
   IntegrationHelpers_UploadWithShareX: "Upload met ShareX"
   IntegrationTakeover_Failed: "Deze opties konden niet naar deze ShareX worden verplaatst:\n\n{0}\n\nJe kunt ze inschakelen in de applicatie-instellingen."
   IntegrationTakeover_Message: "Een andere ShareX op deze computer heeft deze opties nog ingeschakeld:\n\n{0}\n\nWil je ze naar deze ShareX verplaatsen? De andere ShareX wordt niet verwijderd en je kunt deze opties later wijzigen in de applicatie-instellingen."

@@ -115,15 +115,15 @@ pub fn state() -> Result<StartupState, String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let folder = launchd::folder().ok_or("no home folder")?;
+        let folder = launchd::folder().ok_or(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_HomeFolderNotFound))?;
         Ok(launchd::state_in(&folder, &target))
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         if sandboxed() {
-            return Err("starting with the system is not available in a Flatpak or Snap sandbox yet".into());
+            return Err(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_StartupSandbox).into());
         }
-        let folder = xdg::folder().ok_or("no configuration folder")?;
+        let folder = xdg::folder().ok_or(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_DataFolderNotFound))?;
         Ok(xdg::state_in(&folder, &target))
     }
 }
@@ -137,15 +137,15 @@ pub fn set(enable: bool) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let folder = launchd::folder().ok_or("no home folder")?;
+        let folder = launchd::folder().ok_or(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_HomeFolderNotFound))?;
         launchd::set_in(&folder, &target, enable).map_err(|e| e.to_string())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         if sandboxed() {
-            return Err("starting with the system is not available in a Flatpak or Snap sandbox yet".into());
+            return Err(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_StartupSandbox).into());
         }
-        let folder = xdg::folder().ok_or("no configuration folder")?;
+        let folder = xdg::folder().ok_or(sharex_l10n::tr(sharex_l10n::main::IntegrationHelpers_DataFolderNotFound))?;
         xdg::set_in(&folder, &target, enable).map_err(|e| e.to_string())
     }
 }

@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo kann kein Programm starten, dessen Pfad ein Prozentzeichen enthält."
   IntegrationHelpers_NoFileManagerFound: "Kein unterstützter Dateimanager gefunden (Dolphin, Nemo, Nautilus, Thunar oder Caja)."
   IntegrationHelpers_SendToFolderNotFound: "Der Ordner „Senden an“ wurde nicht gefunden."
+  IntegrationHelpers_StartupSandbox: "Der Start mit dem System ist in einer Flatpak- oder Snap-Sandbox nicht verfügbar."
   IntegrationHelpers_UploadWithShareX: "Mit ShareX hochladen"
   IntegrationTakeover_Failed: "Diese Optionen konnten nicht in dieses ShareX übernommen werden:\n\n{0}\n\nSie können sie in den Anwendungseinstellungen aktivieren."
   IntegrationTakeover_Message: "Eine andere ShareX-Installation auf diesem Computer hat diese Optionen noch aktiviert:\n\n{0}\n\nMöchten Sie sie in dieses ShareX übernehmen? Die andere ShareX-Installation wird nicht entfernt, und Sie können diese Optionen später in den Anwendungseinstellungen ändern."

@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo не может запустить исполняемый файл, путь к которому содержит знак процента."
   IntegrationHelpers_NoFileManagerFound: "Не найден поддерживаемый файловый менеджер (Dolphin, Nemo, Nautilus, Thunar или Caja)."
   IntegrationHelpers_SendToFolderNotFound: "Не удалось найти папку «Отправить»."
+  IntegrationHelpers_StartupSandbox: "Запуск вместе с системой недоступен в песочнице Flatpak или Snap."
   IntegrationHelpers_UploadWithShareX: "Загрузить с помощью ShareX"
   IntegrationTakeover_Failed: "Не удалось перенести эти параметры в этот ShareX:\n\n{0}\n\nИх можно включить в настройках приложения."
   IntegrationTakeover_Message: "В другой копии ShareX на этом компьютере всё ещё включены эти параметры:\n\n{0}\n\nПеренести их в этот ShareX? Другая копия ShareX не будет удалена, а эти параметры можно изменить позже в настройках приложения."

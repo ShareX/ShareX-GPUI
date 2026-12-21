@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo は、パスにパーセント記号を含む実行ファイルを起動できません。"
   IntegrationHelpers_NoFileManagerFound: "対応しているファイルマネージャー (Dolphin、Nemo、Nautilus、Thunar、Caja) が見つかりません。"
   IntegrationHelpers_SendToFolderNotFound: "[送る] フォルダーが見つかりませんでした。"
+  IntegrationHelpers_StartupSandbox: "Flatpak または Snap のサンドボックスでは、システムと同時に起動する機能は使用できません。"
   IntegrationHelpers_UploadWithShareX: "ShareX でアップロード"
   IntegrationTakeover_Failed: "次のオプションをこの ShareX に移せませんでした：\n\n{0}\n\nアプリケーション設定でオンにできます。"
   IntegrationTakeover_Message: "このコンピューター上の別の ShareX で、次のオプションがまだオンになっています：\n\n{0}\n\nこれらをこの ShareX に移しますか？もう一方の ShareX は削除されません。これらのオプションは後からアプリケーション設定で変更できます。"

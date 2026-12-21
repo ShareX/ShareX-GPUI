@@ -659,6 +659,7 @@ main:
   IntegrationHelpers_NemoPercentSign: "Nemo không thể khởi chạy tệp thực thi có đường dẫn chứa dấu phần trăm."
   IntegrationHelpers_NoFileManagerFound: "Không tìm thấy trình quản lý tệp được hỗ trợ (Dolphin, Nemo, Nautilus, Thunar hoặc Caja)."
   IntegrationHelpers_SendToFolderNotFound: "Không tìm thấy thư mục Gửi tới."
+  IntegrationHelpers_StartupSandbox: "Không thể khởi động cùng hệ thống trong môi trường sandbox Flatpak hoặc Snap."
   IntegrationHelpers_UploadWithShareX: "Tải lên với ShareX"
   IntegrationTakeover_Failed: "Không thể chuyển các tùy chọn sau sang ShareX này:\n\n{0}\n\nBạn có thể bật chúng trong cài đặt ứng dụng."
   IntegrationTakeover_Message: "Một ShareX khác trên máy tính này vẫn đang bật các tùy chọn sau:\n\n{0}\n\nBạn có muốn chuyển chúng sang ShareX này không? ShareX kia sẽ không bị gỡ bỏ, và bạn có thể thay đổi các tùy chọn này sau trong cài đặt ứng dụng."
