@@ -2,9 +2,10 @@
 //! result or a short tip in a corner of the screen, fades out after its duration, stays while the pointer is over it,
 //! and runs the configured action on a click or on one of its hover buttons.
 //!
-//! Windows and macOS get ShareX's own window. Linux posts to the desktop's notification service
-//! (`org.freedesktop.Notifications`) when the session plan picks it, as the plan says
-//! (`sharex-session`, `Feature::Notifications`): a Wayland client cannot place its own window in a screen corner.
+//! Windows and macOS get ShareX's own window. On Wayland the same card is a wlr-layer-shell surface, which the
+//! compositor neither places nor tiles; a compositor that refuses layer-shell gets the desktop's notification service
+//! (`org.freedesktop.Notifications`) instead. Other Linux sessions follow the session plan (`sharex-session`,
+//! `Feature::Notifications`), and `SHAREX_BACKEND_NOTIFICATIONS` overrides both ([`toast_presentation`]).
 //!
 //! A left press on the card that moves 20 px drags the notification's file out to other apps, copy or move
 //! (`OnCardPointerMoved`), on Windows only, where `sharex_ui::file_drag` has a drag source; elsewhere the press stays a
