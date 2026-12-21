@@ -91,6 +91,8 @@ fn main() {
 
     let profile_dirs = profile_dirs();
     if profile_dirs.is_empty() {
+        // The packaging scripts point at these warnings when ONNX Runtime is missing.
+        println!("cargo:warning=no target folder found to put ONNX Runtime in");
         return;
     }
     // The library goes next to the executables and next to the test binaries in `deps`, as `ort`'s `copy-dylibs` put

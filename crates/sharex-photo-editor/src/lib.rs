@@ -18,9 +18,6 @@
 //! Pixels are premultiplied RGBA. Surfaces are shared between the document and its history until written
 //! ([`Surface::make_mut`]), as the C# copy-on-write surfaces are. Names shown to the user come from the C#
 //! `ShareX.PhotoEditor` catalog through `sharex-l10n`.
-//!
-//! The tests in `tests/` compare against golden files the C# core (ShareX 22.5's `ShareX.PhotoEditor`) wrote from
-//! fixed documents.
 
 pub mod adjustment;
 pub mod blend;

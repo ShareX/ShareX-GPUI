@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "列印"
   PrintHelper_Invalid_printer_message: "印表機「{0}」不存在。將繼續使用 Windows 預設印表機。您可以在應用程式設定中指定其他預設印表機。"
   PrintHelper_Invalid_printer_name: "印表機名稱無效"
+  PrintHelper_No_printer_installed: "未安裝印表機。"
+  PrintHelper_Printing_failed: "列印失敗：\n{0}"
   PrintWindow_Allow_image_to_enlarge: "允許放大影像"
   PrintWindow_Auto_rotate_image: "自動旋轉影像"
   PrintWindow_Auto_scale_image: "自動縮放影像"

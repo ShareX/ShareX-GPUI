@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Печать"
   PrintHelper_Invalid_printer_message: "Принтер «{0}» не существует. Будет использован принтер Windows по умолчанию. Другой принтер по умолчанию можно задать в настройках приложения."
   PrintHelper_Invalid_printer_name: "Недопустимое имя принтера"
+  PrintHelper_No_printer_installed: "Принтер не установлен."
+  PrintHelper_Printing_failed: "Не удалось напечатать:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Разрешить увеличение изображения"
   PrintWindow_Auto_rotate_image: "Автоматически поворачивать изображение"
   PrintWindow_Auto_scale_image: "Автоматически масштабировать изображение"

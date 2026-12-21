@@ -341,15 +341,8 @@ if command -v ditto >/dev/null; then
 else
   (cd "$staging" && zip -qry "$zip_path" ShareX.app)
 fi
+# stapler cannot staple a zip; the zip carries the ticket through the app inside it, stapled above.
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ] && can_notarize && xcrun stapler validate -q "$app" 2>/dev/null; then
-  stapling="$zip_path.stapling"
-  cp "$zip_path" "$stapling"
-  if xcrun stapler staple "$stapling" 2>/dev/null && [ -s "$stapling" ]; then
-    mv "$stapling" "$zip_path"
-    signed="$signed, zip stapled"
-  else
-    rm -f "$stapling"
-    echo "::warning::Could not staple the zip; it stays signed but without a ticket"
-  fi
+  signed="$signed, app stapled"
 fi
 echo "Package: $zip_path ($signed)"

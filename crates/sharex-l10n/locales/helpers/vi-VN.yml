@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "In"
   PrintHelper_Invalid_printer_message: "Máy in «{0}» không tồn tại. Chương trình sẽ tiếp tục bằng máy in mặc định của Windows. Bạn có thể đặt máy in mặc định khác trong cài đặt ứng dụng."
   PrintHelper_Invalid_printer_name: "Tên máy in không hợp lệ"
+  PrintHelper_No_printer_installed: "Chưa cài đặt máy in nào."
+  PrintHelper_Printing_failed: "In thất bại:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Cho phép phóng to ảnh"
   PrintWindow_Auto_rotate_image: "Tự động xoay ảnh"
   PrintWindow_Auto_scale_image: "Tự động co giãn ảnh"

@@ -197,7 +197,7 @@ pub fn par_rows_px(w: usize, h: usize, f: impl Fn(usize, &mut [Px]) + Sync) -> V
 }
 
 pub fn from_pixels(w: u32, h: u32, px: Vec<Px>) -> RgbaImage {
-    RgbaImage::from_raw(w, h, px.into_iter().flatten().collect()).expect("pixel count matches the size")
+    RgbaImage::from_raw(w, h, px.into_flattened()).expect("pixel count matches the size")
 }
 
 /// A transparent image of `w` x `h` (at least 1 x 1).

@@ -271,10 +271,13 @@ impl HotkeySettingsWindow {
     /// Sets the hotkey from the keys held now; a key that is not a modifier completes it.
     fn apply_key(&mut self, index: usize, key: i32, (ctrl, shift, alt, win): (bool, bool, bool, bool), cx: &mut Context<Self>) {
         let info = HotkeyInfo { hotkey: InputKey::new(key, ctrl, shift, alt), win };
-        let state = AppState::get_mut(cx);
-        let Some(h) = state.hotkeys.hotkeys.get_mut(index) else { return };
-        if h.hotkey_info != info {
-            h.hotkey_info = info;
+        let Some(current) = AppState::get(cx).hotkeys.hotkeys.get(index).map(|h| h.hotkey_info) else { return };
+        // `get_mut` notifies every observer of the app state, so it is taken only for a change: the Windows reader
+        // calls this every 15 ms while a hotkey is captured.
+        if current != info {
+            if let Some(h) = AppState::get_mut(cx).hotkeys.hotkeys.get_mut(index) {
+                h.hotkey_info = info;
+            }
             cx.notify();
         }
         if info.is_valid() {

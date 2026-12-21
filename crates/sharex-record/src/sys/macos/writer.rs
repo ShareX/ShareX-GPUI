@@ -22,7 +22,7 @@ use objc2_core_foundation::{CFArray, CFRetained, CFString};
 use objc2_core_media::{
     CMAudioFormatDescription, CMAudioFormatDescriptionCreate,
     CMAudioSampleBufferCreateReadyWithPacketDescriptions, CMBlockBuffer,
-    CMBlockBufferCreateWithMemoryBlock, CMBlockBufferReplaceDataBytes, CMSampleBuffer, CMTimeMake,
+    CMSampleBuffer, CMTime,
     kCMBlockBufferAssureMemoryNowFlag,
 };
 use objc2_core_video::{
@@ -284,7 +284,7 @@ impl AvAssetWriterEncoder {
         timestamp_ns: i64,
     ) -> Result<bool> {
         self.check_writer_status()?;
-        let pts = unsafe { CMTimeMake(timestamp_ns.max(0), 1_000_000_000) };
+        let pts = unsafe { CMTime::new(timestamp_ns.max(0), 1_000_000_000) };
         if !self.session_started {
             unsafe { self.writer.startSessionAtSourceTime(pts) };
             self.session_started = true;
@@ -333,7 +333,7 @@ impl AvAssetWriterEncoder {
 
         let mut block_ptr: *mut CMBlockBuffer = null_mut();
         let status = unsafe {
-            CMBlockBufferCreateWithMemoryBlock(
+            CMBlockBuffer::create_with_memory_block(
                 None,
                 null_mut(),
                 byte_len,
@@ -356,7 +356,7 @@ impl AvAssetWriterEncoder {
         };
 
         let status = unsafe {
-            CMBlockBufferReplaceDataBytes(
+            CMBlockBuffer::replace_data_bytes(
                 NonNull::new(samples.as_ptr() as *mut c_void).unwrap(),
                 &block_buf,
                 0,
@@ -367,7 +367,7 @@ impl AvAssetWriterEncoder {
             bail!("CMBlockBufferReplaceDataBytes failed with OSStatus {status}.");
         }
 
-        let pts = unsafe { CMTimeMake(first_frame.max(0), AudioMixer::SAMPLE_RATE as i32) };
+        let pts = unsafe { CMTime::new(first_frame.max(0), AudioMixer::SAMPLE_RATE as i32) };
         let mut sbuf_ptr: *mut CMSampleBuffer = null_mut();
         let status = unsafe {
             CMAudioSampleBufferCreateReadyWithPacketDescriptions(

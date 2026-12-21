@@ -40,11 +40,6 @@ impl Digest {
         Digest(bytes)
     }
 
-    /// The 32 raw bytes of the digest.
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-
     /// The digest as hexadecimal, in lower case.
     pub fn to_hex(&self) -> String {
         let mut hex = String::with_capacity(64);
@@ -225,11 +220,6 @@ pub struct ParsedManifest {
 /// updater which version it is.
 pub fn running_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
-}
-
-/// Reads and validates a release manifest with the current time and this build's updater version.
-pub fn parse(bytes: &[u8]) -> Result<ParsedManifest> {
-    parse_at(bytes, Utc::now(), running_version())
 }
 
 /// Reads and validates a release manifest.

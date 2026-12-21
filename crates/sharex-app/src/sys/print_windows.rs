@@ -178,7 +178,7 @@ pub fn print_page(owner: isize, show_dialog: bool, printer_override: &str, rende
         }
     }
     if dc.0.is_null() {
-        let name = default_printer().ok_or_else(|| "no printer is installed".to_string())?;
+        let name = default_printer().ok_or_else(|| sharex_l10n::tr(sharex_l10n::helpers::PrintHelper_No_printer_installed).to_string())?;
         dc = printer_dc(&name, None);
     }
     if dc.0.is_null() {

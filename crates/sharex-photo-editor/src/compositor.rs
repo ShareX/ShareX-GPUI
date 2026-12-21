@@ -2,8 +2,8 @@
 //! masks, groups (isolated and pass-through), artboards and adjustment layers.
 //!
 //! The C# compositor draws with Skia where Skia has the blend mode and with the CPU maths of [`crate::blend`]
-//! otherwise; this one makes the same draws with [`crate::skia`], Skia's formulas for them. The parity tests measure
-//! the result: the same pixels, except Color Burn and Color Dodge drawn by Skia, which can be 1 level off.
+//! otherwise; this one makes the same draws with [`crate::skia`], Skia's formulas for them. Measured against the C#
+//! output, the pixels were the same, except Color Burn and Color Dodge drawn by Skia, which can be 1 level off.
 
 use tiny_skia::{Pixmap, Rect as SkRect, Transform};
 

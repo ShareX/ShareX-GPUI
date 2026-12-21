@@ -486,7 +486,7 @@ pub fn import_custom_uploader(path: &Path, cx: &mut App) {
     );
 }
 
-/// [`import_custom_uploader_into_state`] for a file, adding it as active (the tests' shortcut past the question).
+/// [`import_custom_uploader`] for a file, adding it as active (the tests' shortcut past the question).
 pub fn import_custom_uploader_into_state(path: &Path, state: &mut AppState) -> anyhow::Result<usize> {
     let text = std::fs::read_to_string(path)?;
     let item = CustomUploaderItem::from_json(&text)?;
@@ -717,27 +717,6 @@ fn check_native_messaging_input(cmd: &CliCommand, task: TaskSettings, cx: &mut A
 
 /// Runs parsed CLI commands and positional file/folder/URL uploads (`ShareXCLIManager.UseCommandLineArgs`).
 fn use_command_line_args(options: &StartOptions, cx: &mut App) {
-    if options.commands.is_empty() {
-        if let Some(job) = options.job {
-            jobs::execute_job(job, None, cx);
-        }
-        if !options.urls.is_empty() {
-            let task = AppState::get(cx).default_task_settings();
-            for url in &options.urls {
-                upload_jobs::download_and_upload_file(url.clone(), task.clone(), cx);
-            }
-        }
-        if !options.files.is_empty() {
-            // `UploadManager.UploadFile(path)` for each: no Upload files window, however many there are; a folder
-            // still asks for its files.
-            let task = AppState::get(cx).default_task_settings();
-            for file in &options.files {
-                upload_jobs::upload_file(file.clone(), task.clone(), cx);
-            }
-        }
-        return;
-    }
-
     let explicit_task = find_cli_task(&options.commands, AppState::get(cx));
     let mut files_to_upload = Vec::new();
 

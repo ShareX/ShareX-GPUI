@@ -53,15 +53,6 @@ impl CapturePlatform {
         }
     }
 
-    /// The operating system associated with this capture platform.
-    pub fn os(self) -> Os {
-        match self {
-            Self::Windows => Os::Windows,
-            Self::MacOs => Os::MacOs,
-            Self::LinuxX11 | Self::LinuxWayland => Os::Linux,
-        }
-    }
-
     /// Default video source identifier for this platform.
     pub fn default_video_source(self) -> &'static str {
         match self {
@@ -1605,12 +1596,14 @@ pub fn format_concat_list(input_files: &[PathBuf]) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
-/// Concatenates recorded video segments using `ffmpeg -f concat -safe 0 -i <list> -c copy -y <output>`.
+/// Concatenates recorded video segments using `ffmpeg -f concat -safe 0 -i <list> -c copy -y <output>`. Setting
+/// `abort_flag` stops FFmpeg.
 pub fn concat_videos(
     ffmpeg_path: &Path,
     input_files: &[PathBuf],
     output_file: &Path,
     auto_delete_inputs: bool,
+    abort_flag: Option<&AtomicBool>,
 ) -> Result<()> {
     if input_files.is_empty() {
         bail!("At least one input segment is required for concatenation.");
@@ -1640,7 +1633,7 @@ pub fn concat_videos(
         &args,
         false,
         &RecorderCallbacks::default(),
-        None,
+        abort_flag,
         DEFAULT_STOP_TIMEOUT,
     );
 
@@ -2099,13 +2092,15 @@ impl FfmpegRecorder {
         })
     }
 
-    /// Overrides the FFmpeg executable path (useful for custom paths or tests).
+    /// Overrides the FFmpeg executable path.
+    #[cfg(test)]
     pub fn with_ffmpeg_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.ffmpeg_path = path.into();
         self
     }
 
-    /// Overrides the capture platform (useful for deterministic cross-platform tests).
+    /// Overrides the capture platform, for deterministic cross-platform tests.
+    #[cfg(test)]
     pub fn with_platform(mut self, platform: CapturePlatform) -> Self {
         self.platform = platform;
         self
@@ -2140,11 +2135,6 @@ impl FfmpegRecorder {
             bail!("FFmpeg recorder is not currently recording a segment.");
         };
         proc.write_raw_frame(bgra)
-    }
-
-    /// Returns the resolved FFmpeg binary path.
-    pub fn ffmpeg_path(&self) -> &Path {
-        &self.ffmpeg_path
     }
 
     fn encoder_info(&self) -> VideoEncoderInfo {
@@ -2493,6 +2483,7 @@ impl RecorderBackend for FfmpegRecorder {
                 &self.completed_segments,
                 &merged,
                 true,
+                Some(&self.abort_requested),
             ) {
                 self.finished = true;
                 self.cleanup_temp_files(true);
@@ -2500,6 +2491,14 @@ impl RecorderBackend for FfmpegRecorder {
             }
             merged
         };
+
+        // An abort while the segments were joined: nothing is kept.
+        if self.abort_requested.load(Ordering::Acquire) {
+            self.finished = true;
+            let _ = std::fs::remove_file(&merged_path);
+            self.cleanup_temp_files(true);
+            bail!("Recording aborted.");
+        }
 
         if self.two_pass {
             let encode_res: Result<()> = if self.ffmpeg.video_codec == FFmpegVideoCodec::gif {
@@ -2593,17 +2592,8 @@ fn validate_ffmpeg_recording(options: &RecordingOptions, ffmpeg: &FFmpegOptions)
     options.validate_fps()
 }
 
-/// Creates an FFmpeg CLI recorder backend (`ScreenRecordUseNative = false` or `SHAREX_BACKEND_RECORD=ffmpeg`).
-pub fn create_ffmpeg_recorder(
-    options: RecordingOptions,
-    ffmpeg: FFmpegOptions,
-    callbacks: RecorderCallbacks,
-) -> Result<Box<dyn RecorderBackend>> {
-    create_ffmpeg_recorder_with_two_pass(options, ffmpeg, false, callbacks)
-}
-
-/// Creates an FFmpeg CLI recorder backend with explicit two-pass encoding control
-/// (`TaskSettingsCapture.ScreenRecordTwoPassEncoding`).
+/// Creates an FFmpeg CLI recorder backend (`ScreenRecordUseNative = false` or `SHAREX_BACKEND_RECORD=ffmpeg`) with
+/// explicit two-pass encoding control (`TaskSettingsCapture.ScreenRecordTwoPassEncoding`).
 pub fn create_ffmpeg_recorder_with_two_pass(
     options: RecordingOptions,
     ffmpeg: FFmpegOptions,
@@ -3944,7 +3934,7 @@ esac
             ..RecordingOptions::default()
         };
         let mut recorder =
-            create_ffmpeg_recorder(opts, FFmpegOptions::default(), RecorderCallbacks::default()).unwrap();
+            create_ffmpeg_recorder_with_two_pass(opts, FFmpegOptions::default(), false, RecorderCallbacks::default()).unwrap();
         recorder.prepare().unwrap();
         recorder.start().unwrap();
         thread::sleep(Duration::from_secs(1));

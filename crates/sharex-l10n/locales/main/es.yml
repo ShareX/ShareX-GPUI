@@ -1310,7 +1310,7 @@ main:
   UpdateMessageWindow_OpenReleasePage: "Abrir página de la versión"
   UpdateMessageWindow_ViewChangelog: "Ver registro de cambios"
   UploadInfoManager_ShowErrors_Upload_errors: "Errores de subir"
-  UploadManager_DownloadAndUploadFile_Download_failed: "Descarga fallida: {0}"
+  UploadManager_DownloadAndUploadFile_Download_failed: "Descarga fallida:\n{0}"
   UploadManager_UploadFile_File_upload: "Carga de archivo"
   UploadManager_UploadFolder_Folder_upload: "Carga de carpeta"
   UploadTask_CreateShareURLTask_Share_URL___0__: "Compartir URL ({0})"

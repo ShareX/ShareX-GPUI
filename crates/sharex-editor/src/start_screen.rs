@@ -86,8 +86,9 @@ impl EditorView {
             self.start_status(tr(s::StartScreenDialogView_InvalidURL).to_string(), cx);
             return;
         }
+        // A host that gives no downloader: the failure names the URL rather than an untranslated reason.
         let Some(fetch) = self.config.fetch_url.clone() else {
-            self.start_status(tr(s::EditorView_FailedToDownloadImageFormat).replace("{0}", "no downloader"), cx);
+            self.start_status(tr(s::EditorView_FailedToDownloadImageFormat).replace("{0}", &url), cx);
             return;
         };
         if let Some(s) = self.start_screen_mut() {

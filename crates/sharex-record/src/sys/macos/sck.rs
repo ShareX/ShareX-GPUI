@@ -13,7 +13,7 @@ use objc2_core_graphics::{
     CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGDisplayPixelsHigh,
     CGDisplayPixelsWide, kCGColorSpaceSRGB,
 };
-use objc2_core_media::{CMSampleBuffer, CMTimeMake};
+use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::kCVImageBufferYCbCrMatrix_ITU_R_709_2;
 use objc2_foundation::{NSArray, NSError, NSString};
 use std::ptr::NonNull;
@@ -243,7 +243,7 @@ pub fn make_stream_configuration(
     unsafe {
         let _: () = msg_send![&*cfg, setWidth: plan.width as usize];
         let _: () = msg_send![&*cfg, setHeight: plan.height as usize];
-        let min_interval = CMTimeMake(plan.frame_interval_value, plan.frame_interval_timescale);
+        let min_interval = CMTime::new(plan.frame_interval_value, plan.frame_interval_timescale);
         let _: () = msg_send![&*cfg, setMinimumFrameInterval: min_interval];
         let _: () = msg_send![&*cfg, setShowsCursor: plan.shows_cursor];
         let _: () = msg_send![&*cfg, setPixelFormat: plan.pixel_format];

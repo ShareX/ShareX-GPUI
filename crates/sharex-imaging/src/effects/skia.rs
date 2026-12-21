@@ -120,14 +120,16 @@ fn gauss(px: &mut [[u8; 4]], w: usize, h: usize, sigma_x: f32, sigma_y: f32, pre
     if w == 0 || h == 0 {
         return;
     }
-    let mut tmp = vec![[0u8; 4]; w * h];
+    // One scratch buffer for both passes, only when a pass runs (each pass writes all of it).
+    let mut tmp = Vec::new();
     if box_window(sigma_x) > 1 {
+        tmp.resize(w * h, [0u8; 4]);
         horizontal(px, &mut tmp, w, h, sigma_x, premultiplied);
     }
     if box_window(sigma_y) > 1 {
+        tmp.resize(w * h, [0u8; 4]);
         let mut t = transpose(px, w, h);
-        let mut t2 = vec![[0u8; 4]; w * h];
-        horizontal(&mut t, &mut t2, h, w, sigma_y, premultiplied);
+        horizontal(&mut t, &mut tmp, h, w, sigma_y, premultiplied);
         px.copy_from_slice(&transpose(&t, h, w));
     }
 }

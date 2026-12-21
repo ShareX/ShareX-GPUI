@@ -219,8 +219,6 @@ fn include_pre_release(channel: UpdateChannel) -> bool {
 pub enum StagedAction {
     /// The new version is in the slot that is not running: ShareX exits and the launcher starts it.
     RestartToSlot,
-    /// The new AppImage is ready: it is put in place when ShareX exits and starts again.
-    SwapAppImageAndRestart,
     /// The new bundle of macOS is ready: it is put in place when ShareX exits and starts again.
     SwapMacOsBundleAndRestart,
     /// The installer of Windows is ready: it is run when the user asks for it.
@@ -238,8 +236,6 @@ pub struct StagedUpdate {
     pub tag: String,
     /// What the user is asked to do.
     pub action: StagedAction,
-    /// The bytes of the new AppImage, when the AppImage is the thing that is swapped.
-    pub appimage: Option<Vec<u8>>,
     /// The bundle of macOS that is ready, when the bundle is the thing that is swapped.
     pub bundle: Option<PathBuf>,
 }
@@ -306,27 +302,33 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
 
     let kind = artifact_kind(staging.mode).ok_or_else(|| "this install takes no artifact of a release".to_string())?;
     let artifact = manifest::select_artifact(release, std::env::consts::OS, std::env::consts::ARCH, kind).map_err(|error| error.to_string())?;
+    // The slots refuse a manifest before the download: one that was already taken is never taken again, and a version
+    // the launcher put on the skiplist failed to start twice, so it is not put in a slot again.
+    let slot_store = match staging.mode {
+        InstallMode::AbSlot { root } => {
+            let root = staging.slot_root.clone().or_else(slot_root).unwrap_or_else(|| root.clone());
+            let store = SlotStore::new(root);
+            let state = store.load().map_err(|error| error.to_string())?;
+            if release.seq <= state.last_seq {
+                return Err(format!("the manifest {} is not newer than the last one ({})", release.seq, state.last_seq));
+            }
+            manifest::check_not_failed(release, &state.failed_versions).map_err(|error| error.to_string())?;
+            Some(store)
+        }
+        _ => None,
+    };
     let bytes = download_artifact(staging, artifact)?;
     // The bytes are what the manifest says they are, before anything is unpacked or written.
     extract::verify_download(&bytes, artifact.size, &artifact.sha256).map_err(|error| error.to_string())?;
 
     let tag = staging.tag.to_string();
     match staging.mode {
-        InstallMode::AbSlot { root } => {
-            let root = staging.slot_root.clone().or_else(slot_root).unwrap_or_else(|| root.clone());
-            let store = SlotStore::new(root);
-            // A manifest that was already taken is never taken again.
-            let state = store.load().map_err(|error| error.to_string())?;
-            if release.seq <= state.last_seq {
-                return Err(format!("the manifest {} is not newer than the last one ({})", release.seq, state.last_seq));
-            }
-            // A version the launcher put on the skiplist failed to start twice: it is not put in a slot again.
-            manifest::check_not_failed(release, &state.failed_versions).map_err(|error| error.to_string())?;
+        InstallMode::AbSlot { .. } => {
+            let store = slot_store.ok_or_else(|| "the slots are not known".to_string())?;
             swap::stage_into_inactive_slot(&store, release, artifact, &bytes).map_err(|error| error.to_string())?;
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::RestartToSlot,
-                appimage: None,
                 bundle: None,
             })
         }
@@ -338,23 +340,14 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
                     path,
                     sha256: artifact.sha256,
                 },
-                appimage: None,
                 bundle: None,
             })
         }
-        InstallMode::LinuxAppImage { .. } => Ok(StagedUpdate {
-            tag,
-            action: StagedAction::SwapAppImageAndRestart,
-            // The bytes are kept until the app starts again: the swap happens then.
-            appimage: Some(bytes),
-            bundle: None,
-        }),
         InstallMode::MacOsBundle { bundle } => {
             let staged = stage_macos_bundle(artifact, &bytes, bundle)?;
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::SwapMacOsBundleAndRestart,
-                appimage: None,
                 bundle: Some(staged),
             })
         }
@@ -367,7 +360,6 @@ fn artifact_kind(mode: &InstallMode) -> Option<ArtifactKind> {
     match mode {
         InstallMode::AbSlot { .. } => Some(ArtifactKind::Slot),
         InstallMode::WindowsInstallerFallback { .. } => Some(ArtifactKind::Installer),
-        InstallMode::LinuxAppImage { .. } => Some(ArtifactKind::AppImage),
         InstallMode::MacOsBundle { .. } => Some(ArtifactKind::MacOsApp),
         InstallMode::NotifyOnly { .. } => None,
     }
@@ -1014,12 +1006,10 @@ impl Render for UpdateWindow {
 /// Puts the downloaded update in place and starts ShareX again. `false` when that failed: the version that is
 /// running keeps running.
 ///
-/// The AppImage and the bundle of macOS are put in place first, so that the program that starts again is the new
-/// one. The installer of Windows does it itself: it closes ShareX and starts it again when it is done.
+/// The bundle of macOS is put in place first, so that the program that starts again is the new one. The installer of Windows does it itself: it closes ShareX and starts it again when it is done.
 fn apply_update(staged: StagedUpdate, cx: &mut App) -> bool {
     match staged.action {
         StagedAction::RestartToSlot => restart_to_update(cx),
-        StagedAction::SwapAppImageAndRestart => staged.appimage.is_some_and(|bytes| swap_appimage(&bytes)) && restart_to_update(cx),
         StagedAction::SwapMacOsBundleAndRestart => match staged.bundle {
             Some(bundle) if swap_macos_bundle(&bundle) => restart_to_update(cx),
             bundle => {
@@ -1068,21 +1058,6 @@ pub fn effective_executable_path() -> PathBuf {
     // The launcher when the launcher started this program: the path of it is checked, so that a path of the
     // environment that points at another program is never started.
     sharex_core::paths::effective_executable_path().unwrap_or_default()
-}
-
-/// Puts the new AppImage in the place of the old one.
-fn swap_appimage(bytes: &[u8]) -> bool {
-    let Some(path) = sharex_updater::sys::appimage_path() else {
-        log::error!("the AppImage is not known, so it was not swapped");
-        return false;
-    };
-    match swap::swap_linux_appimage(&path, bytes) {
-        Ok(_) => true,
-        Err(error) => {
-            log::error!("the AppImage was not swapped: {error}");
-            false
-        }
-    }
 }
 
 /// Exchanges the bundle of macOS with the one that is ready.
@@ -1391,7 +1366,7 @@ mod tests {
         assert!(Version::parse(CURRENT_VERSION).is_some());
     }
 
-    // The staging of a release: an unsigned manifest, the file of the release and the install that takes it.
+    // The staging of a release: a manifest, the file of the release and the install that takes it.
 
     /// The version the test release is.
     const TEST_VERSION: &str = "0.3.0";
@@ -1520,9 +1495,10 @@ mod tests {
         store.save(&state).expect("the state is written");
 
         let manifest = manifest_bytes();
-        let (staged, _) = stage_into(&root, Channel::Stable, vec![manifest, slot_archive()]);
+        let (staged, requests) = stage_into(&root, Channel::Stable, vec![manifest]);
         let error = staged.err().expect("the version is on the skiplist");
         assert!(error.contains("failed to start"), "{error}");
+        assert_eq!(requests.len(), 1, "the artifact may not be asked for");
         let state = store.load().expect("the state is read");
         assert!(state.pending.is_none(), "nothing waits to be tried");
     }
@@ -1609,12 +1585,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unsigned_release_is_staged_in_the_slot_that_is_not_running() {
+    fn a_release_is_staged_in_the_slot_that_is_not_running() {
         let manifest = manifest_bytes();
         let artifact = slot_archive();
-        // The staging asks for the manifest and the artifact: no .sig file is requested.
+        // The staging asks for the manifest and the artifact.
         let (base, server) = serve_bytes(vec![manifest, artifact]);
-        let root = temp_root("unsigned-staged");
+        let root = temp_root("staged");
         let mode = InstallMode::AbSlot {
             root: root.clone(),
         };
@@ -1631,7 +1607,6 @@ mod tests {
         };
         let staged = stage_update(&staging).expect("the release is staged");
         assert_eq!(staged.action, StagedAction::RestartToSlot);
-        assert!(staged.appimage.is_none());
         assert!(staged.bundle.is_none());
 
         // The program of the new version is in the slot that is not running, and the state says that it waits
@@ -1706,14 +1681,14 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_install_is_notify_only_against_a_local_release_server_with_unsigned_manifest() {
+    fn linux_install_is_notify_only_against_a_local_release_server() {
         // Real host install-mode detection on Linux must be NotifyOnly, so the update window offers
         // the release page only and never downloads or swaps anything.
         let mode = sharex_updater::mode::detect_install_mode();
         assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{mode:?}");
         assert!(!can_self_update(&sharex_core::settings::ApplicationConfig::default()));
 
-        // Serve a release list and an unsigned manifest; only the release list should be fetched.
+        // Serve a release list and a manifest; only the release list should be fetched.
         let (base, server) = serve_bytes(vec![releases_json()]);
         let outcome = check_and_stage_with(&request(base.clone(), base), &mode, test_now());
         match outcome.status {

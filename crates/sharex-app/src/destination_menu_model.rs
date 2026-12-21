@@ -141,7 +141,7 @@ fn section(
     list: &'static DestinationList,
     selected: &str,
     file_selected: Option<&str>,
-    accent: &'static str,
+    accent: &str,
 ) -> DestinationSection {
     DestinationSection {
         kind,

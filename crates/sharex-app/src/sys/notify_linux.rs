@@ -15,7 +15,7 @@ pub struct DesktopNotification<'a> {
     pub body: &'a str,
     pub actions: &'a [(String, String)],
     pub icon: Option<&'a Path>,
-    /// The installed icon's theme name (for example `sharex-rust`), used instead of the file when the desktop has it.
+    /// The installed icon's theme name (for example `sharex`), used instead of the file when the desktop has it.
     pub icon_name: Option<&'a str>,
     /// The desktop entry's id without `.desktop`, so the server shows this app's icon and not another ShareX's.
     pub desktop_entry: Option<&'a str>,

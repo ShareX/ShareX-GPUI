@@ -44,19 +44,6 @@ fn is_not_supported(error: &std::io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::EINVAL) | Some(libc::ENOTSUP))
 }
 
-/// The folder of the user.
-pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from).filter(|path| !path.as_os_str().is_empty())
-}
-
-/// The folder where the system keeps the data of the user.
-pub fn xdg_data_home() -> Option<PathBuf> {
-    match std::env::var_os("XDG_DATA_HOME") {
-        Some(value) if !value.is_empty() => Some(PathBuf::from(value)),
-        _ => home_dir().map(|home| home.join(".local").join("share")),
-    }
-}
-
 /// Windows keeps this; a Unix system has no such folder.
 pub fn local_app_data() -> Option<PathBuf> {
     None
@@ -333,8 +320,6 @@ mod tests {
 
     #[test]
     fn the_folders_of_the_user_are_read() {
-        assert!(home_dir().is_some());
-        assert!(xdg_data_home().is_some());
         assert!(local_app_data().is_none());
         assert!(program_files().is_none());
     }

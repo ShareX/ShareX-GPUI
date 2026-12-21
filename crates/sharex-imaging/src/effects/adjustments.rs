@@ -655,11 +655,12 @@ fn levels(s: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let in_range = (in_white - in_black) as f32;
     let out_range = (out_white - out_black) as f32;
-    let map = move |value: u8| {
+    // The mapping depends only on the byte, so it is worked out once for each of the 256 values.
+    let lut: [u8; 256] = std::array::from_fn(|value| {
         let normalized = ((value as i32 - in_black) as f32 / in_range).clamp(0.0, 1.0);
         to_byte(out_black as f32 + normalized.powf(gamma) * out_range)
-    };
-    pixel_op(s, move |c| [map(c[0]), map(c[1]), map(c[2]), c[3]])
+    });
+    pixel_op(s, move |c| [lut[c[0] as usize], lut[c[1] as usize], lut[c[2] as usize], c[3]])
 }
 
 fn split_toning(s: &RgbaImage, v: &Values) -> RgbaImage {

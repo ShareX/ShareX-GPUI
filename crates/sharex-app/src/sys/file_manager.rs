@@ -150,6 +150,10 @@ pub(crate) fn desktop_quote_with(arg: &str, double_percent: bool) -> String {
             }
             '\\' => out.push_str("\\\\\\\\"),
             '%' if double_percent => out.push_str("%%"),
+            // A line break would end the `Exec=` line, so the value escapes it (as the autostart entry does).
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
             c => out.push(c),
         }
     }

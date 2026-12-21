@@ -9,7 +9,7 @@ use crate::surface::{self, PixelRect};
 use crate::toolbar::ToolbarHost;
 use sharex_render::{Renderer, View};
 use std::sync::Arc;
-use gpui::{Context, SharedString};
+use gpui::{AppContext as _, Context, SharedString};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_ui::hsla;
 pub use uuid::Uuid;
@@ -155,7 +155,12 @@ pub fn pick_image_file<H: 'static>(
     cx.spawn_in(window, async move |this, cx| {
         let Ok(Ok(Some(paths))) = receiver.await else { return };
         let Some(path) = paths.into_iter().next() else { return };
-        match sharex_imaging::load_image(&path) {
+        // Decoded off the UI thread.
+        let decoded = {
+            let path = path.clone();
+            cx.background_spawn(async move { sharex_imaging::load_image(&path) }).await
+        };
+        match decoded {
             Ok(image) => {
                 let _ = this.update_in(cx, |host, window, cx| picked(host, image, path.to_string_lossy().into_owned(), window, cx));
             }

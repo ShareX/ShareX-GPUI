@@ -3,9 +3,6 @@
 //! options bar, and the dialogs. It draws the `sharex-photo-editor` core (PE-01) and hosts its tools (PE-03).
 //! `sharex-app` opens it ([`show`], [`show_task`]) and supplies what ShareX does with an image
 //! ([`PhotoEditorServices`]).
-//!
-//! The parts land one pull request at a time; so far there is the window shell (title bar, menu bar, the empty
-//! toolbar, options bar, dock and status bar, the start screen) and its settings file.
 
 pub mod color_picker;
 pub mod commands;

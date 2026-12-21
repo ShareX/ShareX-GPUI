@@ -71,16 +71,6 @@ pub trait ScaledBorder: Styled + Sized {
     fn scaled_border_r(self, value: f32) -> Self {
         self.border_r(width(value))
     }
-
-    /// The left and right sides, as [`ScaledBorder::scaled_border`].
-    fn scaled_border_x(self, value: f32) -> Self {
-        self.border_x(width(value))
-    }
-
-    /// The top and bottom sides, as [`ScaledBorder::scaled_border`].
-    fn scaled_border_y(self, value: f32) -> Self {
-        self.border_y(width(value))
-    }
 }
 
 impl<T: Styled> ScaledBorder for T {}

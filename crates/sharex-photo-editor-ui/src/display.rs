@@ -164,7 +164,7 @@ impl Display {
             ViewSampling::Linear => None,
         };
         // Each device pixel is sampled on its own, so bands of rows drawn on separate threads give the same picture.
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16) as u32;
+        let threads = sharex_photo_editor::imaging::cpu_threads().clamp(1, 16) as u32;
         let band = h.div_ceil(threads).max(16);
         let mut out = vec![0u8; (w * h * 4) as usize];
         std::thread::scope(|scope| {
@@ -304,7 +304,7 @@ fn straight_bgra(p: u32) -> [u8; 4] {
 /// [`tile_image`] for each of `rects`, in order. A full redraw makes hundreds of tiles, each on its own, so they are
 /// spread over the CPU's threads; a brush dab's one or two stay on this thread.
 fn tile_images(composite: &Pixmap, rects: &[RectI], o: &DisplayOptions) -> Vec<Arc<RenderImage>> {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(rects.len());
+    let threads = sharex_photo_editor::imaging::cpu_threads().min(rects.len());
     if threads <= 1 || rects.len() < 4 {
         return rects.iter().map(|&r| tile_image(composite, r, o)).collect();
     }

@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Yazdır"
   PrintHelper_Invalid_printer_message: "«{0}» yazıcısı mevcut değil. Windows varsayılan yazıcısıyla devam edilecek. Uygulama ayarlarından farklı bir varsayılan yazıcı belirleyebilirsiniz."
   PrintHelper_Invalid_printer_name: "Geçersiz yazıcı adı"
+  PrintHelper_No_printer_installed: "Yüklü yazıcı yok."
+  PrintHelper_Printing_failed: "Yazdırma başarısız oldu:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Görüntünün büyütülmesine izin ver"
   PrintWindow_Auto_rotate_image: "Görüntüyü otomatik döndür"
   PrintWindow_Auto_scale_image: "Görüntüyü otomatik ölçeklendir"

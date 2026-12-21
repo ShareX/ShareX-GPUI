@@ -1,7 +1,7 @@
 //! The parts of the updater that the system decides.
 //!
 //! Everything that is different between Windows, Linux and macOS lives here and nowhere else: the file modes, the
-//! atomic rename, the folder of the user, the AppImage of the running program, the team the bundle is signed with.
+//! atomic rename, the AppImage of the running program, the team the bundle is signed with.
 //! The rest of the crate asks this module and does not know which system it is on.
 //!
 //! The rules are the ones of the security review of the updater:
@@ -173,16 +173,6 @@ pub fn current_executable() -> Result<PathBuf> {
         return Ok(appimage);
     }
     std::env::current_exe().map_err(|error| UpdaterError::Io(format!("reading the running program: {error}")))
-}
-
-/// The folder of the user, or nothing when the system does not say.
-pub fn home_dir() -> Option<PathBuf> {
-    platform::home_dir()
-}
-
-/// The folder where the system keeps the data of the user, or nothing.
-pub fn xdg_data_home() -> Option<PathBuf> {
-    platform::xdg_data_home()
 }
 
 /// The folder of the local data of the user on Windows, or nothing on the other systems.

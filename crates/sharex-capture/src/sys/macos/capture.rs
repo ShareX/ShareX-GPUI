@@ -19,7 +19,7 @@ use image::RgbaImage;
 #[allow(deprecated)]
 pub(crate) fn display_image(display_id: u32) -> Option<RgbaImage> {
     use crate::sys::macos_windows::{list, pointer_window};
-    use objc2_core_graphics::{CGDataProvider, CGDisplayBounds, CGImage, CGWindowImageOption, CGWindowListCreateImage, CGWindowListOption};
+    use objc2_core_graphics::{CGDisplayBounds, CGWindowImageOption, CGWindowListCreateImage, CGWindowListOption};
 
     let rect = CGDisplayBounds(display_id);
     // Everything below the pointer's window; with no pointer window listed (or no list, as over SSH), xcap's own
@@ -29,12 +29,9 @@ pub(crate) fn display_image(display_id: u32) -> Option<RgbaImage> {
         Some(id) => (CGWindowListOption::OptionOnScreenBelowWindow, id),
         None => (CGWindowListOption::OptionAll, 0),
     };
-    let cg_image = CGWindowListCreateImage(rect, option, below, CGWindowImageOption::Default);
-    let (width, height) = (CGImage::width(cg_image.as_deref()), CGImage::height(cg_image.as_deref()));
-    let provider = CGImage::data_provider(cg_image.as_deref());
-    let data = CGDataProvider::data(provider.as_deref())?.to_vec();
-    let bytes_per_row = CGImage::bytes_per_row(cg_image.as_deref());
-    to_rgba(&data, width, height, bytes_per_row)
+    // Through `rgba`, which checks the format and straightens the alpha (an unexpected format falls back to xcap).
+    let cg_image = CGWindowListCreateImage(rect, option, below, CGWindowImageOption::Default)?;
+    rgba(&cg_image)
 }
 
 /// The window `window_id` (a `CGWindowID`) with its sheets, popovers and menus ([`window_with_attached`]) and nothing

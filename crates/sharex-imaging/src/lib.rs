@@ -161,18 +161,6 @@ pub fn encode(image: &RgbaImage, format: ImageFormat, jpeg_quality: u8) -> Resul
     Ok(out.into_inner())
 }
 
-/// `TaskHelpers.PrepareImage`: encodes in `format`, switching to JPEG when the result is larger than
-/// `auto_jpeg_size_kb` (`ImageAutoUseJPEG`, sizes in kB of 1000 bytes).
-pub fn prepare_image(image: &RgbaImage, format: ImageFormat, jpeg_quality: u8, auto_jpeg_size_kb: Option<u64>) -> Result<Encoded> {
-    let bytes = encode(image, format, jpeg_quality)?;
-    if let Some(limit) = auto_jpeg_size_kb {
-        if format != ImageFormat::Jpeg && bytes.len() as u64 > limit * 1000 {
-            return Ok(Encoded { bytes: encode(image, ImageFormat::Jpeg, jpeg_quality)?, format: ImageFormat::Jpeg });
-        }
-    }
-    Ok(Encoded { bytes, format })
-}
-
 /// Composites onto an opaque background color.
 pub fn flatten_onto(image: &RgbaImage, background: [u8; 3]) -> image::RgbImage {
     let mut out = image::RgbImage::new(image.width(), image.height());

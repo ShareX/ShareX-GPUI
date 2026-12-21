@@ -148,7 +148,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSValue",
 ] }
 
-[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "pipewire", "screencast"] }
 futures-lite = "2"
 libc = "0.2"

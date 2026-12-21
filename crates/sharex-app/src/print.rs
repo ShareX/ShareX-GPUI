@@ -235,7 +235,8 @@ pub fn print_then(image: Arc<RgbaImage>, settings: PrintSettings, owner: Option<
             }
             Err(e) => {
                 log::error!("printing failed: {e}");
-                crate::message_box::show_over_active(crate::message_box::MessageBox::error(e), |_, _, _| {}, cx);
+                let text = sharex_l10n::tr(sharex_l10n::helpers::PrintHelper_Printing_failed).replace("{0}", &e);
+                crate::message_box::show_over_active(crate::message_box::MessageBox::error(text), |_, _, _| {}, cx);
             }
         });
     })

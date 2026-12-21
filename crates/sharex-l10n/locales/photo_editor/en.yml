@@ -457,6 +457,8 @@ photo_editor:
   EditorCommands_ImageSizeEllipsis: "Image Size..."
   EditorCommands_IncreaseFontSize: "Increase Font Size"
   EditorCommands_Info: "Info"
+  # Info panel. {0} width, {1} height, {2} resolution, {3} layer count, {4} history state count.
+  EditorCommands_InfoDocumentSummary: "Doc: {0} × {1} px @ {2} ppi\nLayers: {3}   History states: {4}"
   EditorCommands_Inside: "Inside"
   EditorCommands_Inverse: "Inverse"
   EditorCommands_KeyboardShortcutsEllipsis: "Keyboard Shortcuts..."
@@ -638,6 +640,7 @@ photo_editor:
   EditorCommands_ShapeName: "Shape Name"
   EditorCommands_ShapeNumber: "Shape {0}"
   EditorCommands_ShareWithShareX: "Share with ShareX"
+  EditorCommands_ShiftEdgeColon: "Shift Edge:"
   EditorCommands_Show: "Show"
   EditorCommands_Similar: "Similar"
   EditorCommands_Skew: "Skew"

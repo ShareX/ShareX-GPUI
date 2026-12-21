@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "Tisk"
   PrintHelper_Invalid_printer_message: "Tiskárna „{0}“ neexistuje. Pokračuje se s výchozí tiskárnou systému Windows. Výchozí tiskárnu můžete přepsat v nastavení aplikace."
   PrintHelper_Invalid_printer_name: "Neplatný název tiskárny"
+  PrintHelper_No_printer_installed: "Není nainstalována žádná tiskárna."
+  PrintHelper_Printing_failed: "Tisk se nezdařil:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "Povolit zvětšení obrázku"
   PrintWindow_Auto_rotate_image: "Automaticky otočit obrázek"
   PrintWindow_Auto_scale_image: "Automaticky přizpůsobit měřítko obrázku"

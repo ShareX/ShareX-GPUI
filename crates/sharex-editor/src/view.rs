@@ -1169,10 +1169,8 @@ impl EditorView {
         if let Ok(mut clipboard) = arboard::Clipboard::new() {
             if let Ok(files) = clipboard.get().file_list() {
                 for file in files {
-                    let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
                     // The list is another program's: a network share, a pipe or a device is not opened (#883).
-                    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp" | "ico")
-                        && sharex_core::clipboard_read::clipboard_file_is_readable(&file)
+                    if sharex_core::files::is_image_file(&file) && sharex_core::clipboard_read::clipboard_file_is_readable(&file)
                     {
                         if let Ok(image) = sharex_imaging::load_image(&file) {
                             self.insert_external_image(image, Some(file.to_string_lossy().into_owned()), window, cx);
@@ -1485,12 +1483,21 @@ impl EditorView {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
                 if let Some(path) = paths.into_iter().next() {
-                    if let Ok(image) = sharex_imaging::load_image(&path) {
-                        let _ = this.update_in(cx, |v, window, cx| {
+                    // Decoded off the UI thread; a file that does not load is told about, as File > Open recent does.
+                    let decoded = {
+                        let path = path.clone();
+                        cx.background_spawn(async move { sharex_imaging::load_image(&path) }).await
+                    };
+                    let _ = this.update_in(cx, |v, window, cx| match decoded {
+                        Ok(image) => {
                             v.load(image, Some(path.clone()), window, cx);
                             v.notify_opened(&path, cx);
-                        });
-                    }
+                        }
+                        Err(e) => {
+                            log::warn!("cannot open {}: {e:#}", path.display());
+                            v.notify(None, &tr(s::EditorView_FailedToLoadImageFileFormat).replace("{0}", &path.display().to_string()), cx);
+                        }
+                    });
                 }
             }
         })

@@ -1163,14 +1163,9 @@ impl NameParser {
                 continue;
             }
             let path = std::path::PathBuf::from(args.first().cloned().unwrap_or_default());
-            let line = if crate::files::is_text_file(&path) {
-                std::fs::read_to_string(&path)
-                    .map(|t| random_line(&t))
-                    .unwrap_or_default()
-            } else {
-                String::new()
-            };
-            s = s.replace(&t, &line);
+            let text = if crate::files::is_text_file(&path) { std::fs::read_to_string(&path).ok() } else { None };
+            // Each occurrence gets a line of its own (`ReplaceAll` with `GetRandomLineFromFile`).
+            s = replace_all(&s, &t, || text.as_deref().map(random_line).unwrap_or_default());
         }
         let repeats: [(&str, &dyn Fn() -> String); 6] = [
             ("%rna", &|| random_char(BASE56).to_string()),
@@ -1215,10 +1210,10 @@ impl NameParser {
     }
 }
 
+/// `Environment.MachineName`: a GUI-launched process on Linux or macOS usually has no `HOSTNAME` variable, so the
+/// system is asked.
 fn hostname() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_default()
+    crate::sys::machine_name()
 }
 
 #[cfg(test)]

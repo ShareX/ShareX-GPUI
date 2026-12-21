@@ -270,6 +270,8 @@ helpers:
   PrintForm_LoadSettings_Print: "הדפס"
   PrintHelper_Invalid_printer_message: "המדפסת «{0}» אינה קיימת. הפעולה תימשך עם מדפסת ברירת המחדל של Windows. ניתן להגדיר מדפסת ברירת מחדל חלופית בהגדרות היישום."
   PrintHelper_Invalid_printer_name: "שם מדפסת לא חוקי"
+  PrintHelper_No_printer_installed: "לא מותקנת מדפסת."
+  PrintHelper_Printing_failed: "ההדפסה נכשלה:\n{0}"
   PrintWindow_Allow_image_to_enlarge: "אפשר הגדלת תמונה"
   PrintWindow_Auto_rotate_image: "סיבוב אוטומטי של התמונה"
   PrintWindow_Auto_scale_image: "שינוי קנה מידה אוטומטי של התמונה"
