@@ -54,6 +54,8 @@ struct UploadDialog {
     /// The text to upload, or the clipboard text preview.
     text: Option<Entity<TextareaState>>,
     clipboard: ClipboardContent,
+    /// The header's line about the clipboard content, worked out once: counting a long text on every render is slow.
+    clipboard_summary: SharedString,
     show_dont_show_again: bool,
     dont_show_again: bool,
     focus: FocusHandle,
@@ -332,7 +334,8 @@ impl UploadDialog {
         if kind == Kind::Clipboard {
             window.focus(&focus, cx);
         }
-        Self { kind, task, url, text, clipboard, show_dont_show_again, dont_show_again: false, focus, _subs: subs, _done: None, answer: None }
+        let clipboard_summary = Self::clipboard_summary(&clipboard).into();
+        Self { kind, task, url, text, clipboard, clipboard_summary, show_dont_show_again, dont_show_again: false, focus, _subs: subs, _done: None, answer: None }
     }
 
     fn url_value(&self, cx: &App) -> String {
@@ -383,7 +386,7 @@ impl UploadDialog {
             Kind::ShortenUrl => (i::SHORT_LINK, tr(m::ShortenURLWindow_Heading), None),
             Kind::UploadUrl => (i::LINK, tr(m::URLUploadWindow_Heading), Some(tr(m::URLUploadWindow_Prompt).into())),
             Kind::Text => (i::FILE_TEXT, tr(u::TextUploadWindow_Text_upload), Some(tr(u::TextUploadWindow_Enter_or_paste_the_text_you_want_to_upload).into())),
-            Kind::Clipboard => (i::CLIPBOARD, tr(m::ClipboardUploadWindow_ClipboardUpload), Some(self.clipboard_summary(cx).into())),
+            Kind::Clipboard => (i::CLIPBOARD, tr(m::ClipboardUploadWindow_ClipboardUpload), Some(self.clipboard_summary.clone())),
         };
         let (subtitle_gap, text_height) = header_text_stack(subtitle.is_some(), line_height, sharex_ui::border::scale());
         div()
@@ -407,8 +410,9 @@ impl UploadDialog {
             )
     }
 
-    fn clipboard_summary(&self, _cx: &App) -> String {
-        match &self.clipboard {
+    /// The clipboard viewer's header line for `clipboard`: the image size, text length or file count.
+    fn clipboard_summary(clipboard: &ClipboardContent) -> String {
+        match clipboard {
             ClipboardContent::Image(image) => {
                 let (w, h) = image.source().dimensions();
                 tr(m::ClipboardUploadWindow_ImageSummary).replace("{0}", &w.to_string()).replace("{1}", &h.to_string())
