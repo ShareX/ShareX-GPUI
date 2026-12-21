@@ -248,6 +248,9 @@ impl X11XShmCapturer {
                     Err(err) => {
                         log::debug!("XShmGetImage failed ({err:#}); falling back to XGetImage");
                         self.has_shm = false;
+                        if let Some(seg) = self.shm_seg.take() {
+                            seg.detach(&self.conn);
+                        }
                     }
                 }
             }
