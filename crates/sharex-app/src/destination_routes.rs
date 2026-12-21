@@ -2505,10 +2505,7 @@ impl Render for DestinationSettingsWindow {
             let theme = Theme::get(cx);
             (theme.font_family, theme.line_height, theme.palette.clone())
         };
-        let (table, uploaders) = {
-            let s = AppState::get(cx);
-            (s.routes.snapshot(), s.uploaders.clone())
-        };
+        let table = AppState::get(cx).routes.snapshot();
 
         // Tab headers as the app's other strips (a `ListBox`): one tab stop whose Left and Right keys switch tabs.
         let focus = sharex_ui::focus::list_focus("dest-tabs", window, cx);
@@ -2558,7 +2555,11 @@ impl Render for DestinationSettingsWindow {
 
         let body = match self.tab {
             TAB_FILE_TYPE_ROUTES => self.render_file_type_routes_tab(&table, window, cx),
-            TAB_EXTENSION_ROUTES => self.render_extension_routes_tab(&table, &uploaders, window, cx),
+            TAB_EXTENSION_ROUTES => {
+                // Only this tab reads the uploader settings: copy them for it alone, not on every frame of the others.
+                let uploaders = AppState::get(cx).uploaders.clone();
+                self.render_extension_routes_tab(&table, &uploaders, window, cx)
+            }
             TAB_MIGRATION => self.render_migration_tab(cx),
             _ => self.render_instances_tab(&table, window, cx),
         };
