@@ -67,10 +67,11 @@ fn usual_rate(r: sharex_ffmpeg::Rational) -> Option<FrameRate> {
 }
 
 impl Project {
-    /// Gives a project without pictures the size and rate of its first video or image, as that is most likely what will be
+    /// Gives a project the size and rate of the first video or image on its timeline, as that is most likely what will be
     /// exported.
     pub fn adopt_canvas(&mut self, media: &Media) {
-        let first = self.tracks.iter().filter(|t| t.kind == TrackKind::Visual).all(|t| t.clips.is_empty());
+        let visual = self.tracks.iter().filter(|t| t.kind == TrackKind::Visual);
+        let first = visual.flat_map(|t| &t.clips).all(|c| c.media().is_none());
         if first && media.is_visual() {
             (self.canvas.width, self.canvas.height) = Canvas::fit_size(media.width, media.height);
             if let Some(rate) = media.rate {

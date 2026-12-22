@@ -1328,6 +1328,7 @@ mod tests {
         add_media(&mut p, media("b.mp3", MediaKind::Audio), true);
         let sound = &p.tracks[1];
         assert_eq!((sound.kind, sound.end(), p.canvas.width), (TrackKind::Sound, seconds(8.0), 1920));
+        p.add_content(sharex_video_editor::model::Content::Text(Default::default()), Time::ZERO);
         add_media(&mut p, media("a.mp4", MediaKind::Video), true);
         add_media(&mut p, Media { width: 100, ..media("b.mp4", MediaKind::Video) }, true);
         assert_eq!((p.canvas.width, p.canvas.height), (640, 360));

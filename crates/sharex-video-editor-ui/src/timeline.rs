@@ -339,9 +339,10 @@ impl VideoEditorWindow {
                 Hit::Clip { clip, .. } => p.find(clip).map(|(t, _)| p.tracks[t].id),
                 Hit::Above | Hit::Below => None,
             };
-            // On a track of the other kind, or none, it gets a new one; the first of all goes on the main track.
+            // On a track of the other kind, or none, it gets a new one; the first picture goes on the main track.
             let good = |t: &Id| p.track(*t).is_some_and(|t| t.kind == kind && !t.locked);
-            let track = track.filter(good).or_else(|| p.main_track().filter(|t| p.is_empty() && good(t)));
+            let empty = |t: &Id| p.track(*t).is_some_and(|t| t.clips.is_empty());
+            let track = track.filter(good).or_else(|| p.main_track().filter(|t| empty(t) && good(t)));
             let track = track.unwrap_or_else(|| p.add_track(kind));
             crate::window::place_media(p, media, Some((track, time)))
         });
