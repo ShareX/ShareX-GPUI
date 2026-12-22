@@ -298,7 +298,6 @@ pub(crate) struct RemoteFolderState {
     pub children: Vec<RemoteFolderItem>,
     pub list_selected: Option<usize>,
     pub status: String,
-    pub loading: bool,
 }
 
 impl RemoteFolderState {
@@ -308,7 +307,6 @@ impl RemoteFolderState {
             children: Vec::new(),
             list_selected: None,
             status: tr(s::DestinationSettings_Select_Refresh_to_load_folders).into(),
-            loading: false,
         }
     }
 
@@ -360,14 +358,12 @@ impl RemoteFolderState {
     }
 
     pub(crate) fn apply_children(&mut self, items: Vec<RemoteFolderItem>) {
-        self.loading = false;
         self.list_selected = None;
         self.status = folder_count_status(items.len());
         self.children = items;
     }
 
     pub(crate) fn apply_error(&mut self, errors: &[String]) {
-        self.loading = false;
         self.status = errors
             .iter()
             .find_map(|e| accounts::sanitize_status_text(e))
@@ -375,7 +371,6 @@ impl RemoteFolderState {
     }
 
     pub(crate) fn apply_not_connected(&mut self) {
-        self.loading = false;
         self.status = tr(s::DestinationSettings_Not_connected).into();
     }
 }
@@ -448,10 +443,6 @@ fn load_remote_folder(ui: &Entity<DestinationUiState>, provider: RemoteProvider,
         cx.refresh_windows();
         return;
     };
-    ui.update(cx, |ui, cx| {
-        ensure_remote_state(ui, provider).loading = true;
-        cx.notify();
-    });
     let initial_token = auth.token.clone();
     let refresh_coordinator = AppState::get(cx).uploaders.refresh_coordinator.clone();
     let ui_ref = ui.clone();

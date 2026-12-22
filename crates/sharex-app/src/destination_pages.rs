@@ -2,8 +2,8 @@
 //! (`DestinationSettingsViewModel.Categories`) and what `DestinationSettingsPageBuilder` puts on each page. The builder
 //! reflects over `UploadersConfig`: a page takes the properties whose names start with its prefixes, in declaration
 //! order, and gives each one an editor chosen by its type. Rust has no reflection, so [`CONFIG`] lists the properties
-//! of `legacy/ShareX.UploadersLib/UploadersConfig.cs` and of the classes they hold (a test compares the list with that
-//! file), and the values are read and written directly on `UploadersConfig` via typed field accessors
+//! of `UploadersConfig` and of the classes it holds (tests in `destination_fields_tests.rs` compare the list with the
+//! members it saves), and the values are read and written directly on `UploadersConfig` via typed field accessors
 //! ([`crate::destination_fields`]).
 //!
 //! No window and no GPUI here; [`crate::destination_settings`] draws it.
