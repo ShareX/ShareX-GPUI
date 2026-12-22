@@ -1695,7 +1695,8 @@ pub(crate) mod gif {
                     cached_indices: vec![0; 1 << 20],
                     node_count: 0,
                 };
-                let mut order: Vec<u8> = (0..colors.len() as u8).collect();
+                // 256 colours have the indexes 0 to 255: the count itself does not fit a byte.
+                let mut order: Vec<u8> = (0..colors.len()).map(|index| index as u8).collect();
                 let order_len = order.len();
                 let root = mapper.build_tree(&mut order, 0, order_len);
                 mapper.root = root;
@@ -3029,6 +3030,21 @@ mod tests {
             "{} distinct decoded colours",
             decoded_colors.len()
         );
+    }
+
+    #[test]
+    fn gif_adaptive_keeps_the_colors_of_an_opaque_gradient() {
+        // Opaque, so all 256 palette entries are colours.
+        let source = RgbaImage::from_fn(128, 128, |x, y| Rgba([(x * 2) as u8, (y * 2) as u8, (x + y) as u8, 255]));
+
+        let bytes = encode_to_cursor(&source, &gif_options(GifQuality::Adaptive));
+        let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+
+        let used: HashSet<_> = decoded.pixels().collect();
+        assert!(used.len() > 200, "{} distinct decoded colours", used.len());
+        let error: u64 = source.as_raw().iter().zip(decoded.as_raw()).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+        let mean = error as f64 / (128.0 * 128.0 * 3.0);
+        assert!(mean < 12.0, "mean error {mean} per channel");
     }
 
     #[test]
