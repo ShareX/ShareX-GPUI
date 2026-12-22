@@ -8254,6 +8254,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharex-ffmpeg"
+version = "0.4.1"
+dependencies = [
+ "sha2",
+ "ureq",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
 name = "sharex-history"
 version = "0.4.1"
 dependencies = [

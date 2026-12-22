@@ -1,0 +1,17 @@
+[package]
+name = "sharex-ffmpeg"
+description = "FFmpeg's libraries for the Video editor: bindings and small safe wrappers for reading, decoding, filtering, encoding and writing media."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Loads the DLLs next to the executable by full path before the first call (`src/load.rs`).
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+
+# The build script puts the pinned FFmpeg libraries next to the executables: it downloads the archive (`ureq`), checks it
+# (`sha2`) and takes the libraries out of it (`zip`).
+[build-dependencies]
+sha2.workspace = true
+ureq = "2"
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
