@@ -151,7 +151,6 @@ overrides:
       - libxkbcommon-x11-0
       - libwayland-client0
       - libvulkan1
-      - "libasound2t64 | libasound2"
       - ffmpeg
     recommends: [wl-clipboard, xclip, xdg-utils, libnotify-bin]
     suggests: [gstreamer1.0-pipewire]
@@ -167,7 +166,6 @@ overrides:
       - libxkbcommon-x11
       - libwayland-client
       - vulkan-loader
-      - alsa-lib
       - "(ffmpeg-free or ffmpeg)"
     recommends: [wl-clipboard, xclip, xdg-utils, libnotify]
     suggests: [pipewire-gstreamer]
