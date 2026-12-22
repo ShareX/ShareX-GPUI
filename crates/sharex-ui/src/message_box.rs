@@ -379,6 +379,10 @@ pub fn show(mb: MessageBox, owner: Option<&mut Window>, on_closed: impl FnOnce(D
             }
             cx.entity().downgrade()
         }) else {
+            // Answered before this ran, by a key typed while the box was opening: the owner takes input again.
+            if owner_disabled && let Some(owner) = &owner {
+                native::set_window_enabled(owner.native, true);
+            }
             return;
         };
         let entry = OpenBox { owner: owner.map(|o| o.handle), window: handle.into(), view, owner_disabled };
