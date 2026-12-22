@@ -347,7 +347,7 @@ impl VideoEditorWindow {
         cx.notify();
     }
 
-    pub(crate) fn render_timeline(&mut self, tall: f32, p: &Palette, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(crate) fn render_timeline(&mut self, tall: f32, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let known = self.timeline.bounds.get().size;
         let (width, height) = (f32::from(known.width), f32::from(known.height));
         let duration = self.project().duration();

@@ -13,7 +13,6 @@ use gpui::{
 use sharex_l10n::{photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_photo_editor_ui::{chrome as pe, menu_keys};
 use sharex_theme::photo_editor::{colors as c, metrics as m};
-use sharex_theme::Palette;
 use sharex_ui::color_picker::ColorPicker;
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
 use sharex_ui::fonts::TextFont as _;
@@ -382,7 +381,8 @@ impl VideoEditorWindow {
         cx.notify();
     }
 
-    fn step(&mut self, frames: i64, cx: &mut Context<Self>) {
+    /// Goes `frames` pictures on, or back.
+    pub(crate) fn step(&mut self, frames: i64, cx: &mut Context<Self>) {
         self.player.pause();
         let rate = self.project().canvas.rate;
         let n = rate.frame_at(self.player.position()) + frames;
@@ -670,7 +670,6 @@ impl VideoEditorWindow {
         items: Vec<SharedString>,
         selected: Option<usize>,
         width: f32,
-        _: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
         on_select: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
@@ -868,14 +867,14 @@ impl Render for VideoEditorWindow {
         let p = crate::controls::palette(cx);
         let menu = self.menu.clone();
         let blocker = message_box::owner_blocker(window.window_handle(), cx);
-        let room = Self::window_size(window);
+        let room = own_frame::content_size(window);
         let (shelf_width, inspector_width, timeline_height) = self.panels.fitted(f32::from(room.width), f32::from(room.height));
         let title_bar = self.title_bar(window, cx);
         let rail = self.tool_rail(cx);
         let shelf = self.render_shelf(shelf_width, &p, cx);
-        let stage = self.render_stage(&p, window, cx);
+        let stage = self.render_stage(&p, cx);
         let inspector = self.render_inspector(inspector_width, &p, window, cx);
-        let timeline = self.render_timeline(timeline_height, &p, window, cx);
+        let timeline = self.render_timeline(timeline_height, &p, cx);
         let export = self.render_export(&p, window, cx);
         let gutters = [(Panel::Shelf, shelf_width), (Panel::Inspector, inspector_width), (Panel::Timeline, timeline_height)].map(|(panel, size)| self.gutter(panel, size, cx));
         let [beside_shelf, beside_inspector, over_timeline] = gutters;
@@ -965,11 +964,6 @@ impl VideoEditorWindow {
     pub(crate) fn toggle_snapping(&mut self, cx: &mut Context<Self>) {
         self.timeline.snapping = !self.timeline.snapping;
         cx.notify();
-    }
-
-    /// The transport's previous and next frame.
-    pub(crate) fn step_frames(&mut self, frames: i64, cx: &mut Context<Self>) {
-        self.step(frames, cx);
     }
 }
 

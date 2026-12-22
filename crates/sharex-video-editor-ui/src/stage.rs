@@ -293,7 +293,7 @@ impl VideoEditorWindow {
         }
     }
 
-    pub(crate) fn render_stage(&mut self, p: &Palette, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(crate) fn render_stage(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let canvas_size = (f64::from(self.project().canvas.width), f64::from(self.project().canvas.height));
         let empty = self.project().is_empty();
         let picture = self.picture.clone().filter(|_| !empty);
@@ -423,7 +423,6 @@ impl VideoEditorWindow {
         let any = !self.project().is_empty();
         let playing = self.player.is_playing();
         let volume = self.volume();
-        // Figures of one width, so the time doesn't wander while it runs.
         let clock = |time: Time, color: Rgba8| div().text_color(hsla(color)).child(format_time(time));
         div()
             .flex_none()
@@ -439,9 +438,9 @@ impl VideoEditorWindow {
                     .items_center()
                     .gap(px(2.0))
                     .child(tool_button("ve-start", i::ARROW_LEFT_TO_LINE, tr(v::GoToStart), any, false, cx.listener(|this, _, _, cx| this.seek(Time::ZERO, cx))))
-                    .child(tool_button("ve-back", i::STEP_BACK, tr(t::AnimatedGifTrimmer_PreviousFrame), any, false, cx.listener(|this, _, _, cx| this.step_frames(-1, cx))))
+                    .child(tool_button("ve-back", i::STEP_BACK, tr(t::AnimatedGifTrimmer_PreviousFrame), any, false, cx.listener(|this, _, _, cx| this.step(-1, cx))))
                     .child(tool_button("ve-play", if playing { i::PAUSE } else { i::PLAY }, play_tip(playing), any, false, cx.listener(|this, _, _, cx| this.toggle_play(cx))).size(36.0, 28.0).icon_size(20.0))
-                    .child(tool_button("ve-forward", i::STEP_FORWARD, tr(t::AnimatedGifTrimmer_NextFrame), any, false, cx.listener(|this, _, _, cx| this.step_frames(1, cx))))
+                    .child(tool_button("ve-forward", i::STEP_FORWARD, tr(t::AnimatedGifTrimmer_NextFrame), any, false, cx.listener(|this, _, _, cx| this.step(1, cx))))
                     .child(tool_button("ve-end", i::ARROW_RIGHT_TO_LINE, tr(v::GoToEnd), any, false, cx.listener(|this, _, _, cx| {
                         let end = this.project().duration();
                         this.seek(end, cx);

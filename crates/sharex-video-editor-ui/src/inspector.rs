@@ -1,6 +1,6 @@
 //! The properties: of the selected clip, or of the project's picture when nothing is selected.
 
-use crate::controls::{check_row, panel_strip, row, slide, tool_button, Section, Slide};
+use crate::controls::{check_row, panel_strip, row, slide, slider, tool_button, Section, Slide};
 use crate::stage::{FARTHEST, SCALES};
 use crate::window::{OpenPicker, VideoEditorWindow};
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
@@ -122,7 +122,7 @@ impl VideoEditorWindow {
             Content::Media(_) => {}
             Content::Text(text) => cards.push(self.text_card(id, text, p, window, cx)),
             Content::Shape(shape) => cards.push(self.shape_card(id, shape, p, window, cx)),
-            Content::Region(region) => cards.push(self.region_card(id, region, p, window, cx)),
+            Content::Region(region) => cards.push(self.region_card(id, region, window, cx)),
             Content::Zoom(zoom) => {
                 let pointer = project.media.iter().any(|m| m.pointer.is_some());
                 cards.push(self.zoom_card(id, zoom, pointer, p, cx));
@@ -132,7 +132,6 @@ impl VideoEditorWindow {
 
         if on_picture {
             let b = clip.placement;
-            let slider = |id_: &'static str, label: &'static str, value: f64, range, step, rest, text: String| Slide { id: id_, label: label.into(), value, range, step, rest, text };
             let flips = div()
                 .flex()
                 .gap(px(4.0))
@@ -149,12 +148,11 @@ impl VideoEditorWindow {
                     .child(self.clip_slider(id, slider("ve-opacity", tr(im::AnnotationToolbar_Opacity), b.opacity, (0.0, 1.0), 0.01, 1.0, percent(b.opacity)), cx, |c, v| c.placement.opacity = v))
                     .into_any_element(),
             );
-            cards.push(self.transition_card(id, &clip, follows, p, window, cx));
+            cards.push(self.transition_card(id, &clip, follows, window, cx));
         }
         if on_picture && media.is_some() {
             cards.extend(self.look_cards(id, &clip, p, cx));
             let crop = clip.placement.crop;
-            let slider = |id_: &'static str, label: &'static str, value: f64, range, step, rest, text: String| Slide { id: id_, label: label.into(), value, range, step, rest, text };
             cards.push(
                 self.section("ve-sec-crop", tr(ph::EditorCommands_Crop), cx)
                     .child(self.clip_slider(id, slider("ve-crop-left", tr(ph::Enum_CanvasAnchor_Left), crop.left, (0.0, 0.9), 0.005, 0.0, percent(crop.left)), cx, |c, v| {
@@ -180,7 +178,7 @@ impl VideoEditorWindow {
         if media.is_some_and(|m| m.has_audio) {
             let s = clip.sound;
             let longest = clip.length.seconds().min(10.0);
-            let fade = |id_: &'static str, label: &'static str, value: Time| Slide { id: id_, label: label.into(), value: value.seconds(), range: (0.0, longest), step: 0.1, rest: 0.0, text: format!("{:.1} s", value.seconds()) };
+            let fade = |id: &'static str, label: &'static str, value: Time| slider(id, label, value.seconds(), (0.0, longest), 0.1, 0.0, format!("{:.1} s", value.seconds()));
             let muted = s.muted;
             cards.push(
                 self.section("ve-sec-sound", tr(sc::FFmpegOptionsWindow_Audio), cx)
@@ -188,7 +186,7 @@ impl VideoEditorWindow {
                         tool_button("ve-clip-mute", if muted { sharex_icons::app::MUTE } else { sharex_icons::app::VOLUME }, tr(if muted { t::VideoPlayer_Unmute } else { t::VideoPlayer_Mute }), true, muted, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.muted = !c.sound.muted))),
                     )
                     .when(!muted, |d| {
-                        d.child(self.clip_slider(id, Slide { id: "ve-clip-volume", label: tr(v::Volume).into(), value: s.volume, range: (0.0, MAX_VOLUME), step: 0.01, rest: 1.0, text: percent(s.volume) }, cx, |c, v| c.sound.volume = v))
+                        d.child(self.clip_slider(id, slider("ve-clip-volume", tr(v::Volume), s.volume, (0.0, MAX_VOLUME), 0.01, 1.0, percent(s.volume)), cx, |c, v| c.sound.volume = v))
                             .child(self.clip_slider(id, fade("ve-fade-in", tr(v::FadeIn), s.fade_in), cx, |c, v| c.sound.fade_in = Time::from_seconds(v).min(c.length)))
                             .child(self.clip_slider(id, fade("ve-fade-out", tr(v::FadeOut), s.fade_out), cx, |c, v| c.sound.fade_out = Time::from_seconds(v).min(c.length)))
                             .child(check_row("ve-denoise", tr(v::ReduceNoise), s.denoise, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.denoise = !c.sound.denoise))))
@@ -254,7 +252,6 @@ impl VideoEditorWindow {
             sizes.iter().map(|s| s.2.clone().into()).collect(),
             sizes.iter().position(|s| (s.0, s.1) == now),
             COMBO_WIDTH,
-            p,
             window,
             cx,
             move |this, i, _, cx| {
@@ -268,7 +265,6 @@ impl VideoEditorWindow {
             rates.iter().map(|r| r.1.clone().into()).collect(),
             rates.iter().position(|r| r.0 == canvas.rate),
             COMBO_WIDTH,
-            p,
             window,
             cx,
             move |this, i, _, cx| {
@@ -292,7 +288,7 @@ impl VideoEditorWindow {
             Backdrop::Image { .. } => 2,
             Backdrop::Blur { .. } => 3,
         };
-        let kind = self.combo("ve-backdrop-kind", tr(im::EditorView_Background), kinds.iter().map(|&k| tr(k).into()).collect(), Some(now), COMBO_WIDTH, p, window, cx, move |this, i, window, cx| {
+        let kind = self.combo("ve-backdrop-kind", tr(im::EditorView_Background), kinds.iter().map(|&k| tr(k).into()).collect(), Some(now), COMBO_WIDTH, window, cx, move |this, i, window, cx| {
             let made = match i {
                 _ if i == now => return,
                 0 => Backdrop::Color(Color::BLACK),
