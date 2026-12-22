@@ -179,6 +179,18 @@ pub(crate) fn category_name(c: HotkeyCategory) -> &'static str {
     }
 }
 
+/// `MoveSelected`: moves the hotkey at `index` one place, round from the first to the last and back. Its new place.
+fn move_hotkey(list: &mut Vec<HotkeySettings>, index: usize, down: bool) -> usize {
+    let len = list.len();
+    if index >= len {
+        return index;
+    }
+    let new = (index + if down { 1 } else { len - 1 }) % len;
+    let hotkey = list.remove(index);
+    list.insert(new, hotkey);
+    new
+}
+
 fn hotkeys_changed(cx: &mut App) {
     crate::hotkeys::register_all(cx);
     // A hotkey's watch folders belong to it by its place in the list, which Remove, Duplicate and Move change.
@@ -517,9 +529,8 @@ impl Render for HotkeySettingsWindow {
                             move |_, _, cx| {
                                 e.update(cx, |v, cx| {
                                     v.stop_capture(None, cx);
-                                    if let Some(s) = v.selected.filter(|s| *s > 0) {
-                                        AppState::get_mut(cx).hotkeys.hotkeys.swap(s, s - 1);
-                                        v.selected = Some(s - 1);
+                                    if let Some(s) = v.selected {
+                                        v.selected = Some(move_hotkey(&mut AppState::get_mut(cx).hotkeys.hotkeys, s, false));
                                         // The registrations go by index, so the two keys follow their tasks.
                                         hotkeys_changed(cx);
                                         cx.notify();
@@ -532,10 +543,8 @@ impl Render for HotkeySettingsWindow {
                             move |_, _, cx| {
                                 e.update(cx, |v, cx| {
                                     v.stop_capture(None, cx);
-                                    let len = AppState::get(cx).hotkeys.hotkeys.len();
-                                    if let Some(s) = v.selected.filter(|s| s + 1 < len) {
-                                        AppState::get_mut(cx).hotkeys.hotkeys.swap(s, s + 1);
-                                        v.selected = Some(s + 1);
+                                    if let Some(s) = v.selected {
+                                        v.selected = Some(move_hotkey(&mut AppState::get_mut(cx).hotkeys.hotkeys, s, true));
                                         hotkeys_changed(cx);
                                         cx.notify();
                                     }
@@ -1162,6 +1171,19 @@ fn close_shortcut_use(capturing: Option<usize>, close_key_held: bool) -> CloseSh
 #[cfg(test)]
 mod tests {
     use super::{close_shortcut_use, hotkey_column_width, row_a11y, row_fill, toolbar_required_width, CloseShortcutUse};
+
+    #[test]
+    fn a_hotkey_moves_round_the_ends() {
+        let mut list: Vec<super::HotkeySettings> = (0..3).map(|_| Default::default()).collect();
+        let ids: Vec<_> = list.iter().map(|h| h.id()).collect();
+        let order = |list: &[super::HotkeySettings]| list.iter().map(|h| ids.iter().position(|id| *id == h.id()).unwrap()).collect::<Vec<_>>();
+        assert_eq!(super::move_hotkey(&mut list, 0, false), 2);
+        assert_eq!(order(&list), [1, 2, 0]);
+        assert_eq!(super::move_hotkey(&mut list, 2, true), 0);
+        assert_eq!(order(&list), [0, 1, 2]);
+        assert_eq!(super::move_hotkey(&mut list, 0, true), 1);
+        assert_eq!(order(&list), [1, 0, 2]);
+    }
 
     #[test]
     fn gpui_captures_print_screen_and_alt_print_screen() {
