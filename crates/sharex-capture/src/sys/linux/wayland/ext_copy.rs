@@ -666,7 +666,7 @@ impl WaylandDirectCapturer {
             logical_f64.push((logical.0 as f64, logical.1 as f64, logical.2 as f64, logical.3 as f64));
             raw_outputs.push((out.display_name(), logical, pixels, own_scale));
         }
-        let max_scale = raw_outputs.iter().map(|(_, _, _, s)| *s).fold(0.0f64, f64::max).max(1.0);
+        let max_scale = raw_outputs.iter().map(|(_, _, _, s)| *s).fold(0.0f64, f64::max);
         let grid = |v: f64| (v * max_scale).round();
         let mut monitors: Vec<MonitorInfo> = raw_outputs
             .into_iter()
