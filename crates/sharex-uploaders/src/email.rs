@@ -374,21 +374,13 @@ pub fn parse_single_address(input: &str) -> Result<String, String> {
     Ok(addr.to_string())
 }
 
-/// Parses one or more recipient addresses separated by `,` or `;` (matching .NET `MailAddressCollection`).
-pub fn parse_recipient_addresses(input: &str) -> Result<Vec<String>, String> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() {
-        return Err("recipient list is empty".into());
-    }
-    if trimmed.chars().any(|c| c == '\r' || c == '\n' || c == '\0') {
-        return Err("recipient list contains control characters".into());
-    }
-
+/// The addresses of a list, as they are written, with their names.
+fn split_addresses(list: &str) -> Vec<String> {
     let mut entries = Vec::new();
     let mut current = String::new();
     let mut in_quotes = false;
     let mut escaped = false;
-    for ch in trimmed.chars() {
+    for ch in list.chars() {
         if escaped {
             current.push(ch);
             escaped = false;
@@ -416,6 +408,20 @@ pub fn parse_recipient_addresses(input: &str) -> Result<Vec<String>, String> {
     if !current.trim().is_empty() {
         entries.push(current.trim().to_string());
     }
+    entries
+}
+
+/// Parses one or more recipient addresses separated by `,` or `;` (matching .NET `MailAddressCollection`).
+pub fn parse_recipient_addresses(input: &str) -> Result<Vec<String>, String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err("recipient list is empty".into());
+    }
+    if trimmed.chars().any(|c| c == '\r' || c == '\n' || c == '\0') {
+        return Err("recipient list contains control characters".into());
+    }
+
+    let entries = split_addresses(trimmed);
     if entries.is_empty() {
         return Err("recipient list is empty".into());
     }
@@ -458,8 +464,8 @@ fn extract_ehlo_domain(addr: &str) -> String {
 
 /// Builds an RFC 5322 / MIME message payload (with CRLF line endings).
 pub fn build_mime_message(message: &EmailMessage<'_>, domain: &str) -> Result<Vec<u8>, String> {
-    let from = sanitize_header_value(message.from);
-    let to = sanitize_header_value(message.to);
+    let from = encode_address(&sanitize_header_value(message.from));
+    let to = split_addresses(&sanitize_header_value(message.to)).iter().map(|address| encode_address(address)).collect::<Vec<_>>().join(", ");
     let subject = encode_header_word(&sanitize_header_value(message.subject));
     let date = chrono::Local::now().to_rfc2822();
     let msg_id = format!("<{}@{}>", uuid::Uuid::new_v4(), domain);
@@ -526,6 +532,19 @@ fn sanitize_header_value(value: &str) -> String {
 }
 
 /// Encodes non-ASCII header text using RFC 2047 UTF-8 Base64 encoded-words.
+/// `name <address>` with a name that is not ASCII encoded; the rest as it is written.
+fn encode_address(address: &str) -> String {
+    match address.rfind('<') {
+        Some(at) if !address[..at].is_ascii() => {
+            let name = address[..at].trim();
+            let quoted = name.strip_prefix('"').and_then(|n| n.strip_suffix('"'));
+            let name = quoted.map_or_else(|| name.to_string(), |n| n.replace("\\\"", "\"").replace("\\\\", "\\"));
+            format!("{} {}", encode_header_word(&name), &address[at..])
+        }
+        _ => address.to_string(),
+    }
+}
+
 fn encode_header_word(value: &str) -> String {
     if value.is_ascii() {
         return value.to_string();
