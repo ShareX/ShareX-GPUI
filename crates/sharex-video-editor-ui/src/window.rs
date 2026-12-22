@@ -86,6 +86,8 @@ pub struct VideoEditorWindow {
     pub(crate) export_settings: sharex_video_editor::export::ExportSettings,
     /// How many files are being read.
     importing: usize,
+    /// Goes up with every project opened: what was read for the one before is not for this one.
+    opened: u64,
     volume: f32,
     muted: bool,
     pub(crate) focus: FocusHandle,
@@ -190,6 +192,7 @@ impl VideoEditorWindow {
             export: None,
             export_settings: Default::default(),
             importing: 0,
+            opened: 0,
             volume: 1.0,
             muted: false,
             focus,
@@ -426,6 +429,7 @@ impl VideoEditorWindow {
         }
         self.importing += 1;
         cx.notify();
+        let opened = self.opened;
         let pointers = self.services.pointer_folder.clone();
         let work = sharex_ui::large_stack::spawn("video-editor-import", move || {
             let read = |f: &Path| {
@@ -439,6 +443,10 @@ impl VideoEditorWindow {
             let read = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.importing -= 1;
+                cx.notify();
+                if this.opened != opened {
+                    return;
+                }
                 let mut failed = Vec::new();
                 let mut good = Vec::new();
                 for (media, path) in read.unwrap_or_default() {
@@ -457,7 +465,6 @@ impl VideoEditorWindow {
                 if !failed.is_empty() {
                     this.show_error(failed.join("\n"), window, cx);
                 }
-                cx.notify();
             });
         })
         .detach();
@@ -536,6 +543,7 @@ impl VideoEditorWindow {
     /// Shows another project, with nothing to undo.
     fn replace_project(&mut self, project: Project, path: Option<PathBuf>, cx: &mut Context<Self>) {
         self.player.pause();
+        self.opened += 1;
         self.history = History::new(project);
         self.path = path;
         self.selection.clear();
@@ -564,6 +572,7 @@ impl VideoEditorWindow {
 
     fn open_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.after_saving(window, cx, move |this, window, cx| {
+            let before = this.project().clone();
             let (pointers, file) = (this.services.pointer_folder.clone(), path.clone());
             let work = sharex_ui::large_stack::spawn("video-editor-open", move || {
                 let mut project = file::open(&file)?;
@@ -573,7 +582,9 @@ impl VideoEditorWindow {
             cx.spawn_in(window, async move |this, cx| {
                 let Some(read) = work.await.into_iter().next() else { return };
                 let _ = this.update_in(cx, |this, window, cx| match read {
-                    Ok(project) => this.replace_project(project, Some(path), cx),
+                    Ok(project) if Arc::ptr_eq(&before, this.project()) => this.replace_project(project, Some(path), cx),
+                    // Something was changed meanwhile.
+                    Ok(project) => this.after_saving(window, cx, |this, _, cx| this.replace_project(project, Some(path), cx)),
                     Err(e) => this.show_error(describe_failure(&path, &e), window, cx),
                 });
             })
