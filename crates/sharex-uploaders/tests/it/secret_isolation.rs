@@ -349,6 +349,7 @@ fn legacy_default_destinations_still_pass_the_preflight() {
     // A built-in destination configured the way ShareX 18 accepts it must not be refused by the new check.
     let mut cfg = UploadersConfig::default();
     cfg.amazon_s3_settings = legacy_config().amazon_s3_settings;
+    cfg.amazon_s3_settings.endpoint = Some("s3.amazonaws.com".into());
     let table = FileTypeRouteTable::default();
     let target = RouteTarget::resolve("AmazonS3", &cfg).unwrap();
     assert!(validate_target_config(&cfg, &table, None, &target).is_ok());

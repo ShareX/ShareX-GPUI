@@ -794,3 +794,27 @@ fn the_shared_folder_takes_the_account_chosen_for_the_data_type() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A destination counts as set up only when its uploader takes the settings.
+#[test]
+fn the_configuration_check_asks_for_what_the_uploaders_need() {
+    use sharex_uploaders::instance_validate::validate_uploader_config;
+    let mut c = UploadersConfig::default();
+    c.plik_settings.url = "https://plik.example".into();
+    assert!(validate_uploader_config("Plik", &c).is_err());
+    c.plik_settings.api_key = "key".into();
+    assert!(validate_uploader_config("Plik", &c).is_ok());
+
+    c.image_shack_settings.username = Some("me".into());
+    c.image_shack_settings.password = Some("secret".into());
+    assert!(validate_uploader_config("ImageShack", &c).is_err());
+    c.image_shack_settings.auth_token = Some("token".into());
+    assert!(validate_uploader_config("ImageShack", &c).is_ok());
+
+    let s3 = &mut c.amazon_s3_settings;
+    (s3.access_key_id, s3.secret_access_key, s3.bucket) = (Some("id".into()), Some("secret".into()), Some("bucket".into()));
+    (s3.endpoint, s3.region) = (Some(String::new()), Some("eu-west-1".into()));
+    assert!(validate_uploader_config("AmazonS3", &c).is_err());
+    c.amazon_s3_settings.endpoint = Some("s3.amazonaws.com".into());
+    assert!(validate_uploader_config("AmazonS3", &c).is_ok());
+}

@@ -33,10 +33,7 @@ fn authorized1(info: &Option<crate::oauth::OAuthInfo>) -> bool {
 pub fn validate_uploader_config(uploader: &str, config: &UploadersConfig) -> Result<(), String> {
     let c = config;
     let ok = match uploader {
-        "AmazonS3" => {
-            let s = &c.amazon_s3_settings;
-            !opt_blank(&s.access_key_id) && !opt_blank(&s.secret_access_key) && !opt_blank(&s.bucket) && (!opt_blank(&s.endpoint) || !opt_blank(&s.region))
-        }
+        "AmazonS3" => crate::s3::is_valid_s3_remote_storage(&c.amazon_s3_settings),
         // Legacy `Lambda.CheckConfig` only needs the API key; an empty URL uses the default host.
         "Lambda" => !c.lambda_settings.user_api_key.is_empty(),
         "AzureStorage" => !blank(&c.azure_storage_account_name) && !blank(&c.azure_storage_account_access_key) && !blank(&c.azure_storage_container),
@@ -53,10 +50,7 @@ pub fn validate_uploader_config(uploader: &str, config: &UploadersConfig) -> Res
         "GoogleCloudStorage" => authorized2(&c.google_cloud_storage_oauth2_info) && !blank(&c.google_cloud_storage_bucket),
         "Imgur" => c.imgur_account_type == AccountType::Anonymous || authorized2(&c.imgur_oauth2_info),
         "Flickr" => authorized1(&c.flickr_oauth_info),
-        "ImageShack" => {
-            let s = &c.image_shack_settings;
-            !opt_blank(&s.auth_token) || (!opt_blank(&s.username) && !opt_blank(&s.password))
-        }
+        "ImageShack" => !opt_blank(&c.image_shack_settings.auth_token),
         "Chevereto" => !opt_blank(&c.chevereto_uploader.upload_url) && !opt_blank(&c.chevereto_uploader.api_key),
         "Puush" => !blank(&c.puush_api_key),
         "Mega" => !blank(&c.mega_session_id) && !blank(&c.mega_master_key),
@@ -67,7 +61,7 @@ pub fn validate_uploader_config(uploader: &str, config: &UploadersConfig) -> Res
         "Streamable" => !blank(&c.streamable_username) && !blank(&c.streamable_password),
         "Sul" => !blank(&c.sul_api_key),
         "Lithiio" => !blank(&c.lithiio_settings.user_api_key),
-        "Plik" => !blank(&c.plik_settings.url),
+        "Plik" => !blank(&c.plik_settings.url) && !blank(&c.plik_settings.api_key),
         "Pushbullet" => !blank(&c.pushbullet_settings.user_api_key) && c.pushbullet_settings.current_device().is_some(),
         "Localhostr" => !blank(&c.localhostr_email) && !blank(&c.localhostr_password),
         "Email" => crate::email::check_config(c),
