@@ -398,10 +398,11 @@ pub fn feed_audio_sample_buffer(
         return;
     }
 
-    let now_ns = RecordingClock::now_ns();
+    // The block's first sample is as much older than now as the block is long.
+    let first_ns = RecordingClock::now_ns().saturating_sub(AudioMixer::frames_to_ns(out_frames as i64));
     mixer.write(
         source,
-        now_ns,
+        first_ns,
         out_frames,
         &stereo,
         gain,
