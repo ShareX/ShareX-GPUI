@@ -6,8 +6,7 @@ use super::audio::{AvCaptureMicSession, current_macos_version, feed_audio_sample
 use super::camera::MacCameraCapture;
 use super::config::{
     CaptureMedia, DisplayRegionCrop, MacDisplayInfo, MacOsVersion, RegionCapturePlan,
-    blit_bgra_tile, blit_nv12_tile, build_stream_config_plan, composite_camera_bgra,
-    compute_camera_overlay_rect, excluded_window_ids, normalize_output_dimensions,
+    blit_bgra_tile, blit_nv12_tile, build_stream_config_plan, excluded_window_ids, normalize_output_dimensions,
     plan_region_capture,
 };
 use super::permission::ensure_capture_access;
@@ -17,6 +16,7 @@ use super::sck::{
     make_stream_configuration, make_window_content_filter,
 };
 use super::writer::AvAssetWriterEncoder;
+use crate::camera_overlay::{camera_overlay_rect, composite_camera_bgra};
 use crate::{
     AudioMixer, CameraCaptureInfo, GifWriter, PixelRect, RecorderBackend, RecorderCallbacks,
     RecordingClock, RecordingOptions, RecordingResult, RecordingTarget, VideoEncoderInfo,
@@ -1114,14 +1114,15 @@ fn emit_video_frame(
     if let Some(cam) = session.camera.as_ref()
         && let Some(cam_frame) = cam.latest_frame()
     {
-        let mut cam_info = cam.info();
-        cam_info.width = cam_frame.width;
-        cam_info.height = cam_frame.height;
-        let rect = compute_camera_overlay_rect(
-            options,
-            &cam_info,
+        let rect = camera_overlay_rect(
             session.output_width,
             session.output_height,
+            cam_frame.width,
+            cam_frame.height,
+            options.camera_position,
+            options.camera_shape,
+            options.camera_width_percent,
+            options.camera_margin,
         );
         composite_camera_bgra(
             bgra_canvas,

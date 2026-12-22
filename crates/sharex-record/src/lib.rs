@@ -5,6 +5,7 @@
 //! tests, and OS-isolated native entrypoints under `src/sys/`.
 
 pub mod audio_mixer;
+mod camera_overlay;
 pub mod clock;
 pub mod ffmpeg;
 pub mod gif_writer;

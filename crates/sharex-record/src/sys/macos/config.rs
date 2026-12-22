@@ -4,9 +4,8 @@
 //! Kept free of Apple framework imports so all calculations and pixel/audio transforms
 //! are compiled and unit-tested on Linux CI as well as macOS CI.
 
-use crate::{AudioMixer, CameraCaptureInfo, PixelRect, RecordingOptions};
+use crate::{AudioMixer, PixelRect, RecordingOptions};
 use anyhow::{Result, bail};
-use sharex_core::enums::{CameraOverlayPosition, CameraOverlayShape};
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
@@ -273,153 +272,6 @@ pub fn build_stream_config_plan(
         audio_channel_count: AudioMixer::CHANNELS as isize,
         capture_microphone_via_sck,
         source_rect,
-    }
-}
-
-/// Placement rectangle for a camera PiP overlay on the output frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CameraOverlayRect {
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-}
-
-/// Computes camera PiP overlay bounds matching `legacy/ShareX.ScreenRecordingLib/Video/CameraOverlay.cs`.
-pub fn compute_camera_overlay_rect(
-    options: &RecordingOptions,
-    camera: &CameraCaptureInfo,
-    canvas_width: u32,
-    canvas_height: u32,
-) -> CameraOverlayRect {
-    let min_side = canvas_width.min(canvas_height);
-    let max_margin = (min_side / 2).saturating_sub(1);
-    let margin = options.camera_margin.min(max_margin);
-    let avail_w = canvas_width.saturating_sub(margin * 2).max(2);
-    let avail_h = canvas_height.saturating_sub(margin * 2).max(2);
-
-    let cam_w = camera.width.max(1) as u64;
-    let cam_h = camera.height.max(1) as u64;
-    let circular = options.camera_shape == CameraOverlayShape::Circle;
-
-    let mut tile_w = ((canvas_width as u64 * options.camera_width_percent as u64) / 100) as u32;
-    tile_w = tile_w.clamp(2, avail_w);
-    let mut tile_h = if circular {
-        tile_w
-    } else {
-        ((tile_w as u64 * cam_h) / cam_w).max(2) as u32
-    };
-
-    if tile_h > avail_h {
-        tile_h = avail_h;
-        tile_w = if circular {
-            tile_h
-        } else {
-            (((tile_h as u64 * cam_w) / cam_h) as u32).clamp(2, avail_w)
-        };
-    }
-
-    let x = match options.camera_position {
-        CameraOverlayPosition::TopRight | CameraOverlayPosition::BottomRight => {
-            canvas_width.saturating_sub(margin + tile_w)
-        }
-        CameraOverlayPosition::TopLeft | CameraOverlayPosition::BottomLeft => margin,
-    };
-    let y = match options.camera_position {
-        CameraOverlayPosition::BottomLeft | CameraOverlayPosition::BottomRight => {
-            canvas_height.saturating_sub(margin + tile_h)
-        }
-        CameraOverlayPosition::TopLeft | CameraOverlayPosition::TopRight => margin,
-    };
-
-    CameraOverlayRect {
-        x,
-        y,
-        width: tile_w,
-        height: tile_h,
-    }
-}
-
-/// Composites a BGRA camera frame into a BGRA output canvas with either rectangular
-/// or antialiased circular masking.
-#[allow(clippy::too_many_arguments)]
-pub fn composite_camera_bgra(
-    dst: &mut [u8],
-    dst_width: u32,
-    dst_height: u32,
-    dst_stride: usize,
-    src: &[u8],
-    src_width: u32,
-    src_height: u32,
-    src_stride: usize,
-    rect: CameraOverlayRect,
-    shape: CameraOverlayShape,
-) {
-    if src_width == 0 || src_height == 0 || rect.width == 0 || rect.height == 0 {
-        return;
-    }
-    let circular = shape == CameraOverlayShape::Circle;
-
-    // Center-crop camera to a square for circular overlays so faces aren't stretched.
-    let (crop_x, crop_y, crop_w, crop_h) = if circular {
-        let side = src_width.min(src_height);
-        ((src_width - side) / 2, (src_height - side) / 2, side, side)
-    } else {
-        (0, 0, src_width, src_height)
-    };
-
-    let center_x = (rect.width as f32) * 0.5;
-    let center_y = (rect.height as f32) * 0.5;
-    let radius = (rect.width.min(rect.height) as f32) * 0.5;
-    let inner_r = (radius - 1.0).max(0.0);
-
-    let max_y = rect.height.min(dst_height.saturating_sub(rect.y));
-    let max_x = rect.width.min(dst_width.saturating_sub(rect.x));
-
-    for dy in 0..max_y {
-        let sy = crop_y + ((dy as u64 * crop_h as u64) / rect.height as u64) as u32;
-        let src_row = (sy as usize) * src_stride;
-        let dst_row = ((rect.y + dy) as usize) * dst_stride;
-
-        for dx in 0..max_x {
-            let alpha = if circular {
-                let fx = (dx as f32 + 0.5) - center_x;
-                let fy = (dy as f32 + 0.5) - center_y;
-                let dist = (fx * fx + fy * fy).sqrt();
-                if dist >= radius {
-                    continue;
-                } else if dist <= inner_r {
-                    1.0f32
-                } else {
-                    let t = (radius - dist).clamp(0.0, 1.0);
-                    t * t * (3.0 - 2.0 * t)
-                }
-            } else {
-                1.0f32
-            };
-
-            let sx = crop_x + ((dx as u64 * crop_w as u64) / rect.width as u64) as u32;
-            let s_off = src_row + (sx as usize) * 4;
-            let d_off = dst_row + ((rect.x + dx) as usize) * 4;
-            if s_off + 4 > src.len() || d_off + 4 > dst.len() {
-                continue;
-            }
-
-            if alpha >= 0.999 {
-                dst[d_off] = src[s_off];
-                dst[d_off + 1] = src[s_off + 1];
-                dst[d_off + 2] = src[s_off + 2];
-                dst[d_off + 3] = 255;
-            } else {
-                let inv = 1.0 - alpha;
-                dst[d_off] = (src[s_off] as f32 * alpha + dst[d_off] as f32 * inv).round() as u8;
-                dst[d_off + 1] =
-                    (src[s_off + 1] as f32 * alpha + dst[d_off + 1] as f32 * inv).round() as u8;
-                dst[d_off + 2] =
-                    (src[s_off + 2] as f32 * alpha + dst[d_off + 2] as f32 * inv).round() as u8;
-                dst[d_off + 3] = 255;
-            }
-        }
     }
 }
 
@@ -738,6 +590,9 @@ pub fn capture_access(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CameraCaptureInfo;
+    use crate::camera_overlay::{camera_overlay_rect, composite_camera_bgra};
+    use sharex_core::enums::{CameraOverlayPosition, CameraOverlayShape};
     use crate::RecordingTarget;
     use std::path::PathBuf;
 
@@ -1033,8 +888,8 @@ mod tests {
             camera_margin: 10,
             ..RecordingOptions::default()
         };
-        let rect = compute_camera_overlay_rect(&opts, &cam, 400, 300);
-        assert_eq!(rect, CameraOverlayRect { x: 290, y: 190, width: 100, height: 100 });
+        let rect = camera_overlay_rect(400, 300, cam.width, cam.height, opts.camera_position, opts.camera_shape, opts.camera_width_percent, opts.camera_margin);
+        assert_eq!(rect, PixelRect::new(290, 190, 100, 100));
 
         // Composite solid green camera over solid black canvas with circle mask.
         let mut canvas = vec![0u8; 40 * 40 * 4];
@@ -1045,7 +900,7 @@ mod tests {
             px[2] = 0;
             px[3] = 255;
         }
-        let small_rect = CameraOverlayRect { x: 10, y: 10, width: 20, height: 20 };
+        let small_rect = PixelRect::new(10, 10, 20, 20);
         composite_camera_bgra(
             &mut canvas,
             40,
