@@ -721,6 +721,21 @@ impl PlatformWindow for X11Window {
     fn a11y_update_window_bounds(&self) {
         self.inner.a11y_update_window_bounds()
     }
+    fn popup_host(&self) -> Option<&dyn gpui::PlatformPopupHost> {
+        self.inner.popup_host()
+    }
+    fn draw_composed(&self, scene: gpui::ComposedScene<'_>) {
+        self.inner.draw_composed(scene)
+    }
+    fn enable_window_composition(&self) -> anyhow::Result<()> {
+        self.inner.enable_window_composition()
+    }
+    fn create_native_surface(&self) -> anyhow::Result<std::rc::Rc<dyn gpui::PlatformSurfaceAttachment>> {
+        self.inner.create_native_surface()
+    }
+    fn set_composition_order(&self, surfaces: &[gpui::PlatformCompositionSurface]) -> anyhow::Result<()> {
+        self.inner.set_composition_order(surfaces)
+    }
 }
 
 #[cfg(test)]
