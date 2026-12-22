@@ -28,6 +28,7 @@ const CATALOGS: &[(&str, &str)] = &[
          the C# app's own catalog (`ShareX.Avalonia/Localization`)",
     ),
     ("uploaders", "Strings of `ShareX.UploadersLib/Localization`"),
+    ("video_editor", "Strings of the Video editor, which only the Rust app has"),
 ];
 
 /// The `{0}`, `{1:N2}` ... placeholders of a string: a translation must have the same ones as English, or

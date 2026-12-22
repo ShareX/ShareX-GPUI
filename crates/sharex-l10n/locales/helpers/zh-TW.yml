@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "上傳文字"
   HotkeyType_UploadURL: "從網址上傳"
   HotkeyType_VideoConverter: "影片轉檔工具"
+  HotkeyType_VideoEditor: "影片編輯器"
   HotkeyType_VideoThumbnailer: "影片縮圖工具"
   HotkeyType_VideoTrimmer: "視訊修剪器"
   ImageHelpers_Image_files: "影像檔案"

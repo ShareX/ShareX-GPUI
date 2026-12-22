@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "อัปโหลด ข้อความ"
   HotkeyType_UploadURL: "อัปโหลด จาก URL"
   HotkeyType_VideoConverter: "ตัวแปลงวิดีโอ"
+  HotkeyType_VideoEditor: "โปรแกรมแก้ไขวิดีโอ"
   HotkeyType_VideoThumbnailer: "ตัวสร้างภาพขนาดย่อวิดีโอ"
   HotkeyType_VideoTrimmer: "เครื่องตัดวิดีโอ"
   ImageHelpers_Image_files: "ไฟล์รูปภาพ"

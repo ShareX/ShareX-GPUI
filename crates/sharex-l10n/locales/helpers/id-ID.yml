@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Unggah teks"
   HotkeyType_UploadURL: "Unggah dari URL"
   HotkeyType_VideoConverter: "Pengonversi video"
+  HotkeyType_VideoEditor: "Editor video"
   HotkeyType_VideoThumbnailer: "Pemotret video"
   HotkeyType_VideoTrimmer: "Pemangkas video"
   ImageHelpers_Image_files: "Berkas gambar"

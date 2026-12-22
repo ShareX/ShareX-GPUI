@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Вивантажити текст"
   HotkeyType_UploadURL: "Вивантажити з посилання"
   HotkeyType_VideoConverter: "Конвертер відео"
+  HotkeyType_VideoEditor: "Відеоредактор"
   HotkeyType_VideoThumbnailer: "Генератор мініатюр відео"
   HotkeyType_VideoTrimmer: "Відео тример"
   ImageHelpers_Image_files: "Файли зображень"

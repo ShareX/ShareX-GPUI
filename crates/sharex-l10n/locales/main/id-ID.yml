@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "Unggah teks"
   MainMenuBuilder_UploadUrl: "Unggah URL..."
   MainMenuBuilder_VideoConverter: "Pengonversi video"
+  MainMenuBuilder_VideoEditor: "Editor video..."
   MainMenuBuilder_VideoPlayer: "Pemutar video..."
   MainMenuBuilder_VideoThumbnailer: "Pemotret video"
   MainMenuBuilder_VideoTrimmer: "Pemangkas video..."

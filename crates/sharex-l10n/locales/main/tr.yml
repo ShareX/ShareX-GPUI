@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "Metin yükle..."
   MainMenuBuilder_UploadUrl: "Adresten yükle..."
   MainMenuBuilder_VideoConverter: "Video dönüştürücü..."
+  MainMenuBuilder_VideoEditor: "Video düzenleyici..."
   MainMenuBuilder_VideoPlayer: "Video oynatıcı..."
   MainMenuBuilder_VideoThumbnailer: "Video küçük resim oluşturucu..."
   MainMenuBuilder_VideoTrimmer: "Video düzeltici..."

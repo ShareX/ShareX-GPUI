@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Szöveg feltöltése"
   HotkeyType_UploadURL: "Feltöltés URL-ből"
   HotkeyType_VideoConverter: "Videókonvertáló"
+  HotkeyType_VideoEditor: "Videószerkesztő"
   HotkeyType_VideoThumbnailer: "Videó-miniatűrkészítő"
   HotkeyType_VideoTrimmer: "Videóvágó"
   ImageHelpers_Image_files: "Képfájlok"

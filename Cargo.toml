@@ -45,6 +45,7 @@ sharex-background-remover = { path = "crates/sharex-background-remover" }
 sharex-photo-editor = { path = "crates/sharex-photo-editor" }
 sharex-photo-editor-ui = { path = "crates/sharex-photo-editor-ui" }
 sharex-video-editor = { path = "crates/sharex-video-editor" }
+sharex-video-editor-ui = { path = "crates/sharex-video-editor-ui" }
 sharex-panic = { path = "crates/sharex-panic" }
 
 # Imaging.

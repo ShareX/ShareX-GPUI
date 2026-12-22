@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "Вивантажити текст"
   MainMenuBuilder_UploadUrl: "Завантажити URL..."
   MainMenuBuilder_VideoConverter: "Конвертер відео"
+  MainMenuBuilder_VideoEditor: "Відеоредактор..."
   MainMenuBuilder_VideoPlayer: "Відеопрогравач..."
   MainMenuBuilder_VideoThumbnailer: "Генератор мініатюр відео"
   MainMenuBuilder_VideoTrimmer: "Відео тример..."

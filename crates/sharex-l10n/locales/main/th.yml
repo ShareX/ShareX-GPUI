@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "อัปโหลดข้อความ..."
   MainMenuBuilder_UploadUrl: "อัปโหลด URL..."
   MainMenuBuilder_VideoConverter: "วิดีโอ ตัวแปลง..."
+  MainMenuBuilder_VideoEditor: "โปรแกรมแก้ไขวิดีโอ..."
   MainMenuBuilder_VideoPlayer: "เครื่องเล่นวิดีโอ..."
   MainMenuBuilder_VideoThumbnailer: "วิดีโอ ตัวสร้างภาพขนาดย่อ..."
   MainMenuBuilder_VideoTrimmer: "โปรแกรมตัดแต่งวีดีโอ..."

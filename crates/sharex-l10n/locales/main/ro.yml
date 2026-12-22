@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "Încărcați text"
   MainMenuBuilder_UploadUrl: "Încarcă URL-ul..."
   MainMenuBuilder_VideoConverter: "Convertor video"
+  MainMenuBuilder_VideoEditor: "Editor video..."
   MainMenuBuilder_VideoPlayer: "Player video..."
   MainMenuBuilder_VideoThumbnailer: "Miniaturizator video"
   MainMenuBuilder_VideoTrimmer: "Trimmer video..."

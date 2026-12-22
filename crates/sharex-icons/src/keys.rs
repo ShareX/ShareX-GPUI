@@ -541,3 +541,13 @@ pub mod photo_editor {
     pub const CHEVRON_RIGHT: &str = "photo-editor/chevron-right";
     pub const CLOSE: &str = "photo-editor/close";
 }
+
+/// The Video editor's own icons.
+pub mod video_editor {
+    pub const MAGNET: &str = "video-editor/magnet";
+    pub const CLOSE_GAP: &str = "video-editor/close-gap";
+    pub const EYE_OFF: &str = "video-editor/eye-off";
+    pub const LOCK_OPEN: &str = "video-editor/lock-open";
+    pub const ADD_VISUAL_TRACK: &str = "video-editor/add-visual-track";
+    pub const ADD_SOUND_TRACK: &str = "video-editor/add-sound-track";
+}

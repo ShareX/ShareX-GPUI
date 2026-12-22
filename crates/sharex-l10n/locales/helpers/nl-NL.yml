@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Tekst uploaden"
   HotkeyType_UploadURL: "Uploaden vanaf URL"
   HotkeyType_VideoConverter: "Videoconverter"
+  HotkeyType_VideoEditor: "Video-editor"
   HotkeyType_VideoThumbnailer: "Videominiaturen"
   HotkeyType_VideoTrimmer: "Videotrimmer"
   ImageHelpers_Image_files: "Afbeeldingsbestanden"

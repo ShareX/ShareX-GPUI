@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "העלה טקסט"
   MainMenuBuilder_UploadUrl: "העלה כתובת URL..."
   MainMenuBuilder_VideoConverter: "ממיר וידאו"
+  MainMenuBuilder_VideoEditor: "עורך וידאו..."
   MainMenuBuilder_VideoPlayer: "נגן וידאו..."
   MainMenuBuilder_VideoThumbnailer: "וידאו תמונה ממוזערת"
   MainMenuBuilder_VideoTrimmer: "גוזם וידאו..."

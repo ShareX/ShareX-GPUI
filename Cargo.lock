@@ -8152,6 +8152,7 @@ dependencies = [
  "sharex-ui",
  "sharex-updater",
  "sharex-uploaders",
+ "sharex-video-editor-ui",
  "tar",
  "tiny-skia",
  "tray-icon",
@@ -8656,6 +8657,24 @@ dependencies = [
  "sharex-ffmpeg",
  "sharex-media",
  "wgpu",
+]
+
+[[package]]
+name = "sharex-video-editor-ui"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "gpui-kit",
+ "image",
+ "log",
+ "sharex-core",
+ "sharex-ffmpeg",
+ "sharex-icons",
+ "sharex-l10n",
+ "sharex-theme",
+ "sharex-ui",
+ "sharex-video-editor",
 ]
 
 [[package]]

@@ -1,0 +1,28 @@
+//! How ShareX opens the Video editor: the Tools menu, its hotkey (with a file from the Explorer context menu), and "Edit
+//! video" of the main window and History.
+
+use crate::state::AppState;
+use gpui::App;
+use sharex_core::settings::task::TaskSettings;
+use sharex_core::task_helpers::TaskMetadata;
+use sharex_video_editor_ui::VideoEditorServices;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+/// Opens an editor of its own with `files` on its timeline, or with the project among them.
+pub fn open(files: Vec<PathBuf>, task: Option<TaskSettings>, cx: &mut App) {
+    // The menus run this inside the main window's update, where its screen can't be read.
+    crate::photo_editor::on_target_screen(cx, move |screen, cx| {
+        let state = AppState::get(cx);
+        let task = task.unwrap_or_else(|| state.default_task_settings());
+        let folder = sharex_core::task_helpers::get_screenshots_folder(&state.paths, &state.config, &task, &TaskMetadata::default());
+        let sound = task.clone();
+        let services = VideoEditorServices {
+            default_folder: Some(folder),
+            upload_file: Some(Rc::new(move |path, cx| crate::upload_jobs::upload_file(path, task.clone(), cx))),
+            on_exported: Some(Rc::new(move |_| crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &sound))),
+            screen,
+        };
+        crate::photo_editor::open_in_front(cx, |cx| sharex_video_editor_ui::show(services, files, cx));
+    });
+}

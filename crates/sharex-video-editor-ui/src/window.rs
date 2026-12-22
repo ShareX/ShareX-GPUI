@@ -1,0 +1,1027 @@
+//! The window: its state, its commands and how its parts are put together.
+
+use crate::controls::tool_button;
+use crate::export_dialog::ExportDialog;
+use crate::layout::{self, View};
+use crate::timeline::Timeline;
+use crate::VideoEditorServices;
+use gpui::{
+    div, prelude::FluentBuilder, px, size, AnyElement, App, AppContext, Context, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, ParentElement, Pixels, Point, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, TitlebarOptions,
+    Window, WindowBounds, WindowHandle, WindowOptions,
+};
+use sharex_icons::{app as i, video_editor as vi};
+use sharex_l10n::{image_editor as im, photo_editor as ph, tools as t, tr, video_editor as v};
+use sharex_theme::Palette;
+use sharex_ui::border::ScaledBorder;
+use sharex_ui::color_picker::ColorPicker;
+use sharex_ui::combo::{self, ComboKeys};
+use sharex_ui::controls::ButtonContent;
+use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
+use sharex_ui::fonts::TextFont as _;
+use sharex_ui::message_box::{self, Buttons, DialogResult, MessageBox};
+use sharex_ui::{hsla, Theme};
+use sharex_video_editor::file;
+use sharex_video_editor::history::History;
+use sharex_video_editor::model::{Id, Media, Project, TrackKind};
+use sharex_video_editor::player::Player;
+use sharex_video_editor::previews::{Preview, Previews};
+use sharex_video_editor::time::Time;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// The pictures of a media file, `step` apart.
+pub(crate) struct Strip {
+    pub step: Time,
+    pub pictures: Vec<Option<(Arc<RenderImage>, f32)>>,
+}
+
+impl Strip {
+    /// The picture nearest to `time` that is there, with its width for a height of 1.
+    pub fn at(&self, time: Time) -> Option<&(Arc<RenderImage>, f32)> {
+        let index = usize::try_from((time.0 + self.step.0 / 2) / self.step.0.max(1)).unwrap_or(0).min(self.pictures.len().saturating_sub(1));
+        let before = self.pictures.get(..=index)?.iter().rev().find_map(Option::as_ref);
+        before.or_else(|| self.pictures[index..].iter().find_map(Option::as_ref))
+    }
+}
+
+/// A colour picker open from a button.
+pub(crate) struct OpenPicker {
+    pub id: &'static str,
+    pub picker: Entity<ColorPicker>,
+    pub _subscription: Subscription,
+}
+
+pub struct VideoEditorWindow {
+    pub(crate) services: VideoEditorServices,
+    pub(crate) history: History,
+    pub(crate) player: Player,
+    previews: Previews,
+    pub(crate) strips: HashMap<PathBuf, Strip>,
+    pub(crate) levels: HashMap<PathBuf, Arc<Vec<u8>>>,
+    /// Files whose previews were asked for.
+    asked: Vec<PathBuf>,
+    /// The project's file, once it has one.
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) selection: Vec<Id>,
+    /// The picture on the stage and its size.
+    pub(crate) picture: Option<(Arc<RenderImage>, (u32, u32))>,
+    pub(crate) stage: crate::stage::Stage,
+    pub(crate) timeline: Timeline,
+    pub(crate) open_combo: Option<&'static str>,
+    pub(crate) picker: Option<OpenPicker>,
+    pub(crate) menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
+    pub(crate) export: Option<ExportDialog>,
+    pub(crate) export_settings: sharex_video_editor::export::ExportSettings,
+    /// How many files are being read.
+    importing: usize,
+    volume: f32,
+    pub(crate) muted: bool,
+    pub(crate) focus: FocusHandle,
+    title: String,
+    /// The question about unsaved changes was answered: the window may close.
+    closing: bool,
+}
+
+/// Opens the editor. `files` are added to a new project, or opened when the first is a project.
+pub fn show(services: VideoEditorServices, files: Vec<PathBuf>, cx: &mut App) -> gpui::Task<anyhow::Result<gpui::AnyWindowHandle>> {
+    let wanted = size(px(1360.0), px(860.0));
+    let bounds = match services.screen {
+        Some(screen) => sharex_ui::window_place::centered_on_screen(screen, wanted, cx),
+        None => sharex_ui::window_place::centered(None, wanted, cx),
+    };
+    let title = SharedString::from(tr(v::WindowTitle));
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions { title: Some(title), appears_transparent: false, traffic_light_position: None }),
+        window_min_size: Some(size(px(980.0), px(620.0))),
+        is_resizable: true,
+        display_id: services.screen.and_then(|s| s.display),
+        app_id: Some("ShareX".into()),
+        ..Default::default()
+    };
+    let opening = cx.open_window(options, move |window, cx| {
+        let view = cx.new(|cx| VideoEditorWindow::new(services, window, cx));
+        let v = view.clone();
+        window.on_window_should_close(cx, move |window, cx| v.update(cx, |v, cx| v.may_close(window, cx)));
+        view.update(cx, |v, cx| v.open_files(files, window, cx));
+        view
+    });
+    cx.spawn(async move |_| opening.await.map(|h: WindowHandle<VideoEditorWindow>| h.into()).inspect_err(|e| log::error!("the Video editor window could not be opened: {e:#}")))
+}
+
+impl VideoEditorWindow {
+    fn new(services: VideoEditorServices, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let history = History::new(Project::default());
+        // The player and the previews work on threads of their own; this wakes the window.
+        let (wake, woken) = async_channel::bounded::<()>(1);
+        let player = Player::new(history.project().clone(), move || {
+            let _ = wake.try_send(());
+        });
+        cx.spawn(async move |this, cx| {
+            while woken.recv().await.is_ok() {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let (send, made) = async_channel::unbounded::<Preview>();
+        let previews = Previews::new(move |p| {
+            let _ = send.try_send(p);
+        });
+        cx.spawn(async move |this, cx| {
+            while let Ok(first) = made.recv().await {
+                let mut batch = vec![first];
+                batch.extend(std::iter::from_fn(|| made.try_recv().ok()));
+                if this.update(cx, |this, cx| this.take_previews(batch, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let focus = sharex_ui::focus::initial_focus(window, cx);
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus.clone(), cx)).detach();
+        Self {
+            services,
+            history,
+            player,
+            previews,
+            strips: HashMap::new(),
+            levels: HashMap::new(),
+            asked: Vec::new(),
+            path: None,
+            selection: Vec::new(),
+            picture: None,
+            stage: Default::default(),
+            timeline: Timeline::default(),
+            open_combo: None,
+            picker: None,
+            menu: None,
+            export: None,
+            export_settings: Default::default(),
+            importing: 0,
+            volume: 1.0,
+            muted: false,
+            focus,
+            title: String::new(),
+            closing: false,
+        }
+    }
+
+    pub(crate) fn project(&self) -> &Arc<Project> {
+        self.history.project()
+    }
+
+    fn take_previews(&mut self, batch: Vec<Preview>, cx: &mut Context<Self>) {
+        for preview in batch {
+            match preview {
+                Preview::Picture { path, step, index, image } => {
+                    let aspect = image.width as f32 / image.height.max(1) as f32;
+                    let Some(pixels) = image::RgbaImage::from_raw(image.width, image.height, image.bgra) else { continue };
+                    let strip = self.strips.entry(path).or_insert(Strip { step, pictures: Vec::new() });
+                    if strip.pictures.len() <= index {
+                        strip.pictures.resize(index + 1, None);
+                    }
+                    // The pixels are BGRA already, which is what `RenderImage` takes.
+                    strip.pictures[index] = Some((Arc::new(RenderImage::new([image::Frame::new(pixels)])), aspect));
+                }
+                Preview::Levels { path, levels } => {
+                    self.levels.insert(path, levels);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Makes `change` one step to undo.
+    pub(crate) fn edit<R>(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Project) -> R) -> R {
+        let result = self.history.edit(change);
+        self.changed(cx);
+        result
+    }
+
+    /// Makes `change` part of the step `name`, a drag or a slider being moved ([`Self::finish_edit`] ends it).
+    pub(crate) fn edit_open<R>(&mut self, name: &str, cx: &mut Context<Self>, change: impl FnOnce(&mut Project) -> R) -> R {
+        let result = self.history.edit_open(name, change);
+        self.changed(cx);
+        result
+    }
+
+    pub(crate) fn finish_edit(&mut self, cx: &mut Context<Self>) {
+        self.history.close();
+        cx.notify();
+    }
+
+    /// After the project changed: the player, the previews and the selection follow.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        let project = self.history.project().clone();
+        self.selection.retain(|&id| project.clip(id).is_some());
+        for media in &project.media {
+            if !self.asked.contains(&media.path) {
+                self.asked.push(media.path.clone());
+                self.previews.request(media);
+            }
+        }
+        self.player.set_project(project);
+        cx.notify();
+    }
+
+    pub(crate) fn undo(&mut self, cx: &mut Context<Self>) {
+        if self.history.undo() {
+            self.changed(cx);
+        }
+    }
+
+    pub(crate) fn redo(&mut self, cx: &mut Context<Self>) {
+        if self.history.redo() {
+            self.changed(cx);
+        }
+    }
+
+    // Commands on the clips.
+
+    pub(crate) fn split(&mut self, cx: &mut Context<Self>) {
+        let time = self.player.position();
+        let selected = self.selection.clone();
+        let project = self.project();
+        // The selected clips under the playhead, or else everything there.
+        let only: Vec<Id> = selected.iter().copied().filter(|&id| project.clip(id).is_some_and(|c| c.contains(time))).collect();
+        let made = self.edit(cx, |p| p.split(time, &only));
+        if !only.is_empty() && !made.is_empty() {
+            self.selection = made;
+        }
+    }
+
+    pub(crate) fn delete(&mut self, close_gap: bool, cx: &mut Context<Self>) {
+        let clips = std::mem::take(&mut self.selection);
+        self.edit(cx, |p| if close_gap { p.ripple_delete(&clips) } else { p.delete(&clips) });
+    }
+
+    pub(crate) fn duplicate(&mut self, cx: &mut Context<Self>) {
+        let clips = self.selection.clone();
+        let made = self.edit(cx, |p| p.duplicate(&clips));
+        if !made.is_empty() {
+            self.selection = made;
+        }
+    }
+
+    pub(crate) fn detach_sound(&mut self, cx: &mut Context<Self>) {
+        let clips = self.selection.clone();
+        self.edit(cx, |p| clips.iter().filter_map(|&c| p.detach_sound(c)).count());
+    }
+
+    pub(crate) fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.selection = self.project().tracks.iter().filter(|t| !t.locked).flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
+        cx.notify();
+    }
+
+    /// Whether a selected clip is a video that still has its sound.
+    pub(crate) fn can_detach(&self) -> bool {
+        let p = self.project();
+        self.selection.iter().any(|&id| {
+            p.is_editable(id) && p.clip(id).is_some_and(|c| !c.sound.muted && p.media_of(c).is_some_and(|m| m.is_visual() && m.has_audio))
+        })
+    }
+
+    // The playhead.
+
+    pub(crate) fn seek(&mut self, time: Time, cx: &mut Context<Self>) {
+        self.player.seek(time);
+        cx.notify();
+    }
+
+    fn step(&mut self, frames: i64, cx: &mut Context<Self>) {
+        self.player.pause();
+        let rate = self.project().canvas.rate;
+        let n = rate.frame_at(self.player.position()) + frames;
+        self.seek(rate.time_of(n.max(0)), cx);
+    }
+
+    pub(crate) fn toggle_play(&mut self, cx: &mut Context<Self>) {
+        self.player.toggle();
+        cx.notify();
+    }
+
+    pub(crate) fn set_volume(&mut self, volume: f32, muted: bool, cx: &mut Context<Self>) {
+        (self.volume, self.muted) = (volume, muted);
+        self.player.set_volume(if muted { 0.0 } else { volume });
+        cx.notify();
+    }
+
+    pub(crate) fn volume(&self) -> f32 {
+        if self.muted { 0.0 } else { self.volume }
+    }
+
+    // Files.
+
+    /// Opens a project, or adds media files to this one and to the timeline.
+    pub(crate) fn open_files(&mut self, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(project) = files.iter().find(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case(file::EXTENSION))) {
+            return self.open_project(project.clone(), window, cx);
+        }
+        self.import(files, true, window, cx);
+    }
+
+    /// Reads media files and adds them to the project, on the timeline too when `place`.
+    pub(crate) fn import(&mut self, files: Vec<PathBuf>, place: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if files.is_empty() {
+            return;
+        }
+        self.importing += 1;
+        cx.notify();
+        let work = sharex_ui::large_stack::spawn("video-editor-import", move || {
+            files.into_iter().map(|f| (sharex_video_editor::probe::probe(&f), f)).collect::<Vec<_>>()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let read = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.importing -= 1;
+                let mut failed = Vec::new();
+                let mut good = Vec::new();
+                for (media, path) in read.unwrap_or_default() {
+                    match media {
+                        Ok(media) => good.push(media),
+                        Err(e) => failed.push(describe_failure(&path, &e)),
+                    }
+                }
+                if !good.is_empty() {
+                    this.edit(cx, |p| {
+                        for media in good {
+                            add_media(p, media, place);
+                        }
+                    });
+                }
+                if !failed.is_empty() {
+                    this.show_error(failed.join("\n"), window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn browse_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use sharex_video_editor::probe::{AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
+        let all: Vec<&str> = VIDEO_EXTENSIONS.iter().chain(&AUDIO_EXTENSIONS).chain(&IMAGE_EXTENSIONS).copied().collect();
+        let types = sharex_ui::open_dialog::type_and_all(tr(v::MediaFiles), &all);
+        let options = sharex_ui::open_dialog::OpenOptions::file().multiple(true).file_types(types).title(tr(v::ImportMedia)).start_folder_opt(self.services.default_folder.clone());
+        let receiver = sharex_ui::open_dialog::prompt_for_paths(options, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let place = this.project().is_empty();
+                    this.import(paths, place, window, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Runs `then` once the changes are saved or given up; not at all when the user cancels.
+    fn after_saving(&mut self, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
+        if self.history.is_saved() {
+            return then(self, window, cx);
+        }
+        let question = tr(ph::PhotoEditorWindow_SaveChangesPrompt).replace("{0}", &self.name());
+        let mb = MessageBox::new(question, tr(v::WindowTitle), Buttons::YesNoCancel).icon(message_box::Icon::Warning);
+        let (view, handle) = (cx.entity().downgrade(), window.window_handle());
+        cx.defer(move |cx| {
+            message_box::show_over(
+                Some(handle),
+                mb,
+                move |answer, _, cx| {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        let _ = view.update(cx, |this, cx| match answer {
+                            DialogResult::Yes => this.save(false, window, cx, then),
+                            DialogResult::No => then(this, window, cx),
+                            _ => {}
+                        });
+                    });
+                },
+                cx,
+            );
+        });
+    }
+
+    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if message_box::blocks(window.window_handle(), cx) {
+            return false;
+        }
+        if self.closing || self.history.is_saved() {
+            return true;
+        }
+        self.after_saving(window, cx, |this, window, _| {
+            this.closing = true;
+            window.remove_window();
+        });
+        false
+    }
+
+    /// Shows another project, with nothing to undo.
+    fn replace_project(&mut self, project: Project, path: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.player.pause();
+        self.history = History::new(project);
+        self.path = path;
+        self.selection.clear();
+        self.timeline.fit_next = true;
+        self.changed(cx);
+        self.seek(Time::ZERO, cx);
+    }
+
+    pub(crate) fn new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.after_saving(window, cx, |this, _, cx| this.replace_project(Project::default(), None, cx));
+    }
+
+    pub(crate) fn browse_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let types = sharex_ui::open_dialog::type_and_all(tr(v::ProjectFiles), &[file::EXTENSION]);
+        let options = sharex_ui::open_dialog::OpenOptions::file().file_types(types).title(tr(v::OpenProject));
+        let receiver = sharex_ui::open_dialog::prompt_for_paths(options, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update_in(cx, |this, window, cx| this.open_project(path, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn open_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.after_saving(window, cx, move |this, window, cx| match file::open(&path) {
+            Ok(project) => this.replace_project(project, Some(path), cx),
+            Err(e) => this.show_error(describe_failure(&path, &e), window, cx),
+        });
+    }
+
+    /// Saves the project, asking where when it has no file yet or `elsewhere`; then runs `then`.
+    pub(crate) fn save(&mut self, elsewhere: bool, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
+        let write = |this: &mut Self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>, then: Box<dyn FnOnce(&mut Self, &mut Window, &mut Context<Self>)>| {
+            this.history.close();
+            match file::save(this.project(), &path) {
+                Ok(()) => {
+                    this.history.mark_saved();
+                    this.path = Some(path);
+                    cx.notify();
+                    then(this, window, cx);
+                }
+                Err(e) => this.show_error(format!("{e:#}"), window, cx),
+            }
+        };
+        if let Some(path) = self.path.clone().filter(|_| !elsewhere) {
+            return write(self, path, window, cx, Box::new(then));
+        }
+        let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.services.default_folder.clone()).unwrap_or_default();
+        let name = format!("{}.{}", self.name(), file::EXTENSION);
+        let types = [sharex_ui::save_dialog::FileType::new(tr(v::ProjectFiles), &[file::EXTENSION])];
+        let receiver = sharex_ui::save_dialog::prompt_for_new_path(&folder, Some(&name), &types, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(path))) = receiver.await {
+                let _ = this.update_in(cx, |this, window, cx| write(this, path, window, cx, Box::new(then)));
+            }
+        })
+        .detach();
+    }
+
+    /// The project's name: its file's, or its first clip's file's.
+    pub(crate) fn name(&self) -> String {
+        let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
+        let first = || self.project().media.first().and_then(|m| stem(&m.path));
+        self.path.as_deref().and_then(stem).or_else(first).unwrap_or_else(|| tr(ph::NewDocumentDialog_Untitled).to_owned())
+    }
+
+    pub(crate) fn show_error(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = window.window_handle();
+        cx.defer(move |cx| {
+            let mb = MessageBox::new(text, tr(v::WindowTitle), Buttons::Ok).icon(message_box::Icon::Error);
+            message_box::show_over(Some(handle), mb, |_, _, _| {}, cx);
+        });
+    }
+
+    // Menus and lists.
+
+    /// A menu item that does something in this window.
+    pub(crate) fn entry(&self, label: &'static str, icon: &'static str, gesture: &'static str, window: &Window, cx: &mut Context<Self>, act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> FlyoutEntry {
+        let (view, handle, act) = (cx.entity().downgrade(), window.window_handle(), Rc::new(act));
+        let entry = FlyoutEntry::item(label, icon, move |cx| {
+            let (view, act) = (view.clone(), act.clone());
+            // The menu runs this while the window is being updated.
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| act(this, window, cx)));
+            });
+        });
+        if gesture.is_empty() { entry } else { entry.gesture(SharedString::from(sharex_ui::keys::shortcut_text(gesture).into_owned())) }
+    }
+
+    pub(crate) fn open_menu(&mut self, at: Point<Pixels>, entries: Vec<FlyoutEntry>, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        let menu = cx.new(|_| {
+            FlyoutMenu::new("video-editor-menu", move |_| entries.clone(), move |_, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.menu = None;
+                    cx.notify();
+                });
+            })
+        });
+        self.menu = Some((at, menu));
+        cx.notify();
+    }
+
+    fn project_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let entries = vec![
+            self.entry(tr(v::NewProject), i::FILE_ADD, "Ctrl+N", window, cx, |this, w, cx| this.new_project(w, cx)),
+            self.entry(tr(v::OpenProject), i::FOLDER_OPEN, "Ctrl+O", window, cx, |this, w, cx| this.browse_project(w, cx)),
+            FlyoutEntry::Separator,
+            self.entry(tr(ph::EditorCommands_Save), i::SAVE, "Ctrl+S", window, cx, |this, w, cx| this.save(false, w, cx, |_, _, _| {})),
+            self.entry(tr(im::AnnotationToolbar_SaveasEllipsis), i::SAVE_AS, "Ctrl+Shift+S", window, cx, |this, w, cx| this.save(true, w, cx, |_, _, _| {})),
+            FlyoutEntry::Separator,
+            self.entry(tr(v::ImportMedia), i::IMAGE_ADD, "Ctrl+I", window, cx, |this, w, cx| this.browse_media(w, cx)),
+        ];
+        self.open_menu(at, entries, cx);
+    }
+
+    /// A drop-down list of `items`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn combo(
+        &self,
+        id: &'static str,
+        name: &'static str,
+        items: Vec<SharedString>,
+        selected: Option<usize>,
+        width: f32,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        on_select: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let open = self.open_combo == Some(id);
+        let select = Rc::new(sharex_ui::fields::by_value(cx, move |this: &mut Self, index: usize, window, cx| {
+            this.open_combo = None;
+            on_select(this, index, window, cx);
+            cx.notify();
+        }));
+        let set_open = sharex_ui::fields::by_value(cx, move |this: &mut Self, open: bool, _, cx| {
+            this.open_combo = open.then_some(id);
+            cx.notify();
+        });
+        let keys = ComboKeys::new(open, items.clone(), selected, set_open, {
+            let select = select.clone();
+            move |i, w, cx| select(i, w, cx)
+        });
+        let text = selected.and_then(|i| items.get(i)).cloned().unwrap_or_default();
+        let trigger = sharex_ui::a11y::name(sharex_ui::form::combo_box(id, text, width, true, open, p), name).on_click(cx.listener(move |this, _, _, cx| {
+            this.open_combo = if this.open_combo == Some(id) { None } else { Some(id) };
+            cx.notify();
+        }));
+        let (trigger, list_keys) = combo::attach(id, trigger, keys, p, window, cx);
+        let mut el = div().relative().flex_none().child(trigger);
+        if open {
+            let list = sharex_ui::form::combo_list(SharedString::from(format!("{id}-list")), items, selected.unwrap_or(usize::MAX), width, list_keys, p, move |i, w, cx| select(i, w, cx));
+            el = combo::with_drop_down(el, list, 3);
+        }
+        el.into_any_element()
+    }
+
+    // Keys.
+
+    fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if message_box::blocks(window.window_handle(), cx) || self.menu.is_some() {
+            return;
+        }
+        let m = &e.keystroke.modifiers;
+        let key = e.keystroke.key.as_str();
+        if self.export.is_some() {
+            if key == "escape" {
+                self.close_export(cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let command = if cfg!(target_os = "macos") { m.platform } else { m.control };
+        if m.alt || (m.control && m.platform) {
+            return;
+        }
+        match (command, m.shift, key) {
+            (true, false, "z") => self.undo(cx),
+            (true, true, "z") | (true, false, "y") => self.redo(cx),
+            (true, false, "n") => self.new_project(window, cx),
+            (true, false, "o") => self.browse_project(window, cx),
+            (true, false, "s") => self.save(false, window, cx, |_, _, _| {}),
+            (true, true, "s") => self.save(true, window, cx, |_, _, _| {}),
+            (true, false, "i") => self.browse_media(window, cx),
+            (true, false, "e") => self.open_export(cx),
+            (true, false, "d") => self.duplicate(cx),
+            (true, false, "a") => self.select_all(cx),
+            (true, false, "=" | "+") => self.zoom_timeline(1.25, cx),
+            (true, false, "-") => self.zoom_timeline(0.8, cx),
+            (true, false, "0") => self.fit_timeline(cx),
+            (false, false, "space") => self.toggle_play(cx),
+            (false, false, "s") => self.split(cx),
+            (false, false, "n") => self.toggle_snapping(cx),
+            (false, false, "delete" | "backspace") => self.delete(false, cx),
+            (false, true, "delete" | "backspace") => self.delete(true, cx),
+            (false, false, "left") => self.step(-1, cx),
+            (false, false, "right") => self.step(1, cx),
+            (false, true, "left") => self.seek((self.player.position() - Time::from_seconds(1.0)).max(Time::ZERO), cx),
+            (false, true, "right") => self.seek(self.player.position() + Time::from_seconds(1.0), cx),
+            (false, false, "home") => self.seek(Time::ZERO, cx),
+            (false, false, "end") => self.seek(self.project().duration(), cx),
+            (false, false, "escape") => {
+                self.selection.clear();
+                cx.notify();
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    /// Takes in what the player drew.
+    fn poll(&mut self, window: &mut Window) {
+        if let Some(picture) = self.player.take_picture()
+            && let Some(pixels) = image::RgbaImage::from_raw(picture.width, picture.height, picture.bgra)
+        {
+            // The pixels are BGRA already, which is what `RenderImage` takes.
+            let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
+            if let Some((old, _)) = self.picture.replace((image, (picture.width, picture.height))) {
+                let _ = window.drop_image(old);
+            }
+        }
+        if self.player.is_playing() {
+            window.request_animation_frame();
+        }
+    }
+
+    fn top_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let saved = self.history.is_saved();
+        let empty = self.project().is_empty();
+        let project = sharex_ui::a11y::name(sharex_ui::dialog::button_for("ve-project", ButtonContent::TextBlock, true, p), tr(v::Project))
+            .h(px(32.0))
+            .px(px(10.0))
+            .gap(px(8.0))
+            .child(sharex_ui::controls::button_icon(i::CLAPPERBOARD, 15.0, false, true, p))
+            .child(tr(v::Project))
+            .child(sharex_ui::controls::button_icon(i::CHEVRON_DOWN, 10.0, false, true, p))
+            .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| this.project_menu(e.position(), window, cx)));
+        let name = div()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(hsla(p.text)).child(self.name()))
+            // A dot while there is something to save.
+            .when(!saved, |d| d.child(div().size(px(6.0)).flex_none().rounded_full().bg(hsla(p.accent_icon))));
+        let export = sharex_ui::a11y::name(sharex_ui::dialog::primary_button("ve-export", p), tr(ph::EditorCommands_Export))
+            .h(px(32.0))
+            .px(px(14.0))
+            .gap(px(8.0))
+            .when(empty, |d| d.opacity(0.4))
+            .child(sharex_ui::icon(i::FILE_VIDEO, 15.0, p.accent_foreground))
+            .child(tr(ph::EditorCommands_Export))
+            .when(!empty, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))));
+        div()
+            .flex_none()
+            .h(px(48.0))
+            .px(px(10.0))
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .bg(hsla(p.background_toolbar))
+            .scaled_border_b(1.0)
+            .border_color(hsla(p.border))
+            .child(project)
+            .child(tool_button("ve-undo", i::UNDO, tr(ph::EditorCommands_Undo), self.history.can_undo(), false, cx.listener(|this, _, _, cx| this.undo(cx))))
+            .child(tool_button("ve-redo", i::REDO, tr(ph::EditorCommands_Redo), self.history.can_redo(), false, cx.listener(|this, _, _, cx| this.redo(cx))))
+            .child(div().flex_1().min_w_0().flex().justify_center().child(name))
+            .child(export)
+    }
+
+    /// The bar between the stage and the tracks: what to do with the clips, and how much of the timeline shows.
+    fn clip_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let selected = self.selection.iter().any(|&id| self.project().is_editable(id));
+        let any = !self.project().is_empty();
+        let bar = |d: gpui::Div| d.flex().items_center().gap(px(2.0));
+        div()
+            .flex_none()
+            .h(px(38.0))
+            .px(px(10.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .bg(hsla(p.background_toolbar))
+            .scaled_border_t(1.0)
+            .border_color(hsla(p.border))
+            .child(
+                bar(div())
+                    .child(tool_button("ve-split", i::SCISSORS, tr(v::Split), any, false, cx.listener(|this, _, _, cx| this.split(cx))))
+                    .child(tool_button("ve-duplicate", i::DUPLICATE, tr(im::EditorView_Duplicate), selected, false, cx.listener(|this, _, _, cx| this.duplicate(cx))))
+                    .child(tool_button("ve-detach", i::AUDIO, tr(v::DetachSound), self.can_detach(), false, cx.listener(|this, _, _, cx| this.detach_sound(cx))))
+                    .child(tool_button("ve-delete", i::TRASH, tr(ph::EditorCommands_Delete), selected, false, cx.listener(|this, _, _, cx| this.delete(false, cx))))
+                    .child(tool_button("ve-close-gap", vi::CLOSE_GAP, tr(v::DeleteAndCloseGap), selected, false, cx.listener(|this, _, _, cx| this.delete(true, cx))))
+                    .child(div().w(px(10.0)))
+                    .child(tool_button("ve-add-visual", vi::ADD_VISUAL_TRACK, tr(v::AddVisualTrack), true, false, cx.listener(|this, _, _, cx| {
+                        this.edit(cx, |p| p.add_track(TrackKind::Visual));
+                    })))
+                    .child(tool_button("ve-add-sound", vi::ADD_SOUND_TRACK, tr(v::AddSoundTrack), true, false, cx.listener(|this, _, _, cx| {
+                        this.edit(cx, |p| p.add_track(TrackKind::Sound));
+                    }))),
+            )
+            .child(
+                bar(div())
+                    .child(tool_button("ve-snap", vi::MAGNET, tr(ph::EditorCommands_Snap), true, self.timeline.snapping, cx.listener(|this, _, _, cx| this.toggle_snapping(cx))))
+                    .child(div().w(px(10.0)))
+                    .child(tool_button("ve-zoom-out", i::MINUS, tr(ph::EditorCommands_ZoomOut), any, false, cx.listener(|this, _, _, cx| this.zoom_timeline(0.8, cx))))
+                    .child(tool_button("ve-zoom-in", i::PLUS, tr(ph::EditorCommands_ZoomIn), any, false, cx.listener(|this, _, _, cx| this.zoom_timeline(1.25, cx))))
+                    .child(tool_button("ve-zoom-fit", i::MOVE_HORIZONTAL, tr(im::ZoomPickerDropdown_ZoomtoFit), any, false, cx.listener(|this, _, _, cx| this.fit_timeline(cx)))),
+            )
+    }
+
+    pub(crate) fn is_importing(&self) -> bool {
+        self.importing > 0
+    }
+}
+
+/// Adds a file to the project, and its clip at the end of the main track, or on a sound track.
+pub(crate) fn add_media(p: &mut Project, media: Media, place: bool) {
+    p.adopt_canvas(&media);
+    let id = p.add_media(media);
+    if place {
+        place_media(p, id, None);
+    }
+}
+
+/// Puts a clip of `media` on the timeline: at `time` on a track that has room, or at the end.
+pub(crate) fn place_media(p: &mut Project, media: Id, at: Option<(Id, Time)>) -> Option<Id> {
+    let clip = p.new_clip(media)?;
+    let id = clip.id;
+    if let Some((track, time)) = at {
+        return p.insert(track, clip, time).map(|_| id);
+    }
+    let kind = if p.fits(&clip, TrackKind::Visual) { TrackKind::Visual } else { TrackKind::Sound };
+    let found = match kind {
+        TrackKind::Visual => p.main_track().filter(|&t| p.track(t).is_some_and(|t| !t.locked)),
+        TrackKind::Sound => p.tracks.iter().find(|t| t.kind == kind && !t.locked).map(|t| t.id),
+    };
+    let track = found.unwrap_or_else(|| p.add_track(kind));
+    p.insert(track, clip, Time::MAX).map(|_| id)
+}
+
+/// Why a file could not be opened, for the user.
+fn describe_failure(path: &Path, e: &anyhow::Error) -> String {
+    let missing = e.chain().any(|c| c.downcast_ref::<sharex_ffmpeg::Error>().is_some_and(sharex_ffmpeg::Error::is_missing_library));
+    if missing {
+        return tr(v::LibrariesMissing).replace("{0}", &format!("{e:#}"));
+    }
+    if e.is::<file::Newer>() {
+        return tr(v::NewerProject).to_owned();
+    }
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+    tr(v::CannotOpen).replace("{0}", &name).replace("{1}", &format!("{e:#}"))
+}
+
+impl Render for VideoEditorWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        sharex_ui::border::set_scale(window);
+        self.poll(window);
+        let title = format!("{}{} - {}", if self.history.is_saved() { "" } else { "*" }, self.name(), tr(v::WindowTitle));
+        if title != self.title {
+            window.set_window_title(&title);
+            self.title = title;
+        }
+        let theme = Theme::get(cx).clone();
+        let p = theme.palette.clone();
+        let menu = self.menu.clone();
+        let blocker = message_box::owner_blocker(window.window_handle(), cx);
+        let shelf = self.render_shelf(&p, cx);
+        let stage = self.render_stage(&p, window, cx);
+        let inspector = self.render_inspector(&p, window, cx);
+        let timeline = self.render_timeline(&p, window, cx);
+        let export = self.render_export(&p, window, cx);
+
+        div()
+            .id("video-editor")
+            .track_focus(&self.focus)
+            .map(sharex_ui::focus::tab_navigation)
+            .on_key_down(cx.listener(Self::key))
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_font(theme.font_family)
+            .text_size(px(13.0))
+            .line_height(gpui::relative(theme.line_height))
+            .font_weight(FontWeight::NORMAL)
+            .text_color(hsla(p.text_secondary))
+            .bg(hsla(p.background_main))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| this.open_files(paths.paths().to_vec(), w, cx)))
+            // The keys go to the editor again after a press on a button.
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                if this.export.is_none() && this.menu.is_none() && this.open_combo.is_none() && this.picker.is_none() {
+                    window.focus(&this.focus.clone(), cx);
+                }
+            }))
+            .child(self.top_bar(&p, cx))
+            .child(div().flex_1().min_h_0().flex().child(shelf).child(stage).child(inspector))
+            .child(self.clip_bar(&p, cx))
+            .child(timeline)
+            .children(export)
+            .when_some(menu, |d, (position, menu)| {
+                let view = cx.entity().downgrade();
+                d.child(sharex_ui::flyout::dismiss_layer(sharex_ui::dismiss::Kind::ContextMenu, move |_, cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        this.menu = None;
+                        cx.notify();
+                    });
+                }))
+                .child(sharex_ui::dismiss::popup(gpui::anchored().position(position).snap_to_window_with_margin(px(4.0)).child(menu)).with_priority(3))
+            })
+            .children(blocker)
+    }
+}
+
+impl VideoEditorWindow {
+    pub(crate) fn zoom_timeline(&mut self, factor: f64, cx: &mut Context<Self>) {
+        let width = f32::from(self.timeline.bounds.get().size.width);
+        // Around the playhead when it can be seen, else around the middle.
+        let x = self.timeline.view.x(self.player.position());
+        let x = if (0.0..=width).contains(&x) { x } else { width / 2.0 };
+        self.timeline.view.zoom_at(factor, x);
+        cx.notify();
+    }
+
+    pub(crate) fn fit_timeline(&mut self, cx: &mut Context<Self>) {
+        let width = f32::from(self.timeline.bounds.get().size.width);
+        let duration = self.project().duration();
+        self.timeline.view = View { scroll_y: self.timeline.view.scroll_y, ..View::default() };
+        self.timeline.view.fit(duration, width.max(layout::HEADER_WIDTH));
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_snapping(&mut self, cx: &mut Context<Self>) {
+        self.timeline.snapping = !self.timeline.snapping;
+        cx.notify();
+    }
+
+    /// The transport's previous and next frame.
+    pub(crate) fn step_frames(&mut self, frames: i64, cx: &mut Context<Self>) {
+        self.step(frames, cx);
+    }
+}
+
+/// The names of the transport's buttons.
+pub(crate) fn play_tip(playing: bool) -> &'static str {
+    if playing { tr(t::AnimatedGifTrimmer_Pause) } else { tr(t::AnimatedGifTrimmer_Play) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{point, Modifiers, VisualTestContext};
+    use sharex_video_editor::model::MediaKind;
+
+    fn draw(cx: &mut VisualTestContext) {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn seconds(s: f64) -> Time {
+        Time::from_seconds(s)
+    }
+
+    /// An editor with two 4 s clips, `a.mp4` and `b.mp4`, at 100 pixels a second. The files don't exist: the window
+    /// works without their pictures.
+    fn editor(cx: &mut gpui::TestAppContext) -> (Entity<VideoEditorWindow>, [Id; 2], &mut VisualTestContext) {
+        // The player and the previews are threads of their own.
+        cx.executor().allow_parking();
+        cx.update(|cx| {
+            gpui::component::init(cx);
+            Theme::init(cx, sharex_theme::ThemeKind::Dark);
+        });
+        let (view, cx) = cx.add_window_view(|window, cx| VideoEditorWindow::new(VideoEditorServices::default(), window, cx));
+        cx.simulate_resize(size(px(1300.0), px(860.0)));
+        let ids = view.update(cx, |v, cx| {
+            v.edit(cx, |p| {
+                for name in ["a.mp4", "b.mp4"] {
+                    let media = Media { id: Id(0), path: name.into(), kind: MediaKind::Video, width: 1280, height: 720, duration: seconds(4.0), rate: None, has_audio: true };
+                    add_media(p, media, true);
+                }
+            });
+            let clips = &v.project().tracks[0].clips;
+            [clips[0].id, clips[1].id]
+        });
+        draw(cx);
+        view.update(cx, |v, cx| {
+            v.timeline.fit_next = false;
+            v.timeline.view = View { zoom: 100.0, ..View::default() };
+            cx.notify();
+        });
+        draw(cx);
+        (view, ids, cx)
+    }
+
+    /// The point of the window at `time` on track `track`.
+    fn at(view: &Entity<VideoEditorWindow>, track: usize, time: f64, cx: &mut VisualTestContext) -> Point<Pixels> {
+        view.update(cx, |v, _| {
+            let (top, height) = layout::rows(v.project())[track];
+            v.timeline.bounds.get().origin + point(px(v.timeline.view.x(seconds(time))), px(top + height / 2.0))
+        })
+    }
+
+    fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        draw(cx);
+        for i in 1..=4 {
+            let part = i as f32 / 4.0;
+            cx.simulate_mouse_move(point(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part), Some(MouseButton::Left), Modifiers::none());
+            draw(cx);
+        }
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        draw(cx);
+    }
+
+    fn spans(view: &Entity<VideoEditorWindow>, cx: &mut VisualTestContext) -> Vec<Vec<(f64, f64)>> {
+        let round = |t: Time| (t.seconds() * 100.0).round() / 100.0;
+        view.update(cx, |v, _| v.project().tracks.iter().map(|t| t.clips.iter().map(|c| (round(c.start), round(c.length))).collect()).collect())
+    }
+
+    #[gpui::test]
+    fn the_keys_cut_and_undo(cx: &mut gpui::TestAppContext) {
+        let (view, [a, _], cx) = editor(cx);
+        let ruler = at(&view, 0, 1.0, cx) - point(px(0.0), px(50.0));
+        cx.simulate_click(ruler, Modifiers::none());
+        assert_eq!(view.update(cx, |v, _| v.player.position()), seconds(1.0), "a press on the ruler moves the playhead");
+        cx.simulate_keystrokes("s");
+        assert_eq!(spans(&view, cx), [[(0.0, 1.0), (1.0, 3.0), (4.0, 4.0)]]);
+        let first = at(&view, 0, 0.5, cx);
+        cx.simulate_click(first, Modifiers::none());
+        assert_eq!(view.update(cx, |v, _| v.selection.clone()), [a]);
+        cx.simulate_keystrokes("delete");
+        assert_eq!(spans(&view, cx), [[(0.0, 3.0), (3.0, 4.0)]]);
+        cx.simulate_keystrokes("ctrl-z ctrl-z");
+        assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
+        cx.simulate_keystrokes("ctrl-y");
+        assert_eq!(spans(&view, cx)[0].len(), 3);
+        cx.simulate_keystrokes("right right shift-right");
+        let position = view.update(cx, |v, _| v.player.position());
+        assert!((position.seconds() - (2.0 + 2.0 / 30.0)).abs() < 1e-6, "{position:?}");
+    }
+
+    #[gpui::test]
+    fn clips_are_dragged_and_trimmed(cx: &mut gpui::TestAppContext) {
+        let (view, [a, b], cx) = editor(cx);
+        // The end of the first clip, a second to the left: the second follows.
+        let from = at(&view, 0, 3.97, cx);
+        drag(cx, from, from - point(px(97.0), px(0.0)));
+        assert_eq!(spans(&view, cx), [[(0.0, 3.0), (3.0, 4.0)]]);
+        // The second clip to the front.
+        let from = at(&view, 0, 5.0, cx);
+        drag(cx, from, from - point(px(280.0), px(0.0)));
+        assert_eq!(view.update(cx, |v, _| v.project().tracks[0].clips.iter().map(|c| c.id).collect::<Vec<_>>()), [b, a]);
+        // Above the tracks: a track of its own, next to the playhead it catches on.
+        let from = at(&view, 0, 5.0, cx);
+        drag(cx, from, from + point(px(-396.0), px(-32.0)));
+        assert_eq!(spans(&view, cx), [vec![(0.0, 3.0)], vec![(0.0, 4.0)]]);
+        // Each drag is one step.
+        cx.simulate_keystrokes("ctrl-z ctrl-z ctrl-z");
+        assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
+        // A press that hardly moves only selects.
+        let from = at(&view, 0, 5.0, cx);
+        drag(cx, from, from + point(px(2.0), px(1.0)));
+        assert_eq!(view.update(cx, |v, _| (v.selection.clone(), v.history.can_redo())), (vec![b], true));
+    }
+
+    #[gpui::test]
+    fn the_stage_moves_and_scales_the_selected_clip(cx: &mut gpui::TestAppContext) {
+        let (view, [a, _], cx) = editor(cx);
+        let area = view.update(cx, |v, _| v.stage.area.get());
+        assert!(area.size.width > px(400.0));
+        let place = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.project().clip(a).unwrap().placement);
+        drag(cx, area.center(), area.center() + point(area.size.width * 0.25, px(3.0)));
+        let p = place(cx);
+        assert!((p.x - 0.25).abs() < 0.01 && p.y == 0.0, "{p:?}: near the middle it catches");
+        // A corner halfway to the clip's middle.
+        let middle = area.center() + point(area.size.width * 0.25, px(0.0));
+        let corner = middle + point(-area.size.width * 0.5, area.size.height * 0.5);
+        drag(cx, corner, point(middle.x - area.size.width * 0.25, middle.y + area.size.height * 0.25));
+        assert!((place(cx).scale - 0.5).abs() < 0.02, "{:?}", place(cx));
+        // The handle above the clip, a quarter round.
+        let arm = area.size.height * 0.25 + px(26.0);
+        drag(cx, middle - point(px(0.0), arm), middle + point(arm, px(0.0)));
+        assert_eq!(place(cx).rotation, 90.0);
+        cx.simulate_keystrokes("ctrl-z ctrl-z ctrl-z");
+        assert_eq!(place(cx), Default::default());
+    }
+
+    #[gpui::test]
+    fn the_export_opens_over_the_editor(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        cx.simulate_keystrokes("ctrl-e");
+        draw(cx);
+        assert!(view.update(cx, |v, _| v.export.is_some()));
+        // The editor's keys do nothing under it.
+        cx.simulate_keystrokes("ctrl-z s");
+        assert_eq!(spans(&view, cx)[0].len(), 2);
+        cx.simulate_keystrokes("escape");
+        assert!(view.update(cx, |v, _| v.export.is_none()));
+    }
+}

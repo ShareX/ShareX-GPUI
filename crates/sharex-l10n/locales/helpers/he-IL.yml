@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "העלה טקסט"
   HotkeyType_UploadURL: "העלה מקישור"
   HotkeyType_VideoConverter: "ממיר וידאו"
+  HotkeyType_VideoEditor: "עורך וידאו"
   HotkeyType_VideoThumbnailer: "וידאו תמונה ממוזערת"
   HotkeyType_VideoTrimmer: "גוזם וידאו"
   ImageHelpers_Image_files: "קובצי תמונה"

@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Yazı yükle"
   HotkeyType_UploadURL: "Adresten yükle"
   HotkeyType_VideoConverter: "Video çevirici"
+  HotkeyType_VideoEditor: "Video düzenleyici"
   HotkeyType_VideoThumbnailer: "Video küçük resim yapıcı"
   HotkeyType_VideoTrimmer: "Video düzeltici"
   ImageHelpers_Image_files: "Görüntü dosyaları"

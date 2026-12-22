@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "آپلود متن"
   HotkeyType_UploadURL: "بارگذاری از URL"
   HotkeyType_VideoConverter: "مبدل ویدئو"
+  HotkeyType_VideoEditor: "ویرایشگر ویدیو"
   HotkeyType_VideoThumbnailer: "بندانگشتی‌ساز ویدئو"
   HotkeyType_VideoTrimmer: "برش‌دهنده ویدئو"
   ImageHelpers_Image_files: "فایل‌های تصویری"
