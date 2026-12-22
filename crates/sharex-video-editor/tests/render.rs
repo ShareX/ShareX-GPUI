@@ -35,6 +35,7 @@ fn every_picture_is_the_right_one() {
         assert_eq!(source.picture_at(frame(7) + Time::from_seconds(0.02)).unwrap().time, frame(7));
         assert_eq!(source.picture_at(Time::from_seconds(-1.0)).unwrap().time, Time::ZERO);
         assert_eq!(source.picture_at(Time::from_seconds(100.0)).unwrap().time, frame(59));
+        assert_eq!((source.distance(Time::from_seconds(100.0)), source.distance(frame(3))), (Some(Time::ZERO), None));
         assert_eq!(source.picture_at(frame(59)).unwrap().time, frame(59));
         assert_eq!(source.picture_at(frame(3)).unwrap().time, frame(3));
     }

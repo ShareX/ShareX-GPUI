@@ -52,6 +52,10 @@ impl VideoSource {
     /// How far it is from being able to give `time`: zero when it has it, `None` when it must seek.
     pub fn distance(&self, time: Time) -> Option<Time> {
         let time = self.lenient(time);
+        // The last picture stays as long as it likes.
+        if self.holds(time) {
+            return Some(Time::ZERO);
+        }
         let current = self.current.as_ref()?.time;
         (current <= time && time - current <= RUN).then(|| time - current)
     }
