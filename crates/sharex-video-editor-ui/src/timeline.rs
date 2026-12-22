@@ -172,7 +172,7 @@ impl VideoEditorWindow {
                 self.timeline.drag = Some(Drag::Edge { clip, edge, from, moving: true });
                 let time = view.time(x);
                 // Every move starts over from the project before the drag, so it can go back and forth.
-                let before = self.history.before_open().clone();
+                let before = self.history.before_open("trim").clone();
                 let caught = if snapping { layout::snap(&before, &view, playhead, &[clip], &[time]) } else { None };
                 self.timeline.caught = caught.map(|(_, to)| to);
                 let time = caught.map_or(time, |(_, to)| to);
@@ -253,7 +253,7 @@ impl VideoEditorWindow {
 
     fn move_dragged(&mut self, clip: Id, start: Time, x: f32, y: f32, cx: &mut Context<Self>) {
         let (view, snapping, playhead) = (self.timeline.view, self.timeline.snapping, self.player.position());
-        let before = self.history.before_open().clone();
+        let before = self.history.before_open("move").clone();
         let Some(moving) = before.clip(clip).cloned() else { return };
         let kind = before.find(clip).map(|(t, _)| before.tracks[t].kind);
         let hit = layout::hit(&before, &view, x, y);

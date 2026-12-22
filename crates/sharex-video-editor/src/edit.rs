@@ -906,6 +906,15 @@ mod tests {
         h.edit_open("trim", |p| p.trim(a, Edge::End, s(10.0)));
         h.close();
         assert!(!h.can_undo() && h.is_saved());
+        // It also keeps what was undone, and a change of another name is a step of its own.
+        h.edit(|p| p.delete(&[a]));
+        h.undo();
+        h.edit_open("trim", |p| p.trim(a, Edge::End, s(5.0)));
+        assert_eq!(h.before_open("trim").duration(), s(20.0));
+        assert_eq!(h.before_open("move").duration(), s(15.0));
+        h.edit_open("trim", |p| p.trim(a, Edge::End, s(10.0)));
+        h.close();
+        assert!(h.can_redo() && !h.can_undo());
         // A new change forgets what was undone.
         h.edit(|p| p.delete(&[a]));
         h.undo();
