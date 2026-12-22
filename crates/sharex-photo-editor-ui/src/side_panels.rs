@@ -140,7 +140,7 @@ pub(crate) struct SidePanels {
 }
 
 /// An `IconButton` of a panel footer: 28 by 26, a 16px icon, its tip.
-fn footer_button(id: impl Into<gpui::ElementId>, key: &'static str, tip: Key) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn footer_button(id: impl Into<gpui::ElementId>, key: &'static str, tip: Key) -> gpui::Stateful<gpui::Div> {
     let tip = tr(tip);
     controls::icon_button(id, tip, key, 16.0, (28.0, 26.0), false).tip_styled(tip, crate::window::tooltip_style())
 }
