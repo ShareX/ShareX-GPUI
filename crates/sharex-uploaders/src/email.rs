@@ -704,10 +704,10 @@ pub(crate) fn default_tls_config() -> Arc<rustls::ClientConfig> {
 fn connect_tcp(host: &str, port: u16, timeout: Duration) -> Result<MaybeTls, String> {
     let addrs: Vec<_> = (host, port)
         .to_socket_addrs()
-        .map_err(|e| format!("Failed to resolve SMTP host '{host}:{port}': {e}"))?
+        .map_err(|e| tr(s::Email_Connect_failed).replace("{0}", &format!("{host}:{port}")).replace("{1}", &e.to_string()))?
         .collect();
     if addrs.is_empty() {
-        return Err(format!("SMTP host '{host}:{port}' resolved to no addresses."));
+        return Err(tr(s::Email_Connect_failed).replace("{0}", &format!("{host}:{port}")).replace("{1}", "no address"));
     }
     let mut last_err = None;
     for addr in addrs {
@@ -720,10 +720,8 @@ fn connect_tcp(host: &str, port: u16, timeout: Duration) -> Result<MaybeTls, Str
             Err(e) => last_err = Some(e),
         }
     }
-    Err(format!(
-        "Failed to connect to SMTP server '{host}:{port}': {}",
-        last_err.map(|e| e.to_string()).unwrap_or_else(|| "connection failed".into())
-    ))
+    let reason = last_err.map(|e| e.to_string()).unwrap_or_default();
+    Err(tr(s::Email_Connect_failed).replace("{0}", &format!("{host}:{port}")).replace("{1}", &reason))
 }
 
 fn upgrade_tls(
@@ -737,15 +735,15 @@ fn upgrade_tls(
     };
     let tls_cfg = custom_tls.unwrap_or_else(default_tls_config);
     let server_name = ServerName::try_from(server_host.to_string())
-        .map_err(|e| format!("Invalid TLS server name '{server_host}': {e}"))?;
+        .map_err(|e| tr(s::Email_Tls_failed).replace("{0}", server_host).replace("{1}", &e.to_string()))?;
     let conn = rustls::ClientConnection::new(tls_cfg, server_name)
-        .map_err(|e| format!("Failed to initialize TLS connection: {e}"))?;
+        .map_err(|e| tr(s::Email_Tls_failed).replace("{0}", server_host).replace("{1}", &e.to_string()))?;
     let mut tls_stream = rustls::StreamOwned::new(conn, tcp);
     // Drive the handshake explicitly so TLS errors are reported clearly before SMTP traffic.
     tls_stream
         .conn
         .complete_io(&mut tls_stream.sock)
-        .map_err(|e| format!("TLS handshake with '{server_host}' failed: {e}"))?;
+        .map_err(|e| tr(s::Email_Tls_failed).replace("{0}", server_host).replace("{1}", &e.to_string()))?;
     Ok(MaybeTls::Tls(Box::new(tls_stream)))
 }
 
@@ -773,7 +771,7 @@ fn send_command(stream: &mut MaybeTls, command: &str) -> Result<(), String> {
         .write_all(command.as_bytes())
         .and_then(|_| stream.write_all(b"\r\n"))
         .and_then(|_| stream.flush())
-        .map_err(|e| format!("Failed to write SMTP command: {e}"))
+        .map_err(|e| tr(s::Email_Server_lost).replace("{0}", &e.to_string()))
 }
 
 /// Reads an SMTP single-line or multi-line reply one byte at a time so STARTTLS never over-reads
@@ -787,7 +785,7 @@ fn read_reply(stream: &mut MaybeTls) -> Result<SmtpReply, String> {
         let mut line = Vec::new();
         loop {
             match stream.read(&mut byte) {
-                Ok(0) => return Err("SMTP server closed the connection unexpectedly.".into()),
+                Ok(0) => return Err(tr(s::Email_Server_closed).into()),
                 Ok(_) => {
                     if byte[0] == b'\n' {
                         break;
@@ -796,7 +794,7 @@ fn read_reply(stream: &mut MaybeTls) -> Result<SmtpReply, String> {
                         line.push(byte[0]);
                     }
                 }
-                Err(e) => return Err(format!("Failed to read SMTP reply: {e}")),
+                Err(e) => return Err(tr(s::Email_Server_lost).replace("{0}", &e.to_string())),
             }
         }
         if line.last() == Some(&b'\r') {
@@ -804,17 +802,17 @@ fn read_reply(stream: &mut MaybeTls) -> Result<SmtpReply, String> {
         }
         let text = String::from_utf8_lossy(&line).into_owned();
         if line.len() < 3 {
-            return Err(format!("Malformed SMTP reply: '{text}'"));
+            return Err(tr(s::Email_Invalid_reply).replace("{0}", &text));
         }
         // From the bytes: the server's text need not be UTF-8, and a replacement character in the lossy text would
         // move every byte position after it.
         let line_code: u16 = std::str::from_utf8(&line[..3])
             .ok()
             .and_then(|c| c.parse().ok())
-            .ok_or_else(|| format!("Malformed SMTP reply code in '{text}'"))?;
+            .ok_or_else(|| tr(s::Email_Invalid_reply).replace("{0}", &text))?;
         if let Some(prev) = code {
             if prev != line_code {
-                return Err(format!("Inconsistent SMTP multi-line code: expected {prev}, got {line_code}"));
+                return Err(tr(s::Email_Invalid_reply).replace("{0}", &text));
             }
         } else {
             code = Some(line_code);
@@ -830,20 +828,20 @@ fn read_reply(stream: &mut MaybeTls) -> Result<SmtpReply, String> {
                     lines,
                 });
             }
-            Some(other) => {
-                return Err(format!("Malformed SMTP reply separator '{}' in '{text}'", other as char));
+            Some(_) => {
+                return Err(tr(s::Email_Invalid_reply).replace("{0}", &text));
             }
         }
     }
 
-    Err("SMTP reply exceeded maximum line limit.".into())
+    Err(tr(s::Email_Invalid_reply).replace("{0}", lines.last().map_or("", String::as_str)))
 }
 
 fn expect_code(reply: &SmtpReply, expected: &[u16], stage: &str) -> Result<(), String> {
     if expected.contains(&reply.code) {
         Ok(())
     } else {
-        Err(format!("{stage} failed: {}", reply.summary()))
+        Err(if stage.starts_with("SMTP AUTH") { tr(s::Email_Login_refused).replace("{0}", &reply.summary()) } else { tr(s::Email_Server_refused).replace("{0}", &reply.summary()) })
     }
 }
 
@@ -859,7 +857,7 @@ fn send_ehlo(stream: &mut MaybeTls, domain: &str, allow_helo_fallback: bool) -> 
         expect_code(&helo_reply, &[250], "HELO")?;
         return Ok(EhloCapabilities::default());
     }
-    Err(format!("EHLO failed: {}", reply.summary()))
+    Err(tr(s::Email_Server_refused).replace("{0}", &reply.summary()))
 }
 
 fn parse_ehlo_capabilities(lines: &[String]) -> EhloCapabilities {
@@ -908,7 +906,7 @@ fn authenticate(
         if !caps.auth_plain && matches!(reply.code, 500 | 502 | 504) {
             return authenticate_login(stream, username, password);
         }
-        return Err(format!("SMTP authentication failed: {}", reply.summary()));
+        return Err(tr(s::Email_Login_refused).replace("{0}", &reply.summary()));
     }
     authenticate_login(stream, username, password)
 }
@@ -938,8 +936,8 @@ fn write_data(job: &Job, stream: &mut MaybeTls, payload: &[u8]) -> Result<(), St
         }
         stream
             .write_all(chunk)
-            .map_err(|e| format!("Failed to send email data: {e}"))?;
+            .map_err(|e| tr(s::Email_Server_lost).replace("{0}", &e.to_string()))?;
     }
 
-    stream.flush().map_err(|e| format!("Failed to flush email data: {e}"))
+    stream.flush().map_err(|e| tr(s::Email_Server_lost).replace("{0}", &e.to_string()))
 }

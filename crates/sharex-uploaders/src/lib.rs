@@ -186,7 +186,7 @@ pub fn sharing_service_name(service: &str) -> String {
 }
 
 fn not_available(name: &str) -> UploadResult {
-    UploadResult::error(format!("{name}: this uploader is not available in this version yet."))
+    UploadResult::error(sharex_l10n::tr(sharex_l10n::uploaders::Upload_Not_available).replace("{0}", name))
 }
 
 /// Uploads with a file uploader (`FileDestination`).

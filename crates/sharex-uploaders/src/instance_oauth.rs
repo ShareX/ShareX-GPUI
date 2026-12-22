@@ -206,13 +206,13 @@ pub fn authorize_instance(
     let mut errors = Vec::new();
     match authorize_in_browser(job, &mut errors, &mut info, config, open_browser, timeout) {
         Ok(()) => {}
-        Err(OAuthListenerError::Cancelled) => return Err("Sign-in was cancelled.".into()),
-        Err(OAuthListenerError::Timeout) => return Err("Sign-in timed out waiting for the browser.".into()),
+        Err(OAuthListenerError::Cancelled) => return Err(tr(s::SignIn_Cancelled).into()),
+        Err(OAuthListenerError::Timeout) => return Err(tr(s::SignIn_Timed_out).into()),
         Err(OAuthListenerError::AuthorizationFailed(m)) => {
             let detail = if errors.is_empty() { crate::oauth::listener::sanitize_provider_text(&m) } else { oauth_error_detail(&errors) };
-            return Err(format!("Sign-in failed: {detail}"));
+            return Err(tr(s::SignIn_Failed).replace("{0}", &detail));
         }
-        Err(e) => return Err(format!("Sign-in failed: {e}")),
+        Err(e) => return Err(tr(s::SignIn_Failed).replace("{0}", &e.to_string())),
     }
     finish_signed_in(job, &mut errors, info, account_key, config)
 }
@@ -242,7 +242,7 @@ fn finish_signed_in(
     config: &OAuth2ClientConfig,
 ) -> Result<SignedIn, String> {
     if !info.is_authorized() {
-        return Err("Sign-in failed: the provider returned no access token.".into());
+        return Err(tr(s::SignIn_Not_accepted).into());
     }
     let mut who = String::new();
     if let Some(endpoint) = config.user_info_endpoint.as_deref()
@@ -353,7 +353,7 @@ pub fn complete_pasted_code_at(job: &Job, pending: &PendingCode, code: &str, img
     };
     if !ok {
         let detail = oauth_error_detail(&errors);
-        return Err(format!("Sign-in failed: {detail}"));
+        return Err(tr(s::SignIn_Failed).replace("{0}", &detail));
     }
     finish_signed_in(job, &mut errors, info, pending.account_key, &pending.config)
 }
@@ -539,10 +539,10 @@ pub fn begin_oauth1_at(
         _ => return Err(format!("{uploader} does not sign in with OAuth 1.0a.")),
     };
     if job.is_cancelled() {
-        return Err("Sign-in was cancelled.".into());
+        return Err(tr(s::SignIn_Cancelled).into());
     }
     let Some(url) = url else {
-        return Err("Sign-in failed: could not obtain an authorization URL from the provider.".into());
+        return Err(tr(s::SignIn_Not_accepted).into());
     };
     Ok(PendingOAuth1 {
         uploader: uploader.to_string(),
@@ -565,10 +565,10 @@ pub fn complete_oauth1(job: &Job, pending: &PendingOAuth1, verifier: &str) -> Re
         _ => return Err(format!("{} does not sign in with OAuth 1.0a.", pending.uploader)),
     };
     if job.is_cancelled() {
-        return Err("Sign-in was cancelled.".into());
+        return Err(tr(s::SignIn_Cancelled).into());
     }
     if !ok || !info.is_authorized() {
-        return Err("Sign-in failed: the provider did not accept the verification code.".into());
+        return Err(tr(s::SignIn_Not_accepted).into());
     }
     Ok(SignedInOAuth1 { account_key: pending.account_key, info, who })
 }

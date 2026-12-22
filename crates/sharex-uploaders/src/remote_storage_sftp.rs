@@ -248,7 +248,7 @@ impl RemoteStorageProvider for SftpStorage {
         validate_name(new_name)?;
         let parent = self.parent_path(&item.path).unwrap_or_default();
         let (from, to) = (to_remote(&item.path), to_remote(&combine(&parent, new_name)));
-        self.call(job, async |sftp| sftp.rename(from.clone(), to.clone()).await.map_err(|e| failed("Renaming", &e)))
+        self.call(job, async |sftp| sftp.rename(from.clone(), to.clone()).await.map_err(|e| failed(&tr(s::RemoteStorage_Renaming_named).replace("{0}", &item.name), &e)))
     }
 
     fn has_children(&self, job: &Job, folder: &RemoteStorageItem) -> Result<bool> {

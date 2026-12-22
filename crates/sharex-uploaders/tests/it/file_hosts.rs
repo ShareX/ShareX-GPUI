@@ -741,7 +741,7 @@ fn upload_file_to_dispatches_all_up26_hosts() {
     let job = Job::default();
     let cfg = UploadersConfig::default();
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
-    // Every UP-26 destination must dispatch (returning its config validation error rather than "not available in this version yet")
+    // Every UP-26 destination must dispatch (returning its config validation error rather than "not available in this version")
     for dest in [
         "Puush",
         "Mega",

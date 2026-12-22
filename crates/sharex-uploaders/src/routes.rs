@@ -6,6 +6,7 @@
 //! extension wins (`tar.gz` before `gz`), matching is case-insensitive on every OS, and a route whose
 //! target is missing stops before sending any bytes rather than silently redirecting.
 
+use sharex_l10n::{tr, uploaders as s};
 use crate::UploadData;
 use crate::config::UploadersConfig;
 use crate::crypto;
@@ -373,9 +374,7 @@ pub fn can_take_extension(target: &RouteTarget, extension: &str) -> Result<(), S
     if fits {
         Ok(())
     } else {
-        let cat = target.category_label();
-        let article = if cat == "Image" { "an Image" } else { "a Text" };
-        Err(format!("{} is {article} uploader and cannot take .{ext} files.", target.describe()))
+        Err(tr(s::Route_Cannot_take_files).replace("{0}", &target.describe()).replace("{1}", &ext))
     }
 }
 
@@ -526,10 +525,10 @@ impl FileTypeRouteTable {
     ) -> Result<DestinationInstance, String> {
         let name = name.trim();
         if name.is_empty() {
-            return Err("Instance name must not be empty.".into());
+            return Err(tr(s::Route_Name_empty).into());
         }
         if self.instances.iter().any(|i| i.name.eq_ignore_ascii_case(name)) {
-            return Err(format!("An instance named '{name}' already exists."));
+            return Err(tr(s::Route_Instance_exists).replace("{0}", name));
         }
         let accepts = match accepts {
             Some(req) => instances::validate_accepts(uploader, &settings, &req)?,
@@ -562,7 +561,7 @@ impl FileTypeRouteTable {
         let had_secrets = !extra.is_empty() || crate::instance_secrets::has_inline_secrets(&settings);
         let Some(store) = secrets else {
             if had_secrets {
-                return Err("There is no secure store for this instance's credentials, so it was not added.".into());
+                return Err(tr(s::DestinationInstance_Store_unavailable).replace("{0}", name));
             }
             return self.add_instance(name, uploader, settings, accepts);
         };
@@ -570,7 +569,7 @@ impl FileTypeRouteTable {
         let mut inst = self.add_instance(name, uploader, std::mem::take(&mut sealed), accepts)?;
         if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, Some(&extra)) {
             self.instances.retain(|i| i.id != inst.id);
-            return Err(format!("The credentials could not be stored securely: {e}"));
+            return Err(tr(s::DestinationInstance_Account_not_stored).replace("{0}", name).replace("{1}", &e.to_string()));
         }
         if let Some(slot) = self.instances.iter_mut().find(|i| i.id == inst.id) {
             *slot = inst.clone();
@@ -586,7 +585,7 @@ impl FileTypeRouteTable {
             if !crate::instance_secrets::has_inline_secrets(&inst.settings) {
                 continue;
             }
-            crate::instance_secrets::seal_instance(secrets, inst, None).map_err(|e| format!("Credentials of '{}' could not be stored securely: {e}", inst.name))?;
+            crate::instance_secrets::seal_instance(secrets, inst, None).map_err(|e| tr(s::DestinationInstance_Account_not_stored).replace("{0}", &inst.name).replace("{1}", &e.to_string()))?;
             sealed += 1;
         }
         Ok(sealed)
@@ -602,11 +601,11 @@ impl FileTypeRouteTable {
         let src = self
             .find_instance(source_query)
             .cloned()
-            .ok_or_else(|| format!("No instance matches '{source_query}'."))?;
+            .ok_or_else(|| tr(s::Route_Instance_not_found).replace("{0}", source_query))?;
         let name = match new_name.map(str::trim).filter(|n| !n.is_empty()) {
             Some(explicit) => {
                 if self.instances.iter().any(|i| i.name.eq_ignore_ascii_case(explicit)) {
-                    return Err(format!("An instance named '{explicit}' already exists."));
+                    return Err(tr(s::Route_Instance_exists).replace("{0}", &explicit));
                 }
                 explicit.to_string()
             }
@@ -616,7 +615,7 @@ impl FileTypeRouteTable {
         let new_secret_ref = instances::clone_instance_secret(secret_store, src.secret_ref.as_deref(), &src.uploader, &new_id)
             .map_err(|e| e.to_string())?;
         if src.secret_ref.is_some() && new_secret_ref.is_none() {
-            return Err(format!("The credentials of '{}' could not be copied, so it was not duplicated.", src.name));
+            return Err(tr(s::Route_Credentials_not_copied).replace("{0}", &src.name));
         }
         let copy = DestinationInstance {
             id: new_id,
@@ -634,14 +633,14 @@ impl FileTypeRouteTable {
     pub fn rename_instance(&mut self, query: &str, new_name: &str) -> Result<(), String> {
         let new_name = new_name.trim();
         if new_name.is_empty() {
-            return Err("New instance name must not be empty.".into());
+            return Err(tr(s::Route_Name_empty).into());
         }
         let id = self
             .find_instance(query)
             .map(|i| i.id.clone())
-            .ok_or_else(|| format!("No instance matches '{query}'."))?;
+            .ok_or_else(|| tr(s::Route_Instance_not_found).replace("{0}", query))?;
         if self.instances.iter().any(|i| i.id != id && i.name.eq_ignore_ascii_case(new_name)) {
-            return Err(format!("An instance named '{new_name}' already exists."));
+            return Err(tr(s::Route_Instance_exists).replace("{0}", new_name));
         }
         if let Some(inst) = self.instances.iter_mut().find(|i| i.id == id) {
             inst.name = new_name.to_string();
@@ -654,7 +653,7 @@ impl FileTypeRouteTable {
         let id = self
             .find_instance(query)
             .map(|i| i.id.clone())
-            .ok_or_else(|| format!("No instance matches '{query}'."))?;
+            .ok_or_else(|| tr(s::Route_Instance_not_found).replace("{0}", query))?;
         let (uploader, settings) = {
             let inst = self.instance_by_id(&id).unwrap();
             (inst.uploader.clone(), inst.settings.clone())
@@ -694,21 +693,21 @@ impl FileTypeRouteTable {
         let inst = self
             .find_instance(query)
             .cloned()
-            .ok_or_else(|| format!("No instance matches '{query}'."))?;
+            .ok_or_else(|| tr(s::Route_Instance_not_found).replace("{0}", query))?;
         let uses = self.uses_of_instance(&inst.id);
 
         if !uses.is_empty() {
             let rep_q = replacement_query.ok_or_else(|| {
                 let mut names: Vec<String> = uses.file_types.iter().map(|ft| self.file_type_name(ft)).collect();
                 names.extend(uses.extensions.iter().map(|extension| format!(".{extension}")));
-                format!("Instance '{}' is used by route(s): {}. Specify a replacement instance first.", inst.name, names.join(", "))
+                tr(s::Route_Instance_in_use).replace("{0}", &inst.name).replace("{1}", &names.join(", "))
             })?;
             let replacement = self
                 .find_instance(rep_q)
                 .cloned()
-                .ok_or_else(|| format!("Replacement instance '{rep_q}' not found."))?;
+                .ok_or_else(|| tr(s::Route_Instance_not_found).replace("{0}", rep_q))?;
             if replacement.id == inst.id {
-                return Err("Replacement instance must be different from the instance being removed.".into());
+                return Err(tr(s::Route_Replacement_same).into());
             }
             self.can_replace_in(&replacement, &uses)?;
             for r in &mut self.routes {
@@ -735,26 +734,26 @@ impl FileTypeRouteTable {
     pub fn add_custom_file_type(&mut self, name: &str, extensions: &[&str]) -> Result<CustomFileType, String> {
         let name = name.trim();
         if name.is_empty() {
-            return Err("Custom file type name must not be empty.".into());
+            return Err(tr(s::Route_Name_empty).into());
         }
         if PremadeFileType::parse(name).is_some() {
             return Err(format!("'{name}' is reserved for a premade file type."));
         }
         if self.custom_file_types.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
-            return Err(format!("Custom file type '{name}' already exists."));
+            return Err(tr(s::Route_Type_exists).replace("{0}", name));
         }
         let mut norm_exts = Vec::new();
         for raw in extensions {
             let ext = normalize_extension(raw).ok_or_else(|| format!("'{raw}' is not a valid extension."))?;
             if let Some(existing) = self.custom_file_types.iter().find(|c| c.extensions.iter().any(|e| e == &ext)) {
-                return Err(format!("Extension '.{ext}' is already claimed by custom file type '{}'.", existing.name));
+                return Err(tr(s::Route_Extension_claimed).replace("{0}", &ext).replace("{1}", &existing.name));
             }
             if !norm_exts.contains(&ext) {
                 norm_exts.push(ext);
             }
         }
         if norm_exts.is_empty() {
-            return Err("A custom file type needs at least one extension.".into());
+            return Err(tr(s::Route_Extension_needed).into());
         }
         let ct = CustomFileType { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), extensions: norm_exts };
         self.custom_file_types.push(ct.clone());
@@ -781,7 +780,7 @@ impl FileTypeRouteTable {
         let inst = self
             .find_instance(instance_query)
             .cloned()
-            .ok_or_else(|| format!("No instance matches '{instance_query}'."))?;
+            .ok_or_else(|| tr(s::Route_Instance_not_found).replace("{0}", instance_query))?;
         instances::instance_compatible_with(&inst, &file_type, &self.custom_file_types)?;
         self.routes.retain(|r| r.file_type != file_type);
         self.routes.push(DestinationRoute { file_type, instance_id: inst.id });
@@ -797,7 +796,7 @@ impl FileTypeRouteTable {
     /// Removes a `#8868` destination route. Refuses removing `OtherFiles` (R008 §3.2).
     pub fn remove_destination_route(&mut self, file_type: &FileTypeRef) -> Result<bool, String> {
         if *file_type == FileTypeRef::Premade(PremadeFileType::OtherFiles) {
-            return Err("The 'Other files' catch-all route cannot be removed.".into());
+            return Err(tr(s::Route_Catch_all_fixed).into());
         }
         let before = self.routes.len();
         self.routes.retain(|r| &r.file_type != file_type);
@@ -1183,7 +1182,7 @@ pub fn upload_resolved_with_secrets(
         }
         RouteTarget::Instance { id, name, uploader } => {
             let Some(inst) = routes.instance_by_id(id) else {
-                return UploadResult::error(format!("Destination instance '{name}' ({id}) was removed."));
+                return UploadResult::error(tr(s::Route_Instance_removed).replace("{0}", name));
             };
             let (instance_cfg, custom_idx) = match crate::instance_secrets::try_apply_instance_to_config_with_secrets(config, inst, secrets) {
                 Ok(applied) => applied,
@@ -1229,7 +1228,7 @@ pub fn upload_resolved_with_secrets(
                 }
                 result
             } else {
-                UploadResult::error(format!("Instance '{name}': unknown uploader '{uploader}'."))
+                UploadResult::error(tr(s::Upload_Not_available).replace("{0}", uploader))
             }
         }
     }
@@ -1369,9 +1368,7 @@ pub fn upload_routed_for_task_with_secrets(
     let refused = |message: String| RoutedUpload { result: UploadResult::error(message), resolution: None };
     let res = match resolve_upload_route_for_task(config, destinations, routes, task_overrides, filters, explicit_override, kind, file_name) {
         RouteOutcome::BrokenRoute { extension, missing_target } => {
-            return refused(format!(
-                "Route for '{extension}' points to '{missing_target}', which is missing or removed. Nothing was sent. Fix or remove the route before uploading."
-            ));
+            return refused(tr(s::Route_Broken).replace("{0}", &extension).replace("{1}", &missing_target));
         }
         RouteOutcome::Resolved(res) => res,
     };
@@ -1401,10 +1398,7 @@ pub fn upload_routed_for_task_with_secrets(
             }
             None => {
                 let route = res.route_name.clone().unwrap_or_else(|| res.rule_description.clone());
-                return refused(format!(
-                    "The destination for '{route}', {}, cannot take this upload: {reason} Nothing was sent. Fix its settings or pick another destination.",
-                    res.target.display_name()
-                ));
+                return refused(tr(s::Route_Cannot_take_upload).replace("{0}", &route).replace("{1}", &res.target.display_name()).replace("{2}", &reason));
             }
         }
     }
