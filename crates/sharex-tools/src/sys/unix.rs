@@ -123,6 +123,11 @@ pub fn open_exclusive(path: &std::path::Path) -> std::io::Result<std::fs::File> 
     }
 }
 
+/// Whether a directory entry is hidden: .NET reports `FileAttributes.Hidden` for names that begin with a dot.
+pub fn is_hidden(name: &str, _metadata: &std::fs::Metadata) -> bool {
+    name.starts_with('.')
+}
+
 /// A command for a console program (FFmpeg); there is no console window to hide here.
 pub fn background_command(program: &std::path::Path) -> std::process::Command {
     std::process::Command::new(program)

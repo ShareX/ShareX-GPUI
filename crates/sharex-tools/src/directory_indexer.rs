@@ -32,11 +32,6 @@
 //!   The port writes LF for text and JSON (what legacy does on Linux and macOS) and CRLF for
 //!   XML and inside the `<style>` wrapper (legacy's constants), so legacy's Windows text and
 //!   JSON output differs only in line endings.
-//! - Hidden entries. .NET reports `FileAttributes.Hidden` for dot-prefixed names on Unix, and
-//!   the port applies the dot rule on every platform. Windows' hidden attribute is not readable
-//!   from stable Rust without platform code (R003 §6 rule 4), so on Windows the port skips
-//!   dot-named files that legacy would list and lists attribute-hidden files that legacy would
-//!   skip, until a `sys/` helper exposes the attribute.
 //! - Name sorting. Legacy sorts with the process culture's `String.CompareTo`; the port sorts
 //!   with the ICU root collation, which .NET's culture comparison uses: whole names compare
 //!   case-insensitively, whitespace and punctuation sort before digits before letters (so `_a`
@@ -323,22 +318,28 @@ fn get_folder_info(
         };
 
         // The canonical path lets a symlink below be recognised when it points back here.
+            let hidden = crate::sys::is_hidden(&name, &listed);
+            // .NET classifies a symlink by its target. The others keep what the listing already
+            // says: asking again would open every file.
+            let metadata = if is_symlink {
+                let Ok(target) = fs::metadata(entry.path()) else { continue };
+                target
+            } else {
+                listed
+            };
         let canonical =
             fs::canonicalize(folder_path).unwrap_or_else(|_| PathBuf::from(folder_path));
         ancestors.push(canonical);
 
         for entry in entries.flatten() {
-            // .NET classifies a symlink by its target's attributes, so resolve with metadata
-            // (which follows symlinks) rather than the listing's file type.
-            let Ok(metadata) = fs::metadata(entry.path()) else {
-                // A broken symlink or a file deleted between listing and stat. See the
-                // module docs for why the port skips the entry instead of failing.
-                continue;
-            };
+            // A broken symlink or a file deleted between listing and stat is skipped. See the
+            // module docs for why the port does not fail.
+            let Ok(listed) = entry.metadata() else { continue };
+            let is_symlink = listed.file_type().is_symlink();
             let name = entry.file_name().to_string_lossy().into_owned();
 
             if metadata.is_dir() {
-                if settings.skip_hidden_folders && is_hidden_name(&name) {
+                if settings.skip_hidden_folders && hidden {
                     continue;
                 }
                 let sub_path = entry.path().to_string_lossy().into_owned();
@@ -346,8 +347,6 @@ fn get_folder_info(
                 // folder already being scanned (an ancestor, this folder included) is listed
                 // but not descended into. Legacy follows every symlink, so such a loop ends
                 // in a stack overflow.
-                let is_symlink =
-                    matches!(entry.file_type(), Ok(file_type) if file_type.is_symlink());
                 if is_symlink
                     && fs::canonicalize(&sub_path).is_ok_and(|target| ancestors.contains(&target))
                 {
@@ -357,7 +356,7 @@ fn get_folder_info(
                 let sub_folder_info = get_folder_info(&sub_path, settings, level + 1, ancestors)?;
                 folder_info.folders.push(sub_folder_info);
             } else if !settings.skip_files {
-                if settings.skip_hidden_files && is_hidden_name(&name) {
+                if settings.skip_hidden_files && hidden {
                     continue;
                 }
                 folder_info.files.push(FileInfo {
@@ -1102,13 +1101,6 @@ fn json_string(text: &str) -> String {
     out
 }
 
-/// The names .NET hides, per platform: on Unix `FileSystemInfo.Attributes` reports
-/// `FileAttributes.Hidden` for names that begin with a dot, and the port applies that rule on
-/// every platform (see the module docs for the Windows caveat).
-fn is_hidden_name(name: &str) -> bool {
-    name.starts_with('.')
-}
-
 /// Legacy's culture `String.CompareTo` for names, as the sort comparison for files and folders: the ICU root collation,
 /// which .NET uses for its culture comparisons (ICU on Linux and macOS, and on Windows since .NET 5). It compares whole
 /// names case-insensitively first (`Apple` before `apricot`, `data` before `Documents`, punctuation before digits before
@@ -1426,6 +1418,13 @@ mod tests {
         // Created out of order on purpose: the sort has to put them in order.
         for name in ["C.txt", "a.txt", "B.txt"] {
             write_file(&root, name, 10);
+        #[cfg(windows)]
+        for path in [root.join(".hidden.txt"), hidden_dir] {
+            // Windows hides by attribute, not by name.
+            assert!(std::process::Command::new("attrib").arg("+h").arg(&path).status().unwrap().success());
+        }
+        #[cfg(windows)]
+        write_file(&root, ".visible", 0);
         }
         write_file(&root, ".hidden.txt", 5);
         let hidden_dir = make_dir(&root, ".hiddendir");
@@ -1443,14 +1442,15 @@ mod tests {
 
         // Files sorted case-insensitively (a, B, C), the dot file skipped by default.
         let file_names: Vec<&str> = folder.files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(file_names, ["a.txt", "B.txt", "C.txt"]);
+        let dot_name: &[&str] = if cfg!(windows) { &[".visible"] } else { &[] };
+        assert_eq!(file_names, [dot_name, &["a.txt", "B.txt", "C.txt"]].concat());
         // The hidden folder is skipped by default; zzz sorted after the files' folder list.
         assert_eq!(folder.folders.len(), 1);
         assert_eq!(folder.folders[0].folder_name(), "zzz");
 
         // Sizes and totals from everything below.
         assert_eq!(folder.size, 30 + 8);
-        assert_eq!(folder.total_file_count, 4);
+        assert_eq!(folder.total_file_count, dot_name.len() + 4);
         assert_eq!(folder.total_folder_count, 1);
         assert!(!folder.is_empty());
         assert!(!folder.folders[0].is_empty());
@@ -1466,11 +1466,11 @@ mod tests {
             get_folder_info(&root.to_string_lossy(), &settings, 0, &mut Vec::new()).unwrap();
         folder.update();
         let file_names: Vec<&str> = folder.files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(file_names, [".hidden.txt", "a.txt", "B.txt", "C.txt"]);
+        assert_eq!(file_names, [&[".hidden.txt"], dot_name, &["a.txt", "B.txt", "C.txt"]].concat());
         assert_eq!(folder.folders.len(), 2);
         // Sorted by name: .hiddendir before zzz, same culture rule.
         assert_eq!(folder.folders[0].folder_name(), ".hiddendir");
-        assert_eq!(folder.total_file_count, 6);
+        assert_eq!(folder.total_file_count, dot_name.len() + 6);
         assert_eq!(folder.total_folder_count, 2);
         assert_eq!(folder.size, 5 + 10 + 10 + 10 + 7 + 8);
     }
