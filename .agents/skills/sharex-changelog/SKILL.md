@@ -17,10 +17,12 @@ Work from the ShareX repository root. Fetch tags first so a release tagged on Gi
 
 ```powershell
 git fetch --tags --quiet origin
-$tag = git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname | Select-Object -First 1
+$tag = git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD
 git --no-pager log "$tag..HEAD" --no-merges --reverse --date=short --format='%h | %an <%ae> | %ad | %s%n%b'
 git --no-pager log "$tag..HEAD" --merges --reverse --format='%h | %s'
 ```
+
+The nearest tag is the last release; the highest one belongs to the C# app, whose history is merged in.
 
 Stop and report if there is no tag or the range is empty. The `[workspace.package] version` in `Cargo.toml` is only bumped at release time, so do not read the next version from it.
 

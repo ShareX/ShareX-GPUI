@@ -183,7 +183,7 @@ run_changelog_step() {
 
   echo "Step 2: verifying sharex-changelog section for ShareX $target_version in $CHANGELOG_PATH..."
   if [[ $ASSUME_CHANGELOG_DONE -eq 0 ]]; then
-    last_tag="$(git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname | head -n 1 || true)"
+    last_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
     echo "Changelog skill : $CHANGELOG_SKILL"
     echo "Changelog file  : $CHANGELOG_PATH"
     if [[ -n "$last_tag" ]]; then
