@@ -66,6 +66,7 @@ impl Decoder {
             (*c).pkt_timebase = input.streams()[stream].time_base.into();
             (*c).thread_count = options.threads as i32;
             if options.hardware
+                && crate::load::has_va_api()
                 && let Some((device, format)) = HARDWARE
                 && supports(codec, device, format)
             {

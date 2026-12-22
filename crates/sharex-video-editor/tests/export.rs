@@ -248,10 +248,12 @@ fn the_player_shows_what_is_asked_for() {
         (!player.is_playing()).then_some(())
     });
     assert_eq!(player.position(), seconds(2.0));
-    assert!(count > 40, "{count} of 60 pictures were shown");
+    // A computer that draws in software skips pictures to keep up, and each is that much later.
+    assert!(count > 15, "{count} of 60 pictures were shown");
+    let late = 2 * ((60 + count - 1) / count);
     for (color, now) in steps {
         let n = rate.frame_at(now);
-        assert!((n - 2..=n).any(|n| near(color, [grey(n.max(0)); 3], 3)), "{color:?} at picture {n}");
+        assert!((n - late..=n).any(|n| near(color, [grey(n.max(0)); 3], 3)), "{color:?} at picture {n}");
     }
 
     // Pausing stays where it is, and playing goes on from a jump.

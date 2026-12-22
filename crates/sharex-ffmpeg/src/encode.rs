@@ -50,6 +50,9 @@ impl Encoder {
     /// limited range, and frame `n` has the time `n`.
     pub fn video(name: &str, output: &Output, s: &VideoSettings) -> Result<Self> {
         let (encoder, codec) = Self::new(name)?;
+        if (name.ends_with("_qsv") || name.ends_with("_vaapi")) && !crate::load::has_va_api() {
+            return Err(Error::new(format!("{name} needs VA-API's libraries")));
+        }
         let mut options = Dictionary::default();
         for (key, value) in s.options {
             options.set(key, value)?;

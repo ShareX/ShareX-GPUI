@@ -986,9 +986,9 @@ mod tests {
         assert_eq!(view.update(cx, |v, _| v.selection.clone()), [a]);
         cx.simulate_keystrokes("delete");
         assert_eq!(spans(&view, cx), [[(0.0, 3.0), (3.0, 4.0)]]);
-        cx.simulate_keystrokes("ctrl-z ctrl-z");
+        cx.simulate_keystrokes("secondary-z secondary-z");
         assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
-        cx.simulate_keystrokes("ctrl-y");
+        cx.simulate_keystrokes("secondary-y");
         assert_eq!(spans(&view, cx)[0].len(), 3);
         cx.simulate_keystrokes("right right shift-right");
         let position = view.update(cx, |v, _| v.player.position());
@@ -1011,7 +1011,7 @@ mod tests {
         drag(cx, from, from + point(px(-396.0), px(-32.0)));
         assert_eq!(spans(&view, cx), [vec![(0.0, 3.0)], vec![(0.0, 4.0)]]);
         // Each drag is one step.
-        cx.simulate_keystrokes("ctrl-z ctrl-z ctrl-z");
+        cx.simulate_keystrokes("secondary-z secondary-z secondary-z");
         assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
         // A press that hardly moves only selects.
         let from = at(&view, 0, 5.0, cx);
@@ -1037,18 +1037,18 @@ mod tests {
         let arm = area.size.height * 0.25 + px(26.0);
         drag(cx, middle - point(px(0.0), arm), middle + point(arm, px(0.0)));
         assert_eq!(place(cx).rotation, 90.0);
-        cx.simulate_keystrokes("ctrl-z ctrl-z ctrl-z");
+        cx.simulate_keystrokes("secondary-z secondary-z secondary-z");
         assert_eq!(place(cx), Default::default());
     }
 
     #[gpui::test]
     fn the_export_opens_over_the_editor(cx: &mut gpui::TestAppContext) {
         let (view, _, cx) = editor(cx);
-        cx.simulate_keystrokes("ctrl-e");
+        cx.simulate_keystrokes("secondary-e");
         draw(cx);
         assert!(view.update(cx, |v, _| v.export.is_some()));
         // The editor's keys do nothing under it.
-        cx.simulate_keystrokes("ctrl-z s");
+        cx.simulate_keystrokes("secondary-z s");
         assert_eq!(spans(&view, cx)[0].len(), 2);
         cx.simulate_keystrokes("escape");
         assert!(view.update(cx, |v, _| v.export.is_none()));
@@ -1147,7 +1147,7 @@ mod tests {
         // Again adds nothing, not even a step to undo.
         cx.simulate_click(button.center(), Modifiers::none());
         assert_eq!(zooms(&view, cx).len(), 1);
-        cx.simulate_keystrokes("ctrl-z");
+        cx.simulate_keystrokes("secondary-z");
         assert!(zooms(&view, cx).is_empty());
     }
 }

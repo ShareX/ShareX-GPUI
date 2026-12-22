@@ -32,6 +32,20 @@ pub fn init() -> Result<()> {
         .clone()
 }
 
+/// Whether FFmpeg may be asked for VA-API, which its GPU decoder and Intel's encoders use on Linux. The pinned build loads
+/// these libraries of the system on first use and ends the process when one is missing, so they are looked for here first.
+#[cfg(target_os = "linux")]
+pub(crate) fn has_va_api() -> bool {
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        ["libdrm.so.2", "libX11.so.6", "libva.so.2", "libva-drm.so.2", "libva-x11.so.2"].iter().all(|name| platform::open(name.as_ref()).is_ok())
+    })
+}
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn has_va_api() -> bool {
+    true
+}
+
 /// The folder the libraries are in: the executable's, or for a test binary, which Cargo's newer build directory layout runs
 /// from `<profile>/build/<package>/<hash>/out`, the profile folder the build script put them in.
 fn folder() -> Option<PathBuf> {
@@ -122,7 +136,7 @@ mod platform {
     /// The loaded libraries by the name the bindings give them (`avutil-61`), as addresses.
     static HANDLES: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
 
-    fn open(path: &Path) -> Result<usize, String> {
+    pub(super) fn open(path: &Path) -> Result<usize, String> {
         let name = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
         // SAFETY: a NUL-terminated name; the library stays loaded for the life of the process.
         let handle = unsafe { dlopen(name.as_ptr(), RTLD_NOW | RTLD_GLOBAL) };
