@@ -8494,6 +8494,7 @@ dependencies = [
  "anyhow",
  "gpui-kit",
  "image",
+ "log",
  "sharex-annotate",
  "sharex-capture",
  "sharex-editor",

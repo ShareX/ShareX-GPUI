@@ -19,6 +19,7 @@ sharex-ui.workspace = true
 image.workspace = true
 tiny-skia.workspace = true
 anyhow.workspace = true
+log.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
