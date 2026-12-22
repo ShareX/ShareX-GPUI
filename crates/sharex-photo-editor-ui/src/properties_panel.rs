@@ -92,6 +92,8 @@ pub(crate) struct PropertiesPanel {
     pending: Option<String>,
     generation: u64,
     drawn: bool,
+    /// The bounds of the pixel layer's content, and the document, layer and state they were read from.
+    raster_bounds: Option<((u64, sharex_photo_editor::layer::LayerId, u64, u64), Option<(i32, i32, i32, i32)>)>,
 }
 
 impl PhotoEditorWindow {
@@ -494,8 +496,17 @@ impl PhotoEditorWindow {
         let Some(layer) = self.active_doc().and_then(|d| d.active()) else { return };
         let Some(raster) = layer.as_raster() else { return };
         let (background, has_mask) = (layer.is_background, layer.mask.is_some());
-        let b = raster.opaque_bounds();
-        let bounds = (!b.is_empty()).then(|| (b.left, b.top, b.width(), b.height()));
+        // Read again after a recorded change only, as C#'s `Refresh` does: it goes over every pixel of the layer.
+        let entry = &self.docs[self.active.unwrap_or_default()];
+        let key = (entry.id, layer.id(), entry.doc.history().revision(), entry.doc.state_generation());
+        let bounds = match self.properties.raster_bounds {
+            Some((shown, bounds)) if shown == key => bounds,
+            _ => {
+                let b = raster.opaque_bounds();
+                (!b.is_empty()).then(|| (b.left, b.top, b.width(), b.height()))
+            }
+        };
+        self.properties.raster_bounds = Some((key, bounds));
         items.push(header(tr(if background { s::LayerNames_Background } else { s::PropertiesPanel_PixelLayer })));
         items.push(text(bounds_text(bounds)));
         if background {
