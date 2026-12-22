@@ -48,8 +48,15 @@ pub use macos_passive::keep_keyboard_off;
 #[cfg(not(target_os = "macos"))]
 pub fn keep_keyboard_off(_window: &gpui::Window) {}
 
-/// Keeps a window out of screen captures and recordings: Windows only (`windows`), as in the C# app.
-#[cfg(not(windows))]
+/// Keeps a window out of ShareX's own recordings on macOS, where ScreenCaptureKit takes the windows to leave out.
+#[cfg(target_os = "macos")]
+pub fn exclude_from_capture(window: &gpui::Window) {
+    macos_front::exclude_from_capture(window);
+}
+
+/// Keeps a window out of screen captures and recordings: Windows (`windows`), as in the C# app, and ShareX's own
+/// recordings on macOS.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn exclude_from_capture(_window: &gpui::Window) {}
 
 #[cfg(target_os = "macos")]
