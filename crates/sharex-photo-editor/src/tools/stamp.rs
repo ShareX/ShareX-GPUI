@@ -97,8 +97,7 @@ impl BrushKind for CloneStampKind {
         tr(s::StampTools_CloneStampTool)
     }
     fn hint(&self) -> &'static str {
-        // Not in the catalog in C# either.
-        "Alt-click to set the source point, then paint to clone it."
+        tr(s::StampTools_CloneStampHint)
     }
     fn can_start(&mut self, _base: &mut BrushBase, host: &mut dyn EditorHost, input: &ToolInput) -> bool {
         if input.alt() {
@@ -243,7 +242,7 @@ impl BrushKind for HealingBrushKind {
         tr(s::StampTools_HealingBrushTool)
     }
     fn hint(&self) -> &'static str {
-        "Alt-click to set a source, then paint. Texture comes from the source; color and lighting blend with the destination."
+        tr(s::StampTools_HealingBrushHint)
     }
     fn supports_mask_targets(&self) -> bool {
         false

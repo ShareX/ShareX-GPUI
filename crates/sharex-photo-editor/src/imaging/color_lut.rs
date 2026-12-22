@@ -12,9 +12,7 @@ use crate::imaging::color_math::{clamp, max_nan};
 /// The largest grid a table may have along each axis (`MaxSize`).
 const MAX_SIZE: i32 = 129;
 
-/// Why a table could not be loaded. The messages are the ones the C# app shows in "Could not load the table: {0}":
-/// the catalog's for the table's own checks, and .NET's (English) for a file it could not read or a number it could
-/// not parse.
+/// Why a table could not be loaded, as shown in "Could not load the table: {0}".
 #[derive(Clone, Debug, PartialEq)]
 pub enum LutError {
     /// The file could not be read (`IOException`, `UnauthorizedAccessException`).
@@ -46,9 +44,8 @@ impl fmt::Display for LutError {
             LutError::NoSizeEntry => f.write_str(tr(s::ColorLut_NoSizeEntry)),
             LutError::DataSizeMismatch => f.write_str(tr(s::ColorLut_DataSizeMismatch)),
             LutError::InvalidDomain => f.write_str(tr(s::ColorLut_InvalidDomain)),
-            LutError::Format(text) => write!(f, "The input string '{text}' was not in a correct format."),
-            LutError::Overflow => f.write_str("Value was either too large or too small for an Int32."),
-            LutError::MissingValue => f.write_str("Index was outside the bounds of the array."),
+            LutError::Format(text) => f.write_str(&crate::string_format(tr(s::ColorLut_InvalidNumber), &[text])),
+            LutError::Overflow | LutError::MissingValue => f.write_str(tr(s::ColorLut_InvalidSizeEntry)),
         }
     }
 }
