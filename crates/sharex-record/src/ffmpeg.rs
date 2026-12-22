@@ -576,12 +576,11 @@ impl Default for FfmpegCommandOptions {
     }
 }
 
-/// The DXGI output `ddagrab` captures for `area` (desktop pixels) and the part of `area` on it, in that output's
-/// pixels (`ScreenRecordingOptions`): the screens in order with the primary first, the one with the largest
+/// The screen that FFmpeg's `ddagrab` or `avfoundation` captures for `area` (desktop pixels) and the part of `area` on
+/// it, from its corner (`ScreenRecordingOptions`): the screens in order with the primary first, the one with the largest
 /// intersection, else the first. `None` without screens.
-pub fn ddagrab_output(screens: &[(PixelRect, bool)], area: PixelRect) -> Option<(usize, PixelRect)> {
-    let mut ordered: Vec<PixelRect> = screens.iter().filter(|(_, primary)| *primary).map(|(b, _)| *b).collect();
-    ordered.extend(screens.iter().filter(|(_, primary)| !*primary).map(|(b, _)| *b));
+pub fn screen_holding(screens: &[(PixelRect, bool)], area: PixelRect) -> Option<(usize, PixelRect)> {
+    let ordered = ordered_screens(screens);
     let first = *ordered.first()?;
     let mut best = (0, PixelRect::new(0, 0, first.width, first.height));
     let mut best_area = 0u64;
@@ -597,6 +596,20 @@ pub fn ddagrab_output(screens: &[(PixelRect, bool)], area: PixelRect) -> Option<
         }
     }
     Some(best)
+}
+
+/// The screens as FFmpeg numbers them: the primary one first.
+fn ordered_screens(screens: &[(PixelRect, bool)]) -> Vec<PixelRect> {
+    let mut ordered: Vec<PixelRect> = screens.iter().filter(|(_, primary)| *primary).map(|(b, _)| *b).collect();
+    ordered.extend(screens.iter().filter(|(_, primary)| !*primary).map(|(b, _)| *b));
+    ordered
+}
+
+/// The crop filter for `part` of `screen`. A screen below the desktop's largest scale has fewer pixels of its own than
+/// its place on the desktop, so the crop is in shares of the picture FFmpeg gets.
+fn screen_crop(screen: PixelRect, part: PixelRect) -> String {
+    let (w, h) = (screen.width.max(1), screen.height.max(1));
+    format!("crop=trunc(iw*{}/{w}/2)*2:trunc(ih*{}/{h}/2)*2:iw*{}/{w}:ih*{}/{h}", part.width, part.height, part.x, part.y)
 }
 
 /// Rounds width and height down to even numbers (at least 2) when codecs require 4:2:0 even dimensions.
@@ -1053,7 +1066,7 @@ pub fn build_ffmpeg_args(
                     }
                     append_input_device(&mut args, "lavfi", false);
                     // ddagrab's offsets are on the output it captures, not on the desktop.
-                    let output = (!is_custom_template).then(|| ddagrab_output(&options.screens, options.capture_area)).flatten();
+                    let output = (!is_custom_template).then(|| screen_holding(&options.screens, options.capture_area)).flatten();
                     let (output_idx, x_str, y_str, w_str, h_str) = match output {
                         Some((index, local)) => {
                             let local = capture_size_rect(ffmpeg, local);
@@ -1092,13 +1105,16 @@ pub fn build_ffmpeg_args(
                     args.push(spec);
                 }
                 ResolvedVideoInput::AvFoundation => {
-                    let video_idx = ffmpeg
-                        .video_source
-                        .trim()
-                        .strip_prefix("avfoundation:")
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| avfoundation_screen_device(options.monitor_index));
+                    let chosen = ffmpeg.video_source.trim().strip_prefix("avfoundation:").filter(|s| !s.is_empty());
+                    // One display at a time: the one that holds most of the area.
+                    let screen = (chosen.is_none() && !is_custom_template)
+                        .then(|| screen_holding(&options.screens, options.capture_area))
+                        .flatten();
+                    let video_idx = match (chosen, screen) {
+                        (Some(device), _) => device.to_string(),
+                        (None, Some((index, _))) => avfoundation_screen_device(index),
+                        (None, None) => avfoundation_screen_device(options.monitor_index),
+                    };
                     let audio_idx = if ffmpeg.is_audio_source_selected() {
                         ffmpeg
                             .audio_source
@@ -1121,7 +1137,9 @@ pub fn build_ffmpeg_args(
                         "-i".into(),
                         format!("{video_idx}:{audio_idx}"),
                     ]);
-                    if is_custom_template || (area.width > 0 && area.height > 0) {
+                    if let Some((index, part)) = screen {
+                        avfoundation_crop = Some(screen_crop(ordered_screens(&options.screens)[index], part));
+                    } else if is_custom_template || (area.width > 0 && area.height > 0) {
                         avfoundation_crop = Some(format!("crop={w_str}:{h_str}:{x_str}:{y_str}"));
                     }
                 }
@@ -2659,12 +2677,12 @@ mod tests {
     fn ddagrab_takes_the_monitor_with_most_of_the_area() {
         let screens = [(PixelRect::new(1920, 0, 1920, 1080), false), (PixelRect::new(0, 0, 1920, 1080), true)];
         // The primary screen is output 0, whatever order the system lists them in.
-        assert_eq!(ddagrab_output(&screens, PixelRect::new(100, 100, 200, 200)), Some((0, PixelRect::new(100, 100, 200, 200))));
+        assert_eq!(screen_holding(&screens, PixelRect::new(100, 100, 200, 200)), Some((0, PixelRect::new(100, 100, 200, 200))));
         // Across two screens: the one with the larger part, only that part, on its own pixels.
-        assert_eq!(ddagrab_output(&screens, PixelRect::new(1800, 50, 400, 100)), Some((1, PixelRect::new(0, 50, 280, 100))));
+        assert_eq!(screen_holding(&screens, PixelRect::new(1800, 50, 400, 100)), Some((1, PixelRect::new(0, 50, 280, 100))));
         // Off every screen: the primary, whole.
-        assert_eq!(ddagrab_output(&screens, PixelRect::new(5000, 5000, 10, 10)), Some((0, PixelRect::new(0, 0, 1920, 1080))));
-        assert_eq!(ddagrab_output(&[], PixelRect::new(0, 0, 10, 10)), None);
+        assert_eq!(screen_holding(&screens, PixelRect::new(5000, 5000, 10, 10)), Some((0, PixelRect::new(0, 0, 1920, 1080))));
+        assert_eq!(screen_holding(&[], PixelRect::new(0, 0, 10, 10)), None);
     }
 
     #[test]
@@ -2921,6 +2939,12 @@ mod tests {
         let second = build_ffmpeg_args(&mac, false).unwrap();
         assert!(second.iter().any(|a| a == "Capture screen 1:none"), "{second:?}");
         assert!(mac_args.contains("-vf crop=1280:720:10:20"));
+        // With the displays known, the one holding the area is captured, cropped from its own corner.
+        mac.screens = vec![(PixelRect::new(0, 0, 2880, 1800), true), (PixelRect::new(2880, 0, 3840, 2160), false)];
+        mac.capture_area = PixelRect::new(2980, 50, 800, 600);
+        let on_second = build_ffmpeg_args(&mac, false).unwrap();
+        assert!(on_second.iter().any(|a| a == "Capture screen 1:none"), "{on_second:?}");
+        assert!(on_second.iter().any(|a| a.contains("crop=trunc(iw*800/3840/2)*2:trunc(ih*600/2160/2)*2:iw*100/3840:ih*50/2160")), "{on_second:?}");
 
         // Linux X11 x11grab + pulse & alsa
         let mut x11 = base_cmd(CapturePlatform::LinuxX11);
