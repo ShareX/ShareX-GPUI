@@ -2,7 +2,7 @@
 //! the picker's own title (`PickerOptions.Title`), the system's OK button text, its file types and its start folder.
 //! GPUI's `prompt_for_paths` has no title: on Windows it puts its `prompt` on the OK button and keeps the system's
 //! title (#829). On Windows this is the system's `IFileOpenDialog` set up as Avalonia's `Win32StorageProvider` sets it
-//! up; on Linux and macOS it is GPUI's prompt for now, without the file types or the start folder.
+//! up; on Linux it is the desktop portal's FileChooser and on macOS `NSOpenPanel`, with the same title, types and folder.
 
 use crate::save_dialog::FileType;
 use gpui::{App, PathPromptOptions, SharedString};
@@ -84,7 +84,7 @@ impl OpenOptions {
         self.start_folder.as_deref().filter(|f| f.is_dir())
     }
 
-    /// GPUI's options for the same picker, for the platforms that use GPUI's prompt. GPUI shows `prompt` as the OK
+    /// GPUI's options for the same picker, for GPUI's prompt, the fallback where the system's own dialog fails. GPUI shows `prompt` as the OK
     /// button's text on Linux (the portal's accept label) and macOS (`NSOpenPanel.prompt`), as it did before.
     pub fn to_gpui(&self) -> PathPromptOptions {
         PathPromptOptions { files: !self.folders, directories: self.folders, multiple: self.multiple, prompt: self.title.clone() }
