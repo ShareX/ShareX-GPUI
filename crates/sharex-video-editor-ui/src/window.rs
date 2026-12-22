@@ -864,7 +864,7 @@ impl Render for VideoEditorWindow {
                 }
             }))
             .child(title_bar)
-            .child(div().flex_1().min_h_0().mt(px(2.0)).flex().child(rail).child(shelf).child(beside_shelf).child(stage).child(beside_inspector).child(inspector))
+            .child(div().flex_1().min_h_0().mt(px(2.0)).flex().child(shelf).child(beside_shelf).child(rail).child(stage).child(beside_inspector).child(inspector))
             .child(over_timeline)
             .child(timeline)
             .child(self.status_bar())
@@ -1113,7 +1113,7 @@ mod tests {
         let stage = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.stage.area.get());
         let before = stage(cx);
         // Between the shelf and the stage.
-        let gutter = point(px(crate::shelf::RAIL_WIDTH + 2.0 + 232.0 + 2.0), px(200.0));
+        let gutter = point(px(232.0 + 2.0), px(200.0));
         drag(cx, gutter, gutter - point(px(60.0), px(0.0)));
         assert!(stage(cx).left() < before.left() && stage(cx).size.width > before.size.width);
         let header = point(px(1100.0), px(75.0));

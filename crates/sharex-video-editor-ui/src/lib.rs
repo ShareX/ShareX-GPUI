@@ -1,10 +1,10 @@
 //! The Video editor window, on the `sharex-video-editor` core.
 //!
-//! The window has the Photo editor's look ([`chrome`], [`controls`]): the title bar with the menus, a rail with the tools
-//! and the media shelf on the left ([`shelf`]), the stage with the picture and its transport in the middle ([`stage`]), the
-//! properties of what is selected on the right ([`inspector`], [`properties`]), the tracks below ([`timeline`]) and the
-//! status bar. Every change goes through [`window::VideoEditorWindow::edit`], which undo, the player and the redraw follow
-//! from.
+//! The window has the Photo editor's look ([`chrome`], [`controls`]): the title bar with the menus, the media shelf on the
+//! left ([`shelf`]) and a rail with the tools beside it, the stage with the picture and its transport in the middle
+//! ([`stage`]), the properties of what is selected on the right ([`inspector`], [`properties`]), the tracks below
+//! ([`timeline`]) and the status bar. Every change goes through [`window::VideoEditorWindow::edit`], which undo, the player
+//! and the redraw follow from.
 
 mod chrome;
 mod controls;

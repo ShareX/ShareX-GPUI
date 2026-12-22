@@ -437,7 +437,7 @@ impl VideoEditorWindow {
         section.into_any_element()
     }
 
-    /// The rail of tools on the left: each adds something of the editor's own at the playhead.
+    /// The rail of tools beside the stage: each adds something of the editor's own at the playhead.
     pub(crate) fn tool_rail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut rail = div().flex_none().w(px(crate::shelf::RAIL_WIDTH)).h_full().mr(px(2.0)).py(px(5.0)).flex().flex_col().items_center().gap(px(2.0)).bg(hsla(c::CHROME));
         for (n, (content, name, icon)) in addable().into_iter().enumerate() {
