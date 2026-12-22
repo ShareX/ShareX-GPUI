@@ -241,7 +241,7 @@ fn text_shapes_and_zooms_are_drawn() {
     // 80 pixels large around (100, 100).
     assert!(green(&image, 0.25, 0.5) && green(&image, 0.16, 0.32) && !green(&image, 0.14, 0.5) && !green(&image, 0.25, 0.28));
     // Twice as large around the shape's middle, which stays in the middle of the picture.
-    let zoom = over(&mut p, Content::Zoom(Zoom { amount: 2.0, x: 0.25, y: 0.5, ease: frame(1) }), Placement::default());
+    let zoom = over(&mut p, Content::Zoom(Zoom { amount: 2.0, x: 0.25, y: 0.5, ease: frame(1), follow: false }), Placement::default());
     let image = c.render(&p, frame(20), (400, 200)).unwrap();
     assert!(green(&image, 0.5, 0.5) && green(&image, 0.32, 0.15) && !green(&image, 0.28, 0.5));
     c.set_bypass(Some(zoom));
@@ -342,4 +342,50 @@ fn a_transition_mixes_two_clips() {
     let i = halfway(TransitionKind::Grow, Side::Right);
     assert_eq!(pixel(&i, 0.02, 0.5), RED);
     assert!(pixel(&i, 0.5, 0.5)[2] > 150);
+}
+
+#[test]
+fn the_pointer_is_drawn_and_followed() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("pointer");
+    let path = folder.file("a.mp4");
+    Video { tone: None, ..Default::default() }.write(&path);
+    let mut media = probe(&path).unwrap();
+    // It rests on the left, clicks there at 0.5 s, and is on the right from 1 s on.
+    let mut track = sharex_video_editor::pointer::PointerTrack::default();
+    for at in 0..100u32 {
+        track.moved(at * 20, if at < 50 { 0.25 } else { 0.75 }, 0.5);
+    }
+    track.clicks.push((500, 0.25, 0.5));
+    media.pointer = Some(track.into());
+    let mut p = Project::default();
+    p.adopt_canvas(&media);
+    let m = p.add_media(media);
+    let clip = p.new_clip(m).unwrap();
+    let id = clip.id;
+    p.insert(p.main_track().unwrap(), clip, Time::ZERO).unwrap();
+    let mut c = Compositor::new(DecodeOptions::default()).unwrap();
+    let background = |n: i64| [grey(n); 3];
+    let mut at = |p: &Project, n: i64, x: f64, y: f64| pixel(&c.render(p, frame(n), (640, 360)).unwrap(), x, y);
+    assert!(near(at(&p, 18, 0.25, 0.5), background(18), 3), "nothing unless it is asked for");
+    let look = &mut p.clip_mut(id).unwrap().pointer;
+    (look.clicks, look.click_color) = (true, Color([255, 0, 0, 255]));
+    assert!(near(at(&p, 14, 0.25, 0.5), background(14), 3), "before the click");
+    let ring = at(&p, 18, 0.25, 0.5);
+    assert!(ring[0] > ring[1] + 40, "{ring:?}");
+    assert!(near(at(&p, 18, 0.4, 0.5), background(18), 3) && near(at(&p, 35, 0.25, 0.5), background(35), 3), "it is small, and goes");
+    let look = &mut p.clip_mut(id).unwrap().pointer;
+    (look.clicks, look.show, look.size, look.smooth) = (false, true, 0.2, 0.0);
+    // White a little inside its tip, and the tip is where the pointer was.
+    let (dx, dy) = (0.2 * 360.0 * 0.08 / 640.0, 0.2 * 0.3);
+    assert!(near(at(&p, 10, 0.25 + dx, 0.5 + dy), [255; 3], 3), "{:?}", at(&p, 10, 0.25 + dx, 0.5 + dy));
+    assert!(near(at(&p, 45, 0.75 + dx, 0.5 + dy), [255; 3], 3) && near(at(&p, 45, 0.25 + dx, 0.5 + dy), background(45), 3));
+    assert!(near(at(&p, 10, 0.24, 0.5 - 0.02), background(10), 40));
+    // A zoom that goes along keeps it in the middle, at twice the size.
+    let zoom = Zoom { amount: 2.0, x: 0.5, y: 0.5, ease: Time::ZERO, follow: true };
+    p.add_content(Content::Zoom(zoom), Time::ZERO);
+    assert!(near(at(&p, 50, 0.5 + dx * 2.0, 0.5 + dy * 2.0), [255; 3], 3));
+    assert!(near(at(&p, 5, 0.5 + dx * 2.0, 0.5 + dy * 2.0), [255; 3], 3));
 }

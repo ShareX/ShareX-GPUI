@@ -104,7 +104,7 @@ mod tests {
     fn a_project_reads_back_also_from_another_folder() {
         let folder = folder();
         let mut p = Project::default();
-        let media = |path| Media { id: Id(0), path, kind: MediaKind::Video, width: 10, height: 10, duration: Time::from_seconds(3.0), rate: None, has_audio: true };
+        let media = |path| Media { id: Id(0), path, kind: MediaKind::Video, width: 10, height: 10, duration: Time::from_seconds(3.0), rate: None, has_audio: true, pointer: None };
         let inside = p.add_media(media(folder.join("media").join("a.mp4")));
         let outside = std::env::temp_dir().join("elsewhere.mp4");
         p.add_media(media(outside.clone()));

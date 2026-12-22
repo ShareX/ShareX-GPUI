@@ -2,6 +2,7 @@
 //! `ScreenRecorderBarWindow`, `ScreenRecordWindow`, `RecordingRegionBorder`).
 
 pub mod manager;
+pub mod pointer_log;
 pub mod record_tray;
 pub mod record_window;
 pub mod region_border;

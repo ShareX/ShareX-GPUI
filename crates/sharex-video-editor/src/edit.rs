@@ -109,6 +109,80 @@ impl Project {
         id
     }
 
+    /// Puts zooms on a track of their own where the recordings on the timeline were clicked: clicks near each other share
+    /// one. Zooms that are there stay, and nothing is put where one is. Gives the new ones.
+    pub fn add_click_zooms(&mut self, amount: f64) -> Vec<Id> {
+        /// What a zoom shows before its first click and after its last, and the longest wait between two clicks of one.
+        const BEFORE: f64 = 0.9;
+        const AFTER: f64 = 1.6;
+        const WAIT: f64 = 3.0;
+        let mut clicks: Vec<(f64, (f64, f64))> = Vec::new();
+        for clip in self.tracks.iter().filter(|t| t.kind == TrackKind::Visual && !t.hidden).flat_map(|t| &t.clips) {
+            let Some(track) = self.media_of(clip).and_then(|m| m.pointer.clone()) else { continue };
+            let speed = clip.source().map_or(1.0, |s| s.speed);
+            for (at, point) in track.clicks_between(clip.source_time(clip.start), clip.source_time(clip.end())) {
+                if let Some(on_canvas) = crate::scene::media_point(self, clip, point) {
+                    let time = clip.start.seconds() + (at - clip.source_time(clip.start)).seconds() / speed;
+                    clicks.push((time, on_canvas));
+                }
+            }
+        }
+        clicks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Clicks that follow soon and all fit in one zoom.
+        let mut groups: Vec<Vec<(f64, (f64, f64))>> = Vec::new();
+        for click in clicks {
+            let fits = groups.last().is_some_and(|g| {
+                let spread = |of: fn(&(f64, f64)) -> f64| {
+                    let all = || g.iter().map(|c| of(&c.1)).chain([of(&click.1)]);
+                    all().fold(f64::MIN, f64::max) - all().fold(f64::MAX, f64::min)
+                };
+                let room = 0.8 / amount;
+                click.0 - g[g.len() - 1].0 <= WAIT && spread(|p| p.0) <= room && spread(|p| p.1) <= room
+            });
+            match groups.last_mut().filter(|_| fits) {
+                Some(group) => group.push(click),
+                None => groups.push(vec![click]),
+            }
+        }
+        let end = self.duration().seconds();
+        let taken: Vec<(Time, Time)> = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| matches!(c.content, Content::Zoom(_))).map(|c| (c.start, c.end())).collect();
+        let mut spans: Vec<(f64, f64, (f64, f64))> = Vec::new();
+        for (i, group) in groups.iter().enumerate() {
+            let next = groups.get(i + 1).map_or(end, |g| g[0].0 - BEFORE);
+            let from = (group[0].0 - BEFORE).max(spans.last().map_or(0.0, |s| s.1));
+            let to = (group[group.len() - 1].0 + AFTER).min(next.max(group[group.len() - 1].0 + 0.3)).min(end);
+            let count = group.len() as f64;
+            let middle = group.iter().fold((0.0, 0.0), |m, c| (m.0 + c.1.0 / count, m.1 + c.1.1 / count));
+            let free = taken.iter().all(|(a, b)| b.seconds() <= from || a.seconds() >= to);
+            if to - from >= 0.8 && free {
+                spans.push((from, to, middle));
+            }
+        }
+        if spans.is_empty() {
+            return Vec::new();
+        }
+        let rate = self.canvas.rate;
+        let track = self.add_track(TrackKind::Visual);
+        let mut made = Vec::new();
+        for (from, to, (x, y)) in spans {
+            let (from, to) = (rate.snap(Time::from_seconds(from)), rate.snap(Time::from_seconds(to)));
+            let id = self.new_id();
+            let zoom = crate::model::Zoom { amount, x, y, follow: true, ..Default::default() };
+            let clip = Clip { start: from, ..Clip::new(id, to - from, Content::Zoom(zoom)) };
+            let clips = &mut self.tracks.iter_mut().find(|t| t.id == track).expect("the track was just added").clips;
+            if clip.length > Time::ZERO && clips.last().is_none_or(|l| l.end() <= clip.start) {
+                clips.push(clip);
+                made.push(id);
+            }
+        }
+        made
+    }
+
+    /// Whether a recording on the timeline has clicks to zoom in on.
+    pub fn has_clicks(&self) -> bool {
+        self.tracks.iter().flat_map(|t| &t.clips).any(|c| self.media_of(c).and_then(|m| m.pointer.as_ref()).is_some_and(|p| !p.clicks.is_empty()))
+    }
+
     /// Whether `clip` can go on a track of `kind`.
     pub fn fits(&self, clip: &Clip, kind: TrackKind) -> bool {
         let visual = self.media_of(clip).is_none_or(Media::is_visual);
@@ -450,7 +524,7 @@ mod tests {
     }
 
     fn media(name: &str, kind: MediaKind, seconds: f64) -> Media {
-        Media { id: Id(0), path: name.into(), kind, width: 1920, height: 1080, duration: s(seconds), rate: None, has_audio: kind != MediaKind::Image }
+        Media { id: Id(0), path: name.into(), kind, width: 1920, height: 1080, duration: s(seconds), rate: None, has_audio: kind != MediaKind::Image, pointer: None }
     }
 
     /// A 10 s, a 4 s and a 6 s clip on the main track.
@@ -614,6 +688,31 @@ mod tests {
         assert!(p.clip(a).unwrap().entry.is_some() && p.clip(a).unwrap().exit.is_none());
         assert!(p.clip(right).unwrap().entry.is_none() && p.clip(right).unwrap().exit.is_some());
         assert!(!p.set_speed(a, 2.0));
+    }
+
+    #[test]
+    fn zooms_go_where_the_recording_was_clicked() {
+        let (mut p, _, [a, ..]) = project();
+        // Two clicks together, one elsewhere soon after, one much later that is cut away.
+        let clicks = vec![(2000, 0.2, 0.2), (3000, 0.25, 0.3), (5000, 0.9, 0.9), (9500, 0.5, 0.5)];
+        p.media[0].pointer = Some(std::sync::Arc::new(crate::pointer::PointerTrack { drawn: true, moves: Vec::new(), clicks }));
+        assert!(p.has_clicks());
+        p.trim(a, Edge::End, s(8.0));
+        let made = p.add_click_zooms(2.0);
+        assert!(p.is_valid());
+        let zooms: Vec<_> = made.iter().map(|&id| p.clip(id).unwrap()).map(|c| (c.start.seconds(), c.end().seconds(), c.content.clone())).collect();
+        assert_eq!(zooms.len(), 2, "{zooms:?}");
+        assert!((zooms[0].0 - 1.1).abs() < 0.04 && (zooms[0].1 - 4.1).abs() < 0.04, "it ends where the next begins: {:?}", zooms[0]);
+        let Content::Zoom(z) = zooms[0].2 else { panic!() };
+        assert!((z.x - 0.225).abs() < 1e-6 && (z.y - 0.25).abs() < 1e-6 && z.follow);
+        assert!((zooms[1].1 - 6.6).abs() < 0.04);
+        // Again: they are there already.
+        assert!(p.add_click_zooms(2.0).is_empty());
+        // Twice as fast, the clicks come twice as soon.
+        p.delete(&made);
+        p.set_speed(a, 2.0);
+        let made = p.add_click_zooms(2.0);
+        assert!((p.clip(made[0]).unwrap().start.seconds() - 0.1).abs() < 0.04);
     }
 
     #[test]

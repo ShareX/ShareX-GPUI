@@ -334,8 +334,14 @@ impl VideoEditorWindow {
         }
         self.importing += 1;
         cx.notify();
+        let pointers = self.services.pointer_folder.clone();
         let work = sharex_ui::large_stack::spawn("video-editor-import", move || {
-            files.into_iter().map(|f| (sharex_video_editor::probe::probe(&f), f)).collect::<Vec<_>>()
+            let read = |f: &Path| {
+                let mut media = sharex_video_editor::probe::probe(f)?;
+                attach_pointer(&mut media, pointers.as_deref());
+                Ok(media)
+            };
+            files.into_iter().map(|f| (read(&f), f)).collect::<Vec<_>>()
         });
         cx.spawn_in(window, async move |this, cx| {
             let read = work.await;
@@ -452,9 +458,21 @@ impl VideoEditorWindow {
     }
 
     fn open_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.after_saving(window, cx, move |this, window, cx| match file::open(&path) {
-            Ok(project) => this.replace_project(project, Some(path), cx),
-            Err(e) => this.show_error(describe_failure(&path, &e), window, cx),
+        self.after_saving(window, cx, move |this, window, cx| {
+            let (pointers, file) = (this.services.pointer_folder.clone(), path.clone());
+            let work = sharex_ui::large_stack::spawn("video-editor-open", move || {
+                let mut project = file::open(&file)?;
+                project.media.iter_mut().for_each(|m| attach_pointer(m, pointers.as_deref()));
+                anyhow::Ok(project)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let Some(read) = work.await.into_iter().next() else { return };
+                let _ = this.update_in(cx, |this, window, cx| match read {
+                    Ok(project) => this.replace_project(project, Some(path), cx),
+                    Err(e) => this.show_error(describe_failure(&path, &e), window, cx),
+                });
+            })
+            .detach();
         });
     }
 
@@ -744,6 +762,13 @@ impl VideoEditorWindow {
     }
 }
 
+/// Finds the mouse pointer the recorder noted for a video.
+fn attach_pointer(media: &mut Media, folder: Option<&Path>) {
+    if let Some(folder) = folder.filter(|_| media.kind == sharex_video_editor::model::MediaKind::Video) {
+        media.pointer = sharex_video_editor::pointer::load(folder, &media.path);
+    }
+}
+
 /// Adds a file to the project, and its clip at the end of the main track, or on a sound track.
 pub(crate) fn add_media(p: &mut Project, media: Media, place: bool) {
     p.adopt_canvas(&media);
@@ -906,7 +931,7 @@ mod tests {
         let ids = view.update(cx, |v, cx| {
             v.edit(cx, |p| {
                 for name in ["a.mp4", "b.mp4"] {
-                    let media = Media { id: Id(0), path: name.into(), kind: MediaKind::Video, width: 1280, height: 720, duration: seconds(4.0), rate: None, has_audio: true };
+                    let media = Media { id: Id(0), path: name.into(), kind: MediaKind::Video, width: 1280, height: 720, duration: seconds(4.0), rate: None, has_audio: true, pointer: None };
                     add_media(p, media, true);
                 }
             });
@@ -1097,5 +1122,32 @@ mod tests {
         drag(cx, middle - point(area.size.width * 0.25, area.size.height * 0.25), middle - point(area.size.width * 0.125, area.size.height * 0.125));
         assert!((zoom(cx).amount - 4.0).abs() < 0.2, "{:?}", zoom(cx));
         assert_eq!(view.update(cx, |v, _| v.bypassed()), Some(id));
+    }
+
+    #[gpui::test]
+    fn a_recording_is_zoomed_in_where_it_was_clicked(cx: &mut gpui::TestAppContext) {
+        use sharex_video_editor::model::{Content, TrackKind};
+        let (view, [a, _], cx) = editor(cx);
+        view.update(cx, |v, cx| {
+            let track = sharex_video_editor::pointer::PointerTrack { drawn: false, moves: vec![(0, 0.2, 0.2), (3000, 0.8, 0.8)], clicks: vec![(2000, 0.6, 0.6)] };
+            v.edit(cx, |p| p.media[0].pointer = Some(track.into()));
+            v.selection = vec![a];
+            cx.notify();
+        });
+        draw(cx);
+        let button = cx.debug_bounds("ve-click-zooms").expect("the card of the mouse cursor is shown");
+        cx.simulate_click(button.center(), Modifiers::none());
+        draw(cx);
+        let zooms = |view: &Entity<VideoEditorWindow>, cx: &mut VisualTestContext| {
+            view.update(cx, |v, _| v.project().tracks.iter().filter(|t| t.kind == TrackKind::Visual).flat_map(|t| &t.clips).filter_map(|c| if let Content::Zoom(z) = c.content { Some((c.id, z)) } else { None }).collect::<Vec<_>>())
+        };
+        let made = zooms(&view, cx);
+        assert_eq!(made.len(), 1);
+        assert!(made[0].1.follow);
+        // Again adds nothing, not even a step to undo.
+        cx.simulate_click(button.center(), Modifiers::none());
+        assert_eq!(zooms(&view, cx).len(), 1);
+        cx.simulate_keystrokes("ctrl-z");
+        assert!(zooms(&view, cx).is_empty());
     }
 }

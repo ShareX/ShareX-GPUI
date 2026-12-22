@@ -21,6 +21,7 @@ pub fn open(files: Vec<PathBuf>, task: Option<TaskSettings>, cx: &mut App) {
             default_folder: Some(folder),
             upload_file: Some(Rc::new(move |path, cx| crate::upload_jobs::upload_file(path, task.clone(), cx))),
             on_exported: Some(Rc::new(move |_| crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &sound))),
+            pointer_folder: crate::screen_recording::pointer_log::folder(&state.paths),
             screen,
         };
         crate::photo_editor::open_in_front(cx, |cx| sharex_video_editor_ui::show(services, files, cx));

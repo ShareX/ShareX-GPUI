@@ -30,6 +30,8 @@ pub struct VideoEditorServices {
     pub upload_file: Option<Rc<dyn Fn(PathBuf, &mut App)>>,
     /// Runs when an export is done (the sound ShareX plays).
     pub on_exported: Option<Rc<dyn Fn(&mut App)>>,
+    /// Where the recorder keeps the mouse pointer of its videos ([`sharex_video_editor::pointer`]).
+    pub pointer_folder: Option<PathBuf>,
     /// The screen the window opens on.
     pub screen: Option<sharex_ui::window_place::TargetScreen>,
 }

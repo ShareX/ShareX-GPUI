@@ -104,13 +104,17 @@ impl VideoEditorWindow {
             ));
         }
         cards.push(about.into_any_element());
+        if on_picture && let Some(track) = media.as_ref().and_then(|m| m.pointer.as_ref()) {
+            cards.push(self.pointer_card(id, &clip, track, p, cx));
+        }
         match &clip.content {
             Content::Media(_) => {}
             Content::Text(text) => cards.push(self.text_card(id, text, p, window, cx)),
             Content::Shape(shape) => cards.push(self.shape_card(id, shape, p, window, cx)),
             Content::Region(region) => cards.push(self.region_card(id, region, p, window, cx)),
             Content::Zoom(zoom) => {
-                cards.push(self.zoom_card(id, zoom, p, cx));
+                let pointer = project.media.iter().any(|m| m.pointer.is_some());
+                cards.push(self.zoom_card(id, zoom, pointer, p, cx));
                 return cards;
             }
         }

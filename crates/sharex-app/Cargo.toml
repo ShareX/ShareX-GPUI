@@ -26,6 +26,7 @@ sharex-history-ui.workspace = true
 # The effects' text through its glyph pipeline (`effect_text::install`).
 sharex-photo-editor.workspace = true
 sharex-photo-editor-ui.workspace = true
+sharex-video-editor.workspace = true
 sharex-video-editor-ui.workspace = true
 sharex-uploaders.workspace = true
 sharex-l10n.workspace = true

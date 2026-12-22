@@ -112,6 +112,18 @@ pub(crate) fn cursor_position() -> Option<(i32, i32)> {
     None
 }
 
+/// The pointer in desktop pixels, with the mouse buttons that are down (1 left, 2 right, 4 middle).
+pub(crate) fn pointer_state() -> Option<((i32, i32), u8)> {
+    #[cfg(target_os = "windows")]
+    return Some((windows::cursor_position()?, windows::pressed_buttons()));
+    #[cfg(target_os = "linux")]
+    return linux::x11::pointer::pointer_state();
+    #[cfg(target_os = "macos")]
+    return Some((macos::pointer::cursor_position()?, macos::pointer::pressed_buttons()));
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    None
+}
+
 /// The last lookup, served at once on Linux and macOS, where a lookup runs the desktop's tools.
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) mod wallpaper_cache;

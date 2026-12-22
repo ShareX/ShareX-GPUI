@@ -6,13 +6,14 @@ use crate::inspector::{percent, to_rgba8, COMBO_WIDTH};
 use crate::window::VideoEditorWindow;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
 use gpui::component::Sizable as _;
-use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window};
+use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window};
 use sharex_icons::{app as i, image_editor as ie_icons};
 use sharex_l10n::{helpers as h, history as hi, image_editor as im, image_effects as fx, main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::form;
 use sharex_ui::text_undo::SetText as _;
-use sharex_video_editor::model::{Align, Clip, Color, Content, Id, Region, RegionKind, Shape, ShapeKind, Side, Text, Transition, TransitionKind, Zoom, ZOOMS};
+use sharex_video_editor::model::{Align, Clip, Color, Content, Id, Project, Region, RegionKind, Shape, ShapeKind, Side, Text, Transition, TransitionKind, Zoom, ZOOMS};
+use sharex_video_editor::pointer::PointerTrack;
 use sharex_video_editor::time::Time;
 
 /// The box a text clip is written in.
@@ -307,7 +308,7 @@ impl VideoEditorWindow {
             .into_any_element()
     }
 
-    pub(crate) fn zoom_card(&self, id: Id, zoom: &Zoom, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn zoom_card(&self, id: Id, zoom: &Zoom, pointer: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let edit = |set: fn(&mut Zoom, f64)| {
             move |c: &mut Clip, value: f64| {
                 if let Content::Zoom(z) = &mut c.content {
@@ -321,6 +322,47 @@ impl VideoEditorWindow {
             .child(tr(v::ZoomHint))
             .child(self.clip_slider(id, slider("ve-zoom", tr(t::ImageWatermarkWindow_Scale), zoom.amount, (1.05, ZOOMS.1 / 2.0), 0.05, 1.8, format!("{:.2}×", zoom.amount)), cx, edit(|z, v| z.amount = v)))
             .child(self.clip_slider(id, slider("ve-zoom-ease", tr(v::EaseLength), zoom.ease.seconds(), (0.0, 3.0), 0.05, 0.7, format!("{:.2} s", zoom.ease.seconds())), cx, edit(|z, v| z.ease = Time::from_seconds(v))))
+            .when(pointer, |d| {
+                d.child(form::switch_row("ve-zoom-follow", tr(v::FollowCursor), zoom.follow, true, p, cx.listener(move |this, _, _, cx| {
+                    this.change_clip(id, cx, |c| {
+                        if let Content::Zoom(z) = &mut c.content {
+                            z.follow = !z.follow;
+                        }
+                    });
+                })))
+            })
+            .into_any_element()
+    }
+
+    /// What is made of the mouse pointer of a recording.
+    pub(crate) fn pointer_card(&self, id: Id, clip: &Clip, track: &PointerTrack, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let look = clip.pointer;
+        let color = self.color_button("ve-click-color", to_rgba8(look.click_color), true, p, cx, move |this, c, cx| {
+            this.edit_open(&format!("click-{}", id.0), cx, |p| {
+                if let Some(clip) = p.clip_mut(id) {
+                    clip.pointer.click_color = to_color(c);
+                }
+            });
+        });
+        let zooms = tool_button("ve-click-zooms", i::ZOOM_IN, tr(v::ZoomAtClicks), self.project().has_clicks(), false, cx.listener(|this, _, _, cx| {
+            if Project::clone(this.project()).add_click_zooms(Zoom::default().amount).is_empty() {
+                return;
+            }
+            this.edit(cx, |p| p.add_click_zooms(Zoom::default().amount));
+        }));
+        card(p)
+            .gap(px(8.0))
+            .child(row(heading(tr(mn::DisplayDiagnosticsWindow_MouseCursor), p), div().debug_selector(|| "ve-click-zooms".into()).child(zooms)))
+            .child(form::switch_row("ve-clicks", tr(v::HighlightClicks), look.clicks, !track.clicks.is_empty(), p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.pointer.clicks = !c.pointer.clicks))))
+            .when(look.clicks, |d| d.child(row(tr(im::MainViewModel_BackgroundModeColor), color)))
+            // A recording that shows the pointer would have two.
+            .when(!track.drawn, |d| {
+                d.child(form::switch_row("ve-cursor", tr(mn::MainMenuBuilder_ShowCursor), look.show, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.pointer.show = !c.pointer.show))))
+                    .when(look.show, |d| {
+                        d.child(self.clip_slider(id, slider("ve-cursor-size", tr(t::RemoteStorageBrowser_Size), look.size, (0.02, 0.15), 0.0025, 0.045, pixels(look.size)), cx, |c, v| c.pointer.size = v))
+                            .child(self.clip_slider(id, slider("ve-cursor-smooth", tr(fx::ImageEffect_Smooth), look.smooth, (0.0, 1.0), 0.01, 0.4, percent(look.smooth)), cx, |c, v| c.pointer.smooth = v))
+                    })
+            })
             .into_any_element()
     }
 

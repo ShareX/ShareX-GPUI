@@ -119,7 +119,8 @@ fn fs_layer(in: Corner) -> @location(0) vec4f {
     }
     var color = vec4f(0.0);
     if layer.kind == KIND_GRADIENT {
-        color = vec4f(mix(layer.red.rgb, layer.green.rgb, saturate(uv.x)), 1.0);
+        let c = mix(layer.red, layer.green, saturate(uv.x));
+        color = vec4f(c.rgb * c.a, c.a);
     } else if layer.kind == KIND_BEHIND {
         color = vec4f(textureSampleLevel(plane0, smooth_sampler, on_canvas, 0.0).rgb, 1.0);
     } else if layer.kind == KIND_PIXELS {

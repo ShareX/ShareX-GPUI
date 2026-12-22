@@ -183,6 +183,13 @@ pub fn cursor_position() -> Option<(i32, i32)> {
     (unsafe { GetCursorPos(&mut p) } != 0).then_some((p.x, p.y))
 }
 
+/// The mouse buttons that are down: 1 the left, 2 the right, 4 the middle one, as they are on the mouse.
+pub fn pressed_buttons() -> u8 {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+    let down = |key: u16| u8::from((unsafe { GetAsyncKeyState(i32::from(key)) } as u16 & 0x8000) != 0);
+    down(VK_LBUTTON) | down(VK_RBUTTON) << 1 | down(VK_MBUTTON) << 2
+}
+
 /// Moves the pointer to a desktop pixel (`CaptureHelpers.SetCursorPosition`).
 pub fn set_cursor_position(x: i32, y: i32) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos;

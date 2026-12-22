@@ -12,6 +12,7 @@ pub mod history;
 pub mod mixer;
 pub mod model;
 pub mod player;
+pub mod pointer;
 pub mod previews;
 pub mod probe;
 pub mod scene;

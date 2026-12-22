@@ -179,7 +179,7 @@ mod tests {
     /// Two 4 s clips on the main track under an empty one.
     fn project() -> (Project, [Id; 2]) {
         let mut p = Project::default();
-        let m = p.add_media(Media { id: Id(0), path: "a.mp4".into(), kind: MediaKind::Video, width: 16, height: 9, duration: s(4.0), rate: None, has_audio: true });
+        let m = p.add_media(Media { id: Id(0), path: "a.mp4".into(), kind: MediaKind::Video, width: 16, height: 9, duration: s(4.0), rate: None, has_audio: true, pointer: None });
         let main = p.main_track().unwrap();
         let ids = [0, 1].map(|_| {
             let clip = p.new_clip(m).unwrap();

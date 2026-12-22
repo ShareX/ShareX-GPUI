@@ -154,6 +154,37 @@ fn leaving(t: &Transition, part: f64) -> Effect {
     }
 }
 
+/// Where a point of a clip's media (0 to 1 across and down the whole of it) is on the canvas (0 to 1), before any zoom.
+/// `None` where a crop cuts it off.
+pub fn media_point(project: &Project, clip: &Clip, (u, v): (f64, f64)) -> Option<(f64, f64)> {
+    let (w, h) = natural_size(project, clip)?;
+    let (p, crop) = (&clip.placement, clip.placement.crop.valid());
+    let axis = |at: f64, from: f64, to: f64, flip: bool| {
+        let part = (at - from) / (1.0 - from - to);
+        (0.0..=1.0).contains(&part).then_some(if flip { 0.5 - part } else { part - 0.5 })
+    };
+    let (dx, dy) = (axis(u, crop.left, crop.right, p.flip_x)? * w * p.scale, axis(v, crop.top, crop.bottom, p.flip_y)? * h * p.scale);
+    let (sin, cos) = p.rotation.to_radians().sin_cos();
+    let aspect = f64::from(project.canvas.width) / f64::from(project.canvas.height.max(1));
+    Some((0.5 + p.x + (dx * cos - dy * sin) / aspect, 0.5 + p.y + dx * sin + dy * cos))
+}
+
+/// Where the pointer of the recording under track `above` is on the canvas, its moves smoothed over `width` seconds.
+fn pointer_below(project: &Project, above: usize, time: Time, width: f64) -> Option<(f64, f64)> {
+    project.tracks[above + 1..].iter().filter(|t| t.kind == TrackKind::Visual && !t.hidden).find_map(|t| {
+        let clip = t.clip_at(time)?;
+        let track = project.media_of(clip)?.pointer.as_ref()?;
+        let speed = clip.source().map_or(1.0, |s| s.speed);
+        let (u, v) = track.smoothed(clip.source_time(time), width * speed)?;
+        media_point(project, clip, (u.clamp(0.0, 1.0), v.clamp(0.0, 1.0)))
+    })
+}
+
+/// What the zoom on track `track` has in its middle at `time`: the pointer below it when it follows one.
+pub fn zoom_center(project: &Project, track: usize, zoom: &Zoom, time: Time) -> (f64, f64) {
+    zoom.follow.then(|| pointer_below(project, track, time, 1.6)).flatten().unwrap_or((zoom.x, zoom.y))
+}
+
 /// How long clip `index`'s entry really takes.
 pub fn entry_length(track: &Track, index: usize) -> Time {
     let clip = &track.clips[index];
@@ -174,7 +205,8 @@ pub fn items<'a>(project: &'a Project, time: Time, size: (f64, f64), bypass: Opt
         let clip = &track.clips[index];
         if let Content::Zoom(zoom) = &clip.content {
             if bypass != Some(clip.id) {
-                view = view.over(zoom.view(time - clip.start, clip.length));
+                let (x, y) = zoom_center(project, t, zoom, time);
+                view = view.over(Zoom { x, y, ..*zoom }.view(time - clip.start, clip.length));
             }
             continue;
         }
@@ -301,7 +333,7 @@ mod tests {
         let mut p = project();
         let top = p.add_track(TrackKind::Visual);
         let id = p.new_id();
-        let zoom = Zoom { amount: 2.0, x: 0.6, y: 0.5, ease: s(0.5) };
+        let zoom = Zoom { amount: 2.0, x: 0.6, y: 0.5, ease: s(0.5), follow: false };
         p.insert(top, Clip::new(id, s(4.0), Content::Zoom(zoom)), Time::ZERO);
         let at = |t: f64, bypass| items(&p, s(t), (200.0, 100.0), bypass)[0].clone();
         assert!(close(at(0.0, None).size, (25.0, 25.0)));

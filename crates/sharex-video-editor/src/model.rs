@@ -5,9 +5,11 @@
 //! Tracks are in the order the timeline shows them, top first; a picture on a higher track covers the ones below.
 //! Clips on one track are sorted and never overlap ([`Track::is_valid`]).
 
+use crate::pointer::PointerTrack;
 use crate::time::{FrameRate, Time};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Names a media item, track or clip for the life of the project; never given out twice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -109,6 +111,9 @@ pub struct Media {
     pub rate: Option<FrameRate>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub has_audio: bool,
+    /// Where the mouse pointer was, for a recording made by ShareX. It is kept outside the project ([`crate::pointer`]).
+    #[serde(skip)]
+    pub pointer: Option<Arc<PointerTrack>>,
 }
 
 impl Media {
@@ -194,6 +199,8 @@ pub struct Clip {
     pub look: Look,
     #[serde(default, skip_serializing_if = "is_default")]
     pub color: Grade,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub pointer: PointerLook,
     /// How it comes in: from the clip right before it on its track, or from nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<Transition>,
@@ -205,7 +212,7 @@ pub struct Clip {
 impl Clip {
     /// A clip with nothing set.
     pub fn new(id: Id, length: Time, content: Content) -> Self {
-        Self { id, start: Time::ZERO, length, content, placement: Placement::default(), sound: Sound::default(), look: Look::default(), color: Grade::default(), entry: None, exit: None }
+        Self { id, start: Time::ZERO, length, content, placement: Placement::default(), sound: Sound::default(), look: Look::default(), color: Grade::default(), pointer: PointerLook::default(), entry: None, exit: None }
     }
 
     pub fn end(&self) -> Time {
@@ -383,6 +390,8 @@ pub struct Zoom {
     pub y: f64,
     /// How long it takes to move in, and out again.
     pub ease: Time,
+    /// Goes along with the mouse pointer of the recording below, where there is one.
+    pub follow: bool,
 }
 
 /// The least and most a zoom moves in.
@@ -390,7 +399,7 @@ pub const ZOOMS: (f64, f64) = (1.0, 8.0);
 
 impl Default for Zoom {
     fn default() -> Self {
-        Self { amount: 1.8, x: 0.5, y: 0.5, ease: Time(crate::time::TICKS * 7 / 10) }
+        Self { amount: 1.8, x: 0.5, y: 0.5, ease: Time(crate::time::TICKS * 7 / 10), follow: false }
     }
 }
 
@@ -408,6 +417,27 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self { radius: 0.0, border: 0.0, border_color: Color::WHITE, shadow: 0.0 }
+    }
+}
+
+/// What is drawn for the mouse pointer of a recording made by ShareX.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PointerLook {
+    /// A ring spreads from every click.
+    pub clicks: bool,
+    pub click_color: Color,
+    /// Draws a pointer, for a recording without one.
+    pub show: bool,
+    /// Its height, as a part of the canvas's height.
+    pub size: f64,
+    /// How much its moves are evened out, 0 to 1.
+    pub smooth: f64,
+}
+
+impl Default for PointerLook {
+    fn default() -> Self {
+        Self { clicks: false, click_color: Color([255, 200, 40, 255]), show: false, size: 0.045, smooth: 0.4 }
     }
 }
 

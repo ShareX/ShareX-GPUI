@@ -122,6 +122,37 @@ pub(crate) fn draw(content: &Content, renderer: &mut Renderer, size: (u32, u32))
     image::RgbaImage::from_raw(target.width(), target.height(), sharex_render::effects::rgba_from_pixmap(&target))
 }
 
+/// How far the pointer's tip is from the corner of its picture, as a part of the picture.
+pub(crate) const POINTER_TIP: f64 = 0.06;
+
+/// A mouse pointer `size` pixels large: a white arrow with a dark edge and a soft shadow, its tip near the upper left.
+pub(crate) fn pointer(size: u32) -> Option<image::RgbaImage> {
+    use tiny_skia::{Color as Ink, FillRule, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
+    let mut target = Pixmap::new(size, size)?;
+    let mut path = PathBuilder::new();
+    // Parts of the picture's side.
+    let points = [(0.06, 0.06), (0.06, 0.80), (0.235, 0.645), (0.345, 0.905), (0.475, 0.85), (0.365, 0.595), (0.60, 0.575)];
+    for (i, (x, y)) in points.into_iter().enumerate() {
+        if i == 0 { path.move_to(x, y) } else { path.line_to(x, y) }
+    }
+    path.close();
+    let path = path.finish()?;
+    let scale = Transform::from_scale(size as f32, size as f32);
+    let ink = |c: Ink| {
+        let mut paint = Paint { anti_alias: true, ..Default::default() };
+        paint.set_color(c);
+        paint
+    };
+    let edge = |width| Stroke { width, line_join: LineJoin::Round, ..Default::default() };
+    // The shadow: the same arrow a little lower, wider and fainter each time.
+    for i in 1..=5 {
+        target.stroke_path(&path, &ink(Ink::from_rgba(0.0, 0.0, 0.0, 0.07)?), &edge(0.02 * i as f32 + 0.03), scale.pre_translate(0.012, 0.022), None);
+    }
+    target.stroke_path(&path, &ink(Ink::from_rgba8(20, 20, 20, 255)), &edge(0.06), scale, None);
+    target.fill_path(&path, &ink(Ink::WHITE), FillRule::Winding, scale, None);
+    image::RgbaImage::from_raw(size, size, sharex_render::effects::rgba_from_pixmap(&target))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

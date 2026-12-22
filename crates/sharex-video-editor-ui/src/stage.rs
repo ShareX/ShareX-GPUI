@@ -149,7 +149,8 @@ impl VideoEditorWindow {
             // What it shows at its largest.
             let scale = zoom.amount.max(1.0);
             let keep = |v: f64| v.clamp(0.5 / scale, 1.0 - 0.5 / scale);
-            let center = (keep(zoom.x) * area.0, keep(zoom.y) * area.1);
+            let (x, y) = scene::zoom_center(p, t, zoom, time);
+            let center = (keep(x) * area.0, keep(y) * area.1);
             return Some(Staged { clip: id, handles: Handles::Frame, placement: clip.placement, center, size: (area.0 / scale, area.1 / scale), rotation: 0.0, view: 1.0 });
         }
         let item = scene::items(p, time, area, None).into_iter().find(|i| i.clip.id == id)?;
@@ -207,6 +208,8 @@ impl VideoEditorWindow {
                     if let Content::Zoom(z) = &mut c.content {
                         let edge = 0.5 / z.amount.max(1.0);
                         (z.x, z.y) = (x.clamp(edge, 1.0 - edge), y.clamp(edge, 1.0 - edge));
+                        // It stays where it is put.
+                        z.follow = false;
                     }
                 })
             }

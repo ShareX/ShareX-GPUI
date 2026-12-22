@@ -25,6 +25,7 @@ pub fn probe(path: &Path) -> Result<Media> {
         duration: Time::ZERO,
         rate: None,
         has_audio: false,
+        pointer: None,
     };
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if IMAGES.contains(&extension.as_str()) {

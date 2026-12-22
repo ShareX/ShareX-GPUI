@@ -35,7 +35,15 @@ fn connection() -> Option<&'static (RustConnection, Window)> {
 /// The pointer in desktop pixels, as the X server has it now; `None` while it is on another X screen, whose root the
 /// position would be relative to.
 pub fn cursor_position() -> Option<(i32, i32)> {
+    pointer_state().map(|(position, _)| position)
+}
+
+/// [`cursor_position`] with the mouse buttons that are down: 1 the left, 2 the right, 4 the middle one.
+pub fn pointer_state() -> Option<((i32, i32), u8)> {
+    use x11rb::protocol::xproto::KeyButMask;
     let (conn, root) = connection()?;
     let reply = conn.query_pointer(*root).ok()?.reply().ok()?;
-    reply.same_screen.then_some((i32::from(reply.root_x), i32::from(reply.root_y)))
+    let down = |button: KeyButMask| u8::from(reply.mask.contains(button));
+    let held = down(KeyButMask::BUTTON1) | down(KeyButMask::BUTTON3) << 1 | down(KeyButMask::BUTTON2) << 2;
+    reply.same_screen.then_some(((i32::from(reply.root_x), i32::from(reply.root_y)), held))
 }

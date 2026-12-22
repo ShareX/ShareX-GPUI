@@ -231,7 +231,10 @@ impl Compositor {
         let base = self.backdrop(project, &items, size, &mut layers, &mut taken);
         for item in &items {
             match self.layer(project, item, size, &mut taken) {
-                Ok(layer) => layers.extend(layer),
+                Ok(layer) => {
+                    layers.extend(layer);
+                    self.pointer_layers(project, item, canvas, &mut layers);
+                }
                 Err(e) => self.note_broken(project, item.clip, &e),
             }
         }
@@ -374,6 +377,7 @@ impl Compositor {
                         // Darker, so the picture in front stands out.
                         let mut u = LayerUniform::placed(&whole, canvas);
                         (u.kind, u.opacity) = (GRADIENT, 0.3);
+                        (u.to_rgb[0], u.to_rgb[1]) = ([0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]);
                         layers.push((u, Shown::Nothing));
                     }
                 }
@@ -426,6 +430,76 @@ impl Compositor {
             Content::Zoom(_) => return Ok(None),
         };
         Ok(Some((u, shown)))
+    }
+
+    /// Adds what is drawn for the mouse pointer of a recording: rings where it clicked, and the pointer itself.
+    fn pointer_layers(&mut self, project: &Project, item: &Item, canvas: (f64, f64), layers: &mut Vec<(LayerUniform, Shown)>) {
+        /// How long a ring spreads, and how long the pointer is pressed.
+        const RING: f64 = 0.55;
+        const PRESS: f64 = 0.16;
+        let (clip, look) = (item.clip, &item.clip.pointer);
+        if !look.clicks && !look.show {
+            return;
+        }
+        let Some(track) = project.media_of(clip).and_then(|m| m.pointer.clone()) else { return };
+        let speed = clip.source().map_or(1.0, |s| s.speed);
+        let now = clip.source_time(item.time);
+        // From a place in the media to pixels, by way of where the clip was put.
+        let Some(home) = scene::media_point(project, clip, middle(clip)) else { return };
+        let grow = item.size.1 / scene::natural_size(project, clip).map_or(1.0, |n| n.1 * clip.placement.scale * canvas.1).max(1e-9);
+        let place = |point: (f64, f64)| {
+            let (x, y) = scene::media_point(project, clip, point)?;
+            Some((item.center.0 + (x - home.0) * canvas.0 * grow, item.center.1 + (y - home.1) * canvas.1 * grow))
+        };
+        let recent: Vec<(f64, (f64, f64))> = track
+            .clicks_between(now - Time::from_seconds(RING * speed), now + Time(1))
+            .map(|(at, point)| ((now - at).seconds() / speed, point))
+            .collect();
+        if look.clicks {
+            for &(age, point) in &recent {
+                let Some(center) = place(point) else { continue };
+                let part = age / RING;
+                let size = canvas.1 * grow * (0.03 + 0.07 * scene::ease(part.powf(0.6)));
+                let mut u = LayerUniform::placed(&Place { center, size: (size, size), rotation: 0.0 }, canvas);
+                let color = look.click_color.to_f32();
+                u.kind = GRADIENT;
+                // Its inside is lighter than its edge.
+                let inside = [color[0], color[1], color[2], color[3] * 0.35];
+                (u.to_rgb[0], u.to_rgb[1]) = (inside, inside);
+                u.look = [(size / 2.0) as f32, (canvas.1 * grow * 0.004) as f32, 0.0, 0.0];
+                u.border = color;
+                u.opacity = (item.opacity * (1.0 - part * part)) as f32;
+                layers.push((u, Shown::Nothing));
+            }
+        }
+        if look.show
+            && let Some(tip) = track.smoothed(now, look.smooth.clamp(0.0, 1.0) * 0.6 * speed).and_then(place)
+        {
+            let pressed = recent.iter().map(|c| c.0).fold(f64::MAX, f64::min);
+            let size = canvas.1 * grow * look.size.clamp(0.005, 0.3) * if pressed < PRESS { 0.86 } else { 1.0 };
+            let Some(drawing) = self.pointer_picture() else { return };
+            // The picture's upper left corner is the pointer's tip.
+            let inset = crate::drawing::POINTER_TIP * size;
+            let place = Place { center: (tip.0 + size / 2.0 - inset, tip.1 + size / 2.0 - inset), size: (size, size), rotation: 0.0 };
+            let mut u = LayerUniform::placed(&place, canvas);
+            if let Some(d) = self.drawings.get(&drawing) {
+                u.show(&d.textures, &place, Default::default(), (false, false));
+            }
+            u.opacity = item.opacity as f32;
+            layers.push((u, Shown::Drawing(drawing)));
+        }
+    }
+
+    /// The drawn pointer's key, once it is on the graphics card.
+    fn pointer_picture(&mut self) -> Option<u64> {
+        const KEY: u64 = 1;
+        if !self.drawings.contains_key(&KEY) {
+            let image = crate::drawing::pointer(256)?;
+            let textures = self.image_textures(&image);
+            self.drawings.insert(KEY, Drawing { textures, size: image.dimensions(), used: 0 });
+        }
+        self.drawings.get_mut(&KEY)?.used = self.tick;
+        Some(KEY)
     }
 
     /// Draws text or a shape for a place `size` pixels large, unless it is there already. Gives its key.
@@ -533,6 +607,12 @@ impl Compositor {
         self.images.retain(|path, _| used(path));
         self.broken.retain(|path, _| used(path));
     }
+}
+
+/// The middle of what a crop leaves of a clip's media.
+fn middle(clip: &Clip) -> (f64, f64) {
+    let c = clip.placement.crop.valid();
+    ((c.left + 1.0 - c.right) / 2.0, (c.top + 1.0 - c.bottom) / 2.0)
 }
 
 fn uniform_buffer(gpu: &Gpu, size: u32) -> wgpu::Buffer {
