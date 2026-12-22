@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "推动"
   TransitionSlide: "滑动"
   TransitionWipe: "擦除"
+  TrimEnd: "将结尾修剪到播放头"
+  TrimStart: "将开头修剪到播放头"
   UnlockTrack: "解锁"
   UseGraphicsCard: "使用显卡编码"
   Volume: "音量"

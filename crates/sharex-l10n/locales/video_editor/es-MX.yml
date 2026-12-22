@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Empujar"
   TransitionSlide: "Deslizar"
   TransitionWipe: "Barrido"
+  TrimEnd: "Recortar el final hasta el cabezal"
+  TrimStart: "Recortar el inicio hasta el cabezal"
   UnlockTrack: "Desbloquear"
   UseGraphicsCard: "Codificar con la tarjeta gráfica"
   Volume: "Volumen"

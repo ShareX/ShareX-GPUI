@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Đẩy"
   TransitionSlide: "Trượt"
   TransitionWipe: "Quét"
+  TrimEnd: "Cắt phần cuối đến đầu phát"
+  TrimStart: "Cắt phần đầu đến đầu phát"
   UnlockTrack: "Mở khóa"
   UseGraphicsCard: "Mã hóa bằng card đồ họa"
   Volume: "Âm lượng"

@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "دفع"
   TransitionSlide: "انزلاق"
   TransitionWipe: "مسح"
+  TrimEnd: "قص النهاية حتى رأس التشغيل"
+  TrimStart: "قص البداية حتى رأس التشغيل"
   UnlockTrack: "إلغاء القفل"
   UseGraphicsCard: "الترميز باستخدام بطاقة الرسومات"
   Volume: "مستوى الصوت"

@@ -21,6 +21,7 @@ use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::message_box::{self, Buttons, DialogResult, MessageBox};
 use sharex_ui::{hsla, Theme};
+use sharex_video_editor::edit::Edge;
 use sharex_video_editor::file;
 use sharex_video_editor::history::History;
 use sharex_video_editor::model::{Id, Media, Project, TrackKind};
@@ -260,6 +261,23 @@ impl VideoEditorWindow {
     pub(crate) fn delete(&mut self, close_gap: bool, cx: &mut Context<Self>) {
         let clips = std::mem::take(&mut self.selection);
         self.edit(cx, |p| if close_gap { p.ripple_delete(&clips) } else { p.delete(&clips) });
+    }
+
+    /// Whether the playhead is inside a clip that can be trimmed: a selected one, or any when none is.
+    pub(crate) fn can_trim(&self) -> bool {
+        !self.project().clips_across(self.player.position(), &self.selection).is_empty()
+    }
+
+    /// Cuts off what is before or after the playhead of the selected clips, or of all under it. The same picture stays shown.
+    pub(crate) fn trim_to_playhead(&mut self, edge: Edge, cx: &mut Context<Self>) {
+        if !self.can_trim() {
+            return;
+        }
+        self.player.pause();
+        let (time, only) = (self.player.position(), self.selection.clone());
+        if let Some(now) = self.edit(cx, |p| p.trim_to(time, edge, &only)) {
+            self.seek(now, cx);
+        }
     }
 
     pub(crate) fn duplicate(&mut self, cx: &mut Context<Self>) {
@@ -639,6 +657,8 @@ impl VideoEditorWindow {
             (true, false, "0") => self.fit_timeline(cx),
             (false, false, "space") => self.toggle_play(cx),
             (false, false, "s") => self.split(cx),
+            (false, false, "q") => self.trim_to_playhead(Edge::Start, cx),
+            (false, false, "w") => self.trim_to_playhead(Edge::End, cx),
             (false, false, "n") => self.toggle_snapping(cx),
             (false, false, "delete" | "backspace") => self.delete(false, cx),
             (false, true, "delete" | "backspace") => self.delete(true, cx),
@@ -721,6 +741,7 @@ impl VideoEditorWindow {
     fn clip_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let selected = self.selection.iter().any(|&id| self.project().is_editable(id));
         let any = !self.project().is_empty();
+        let trims = self.can_trim();
         let bar = |d: gpui::Div| d.flex().items_center().gap(px(2.0));
         div()
             .flex_none()
@@ -735,6 +756,8 @@ impl VideoEditorWindow {
             .child(
                 bar(div())
                     .child(tool_button("ve-split", i::SCISSORS, tr(v::Split), any, false, cx.listener(|this, _, _, cx| this.split(cx))))
+                    .child(tool_button("ve-trim-start", vi::TRIM_START, tr(v::TrimStart), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::Start, cx))))
+                    .child(tool_button("ve-trim-end", vi::TRIM_END, tr(v::TrimEnd), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::End, cx))))
                     .child(tool_button("ve-duplicate", i::DUPLICATE, tr(im::EditorView_Duplicate), selected, false, cx.listener(|this, _, _, cx| this.duplicate(cx))))
                     .child(tool_button("ve-detach", i::AUDIO, tr(v::DetachSound), self.can_detach(), false, cx.listener(|this, _, _, cx| this.detach_sound(cx))))
                     .child(tool_button("ve-delete", i::TRASH, tr(ph::EditorCommands_Delete), selected, false, cx.listener(|this, _, _, cx| this.delete(false, cx))))
@@ -993,6 +1016,29 @@ mod tests {
         cx.simulate_keystrokes("right right shift-right");
         let position = view.update(cx, |v, _| v.player.position());
         assert!((position.seconds() - (2.0 + 2.0 / 30.0)).abs() < 1e-6, "{position:?}");
+    }
+
+    #[gpui::test]
+    fn clips_are_trimmed_to_the_playhead(cx: &mut gpui::TestAppContext) {
+        let (view, [_, b], cx) = editor(cx);
+        let seek = |time: f64, cx: &mut VisualTestContext| view.update(cx, |v, cx| v.seek(seconds(time), cx));
+        let position = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.player.position());
+        // The first clip's first second goes, and the playhead stays on the same picture.
+        seek(1.0, cx);
+        cx.simulate_keystrokes("q");
+        assert_eq!(spans(&view, cx), [[(0.0, 3.0), (3.0, 4.0)]]);
+        assert_eq!(position(cx), Time::ZERO);
+        seek(2.0, cx);
+        cx.simulate_keystrokes("w");
+        assert_eq!(spans(&view, cx), [[(0.0, 2.0), (2.0, 4.0)]]);
+        // A selected clip that is not under the playhead stays as it is, with nothing to undo.
+        view.update(cx, |v, _| v.selection = vec![b]);
+        seek(1.0, cx);
+        assert!(!view.update(cx, |v, _| v.can_trim()));
+        cx.simulate_keystrokes("q w");
+        assert_eq!(spans(&view, cx), [[(0.0, 2.0), (2.0, 4.0)]]);
+        cx.simulate_keystrokes("secondary-z secondary-z");
+        assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
     }
 
     #[gpui::test]

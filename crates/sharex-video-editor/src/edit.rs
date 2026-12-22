@@ -302,6 +302,34 @@ impl Project {
         changed
     }
 
+    /// The unlocked clips that `time` is inside of: those of `only`, or of every track when it is empty.
+    pub fn clips_across(&self, time: Time, only: &[Id]) -> Vec<Id> {
+        let time = self.canvas.rate.snap(time);
+        let tracks = self.tracks.iter().filter(|t| !t.locked);
+        tracks.flat_map(|t| &t.clips).filter(|c| c.start < time && time < c.end() && (only.is_empty() || only.contains(&c.id))).map(|c| c.id).collect()
+    }
+
+    /// Cuts off what the clips across `time` have before it ([`Edge::Start`]) or after it, as [`Self::clips_across`] finds
+    /// them. Gives where the picture that was at `time` is now: a packed track closes up. `None` when nothing is there.
+    pub fn trim_to(&mut self, time: Time, edge: Edge, only: &[Id]) -> Option<Time> {
+        let mut clips = self.clips_across(time, only);
+        if clips.is_empty() {
+            return None;
+        }
+        let mut now = self.canvas.rate.snap(time);
+        // The packed track comes last, as it takes along what lies over it.
+        clips.sort_by_key(|&c| self.find(c).is_some_and(|(t, _)| self.tracks[t].packed));
+        for clip in clips {
+            self.trim(clip, edge, time);
+            if let (Edge::Start, Some((t, c))) = (edge, self.find(clip))
+                && self.tracks[t].packed
+            {
+                now = self.tracks[t].clips[c].start;
+            }
+        }
+        Some(now)
+    }
+
     /// Drags one end of a clip to `time`. It stops at one frame, at the ends of its media, and at its neighbours (on a
     /// packed track they move instead).
     pub fn trim(&mut self, clip: Id, edge: Edge, time: Time) -> bool {
@@ -713,6 +741,45 @@ mod tests {
         p.set_speed(a, 2.0);
         let made = p.add_click_zooms(2.0);
         assert!((p.clip(made[0]).unwrap().start.seconds() - 0.1).abs() < 0.04);
+    }
+
+    #[test]
+    fn clips_are_trimmed_to_a_time() {
+        let (mut p, _, [a, ..]) = project();
+        let before = p.clone();
+        let (start, end) = (p.clip(a).unwrap().start, p.clip(a).unwrap().end());
+        let at = start + s(1.0);
+        // The start: the clip stays where it is, and shows what was there.
+        let shown = p.clip(a).unwrap().source_time(at);
+        assert_eq!(p.trim_to(at, Edge::Start, &[a]), Some(start));
+        let clip = p.clip(a).unwrap();
+        assert_eq!((clip.start, clip.length, clip.source_time(start)), (start, end - at, shown));
+        assert!(p.is_valid());
+        // The end.
+        let mut p = before.clone();
+        assert_eq!(p.trim_to(at, Edge::End, &[a]), Some(at));
+        assert_eq!((p.clip(a).unwrap().start, p.clip(a).unwrap().end()), (start, at));
+        assert!(p.is_valid());
+        // On a track with room between its clips the start moves instead.
+        let mut p = before.clone();
+        let text = p.add_content(Content::Text(Default::default()), Time::ZERO);
+        let long = p.clip(text).unwrap().end();
+        assert_eq!(p.trim_to(s(1.0), Edge::Start, &[text]), Some(s(1.0)));
+        assert_eq!((p.clip(text).unwrap().start, p.clip(text).unwrap().end()), (s(1.0), long));
+        // Both together stay together.
+        let mut both = before.clone();
+        let text = both.add_content(Content::Text(Default::default()), Time::ZERO);
+        assert_eq!(both.trim_to(s(1.0), Edge::Start, &[]), Some(Time::ZERO));
+        assert_eq!(both.clip(text).unwrap().start, Time::ZERO);
+        assert!(both.is_valid());
+        // Nothing where no clip is, at a clip's own edge, or on a locked track.
+        let mut p = before.clone();
+        assert_eq!(p.trim_to(start, Edge::Start, &[a]), None);
+        assert_eq!(p.trim_to(p.duration() + s(5.0), Edge::End, &[]), None);
+        p.tracks.iter_mut().for_each(|t| t.locked = true);
+        let locked = p.clone();
+        assert_eq!(p.trim_to(at, Edge::End, &[a]), None);
+        assert_eq!(p, locked);
     }
 
     #[test]

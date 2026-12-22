@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Duwen"
   TransitionSlide: "Schuiven"
   TransitionWipe: "Vegen"
+  TrimEnd: "Einde bijsnijden tot afspeelkop"
+  TrimStart: "Begin bijsnijden tot afspeelkop"
   UnlockTrack: "Ontgrendelen"
   UseGraphicsCard: "Coderen met de grafische kaart"
   Volume: "Volume"

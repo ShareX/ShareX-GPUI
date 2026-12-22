@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "İtme"
   TransitionSlide: "Kayma"
   TransitionWipe: "Silme"
+  TrimEnd: "Sonu oynatma çizgisine kadar kırp"
+  TrimStart: "Başlangıcı oynatma çizgisine kadar kırp"
   UnlockTrack: "Kilidi aç"
   UseGraphicsCard: "Ekran kartıyla kodla"
   Volume: "Ses düzeyi"

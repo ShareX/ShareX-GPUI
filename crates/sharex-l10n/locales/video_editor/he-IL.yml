@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "דחיפה"
   TransitionSlide: "החלקה"
   TransitionWipe: "מחיקה"
+  TrimEnd: "חיתוך הסוף עד ראש הנגינה"
+  TrimStart: "חיתוך ההתחלה עד ראש הנגינה"
   UnlockTrack: "ביטול נעילה"
   UseGraphicsCard: "קידוד באמצעות כרטיס המסך"
   Volume: "עוצמת קול"

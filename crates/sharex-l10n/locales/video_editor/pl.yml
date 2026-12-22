@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Wypychanie"
   TransitionSlide: "Przesuwanie"
   TransitionWipe: "Wycieranie"
+  TrimEnd: "Przytnij koniec do głowicy odtwarzania"
+  TrimStart: "Przytnij początek do głowicy odtwarzania"
   UnlockTrack: "Odblokuj"
   UseGraphicsCard: "Koduj kartą graficzną"
   Volume: "Głośność"

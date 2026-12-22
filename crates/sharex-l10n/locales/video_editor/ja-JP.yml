@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "プッシュ"
   TransitionSlide: "スライド"
   TransitionWipe: "ワイプ"
+  TrimEnd: "末尾を再生ヘッドまでトリミング"
+  TrimStart: "先頭を再生ヘッドまでトリミング"
   UnlockTrack: "ロック解除"
   UseGraphicsCard: "グラフィックカードでエンコード"
   Volume: "音量"

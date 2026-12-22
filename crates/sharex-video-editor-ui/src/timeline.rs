@@ -227,8 +227,11 @@ impl VideoEditorWindow {
             self.selection = vec![clip];
         }
         let editable = self.selection.iter().any(|&c| self.project().is_editable(c));
+        let trims = self.can_trim();
         let entries = vec![
             self.entry(tr(v::Split), i::SCISSORS, "S", window, cx, |this, _, cx| this.split(cx)).enabled(editable),
+            self.entry(tr(v::TrimStart), vi::TRIM_START, "Q", window, cx, |this, _, cx| this.trim_to_playhead(Edge::Start, cx)).enabled(trims),
+            self.entry(tr(v::TrimEnd), vi::TRIM_END, "W", window, cx, |this, _, cx| this.trim_to_playhead(Edge::End, cx)).enabled(trims),
             self.entry(tr(im::EditorView_Duplicate), i::DUPLICATE, "Ctrl+D", window, cx, |this, _, cx| this.duplicate(cx)).enabled(editable),
             self.entry(tr(v::DetachSound), i::AUDIO, "", window, cx, |this, _, cx| this.detach_sound(cx)).enabled(self.can_detach()),
             sharex_ui::flyout::FlyoutEntry::Separator,

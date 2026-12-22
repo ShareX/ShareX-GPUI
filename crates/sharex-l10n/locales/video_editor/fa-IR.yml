@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "هل دادن"
   TransitionSlide: "لغزیدن"
   TransitionWipe: "پاک کردن"
+  TrimEnd: "برش انتها تا نشانگر پخش"
+  TrimStart: "برش ابتدا تا نشانگر پخش"
   UnlockTrack: "باز کردن قفل"
   UseGraphicsCard: "رمزگذاری با کارت گرافیک"
   Volume: "بلندی صدا"

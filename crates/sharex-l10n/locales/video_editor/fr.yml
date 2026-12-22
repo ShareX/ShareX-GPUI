@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Pousser"
   TransitionSlide: "Glisser"
   TransitionWipe: "Balayage"
+  TrimEnd: "Couper la fin jusqu'à la tête de lecture"
+  TrimStart: "Couper le début jusqu'à la tête de lecture"
   UnlockTrack: "Déverrouiller"
   UseGraphicsCard: "Encoder avec la carte graphique"
   Volume: "Volume"

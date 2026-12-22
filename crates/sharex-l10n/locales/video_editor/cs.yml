@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Vytlačení"
   TransitionSlide: "Posun"
   TransitionWipe: "Setření"
+  TrimEnd: "Oříznout konec k přehrávací hlavě"
+  TrimStart: "Oříznout začátek k přehrávací hlavě"
   UnlockTrack: "Odemknout"
   UseGraphicsCard: "Kódovat grafickou kartou"
   Volume: "Hlasitost"

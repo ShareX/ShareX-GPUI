@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "धकेलना"
   TransitionSlide: "सरकना"
   TransitionWipe: "वाइप"
+  TrimEnd: "अंत को प्लेहेड तक ट्रिम करें"
+  TrimStart: "शुरुआत को प्लेहेड तक ट्रिम करें"
   UnlockTrack: "अनलॉक करें"
   UseGraphicsCard: "ग्राफ़िक्स कार्ड से एन्कोड करें"
   Volume: "वॉल्यूम"

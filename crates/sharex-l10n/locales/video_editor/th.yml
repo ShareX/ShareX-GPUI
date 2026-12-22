@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "ดัน"
   TransitionSlide: "เลื่อน"
   TransitionWipe: "กวาด"
+  TrimEnd: "ตัดช่วงท้ายถึงหัวเล่น"
+  TrimStart: "ตัดช่วงต้นถึงหัวเล่น"
   UnlockTrack: "ปลดล็อก"
   UseGraphicsCard: "เข้ารหัสด้วยการ์ดจอ"
   Volume: "ระดับเสียง"

@@ -546,6 +546,8 @@ pub mod photo_editor {
 pub mod video_editor {
     pub const MAGNET: &str = "video-editor/magnet";
     pub const CLOSE_GAP: &str = "video-editor/close-gap";
+    pub const TRIM_START: &str = "video-editor/trim-start";
+    pub const TRIM_END: &str = "video-editor/trim-end";
     pub const EYE_OFF: &str = "video-editor/eye-off";
     pub const LOCK_OPEN: &str = "video-editor/lock-open";
     pub const ADD_VISUAL_TRACK: &str = "video-editor/add-visual-track";

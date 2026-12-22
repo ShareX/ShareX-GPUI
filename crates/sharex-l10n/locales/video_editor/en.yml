@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Push"
   TransitionSlide: "Slide"
   TransitionWipe: "Wipe"
+  TrimEnd: "Trim end to playhead"
+  TrimStart: "Trim start to playhead"
   UnlockTrack: "Unlock"
   UseGraphicsCard: "Encode with the graphics card"
   Volume: "Volume"

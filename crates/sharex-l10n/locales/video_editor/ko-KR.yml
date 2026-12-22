@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "밀기"
   TransitionSlide: "슬라이드"
   TransitionWipe: "닦아내기"
+  TrimEnd: "끝을 재생 헤드까지 자르기"
+  TrimStart: "시작을 재생 헤드까지 자르기"
   UnlockTrack: "잠금 해제"
   UseGraphicsCard: "그래픽 카드로 인코딩"
   Volume: "볼륨"

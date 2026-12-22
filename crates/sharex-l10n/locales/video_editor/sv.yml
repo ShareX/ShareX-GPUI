@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Knuffa"
   TransitionSlide: "Glid"
   TransitionWipe: "Svep"
+  TrimEnd: "Trimma slutet till spelhuvudet"
+  TrimStart: "Trimma början till spelhuvudet"
   UnlockTrack: "Lås upp"
   UseGraphicsCard: "Koda med grafikkortet"
   Volume: "Volym"

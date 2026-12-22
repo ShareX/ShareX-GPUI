@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Kitolás"
   TransitionSlide: "Becsúszás"
   TransitionWipe: "Törlés"
+  TrimEnd: "Végének levágása a lejátszófejig"
+  TrimStart: "Elejének levágása a lejátszófejig"
   UnlockTrack: "Feloldás"
   UseGraphicsCard: "Kódolás a videokártyával"
   Volume: "Hangerő"

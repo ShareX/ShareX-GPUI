@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Dorong"
   TransitionSlide: "Geser"
   TransitionWipe: "Sapu"
+  TrimEnd: "Pangkas akhir hingga posisi putar"
+  TrimStart: "Pangkas awal hingga posisi putar"
   UnlockTrack: "Buka kunci"
   UseGraphicsCard: "Enkode dengan kartu grafis"
   Volume: "Volume"

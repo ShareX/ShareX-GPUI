@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Schieben"
   TransitionSlide: "Gleiten"
   TransitionWipe: "Wischen"
+  TrimEnd: "Ende bis zum Abspielkopf kürzen"
+  TrimStart: "Anfang bis zum Abspielkopf kürzen"
   UnlockTrack: "Entsperren"
   UseGraphicsCard: "Mit der Grafikkarte codieren"
   Volume: "Lautstärke"

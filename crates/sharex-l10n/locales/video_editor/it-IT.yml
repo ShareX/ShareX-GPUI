@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Spinta"
   TransitionSlide: "Scorrimento"
   TransitionWipe: "Tendina"
+  TrimEnd: "Taglia la fine fino all'indicatore di riproduzione"
+  TrimStart: "Taglia l'inizio fino all'indicatore di riproduzione"
   UnlockTrack: "Sblocca"
   UseGraphicsCard: "Codifica con la scheda grafica"
   Volume: "Volume"

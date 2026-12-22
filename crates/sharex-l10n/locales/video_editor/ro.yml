@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Împingere"
   TransitionSlide: "Glisare"
   TransitionWipe: "Ștergere"
+  TrimEnd: "Taie sfârșitul până la capul de redare"
+  TrimStart: "Taie începutul până la capul de redare"
   UnlockTrack: "Deblochează"
   UseGraphicsCard: "Codifică cu placa grafică"
   Volume: "Volum"

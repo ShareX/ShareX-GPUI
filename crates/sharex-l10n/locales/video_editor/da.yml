@@ -66,6 +66,8 @@ video_editor:
   TransitionPush: "Skub"
   TransitionSlide: "Glid"
   TransitionWipe: "Stryg"
+  TrimEnd: "Trim slutningen til afspilningshovedet"
+  TrimStart: "Trim starten til afspilningshovedet"
   UnlockTrack: "Lås op"
   UseGraphicsCard: "Kod med grafikkortet"
   Volume: "Lydstyrke"
