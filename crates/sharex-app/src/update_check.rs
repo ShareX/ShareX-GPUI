@@ -53,8 +53,6 @@ const TARGET_REPOSITORY: &str = manifest::TARGET_REPO;
 const REPOSITORIES: &[&str] = manifest::ALLOWED_REPOS;
 /// The GitHub web host where release manifests and artifacts are downloaded from.
 pub const RELEASE_HOST: &str = "https://github.com";
-/// Where the files of a release are: the manifest and the artifacts.
-pub const RELEASE_BASE: &str = "https://github.com/ShareX/ShareX-GPUI";
 /// The file of the release manifest.
 pub const MANIFEST_FILE: &str = "sharex-release.json";
 /// How long a request of the check may take before it counts as failed.
