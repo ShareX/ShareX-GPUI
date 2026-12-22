@@ -141,7 +141,7 @@ helpers:
   HotkeyType_ClipboardUpload: "Unggah dari papan klip"
   HotkeyType_ClipboardUploadWithContentViewer: "Unggah dari papan klip dengan penampil konten"
   HotkeyType_ClipboardViewer: "Penampil clipboard"
-  HotkeyType_ColorPicker: "Pemilih warna..."
+  HotkeyType_ColorPicker: "Pemilih warna"
   HotkeyType_CustomRegion: "Jepret area yang dikonfigurasi sebelumnya"
   HotkeyType_CustomWindow: "Tangkap jendela yang telah dikonfigurasi"
   HotkeyType_DisableHotkeys: "Nonaktif/Aktifkan tombol cepat"

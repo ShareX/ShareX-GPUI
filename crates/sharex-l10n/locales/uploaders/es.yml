@@ -236,7 +236,7 @@ uploaders:
   DestinationSettings_Field_URL: "URL"
   DestinationSettings_Field_Upload_Path: "Ruta de carga"
   DestinationSettings_Field_Upload_Selected_Album: "Cargar en el álbum seleccionado"
-  DestinationSettings_Field_Upload_URL: "Subir URL..."
+  DestinationSettings_Field_Upload_URL: "URL de subida"
   DestinationSettings_Field_Uploader: "Cargador"
   DestinationSettings_Field_Use_AP_Iv1: "Usar API v1"
   DestinationSettings_Field_Use_Custom_CNAME: "Usar CNAME personalizado"

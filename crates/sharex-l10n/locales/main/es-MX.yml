@@ -1330,7 +1330,7 @@ main:
   UploadTask_DoUploadJob_Uploading: "Subiendo"
   UploadTask_DownloadAndUpload_Downloading: "Descargando"
   UploadTask_OnUploadCompleted_Done: "Listo"
-  UploadTask_OnUploadCompleted_Stopped: "Detenido..."
+  UploadTask_OnUploadCompleted_Stopped: "Detenido"
   UploadTask_Prepare_Preparing: "Preparando"
   UploadTask_Prepare_Starting: "Iniciando"
   UploadTask_Stop_Stopping: "Deteniendo"

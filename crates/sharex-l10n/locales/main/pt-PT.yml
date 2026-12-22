@@ -103,7 +103,7 @@ main:
   ApplicationSettingsWindow_BottomRight: "Inferior direito"
   ApplicationSettingsWindow_Browse: "Procurar..."
   ApplicationSettingsWindow_BrowserPath: "Caminho do navegador"
-  ApplicationSettingsWindow_BufferSizeLabel: "Tamanho da buffer"
+  ApplicationSettingsWindow_BufferSizeLabel: "Tamanho da memória intermédia:"
   ApplicationSettingsWindow_Cancel: "Cancelar"
   ApplicationSettingsWindow_ChangesToThePersonalFolderAreStoredImmediatelyAndTakeEffectAfterRestart: "As alterações à pasta pessoal são guardadas imediatamente e entram em vigor após reiniciar."
   ApplicationSettingsWindow_ChooseScreenshotsFolderPath: "Escolher caminho da pasta de capturas de ecrã"

@@ -304,7 +304,7 @@ helpers:
   ReplCodeMenuEntry_s_Current_second: "ثانیه جاری"
   ReplCodeMenuEntry_t_Title_of_active_window: "عنوان پنجره"
   ReplCodeMenuEntry_uln_User_login_name: "نام کاربر وارد شده"
-  ReplCodeMenuEntry_un_User_name: "نام کاربری:"
+  ReplCodeMenuEntry_un_User_name: "نام کاربری"
   ReplCodeMenuEntry_unix_Unix_timestamp: "برچسب زمانی Unix"
   ReplCodeMenuEntry_w2_Current_week_name__English_: "نام هفته جاری (انگلیسی)"
   ReplCodeMenuEntry_w_Current_week_name__Local_language_: "نام هفته جاری (زبان محلی)"
