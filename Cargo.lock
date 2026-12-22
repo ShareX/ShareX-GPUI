@@ -8677,6 +8677,7 @@ dependencies = [
  "sharex-ffmpeg",
  "sharex-icons",
  "sharex-l10n",
+ "sharex-photo-editor-ui",
  "sharex-theme",
  "sharex-ui",
  "sharex-video-editor",

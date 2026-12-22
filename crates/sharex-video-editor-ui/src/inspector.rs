@@ -1,10 +1,11 @@
 //! The properties: of the selected clip, or of the project's picture when nothing is selected.
 
-use crate::controls::{card, heading, row, slide, tool_button, Slide};
+use crate::controls::{check_row, panel_strip, row, slide, tool_button, Section, Slide};
 use crate::window::{OpenPicker, VideoEditorWindow};
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_icons::image_effect as fx_icons;
 use sharex_l10n::{image_editor as im, image_effects as fx, main as mn, photo_editor as ph, screen_capture as sc, tools as t, tr, video_editor as v};
+use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
@@ -12,9 +13,10 @@ use sharex_ui::hsla;
 use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Content, Id, MediaKind, SPEEDS};
 use sharex_video_editor::time::{format_time, FrameRate, Time};
 
-const WIDTH: f32 = 272.0;
-/// A list as wide as a card's inside.
-pub const COMBO_WIDTH: f32 = WIDTH - 42.0;
+/// The width of a list that fills its place.
+pub const FILL: f32 = 0.0;
+/// The width of the lists beside a name.
+pub const COMBO_WIDTH: f32 = 140.0;
 
 /// The usual shapes of a video, by its shorter side of 1080 pixels.
 const SIZES: [(u32, u32, &str); 6] = [(1920, 1080, "16:9"), (1080, 1920, "9:16"), (1080, 1080, "1:1"), (1080, 1350, "4:5"), (1440, 1080, "4:3"), (2520, 1080, "21:9")];
@@ -32,6 +34,11 @@ pub fn rate_text(rate: FrameRate) -> String {
 pub fn to_rgba8(c: Color) -> Rgba8 {
     let [r, g, b, a] = c.0;
     Rgba8 { r, g, b, a }
+}
+
+/// A line in place of the properties.
+fn note(text: String) -> AnyElement {
+    div().p(px(10.0)).text_color(hsla(c::TEXT_DIM)).child(text).into_any_element()
 }
 
 impl VideoEditorWindow {
@@ -55,24 +62,28 @@ impl VideoEditorWindow {
         .into_any_element()
     }
 
-    pub(crate) fn render_inspector(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// A group of properties, folded when the user folded it.
+    pub(crate) fn section(&self, id: &'static str, title: impl Into<SharedString>, cx: &mut Context<Self>) -> Section {
+        let view = cx.entity().downgrade();
+        Section::new(id, title, !self.folded.contains(id), move |_, cx| {
+            let _ = view.update(cx, |this, cx| {
+                if !this.folded.remove(id) {
+                    this.folded.insert(id);
+                }
+                cx.notify();
+            });
+        })
+    }
+
+    pub(crate) fn render_inspector(&self, width: f32, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let cards = match self.selection[..] {
             [id] if self.project().clip(id).is_some() => self.clip_cards(id, p, window, cx),
             [] => vec![self.canvas_card(p, window, cx)],
-            _ => vec![card(p).child(heading(tr(v::ClipsSelected).replace("{0}", &self.selection.len().to_string()), p)).into_any_element()],
+            _ => vec![note(tr(v::ClipsSelected).replace("{0}", &self.selection.len().to_string()))],
         };
-        div()
-            .id("ve-inspector")
-            .flex_none()
-            .w(px(WIDTH))
-            .overflow_y_scroll()
-            .p(px(8.0))
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .scaled_border_l(1.0)
-            .border_color(hsla(p.border))
-            .children(cards)
+        div().flex_none().w(px(width)).h_full().flex().flex_col().overflow_hidden().bg(hsla(c::CHROME)).child(panel_strip(tr(ph::EditorCommands_Properties), None)).child(
+            crate::controls::scrolled(div().id("ve-inspector").flex().flex_col().children(cards), &self.inspector_scroll, cx),
+        )
     }
 
     fn clip_cards(&self, id: Id, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -81,13 +92,13 @@ impl VideoEditorWindow {
         let media = project.media_of(&clip).cloned();
         let name = self.clip_name(&clip);
         if project.tracks[track].locked {
-            return vec![card(p).child(heading(name, p)).child(tr(v::TrackIsLocked)).into_any_element()];
+            return vec![self.section("ve-sec-clip", name, cx).child(tr(v::TrackIsLocked)).into_any_element()];
         }
         let follows = project.tracks[track].after(index).is_some();
         let on_picture = project.tracks[track].kind == sharex_video_editor::model::TrackKind::Visual;
         let mut cards = Vec::new();
 
-        let mut about = card(p).child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(heading(name, p))).child(row(tr(v::Duration), format_time(clip.length)));
+        let mut about = self.section("ve-sec-clip", name, cx).child(row(tr(v::Duration), format_time(clip.length)));
         if media.as_ref().is_some_and(|m| m.kind != MediaKind::Image) {
             let speed = clip.source().map_or(1.0, |s| s.speed);
             // The slider goes by doublings, so slower has as much room as faster.
@@ -129,8 +140,8 @@ impl VideoEditorWindow {
                 .when(media.is_some(), |d| d.child(tool_button("ve-flip-y", fx_icons::FLIP_VERTICAL, tr(ph::EditorCommands_FlipVertical), true, b.flip_y, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.placement.flip_y = !c.placement.flip_y)))))
                 .child(tool_button("ve-reset-place", sharex_icons::app::RESET, tr(ph::ColorPickerDialog_Reset), b != Default::default(), false, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.placement = Default::default()))));
             cards.push(
-                card(p)
-                    .child(row(heading(tr(v::Placement), p), flips))
+                self.section("ve-sec-placement", tr(v::Placement), cx)
+                    .trailing(flips)
                     .child(self.clip_slider(id, slider("ve-scale", tr(t::ImageWatermarkWindow_Scale), b.scale, (0.05, 4.0), 0.01, 1.0, percent(b.scale)), cx, |c, v| c.placement.scale = v))
                     .child(self.clip_slider(id, slider("ve-x", "X", b.x, (-1.0, 1.0), 0.005, 0.0, percent(b.x)), cx, |c, v| c.placement.x = v))
                     .child(self.clip_slider(id, slider("ve-y", "Y", b.y, (-1.0, 1.0), 0.005, 0.0, percent(b.y)), cx, |c, v| c.placement.y = v))
@@ -145,8 +156,7 @@ impl VideoEditorWindow {
             let crop = clip.placement.crop;
             let slider = |id_: &'static str, label: &'static str, value: f64, range, step, rest, text: String| Slide { id: id_, label: label.into(), value, range, step, rest, text };
             cards.push(
-                card(p)
-                    .child(heading(tr(ph::EditorCommands_Crop), p))
+                self.section("ve-sec-crop", tr(ph::EditorCommands_Crop), cx)
                     .child(self.clip_slider(id, slider("ve-crop-left", tr(ph::Enum_CanvasAnchor_Left), crop.left, (0.0, 0.9), 0.005, 0.0, percent(crop.left)), cx, |c, v| {
                         c.placement.crop.left = v;
                         c.placement.crop = c.placement.crop.valid();
@@ -173,17 +183,16 @@ impl VideoEditorWindow {
             let fade = |id_: &'static str, label: &'static str, value: Time| Slide { id: id_, label: label.into(), value: value.seconds(), range: (0.0, longest), step: 0.1, rest: 0.0, text: format!("{:.1} s", value.seconds()) };
             let muted = s.muted;
             cards.push(
-                card(p)
-                    .child(row(
-                        heading(tr(sc::FFmpegOptionsWindow_Audio), p),
+                self.section("ve-sec-sound", tr(sc::FFmpegOptionsWindow_Audio), cx)
+                    .trailing(
                         tool_button("ve-clip-mute", if muted { sharex_icons::app::MUTE } else { sharex_icons::app::VOLUME }, tr(if muted { t::VideoPlayer_Unmute } else { t::VideoPlayer_Mute }), true, muted, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.muted = !c.sound.muted))),
-                    ))
+                    )
                     .when(!muted, |d| {
                         d.child(self.clip_slider(id, Slide { id: "ve-clip-volume", label: tr(v::Volume).into(), value: s.volume, range: (0.0, 3.0), step: 0.01, rest: 1.0, text: percent(s.volume) }, cx, |c, v| c.sound.volume = v))
                             .child(self.clip_slider(id, fade("ve-fade-in", tr(v::FadeIn), s.fade_in), cx, |c, v| c.sound.fade_in = Time::from_seconds(v).min(c.length)))
                             .child(self.clip_slider(id, fade("ve-fade-out", tr(v::FadeOut), s.fade_out), cx, |c, v| c.sound.fade_out = Time::from_seconds(v).min(c.length)))
-                            .child(sharex_ui::form::switch_row("ve-denoise", tr(v::ReduceNoise), s.denoise, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.denoise = !c.sound.denoise))))
-                            .child(sharex_ui::form::switch_row("ve-level", tr(v::EvenLoudness), s.level, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.level = !c.sound.level))))
+                            .child(check_row("ve-denoise", tr(v::ReduceNoise), s.denoise, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.denoise = !c.sound.denoise))))
+                            .child(check_row("ve-level", tr(v::EvenLoudness), s.level, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.level = !c.sound.level))))
                     })
                     .into_any_element(),
             );
@@ -247,7 +256,7 @@ impl VideoEditorWindow {
             tr(v::FrameRate),
             rates.iter().map(|r| r.1.clone().into()).collect(),
             rates.iter().position(|r| r.0 == canvas.rate),
-            96.0,
+            COMBO_WIDTH,
             p,
             window,
             cx,
@@ -256,10 +265,8 @@ impl VideoEditorWindow {
                 this.edit(cx, |p| p.canvas.rate = rate);
             },
         );
-        card(p)
-            .gap(px(10.0))
-            .child(heading(tr(v::Project), p))
-            .child(div().flex().flex_col().gap(px(4.0)).child(tr(im::ToolbarCustomizationItemViewModel_CanvasSize)).child(size_combo))
+        self.section("ve-sec-project", tr(v::Project), cx)
+            .child(row(tr(im::ToolbarCustomizationItemViewModel_CanvasSize), size_combo))
             .child(row(tr(v::FrameRate), rate_combo))
             .children(self.backdrop_rows(&canvas.backdrop, p, window, cx))
             .into_any_element()
@@ -274,7 +281,7 @@ impl VideoEditorWindow {
             Backdrop::Image { .. } => 2,
             Backdrop::Blur { .. } => 3,
         };
-        let kind = self.combo("ve-backdrop-kind", tr(im::EditorView_Background), kinds.iter().map(|&k| tr(k).into()).collect(), Some(now), 130.0, p, window, cx, move |this, i, window, cx| {
+        let kind = self.combo("ve-backdrop-kind", tr(im::EditorView_Background), kinds.iter().map(|&k| tr(k).into()).collect(), Some(now), COMBO_WIDTH, p, window, cx, move |this, i, window, cx| {
             let made = match i {
                 _ if i == now => return,
                 0 => Backdrop::Color(Color::BLACK),
@@ -316,10 +323,7 @@ impl VideoEditorWindow {
             }
             Backdrop::Image { path } => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let button = sharex_ui::form::compact_button("ve-backdrop-image", tr(v::ChooseImage), true, p, {
-                    let view = cx.entity().downgrade();
-                    move |window, cx| drop(view.update(cx, |this, cx| this.browse_backdrop(window, cx)))
-                });
+                let button = sharex_ui::focus::tab_stop(sharex_photo_editor_ui::controls::button("ve-backdrop-image", tr(v::ChooseImage), None), true, p).on_click(cx.listener(|this, _, window, cx| this.browse_backdrop(window, cx)));
                 rows.push(row(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name), button).into_any_element());
             }
             &Backdrop::Blur { strength } => rows.push(
@@ -350,12 +354,12 @@ impl VideoEditorWindow {
     /// A button that shows a colour and opens a picker for it.
     pub(crate) fn color_button(&self, id: &'static str, color: Rgba8, alpha: bool, p: &Palette, cx: &mut Context<Self>, set: impl Fn(&mut Self, Rgba8, &mut Context<Self>) + Clone + 'static) -> AnyElement {
         let open = self.picker.as_ref().filter(|o| o.id == id).map(|o| o.picker.clone());
-        let button = sharex_ui::a11y::name(sharex_ui::controls::button_frame(id, p, false, false), sharex_ui::color_picker::format_hex(color))
-            .h(px(30.0))
-            .px(px(6.0))
-            .flex()
-            .items_center()
-            .child(div().w(px(36.0)).h(px(18.0)).rounded(px(3.0)).scaled_border(1.0).border_color(hsla(p.separator)).bg(hsla(color)))
+        let button = sharex_ui::focus::tab_stop(sharex_ui::a11y::button(sharex_photo_editor_ui::controls::frame(id), sharex_ui::color_picker::format_hex(color)), true, p)
+            .w(px(46.0))
+            .h(px(22.0))
+            .p(px(3.0))
+            .cursor_pointer()
+            .child(div().size_full().rounded(px(1.0)).bg(hsla(color)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.picker.take().is_none_or(|o| o.id != id) {
                     let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(if alpha { ColorPickerKind::FlyoutView } else { ColorPickerKind::FlyoutViewOpaque }));
@@ -371,8 +375,10 @@ impl VideoEditorWindow {
             }));
         let mut el = div().relative().child(button);
         if let Some(picker) = open {
+            // The picker is drawn in ShareX's theme, and so is what is behind it.
+            let p = sharex_ui::Theme::get(cx).palette.clone();
             let view = cx.entity().downgrade();
-            el = el.child(div().absolute().top(px(34.0)).right_0().child(
+            el = el.child(div().absolute().top(px(26.0)).right_0().child(
                 sharex_ui::dismiss::popup_closed_by(
                     gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
                         div().id(SharedString::from(format!("{id}-popup"))).occlude().bg(hsla(p.control_background)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker),

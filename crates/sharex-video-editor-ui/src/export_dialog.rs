@@ -1,14 +1,13 @@
 //! The export: its settings, then its progress, over the editor.
 
-use crate::controls::row;
+use crate::controls::{accent_button, check_row, row};
 use crate::inspector::rate_text;
 use crate::window::VideoEditorWindow;
 use gpui::{div, prelude::FluentBuilder, px, relative, AnyElement, Context, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_icons::app as i;
 use sharex_l10n::{main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_theme::Palette;
-use sharex_ui::controls::ButtonContent;
-use sharex_ui::{dialog, form, hsla};
+use sharex_ui::{dialog, hsla};
 use sharex_video_editor::export::{export, Format, Outcome, Quality};
 use sharex_video_editor::time::{format_time, FrameRate, Time};
 use std::path::{Path, PathBuf};
@@ -16,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-const WIDTH: f32 = 420.0;
+const WIDTH: f32 = 400.0;
 const COMBO: f32 = 210.0;
 
 pub enum ExportDialog {
@@ -139,10 +138,10 @@ impl VideoEditorWindow {
 
     pub(crate) fn render_export(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.export.as_ref()?;
-        let button = |id: &'static str, label: &'static str, p: &Palette| sharex_ui::a11y::name(dialog::button_for(id, ButtonContent::TextBlock, true, p), label).h(px(34.0)).px(px(14.0)).child(label);
-        let primary = |id: &'static str, label: &'static str, p: &Palette| sharex_ui::a11y::name(dialog::primary_button(id, p), label).h(px(34.0)).px(px(16.0)).child(label);
+        let button = |id: &'static str, label: &'static str, p: &Palette| sharex_ui::focus::tab_stop(sharex_photo_editor_ui::controls::button(id, label, None), true, p).px(px(14.0));
+        let primary = |id: &'static str, label: &'static str, p: &Palette| accent_button(id, label, true, p).h(px(24.0)).px(px(16.0)).child(label);
         let buttons = || div().flex().justify_end().gap(px(8.0)).pt(px(6.0));
-        let body = div().p(px(16.0)).flex().flex_col().gap(px(12.0)).text_size(px(13.0)).text_color(hsla(p.text_secondary));
+        let body = div().p(px(14.0)).flex().flex_col().gap(px(8.0));
         let body = match state {
             ExportDialog::Settings => {
                 let rows = self.export_rows(p, window, cx);
@@ -201,7 +200,7 @@ impl VideoEditorWindow {
                 let _ = view.update(cx, |this, cx| this.close_export(cx));
             }
         };
-        let frame = dialog::dialog_frame(tr(v::ExportVideo), WIDTH, body, cx, close());
+        let frame = self.dialog(tr(v::ExportVideo), WIDTH, body, close());
         Some(dialog::modal(frame, p, close()).into_any_element())
     }
 
@@ -238,7 +237,7 @@ impl VideoEditorWindow {
         }
         if s.format.has_hardware() {
             rows.push(
-                form::switch_row("ve-export-hardware", tr(v::UseGraphicsCard), s.hardware, true, p, cx.listener(|this, _, _, cx| {
+                check_row("ve-export-hardware", tr(v::UseGraphicsCard), s.hardware, true, p, cx.listener(|this, _, _, cx| {
                     this.export_settings.hardware = !this.export_settings.hardware;
                     cx.notify();
                 }))

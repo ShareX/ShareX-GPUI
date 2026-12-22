@@ -12,6 +12,7 @@ sharex-ffmpeg.workspace = true
 sharex-core.workspace = true
 sharex-icons.workspace = true
 sharex-l10n.workspace = true
+sharex-photo-editor-ui.workspace = true
 sharex-theme.workspace = true
 sharex-ui.workspace = true
 image.workspace = true

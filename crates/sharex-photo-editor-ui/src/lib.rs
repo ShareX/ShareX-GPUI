@@ -63,8 +63,9 @@ mod sys;
 mod window;
 
 /// The Photo editor's window chrome, for other windows that use its theme and title bar look: the caption buttons and
-/// their glyphs, the light tooltip, menu header access keys and what differs between systems.
+/// their glyphs, the light tooltip, menu header access keys, the combo box with its list and what differs between systems.
 pub mod chrome {
+    pub use crate::combo_list::{combo, Combo};
     pub use crate::menu_bar::{menu_look, text_box_flyout_look};
     pub use crate::sys::{DRAWS_CAPTION_BUTTONS, SYSTEM_BUTTONS_INSET};
     pub use crate::window::{access_text, caption_button, glyph, tooltip, tooltip_style, CLOSE_GLYPH, MAXIMIZE_GLYPH, MINIMIZE_GLYPH, RESTORE_GLYPH};

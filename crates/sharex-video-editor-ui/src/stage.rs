@@ -4,10 +4,11 @@ use crate::controls::tool_button;
 use crate::window::{play_tip, VideoEditorWindow};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Styled, Window,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Window,
 };
 use sharex_icons::app as i;
 use sharex_l10n::{tools as t, tr, video_editor as v};
+use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::{hsla, icon, slider::Slider};
 use sharex_video_editor::model::{Clip, Content, Id, Placement, ZOOMS};
@@ -389,7 +390,7 @@ impl VideoEditorWindow {
                     .min_h_0()
                     .relative()
                     .overflow_hidden()
-                    .bg(hsla(p.background_main))
+                    .bg(hsla(c::DEEP))
                     .child(surface)
                     .when(empty || error.is_some(), |d| {
                         d.flex().items_center().justify_center().child(
@@ -400,18 +401,19 @@ impl VideoEditorWindow {
                                 .items_center()
                                 .gap(px(12.0))
                                 .text_center()
-                                .child(icon(if error.is_some() { i::WARNING } else { i::CLAPPERBOARD }, 40.0, p.text_secondary))
+                                .child(icon(if error.is_some() { i::WARNING } else { i::CLAPPERBOARD }, 36.0, c::TEXT_DIM))
                                 .child(match error {
                                     Some(e) => tr(v::PreviewFailed).replace("{0}", &e),
                                     None => tr(v::StageEmpty).to_owned(),
-                                }),
+                                })
+                                .when(empty, |d| d.child(sharex_ui::focus::tab_stop(sharex_photo_editor_ui::controls::button("ve-stage-import", tr(v::ImportMedia), None), true, p).on_click(cx.listener(|this, _, w, cx| this.browse_media(w, cx))))),
                         )
                     }),
             )
-            .child(self.transport(p, cx))
+            .child(self.transport(cx))
     }
 
-    fn transport(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn transport(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let any = !self.project().is_empty();
         let playing = self.player.is_playing();
         let volume = self.volume();
@@ -419,19 +421,20 @@ impl VideoEditorWindow {
         let clock = |time: Time, color: Rgba8| div().text_color(hsla(color)).child(format_time(time));
         div()
             .flex_none()
-            .h(px(42.0))
-            .px(px(14.0))
+            .h(px(crate::chrome::TRANSPORT_HEIGHT))
+            .px(px(10.0))
             .flex()
             .items_center()
-            .child(div().flex_1().flex().items_center().gap(px(6.0)).child(clock(self.player.position(), p.text)).child("/").child(clock(self.project().duration(), p.text_secondary)))
+            .bg(hsla(c::CHROME))
+            .child(div().flex_1().flex().items_center().gap(px(6.0)).child(clock(self.player.position(), c::WHITE).text_size(px(13.0)).font_weight(gpui::FontWeight::SEMIBOLD)).child(div().text_color(hsla(c::TEXT_DISABLED)).child("/")).child(clock(self.project().duration(), c::TEXT_DIM)))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(2.0))
                     .child(tool_button("ve-start", i::ARROW_LEFT_TO_LINE, tr(v::GoToStart), any, false, cx.listener(|this, _, _, cx| this.seek(Time::ZERO, cx))))
                     .child(tool_button("ve-back", i::STEP_BACK, tr(t::AnimatedGifTrimmer_PreviousFrame), any, false, cx.listener(|this, _, _, cx| this.step_frames(-1, cx))))
-                    .child(tool_button("ve-play", if playing { i::PAUSE } else { i::PLAY }, play_tip(playing), any, false, cx.listener(|this, _, _, cx| this.toggle_play(cx))).size(36.0).icon_size(20.0))
+                    .child(tool_button("ve-play", if playing { i::PAUSE } else { i::PLAY }, play_tip(playing), any, false, cx.listener(|this, _, _, cx| this.toggle_play(cx))).size(36.0, 28.0).icon_size(20.0))
                     .child(tool_button("ve-forward", i::STEP_FORWARD, tr(t::AnimatedGifTrimmer_NextFrame), any, false, cx.listener(|this, _, _, cx| this.step_frames(1, cx))))
                     .child(tool_button("ve-end", i::ARROW_RIGHT_TO_LINE, tr(v::GoToEnd), any, false, cx.listener(|this, _, _, cx| {
                         let end = this.project().duration();
@@ -449,7 +452,7 @@ impl VideoEditorWindow {
                         let on = this.volume() > 0.0;
                         this.set_volume(1.0, on, cx);
                     })))
-                    .child(Slider::new("ve-volume", volume, 0.0, 1.0).step(0.01).small_change(0.05).large_change(0.2).width(84.0).height(24.0).name(tr(v::PreviewVolume)).on_change(sharex_ui::fields::by_value(cx, |this: &mut Self, v: f32, _, cx| this.set_volume(v, false, cx)))),
+                    .child(Slider::new("ve-volume", volume, 0.0, 1.0).compact().step(0.01).small_change(0.05).large_change(0.2).width(84.0).name(tr(v::PreviewVolume)).on_change(sharex_ui::fields::by_value(cx, |this: &mut Self, v: f32, _, cx| this.set_volume(v, false, cx)))),
             )
     }
 }
