@@ -1012,6 +1012,7 @@ fn launch_recording_window_and_runner(
 ) {
     let capture = task.capture();
     let use_native = capture.screen_record_use_native;
+    let pointer_folder = super::pointer_log::folder(&crate::state::AppState::get(cx).paths);
 
     let mut control_state = RecordControlState::new(region);
     control_state.capture_window = capture_window;
@@ -1094,7 +1095,8 @@ fn launch_recording_window_and_runner(
             .name("sharex-screen-record".into())
             .spawn(move || {
                 let session = RecordingSession::new(config, move |opts, cbs| {
-                    if use_native {
+                    let noted = opts.clone();
+                    let recorder = if use_native {
                         sharex_record::create_native_recorder(opts, cbs)
                     } else {
                         sharex_record::ffmpeg::create_ffmpeg_recorder_with_two_pass(
@@ -1103,7 +1105,8 @@ fn launch_recording_window_and_runner(
                             two_pass,
                             cbs,
                         )
-                    }
+                    }?;
+                    Ok(super::pointer_log::wrap(recorder, &noted, pointer_folder.clone()))
                 });
                 session.run(&cmd_rx, |ev| {
                     let _ = ev_tx.try_send(ev);

@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "पाठ अपलोड करें..."
   MainMenuBuilder_UploadUrl: "URL अपलोड करें..."
   MainMenuBuilder_VideoConverter: "वीडियो रूपांतरक..."
+  MainMenuBuilder_VideoEditor: "वीडियो संपादक..."
   MainMenuBuilder_VideoPlayer: "वीडियो प्लेयर..."
   MainMenuBuilder_VideoThumbnailer: "वीडियो थंबनेल निर्माता..."
   MainMenuBuilder_VideoTrimmer: "वीडियो ट्रिमर..."

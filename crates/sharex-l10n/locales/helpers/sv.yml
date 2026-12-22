@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Ladda upp text"
   HotkeyType_UploadURL: "Ladda upp från URL"
   HotkeyType_VideoConverter: "Videokonverterare"
+  HotkeyType_VideoEditor: "Videoredigerare"
   HotkeyType_VideoThumbnailer: "Videominiatyrskapare"
   HotkeyType_VideoTrimmer: "Video trimmer"
   ImageHelpers_Image_files: "Bildfiler"

@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "Nahrát text..."
   MainMenuBuilder_UploadUrl: "Nahrát adresu URL..."
   MainMenuBuilder_VideoConverter: "Převodník videa..."
+  MainMenuBuilder_VideoEditor: "Editor videa..."
   MainMenuBuilder_VideoPlayer: "Přehrávač videa..."
   MainMenuBuilder_VideoThumbnailer: "Generátor miniatur videa..."
   MainMenuBuilder_VideoTrimmer: "Zastřihovač videa..."

@@ -8152,6 +8152,8 @@ dependencies = [
  "sharex-ui",
  "sharex-updater",
  "sharex-uploaders",
+ "sharex-video-editor",
+ "sharex-video-editor-ui",
  "tar",
  "tiny-skia",
  "tray-icon",
@@ -8251,6 +8253,16 @@ dependencies = [
  "sharex-ui",
  "tiny-skia",
  "uuid",
+]
+
+[[package]]
+name = "sharex-ffmpeg"
+version = "0.4.1"
+dependencies = [
+ "sha2",
+ "ureq",
+ "windows-sys 0.101.0",
+ "zip",
 ]
 
 [[package]]
@@ -8630,6 +8642,44 @@ dependencies = [
  "ureq",
  "uuid",
  "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "sharex-video-editor"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "image",
+ "log",
+ "pollster 0.4.0",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sharex-annotate",
+ "sharex-ffmpeg",
+ "sharex-media",
+ "sharex-render",
+ "tiny-skia",
+ "wgpu",
+]
+
+[[package]]
+name = "sharex-video-editor-ui"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "gpui-kit",
+ "image",
+ "log",
+ "sharex-core",
+ "sharex-ffmpeg",
+ "sharex-icons",
+ "sharex-l10n",
+ "sharex-theme",
+ "sharex-ui",
+ "sharex-video-editor",
 ]
 
 [[package]]

@@ -1,0 +1,236 @@
+use crate::error::{check, AGAIN, END};
+use crate::input::{file_url, Dictionary};
+use crate::{sys, Error, Frame, Packet, Rational, Result};
+use std::ffi::CString;
+use std::path::Path;
+use std::ptr::{self, NonNull};
+
+/// What a video encoder is opened with.
+#[derive(Clone, Debug)]
+pub struct VideoSettings<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: Rational,
+    pub format: sys::AVPixelFormat,
+    /// Bits a second; 0 leaves it to `options` (a constant quality).
+    pub bit_rate: u64,
+    /// Frames between key frames.
+    pub key_interval: u32,
+    /// The encoder's own options (`preset`, `crf`).
+    pub options: &'a [(&'a str, String)],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AudioSettings {
+    pub sample_rate: u32,
+    pub bit_rate: u64,
+}
+
+/// Turns frames into packets.
+pub struct Encoder(NonNull<sys::AVCodecContext>);
+
+// SAFETY: the context is used by one thread at a time, through `&mut self`.
+unsafe impl Send for Encoder {}
+
+impl Encoder {
+    fn new(name: &str) -> Result<(Self, *const sys::AVCodec)> {
+        crate::init()?;
+        let c_name = CString::new(name).map_err(|_| Error::new("an encoder's name has a NUL character"))?;
+        // SAFETY: a NUL-terminated name; null when there is no such encoder.
+        unsafe {
+            let codec = sys::avcodec_find_encoder_by_name(c_name.as_ptr());
+            if codec.is_null() {
+                return Err(Error::new(format!("FFmpeg has no {name} encoder")));
+            }
+            NonNull::new(sys::avcodec_alloc_context3(codec)).map(|c| (Self(c), codec)).ok_or_else(|| Error::new("out of memory"))
+        }
+    }
+
+    /// Opens the video encoder `name` (`libx264`, `h264_nvenc`) for a file in `output`'s format. Pictures are BT.709 in the
+    /// limited range, and frame `n` has the time `n`.
+    pub fn video(name: &str, output: &Output, s: &VideoSettings) -> Result<Self> {
+        let (encoder, codec) = Self::new(name)?;
+        if (name.ends_with("_qsv") || name.ends_with("_vaapi")) && !crate::load::has_va_api() {
+            return Err(Error::new(format!("{name} needs VA-API's libraries")));
+        }
+        let mut options = Dictionary::default();
+        for (key, value) in s.options {
+            options.set(key, value)?;
+        }
+        let c = encoder.0.as_ptr();
+        // SAFETY: a fresh context; `avcodec_open2` checks every setting.
+        unsafe {
+            (*c).width = s.width as i32;
+            (*c).height = s.height as i32;
+            (*c).time_base = s.frame_rate.inverse().into();
+            (*c).framerate = s.frame_rate.into();
+            (*c).sample_aspect_ratio = Rational::new(1, 1).into();
+            (*c).pix_fmt = s.format;
+            (*c).bit_rate = s.bit_rate as i64;
+            (*c).gop_size = s.key_interval.max(1) as i32;
+            let d = sys::av_pix_fmt_desc_get(s.format);
+            if !d.is_null() && (*d).flags & u64::from(sys::AV_PIX_FMT_FLAG_RGB | sys::AV_PIX_FMT_FLAG_PAL) == 0 {
+                (*c).colorspace = sys::AVCOL_SPC_BT709;
+                (*c).color_primaries = sys::AVCOL_PRI_BT709;
+                (*c).color_trc = sys::AVCOL_TRC_BT709;
+                (*c).color_range = sys::AVCOL_RANGE_MPEG;
+            }
+            output.prepare(c);
+            check(&format!("opening {name}"), sys::avcodec_open2(c, codec, &mut options.0))?;
+        }
+        Ok(encoder)
+    }
+
+    /// Opens the sound encoder `name` (`aac`) for stereo sound.
+    pub fn audio(name: &str, output: &Output, format: sys::AVSampleFormat, s: AudioSettings) -> Result<Self> {
+        let (encoder, codec) = Self::new(name)?;
+        let c = encoder.0.as_ptr();
+        // SAFETY: as in `video`.
+        unsafe {
+            (*c).sample_fmt = format;
+            (*c).sample_rate = s.sample_rate as i32;
+            (*c).bit_rate = s.bit_rate as i64;
+            (*c).time_base = Rational::new(1, s.sample_rate as i32).into();
+            sys::av_channel_layout_default(&mut (*c).ch_layout, 2);
+            output.prepare(c);
+            check(&format!("opening {name}"), sys::avcodec_open2(c, codec, ptr::null_mut()))?;
+        }
+        Ok(encoder)
+    }
+
+    /// How many samples each sound frame must have, or `None` when any number will do.
+    pub fn frame_size(&self) -> Option<usize> {
+        // SAFETY: an open context.
+        let size = unsafe { self.0.as_ref().frame_size };
+        (size > 0).then_some(size as usize)
+    }
+
+    pub fn time_base(&self) -> Rational {
+        // SAFETY: an open context.
+        unsafe { self.0.as_ref().time_base.into() }
+    }
+
+    /// Encodes a frame (`None` ends the stream) and writes the packets that come out to `stream` of `output`.
+    pub fn encode(&mut self, frame: Option<&Frame>, output: &mut Output, stream: usize) -> Result<()> {
+        let c = self.0.as_ptr();
+        let frame = frame.map_or(ptr::null_mut(), Frame::as_ptr);
+        let mut packet = Packet::new()?;
+        // SAFETY: an open context, and a valid frame or null.
+        check("encoding", unsafe { sys::avcodec_send_frame(c, frame) })?;
+        loop {
+            // SAFETY: an open context and an empty packet.
+            match unsafe { sys::avcodec_receive_packet(c, packet.as_ptr()) } {
+                AGAIN | END => return Ok(()),
+                code => check("encoding", code)?,
+            };
+            output.write(&mut packet, stream, self.time_base())?;
+        }
+    }
+}
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        let mut p = self.0.as_ptr();
+        // SAFETY: frees the context this owns.
+        unsafe { sys::avcodec_free_context(&mut p) }
+    }
+}
+
+/// A media file being written: add its streams, [`Self::begin`], write, [`Self::finish`].
+pub struct Output {
+    context: NonNull<sys::AVFormatContext>,
+    begun: bool,
+}
+
+// SAFETY: the context is used by one thread at a time, through `&mut self`.
+unsafe impl Send for Output {}
+
+impl Output {
+    /// Creates the file in the container `format` (`mp4`).
+    pub fn create(path: &Path, format: &str) -> Result<Self> {
+        crate::init()?;
+        let url = file_url(path)?;
+        let format = CString::new(format).map_err(|_| Error::new("a format's name has a NUL character"))?;
+        let mut made = ptr::null_mut();
+        // SAFETY: NUL-terminated names; on failure `made` stays null.
+        unsafe {
+            check("creating the file", sys::avformat_alloc_output_context2(&mut made, ptr::null(), format.as_ptr(), url.as_ptr()))?;
+            let context = NonNull::new(made).ok_or_else(|| Error::new("out of memory"))?;
+            let output = Self { context, begun: false };
+            check("creating the file", sys::avio_open2(&mut (*context.as_ptr()).pb, url.as_ptr(), sys::AVIO_FLAG_WRITE as i32, ptr::null(), ptr::null_mut()))?;
+            Ok(output)
+        }
+    }
+
+    /// Settings an encoder needs for this container.
+    unsafe fn prepare(&self, encoder: *mut sys::AVCodecContext) {
+        // SAFETY: both contexts are valid.
+        unsafe {
+            if (*self.context.as_ref().oformat).flags & sys::AVFMT_GLOBALHEADER as i32 != 0 {
+                (*encoder).flags |= sys::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
+            }
+        }
+    }
+
+    /// Adds a stream for what `encoder` makes and gives its index.
+    pub fn add(&mut self, encoder: &Encoder) -> Result<usize> {
+        let c = encoder.0.as_ptr();
+        // SAFETY: a context that has not begun, and an open encoder.
+        unsafe {
+            let stream = sys::avformat_new_stream(self.context.as_ptr(), ptr::null());
+            if stream.is_null() {
+                return Err(Error::new("out of memory"));
+            }
+            check("adding a stream", sys::avcodec_parameters_from_context((*stream).codecpar, c))?;
+            (*stream).time_base = (*c).time_base;
+            (*stream).avg_frame_rate = (*c).framerate;
+            // The tag QuickTime and Apple's players know HEVC by.
+            if (*(*stream).codecpar).codec_id == sys::AV_CODEC_ID_HEVC {
+                (*(*stream).codecpar).codec_tag = u32::from_le_bytes(*b"hvc1");
+            }
+            Ok((*stream).index as usize)
+        }
+    }
+
+    /// Writes the file's header. `options` are the container's own (`movflags`).
+    pub fn begin(&mut self, options: &[(&str, &str)]) -> Result<()> {
+        let mut dictionary = Dictionary::default();
+        for (key, value) in options {
+            dictionary.set(key, value)?;
+        }
+        // SAFETY: a context with its file open.
+        check("writing the file", unsafe { sys::avformat_write_header(self.context.as_ptr(), &mut dictionary.0) })?;
+        self.begun = true;
+        Ok(())
+    }
+
+    fn write(&mut self, packet: &mut Packet, stream: usize, time_base: Rational) -> Result<()> {
+        // SAFETY: the stream is one `add` gave; FFmpeg takes the packet's data.
+        unsafe {
+            let s = *self.context.as_ref().streams.add(stream);
+            sys::av_packet_rescale_ts(packet.as_ptr(), time_base.into(), (*s).time_base);
+            (*packet.as_ptr()).stream_index = stream as i32;
+            check("writing the file", sys::av_interleaved_write_frame(self.context.as_ptr(), packet.as_ptr())).map(|_| ())
+        }
+    }
+
+    /// Writes the end of the file and closes it.
+    pub fn finish(self) -> Result<()> {
+        if self.begun {
+            // SAFETY: a context whose header was written.
+            check("finishing the file", unsafe { sys::av_write_trailer(self.context.as_ptr()) })?;
+        }
+        // SAFETY: closes the file; a full disk can show only here.
+        check("closing the file", unsafe { sys::avio_closep(&mut (*self.context.as_ptr()).pb) }).map(|_| ())
+    }
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        // SAFETY: closes the file if it still is open and frees the context this owns.
+        unsafe {
+            sys::avio_closep(&mut (*self.context.as_ptr()).pb);
+            sys::avformat_free_context(self.context.as_ptr());
+        }
+    }
+}

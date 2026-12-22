@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "Szöveg feltöltése..."
   MainMenuBuilder_UploadUrl: "URL feltöltése..."
   MainMenuBuilder_VideoConverter: "Videókonvertáló..."
+  MainMenuBuilder_VideoEditor: "Videószerkesztő..."
   MainMenuBuilder_VideoPlayer: "Videolejátszó..."
   MainMenuBuilder_VideoThumbnailer: "Videó-miniatűrkészítő..."
   MainMenuBuilder_VideoTrimmer: "Videóvágó..."

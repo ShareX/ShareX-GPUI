@@ -13,6 +13,10 @@ pub struct ApplicationConfig {
     pub show_start_screen: bool,
     pub show_icon_pack_prompt: bool,
     pub file_upload_default_directory: String,
+    /// The folder media was last imported from in the Video editor (not in ShareX); empty until then, and
+    /// not written.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub video_editor_import_directory: String,
     pub name_parser_auto_increment_number: i64,
     pub first_time_minimize_to_tray: bool,
     pub screenshot_delay_just_once: bool,
@@ -144,6 +148,7 @@ impl Default for ApplicationConfig {
             show_start_screen: true,
             show_icon_pack_prompt: true,
             file_upload_default_directory: String::new(),
+            video_editor_import_directory: String::new(),
             name_parser_auto_increment_number: 0,
             first_time_minimize_to_tray: true,
             screenshot_delay_just_once: false,

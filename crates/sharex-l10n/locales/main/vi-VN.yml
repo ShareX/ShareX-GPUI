@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "Tải lên văn bản"
   MainMenuBuilder_UploadUrl: "Tải URL lên..."
   MainMenuBuilder_VideoConverter: "Chuyển đổi video"
+  MainMenuBuilder_VideoEditor: "Trình chỉnh sửa video..."
   MainMenuBuilder_VideoPlayer: "Trình phát video..."
   MainMenuBuilder_VideoThumbnailer: "Trình tạo ảnh thu nhỏ/thumbnail cho video"
   MainMenuBuilder_VideoTrimmer: "Máy cắt video..."

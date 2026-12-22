@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "Text hochladen"
   MainMenuBuilder_UploadUrl: "URL hochladen..."
   MainMenuBuilder_VideoConverter: "Videokonvertierer"
+  MainMenuBuilder_VideoEditor: "Videoeditor..."
   MainMenuBuilder_VideoPlayer: "Videoplayer..."
   MainMenuBuilder_VideoThumbnailer: "Video-Thumbnailer"
   MainMenuBuilder_VideoTrimmer: "Videotrimmer..."

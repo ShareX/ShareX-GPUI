@@ -18,13 +18,7 @@
 //! reference it now and the linker takes nothing from the archive; it stays until a macOS release build has run
 //! without it.
 
-use std::fs;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
-
-use sha2::{Digest, Sha256};
 
 struct Package {
     id: &'static str,
@@ -54,6 +48,7 @@ const DIRECTML: Package = Package {
 };
 
 include!("../profile_dirs.rs");
+include!("../pinned_download.rs");
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -119,7 +114,7 @@ fn main() {
 
     let offline = std::env::var_os("CARGO_NET_OFFLINE").is_some_and(|v| v == "true")
         || std::env::var_os("SHAREX_ONNXRUNTIME_SKIP_DOWNLOAD").is_some_and(|v| !v.is_empty());
-    let cache = cache_dir();
+    let cache = cache_dir("onnxruntime", "SHAREX_ONNXRUNTIME_CACHE");
     // Each package is checked once per build, and one that could not be had is not tried again for its next file.
     let mut packages: Vec<(&str, Result<zip::ZipArchive<fs::File>, String>)> = Vec::new();
     for (package, entry, targets) in &files {
@@ -147,45 +142,13 @@ fn main() {
     }
 }
 
-/// One cache for every checkout, as `ort-sys` kept its downloads, so another checkout doesn't download the packages again
-/// (214 MB for Windows, 125 MB for Linux and macOS).
-fn cache_dir() -> PathBuf {
-    // The build script runs on the host, so these are the host's conventions.
-    let home = |var: &str| std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let base = home("SHAREX_ONNXRUNTIME_CACHE")
-        .or_else(|| if cfg!(windows) { home("LOCALAPPDATA") } else { None })
-        .or_else(|| home("XDG_CACHE_HOME"))
-        .or_else(|| {
-            let home = home("HOME")?;
-            Some(if cfg!(target_os = "macos") { home.join("Library/Caches") } else { home.join(".cache") })
-        })
-        // No per-user folder: this build's own folder, never the shared temp folder, where another user could put a library.
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("OUT_DIR").unwrap()));
-    println!("cargo:rerun-if-env-changed=SHAREX_ONNXRUNTIME_CACHE");
-    base.join("sharex-build").join("onnxruntime")
-}
-
 /// The package in the cache, checked against its SHA-256 hash on every build (downloaded first when it is missing or
-/// not the pinned one). The entries are read through the handle that was hashed, so what goes next to the executables
-/// is always the pinned package's, whatever else is in the cache folder.
+/// not the pinned one). The entries are read through the handle that was hashed.
 fn checked_package(cache: &Path, package: &Package, offline: bool) -> Result<zip::ZipArchive<fs::File>, String> {
-    let folder = cache.join(format!("{}.{}", package.id.to_lowercase(), package.version));
-    let nupkg = folder.join(format!("{}.{}.nupkg", package.id.to_lowercase(), package.version));
-    let open_checked = || {
-        let mut file = fs::File::open(&nupkg).ok()?;
-        sha256(&mut file).is_ok_and(|hash| hash == package.sha256).then_some(file)
-    };
-    let file = match open_checked() {
-        Some(file) => file,
-        None if offline => {
-            let (id, version, folder) = (package.id, package.version, folder.display());
-            return Err(format!("{id} {version} is not in {folder} (or does not match its SHA-256) and downloads are off"));
-        }
-        None => {
-            download(package, &nupkg)?;
-            open_checked().ok_or_else(|| format!("{} does not have SHA-256 {}", nupkg.display(), package.sha256))?
-        }
-    };
+    let name = format!("{}.{}", package.id.to_lowercase(), package.version);
+    let nupkg = cache.join(&name).join(format!("{name}.nupkg"));
+    let url = format!("https://www.nuget.org/api/v2/package/{}/{}", package.id, package.version);
+    let file = checked_download(&format!("{} {}", package.id, package.version), &url, package.sha256, &nupkg, offline)?;
     zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", nupkg.display()))
 }
 
@@ -194,72 +157,6 @@ fn read_entry(archive: &mut zip::ZipArchive<fs::File>, entry: &str) -> Result<Ve
     let mut bytes = Vec::new();
     source.read_to_end(&mut bytes).map_err(|e| format!("{entry}: {e}"))?;
     Ok(bytes)
-}
-
-fn download(package: &Package, to: &Path) -> Result<(), String> {
-    let url = format!("https://www.nuget.org/api/v2/package/{}/{}", package.id, package.version);
-    println!("cargo:warning=Downloading {} {} (once, into {})", package.id, package.version, to.parent().unwrap().display());
-    // A stalled download ends in the warning instead of hanging the build.
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(30))
-        .timeout_read(Duration::from_secs(120))
-        .try_proxy_from_env(true)
-        .build();
-    let response = agent.get(&url).call().map_err(|e| format!("{url}: {e}"))?;
-    let mut bytes = Vec::new();
-    response.into_reader().take(1 << 30).read_to_end(&mut bytes).map_err(|e| format!("{url}: {e}"))?;
-    let hash = hex(&Sha256::digest(&bytes));
-    if hash != package.sha256 {
-        return Err(format!("{url} has SHA-256 {hash}, expected {}", package.sha256));
-    }
-    match write_atomically(to, &bytes) {
-        // Another build may have put the checked package there first and be reading it.
-        Err(_) if fs::File::open(to).and_then(sha256).is_ok_and(|hash| hash == package.sha256) => Ok(()),
-        result => result,
-    }
-}
-
-/// Written beside the target and renamed, so a build never sees half a file and a running process keeps the library
-/// it has open (Linux and macOS; on Windows the rename fails while it is loaded).
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    replace_atomically(path, |temp| fs::File::create(temp).and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all())))
-}
-
-fn replace_atomically(path: &Path, write: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<(), String> {
-    let folder = path.parent().unwrap();
-    fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let temp = folder.join(format!(".{}.{}.tmp", path.file_name().unwrap().to_string_lossy(), std::process::id()));
-    write(&temp).and_then(|()| fs::rename(&temp, path)).map_err(|e| {
-        let _ = fs::remove_file(&temp);
-        format!("{}: {e}", path.display())
-    })
-}
-
-fn sha256(mut file: impl Read) -> std::io::Result<String> {
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex(&hasher.finalize()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-// A file already there is kept only when it has exactly the package's bytes, so one changed after an earlier build is
-// put back. A running ShareX or test binary holds the library open on Windows; the write then fails with a warning and
-// the old one stays.
-fn write_if_changed(bytes: &[u8], to: &Path) -> Result<(), String> {
-    if fs::metadata(to).is_ok_and(|m| m.len() == bytes.len() as u64) && fs::read(to).is_ok_and(|current| current == bytes) {
-        return Ok(());
-    }
-    write_atomically(to, bytes)
 }
 
 fn link_clang_rt_osx() {

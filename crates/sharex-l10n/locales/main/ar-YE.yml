@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "رفع النص"
   MainMenuBuilder_UploadUrl: "رفع عنوان URL..."
   MainMenuBuilder_VideoConverter: "محوّل صيغ الفيديو"
+  MainMenuBuilder_VideoEditor: "محرر الفيديو..."
   MainMenuBuilder_VideoPlayer: "مشغل الفيديو..."
   MainMenuBuilder_VideoThumbnailer: "صانع مصغرات الفيديو"
   MainMenuBuilder_VideoTrimmer: "برنامج تقطيع الفيديو..."

@@ -154,6 +154,7 @@ pub(super) enum Command {
     EditImage,
     PhotoEditor,
     ResizeImage,
+    EditVideo,
     TrimVideo,
     TrimGif,
     BeautifyImage,
@@ -315,6 +316,7 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(idle && s.image_file, keyed(Command::EditImage, tr(m::MainWindow_EditImage), i::IMAGE_EDITOR, "Ctrl+E"));
     add(idle && any_image, item(Command::PhotoEditor, tr(m::MainWindow_EditImageInPhotoEditor), i::LAYERS));
     add(idle && any_image, item(Command::ResizeImage, tr(m::MainWindow_ResizeImage), i::RESIZE));
+    add(idle && s.video_file, item(Command::EditVideo, tr(sharex_l10n::video_editor::EditVideo), i::FILM));
     add(idle && s.video_file, item(Command::TrimVideo, tr(m::MainWindow_TrimVideo), i::SCISSORS));
     add(idle && s.gif_file, item(Command::TrimGif, tr(m::MainWindow_TrimAnimatedGif), i::SCISSORS));
     add(idle && s.image_file, item(Command::BeautifyImage, tr(m::MainWindow_BeautifyImage), i::IMAGE_BEAUTIFIER));
@@ -1019,6 +1021,13 @@ impl MainWindow {
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
                     let task = AppState::get(cx).default_task_settings();
                     crate::ocr_window::ocr_file(file(t), task, cx);
+                }
+            }
+            // Every selected video file, on one timeline.
+            Command::EditVideo => {
+                let files: Vec<PathBuf> = tasks.iter().zip(&statuses).filter(|(_, s)| s.video_file).map(|(t, _)| file(t)).collect();
+                if !files.is_empty() {
+                    crate::video_editor::open(files, None, cx);
                 }
             }
             // `UploadInfoManager.TrimVideo`: `OpenVideoTrimmer` with the first selected task's video file. The tasks

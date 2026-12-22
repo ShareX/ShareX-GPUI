@@ -1,0 +1,226 @@
+use crate::error::{check, END};
+use crate::{rescale, sys, Error, Packet, Rational, Result, NO_PTS};
+use std::ffi::{CStr, CString};
+use std::path::Path;
+use std::ptr::{self, NonNull};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Video,
+    Audio,
+    Other,
+}
+
+/// What a stream of a file holds.
+#[derive(Clone, Debug)]
+pub struct Stream {
+    pub index: usize,
+    pub kind: Kind,
+    /// FFmpeg's name of the codec (`h264`).
+    pub codec: String,
+    pub time_base: Rational,
+    /// The first timestamp, in the time base; zero when unknown.
+    pub start: i64,
+    /// The length in seconds, when the stream or its file says.
+    pub duration: Option<f64>,
+    pub width: u32,
+    pub height: u32,
+    /// The pixel's shape.
+    pub sample_aspect: Rational,
+    /// Clockwise turn to show the picture upright: 0, 90, 180 or 270.
+    pub rotation: u32,
+    pub frame_rate: Option<Rational>,
+    /// A cover picture rather than a video.
+    pub attached_picture: bool,
+    pub sample_rate: u32,
+    pub channels: u32,
+}
+
+/// An open media file.
+pub struct Input {
+    context: NonNull<sys::AVFormatContext>,
+    streams: Vec<Stream>,
+}
+
+// SAFETY: the context is used by one thread at a time, through `&mut self`.
+unsafe impl Send for Input {}
+
+impl Input {
+    /// Opens a file on this computer. A playlist in it can't make FFmpeg open anything over the network.
+    pub fn open(path: &Path) -> Result<Self> {
+        crate::init()?;
+        let url = file_url(path)?;
+        let mut options = Dictionary::default();
+        options.set("protocol_whitelist", "file,crypto,data")?;
+        let mut opened = ptr::null_mut();
+        // SAFETY: a NUL-terminated name and a dictionary FFmpeg takes entries from; on failure `opened` stays null.
+        check("opening the file", unsafe { sys::avformat_open_input(&mut opened, url.as_ptr(), ptr::null(), &mut options.0) })?;
+        let context = NonNull::new(opened).ok_or_else(|| Error::new("the file could not be opened"))?;
+        let mut input = Self { context, streams: Vec::new() };
+        // SAFETY: an open context.
+        check("reading the file", unsafe { sys::avformat_find_stream_info(context.as_ptr(), ptr::null_mut()) })?;
+        // SAFETY: FFmpeg keeps `nb_streams` valid pointers in `streams`.
+        input.streams = unsafe {
+            let c = context.as_ref();
+            (0..c.nb_streams as usize).map(|i| describe(&**c.streams.add(i), c)).collect()
+        };
+        Ok(input)
+    }
+
+    pub fn streams(&self) -> &[Stream] {
+        &self.streams
+    }
+
+    /// The stream FFmpeg takes for the file's main one of `kind`, cover pictures left out.
+    pub fn best(&self, kind: Kind) -> Option<&Stream> {
+        let media = match kind {
+            Kind::Video => sys::AVMEDIA_TYPE_VIDEO,
+            Kind::Audio => sys::AVMEDIA_TYPE_AUDIO,
+            Kind::Other => return None,
+        };
+        // SAFETY: an open context; no decoder is asked for.
+        let index = unsafe { sys::av_find_best_stream(self.context.as_ptr(), media, -1, -1, ptr::null_mut(), 0) };
+        let best = usize::try_from(index).ok().and_then(|i| self.streams.get(i)).filter(|s| !s.attached_picture);
+        best.or_else(|| self.streams.iter().find(|s| s.kind == kind && !s.attached_picture))
+    }
+
+    /// The file's length in seconds.
+    pub fn duration(&self) -> Option<f64> {
+        // SAFETY: an open context.
+        let d = unsafe { self.context.as_ref().duration };
+        (d != NO_PTS && d > 0).then(|| d as f64 / f64::from(sys::AV_TIME_BASE))
+    }
+
+    /// Makes the demuxer drop every stream but `keep`.
+    pub fn keep_only(&mut self, keep: &[usize]) {
+        for i in 0..self.streams.len() {
+            let discard = if keep.contains(&i) { sys::AVDISCARD_DEFAULT } else { sys::AVDISCARD_ALL };
+            // SAFETY: `i` is one of the context's streams.
+            unsafe { (**self.context.as_ref().streams.add(i)).discard = discard };
+        }
+    }
+
+    /// The next packet, or false at the end of the file.
+    pub fn read(&mut self, packet: &mut Packet) -> Result<bool> {
+        packet.clear();
+        // SAFETY: an open context and an empty packet.
+        match unsafe { sys::av_read_frame(self.context.as_ptr(), packet.as_ptr()) } {
+            END => Ok(false),
+            code => check("reading the file", code).map(|_| true),
+        }
+    }
+
+    /// Moves to the key frame at or before `timestamp` (in the stream's time base), or to the first one after it.
+    pub fn seek(&mut self, stream: usize, timestamp: i64) -> Result<()> {
+        // SAFETY: an open context; FFmpeg checks the stream index.
+        unsafe {
+            if sys::av_seek_frame(self.context.as_ptr(), stream as i32, timestamp, sys::AVSEEK_FLAG_BACKWARD as i32) >= 0 {
+                return Ok(());
+            }
+            check("seeking", sys::avformat_seek_file(self.context.as_ptr(), stream as i32, i64::MIN, timestamp, i64::MAX, 0)).map(|_| ())
+        }
+    }
+
+    pub(crate) fn parameters(&self, stream: usize) -> Option<*const sys::AVCodecParameters> {
+        // SAFETY: the index is checked against the context's streams.
+        (stream < self.streams.len()).then(|| unsafe { (**self.context.as_ref().streams.add(stream)).codecpar.cast_const() })
+    }
+}
+
+impl Drop for Input {
+    fn drop(&mut self) {
+        let mut context = self.context.as_ptr();
+        // SAFETY: closes the context this owns.
+        unsafe { sys::avformat_close_input(&mut context) }
+    }
+}
+
+unsafe fn describe(s: &sys::AVStream, context: &sys::AVFormatContext) -> Stream {
+    // SAFETY: a stream of an open file has its codec parameters.
+    unsafe {
+        let p = &*s.codecpar;
+        let time_base = Rational::from(s.time_base);
+        let micros = Rational::new(1, sys::AV_TIME_BASE as i32);
+        let duration = if s.duration != NO_PTS && s.duration > 0 {
+            Some(s.duration as f64 * time_base.as_f64())
+        } else {
+            (context.duration != NO_PTS && context.duration > 0).then(|| context.duration as f64 * micros.as_f64())
+        };
+        let rate = Rational::from(sys::av_guess_frame_rate((&raw const *context).cast_mut(), (&raw const *s).cast_mut(), ptr::null_mut()));
+        let aspect = Rational::from(p.sample_aspect_ratio);
+        Stream {
+            index: s.index as usize,
+            kind: match p.codec_type {
+                sys::AVMEDIA_TYPE_VIDEO => Kind::Video,
+                sys::AVMEDIA_TYPE_AUDIO => Kind::Audio,
+                _ => Kind::Other,
+            },
+            codec: CStr::from_ptr(sys::avcodec_get_name(p.codec_id)).to_string_lossy().into_owned(),
+            time_base,
+            start: if s.start_time != NO_PTS {
+                s.start_time
+            } else if context.start_time != NO_PTS && time_base.is_positive() {
+                rescale(context.start_time, micros, time_base)
+            } else {
+                0
+            },
+            duration,
+            width: p.width.max(0) as u32,
+            height: p.height.max(0) as u32,
+            sample_aspect: if aspect.is_positive() { aspect } else { Rational::new(1, 1) },
+            rotation: rotation(p),
+            frame_rate: rate.is_positive().then_some(rate),
+            attached_picture: s.disposition & sys::AV_DISPOSITION_ATTACHED_PIC as i32 != 0,
+            sample_rate: p.sample_rate.max(0) as u32,
+            channels: p.ch_layout.nb_channels.max(0) as u32,
+        }
+    }
+}
+
+/// The turn a phone's display matrix asks for, to the nearest quarter.
+unsafe fn rotation(p: &sys::AVCodecParameters) -> u32 {
+    // SAFETY: the side data list is the parameters' own; a display matrix is nine 32-bit numbers, checked here.
+    unsafe {
+        let data = sys::av_packet_side_data_get(p.coded_side_data, p.nb_coded_side_data, sys::AV_PKT_DATA_DISPLAYMATRIX);
+        if data.is_null() || (*data).size < 36 {
+            return 0;
+        }
+        // FFmpeg gives the counterclockwise turn of the picture.
+        let degrees = -sys::av_display_rotation_get((*data).data.cast());
+        if !degrees.is_finite() {
+            return 0;
+        }
+        ((degrees / 90.0).round() as i32).rem_euclid(4) as u32 * 90
+    }
+}
+
+/// `file:<path>`, so nothing in a file's name is read as another protocol.
+pub(crate) fn file_url(path: &Path) -> Result<CString> {
+    let text = path.to_str().ok_or_else(|| Error::new("the file's name is not valid Unicode"))?;
+    CString::new(format!("file:{text}")).map_err(|_| Error::new("the file's name has a NUL character"))
+}
+
+/// Options for FFmpeg's functions (`AVDictionary`).
+pub(crate) struct Dictionary(pub(crate) *mut sys::AVDictionary);
+
+impl Default for Dictionary {
+    fn default() -> Self {
+        Self(ptr::null_mut())
+    }
+}
+
+impl Dictionary {
+    pub(crate) fn set(&mut self, key: &str, value: &str) -> Result<()> {
+        let bad = |_| Error::new("an option has a NUL character");
+        let (key, value) = (CString::new(key).map_err(bad)?, CString::new(value).map_err(bad)?);
+        // SAFETY: NUL-terminated strings, which FFmpeg copies.
+        check("setting an option", unsafe { sys::av_dict_set(&mut self.0, key.as_ptr(), value.as_ptr(), 0) }).map(|_| ())
+    }
+}
+
+impl Drop for Dictionary {
+    fn drop(&mut self) {
+        // SAFETY: frees the entries this owns, if any; null is fine.
+        unsafe { sys::av_dict_free(&mut self.0) }
+    }
+}

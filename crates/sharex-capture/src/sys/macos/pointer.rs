@@ -2,7 +2,7 @@
 //! is in global points with the origin at the top left of the main display, as `CGDisplayBounds` and xcap give the
 //! monitors. Reading it needs no permission.
 
-use objc2_core_graphics::CGEvent;
+use objc2_core_graphics::{CGEvent, CGEventSource, CGEventSourceStateID, CGMouseButton};
 
 /// The pointer in desktop pixels: points times the largest monitor scale, as [`crate::monitors`] and the window list
 /// report positions on macOS.
@@ -15,6 +15,12 @@ pub(super) fn cursor_position_at(scale: f32) -> Option<(i32, i32)> {
     let event = CGEvent::new(None)?;
     let p = CGEvent::location(Some(&event));
     Some(to_desktop_pixels((p.x, p.y), scale))
+}
+
+/// The mouse buttons that are down: 1 the left, 2 the right, 4 the middle one.
+pub fn pressed_buttons() -> u8 {
+    let down = |button| u8::from(CGEventSource::button_state(CGEventSourceStateID::CombinedSessionState, button));
+    down(CGMouseButton::Left) | down(CGMouseButton::Right) << 1 | down(CGMouseButton::Center) << 2
 }
 
 /// Global points to desktop pixels at `scale`; a point between pixels belongs to the pixel it falls in.

@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "رفع النص"
   HotkeyType_UploadURL: "رفع من عنوان URL"
   HotkeyType_VideoConverter: "محوّل صيغ الفيديو"
+  HotkeyType_VideoEditor: "محرر الفيديو"
   HotkeyType_VideoThumbnailer: "صانع مصغرات الفيديو"
   HotkeyType_VideoTrimmer: "أداة تشذيب الفيديو"
   ImageHelpers_Image_files: "ملفات الصور"

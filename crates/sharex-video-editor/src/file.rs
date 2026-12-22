@@ -1,0 +1,134 @@
+//! The project file: JSON that names the media files, relative to itself where they are in its folder or below, so a
+//! project folder can be moved or given to someone.
+
+use crate::model::Project;
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Component, Path};
+
+/// The file extension of a project.
+pub const EXTENSION: &str = "sxve";
+
+/// The version this ShareX writes. One that reads a newer file could lose what it doesn't know, so it doesn't open it.
+const VERSION: u32 = 1;
+
+#[derive(Serialize)]
+struct Written<'a> {
+    version: u32,
+    project: &'a Project,
+}
+
+#[derive(Deserialize)]
+struct Header {
+    version: u32,
+}
+
+#[derive(Deserialize)]
+struct Read {
+    project: Project,
+}
+
+/// Why a project file could not be opened.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Newer;
+
+impl std::fmt::Display for Newer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the project was made with a newer version of ShareX")
+    }
+}
+
+impl std::error::Error for Newer {}
+
+/// Writes `project` to `path`. The old file stays until the new one is whole.
+pub fn save(project: &Project, path: &Path) -> Result<()> {
+    let mut project = project.clone();
+    if let Some(folder) = path.parent() {
+        for media in &mut project.media {
+            if let Ok(inside) = media.path.strip_prefix(folder) {
+                media.path = inside.to_path_buf();
+            }
+        }
+    }
+    let json = serde_json::to_vec_pretty(&Written { version: VERSION, project: &project })?;
+    let mut name = path.file_name().context("the file has no name")?.to_os_string();
+    name.push(".tmp");
+    let temp = path.with_file_name(name);
+    std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, path)).with_context(|| format!("{} can't be written", path.display())).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })
+}
+
+/// Reads the project at `path`. Its media files may be missing.
+pub fn open(path: &Path) -> Result<Project> {
+    let json = std::fs::read(path).with_context(|| format!("{} can't be read", path.display()))?;
+    let header: Header = serde_json::from_slice(&json).context("this is not a video project")?;
+    if header.version > VERSION {
+        return Err(Newer.into());
+    }
+    let mut project = serde_json::from_slice::<Read>(&json).context("the project is damaged")?.project;
+    if let Some(folder) = path.parent() {
+        for media in &mut project.media {
+            if media.path.is_relative() {
+                // Only a place below the project's own folder.
+                if media.path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
+                    bail!("the project is damaged: {}", media.path.display());
+                }
+                media.path = folder.join(&media.path);
+            }
+        }
+    }
+    let canvas = &project.canvas;
+    if !project.is_valid() || crate::model::Canvas::fit_size(canvas.width, canvas.height) != (canvas.width, canvas.height) {
+        bail!("the project is damaged");
+    }
+    // Numbers are never given out twice, also when the file says otherwise.
+    let used = project.media.iter().map(|m| m.id).chain(project.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id).chain([t.id])));
+    project.last_id = used.map(|id| id.0).max().unwrap_or(0).max(project.last_id);
+    Ok(project)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Id, Media, MediaKind};
+    use crate::time::Time;
+
+    fn folder() -> std::path::PathBuf {
+        let f = std::env::temp_dir().join(format!("sharex-video-project-{}", std::process::id()));
+        std::fs::create_dir_all(f.join("media")).unwrap();
+        f
+    }
+
+    #[test]
+    fn a_project_reads_back_also_from_another_folder() {
+        let folder = folder();
+        let mut p = Project::default();
+        let media = |path| Media { id: Id(0), path, kind: MediaKind::Video, width: 10, height: 10, duration: Time::from_seconds(3.0), rate: None, has_audio: true, pointer: None };
+        let inside = p.add_media(media(folder.join("media").join("a.mp4")));
+        let outside = std::env::temp_dir().join("elsewhere.mp4");
+        p.add_media(media(outside.clone()));
+        let clip = p.new_clip(inside).unwrap();
+        p.insert(p.main_track().unwrap(), clip, Time::ZERO);
+        let path = folder.join("project.sxve");
+        save(&p, &path).unwrap();
+        assert_eq!(open(&path).unwrap(), p);
+        // The whole folder in another place.
+        let moved = folder.with_extension("moved");
+        std::fs::rename(&folder, &moved).unwrap();
+        let q = open(&moved.join("project.sxve")).unwrap();
+        assert_eq!(q.media[0].path, moved.join("media").join("a.mp4"));
+        assert_eq!(q.media[1].path, outside);
+
+        let path = moved.join("project.sxve");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replacen("\"version\": 1", "\"version\": 99, \"new\": {}", 1)).unwrap();
+        assert_eq!(open(&path).unwrap_err().downcast::<Newer>().unwrap(), Newer);
+        for damage in [text.replace("media/a.mp4", "../a.mp4").replace("media\\\\a.mp4", "..\\\\a.mp4"), "{}".into(), text.replace("\"width\": 1920", "\"width\": 0"), text[..200].into()] {
+            assert_ne!(damage, text);
+            std::fs::write(&path, damage).unwrap();
+            assert!(open(&path).is_err());
+        }
+        std::fs::remove_dir_all(&moved).unwrap();
+    }
+}

@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "पाठ अपलोड करें"
   HotkeyType_UploadURL: "URL से अपलोड करें"
   HotkeyType_VideoConverter: "वीडियो रूपांतरक"
+  HotkeyType_VideoEditor: "वीडियो संपादक"
   HotkeyType_VideoThumbnailer: "वीडियो थंबनेल निर्माता"
   HotkeyType_VideoTrimmer: "वीडियो ट्रिमर"
   ImageHelpers_Image_files: "छवि फ़ाइलें"

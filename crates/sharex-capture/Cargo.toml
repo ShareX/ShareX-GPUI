@@ -31,7 +31,7 @@ x11rb = { version = "0.13", default-features = false, features = ["randr", "xfix
 # Scrolling capture's input: Quartz events for the keys and the wheel, and `NSRunningApplication` to bring the
 # target's app forward (the versions `sharex-record` and GPUI's dependencies already build).
 # The cursor's image drawn at the desktop's scale (`sys/macos/cursor.rs`): a bitmap context and its colour space.
-objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "CGRemoteOperation", "CGGeometry", "CGWindow", "CGImage", "CGDataProvider", "CGDirectDisplay", "CGBitmapContext", "CGColorSpace", "CGContext"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "CGGeometry", "CGWindow", "CGImage", "CGDataProvider", "CGDirectDisplay", "CGBitmapContext", "CGColorSpace", "CGContext"] }
 # The window list's layers (#1509): the dictionaries `CGWindowListCopyWindowInfo` returns (the version xcap builds).
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
 # `NSCursor.currentSystemCursor` and its image for the cursor in captures (`sys/macos/cursor.rs`).

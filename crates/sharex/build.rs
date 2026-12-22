@@ -7,10 +7,16 @@ fn main() {
     copy_file_icon();
     // The loader takes the DLLs the executable imports from System32 only (`/DEPENDENTLOADFLAG`,
     // `LOAD_LIBRARY_SEARCH_SYSTEM32`), not from its own folder or the PATH. Every DLL it imports is in System32, the
-    // Visual C++ runtime included (ShareX does not ship it); the ONNX Runtime DLLs next to it are loaded later, by
-    // path. MSVC's `link.exe` and `lld-link` (LLVM 18 and later) take the flag; the GNU targets have no such flag.
+    // Visual C++ runtime included (ShareX does not ship it); the ONNX Runtime and FFmpeg DLLs next to it are loaded
+    // later, by path. MSVC's `link.exe` and `lld-link` (LLVM 18 and later) take the flag; the GNU targets have no such flag.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+        // FFmpeg's DLLs are linked but loaded on the first call into them, after `sharex_ffmpeg::init` has loaded them by
+        // path from the executable's folder: ShareX starts without reading their 190 MB, and also when they are missing.
+        for library in ["avutil-61", "swresample-7", "swscale-10", "avcodec-63", "avformat-63", "avfilter-12"] {
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{library}.dll");
+        }
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
     // `winresource` is a build dependency of Windows hosts only; the resources go into Windows executables only.
     #[cfg(windows)]

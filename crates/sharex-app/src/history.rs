@@ -43,6 +43,7 @@ fn services(cx: &App) -> HistoryServices {
             let task = AppState::get(cx).default_task_settings();
             crate::animated_gif_trimmer_window::show(Some(path.to_path_buf()), task, cx);
         })),
+        edit_video: Some(Rc::new(|path, cx| crate::video_editor::open(vec![path.to_path_buf()], None, cx))),
         // `OpenVideoTrimmer(inputFilePath: filePath)`: the default task settings.
         trim_video: Some(Rc::new(|path, cx| {
             let task = AppState::get(cx).default_task_settings();

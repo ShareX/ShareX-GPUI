@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "テキストのアップロード"
   HotkeyType_UploadURL: "URL先のファイルをアップロード"
   HotkeyType_VideoConverter: "動画の変換"
+  HotkeyType_VideoEditor: "動画エディター"
   HotkeyType_VideoThumbnailer: "動画のサムネイル作成"
   HotkeyType_VideoTrimmer: "ビデオトリマー"
   ImageHelpers_Image_files: "画像ファイル"

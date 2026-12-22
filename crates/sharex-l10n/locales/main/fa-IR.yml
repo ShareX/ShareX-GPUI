@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "آپلود متن..."
   MainMenuBuilder_UploadUrl: "بارگذاری URL..."
   MainMenuBuilder_VideoConverter: "مبدل ویدئو..."
+  MainMenuBuilder_VideoEditor: "ویرایشگر ویدیو..."
   MainMenuBuilder_VideoPlayer: "پخش‌کنندهٔ ویدیو..."
   MainMenuBuilder_VideoThumbnailer: "بندانگشتی‌ساز ویدئو..."
   MainMenuBuilder_VideoTrimmer: "برش‌دهنده ویدئو..."

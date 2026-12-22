@@ -24,6 +24,7 @@ sharex-render = { path = "crates/sharex-render" }
 sharex-ui = { path = "crates/sharex-ui" }
 sharex-updater = { path = "crates/sharex-updater" }
 sharex-imaging = { path = "crates/sharex-imaging" }
+sharex-ffmpeg = { path = "crates/sharex-ffmpeg" }
 sharex-media = { path = "crates/sharex-media" }
 sharex-editor = { path = "crates/sharex-editor" }
 sharex-capture = { path = "crates/sharex-capture" }
@@ -43,6 +44,8 @@ sharex-onnx = { path = "crates/sharex-onnx" }
 sharex-background-remover = { path = "crates/sharex-background-remover" }
 sharex-photo-editor = { path = "crates/sharex-photo-editor" }
 sharex-photo-editor-ui = { path = "crates/sharex-photo-editor-ui" }
+sharex-video-editor = { path = "crates/sharex-video-editor" }
+sharex-video-editor-ui = { path = "crates/sharex-video-editor-ui" }
 sharex-panic = { path = "crates/sharex-panic" }
 
 # Imaging.

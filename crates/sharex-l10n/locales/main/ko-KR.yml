@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "텍스트 업로드"
   MainMenuBuilder_UploadUrl: "URL 업로드..."
   MainMenuBuilder_VideoConverter: "비디오 변환기"
+  MainMenuBuilder_VideoEditor: "비디오 편집기..."
   MainMenuBuilder_VideoPlayer: "동영상 플레이어..."
   MainMenuBuilder_VideoThumbnailer: "비디오 섬네일 생성기"
   MainMenuBuilder_VideoTrimmer: "비디오 트리머..."

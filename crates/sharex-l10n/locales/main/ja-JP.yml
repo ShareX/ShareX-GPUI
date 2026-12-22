@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "テキストのアップロード"
   MainMenuBuilder_UploadUrl: "URL をアップロード..."
   MainMenuBuilder_VideoConverter: "動画の変換"
+  MainMenuBuilder_VideoEditor: "動画エディター..."
   MainMenuBuilder_VideoPlayer: "動画プレーヤー..."
   MainMenuBuilder_VideoThumbnailer: "動画のサムネイル作成"
   MainMenuBuilder_VideoTrimmer: "ビデオトリマー..."

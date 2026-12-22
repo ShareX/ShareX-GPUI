@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Nahrát text"
   HotkeyType_UploadURL: "Nahrát z adresy URL"
   HotkeyType_VideoConverter: "Převodník videa"
+  HotkeyType_VideoEditor: "Editor videa"
   HotkeyType_VideoThumbnailer: "Generátor miniatur videa"
   HotkeyType_VideoTrimmer: "Zastřihovač videa"
   ImageHelpers_Image_files: "Obrazové soubory"

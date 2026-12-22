@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "텍스트 업로드"
   HotkeyType_UploadURL: "URL 내용 업로드"
   HotkeyType_VideoConverter: "비디오 변환기"
+  HotkeyType_VideoEditor: "비디오 편집기"
   HotkeyType_VideoThumbnailer: "비디오 섬네일 생성기"
   HotkeyType_VideoTrimmer: "비디오 트리머"
   ImageHelpers_Image_files: "이미지 파일"

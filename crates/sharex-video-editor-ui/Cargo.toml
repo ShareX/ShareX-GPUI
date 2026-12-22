@@ -1,0 +1,23 @@
+[package]
+name = "sharex-video-editor-ui"
+description = "The Video editor window: the media shelf, the stage, the properties and the timeline, on the sharex-video-editor core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+sharex-video-editor.workspace = true
+sharex-ffmpeg.workspace = true
+sharex-core.workspace = true
+sharex-icons.workspace = true
+sharex-l10n.workspace = true
+sharex-theme.workspace = true
+sharex-ui.workspace = true
+image.workspace = true
+anyhow.workspace = true
+log.workspace = true
+async-channel = "2"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

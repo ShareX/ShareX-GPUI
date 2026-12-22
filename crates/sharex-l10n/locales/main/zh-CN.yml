@@ -772,6 +772,7 @@ main:
   MainMenuBuilder_UploadText: "上传文本"
   MainMenuBuilder_UploadUrl: "上传 URL..."
   MainMenuBuilder_VideoConverter: "视频转换器"
+  MainMenuBuilder_VideoEditor: "视频编辑器..."
   MainMenuBuilder_VideoPlayer: "视频播放器..."
   MainMenuBuilder_VideoThumbnailer: "视频缩略图"
   MainMenuBuilder_VideoTrimmer: "视频修剪器..."

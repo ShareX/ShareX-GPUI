@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Tải lên văn bản"
   HotkeyType_UploadURL: "Tải lên từ URL"
   HotkeyType_VideoConverter: "Chuyển đổi video"
+  HotkeyType_VideoEditor: "Trình chỉnh sửa video"
   HotkeyType_VideoThumbnailer: "Trình tạo ảnh thu nhỏ/thumbnail cho video"
   HotkeyType_VideoTrimmer: "Tông đơ video"
   ImageHelpers_Image_files: "Tệp hình ảnh"

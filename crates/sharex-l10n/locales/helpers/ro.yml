@@ -213,6 +213,7 @@ helpers:
   HotkeyType_UploadText: "Încărcați text"
   HotkeyType_UploadURL: "Încărcați de la URL"
   HotkeyType_VideoConverter: "Convertor video"
+  HotkeyType_VideoEditor: "Editor video"
   HotkeyType_VideoThumbnailer: "Miniaturizator video"
   HotkeyType_VideoTrimmer: "Trimmer video"
   ImageHelpers_Image_files: "Fișiere imagine"
