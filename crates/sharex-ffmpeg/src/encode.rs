@@ -138,7 +138,7 @@ impl Drop for Encoder {
 
 /// A media file being written: add its streams, [`Self::begin`], write, [`Self::finish`].
 pub struct Output {
-    context: *mut sys::AVFormatContext,
+    context: NonNull<sys::AVFormatContext>,
     begun: bool,
 }
 
@@ -151,12 +151,13 @@ impl Output {
         crate::init()?;
         let url = file_url(path)?;
         let format = CString::new(format).map_err(|_| Error::new("a format's name has a NUL character"))?;
-        let mut context = ptr::null_mut();
-        // SAFETY: NUL-terminated names; on failure `context` stays null.
+        let mut made = ptr::null_mut();
+        // SAFETY: NUL-terminated names; on failure `made` stays null.
         unsafe {
-            check("creating the file", sys::avformat_alloc_output_context2(&mut context, ptr::null(), format.as_ptr(), url.as_ptr()))?;
+            check("creating the file", sys::avformat_alloc_output_context2(&mut made, ptr::null(), format.as_ptr(), url.as_ptr()))?;
+            let context = NonNull::new(made).ok_or_else(|| Error::new("out of memory"))?;
             let output = Self { context, begun: false };
-            check("creating the file", sys::avio_open2(&mut (*context).pb, url.as_ptr(), sys::AVIO_FLAG_WRITE as i32, ptr::null(), ptr::null_mut()))?;
+            check("creating the file", sys::avio_open2(&mut (*context.as_ptr()).pb, url.as_ptr(), sys::AVIO_FLAG_WRITE as i32, ptr::null(), ptr::null_mut()))?;
             Ok(output)
         }
     }
@@ -165,7 +166,7 @@ impl Output {
     unsafe fn prepare(&self, encoder: *mut sys::AVCodecContext) {
         // SAFETY: both contexts are valid.
         unsafe {
-            if (*(*self.context).oformat).flags & sys::AVFMT_GLOBALHEADER as i32 != 0 {
+            if (*self.context.as_ref().oformat).flags & sys::AVFMT_GLOBALHEADER as i32 != 0 {
                 (*encoder).flags |= sys::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
             }
         }
@@ -176,7 +177,7 @@ impl Output {
         let c = encoder.0.as_ptr();
         // SAFETY: a context that has not begun, and an open encoder.
         unsafe {
-            let stream = sys::avformat_new_stream(self.context, ptr::null());
+            let stream = sys::avformat_new_stream(self.context.as_ptr(), ptr::null());
             if stream.is_null() {
                 return Err(Error::new("out of memory"));
             }
@@ -198,7 +199,7 @@ impl Output {
             dictionary.set(key, value)?;
         }
         // SAFETY: a context with its file open.
-        check("writing the file", unsafe { sys::avformat_write_header(self.context, &mut dictionary.0) })?;
+        check("writing the file", unsafe { sys::avformat_write_header(self.context.as_ptr(), &mut dictionary.0) })?;
         self.begun = true;
         Ok(())
     }
@@ -206,10 +207,10 @@ impl Output {
     fn write(&mut self, packet: &mut Packet, stream: usize, time_base: Rational) -> Result<()> {
         // SAFETY: the stream is one `add` gave; FFmpeg takes the packet's data.
         unsafe {
-            let s = *(*self.context).streams.add(stream);
+            let s = *self.context.as_ref().streams.add(stream);
             sys::av_packet_rescale_ts(packet.as_ptr(), time_base.into(), (*s).time_base);
             (*packet.as_ptr()).stream_index = stream as i32;
-            check("writing the file", sys::av_interleaved_write_frame(self.context, packet.as_ptr())).map(|_| ())
+            check("writing the file", sys::av_interleaved_write_frame(self.context.as_ptr(), packet.as_ptr())).map(|_| ())
         }
     }
 
@@ -217,10 +218,10 @@ impl Output {
     pub fn finish(self) -> Result<()> {
         if self.begun {
             // SAFETY: a context whose header was written.
-            check("finishing the file", unsafe { sys::av_write_trailer(self.context) })?;
+            check("finishing the file", unsafe { sys::av_write_trailer(self.context.as_ptr()) })?;
         }
         // SAFETY: closes the file; a full disk can show only here.
-        check("closing the file", unsafe { sys::avio_closep(&mut (*self.context).pb) }).map(|_| ())
+        check("closing the file", unsafe { sys::avio_closep(&mut (*self.context.as_ptr()).pb) }).map(|_| ())
     }
 }
 
@@ -228,8 +229,8 @@ impl Drop for Output {
     fn drop(&mut self) {
         // SAFETY: closes the file if it still is open and frees the context this owns.
         unsafe {
-            sys::avio_closep(&mut (*self.context).pb);
-            sys::avformat_free_context(self.context);
+            sys::avio_closep(&mut (*self.context.as_ptr()).pb);
+            sys::avformat_free_context(self.context.as_ptr());
         }
     }
 }

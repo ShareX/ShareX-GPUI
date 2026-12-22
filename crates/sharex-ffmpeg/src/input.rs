@@ -2,7 +2,7 @@ use crate::error::{check, END};
 use crate::{rescale, sys, Error, Packet, Rational, Result, NO_PTS};
 use std::ffi::{CStr, CString};
 use std::path::Path;
-use std::ptr;
+use std::ptr::{self, NonNull};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -38,7 +38,7 @@ pub struct Stream {
 
 /// An open media file.
 pub struct Input {
-    context: *mut sys::AVFormatContext,
+    context: NonNull<sys::AVFormatContext>,
     streams: Vec<Stream>,
 }
 
@@ -52,15 +52,16 @@ impl Input {
         let url = file_url(path)?;
         let mut options = Dictionary::default();
         options.set("protocol_whitelist", "file,crypto,data")?;
-        let mut context = ptr::null_mut();
-        // SAFETY: a NUL-terminated name and a dictionary FFmpeg takes entries from; on failure `context` stays null.
-        check("opening the file", unsafe { sys::avformat_open_input(&mut context, url.as_ptr(), ptr::null(), &mut options.0) })?;
+        let mut opened = ptr::null_mut();
+        // SAFETY: a NUL-terminated name and a dictionary FFmpeg takes entries from; on failure `opened` stays null.
+        check("opening the file", unsafe { sys::avformat_open_input(&mut opened, url.as_ptr(), ptr::null(), &mut options.0) })?;
+        let context = NonNull::new(opened).ok_or_else(|| Error::new("the file could not be opened"))?;
         let mut input = Self { context, streams: Vec::new() };
         // SAFETY: an open context.
-        check("reading the file", unsafe { sys::avformat_find_stream_info(context, ptr::null_mut()) })?;
+        check("reading the file", unsafe { sys::avformat_find_stream_info(context.as_ptr(), ptr::null_mut()) })?;
         // SAFETY: FFmpeg keeps `nb_streams` valid pointers in `streams`.
         input.streams = unsafe {
-            let c = &*context;
+            let c = context.as_ref();
             (0..c.nb_streams as usize).map(|i| describe(&**c.streams.add(i), c)).collect()
         };
         Ok(input)
@@ -78,7 +79,7 @@ impl Input {
             Kind::Other => return None,
         };
         // SAFETY: an open context; no decoder is asked for.
-        let index = unsafe { sys::av_find_best_stream(self.context, media, -1, -1, ptr::null_mut(), 0) };
+        let index = unsafe { sys::av_find_best_stream(self.context.as_ptr(), media, -1, -1, ptr::null_mut(), 0) };
         let best = usize::try_from(index).ok().and_then(|i| self.streams.get(i)).filter(|s| !s.attached_picture);
         best.or_else(|| self.streams.iter().find(|s| s.kind == kind && !s.attached_picture))
     }
@@ -86,7 +87,7 @@ impl Input {
     /// The file's length in seconds.
     pub fn duration(&self) -> Option<f64> {
         // SAFETY: an open context.
-        let d = unsafe { (*self.context).duration };
+        let d = unsafe { self.context.as_ref().duration };
         (d != NO_PTS && d > 0).then(|| d as f64 / f64::from(sys::AV_TIME_BASE))
     }
 
@@ -95,7 +96,7 @@ impl Input {
         for i in 0..self.streams.len() {
             let discard = if keep.contains(&i) { sys::AVDISCARD_DEFAULT } else { sys::AVDISCARD_ALL };
             // SAFETY: `i` is one of the context's streams.
-            unsafe { (**(*self.context).streams.add(i)).discard = discard };
+            unsafe { (**self.context.as_ref().streams.add(i)).discard = discard };
         }
     }
 
@@ -103,7 +104,7 @@ impl Input {
     pub fn read(&mut self, packet: &mut Packet) -> Result<bool> {
         packet.clear();
         // SAFETY: an open context and an empty packet.
-        match unsafe { sys::av_read_frame(self.context, packet.as_ptr()) } {
+        match unsafe { sys::av_read_frame(self.context.as_ptr(), packet.as_ptr()) } {
             END => Ok(false),
             code => check("reading the file", code).map(|_| true),
         }
@@ -113,23 +114,24 @@ impl Input {
     pub fn seek(&mut self, stream: usize, timestamp: i64) -> Result<()> {
         // SAFETY: an open context; FFmpeg checks the stream index.
         unsafe {
-            if sys::av_seek_frame(self.context, stream as i32, timestamp, sys::AVSEEK_FLAG_BACKWARD as i32) >= 0 {
+            if sys::av_seek_frame(self.context.as_ptr(), stream as i32, timestamp, sys::AVSEEK_FLAG_BACKWARD as i32) >= 0 {
                 return Ok(());
             }
-            check("seeking", sys::avformat_seek_file(self.context, stream as i32, i64::MIN, timestamp, i64::MAX, 0)).map(|_| ())
+            check("seeking", sys::avformat_seek_file(self.context.as_ptr(), stream as i32, i64::MIN, timestamp, i64::MAX, 0)).map(|_| ())
         }
     }
 
     pub(crate) fn parameters(&self, stream: usize) -> Option<*const sys::AVCodecParameters> {
         // SAFETY: the index is checked against the context's streams.
-        (stream < self.streams.len()).then(|| unsafe { (**(*self.context).streams.add(stream)).codecpar.cast_const() })
+        (stream < self.streams.len()).then(|| unsafe { (**self.context.as_ref().streams.add(stream)).codecpar.cast_const() })
     }
 }
 
 impl Drop for Input {
     fn drop(&mut self) {
+        let mut context = self.context.as_ptr();
         // SAFETY: closes the context this owns.
-        unsafe { sys::avformat_close_input(&mut self.context) }
+        unsafe { sys::avformat_close_input(&mut context) }
     }
 }
 
