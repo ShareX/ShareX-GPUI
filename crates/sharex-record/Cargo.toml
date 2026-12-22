@@ -158,4 +158,4 @@ pipewire = "0.10.1"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-x11rb = { version = "0.13", default-features = false, features = ["shm", "xfixes", "randr"] }
+x11rb = { version = "0.13", default-features = false, features = ["shm", "xfixes"] }
