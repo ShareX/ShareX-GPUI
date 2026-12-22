@@ -345,6 +345,12 @@ fn looks_and_colours_change_a_clip() {
     let (left, middle) = (pixel(&image, 0.05, 0.05), pixel(&image, 0.5, 0.05));
     assert!((left[0] - 140).abs() < 6 && left[2] < 5, "{left:?}: darker, and far from the edge as it was");
     assert!(middle[0] > 40 && middle[2] > 40, "{middle:?} is mixed");
+    // A crop keeps its shape: of 150 x 50 with a red third, twice as large, the middle 200 are seen.
+    p.canvas.backdrop = Backdrop::Blur { strength: 0.05 };
+    p.clip_mut(id).unwrap().placement.crop = Insets { left: 0.25, top: 0.5, ..Default::default() };
+    let image = c.render(&p, Time::ZERO, (400, 200)).unwrap();
+    let (left, right) = (pixel(&image, 0.2, 0.05), pixel(&image, 0.3, 0.05));
+    assert!(left[0] > 100 && left[2] < 30 && right[2] > 100 && right[0] < 30, "{left:?} {right:?}");
     assert!(c.broken().is_empty());
 }
 

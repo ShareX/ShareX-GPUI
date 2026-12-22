@@ -228,7 +228,7 @@ impl Compositor {
         let items = scene::items(project, time, canvas, self.bypass);
         let mut layers: Vec<(LayerUniform, Shown)> = Vec::new();
         let mut taken = Vec::new();
-        let base = self.backdrop(project, &items, size, &mut layers, &mut taken);
+        let base = self.backdrop(project, &items, size, &mut layers);
         for item in &items {
             match self.layer(project, item, size, &mut taken) {
                 Ok(layer) => {
@@ -326,7 +326,7 @@ impl Compositor {
     }
 
     /// Adds the layers that lie behind every clip and gives the colour under them.
-    fn backdrop(&mut self, project: &Project, items: &[Item], size: (u32, u32), layers: &mut Vec<(LayerUniform, Shown)>, taken: &mut Vec<usize>) -> [f32; 4] {
+    fn backdrop(&mut self, project: &Project, items: &[Item], size: (u32, u32), layers: &mut Vec<(LayerUniform, Shown)>) -> [f32; 4] {
         let canvas = (f64::from(size.0), f64::from(size.1));
         let whole = Place { center: (canvas.0 / 2.0, canvas.1 / 2.0), size: canvas, rotation: 0.0 };
         match &project.canvas.backdrop {
@@ -347,7 +347,7 @@ impl Compositor {
                     match self.load_image(path) {
                         Ok(()) => {
                             if let Some(t) = self.images.get(path).and_then(Option::as_ref) {
-                                let place = whole.covering(t.size);
+                                let place = whole.covering((f64::from(t.size.0), f64::from(t.size.1)));
                                 let mut u = LayerUniform::placed(&place, canvas);
                                 u.show(t, &place, Default::default(), (false, false));
                                 layers.push((u, Shown::Image(path.clone())));
@@ -365,10 +365,10 @@ impl Compositor {
                 let lowest = items.iter().find(|i| matches!(i.clip.content, Content::Media(_)));
                 if let Some(item) = lowest {
                     let mut plain = item.clone();
-                    let media = project.media_of(item.clip).map_or((16, 9), |m| (m.width, m.height));
-                    let place = whole.covering(media);
+                    let place = whole.covering(scene::natural_size(project, item.clip).unwrap_or((16.0, 9.0)));
                     (plain.center, plain.size, plain.rotation, plain.opacity, plain.reveal) = (place.center, place.size, 0.0, 1.0, None);
-                    if let Ok(Some((mut u, shown))) = self.layer(project, &plain, size, taken) {
+                    // The clip itself is the next to be drawn, with the same picture: nothing is taken.
+                    if let Ok(Some((mut u, shown))) = self.layer(project, &plain, size, &mut Vec::new()) {
                         (u.look, u.canvas[2]) = ([0.0; 4], 0.0);
                         layers.push((u, shown));
                         let mut u = LayerUniform::placed(&whole, canvas);
@@ -698,9 +698,9 @@ struct Place {
 }
 
 impl Place {
-    /// The place that covers all of this one with a picture of `media`'s shape.
-    fn covering(&self, media: (u32, u32)) -> Place {
-        let (w, h) = (f64::from(media.0.max(1)), f64::from(media.1.max(1)));
+    /// The place that covers all of this one with a picture of `shape`.
+    fn covering(&self, shape: (f64, f64)) -> Place {
+        let (w, h) = (shape.0.max(1e-6), shape.1.max(1e-6));
         let by = (self.size.0 / w).max(self.size.1 / h);
         Place { size: (w * by, h * by), ..*self }
     }
