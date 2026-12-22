@@ -72,6 +72,7 @@ pub struct VideoEditorWindow {
     pub(crate) timeline: Timeline,
     pub(crate) open_combo: Option<&'static str>,
     pub(crate) picker: Option<OpenPicker>,
+    pub(crate) text_box: Option<crate::properties::TextBox>,
     pub(crate) menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
     pub(crate) export: Option<ExportDialog>,
     pub(crate) export_settings: sharex_video_editor::export::ExportSettings,
@@ -159,6 +160,7 @@ impl VideoEditorWindow {
             timeline: Timeline::default(),
             open_combo: None,
             picker: None,
+            text_box: None,
             menu: None,
             export: None,
             export_settings: Default::default(),
@@ -587,7 +589,7 @@ impl VideoEditorWindow {
     // Keys.
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if message_box::blocks(window.window_handle(), cx) || self.menu.is_some() {
+        if message_box::blocks(window.window_handle(), cx) || self.menu.is_some() || self.is_typing(window, cx) {
             return;
         }
         let m = &e.keystroke.modifiers;
@@ -784,6 +786,8 @@ impl Render for VideoEditorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
         self.poll(window);
+        self.sync_text_box(window, cx);
+        self.player.set_bypass(self.bypassed());
         let title = format!("{}{} - {}", if self.history.is_saved() { "" } else { "*" }, self.name(), tr(v::WindowTitle));
         if title != self.title {
             window.set_window_title(&title);
@@ -1023,5 +1027,75 @@ mod tests {
         assert_eq!(spans(&view, cx)[0].len(), 2);
         cx.simulate_keystrokes("escape");
         assert!(view.update(cx, |v, _| v.export.is_none()));
+    }
+
+    #[gpui::test]
+    fn text_is_added_written_and_undone(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let add = |n: usize, cx: &mut VisualTestContext| {
+            view.update(cx, |v, cx| {
+                let (content, ..) = crate::properties::addable().swap_remove(n);
+                let id = v.edit(cx, |p| p.add_content(content, seconds(1.0)));
+                v.selection = vec![id];
+                v.seek(seconds(2.0), cx);
+                id
+            })
+        };
+        let id = add(0, cx);
+        draw(cx);
+        let state = view.update(cx, |v, _| v.text_box.as_ref().unwrap().state.clone());
+        cx.update(|window, cx| window.focus(&gpui::Focusable::focus_handle(&state, cx), cx));
+        draw(cx);
+        // The editor's keys are letters here.
+        cx.simulate_keystrokes("end");
+        cx.simulate_input("s n");
+        let text = |cx: &mut VisualTestContext| {
+            view.update(cx, |v, _| match &v.project().clip(id).unwrap().content {
+                sharex_video_editor::model::Content::Text(t) => t.text.clone(),
+                _ => panic!("not text"),
+            })
+        };
+        let first = tr(v::TextPlaceholder);
+        assert_eq!(text(cx), format!("{first}s n"));
+        assert_eq!(spans(&view, cx)[1].len(), 2, "nothing was split");
+        view.update(cx, |v, cx| v.undo(cx));
+        draw(cx);
+        assert_eq!(text(cx), first);
+        assert_eq!(state.read_with(cx, |s, _| s.value().to_string()), first, "the box follows");
+
+        // An arrow is dragged by its tip: longer, and turned.
+        let arrow = add(2, cx);
+        draw(cx);
+        let area = view.update(cx, |v, _| v.stage.area.get());
+        let half = area.size.height * 0.35 * 0.5;
+        // Its picture is a little longer than the arrow, for its head.
+        let tip = area.center() + point(half + area.size.height * 0.045, px(0.0));
+        drag(cx, tip, area.center() + point(px(0.0), area.size.height * 0.4));
+        let placement = view.update(cx, |v, _| v.project().clip(arrow).unwrap().placement);
+        assert!((placement.rotation - 60.0).abs() < 8.0 && placement.y > 0.15 && placement.x < -0.02, "{placement:?}");
+    }
+
+    #[gpui::test]
+    fn a_zoom_is_set_by_its_frame(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let id = view.update(cx, |v, cx| {
+            let id = v.edit(cx, |p| p.add_content(sharex_video_editor::model::Content::Zoom(sharex_video_editor::model::Zoom { amount: 2.0, ..Default::default() }), Time::ZERO));
+            v.selection = vec![id];
+            v.seek(seconds(1.0), cx);
+            id
+        });
+        draw(cx);
+        let area = view.update(cx, |v, _| v.stage.area.get());
+        let zoom = |cx: &mut VisualTestContext| match view.update(cx, |v, _| v.project().clip(id).unwrap().content.clone()) {
+            sharex_video_editor::model::Content::Zoom(z) => z,
+            _ => panic!("not a zoom"),
+        };
+        drag(cx, area.center(), area.center() + point(area.size.width * 0.1, area.size.height * 0.9));
+        assert!((zoom(cx).x - 0.6).abs() < 0.01 && zoom(cx).y == 0.75, "{:?}: it stays on the canvas", zoom(cx));
+        // Its corner halfway in: twice as near.
+        let middle = area.origin + point(area.size.width * 0.6, area.size.height * 0.75);
+        drag(cx, middle - point(area.size.width * 0.25, area.size.height * 0.25), middle - point(area.size.width * 0.125, area.size.height * 0.125));
+        assert!((zoom(cx).amount - 4.0).abs() < 0.2, "{:?}", zoom(cx));
+        assert_eq!(view.update(cx, |v, _| v.bypassed()), Some(id));
     }
 }

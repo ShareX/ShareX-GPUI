@@ -133,23 +133,24 @@ struct Voice {
     path: PathBuf,
     offset: Time,
     speed: f64,
+    filters: String,
     /// The clip's sample that comes next.
     next: i64,
     reader: Reader,
-    /// Changes the tempo and keeps the pitch, with what it has given ahead.
-    tempo: Option<(FilterGraph, Vec<f32>, i64)>,
+    /// Changes the tempo and cleans the sound, with what it has given ahead.
+    graph: Option<(FilterGraph, Vec<f32>, i64)>,
 }
 
 impl Voice {
-    fn new(path: &Path, offset: Time, speed: f64, next: i64) -> Result<Self> {
+    fn new(path: &Path, offset: Time, speed: f64, filters: String, next: i64) -> Result<Self> {
         let from = sample_at(offset) + (next as f64 * speed).round() as i64;
-        let tempo = if speed == 1.0 { None } else { Some((FilterGraph::audio(RATE, &tempo_filters(speed))?, Vec::new(), 0)) };
-        Ok(Self { path: path.to_path_buf(), offset, speed, next, reader: Reader::open(path, from.max(0))?, tempo })
+        let graph = if filters.is_empty() { None } else { Some((FilterGraph::audio(RATE, &filters)?, Vec::new(), 0)) };
+        Ok(Self { path: path.to_path_buf(), offset, speed, filters, next, reader: Reader::open(path, from.max(0))?, graph })
     }
 
     fn read(&mut self, out: &mut [f32]) -> Result<()> {
         self.next += (out.len() / 2) as i64;
-        let Some((graph, ahead, fed)) = &mut self.tempo else { return self.reader.read(out) };
+        let Some((graph, ahead, fed)) = &mut self.graph else { return self.reader.read(out) };
         while ahead.len() < out.len() {
             let mut frame = Frame::audio(sys::AV_SAMPLE_FMT_FLT, RATE, 2048)?;
             self.reader.read(frame.stereo_mut().context("no room for sound")?)?;
@@ -164,6 +165,26 @@ impl Voice {
         ahead.drain(..out.len());
         Ok(())
     }
+}
+
+/// Takes 20 dB off what stays under the noise floor. The filter's own tracking of the floor (`tn`) hardly works when speech comes
+/// and goes.
+const DENOISE: &str = "afftdn=nr=20:nf=-31";
+
+/// The filters a clip's sound goes through: what it is cleaned with, then its tempo.
+fn filters(clip: &Clip) -> String {
+    let speed = clip.source().map_or(1.0, |s| s.speed);
+    let mut chain = Vec::new();
+    if clip.sound.denoise {
+        chain.push(DENOISE.to_owned());
+    }
+    if clip.sound.level {
+        chain.push("dynaudnorm=f=250:g=11:p=0.85:m=12:b=1".to_owned());
+    }
+    if speed != 1.0 {
+        chain.push(tempo_filters(speed));
+    }
+    chain.join(",")
 }
 
 /// FFmpeg's tempo filter works best between half and double speed: further goes in equal steps.
@@ -185,10 +206,18 @@ fn envelope(clip: &Clip, n: i64, length: i64, soft_start: bool, soft_end: bool) 
     shape(ramp(n, edge(clip.sound.fade_in, soft_start))) * shape(ramp(length - 1 - n, edge(clip.sound.fade_out, soft_end)))
 }
 
+/// How loud a clip is while the one before or after it mixes with it: together they stay as loud.
+fn crossfade(n: i64, length: i64, entry: i64, tail: i64) -> f32 {
+    let part = |n: i64, over: i64| ((n as f32 + 0.5) / over as f32).min(1.0) * std::f32::consts::FRAC_PI_2;
+    let coming = if n < entry { part(n, entry).sin() } else { 1.0 };
+    let going = if n >= length && tail > 0 { part(n - length, tail).cos() } else { 1.0 };
+    coming * going
+}
+
 /// Whether `b` goes on in the same file where `a` stops, so there is no cut to hear.
 fn continues(a: &Clip, b: &Clip) -> bool {
     match (a.source(), b.source()) {
-        (Some(x), Some(y)) => a.end() == b.start && x.media == y.media && x.speed == y.speed && (a.source_time(a.end()) - y.offset).0.abs() < TICKS / 1000,
+        (Some(x), Some(y)) => b.entry.is_none() && a.end() == b.start && x.media == y.media && x.speed == y.speed && (a.source_time(a.end()) - y.offset).0.abs() < TICKS / 1000,
         _ => false,
     }
 }
@@ -210,7 +239,10 @@ impl Mixer {
         let mut heard = Vec::new();
         for track in project.tracks.iter().filter(|t| !t.muted) {
             for (i, clip) in track.clips.iter().enumerate() {
-                let (from, to) = (sample_at(clip.start), sample_at(clip.end()));
+                // While the next clip comes in, this one goes on under it.
+                let tail = if track.after(i).is_some() { sample_at(crate::scene::entry_length(track, i + 1)) } else { 0 };
+                let (from, end_at) = (sample_at(clip.start), sample_at(clip.end()));
+                let to = end_at + tail;
                 if to <= start || from >= end || clip.sound.muted || clip.sound.volume <= 0.0 {
                     continue;
                 }
@@ -218,7 +250,7 @@ impl Mixer {
                 heard.push(clip.id);
                 let (first, last) = (from.max(start), to.min(end));
                 let part = &mut out[(first - start) as usize * 2..(last - start) as usize * 2];
-                if let Err(e) = self.add(track, i, &media.path, first - from, to - from, part) {
+                if let Err(e) = self.add(track, i, &media.path, first - from, (end_at - from, tail), part) {
                     log::warn!("the sound of {} can't be read: {e:#}", media.path.display());
                     self.voices.remove(&clip.id);
                     self.broken.insert(media.path.clone(), format!("{e:#}"));
@@ -232,28 +264,32 @@ impl Mixer {
         }
     }
 
-    /// Adds clip `index` of `track`, from its sample `at` of `length` on, to `out`.
-    fn add(&mut self, track: &Track, index: usize, path: &Path, at: i64, length: i64, out: &mut [f32]) -> Result<()> {
+    /// Adds clip `index` of `track`, from its sample `at` on, to `out`. It has `length` samples and `tail` more to go in.
+    fn add(&mut self, track: &Track, index: usize, path: &Path, at: i64, (length, tail): (i64, i64), out: &mut [f32]) -> Result<()> {
         let clip = &track.clips[index];
         let (offset, speed) = clip.source().map_or((Time::ZERO, 1.0), |s| (s.offset, s.speed));
         // The clip that this one goes on from hands over its voice: a split leaves nothing to hear.
         let before = index.checked_sub(1).map(|i| &track.clips[i]).filter(|b| continues(b, clip));
-        let good = |v: &Voice| v.path == path && v.offset == offset && v.speed == speed && v.next == at;
+        let filters = filters(clip);
+        let good = |v: &Voice| v.path == path && v.offset == offset && v.filters == filters && v.next == at;
         if !self.voices.get(&clip.id).is_some_and(good) {
-            let handed = before.filter(|_| at == 0).and_then(|b| self.voices.remove(&b.id)).filter(|v| v.path == path && v.speed == speed);
+            let handed = before.filter(|_| at == 0).and_then(|b| self.voices.remove(&b.id)).filter(|v| v.path == path && v.speed == speed && v.filters == filters);
             let voice = match handed {
                 Some(voice) => Voice { offset, next: 0, ..voice },
-                None => Voice::new(path, offset, speed, at)?,
+                None => Voice::new(path, offset, speed, filters, at)?,
             };
             self.voices.insert(clip.id, voice);
         }
         let voice = self.voices.get_mut(&clip.id).context("no voice")?;
         self.scratch.resize(out.len(), 0.0);
         voice.read(&mut self.scratch)?;
-        let soft_end = !track.clips.get(index + 1).is_some_and(|n| continues(clip, n));
+        let soft_end = tail == 0 && !track.clips.get(index + 1).is_some_and(|n| continues(clip, n));
+        // The transition it comes in by.
+        let entry = if track.before(index).is_some() { sample_at(crate::scene::entry_length(track, index)) } else { 0 };
         let volume = clip.sound.volume.min(crate::model::MAX_VOLUME) as f32;
         for (i, (out, sample)) in out.as_chunks_mut::<2>().0.iter_mut().zip(self.scratch.as_chunks::<2>().0).enumerate() {
-            let gain = volume * envelope(clip, at + i as i64, length, before.is_none(), soft_end);
+            let n = at + i as i64;
+            let gain = volume * if n < length { envelope(clip, n, length, before.is_none(), soft_end) } else { 1.0 } * crossfade(n, length, entry, tail);
             out[0] += sample[0] * gain;
             out[1] += sample[1] * gain;
         }
@@ -290,5 +326,45 @@ mod tests {
         assert_eq!(tempo_filters(4.0), "atempo=2.000000,atempo=2.000000");
         assert_eq!(tempo_filters(0.25), "atempo=0.500000,atempo=0.500000");
         assert_eq!(tempo_filters(0.1).matches("atempo").count(), 4);
+    }
+
+    #[test]
+    fn denoising_keeps_what_comes_and_goes() {
+        if sharex_ffmpeg::init().is_err() {
+            return;
+        }
+        // Four seconds of hiss, with a tone in the second half of every second.
+        let mut seed = 1u32;
+        let samples: Vec<f32> = (0..RATE as usize * 4)
+            .flat_map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let hiss = ((seed >> 8) as f32 / (1 << 23) as f32 - 1.0) * 0.02;
+                let on = i % RATE as usize >= RATE as usize / 2;
+                [hiss + if on { (i as f32 * 0.06).sin() * 0.4 } else { 0.0 }; 2]
+            })
+            .collect();
+        let mut graph = FilterGraph::audio(RATE, DENOISE).unwrap();
+        let mut out = Vec::new();
+        let mut take = |graph: &mut FilterGraph| {
+            while let Some(f) = graph.pull().unwrap() {
+                out.extend_from_slice(f.stereo().unwrap());
+            }
+        };
+        for (n, block) in samples.chunks(4096).enumerate() {
+            let mut frame = Frame::audio(sys::AV_SAMPLE_FMT_FLT, RATE, block.len() / 2).unwrap();
+            frame.stereo_mut().unwrap().copy_from_slice(block);
+            frame.set_pts(n as i64 * 2048);
+            graph.push(Some(&frame)).unwrap();
+            take(&mut graph);
+        }
+        graph.push(None).unwrap();
+        take(&mut graph);
+        let loudness = |s: &[f32], from: f32, to: f32| {
+            let part = &s[(from * RATE as f32) as usize * 2..(to * RATE as f32) as usize * 2];
+            (part.iter().map(|x| x * x).sum::<f32>() / part.len() as f32).sqrt()
+        };
+        assert!(out.len().abs_diff(samples.len()) < 8192);
+        let (hiss, tone) = (loudness(&out, 3.1, 3.4) / loudness(&samples, 3.1, 3.4), loudness(&out, 3.6, 3.9) / loudness(&samples, 3.6, 3.9));
+        assert!(hiss < 0.4 && (0.85..1.15).contains(&tone), "the hiss is {hiss} and the tone {tone} of what they were");
     }
 }

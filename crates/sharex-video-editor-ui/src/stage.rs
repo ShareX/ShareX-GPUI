@@ -10,8 +10,8 @@ use sharex_icons::app as i;
 use sharex_l10n::{tools as t, tr, video_editor as v};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::{hsla, icon, slider::Slider};
-use sharex_video_editor::compositor::{hit_test, placed};
-use sharex_video_editor::model::{Id, Placement, TrackKind};
+use sharex_video_editor::model::{Clip, Content, Id, Placement, ZOOMS};
+use sharex_video_editor::scene;
 use sharex_video_editor::time::{format_time, Time};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -34,6 +34,10 @@ enum Grip {
     Move,
     /// A corner: the picture grows and shrinks around its middle.
     Scale,
+    /// A corner of a box whose sides change one by one: the opposite corner stays.
+    Corner { opposite: (f64, f64) },
+    /// One end of a line; the other stays. True for the end it points to.
+    End { other: (f64, f64), tip: bool },
     Turn,
 }
 
@@ -43,7 +47,7 @@ struct StageDrag {
     grip: Grip,
     /// Where it began, in pixels of the picture, and the clip's place then.
     from: (f64, f64),
-    before: Placement,
+    before: Staged,
 }
 
 #[derive(Default)]
@@ -55,19 +59,52 @@ pub struct Stage {
     guides: (Option<f64>, Option<f64>),
 }
 
-/// A clip's corners and turning handle on a picture `area` large, in pixels from its corner.
-struct Outline {
-    corners: [(f64, f64); 4],
-    turn: (f64, f64),
-    middle: (f64, f64),
+/// What the handles of a clip change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Handles {
+    /// Corners that scale, and a turn.
+    Picture,
+    /// Corners that change each side, and a turn.
+    Box,
+    /// The two ends of a line.
+    Line,
+    /// Corners that scale, for the frame of a zoom.
+    Frame,
 }
 
-fn outline(placement: &Placement, media: (u32, u32), area: (f64, f64)) -> Outline {
-    let ((x, y), (w, h)) = placed(placement, media, area);
-    let (sin, cos) = placement.rotation.to_radians().sin_cos();
-    let at = |dx: f64, dy: f64| (x + dx * cos - dy * sin, y + dx * sin + dy * cos);
-    let (w, h) = (w / 2.0, h / 2.0);
-    Outline { corners: [at(-w, -h), at(w, -h), at(w, h), at(-w, h)], turn: at(0.0, -h - f64::from(TURN_ARM)), middle: (x, y) }
+/// The selected clip on the stage, in pixels of the picture.
+#[derive(Clone, Copy, Debug)]
+struct Staged {
+    clip: Id,
+    handles: Handles,
+    placement: Placement,
+    center: (f64, f64),
+    /// With the room its picture has around a shape.
+    size: (f64, f64),
+    rotation: f64,
+    /// How much larger a zoom shows it.
+    view: f64,
+}
+
+/// A clip's corners and turning handle, in pixels of the picture.
+struct Outline {
+    corners: [(f64, f64); 4],
+    turn: Option<(f64, f64)>,
+    middle: (f64, f64),
+    /// The ends of a line, in place of the corners.
+    ends: Option<[(f64, f64); 2]>,
+}
+
+fn outline(s: &Staged) -> Outline {
+    let (sin, cos) = s.rotation.to_radians().sin_cos();
+    let at = |dx: f64, dy: f64| (s.center.0 + dx * cos - dy * sin, s.center.1 + dx * sin + dy * cos);
+    let (w, h) = (s.size.0 / 2.0, s.size.1 / 2.0);
+    Outline {
+        corners: [at(-w, -h), at(w, -h), at(w, h), at(-w, h)],
+        turn: matches!(s.handles, Handles::Picture | Handles::Box).then(|| at(0.0, -h - f64::from(TURN_ARM))),
+        middle: s.center,
+        ends: (s.handles == Handles::Line).then(|| [at(-w, 0.0), at(w, 0.0)]),
+    }
 }
 
 /// The clip's place with its middle moved to (`x`, `y`) in canvas widths and heights, caught on the canvas's middle when
@@ -87,63 +124,150 @@ fn turned(degrees: f64) -> f64 {
 }
 
 impl VideoEditorWindow {
-    /// The selected clip on the stage, when one that can be changed is shown now.
-    fn staged(&self) -> Option<(Id, Placement, (u32, u32))> {
+    /// The time of the picture on the stage.
+    fn shown_time(&self) -> Time {
+        self.player.position().min(self.project().duration() - Time(1))
+    }
+
+    /// The zoom left out of the picture: the selected one, whose frame the stage shows instead.
+    pub(crate) fn bypassed(&self) -> Option<Id> {
+        let [id] = self.selection[..] else { return None };
+        self.project().clip(id).filter(|c| matches!(c.content, Content::Zoom(_))).map(|c| c.id)
+    }
+
+    /// The selected clip on a picture of `area` pixels, when one that can be changed is shown now.
+    fn staged(&self, area: (f64, f64)) -> Option<Staged> {
         let [id] = self.selection[..] else { return None };
         let p = self.project();
+        let time = self.shown_time();
         let (t, c) = p.find(id)?;
-        let track = &p.tracks[t];
-        let clip = &track.clips[c];
-        let media = p.media_of(clip)?;
-        let time = self.player.position().min(p.duration() - Time(1));
-        (track.kind == TrackKind::Visual && !track.locked && !track.hidden && clip.contains(time)).then_some((id, clip.placement, (media.width, media.height)))
+        let clip = &p.tracks[t].clips[c];
+        if p.tracks[t].locked || p.tracks[t].hidden || !clip.contains(time) {
+            return None;
+        }
+        if let Content::Zoom(zoom) = &clip.content {
+            // What it shows at its largest.
+            let scale = zoom.amount.max(1.0);
+            let keep = |v: f64| v.clamp(0.5 / scale, 1.0 - 0.5 / scale);
+            let center = (keep(zoom.x) * area.0, keep(zoom.y) * area.1);
+            return Some(Staged { clip: id, handles: Handles::Frame, placement: clip.placement, center, size: (area.0 / scale, area.1 / scale), rotation: 0.0, view: 1.0 });
+        }
+        let item = scene::items(p, time, area, None).into_iter().find(|i| i.clip.id == id)?;
+        let handles = match &clip.content {
+            Content::Shape(s) if s.kind.is_line() => Handles::Line,
+            Content::Shape(_) | Content::Region(_) => Handles::Box,
+            _ => Handles::Picture,
+        };
+        Some(Staged { clip: id, handles, placement: clip.placement, center: item.center, size: item.size, rotation: item.rotation, view: item.view })
     }
 
     fn stage_down(&mut self, at: (f64, f64), area: (f64, f64), window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus.clone(), cx);
         let near = |p: (f64, f64)| (p.0 - at.0).hypot(p.1 - at.1) <= f64::from(REACH);
-        if let Some((clip, before, media)) = self.staged() {
-            let o = outline(&before, media, area);
-            let grip = if near(o.turn) { Some(Grip::Turn) } else if o.corners.into_iter().any(near) { Some(Grip::Scale) } else { None };
+        if let Some(before) = self.staged(area) {
+            let o = outline(&before);
+            let grip = if o.turn.is_some_and(near) {
+                Some(Grip::Turn)
+            } else if let Some(ends) = o.ends {
+                ends.iter().position(|&e| near(e)).map(|i| Grip::End { other: ends[1 - i], tip: i == 1 })
+            } else {
+                o.corners.iter().position(|&c| near(c)).map(|i| if before.handles == Handles::Box { Grip::Corner { opposite: o.corners[(i + 2) % 4] } } else { Grip::Scale })
+            };
+            // The frame of a zoom is moved from anywhere inside it.
+            let inside = |c: &(f64, f64)| (at.0 - c.0).abs() <= before.size.0 / 2.0 && (at.1 - c.1).abs() <= before.size.1 / 2.0;
+            let grip = grip.or_else(|| (before.handles == Handles::Frame && inside(&before.center)).then_some(Grip::Move));
             if let Some(grip) = grip {
-                self.stage.drag = Some(StageDrag { clip, grip, from: at, before });
+                self.stage.drag = Some(StageDrag { clip: before.clip, grip, from: at, before });
                 return;
             }
         }
-        let time = self.player.position().min(self.project().duration() - Time(1));
-        let found = hit_test(self.project(), time, (at.0 / area.0, at.1 / area.1));
+        let found = scene::hit_test(self.project(), self.shown_time(), (at.0 / area.0, at.1 / area.1), None);
         self.selection = found.into_iter().collect();
-        if let Some((clip, before, _)) = self.staged() {
-            self.stage.drag = Some(StageDrag { clip, grip: Grip::Move, from: at, before });
+        if let Some(before) = self.staged(area) {
+            self.stage.drag = Some(StageDrag { clip: before.clip, grip: Grip::Move, from: at, before });
         }
         cx.notify();
     }
 
     fn stage_drag(&mut self, at: (f64, f64), area: (f64, f64), cx: &mut Context<Self>) {
-        let Some(drag) = self.stage.drag else { return };
-        let b = drag.before;
-        let middle = (area.0 * (0.5 + b.x), area.1 * (0.5 + b.y));
-        let place = match drag.grip {
-            Grip::Move => {
-                let (place, guides) = moved(&b, b.x + (at.0 - drag.from.0) / area.0, b.y + (at.1 - drag.from.1) / area.1, area);
-                self.stage.guides = guides;
-                place
+        let Some(StageDrag { clip, grip, from, before }) = self.stage.drag else { return };
+        let b = before.placement;
+        // Pixels of the picture to canvas widths and heights, as a zoom shows them.
+        let (across, down) = (area.0 * before.view, area.1 * before.view);
+        let reach = |p: (f64, f64)| (p.0 - before.center.0).hypot(p.1 - before.center.1).max(1.0);
+        // The place with its middle between two points.
+        let between = |a: (f64, f64), z: (f64, f64)| {
+            let middle = ((a.0 + z.0) / 2.0, (a.1 + z.1) / 2.0);
+            (b.x + (middle.0 - before.center.0) / across, b.y + (middle.1 - before.center.1) / down)
+        };
+        let change: Box<dyn FnOnce(&mut Clip)> = match (grip, before.handles) {
+            (Grip::Move, Handles::Frame) => {
+                let (x, y) = ((before.center.0 + at.0 - from.0) / area.0, (before.center.1 + at.1 - from.1) / area.1);
+                Box::new(move |c| {
+                    if let Content::Zoom(z) = &mut c.content {
+                        let edge = 0.5 / z.amount.max(1.0);
+                        (z.x, z.y) = (x.clamp(edge, 1.0 - edge), y.clamp(edge, 1.0 - edge));
+                    }
+                })
             }
-            Grip::Scale => {
-                let reach = |p: (f64, f64)| (p.0 - middle.0).hypot(p.1 - middle.1).max(1.0);
-                let scale = (b.scale * reach(at) / reach(drag.from)).clamp(SCALES.0, SCALES.1);
+            (Grip::Scale, Handles::Frame) => {
+                let amount = (area.0 / (before.size.0 * reach(at) / reach(from))).clamp(1.05, ZOOMS.1);
+                Box::new(move |c| {
+                    if let Content::Zoom(z) = &mut c.content {
+                        z.amount = (amount * 20.0).round() / 20.0;
+                    }
+                })
+            }
+            (Grip::Move, _) => {
+                let (place, guides) = moved(&b, b.x + (at.0 - from.0) / across, b.y + (at.1 - from.1) / down, area);
+                self.stage.guides = guides;
+                Box::new(move |c| c.placement = place)
+            }
+            (Grip::Scale, _) => {
+                let scale = (b.scale * reach(at) / reach(from)).clamp(SCALES.0, SCALES.1);
                 // Whole percents, and the canvas's own size when near.
                 let scale = if (scale - 1.0).abs() < 0.015 { 1.0 } else { (scale * 100.0).round() / 100.0 };
-                Placement { scale, ..b }
+                Box::new(move |c| c.placement.scale = scale)
             }
-            Grip::Turn => {
-                let angle = |p: (f64, f64)| (p.1 - middle.1).atan2(p.0 - middle.0).to_degrees();
-                Placement { rotation: turned(b.rotation + angle(at) - angle(drag.from)), ..b }
+            (Grip::Turn, _) => {
+                let angle = |p: (f64, f64)| (p.1 - before.center.1).atan2(p.0 - before.center.0).to_degrees();
+                let rotation = turned(b.rotation + angle(at) - angle(from));
+                Box::new(move |c| c.placement.rotation = rotation)
+            }
+            (Grip::Corner { opposite }, _) => {
+                let (sin, cos) = before.rotation.to_radians().sin_cos();
+                let (dx, dy) = (at.0 - opposite.0, at.1 - opposite.1);
+                let (w, h) = ((dx * cos + dy * sin).abs(), (dy * cos - dx * sin).abs());
+                let (x, y) = between(at, opposite);
+                let unit = down * b.scale;
+                Box::new(move |c| {
+                    (c.placement.x, c.placement.y) = (x, y);
+                    match &mut c.content {
+                        Content::Shape(s) => {
+                            let room = scene::shape_room(s);
+                            (s.width, s.height) = ((w / unit - room).max(0.02), (h / unit - room).max(0.02));
+                        }
+                        Content::Region(r) => (r.width, r.height) = ((w / unit).max(0.02), (h / unit).max(0.02)),
+                        _ => {}
+                    }
+                })
+            }
+            (Grip::End { other, tip }, _) => {
+                let (start, end) = if tip { (other, at) } else { (at, other) };
+                let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+                let (x, y) = between(at, other);
+                let (length, rotation) = (dx.hypot(dy) / (down * b.scale), turned(dy.atan2(dx).to_degrees()));
+                Box::new(move |c| {
+                    (c.placement.x, c.placement.y, c.placement.rotation) = (x, y, rotation);
+                    if let Content::Shape(s) = &mut c.content {
+                        s.width = (length - scene::shape_room(s)).max(0.02);
+                    }
+                })
             }
         };
         self.edit_open("stage", cx, |p| {
-            if let Some(clip) = p.clip_mut(drag.clip) {
-                clip.placement = place;
+            if let Some(c) = p.clip_mut(clip) {
+                change(c);
             }
         });
     }
@@ -159,7 +283,7 @@ impl VideoEditorWindow {
         let canvas_size = (f64::from(self.project().canvas.width), f64::from(self.project().canvas.height));
         let empty = self.project().is_empty();
         let picture = self.picture.clone().filter(|_| !empty);
-        let selected = if self.player.is_playing() { None } else { self.staged() };
+        let playing = self.player.is_playing();
         let guides = self.stage.guides;
         let area = self.stage.area.clone();
         let accent = p.accent_icon;
@@ -198,14 +322,18 @@ impl VideoEditorWindow {
                         window.paint_quad(gpui::fill(line, hsla(accent)));
                     }
                 }
-                let handles = selected.map(|(_, placement, media)| outline(&placement, media, shown));
-                if let Some(o) = &handles {
+                let handles = if playing { None } else { view.update(cx, |this, _| this.staged(shown)).ok().flatten().map(|s| (outline(&s), s.handles)) };
+                if let Some((o, kind)) = &handles {
+                    if *kind == Handles::Frame {
+                        paint_around(o, to, whole, window);
+                    }
                     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| paint_outline(o, to, accent, window));
                     let mouse = window.mouse_position();
                     let from = (f64::from(mouse.x - whole.origin.x), f64::from(mouse.y - whole.origin.y));
                     let near = |p: (f64, f64)| (p.0 - from.0).hypot(p.1 - from.1) <= f64::from(REACH);
-                    if near(o.turn) {
+                    if o.turn.is_some_and(near) || o.ends.is_some_and(|e| e.into_iter().any(near)) {
                         window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
+                    } else if o.ends.is_some() {
                     } else if let Some(i) = o.corners.iter().position(|&c| near(c)) {
                         // The arrow that points away from the middle.
                         let (dx, dy) = (o.corners[i].0 - o.middle.0, o.corners[i].1 - o.middle.1);
@@ -319,6 +447,20 @@ impl VideoEditorWindow {
     }
 }
 
+/// Darkens what the frame of a zoom leaves out.
+fn paint_around(o: &Outline, to: impl Fn((f64, f64)) -> Point<Pixels>, whole: Bounds<Pixels>, window: &mut Window) {
+    let (a, z) = (to(o.corners[0]), to(o.corners[2]));
+    let shade = hsla(Rgba8::argb(0x80000000));
+    for b in [
+        Bounds::from_corners(whole.origin, point(whole.right(), a.y)),
+        Bounds::from_corners(point(whole.left(), z.y), whole.bottom_right()),
+        Bounds::from_corners(point(whole.left(), a.y), point(a.x, z.y)),
+        Bounds::from_corners(point(z.x, a.y), point(whole.right(), z.y)),
+    ] {
+        window.paint_quad(gpui::fill(b, shade));
+    }
+}
+
 fn paint_outline(o: &Outline, to: impl Fn((f64, f64)) -> Point<Pixels>, accent: Rgba8, window: &mut Window) {
     let stroke = |points: &[(f64, f64)], width: f32, color: Rgba8, window: &mut Window| {
         let mut path = gpui::PathBuilder::stroke(px(width));
@@ -329,14 +471,21 @@ fn paint_outline(o: &Outline, to: impl Fn((f64, f64)) -> Point<Pixels>, accent: 
         }
     };
     let c = o.corners;
-    let ring = [c[0], c[1], c[2], c[3], c[0]];
     let top = ((c[0].0 + c[1].0) / 2.0, (c[0].1 + c[1].1) / 2.0);
-    // A dark line under the bright one shows on any picture.
-    for (width, color) in [(3.0, Rgba8::argb(0x80000000)), (1.5, accent)] {
-        stroke(&ring, width, color, window);
-        stroke(&[top, o.turn], width, color, window);
+    // A dark line under the bright one shows on any picture. A line shows itself.
+    if o.ends.is_none() {
+        for (width, color) in [(3.0, Rgba8::argb(0x80000000)), (1.5, accent)] {
+            stroke(&[c[0], c[1], c[2], c[3], c[0]], width, color, window);
+            if let Some(turn) = o.turn {
+                stroke(&[top, turn], width, color, window);
+            }
+        }
     }
-    for (at, radius) in c.iter().map(|&c| (c, 2.0)).chain([(o.turn, HANDLE)]) {
+    let grips: Vec<_> = match o.ends {
+        Some(ends) => ends.map(|e| (e, HANDLE)).to_vec(),
+        None => c.iter().map(|&c| (c, 2.0)).chain(o.turn.map(|t| (t, HANDLE))).collect(),
+    };
+    for (at, radius) in grips {
         let b = Bounds::new(to((at.0 - f64::from(HANDLE), at.1 - f64::from(HANDLE))), size(px(HANDLE * 2.0), px(HANDLE * 2.0)));
         window.paint_quad(gpui::quad(b, Corners::all(px(radius)), gpui::white(), Edges::all(px(1.5)), hsla(accent), gpui::BorderStyle::Solid));
     }
@@ -364,10 +513,13 @@ mod tests {
 
     #[test]
     fn the_outline_turns_with_the_clip() {
-        let p = Placement { rotation: 90.0, scale: 0.5, ..Default::default() };
-        let o = outline(&p, (200, 100), (400.0, 200.0));
+        let s = Staged { clip: Id(1), handles: Handles::Picture, placement: Placement::default(), center: (200.0, 100.0), size: (200.0, 100.0), rotation: 90.0, view: 1.0 };
+        let o = outline(&s);
         // 200 x 100 around (200, 100), a quarter turn: 100 x 200.
         assert!((o.corners[0].0 - 250.0).abs() < 1e-9 && o.corners[0].1.abs() < 1e-9);
-        assert!((o.turn.0 - (250.0 + f64::from(TURN_ARM))).abs() < 1e-9);
+        assert!((o.turn.unwrap().0 - (250.0 + f64::from(TURN_ARM))).abs() < 1e-9);
+        // A line has its ends to drag, and no turn: dragging an end turns it.
+        let o = outline(&Staged { handles: Handles::Line, ..s });
+        assert!(o.turn.is_none() && (o.ends.unwrap()[1].1 - 200.0).abs() < 1e-9);
     }
 }

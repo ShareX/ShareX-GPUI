@@ -14,7 +14,7 @@ use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::{hsla, Theme};
 use sharex_video_editor::edit::Edge;
-use sharex_video_editor::model::{Clip, Id, MediaKind, Project, Track, TrackKind};
+use sharex_video_editor::model::{Clip, Content, Id, MediaKind, Project, Track, TrackKind};
 use sharex_video_editor::previews::LEVELS;
 use sharex_video_editor::time::{format_time, Time};
 use std::cell::Cell;
@@ -57,12 +57,31 @@ impl Default for Timeline {
 
 type ClickAction = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut App)>;
 
-/// A clip's colour, by what it is.
-fn clip_color(kind: MediaKind, p: &Palette) -> Rgba8 {
+/// What a clip is, for its colour and icon.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClipKind {
+    Media(MediaKind),
+    /// Text and shapes.
+    Drawn,
+    /// Regions and zooms.
+    Effect,
+}
+
+fn clip_kind(project: &Project, clip: &Clip) -> ClipKind {
+    match &clip.content {
+        Content::Media(_) => ClipKind::Media(project.media_of(clip).map_or(MediaKind::Video, |m| m.kind)),
+        Content::Text(_) | Content::Shape(_) => ClipKind::Drawn,
+        Content::Region(_) | Content::Zoom(_) => ClipKind::Effect,
+    }
+}
+
+fn clip_color(kind: ClipKind, p: &Palette) -> Rgba8 {
     let (dark, light) = match kind {
-        MediaKind::Video => (0x31566B, 0x9CC5D9),
-        MediaKind::Image => (0x5B4A78, 0xC6B5E0),
-        MediaKind::Audio => (0x2F6350, 0x9FD3BF),
+        ClipKind::Media(MediaKind::Video) => (0x31566B, 0x9CC5D9),
+        ClipKind::Media(MediaKind::Image) => (0x5B4A78, 0xC6B5E0),
+        ClipKind::Media(MediaKind::Audio) => (0x2F6350, 0x9FD3BF),
+        ClipKind::Drawn => (0x7A5A2B, 0xE6CB9A),
+        ClipKind::Effect => (0x7A3F55, 0xE8B4C6),
     };
     Rgba8::rgb(if p.is_dark() { dark } else { light })
 }
@@ -431,7 +450,7 @@ impl VideoEditorWindow {
                 let line = (height - 6.0) / project.tracks.len().max(1) as f32;
                 for (i, track) in project.tracks.iter().enumerate() {
                     for clip in &track.clips {
-                        let kind = project.media_of(clip).map_or(MediaKind::Video, |m| m.kind);
+                        let kind = clip_kind(project, clip);
                         let (from, to) = (x(clip.start.seconds()), x(clip.end().seconds()));
                         let b = Bounds::new(point(bounds.origin.x + px(from), bounds.origin.y + px(3.0 + i as f32 * line)), size(px((to - from - 0.5).max(1.0)), px((line - 1.0).max(1.0))));
                         window.paint_quad(gpui::fill(b, hsla(clip_color(kind, &p))));
@@ -547,9 +566,8 @@ impl VideoEditorWindow {
 
     fn paint_clip(&self, track: &Track, clip: &Clip, place: Bounds<Pixels>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
         let media = self.project().media_of(clip);
-        let kind = media.map_or(MediaKind::Video, |m| m.kind);
         // Sound taken from a video looks like sound.
-        let kind = if track.kind == TrackKind::Sound { MediaKind::Audio } else { kind };
+        let kind = if track.kind == TrackKind::Sound { ClipKind::Media(MediaKind::Audio) } else { clip_kind(self.project(), clip) };
         let selected = self.selection.contains(&clip.id);
         let dim = track.hidden || track.locked || (track.kind == TrackKind::Sound && (track.muted || clip.sound.muted));
         let base = clip_color(kind, p);
@@ -571,6 +589,22 @@ impl VideoEditorWindow {
                     let height = inner.size.height * part;
                     let area = Bounds::new(point(inner.origin.x, inner.bottom() - height), size(inner.size.width, height));
                     self.paint_levels(clip, levels, area, shown, p.text.with_alpha(if track.kind == TrackKind::Visual { 0xB0 } else { 0xD0 }), window);
+                }
+            }
+            // How a clip comes and goes: a wedge as long as it takes.
+            let zoom = self.timeline.view.zoom;
+            let wedge = |length: Time| px((length.min(clip.length).seconds() * zoom) as f32);
+            for (length, coming) in [(clip.entry.map(|t| t.length), true), (clip.exit.map(|t| t.length), false)] {
+                let Some(length) = length else { continue };
+                let (top, bottom) = (place.top(), place.bottom());
+                let (edge, inner) = if coming { (place.left(), place.left() + wedge(length)) } else { (place.right(), place.right() - wedge(length)) };
+                let mut path = gpui::PathBuilder::fill();
+                path.move_to(point(edge, top));
+                path.line_to(point(inner, top));
+                path.line_to(point(edge, bottom));
+                path.close();
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, hsla(p.background_main.with_alpha(0x90)));
                 }
             }
             if place.size.width > px(26.0) {

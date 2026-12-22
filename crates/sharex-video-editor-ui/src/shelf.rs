@@ -39,6 +39,26 @@ pub fn kind_icon(kind: MediaKind) -> &'static str {
     }
 }
 
+/// A tile of the shelf that adds something.
+pub fn tile(n: usize, name: &'static str, key: &'static str, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    let tile = sharex_ui::a11y::name(div().id(("ve-add", n)), name)
+        .w(px(50.0))
+        .h(px(50.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(5.0))
+        .rounded(px(5.0))
+        .bg(hsla(p.control_background))
+        .hover(|s| s.bg(hsla(p.control_background_hover)))
+        .cursor_pointer()
+        .tip(name)
+        .child(icon(key, 17.0, p.accent_icon))
+        .child(div().w_full().px(px(2.0)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_center().text_size(px(10.0)).child(name));
+    sharex_ui::focus::tab_stop(tile, true, p)
+}
+
 impl VideoEditorWindow {
     pub(crate) fn render_shelf(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let media = &self.project().media;
@@ -103,6 +123,8 @@ impl VideoEditorWindow {
                     .child(tool_button("ve-import", i::PLUS, tr(v::ImportMedia), !self.is_importing(), false, cx.listener(|this, _, w, cx| this.browse_media(w, cx)))),
             )
             .child(list)
+            .child(div().flex_none().mx(px(10.0)).mb(px(6.0)).h(px(1.0)).bg(hsla(p.separator)))
+            .child(self.add_tiles(p, cx))
     }
 
     fn media_row(&self, m: &Media, broken: bool, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {

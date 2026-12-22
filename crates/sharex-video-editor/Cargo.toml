@@ -8,6 +8,10 @@ license.workspace = true
 [dependencies]
 sharex-ffmpeg.workspace = true
 sharex-media.workspace = true
+# Text and shapes, drawn as the image editor draws them.
+sharex-annotate.workspace = true
+sharex-render.workspace = true
+tiny-skia.workspace = true
 anyhow.workspace = true
 log.workspace = true
 image.workspace = true

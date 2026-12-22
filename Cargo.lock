@@ -8654,8 +8654,11 @@ dependencies = [
  "pollster 0.4.0",
  "serde",
  "serde_json",
+ "sharex-annotate",
  "sharex-ffmpeg",
  "sharex-media",
+ "sharex-render",
+ "tiny-skia",
  "wgpu",
 ]
 

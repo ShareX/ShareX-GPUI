@@ -3,7 +3,7 @@
 
 use crate::compositor::{Compositor, Image};
 use crate::mixer::{sample_at, Mixer, RATE};
-use crate::model::Project;
+use crate::model::{Id, Project};
 use crate::time::{Time, TICKS};
 use sharex_ffmpeg::DecodeOptions;
 use sharex_media::AudioOutput;
@@ -41,6 +41,8 @@ struct State {
     broken: HashMap<PathBuf, String>,
     error: Option<String>,
     retry: bool,
+    /// A zoom left out while paused, as it is being set.
+    bypass: Option<Id>,
     quit: bool,
 }
 
@@ -98,6 +100,7 @@ impl Player {
             broken: HashMap::new(),
             error: None,
             retry: false,
+            bypass: None,
             quit: false,
         };
         let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), notify: Box::new(notify) });
@@ -140,6 +143,16 @@ impl Player {
                 s.size = size;
                 s.stale += 1;
                 s.frames.clear();
+            }
+        });
+    }
+
+    /// Leaves the zoom `clip` out of the picture while nothing plays, so the window can show where it moves in.
+    pub fn set_bypass(&self, clip: Option<Id>) {
+        self.change(|s| {
+            if s.bypass != clip {
+                s.bypass = clip;
+                s.stale += u64::from(!s.playing);
             }
         });
     }
@@ -301,6 +314,7 @@ fn draw_pictures(shared: &Shared) {
         }
         let (project, size, asked) = (state.project.clone(), state.size, (state.epoch, state.stale));
         let retry = std::mem::take(&mut state.retry);
+        let bypass = state.bypass.filter(|_| !state.playing);
         drop(state);
 
         if compositor.as_ref().is_some_and(Compositor::is_lost) {
@@ -315,6 +329,7 @@ fn draw_pictures(shared: &Shared) {
                 c.forget_broken();
             }
             c.release_unused(&project);
+            c.set_bypass(bypass);
             c.render(&project, time, size)
         });
 

@@ -4,7 +4,7 @@
 //! On a packed track an edit closes the gap it leaves or makes the room it needs, and what is on the other tracks moves
 //! with the clips it was over ([`Project::shift`]).
 
-use crate::model::{Clip, Content, Id, Media, MediaClip, MediaKind, Placement, Project, Sound, Track, TrackKind, SPEEDS};
+use crate::model::{Clip, Content, Id, Media, MediaClip, MediaKind, Placement, Project, Track, TrackKind, Transition, SPEEDS};
 use crate::time::Time;
 
 /// How long an image stays when it is added.
@@ -73,7 +73,40 @@ impl Project {
         let item = self.media_item(media)?;
         let length = if item.kind == MediaKind::Image { IMAGE_LENGTH } else { self.canvas.rate.snap(item.duration) }.max(self.shortest());
         let id = self.new_id();
-        Some(Clip { id, start: Time::ZERO, length, content: Content::Media(MediaClip { media, offset: Time::ZERO, speed: 1.0 }), placement: Placement::default(), sound: Sound::default() })
+        Some(Clip::new(id, length, Content::Media(MediaClip { media, offset: Time::ZERO, speed: 1.0 })))
+    }
+
+    /// How long text, a shape or an effect stays when it is added.
+    pub const ADDED_LENGTH: Time = Time(3 * crate::time::TICKS);
+
+    /// Puts text, a shape or an effect at `time` on the topmost unlocked track that has room there, above the main one; on a
+    /// new track when none has.
+    pub fn add_content(&mut self, content: Content, time: Time) -> Id {
+        let id = self.new_id();
+        let mut clip = Clip::new(id, Self::ADDED_LENGTH, content);
+        clip.start = self.canvas.rate.snap(time.max(Time::ZERO));
+        // It ends with the video rather than going on over nothing, unless hardly anything of it would be left.
+        let left = self.duration() - clip.start;
+        if left > Time(crate::time::TICKS / 2) {
+            clip.length = clip.length.min(left);
+        }
+        // Text and shapes come and go softly.
+        if matches!(clip.content, Content::Text(_) | Content::Shape(_)) {
+            let soft = Transition { length: Time(crate::time::TICKS / 4), ..Default::default() };
+            (clip.entry, clip.exit) = (Some(soft), Some(soft));
+        }
+        let main = self.main_track();
+        let free = |t: &Track| t.kind == TrackKind::Visual && !t.packed && !t.locked && !t.hidden && Some(t.id) != main && t.clips.iter().all(|c| c.end() <= clip.start || c.start >= clip.end());
+        let track = match self.tracks.iter().position(free) {
+            Some(t) => t,
+            None => {
+                self.add_track(TrackKind::Visual);
+                0
+            }
+        };
+        let at = self.tracks[track].clips.partition_point(|c| c.start < clip.start);
+        self.tracks[track].clips.insert(at, clip);
+        id
     }
 
     /// Whether `clip` can go on a track of `kind`.
@@ -152,7 +185,9 @@ impl Project {
                 source.offset = offset;
             }
             left.length = time - left.start;
-            // The fades stay at the outer ends.
+            // The transitions and the fades stay at the outer ends.
+            left.exit = None;
+            right.entry = None;
             left.sound.fade_out = Time::ZERO;
             left.sound.fade_in = left.sound.fade_in.min(left.length);
             right.sound.fade_in = Time::ZERO;
@@ -474,7 +509,7 @@ mod tests {
     #[test]
     fn splitting_keeps_the_media_running() {
         let (mut p, main, [a, ..]) = project();
-        p.clip_mut(a).unwrap().sound = Sound { fade_in: s(1.0), fade_out: s(2.0), ..Default::default() };
+        p.clip_mut(a).unwrap().sound = crate::model::Sound { fade_in: s(1.0), fade_out: s(2.0), ..Default::default() };
         assert!(p.set_speed(a, 2.0));
         let made = p.split(s(2.0), &[]);
         assert_eq!(spans(&p, main), [(0.0, 2.0), (2.0, 3.0), (5.0, 4.0), (9.0, 6.0)]);
@@ -558,6 +593,27 @@ mod tests {
         let sound = p.add_track(TrackKind::Sound);
         assert!(!p.move_clip(a, sound, s(0.0)));
         assert!(p.is_valid());
+    }
+
+    #[test]
+    fn added_text_finds_a_track() {
+        let (mut p, main, _) = project();
+        let text = || Content::Text(crate::model::Text { text: "Hi".into(), ..Default::default() });
+        let a = p.add_content(text(), s(1.0));
+        let b = p.add_content(text(), s(5.0));
+        assert_eq!((p.tracks.len(), p.find(a).unwrap().0, p.find(b).unwrap().0), (2, 0, 0), "both fit on one new track");
+        let c = p.add_content(text(), s(2.0));
+        assert_eq!((p.tracks.len(), p.find(c).unwrap().0), (3, 0), "a new one goes on top");
+        assert!(p.is_valid());
+        assert_eq!(p.main_track(), Some(main));
+        let last = p.add_content(text(), s(18.5));
+        assert_eq!(p.clip(last).unwrap().length, s(1.5), "it ends with the video");
+        // It has no media to run out of, and its halves keep their outer transitions.
+        assert!(p.trim(a, Edge::End, s(4.5)));
+        let right = p.split(s(2.0), &[a])[0];
+        assert!(p.clip(a).unwrap().entry.is_some() && p.clip(a).unwrap().exit.is_none());
+        assert!(p.clip(right).unwrap().entry.is_none() && p.clip(right).unwrap().exit.is_some());
+        assert!(!p.set_speed(a, 2.0));
     }
 
     #[test]

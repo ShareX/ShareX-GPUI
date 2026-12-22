@@ -1,14 +1,15 @@
 //! Draws a project's picture at any time. The preview and the export both come from here, so they always look the same.
 
 use crate::gpu::Gpu;
-use crate::model::{Backdrop, Clip, Id, Media, MediaKind, Placement, Project, TrackKind};
+use crate::model::{Backdrop, Clip, Content, Grade, Id, Media, MediaKind, Project, Region, RegionKind};
+use crate::scene::{self, Item, Reveal};
 use crate::source::{read_image, Picture, VideoSource};
 use crate::time::Time;
 use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
 use sharex_ffmpeg::{sys, DecodeOptions, Frame};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// How many places in videos are kept open at once.
@@ -26,6 +27,38 @@ struct LayerUniform {
     kind: f32,
     density: [f32; 4],
     bounds: [f32; 4],
+    look: [f32; 4],
+    border: [f32; 4],
+    grade: [f32; 4],
+    reveal: [f32; 4],
+    canvas: [f32; 4],
+}
+
+// The KIND constants of `shader.wgsl`.
+const COLOR: f32 = 0.0;
+const PLANES: f32 = 1.0;
+const NV12: f32 = 2.0;
+const BEHIND: f32 = 3.0;
+const PIXELS: f32 = 4.0;
+const SPOTLIGHT: f32 = 5.0;
+const GRADIENT: f32 = 6.0;
+
+/// What a layer reads.
+enum Shown {
+    /// Nothing: it draws its own colours.
+    Nothing,
+    Video(usize),
+    Image(PathBuf),
+    Drawing(u64),
+    /// What was drawn so far, blurred this many pixels far (0: as it is).
+    Behind(f32),
+}
+
+/// Text or a shape on the graphics card, at the size it was drawn for.
+struct Drawing {
+    textures: Textures,
+    size: (u32, u32),
+    used: u64,
 }
 
 /// A finished picture in memory.
@@ -59,6 +92,8 @@ struct OpenVideo {
 
 struct Pipelines {
     layer: wgpu::RenderPipeline,
+    smaller: wgpu::RenderPipeline,
+    larger: wgpu::RenderPipeline,
     luma: wgpu::RenderPipeline,
     chroma: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -70,6 +105,8 @@ struct Pipelines {
 struct Targets {
     size: (u32, u32),
     picture: wgpu::Texture,
+    /// A copy of what was drawn so far, and smaller and smaller ones to blur it by, each with its group to be read by.
+    behind: Option<Vec<(wgpu::Texture, wgpu::BindGroup)>>,
     /// The picture as `plane0` of the YUV shaders, and the planes they draw, once an export needs them.
     yuv: Option<(wgpu::BindGroup, wgpu::Texture, wgpu::Texture)>,
 }
@@ -78,12 +115,18 @@ pub struct Compositor {
     gpu: Gpu,
     pipelines: Pipelines,
     uniforms: wgpu::Buffer,
+    /// For layers that read no picture.
+    nothing: wgpu::BindGroup,
     /// Bytes from one layer's uniforms to the next, and how many fit.
     stride: u32,
     capacity: u32,
     targets: Option<Targets>,
     videos: Vec<OpenVideo>,
     images: HashMap<PathBuf, Option<Textures>>,
+    drawings: HashMap<u64, Drawing>,
+    renderer: sharex_render::Renderer,
+    /// A zoom that is left out, while it is being set.
+    bypass: Option<Id>,
     /// Files that could not be opened, so each is tried and reported once.
     broken: HashMap<PathBuf, String>,
     decode: DecodeOptions,
@@ -99,7 +142,8 @@ impl Compositor {
         let stride = (size_of::<LayerUniform>() as u32).next_multiple_of(gpu.device.limits().min_uniform_buffer_offset_alignment);
         let capacity = 16;
         let uniforms = uniform_buffer(&gpu, stride * capacity);
-        Ok(Self { gpu, pipelines, uniforms, stride, capacity, targets: None, videos: Vec::new(), images: HashMap::new(), broken: HashMap::new(), decode, tick: 0 })
+        let nothing = pipelines.bind(&gpu, &uniforms, &[]);
+        Ok(Self { gpu, pipelines, uniforms, nothing, stride, capacity, targets: None, videos: Vec::new(), images: HashMap::new(), drawings: HashMap::new(), renderer: sharex_render::Renderer::new(), bypass: None, broken: HashMap::new(), decode, tick: 0 })
     }
 
     /// The graphics device went away: this compositor can't draw any more.
@@ -110,6 +154,11 @@ impl Compositor {
     /// The media files that could not be drawn, with the reasons.
     pub fn broken(&self) -> &HashMap<PathBuf, String> {
         &self.broken
+    }
+
+    /// Draws without the zoom `clip`, so the window can show where it moves in.
+    pub fn set_bypass(&mut self, clip: Option<Id>) {
+        self.bypass = clip;
     }
 
     /// Tries files again that could not be opened.
@@ -146,7 +195,7 @@ impl Compositor {
             (pipelines.bind(gpu, &self.uniforms, &[&targets.picture]), luma, chroma)
         });
         for (pipeline, target) in [(&pipelines.luma, &*luma), (&pipelines.chroma, &*chroma)] {
-            let mut pass = begin_pass(&mut encoder, target, wgpu::Color::BLACK);
+            let mut pass = begin_pass(&mut encoder, target, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &*group, &[0]);
             pass.draw(0..3, 0..1);
@@ -173,66 +222,238 @@ impl Compositor {
         self.tick += 1;
         if self.targets.as_ref().is_none_or(|t| t.size != size) {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING;
-            self.targets = Some(Targets { size, picture: self.gpu.texture(PICTURE_FORMAT, size.0, size.1, usage), yuv: None });
+            self.targets = Some(Targets { size, picture: self.gpu.texture(PICTURE_FORMAT, size.0, size.1, usage), behind: None, yuv: None });
         }
-        // What each layer shows: the video it is in, or the image.
-        enum Shown {
-            Video(usize),
-            Image(PathBuf),
-        }
-        let mut layers: Vec<(&Clip, &Media, Shown)> = Vec::new();
+        let canvas = (f64::from(size.0), f64::from(size.1));
+        let items = scene::items(project, time, canvas, self.bypass);
+        let mut layers: Vec<(LayerUniform, Shown)> = Vec::new();
         let mut taken = Vec::new();
-        for track in project.tracks.iter().rev().filter(|t| t.kind == TrackKind::Visual && !t.hidden) {
-            let Some(clip) = track.clip_at(time) else { continue };
-            let Some(media) = project.media_of(clip).filter(|m| m.is_visual()) else { continue };
-            if self.broken.contains_key(&media.path) {
-                continue;
-            }
-            let shown = if media.kind == MediaKind::Image {
-                self.load_image(media).map(|()| Shown::Image(media.path.clone()))
-            } else {
-                self.load_picture(media, clip.source_time(time), &taken).map(|v| {
-                    taken.push(v);
-                    Shown::Video(v)
-                })
-            };
-            match shown {
-                Ok(shown) => layers.push((clip, media, shown)),
-                Err(e) => {
-                    log::warn!("{} can't be drawn: {e:#}", media.path.display());
-                    self.broken.insert(media.path.clone(), format!("{e:#}"));
-                }
+        let base = self.backdrop(project, &items, size, &mut layers, &mut taken);
+        for item in &items {
+            match self.layer(project, item, size, &mut taken) {
+                Ok(layer) => layers.extend(layer),
+                Err(e) => self.note_broken(project, item.clip, &e),
             }
         }
-        if layers.len() as u32 > self.capacity {
+
+        // One block of uniforms for each layer, and for each step of the blurs.
+        let blurs = layers.iter().filter_map(|(_, shown)| if let Shown::Behind(radius) = shown { Some(blur_steps(*radius, size).0 * 2) } else { None });
+        let blocks = layers.len() + blurs.sum::<usize>();
+        if blocks as u32 > self.capacity {
             // Every bind group holds the old buffer, so the textures go with it.
-            self.capacity = (layers.len() as u32).next_power_of_two();
+            self.capacity = (blocks as u32).next_power_of_two();
             self.uniforms = uniform_buffer(&self.gpu, self.stride * self.capacity);
+            self.nothing = self.pipelines.bind(&self.gpu, &self.uniforms, &[]);
             self.videos.iter_mut().for_each(|v| v.shown = None);
             self.images.clear();
+            self.drawings.clear();
             self.targets = None;
             return self.draw(project, time, size);
         }
-        let targets = self.targets.as_ref().context("nothing to draw on")?;
-        let Backdrop::Color(backdrop) = &project.canvas.backdrop;
-        let [r, g, b, _] = backdrop.to_f32().map(f64::from);
-        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = begin_pass(&mut encoder, &targets.picture, wgpu::Color { r, g, b, a: 1.0 });
-            pass.set_pipeline(&self.pipelines.layer);
-            for (i, (clip, media, shown)) in layers.iter().enumerate() {
-                let textures = match shown {
-                    Shown::Video(v) => self.videos[*v].shown.as_ref().map(|(_, t)| t),
-                    Shown::Image(path) => self.images.get(path).and_then(Option::as_ref),
-                };
-                let Some(textures) = textures else { continue };
-                let offset = i as u32 * self.stride;
-                self.gpu.queue.write_buffer(&self.uniforms, u64::from(offset), bytemuck::bytes_of(&uniform(&clip.placement, media, textures, size)));
-                pass.set_bind_group(0, &textures.bind_group, &[offset]);
-                pass.draw(0..4, 0..1);
+        let targets = self.targets.as_mut().context("nothing to draw on")?;
+        let (gpu, pipelines, stride) = (&self.gpu, &self.pipelines, self.stride);
+        let mut next = 0;
+        let mut write = |uniform: &LayerUniform| {
+            let offset = next * stride;
+            gpu.queue.write_buffer(&self.uniforms, u64::from(offset), bytemuck::bytes_of(uniform));
+            next += 1;
+            offset
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let [r, g, b, _] = base.map(f64::from);
+        let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 });
+        let mut rest = &layers[..];
+        loop {
+            // Layers up to the next one that reads what is there: that one needs a copy first.
+            let until = rest.iter().position(|(_, s)| matches!(s, Shown::Behind(_))).unwrap_or(rest.len());
+            let (now, later) = rest.split_at(until);
+            {
+                let mut pass = begin_pass(&mut encoder, &targets.picture, load);
+                pass.set_pipeline(&pipelines.layer);
+                for (uniform, shown) in now {
+                    let group = match shown {
+                        Shown::Video(v) => self.videos[*v].shown.as_ref().map(|(_, t)| &t.bind_group),
+                        Shown::Image(path) => self.images.get(path).and_then(Option::as_ref).map(|t| &t.bind_group),
+                        Shown::Drawing(key) => self.drawings.get(key).map(|d| &d.textures.bind_group),
+                        Shown::Nothing | Shown::Behind(_) => Some(&self.nothing),
+                    };
+                    let Some(group) = group else { continue };
+                    pass.set_bind_group(0, group, &[write(uniform)]);
+                    pass.draw(0..4, 0..1);
+                }
+            }
+            load = wgpu::LoadOp::Load;
+            let Some(((uniform, Shown::Behind(radius)), later)) = later.split_first() else { break };
+            let behind = targets.behind.get_or_insert_with(|| {
+                let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
+                let sizes = (0..MOST_BLUR_STEPS as u32 + 1).map(|n| ((size.0 >> n).max(1), (size.1 >> n).max(1)));
+                sizes.map(|(w, h)| gpu.texture(PICTURE_FORMAT, w, h, usage)).map(|t| (pipelines.bind(gpu, &self.uniforms, &[&t]), t)).map(|(g, t)| (t, g)).collect()
+            });
+            encoder.copy_texture_to_texture(targets.picture.as_image_copy(), behind[0].0.as_image_copy(), targets.picture.size());
+            let (steps, reach) = blur_steps(*radius, size);
+            let mut step = |from: usize, to: usize, pipeline: &wgpu::RenderPipeline| {
+                let read = &behind[from].0;
+                let half_pixel = [0.5 * reach / read.width() as f32, 0.5 * reach / read.height() as f32];
+                let offset = write(&LayerUniform { half_size: half_pixel, ..Default::default() });
+                let mut pass = begin_pass(&mut encoder, &behind[to].0, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &behind[from].1, &[offset]);
+                pass.draw(0..3, 0..1);
+            };
+            (0..steps).for_each(|n| step(n, n + 1, &pipelines.smaller));
+            (0..steps).rev().for_each(|n| step(n + 1, n, &pipelines.larger));
+            let offset = write(uniform);
+            let mut pass = begin_pass(&mut encoder, &targets.picture, load);
+            pass.set_pipeline(&pipelines.layer);
+            pass.set_bind_group(0, &behind[0].1, &[offset]);
+            pass.draw(0..4, 0..1);
+            drop(pass);
+            rest = later;
+        }
+        let tick = self.tick;
+        self.drawings.retain(|_, d| tick - d.used < 240);
+        Ok(encoder)
+    }
+
+    fn note_broken(&mut self, project: &Project, clip: &Clip, e: &anyhow::Error) {
+        if let Some(media) = project.media_of(clip) {
+            log::warn!("{} can't be drawn: {e:#}", media.path.display());
+            self.broken.insert(media.path.clone(), format!("{e:#}"));
+        }
+    }
+
+    /// Adds the layers that lie behind every clip and gives the colour under them.
+    fn backdrop(&mut self, project: &Project, items: &[Item], size: (u32, u32), layers: &mut Vec<(LayerUniform, Shown)>, taken: &mut Vec<usize>) -> [f32; 4] {
+        let canvas = (f64::from(size.0), f64::from(size.1));
+        let whole = Place { center: (canvas.0 / 2.0, canvas.1 / 2.0), size: canvas, rotation: 0.0 };
+        match &project.canvas.backdrop {
+            Backdrop::Color(color) => return color.to_f32(),
+            Backdrop::Gradient { from, to, angle } => {
+                let mut u = LayerUniform::placed(&whole, canvas);
+                (u.kind, u.to_rgb[0], u.to_rgb[1]) = (GRADIENT, from.to_f32(), to.to_f32());
+                // Along the angle, from one corner's reach to the other's.
+                let (sin, cos) = angle.to_radians().sin_cos();
+                let (x, y) = (-sin, cos);
+                let reach = (x * canvas.0).abs() + (y * canvas.1).abs();
+                u.to_uv[0] = [(x / reach) as f32, (y / reach) as f32, 0.5, 0.0];
+                layers.push((u, Shown::Nothing));
+                return from.to_f32();
+            }
+            Backdrop::Image { path } => {
+                if !self.broken.contains_key(path) {
+                    match self.load_image(path) {
+                        Ok(()) => {
+                            if let Some(t) = self.images.get(path).and_then(Option::as_ref) {
+                                let place = whole.covering(t.size);
+                                let mut u = LayerUniform::placed(&place, canvas);
+                                u.show(t, &place, Default::default(), (false, false));
+                                layers.push((u, Shown::Image(path.clone())));
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("{} can't be drawn: {e:#}", path.display());
+                            self.broken.insert(path.clone(), format!("{e:#}"));
+                        }
+                    }
+                }
+            }
+            Backdrop::Blur { strength } => {
+                // The main track's clip, or the lowest there is, over the whole canvas.
+                let lowest = items.iter().find(|i| matches!(i.clip.content, Content::Media(_)));
+                if let Some(item) = lowest {
+                    let mut plain = item.clone();
+                    let media = project.media_of(item.clip).map_or((16, 9), |m| (m.width, m.height));
+                    let place = whole.covering(media);
+                    (plain.center, plain.size, plain.rotation, plain.opacity, plain.reveal) = (place.center, place.size, 0.0, 1.0, None);
+                    if let Ok(Some((mut u, shown))) = self.layer(project, &plain, size, taken) {
+                        (u.look, u.canvas[2]) = ([0.0; 4], 0.0);
+                        layers.push((u, shown));
+                        let mut u = LayerUniform::placed(&whole, canvas);
+                        u.kind = BEHIND;
+                        layers.push((u, Shown::Behind((strength.clamp(0.05, 1.0) * canvas.1 * 0.09) as f32)));
+                        // Darker, so the picture in front stands out.
+                        let mut u = LayerUniform::placed(&whole, canvas);
+                        (u.kind, u.opacity) = (GRADIENT, 0.3);
+                        layers.push((u, Shown::Nothing));
+                    }
+                }
             }
         }
-        Ok(encoder)
+        [0.0, 0.0, 0.0, 1.0]
+    }
+
+    /// What `item` looks like, or `None` when it shows nothing.
+    fn layer(&mut self, project: &Project, item: &Item, size: (u32, u32), taken: &mut Vec<usize>) -> Result<Option<(LayerUniform, Shown)>> {
+        let canvas = (f64::from(size.0), f64::from(size.1));
+        let clip = item.clip;
+        let place = Place { center: item.center, size: item.size, rotation: item.rotation };
+        let mut u = LayerUniform::placed(&place, canvas);
+        u.opacity = item.opacity as f32;
+        if let Some(reveal) = item.reveal {
+            u.reveal(reveal);
+        }
+        let shown = match &clip.content {
+            Content::Media(_) => {
+                let Some(media) = project.media_of(clip).filter(|m| !self.broken.contains_key(&m.path)) else { return Ok(None) };
+                let shown = if media.kind == MediaKind::Image {
+                    self.load_image(&media.path)?;
+                    Shown::Image(media.path.clone())
+                } else {
+                    let v = self.load_picture(media, clip.source_time(item.time), taken)?;
+                    taken.push(v);
+                    Shown::Video(v)
+                };
+                let textures = match &shown {
+                    Shown::Video(v) => self.videos[*v].shown.as_ref().map(|(_, t)| t),
+                    _ => self.images.get(&media.path).and_then(Option::as_ref),
+                };
+                let Some(textures) = textures else { return Ok(None) };
+                let p = &clip.placement;
+                u.show(textures, &place, p.crop.valid(), (p.flip_x, p.flip_y));
+                u.dress(clip, &place, item.view * canvas.1);
+                shown
+            }
+            Content::Text(_) | Content::Shape(_) => {
+                let key = self.load_drawing(&clip.content, item.size)?;
+                let Some(drawing) = self.drawings.get(&key) else { return Ok(None) };
+                u.show(&drawing.textures, &place, Default::default(), (false, false));
+                Shown::Drawing(key)
+            }
+            Content::Region(region) => {
+                let shown = u.region(region, &place, canvas, item);
+                if region.kind == RegionKind::Spotlight { Shown::Nothing } else { Shown::Behind(shown) }
+            }
+            Content::Zoom(_) => return Ok(None),
+        };
+        Ok(Some((u, shown)))
+    }
+
+    /// Draws text or a shape for a place `size` pixels large, unless it is there already. Gives its key.
+    fn load_drawing(&mut self, content: &Content, size: (f64, f64)) -> Result<u64> {
+        let key = crate::drawing::key(content);
+        let most = f64::from(self.gpu.device.limits().max_texture_dimension_2d.min(8192));
+        // In steps of half an octave, so a zoom doesn't draw it again for each picture.
+        let step = |v: f64| 2f64.powf((v.max(1.0).log2() * 2.0).ceil() / 2.0);
+        let grow = (step(size.1) / size.1.max(1.0)).min(most / size.0.max(size.1).max(1.0));
+        let wanted = ((size.0 * grow).ceil().max(1.0) as u32, (size.1 * grow).ceil().max(1.0) as u32);
+        let good = |d: &Drawing| d.size.1 >= wanted.1 && d.size.1 <= wanted.1 * 4 || (d.size.1 as f64) >= size.1 && d.size.1 <= wanted.1 * 4;
+        if !self.drawings.get(&key).is_some_and(good) {
+            let image = crate::drawing::draw(content, &mut self.renderer, wanted).context("nothing to draw")?;
+            let textures = self.image_textures(&image);
+            self.drawings.insert(key, Drawing { textures, size: wanted, used: 0 });
+        }
+        if let Some(d) = self.drawings.get_mut(&key) {
+            d.used = self.tick;
+        }
+        Ok(key)
+    }
+
+    fn image_textures(&self, image: &image::RgbaImage) -> Textures {
+        let (width, height) = image.dimensions();
+        let texture = self.gpu.texture(wgpu::TextureFormat::Rgba8Unorm, width, height, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+        self.gpu.upload(&texture, image, width * 4);
+        let bind_group = self.pipelines.bind(&self.gpu, &self.uniforms, &[&texture]);
+        Textures { planes: vec![texture], bind_group, kind: COLOR, to_rgb: Default::default(), size: (width, height), turns: 0 }
     }
 
     /// Puts the picture of `media` at `time` on the graphics card and gives the number of the open video that has it.
@@ -288,28 +509,26 @@ impl Compositor {
         Ok(index)
     }
 
-    fn load_image(&mut self, media: &Media) -> Result<()> {
-        if self.images.contains_key(&media.path) {
+    fn load_image(&mut self, path: &Path) -> Result<()> {
+        if self.images.contains_key(path) {
             return Ok(());
         }
-        let mut image = read_image(&media.path)?;
+        let mut image = read_image(path)?;
         let most = self.gpu.device.limits().max_texture_dimension_2d;
         if image.width().max(image.height()) > most {
             let by = f64::from(most) / f64::from(image.width().max(image.height()));
             let side = |v: u32| ((f64::from(v) * by) as u32).max(1);
             image = image::imageops::resize(&image, side(image.width()), side(image.height()), image::imageops::FilterType::Triangle);
         }
-        let (width, height) = image.dimensions();
-        let texture = self.gpu.texture(wgpu::TextureFormat::Rgba8Unorm, width, height, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
-        self.gpu.upload(&texture, &image, width * 4);
-        let bind_group = self.pipelines.bind(&self.gpu, &self.uniforms, &[&texture]);
-        self.images.insert(media.path.clone(), Some(Textures { planes: vec![texture], bind_group, kind: 0.0, to_rgb: Default::default(), size: (width, height), turns: 0 }));
+        let textures = self.image_textures(&image);
+        self.images.insert(path.to_path_buf(), Some(textures));
         Ok(())
     }
 
     /// Closes the files that `project` doesn't use any more.
     pub fn release_unused(&mut self, project: &Project) {
-        let used = |path: &std::path::Path| project.media.iter().any(|m| m.path == path);
+        let backdrop = if let Backdrop::Image { path } = &project.canvas.backdrop { Some(path.as_path()) } else { None };
+        let used = |path: &Path| project.media.iter().any(|m| m.path == path) || backdrop == Some(path);
         self.videos.retain(|v| used(v.source.path()));
         self.images.retain(|path, _| used(path));
         self.broken.retain(|path, _| used(path));
@@ -325,12 +544,12 @@ fn uniform_buffer(gpu: &Gpu, size: u32) -> wgpu::Buffer {
     })
 }
 
-fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &wgpu::Texture, clear: wgpu::Color) -> wgpu::RenderPass<'a> {
+fn begin_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &wgpu::Texture, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'a> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: &target.create_view(&Default::default()),
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
             depth_slice: None,
         })],
         ..Default::default()
@@ -343,11 +562,11 @@ fn upload_frame(gpu: &Gpu, pipelines: &Pipelines, uniforms: &wgpu::Buffer, frame
     let (w, h) = (frame.width(), frame.height());
     let (half_w, half_h) = (w.div_ceil(2), h.div_ceil(2));
     let (kind, planes): (f32, Vec<_>) = match frame.format() {
-        sys::AV_PIX_FMT_BGRA => (0.0, vec![(Bgra8Unorm, w, h)]),
-        sys::AV_PIX_FMT_NV12 => (2.0, vec![(R8Unorm, w, h), (Rg8Unorm, half_w, half_h)]),
-        sys::AV_PIX_FMT_YUV422P | sys::AV_PIX_FMT_YUVJ422P => (1.0, vec![(R8Unorm, w, h), (R8Unorm, half_w, h), (R8Unorm, half_w, h)]),
-        sys::AV_PIX_FMT_YUV444P | sys::AV_PIX_FMT_YUVJ444P => (1.0, vec![(R8Unorm, w, h); 3]),
-        _ => (1.0, vec![(R8Unorm, w, h), (R8Unorm, half_w, half_h), (R8Unorm, half_w, half_h)]),
+        sys::AV_PIX_FMT_BGRA => (COLOR, vec![(Bgra8Unorm, w, h)]),
+        sys::AV_PIX_FMT_NV12 => (NV12, vec![(R8Unorm, w, h), (Rg8Unorm, half_w, half_h)]),
+        sys::AV_PIX_FMT_YUV422P | sys::AV_PIX_FMT_YUVJ422P => (PLANES, vec![(R8Unorm, w, h), (R8Unorm, half_w, h), (R8Unorm, half_w, h)]),
+        sys::AV_PIX_FMT_YUV444P | sys::AV_PIX_FMT_YUVJ444P => (PLANES, vec![(R8Unorm, w, h); 3]),
+        _ => (PLANES, vec![(R8Unorm, w, h), (R8Unorm, half_w, half_h), (R8Unorm, half_w, half_h)]),
     };
     let fits = |t: &Textures| t.planes.len() == planes.len() && t.planes.iter().zip(&planes).all(|(t, &(f, w, h))| (t.format(), t.width(), t.height()) == (f, w, h));
     let mut textures = match old.filter(fits) {
@@ -389,62 +608,153 @@ fn yuv_to_rgb(space: sys::AVColorSpace, full: bool, height: u32) -> [[f32; 4]; 3
     [row(0.0, 2.0 * (1.0 - kr)), row(-2.0 * kb * (1.0 - kb) / kg, -2.0 * kr * (1.0 - kr) / kg), row(2.0 * (1.0 - kb), 0.0)]
 }
 
-/// Where a picture of `media` goes on a canvas of `canvas` pixels: its middle and its size, before it is turned.
-pub fn placed(placement: &Placement, media: (u32, u32), canvas: (f64, f64)) -> ((f64, f64), (f64, f64)) {
-    let crop = placement.crop.valid();
-    let (w, h) = (f64::from(media.0.max(1)) * (1.0 - crop.left - crop.right), f64::from(media.1.max(1)) * (1.0 - crop.top - crop.bottom));
-    let fit = (canvas.0 / w).min(canvas.1 / h) * placement.scale;
-    ((canvas.0 * (0.5 + placement.x), canvas.1 * (0.5 + placement.y)), (w * fit, h * fit))
+/// Where a layer goes, in pixels of the picture.
+#[derive(Clone, Copy)]
+struct Place {
+    center: (f64, f64),
+    size: (f64, f64),
+    /// Clockwise, in degrees.
+    rotation: f64,
 }
 
-fn uniform(p: &Placement, media: &Media, textures: &Textures, canvas: (u32, u32)) -> LayerUniform {
-    let (cw, ch) = (f64::from(canvas.0), f64::from(canvas.1));
-    let ((x, y), (w, h)) = placed(p, (media.width, media.height), (cw, ch));
-    let (sin, cos) = p.rotation.to_radians().sin_cos();
-    // Pixels from the quad's middle, turned and moved, to clip space (whose y points up).
-    let to_clip = [
-        [2.0 * cos / cw, -2.0 * sin / cw, 2.0 * x / cw - 1.0, 0.0],
-        [-2.0 * sin / ch, -2.0 * cos / ch, 1.0 - 2.0 * y / ch, 0.0],
-    ];
-    // Pixels from the quad's middle to the upright picture, 0 to 1.
-    let crop = p.crop.valid();
-    let axis = |size: f64, from: f64, to: f64, flip: bool| {
-        let span = (1.0 - from - to) / size.max(1e-6) * if flip { -1.0 } else { 1.0 };
-        (span, (from + 1.0 - to) / 2.0)
-    };
-    let ((ux, u0), (vy, v0)) = (axis(w, crop.left, crop.right, p.flip_x), axis(h, crop.top, crop.bottom, p.flip_y));
-    // The upright picture to the stored one, which stands `turns` quarters counterclockwise of it.
-    let (u, v) = ([ux, 0.0, u0, 0.0], [0.0, vy, v0, 0.0]);
-    let from_end = |r: [f64; 4]| [-r[0], -r[1], 1.0 - r[2], 0.0];
-    let to_uv = match textures.turns % 4 {
-        1 => [v, from_end(u)],
-        2 => [from_end(u), from_end(v)],
-        3 => [from_end(v), u],
-        _ => [u, v],
-    };
-    let (tw, th) = (f64::from(textures.size.0), f64::from(textures.size.1));
-    let density = |r: [f64; 4], axis: usize| r[axis].abs();
-    // From half a pixel inside the crop to half a pixel inside its other end.
-    let bounds = |r: [f64; 4], pixels: f64| {
-        let reach = (r[0].abs() * w + r[1].abs() * h) / 2.0 - 0.5 / pixels;
-        if reach > 0.0 { (r[2] - reach, r[2] + reach) } else { (r[2], r[2]) }
-    };
-    let ((left, right), (top, bottom)) = (bounds(to_uv[0], tw), bounds(to_uv[1], th));
-    LayerUniform {
-        to_clip: to_clip.map(|r| r.map(|x| x as f32)),
-        to_uv: to_uv.map(|r| r.map(|x| x as f32)),
-        to_rgb: textures.to_rgb,
-        half_size: [(w / 2.0) as f32, (h / 2.0) as f32],
-        opacity: p.opacity.clamp(0.0, 1.0) as f32,
-        kind: textures.kind,
-        density: [
-            (density(to_uv[0], 0) * tw).max(density(to_uv[1], 0) * th) as f32,
-            (density(to_uv[0], 1) * tw).max(density(to_uv[1], 1) * th) as f32,
-            0.0,
-            0.0,
-        ],
-        bounds: [left, top, right, bottom].map(|x| x as f32),
+impl Place {
+    /// The place that covers all of this one with a picture of `media`'s shape.
+    fn covering(&self, media: (u32, u32)) -> Place {
+        let (w, h) = (f64::from(media.0.max(1)), f64::from(media.1.max(1)));
+        let by = (self.size.0 / w).max(self.size.1 / h);
+        Place { size: (w * by, h * by), ..*self }
     }
+}
+
+impl LayerUniform {
+    /// A quad at `place`, with nothing changed about its picture.
+    fn placed(place: &Place, canvas: (f64, f64)) -> Self {
+        let ((cw, ch), (x, y), (w, h)) = (canvas, place.center, place.size);
+        let (sin, cos) = place.rotation.to_radians().sin_cos();
+        // Pixels from the quad's middle, turned and moved, to clip space (whose y points up).
+        let to_clip = [
+            [2.0 * cos / cw, -2.0 * sin / cw, 2.0 * x / cw - 1.0, 0.0],
+            [-2.0 * sin / ch, -2.0 * cos / ch, 1.0 - 2.0 * y / ch, 0.0],
+        ];
+        Self {
+            to_clip: to_clip.map(|r| r.map(|x| x as f32)),
+            half_size: [(w / 2.0) as f32, (h / 2.0) as f32],
+            opacity: 1.0,
+            bounds: [0.0, 0.0, 1.0, 1.0],
+            grade: [0.0, 1.0, 1.0, 0.0],
+            canvas: [cw as f32, ch as f32, 0.0, 0.0],
+            ..Default::default()
+        }
+    }
+
+    /// Shows a picture that fills the quad, cut off by `crop` and mirrored by `flip`.
+    fn show(&mut self, textures: &Textures, place: &Place, crop: crate::model::Insets, flip: (bool, bool)) {
+        let (w, h) = place.size;
+        // Pixels from the quad's middle to the upright picture, 0 to 1.
+        let axis = |size: f64, from: f64, to: f64, flip: bool| {
+            let span = (1.0 - from - to) / size.max(1e-6) * if flip { -1.0 } else { 1.0 };
+            (span, (from + 1.0 - to) / 2.0)
+        };
+        let ((ux, u0), (vy, v0)) = (axis(w, crop.left, crop.right, flip.0), axis(h, crop.top, crop.bottom, flip.1));
+        // The upright picture to the stored one, which stands `turns` quarters counterclockwise of it.
+        let (u, v) = ([ux, 0.0, u0, 0.0], [0.0, vy, v0, 0.0]);
+        let from_end = |r: [f64; 4]| [-r[0], -r[1], 1.0 - r[2], 0.0];
+        let to_uv = match textures.turns % 4 {
+            1 => [v, from_end(u)],
+            2 => [from_end(u), from_end(v)],
+            3 => [from_end(v), u],
+            _ => [u, v],
+        };
+        let (tw, th) = (f64::from(textures.size.0), f64::from(textures.size.1));
+        let density = |axis: usize| (to_uv[0][axis].abs() * tw).max(to_uv[1][axis].abs() * th) as f32;
+        // From half a pixel inside the crop to half a pixel inside its other end.
+        let bounds = |r: [f64; 4], pixels: f64| {
+            let reach = (r[0].abs() * w + r[1].abs() * h) / 2.0 - 0.5 / pixels;
+            if reach > 0.0 { (r[2] - reach, r[2] + reach) } else { (r[2], r[2]) }
+        };
+        let ((left, right), (top, bottom)) = (bounds(to_uv[0], tw), bounds(to_uv[1], th));
+        self.to_uv = to_uv.map(|r| r.map(|x| x as f32));
+        self.to_rgb = textures.to_rgb;
+        self.kind = textures.kind;
+        self.density = [density(0), density(1), 0.0, 0.0];
+        self.bounds = [left, top, right, bottom].map(|x| x as f32);
+    }
+
+    /// Adds the clip's frame and colours. `height` is the canvas's in pixels, as large as a zoom shows it.
+    fn dress(&mut self, clip: &Clip, place: &Place, height: f64) {
+        let look = &clip.look;
+        let shorter = place.size.0.min(place.size.1) / 2.0;
+        let radius = (look.radius * height * clip.placement.scale.min(1.0)).clamp(0.0, shorter);
+        let shadow = look.shadow.clamp(0.0, 1.0);
+        let blur = if shadow > 0.0 { height * 0.035 } else { 0.0 };
+        self.look = [radius as f32, (look.border * height).clamp(0.0, shorter) as f32, blur as f32, shadow as f32];
+        self.border = look.border_color.to_f32();
+        let Grade { exposure, contrast, saturation, temperature, vignette } = clip.color;
+        // Contrast and saturation up to double, and down to nothing.
+        self.grade = [exposure * 2.0, 1.0 + contrast * if contrast > 0.0 { 1.0 } else { 0.8 }, 1.0 + saturation, temperature].map(|x| x as f32);
+        self.canvas[2] = vignette.clamp(0.0, 1.0) as f32;
+    }
+
+    fn reveal(&mut self, reveal: Reveal) {
+        const SOFT: f64 = 0.04;
+        // The soft edge starts and ends off the canvas.
+        let (x, y) = reveal.direction;
+        let start = x.min(0.0) + y.min(0.0);
+        let edge = start + (reveal.edge - start) * (1.0 + SOFT);
+        self.reveal = [x, y, edge, SOFT].map(|x| x as f32);
+    }
+
+    /// Changes what lies behind the quad. Gives how far that is to be blurred, in pixels.
+    fn region(&mut self, region: &Region, place: &Place, canvas: (f64, f64), item: &Item) -> f32 {
+        let shorter = place.size.0.min(place.size.1) / 2.0;
+        let strength = region.strength.clamp(0.0, 1.0);
+        let height = canvas.1 * item.view;
+        self.look[0] = (region.round.clamp(0.0, 1.0) * shorter) as f32;
+        self.canvas[3] = (region.feather.clamp(0.0, 1.0) * shorter) as f32;
+        match region.kind {
+            RegionKind::Blur => {
+                self.kind = BEHIND;
+                (height * (0.004 + 0.076 * strength)) as f32
+            }
+            RegionKind::Pixelate => {
+                self.kind = PIXELS;
+                self.density[0] = (height * (0.008 + 0.05 * strength)).round().max(2.0) as f32;
+                self.bounds = [place.center.0 as f32, place.center.1 as f32, 0.0, 0.0];
+                0.0
+            }
+            RegionKind::Spotlight => {
+                // The quad is the whole canvas; the region is where it stays light.
+                let whole = Place { center: (canvas.0 / 2.0, canvas.1 / 2.0), size: canvas, rotation: 0.0 };
+                let (sin, cos) = place.rotation.to_radians().sin_cos();
+                let (dx, dy) = (whole.center.0 - place.center.0, whole.center.1 - place.center.1);
+                *self = Self {
+                    kind: SPOTLIGHT,
+                    opacity: self.opacity * (0.25 + 0.7 * strength) as f32,
+                    look: self.look,
+                    canvas: self.canvas,
+                    reveal: self.reveal,
+                    density: [(place.size.0 / 2.0) as f32, (place.size.1 / 2.0) as f32, 0.0, 0.0],
+                    to_uv: [[cos, sin, dx * cos + dy * sin, 0.0], [-sin, cos, dy * cos - dx * sin, 0.0]].map(|r| r.map(|x| x as f32)),
+                    ..Self::placed(&whole, canvas)
+                };
+                0.0
+            }
+        }
+    }
+}
+
+/// The most times a picture is halved to blur it.
+const MOST_BLUR_STEPS: usize = 7;
+
+/// How often to halve a picture of `size` for a blur `radius` pixels far, and how far each step reaches.
+fn blur_steps(radius: f32, size: (u32, u32)) -> (usize, f32) {
+    if radius < 0.5 {
+        return (0, 0.0);
+    }
+    // Each halving doubles the reach.
+    let most = (size.0.min(size.1).max(2).ilog2() as usize).min(MOST_BLUR_STEPS);
+    let steps = ((radius / 1.5).log2().ceil().max(1.0) as usize).clamp(1, most.max(1));
+    (steps, (radius / (1.5 * 2f32.powi(steps as i32))).clamp(0.5, 1.5) * 2.0)
 }
 
 impl Pipelines {
@@ -496,6 +806,8 @@ impl Pipelines {
         let list = wgpu::PrimitiveTopology::TriangleList;
         Self {
             layer: pipeline("vs_layer", "fs_layer", PICTURE_FORMAT, over, strip),
+            smaller: pipeline("vs_blur", "fs_smaller", PICTURE_FORMAT, None, list),
+            larger: pipeline("vs_blur", "fs_larger", PICTURE_FORMAT, None, list),
             luma: pipeline("vs_whole", "fs_luma", wgpu::TextureFormat::R8Unorm, None, list),
             chroma: pipeline("vs_whole", "fs_chroma", wgpu::TextureFormat::Rg8Unorm, None, list),
             layout,
@@ -522,18 +834,4 @@ impl Pipelines {
             ],
         })
     }
-}
-
-/// The clip drawn for a click at `point` of the canvas (0 to 1), the topmost first.
-pub fn hit_test(project: &Project, time: Time, point: (f64, f64)) -> Option<Id> {
-    let canvas = (f64::from(project.canvas.width), f64::from(project.canvas.height));
-    project.tracks.iter().filter(|t| t.kind == TrackKind::Visual && !t.hidden && !t.locked).find_map(|t| {
-        let clip = t.clip_at(time)?;
-        let media = project.media_of(clip)?;
-        let ((x, y), (w, h)) = placed(&clip.placement, (media.width, media.height), canvas);
-        let (dx, dy) = (point.0 * canvas.0 - x, point.1 * canvas.1 - y);
-        let (sin, cos) = clip.placement.rotation.to_radians().sin_cos();
-        let (along, across) = (dx * cos + dy * sin, dy * cos - dx * sin);
-        (along.abs() <= w / 2.0 && across.abs() <= h / 2.0).then_some(clip.id)
-    })
 }

@@ -22,7 +22,7 @@ fn main() {
     let frames = rate.frame_at(p.duration()).min(300);
     for hardware in [false, true] {
         let mut c = Compositor::new(DecodeOptions { threads: 0, hardware }).unwrap();
-        let mut run = |what: &str, times: &mut dyn Iterator<Item = i64>, c: &mut Compositor, draw: &mut dyn FnMut(&mut Compositor, Time)| {
+        let run = |what: &str, times: &mut dyn Iterator<Item = i64>, c: &mut Compositor, draw: &mut dyn FnMut(&mut Compositor, Time)| {
             let mut took: Vec<f64> = times
                 .map(|n| {
                     let start = Instant::now();

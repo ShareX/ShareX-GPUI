@@ -49,6 +49,12 @@ impl From<Color> for String {
 #[serde(rename_all = "snake_case")]
 pub enum Backdrop {
     Color(Color),
+    /// From one colour to another; the angle is clockwise from straight down, in degrees.
+    Gradient { from: Color, to: Color, angle: f64 },
+    /// An image file that covers the canvas.
+    Image { path: PathBuf },
+    /// The main track's own picture, covering the canvas and blurred: the strength is from 0 to 1.
+    Blur { strength: f64 },
 }
 
 /// The picture being made: its size, frame rate and backdrop.
@@ -147,6 +153,16 @@ impl Track {
         self.clips.last().map_or(Time::ZERO, Clip::end)
     }
 
+    /// The clip right before clip `index`, when they touch.
+    pub fn before(&self, index: usize) -> Option<&Clip> {
+        index.checked_sub(1).map(|i| &self.clips[i]).filter(|b| b.end() == self.clips[index].start)
+    }
+
+    /// The clip right after clip `index`, when they touch.
+    pub fn after(&self, index: usize) -> Option<&Clip> {
+        self.clips.get(index + 1).filter(|n| n.start == self.clips[index].end())
+    }
+
     /// The clip playing at `time`.
     pub fn clip_at(&self, time: Time) -> Option<&Clip> {
         self.clips.iter().find(|c| c.contains(time))
@@ -174,9 +190,24 @@ pub struct Clip {
     pub placement: Placement,
     #[serde(default, skip_serializing_if = "is_default")]
     pub sound: Sound,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub look: Look,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub color: Grade,
+    /// How it comes in: from the clip right before it on its track, or from nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<Transition>,
+    /// How it goes, when no clip follows right after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<Transition>,
 }
 
 impl Clip {
+    /// A clip with nothing set.
+    pub fn new(id: Id, length: Time, content: Content) -> Self {
+        Self { id, start: Time::ZERO, length, content, placement: Placement::default(), sound: Sound::default(), look: Look::default(), color: Grade::default(), entry: None, exit: None }
+    }
+
     pub fn end(&self) -> Time {
         self.start + self.length
     }
@@ -189,12 +220,14 @@ impl Clip {
     pub fn source(&self) -> Option<&MediaClip> {
         match &self.content {
             Content::Media(m) => Some(m),
+            _ => None,
         }
     }
 
     pub fn source_mut(&mut self) -> Option<&mut MediaClip> {
         match &mut self.content {
             Content::Media(m) => Some(m),
+            _ => None,
         }
     }
 
@@ -212,6 +245,239 @@ impl Clip {
 #[serde(rename_all = "snake_case")]
 pub enum Content {
     Media(MediaClip),
+    Text(Text),
+    Shape(Shape),
+    Region(Region),
+    Zoom(Zoom),
+}
+
+/// Written text. Sizes are parts of the canvas's height, so it looks the same on every canvas.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Text {
+    pub text: String,
+    pub font: String,
+    pub size: f64,
+    pub color: Color,
+    pub bold: bool,
+    pub italic: bool,
+    pub align: Align,
+    pub outline: f64,
+    pub outline_color: Color,
+    pub shadow: bool,
+    /// A box behind the text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<Color>,
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            font: if cfg!(windows) { "Segoe UI" } else { "Inter" }.into(),
+            size: 0.08,
+            color: Color::WHITE,
+            bold: true,
+            italic: false,
+            align: Align::Center,
+            outline: 0.0,
+            outline_color: Color::BLACK,
+            shadow: true,
+            background: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Align {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShapeKind {
+    #[default]
+    Rectangle,
+    Ellipse,
+    /// A line as long as the shape is wide, from left to right.
+    Line,
+    Arrow,
+}
+
+impl ShapeKind {
+    pub const ALL: [ShapeKind; 4] = [ShapeKind::Rectangle, ShapeKind::Ellipse, ShapeKind::Arrow, ShapeKind::Line];
+
+    /// Whether it goes from one point to another rather than filling a box.
+    pub fn is_line(self) -> bool {
+        matches!(self, ShapeKind::Line | ShapeKind::Arrow)
+    }
+}
+
+/// A drawn figure. Sizes are parts of the canvas's height.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shape {
+    pub kind: ShapeKind,
+    pub width: f64,
+    pub height: f64,
+    pub stroke: f64,
+    pub stroke_color: Color,
+    pub fill: Color,
+    /// Of a rectangle's corners.
+    pub radius: f64,
+    pub shadow: bool,
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Self { kind: ShapeKind::Rectangle, width: 0.5, height: 0.28, stroke: 0.009, stroke_color: Color([239, 68, 68, 255]), fill: Color([0, 0, 0, 0]), radius: 0.0, shadow: true }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionKind {
+    #[default]
+    Blur,
+    Pixelate,
+    /// Everything outside goes dark.
+    Spotlight,
+}
+
+impl RegionKind {
+    pub const ALL: [RegionKind; 3] = [RegionKind::Blur, RegionKind::Pixelate, RegionKind::Spotlight];
+}
+
+/// A part of the picture below that is changed. Sizes are parts of the canvas's height.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Region {
+    pub kind: RegionKind,
+    pub width: f64,
+    pub height: f64,
+    /// 0 to 1.
+    pub strength: f64,
+    /// How soft its edge is, 0 to 1.
+    pub feather: f64,
+    /// How round its corners are: at 1 it is an ellipse.
+    pub round: f64,
+}
+
+impl Default for Region {
+    fn default() -> Self {
+        Self { kind: RegionKind::Blur, width: 0.5, height: 0.28, strength: 0.5, feather: 0.05, round: 0.1 }
+    }
+}
+
+/// Moves in on a part of everything below for as long as the clip lasts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Zoom {
+    pub amount: f64,
+    /// The place it moves in on, 0 to 1 across and down the canvas.
+    pub x: f64,
+    pub y: f64,
+    /// How long it takes to move in, and out again.
+    pub ease: Time,
+}
+
+/// The least and most a zoom moves in.
+pub const ZOOMS: (f64, f64) = (1.0, 8.0);
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Self { amount: 1.8, x: 0.5, y: 0.5, ease: Time(crate::time::TICKS * 7 / 10) }
+    }
+}
+
+/// The frame of a picture. Sizes are parts of the canvas's height.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub radius: f64,
+    pub border: f64,
+    pub border_color: Color,
+    /// How dark the shadow is, 0 to 1.
+    pub shadow: f64,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self { radius: 0.0, border: 0.0, border_color: Color::WHITE, shadow: 0.0 }
+    }
+}
+
+/// Colour correction; each from -1 to 1 with nothing changed at 0, the vignette from 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Grade {
+    pub exposure: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+    pub temperature: f64,
+    pub vignette: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionKind {
+    #[default]
+    Fade,
+    /// Slides in over what is there.
+    Slide,
+    /// Pushes the clip before it out.
+    Push,
+    /// Is uncovered from one side.
+    Wipe,
+    /// Grows out of its middle.
+    Grow,
+}
+
+impl TransitionKind {
+    pub const ALL: [TransitionKind; 5] = [TransitionKind::Fade, TransitionKind::Slide, TransitionKind::Push, TransitionKind::Wipe, TransitionKind::Grow];
+}
+
+/// The side a transition comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    #[default]
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Side {
+    pub const ALL: [Side; 4] = [Side::Left, Side::Right, Side::Top, Side::Bottom];
+
+    /// The way to that side: across and down.
+    pub fn direction(self) -> (f64, f64) {
+        match self {
+            Side::Left => (-1.0, 0.0),
+            Side::Right => (1.0, 0.0),
+            Side::Top => (0.0, -1.0),
+            Side::Bottom => (0.0, 1.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Transition {
+    pub kind: TransitionKind,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub from: Side,
+    pub length: Time,
+}
+
+impl Default for Transition {
+    fn default() -> Self {
+        Self { kind: TransitionKind::Fade, from: Side::Right, length: Time(crate::time::TICKS / 2) }
+    }
 }
 
 /// A piece of a media file.
@@ -285,11 +551,15 @@ pub struct Sound {
     pub muted: bool,
     pub fade_in: Time,
     pub fade_out: Time,
+    /// Takes steady noise away: a fan, a hiss.
+    pub denoise: bool,
+    /// Brings quiet and loud parts to the same loudness.
+    pub level: bool,
 }
 
 impl Default for Sound {
     fn default() -> Self {
-        Self { volume: 1.0, muted: false, fade_in: Time::ZERO, fade_out: Time::ZERO }
+        Self { volume: 1.0, muted: false, fade_in: Time::ZERO, fade_out: Time::ZERO, denoise: false, level: false }
     }
 }
 

@@ -93,6 +93,23 @@ fn sound_follows_the_edits() {
     let worst = whole[(1.5 * f64::from(RATE)) as usize * 2..].iter().zip(&late).skip(200).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
     assert!(worst < 0.02, "{worst}");
 
+    // A transition mixes the two: the first, cut short, goes on under the second as it comes in.
+    let mut mixed = p.clone();
+    mixed.delete(&[right]);
+    mixed.clip_mut(clips[1]).unwrap().entry = Some(sharex_video_editor::model::Transition { length: seconds(0.4), ..Default::default() });
+    let sound = mix(&mut Mixer::default(), &mixed, 1.0, 0.5);
+    let part = |from: f64, to: f64| tone(&sound[(from * f64::from(RATE)) as usize * 2..(to * f64::from(RATE)) as usize * 2]);
+    let (start, middle, end) = (part(0.0, 0.05), part(0.15, 0.25), part(0.42, 0.5));
+    assert!((start.0 - 440.0).abs() < 40.0 && start.1 > 0.4, "{start:?}");
+    assert!(middle.1 > 0.55, "{middle:?}: both are heard");
+    assert!((end.0 - 1000.0).abs() < 30.0, "{end:?}");
+    // Cleaned and levelled sound keeps its time and gets louder.
+    let mut clean = p.clone();
+    let quiet = clean.clip_mut(clips[0]).unwrap();
+    (quiet.sound.level, quiet.sound.volume) = (true, 0.5);
+    let (hz, peak) = tone(&mix(&mut Mixer::default(), &clean, 0.25, 0.5));
+    assert!((hz - 440.0).abs() < 8.0 && peak > 0.3, "{hz} Hz at {peak}");
+
     // Volume, fades and mute.
     p.clip_mut(right).unwrap().sound.volume = 0.5;
     let (_, peak) = tone(&mix(&mut m, &p, 1.25, 0.5));

@@ -2,13 +2,14 @@
 //!
 //! The window is laid out in five parts: the bar at the top with the project and the export ([`window`]), the media shelf
 //! on the left ([`shelf`]), the stage with the picture and its transport in the middle ([`stage`]), the properties of what
-//! is selected on the right ([`inspector`]) and the tracks below ([`timeline`]). Every change goes through
+//! is selected on the right ([`inspector`], [`properties`]) and the tracks below ([`timeline`]). Every change goes through
 //! [`window::VideoEditorWindow::edit`], which undo, the player and the redraw follow from.
 
 mod controls;
 mod export_dialog;
 mod inspector;
 mod layout;
+mod properties;
 mod shelf;
 mod stage;
 mod timeline;

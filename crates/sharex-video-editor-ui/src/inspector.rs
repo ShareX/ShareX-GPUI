@@ -3,16 +3,18 @@
 use crate::controls::{card, heading, row, slide, tool_button, Slide};
 use crate::window::{OpenPicker, VideoEditorWindow};
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
-use sharex_icons::image_effect as fx;
-use sharex_l10n::{image_editor as im, main as mn, photo_editor as ph, screen_capture as sc, tools as t, tr, video_editor as v};
+use sharex_icons::image_effect as fx_icons;
+use sharex_l10n::{image_editor as im, image_effects as fx, main as mn, photo_editor as ph, screen_capture as sc, tools as t, tr, video_editor as v};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
 use sharex_ui::hsla;
-use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Id, MediaKind, SPEEDS};
+use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Content, Id, MediaKind, SPEEDS};
 use sharex_video_editor::time::{format_time, FrameRate, Time};
 
 const WIDTH: f32 = 272.0;
+/// A list as wide as a card's inside.
+pub const COMBO_WIDTH: f32 = WIDTH - 42.0;
 
 /// The usual shapes of a video, by its shorter side of 1080 pixels.
 const SIZES: [(u32, u32, &str); 6] = [(1920, 1080, "16:9"), (1080, 1920, "9:16"), (1080, 1080, "1:1"), (1080, 1350, "4:5"), (1440, 1080, "4:3"), (2520, 1080, "21:9")];
@@ -55,7 +57,7 @@ impl VideoEditorWindow {
 
     pub(crate) fn render_inspector(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let cards = match self.selection[..] {
-            [id] if self.project().clip(id).is_some() => self.clip_cards(id, p, cx),
+            [id] if self.project().clip(id).is_some() => self.clip_cards(id, p, window, cx),
             [] => vec![self.canvas_card(p, window, cx)],
             _ => vec![card(p).child(heading(tr(v::ClipsSelected).replace("{0}", &self.selection.len().to_string()), p)).into_any_element()],
         };
@@ -73,18 +75,20 @@ impl VideoEditorWindow {
             .children(cards)
     }
 
-    fn clip_cards(&self, id: Id, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn clip_cards(&self, id: Id, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let project = self.project();
-        let (Some(clip), Some((track, _))) = (project.clip(id).cloned(), project.find(id)) else { return Vec::new() };
-        let Some(media) = project.media_of(&clip).cloned() else { return Vec::new() };
+        let (Some(clip), Some((track, index))) = (project.clip(id).cloned(), project.find(id)) else { return Vec::new() };
+        let media = project.media_of(&clip).cloned();
+        let name = self.clip_name(&clip);
         if project.tracks[track].locked {
-            return vec![card(p).child(heading(media.name(), p)).child(tr(v::TrackIsLocked)).into_any_element()];
+            return vec![card(p).child(heading(name, p)).child(tr(v::TrackIsLocked)).into_any_element()];
         }
+        let follows = project.tracks[track].after(index).is_some();
         let on_picture = project.tracks[track].kind == sharex_video_editor::model::TrackKind::Visual;
         let mut cards = Vec::new();
 
-        let mut about = card(p).child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(heading(media.name(), p))).child(row(tr(v::Duration), format_time(clip.length)));
-        if media.kind != MediaKind::Image {
+        let mut about = card(p).child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(heading(name, p))).child(row(tr(v::Duration), format_time(clip.length)));
+        if media.as_ref().is_some_and(|m| m.kind != MediaKind::Image) {
             let speed = clip.source().map_or(1.0, |s| s.speed);
             // The slider goes by doublings, so slower has as much room as faster.
             let step = format!("ve-speed-{}", id.0);
@@ -100,6 +104,16 @@ impl VideoEditorWindow {
             ));
         }
         cards.push(about.into_any_element());
+        match &clip.content {
+            Content::Media(_) => {}
+            Content::Text(text) => cards.push(self.text_card(id, text, p, window, cx)),
+            Content::Shape(shape) => cards.push(self.shape_card(id, shape, p, window, cx)),
+            Content::Region(region) => cards.push(self.region_card(id, region, p, window, cx)),
+            Content::Zoom(zoom) => {
+                cards.push(self.zoom_card(id, zoom, p, cx));
+                return cards;
+            }
+        }
 
         if on_picture {
             let b = clip.placement;
@@ -107,8 +121,8 @@ impl VideoEditorWindow {
             let flips = div()
                 .flex()
                 .gap(px(4.0))
-                .child(tool_button("ve-flip-x", fx::FLIP_HORIZONTAL, tr(ph::EditorCommands_FlipHorizontal), true, b.flip_x, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.placement.flip_x = !c.placement.flip_x))))
-                .child(tool_button("ve-flip-y", fx::FLIP_VERTICAL, tr(ph::EditorCommands_FlipVertical), true, b.flip_y, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.placement.flip_y = !c.placement.flip_y))))
+                .when(media.is_some(), |d| d.child(tool_button("ve-flip-x", fx_icons::FLIP_HORIZONTAL, tr(ph::EditorCommands_FlipHorizontal), true, b.flip_x, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.placement.flip_x = !c.placement.flip_x)))))
+                .when(media.is_some(), |d| d.child(tool_button("ve-flip-y", fx_icons::FLIP_VERTICAL, tr(ph::EditorCommands_FlipVertical), true, b.flip_y, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.placement.flip_y = !c.placement.flip_y)))))
                 .child(tool_button("ve-reset-place", sharex_icons::app::RESET, tr(ph::ColorPickerDialog_Reset), b != Default::default(), false, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.placement = Default::default()))));
             cards.push(
                 card(p)
@@ -120,7 +134,12 @@ impl VideoEditorWindow {
                     .child(self.clip_slider(id, slider("ve-opacity", tr(im::AnnotationToolbar_Opacity), b.opacity, (0.0, 1.0), 0.01, 1.0, percent(b.opacity)), cx, |c, v| c.placement.opacity = v))
                     .into_any_element(),
             );
-            let crop = b.crop;
+            cards.push(self.transition_card(id, &clip, follows, p, window, cx));
+        }
+        if on_picture && media.is_some() {
+            cards.extend(self.look_cards(id, &clip, p, cx));
+            let crop = clip.placement.crop;
+            let slider = |id_: &'static str, label: &'static str, value: f64, range, step, rest, text: String| Slide { id: id_, label: label.into(), value, range, step, rest, text };
             cards.push(
                 card(p)
                     .child(heading(tr(ph::EditorCommands_Crop), p))
@@ -144,7 +163,7 @@ impl VideoEditorWindow {
             );
         }
 
-        if media.has_audio {
+        if media.is_some_and(|m| m.has_audio) {
             let s = clip.sound;
             let longest = clip.length.seconds().min(10.0);
             let fade = |id_: &'static str, label: &'static str, value: Time| Slide { id: id_, label: label.into(), value: value.seconds(), range: (0.0, longest), step: 0.1, rest: 0.0, text: format!("{:.1} s", value.seconds()) };
@@ -159,6 +178,8 @@ impl VideoEditorWindow {
                         d.child(self.clip_slider(id, Slide { id: "ve-clip-volume", label: tr(v::Volume).into(), value: s.volume, range: (0.0, 3.0), step: 0.01, rest: 1.0, text: percent(s.volume) }, cx, |c, v| c.sound.volume = v))
                             .child(self.clip_slider(id, fade("ve-fade-in", tr(v::FadeIn), s.fade_in), cx, |c, v| c.sound.fade_in = Time::from_seconds(v).min(c.length)))
                             .child(self.clip_slider(id, fade("ve-fade-out", tr(v::FadeOut), s.fade_out), cx, |c, v| c.sound.fade_out = Time::from_seconds(v).min(c.length)))
+                            .child(sharex_ui::form::switch_row("ve-denoise", tr(v::ReduceNoise), s.denoise, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.denoise = !c.sound.denoise))))
+                            .child(sharex_ui::form::switch_row("ve-level", tr(v::EvenLoudness), s.level, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.level = !c.sound.level))))
                     })
                     .into_any_element(),
             );
@@ -208,7 +229,7 @@ impl VideoEditorWindow {
             tr(im::ToolbarCustomizationItemViewModel_CanvasSize),
             sizes.iter().map(|s| s.2.clone().into()).collect(),
             sizes.iter().position(|s| (s.0, s.1) == now),
-            WIDTH - 42.0,
+            COMBO_WIDTH,
             p,
             window,
             cx,
@@ -231,20 +252,99 @@ impl VideoEditorWindow {
                 this.edit(cx, |p| p.canvas.rate = rate);
             },
         );
-        let Backdrop::Color(color) = canvas.backdrop;
         card(p)
             .gap(px(10.0))
             .child(heading(tr(v::Project), p))
             .child(div().flex().flex_col().gap(px(4.0)).child(tr(im::ToolbarCustomizationItemViewModel_CanvasSize)).child(size_combo))
             .child(row(tr(v::FrameRate), rate_combo))
-            .child(row(tr(t::ImageConverterWindow_BackgroundColor), self.color_button("ve-backdrop", to_rgba8(color), p, cx, |this, c, cx| {
-                this.edit_open("backdrop", cx, |p| p.canvas.backdrop = Backdrop::Color(Color([c.r, c.g, c.b, 255])));
-            })))
+            .children(self.backdrop_rows(&canvas.backdrop, p, window, cx))
             .into_any_element()
     }
 
+    /// What lies behind every clip.
+    fn backdrop_rows(&self, backdrop: &Backdrop, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let kinds = [im::MainViewModel_BackgroundModeColor, im::MainViewModel_BackgroundModeGradient, im::MainViewModel_BackgroundModeImage, v::BackdropBlur];
+        let now = match backdrop {
+            Backdrop::Color(_) => 0,
+            Backdrop::Gradient { .. } => 1,
+            Backdrop::Image { .. } => 2,
+            Backdrop::Blur { .. } => 3,
+        };
+        let kind = self.combo("ve-backdrop-kind", tr(im::EditorView_Background), kinds.iter().map(|&k| tr(k).into()).collect(), Some(now), 130.0, p, window, cx, move |this, i, window, cx| {
+            let made = match i {
+                _ if i == now => return,
+                0 => Backdrop::Color(Color::BLACK),
+                1 => Backdrop::Gradient { from: Color([37, 99, 235, 255]), to: Color([147, 51, 234, 255]), angle: 45.0 },
+                2 => return this.browse_backdrop(window, cx),
+                _ => Backdrop::Blur { strength: 0.6 },
+            };
+            this.edit(cx, |p| p.canvas.backdrop = made);
+        });
+        let mut rows = vec![row(tr(im::EditorView_Background), kind).into_any_element()];
+        let picked = |c: Rgba8| Color([c.r, c.g, c.b, 255]);
+        match backdrop {
+            Backdrop::Color(color) => {
+                let button = self.color_button("ve-backdrop", to_rgba8(*color), false, p, cx, move |this, c, cx| this.edit_open("backdrop", cx, |p| p.canvas.backdrop = Backdrop::Color(picked(c))));
+                rows.push(row(tr(im::MainViewModel_BackgroundModeColor), button).into_any_element());
+            }
+            &Backdrop::Gradient { from, to, angle } => {
+                let set = |this: &mut Self, cx: &mut Context<Self>, change: &dyn Fn(&mut Color, &mut Color, &mut f64)| {
+                    this.edit_open("backdrop", cx, |p| {
+                        if let Backdrop::Gradient { from, to, angle } = &mut p.canvas.backdrop {
+                            change(from, to, angle);
+                        }
+                    });
+                };
+                let buttons = div()
+                    .flex()
+                    .gap(px(6.0))
+                    .child(self.color_button("ve-gradient-from", to_rgba8(from), false, p, cx, move |this, c, cx| set(this, cx, &|from, _, _| *from = picked(c))))
+                    .child(self.color_button("ve-gradient-to", to_rgba8(to), false, p, cx, move |this, c, cx| set(this, cx, &|_, to, _| *to = picked(c))));
+                rows.push(row(tr(v::Colors), buttons).into_any_element());
+                rows.push(
+                    slide(
+                        Slide { id: "ve-gradient-angle", label: tr(fx::ImageEffectProperty_Angle).into(), value: angle, range: (0.0, 360.0), step: 5.0, rest: 45.0, text: format!("{angle:.0}°") },
+                        sharex_ui::fields::by_value(cx, move |this: &mut Self, value: f64, _, cx| set(this, cx, &|_, _, angle| *angle = value)),
+                        self.committer(cx),
+                    )
+                    .into_any_element(),
+                );
+            }
+            Backdrop::Image { path } => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let button = sharex_ui::form::compact_button("ve-backdrop-image", tr(v::ChooseImage), true, p, {
+                    let view = cx.entity().downgrade();
+                    move |window, cx| drop(view.update(cx, |this, cx| this.browse_backdrop(window, cx)))
+                });
+                rows.push(row(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name), button).into_any_element());
+            }
+            &Backdrop::Blur { strength } => rows.push(
+                slide(
+                    Slide { id: "ve-backdrop-blur", label: tr(fx::ImageEffectProperty_Strength).into(), value: strength, range: (0.05, 1.0), step: 0.01, rest: 0.6, text: percent(strength) },
+                    sharex_ui::fields::by_value(cx, |this: &mut Self, value: f64, _, cx| this.edit_open("backdrop", cx, |p| p.canvas.backdrop = Backdrop::Blur { strength: value })),
+                    self.committer(cx),
+                )
+                .into_any_element(),
+            ),
+        }
+        rows
+    }
+
+    fn browse_backdrop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let types = sharex_ui::open_dialog::type_and_all(tr(im::MainViewModel_BackgroundModeImage), &sharex_video_editor::probe::IMAGE_EXTENSIONS);
+        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(types).title(tr(v::ChooseImage)), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| this.edit(cx, |p| p.canvas.backdrop = Backdrop::Image { path }));
+            }
+        })
+        .detach();
+    }
+
     /// A button that shows a colour and opens a picker for it.
-    pub(crate) fn color_button(&self, id: &'static str, color: Rgba8, p: &Palette, cx: &mut Context<Self>, set: impl Fn(&mut Self, Rgba8, &mut Context<Self>) + Clone + 'static) -> AnyElement {
+    pub(crate) fn color_button(&self, id: &'static str, color: Rgba8, alpha: bool, p: &Palette, cx: &mut Context<Self>, set: impl Fn(&mut Self, Rgba8, &mut Context<Self>) + Clone + 'static) -> AnyElement {
         let open = self.picker.as_ref().filter(|o| o.id == id).map(|o| o.picker.clone());
         let button = sharex_ui::a11y::name(sharex_ui::controls::button_frame(id, p, false, false), sharex_ui::color_picker::format_hex(color))
             .h(px(30.0))
@@ -254,7 +354,7 @@ impl VideoEditorWindow {
             .child(div().w(px(36.0)).h(px(18.0)).rounded(px(3.0)).scaled_border(1.0).border_color(hsla(p.separator)).bg(hsla(color)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.picker.take().is_none_or(|o| o.id != id) {
-                    let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(ColorPickerKind::FlyoutViewOpaque));
+                    let picker = cx.new(|cx| ColorPicker::new(color, window, cx).kind(if alpha { ColorPickerKind::FlyoutView } else { ColorPickerKind::FlyoutViewOpaque }));
                     let set = set.clone();
                     let _subscription = cx.subscribe(&picker, move |this: &mut Self, _, e: &ColorPickerEvent, cx| {
                         if let ColorPickerEvent::Changed(c) = *e {
@@ -288,6 +388,6 @@ impl VideoEditorWindow {
 
     /// The name of the media a clip plays, for lists.
     pub(crate) fn clip_name(&self, clip: &Clip) -> String {
-        self.project().media_of(clip).map(|m| m.name()).unwrap_or_else(|| tr(mn::DestinationRoutesWindow_KindFile).to_owned())
+        crate::properties::content_label(&clip.content).map(|(name, _)| name).or_else(|| self.project().media_of(clip).map(|m| m.name())).unwrap_or_else(|| tr(mn::DestinationRoutesWindow_KindFile).to_owned())
     }
 }
