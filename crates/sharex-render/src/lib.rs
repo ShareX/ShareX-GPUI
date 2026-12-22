@@ -2000,10 +2000,6 @@ mod pixelate_tests {
     }
 
     #[test]
-    fn pixelate_bounds_grow_out_to_whole_cells() {
-        let r = |x, y, width, height| IntRect { x, y, width, height };
-        assert_eq!(pixelate_bounds(r(13, 7, 88, 60), 10.0), r(10, 0, 100, 70));
-    #[test]
     fn a_rotated_highlight_at_rest_matches_the_dragged_one() {
         let document = Document::new(RgbaImage::from_fn(200, 200, |x, y| image::Rgba([(x * 7) as u8, (y * 11) as u8, (x * y) as u8, 255])));
         for rotation in [0.0, 30.0, 90.0] {
@@ -2040,6 +2036,10 @@ mod pixelate_tests {
         assert!(shadow(4.0, Rgba8::BLACK) != shadow(0.0, Rgba8::BLACK));
     }
 
+    #[test]
+    fn pixelate_bounds_grow_out_to_whole_cells() {
+        let r = |x, y, width, height| IntRect { x, y, width, height };
+        assert_eq!(pixelate_bounds(r(13, 7, 88, 60), 10.0), r(10, 0, 100, 70));
         assert_eq!(pixelate_bounds(r(-3, -12, 5, 4), 10.0), r(-10, -20, 20, 20));
         assert_eq!(pixelate_bounds(r(20, 30, 40, 10), 10.0), r(20, 30, 40, 10));
         assert_eq!(pixelate_bounds(r(5, 6, 7, 8), 1.0), r(5, 6, 7, 8));

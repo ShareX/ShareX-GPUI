@@ -180,15 +180,9 @@ fn box_blur_v(src: &[[u32; 4]], dst: &mut [[u32; 4]], w: usize, h: usize, r: usi
 /// bytes hold them without loss, and rows that are empty stay empty without being summed.
 pub fn blur_alpha(src: &Pixmap, sigma: f32) -> Vec<u8> {
     let mut buf = Vec::new();
-    blur_alpha_into(src, sigma, &mut buf, &mut Vec::new());
+    alpha_into(src, &mut buf);
+    blur_alpha_in_place(&mut buf, src.width() as usize, src.height() as usize, sigma, &mut Vec::new());
     buf
-}
-
-/// [`blur_alpha`] into `buf`, with `tmp` for the passes in between: buffers kept from an earlier call are reused, so a
-/// shadow redrawn every frame doesn't fault in fresh memory each time.
-pub fn blur_alpha_into(src: &Pixmap, sigma: f32, buf: &mut Vec<u8>, tmp: &mut Vec<u8>) {
-    alpha_into(src, buf);
-    blur_alpha_in_place(buf, src.width() as usize, src.height() as usize, sigma, tmp);
 }
 
 /// The alpha channel of `src` into `buf`, one byte per pixel.
@@ -203,7 +197,8 @@ pub fn alpha_into(src: &Pixmap, buf: &mut Vec<u8>) {
     });
 }
 
-/// Blurs the `w` x `h` coverage in `buf` as [`blur_alpha`] does, with `tmp` for the passes in between.
+/// Blurs the `w` x `h` coverage in `buf` as [`blur_alpha`] does, with `tmp` for the passes in between: buffers kept
+/// from an earlier call are reused, so a shadow redrawn every frame doesn't fault in fresh memory each time.
 pub fn blur_alpha_in_place(buf: &mut [u8], w: usize, h: usize, sigma: f32, tmp: &mut Vec<u8>) {
     if sigma <= 0.0 {
         return;
@@ -689,7 +684,8 @@ mod parallel_blur_tests {
     fn alpha_blur_reuses_dirty_buffers() {
         let src = coverage_pattern(61, 23);
         let (mut buf, mut tmp) = (vec![77u8; 10_000], vec![200u8; 3]);
-        blur_alpha_into(&src, 5.0, &mut buf, &mut tmp);
+        alpha_into(&src, &mut buf);
+        blur_alpha_in_place(&mut buf, 61, 23, 5.0, &mut tmp);
         assert_eq!(buf, blur_alpha(&src, 5.0));
     }
 

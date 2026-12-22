@@ -240,19 +240,6 @@ fn straight_head(tip: Point, tangent: Point, half_width: f32) -> Option<(Point, 
     Some((base + perp * half_width, base - perp * half_width))
 }
 
-fn modern_wings(tip: Point, tangent: Point, head_size: f32) -> Option<(Point, Point)> {
-    let len = tangent.length();
-    if len <= 0.0 {
-        return None;
-    }
-    let u = tangent * (1.0 / len);
-    let perp = Point::new(-u.y, u.x);
-    let head_height = head_size * 2.5;
-    let wing = head_size * 1.5 * (std::f32::consts::PI / 5.14).tan();
-    let base = tip - u * head_height;
-    Some((base + perp * wing, base - perp * wing))
-}
-
 fn tangent_at_end(a: &Annotation) -> Point {
     let t = if a.has_curve() { a.end - a.quadratic_control() } else { a.end - a.start };
     if t.x.abs() < 0.001 && t.y.abs() < 0.001 { a.end - a.start } else { t }
@@ -345,7 +332,6 @@ fn arrow_figures(a: &Annotation, style: ArrowStyle, head: f32) -> Vec<Figure> {
             if let Some(path) = pb.finish() {
                 figures.push(Figure { path, filled: true });
             }
-            let _ = modern_wings;
         }
     }
     figures

@@ -30,7 +30,7 @@ use crate::scan::{
     self,
     target::{Op, Write},
 };
-use crate::sk_path::{SkPath, Verb};
+use crate::sk_path::SkPath;
 use crate::sk_shader::Shader;
 use tiny_skia::{FillRule, IntRect};
 
@@ -404,20 +404,8 @@ fn frame_rect_writes(l: f32, t: f32, r: f32, b: f32, width: f32, dw: i32, dh: i3
     // `InvAlphaMul`: 1 - (1 - a) * (1 - b) with `SkMulDiv255Round`.
     let inv_alpha_mul = |a: i32, b: i32| (a + b - mul_div255_round(a as u32, b as u32) as i32) as u8;
     let mut out = Vec::new();
-    let v = |out: &mut Vec<Write>, x: i32, y: i32, h: i32, alpha: u8| {
-        if x >= 0 && x < dw {
-            for yy in y.max(0)..(y + h).min(dh) {
-                out.push(Write { x, y: yy, alpha, op: Op::V });
-            }
-        }
-    };
-    let run = |out: &mut Vec<Write>, x: i32, y: i32, w: i32, alpha: u8| {
-        if y >= 0 && y < dh {
-            for xx in x.max(0)..(x + w).min(dw) {
-                out.push(Write { x: xx, y, alpha, op: Op::Run });
-            }
-        }
-    };
+    let v = |out: &mut Vec<Write>, x, y, h, alpha| push_v(out, x, y, h, alpha, dw, dh);
+    let run = |out: &mut Vec<Write>, x, y, w, alpha| push_run(out, x, y, w, alpha, dw, dh);
     let rect = |out: &mut Vec<Write>, l: i32, t: i32, r: i32, b: i32| {
         if l < r && t < b {
             for y in t.max(0)..b.min(dh) {
@@ -846,14 +834,7 @@ impl Canvas {
     fn hairline_writes(&self, path: &SkPath, cap: tiny_skia::LineCap, anti_alias: bool) -> (Vec<Write>, bool) {
         // `SkCanvas::onDrawPath` draws nothing for a path with a coordinate that isn't finite (`SkPath::isFinite`,
         // each coordinate on its own: tiny-skia's `Point::is_finite` tests their product, which can overflow).
-        let ok = |q: &tiny_skia::Point| q.x.is_finite() && q.y.is_finite();
-        let finite = path.verbs.iter().all(|v| match v {
-            Verb::Move(p) | Verb::Line(p) => ok(p),
-            Verb::Quad(c, p) | Verb::Conic(c, p, _) => ok(c) && ok(p),
-            Verb::Cubic(c1, c2, p) => ok(c1) && ok(c2) && ok(p),
-            Verb::Close => true,
-        });
-        if !finite {
+        if !path.is_finite() {
             return (Vec::new(), false);
         }
         let w = self.width;

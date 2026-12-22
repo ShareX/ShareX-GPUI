@@ -772,7 +772,6 @@ fn walk_convex_edges(l: &mut List, b: &mut Blit, stop_y: i32, left_bound: Fixed,
     let mut rite_e = l.e[left_e].next;
     let mut curr_e = l.e[rite_e].next;
     let mut y = l.e[left_e].upper_y.max(l.e[rite_e].upper_y);
-    let is_mask = b.is_mask();
     loop {
         while l.e[left_e].lower_y <= y {
             if !l.e[left_e].update() {
@@ -877,7 +876,6 @@ fn walk_convex_edges(l: &mut List, b: &mut Blit, stop_y: i32, left_bound: Fixed,
             rite += SNAP_HALF;
             let mut count = fixed_ceil_to_int(local_bot) - fixed_floor_to_int(y);
             let (ldy, rdy) = (l.e[left_e].dy, l.e[rite_e].dy);
-            let _ = is_mask;
             if count > 1 {
                 if (y as u32 & 0xFFFF_0000) as i32 != y {
                     count -= 1;
