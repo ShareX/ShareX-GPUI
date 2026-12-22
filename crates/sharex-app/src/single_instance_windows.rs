@@ -44,11 +44,8 @@ fn windows() -> Vec<Opener> {
             let release = crate::update_check::Release {
                 repo: sharex_updater::manifest::REPO.into(),
                 tag_name: "v99.0.0".into(),
-                html_url: String::new(),
-                body: String::new(),
                 prerelease: false,
                 draft: false,
-                published_at: String::new(),
                 has_manifest: false,
             };
             crate::update_check::show(release, cx)

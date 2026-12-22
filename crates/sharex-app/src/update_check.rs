@@ -79,11 +79,6 @@ pub fn release_page_url_for(repo: &str, tag: &str) -> String {
     format!("https://github.com/{repo}/releases/tag/{}", encode_segment(tag))
 }
 
-/// The page of a release, built here from the tag and never taken from the response (`html_url` is not trusted).
-pub fn release_page_url(tag: &str) -> String {
-    release_page_url_for(REPOSITORY, tag)
-}
-
 /// The download base URL (`{host}/{repo}`) for `repo` (validated against `manifest::ALLOWED_REPOS`).
 pub fn release_base_for(host: &str, repo: &str) -> Result<String, String> {
     if !manifest::is_allowed_repo(repo) {
@@ -135,11 +130,8 @@ pub struct Release {
     /// Repository this release came from (always from `manifest::ALLOWED_REPOS`, never from untrusted JSON).
     pub repo: String,
     pub tag_name: String,
-    pub html_url: String,
-    pub body: String,
     pub prerelease: bool,
     pub draft: bool,
-    pub published_at: String,
     /// Whether the release's GitHub API `assets` array contains `sharex-release.json`.
     pub has_manifest: bool,
 }
@@ -179,22 +171,13 @@ pub fn parse_releases_for(repo: &str, json: &str) -> Option<Vec<Release>> {
         .map(|item| Release {
             repo: repo.to_string(),
             tag_name: text(item, "tag_name"),
-            html_url: text(item, "html_url"),
-            body: text(item, "body"),
             prerelease: flag(item, "prerelease"),
             draft: flag(item, "draft"),
-            published_at: text(item, "published_at"),
             has_manifest: has_manifest(item),
         })
         .filter(|r| !r.tag_name.is_empty())
         .collect();
     Some(releases)
-}
-
-/// Parses the releases list of the GitHub API for `ShareX/ShareX-GPUI`. Entries without a tag are dropped; `None`
-/// when the text is not a JSON array.
-pub fn parse_releases(json: &str) -> Option<Vec<Release>> {
-    parse_releases_for(REPOSITORY, json)
 }
 
 fn is_eligible_release(release: &Release, version: &Version) -> bool {
@@ -786,7 +769,7 @@ pub fn version_lines(current: &str, release: &Release) -> (String, String) {
     (format!("{}: {}", tr(h::UpdateMessageBox_UpdateMessageBox_CurrentVersion), sanitize(current)), latest_line)
 }
 
-/// Opens the update window for `release`: the versions, the release notes and the question whether to download and
+/// Opens the update window for `release`: the versions, a link to the changelog and the question whether to download and
 /// install the update (or, when this install is not updated by ShareX, a button that opens the release page).
 pub fn show(release: Release, cx: &mut App) {
     open_window(release, Opener::Person, cx);
@@ -1204,6 +1187,14 @@ fn install_update(path: &Path, sha256: &Digest, cx: &mut App) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn release_page_url(tag: &str) -> String {
+        release_page_url_for(REPOSITORY, tag)
+    }
+
+    fn parse_releases(json: &str) -> Option<Vec<Release>> {
+        parse_releases_for(REPOSITORY, json)
+    }
     use std::io::{Cursor, Read, Write};
 
     #[test]
@@ -1271,9 +1262,6 @@ mod tests {
         assert_eq!(releases[0].tag_name, "v0.3.0-rc.1");
         assert!(releases[0].prerelease);
         assert!(releases[1].draft);
-        assert_eq!(releases[1].published_at, "");
-        assert_eq!(releases[2].body, "- Added things\n- Fixed things");
-        assert_eq!(releases[3].body, "");
         assert_eq!(parse_releases("{}"), None);
         assert_eq!(parse_releases("not json"), None);
         assert_eq!(parse_releases("[]"), Some(vec![]));
@@ -1313,11 +1301,8 @@ mod tests {
         let release = Release {
             repo: REPOSITORY.into(),
             tag_name: "x\u{202E}y\u{0001}".into(),
-            html_url: String::new(),
-            body: String::new(),
             prerelease: false,
             draft: false,
-            published_at: String::new(),
             has_manifest: false,
         };
         assert_eq!(version_lines("0.1.0", &release).1, "Latest version: xy");
