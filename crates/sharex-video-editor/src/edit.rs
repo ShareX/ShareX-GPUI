@@ -245,12 +245,8 @@ impl Project {
     pub fn split(&mut self, time: Time, only: &[Id]) -> Vec<Id> {
         let time = self.canvas.rate.snap(time);
         let mut made = Vec::new();
-        for t in 0..self.tracks.len() {
-            let track = &self.tracks[t];
-            if track.locked {
-                continue;
-            }
-            let Some(c) = track.clips.iter().position(|c| c.start < time && time < c.end() && (only.is_empty() || only.contains(&c.id))) else { continue };
+        for clip in self.clips_across(time, only) {
+            let Some((t, c)) = self.find(clip) else { continue };
             let id = self.new_id();
             let left = &mut self.tracks[t].clips[c];
             let mut right = left.clone();
@@ -418,28 +414,26 @@ impl Project {
             return false;
         }
         let moving = self.tracks[t].clips[c].clone();
-        let before = self.clone();
+        let was = moving.start;
         if t == target && self.tracks[t].packed {
             // A new place in the row. The other tracks keep their places, as the length stays.
-            self.tracks[t].clips.remove(c);
-            let mut others: Vec<Clip> = std::mem::take(&mut self.tracks[t].clips);
-            pack(&mut others);
-            // It passes a clip once its leading edge is past that clip's middle, as the row was laid out.
+            // It passes a clip once its leading edge is past that clip's middle.
             let back = time < moving.start;
             let edge = if back { time } else { time + moving.length };
             let passed = |x: &Clip| {
                 let middle = x.start + Time(x.length.0 / 2);
                 if back { middle < edge } else { middle <= edge }
             };
-            let at = before.tracks[t].clips.iter().filter(|x| x.id != clip && passed(x)).count();
-            others.insert(at, moving);
-            pack(&mut others);
-            self.tracks[t].clips = others;
+            let row = &mut self.tracks[t].clips;
+            let at = row.iter().filter(|x| x.id != clip && passed(x)).count();
+            row.remove(c);
+            row.insert(at, moving);
+            pack(row);
         } else {
             self.remove(&[clip], false);
             self.place(target, moving, time);
         }
-        *self != before
+        t != target || self.clip(clip).is_some_and(|c| c.start != was)
     }
 
     /// Plays a media clip faster or slower, keeping the piece of media it shows.
@@ -540,16 +534,17 @@ fn pack(clips: &mut [Clip]) {
 fn free_place(clips: &[Clip], time: Time, length: Time) -> Time {
     let mut best = None::<Time>;
     let mut from = Time::ZERO;
-    for to in clips.iter().map(|c| c.start).chain([Time::MAX]) {
+    for (to, next) in clips.iter().map(|c| (c.start, c.end())).chain([(Time::MAX, Time::MAX)]) {
         if to - from >= length {
             let start = time.clamp(from, to - length);
             if best.is_none_or(|b| (start - time).0.abs() < (b - time).0.abs()) {
                 best = Some(start);
             }
         }
-        from = clips.iter().find(|c| c.start == to).map_or(from, Clip::end);
+        from = next;
     }
-    best.unwrap_or(from)
+    // There is always room after the last clip.
+    best.unwrap_or_default()
 }
 
 #[cfg(test)]
