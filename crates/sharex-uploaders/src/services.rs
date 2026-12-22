@@ -395,6 +395,24 @@ impl LocalhostAccount {
     }
 }
 
+/// `TransferData`: copies `reader` to `writer`, reporting the progress. `false` when the job was cancelled.
+fn copy_reporting(job: &Job, length: u64, reader: &mut impl std::io::Read, writer: &mut impl std::io::Write) -> std::io::Result<bool> {
+    let mut progress = http::ProgressManager::new(length, std::time::Instant::now());
+    let mut buffer = vec![0u8; http::buffer_size()];
+    loop {
+        if job.is_cancelled() {
+            return Ok(false);
+        }
+        match reader.read(&mut buffer)? {
+            0 => return Ok(true),
+            read => {
+                writer.write_all(&buffer[..read])?;
+                progress.report(job, read as u64);
+            }
+        }
+    }
+}
+
 /// Copies the file to a shared folder (`SharedFolderUploader`).
 pub fn shared_folder(job: &Job, account: Option<&LocalhostAccount>, data: &UploadData, file_name: &str) -> UploadResult {
     let mut result = UploadResult::default();
@@ -410,11 +428,19 @@ pub fn shared_folder(job: &Job, account: Option<&LocalhostAccount>, data: &Uploa
         return result;
     }
     let written = path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| {
-        std::io::copy(&mut data.reader()?, &mut std::fs::File::create(&path)?)?;
-        Ok(())
+        let mut reader = data.reader()?;
+        let mut file = std::fs::File::create(&path)?;
+        let copied = copy_reporting(job, data.len(), &mut reader, &mut file);
+        if !matches!(copied, Ok(true)) {
+            // Part of the file is no use to anyone.
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+        }
+        copied
     });
     match written {
-        Ok(()) => {
+        Ok(false) => {}
+        Ok(true) => {
             result.url = account.uri(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
             result.is_success = true;
             result.response = path.to_string_lossy().into_owned();
@@ -663,4 +689,37 @@ pub fn invalid_config(service: &str) -> String {
 /// `UploaderErrors_Service_login_is_required` for `service`.
 pub(crate) fn login_required(service: &str) -> String {
     tr(s::UploaderErrors_Service_login_is_required).replace("{0}", service)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_folder_copy_reports_and_stops() {
+        let dir = std::env::temp_dir().join(format!("sharex-shared-folder-{}", std::process::id()));
+        let account = LocalhostAccount { localhost_root: Some(dir.to_string_lossy().into_owned()), ..Default::default() };
+        let data = UploadData::from(vec![7u8; 200_000]);
+        let last = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let seen = last.clone();
+        let job = Job { progress: Some(Arc::new(move |p| seen.store(p.position, std::sync::atomic::Ordering::Relaxed))), ..Job::default() };
+        let result = shared_folder(&job, Some(&account), &data, "whole.bin");
+        assert!(result.is_success, "{:?}", result.errors);
+        assert_eq!(last.load(std::sync::atomic::Ordering::Relaxed), 200_000);
+        assert_eq!(std::fs::read(account.local_path("whole.bin").unwrap()).unwrap().len(), 200_000);
+
+        // Stopped by the first report: nothing of the file stays.
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = cancel.clone();
+        struct Slow(Arc<std::sync::atomic::AtomicBool>);
+        impl std::io::Read for Slow {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(buffer.len())
+            }
+        }
+        let job = Job { cancel, ..Job::default() };
+        assert!(!copy_reporting(&job, u64::MAX, &mut Slow(stop), &mut std::io::sink()).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
