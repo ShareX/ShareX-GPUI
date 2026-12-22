@@ -9,6 +9,7 @@ pub mod commands;
 pub mod controls;
 pub mod dialogs;
 mod file_commands;
+mod file_drop;
 pub mod display;
 pub mod dock;
 mod doc_commands;

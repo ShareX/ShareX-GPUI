@@ -93,6 +93,8 @@ pub struct PhotoEditorWindow {
     pub(crate) zoom_box: crate::zoom_box::ZoomBox,
     /// The guide being dragged out of a ruler (`PendingGuide`).
     pub(crate) pending_guide: Option<crate::ruler_drag::PendingGuide>,
+    /// The files being dragged over the window, taken by a drop.
+    pub(crate) dragged_files: Option<gpui::ExternalPaths>,
     /// The open documents (`_views`) and the active one (`_view`).
     pub(crate) docs: Vec<DocumentEntry>,
     pub(crate) active: Option<usize>,
@@ -224,12 +226,13 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             focus: cx.focus_handle(),
             thumbnails: Default::default(),
             recent: Default::default(),
+            zoom_box: crate::zoom_box::ZoomBox::new(window, cx),
+            pending_guide: None,
+            dragged_files: None,
             docs: Vec::new(),
             active: None,
-            pending_guide: None,
             canvas: Default::default(),
             pan_last: None,
-            zoom_box: crate::zoom_box::ZoomBox::new(window, cx),
             space_held: false,
             last_doc_point: (0.0, 0.0),
             cursor_info: String::new(),
@@ -1006,15 +1009,15 @@ fn status_bar(zoom: impl IntoElement, doc_info: String, cursor_info: String, sta
     // device pixels.
     let scale = sharex_ui::border::scale();
     let (height, line) = (sharex_ui::layout_round::round_up(m::STATUS_HEIGHT, scale), sharex_ui::layout_round::round_up(m::SMALL_FONT_SIZE * line_height, scale));
+    // Avalonia rounds the 11px line (14.6px) up to 15 and centres it at 3.5px, which its layout rounding takes to 4
+    // (halves to even); GPUI would put it at 3.
+    let top = (((height * scale).round() - (line * scale).round()) / 2.0).round_ties_even() / scale;
     div().flex_none().mt(px(m::STATUS_MARGIN_TOP)).h(px(height)).bg(hsla(c::CHROME)).child(
         div()
             .mx(px(m::STATUS_MARGIN_X))
             .h_full()
             .flex()
             .items_start()
-    // Avalonia rounds the 11px line (14.6px) up to 15 and centres it at 3.5px, which its layout rounding takes to 4
-    // (halves to even); GPUI would put it at 3.
-    let top = (((height * scale).round() - (line * scale).round()) / 2.0).round_ties_even() / scale;
             .gap(px(4.0))
             .text_size(px(m::SMALL_FONT_SIZE))
             .line_height(px(line))
@@ -1210,10 +1213,10 @@ impl PhotoEditorWindow {
             items: crate::doc_items::build(&e.doc, &crate::tool_host::tool_view(&e.view, e.ants_phase), &item_options),
             overlay,
             accent,
+            pending_guide: self.pending_guide_shown(),
         });
         let marker = crate::controls::accent_border(cx);
         let ruler = |horizontal: bool| {
-            pending_guide: self.pending_guide_shown(),
             entry.map(|e| RulerFrame { view: e.view.clone(), horizontal, pointer: self.last_doc_point, marker })
         };
         let canvas_element = div()
@@ -1725,6 +1728,7 @@ impl Render for PhotoEditorWindow {
             .when_some(toolbar, |d, toolbar| d.child(div().flex_none().mr(px(m::TOOLBAR_MARGIN_RIGHT)).h_full().child(toolbar)))
             .child(center)
             .when_some(dock, |d, (gutter, dock)| d.child(gutter).child(div().flex_none().w(px(dock_width)).h_full().child(dock)));
+        let zoom = self.zoom_box_element(window, cx);
         let menu_layer = self.menu_layer(cx);
         let dock_menu = crate::dock_view::dock_menu_layer(self, cx);
         let tool_flyout = self.toolbar_flyout_layer(cx);
@@ -1732,7 +1736,6 @@ impl Render for PhotoEditorWindow {
         // The frame the window draws on Linux (`own_frame`), its grips idle while a dialog blocks the window.
         let resizable = !Self::dialog_open(window, cx);
         let editor = div()
-        let zoom = self.zoom_box_element(window, cx);
             .id("photo-editor")
             .track_focus(&self.focus)
             .size_full()
@@ -1863,10 +1866,10 @@ impl Render for PhotoEditorWindow {
                                     if v.tools.pointer_down {
                                         v.tool_move(e, window, cx);
                                     }
+                                    v.guide_moved(e, cx);
                                 });
                             }
                         });
-                                    v.guide_moved(e, cx);
                         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                             if phase == gpui::DispatchPhase::Capture && e.button == MouseButton::Left {
                                 let _ = released.update(cx, |v, cx| {
@@ -1880,6 +1883,7 @@ impl Render for PhotoEditorWindow {
                 .absolute()
                 .size_0()
             })
+            .map(|d| Self::file_drop(d, cx))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_pan_release))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_pan_release))
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::on_pan_release))

@@ -61,6 +61,12 @@ fn extension(path: &Path) -> String {
     }
 }
 
+/// Whether the editor opens files of the path's type (`IsSupported`).
+pub fn is_supported(path: &Path) -> bool {
+    let extension = extension(path);
+    formats().iter().any(|f| f.extensions.contains(&extension.as_str()))
+}
+
 /// Whether the path is a project file (`IsProject`).
 pub fn is_project(path: &Path) -> bool {
     extension(path) == PROJECT_EXTENSION
