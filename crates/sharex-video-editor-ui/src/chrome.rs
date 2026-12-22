@@ -79,7 +79,8 @@ impl Panels {
 pub struct MainMenu {
     pub keys: MenuBarKeyboard,
     pub open: Option<(usize, Entity<FlyoutMenu>)>,
-    headers: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    /// Where the headers were last drawn.
+    pub headers: Rc<RefCell<Vec<Bounds<Pixels>>>>,
 }
 
 impl MainMenu {

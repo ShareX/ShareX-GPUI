@@ -1044,10 +1044,13 @@ mod tests {
         assert_eq!(open(cx), Some(1));
         cx.simulate_keystrokes("escape");
         assert_eq!(open(cx), None);
-        // The first menu, after the icon; its neighbour as the pointer goes there; and a press elsewhere.
-        cx.simulate_click(point(px(52.0), px(16.0)), Modifiers::none());
+        // Where the menus are: further right on macOS, after the window's buttons.
+        let header = |n: usize, cx: &mut VisualTestContext| view.update(cx, |v, _| v.main_menu.headers.borrow()[n].center());
+        let (file, edit) = (header(0, cx), header(1, cx));
+        // The first menu; its neighbour as the pointer goes there; and a press elsewhere.
+        cx.simulate_click(file, Modifiers::none());
         assert_eq!(open(cx), Some(0));
-        cx.simulate_mouse_move(point(px(90.0), px(16.0)), None, Modifiers::none());
+        cx.simulate_mouse_move(edit, None, Modifiers::none());
         assert_eq!(open(cx), Some(1));
         // The shortcuts still work, on the project.
         cx.simulate_keystrokes("secondary-z");
