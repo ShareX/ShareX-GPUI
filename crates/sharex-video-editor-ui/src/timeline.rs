@@ -456,13 +456,13 @@ impl VideoEditorWindow {
                     .child(tool_button("ve-zoom-out", i::MINUS, tr(ph::EditorCommands_ZoomOut), any, false, cx.listener(|this, _, _, cx| this.zoom_timeline(0.8, cx))).icon_size(13.0))
                     .child(
                         // By doublings, as the eye takes it.
-                        Slider::new("ve-zoom", zoom.log2() as f32, layout::ZOOMS.0.log2() as f32, layout::ZOOMS.1.log2() as f32)
+                        Slider::new("ve-timeline-zoom", zoom.log2() as f32, layout::ZOOMS.0.log2() as f32, layout::ZOOMS.1.log2() as f32)
                             .compact()
                             .step(0.0)
                             .small_change(0.25)
                             .large_change(1.0)
                             .width(110.0)
-                            .name(tr(ph::EditorCommands_ZoomIn))
+                            .name(tr(v::Zoom))
                             .on_change(sharex_ui::fields::by_value(cx, |this: &mut Self, value: f32, _, cx| {
                                 let factor = f64::from(value).exp2() / this.timeline.view.zoom;
                                 this.zoom_timeline(factor, cx);
