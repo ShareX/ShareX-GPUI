@@ -62,7 +62,7 @@ pub struct VideoEditorWindow {
     pub(crate) strips: HashMap<PathBuf, Strip>,
     pub(crate) levels: HashMap<PathBuf, Arc<Vec<u8>>>,
     /// Files whose previews were asked for.
-    asked: Vec<PathBuf>,
+    asked: HashSet<PathBuf>,
     /// The project's file, once it has one.
     pub(crate) path: Option<PathBuf>,
     pub(crate) selection: Vec<Id>,
@@ -165,7 +165,7 @@ impl VideoEditorWindow {
             previews,
             strips: HashMap::new(),
             levels: HashMap::new(),
-            asked: Vec::new(),
+            asked: HashSet::new(),
             path: None,
             selection: Vec::new(),
             picture: None,
@@ -200,6 +200,10 @@ impl VideoEditorWindow {
         for preview in batch {
             match preview {
                 Preview::Picture { path, step, index, image } => {
+                    // The file may have been taken out of the project meanwhile.
+                    if !self.asked.contains(&path) {
+                        continue;
+                    }
                     let aspect = image.width as f32 / image.height.max(1) as f32;
                     let Some(pixels) = image::RgbaImage::from_raw(image.width, image.height, image.bgra) else { continue };
                     let strip = self.strips.entry(path).or_insert(Strip { step, pictures: Vec::new() });
@@ -207,14 +211,37 @@ impl VideoEditorWindow {
                         strip.pictures.resize(index + 1, None);
                     }
                     // The pixels are BGRA already, which is what `RenderImage` takes.
-                    strip.pictures[index] = Some((Arc::new(RenderImage::new([image::Frame::new(pixels)])), aspect));
+                    let made = (Arc::new(RenderImage::new([image::Frame::new(pixels)])), aspect);
+                    if let Some((old, _)) = strip.pictures[index].replace(made) {
+                        cx.drop_image(old, None);
+                    }
                 }
                 Preview::Levels { path, levels } => {
-                    self.levels.insert(path, levels);
+                    if self.asked.contains(&path) {
+                        self.levels.insert(path, levels);
+                    }
                 }
             }
         }
         cx.notify();
+    }
+
+    /// Asks for the previews of files new to the project, and lets go of those of files that left it. An undo that brings
+    /// one back asks again.
+    fn sync_previews(&mut self, project: &Project, cx: &mut Context<Self>) {
+        let used: HashSet<&PathBuf> = project.media.iter().map(|m| &m.path).collect();
+        self.asked.retain(|path| used.contains(path));
+        self.levels.retain(|path, _| used.contains(path));
+        for (_, strip) in self.strips.extract_if(|path, _| !used.contains(path)) {
+            for (image, _) in strip.pictures.into_iter().flatten() {
+                cx.drop_image(image, None);
+            }
+        }
+        for media in &project.media {
+            if self.asked.insert(media.path.clone()) {
+                self.previews.request(media);
+            }
+        }
     }
 
     /// Makes `change` one step to undo.
@@ -240,12 +267,7 @@ impl VideoEditorWindow {
     fn changed(&mut self, cx: &mut Context<Self>) {
         let project = self.history.project().clone();
         self.selection.retain(|&id| project.clip(id).is_some());
-        for media in &project.media {
-            if !self.asked.contains(&media.path) {
-                self.asked.push(media.path.clone());
-                self.previews.request(media);
-            }
-        }
+        self.sync_previews(&project, cx);
         self.player.set_project(project);
         cx.notify();
     }
@@ -1260,6 +1282,28 @@ mod tests {
         let from = at(&view, 0, 5.0, cx);
         drag(cx, from, from + point(px(2.0), px(1.0)));
         assert_eq!(view.update(cx, |v, _| (v.selection.clone(), v.history.can_redo())), (vec![b], true));
+    }
+
+    #[gpui::test]
+    fn thumbnails_go_with_their_file(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let picture = |index| {
+            let image = sharex_video_editor::compositor::Image { width: 1, height: 1, bgra: vec![0, 0, 0, 255] };
+            Preview::Picture { path: "a.mp4".into(), step: seconds(1.0), index, image }
+        };
+        view.update(cx, |v, cx| {
+            v.take_previews(vec![picture(0), picture(3), picture(3), Preview::Levels { path: "a.mp4".into(), levels: Arc::new(vec![1]) }], cx);
+            assert_eq!((v.strips.len(), v.levels.len(), v.strips[Path::new("a.mp4")].pictures.len()), (1, 1, 4));
+            let id = v.project().media[0].id;
+            v.edit(cx, |p| p.remove_media(id));
+            assert!(v.strips.is_empty() && v.levels.is_empty());
+            // One that was still being made.
+            v.take_previews(vec![picture(1)], cx);
+            assert!(v.strips.is_empty());
+            v.undo(cx);
+            v.take_previews(vec![picture(1)], cx);
+            assert_eq!(v.strips.len(), 1, "it is asked for again");
+        });
     }
 
     #[gpui::test]
