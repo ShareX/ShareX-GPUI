@@ -1132,8 +1132,7 @@ impl PhotoEditorWindow {
         // GPUI draws the tiles only where one document pixel is one device pixel: anywhere else its linear sampling of
         // separate tiles would show their edges.
         let wanted = self.active.filter(|&i| {
-            let one_to_one = (self.docs[i].view.zoom * g.scale as f64 - 1.0).abs() < 1e-9;
-            !one_to_one && g.width > 0.0 && g.height > 0.0
+            !self.docs[i].view.one_to_one(g.scale as f64) && g.width > 0.0 && g.height > 0.0
         });
         let Some(i) = wanted else {
             if let Some((_, _, image)) = self.zoomed.take() {
@@ -1199,7 +1198,6 @@ impl PhotoEditorWindow {
             show_guides: self.settings.show_guides,
             guides: e.doc.guides.clone(),
             guide_color: guide_color(&self.settings.guide_color),
-            pending_guide: None,
             zoomed: self.zoomed.as_ref().filter(|(k, _, _)| k.doc == e.id).map(|(_, r, image)| (*r, image.clone())),
             selection,
             items: crate::doc_items::build(&e.doc, &crate::tool_host::tool_view(&e.view, e.ants_phase), &item_options),
@@ -1208,7 +1206,7 @@ impl PhotoEditorWindow {
         });
         let marker = crate::controls::accent_border(cx);
         let ruler = |horizontal: bool| {
-            entry.map(|e| RulerFrame { view: e.view.clone(), horizontal, canvas_offset: 0.0, pointer: self.last_doc_point, marker })
+            entry.map(|e| RulerFrame { view: e.view.clone(), horizontal, pointer: self.last_doc_point, marker })
         };
         let canvas_element = div()
             .id("pe-canvas")

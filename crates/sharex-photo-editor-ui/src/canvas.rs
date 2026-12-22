@@ -1,7 +1,6 @@
 //! `CanvasView.Render` and `RulerControl.Render` as GPUI elements: the pasteboard, the document's shadow, the
 //! transparency checker, the display tiles, the pixel grid, the grid and the guides; and the rulers with their ticks,
-//! numbers and the pointer marker. Overlays that need tools (selection edges, frames, slices, notes, counts,
-//! samplers, paths, tool overlays) come with the tools.
+//! numbers and the pointer marker, with the selection edges and the overlays of the document and the tools.
 
 use crate::ruler;
 use crate::view::ViewState;
@@ -51,7 +50,6 @@ pub struct CanvasFrame {
     pub show_guides: bool,
     pub guides: Vec<Guide>,
     pub guide_color: Rgba8,
-    pub pending_guide: Option<Guide>,
     /// From 200%: the nearest-neighbour picture of the visible document and where it goes (x, y, width, height in
     /// logical pixels from the canvas's top left), drawn instead of the tiles.
     pub zoomed: Option<((f32, f32, f32, f32), Arc<RenderImage>)>,
@@ -94,6 +92,9 @@ impl SelectionEdges {
         let (x, y, w, h) = view.doc_to_screen().transform_rect((l as f64, t as f64, (r - l) as f64, (b - t) as f64));
         if self.segments.is_empty() || x > width + 1.0 || y > height + 1.0 || x + w < -1.0 || y + h < -1.0 {
             return false;
+        }
+        if view.rotation != 0.0 {
+            return true;
         }
         let (dw, dh) = ((width as f32 * scale).ceil(), (height as f32 * scale).ceil());
         !strokes(self, view, dw, dh, scale, false).0.is_empty()
@@ -227,13 +228,66 @@ fn paint_selection(f: &CanvasFrame, edges: &SelectionEdges, clip: Bounds<Pixels>
         for image in std::mem::take(&mut cache.stale) {
             let _ = window.drop_image(image);
         }
-        cache.tiles = ants_tiles(edges, &f.view, width, height, scale);
+        cache.tiles = if f.view.rotation == 0.0 {
+            ants_tiles(edges, &f.view, width, height, scale)
+        } else {
+            rotated_ants(edges, &f.view, width, height, scale).into_iter().collect()
+        };
         cache.key = Some(key);
     }
     for (x, y, w, h, image) in cache.tiles.clone() {
         let b = Bounds::new(point(clip.origin.x + px(x as f32 / scale), clip.origin.y + px(y as f32 / scale)), size(px(w as f32 / scale), px(h as f32 / scale)));
         let _ = window.paint_image(b, b, Corners::default(), image, 0, false);
     }
+}
+
+/// The ants overlay of a view turned by the Rotate View tool, as one image over the part of the canvas the outline
+/// crosses: the edges lie at any angle, so they are stroked and dashed as paths.
+fn rotated_ants(edges: &SelectionEdges, view: &ViewState, width: u32, height: u32, scale: f32) -> Option<(u32, u32, u32, u32, Arc<RenderImage>)> {
+    use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
+    let m = view.doc_to_screen();
+    let (l, t, r, b) = edges.bounds;
+    let (x, y, w, h) = m.transform_rect((l as f64, t as f64, (r - l) as f64, (b - t) as f64));
+    let cut = |v: f64, max: u32| (v as f32 * scale).clamp(0.0, max as f32);
+    let (x0, y0) = (cut(x - 1.0, width).floor() as u32, cut(y - 1.0, height).floor() as u32);
+    let (x1, y1) = (cut(x + w + 1.0, width).ceil() as u32, cut(y + h + 1.0, height).ceil() as u32);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let mut pixmap = Pixmap::new(x1 - x0, y1 - y0)?;
+    let mut path = PathBuilder::new();
+    for (a, b) in edges.segments.iter() {
+        let (ax, ay) = m.transform((a.x as f64, a.y as f64));
+        let (bx, by) = m.transform((b.x as f64, b.y as f64));
+        path.move_to(ax as f32 * scale, ay as f32 * scale);
+        path.line_to(bx as f32 * scale, by as f32 * scale);
+    }
+    let path = path.finish()?;
+    let to_image = Transform::from_translate(-(x0 as f32), -(y0 as f32));
+    let mut paint = Paint { anti_alias: true, ..Paint::default() };
+    let black = Stroke { width: scale, ..Stroke::default() };
+    paint.set_color(Color::BLACK);
+    pixmap.stroke_path(&path, &paint, &black, to_image, None);
+    let white = if edges.segments.len() <= MAX_ANIMATED_SEGMENTS {
+        Stroke { width: scale, dash: StrokeDash::new(vec![4.0 * scale; 2], edges.phase as f32 * scale), ..Stroke::default() }
+    } else {
+        Stroke { width: scale * 0.5, ..Stroke::default() }
+    };
+    paint.set_color(Color::WHITE);
+    pixmap.stroke_path(&path, &paint, &white, to_image, None);
+    let (w, h) = (pixmap.width(), pixmap.height());
+    Some((x0, y0, w, h, to_render_image(&pixmap)?))
+}
+
+/// A premultiplied pixmap as the straight BGRA GPUI takes.
+fn to_render_image(pixmap: &tiny_skia::Pixmap) -> Option<Arc<RenderImage>> {
+    let mut data = Vec::with_capacity(pixmap.data().len());
+    for p in pixmap.pixels() {
+        let c = p.demultiply();
+        data.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
+    }
+    let buffer = image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), data)?;
+    Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
 }
 
 /// The ants overlay's tiles (left, top, width, height in device pixels, and the image) where the outline's ink is.
@@ -284,14 +338,8 @@ fn ants_tiles(edges: &SelectionEdges, view: &ViewState, width: u32, height: u32,
                 }
             }
         }
-        // GPUI takes straight BGRA.
-        let mut data = Vec::with_capacity(pixmap.data().len());
-        for p in pixmap.pixels() {
-            let c = p.demultiply();
-            data.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
-        }
-        if let Some(buffer) = image::RgbaImage::from_raw(w, h, data) {
-            out.push((x, y, w, h, Arc::new(RenderImage::new([image::Frame::new(buffer)]))));
+        if let Some(image) = to_render_image(&pixmap) {
+            out.push((x, y, w, h, image));
         }
     }
     out
@@ -301,7 +349,7 @@ fn rgba(c: Rgba8) -> Hsla {
     hsla(c)
 }
 
-/// A screen rectangle from document coordinates through the view (axis-aligned; the view is not rotated).
+/// A screen rectangle from document coordinates through the view: the bounds of what it covers when the view is rotated.
 fn screen_rect(view: &ViewState, origin: gpui::Point<Pixels>, (x, y, w, h): (f64, f64, f64, f64)) -> Bounds<Pixels> {
     let (l, t, rw, rh) = view.doc_to_screen().transform_rect((x, y, w, h));
     Bounds::new(point(origin.x + px(l as f32), origin.y + px(t as f32)), size(px(rw as f32), px(rh as f32)))
@@ -330,10 +378,6 @@ pub fn element(frame: Option<CanvasFrame>, geometry: Rc<Cell<CanvasGeometry>>) -
                     frame.view.set_viewport(f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64, scale as f64);
                     paint_document(&frame, bounds, window, cx);
                     crate::overlay::paint(&frame.overlay, bounds.origin, frame.accent, window, cx);
-                    // The guide being dragged out of a ruler goes over everything, as the reference draws it last.
-                    if let Some(g) = &frame.pending_guide {
-                        paint_guide(&frame, g, true, bounds, window);
-                    }
                 }
             });
         },
@@ -344,10 +388,13 @@ pub fn element(frame: Option<CanvasFrame>, geometry: Rc<Cell<CanvasGeometry>>) -
 fn paint_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut gpui::App) {
     let v = &f.view;
     let origin = bounds.origin;
+    if v.rotation != 0.0 {
+        return paint_rotated_document(f, bounds, window, cx);
+    }
     let doc = screen_rect(v, origin, (0.0, 0.0, v.doc_width, v.doc_height));
     // `DrawRectangle(shadow, docRect.Inflate(3 / zoom))`.
     window.paint_quad(fill(Bounds::new(point(doc.origin.x - px(3.0), doc.origin.y - px(3.0)), size(doc.size.width + px(6.0), doc.size.height + px(6.0))), rgba(SHADOW)));
-    paint_checker(f.checker_size.max(2) as f32, doc, bounds, window);
+    paint_checker(f.checker_size.max(2) as f32, doc, window);
     if let Some(((x, y, w, h), image)) = &f.zoomed {
         let b = Bounds::new(point(origin.x + px(*x), origin.y + px(*y)), size(px(*w), px(*h)));
         let _ = window.paint_image(b, b, Corners::default(), image.clone(), 0, false);
@@ -369,7 +416,7 @@ fn paint_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut Window, 
     crate::doc_items::paint(&f.items.slices, origin, f.accent, window, cx);
     if f.show_guides {
         for g in &f.guides {
-            paint_guide(f, g, false, bounds, window);
+            paint_guide(f, g, bounds, window);
         }
     }
     if let Some(edges) = &f.selection {
@@ -379,39 +426,117 @@ fn paint_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut Window, 
 }
 
 /// The transparency checker: squares of `CheckerSize` screen pixels, anchored on the document's top left, white and
-/// #CCCCCC, only where the document is.
-fn paint_checker(cell: f32, doc: Bounds<Pixels>, clip: Bounds<Pixels>, window: &mut Window) {
-    let visible = doc.intersect(&clip);
-    if visible.size.width <= px(0.0) || visible.size.height <= px(0.0) {
-        return;
+/// #CCCCCC, only where the document is. The canvas's content mask cuts it.
+fn paint_checker(cell: f32, doc: Bounds<Pixels>, window: &mut Window) {
+    window.paint_quad(fill(doc, rgba(CHECKER_LIGHT)));
+    window.paint_quad(fill(doc, dark_cells(cell, window)));
+}
+
+/// The checker's dark squares as a pattern, which the GPU draws in one piece from the filled shape's top left.
+fn dark_cells(cell: f32, window: &Window) -> gpui::Background {
+    gpui::checkerboard(rgba(CHECKER_DARK), cell * window.scale_factor())
+}
+
+/// [`paint_document`] in a view turned by the Rotate View tool: everything the document's edges bound goes through the
+/// transform. The checker's squares stay upright.
+fn paint_rotated_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut gpui::App) {
+    let v = &f.view;
+    let origin = bounds.origin;
+    let m = v.doc_to_screen();
+    let at = |x: f64, y: f64| {
+        let (sx, sy) = m.transform((x, y));
+        point(origin.x + px(sx as f32), origin.y + px(sy as f32))
+    };
+    let (w, h) = (v.doc_width, v.doc_height);
+    let outline = |grow: f64| {
+        let mut path = gpui::PathBuilder::fill();
+        path.add_polygon(&[at(-grow, -grow), at(w + grow, -grow), at(w + grow, h + grow), at(-grow, h + grow)], true);
+        path.build().ok()
+    };
+    if let Some(path) = outline(3.0 / v.zoom) {
+        window.paint_path(path, rgba(SHADOW));
     }
-    window.paint_quad(fill(visible, rgba(CHECKER_LIGHT)));
-    let (dx, dy) = (f32::from(doc.origin.x), f32::from(doc.origin.y));
-    let (vl, vt, vr, vb) = (f32::from(visible.origin.x), f32::from(visible.origin.y), f32::from(visible.right()), f32::from(visible.bottom()));
-    let first_col = ((vl - dx) / cell).floor() as i64;
-    let last_col = ((vr - dx) / cell).ceil() as i64;
-    let first_row = ((vt - dy) / cell).floor() as i64;
-    let last_row = ((vb - dy) / cell).ceil() as i64;
-    for row in first_row..last_row {
-        for col in first_col..last_col {
-            if (row + col).rem_euclid(2) == 0 {
-                continue;
-            }
-            let x0 = (dx + col as f32 * cell).max(vl);
-            let y0 = (dy + row as f32 * cell).max(vt);
-            let x1 = (dx + (col + 1) as f32 * cell).min(vr);
-            let y1 = (dy + (row + 1) as f32 * cell).min(vb);
-            if x1 > x0 && y1 > y0 {
-                window.paint_quad(fill(Bounds::new(point(px(x0), px(y0)), size(px(x1 - x0), px(y1 - y0))), rgba(CHECKER_DARK)));
-            }
+    if let Some(path) = outline(0.0) {
+        window.paint_path(path.clone(), rgba(CHECKER_LIGHT));
+        window.paint_path(path, dark_cells(f.checker_size.max(2) as f32, window));
+    }
+    if let Some(((x, y, w, h), image)) = &f.zoomed {
+        let b = Bounds::new(point(origin.x + px(*x), origin.y + px(*y)), size(px(*w), px(*h)));
+        let _ = window.paint_image(b, b, Corners::default(), image.clone(), 0, false);
+    }
+    let lines = |window: &mut Window, ends: &[((f64, f64), (f64, f64))], color: Rgba8| {
+        let mut path = gpui::PathBuilder::stroke(px(1.0));
+        for (a, b) in ends {
+            path.move_to(at(a.0, a.1));
+            path.line_to(at(b.0, b.1));
         }
+        if !ends.is_empty() && let Ok(path) = path.build() {
+            window.paint_path(path, rgba(color));
+        }
+    };
+    if f.show_pixel_grid && v.zoom >= 8.0 {
+        let (left, top, right, bottom) = visible_part(v, bounds);
+        let columns = (left as i64..=right as i64).map(|x| ((x as f64, top), (x as f64, bottom)));
+        let rows = (top as i64..=bottom as i64).map(|y| ((left, y as f64), (right, y as f64)));
+        lines(window, &columns.chain(rows).collect::<Vec<_>>(), PIXEL_GRID);
     }
+    crate::doc_items::paint(&f.items.artboards, origin, f.accent, window, cx);
+    if f.show_grid {
+        let (step, subdivisions) = grid_steps(f);
+        let mut kinds = [Vec::new(), Vec::new()];
+        for i in 0..=(w / step).floor() as i64 {
+            kinds[usize::from(i % subdivisions != 0)].push(((i as f64 * step, 0.0), (i as f64 * step, h)));
+        }
+        for i in 0..=(h / step).floor() as i64 {
+            kinds[usize::from(i % subdivisions != 0)].push(((0.0, i as f64 * step), (w, i as f64 * step)));
+        }
+        lines(window, &kinds[1], GRID_MINOR);
+        lines(window, &kinds[0], GRID_MAJOR);
+    }
+    crate::doc_items::paint(&f.items.slices, origin, f.accent, window, cx);
+    if f.show_guides {
+        // Across the whole canvas, whichever way it is turned.
+        let far = (v.viewport.0 + v.viewport.1) / v.zoom + w + h;
+        let guides: Vec<_> = f
+            .guides
+            .iter()
+            .map(|g| {
+                let p = g.position as f64;
+                if g.horizontal { ((-far, p), (far, p)) } else { ((p, -far), (p, far)) }
+            })
+            .collect();
+        lines(window, &guides, Rgba8 { a: 255, ..f.guide_color });
+    }
+    if let Some(edges) = &f.selection {
+        paint_selection(f, edges, bounds, window);
+    }
+    crate::doc_items::paint(&f.items.items, origin, f.accent, window, cx);
+}
+
+/// The part of the document a rotated view shows (left, top, right, bottom), in whole document pixels.
+fn visible_part(v: &ViewState, bounds: Bounds<Pixels>) -> (f64, f64, f64, f64) {
+    let Some(inverse) = v.doc_to_screen().invert() else { return (0.0, 0.0, v.doc_width, v.doc_height) };
+    let (l, t, w, h) = inverse.transform_rect((0.0, 0.0, f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64));
+    (l.floor().clamp(0.0, v.doc_width), t.floor().clamp(0.0, v.doc_height), (l + w).ceil().clamp(0.0, v.doc_width), (t + h).ceil().clamp(0.0, v.doc_height))
+}
+
+const PIXEL_GRID: Rgba8 = Rgba8 { r: 128, g: 128, b: 128, a: 40 };
+const GRID_MAJOR: Rgba8 = Rgba8 { r: 128, g: 128, b: 128, a: 150 };
+const GRID_MINOR: Rgba8 = Rgba8 { r: 128, g: 128, b: 128, a: 60 };
+
+/// The document pixels between two grid lines, and how many of them are between two major ones: the minor lines are left
+/// out where they would be under 4px apart.
+fn grid_steps(f: &CanvasFrame) -> (f64, i64) {
+    let spacing = f.grid_spacing.max(1.0) as f64;
+    let subdivisions = f.grid_subdivisions.max(1) as i64;
+    let step = spacing / subdivisions as f64;
+    (if step * f.view.zoom < 4.0 { spacing } else { step }, subdivisions)
 }
 
 /// `DrawPixelGrid`: a 1px line at every document pixel edge from 800%, grey at 40/255.
 fn paint_pixel_grid(v: &ViewState, doc: Bounds<Pixels>, clip: Bounds<Pixels>, window: &mut Window) {
     let visible = doc.intersect(&clip);
-    let color = Rgba8 { r: 128, g: 128, b: 128, a: 40 };
+    let color = PIXEL_GRID;
     let zoom = v.zoom as f32;
     let (dx, dy) = (f32::from(doc.origin.x), f32::from(doc.origin.y));
     let first = ((f32::from(visible.origin.x) - dx) / zoom).floor().max(0.0) as i64;
@@ -431,20 +556,13 @@ fn paint_pixel_grid(v: &ViewState, doc: Bounds<Pixels>, clip: Bounds<Pixels>, wi
 /// `DrawGrid`: major lines every `GridSpacing`, minor ones between them unless they would be under 4px apart.
 fn paint_grid(f: &CanvasFrame, origin: gpui::Point<Pixels>, window: &mut Window) {
     let v = &f.view;
-    let spacing = f.grid_spacing.max(1.0) as f64;
-    let subdivisions = f.grid_subdivisions.max(1) as i64;
-    let major = Rgba8 { r: 128, g: 128, b: 128, a: 150 };
-    let minor = Rgba8 { r: 128, g: 128, b: 128, a: 60 };
-    let mut step = spacing / subdivisions as f64;
-    if step * v.zoom < 4.0 {
-        step = spacing;
-    }
+    let (step, subdivisions) = grid_steps(f);
     let m = v.doc_to_screen();
     let (mut x, mut index) = (0.0, 0i64);
     while x <= v.doc_width {
         let (sx, sy) = m.transform((x, 0.0));
         let (_, ey) = m.transform((x, v.doc_height));
-        let c = if index % subdivisions == 0 { major } else { minor };
+        let c = if index % subdivisions == 0 { GRID_MAJOR } else { GRID_MINOR };
         line(window, true, f32::from(origin.x) + sx as f32, f32::from(origin.y) + sy as f32, (ey - sy) as f32, c);
         x += step;
         index += 1;
@@ -453,16 +571,16 @@ fn paint_grid(f: &CanvasFrame, origin: gpui::Point<Pixels>, window: &mut Window)
     while y <= v.doc_height {
         let (sx, sy) = m.transform((0.0, y));
         let (ex, _) = m.transform((v.doc_width, y));
-        let c = if index % subdivisions == 0 { major } else { minor };
+        let c = if index % subdivisions == 0 { GRID_MAJOR } else { GRID_MINOR };
         line(window, false, f32::from(origin.y) + sy as f32, f32::from(origin.x) + sx as f32, (ex - sx) as f32, c);
         y += step;
         index += 1;
     }
 }
 
-/// `DrawGuide`: a 1px line across the canvas in the guide color, at 160/255 while it is dragged out of a ruler.
-fn paint_guide(f: &CanvasFrame, g: &Guide, pending: bool, clip: Bounds<Pixels>, window: &mut Window) {
-    let c = Rgba8 { a: if pending { 160 } else { 255 }, ..f.guide_color };
+/// `DrawGuide`: a 1px line across the canvas in the guide color.
+fn paint_guide(f: &CanvasFrame, g: &Guide, clip: Bounds<Pixels>, window: &mut Window) {
+    let c = Rgba8 { a: 255, ..f.guide_color };
     let m = f.view.doc_to_screen();
     if g.horizontal {
         let (_, y) = m.transform((0.0, g.position as f64));
@@ -473,14 +591,11 @@ fn paint_guide(f: &CanvasFrame, g: &Guide, pending: bool, clip: Bounds<Pixels>, 
     }
 }
 
-/// What a ruler draws: the view, where the canvas starts along the ruler, the pointer's document position and the
-/// marker's color (`PhotoEditorTheme.AccentBorderBrush`).
+/// What a ruler draws: the view, the pointer's document position and the marker's color (`PhotoEditorTheme.AccentBorderBrush`).
 #[derive(Clone)]
 pub struct RulerFrame {
     pub view: ViewState,
     pub horizontal: bool,
-    /// The canvas's offset from the ruler's start (`CanvasOffsetInRuler`).
-    pub canvas_offset: f32,
     pub pointer: (f64, f64),
     pub marker: Rgba8,
 }
@@ -504,7 +619,7 @@ pub fn ruler_element(frame: Option<RulerFrame>, geometry: Rc<Cell<CanvasGeometry
 
 fn paint_ruler(f: &RulerFrame, bounds: Bounds<Pixels>, window: &mut Window) {
     let (ox, oy) = f.view.doc_to_screen_point((0.0, 0.0));
-    let start = if f.horizontal { ox } else { oy } + f.canvas_offset as f64;
+    let start = if f.horizontal { ox } else { oy };
     let length = f32::from(if f.horizontal { bounds.size.width } else { bounds.size.height }) as f64;
     let (bx, by) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
     let scale = window.scale_factor();
