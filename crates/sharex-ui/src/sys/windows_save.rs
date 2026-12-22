@@ -56,17 +56,22 @@ impl Drop for Apartment {
     }
 }
 
+/// A folder as the shell's dialogs take it: a full path with backslashes. Not `canonicalize`, whose `\\?\UNC\` path of
+/// a network share (or a drive that is one) the shell can't parse. `None` for a folder that isn't there: the dialog then
+/// opens where the system likes.
+pub(crate) fn folder_item(folder: &Path) -> Option<IShellItem> {
+    let folder = std::path::absolute(folder).ok().filter(|f| f.is_dir())?;
+    unsafe { SHCreateItemFromParsingName(&HSTRING::from(folder.as_os_str()), None) }.ok()
+}
+
 fn show(directory: &Path, suggested_name: Option<&str>, types: &[FileType], title: Option<&str>, owner: isize) -> anyhow::Result<Option<PathBuf>> {
     let _apartment = Apartment::new()?;
     let dialog: IFileSaveDialog = unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)? };
     if let Some(title) = title {
         unsafe { dialog.SetTitle(&HSTRING::from(title))? };
     }
-    if let Ok(folder) = directory.canonicalize() {
-        let folder = folder.to_string_lossy().trim_start_matches(r"\\?\").to_owned();
-        if let Ok(item) = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(folder), None) } {
-            let _ = unsafe { dialog.SetFolder(&item) };
-        }
+    if let Some(item) = folder_item(directory) {
+        let _ = unsafe { dialog.SetFolder(&item) };
     }
     if let Some(name) = suggested_name {
         unsafe { dialog.SetFileName(&HSTRING::from(name))? };
@@ -100,4 +105,22 @@ fn show(directory: &Path, suggested_name: Option<&str>, types: &[FileType], titl
         path?
     };
     Ok(Some(PathBuf::from(path)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::Shell::SIGDN_FILESYSPATH;
+
+    #[test]
+    fn the_shell_takes_a_folder() {
+        let _apartment = Apartment::new().unwrap();
+        let folder = std::env::temp_dir();
+        let slashes = folder.to_string_lossy().replace('\\', "/");
+        let item = folder_item(Path::new(&slashes)).unwrap();
+        let name = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH).unwrap().to_string().unwrap() };
+        assert!(Path::new(&name).is_dir(), "{name}");
+        assert!(folder_item(Path::new("")).is_none());
+        assert!(folder_item(&folder.join("sharex-no-such-folder")).is_none());
+    }
 }
