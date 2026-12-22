@@ -21,11 +21,17 @@ use gpui::App;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+pub type ImportFolder = Rc<dyn Fn(PathBuf, &mut App)>;
+
 /// What the application gives the editor.
 #[derive(Clone, Default)]
 pub struct VideoEditorServices {
     /// Where the file dialogs start.
     pub default_folder: Option<PathBuf>,
+    /// The folder media was last imported from, in any run; the import dialog starts there while it exists.
+    pub import_folder: Option<Rc<dyn Fn(&App) -> Option<PathBuf>>>,
+    /// Remembers that folder.
+    pub save_import_folder: Option<ImportFolder>,
     /// Uploads an exported file.
     pub upload_file: Option<Rc<dyn Fn(PathBuf, &mut App)>>,
     /// Runs when an export is done (the sound ShareX plays).

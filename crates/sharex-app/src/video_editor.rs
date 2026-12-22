@@ -19,6 +19,18 @@ pub fn open(files: Vec<PathBuf>, task: Option<TaskSettings>, cx: &mut App) {
         let sound = task.clone();
         let services = VideoEditorServices {
             default_folder: Some(folder),
+            import_folder: Some(Rc::new(|cx| {
+                let folder = &AppState::get(cx).config.video_editor_import_directory;
+                (!folder.is_empty()).then(|| PathBuf::from(folder))
+            })),
+            save_import_folder: Some(Rc::new(|folder, cx| {
+                let folder = folder.to_string_lossy().into_owned();
+                if AppState::get(cx).config.video_editor_import_directory != folder {
+                    let state = AppState::get_mut(cx);
+                    state.config.video_editor_import_directory = folder;
+                    state.save();
+                }
+            })),
             upload_file: Some(Rc::new(move |path, cx| crate::upload_jobs::upload_file(path, task.clone(), cx))),
             on_exported: Some(Rc::new(move |_| crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &sound))),
             pointer_folder: crate::screen_recording::pointer_log::folder(&state.paths),

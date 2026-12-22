@@ -389,15 +389,28 @@ impl VideoEditorWindow {
         .detach();
     }
 
+    /// Where the import dialog starts: the folder last used, or the screenshots folder when there is none any more.
+    fn import_folder(&self, cx: &App) -> Option<PathBuf> {
+        let last = self.services.import_folder.as_ref().and_then(|f| f(cx)).filter(|f| f.is_dir());
+        last.or_else(|| self.services.default_folder.clone())
+    }
+
+    fn remember_import_folder(&self, files: &[PathBuf], cx: &mut App) {
+        if let (Some(save), Some(folder)) = (&self.services.save_import_folder, files.first().and_then(|f| f.parent())) {
+            save(folder.to_path_buf(), cx);
+        }
+    }
+
     pub(crate) fn browse_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use sharex_video_editor::probe::{AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
         let all: Vec<&str> = VIDEO_EXTENSIONS.iter().chain(&AUDIO_EXTENSIONS).chain(&IMAGE_EXTENSIONS).copied().collect();
         let types = sharex_ui::open_dialog::type_and_all(tr(v::MediaFiles), &all);
-        let options = sharex_ui::open_dialog::OpenOptions::file().multiple(true).file_types(types).title(tr(v::ImportMedia)).start_folder_opt(self.services.default_folder.clone());
+        let options = sharex_ui::open_dialog::OpenOptions::file().multiple(true).file_types(types).title(tr(v::ImportMedia)).start_folder_opt(self.import_folder(cx));
         let receiver = sharex_ui::open_dialog::prompt_for_paths(options, cx);
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| {
+                    this.remember_import_folder(&paths, cx);
                     let place = this.project().is_empty();
                     this.import(paths, place, window, cx);
                 });
@@ -1016,6 +1029,26 @@ mod tests {
         cx.simulate_keystrokes("right right shift-right");
         let position = view.update(cx, |v, _| v.player.position());
         assert!((position.seconds() - (1.5 + 2.0 / 30.0)).abs() < 1e-6, "{position:?}");
+    }
+
+    #[gpui::test]
+    fn the_import_dialog_starts_where_it_was_last_used(cx: &mut gpui::TestAppContext) {
+        use std::cell::RefCell;
+        let (view, _, cx) = editor(cx);
+        let kept: Rc<RefCell<Option<PathBuf>>> = Rc::default();
+        let (read, write) = (kept.clone(), kept.clone());
+        let used = std::env::temp_dir();
+        view.update(cx, |v, cx| {
+            v.services.default_folder = Some("screenshots".into());
+            v.services.import_folder = Some(Rc::new(move |_| read.borrow().clone()));
+            v.services.save_import_folder = Some(Rc::new(move |folder, _| *write.borrow_mut() = Some(folder)));
+            assert_eq!(v.import_folder(cx), Some("screenshots".into()));
+            v.remember_import_folder(&[used.join("a.mp4"), used.join("b.mp4")], cx);
+            assert_eq!(v.import_folder(cx).as_deref(), Some(used.as_path()));
+        });
+        // A folder that is gone.
+        *kept.borrow_mut() = Some(used.join("sharex-no-such-folder"));
+        view.update(cx, |v, cx| assert_eq!(v.import_folder(cx), Some("screenshots".into())));
     }
 
     #[gpui::test]
