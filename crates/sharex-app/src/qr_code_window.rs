@@ -97,13 +97,16 @@ impl QrCodeWindow {
                 }
             }),
             // `OnQRCodeSizeChanged`.
-            cx.subscribe(&size_box, |this: &mut Self, state, e: &InputEvent, cx| {
-                if matches!(e, InputEvent::Change)
-                    && let Ok(v) = state.read(cx).value().trim().parse::<u32>()
-                {
-                    this.size = v.min(2048);
-                    this.regenerate(cx);
+            cx.subscribe_in(&size_box, window, |this: &mut Self, state, e: &InputEvent, window, cx| match e {
+                InputEvent::Change => {
+                    if let Ok(v) = state.read(cx).value().trim().parse::<u32>() {
+                        this.size = v.min(2048);
+                        this.regenerate(cx);
+                    }
                 }
+                // The size in use, as `NumericUpDown` shows it when it commits.
+                InputEvent::PressEnter { .. } | InputEvent::Blur => state.set_text_if_changed(this.size.to_string(), window, cx),
+                _ => {}
             }),
         ];
         let mut this = Self { text, size_box, size: 0, available: Rc::new(Cell::new(400)), preview: None, generation: 0, scanning: false, focus: sharex_ui::focus::initial_focus(window, cx), _subs: subs };
