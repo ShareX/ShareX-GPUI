@@ -503,9 +503,8 @@ impl Render for HotkeySettingsWindow {
                         v.stop_capture(None, cx);
                         if let Some(s) = v.selected {
                             let list = &mut AppState::get_mut(cx).hotkeys.hotkeys;
-                            if let Some(h) = list.get(s).cloned() {
-                                // A duplicate keeps the task and its settings but not the hotkey.
-                                list.insert(s + 1, HotkeySettings { hotkey_info: HotkeyInfo::default(), ..h });
+                            if let Some(copy) = list.get(s).map(HotkeySettings::duplicate) {
+                                list.insert(s + 1, copy);
                                 v.selected = Some(s + 1);
                                 // The registrations go by index: the hotkeys below moved down one.
                                 hotkeys_changed(cx);
