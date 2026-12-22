@@ -8323,6 +8323,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "image",
+ "libc",
  "moxcms",
  "sharex-panic",
  "sharex-render",

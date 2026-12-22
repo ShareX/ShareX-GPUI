@@ -1317,7 +1317,7 @@ fn expand_text_variables(text: &str, image_size: (i32, i32)) -> String {
     let local_ms = now.timestamp_millis() + i64::from(chrono::Offset::fix(now.offset()).local_minus_utc()) * 1000;
     let env = |names: &[&str]| names.iter().find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty()));
     let user = env(&["USERNAME", "USER", "LOGNAME"]).unwrap_or_default();
-    let machine = env(&["COMPUTERNAME", "HOSTNAME"]).unwrap_or_default();
+    let machine = crate::machine_name();
     let domain = env(&["USERDOMAIN"]).unwrap_or_else(|| machine.clone());
     expand_tokens(&expand_environment(text), image_size, DateTime::from_unix_ms(local_ms), now.timestamp(), &user, &domain, &machine)
 }

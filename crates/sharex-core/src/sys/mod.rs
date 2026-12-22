@@ -146,22 +146,7 @@ pub fn read_clipboard_image_bytes() -> Option<Vec<u8>> {
 /// (`SystemOptions.RegistryPath`).
 pub const SYSTEM_OPTIONS_KEY: &str = r"SOFTWARE\ShareX";
 
-/// `Environment.MachineName`: on Windows the computer's NetBIOS name (`COMPUTERNAME`), elsewhere the host name up to
-/// its first dot, as .NET reads it there. Empty when it can't be read.
-pub fn machine_name() -> String {
-    #[cfg(windows)]
-    {
-        std::env::var("COMPUTERNAME").unwrap_or_default()
-    }
-    #[cfg(unix)]
-    {
-        unix::machine_name()
-    }
-    #[cfg(not(any(windows, unix)))]
-    {
-        String::new()
-    }
-}
+pub use sharex_imaging::machine_name;
 
 /// `SystemOptions.GetSystemOptionString`: the string value `name` under [`SYSTEM_OPTIONS_KEY`], read from
 /// `HKEY_LOCAL_MACHINE` first and from `HKEY_CURRENT_USER` when the machine has no string there. An empty string
