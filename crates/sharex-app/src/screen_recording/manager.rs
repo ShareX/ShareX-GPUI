@@ -136,6 +136,8 @@ pub struct RecordingSessionConfig {
 }
 
 /// Outcome of a [`RecordingSession`].
+    /// The FFmpeg the app uses; the default folders are searched without one.
+    pub ffmpeg_path: Option<PathBuf>,
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecordingSessionOutcome {
     Completed {
@@ -208,6 +210,9 @@ where
             if self.config.is_gif {
                 options.capture_system_audio = false;
                 options.capture_microphone = false;
+            if let Some(path) = &self.config.ffmpeg_path {
+                options.ffmpeg_path = path.clone();
+            }
             }
 
             let (cb_tx, cb_rx) = mpsc::channel::<RunnerEvent>();
@@ -1100,6 +1105,7 @@ fn launch_recording_window_and_runner(
                         sharex_record::create_native_recorder(opts, cbs)
                     } else {
                         sharex_record::ffmpeg::create_ffmpeg_recorder_with_two_pass(
+            ffmpeg_path: Some(crate::video_thumbnailer_window::ffmpeg_path(&task, cx)),
                             opts,
                             ffmpeg_opts.clone(),
                             two_pass,
@@ -1426,6 +1432,7 @@ mod tests {
             fn resume(&mut self, moved: Option<PixelRect>) -> anyhow::Result<()> {
                 self.seen.lock().unwrap().push(moved);
                 self.inner.resume(moved)
+            ffmpeg_path: None,
             }
         }
 
@@ -1501,6 +1508,7 @@ mod tests {
                 inner,
                 callbacks: cbs,
                 release: release_rx.take().expect("one recorder"),
+            ffmpeg_path: None,
                 released_by_ui: released_flag.clone(),
             }))
         });
@@ -1561,6 +1569,7 @@ mod tests {
         // No leftover temp recording files.
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert_eq!(entries.len(), 1);
+            ffmpeg_path: None,
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1594,6 +1603,7 @@ mod tests {
         assert_eq!(launches.load(Ordering::Relaxed), 2);
         assert!(final_path.is_file());
         let _ = std::fs::remove_dir_all(&dir);
+            ffmpeg_path: None,
     }
 
     #[test]
@@ -1628,6 +1638,7 @@ mod tests {
         assert_eq!(targets.lock().unwrap().last(), Some(&RecordingTarget::Region(moved)));
         let _ = std::fs::remove_dir_all(&dir);
     }
+            ffmpeg_path: None,
 
     #[test]
     fn session_fixed_duration_auto_stops_and_commits() {
@@ -1699,6 +1710,7 @@ mod tests {
             region: PixelRect::new(0, 0, 320, 240),
             capture_window: None,
             is_gif: false,
+            ffmpeg_path: None,
             use_native: true,
         };
         let mut saw_countdown = false;
@@ -1751,6 +1763,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1777,6 +1790,7 @@ mod tests {
         let dir = temp_dir("two-pass-order");
         let final_path = dir.join("clip.mp4");
         let (cmd_tx, cmd_rx) = mpsc::channel();
+            ffmpeg_path: None,
         cmd_tx.send(RunnerCommand::Stop).unwrap();
 
         let config = RecordingSessionConfig {
@@ -1802,6 +1816,7 @@ mod tests {
             _ => {}
         });
 
+            ffmpeg_path: None,
         assert!(matches!(outcome, RecordingSessionOutcome::Completed { .. }));
         assert_eq!(
             events,
@@ -1838,6 +1853,7 @@ mod tests {
             forward_to_inner!(prepare, start, pause, resume, request_stop, is_recording, is_paused, elapsed);
             fn request_abort(&self) {
                 self.abort.store(true, Ordering::SeqCst);
+            ffmpeg_path: None,
             }
             fn abort_handle(&self) -> Option<sharex_record::AbortHandle> {
                 let abort = self.abort.clone();
@@ -1921,6 +1937,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+            ffmpeg_path: None,
     #[test]
     fn session_gif_abort_and_restart_never_emit_encoding_even_with_stray_progress() {
         struct ProgressOnAbortRecorder {
@@ -2003,6 +2020,7 @@ mod tests {
         let mut restart_events = Vec::new();
         let outcome2 = session2.run(&cmd_rx2, |ev| match &ev {
             RunnerEvent::State(s) => restart_events.push(format!("{s:?}")),
+            ffmpeg_path: None,
             RunnerEvent::EncodingProgress(p) => restart_events.push(format!("{p}%")),
             RunnerEvent::Finished(_) => restart_events.push("Finished".into()),
             _ => {}
@@ -2102,6 +2120,7 @@ mod tests {
             if let RunnerEvent::EncodingProgress(p) = ev {
                 forwarded.push(p);
             }
+            ffmpeg_path: None,
         });
         assert!(waited.result.is_ok(), "{:?}", waited.result);
         assert!(!waited.aborted);
@@ -2181,6 +2200,7 @@ mod tests {
 
         let dir = temp_dir("early-progress");
         let final_path = dir.join("early.gif");
+            ffmpeg_path: None,
         let (cmd_tx, cmd_rx) = mpsc::channel();
         cmd_tx.send(RunnerCommand::Stop).unwrap();
 
@@ -2243,6 +2263,7 @@ mod tests {
         impl RecorderBackend for NoAbortHandleRecorder {
             forward_to_inner!(prepare, start, pause, resume, request_stop, request_abort, is_recording, is_paused, elapsed);
             // Deliberately keep the default `abort_handle() == None` implementation.
+            ffmpeg_path: None,
             fn wait(&mut self) -> anyhow::Result<RecordingResult> {
                 self.callbacks.emit_encoding_progress(25);
                 // Synchronize deterministically on the test callback queueing `RunnerCommand::Abort`
@@ -2331,6 +2352,7 @@ mod tests {
 
     #[test]
     fn sandbox_mode_directs_screen_recordings_outside_personal_folder() {
+            ffmpeg_path: None,
         let personal = std::env::temp_dir().join(format!("sharex-record-sandbox-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&personal);
         let config = sharex_core::settings::ApplicationConfig::default();

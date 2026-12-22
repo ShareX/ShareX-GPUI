@@ -2055,7 +2055,7 @@ impl FfmpegRecorder {
         ffmpeg.fix_sources();
         validate_ffmpeg_recording(&options, &ffmpeg)?;
         options.output_path = options.output_path.with_extension(ffmpeg.extension());
-        let ffmpeg_path = default_ffmpeg_path(&ffmpeg);
+        let ffmpeg_path = options.ffmpeg_path.clone();
         let platform = CapturePlatform::current();
         Ok(Self {
             options,
