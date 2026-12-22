@@ -1,26 +1,24 @@
 //! The window: its state, its commands and how its parts are put together.
 
-use crate::controls::tool_button;
+use crate::chrome::{MainMenu, Panel, Panels};
 use crate::export_dialog::ExportDialog;
 use crate::layout::{self, View};
 use crate::timeline::Timeline;
 use crate::VideoEditorServices;
 use gpui::{
     div, prelude::FluentBuilder, px, size, AnyElement, App, AppContext, Context, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Pixels, Point, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, TitlebarOptions,
+    KeyDownEvent, MouseButton, ParentElement, Pixels, Point, Render, RenderImage, SharedString, Styled, Subscription, TitlebarOptions,
     Window, WindowBounds, WindowHandle, WindowOptions,
 };
-use sharex_icons::{app as i, video_editor as vi};
-use sharex_l10n::{image_editor as im, photo_editor as ph, tools as t, tr, video_editor as v};
+use sharex_l10n::{photo_editor as ph, tools as t, tr, video_editor as v};
+use sharex_photo_editor_ui::{chrome as pe, menu_keys};
+use sharex_theme::photo_editor::{colors as c, metrics as m};
 use sharex_theme::Palette;
-use sharex_ui::border::ScaledBorder;
 use sharex_ui::color_picker::ColorPicker;
-use sharex_ui::combo::{self, ComboKeys};
-use sharex_ui::controls::ButtonContent;
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::message_box::{self, Buttons, DialogResult, MessageBox};
-use sharex_ui::{hsla, Theme};
+use sharex_ui::{hsla, own_frame, Theme};
 use sharex_video_editor::edit::Edge;
 use sharex_video_editor::file;
 use sharex_video_editor::history::History;
@@ -28,7 +26,8 @@ use sharex_video_editor::model::{Id, Media, Project, TrackKind};
 use sharex_video_editor::player::Player;
 use sharex_video_editor::previews::{Preview, Previews};
 use sharex_video_editor::time::Time;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -74,7 +73,16 @@ pub struct VideoEditorWindow {
     pub(crate) open_combo: Option<&'static str>,
     pub(crate) picker: Option<OpenPicker>,
     pub(crate) text_box: Option<crate::properties::TextBox>,
+    /// The context menu.
     pub(crate) menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
+    pub(crate) main_menu: MainMenu,
+    pub(crate) panels: Panels,
+    /// The groups of properties that are folded.
+    pub(crate) folded: HashSet<&'static str>,
+    pub(crate) inspector_scroll: gpui::ScrollHandle,
+    pub(crate) shelf_scroll: gpui::ScrollHandle,
+    /// How wide the lists' boxes were last drawn.
+    combo_widths: RefCell<HashMap<&'static str, Rc<Cell<f32>>>>,
     pub(crate) export: Option<ExportDialog>,
     pub(crate) export_settings: sharex_video_editor::export::ExportSettings,
     /// How many files are being read.
@@ -89,22 +97,26 @@ pub struct VideoEditorWindow {
 
 /// Opens the editor. `files` are added to a new project, or opened when the first is a project.
 pub fn show(services: VideoEditorServices, files: Vec<PathBuf>, cx: &mut App) -> gpui::Task<anyhow::Result<gpui::AnyWindowHandle>> {
-    let wanted = size(px(1360.0), px(860.0));
+    // On Linux the window draws its frame around that.
+    let wanted = own_frame::outer_size(size(px(1440.0), px(900.0)));
     let bounds = match services.screen {
-        Some(screen) => sharex_ui::window_place::centered_on_screen(screen, wanted, cx),
-        None => sharex_ui::window_place::centered(None, wanted, cx),
+        Some(screen) => sharex_ui::window_place::centered_with_own_title_bar_on_screen(screen, wanted, cx),
+        None => sharex_ui::window_place::centered_with_own_title_bar(None, wanted, cx),
     };
     let title = SharedString::from(tr(v::WindowTitle));
-    let options = WindowOptions {
+    let mut options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions { title: Some(title), appears_transparent: false, traffic_light_position: None }),
+        titlebar: Some(TitlebarOptions { title: Some(title), appears_transparent: true, traffic_light_position: None }),
         window_min_size: Some(size(px(980.0), px(620.0))),
         is_resizable: true,
         display_id: services.screen.and_then(|s| s.display),
         app_id: Some("ShareX".into()),
         ..Default::default()
     };
+    own_frame::apply(&mut options);
     let opening = cx.open_window(options, move |window, cx| {
+        // The text boxes' own menus have the look of the others.
+        sharex_ui::text_menu::set_flyout_look(window, cx, true, pe::text_box_flyout_look);
         let view = cx.new(|cx| VideoEditorWindow::new(services, window, cx));
         let v = view.clone();
         window.on_window_should_close(cx, move |window, cx| v.update(cx, |v, cx| v.may_close(window, cx)));
@@ -163,6 +175,12 @@ impl VideoEditorWindow {
             picker: None,
             text_box: None,
             menu: None,
+            main_menu: MainMenu::new(cx),
+            panels: Panels::default(),
+            folded: HashSet::new(),
+            inspector_scroll: Default::default(),
+            shelf_scroll: Default::default(),
+            combo_widths: RefCell::default(),
             export: None,
             export_settings: Default::default(),
             importing: 0,
@@ -447,7 +465,7 @@ impl VideoEditorWindow {
         });
     }
 
-    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if message_box::blocks(window.window_handle(), cx) {
             return false;
         }
@@ -570,6 +588,9 @@ impl VideoEditorWindow {
 
     pub(crate) fn open_menu(&mut self, at: Point<Pixels>, entries: Vec<FlyoutEntry>, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
+        // With room for the icons.
+        let mut look = (*pe::menu_look(cx)).clone();
+        (look.icon_column, look.icon_gap) = (16.0, 8.0);
         let menu = cx.new(|_| {
             FlyoutMenu::new("video-editor-menu", move |_| entries.clone(), move |_, cx| {
                 let _ = view.update(cx, |this, cx| {
@@ -577,25 +598,13 @@ impl VideoEditorWindow {
                     cx.notify();
                 });
             })
+            .look(Rc::new(look))
         });
         self.menu = Some((at, menu));
         cx.notify();
     }
 
-    fn project_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let entries = vec![
-            self.entry(tr(v::NewProject), i::FILE_ADD, "Ctrl+N", window, cx, |this, w, cx| this.new_project(w, cx)),
-            self.entry(tr(v::OpenProject), i::FOLDER_OPEN, "Ctrl+O", window, cx, |this, w, cx| this.browse_project(w, cx)),
-            FlyoutEntry::Separator,
-            self.entry(tr(ph::EditorCommands_Save), i::SAVE, "Ctrl+S", window, cx, |this, w, cx| this.save(false, w, cx, |_, _, _| {})),
-            self.entry(tr(im::AnnotationToolbar_SaveasEllipsis), i::SAVE_AS, "Ctrl+Shift+S", window, cx, |this, w, cx| this.save(true, w, cx, |_, _, _| {})),
-            FlyoutEntry::Separator,
-            self.entry(tr(v::ImportMedia), i::IMAGE_ADD, "Ctrl+I", window, cx, |this, w, cx| this.browse_media(w, cx)),
-        ];
-        self.open_menu(at, entries, cx);
-    }
-
-    /// A drop-down list of `items`.
+    /// A drop-down list of `items`, `width` wide or as wide as its place (0).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn combo(
         &self,
@@ -604,12 +613,11 @@ impl VideoEditorWindow {
         items: Vec<SharedString>,
         selected: Option<usize>,
         width: f32,
-        p: &Palette,
+        _: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
         on_select: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
     ) -> AnyElement {
-        let open = self.open_combo == Some(id);
         let select = Rc::new(sharex_ui::fields::by_value(cx, move |this: &mut Self, index: usize, window, cx| {
             this.open_combo = None;
             on_select(this, index, window, cx);
@@ -619,42 +627,67 @@ impl VideoEditorWindow {
             this.open_combo = open.then_some(id);
             cx.notify();
         });
-        let keys = ComboKeys::new(open, items.clone(), selected, set_open, {
-            let select = select.clone();
-            move |i, w, cx| select(i, w, cx)
-        });
         let text = selected.and_then(|i| items.get(i)).cloned().unwrap_or_default();
-        let trigger = sharex_ui::a11y::name(sharex_ui::form::combo_box(id, text, width, true, open, p), name).on_click(cx.listener(move |this, _, _, cx| {
-            this.open_combo = if this.open_combo == Some(id) { None } else { Some(id) };
-            cx.notify();
-        }));
-        let (trigger, list_keys) = combo::attach(id, trigger, keys, p, window, cx);
-        let mut el = div().relative().flex_none().child(trigger);
-        if open {
-            let list = sharex_ui::form::combo_list(SharedString::from(format!("{id}-list")), items, selected.unwrap_or(usize::MAX), width, list_keys, p, move |i, w, cx| select(i, w, cx));
-            el = combo::with_drop_down(el, list, 3);
-        }
-        el.into_any_element()
+        let combo = pe::Combo { key: id.into(), items, selected, text, open: self.open_combo == Some(id), enabled: true, min_width: width, fluent_glyph: true };
+        let drawn = self.combo_widths.borrow_mut().entry(id).or_default().clone();
+        let combo = pe::combo(combo, drawn, Rc::new(set_open), Rc::new(move |i, w: &mut Window, cx: &mut App| select(i, w, cx)), window, cx);
+        sharex_ui::a11y::name(div().id(SharedString::from(format!("{id}-named"))), name)
+            .map(|d| if width > 0.0 { d.flex_none().w(px(width)) } else { d.w_full() })
+            .child(combo)
+            .into_any_element()
     }
 
     // Keys.
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if message_box::blocks(window.window_handle(), cx) || self.menu.is_some() || self.is_typing(window, cx) {
+        if message_box::blocks(window.window_handle(), cx) {
             return;
         }
-        let m = &e.keystroke.modifiers;
-        let key = e.keystroke.key.as_str();
         if self.export.is_some() {
-            if key == "escape" {
+            if e.keystroke.key == "escape" {
                 self.close_export(cx);
                 cx.stop_propagation();
             }
             return;
         }
+        self.sync_menu_focus(cx);
+        let alt = e.keystroke.modifiers.alt;
+        if self.main_menu.open.is_some() || self.menu.is_some() || self.is_typing(window, cx) {
+            if alt && self.menu.is_none() && self.access_key(e, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        // The menu bar has the keyboard after Alt.
+        if self.main_menu.keys.keys.has_keyboard() {
+            let taken = match menu_keys::Key::from_name(&e.keystroke.key) {
+                Some(key) => {
+                    let (taken, requests) = self.main_menu.keys.keys.key(key);
+                    menu_keys::apply(self, requests, window, cx);
+                    taken
+                }
+                None => false,
+            };
+            if taken || self.access_key(e, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.shortcut(e, window, cx) {
+            self.main_menu.keys.keys.window_took_key();
+            cx.stop_propagation();
+        } else if alt && self.access_key(e, window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Does what a key is for in the editor. Whether it is for anything.
+    pub(crate) fn shortcut(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = &e.keystroke.modifiers;
+        let key = e.keystroke.key.as_str();
         let command = if cfg!(target_os = "macos") { m.platform } else { m.control };
         if m.alt || (m.control && m.platform) {
-            return;
+            return false;
         }
         match (command, m.shift, key) {
             (true, false, "z") => self.undo(cx),
@@ -687,11 +720,11 @@ impl VideoEditorWindow {
                 self.selection.clear();
                 cx.notify();
             }
-            _ => return,
+            _ => return false,
         }
         // What a key does, it does at the playhead.
         self.end_hover(cx);
-        cx.stop_propagation();
+        true
     }
 
     /// Takes in what the player drew.
@@ -708,93 +741,6 @@ impl VideoEditorWindow {
         if self.player.is_playing() {
             window.request_animation_frame();
         }
-    }
-
-    fn top_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let saved = self.history.is_saved();
-        let empty = self.project().is_empty();
-        let project = sharex_ui::a11y::name(sharex_ui::dialog::button_for("ve-project", ButtonContent::TextBlock, true, p), tr(v::Project))
-            .h(px(32.0))
-            .px(px(10.0))
-            .gap(px(8.0))
-            .child(sharex_ui::controls::button_icon(i::CLAPPERBOARD, 15.0, false, true, p))
-            .child(tr(v::Project))
-            .child(sharex_ui::controls::button_icon(i::CHEVRON_DOWN, 10.0, false, true, p))
-            .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| this.project_menu(e.position(), window, cx)));
-        let name = div()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(hsla(p.text)).child(self.name()))
-            // A dot while there is something to save.
-            .when(!saved, |d| d.child(div().size(px(6.0)).flex_none().rounded_full().bg(hsla(p.accent_icon))));
-        let export = sharex_ui::a11y::name(sharex_ui::dialog::primary_button("ve-export", p), tr(ph::EditorCommands_Export))
-            .h(px(32.0))
-            .px(px(14.0))
-            .gap(px(8.0))
-            .when(empty, |d| d.opacity(0.4))
-            .child(sharex_ui::icon(i::FILE_VIDEO, 15.0, p.accent_foreground))
-            .child(tr(ph::EditorCommands_Export))
-            .when(!empty, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))));
-        div()
-            .flex_none()
-            .h(px(48.0))
-            .px(px(10.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .bg(hsla(p.background_toolbar))
-            .scaled_border_b(1.0)
-            .border_color(hsla(p.border))
-            .child(project)
-            .child(tool_button("ve-undo", i::UNDO, tr(ph::EditorCommands_Undo), self.history.can_undo(), false, cx.listener(|this, _, _, cx| this.undo(cx))))
-            .child(tool_button("ve-redo", i::REDO, tr(ph::EditorCommands_Redo), self.history.can_redo(), false, cx.listener(|this, _, _, cx| this.redo(cx))))
-            .child(div().flex_1().min_w_0().flex().justify_center().child(name))
-            .child(export)
-    }
-
-    /// The bar between the stage and the tracks: what to do with the clips, and how much of the timeline shows.
-    fn clip_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let selected = self.selection.iter().any(|&id| self.project().is_editable(id));
-        let any = !self.project().is_empty();
-        let trims = self.can_trim();
-        let bar = |d: gpui::Div| d.flex().items_center().gap(px(2.0));
-        div()
-            .flex_none()
-            .h(px(38.0))
-            .px(px(10.0))
-            .flex()
-            .items_center()
-            .justify_between()
-            .bg(hsla(p.background_toolbar))
-            .scaled_border_t(1.0)
-            .border_color(hsla(p.border))
-            .child(
-                bar(div())
-                    .child(tool_button("ve-split", i::SCISSORS, tr(v::Split), any, false, cx.listener(|this, _, _, cx| this.split(cx))))
-                    .child(tool_button("ve-trim-start", vi::TRIM_START, tr(v::TrimStart), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::Start, cx))))
-                    .child(tool_button("ve-trim-end", vi::TRIM_END, tr(v::TrimEnd), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::End, cx))))
-                    .child(tool_button("ve-duplicate", i::DUPLICATE, tr(im::EditorView_Duplicate), selected, false, cx.listener(|this, _, _, cx| this.duplicate(cx))))
-                    .child(tool_button("ve-detach", i::AUDIO, tr(v::DetachSound), self.can_detach(), false, cx.listener(|this, _, _, cx| this.detach_sound(cx))))
-                    .child(tool_button("ve-delete", i::TRASH, tr(ph::EditorCommands_Delete), selected, false, cx.listener(|this, _, _, cx| this.delete(false, cx))))
-                    .child(tool_button("ve-close-gap", vi::CLOSE_GAP, tr(v::DeleteAndCloseGap), selected, false, cx.listener(|this, _, _, cx| this.delete(true, cx))))
-                    .child(div().w(px(10.0)))
-                    .child(tool_button("ve-add-visual", vi::ADD_VISUAL_TRACK, tr(v::AddVisualTrack), true, false, cx.listener(|this, _, _, cx| {
-                        this.edit(cx, |p| p.add_track(TrackKind::Visual));
-                    })))
-                    .child(tool_button("ve-add-sound", vi::ADD_SOUND_TRACK, tr(v::AddSoundTrack), true, false, cx.listener(|this, _, _, cx| {
-                        this.edit(cx, |p| p.add_track(TrackKind::Sound));
-                    }))),
-            )
-            .child(
-                bar(div())
-                    .child(tool_button("ve-snap", vi::MAGNET, tr(ph::EditorCommands_Snap), true, self.timeline.snapping, cx.listener(|this, _, _, cx| this.toggle_snapping(cx))))
-                    .child(div().w(px(10.0)))
-                    .child(tool_button("ve-zoom-out", i::MINUS, tr(ph::EditorCommands_ZoomOut), any, false, cx.listener(|this, _, _, cx| this.zoom_timeline(0.8, cx))))
-                    .child(tool_button("ve-zoom-in", i::PLUS, tr(ph::EditorCommands_ZoomIn), any, false, cx.listener(|this, _, _, cx| this.zoom_timeline(1.25, cx))))
-                    .child(tool_button("ve-zoom-fit", i::MOVE_HORIZONTAL, tr(im::ZoomPickerDropdown_ZoomtoFit), any, false, cx.listener(|this, _, _, cx| this.fit_timeline(cx)))),
-            )
     }
 
     pub(crate) fn is_importing(&self) -> bool {
@@ -860,42 +806,69 @@ impl Render for VideoEditorWindow {
             window.set_window_title(&title);
             self.title = title;
         }
+        menu_keys::sync(self, window, cx);
         let theme = Theme::get(cx).clone();
-        let p = theme.palette.clone();
+        let p = crate::controls::palette(cx);
         let menu = self.menu.clone();
         let blocker = message_box::owner_blocker(window.window_handle(), cx);
-        let shelf = self.render_shelf(&p, cx);
+        let room = Self::window_size(window);
+        let (shelf_width, inspector_width, timeline_height) = self.panels.fitted(f32::from(room.width), f32::from(room.height));
+        let title_bar = self.title_bar(window, cx);
+        let rail = self.tool_rail(cx);
+        let shelf = self.render_shelf(shelf_width, &p, cx);
         let stage = self.render_stage(&p, window, cx);
-        let inspector = self.render_inspector(&p, window, cx);
-        let timeline = self.render_timeline(&p, window, cx);
+        let inspector = self.render_inspector(inspector_width, &p, window, cx);
+        let timeline = self.render_timeline(timeline_height, &p, window, cx);
         let export = self.render_export(&p, window, cx);
+        let gutters = [(Panel::Shelf, shelf_width), (Panel::Inspector, inspector_width), (Panel::Timeline, timeline_height)].map(|(panel, size)| self.gutter(panel, size, cx));
+        let [beside_shelf, beside_inspector, over_timeline] = gutters;
+        let menu_layer = self.menu_layer(cx);
+        let pressed = cx.entity().downgrade();
 
-        div()
+        let editor = div()
             .id("video-editor")
             .track_focus(&self.focus)
             .map(sharex_ui::focus::tab_navigation)
             .on_key_down(cx.listener(Self::key))
+            .capture_key_down(cx.listener(Self::key_first))
+            .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .relative()
             .size_full()
             .flex()
             .flex_col()
             .text_font(theme.font_family)
-            .text_size(px(13.0))
+            .text_size(px(m::FONT_SIZE))
             .line_height(gpui::relative(theme.line_height))
             .font_weight(FontWeight::NORMAL)
-            .text_color(hsla(p.text_secondary))
-            .bg(hsla(p.background_main))
+            .text_color(hsla(c::TEXT))
+            .bg(hsla(c::GUTTER))
+            .child(
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, window, cx| {
+                            if phase == gpui::DispatchPhase::Capture {
+                                let _ = pressed.update(cx, |this, cx| this.menu_press(e.position, window, cx));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_0(),
+            )
             .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| this.open_files(paths.paths().to_vec(), w, cx)))
             // The keys go to the editor again after a press on a button.
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                if this.export.is_none() && this.menu.is_none() && this.open_combo.is_none() && this.picker.is_none() {
+                if this.export.is_none() && this.menu.is_none() && this.main_menu.open.is_none() && this.open_combo.is_none() && this.picker.is_none() {
                     window.focus(&this.focus.clone(), cx);
                 }
             }))
-            .child(self.top_bar(&p, cx))
-            .child(div().flex_1().min_h_0().flex().child(shelf).child(stage).child(inspector))
-            .child(self.clip_bar(&p, cx))
+            .child(title_bar)
+            .child(div().flex_1().min_h_0().mt(px(2.0)).flex().child(shelf).child(beside_shelf).child(rail).child(stage).child(beside_inspector).child(inspector))
+            .child(over_timeline)
             .child(timeline)
+            .child(self.status_bar())
+            .children(menu_layer)
             .children(export)
             .when_some(menu, |d, (position, menu)| {
                 let view = cx.entity().downgrade();
@@ -907,7 +880,10 @@ impl Render for VideoEditorWindow {
                 }))
                 .child(sharex_ui::dismiss::popup(gpui::anchored().position(position).snap_to_window_with_margin(px(4.0)).child(menu)).with_priority(3))
             })
-            .children(blocker)
+            .children(blocker);
+        // The frame the window draws itself on Linux.
+        let resizable = !message_box::blocks(window.window_handle(), cx);
+        own_frame::frame(window, resizable, editor)
     }
 }
 
@@ -1055,6 +1031,100 @@ mod tests {
         // A folder that is gone.
         *kept.borrow_mut() = Some(used.join("sharex-no-such-folder"));
         view.update(cx, |v, cx| assert_eq!(v.import_folder(cx), Some("screenshots".into())));
+    }
+
+    #[gpui::test]
+    fn the_menus_open_by_mouse_and_keys(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let open = |cx: &mut VisualTestContext| {
+            draw(cx);
+            view.update(cx, |v, _| v.main_menu.open.as_ref().map(|(n, _)| *n))
+        };
+        cx.simulate_keystrokes("alt-e");
+        assert_eq!(open(cx), Some(1));
+        cx.simulate_keystrokes("escape");
+        assert_eq!(open(cx), None);
+        // Where the menus are: further right on macOS, after the window's buttons.
+        let header = |n: usize, cx: &mut VisualTestContext| view.update(cx, |v, _| v.main_menu.headers.borrow()[n].center());
+        let (file, edit) = (header(0, cx), header(1, cx));
+        // The first menu; its neighbour as the pointer goes there; and a press elsewhere.
+        cx.simulate_click(file, Modifiers::none());
+        assert_eq!(open(cx), Some(0));
+        cx.simulate_mouse_move(edit, None, Modifiers::none());
+        assert_eq!(open(cx), Some(1));
+        // The shortcuts still work, on the project.
+        cx.simulate_keystrokes("secondary-z");
+        assert!(view.update(cx, |v, _| v.project().is_empty()));
+        cx.simulate_click(point(px(700.0), px(300.0)), Modifiers::none());
+        assert_eq!(open(cx), None);
+        cx.simulate_keystrokes("secondary-y");
+        assert_eq!(spans(&view, cx)[0].len(), 2, "the editor has the keys again");
+    }
+
+    #[gpui::test]
+    fn a_list_opens_and_closes(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        // The canvas's size, on the right of the first line of the project's properties.
+        let list = point(px(1300.0 - 70.0), px(102.0));
+        cx.simulate_click(list, Modifiers::none());
+        draw(cx);
+        assert_eq!(view.update(cx, |v, _| v.open_combo), Some("ve-canvas-size"));
+        cx.simulate_click(point(px(600.0), px(200.0)), Modifiers::none());
+        draw(cx);
+        assert_eq!(view.update(cx, |v, _| v.open_combo), None);
+        // The item over the project's own size, which is the last, by the keys.
+        cx.simulate_click(list, Modifiers::none());
+        draw(cx);
+        let before = view.update(cx, |v, _| v.project().canvas.clone());
+        cx.simulate_keystrokes("up enter");
+        draw(cx);
+        assert_ne!(view.update(cx, |v, _| v.project().canvas.clone()), before);
+        assert_eq!(view.update(cx, |v, _| v.open_combo), None);
+    }
+
+    #[gpui::test]
+    fn the_properties_scroll_by_their_bar(cx: &mut gpui::TestAppContext) {
+        let (view, [a, _], cx) = editor(cx);
+        view.update(cx, |v, cx| {
+            v.selection = vec![a];
+            cx.notify();
+        });
+        draw(cx);
+        draw(cx);
+        let scroll = view.update(cx, |v, _| v.inspector_scroll.clone());
+        let place = scroll.bounds();
+        assert!(scroll.max_offset().y > px(100.0), "a clip has more properties than fit: {:?}", scroll.max_offset());
+        // The thumb is at the top, under the bar's arrow, and thin until the pointer has been on it a while.
+        let thumb = point(place.right() - px(3.0), place.top() + px(30.0));
+        drag(cx, thumb, thumb + point(px(0.0), px(80.0)));
+        assert!(scroll.offset().y < px(-60.0), "{:?}", scroll.offset());
+        assert_eq!(view.update(cx, |v, _| v.selection.clone()), [a], "nothing under the bar was pressed");
+        // The options end before the widest the bar gets, also when it always is that wide.
+        for always in [false, true] {
+            cx.update(|_, cx| cx.global_mut::<Theme>().always_expand_scroll_bars = always);
+            view.update(cx, |_, cx| cx.notify());
+            draw(cx);
+            draw(cx);
+            let (value, place) = (cx.debug_bounds("ve-value").expect("a slider's value"), scroll.bounds());
+            assert!(value.right() <= place.right() - px(sharex_ui::scroll_bar::SIZE + 2.0), "always {always}: {value:?} {place:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn the_gutters_size_the_panels_and_groups_fold(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let stage = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.stage.area.get());
+        let before = stage(cx);
+        // Between the shelf and the stage.
+        let gutter = point(px(232.0 + 2.0), px(200.0));
+        drag(cx, gutter, gutter - point(px(60.0), px(0.0)));
+        assert!(stage(cx).left() < before.left() && stage(cx).size.width > before.size.width);
+        let header = point(px(1100.0), px(75.0));
+        cx.simulate_click(header, Modifiers::none());
+        assert!(view.update(cx, |v, _| v.folded.contains("ve-sec-project")));
+        draw(cx);
+        cx.simulate_click(header, Modifiers::none());
+        assert!(view.update(cx, |v, _| v.folded.is_empty()));
     }
 
     #[gpui::test]
@@ -1297,7 +1367,7 @@ mod tests {
         });
         draw(cx);
         let sound = cx.debug_bounds("ve-click-sound").expect("the click sound can be turned on");
-        cx.simulate_click(point(sound.right() - px(12.0), sound.center().y), Modifiers::none());
+        cx.simulate_click(point(sound.left() + px(10.0), sound.center().y), Modifiers::none());
         draw(cx);
         assert!(view.update(cx, |v, _| v.project().clip(a).unwrap().pointer.click_sound));
         let button = cx.debug_bounds("ve-click-zooms").expect("the card of the mouse cursor is shown");

@@ -15,13 +15,13 @@ use crate::controls;
 use crate::window::PhotoEditorWindow;
 
 /// What opens and closes a combo's list.
-pub(crate) type SetOpen = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+pub type SetOpen = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// What a picked item's index goes to.
-pub(crate) type Select = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+pub type Select = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// What a combo shows. `key` names it: its keyboard state, its items and its popup take ids from it.
-pub(crate) struct Combo {
+pub struct Combo {
     pub key: SharedString,
     pub items: Vec<SharedString>,
     pub selected: Option<usize>,
@@ -74,7 +74,7 @@ pub(crate) fn element(
 /// The combo, its list under it while `open`, and the keys as every combo box has them, in any view (the editor's
 /// window, a dialog's form). `set_open` opens and closes it, `select` takes a picked item's index; `width` keeps the
 /// box's drawn width for the list. The caller sizes the returned element.
-pub(crate) fn combo<V: 'static>(spec: Combo, width: Rc<Cell<f32>>, set_open: SetOpen, select: Select, window: &mut Window, cx: &mut Context<V>) -> gpui::Div {
+pub fn combo<V: 'static>(spec: Combo, width: Rc<Cell<f32>>, set_open: SetOpen, select: Select, window: &mut Window, cx: &mut Context<V>) -> gpui::Div {
     let Combo { key, items, selected, text, open, enabled, min_width, fluent_glyph } = spec;
     let open = open && enabled;
     // The editor is always dark: its own palette, whatever ShareX's theme is.

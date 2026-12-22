@@ -24,6 +24,8 @@ type OnCommit = Rc<dyn Fn(&mut Window, &mut App)>;
 
 const THUMB: f32 = 20.0;
 const TRACK: f32 = 4.0;
+/// The thumb of a compact slider ([`Slider::compact`]).
+const COMPACT_THUMB: f32 = 12.0;
 
 /// The unfilled track of Fluent's own slider template (`SliderTrackFill`): white at 40% on dark themes, black at 40% on
 /// light ones.
@@ -46,6 +48,8 @@ pub struct Slider {
     track_height: f32,
     /// Takes the width of its column (`*`) instead of `width`.
     fill: bool,
+    /// The dark editors' small slider ([`Self::compact`]).
+    compact: bool,
     /// The name screen readers read out (the label beside it).
     name: Option<gpui::SharedString>,
     on_change: Option<OnChange>,
@@ -54,7 +58,7 @@ pub struct Slider {
 
 impl Slider {
     pub fn new(id: impl Into<ElementId>, value: f32, min: f32, max: f32) -> Self {
-        Self { id: id.into(), value, min, max, step: 1.0, small_change: 1.0, large_change: 10.0, width: 120.0, height: 32.0, track: None, track_height: TRACK, fill: false, name: None, on_change: None, on_commit: None }
+        Self { id: id.into(), value, min, max, step: 1.0, small_change: 1.0, large_change: 10.0, width: 120.0, height: 32.0, track: None, track_height: TRACK, fill: false, compact: false, name: None, on_change: None, on_commit: None }
     }
 
     /// The values snap to multiples of `step` (`TickFrequency` with `IsSnapToTickEnabled`); 0 does not snap.
@@ -103,6 +107,13 @@ impl Slider {
         self
     }
 
+    /// The Photo editor's slider, for the windows with its look whatever ShareX's theme is: a 2px track, filled up to the
+    /// value, and a light 12px thumb with a thin dark ring.
+    pub fn compact(mut self) -> Self {
+        (self.compact, self.track_height, self.height) = (true, 2.0, 18.0);
+        self
+    }
+
     pub fn on_change(mut self, f: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
         self
@@ -124,8 +135,12 @@ impl Slider {
 
 /// The value at a horizontal position: the thumb's centre travels from half a thumb in from each end.
 pub fn value_at(x: f32, left: f32, width: f32, min: f32, max: f32, step: f32) -> f32 {
-    let travel = (width - THUMB).max(1.0);
-    let f = ((x - left - THUMB / 2.0) / travel).clamp(0.0, 1.0);
+    value_under(x, left, width, min, max, step, THUMB)
+}
+
+fn value_under(x: f32, left: f32, width: f32, min: f32, max: f32, step: f32, thumb: f32) -> f32 {
+    let travel = (width - thumb).max(1.0);
+    let f = ((x - left - thumb / 2.0) / travel).clamp(0.0, 1.0);
     let v = min + f * (max - min);
     let v = if step > 0.0 { min + ((v - min) / step).round() * step } else { v };
     v.clamp(min.min(max), max.max(min))
@@ -211,14 +226,17 @@ struct DragState {
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Theme::get(cx).palette.clone();
+        let theme = Theme::get(cx).palette.clone();
+        let compact = self.compact;
+        let p = if compact { sharex_theme::photo_editor::palette(&theme) } else { theme };
+        let thumb_size = if compact { COMPACT_THUMB } else { THUMB };
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| DragState { dragging: false, focus: cx.focus_handle().tab_stop(true) });
         let focus = state.read(cx).focus.clone();
         let (small, large) = (self.small_change, self.large_change);
         let (value, min, max, step) = (self.value, self.min, self.max, self.step);
         let accent = p.accent_border;
-        let track = self.track.unwrap_or(p.control_background_disabled);
-        let ring = p.control_background;
+        let track = self.track.unwrap_or(if compact { Rgba8::rgb(0x5A5A5A) } else { p.control_background_disabled });
+        let (thumb_fill, ring) = if compact { (Rgba8::rgb(0xE6E6E6), p.control_background) } else { (accent, p.control_background) };
         let on_change = self.on_change.clone();
         let track_height = self.track_height;
         let (fill, width) = (self.fill, self.width);
@@ -243,22 +261,22 @@ impl RenderOnce for Slider {
                 let left = f32::from(bounds.origin.x);
                 let cy = bounds.origin.y + bounds.size.height / 2.0;
                 let f = if max > min { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
-                let thumb_x = left + THUMB / 2.0 + f * (w - THUMB).max(0.0);
+                let thumb_x = left + thumb_size / 2.0 + f * (w - thumb_size).max(0.0);
                 let track_bounds = Bounds::new(point(bounds.origin.x, cy - px(track_height / 2.0)), size(bounds.size.width, px(track_height)));
                 let r = Corners::all(px(track_height / 2.0));
                 window.paint_quad(gpui::quad(track_bounds, r, hsla(track), Edges::default(), gpui::transparent_black(), gpui::BorderStyle::Solid));
                 let filled = Bounds::new(track_bounds.origin, size(px(thumb_x - left), px(track_height)));
                 window.paint_quad(gpui::quad(filled, r, hsla(accent), Edges::default(), gpui::transparent_black(), gpui::BorderStyle::Solid));
                 let hovered = hitbox.is_hovered(window) || state.read(cx).dragging;
-                let ring_width = if hovered { 3.0 } else { 4.0 };
-                let thumb = Bounds::new(point(px(thumb_x - THUMB / 2.0), cy - px(THUMB / 2.0)), size(px(THUMB), px(THUMB)));
-                window.paint_quad(gpui::quad(thumb, Corners::all(px(THUMB / 2.0)), hsla(accent), Edges::all(px(ring_width)), hsla(ring), gpui::BorderStyle::Solid));
+                let ring_width = if compact { 1.0 } else if hovered { 3.0 } else { 4.0 };
+                let thumb = Bounds::new(point(px(thumb_x - thumb_size / 2.0), cy - px(thumb_size / 2.0)), size(px(thumb_size), px(thumb_size)));
+                window.paint_quad(gpui::quad(thumb, Corners::all(px(thumb_size / 2.0)), hsla(thumb_fill), Edges::all(px(ring_width)), hsla(ring), gpui::BorderStyle::Solid));
                 window.set_cursor_style(gpui::CursorStyle::Arrow, &hitbox);
 
                 let set = {
                     let on_change = on_change.clone();
                     move |x: f32, window: &mut Window, cx: &mut App| {
-                        let v = value_at(x, left, w, min, max, step);
+                        let v = value_under(x, left, w, min, max, step, thumb_size);
                         if let Some(f) = &on_change {
                             f(v, window, cx);
                         }

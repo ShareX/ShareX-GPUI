@@ -4,7 +4,7 @@ use sharex_video_editor::edit::Edge;
 use sharex_video_editor::model::{Id, Project, TrackKind};
 use sharex_video_editor::time::{Time, TICKS};
 
-pub const HEADER_WIDTH: f32 = 116.0;
+pub const HEADER_WIDTH: f32 = 124.0;
 pub const RULER_HEIGHT: f32 = 26.0;
 pub const OVERVIEW_HEIGHT: f32 = 22.0;
 /// The space above, between and below the tracks. A clip dropped above the first or below the last gets a new track.

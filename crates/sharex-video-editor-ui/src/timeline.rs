@@ -1,6 +1,6 @@
 //! The timeline: a ruler, the tracks with their heads, and under them a strip that shows the whole project at once.
 
-use crate::controls::tool_button;
+use crate::controls::{tool_button, vsep};
 use crate::layout::{self, Hit, View, HEADER_WIDTH, OVERVIEW_HEIGHT, RULER_HEIGHT};
 use crate::shelf::DraggedMedia;
 use crate::window::VideoEditorWindow;
@@ -10,7 +10,9 @@ use gpui::{
 };
 use sharex_icons::{app as i, video_editor as vi};
 use sharex_l10n::{helpers as h, image_editor as im, main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
+use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
+use sharex_ui::slider::Slider;
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::{hsla, Theme};
 use sharex_video_editor::edit::Edge;
@@ -20,8 +22,11 @@ use sharex_video_editor::time::{format_time, Time};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// The height of all of it.
-const HEIGHT: f32 = 286.0;
+/// The bar over the tracks with what to do with the clips.
+const BAR_HEIGHT: f32 = 32.0;
+/// A track under its clips, and the ruler.
+const LANE: Rgba8 = Rgba8::rgb(0x2D2D2D);
+const RULER: Rgba8 = Rgba8::rgb(0x2C2C2C);
 /// The bar at the top of a clip with its name.
 const NAME_HEIGHT: f32 = 17.0;
 
@@ -89,15 +94,14 @@ fn clip_kind(project: &Project, clip: &Clip) -> ClipKind {
     }
 }
 
-fn clip_color(kind: ClipKind, p: &Palette) -> Rgba8 {
-    let (dark, light) = match kind {
-        ClipKind::Media(MediaKind::Video) => (0x31566B, 0x9CC5D9),
-        ClipKind::Media(MediaKind::Image) => (0x5B4A78, 0xC6B5E0),
-        ClipKind::Media(MediaKind::Audio) => (0x2F6350, 0x9FD3BF),
-        ClipKind::Drawn => (0x7A5A2B, 0xE6CB9A),
-        ClipKind::Effect => (0x7A3F55, 0xE8B4C6),
-    };
-    Rgba8::rgb(if p.is_dark() { dark } else { light })
+fn clip_color(kind: ClipKind) -> Rgba8 {
+    Rgba8::rgb(match kind {
+        ClipKind::Media(MediaKind::Video) => 0x2C5876,
+        ClipKind::Media(MediaKind::Image) => 0x57477F,
+        ClipKind::Media(MediaKind::Audio) => 0x2A6650,
+        ClipKind::Drawn => 0x7B5C28,
+        ClipKind::Effect => 0x7D3E57,
+    })
 }
 
 impl VideoEditorWindow {
@@ -342,7 +346,7 @@ impl VideoEditorWindow {
         cx.notify();
     }
 
-    pub(crate) fn render_timeline(&mut self, p: &Palette, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(crate) fn render_timeline(&mut self, tall: f32, p: &Palette, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let known = self.timeline.bounds.get().size;
         let (width, height) = (f32::from(known.width), f32::from(known.height));
         let duration = self.project().duration();
@@ -359,16 +363,20 @@ impl VideoEditorWindow {
         let project = self.project().clone();
         let mut heads = Vec::new();
         for (track, row) in project.tracks.iter().zip(layout::rows(&project)) {
-            heads.push(self.track_head(track, row, view.scroll_y, p, cx));
+            // Counted from the main track up, and the sound tracks down.
+            let same = |t: &&Track| t.kind == track.kind;
+            let place = project.tracks.iter().filter(same).position(|t| t.id == track.id).unwrap_or(0);
+            let number = if track.kind == TrackKind::Visual { project.tracks.iter().filter(same).count() - place } else { place + 1 };
+            heads.push(self.track_head(track, number, row, view.scroll_y, cx));
         }
         div()
             .flex_none()
-            .h(px(HEIGHT))
+            .h(px(tall))
             .flex()
             .flex_col()
-            .bg(hsla(p.background_panel))
-            .scaled_border_t(1.0)
-            .border_color(hsla(p.border))
+            .overflow_hidden()
+            .bg(hsla(c::DEEP))
+            .child(self.clip_bar(cx))
             .child(
                 div()
                     .flex_1()
@@ -378,10 +386,13 @@ impl VideoEditorWindow {
                         div()
                             .flex_none()
                             .w(px(HEADER_WIDTH))
-                            .pt(px(RULER_HEIGHT))
+                            .flex()
+                            .flex_col()
+                            .bg(hsla(c::DEEP))
                             .scaled_border_r(1.0)
-                            .border_color(hsla(p.border))
-                            .child(div().relative().size_full().overflow_hidden().children(heads)),
+                            .border_color(hsla(c::GUTTER))
+                            .child(div().flex_none().h(px(RULER_HEIGHT)).bg(hsla(RULER)))
+                            .child(div().relative().flex_1().min_h_0().w_full().overflow_hidden().children(heads)),
                     )
                     .child(
                         div()
@@ -398,12 +409,74 @@ impl VideoEditorWindow {
             .child(self.overview(p, cx))
     }
 
-    fn track_head(&self, track: &Track, (top, height): (f32, f32), scroll: f32, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// What to do with the clips, and how much of the timeline shows.
+    fn clip_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let selected = self.selection.iter().any(|&id| self.project().is_editable(id));
+        let any = !self.project().is_empty();
+        let trims = self.can_trim();
+        let bar = |d: gpui::Div| d.flex().items_center().gap(px(2.0));
+        let zoom = self.timeline.view.zoom;
+        div()
+            .flex_none()
+            .h(px(BAR_HEIGHT))
+            .px(px(8.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .bg(hsla(c::CHROME))
+            .scaled_border_b(1.0)
+            .border_color(hsla(c::GUTTER))
+            .child(
+                bar(div())
+                    .child(tool_button("ve-undo", i::UNDO, tr(ph::EditorCommands_Undo), self.history.can_undo(), false, cx.listener(|this, _, _, cx| this.undo(cx))))
+                    .child(tool_button("ve-redo", i::REDO, tr(ph::EditorCommands_Redo), self.history.can_redo(), false, cx.listener(|this, _, _, cx| this.redo(cx))))
+                    .child(vsep())
+                    .child(tool_button("ve-split", i::SCISSORS, tr(v::Split), any, false, cx.listener(|this, _, _, cx| this.split(cx))))
+                    .child(tool_button("ve-trim-start", vi::TRIM_START, tr(v::TrimStart), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::Start, cx))))
+                    .child(tool_button("ve-trim-end", vi::TRIM_END, tr(v::TrimEnd), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::End, cx))))
+                    .child(vsep())
+                    .child(tool_button("ve-duplicate", i::DUPLICATE, tr(im::EditorView_Duplicate), selected, false, cx.listener(|this, _, _, cx| this.duplicate(cx))))
+                    .child(tool_button("ve-detach", i::AUDIO, tr(v::DetachSound), self.can_detach(), false, cx.listener(|this, _, _, cx| this.detach_sound(cx))))
+                    .child(tool_button("ve-delete", i::TRASH, tr(ph::EditorCommands_Delete), selected, false, cx.listener(|this, _, _, cx| this.delete(false, cx))))
+                    .child(tool_button("ve-close-gap", vi::CLOSE_GAP, tr(v::DeleteAndCloseGap), selected, false, cx.listener(|this, _, _, cx| this.delete(true, cx))))
+                    .child(vsep())
+                    .child(tool_button("ve-add-visual", vi::ADD_VISUAL_TRACK, tr(v::AddVisualTrack), true, false, cx.listener(|this, _, _, cx| {
+                        this.edit(cx, |p| p.add_track(TrackKind::Visual));
+                    })))
+                    .child(tool_button("ve-add-sound", vi::ADD_SOUND_TRACK, tr(v::AddSoundTrack), true, false, cx.listener(|this, _, _, cx| {
+                        this.edit(cx, |p| p.add_track(TrackKind::Sound));
+                    }))),
+            )
+            .child(
+                bar(div())
+                    .child(tool_button("ve-snap", vi::MAGNET, tr(ph::EditorCommands_Snap), true, self.timeline.snapping, cx.listener(|this, _, _, cx| this.toggle_snapping(cx))))
+                    .child(vsep())
+                    .child(tool_button("ve-zoom-fit", i::MOVE_HORIZONTAL, tr(im::ZoomPickerDropdown_ZoomtoFit), any, false, cx.listener(|this, _, _, cx| this.fit_timeline(cx))))
+                    .child(tool_button("ve-zoom-out", i::MINUS, tr(ph::EditorCommands_ZoomOut), any, false, cx.listener(|this, _, _, cx| this.zoom_timeline(0.8, cx))).icon_size(13.0))
+                    .child(
+                        // By doublings, as the eye takes it.
+                        Slider::new("ve-zoom", zoom.log2() as f32, layout::ZOOMS.0.log2() as f32, layout::ZOOMS.1.log2() as f32)
+                            .compact()
+                            .step(0.0)
+                            .small_change(0.25)
+                            .large_change(1.0)
+                            .width(110.0)
+                            .name(tr(ph::EditorCommands_ZoomIn))
+                            .on_change(sharex_ui::fields::by_value(cx, |this: &mut Self, value: f32, _, cx| {
+                                let factor = f64::from(value).exp2() / this.timeline.view.zoom;
+                                this.zoom_timeline(factor, cx);
+                            })),
+                    )
+                    .child(tool_button("ve-zoom-in", i::PLUS, tr(ph::EditorCommands_ZoomIn), any, false, cx.listener(|this, _, _, cx| this.zoom_timeline(1.25, cx))).icon_size(13.0)),
+            )
+    }
+
+    fn track_head(&self, track: &Track, number: usize, (top, height): (f32, f32), scroll: f32, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let id = track.id;
         let main = self.project().main_track() == Some(id);
         let visual = track.kind == TrackKind::Visual;
         let button = |name: &str, icon, tip, active, act: ClickAction| {
-            div().id(SharedString::from(format!("{name}-{}", id.0))).child(tool_button("b", icon, tip, true, active, act).size(24.0).icon_size(13.0))
+            div().id(SharedString::from(format!("{name}-{}", id.0))).child(tool_button("b", icon, tip, true, active, act).size(22.0, 22.0).icon_size(13.0))
         };
         let packed = track.packed;
         div()
@@ -418,8 +491,18 @@ impl VideoEditorWindow {
             .flex()
             .items_center()
             .gap(px(1.0))
-            .bg(hsla(p.background_toolbar))
-            .child(div().flex_1().child(sharex_ui::icon(if visual { i::FILM } else { i::AUDIO }, 14.0, if main { p.accent_icon } else { p.text_secondary })))
+            .bg(hsla(c::CHROME))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .text_color(hsla(if main { c::WHITE } else { c::TEXT_DIM }))
+                    .when(main, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                    .child(sharex_ui::icon(if visual { i::FILM } else { i::AUDIO }, 13.0, if main { c::WHITE } else { c::TEXT_DIM }))
+                    .child(number.to_string()),
+            )
             .when(visual, |d| {
                 d.child(button("hide", if track.hidden { vi::EYE_OFF } else { i::EYE }, tr(if track.hidden { ph::EditorCommands_Show } else { h::ImagePreviewVisibility_Hide }), track.hidden, Box::new(self.track_toggle(id, |t| t.hidden = !t.hidden, cx))))
             })
@@ -527,7 +610,6 @@ impl VideoEditorWindow {
     fn overview(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let entity = cx.entity().downgrade();
         let place = self.timeline.overview.clone();
-        let border = p.border;
         let p = p.clone();
         let surface = canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -545,7 +627,7 @@ impl VideoEditorWindow {
                         let kind = clip_kind(project, clip);
                         let (from, to) = (x(clip.start.seconds()), x(clip.end().seconds()));
                         let b = Bounds::new(point(bounds.origin.x + px(from), bounds.origin.y + px(3.0 + i as f32 * line)), size(px((to - from - 0.5).max(1.0)), px((line - 1.0).max(1.0))));
-                        window.paint_quad(gpui::fill(b, hsla(clip_color(kind, &p))));
+                        window.paint_quad(gpui::fill(b, hsla(clip_color(kind))));
                     }
                 }
                 let now = x(this.player.position().seconds());
@@ -572,7 +654,7 @@ impl VideoEditorWindow {
             },
         )
         .size_full();
-        div().flex_none().h(px(OVERVIEW_HEIGHT)).scaled_border_t(1.0).border_color(hsla(border)).pl(px(HEADER_WIDTH)).child(surface)
+        div().flex_none().h(px(OVERVIEW_HEIGHT)).bg(hsla(RULER)).scaled_border_t(1.0).border_color(hsla(c::GUTTER)).pl(px(HEADER_WIDTH)).child(surface)
     }
 }
 
@@ -603,11 +685,11 @@ impl VideoEditorWindow {
     /// The ruler over the tracks, the tracks in `tracks`, and the playhead over both.
     fn paint_surface(&self, bounds: Bounds<Pixels>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
         let view = self.timeline.view;
-        self.paint_ruler(bounds, p, window, cx);
+        self.paint_ruler(bounds, window, cx);
         window.with_content_mask(Some(gpui::ContentMask { bounds: tracks }), |window| {
             for (track, (top, height)) in self.project().tracks.iter().zip(layout::rows(self.project())) {
                 let row = Bounds::new(point(tracks.origin.x, tracks.origin.y + px(top - view.scroll_y)), size(tracks.size.width, px(height)));
-                window.paint_quad(gpui::fill(row, hsla(p.background_main)));
+                window.paint_quad(gpui::fill(row, hsla(LANE)));
                 for clip in &track.clips {
                     let (from, to) = (view.x(clip.start), view.x(clip.end()));
                     if to < 0.0 || from > f32::from(tracks.size.width) {
@@ -633,16 +715,21 @@ impl VideoEditorWindow {
         let now = self.player.position();
         line(now, 1.5, p.accent_icon, window);
         let x = tracks.origin.x + px(view.x(now));
-        let head = Bounds::new(point(x - px(5.0), bounds.origin.y + px(RULER_HEIGHT - 12.0)), size(px(10.0), px(10.0)));
-        window.paint_quad(gpui::fill(head, hsla(p.accent_icon)).corner_radii(Corners { top_left: px(2.0), top_right: px(2.0), bottom_left: px(5.0), bottom_right: px(5.0) }));
+        // Its head: a marker that points at the line.
+        let top = bounds.origin.y + px(RULER_HEIGHT - 15.0);
+        let mut head = gpui::PathBuilder::fill();
+        head.add_polygon(&[(-5.5, 0.0), (5.5, 0.0), (5.5, 8.0), (0.0, 14.0), (-5.5, 8.0)].map(|(dx, dy)| point(x + px(dx), top + px(dy))), true);
+        if let Ok(head) = head.build() {
+            window.paint_path(head, hsla(p.accent_icon));
+        }
     }
 
-    fn paint_ruler(&self, bounds: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
+    fn paint_ruler(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let view = self.timeline.view;
         let rate = self.project().canvas.rate;
         let (step, parts) = layout::ruler_step(view.zoom, rate.frame());
         let ruler = Bounds::new(bounds.origin, size(bounds.size.width, px(RULER_HEIGHT)));
-        window.paint_quad(gpui::fill(ruler, hsla(p.background_toolbar)));
+        window.paint_quad(gpui::fill(ruler, hsla(RULER)));
         let first = view.time(0.0).0.div_euclid(step.0);
         let last = view.time(f32::from(bounds.size.width)).0.div_euclid(step.0);
         let by_frame = step.0 < sharex_video_editor::time::TICKS;
@@ -652,10 +739,10 @@ impl VideoEditorWindow {
                 let x = view.x(time + Time(step.0 * part / parts));
                 let height = if part == 0 { 9.0 } else { 4.0 };
                 let tick = Bounds::new(point(bounds.origin.x + px(x), ruler.bottom() - px(height)), size(px(1.0), px(height)));
-                window.paint_quad(gpui::fill(tick, hsla(p.text_disabled)));
+                window.paint_quad(gpui::fill(tick, hsla(if part == 0 { c::TEXT_DISABLED } else { c::FIELD_BORDER })));
             }
             let frames = by_frame.then(|| rate.frame_at(time) - rate.frame_at(Time(time.0.div_euclid(sharex_video_editor::time::TICKS) * sharex_video_editor::time::TICKS)));
-            text(ruler_label(time, frames), point(bounds.origin.x + px(view.x(time) + 4.0), bounds.origin.y + px(2.0)), 14.0, 10.5, hsla(p.text_secondary), window, cx);
+            text(ruler_label(time, frames), point(bounds.origin.x + px(view.x(time) + 4.0), bounds.origin.y + px(2.0)), 14.0, 10.0, hsla(c::TEXT_DIM), window, cx);
         }
     }
 
@@ -665,8 +752,8 @@ impl VideoEditorWindow {
         let kind = if track.kind == TrackKind::Sound { ClipKind::Media(MediaKind::Audio) } else { clip_kind(self.project(), clip) };
         let selected = self.selection.contains(&clip.id);
         let dim = track.hidden || track.locked || (track.kind == TrackKind::Sound && (track.muted || clip.sound.muted));
-        let base = clip_color(kind, p);
-        let radius = px(5.0).min(place.size.width / 2.0);
+        let base = clip_color(kind);
+        let radius = px(3.0).min(place.size.width / 2.0);
         window.paint_quad(gpui::fill(place, hsla(base)).corner_radii(Corners::all(radius)));
         // What lies outside the window costs nothing.
         let shown = place.intersect(&tracks);
@@ -699,11 +786,11 @@ impl VideoEditorWindow {
                 path.line_to(point(edge, bottom));
                 path.close();
                 if let Ok(path) = path.build() {
-                    window.paint_path(path, hsla(p.background_main.with_alpha(0x90)));
+                    window.paint_path(path, hsla(c::DEEP.with_alpha(0x90)));
                 }
             }
             if place.size.width > px(26.0) {
-                let color = if p.is_dark() { Rgba8::argb(0xF0FFFFFF) } else { Rgba8::argb(0xE0000000) };
+                let color = Rgba8::argb(0xE8FFFFFF);
                 let speed = clip.source().map(|s| s.speed).filter(|s| *s != 1.0).map(|s| format!("{s}×  ")).unwrap_or_default();
                 // The name stays in sight while its clip runs out on the left.
                 let x = place.origin.x.max(tracks.origin.x) + px(7.0);
@@ -711,10 +798,10 @@ impl VideoEditorWindow {
             }
         });
         if dim {
-            window.paint_quad(gpui::fill(place, hsla(p.background_main.with_alpha(0x90))).corner_radii(Corners::all(radius)));
+            window.paint_quad(gpui::fill(place, hsla(c::DEEP.with_alpha(0x90))).corner_radii(Corners::all(radius)));
         }
         if selected {
-            window.paint_quad(gpui::quad(place, Corners::all(radius), gpui::transparent_black(), Edges::all(px(2.0)), hsla(p.accent_icon), gpui::BorderStyle::Solid));
+            window.paint_quad(gpui::quad(place, Corners::all(radius), gpui::transparent_black(), Edges::all(px(1.5)), hsla(p.accent_icon), gpui::BorderStyle::Solid));
             // Grips where the clip can be trimmed.
             if !track.locked && place.size.width > px(24.0) {
                 for x in [place.left() + px(3.5), place.right() - px(5.5)] {
