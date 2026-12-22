@@ -4,7 +4,7 @@
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
-use super::{EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolId, ToolInput, ToolOption, drag_rect, push_history};
+use super::{EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolId, ToolInput, ToolOption, bitmap_too_large, drag_rect, push_history};
 use crate::color::Color;
 use crate::document::format1;
 use crate::geometry::{Matrix, Point, Rect, RectI};
@@ -84,6 +84,14 @@ impl ArtboardTool {
     pub fn create_artboard(&mut self, host: &mut dyn EditorHost, bounds: RectI) {
         let number = artboards(host).len() + 1;
         let background = host.background();
+        let Some(doc) = host.document() else { return };
+        // The canvas grows to cover the artboard, which zoomed out can be drawn at a size no bitmap has.
+        let wide = |r: RectI| (r.left as i64, r.top as i64, r.right as i64 - r.left as i64, r.bottom as i64 - r.top as i64);
+        let content = RectI::union(transforms::content_bounds(doc), doc.bounds());
+        if !transforms::union_fits(wide(content), wide(bounds)) {
+            bitmap_too_large(host, tr(s::ArtboardTool_NewArtboard));
+            return;
+        }
         let Some(doc) = host.document_mut() else { return };
         let mut artboard = Layer::group(format1(tr(s::ArtboardTool_ArtboardNumber), number));
         if let LayerContent::Group(g) = &mut artboard.content {

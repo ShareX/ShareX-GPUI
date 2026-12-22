@@ -13,6 +13,8 @@ use sharex_photo_editor::imaging::{adjustments, mask_ops, smart_filters};
 use sharex_photo_editor::layer::{LayerContent, LayerId};
 use sharex_photo_editor::style::LayerStyle;
 use sharex_photo_editor::surface::Mask;
+pub use sharex_photo_editor::transforms::fits_bitmap;
+pub(crate) use sharex_photo_editor::transforms::{can_cover, union_fits};
 use sharex_photo_editor::{transforms, PhotoDocument};
 
 /// The commands this module runs.
@@ -226,12 +228,6 @@ pub(crate) fn alloc_failed() -> &'static str {
     tr(s::PhotoEditorWindow_BitmapAllocationFailed)
 }
 
-/// Whether a bitmap of `width` x `height` can be made (tiny-skia's limits: a row and the whole image within
-/// `i32::MAX` bytes); past them the reference's allocation fails and the command says so.
-pub fn fits_bitmap(width: i32, height: i32) -> bool {
-    width > 0 && height > 0 && (width as u64) * 4 <= i32::MAX as u64 && (width as u64) * (height as u64) * 4 <= i32::MAX as u64
-}
-
 /// `EditorCommands_CouldNotActionReason` for a bitmap that can't be made, as a whole-document edit reports it.
 pub(crate) fn could_not(action: &str) -> String {
     tr(s::EditorCommands_CouldNotActionReason).replacen("{0}", action, 1).replacen("{1}", alloc_failed(), 1)
@@ -241,26 +237,6 @@ pub(crate) fn could_not(action: &str) -> String {
 pub(crate) fn could_not_complete(id: &str) -> String {
     let text = crate::commands::get(id).map(|c| c.text.replace("...", "")).unwrap_or_default();
     tr(s::PhotoEditorWindow_CouldNotComplete).replacen("{0}", &text, 1).replacen("{1}", alloc_failed(), 1)
-}
-
-/// Whether a bitmap covering both rectangles (left, top, width, height, in wide arithmetic: a layer's offset can be
-/// anywhere an `i32` goes) can be made.
-fn union_fits(a: (i64, i64, i64, i64), b: (i64, i64, i64, i64)) -> bool {
-    let (left, top) = (a.0.min(b.0), a.1.min(b.1));
-    let (right, bottom) = ((a.0 + a.2).max(b.0 + b.2), (a.1 + a.3).max(b.1 + b.3));
-    let (width, height) = (right - left, bottom - top);
-    width > 0 && height > 0 && width * 4 <= i32::MAX as i64 && width * height * 4 <= i32::MAX as i64
-}
-
-/// Whether the raster `layer` can grow to cover the document (`EnsureCovers`).
-pub(crate) fn can_cover(doc: &PhotoDocument, layer: LayerId) -> bool {
-    match doc.find_layer(layer).map(|l| &l.content) {
-        Some(LayerContent::Raster(r)) => {
-            let surface = (r.offset.x as i64, r.offset.y as i64, r.surface.width() as i64, r.surface.height() as i64);
-            union_fits(surface, (0, 0, doc.width() as i64, doc.height() as i64))
-        }
-        _ => true,
-    }
 }
 
 /// `string.Format` with one argument.

@@ -5,9 +5,9 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::view::ScreenPoint;
-use super::{EditorHost, OptionValue, Overlay, OverlayItem, OverlayPen, Tool, ToolId, ToolInput, ToolOption, drag_rect, fit_view, format_args, polygon_contains, push_history};
+use super::{EditorHost, OptionValue, Overlay, OverlayItem, OverlayPen, Tool, ToolId, ToolInput, ToolOption, drag_rect, fit_view, format_args, polygon_contains, push_history, bitmap_too_large};
 use crate::color::Color;
-use crate::geometry::{Matrix, Point, Rect, Size};
+use crate::geometry::{Matrix, Point, Rect, Size, round_i};
 use crate::transforms;
 
 /// `SKMatrix.Invert()`: the inverse, or the all-zero matrix when there is none.
@@ -272,6 +272,11 @@ impl Tool for CropTool {
         if !self.active || host.document().is_none() || !self.is_modified(host) {
             return;
         }
+        // Zoomed out, the box can be dragged to a size no bitmap has: the document stays as it is, and so does the box.
+        if !transforms::fits_bitmap(round_i(self.size.width).max(1), round_i(self.size.height).max(1)) {
+            bitmap_too_large(host, tr(s::EditorCommands_Crop));
+            return;
+        }
         let (background, resample) = (host.background(), host.settings().default_resample);
         let doc = host.document_mut().unwrap();
         transforms::crop_rotated(doc, self.center, self.size, self.angle, self.delete_cropped_pixels, background, resample);
@@ -473,6 +478,10 @@ impl Tool for PerspectiveCropTool {
         let width = ((Point::distance(q[0], q[1]) + Point::distance(q[3], q[2])) / 2.0).round_ties_even() as i32;
         let height = ((Point::distance(q[0], q[3]) + Point::distance(q[1], q[2])) / 2.0).round_ties_even() as i32;
         if width < 1 || height < 1 {
+            return;
+        }
+        if !transforms::fits_bitmap(width, height) {
+            bitmap_too_large(host, tr(s::CropTools_PerspectiveCrop));
             return;
         }
         let resample = host.settings().default_resample;

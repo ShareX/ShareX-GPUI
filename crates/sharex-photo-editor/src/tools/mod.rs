@@ -876,6 +876,11 @@ pub fn require_editable_layer(host: &mut dyn EditorHost, tool_name: &str) -> Opt
     let layer = doc.find_layer(id)?;
     let (raster, editable, visible) = (layer.is_raster(), layer.can_edit_pixels(), doc.is_effectively_visible(id));
     if raster && editable && visible {
+        // The tools grow the layer to the document first, which a layer moved far away can't.
+        if !crate::transforms::can_cover(doc, id) {
+            bitmap_too_large(host, tool_name);
+            return None;
+        }
         return Some(id);
     }
     let key = if raster && !editable {
@@ -887,6 +892,13 @@ pub fn require_editable_layer(host: &mut dyn EditorHost, tool_name: &str) -> Opt
     };
     host.show_message(format1(sharex_l10n::tr(key), tool_name));
     None
+}
+
+/// Says that `action` needs a bitmap that can't be made ([`crate::transforms::fits_bitmap`]).
+pub(crate) fn bitmap_too_large(host: &mut dyn EditorHost, action: &str) {
+    use sharex_l10n::photo_editor as s;
+    let reason = sharex_l10n::tr(s::PhotoEditorWindow_BitmapAllocationFailed);
+    host.show_message(crate::string_format(sharex_l10n::tr(s::PhotoEditorWindow_CouldNotComplete), &[action, reason]));
 }
 
 /// `ToolBase.Constrain45`: a drag held to 45 degree steps (Shift).
