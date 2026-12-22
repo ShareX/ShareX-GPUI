@@ -70,7 +70,7 @@ fn layer_on_canvas(raster: &RasterContent, width: i32, height: i32) -> Pixmap {
         return out;
     }
     for y in oy.max(0)..(oy + sh).min(height) {
-        let from = (((y - oy) * sw + (x0 - ox)) * 4) as usize;
+        let from = ((y - oy) as usize * sw as usize + (x0 - ox) as usize) * 4;
         let to = (y as usize * width as usize + x0 as usize) * 4;
         let len = ((x1 - x0) * 4) as usize;
         out.data_mut()[to..to + len].copy_from_slice(&src.data()[from..from + len]);

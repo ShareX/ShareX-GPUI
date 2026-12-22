@@ -1539,7 +1539,7 @@ impl PhotoEditorWindow {
         let source = self.with_tools(window, cx, |_, h| h.sample_image(false));
         let histograms = histograms_of(&source);
         host.source = Some(Rc::new(source));
-        if !self.begin_preview(layer, 0) {
+        if !self.begin_preview(layer, 0, window, cx) {
             return;
         }
         let preview_on = Rc::new(Cell::new(true));
