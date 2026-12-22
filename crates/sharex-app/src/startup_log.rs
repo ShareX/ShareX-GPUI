@@ -338,7 +338,7 @@ mod tests {
             lock.split("\n[[package]]\n").filter(|pkg| pkg.lines().any(|l| l == format!("name = \"{name}\""))).map(str::to_string).collect()
         };
         // Both crates are ShareX's copies (`[patch.crates-io]`, one copy of each in the lock), each at the one git rev. Their
-        // versions carry build metadata (`0.1.22+sharex.N`); the version before it is GPUI Fast's.
+        // versions carry build metadata (`<version>+sharex.N`); the version before it is GPUI Fast's.
         let mut revs = Vec::new();
         for (name, expected, constant) in [("gpui-fast", GPUI_CORE_VERSION, "GPUI_CORE_VERSION"), ("gpui-fast-linux", GPUI_LINUX_VERSION, "GPUI_LINUX_VERSION")] {
             let pkgs = packages(name);
