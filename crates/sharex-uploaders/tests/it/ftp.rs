@@ -54,7 +54,7 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 }
 
 /// A server TLS config for 127.0.0.1 and its certificate as a PEM file the account can name.
-fn tls_material(name: &str) -> (Arc<ServerConfig>, String) {
+fn tls_material(name: &str) -> (Arc<ServerConfig>, CertFile) {
     let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
     params.subject_alt_names = vec![rcgen::SanType::IpAddress("127.0.0.1".parse().unwrap())];
     let key = rcgen::KeyPair::generate().unwrap();
@@ -67,7 +67,23 @@ fn tls_material(name: &str) -> (Arc<ServerConfig>, String) {
         .unwrap();
     let path = std::env::temp_dir().join(format!("sharex-ftps-test-{}-{name}.pem", std::process::id()));
     std::fs::write(&path, cert.pem()).unwrap();
-    (Arc::new(config), path.to_string_lossy().into_owned())
+    (Arc::new(config), CertFile(path.to_string_lossy().into_owned()))
+}
+
+/// A certificate file, deleted when it goes.
+struct CertFile(String);
+
+impl std::ops::Deref for CertFile {
+    type Target = String;
+    fn deref(&self) -> &String {
+        &self.0
+    }
+}
+
+impl Drop for CertFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// The control connection: plain, or TLS after `AUTH TLS` (or from the start when implicit).

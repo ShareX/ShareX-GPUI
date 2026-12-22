@@ -32,17 +32,6 @@ fn value(text: &str) -> Value {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap()
 }
 
-/// `original` with the `null`s at `null_strings` (JSON pointers) read as C# reads them: an unset `string` this port
-/// keeps as an empty one. C# ShareX treats both the same; every other `null` must survive.
-fn with_null_strings_empty(mut original: Value, null_strings: &[&str]) -> Value {
-    for p in null_strings {
-        let slot = original.pointer_mut(p).unwrap_or_else(|| panic!("fixture has no {p}"));
-        assert!(slot.is_null(), "{p} is not null in the fixture");
-        *slot = Value::String(String::new());
-    }
-    original
-}
-
 // `RecentEffects` and `FavoriteEffects` were added to the fixture's `ImageEditorOptions` to match
 // the current legacy C# writer (legacy/ShareX.ImageEditor/Integration/ImageEditorOptions.cs),
 // which the Rust `EditorOptions` port mirrors. Likewise the top-level `ClipboardContentFormats`
@@ -59,8 +48,7 @@ fn application_config_fixture_round_trips_with_unknown_fields() {
     assert_eq!(config.application_version, "18.0.1");
     assert!(config.other.contains_key("ProxySettings"), "unmodelled top-level field was dropped on load");
     // `BrowserPath` null is kept as null on save (C# writes null until it is set).
-    let expected = with_null_strings_empty(original, &[]);
-    assert_same("ApplicationConfig.json", &expected, &serde_json::to_value(&config).unwrap());
+    assert_same("ApplicationConfig.json", &original, &serde_json::to_value(&config).unwrap());
 }
 
 #[test]
@@ -87,8 +75,7 @@ fn populated_uploaders_config_round_trips_with_inline_credentials() {
         serde_json::to_value(&config).unwrap()
     };
     // `OAuth2Token.scope` is null when the token endpoint sent none, and stays null on save.
-    let expected = with_null_strings_empty(original, &[]);
-    assert_same("UploadersConfig.accounts.json", &expected, &written);
+    assert_same("UploadersConfig.accounts.json", &original, &written);
 }
 
 #[test]

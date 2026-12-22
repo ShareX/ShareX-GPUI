@@ -7,7 +7,7 @@ use sharex_core::settings::{ApplicationConfig, HotkeysConfig};
 use sharex_uploaders::config::{AmazonS3Settings, LocalhostAccount, UploadersConfig};
 use sharex_uploaders::custom::{CustomUploaderBody, CustomUploaderDestinationType, CustomUploaderItem, InstancePickerPrompt};
 use sharex_uploaders::instances::{
-    self, FileTypeRef, PremadeFileType, has_inline_secrets, migrate_from_legacy, migrate_from_legacy_with_secrets,
+    FileTypeRef, PremadeFileType, has_inline_secrets, migrate_from_legacy, migrate_from_legacy_with_secrets,
     try_apply_instance_to_config_with_secrets, validate_target_config,
 };
 use sharex_uploaders::oauth::secrets::{MemorySecretStore, SecretStore};
@@ -284,7 +284,6 @@ fn broken_and_working(endpoint: &str, store: &MemorySecretStore) -> (FileTypeRou
     (table, broken.id, working.id)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn upload_png(
     table: &FileTypeRouteTable,
     store: &MemorySecretStore,
@@ -353,11 +352,10 @@ fn legacy_default_destinations_still_pass_the_preflight() {
     let table = FileTypeRouteTable::default();
     let target = RouteTarget::resolve("AmazonS3", &cfg).unwrap();
     assert!(validate_target_config(&cfg, &table, None, &target).is_ok());
-    // Hosts that need no configuration pass too.
-    for open in ["Uguu", "Pomf", "Hastebin"] {
-        if let Ok(t) = RouteTarget::resolve(open, &cfg) {
-            let _ = instances::validate_target_config(&cfg, &table, None, &t);
-        }
+    // Hosts that need no configuration pass too; Pomf needs an upload address.
+    for (host, ready) in [("Uguu", true), ("Hastebin", true), ("Pomf", false)] {
+        let target = RouteTarget::resolve(host, &cfg).unwrap();
+        assert_eq!(validate_target_config(&cfg, &table, None, &target).is_ok(), ready, "{host}");
     }
 }
 

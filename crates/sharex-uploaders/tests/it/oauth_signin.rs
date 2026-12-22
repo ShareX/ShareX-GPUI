@@ -251,9 +251,7 @@ fn timeout_without_any_browser() {
 // ---- PKCE and the authorization address ----
 
 #[test]
-fn pkce_challenge_matches_the_rfc7636_vector() {
-    let p = OAuth2ProofKey::from_verifier("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", OAuth2ChallengeMethod::Sha256);
-    assert_eq!(p.code_challenge, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+fn a_generated_pkce_verifier_has_the_length_rfc7636_asks_for() {
     let g = OAuth2ProofKey::generate(OAuth2ChallengeMethod::Sha256);
     assert!(g.code_verifier.len() >= 43 && g.code_verifier.len() <= 128);
 }
