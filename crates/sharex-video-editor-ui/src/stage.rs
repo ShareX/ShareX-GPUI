@@ -27,6 +27,10 @@ const CATCH: f64 = 7.0;
 
 /// The least and most a picture can be scaled on the stage.
 pub const SCALES: (f64, f64) = (0.05, 8.0);
+/// How far a picture's middle can be from the canvas's, in canvas widths and heights.
+pub const FARTHEST: f64 = 2.0;
+/// The least a zoom that does anything moves in.
+pub const LEAST_ZOOM: f64 = 1.05;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Grip {
@@ -117,7 +121,7 @@ fn outline(s: &Staged, area: (f64, f64)) -> Outline {
 fn moved(before: &Placement, x: f64, y: f64, canvas: (f64, f64)) -> (Placement, (bool, bool)) {
     let catch = |v: f64, size: f64| if (v * size).abs() < CATCH { (0.0, true) } else { (v, false) };
     let ((x, across), (y, down)) = (catch(x, canvas.0), catch(y, canvas.1));
-    (Placement { x: x.clamp(-2.0, 2.0), y: y.clamp(-2.0, 2.0), ..*before }, (across, down))
+    (Placement { x: x.clamp(-FARTHEST, FARTHEST), y: y.clamp(-FARTHEST, FARTHEST), ..*before }, (across, down))
 }
 
 /// Degrees from -180 to 180, caught on the quarters when near.
@@ -220,7 +224,7 @@ impl VideoEditorWindow {
                 })
             }
             (Grip::Scale, Handles::Frame) => {
-                let amount = (area.0 / (before.size.0 * reach(at) / reach(from))).clamp(1.05, ZOOMS.1);
+                let amount = (area.0 / (before.size.0 * reach(at) / reach(from))).clamp(LEAST_ZOOM, ZOOMS.1);
                 Box::new(move |c| {
                     if let Content::Zoom(z) = &mut c.content {
                         z.amount = (amount * 20.0).round() / 20.0;

@@ -1,6 +1,7 @@
 //! The properties: of the selected clip, or of the project's picture when nothing is selected.
 
 use crate::controls::{check_row, panel_strip, row, slide, tool_button, Section, Slide};
+use crate::stage::{FARTHEST, SCALES};
 use crate::window::{OpenPicker, VideoEditorWindow};
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_icons::image_effect as fx_icons;
@@ -10,7 +11,7 @@ use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
 use sharex_ui::hsla;
-use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Content, Id, MediaKind};
+use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Content, Id, MediaKind, MAX_VOLUME};
 use sharex_video_editor::time::{format_time, FrameRate, Time};
 
 /// The width of a list that fills its place.
@@ -141,9 +142,9 @@ impl VideoEditorWindow {
             cards.push(
                 self.section("ve-sec-placement", tr(v::Placement), cx)
                     .trailing(flips)
-                    .child(self.clip_slider(id, slider("ve-scale", tr(t::ImageWatermarkWindow_Scale), b.scale, (0.05, 4.0), 0.01, 1.0, percent(b.scale)), cx, |c, v| c.placement.scale = v))
-                    .child(self.clip_slider(id, slider("ve-x", "X", b.x, (-1.0, 1.0), 0.005, 0.0, percent(b.x)), cx, |c, v| c.placement.x = v))
-                    .child(self.clip_slider(id, slider("ve-y", "Y", b.y, (-1.0, 1.0), 0.005, 0.0, percent(b.y)), cx, |c, v| c.placement.y = v))
+                    .child(self.clip_slider(id, slider("ve-scale", tr(t::ImageWatermarkWindow_Scale), b.scale, SCALES, 0.01, 1.0, percent(b.scale)), cx, |c, v| c.placement.scale = v))
+                    .child(self.clip_slider(id, slider("ve-x", "X", b.x, (-FARTHEST, FARTHEST), 0.005, 0.0, percent(b.x)), cx, |c, v| c.placement.x = v))
+                    .child(self.clip_slider(id, slider("ve-y", "Y", b.y, (-FARTHEST, FARTHEST), 0.005, 0.0, percent(b.y)), cx, |c, v| c.placement.y = v))
                     .child(self.clip_slider(id, slider("ve-rotation", tr(t::ImageWatermarkWindow_Rotation), b.rotation, (-180.0, 180.0), 1.0, 0.0, format!("{:.0}°", b.rotation)), cx, |c, v| c.placement.rotation = v))
                     .child(self.clip_slider(id, slider("ve-opacity", tr(im::AnnotationToolbar_Opacity), b.opacity, (0.0, 1.0), 0.01, 1.0, percent(b.opacity)), cx, |c, v| c.placement.opacity = v))
                     .into_any_element(),
@@ -187,7 +188,7 @@ impl VideoEditorWindow {
                         tool_button("ve-clip-mute", if muted { sharex_icons::app::MUTE } else { sharex_icons::app::VOLUME }, tr(if muted { t::VideoPlayer_Unmute } else { t::VideoPlayer_Mute }), true, muted, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.muted = !c.sound.muted))),
                     )
                     .when(!muted, |d| {
-                        d.child(self.clip_slider(id, Slide { id: "ve-clip-volume", label: tr(v::Volume).into(), value: s.volume, range: (0.0, 3.0), step: 0.01, rest: 1.0, text: percent(s.volume) }, cx, |c, v| c.sound.volume = v))
+                        d.child(self.clip_slider(id, Slide { id: "ve-clip-volume", label: tr(v::Volume).into(), value: s.volume, range: (0.0, MAX_VOLUME), step: 0.01, rest: 1.0, text: percent(s.volume) }, cx, |c, v| c.sound.volume = v))
                             .child(self.clip_slider(id, fade("ve-fade-in", tr(v::FadeIn), s.fade_in), cx, |c, v| c.sound.fade_in = Time::from_seconds(v).min(c.length)))
                             .child(self.clip_slider(id, fade("ve-fade-out", tr(v::FadeOut), s.fade_out), cx, |c, v| c.sound.fade_out = Time::from_seconds(v).min(c.length)))
                             .child(check_row("ve-denoise", tr(v::ReduceNoise), s.denoise, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.sound.denoise = !c.sound.denoise))))

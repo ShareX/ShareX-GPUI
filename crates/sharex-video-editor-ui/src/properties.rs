@@ -3,6 +3,7 @@
 
 use crate::controls::{check_row, row, tool_button, vsep, Slide};
 use crate::inspector::{percent, to_rgba8, COMBO_WIDTH, FILL};
+use crate::stage::LEAST_ZOOM;
 use crate::window::VideoEditorWindow;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
 use gpui::component::Sizable as _;
@@ -316,7 +317,7 @@ impl VideoEditorWindow {
         };
         self.section("ve-sec-zoom", tr(v::Zoom), cx)
             .child(div().pb(px(4.0)).text_color(hsla(c::TEXT_DIM)).child(tr(v::ZoomHint)))
-            .child(self.clip_slider(id, slider("ve-zoom", tr(t::ImageWatermarkWindow_Scale), zoom.amount, (1.05, ZOOMS.1 / 2.0), 0.05, 1.8, format!("{:.2}×", zoom.amount)), cx, edit(|z, v| z.amount = v)))
+            .child(self.clip_slider(id, slider("ve-zoom", tr(t::ImageWatermarkWindow_Scale), zoom.amount, (LEAST_ZOOM, ZOOMS.1), 0.05, 1.8, format!("{:.2}×", zoom.amount)), cx, edit(|z, v| z.amount = v)))
             .child(self.clip_slider(id, slider("ve-zoom-ease", tr(v::EaseLength), zoom.ease.seconds(), (0.0, 3.0), 0.05, 0.7, format!("{:.2} s", zoom.ease.seconds())), cx, edit(|z, v| z.ease = Time::from_seconds(v))))
             .when(pointer, |d| {
                 d.child(check_row("ve-zoom-follow", tr(v::FollowCursor), zoom.follow, true, p, cx.listener(move |this, _, _, cx| {
