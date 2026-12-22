@@ -2,11 +2,12 @@
 
 use crate::compositor::Compositor;
 use crate::mixer::{sample_at, Mixer, RATE};
-use crate::model::{Canvas, Project};
+use crate::model::{Backdrop, Canvas, Project, Track, TrackKind};
 use crate::time::{FrameRate, Time};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use sharex_ffmpeg::{sys, AudioSettings, DecodeOptions, Encoder, FilterGraph, Frame, Output, VideoSettings};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -116,6 +117,9 @@ pub fn export(project: &Project, settings: &ExportSettings, path: &Path, cancel:
     if project.media.iter().any(|m| same_file(&m.path, path)) {
         bail!("the project uses this file");
     }
+    if let Some(missing) = used_files(project).find(|f| !f.is_file()) {
+        bail!("{} is missing", missing.display());
+    }
     let partial = partial_path(path);
     let result = write(project, settings, &partial, cancel, progress);
     if matches!(result, Ok(Outcome::Saved)) {
@@ -126,6 +130,22 @@ pub fn export(project: &Project, settings: &ExportSettings, path: &Path, cancel:
         let _ = std::fs::remove_file(&partial);
     }
     result
+}
+
+/// The files of the clips that are seen or heard, and of the backdrop.
+fn used_files(project: &Project) -> impl Iterator<Item = &Path> {
+    let shown = |t: &&Track| !t.muted || (t.kind == TrackKind::Visual && !t.hidden);
+    let clips = project.tracks.iter().filter(shown).flat_map(|t| &t.clips).filter_map(|c| project.media_of(c));
+    let backdrop = if let Backdrop::Image { path } = &project.canvas.backdrop { Some(path.as_path()) } else { None };
+    clips.map(|m| m.path.as_path()).chain(backdrop)
+}
+
+/// A file that can't be read ends the export: a video that silently lacks a part is found out too late.
+fn all_read(broken: &HashMap<PathBuf, String>) -> Result<()> {
+    match broken.iter().next() {
+        Some((path, reason)) => bail!("{} can't be read: {reason}", path.display()),
+        None => Ok(()),
+    }
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -230,9 +250,11 @@ fn draw(compositor: &mut Compositor, project: &Project, time: Time, size: (u32, 
         let mut frame = Frame::video(sys::AV_PIX_FMT_NV12, size.0, size.1)?;
         frame.set_color(sys::AVCOL_SPC_BT709, sys::AVCOL_RANGE_MPEG);
         compositor.render_nv12(project, time, &mut frame)?;
+        all_read(compositor.broken())?;
         return Ok(frame);
     }
     let image = compositor.render(project, time, size)?;
+    all_read(compositor.broken())?;
     let mut frame = Frame::video(sys::AV_PIX_FMT_BGRA, size.0, size.1)?;
     let (stride, row) = (frame.stride(0) as usize, size.0 as usize * 4);
     let rows = frame.plane_mut(0, size.1 as usize).context("no room for the picture")?;
@@ -351,6 +373,7 @@ impl Sound {
             let start = self.waiting.len();
             self.waiting.resize(start + (sample - self.mixed) as usize * 2, 0.0);
             self.mixer.mix(project, self.mixed, &mut self.waiting[start..]);
+            all_read(self.mixer.broken())?;
             self.mixed = sample;
         }
         while self.waiting.len() >= self.size * 2 {

@@ -189,6 +189,13 @@ fn an_export_has_every_picture_and_the_sound() {
     // Nor can it write over what it reads.
     assert!(export(&p, &ExportSettings::default(), &source, &AtomicBool::new(false), |_| {}).is_err());
     assert!(export(&Project::default(), &ExportSettings::default(), &path, &AtomicBool::new(false), |_| {}).is_err());
+    // A file that is gone or can't be read is said, not left out.
+    std::fs::write(&source, "no video").unwrap();
+    let fails = |p: &Project| export(p, &ExportSettings::default(), &path, &AtomicBool::new(false), |_| {}).unwrap_err().to_string();
+    assert!(fails(&p).contains("can't be read"), "{}", fails(&p));
+    std::fs::remove_file(&source).unwrap();
+    assert!(fails(&p).contains("a.mp4 is missing"), "{}", fails(&p));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
 fn wait<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
