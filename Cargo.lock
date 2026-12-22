@@ -8552,6 +8552,7 @@ dependencies = [
  "sha2",
  "sharex-capture",
  "sharex-imaging",
+ "sharex-l10n",
  "socket2",
  "tiny-skia",
  "webp",
