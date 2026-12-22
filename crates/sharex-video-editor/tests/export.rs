@@ -9,6 +9,7 @@ use sharex_video_editor::mixer::{Mixer, RATE};
 use sharex_video_editor::model::{Id, Project};
 use sharex_video_editor::player::Player;
 use sharex_video_editor::probe::probe;
+use sharex_video_editor::source::VideoSource;
 use sharex_video_editor::time::{FrameRate, Time};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
