@@ -86,8 +86,10 @@ enum ClipKind {
     Effect,
 }
 
-fn clip_kind(project: &Project, clip: &Clip) -> ClipKind {
+fn clip_kind(project: &Project, track: &Track, clip: &Clip) -> ClipKind {
     match &clip.content {
+        // Sound taken from a video looks like sound.
+        _ if track.kind == TrackKind::Sound => ClipKind::Media(MediaKind::Audio),
         Content::Media(_) => ClipKind::Media(project.media_of(clip).map_or(MediaKind::Video, |m| m.kind)),
         Content::Text(_) | Content::Shape(_) => ClipKind::Drawn,
         Content::Region(_) | Content::Zoom(_) => ClipKind::Effect,
@@ -625,7 +627,7 @@ impl VideoEditorWindow {
                 let line = (height - 6.0) / project.tracks.len().max(1) as f32;
                 for (i, track) in project.tracks.iter().enumerate() {
                     for clip in &track.clips {
-                        let kind = clip_kind(project, clip);
+                        let kind = clip_kind(project, track, clip);
                         let (from, to) = (x(clip.start.seconds()), x(clip.end().seconds()));
                         let b = Bounds::new(point(bounds.origin.x + px(from), bounds.origin.y + px(3.0 + i as f32 * line)), size(px((to - from - 0.5).max(1.0)), px((line - 1.0).max(1.0))));
                         window.paint_quad(gpui::fill(b, hsla(clip_color(kind))));
@@ -749,8 +751,7 @@ impl VideoEditorWindow {
 
     fn paint_clip(&self, track: &Track, clip: &Clip, place: Bounds<Pixels>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
         let media = self.project().media_of(clip);
-        // Sound taken from a video looks like sound.
-        let kind = if track.kind == TrackKind::Sound { ClipKind::Media(MediaKind::Audio) } else { clip_kind(self.project(), clip) };
+        let kind = clip_kind(self.project(), track, clip);
         let selected = self.selection.contains(&clip.id);
         let dim = track.hidden || track.locked || (track.kind == TrackKind::Sound && (track.muted || clip.sound.muted));
         let base = clip_color(kind);
