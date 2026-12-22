@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "プロジェクトを開く..."
   OutlineColor: "輪郭の色"
   Placement: "配置"
+  PlayClickSound: "クリック音を鳴らす"
   PreviewFailed: "プレビューを表示できません: {0}"
   PreviewVolume: "プレビューの音量"
   Project: "プロジェクト"

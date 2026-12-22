@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Project openen..."
   OutlineColor: "Kleur van omtrek"
   Placement: "Plaatsing"
+  PlayClickSound: "Klikgeluid afspelen"
   PreviewFailed: "Het voorbeeld kan niet worden getoond: {0}"
   PreviewVolume: "Volume van voorbeeld"
   Project: "Project"

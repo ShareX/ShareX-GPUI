@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Projekt megnyitása..."
   OutlineColor: "Körvonal színe"
   Placement: "Elhelyezés"
+  PlayClickSound: "Kattintáshang lejátszása"
   PreviewFailed: "Az előnézet nem jeleníthető meg: {0}"
   PreviewVolume: "Előnézet hangereje"
   Project: "Projekt"

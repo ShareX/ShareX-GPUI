@@ -1,11 +1,12 @@
 //! Mixes the sound of a project. Playback and the export both take it from here.
 
-use crate::model::{Clip, Id, Project, Track};
+use crate::model::{Clip, Id, Project, Track, TrackKind};
 use crate::time::{Time, TICKS};
 use anyhow::{Context, Result};
 use sharex_ffmpeg::{sys, DecodeOptions, Decoder, FilterGraph, Frame, Input, Kind, Packet, Rational, Resampler, NO_PTS};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Samples a second of everything mixed. Sound is interleaved stereo.
 pub const RATE: u32 = 48_000;
@@ -222,6 +223,54 @@ fn continues(a: &Clip, b: &Clip) -> bool {
     }
 }
 
+/// The sound of a mouse button, in one channel: it goes down, and more quietly up again.
+fn click_sound() -> &'static [f32] {
+    static SOUND: OnceLock<Vec<f32>> = OnceLock::new();
+    SOUND.get_or_init(|| {
+        /// Seconds the button stays down, and the sound lasts.
+        const HELD: f32 = 0.075;
+        const LENGTH: f32 = 0.11;
+        let mut seed = 1u32;
+        // A knock of a few milliseconds: the switch snaps, and the shell rings with it.
+        let mut knock = |t: f32, pitch: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            if t < 0.0 {
+                return 0.0;
+            }
+            let hiss = (seed >> 8) as f32 / (1 << 23) as f32 - 1.0;
+            let ring = |hz: f32, fades: f32| (t * hz * pitch * std::f32::consts::TAU).sin() * (-t / fades).exp();
+            (t / 0.0003).min(1.0) * (hiss * 0.5 * (-t / 0.0012).exp() + ring(2100.0, 0.004) * 0.6 + ring(3900.0, 0.0025) * 0.4 + ring(520.0, 0.006) * 0.3)
+        };
+        let mut sound: Vec<f32> = (0..(LENGTH * RATE as f32) as usize)
+            .map(|i| i as f32 / RATE as f32)
+            .map(|t| knock(t, 1.0) + knock(t - HELD, 1.2) * 0.4)
+            .collect();
+        let peak = sound.iter().fold(0f32, |m, s| m.max(s.abs()));
+        sound.iter_mut().for_each(|s| *s *= 0.9 / peak);
+        sound
+    })
+}
+
+/// Adds the clicks of a recording to `out`, which starts at sample `start`. At any speed they sound the same.
+fn add_clicks(project: &Project, clip: &Clip, start: i64, out: &mut [f32]) {
+    let look = &clip.pointer;
+    let Some(track) = project.media_of(clip).and_then(|m| m.pointer.as_ref()).filter(|_| look.click_sound && look.click_volume > 0.0) else { return };
+    let sound = click_sound();
+    let (volume, speed) = (look.click_volume.min(1.0) as f32, clip.source().map_or(1.0, |s| s.speed));
+    let end = start + (out.len() / 2) as i64;
+    let begins = clip.source_time(clip.start);
+    for (at, _) in track.clicks_between(begins, clip.source_time(clip.end())) {
+        let first = sample_at(clip.start + Time(((at - begins).0 as f64 / speed) as i64));
+        // The part of it that is in `out`: a click goes on from one mix to the next.
+        for n in first.max(start)..(first + sound.len() as i64).min(end) {
+            let sample = sound[(n - first) as usize] * volume;
+            let i = (n - start) as usize * 2;
+            out[i] += sample;
+            out[i + 1] += sample;
+        }
+    }
+}
+
 /// Mixes from any place on; one place after another is quickest.
 #[derive(Default)]
 pub struct Mixer {
@@ -239,6 +288,10 @@ impl Mixer {
         let mut heard = Vec::new();
         for track in project.tracks.iter().filter(|t| !t.muted) {
             for (i, clip) in track.clips.iter().enumerate() {
+                // The sound taken off a recording is a clip too, whose clicks are heard here already.
+                if track.kind == TrackKind::Visual {
+                    add_clicks(project, clip, start, out);
+                }
                 // While the next clip comes in, this one goes on under it.
                 let tail = if track.after(i).is_some() { sample_at(crate::scene::entry_length(track, i + 1)) } else { 0 };
                 let (from, end_at) = (sample_at(clip.start), sample_at(clip.end()));
@@ -318,6 +371,62 @@ mod tests {
         assert_eq!(limit(0.5), 0.5);
         assert_eq!(limit(-0.8), -0.8);
         assert!(limit(3.0) <= 1.0 && limit(-3.0) >= -1.0 && limit(1.0) > 0.9);
+    }
+
+    #[test]
+    fn clicks_are_heard_where_they_were_made() {
+        use crate::edit::Edge;
+        use crate::model::{Media, MediaKind};
+        use crate::pointer::PointerTrack;
+        let s = Time::from_seconds;
+        let mut p = Project::default();
+        let track = PointerTrack { clicks: vec![(500, 0.5, 0.5), (3000, 0.5, 0.5), (3900, 0.5, 0.5)], ..Default::default() };
+        // A recording without sound.
+        let media = Media { id: Id(0), path: "a.mp4".into(), kind: MediaKind::Video, width: 16, height: 9, duration: s(4.0), rate: None, has_audio: false, pointer: Some(track.into()) };
+        let media = p.add_media(media);
+        let clip = p.new_clip(media).unwrap();
+        let id = clip.id;
+        p.insert(p.main_track().unwrap(), clip, Time::ZERO).unwrap();
+        let mix = |p: &Project, block: usize| {
+            let (mut m, mut all) = (Mixer::default(), vec![0f32; RATE as usize * 4 * 2]);
+            for (n, part) in all.chunks_mut(block * 2).enumerate() {
+                m.mix(p, (n * block) as i64, part);
+            }
+            all
+        };
+        // When sound begins after at least a fifth of a second of silence.
+        let starts = |sound: &[f32]| {
+            let (mut found, mut last) = (Vec::new(), i64::MIN / 2);
+            for (i, _) in sound.as_chunks::<2>().0.iter().enumerate().filter(|(_, s)| s[0].abs() > 0.01) {
+                if i as i64 - last > i64::from(RATE) / 5 {
+                    found.push((i as f64 / f64::from(RATE) * 100.0).round() / 100.0);
+                }
+                last = i as i64;
+            }
+            found
+        };
+        assert!(starts(&mix(&p, 1024)).is_empty(), "only when it is asked for");
+        p.clip_mut(id).unwrap().pointer.click_sound = true;
+        let whole = mix(&p, RATE as usize * 4);
+        assert_eq!(starts(&whole), [0.5, 3.0, 3.9]);
+        assert_eq!(mix(&p, 1000), whole, "the same in small parts");
+        let peak = |s: &[f32]| s.iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert!((peak(&whole) - 0.45).abs() < 0.01, "{}", peak(&whole));
+        // Muting the recording leaves them, and what is cut away is not heard.
+        let clip = p.clip_mut(id).unwrap();
+        (clip.sound.muted, clip.pointer.click_volume) = (true, 0.25);
+        p.trim(id, Edge::End, s(3.5));
+        let quiet = mix(&p, 1024);
+        assert_eq!(starts(&quiet), [0.5, 3.0]);
+        assert!((peak(&quiet) - 0.225).abs() < 0.01);
+        // A split doubles none.
+        p.split(s(3.0), &[]);
+        assert_eq!(mix(&p, 1024), quiet);
+        p.set_speed(id, 2.0);
+        assert_eq!(starts(&mix(&p, 1024))[0], 0.25);
+        let main = p.main_track().unwrap();
+        p.tracks.iter_mut().find(|t| t.id == main).unwrap().muted = true;
+        assert!(starts(&mix(&p, 1024)).is_empty());
     }
 
     #[test]

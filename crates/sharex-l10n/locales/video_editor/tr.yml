@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Proje aç..."
   OutlineColor: "Dış çizgi rengi"
   Placement: "Yerleşim"
+  PlayClickSound: "Tıklama sesi çal"
   PreviewFailed: "Önizleme gösterilemiyor: {0}"
   PreviewVolume: "Önizleme ses düzeyi"
   Project: "Proje"

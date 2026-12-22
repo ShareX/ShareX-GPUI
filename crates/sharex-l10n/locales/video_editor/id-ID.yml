@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Buka proyek..."
   OutlineColor: "Warna garis tepi"
   Placement: "Penempatan"
+  PlayClickSound: "Putar suara klik"
   PreviewFailed: "Pratinjau tidak dapat ditampilkan: {0}"
   PreviewVolume: "Volume pratinjau"
   Project: "Proyek"

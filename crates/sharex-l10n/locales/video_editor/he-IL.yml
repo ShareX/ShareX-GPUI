@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "פתיחת פרויקט..."
   OutlineColor: "צבע קו המתאר"
   Placement: "מיקום"
+  PlayClickSound: "השמעת צליל לחיצה"
   PreviewFailed: "לא ניתן להציג את התצוגה המקדימה: {0}"
   PreviewVolume: "עוצמת התצוגה המקדימה"
   Project: "פרויקט"

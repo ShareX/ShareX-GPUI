@@ -355,6 +355,12 @@ impl VideoEditorWindow {
             .child(row(heading(tr(mn::DisplayDiagnosticsWindow_MouseCursor), p), div().debug_selector(|| "ve-click-zooms".into()).child(zooms)))
             .child(form::switch_row("ve-clicks", tr(v::HighlightClicks), look.clicks, !track.clicks.is_empty(), p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.pointer.clicks = !c.pointer.clicks))))
             .when(look.clicks, |d| d.child(row(tr(im::MainViewModel_BackgroundModeColor), color)))
+            .child(div().debug_selector(|| "ve-click-sound".into()).child(form::switch_row("ve-click-sound", tr(v::PlayClickSound), look.click_sound, !track.clicks.is_empty(), p, cx.listener(move |this, _, _, cx| {
+                this.change_clip(id, cx, |c| c.pointer.click_sound = !c.pointer.click_sound);
+            }))))
+            .when(look.click_sound, |d| {
+                d.child(self.clip_slider(id, slider("ve-click-volume", tr(v::Volume), look.click_volume, (0.0, 1.0), 0.01, 0.5, percent(look.click_volume)), cx, |c, v| c.pointer.click_volume = v))
+            })
             // A recording that shows the pointer would have two.
             .when(!track.drawn, |d| {
                 d.child(form::switch_row("ve-cursor", tr(mn::MainMenuBuilder_ShowCursor), look.show, true, p, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.pointer.show = !c.pointer.show))))

@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Otevřít projekt..."
   OutlineColor: "Barva obrysu"
   Placement: "Umístění"
+  PlayClickSound: "Přehrát zvuk kliknutí"
   PreviewFailed: "Náhled nelze zobrazit: {0}"
   PreviewVolume: "Hlasitost náhledu"
   Project: "Projekt"

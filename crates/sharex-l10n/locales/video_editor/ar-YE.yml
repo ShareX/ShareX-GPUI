@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "فتح مشروع..."
   OutlineColor: "لون الحد الخارجي"
   Placement: "الموضع"
+  PlayClickSound: "تشغيل صوت النقر"
   PreviewFailed: "لا يمكن عرض المعاينة: {0}"
   PreviewVolume: "مستوى صوت المعاينة"
   Project: "المشروع"

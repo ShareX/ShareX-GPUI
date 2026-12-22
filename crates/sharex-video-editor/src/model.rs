@@ -427,6 +427,10 @@ pub struct PointerLook {
     /// A ring spreads from every click.
     pub clicks: bool,
     pub click_color: Color,
+    /// Every click is heard, also when the recording has no sound or is muted.
+    pub click_sound: bool,
+    /// How loud that is, 0 to 1.
+    pub click_volume: f64,
     /// Draws a pointer, for a recording without one.
     pub show: bool,
     /// Its height, as a part of the canvas's height.
@@ -437,7 +441,7 @@ pub struct PointerLook {
 
 impl Default for PointerLook {
     fn default() -> Self {
-        Self { clicks: false, click_color: Color([255, 200, 40, 255]), show: false, size: 0.045, smooth: 0.4 }
+        Self { clicks: false, click_color: Color([255, 200, 40, 255]), click_sound: false, click_volume: 0.5, show: false, size: 0.045, smooth: 0.4 }
     }
 }
 

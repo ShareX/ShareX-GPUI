@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Відкрити проєкт..."
   OutlineColor: "Колір контуру"
   Placement: "Розташування"
+  PlayClickSound: "Відтворювати звук клацання"
   PreviewFailed: "Не вдається показати перегляд: {0}"
   PreviewVolume: "Гучність перегляду"
   Project: "Проєкт"

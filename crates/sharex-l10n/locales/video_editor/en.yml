@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Open project..."
   OutlineColor: "Outline color"
   Placement: "Placement"
+  PlayClickSound: "Play click sound"
   PreviewFailed: "The preview cannot be shown: {0}"
   PreviewVolume: "Preview volume"
   Project: "Project"

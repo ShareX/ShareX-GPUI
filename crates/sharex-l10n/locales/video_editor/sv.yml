@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Öppna projekt..."
   OutlineColor: "Konturfärg"
   Placement: "Placering"
+  PlayClickSound: "Spela klickljud"
   PreviewFailed: "Förhandsvisningen kan inte visas: {0}"
   PreviewVolume: "Förhandsvisningens volym"
   Project: "Projekt"

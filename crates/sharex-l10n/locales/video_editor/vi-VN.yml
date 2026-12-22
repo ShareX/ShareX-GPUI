@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Mở dự án..."
   OutlineColor: "Màu viền"
   Placement: "Vị trí"
+  PlayClickSound: "Phát âm thanh nhấp chuột"
   PreviewFailed: "Không thể hiển thị bản xem trước: {0}"
   PreviewVolume: "Âm lượng xem trước"
   Project: "Dự án"

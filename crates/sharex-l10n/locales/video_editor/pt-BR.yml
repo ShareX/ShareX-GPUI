@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Abrir projeto..."
   OutlineColor: "Cor do contorno"
   Placement: "Posicionamento"
+  PlayClickSound: "Reproduzir som de clique"
   PreviewFailed: "Não é possível mostrar a prévia: {0}"
   PreviewVolume: "Volume da prévia"
   Project: "Projeto"

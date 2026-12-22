@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "開啟專案..."
   OutlineColor: "輪廓顏色"
   Placement: "位置"
+  PlayClickSound: "播放點擊聲"
   PreviewFailed: "無法顯示預覽：{0}"
   PreviewVolume: "預覽音量"
   Project: "專案"

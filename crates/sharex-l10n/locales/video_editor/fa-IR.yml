@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "باز کردن پروژه..."
   OutlineColor: "رنگ دورخط"
   Placement: "جای‌گیری"
+  PlayClickSound: "پخش صدای کلیک"
   PreviewFailed: "پیش‌نمایش قابل نمایش نیست: {0}"
   PreviewVolume: "صدای پیش‌نمایش"
   Project: "پروژه"

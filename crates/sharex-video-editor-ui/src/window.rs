@@ -1135,6 +1135,10 @@ mod tests {
             cx.notify();
         });
         draw(cx);
+        let sound = cx.debug_bounds("ve-click-sound").expect("the click sound can be turned on");
+        cx.simulate_click(point(sound.right() - px(12.0), sound.center().y), Modifiers::none());
+        draw(cx);
+        assert!(view.update(cx, |v, _| v.project().clip(a).unwrap().pointer.click_sound));
         let button = cx.debug_bounds("ve-click-zooms").expect("the card of the mouse cursor is shown");
         cx.simulate_click(button.center(), Modifiers::none());
         draw(cx);

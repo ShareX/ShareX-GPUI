@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Åbn projekt..."
   OutlineColor: "Konturfarve"
   Placement: "Placering"
+  PlayClickSound: "Afspil kliklyd"
   PreviewFailed: "Forhåndsvisningen kan ikke vises: {0}"
   PreviewVolume: "Lydstyrke for forhåndsvisning"
   Project: "Projekt"

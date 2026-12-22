@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "เปิดโปรเจกต์..."
   OutlineColor: "สีเส้นขอบ"
   Placement: "การจัดวาง"
+  PlayClickSound: "เล่นเสียงคลิก"
   PreviewFailed: "ไม่สามารถแสดงตัวอย่าง: {0}"
   PreviewVolume: "ระดับเสียงตัวอย่าง"
   Project: "โปรเจกต์"

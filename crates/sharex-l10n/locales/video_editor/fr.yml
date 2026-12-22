@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "Ouvrir un projet..."
   OutlineColor: "Couleur du contour"
   Placement: "Placement"
+  PlayClickSound: "Jouer un son de clic"
   PreviewFailed: "Impossible d'afficher l'aperçu : {0}"
   PreviewVolume: "Volume de l'aperçu"
   Project: "Projet"

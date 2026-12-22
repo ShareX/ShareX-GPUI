@@ -39,6 +39,7 @@ video_editor:
   OpenProject: "प्रोजेक्ट खोलें..."
   OutlineColor: "रूपरेखा का रंग"
   Placement: "स्थान"
+  PlayClickSound: "क्लिक की ध्वनि चलाएँ"
   PreviewFailed: "पूर्वावलोकन नहीं दिखाया जा सकता: {0}"
   PreviewVolume: "पूर्वावलोकन वॉल्यूम"
   Project: "प्रोजेक्ट"
