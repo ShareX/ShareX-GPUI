@@ -1138,7 +1138,12 @@ pub(crate) fn decode_preview_image(mut img: image::DynamicImage) -> (Arc<RenderI
 
 /// Loads an image file for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
 fn load_preview(path: &std::path::Path) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    Ok(decode_preview_image(image::open(path)?))
+    Ok(decode_preview_image(open_image(path)?))
+}
+
+/// Opens an image by what is in the file, whatever its extension says (`new Bitmap(path)`).
+pub(crate) fn open_image(path: &std::path::Path) -> anyhow::Result<image::DynamicImage> {
+    Ok(image::ImageReader::open(path)?.with_guessed_format()?.decode()?)
 }
 
 /// Decodes in-memory image bytes for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
@@ -2028,6 +2033,15 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
+    #[test]
+    fn an_image_opens_by_its_content() {
+        let path = std::env::temp_dir().join(format!("sharex-history-content-{}.png", std::process::id()));
+        image::RgbImage::new(4, 3).save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
+        let image = super::open_image(&path).unwrap();
+        assert_eq!((image.width(), image.height()), (4, 3));
+        std::fs::remove_file(&path).unwrap();
+    }
+
         let dir = std::env::temp_dir().join(format!("sharex-history-preview-test-{}-{nonce}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let img_path = dir.join("shot.png");
