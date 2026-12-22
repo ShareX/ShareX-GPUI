@@ -1495,8 +1495,10 @@ impl DestinationSettingsWindow {
     fn render_extension_routes_tab(&mut self, table: &FileTypeRouteTable, uploaders: &UploadersConfig, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Theme::get(cx).palette.clone();
         let options = build_target_options(table, uploaders);
-        let selected_idx = options.iter().position(|o| o.key.eq_ignore_ascii_case(&self.ext_target_key)).unwrap_or(0);
-        let selected_label = options.get(selected_idx).map(|o| SharedString::from(o.label.clone()));
+        let selected = options.iter().position(|o| o.key.eq_ignore_ascii_case(&self.ext_target_key));
+        let selected_idx = selected.unwrap_or(0);
+        // A target that is gone shows none, as Save route would not take the first one either.
+        let selected_label = selected.map(|i| SharedString::from(options[i].label.clone()));
         let combo_open = self.open_combo == Some(OpenCombo::ExtTarget);
 
         // Target combo box
@@ -1726,11 +1728,8 @@ impl DestinationSettingsWindow {
             .and_then(|k| unrouted.iter().position(|(key, _, _)| key == k))
             .unwrap_or(0);
         let active_add_ft = unrouted.get(selected_ft_idx).cloned();
-        if self.add_route_ft_key.is_none()
-            && let Some((k, _, _)) = &active_add_ft
-        {
-            self.add_route_ft_key = Some(k.clone());
-        }
+        // Add route takes the type that shows, also when the one picked is no longer in the list.
+        self.add_route_ft_key = active_add_ft.as_ref().map(|(k, _, _)| k.clone());
 
         let add_compat: Vec<&DestinationInstance> = active_add_ft
             .as_ref()
@@ -2139,10 +2138,9 @@ impl DestinationSettingsWindow {
                     .as_deref()
                     .and_then(|id| replacements.iter().position(|r| r.id == id))
                     .unwrap_or(0);
-                if !uses.is_empty() && self.replacement_inst_id.is_none()
-                    && let Some(first) = replacements.first()
-                {
-                    self.replacement_inst_id = Some(first.id.clone());
+                // Remove takes the replacement that shows, also when the one picked can't be one any more.
+                if !uses.is_empty() {
+                    self.replacement_inst_id = replacements.get(rep_idx).map(|r| r.id.clone());
                 }
 
                 let rep_open = self.open_combo == Some(OpenCombo::RemoveReplacement);
