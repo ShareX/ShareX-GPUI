@@ -313,9 +313,24 @@ impl Compositor {
             drop(pass);
             rest = later;
         }
-        let tick = self.tick;
-        self.drawings.retain(|_, d| tick - d.used < 240);
+        self.forget_drawings();
         Ok(encoder)
+    }
+
+    /// Lets go of the drawings that were not used for long, and of the oldest when there are many: a shape being sized is
+    /// drawn anew for every step.
+    fn forget_drawings(&mut self) {
+        const MOST_BYTES: u64 = 64 << 20;
+        let tick = self.tick;
+        let mut kept: Vec<(u64, u64, u64)> = self.drawings.iter().map(|(&key, d)| (d.used, key, u64::from(d.size.0) * u64::from(d.size.1) * 4)).collect();
+        kept.sort_unstable_by_key(|k| std::cmp::Reverse(k.0));
+        let mut bytes = 0;
+        for (used, key, size) in kept {
+            bytes += size;
+            if used < tick && (bytes > MOST_BYTES || tick - used >= 240) {
+                self.drawings.remove(&key);
+            }
+        }
     }
 
     fn note_broken(&mut self, project: &Project, clip: &Clip, e: &anyhow::Error) {
