@@ -878,7 +878,7 @@ pub(crate) fn history_kind(kind: sharex_uploaders::DataKind) -> &'static str {
 }
 
 /// `StopRequested`: the task ends stopped, without uploading or reaching the history.
-fn stop_task(mut item: TaskItem, reason: &str, cx: &mut App) {
+pub(crate) fn stop_task(mut item: TaskItem, reason: &str, cx: &mut App) {
     log::warn!("task stopped: {reason}");
     item.status = TaskStatus::Stopped;
     list_task(&item, cx);

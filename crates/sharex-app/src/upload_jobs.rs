@@ -88,17 +88,26 @@ fn upload_file_unprocessed(path: PathBuf, task: TaskSettings, cx: &mut App) {
     // `UseAfterCaptureTasksDuringFileUpload`: the file jobs (actions, copy, open folder, analyze, QR) first.
     if task.advanced().use_after_capture_tasks_during_file_upload {
         let original = path.clone();
-        let is_image = find_data_type(&path, &task) == DataKind::Image;
+        let kind = find_data_type(&path, &task);
+        // Listed while they run, which can take minutes: it can be stopped, and `-AutoClose` waits for it.
+        let id = add_task(file_name(&path), Some(path.clone()), kind, None, cx);
+        if let Some(item) = AppState::get_mut(cx).tasks.iter_mut().find(|t| t.id == id) {
+            item.status = TaskStatus::Working;
+        }
+        crate::main_window::refresh(cx);
         // `DoThreadJob` clears the clipboard before the file jobs, so a path they copy stays.
         crate::tasks::auto_clear_clipboard(&task);
-        crate::tasks::file_upload_jobs(path, task.clone(), is_image, cx, move |path, cx| {
-            if let Some(path) = path {
-                upload_existing_file(path, Some(original), task, cx);
+        crate::tasks::file_upload_jobs(path, task.clone(), kind == DataKind::Image, cx, move |path, cx| {
+            // Gone when it was removed from the list meanwhile.
+            let Some(item) = AppState::get(cx).tasks.iter().find(|t| t.id == id).cloned() else { return };
+            match path {
+                Some(path) => upload_existing_file(path, Some(original), Some(id), task, cx),
+                None => crate::tasks::stop_task(item, "an action's result file does not exist", cx),
             }
         });
         return;
     }
-    upload_existing_file(path, None, task, cx);
+    upload_existing_file(path, None, None, task, cx);
 }
 
 /// The image of a file being uploaded, for its thumbnail in the task list, read as its content says (as the bytes
@@ -109,8 +118,8 @@ pub(crate) fn thumbnail_image(path: &std::path::Path) -> Option<Arc<image::RgbaI
 }
 
 /// The upload of a file that exists. `original` is the file an action replaced: the task keeps its name with the new
-/// file's extension (`ChangeFileNameExtension`).
-fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
+/// file's extension (`ChangeFileNameExtension`). `listed` is its row when it has one already.
+fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, listed: Option<u64>, task: TaskSettings, cx: &mut App) {
     let kind = find_data_type(&path, &task);
     let file_name = if task.upload().file_upload_use_name_pattern {
         let orig_name = file_name(&path);
@@ -129,7 +138,17 @@ fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, task: TaskSett
     };
     // Listed right away, so several files keep their order. The file is sent as it is read (a video can be gigabytes),
     // and only an image is loaded, off the UI thread, for its thumbnail.
-    let id = add_task(file_name, Some(path.clone()), kind, None, cx);
+    let row = listed.and_then(|id| AppState::get_mut(cx).tasks.iter_mut().find(|t| t.id == id));
+    let id = match row {
+        Some(item) => {
+            item.file_name = file_name;
+            item.file_path = Some(path.clone());
+            item.data_kind = kind;
+            item.status = TaskStatus::InQueue;
+            item.id
+        }
+        None => add_task(file_name, Some(path.clone()), kind, None, cx),
+    };
     let source = path.clone();
     let reading = sharex_ui::large_stack::spawn("file-upload-read", move || {
         let data = UploadData::from_file(&source)?;
