@@ -5,7 +5,8 @@
 //! as DMA-BUF linear mapping fallback, honors `include_cursor` (`EMBEDDED`/`HIDDEN`), supports
 //! window streams and monitor region cropping, and handles live `resume(Some(new_region))`.
 
-use crate::sys::linux::pixel::{FrameFormat, convert_and_crop_to_bgra};
+use crate::sys::linux::pixel::{FrameFormat, blit_scaled_to_bgra, convert_and_crop_to_bgra};
+use crate::sys::linux::wayland_screencopy::output_place;
 use crate::{PixelRect, RecordingTarget};
 use anyhow::{Context, Result, bail};
 use ashpd::desktop::PersistMode;
@@ -47,7 +48,9 @@ struct SharedPortalFrame {
 /// Active Wayland portal ScreenCast + PipeWire video stream capturer.
 pub struct PortalScreenCastCapturer {
     shared: Arc<SharedPortalFrame>,
-    stream_origin: (i32, i32),
+    /// Where the streamed output is on the desktop's pixel grid, which regions are on; at the stream's own position and
+    /// size when the compositor doesn't tell.
+    place: PixelRect,
     stream_size: (u32, u32),
     is_window_stream: bool,
     pw_quit: Option<pipewire::channel::Sender<()>>,
@@ -209,9 +212,14 @@ impl PortalScreenCastCapturer {
             }
         }
 
+        let place = (!is_window_stream)
+            .then(|| output_place(info.position))
+            .flatten()
+            .unwrap_or_else(|| PixelRect::new(info.position.0, info.position.1, resolved_size.0, resolved_size.1));
+
         Ok(Self {
             shared,
-            stream_origin: info.position,
+            place,
             stream_size: resolved_size,
             is_window_stream,
             pw_quit: Some(pw_quit),
@@ -267,8 +275,24 @@ impl PortalScreenCastCapturer {
         let (crop_x, crop_y) = if self.is_window_stream {
             (0, 0)
         } else {
-            (region.x - self.stream_origin.0, region.y - self.stream_origin.1)
+            (region.x - self.place.x, region.y - self.place.y)
         };
+        // An output below the largest scale has fewer pixels than its place on the desktop.
+        if !self.is_window_stream && (frame.width, frame.height) != (self.place.width, self.place.height) && !self.place.is_empty() {
+            dst_bgra.fill(0);
+            blit_scaled_to_bgra(
+                &frame.data,
+                frame.width,
+                frame.height,
+                frame.stride,
+                frame.format,
+                false,
+                self.place,
+                PixelRect::new(region.x, region.y, dst_w, dst_h),
+                dst_bgra,
+            );
+            return Ok(true);
+        }
 
         convert_and_crop_to_bgra(
             &frame.data,
