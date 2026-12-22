@@ -485,7 +485,7 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     // DisplayPathLimited trims displayed paths to after the last backslash of that path, which
     // on Unix (where '\\' is not a separator) is a no-op. Legacy behaves the same way.
     let full_path = get_full_path(folder_path);
-    let full_path = full_path.trim_end_matches('\\');
+    let full_path = trim_separators(&full_path);
     let pre_path_trim = full_path.rfind('\\').map_or(0, |index| index + 1);
 
     let mut ancestors = Vec::new();
@@ -494,6 +494,12 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
 
     let mut content: Vec<String> = Vec::new();
     index_folder_html(&mut content, &folder_info, settings, 0, pre_path_trim);
+/// `TrimEnd('\\')`, but the root of a drive keeps its separator: `C:` is the current folder of that drive.
+fn trim_separators(full_path: &str) -> &str {
+    let trimmed = full_path.trim_end_matches('\\');
+    if trimmed.ends_with(':') { &full_path[..full_path.len().min(trimmed.len() + 1)] } else { trimmed }
+}
+
     lines.push(content.join("\n").trim().to_string());
 
     if settings.add_footer {
@@ -618,7 +624,9 @@ fn get_css_style(settings: &IndexerSettings) -> Result<String> {
         && !settings.custom_css_file_path.is_empty()
         && Path::new(&settings.custom_css_file_path).is_file()
     {
-        fs::read_to_string(&settings.custom_css_file_path)?
+        // As `File.ReadAllText`: without the byte order mark, and with bad bytes replaced.
+        let bytes = fs::read(&settings.custom_css_file_path)?;
+        String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).into_owned()
     } else {
         DEFAULT_CSS.to_string()
     };
@@ -1462,6 +1470,29 @@ mod tests {
         assert_eq!(folder.total_folder_count, 1);
         assert!(!folder.is_empty());
         assert!(!folder.folders[0].is_empty());
+
+    /// `C:` alone is the current folder of the drive, so the root keeps its separator.
+    #[test]
+    fn a_drive_root_keeps_its_separator() {
+        assert_eq!(trim_separators("C:\\"), "C:\\");
+        assert_eq!(trim_separators("C:\\a\\"), "C:\\a");
+        assert_eq!(trim_separators("C:\\a"), "C:\\a");
+        assert_eq!(trim_separators("/tmp/a"), "/tmp/a");
+    }
+
+    /// `File.ReadAllText(path, Encoding.UTF8)`: a style sheet in another encoding is still used.
+    #[test]
+    fn a_style_sheet_that_is_not_utf8_is_used() {
+        let dir = test_dir("css-encoding");
+        let css = dir.join("style.css");
+        fs::write(&css, b"\xEF\xBB\xBFbody{} /* caf\xE9 */").unwrap();
+        let settings = IndexerSettings {
+            use_custom_css_file: true,
+            custom_css_file_path: css.to_string_lossy().into_owned(),
+            ..IndexerSettings::default()
+        };
+        assert!(get_css_style(&settings).unwrap().contains("\r\nbody{} /* caf\u{FFFD} */\r\n"));
+    }
 
         // Both hidden switches off: the dot entries come back.
         let settings = IndexerSettings {
