@@ -946,6 +946,10 @@ impl EditorView {
         // The emoji picker takes the keys while it is open; Escape closes it.
         if matches!(self.modal, Some(Modal::Emoji { .. })) && e.keystroke.key != "escape" {
             return;
+        // Nothing behind the Insert image dialog is edited while it asks; Escape closes it.
+        if matches!(self.modal, Some(Modal::InsertImage { .. })) && e.keystroke.key != "escape" {
+            return;
+        }
         }
         // Keys typed into a text box are not editor hotkeys; Escape ends the edit.
         if self.text_box.is_some() {
