@@ -848,8 +848,8 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
 /// which creates, opens, pastes or downloads one.
 pub fn open_image_editor(cx: &mut App) {
     let options = AppState::get(cx).config.default_task_settings.image_editor_options();
-    let fetch: sharex_editor::start_screen::FetchUrl =
-        std::sync::Arc::new(|url: &str| sharex_uploaders::http::download_bytes(&sharex_uploaders::Job::default(), url, 100 * 1024 * 1024));
+    let job = sharex_uploaders::Job { proxy: crate::upload::job_proxy(&AppState::get(cx).config), ..Default::default() };
+    let fetch: sharex_editor::start_screen::FetchUrl = std::sync::Arc::new(move |url: &str| sharex_uploaders::http::download_bytes(&job, url, 100 * 1024 * 1024));
     let task = AppState::get(cx).config.default_task_settings.clone();
     let config = sharex_editor::EditorConfig {
         on_options: Some(editor_options_saver(None)),

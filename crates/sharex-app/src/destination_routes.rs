@@ -1041,7 +1041,7 @@ impl DestinationSettingsWindow {
                 Err(e) => return self.set_status(StatusKind::Error, e, cx),
             };
             self.pending_code = None;
-            let job = Job::default();
+            let job = sign_in_job(cx);
             self.sign_in = Some((id.clone(), job.cancel.clone()));
             self.set_status(StatusKind::Info, fill(m::DestinationRoutesWindow_RequestingAuthorization, &[&inst.name]), cx);
             let uploader = inst.uploader.clone();
@@ -1076,7 +1076,7 @@ impl DestinationSettingsWindow {
             return self.start_pasted_code(&inst, pending, window, cx);
         }
         self.pending_code = None;
-        let job = Job::default();
+        let job = sign_in_job(cx);
         self.sign_in = Some((id.clone(), job.cancel.clone()));
         self.set_status(StatusKind::Info, fill(m::DestinationRoutesWindow_WaitingForBrowserSignIn, &[&inst.name]), cx);
         let uploader = inst.uploader.clone();
@@ -1136,7 +1136,7 @@ impl DestinationSettingsWindow {
         }
         let Some((id, pending)) = self.pending_code.clone() else { return };
         let text = self.code_input.read(cx).value().to_string();
-        let job = Job::default();
+        let job = sign_in_job(cx);
         self.sign_in = Some((id.clone(), job.cancel.clone()));
         self.set_status(StatusKind::Info, tr(m::DestinationRoutesWindow_CheckingCodeWithProvider), cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -1484,6 +1484,11 @@ fn combo_keys(which: OpenCombo, open: bool, labels: Vec<SharedString>, selected:
         cx.notify();
     });
     ComboKeys::new(open, labels, Some(selected), set_open, move |i, w, cx| select(i, w, cx)).enabled(enabled)
+}
+
+/// A sign-in's requests, through the proxy the application settings name.
+fn sign_in_job(cx: &App) -> Job {
+    Job { proxy: crate::upload::job_proxy(&AppState::get(cx).config), ..Job::default() }
 }
 
 impl DestinationSettingsWindow {
