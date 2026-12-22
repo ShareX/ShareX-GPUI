@@ -88,7 +88,7 @@ pub struct VideoEditorWindow {
     /// How many files are being read.
     importing: usize,
     volume: f32,
-    pub(crate) muted: bool,
+    muted: bool,
     pub(crate) focus: FocusHandle,
     title: String,
     /// The question about unsaved changes was answered: the window may close.
@@ -349,6 +349,13 @@ impl VideoEditorWindow {
         (self.volume, self.muted) = (volume, muted);
         self.player.set_volume(if muted { 0.0 } else { volume });
         cx.notify();
+    }
+
+    /// Mutes the preview, or gives it the volume back that it had.
+    pub(crate) fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        let on = self.volume() > 0.0;
+        let volume = if self.volume > 0.0 { self.volume } else { 1.0 };
+        self.set_volume(volume, on, cx);
     }
 
     pub(crate) fn volume(&self) -> f32 {
@@ -1248,6 +1255,22 @@ mod tests {
         let from = at(&view, 0, 5.0, cx);
         drag(cx, from, from + point(px(2.0), px(1.0)));
         assert_eq!(view.update(cx, |v, _| (v.selection.clone(), v.history.can_redo())), (vec![b], true));
+    }
+
+    #[gpui::test]
+    fn a_mute_keeps_the_volume(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        view.update(cx, |v, cx| {
+            v.set_volume(0.3, false, cx);
+            v.toggle_mute(cx);
+            assert_eq!(v.volume(), 0.0);
+            v.toggle_mute(cx);
+            assert_eq!(v.volume(), 0.3);
+            // Turned down to nothing, there is no other to go back to.
+            v.set_volume(0.0, false, cx);
+            v.toggle_mute(cx);
+            assert_eq!(v.volume(), 1.0);
+        });
     }
 
     #[gpui::test]

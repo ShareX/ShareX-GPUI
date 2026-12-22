@@ -448,10 +448,7 @@ impl VideoEditorWindow {
                     .items_center()
                     .justify_end()
                     .gap(px(4.0))
-                    .child(tool_button("ve-mute", if volume > 0.0 { i::VOLUME } else { i::MUTE }, tr(if volume > 0.0 { t::VideoPlayer_Mute } else { t::VideoPlayer_Unmute }), true, false, cx.listener(|this, _, _, cx| {
-                        let on = this.volume() > 0.0;
-                        this.set_volume(1.0, on, cx);
-                    })))
+                    .child(tool_button("ve-mute", if volume > 0.0 { i::VOLUME } else { i::MUTE }, tr(if volume > 0.0 { t::VideoPlayer_Mute } else { t::VideoPlayer_Unmute }), true, false, cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
                     .child(Slider::new("ve-volume", volume, 0.0, 1.0).compact().step(0.01).small_change(0.05).large_change(0.2).width(84.0).name(tr(v::PreviewVolume)).on_change(sharex_ui::fields::by_value(cx, |this: &mut Self, v: f32, _, cx| this.set_volume(v, false, cx)))),
             )
     }
