@@ -219,13 +219,12 @@ fn image_filter(items: &[HistoryItem], search: &str, settings: &ImageHistorySett
             if settings.image_only && !is_image(&item.file_path) && !is_video(&item.file_path) {
                 return false;
             }
-            if settings.filter_missing_files && !file_exists(&item.file_path) {
-                return false;
-            }
-            match &pattern {
+            let found = match &pattern {
                 Some(p) => p.is_match(&item.file_name) || item.tags.values().flatten().any(|v| !v.is_empty() && p.is_match(v)),
                 None => true,
-            }
+            };
+            // Last, as it asks the disk.
+            found && (!settings.filter_missing_files || file_exists(&item.file_path))
         })
         .map(|(i, _)| i)
         .collect()
