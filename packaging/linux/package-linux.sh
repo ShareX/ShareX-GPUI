@@ -88,7 +88,8 @@ APPRUN
 chmod +x "$appdir/AppRun"
 chmod -R u+rwX,go+rX "$appdir"
 
-rm -f "$staging/root/usr/lib/sharex/app/ffmpeg" "$staging/root/usr/lib/sharex/app/Licenses/FFmpeg_license.txt"
+# The licence stays: the FFmpeg libraries of the Video editor ship in every package.
+rm -f "$staging/root/usr/lib/sharex/app/ffmpeg"
 
 license_entry=""
 if [ -f "$staging/root/usr/share/licenses/sharex/LICENSE.txt" ]; then

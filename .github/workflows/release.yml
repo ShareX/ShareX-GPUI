@@ -180,15 +180,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # FFmpeg: BtbN's GPL build of FFmpeg 9.1, as the C# release ships. Pinned to the same autobuild as
-        # packaging/linux/install-linux.sh; move both together.
+        # FFmpeg: BtbN's GPL shared build of FFmpeg 9.1. Its ffmpeg.exe is small and uses the libraries that the Video editor
+        # links, which the build puts next to sharex.exe (crates/sharex-ffmpeg/build.rs, from the same archive). Pinned to
+        # the same autobuild as packaging/linux/install-linux.sh; move all three together.
         include:
           - arch: x64
-            ffmpeg: ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1
-            ffmpeg_sha256: 9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14
+            ffmpeg: ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1
+            ffmpeg_sha256: 65b78c3dd8e2885e1ac98f8ff39ae04fde4d88e9373fe30f24b87a4644ff3df4
           - arch: arm64
-            ffmpeg: ffmpeg-n9.1-7-gb19b76de55-winarm64-gpl-9.1
-            ffmpeg_sha256: aacf1a4bb73a3da118361d0a7e02dc9a3ebbd805b9218994b1a1cfad2579b73f
+            ffmpeg: ffmpeg-n9.1-7-gb19b76de55-winarm64-gpl-shared-9.1
+            ffmpeg_sha256: 5345e39b2db418beea68b6a89786510136075ab01c2ac4907d2fca0a5279197a
     env:
       ARCH: ${{ matrix.arch }}
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -219,7 +220,13 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash
           if ($hash -ne $env:FFMPEG_SHA256) { throw "$env:FFMPEG.zip has SHA-256 $hash, expected $env:FFMPEG_SHA256" }
           Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
-          Copy-Item "$dir\$env:FFMPEG\bin\ffmpeg.exe" "$env:PREBUILT\ffmpeg.exe" -Force
+          # The build has put the other libraries there already; avdevice is only for ffmpeg.exe.
+          foreach ($name in 'ffmpeg.exe', 'avdevice-63.dll') { Copy-Item "$dir\$env:FFMPEG\bin\$name" "$env:PREBUILT\$name" -Force }
+          foreach ($file in Get-ChildItem "$dir\$env:FFMPEG\bin\*.dll") {
+            $built = Join-Path $env:PREBUILT $file.Name
+            if (-not (Test-Path $built)) { throw "$($file.Name) is missing from the build (sharex-ffmpeg's build script copies it there; see its build warnings)" }
+            if ((Get-FileHash $built).Hash -ne (Get-FileHash $file.FullName).Hash) { throw "$($file.Name) of the build is not the pinned FFmpeg's" }
+          }
           Copy-Item "$dir\$env:FFMPEG\LICENSE.txt" "$env:PREBUILT\Licenses\FFmpeg_license.txt" -Force
 
       # ONNX Runtime and DirectML ship with Microsoft's own signature; the ShareX certificate signs only ShareX's
@@ -262,7 +269,7 @@ jobs:
           signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
           files-folder: ${{ env.PREBUILT }}
-          files-folder-filter: sharex*.exe,ffmpeg.exe
+          files-folder-filter: sharex*.exe,ffmpeg.exe,av*.dll,sw*.dll
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256

@@ -53,13 +53,14 @@ foreach ($requiredExe in @("sharex.exe", "sharex-trigger.exe", "sharex-native-me
         throw "Missing prebuilt Windows binary: $exePath"
     }
 }
+# FFmpeg's libraries for the Video editor (sharex-ffmpeg's build script) and
 # ONNX Runtime for OCR and the Background remover, put next to the executables by sharex-onnx's build script and
 # copied below with the other DLLs. Without it the release would start but OCR would report ONNX Runtime missing.
 # Their licences and notices are in Licenses\.
-foreach ($requiredFile in @("onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll", "Licenses\Microsoft.ML.OnnxRuntime.DirectML_license.txt", "Licenses\Microsoft.ML.OnnxRuntime.DirectML_ThirdPartyNotices.txt", "Licenses\Microsoft.AI.DirectML_license.txt", "Licenses\Microsoft.AI.DirectML_ThirdPartyNotices.txt")) {
+foreach ($requiredFile in @("avcodec-63.dll", "avfilter-12.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll", "Licenses\FFmpeg_license.txt", "onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll", "Licenses\Microsoft.ML.OnnxRuntime.DirectML_license.txt", "Licenses\Microsoft.ML.OnnxRuntime.DirectML_ThirdPartyNotices.txt", "Licenses\Microsoft.AI.DirectML_license.txt", "Licenses\Microsoft.AI.DirectML_ThirdPartyNotices.txt")) {
     $filePath = Join-Path $resolvedPrebuilt $requiredFile
     if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) {
-        throw "Missing $filePath (sharex-onnx's build script copies it there; see its build warnings)"
+        throw "Missing $filePath (the build script of sharex-ffmpeg or sharex-onnx copies it there; see their build warnings)"
     }
 }
 # The Independent JPEG Group's acknowledgement for the JPEG writer, written by sharex-tools' build script.

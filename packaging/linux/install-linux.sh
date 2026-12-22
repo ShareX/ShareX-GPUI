@@ -242,6 +242,11 @@ else
   # The Independent JPEG Group's acknowledgement for the JPEG writer, written by sharex-tools' build script.
   [ -f "$build_out/Licenses/libjpeg-turbo_license.txt" ] || { echo "Missing $build_out/Licenses/libjpeg-turbo_license.txt (sharex-tools' build script writes it)" >&2; exit 1; }
   cp -a "$build_out/libonnxruntime.so" "$build_out/libonnxruntime_providers_shared.so" "$staging/app/"
+  # FFmpeg's libraries for the Video editor, put next to the executables by sharex-ffmpeg's build script.
+  for file in libavutil.so.61 libswresample.so.7 libswscale.so.10 libavcodec.so.63 libavformat.so.63 libavfilter.so.12; do
+    [ -f "$build_out/$file" ] || { echo "Missing $build_out/$file (sharex-ffmpeg's build script copies it there; see its build warnings)" >&2; exit 1; }
+    cp -a "$build_out/$file" "$staging/app/$file"
+  done
   cp -a "$build_out/Licenses" "$staging/app/Licenses"
   # Every crate's and other third-party notice, written from Cargo.lock (#1354).
   python3 "$repo/scripts/third-party-notices.py" --output "$staging/app/Licenses/ThirdPartyNotices.txt"
