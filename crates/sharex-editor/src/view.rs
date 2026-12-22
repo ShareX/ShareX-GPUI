@@ -961,6 +961,11 @@ impl EditorView {
         let k = &e.keystroke;
         let ctrl = k.modifiers.control || k.modifiers.platform;
         let shift = k.modifiers.shift;
+        // A tool's own hotkey goes before the editor's shortcuts, all but the keys that act on the selection.
+        let reserved = matches!(key, "delete" | "up" | "down" | "left" | "right" | "escape" | "enter");
+        if self.modal.is_none() && !reserved && self.try_toolbar_hotkey(k, window, cx) {
+            return;
+        }
         let key = k.key.as_str();
         let changes = match (ctrl, shift, key) {
             (true, false, "z") => self.editor.undo(),
