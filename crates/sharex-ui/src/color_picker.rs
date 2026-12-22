@@ -267,8 +267,6 @@ pub struct ColorPicker {
     original: Rgba8,
     hex: Entity<InputState>,
     drag: Option<Drag>,
-    /// True while the hex field is being written by the picker, so its change event is ignored.
-    syncing: bool,
     /// Hides the alpha bar and the eyedropper ([`ColorPicker::rgb_only`]).
     rgb_only: bool,
     /// Hides the eyedropper only ([`ColorPicker::without_eyedropper`]).
@@ -284,7 +282,7 @@ impl ColorPicker {
     pub fn new(color: Rgba8, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let hex = cx.new(|cx| InputState::new(window, cx).default_value(format_hex(color)));
         let sub = cx.subscribe_in(&hex, window, |this: &mut Self, state, e: &InputEvent, window, cx| match e {
-            InputEvent::Change if !this.syncing => {
+            InputEvent::Change => {
                 if let Some(c) = parse_hex(&state.read(cx).value()) {
                     this.apply(c, false, window, cx);
                 }
@@ -292,7 +290,7 @@ impl ColorPicker {
             InputEvent::Blur | InputEvent::PressEnter { .. } => this.sync_hex(window, cx),
             _ => {}
         });
-        Self { hsv: Hsv::from_rgb(color), alpha: color.a, original: color, hex, drag: None, syncing: false, rgb_only: false, no_eyedropper: false, in_button_flyout: false, _subscriptions: vec![sub] }
+        Self { hsv: Hsv::from_rgb(color), alpha: color.a, original: color, hex, drag: None, rgb_only: false, no_eyedropper: false, in_button_flyout: false, _subscriptions: vec![sub] }
     }
 
     /// Opens the picker as the C# control `kind` does ([`ColorPickerKind`]).
@@ -379,12 +377,9 @@ impl ColorPicker {
 
     fn sync_hex(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = format_hex(self.color());
-        if self.hex.read(cx).value() == text.as_str() {
-            return;
+        if self.hex.read(cx).value() != text.as_str() {
+            self.hex.set_text(text, window, cx);
         }
-        self.syncing = true;
-        self.hex.set_text(text, window, cx);
-        self.syncing = false;
     }
 
     fn drag_to(&mut self, target: Drag, bounds: Bounds<Pixels>, p: gpui::Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {

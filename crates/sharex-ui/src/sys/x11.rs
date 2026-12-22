@@ -1407,11 +1407,7 @@ pub fn window_origin(window: &Window) -> Option<(i32, i32)> {
 /// Whether a compositing manager owns the screen's `_NET_WM_CM_S<n>` selection (EWMH "Compositing Managers").
 /// Without one, the X server draws a window's transparent pixels opaque. `None` when the X server can't be reached.
 pub fn compositing() -> Option<bool> {
-    let x = x()?;
-    let screen = x.conn.setup().roots.iter().position(|s| s.root == x.root)?;
-    let atom = x.conn.intern_atom(false, format!("_NET_WM_CM_S{screen}").as_bytes()).ok()?.reply().ok()?.atom;
-    let owner = x.conn.get_selection_owner(atom).ok()?.reply().ok()?.owner;
-    Some(owner != x11rb::NONE)
+    Some(composited(x()?))
 }
 
 /// Whether the window is an X window: the window manager decides where a new one goes.
