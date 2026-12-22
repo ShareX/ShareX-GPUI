@@ -1163,6 +1163,10 @@ fn launch_recording_window_and_runner(
                         let _ = record_window.update(cx, |view, win, _| {
                             view.remove_tray();
                             win.remove_window();
+                        // As soon as it has ended, before the after capture tasks.
+                        if !matches!(outcome, RecordingSessionOutcome::Failed(_)) {
+                            crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &task);
+                        }
                         });
                         match outcome {
                             RecordingSessionOutcome::Completed { path, result } => {
