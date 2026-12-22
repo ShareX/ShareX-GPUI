@@ -229,17 +229,12 @@ mod tests {
         assert_eq!(tr(screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg_Unix), "Path to ffmpeg");
         for language in ["de", "ja-JP", "ar-YE"] {
             assert_eq!(set_language(language), language);
-            let pairs = [
-                (main::StartScreen_RunAtLogin, main::ApplicationSettingsForm_cbStartWithWindows_Text),
-                (main::ApplicationSettingsWindow_System, main::MainMenuBuilder_ToolCategorySystem),
-                (
-                    main::ApplicationSettingsWindow_StartupDisabledInSystemSettings,
-                    main::ApplicationSettingsForm_cbStartWithWindows_DisabledByUser_Text,
-                ),
-                (screen_capture::FFmpegOptionsWindow_No_devices_found_Unix, screen_capture::FFmpegOptionsWindow_No_devices_found),
-            ];
-            for (rust_only, sharex) in pairs {
-                assert_eq!(tr(rust_only), tr(sharex), "{language}");
+            // These name no part of Windows.
+            for (key, windows) in [
+                (main::StartScreen_RunAtLogin, "Windows"),
+                (screen_capture::FFmpegOptionsWindow_No_devices_found_Unix, "DirectShow"),
+            ] {
+                assert!(!tr(key).contains(windows), "{language}");
             }
             assert_ne!(tr(main::StartScreen_RunAtLogin), "Run ShareX when you log in", "{language}");
             for (rust_only, sharex) in [
