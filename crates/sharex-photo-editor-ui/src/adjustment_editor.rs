@@ -1494,7 +1494,7 @@ impl PhotoEditorWindow {
         if let Some(LayerContent::Adjustment(a)) = layer.map(|l| &l.content)
             && a.settings.kind == kind
         {
-            crate::dock::show(&mut self.dock.layout, "properties");
+            self.dock.show("properties");
             cx.notify();
             return;
         }

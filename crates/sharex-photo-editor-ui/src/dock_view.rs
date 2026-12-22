@@ -53,6 +53,12 @@ pub enum LastItem {
     CloseTabGroup(&'static str),
     /// Puts the default layout back (`ResetLayout`).
     Reset(&'static str, fn() -> Vec<PanelGroupLayout>),
+    /// `ShowPanel` ([`dock::show`]).
+    pub fn show(&mut self, id: &str) {
+        dock::show(&mut self.layout, id);
+        self.changed();
+    }
+
 }
 
 impl DockState {
