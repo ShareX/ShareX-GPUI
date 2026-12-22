@@ -1,4 +1,4 @@
-use crate::error::{check, AGAIN, END};
+use crate::error::{check, AGAIN, END, INVALID};
 use crate::{sys, Error, Frame, Input, Packet, Result};
 use std::ptr::{self, NonNull};
 
@@ -93,14 +93,24 @@ impl Decoder {
         }
     }
 
-    /// The next frame, or `None` when the decoder wants another packet or has given its last one.
+    /// The next frame, or `None` when the decoder wants another packet or has given its last one. A damaged frame is left
+    /// out; the ones after it still come.
     pub fn receive(&mut self) -> Result<Option<Frame>> {
+        /// As many as decoder threads can have waiting at the end of a file.
+        const MOST_DAMAGED: usize = 64;
         let frame = Frame::new()?;
-        // SAFETY: an open context and an empty frame.
-        match unsafe { sys::avcodec_receive_frame(self.context.as_ptr(), frame.as_ptr()) } {
-            AGAIN | END => return Ok(None),
-            code => check("decoding", code)?,
-        };
+        let mut damaged = 0;
+        loop {
+            // SAFETY: an open context and an empty frame.
+            match unsafe { sys::avcodec_receive_frame(self.context.as_ptr(), frame.as_ptr()) } {
+                AGAIN | END => return Ok(None),
+                INVALID if damaged < MOST_DAMAGED => damaged += 1,
+                code => {
+                    check("decoding", code)?;
+                    break;
+                }
+            }
+        }
         if HARDWARE.is_none_or(|(_, format)| frame.format() != format) {
             return Ok(Some(frame));
         }

@@ -41,6 +41,47 @@ fn every_picture_is_the_right_one() {
 }
 
 #[test]
+fn a_damaged_video_shows_what_is_left() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("damaged");
+    for codec in ["libx264", "libx265", "libvpx-vp9"] {
+        damaged(&folder.file("a.mp4"), codec);
+    }
+}
+
+fn damaged(path: &std::path::Path, codec: &'static str) {
+    Video { frames: 120, tone: None, codec, ..Default::default() }.write(path);
+    let mut bytes = std::fs::read(path).unwrap();
+    // The pictures' data starts after this name; two stretches of it are overwritten, and then its end.
+    let data = bytes.windows(4).position(|w| w == b"mdat").unwrap();
+    let length = u32::from_be_bytes(bytes[data - 4..data].try_into().unwrap()) as usize;
+    let mut cut = bytes.clone();
+    cut[data + length - 4 - length / 6..][..length / 6].fill(0xA5);
+    for part in [length / 4, length / 2] {
+        bytes[data + part..][..length / 12].fill(0xA5);
+    }
+    std::fs::write(path, cut).unwrap();
+    for threads in [1, 0] {
+        let mut source = VideoSource::open(path, DecodeOptions { threads, hardware: false }).unwrap();
+        for n in (0..120).chain([119, 5]) {
+            source.picture_at(frame(n)).unwrap_or_else(|e| panic!("{codec}, picture {n} with {threads} threads: {e:#}"));
+        }
+    }
+    std::fs::write(path, bytes).unwrap();
+    for threads in [1, 0] {
+        let mut source = VideoSource::open(path, DecodeOptions { threads, hardware: false }).unwrap();
+        for n in 0..120 {
+            source.picture_at(frame(n)).unwrap_or_else(|e| panic!("{codec}, picture {n} with {threads} threads: {e:#}"));
+        }
+        let picture = source.picture_at(frame(119)).unwrap();
+        let y = picture.frame.plane(0, 1).unwrap()[10];
+        assert!(picture.time == frame(119) && y.abs_diff(support::luma(119)) <= 2, "{codec}: the last picture is at {:?}, {y}", picture.time);
+    }
+}
+
+#[test]
 fn a_project_draws_its_clips() {
     if !available() {
         return;

@@ -14,8 +14,15 @@ pub struct Error {
 
 /// `AVERROR(EAGAIN)`: the codec wants more input, or its output taken first. FFmpeg uses the C library's number.
 pub(crate) const AGAIN: c_int = if cfg!(target_os = "macos") { -35 } else { -11 };
-/// `AVERROR_EOF`: `-MKTAG('E','O','F',' ')`.
-pub(crate) const END: c_int = -(('E' as c_int) | ('O' as c_int) << 8 | ('F' as c_int) << 16 | (' ' as c_int) << 24);
+/// `AVERROR_EOF`.
+pub(crate) const END: c_int = tag(*b"EOF ");
+/// `AVERROR_INVALIDDATA`.
+pub(crate) const INVALID: c_int = tag(*b"INDA");
+
+/// `-MKTAG(...)`, as FFmpeg numbers its own errors.
+const fn tag(name: [u8; 4]) -> c_int {
+    -c_int::from_le_bytes(name)
+}
 
 impl Error {
     pub(crate) fn new(message: impl Into<String>) -> Self {
