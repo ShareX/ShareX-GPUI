@@ -441,7 +441,6 @@ impl PhotoEditorWindow {
         cx.notify();
     }
 
-    /// The opacity or fill box changed to `value` percent.
     /// Box `which`'s `text` taken as its value ([`Header::parse_text`]): emptied, or set (on the layer too).
     fn commit_box_text(&mut self, which: Percent, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.layers.header.parse_text(which, text) {
@@ -470,6 +469,7 @@ impl PhotoEditorWindow {
         cx.notify();
     }
 
+    /// The opacity or fill box changed to `value` percent.
     fn set_layer_percent(&mut self, which: Percent, value: f64, key: String, window: &mut Window, cx: &mut Context<Self>) {
         // `ValueChanged` fires when the box's value changes (from empty too), and sets the active layer's, which may not
         // be the layer the box was set for while a new type layer's text is edited; with no active layer the box keeps
@@ -649,7 +649,6 @@ impl PhotoEditorWindow {
             open: self.layers.blend_open,
             enabled,
             min_width: 110.0,
-            fluent_glyph: true,
         };
         crate::combo_list::element(spec, self.layers.blend_width.clone(), set_open, select, window, cx).flex_1().min_w(px(110.0)).into_any_element()
     }

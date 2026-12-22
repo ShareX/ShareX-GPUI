@@ -5,7 +5,7 @@ use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
 use crate::side_panels::footer_button;
 use crate::dock;
-use crate::dock_view::{DockHost, DockState, DockTexts, LastItem};
+use crate::dock_view::{DockHost, DockState, DockTexts};
 use crate::window::PhotoEditorWindow;
 use gpui::prelude::FluentBuilder;
 use gpui::{div, px, AnyElement, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window};
@@ -57,7 +57,7 @@ impl DockHost for PhotoEditorWindow {
             expand: tr(s::PanelDock_ExpandPanelGroup),
             collapse: tr(s::PanelDock_CollapsePanelGroup),
             close_panel: tr(s::EditorCommands_Close),
-            last: LastItem::CloseTabGroup(tr(s::PanelDock_CloseTabGroup)),
+            close_tab_group: tr(s::PanelDock_CloseTabGroup),
         }
     }
 }

@@ -3,24 +3,23 @@
 //! the dialog's window (the body [`crate::dialogs::show`] asks for), whose values the caller reads from the cells it
 //! passed in once the dialog closes.
 //!
-//! A row's control is a number box (`NumericUpDown`, with Fluent's spinner or without), a slider with its number box,
-//! a check box, a combo box, a text box, a note, or any element. Changes run the row's listeners and the form's
-//! (`ValueChanged`, `Form.Changed`), which may set other rows ([`FormView::set_number`]).
+//! A row's control is a number box (`NumericUpDown`), a slider with its number box, a check box, a combo box, a text box,
+//! or any element. Changes run the row's listeners and the form's (`ValueChanged`, `Form.Changed`), which may set other
+//! rows ([`FormView::set_decimal`]).
 
 use sharex_ui::border::ScaledBorder;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui::component::input::{InputEvent, InputState};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    Styled, Subscription, Window, div, px,
 };
-use sharex_theme::Rgba8;
 use sharex_theme::photo_editor::colors as c;
-use sharex_ui::{hsla, icon};
+use sharex_ui::hsla;
 
 use crate::controls;
 use sharex_ui::text_undo::SetText as _;
@@ -28,18 +27,12 @@ use sharex_ui::text_undo::SetText as _;
 /// The grid's column and row spacing (`ColumnSpacing = 10`, `RowSpacing = 8`).
 const COLUMN_GAP: f32 = 10.0;
 const ROW_GAP: f32 = 8.0;
-/// A spinner button's width, each with a 1px line before it (measured on the reference at 100%: the box 124 wide
-/// with 55 for the text).
-const SPIN_BUTTON: f32 = 33.0;
-/// A disabled spinner button's fill (`RepeatButtonBackgroundDisabled` over the field).
-const SPIN_DISABLED: Rgba8 = Rgba8::rgb(0x454545);
-
 /// Runs on a change of a row or of the form, with the form to read and set.
 pub type Listener = Rc<dyn Fn(&mut FormView, &mut Window, &mut Context<FormView>)>;
 /// Draws a row's own element.
 pub type Build = Rc<dyn Fn(&mut FormView, &mut Window, &mut Context<FormView>) -> AnyElement>;
 
-/// Where a number box keeps its value: a whole number (`Form.Number`'s `int`) or the box's decimal
+/// Where a number box keeps its value: a whole number or the box's decimal
 /// (`DialogBuilder.Number`'s `NumericUpDown.Value`), shown with a .NET format string.
 #[derive(Clone)]
 enum NumberValue {
@@ -79,9 +72,6 @@ struct Number {
     max: f64,
     increment: f64,
     width: f32,
-    spinner: bool,
-    /// A whole-number box rounds typed fractions (`Math.Round`) rather than cutting them off (`(int)`).
-    rounds: bool,
     _subscription: Subscription,
 }
 
@@ -101,11 +91,6 @@ enum Control {
     Combo(Combo),
     /// A text box at least `height` high (`MinHeight`), else as high as its line, padding and border.
     Text { input: Entity<InputState>, height: f32, _subscription: Subscription },
-    /// `Form.Text(multiline: true)`: lines that wrap, at least 80 high.
-    TextArea { state: Entity<TextareaState>, _subscription: Subscription },
-    Note(SharedString),
-    /// A colour (ARGB) and the picker's title.
-    Color { value: Rc<Cell<u32>>, title: SharedString },
     Element(Build),
 }
 
@@ -163,12 +148,8 @@ pub struct FormView {
     changed: Vec<Listener>,
     /// The row whose combo list is open.
     open_combo: Option<usize>,
-    /// The first text box takes the keyboard with its text selected when the form first shows.
-    focus_first: Option<Entity<InputState>>,
     /// A box that takes the keyboard when the form first shows, its text left as it is (`box.Focus()`).
     focus_on_open: Option<Entity<InputState>>,
-    /// The same for a multi-line first box.
-    focus_first_area: Option<Entity<TextareaState>>,
     /// Each label column's width, by section.
     label_widths: Vec<f32>,
     /// The section new rows go in, and the extra room above the next row.
@@ -198,7 +179,7 @@ impl FormView {
     /// A form filled by `build`, in the dialog's window.
     pub fn build(window: &mut Window, cx: &mut App, build: impl FnOnce(&mut FormView, &mut Window, &mut Context<FormView>)) -> Entity<FormView> {
         cx.new(|cx| {
-            let mut form = FormView { rows: Vec::new(), changed: Vec::new(), open_combo: None, focus_first: None, focus_on_open: None, focus_first_area: None, label_widths: Vec::new(), section: 0, next_gap: None, next_after_panel: false, images: Vec::new(), shortcuts: None, heights: Default::default(), width: Default::default(), nested: Vec::new(), to_end: Vec::new() };
+            let mut form = FormView { rows: Vec::new(), changed: Vec::new(), open_combo: None, focus_on_open: None, label_widths: Vec::new(), section: 0, next_gap: None, next_after_panel: false, images: Vec::new(), shortcuts: None, heights: Default::default(), width: Default::default(), nested: Vec::new(), to_end: Vec::new() };
             build(&mut form, window, cx);
             form
         })
@@ -232,16 +213,6 @@ impl FormView {
         (input, subscription)
     }
 
-    /// `AddRow(label, Number(min, max, value, increment))`: a number box `width` wide, with Fluent's spinner on its
-    /// right or without it (`ShowButtonSpinner`). Returns the row.
-    #[allow(clippy::too_many_arguments)]
-    pub fn number(&mut self, label: impl Into<SharedString>, min: i32, max: i32, value: Rc<Cell<i32>>, increment: i32, width: f32, spinner: bool, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        let value = NumberValue::Whole(value);
-        let (min, max, increment) = (min as f64, max as f64, increment as f64);
-        let (input, subscription) = self.number_state(&value, min, max, window, cx);
-        self.push(Some(label.into()), Control::Number(Number { input, value, min, max, increment, width, spinner, rounds: false, _subscription: subscription }))
-    }
-
     /// `AddRow(label, DialogBuilder.Number(min, max, value, increment, format))`: the editor's number box, 90 wide
     /// without a spinner (the editor's theme hides it), holding a decimal shown with the .NET `format` (`"0"`,
     /// `"0.##"`, `"0.00"`). Returns the row.
@@ -249,28 +220,18 @@ impl FormView {
     pub fn decimal(&mut self, label: impl Into<SharedString>, min: f64, max: f64, value: Rc<Cell<f64>>, increment: f64, format: &'static str, window: &mut Window, cx: &mut Context<FormView>) -> usize {
         let value = NumberValue::Decimal(value, format);
         let (input, subscription) = self.number_state(&value, min, max, window, cx);
-        self.push(Some(label.into()), Control::Number(Number { input, value, min, max, increment, width: 90.0, spinner: false, rounds: false, _subscription: subscription }))
+        self.push(Some(label.into()), Control::Number(Number { input, value, min, max, increment, width: 90.0, _subscription: subscription }))
     }
 
-    /// `AddRow(label, SliderNumber(min, max, value))`: a slider (at least 100, 6 in) and a 58 wide number box without
-    /// a spinner, 8 apart, kept in step; the slider rounds to whole numbers, and so does typed text (`Form.Slider`'s
-    /// `Math.Round`).
-    pub fn slider(&mut self, label: impl Into<SharedString>, min: i32, max: i32, value: Rc<Cell<i32>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        self.slider_row(label, min, max, value, true, window, cx)
-    }
-
-    /// [`slider`](Self::slider) whose value is taken with `(int)v`, as the `DialogBuilder.SliderNumber` callers that
-    /// cut it off do (Export As's qualities, New Guide Layout's columns and rows): typed fractions are cut off.
-    pub fn slider_truncating(&mut self, label: impl Into<SharedString>, min: i32, max: i32, value: Rc<Cell<i32>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        self.slider_row(label, min, max, value, false, window, cx)
-    }
-
+    /// `AddRow(label, SliderNumber(min, max, value))`: a slider (at least 100, 6 in) and a 58 wide number box, 8 apart,
+    /// kept in step. The value is taken with `(int)v`, as the `DialogBuilder.SliderNumber` callers that cut it off do
+    /// (Export As's qualities, New Guide Layout's columns and rows): typed fractions are cut off.
     #[allow(clippy::too_many_arguments)]
-    fn slider_row(&mut self, label: impl Into<SharedString>, min: i32, max: i32, value: Rc<Cell<i32>>, rounds: bool, window: &mut Window, cx: &mut Context<FormView>) -> usize {
+    pub fn slider_truncating(&mut self, label: impl Into<SharedString>, min: i32, max: i32, value: Rc<Cell<i32>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
         let value = NumberValue::Whole(value);
         let (min, max) = (min as f64, max as f64);
         let (input, subscription) = self.number_state(&value, min, max, window, cx);
-        let number = Number { input, value, min, max, increment: 1.0, width: 58.0, spinner: false, rounds, _subscription: subscription };
+        let number = Number { input, value, min, max, increment: 1.0, width: 58.0, _subscription: subscription };
         let focus = cx.focus_handle().tab_stop(true);
         self.push(Some(label.into()), Control::Slider { number, slider: Default::default(), focus })
     }
@@ -282,7 +243,7 @@ impl FormView {
     pub fn slider_decimal(&mut self, label: impl Into<SharedString>, min: f64, max: f64, value: Rc<Cell<f64>>, step: f64, format: &'static str, window: &mut Window, cx: &mut Context<FormView>) -> usize {
         let value = NumberValue::Decimal(value, format);
         let (input, subscription) = self.number_state(&value, min, max, window, cx);
-        let number = Number { input, value, min, max, increment: step, width: 58.0, spinner: false, rounds: false, _subscription: subscription };
+        let number = Number { input, value, min, max, increment: step, width: 58.0, _subscription: subscription };
         let focus = cx.focus_handle().tab_stop(true);
         self.push(Some(label.into()), Control::Slider { number, slider: Default::default(), focus })
     }
@@ -305,18 +266,6 @@ impl FormView {
         self.push(Some(label.into()), Control::Combo(Combo { items, selected, min_width: 160.0, width: Rc::new(Cell::new(0.0)) }))
     }
 
-    /// `AddRow(label, TextBox)` on one line: the first text box of a form takes the keyboard with its text selected.
-    pub fn text(&mut self, label: impl Into<SharedString>, value: Rc<RefCell<String>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        if self.rows.is_empty() {
-            let row = self.text_box(label, value, 0.0, window, cx);
-            if let Some(Control::Text { input, .. }) = self.rows.get(row).map(|r| &r.control) {
-                self.focus_first = Some(input.clone());
-            }
-            return row;
-        }
-        self.text_box(label, value, 0.0, window, cx)
-    }
-
     /// `AddRow(label, new TextBox())` in the Photo editor's dialogs: the theme's box, 22 high (`MinHeight`), which
     /// doesn't take the keyboard when the dialog opens.
     pub fn text_field(&mut self, label: impl Into<SharedString>, value: Rc<RefCell<String>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
@@ -333,37 +282,6 @@ impl FormView {
             }
         });
         self.push(Some(label.into()), Control::Text { input, height, _subscription: subscription })
-    }
-
-    /// `AddRow(label, TextBox)` with `AcceptsReturn` (`Form.Text(..., multiline: true)`): lines that wrap, Enter a new
-    /// line, at least 80 high; as the first box of a form it takes the keyboard with its text selected.
-    pub fn text_area(&mut self, label: impl Into<SharedString>, value: Rc<RefCell<String>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        // As tall as its lines, so the box can centre them (`VerticalContentAlignment = Center`, ShareX's `TextBox`
-        // default) and grow with them past its minimum height.
-        let state = cx.new(|cx| sharex_ui::text_area::centred(TextareaState::new(window, cx).soft_wrap(true), cx).default_value(value.borrow().clone()));
-        let index = self.rows.len();
-        let subscription = cx.subscribe_in(&state, window, move |form: &mut FormView, state, e: &InputEvent, window, cx| {
-            if let InputEvent::Change = e {
-                *value.borrow_mut() = state.read(cx).value().to_string();
-                form.changed_row(index, window, cx);
-            }
-        });
-        if self.rows.is_empty() {
-            self.focus_first_area = Some(state.clone());
-        }
-        self.push(Some(label.into()), Control::TextArea { state, _subscription: subscription })
-    }
-
-    /// `Form.Color`: a 48 by 22 swatch of the colour (ARGB) over a checker, which opens the colour picker titled with
-    /// the label.
-    pub fn color(&mut self, label: impl Into<SharedString>, value: Rc<Cell<u32>>) -> usize {
-        let label = label.into();
-        self.push(Some(label.clone()), Control::Color { value, title: label })
-    }
-
-    /// A note across the form (`TextBlock.dim`, wrapped, at most 380 wide).
-    pub fn note(&mut self, text: impl Into<SharedString>) -> usize {
-        self.push(None, Control::Note(text.into()))
     }
 
     /// `AddRow(label, control)` with an element of the caller's.
@@ -491,7 +409,6 @@ impl FormView {
             || self.rows.iter().any(|r| match &r.control {
                 Control::Number(n) | Control::Slider { number: n, .. } => n.input.read(cx).focus_handle(cx).is_focused(window),
                 Control::Text { input, .. } => input.read(cx).focus_handle(cx).is_focused(window),
-                Control::TextArea { state, .. } => state.read(cx).focus_handle(cx).is_focused(window),
                 _ => false,
             })
     }
@@ -530,7 +447,7 @@ impl FormView {
         }
     }
 
-    /// Text as number row `row`'s value: a finite number within its range; a whole-number row's rounded.
+    /// Text as number row `row`'s value: a finite number within its range; a whole-number row's without its fraction.
     fn parse_number(&self, row: usize, text: &str) -> Option<f64> {
         let number = self.number_at(row)?;
         let n = text.parse::<f64>().ok().filter(|n| n.is_finite())?;
@@ -540,8 +457,8 @@ impl FormView {
         if matches!(number.value, NumberValue::Decimal(..)) {
             return Some(n);
         }
-        // `Form.Number`'s `(int)(box.Value ?? value)` truncates a fraction; `Form.Slider` rounds it (`Math.Round`).
-        Some(if number.rounds { n.round_ties_even() } else { n.trunc() })
+        // `(int)v` cuts a fraction off.
+        Some(n.trunc())
     }
 
     /// A number row's value as the box holds it.
@@ -564,19 +481,6 @@ impl FormView {
         if value < min || value > max {
             self.take_number(row, value, true, window, cx);
         }
-    }
-
-    /// A check row's value.
-    pub fn checked(&self, row: usize) -> bool {
-        match self.rows.get(row).map(|r| &r.control) {
-            Some(Control::Check { value, .. }) => value.get(),
-            _ => false,
-        }
-    }
-
-    /// Sets a number row (`box.Value = v`), kept in its range; a change runs its listeners.
-    pub fn set_number(&mut self, row: usize, value: i32, window: &mut Window, cx: &mut Context<FormView>) {
-        self.take_number(row, value as f64, true, window, cx);
     }
 
     /// A number row takes `value` (clamped): its cell, its text when `show` (or when it was set from elsewhere), and
@@ -608,7 +512,7 @@ impl FormView {
         cx.notify();
     }
 
-    /// A number box's spin by its increment (Up, Down, the wheel while it has the keyboard, or its buttons).
+    /// A number box's spin by its increment (Up, Down, or the wheel while it has the keyboard).
     fn spin(&mut self, row: usize, up: bool, window: &mut Window, cx: &mut Context<FormView>) {
         let Some(number) = self.number_at(row) else { return };
         let delta = if up { number.increment } else { -number.increment };
@@ -706,7 +610,6 @@ impl FormView {
                     open: self.open_combo == Some(index),
                     enabled,
                     min_width: combo.min_width,
-                    fluent_glyph: true,
                 };
                 let width = combo.width.clone();
                 let view = cx.entity().downgrade();
@@ -756,80 +659,6 @@ impl FormView {
                     ))
                     .into_any_element()
             }
-            Control::TextArea { state, .. } => {
-                // The one-line box's frame, at least 80 high, the lines in its middle.
-                let focused = state.read(cx).focus_handle(cx).is_focused(window);
-                let accent = crate::controls::accent_border(cx);
-                div()
-                    .w_full()
-                    .min_h(controls::up(80.0))
-                    .rounded(px(2.0))
-                    .bg(hsla(c::FIELD))
-                    .text_color(hsla(c::TEXT))
-                    .flex()
-                    .items_center()
-                    .map(|d| if focused { d.scaled_border(2.0).border_color(hsla(accent)).px(px(4.0)).py(px(1.0)) } else { d.scaled_border(1.0).border_color(hsla(c::FIELD_BORDER)).px(px(5.0)).py(px(2.0)) })
-                    // The font's own line spacing (Segoe UI 12: 15.96), where GPUI Kit's text area spaces lines 20 apart.
-                    .child(div().w_full().child(sharex_ui::text_area::wrap_room(state, sharex_ui::text_menu::textarea(
-                        gpui::component::Sizable::with_size(Textarea::new(state).appearance(false), gpui::component::Size::XSmall).w_full().line_height(gpui::relative(sharex_ui::Theme::get(cx).line_height)),
-                        state,
-                    ), cx)))
-                    .into_any_element()
-            }
-            // The grid cell holds it to the form's width, where it wraps (`MaxWidth = 380` within the cell).
-            // A `TextBlock`: at least its line, rounded up to device pixels (20 at 125%, where GPUI's line rounds to 19).
-            Control::Note(text) => div()
-                .min_w_0()
-                .max_w(px(380.0))
-                .min_h(controls::up(12.0 * sharex_ui::Theme::get(cx).line_height))
-                .text_color(hsla(c::TEXT_DIM))
-                .child(sharex_ui::line_text::wrapping(text.clone()))
-                .into_any_element(),
-            Control::Color { value, title } => {
-                let argb = value.get();
-                let fill = Rgba8 { r: (argb >> 16) as u8, g: (argb >> 8) as u8, b: argb as u8, a: (argb >> 24) as u8 };
-                let (value, title) = (value.clone(), title.clone());
-                let checker = gpui::canvas(
-                    |_, _, _| (),
-                    |b, _, window, _| {
-                        let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
-                        for y in 0..(h / 4.0).ceil() as i32 {
-                            for x in 0..(w / 4.0).ceil() as i32 {
-                                let color = if (x + y) % 2 == 0 { Rgba8::rgb(0xFFFFFF) } else { Rgba8::rgb(0xC8C8C8) };
-                                let cell = gpui::Bounds::new(gpui::point(b.origin.x + px(x as f32 * 4.0), b.origin.y + px(y as f32 * 4.0)), gpui::size(px(4.0), px(4.0)));
-                                window.paint_quad(gpui::fill(cell.intersect(&b), hsla(color)));
-                            }
-                        }
-                    },
-                )
-                .absolute()
-                .inset_0();
-                div()
-                    .id(id("color"))
-                    .relative()
-                    .flex_none()
-                    .w(controls::up(48.0))
-                    .h(controls::up(22.0))
-                    .scaled_border(1.0)
-                    .border_color(hsla(c::DIVIDER))
-                    .cursor_pointer()
-                    .child(div().relative().size_full().child(checker).child(div().absolute().inset_0().bg(hsla(fill))))
-                    // `PointerPressed`: any button opens the picker over the dialog.
-                    .on_any_mouse_down(cx.listener(move |_, _, window, cx| {
-                        let owner = window.window_handle();
-                        let view = cx.entity().downgrade();
-                        let (value, argb) = (value.clone(), value.get());
-                        let initial = crate::color_picker::Color::rgba((argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8);
-                        crate::color_picker::pick_color(owner, initial, &title, move |picked, cx| {
-                            let Some(c) = picked else { return };
-                            value.set((c.a as u32) << 24 | (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32);
-                            let _ = owner.update(cx, |_, window, cx| {
-                                let _ = view.update(cx, |form, cx| form.changed_row(index, window, cx));
-                            });
-                        }, cx);
-                    }))
-                    .into_any_element()
-            }
             Control::Element(build) => {
                 let build = build.clone();
                 build(self, window, cx)
@@ -863,16 +692,12 @@ fn label_width(label: SharedString, font: &gpui::Font, size: Pixels, window: &mu
     }
 }
 
-/// `NumericUpDown` in the editor's theme: the field, 22 high, `width` wide, the text 5 in, and with a spinner its two
-/// 33px buttons on the right, each after a 1px line, with Fluent's chevrons; a button at its end of the range is
-/// disabled.
+/// `NumericUpDown` in the editor's theme: the field, 22 high, `width` wide, the text 5 in, without a spinner.
 fn number_box(index: usize, number: &Number, window: &mut Window, cx: &mut Context<FormView>) -> gpui::Stateful<gpui::Div> {
     // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
     sharex_ui::text_undo::number_box(&number.input, cx);
     let focus = number.input.read(cx).focus_handle(cx);
-    let value = number.value.get();
-    let (can_up, can_down) = (value < number.max, value > number.min);
-    let mut frame = controls::field(&focus, window, cx)
+    controls::field(&focus, window, cx)
         .id(SharedString::from(format!("form-number-{index}")))
         .flex_none()
         .w(controls::up(number.width))
@@ -917,53 +742,12 @@ fn number_box(index: usize, number: &Number, window: &mut Window, cx: &mut Conte
                 gpui::component::Sizable::with_size(sharex_ui::fields::input(&number.input), gpui::component::Size::XSmall),
                 &number.input,
             )),
-        );
-    if number.spinner {
-        let button = |suffix: &str, glyph: &'static str, enabled: bool, up: bool, cx: &mut Context<FormView>| {
-            div()
-                .id(SharedString::from(format!("form-number-{index}-{suffix}")))
-                .flex_none()
-                // Rounded up as a whole, line and button: 43 device pixels at 125%.
-                .w(controls::up(SPIN_BUTTON + 1.0))
-                .h_full()
-                .scaled_border_l(1.0)
-                .border_color(hsla(c::FIELD_BORDER))
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(!enabled, |d| d.bg(hsla(SPIN_DISABLED)))
-                .when(enabled, |d| {
-                    d.hover(|s| s.bg(hsla(c::HOVER))).on_click(cx.listener(move |form, _, window, cx| form.spin(index, up, window, cx)))
-                })
-                .child(icon(glyph, 16.0, if enabled { c::TEXT } else { c::TEXT_DIM }))
-        };
-        // The box's own padding stops at the spinner.
-        frame = frame.pr_0().child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(button("up", sharex_icons::app::SPINNER_UP, can_up, true, cx)).child(button(
-            "down",
-            sharex_icons::app::SPINNER_DOWN,
-            can_down,
-            false,
-            cx,
-        )));
-    }
-    frame
+        )
 }
 
 impl Render for FormView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
-        if let Some(state) = self.focus_first_area.take() {
-            state.update(cx, |s, cx| {
-                s.focus(window, cx);
-                s.select_all(window, cx);
-            });
-        }
-        if let Some(input) = self.focus_first.take() {
-            input.update(cx, |s, cx| {
-                s.focus(window, cx);
-                s.select_all(window, cx);
-            });
-        }
         if let Some(input) = self.focus_on_open.take() {
             input.update(cx, |s, cx| s.focus(window, cx));
         }

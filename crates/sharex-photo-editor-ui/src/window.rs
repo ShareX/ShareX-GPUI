@@ -82,7 +82,7 @@ pub struct PhotoEditorWindow {
     ants: Rc<RefCell<canvas::AntsCache>>,
     /// The selection's edges worked out for the frame being rendered.
     pending_selection: Option<canvas::SelectionEdges>,
-    /// A status message (`SetStatus`); the tool's hint comes with the tools.
+    /// A status message (`SetStatus`).
     status_text: Option<String>,
     /// Set for a window opened by an after capture task (`TaskDocument`): closing it hands the image back.
     task: Option<TaskSlot>,
@@ -738,9 +738,9 @@ impl PhotoEditorWindow {
         if Self::dialog_open(window, cx) || self.tools.busy {
             return false;
         }
-        // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed.
         // A text being typed belongs to its document before the document is asked about or handed back.
         self.end_text_editing_now(true, window, cx);
+        // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed.
         if !self.closing_confirmed && self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
             self.close_all(
                 Box::new(|v, closed, window, cx| {
@@ -954,7 +954,7 @@ impl PhotoEditorWindow {
 }
 
 /// The status bar: the zoom box, the document's size and the pointer's position on the left, the status text
-/// filling the rest (`RefreshStatus`). The tool's hint comes with the tools, and typing a zoom with the commands.
+/// filling the rest (`RefreshStatus`).
 impl PhotoEditorWindow {
     /// `_busy`: over the whole window (it takes every press), black at 120 of 255, with the message (white, 14px) 10
     /// above a 260 wide progress bar, centred. Fluent's `ProgressBar`: 4 high, the track base-low (white at 0x33),
@@ -1894,8 +1894,8 @@ impl Render for PhotoEditorWindow {
             .children(tool_flyout)
             .children(options_popup)
             // While a dialog is open, a press anywhere brings it to the front.
-            // `RunBusyAsync`'s overlay takes every press while slow work runs (its look and progress come with the
-            // busy overlay, #122 part 7c): nothing may change the document under the work.
+            // `RunBusyAsync`'s overlay takes every press while slow work runs: nothing may change the document under the
+            // work.
             .when(self.tools.busy, |d| d.child(self.busy_overlay(window, cx)))
             .children(crate::dialogs::owner_blocker(window.window_handle(), cx))
             .children(sharex_ui::message_box::owner_blocker(window.window_handle(), cx));

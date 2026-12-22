@@ -349,15 +349,9 @@ fn frame_without_hover(id: impl Into<ElementId>) -> gpui::Stateful<gpui::Div> {
         .text_color(hsla(c::TEXT))
 }
 
-/// A `ComboBox` closed: the field with the chosen text (padding 6,0,4,0) and the 8px drop-down glyph in the dim text
-/// colour, 6 from the right; hovered, a darker fill.
-pub fn combo_box(id: impl Into<ElementId>, text: impl Into<SharedString>, min_width: f32) -> gpui::Stateful<gpui::Div> {
-    // Fluent's glyph in an 8px box draws about 10 wide; the icon set's chevron has room round it, so 12.
-    combo(id, text, min_width, icon(sharex_icons::app::CHEVRON_DOWN, 12.0, c::TEXT_DIM).into_any_element(), true)
-}
-
-/// [`combo_box`] with Fluent's own drop-down glyph, as the Layers panel's blend combo shows it: `ComboBoxIcon` in a
-/// 12 by 12 box (12 wide, its strokes under a pixel), in the dim text colour.
+/// A `ComboBox` closed: the field with the chosen text (padding 6,0,4,0) and Fluent's own drop-down glyph
+/// (`ComboBoxIcon` in a 12 by 12 box, its strokes under a pixel) in the dim text colour, 6 from the right; hovered, a
+/// darker fill.
 pub fn combo_box_fluent(id: impl Into<ElementId>, text: impl Into<SharedString>, min_width: f32) -> gpui::Stateful<gpui::Div> {
     combo(id, text, min_width, fluent_combo_glyph(c::TEXT_DIM).into_any_element(), true)
 }

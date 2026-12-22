@@ -692,7 +692,7 @@ impl VideoEditorWindow {
             cx.notify();
         });
         let text = selected.and_then(|i| items.get(i)).cloned().unwrap_or_default();
-        let combo = pe::Combo { key: id.into(), items, selected, text, open: self.open_combo == Some(id), enabled: true, min_width: width, fluent_glyph: true };
+        let combo = pe::Combo { key: id.into(), items, selected, text, open: self.open_combo == Some(id), enabled: true, min_width: width };
         let drawn = self.combo_widths.borrow_mut().entry(id).or_default().clone();
         let combo = pe::combo(combo, drawn, Rc::new(set_open), Rc::new(move |i, w: &mut Window, cx: &mut App| select(i, w, cx)), window, cx);
         sharex_ui::a11y::name(div().id(SharedString::from(format!("{id}-named"))), name)

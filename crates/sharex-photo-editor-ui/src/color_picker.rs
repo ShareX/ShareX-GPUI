@@ -402,12 +402,12 @@ impl BoxId {
     }
 }
 
-/// The picker as the dialog's body.
 /// What the field shows: the mode, the strip's value (its bits) and web colours only.
 type FieldKey = (PickMode, u32, bool);
 /// What the strip shows: the mode, the field's place (its bits, 0 for the hue strip) and web colours only.
 type StripKey = (PickMode, u32, u32, bool);
 
+/// The picker as the dialog's body.
 pub struct ColorPickerView {
     pub picker: Rc<RefCell<Picker>>,
     current: Color,
@@ -1012,14 +1012,9 @@ impl ColorPickerView {
     }
 }
 
-/// `ColorPickerDialog.ShowAsync`: the picker over `owner`, titled with `title` when there is one; the colour when OK
-/// is pressed, else `None`.
-pub fn pick_color(owner: AnyWindowHandle, initial: Color, title: &str, on_closed: impl FnOnce(Option<Color>, &mut App) + 'static, cx: &mut App) {
-    pick_color_with_swatches(owner, initial, title, None, on_closed, cx);
-}
-
-/// [`pick_color`] with the editor as its host (`ShowAsync(owner, initial, title, host)`): `add_to_swatches` shows the
-/// Add to Swatches button, which hands it the colour picked so far.
+/// `ColorPickerDialog.ShowAsync(owner, initial, title, host)`: the picker over `owner`, titled with `title` when there is
+/// one; the colour when OK is pressed, else `None`. `add_to_swatches` shows the Add to Swatches button, which hands it
+/// the colour picked so far.
 pub fn pick_color_with_swatches(
     owner: AnyWindowHandle,
     initial: Color,

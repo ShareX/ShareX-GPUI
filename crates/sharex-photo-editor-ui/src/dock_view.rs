@@ -43,28 +43,20 @@ pub struct DockTexts {
     pub expand: &'static str,
     pub collapse: &'static str,
     pub close_panel: &'static str,
-    pub last: LastItem,
-}
-
-/// The tab menu's last item.
-#[derive(Clone, Copy)]
-pub enum LastItem {
-    /// Closes every panel of the group (the Photo editor).
-    CloseTabGroup(&'static str),
-    /// Puts the default layout back (`ResetLayout`).
-    Reset(&'static str, fn() -> Vec<PanelGroupLayout>),
-    /// `ShowPanel` ([`dock::show`]).
-    pub fn show(&mut self, id: &str) {
-        dock::show(&mut self.layout, id);
-        self.changed();
-    }
-
+    /// Closes every panel of the group.
+    pub close_tab_group: &'static str,
 }
 
 impl DockState {
     /// The dock with a layout (the saved one, checked, or the default).
     pub fn new(layout: Vec<PanelGroupLayout>) -> Self {
         DockState { layout, ..Default::default() }
+    }
+
+    /// `ShowPanel` ([`dock::show`]).
+    pub fn show(&mut self, id: &str) {
+        dock::show(&mut self.layout, id);
+        self.changed();
     }
 
     /// `Rebuild`: after a change of the layout, the rows take their stars again (a splitter's move doesn't last), and
@@ -538,14 +530,11 @@ fn open_dock_menu<V: DockHost>(v: &mut V, group: usize, id: String, at: Point<Pi
     }))));
     entries.push(FlyoutEntry::Separator);
     entries.push(FlyoutEntry::item(texts.close_panel.to_string(), "", act(Rc::new(move |d| dock::close(&mut d.layout, &close_id)))));
-    match texts.last {
-        LastItem::CloseTabGroup(text) => entries.push(FlyoutEntry::item(text.to_string(), "", act(Rc::new(move |d| {
-            for p in &group_panels {
-                dock::close(&mut d.layout, p);
-            }
-        })))),
-        LastItem::Reset(text, default) => entries.push(FlyoutEntry::item(text.to_string(), "", act(Rc::new(move |d| d.layout = default())))),
-    }
+    entries.push(FlyoutEntry::item(texts.close_tab_group.to_string(), "", act(Rc::new(move |d| {
+        for p in &group_panels {
+            dock::close(&mut d.layout, p);
+        }
+    }))));
     let entries = Rc::new(entries);
     let look = crate::menu_bar::menu_look(cx);
     let close_view = cx.entity().downgrade();

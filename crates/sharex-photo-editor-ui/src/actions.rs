@@ -1,7 +1,6 @@
 //! What the commands do (`EditorCommand.Execute`, `CanExecute` and `IsChecked` of `EditorCommands.*.cs`) for the
 //! commands that need only the window: File's open, close and sharing, Edit's history and colors, the View menu and
-//! the Window menu's own toggles. The other commands come with the parts that port what they need (the core's
-//! Image, Layer and Select commands, saving and dialogs, panels, tools, filters); until then they show disabled.
+//! the Window menu's own toggles. The other commands are in the modules of what they change.
 
 use crate::layout::ScreenMode;
 use crate::window::PhotoEditorWindow;

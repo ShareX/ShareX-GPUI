@@ -92,14 +92,14 @@ pub(crate) struct PropertiesPanel {
     /// `AfterHistoryChange` and saving refresh the panels. The panel's own recorded change doesn't
     /// (`RefreshPanelsExcept(this)`).
     adjustment_revision: Option<MatchKey>,
+    /// The bounds of the pixel layer's content, and the document, layer and state they were read from.
+    raster_bounds: Option<((u64, sharex_photo_editor::layer::LayerId, u64, u64), Option<(i32, i32, i32, i32)>)>,
     /// The text layer's content box and its change subscription, made for the layer shown.
     text_area: Option<(gpui::Entity<gpui::component::input::TextareaState>, gpui::Subscription)>,
     /// `_pendingHistory`, recorded once no change came for [`SETTLE_MS`].
     pending: Option<String>,
     generation: u64,
     drawn: bool,
-    /// The bounds of the pixel layer's content, and the document, layer and state they were read from.
-    raster_bounds: Option<((u64, sharex_photo_editor::layer::LayerId, u64, u64), Option<(i32, i32, i32, i32)>)>,
 }
 
 impl PhotoEditorWindow {
@@ -417,66 +417,63 @@ impl PhotoEditorWindow {
         let (layer_id, settings, clipped) = (layer.id(), adjustment.settings.clone(), layer.is_clipped);
         let kind = settings.kind;
         items.push(header(kind.name()));
-        // The editors of Levels, Curves and the other kinds with editors of their own come with parts 8b and 8c.
-        if crate::adjustment_editor::PORTED_KINDS.contains(&kind) {
-            // Settings changed elsewhere (an undo, the History panel): the editor is made again from the layer's, as
-            // `Refresh` builds it. Not while the panel's own change waits to be recorded.
-            let revision = Some(match_key(&self.docs[i].doc));
-            let stale_settings = self.properties.pending.is_none() && self.properties.adjustment_form.as_ref().is_some_and(|(_, shared)| *shared.borrow() != settings);
-            // Match Color's editor reads the selection (Use Selection in Target and its measure).
-            let stale_selection = kind == sharex_photo_editor::adjustment::AdjustmentKind::MatchColor && revision != self.properties.adjustment_revision;
-            if (stale_settings || stale_selection)
-                && let Some((form, _)) = self.properties.adjustment_form.take()
+        // Settings changed elsewhere (an undo, the History panel): the editor is made again from the layer's, as
+        // `Refresh` builds it. Not while the panel's own change waits to be recorded.
+        let revision = Some(match_key(&self.docs[i].doc));
+        let stale_settings = self.properties.pending.is_none() && self.properties.adjustment_form.as_ref().is_some_and(|(_, shared)| *shared.borrow() != settings);
+        // Match Color's editor reads the selection (Use Selection in Target and its measure).
+        let stale_selection = kind == sharex_photo_editor::adjustment::AdjustmentKind::MatchColor && revision != self.properties.adjustment_revision;
+        if (stale_settings || stale_selection)
+            && let Some((form, _)) = self.properties.adjustment_form.take()
+        {
+            form.read(cx).release_images(window);
+        }
+        self.properties.adjustment_revision = revision;
+        if self.properties.adjustment_form.is_none() {
+            let Some(handle) = PhotoEditorWindow::handle(window) else { return };
+            // `Editor.View?.Composite`: the image as shown.
+            let histograms = self.docs[i].display.composite().map(crate::adjustment_editor::histograms_of);
+            let source = self.docs[i].display.composite().map(|c| Rc::new(c.clone()));
+            let match_color = if kind == sharex_photo_editor::adjustment::AdjustmentKind::MatchColor { self.match_context(true) } else { None };
+            let host = crate::adjustment_editor::Host { editor: handle, foreground: self.foreground, background: self.background, source, match_color, live: true };
+            let shared = Rc::new(std::cell::RefCell::new(settings));
+            let (for_change, kept) = (shared.clone(), shared.clone());
+            let changed: crate::adjustment_editor::Changed = Rc::new(move |cx| {
+                let settings = for_change.borrow().clone();
+                // The form is in the editor's window, which is busy with the event: after it.
+                cx.defer(move |cx| {
+                let _ = handle.update(cx, move |v, window, cx| {
+                    let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
+                    let Some(LayerContent::Adjustment(a)) = entry.doc.find_layer_mut(layer_id).map(|l| &mut l.content) else { return };
+                    a.settings = settings;
+                    let name = tr(s::PropertiesPanel_ModifyAdjustment).replacen("{0}", kind.name(), 1);
+                    v.property_changed(&name, window, cx);
+                });
+                });
+            });
+            let view = cx.entity().downgrade();
+            let shortcuts: crate::form::Shortcuts = Rc::new(move |e, window, cx| view.update(cx, |v, cx| v.open_menu_is_none() && v.run_shortcut(e, window, cx)).unwrap_or(false));
+            let form = crate::form::FormView::build(window, cx, move |form, window, cx| {
+                crate::adjustment_editor::build(form, shared, changed, histograms, host, window, cx);
+                form.shortcuts_first(shortcuts);
+            });
+            // `s.Gradient ??= ...` and a first measure write to the layer's own settings, as C#'s editor edits them
+            // in place; the canvas is drawn again with them.
+            let built = kept.borrow().clone();
+            if let Some(LayerContent::Adjustment(a)) = self.docs[i].doc.find_layer_mut(layer_id).map(|l| &mut l.content)
+                && a.settings != built
             {
-                form.read(cx).release_images(window);
+                a.settings = built;
+                self.docs[i].doc.invalidate(None);
+                window.on_next_frame(|window, _| window.refresh());
             }
-            self.properties.adjustment_revision = revision;
-            if self.properties.adjustment_form.is_none() {
-                let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-                // `Editor.View?.Composite`: the image as shown.
-                let histograms = self.docs[i].display.composite().map(crate::adjustment_editor::histograms_of);
-                let source = self.docs[i].display.composite().map(|c| Rc::new(c.clone()));
-                let match_color = if kind == sharex_photo_editor::adjustment::AdjustmentKind::MatchColor { self.match_context(true) } else { None };
-                let host = crate::adjustment_editor::Host { editor: handle, foreground: self.foreground, background: self.background, source, match_color, live: true };
-                let shared = Rc::new(std::cell::RefCell::new(settings));
-                let (for_change, kept) = (shared.clone(), shared.clone());
-                let changed: crate::adjustment_editor::Changed = Rc::new(move |cx| {
-                    let settings = for_change.borrow().clone();
-                    // The form is in the editor's window, which is busy with the event: after it.
-                    cx.defer(move |cx| {
-                    let _ = handle.update(cx, move |v, window, cx| {
-                        let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-                        let Some(LayerContent::Adjustment(a)) = entry.doc.find_layer_mut(layer_id).map(|l| &mut l.content) else { return };
-                        a.settings = settings;
-                        let name = tr(s::PropertiesPanel_ModifyAdjustment).replacen("{0}", kind.name(), 1);
-                        v.property_changed(&name, window, cx);
-                    });
-                    });
-                });
-                let view = cx.entity().downgrade();
-                let shortcuts: crate::form::Shortcuts = Rc::new(move |e, window, cx| view.update(cx, |v, cx| v.open_menu_is_none() && v.run_shortcut(e, window, cx)).unwrap_or(false));
-                let form = crate::form::FormView::build(window, cx, move |form, window, cx| {
-                    crate::adjustment_editor::build(form, shared, changed, histograms, host, window, cx);
-                    form.shortcuts_first(shortcuts);
-                });
-                // `s.Gradient ??= ...` and a first measure write to the layer's own settings, as C#'s editor edits them
-                // in place; the canvas is drawn again with them.
-                let built = kept.borrow().clone();
-                if let Some(LayerContent::Adjustment(a)) = self.docs[i].doc.find_layer_mut(layer_id).map(|l| &mut l.content)
-                    && a.settings != built
-                {
-                    a.settings = built;
-                    self.docs[i].doc.invalidate(None);
-                    window.on_next_frame(|window, _| window.refresh());
-                }
-                self.properties.adjustment_form = Some((form, kept));
-            }
-            if let Some((form, _)) = self.properties.adjustment_form.clone() {
-                items.push(form.into_any_element());
-                // The room the editor leaves under itself: another 8 in the stack.
-                if crate::adjustment_editor::trailing_gap(kind) > 0.0 {
-                    items.push(div().into_any_element());
-                }
+            self.properties.adjustment_form = Some((form, kept));
+        }
+        if let Some((form, _)) = self.properties.adjustment_form.clone() {
+            items.push(form.into_any_element());
+            // The room the editor leaves under itself: another 8 in the stack.
+            if crate::adjustment_editor::trailing_gap(kind) > 0.0 {
+                items.push(div().into_any_element());
             }
         }
         items.push(self.property_check("pe-prop-clip", tr(s::PropertiesPanel_ClipToLayerBelow), clipped, |v, on, window, cx| {
@@ -754,7 +751,6 @@ impl PhotoEditorWindow {
             enabled: !self.tools.busy,
             // `DialogBuilder.Combo`: `MinWidth = 160`, stretched.
             min_width: 160.0,
-            fluent_glyph: true,
         };
         let view = cx.entity().downgrade();
         let set_open = move |open: bool, _: &mut Window, cx: &mut gpui::App| {
