@@ -865,11 +865,26 @@ fn draw_particles(source: &RgbaImage, v: &Values) -> RgbaImage {
     };
     let mut cache: Vec<Option<Option<Pixmap>>> = vec![None; files.len()];
     let mut rects: Vec<RectI> = Vec::new();
+    // Each file loaded once, while the cache stays under 1 GiB; past that a file is loaded for each particle it draws,
+    // so a folder of large photos can't use up the memory.
+    const CACHE_BYTES: usize = 1 << 30;
     let mut random = DotNetRandom::shared();
+    let mut cached = 0;
     for _ in 0..v.int("image_count").clamp(1, 1000) {
         let index = random.next_range(0, files.len() as i32) as usize;
-        let particle = cache[index].get_or_insert_with(|| files[index].to_str().and_then(load));
-        if let Some(particle) = particle {
+        if cache[index].is_none() {
+            let loaded = files[index].to_str().and_then(load);
+            let size = loaded.as_ref().map_or(0, |p| p.data().len());
+            if cached + size > CACHE_BYTES {
+                if let Some(particle) = &loaded {
+                    draw_particle(&mut canvas, particle, &options, &mut rects, &mut random);
+                }
+                continue;
+            }
+            cached += size;
+            cache[index] = Some(loaded);
+        }
+        if let Some(Some(particle)) = &cache[index] {
             draw_particle(&mut canvas, particle, &options, &mut rects, &mut random);
         }
     }
