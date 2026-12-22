@@ -917,6 +917,7 @@ impl MainWindow {
 
     /// `Border.hotkey-panel`: the configured hotkeys, shown until there are tasks.
     fn hotkey_panel(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let scroll = sharex_ui::focus::keyed_scroll("hotkey-tips", window, cx);
         let p = Theme::get(cx).palette.clone();
         let state = AppState::get(cx);
         // The hotkey column is as wide as the widest hotkey (`SharedSizeGroup="HotkeyTipHotkey"`), at least 155px.
@@ -991,7 +992,8 @@ impl MainWindow {
                 )
                 // `TextWrapping="Wrap"`, centred: a long translation takes a second line.
                 .child(div().mx(px(8.0)).mb(px(8.0)).min_h(px(18.0)).text_center().text_color(hsla(p.text_secondary)).child(sharex_ui::line_text::wrapping(tr(m::MainWindow_HotkeyHint))))
-                .child(rows),
+                // `ScrollViewer Grid.Row="2"`: many hotkeys scroll inside the panel.
+                .child(sharex_ui::focus::scroll_viewer(div(), &scroll).id("hotkey-tips").min_h_0().overflow_y_scroll().track_scroll(&scroll).child(rows).vertical_scroll_bar(&scroll, cx)),
         )
     }
 
