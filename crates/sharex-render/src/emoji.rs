@@ -47,6 +47,8 @@ pub fn render(unicode: &str, size: u32, padding: f32) -> Option<Pixmap> {
     if glyph.is_empty() || size == 0 {
         return None;
     }
+    // The padding is cut down with the square, or it would take more of it and shrink the emoji.
+    let padding = padding * size.min(MAX_SIZE) as f32 / size as f32;
     let size = size.min(MAX_SIZE);
     let available = (size as f32 - padding * 2.0).max(1.0);
     // The font size the last emoji filled `available` at, so most emoji are drawn once at the right size.
@@ -120,6 +122,19 @@ fn trim(pixmap: &Pixmap) -> Option<Pixmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_emoji_past_the_size_cap_fills_as_much_of_its_square() {
+        let extent = |size: u32, padding: f32| {
+            let drawn = render("1f600", size, padding)?;
+            let t = trim(&drawn)?;
+            Some(t.width().max(t.height()) as f32 / drawn.width() as f32)
+        };
+        // No emoji font on this machine.
+        let (Some(small), Some(large)) = (extent(1600, 140.0), extent(5120, 448.0)) else { return };
+        assert!((small - large).abs() < 0.01, "{small} {large}");
+    }
+
 
     #[test]
     fn glyph_reads_code_point_sequences() {

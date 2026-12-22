@@ -235,11 +235,13 @@ impl Renderer {
         if interactive && let Some(p) = nearest_emoji(&self.emoji, unicode, size, scale) {
             return Some(p);
         }
-        if self.emoji.len() >= 256 {
-            self.emoji.clear();
-        }
         let drawn = if interactive { interactive_emoji_size(size) } else { size };
         let p = Arc::new(emoji::render(unicode, drawn, emoji::STICKER_PADDING * scale)?);
+        // Every step of a pinch zoom asks for another size, so the memory is what is bounded.
+        let kept: usize = self.emoji.values().map(|p| p.data().len()).sum();
+        if kept + p.data().len() > EMOJI_KEPT_BYTES {
+            self.emoji.clear();
+        }
         self.emoji.insert((unicode.to_string(), drawn, scale.to_bits()), p.clone());
         Some(p)
     }
@@ -695,6 +697,8 @@ impl Renderer {
 }
 
 
+/// How many bytes of drawn emoji are kept.
+const EMOJI_KEPT_BYTES: usize = 64 << 20;
 /// How much larger an emoji is drawn while it is resized, so growing it reuses the drawing for a while.
 const EMOJI_GROW_ROOM: f32 = 1.25;
 /// The most a cached emoji is enlarged (soft) or shrunk (fine) while it is resized, before it is drawn again.
