@@ -1323,6 +1323,17 @@ mod tests {
         assert_eq!(spans(&view, cx)[0].len(), 2);
         cx.simulate_keystrokes("escape");
         assert!(view.update(cx, |v, _| v.export.is_none()));
+        // What was chosen for a larger canvas doesn't stay for a smaller one.
+        view.update(cx, |v, cx| {
+            let rate = sharex_video_editor::time::FrameRate::new(25, 1);
+            (v.export_settings.height, v.export_settings.rate) = (Some(480), rate);
+            v.open_export(cx);
+            assert_eq!((v.export_settings.height, v.export_settings.rate), (Some(480), rate));
+            v.close_export(cx);
+            v.edit(cx, |p| (p.canvas.width, p.canvas.height, p.canvas.rate) = (640, 360, rate.unwrap()));
+            v.open_export(cx);
+            assert_eq!((v.export_settings.height, v.export_settings.rate), (None, None));
+        });
     }
 
     #[gpui::test]

@@ -79,6 +79,12 @@ impl Default for ExportSettings {
 }
 
 impl ExportSettings {
+    /// Leaves out a height or rate that is no smaller than `canvas`'s own, as after the canvas was changed.
+    pub fn keep_below(&mut self, canvas: &Canvas) {
+        self.height = self.height.filter(|&h| h < canvas.height);
+        self.rate = self.rate.filter(|r| r.as_f64() < canvas.rate.as_f64());
+    }
+
     /// The video's size.
     pub fn size(&self, canvas: &Canvas) -> (u32, u32) {
         match self.height {

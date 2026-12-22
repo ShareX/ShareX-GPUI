@@ -8,7 +8,7 @@ use sharex_icons::app as i;
 use sharex_l10n::{main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_theme::Palette;
 use sharex_ui::{dialog, hsla};
-use sharex_video_editor::export::{export, Format, Outcome, Quality};
+use sharex_video_editor::export::{export, ExportSettings, Format, Outcome, Quality};
 use sharex_video_editor::time::{format_time, FrameRate, Time};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,6 +55,7 @@ impl VideoEditorWindow {
     pub(crate) fn open_export(&mut self, cx: &mut Context<Self>) {
         if !self.project().is_empty() && self.export.is_none() {
             self.player.pause();
+            self.export_settings.keep_below(&self.history.project().canvas);
             self.export = Some(ExportDialog::Settings);
             cx.notify();
         }
@@ -216,7 +217,7 @@ impl VideoEditorWindow {
 
         // The canvas's own height, then the usual ones below it.
         let size = |height| {
-            let (w, h) = sharex_video_editor::export::ExportSettings { height, ..s.clone() }.size(&canvas);
+            let (w, h) = ExportSettings { height, ..s.clone() }.size(&canvas);
             text(&format!("{w} × {h}"))
         };
         let heights: Vec<Option<u32>> = std::iter::once(None).chain([2160, 1440, 1080, 720, 480, 360].into_iter().filter(|&h| h < canvas.height).map(Some)).collect();
@@ -225,8 +226,10 @@ impl VideoEditorWindow {
         });
         rows.push(row(tr(t::VideoConverterWindow_Resolution), combo).into_any_element());
 
-        let rates: Vec<Option<FrameRate>> = std::iter::once(None).chain([60, 50, 30, 25, 20, 15, 10].into_iter().filter(|&r| f64::from(r) < canvas.rate.as_f64()).map(|r| FrameRate::new(r, 1))).collect();
-        let names = rates.iter().map(|r| text(&rate_text(r.unwrap_or(canvas.rate)))).collect();
+        // The canvas's own rate, or the most the format has, then the usual ones below it.
+        let most = ExportSettings { rate: None, ..s.clone() }.frame_rate(&canvas);
+        let rates: Vec<Option<FrameRate>> = std::iter::once(None).chain([60, 50, 30, 25, 20, 15, 10].into_iter().filter(|&r| f64::from(r) < most.as_f64()).map(|r| FrameRate::new(r, 1))).collect();
+        let names = rates.iter().map(|r| text(&rate_text(r.unwrap_or(most)))).collect();
         let combo = self.combo("ve-export-rate", tr(v::FrameRate), names, rates.iter().position(|&r| r == s.rate).or(Some(0)), COMBO, p, window, cx, move |this, i, _, _| this.export_settings.rate = rates[i]);
         rows.push(row(tr(v::FrameRate), combo).into_any_element());
 
