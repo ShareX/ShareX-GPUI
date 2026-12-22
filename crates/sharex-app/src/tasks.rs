@@ -1016,8 +1016,17 @@ fn after_actions(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
 fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delete_path: Option<PathBuf>, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
     let jobs = task.after_capture_job;
     let uploads = jobs.contains(AfterCaptureTasks::UploadImageToHost);
+    // Also when the file could not be saved, which is reported on its own (`ImageData.Write`); without its data
+    // (it could not be encoded) there is nothing to send.
+    let upload_data = uploads.then_some(encoded).flatten().map(|e| sharex_uploaders::UploadData::from(e.bytes));
+    if upload_data.is_some()
+        && let Some(error) = item.error.take()
+    {
+        log::error!("saving failed: {error}");
+        let message = format!("{}\n{error}", tr(m::ImageData_Write_Error_Message));
+        crate::notification::show_tip(&message, &crate::notification::sharex_title(tr(m::Error)), Some(5000), cx);
+    }
     item.status = if item.error.is_some() { TaskStatus::Failed } else { TaskStatus::Completed };
-    let upload_data = (uploads && item.error.is_none()).then(|| encoded.map(|e| sharex_uploaders::UploadData::from(e.bytes))).flatten();
     let tasks = &mut AppState::get_mut(cx).tasks;
     match tasks.iter_mut().find(|t| t.id == item.id) {
         Some(t) => *t = item.clone(),
