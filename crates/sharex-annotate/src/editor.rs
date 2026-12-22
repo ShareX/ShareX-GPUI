@@ -564,6 +564,9 @@ impl Editor {
     }
 
     pub fn delete_selected(&mut self) -> Changes {
+        if self.is_interacting() {
+            return Changes::NONE;
+        }
         let Some(id) = self.selected else { return Changes::NONE };
         let before = self.snapshot();
         self.document.annotations.retain(|a| a.id != id);
@@ -573,7 +576,7 @@ impl Editor {
     }
 
     pub fn clear_annotations(&mut self) -> Changes {
-        if self.document.annotations.is_empty() {
+        if self.document.annotations.is_empty() || self.is_interacting() {
             return Changes::NONE;
         }
         let before = self.snapshot();
@@ -585,6 +588,9 @@ impl Editor {
 
     /// Changes the selected annotation's z-order: `to_end` moves it all the way, `forward` toward the top.
     pub fn reorder_selected(&mut self, forward: bool, to_end: bool) -> Changes {
+        if self.is_interacting() {
+            return Changes::NONE;
+        }
         let Some(id) = self.selected else { return Changes::NONE };
         let list = &mut self.document.annotations;
         let Some(index) = list.iter().position(|a| a.id == id) else { return Changes::NONE };
@@ -605,6 +611,9 @@ impl Editor {
     }
 
     pub fn duplicate_selected(&mut self) -> Changes {
+        if self.is_interacting() {
+            return Changes::NONE;
+        }
         let Some(a) = self.selected().cloned() else { return Changes::NONE };
         let before = self.snapshot();
         let mut copy = a;
@@ -1001,6 +1010,9 @@ impl Editor {
 
     /// Moves the selection with the arrow keys.
     pub fn nudge_selected(&mut self, dx: f32, dy: f32) -> Changes {
+        if self.is_interacting() {
+            return Changes::NONE;
+        }
         self.modify_selected(|a| a.move_by(dx, dy))
     }
 
@@ -1506,6 +1518,20 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_commands_wait_for_a_drag_to_end() {
+        let mut e = Editor::new(RgbaImage::new(200, 100), EditorOptions::default());
+        e.set_tool(EditorTool::Rectangle);
+        e.press(Point::new(10.0, 10.0), Modifiers::default());
+        e.drag(Point::new(60.0, 60.0), Modifiers::default());
+        assert!(!e.delete_selected().any() && !e.clear_annotations().any() && !e.duplicate_selected().any());
+        assert!(!e.reorder_selected(true, true).any() && !e.nudge_selected(1.0, 0.0).any());
+        e.release(Point::new(60.0, 60.0), Modifiers::default());
+        assert_eq!(e.document.annotations.len(), 1);
+        e.undo();
+        assert!(e.document.annotations.is_empty() && !e.can_undo());
+    }
 
     #[test]
     fn emoji_resizes_as_a_square() {
