@@ -2241,6 +2241,12 @@ impl FfmpegRecorder {
             rawvideo_pixel_format: "bgra".into(),
             ffmpeg: self.ffmpeg.clone(),
         };
+        #[cfg(target_os = "windows")]
+        if self.ffmpeg.video_source.eq_ignore_ascii_case(FFmpegOptions::DEVICE_SCREEN_CAPTURE_RECORDER)
+            && let Err(err) = crate::sys::windows::set_screen_capture_recorder(cmd.capture_area, cmd.draw_cursor)
+        {
+            self.callbacks.emit_diagnostic(format!("screen-capture-recorder could not be told the area: {err:#}"));
+        }
         let mut args = build_ffmpeg_args(&cmd, false)?;
         // Custom commands are the user's own and run as written.
         if !self.input_thread_queue {
