@@ -136,17 +136,23 @@ pub fn wait_until_complete(mut size: impl FnMut() -> Option<u64>, mut sleep: imp
     }
 }
 
-/// The size of a file that isn't locked (`!IsFileLocked`, `GetFileSize`).
+/// The size of a file that isn't locked (`!IsFileLocked`, `GetFileSize`); `None` for a folder, which `Created` reports
+/// too.
 pub fn unlocked_size(path: &Path) -> Option<u64> {
     if crate::sys::is_file_locked(path) {
         return None;
     }
-    std::fs::metadata(path).ok().map(|m| m.len())
+    std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_has_no_size_to_wait_for() {
+        assert_eq!(unlocked_size(&std::env::temp_dir()), None);
+    }
 
     #[test]
     fn filters_match_like_file_system_watcher() {

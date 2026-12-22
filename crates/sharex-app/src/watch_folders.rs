@@ -6,6 +6,7 @@
 use sharex_core::files::file_name;
 use crate::state::AppState;
 use gpui::{App, Global};
+use notify::event::{ModifyKind, RenameMode};
 use notify::{EventKind, RecursiveMode, Watcher};
 use sharex_core::settings::TaskSettings;
 use sharex_core::task_helpers::{self, ExistingFile, TaskMetadata};
@@ -66,6 +67,20 @@ pub fn start(cx: &mut App) {
     sync(cx);
 }
 
+/// Whether an event is `FileSystemWatcher.Created`. With `inotify` a file moved into the folder from elsewhere is only the
+/// second half of a rename; `moved_from` keeps the first half, which a rename inside the folder has too.
+fn is_created(kind: EventKind, tracker: Option<usize>, moved_from: &mut Option<usize>, inotify: bool) -> bool {
+    match kind {
+        EventKind::Create(_) => true,
+        EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
+            *moved_from = tracker;
+            false
+        }
+        EventKind::Modify(ModifyKind::Name(RenameMode::To)) if inotify => tracker.is_none() || *moved_from != tracker,
+        _ => false,
+    }
+}
+
 /// Watches what the settings ask for now, when that changed (`AddWatchFolder`, `RemoveWatchFolder`,
 /// `UpdateWatchFolderState`).
 pub fn sync(cx: &mut App) {
@@ -86,10 +101,11 @@ pub fn sync(cx: &mut App) {
             continue;
         }
         let events = state.events.clone();
+        let mut moved_from = None;
         let watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
             // `FileSystemWatcher.Created`.
             if let Ok(event) = result
-                && matches!(event.kind, EventKind::Create(_))
+                && is_created(event.kind, event.attrs.tracker(), &mut moved_from, cfg!(target_os = "linux"))
             {
                 for path in event.paths {
                     let _ = events.send_blocking((generation, index, path));
@@ -202,6 +218,20 @@ fn move_and_upload(from: PathBuf, to: PathBuf, task: TaskSettings, cx: &mut App)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_moved_in_counts_as_created() {
+        let name = |mode| EventKind::Modify(ModifyKind::Name(mode));
+        let mut from = None;
+        assert!(is_created(EventKind::Create(notify::event::CreateKind::File), None, &mut from, false));
+        // Out of another folder on Linux: only the second half arrives.
+        assert!(is_created(name(RenameMode::To), Some(7), &mut from, true));
+        // Renamed inside the folder.
+        assert!(!is_created(name(RenameMode::From), Some(8), &mut from, true));
+        assert!(!is_created(name(RenameMode::To), Some(8), &mut from, true));
+        // Windows reports a file moved in as created, and this only for a rename.
+        assert!(!is_created(name(RenameMode::To), None, &mut from, false));
+    }
 
     #[test]
     fn watch_folders_start_off() {
