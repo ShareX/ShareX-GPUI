@@ -239,11 +239,6 @@ pub(crate) fn slice_file_name(name: &str, index: usize) -> String {
     if name.trim().is_empty() { format!("slice_{index:02}") } else { strip_invalid_file_name_chars(name) }
 }
 
-/// The clipboard image's size, or (0, 0) without one (`TryGetClipboardImage`).
-fn clipboard_image_size() -> (i32, i32) {
-    arboard::Clipboard::new().ok().and_then(|mut c| c.get_image().ok()).map_or((0, 0), |i| (i.width as i32, i.height as i32))
-}
-
 /// A row across the form with dimmed text (`TextBlock { Opacity = 0.8 }`).
 fn current_size(form: &mut FormView, width: i32, height: i32) {
     let text: SharedString = format(tr(s::CanvasSizeDialog_CurrentSize), &[&width.to_string(), &height.to_string()]).into();
@@ -297,8 +292,24 @@ impl PhotoEditorWindow {
     /// `NewDocumentAsync`: the New Document dialog (its presets, the clipboard image's size first when there is one),
     /// then the document, opened with "New" as its first history state.
     pub(crate) fn new_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The clipboard's image gives a preset. It is read off the UI thread, as its owner may be slow to hand it over;
+        // a newer command or another dialog meanwhile drops this one.
+        self.clipboard_request += 1;
+        let request = self.clipboard_request;
+        cx.spawn_in(window, async move |this, cx| {
+            let size = crate::clipboard_edits::read_system_image().await.map_or((0, 0), |i| (i.width() as i32, i.height() as i32));
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.clipboard_request == request && !Self::dialog_open(window, cx) {
+                    this.new_document_dialog(size, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn new_document_dialog(&mut self, clipboard: (i32, i32), window: &mut Window, cx: &mut Context<Self>) {
         let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-        let presets = new_document_presets(clipboard_image_size());
+        let presets = new_document_presets(clipboard);
         let first = presets[0].1;
         let name = Rc::new(RefCell::new(tr(s::NewDocumentDialog_Untitled).to_string()));
         let (width, height, resolution) = (cell(first.0 as f64), cell(first.1 as f64), cell(72.0));
