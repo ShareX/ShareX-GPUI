@@ -150,10 +150,11 @@ fn try_draw_raster_direct(layer: &Layer, accumulator: &mut Pixmap, context: &Ren
             if layer.opacity <= 0.0 {
                 return true;
             }
-            let (bounds, bitmap) = text.rendered_bitmap();
-            if !bounds.intersects_with(area) {
+            // Text away from the area isn't drawn just to be left out.
+            if !text.bitmap_bounds().intersects_with(area) {
                 return true;
             }
+            let (bounds, bitmap) = text.rendered_bitmap();
             draw(accumulator, &bitmap, bounds.left - area.left, bounds.top - area.top, blend, paint_alpha(layer.opacity.clamp(0.0, 1.0)));
             true
         }

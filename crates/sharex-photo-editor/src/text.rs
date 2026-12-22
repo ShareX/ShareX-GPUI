@@ -90,7 +90,7 @@ impl TextCacheState {
 }
 
 const MAX_TEXT_CACHE_ENTRIES: usize = 16;
-const MAX_TEXT_CACHE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_TEXT_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
 fn text_cache() -> &'static Mutex<TextCacheState> {
     static CACHE: OnceLock<Mutex<TextCacheState>> = OnceLock::new();
@@ -474,11 +474,17 @@ impl TextContent {
         if self.transform.is_identity() { bounds } else { self.transform_around_block().map_rect(bounds) }
     }
 
+    /// The document area [`Self::rendered_bitmap`] covers.
+    pub(crate) fn bitmap_bounds(&self) -> RectI {
+        let bounds = self.content_bounds().ceiling();
+        if bounds.width() <= 0 || bounds.height() <= 0 {
+        bounds
+    }
+
     /// Renders the text content into its own tightly bounded bitmap without touching [`text_cache`].
     pub(crate) fn render_uncached(&self) -> (RectI, Pixmap) {
-        let mut bounds = self.content_bounds().ceiling();
-        if bounds.width() <= 0 || bounds.height() <= 0 {
-            bounds = RectI::from_xywh(self.position.x as i32, self.position.y as i32, 1, 1);
+        let bounds = self.bitmap_bounds();
+            return RectI::from_xywh(self.position.x as i32, self.position.y as i32, 1, 1);
         }
         let mut cache = new_pixmap(bounds.width(), bounds.height());
         let transform = Matrix::concat(&Matrix::translation(-bounds.left as f32, -bounds.top as f32), &self.transform_around_block());
