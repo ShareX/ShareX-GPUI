@@ -376,7 +376,7 @@ mod linux {
         menu: Vec<Node>,
         /// The generation of `menu` ([`build_menu`]).
         menu_generation: u64,
-        events: mpsc::Sender<TrayMessage>,
+        events: async_channel::Sender<TrayMessage>,
     }
 
     pub enum TrayMessage {
@@ -442,7 +442,8 @@ mod linux {
                         Toggle::CheckBox(c) | Toggle::Radio(c) => Some(c),
                         Toggle::None => None,
                     };
-                    Node { label: item.label.to_string(), enabled: item.enabled, checked, id, children, separator: false, icon: Vec::new() }
+                    // In a dbusmenu label an underscore makes the next character the access key; two are one.
+                    Node { label: item.label.replace('_', "__"), enabled: item.enabled, checked, id, children, separator: false, icon: Vec::new() }
                 }
             })
             .collect()
@@ -455,7 +456,7 @@ mod linux {
 
     impl MenuSink for ShareXTray {
         fn menu_chosen(&mut self, id: usize) {
-            let _ = self.events.send(TrayMessage::Menu(self.menu_generation, id));
+            let _ = self.events.try_send(TrayMessage::Menu(self.menu_generation, id));
         }
     }
 
@@ -511,11 +512,11 @@ mod linux {
         }
 
         fn activate(&mut self, _x: i32, _y: i32) {
-            let _ = self.events.send(TrayMessage::Activate);
+            let _ = self.events.try_send(TrayMessage::Activate);
         }
 
         fn secondary_activate(&mut self, _x: i32, _y: i32) {
-            let _ = self.events.send(TrayMessage::SecondaryActivate);
+            let _ = self.events.try_send(TrayMessage::SecondaryActivate);
         }
 
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -527,7 +528,7 @@ mod linux {
         /// menu the host has already stays.
         fn menu_about_to_show(&mut self) {
             let (reply, nodes) = mpsc::channel();
-            if self.events.send(TrayMessage::Refresh(reply)).is_ok()
+            if self.events.try_send(TrayMessage::Refresh(reply)).is_ok()
                 && let Ok((generation, nodes)) = nodes.recv_timeout(Duration::from_millis(400))
             {
                 self.menu = nodes;
@@ -605,7 +606,7 @@ mod linux {
     pub struct ToolTray {
         id: &'static str,
         shown: ToolTrayLatest,
-        events: mpsc::Sender<ToolMessage>,
+        events: async_channel::Sender<ToolMessage>,
     }
 
     pub enum ToolMessage {
@@ -615,7 +616,7 @@ mod linux {
 
     impl MenuSink for ToolTray {
         fn menu_chosen(&mut self, id: usize) {
-            let _ = self.events.send(ToolMessage::Menu(id));
+            let _ = self.events.try_send(ToolMessage::Menu(id));
         }
     }
 
@@ -637,7 +638,7 @@ mod linux {
         }
 
         fn activate(&mut self, _x: i32, _y: i32) {
-            let _ = self.events.send(ToolMessage::Activate);
+            let _ = self.events.try_send(ToolMessage::Activate);
         }
 
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -710,18 +711,18 @@ mod linux {
         cx: &mut App,
     ) -> Option<(ksni::blocking::Handle<ToolTray>, std::sync::Arc<std::sync::Mutex<ToolTrayLatest>>)> {
         use ksni::blocking::TrayMethods;
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = async_channel::unbounded();
         let shown = ToolTrayLatest { title, icon, menu };
         let latest = std::sync::Arc::new(std::sync::Mutex::new(shown.clone()));
         // Without a watcher this fails, so the caller keeps its window (Auto capture hides it only into a visible icon).
         let handle = ToolTray { id, shown, events: tx }.spawn().map_err(|e| log::error!("creating the {id} tray icon failed: {e}")).ok()?;
         let alive = handle.clone();
-        cx.spawn(async move |cx| loop {
-            cx.background_executor().timer(Duration::from_millis(30)).await;
-            if alive.is_closed() {
-                break;
-            }
-            while let Ok(message) = rx.try_recv() {
+        // Ends when the tray service lets go of the tool's tray.
+        cx.spawn(async move |cx| {
+            while let Ok(message) = rx.recv().await {
+                if alive.is_closed() {
+                    break;
+                }
                 cx.update(|cx| match message {
                     ToolMessage::Activate => {
                         let click = cx.try_global::<super::ToolClicks>().and_then(|t| t.0.get(id).cloned());
@@ -745,7 +746,7 @@ mod linux {
     pub fn init(title: String, cx: &mut App) {
         use ksni::blocking::TrayMethods;
         let icon = icon_rgba().map(|(rgba, w, h)| ksni_icon(&rgba, w, h));
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = async_channel::unbounded();
         let (menu_generation, menu) = build_menu(cx);
         let tray = ShareXTray { title, icon, menu, menu_generation, events: tx };
         // With no StatusNotifierWatcher yet (a panel that starts after ShareX does at login) the icon waits for one
@@ -758,9 +759,8 @@ mod linux {
             }
         };
         cx.set_global(Tray { handle: handle.clone(), progress: -1, pending_click: None, ignore_clicks_until: None });
-        cx.spawn(async move |cx| loop {
-            cx.background_executor().timer(Duration::from_millis(30)).await;
-            while let Ok(message) = rx.try_recv() {
+        cx.spawn(async move |cx| {
+            while let Ok(message) = rx.recv().await {
                 cx.update(|cx| match message {
                     TrayMessage::Refresh(reply) => {
                         let (generation, nodes) = build_menu(cx);
