@@ -85,7 +85,12 @@ pub fn layer_area(editor: &Editor, annotations: &[&Annotation]) -> Option<Rect> 
                 return image_rect;
             }
             let b = editor.bounds_of(a);
-            let pad = a.stroke_width * 3.0 + a.shadow.map_or(0.0, |s| s.blur_radius * 3.0 + s.offset_x.abs().max(s.offset_y.abs())) + 4.0;
+            let stroke = match &a.kind {
+                // The head reaches out from the end by half its width, and its miters past that.
+                Kind::Arrow { style, .. } => a.stroke_width * (style.head_width_multiplier() * 1.06 + 1.5),
+                _ => a.stroke_width * 3.0,
+            };
+            let pad = stroke + a.shadow.map_or(0.0, |s| s.blur_radius * 3.0 + s.offset_x.abs().max(s.offset_y.abs())) + 4.0;
             let r = b.inflate(pad, pad);
             let mut r = if a.rotation != 0.0 {
                 let d = (r.width().powi(2) + r.height().powi(2)).sqrt() / 2.0;
@@ -325,6 +330,22 @@ mod tests {
 
     fn area_of(e: &Editor) -> Option<Rect> {
         layer_area(e, &e.document.annotations.iter().collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_thick_arrow_is_drawn_whole() {
+        for style in [sharex_annotate::ArrowStyle::Modern, sharex_annotate::ArrowStyle::Basic] {
+            let mut e = Editor::new(image::RgbaImage::new(400, 300), EditorOptions { arrow_style: style, arrow_rounded_corners: false, ..Default::default() });
+            e.options.set_thickness_for(EditorTool::Arrow, 20);
+            e.set_tool(EditorTool::Arrow);
+            e.press(P::new(80.0, 150.0), Modifiers::default());
+            e.drag(P::new(320.0, 150.0), Modifiers::default());
+            e.release(P::new(320.0, 150.0), Modifiers::default());
+            let mut r = Renderer::new();
+            let whole = render_annotations_in(&mut r, &e, &e.document.annotations.iter().collect::<Vec<_>>(), 400, 300, View::identity(), [0.0, 0.0, 400.0, 300.0]).unwrap();
+            let layer = render_layer(&mut r, &e, 400, 300, View::identity()).unwrap();
+            assert_eq!(layer.1, whole.1, "{style:?}");
+        }
     }
 
     fn editor_with_rectangle() -> Editor {
