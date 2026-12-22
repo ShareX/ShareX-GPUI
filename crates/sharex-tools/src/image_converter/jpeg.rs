@@ -22,7 +22,7 @@ use image::RgbaImage;
 
 /// How much the colour is halved, as `SKJpegEncoderDownsample` sets libjpeg's sampling factors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Sampling {
+pub(crate) enum Sampling {
     /// 4:2:0: Y is 2x2, the colour 1x1.
     Halved,
     /// 4:2:2: Y is 2x1.
@@ -80,7 +80,7 @@ struct Component {
 }
 
 /// Encodes `image` flattened onto the opaque `background` at `quality` 0 to 100.
-pub(super) fn encode(image: &RgbaImage, background: [u8; 3], sampling: Sampling, quality: u8) -> Result<Vec<u8>> {
+pub(crate) fn encode(image: &RgbaImage, background: [u8; 3], sampling: Sampling, quality: u8) -> Result<Vec<u8>> {
     let (width, height) = (image.width() as usize, image.height() as usize);
     ensure!(width > 0 && height > 0, "an empty image can't be a JPEG");
     // libjpeg's JPEG_MAX_DIMENSION: Skia's encoder refuses anything larger, so C# can't write it either.
@@ -178,7 +178,7 @@ impl Source<'_> {
 }
 
 /// The pixel over an opaque background colour, as the converter's `flatten_background` blends it.
-pub(super) fn over([r, g, b, a]: [u8; 4], background: [u8; 3]) -> [u8; 3] {
+pub(crate) fn over([r, g, b, a]: [u8; 4], background: [u8; 3]) -> [u8; 3] {
     match a {
         255 => [r, g, b],
         0 => background,

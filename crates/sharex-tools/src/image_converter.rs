@@ -43,10 +43,7 @@ use std::path::{Path, PathBuf};
 
 use crate::image_resizer::{create_parent_folder, unpremultiply};
 
-mod jpeg;
-
-/// The largest dimension a preview may have (`ImageConverterService.MaxPreviewDimension`).
-pub const MAX_PREVIEW_DIMENSION: u32 = 1600;
+pub(crate) mod jpeg;
 
 /// The quality `ImageConverterViewModel` starts with.
 pub const DEFAULT_QUALITY: u8 = 90;

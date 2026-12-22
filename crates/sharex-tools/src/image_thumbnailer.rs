@@ -16,19 +16,18 @@
 //! `CreateThumbnail`'s, and differs from the resizer's Fill. Pixels are therefore like-for-like in shape
 //! rather than byte-for-byte with Skia's shader: taps outside the source clamp to its edge pixels, and the
 //! last bit of each rounded byte follows this port's own arithmetic. The JPEG output is flattened onto
-//! white first, exactly as the view model does, then encoded with the `image` crate's encoder, which
-//! subsamples 4:2:2 where Skia writes 4:2:0: like-for-like in content, not in bytes.
+//! white first, exactly as the view model does, then written as Skia writes it (`image_converter::jpeg`).
 //!
 //! Sizes are whole pixels. Legacy's decimal boxes truncate to `int` for the batch (`(int)Width`), so this
 //! port's `u32` sizes are the truncated values the legacy loop worked with.
 
+use crate::image_converter::jpeg;
 use crate::image_resizer::{
     MAX_DIMENSION, copy_rect, fill_background, is_pixel_copy, load_image, output_path, resample,
     source_stem,
 };
 use anyhow::{Context, Result, bail};
-use image::codecs::jpeg::JpegEncoder;
-use image::{Pixel, RgbImage, Rgba, RgbaImage};
+use image::{Rgba, RgbaImage};
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -118,27 +117,21 @@ pub fn create_thumbnail(source: &RgbaImage, width: u32, height: u32) -> Result<R
 }
 
 /// `SkiaImageHelpers.SaveJPEG`, the last step of `GenerateThumbnails`: write `image` to `file_path` as
-/// JPEG at `quality`, over whatever is already there (`FileMode.Create`). Legacy encodes with 4:2:0
-/// subsampling and ignores alpha; this port encodes with the `image` crate's JPEG encoder, which
-/// subsamples 4:2:2 and drops alpha the same way — the image is already opaque where legacy sends it,
-/// flattened onto white by the view model first. The folder is not created, and a missing one is an error,
+/// JPEG at `quality`, over whatever is already there (`FileMode.Create`), with 4:2:0 subsampling. The image
+/// is already opaque, flattened onto white by the view model first. The folder is not created, and a missing one is an error,
 /// as the `DirectoryNotFoundException` that stopped the legacy batch. `quality` is clamped to at most 100
 /// like the `Math.Clamp` of `GetJPEGEncoderOptions` (and the encoder lifts 0 to its own minimum of 1).
 pub fn save_jpeg(image: &RgbaImage, file_path: &Path, quality: u8) -> Result<()> {
     // Math.Clamp(quality, 0, 100); a u8 is never negative, so a minimum of 100 is the whole clamp.
     let quality = quality.min(100);
+    // SKJpegEncoderAlphaOption.Ignore on premultiplied pixels is the same as black behind them.
+    let bytes = jpeg::encode(image, [0, 0, 0], jpeg::Sampling::Halved, quality)?;
     let file = fs::File::create(file_path)
         .with_context(|| format!("failed to create {}", file_path.display()))?;
     let mut writer = BufWriter::new(file);
-    // SKJpegEncoderAlphaOption.Ignore: alpha is dropped, not flattened, exactly as the per-pixel to_rgb
-    // copy does.
-    let rgb = RgbImage::from_fn(image.width(), image.height(), |x, y| {
-        image.get_pixel(x, y).to_rgb()
-    });
-    rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut writer, quality))
-        .with_context(|| "failed to encode the image as JPEG")?;
     writer
-        .flush()
+        .write_all(&bytes)
+        .and_then(|()| writer.flush())
         .with_context(|| format!("failed to write {}", file_path.display()))
 }
 
@@ -623,7 +616,7 @@ mod tests {
             .save(&png)
             .expect("save the source image");
         // A JPEG source has no alpha, so it is written from an RGB buffer.
-        RgbImage::from_pixel(20, 40, image::Rgb([0, 0, 255]))
+        image::RgbImage::from_pixel(20, 40, image::Rgb([0, 0, 255]))
             .save(&jpg)
             .expect("save the source image");
 
@@ -760,5 +753,16 @@ mod tests {
         let path = folder.as_path().to_path_buf();
         drop(folder);
         assert!(!path.exists()); // Gone, not left behind for the next run.
+    }
+
+    /// `SKJpegEncoderDownsample.Downsample420`, Skia's default: the first component is sampled 2x2.
+    #[test]
+    fn jpegs_halve_the_colour_as_skia_does() {
+        let path = std::env::temp_dir().join(format!("sharex-tools-thumbnail-420-{}.jpg", std::process::id()));
+        save_jpeg(&RgbaImage::from_pixel(16, 16, Rgba([200, 30, 30, 255])), &path, 90).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let frame = bytes.windows(2).position(|marker| marker == [0xFF, 0xC0]).unwrap();
+        assert_eq!(bytes[frame + 11], 0x22);
+        fs::remove_file(&path).unwrap();
     }
 }

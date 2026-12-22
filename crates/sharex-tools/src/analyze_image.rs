@@ -72,14 +72,7 @@ pub fn combine_url(a: &str, b: &str) -> String {
 /// `SkiaImageHelpers.SaveJPEG(image, stream, 90)`: Skia's JPEG encoder ignores the alpha of the premultiplied pixels,
 /// so a transparent pixel comes out black.
 fn jpeg(image: &RgbaImage) -> anyhow::Result<Vec<u8>> {
-    let rgb = image::RgbImage::from_fn(image.width(), image.height(), |x, y| {
-        let [r, g, b, a] = image.get_pixel(x, y).0;
-        let pre = |c: u8| ((u32::from(c) * u32::from(a) + 127) / 255) as u8;
-        image::Rgb([pre(r), pre(g), pre(b)])
-    });
-    let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&rgb)?;
-    Ok(out)
+    crate::image_converter::jpeg::encode(image, [0, 0, 0], crate::image_converter::jpeg::Sampling::Halved, 90)
 }
 
 fn base64(bytes: &[u8]) -> String {

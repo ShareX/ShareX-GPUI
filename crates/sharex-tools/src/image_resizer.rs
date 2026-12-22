@@ -12,10 +12,10 @@
 //! Sizes round halves to the nearest even number, like C#'s `Math.Round`, and never below 1 pixel, like the
 //! `Math.Max(1, ...)` guards of the legacy service.
 
+use crate::image_converter::jpeg;
 use anyhow::{Context, Result, bail};
-use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
-use image::{DynamicImage, Rgba, RgbaImage};
+use image::{Rgba, RgbaImage};
 use std::fs;
 use std::io::{BufWriter, Cursor, Write};
 use std::ops::DerefMut;
@@ -675,11 +675,9 @@ fn encode<W: Write>(
             // Math.Clamp(quality, 0, 100); a u8 is never negative, so a minimum of 100 is the whole clamp.
             let quality = jpeg_quality.min(100);
             // JPEG has no alpha: legacy flattens onto the background, then encodes ignoring alpha.
-            let flattened =
-                DynamicImage::ImageRgba8(fill_background(image, background_color)).to_rgb8();
-            flattened
-                .write_with_encoder(JpegEncoder::new_with_quality(&mut writer, quality))
-                .with_context(|| "failed to encode the image as JPEG")
+            let flattened = fill_background(image, background_color);
+            let bytes = jpeg::encode(&flattened, [0, 0, 0], jpeg::Sampling::Halved, quality)?;
+            writer.write_all(&bytes).with_context(|| "failed to write the JPEG")
         }
     }
 }
