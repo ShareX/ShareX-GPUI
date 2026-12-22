@@ -387,8 +387,8 @@ impl ImageCombinerWindow {
     }
 
     /// A square icon `Button` of the list toolbar.
-    fn icon_button(&self, id: &'static str, key: &'static str, enabled: bool, p: &Palette, on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> impl IntoElement {
-        sharex_ui::controls::button_frame(id, p, false, !enabled)
+    fn icon_button(&self, id: &'static str, name: &'static str, key: &'static str, enabled: bool, p: &Palette, on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> impl IntoElement {
+        sharex_ui::a11y::name(sharex_ui::controls::button_frame(id, p, false, !enabled), name)
             .min_h(px(40.0))
             .px(px(10.0))
             .flex()
@@ -453,9 +453,9 @@ impl ImageCombinerWindow {
                     .child(sharex_ui::fields::icon_label(8.0, |size| sharex_ui::controls::button_icon(i::PLUS, size, false, true, p), sharex_ui::fields::button_text_block(tr(s::ImageCombinerWindow_Add), cx)))
                     .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
             )
-            .child(self.icon_button("combine-remove", i::TRASH, can_remove, p, |this, window, cx| this.remove(window, cx), cx))
-            .child(self.icon_button("combine-up", i::ARROW_UP, self.list.can_move(-1), p, |this, window, cx| this.move_selected(-1, window, cx), cx))
-            .child(self.icon_button("combine-down", i::ARROW_DOWN, self.list.can_move(1), p, |this, window, cx| this.move_selected(1, window, cx), cx))
+            .child(self.icon_button("combine-remove", tr(sharex_l10n::main::AccessibleName_Remove), i::TRASH, can_remove, p, |this, window, cx| this.remove(window, cx), cx))
+            .child(self.icon_button("combine-up", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_up), i::ARROW_UP, self.list.can_move(-1), p, |this, window, cx| this.move_selected(-1, window, cx), cx))
+            .child(self.icon_button("combine-down", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_down), i::ARROW_DOWN, self.list.can_move(1), p, |this, window, cx| this.move_selected(1, window, cx), cx))
             .child(div().flex_1().flex().justify_end().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(image_count_text(self.list.images.len())));
         div().w(px(440.0)).flex_none().min_h_0().child(
             tool_panel(p).size_full().flex().flex_col().gap(px(10.0)).child(toolbar).child(

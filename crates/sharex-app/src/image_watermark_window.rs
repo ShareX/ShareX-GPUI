@@ -930,7 +930,7 @@ impl ImageWatermarkWindow {
                                 .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                         )
                         .child(
-                            sharex_ui::controls::button_frame("watermark-remove", p, false, !can_remove)
+                            sharex_ui::a11y::name(sharex_ui::controls::button_frame("watermark-remove", p, false, !can_remove), tr(sharex_l10n::main::AccessibleName_Remove))
                                 .min_h(px(40.0))
                                 .px(px(10.0))
                                 .flex()
