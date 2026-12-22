@@ -1103,7 +1103,7 @@ mod tests {
             draw(cx);
             draw(cx);
             let (value, place) = (cx.debug_bounds("ve-value").expect("a slider's value"), scroll.bounds());
-            assert!(value.right() <= place.right() - px(sharex_ui::scroll_bar::SIZE), "always {always}: {value:?} {place:?}");
+            assert!(value.right() <= place.right() - px(sharex_ui::scroll_bar::SIZE + 2.0), "always {always}: {value:?} {place:?}");
         }
     }
 
