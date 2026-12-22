@@ -13,7 +13,7 @@ use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::hsla;
 use sharex_ui::text_undo::SetText as _;
-use sharex_video_editor::model::{Align, Clip, Color, Content, Id, Project, Region, RegionKind, Shape, ShapeKind, Side, Text, Transition, TransitionKind, Zoom, ZOOMS};
+use sharex_video_editor::model::{Align, Clip, Color, Content, Id, Region, RegionKind, Shape, ShapeKind, Side, Text, Transition, TransitionKind, Zoom, ZOOMS};
 use sharex_video_editor::pointer::PointerTrack;
 use sharex_video_editor::time::Time;
 
@@ -340,11 +340,9 @@ impl VideoEditorWindow {
                 }
             });
         });
-        let zooms = tool_button("ve-click-zooms", i::ZOOM_IN, tr(v::ZoomAtClicks), self.project().has_clicks(), false, cx.listener(|this, _, _, cx| {
-            if Project::clone(this.project()).add_click_zooms(Zoom::default().amount).is_empty() {
-                return;
-            }
-            this.edit(cx, |p| p.add_click_zooms(Zoom::default().amount));
+        let amount = Zoom::default().amount;
+        let zooms = tool_button("ve-click-zooms", i::ZOOM_IN, tr(v::ZoomAtClicks), !self.project().click_zooms(amount).is_empty(), false, cx.listener(move |this, _, _, cx| {
+            this.edit(cx, |p| p.add_click_zooms(amount));
         }));
         self.section("ve-sec-cursor", tr(mn::DisplayDiagnosticsWindow_MouseCursor), cx)
             .trailing(div().debug_selector(|| "ve-click-zooms".into()).child(zooms))
