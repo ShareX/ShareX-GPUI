@@ -34,18 +34,19 @@ fn frame_ns(frame: i64, fps: u32) -> i64 {
     (frame as i128 * NS_PER_SECOND as i128 / fps as i128) as i64
 }
 
-struct WinEvent(HANDLE);
+/// An event handle, closed when it goes.
+pub(super) struct WinEvent(HANDLE);
 unsafe impl Send for WinEvent {}
 unsafe impl Sync for WinEvent {}
 
 impl WinEvent {
-    fn new(manual_reset: bool) -> Result<Self> {
+    pub(super) fn new(manual_reset: bool) -> Result<Self> {
         let h = unsafe { CreateEventW(None, manual_reset, false, None) }
             .context("CreateEventW failed")?;
         Ok(Self(h))
     }
 
-    fn set(&self) {
+    pub(super) fn set(&self) {
         let _ = unsafe { SetEvent(self.0) };
     }
 
@@ -57,7 +58,7 @@ impl WinEvent {
         unsafe { WaitForSingleObject(self.0, ms) == WAIT_OBJECT_0 }
     }
 
-    fn raw(&self) -> HANDLE {
+    pub(super) fn raw(&self) -> HANDLE {
         self.0
     }
 }
