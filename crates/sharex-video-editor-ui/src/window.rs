@@ -1096,9 +1096,15 @@ mod tests {
         drag(cx, thumb, thumb + point(px(0.0), px(80.0)));
         assert!(scroll.offset().y < px(-60.0), "{:?}", scroll.offset());
         assert_eq!(view.update(cx, |v, _| v.selection.clone()), [a], "nothing under the bar was pressed");
-        // The options end before the widest the bar gets.
-        let value = cx.debug_bounds("ve-value").expect("a slider's value");
-        assert!(value.right() <= place.right() - px(sharex_ui::scroll_bar::SIZE), "{value:?} {place:?}");
+        // The options end before the widest the bar gets, also when it always is that wide.
+        for always in [false, true] {
+            cx.update(|_, cx| cx.global_mut::<Theme>().always_expand_scroll_bars = always);
+            view.update(cx, |_, cx| cx.notify());
+            draw(cx);
+            draw(cx);
+            let (value, place) = (cx.debug_bounds("ve-value").expect("a slider's value"), scroll.bounds());
+            assert!(value.right() <= place.right() - px(sharex_ui::scroll_bar::SIZE), "always {always}: {value:?} {place:?}");
+        }
     }
 
     #[gpui::test]
