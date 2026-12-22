@@ -555,20 +555,19 @@ impl Renderer {
                 let radius = step_radius(a);
                 let tail = if *tail_enabled { *tail } else { None };
                 let Some(path) = step_path(a.start, radius, tail) else { return };
-                let draw_body = |t: &mut Pixmap, offset: Transform, c: Option<Rgba8>| {
-                    let fill = c.unwrap_or(a.fill_color);
-                    t.fill_path(&path, &solid(fill), FillRule::Winding, offset, None);
+                let draw_body = |t: &mut Pixmap, offset: Transform| {
+                    t.fill_path(&path, &solid(a.fill_color), FillRule::Winding, offset, None);
                     if a.stroke_width > 0.0 {
                         let stroke = tiny_skia::Stroke { width: a.stroke_width, ..Default::default() };
-                        t.stroke_path(&path, &solid(c.unwrap_or(a.stroke_color)), &stroke, offset, None);
+                        t.stroke_path(&path, &solid(a.stroke_color), &stroke, offset, None);
                     }
                 };
                 if let Some(shadow) = a.shadow {
                     let stroke = tiny_skia::Stroke { width: a.stroke_width, ..Default::default() };
                     let bounds = outset(path.bounds(), stroke_reach(&stroke));
-                    draw_shadow(target, view, &shadow, bounds, Transform::identity(), |mask, t| draw_body(mask, t, Some(Rgba8::BLACK)));
+                    draw_shadow(target, view, &shadow, bounds, Transform::identity(), draw_body);
                 }
-                draw_body(target, view.transform, None);
+                draw_body(target, view.transform);
                 let label = step_type.format(*number);
                 let spec = text::TextSpec { text: &label, family: text::DEFAULT_FAMILY, size: text.font_size * 0.6, bold: text.bold, italic: false };
                 let mut engine = text::engine().lock().unwrap_or_else(|e| e.into_inner());
@@ -586,17 +585,17 @@ impl Renderer {
                 // Avalonia's default pen: miter joins up to 10, flat caps.
                 let stroke = tiny_skia::Stroke { width: a.stroke_width, miter_limit: 10.0, ..Default::default() };
                 let outline = (a.stroke_width > 0.0).then(|| self.stroke_outline(&path, &stroke, transform));
-                let draw_body = |t: &mut Pixmap, offset: Transform, c: Option<Rgba8>| {
-                    t.fill_path(&path, &solid(c.unwrap_or(a.fill_color)), FillRule::Winding, offset, None);
+                let draw_body = |t: &mut Pixmap, offset: Transform| {
+                    t.fill_path(&path, &solid(a.fill_color), FillRule::Winding, offset, None);
                     if let Some(outline) = &outline {
-                        outline.draw(t, &path, &stroke, &solid(c.unwrap_or(a.stroke_color)), offset, None);
+                        outline.draw(t, &path, &stroke, &solid(a.stroke_color), offset, None);
                     }
                 };
                 if let Some(shadow) = a.shadow {
                     let bounds = outset(path.bounds(), stroke_reach(&stroke));
-                    draw_shadow(target, view, &shadow, bounds, rotation, |t, offset| draw_body(t, offset.pre_concat(rotation), Some(Rgba8::BLACK)));
+                    draw_shadow(target, view, &shadow, bounds, rotation, |t, offset| draw_body(t, offset.pre_concat(rotation)));
                 }
-                draw_body(target, transform, None);
+                draw_body(target, transform);
                 if text.is_empty() {
                     return;
                 }
@@ -615,20 +614,20 @@ impl Renderer {
                 let Some((path, clip)) = self.text_layout(a, text, style) else { return };
                 let stroke = tiny_skia::Stroke { width: a.stroke_width, line_join: tiny_skia::LineJoin::Round, ..Default::default() };
                 let outline = (a.stroke_width > 0.0).then(|| self.stroke_outline(&path, &stroke, transform));
-                let draw_text = |t: &mut Pixmap, offset: Transform, stroke_c: Rgba8, fill_c: Rgba8| {
+                let draw_text = |t: &mut Pixmap, offset: Transform| {
                     let mask = clip_mask(t, &clip, offset);
-                    if let Some(outline) = outline.as_ref().filter(|_| stroke_c.a > 0) {
-                        outline.draw(t, &path, &stroke, &solid(stroke_c), offset, mask.as_ref());
+                    if let Some(outline) = outline.as_ref().filter(|_| a.stroke_color.a > 0) {
+                        outline.draw(t, &path, &stroke, &solid(a.stroke_color), offset, mask.as_ref());
                     }
-                    if fill_c.a > 0 {
-                        t.fill_path(&path, &solid(fill_c), FillRule::Winding, offset, mask.as_ref());
+                    if style.color.a > 0 {
+                        t.fill_path(&path, &solid(style.color), FillRule::Winding, offset, mask.as_ref());
                     }
                 };
                 if let Some(shadow) = a.shadow {
                     let bounds = outset(path.bounds(), stroke_reach(&stroke));
-                    draw_shadow(target, view, &shadow, bounds, rotation, |t, offset| draw_text(t, offset.pre_concat(rotation), Rgba8::BLACK, Rgba8::BLACK));
+                    draw_shadow(target, view, &shadow, bounds, rotation, |t, offset| draw_text(t, offset.pre_concat(rotation)));
                 }
-                draw_text(target, transform, a.stroke_color, style.color);
+                draw_text(target, transform);
             }
             Kind::Image { image, .. } => {
                 let key = ImageKey::of(&image.0);
@@ -661,7 +660,7 @@ impl Renderer {
                     let bounds = outset(bounds, stroke_reach(&stroke));
                     draw_shadow(target, view, &shadow, bounds, rotation, |t, offset| {
                         let offset = offset.pre_concat(rotation);
-                        paint_figures(t, &figures, &outlines, &stroke, Rgba8::BLACK, filled_color(a).map(|_| Rgba8::BLACK), offset)
+                        paint_figures(t, &figures, &outlines, &stroke, a.stroke_color, filled_color(a), offset)
                     });
                 }
                 paint_figures(target, &figures, &outlines, &stroke, a.stroke_color, filled_color(a), transform);
@@ -1051,10 +1050,6 @@ mod tests {
         let shadow = a.shadow.unwrap();
         let mut body = a.clone();
         body.shadow = None;
-        body.stroke_color = Rgba8::BLACK;
-        if filled_color(a).is_some() {
-            body.fill_color = Rgba8::BLACK;
-        }
         let mut layer = Pixmap::new(target.width(), target.height()).unwrap();
         let offset = View { transform: Transform::from_translate(shadow.offset_x * view.scale, shadow.offset_y * view.scale).pre_concat(view.transform), scale: view.scale };
         r.draw(&mut layer, &e.document, [&body], offset, &|a| e.step_radius(a));
@@ -2004,6 +1999,43 @@ mod pixelate_tests {
     fn pixelate_bounds_grow_out_to_whole_cells() {
         let r = |x, y, width, height| IntRect { x, y, width, height };
         assert_eq!(pixelate_bounds(r(13, 7, 88, 60), 10.0), r(10, 0, 100, 70));
+    #[test]
+    fn a_rotated_highlight_at_rest_matches_the_dragged_one() {
+        let document = Document::new(RgbaImage::from_fn(200, 200, |x, y| image::Rgba([(x * 7) as u8, (y * 11) as u8, (x * y) as u8, 255])));
+        for rotation in [0.0, 30.0, 90.0] {
+            let mut a = Annotation::new(EditorTool::Highlight, Kind::Highlight, Point::new(20.0, 80.0));
+            a.end = Point::new(180.0, 120.0);
+            a.fill_color = Rgba8::rgb(0xFFFF00);
+            a.rotation = rotation;
+            let mut rest = Pixmap::new(200, 200).unwrap();
+            let mut dragged = rest.clone();
+            let mut renderer = Renderer::new();
+            renderer.draw(&mut rest, &document, [&a], View::identity(), &|_| 0.0);
+            renderer.set_interacting(Some(a.id));
+            renderer.draw(&mut dragged, &document, [&a], View::identity(), &|_| 0.0);
+            assert!(rest == dragged, "rotated {rotation}");
+        }
+    }
+
+    #[test]
+    fn a_transparent_border_casts_no_shadow() {
+        let document = Document::new(RgbaImage::new(200, 200));
+        let shadow = |width: f32, border: Rgba8| {
+            let kind = Kind::SpeechBalloon { text: String::new(), style: sharex_annotate::EditorOptions::default().text_style_for(EditorTool::SpeechBalloon), corner_radius: 4.0, tail: None, tail_placed: false, tail_enabled: false };
+            let mut a = Annotation::new(EditorTool::SpeechBalloon, kind, Point::new(60.0, 60.0));
+            a.end = Point::new(140.0, 120.0);
+            a.fill_color = Rgba8::WHITE;
+            a.stroke_color = border;
+            a.stroke_width = width;
+            a.shadow = Some(Default::default());
+            let mut target = Pixmap::new(200, 200).unwrap();
+            Renderer::new().draw(&mut target, &document, [&a], View::identity(), &|_| 0.0);
+            target
+        };
+        assert!(shadow(4.0, Rgba8::TRANSPARENT) == shadow(0.0, Rgba8::TRANSPARENT));
+        assert!(shadow(4.0, Rgba8::BLACK) != shadow(0.0, Rgba8::BLACK));
+    }
+
         assert_eq!(pixelate_bounds(r(-3, -12, 5, 4), 10.0), r(-10, -20, 20, 20));
         assert_eq!(pixelate_bounds(r(20, 30, 40, 10), 10.0), r(20, 30, 40, 10));
         assert_eq!(pixelate_bounds(r(5, 6, 7, 8), 1.0), r(5, 6, 7, 8));
