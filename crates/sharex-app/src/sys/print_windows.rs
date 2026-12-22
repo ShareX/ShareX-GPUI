@@ -2,8 +2,9 @@
 //! (`PrintDlgEx`, as `WindowsPrintDialog` shows it) or the default printer, the "Default printer override" when it names
 //! a printer, and the rendered page drawn over the whole sheet with `StretchDIBits` (`WindowsPrintInterop.DrawImage`).
 
+use sharex_l10n::{helpers as s, tr};
 use super::windows::{from_wide, wide};
-use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL};
+use windows_sys::Win32::Foundation::{ERROR_CANCELLED, GetLastError, GlobalFree, HGLOBAL};
 use windows_sys::Win32::Graphics::Gdi::DEVMODEW;
 use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -115,7 +116,7 @@ fn dialog_dc(owner: isize) -> Result<Option<DialogChoice>, String> {
         }
     }
     if hr < 0 {
-        return Err(format!("the print dialog failed (0x{hr:08X})"));
+        return Err(tr(s::PrintHelper_Dialog_failed).replace("{0}", &format!("0x{hr:08X}")));
     }
     if data.dwResultAction != PD_RESULT_PRINT || dc.0.is_null() {
         return Ok(None);
@@ -178,24 +179,25 @@ pub fn print_page(owner: isize, show_dialog: bool, printer_override: &str, rende
         }
     }
     if dc.0.is_null() {
-        let name = default_printer().ok_or_else(|| sharex_l10n::tr(sharex_l10n::helpers::PrintHelper_No_printer_installed).to_string())?;
+        let name = default_printer().ok_or_else(|| tr(s::PrintHelper_No_printer_installed).to_string())?;
         dc = printer_dc(&name, None);
     }
     if dc.0.is_null() {
-        return Err("the printer could not be opened".into());
+        return Err(tr(s::PrintHelper_Printer_not_opened).into());
     }
-    draw_page(&dc, to_file, render)?;
-    outcome.printed = true;
+    outcome.printed = draw_page(&dc, to_file, render)?;
     Ok(outcome)
 }
 
-fn draw_page(dc: &Dc, to_file: bool, render: &dyn Fn((u32, u32)) -> image::RgbaImage) -> Result<(), String> {
+/// Prints the page as one job. False when the user cancelled it: "Print to file" asks for the file's name as the job
+/// starts.
+fn draw_page(dc: &Dc, to_file: bool, render: &dyn Fn((u32, u32)) -> image::RgbaImage) -> Result<bool, String> {
     let dc = dc.0;
     let (width, height, dpi_x, dpi_y) = unsafe {
         (GetDeviceCaps(dc, PHYSICALWIDTH as i32), GetDeviceCaps(dc, PHYSICALHEIGHT as i32), GetDeviceCaps(dc, LOGPIXELSX as i32), GetDeviceCaps(dc, LOGPIXELSY as i32))
     };
     if width <= 0 || height <= 0 || dpi_x <= 0 || dpi_y <= 0 {
-        return Err("the printer reported no page size".into());
+        return Err(tr(s::PrintHelper_No_page_size).into());
     }
     // `PageBounds` in hundredths of an inch.
     let page = ((i64::from(width) * 100 / i64::from(dpi_x)) as u32, (i64::from(height) * 100 / i64::from(dpi_y)) as u32);
@@ -223,23 +225,33 @@ fn draw_page(dc: &Dc, to_file: bool, render: &dyn Fn((u32, u32)) -> image::RgbaI
     let doc = DOCINFOW { cbSize: std::mem::size_of::<DOCINFOW>() as i32, lpszDocName: name.as_ptr(), lpszOutput: output, lpszDatatype: std::ptr::null(), fwType: 0 };
     unsafe {
         if StartDocW(dc, &doc) <= 0 {
-            return Err("the print job could not start".into());
+            if GetLastError() == ERROR_CANCELLED {
+                return Ok(false);
+            }
+            return Err(tr(s::PrintHelper_Job_not_started).into());
         }
         if StartPage(dc) <= 0 {
             EndDoc(dc);
-            return Err("the page could not start".into());
+            return Err(tr(s::PrintHelper_Page_not_printed).into());
         }
         // `PageBounds` scaled by the printer's resolution over the whole sheet, from the printable area's corner.
         let drawn = StretchDIBits(dc, 0, 0, width, height, 0, 0, w as i32, h as i32, bgra.as_ptr().cast(), &info, DIB_RGB_COLORS, SRCCOPY);
         if drawn <= 0 {
             // No blank sheet for a page that could not be drawn.
             AbortDoc(dc);
-            return Err("The image could not be drawn on the printer page (StretchDIBits failed).".into());
+            log::error!("StretchDIBits drew nothing on the printer page");
+            return Err(tr(s::PrintHelper_Page_not_printed).into());
         }
-        EndPage(dc);
-        EndDoc(dc);
+        // The spooler can still refuse the page here, a full disk for one.
+        if EndPage(dc) <= 0 {
+            AbortDoc(dc);
+            return Err(tr(s::PrintHelper_Page_not_printed).into());
+        }
+        if EndDoc(dc) <= 0 {
+            return Err(tr(s::PrintHelper_Job_failed).into());
+        }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The default printer's sheet in hundredths of an inch (`DefaultPageSettings.Bounds`), for the preview.

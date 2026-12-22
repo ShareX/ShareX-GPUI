@@ -9,6 +9,7 @@
 //! rather than as blocks on the main dispatch queue, so GPUI's tasks and window frames, which that queue runs, go on
 //! while the panel is open and the job spools.
 
+use sharex_l10n::{helpers as s, tr};
 use objc2::rc::Retained;
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly as _};
 use objc2_app_kit::{
@@ -126,7 +127,7 @@ fn slot_runner<G: FnOnce(MainThreadMarker) -> T, T>(_: &Option<G>, _: &Option<T>
 /// unwinding into AppKit.
 fn on_main<R: Send, F: FnOnce(MainThreadMarker) -> R + Send>(f: F) -> Result<R, String> {
     let caught = move |mtm: MainThreadMarker| {
-        sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(mtm))).map_err(|_| "printing failed on the main thread".to_string())
+        sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(mtm))).map_err(|_| tr(s::PrintHelper_Job_failed).to_string())
     };
     if let Some(mtm) = MainThreadMarker::new() {
         return caught(mtm);
@@ -149,8 +150,8 @@ fn on_main<R: Send, F: FnOnce(MainThreadMarker) -> R + Send>(f: F) -> Result<R, 
         CFRunLoopWakeUp(main);
     }
     drop(block);
-    finished.recv().map_err(|_| "the main thread did not run the print job".to_string())?;
-    result.ok_or_else(|| "the main thread did not run the print job".to_string())?
+    finished.recv().map_err(|_| tr(s::PrintHelper_Job_not_started).to_string())?;
+    result.ok_or_else(|| tr(s::PrintHelper_Job_not_started).to_string())?
 }
 
 /// One print job at a time: a second job's panel or operation would run inside the first's modal loop, where AppKit
@@ -165,7 +166,7 @@ pub fn print_page(_owner: isize, show_dialog: bool, printer_override: &str, rend
     if MainThreadMarker::new().is_some() {
         // The modal loops would run inside a GPUI callback, and a second job would wait on the main thread for the first.
         debug_assert!(false, "print_page runs on a thread of its own");
-        return Err("printing was started on the main thread".into());
+        return Err(tr(s::PrintHelper_Job_not_started).into());
     }
     let _printing = PRINTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let override_name = printer_override.to_owned();
@@ -192,7 +193,7 @@ pub fn print_page(_owner: isize, show_dialog: bool, printer_override: &str, rend
         failed => {
             let error = match failed {
                 Ok(Err(e)) => e,
-                _ => "the page could not be rendered for printing".to_string(),
+                _ => tr(s::PrintHelper_Page_not_printed).to_string(),
             };
             // The settings are released on the main thread, as they are used there.
             let _ = on_main(move |_| drop(settings));
@@ -202,7 +203,7 @@ pub fn print_page(_owner: isize, show_dialog: bool, printer_override: &str, rend
     let printed = on_main(move |mtm| -> Result<bool, String> {
         let info = settings.into_info();
         let paper = oriented(info.paperSize(), info.orientation());
-        let image = NSImage::initWithData(NSImage::alloc(), &NSData::from_vec(encoded)).ok_or_else(|| "the page could not be prepared for printing".to_string())?;
+        let image = NSImage::initWithData(NSImage::alloc(), &NSData::from_vec(encoded)).ok_or_else(|| tr(s::PrintHelper_Page_not_printed).to_string())?;
         let view = NSImageView::initWithFrame(NSImageView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), paper));
         view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
         view.setImage(Some(&image));
@@ -216,7 +217,7 @@ pub fn print_page(_owner: isize, show_dialog: bool, printer_override: &str, rend
     })??;
     if !printed {
         // With the panel already closed, this is a job that failed, or was cancelled in its progress panel.
-        return Err("the page was not printed: the print job failed or was cancelled".into());
+        return Err(tr(s::PrintHelper_Job_failed).into());
     }
     Ok(PrintOutcome { printed, invalid_override })
 }
@@ -225,7 +226,10 @@ pub fn print_page(_owner: isize, show_dialog: bool, printer_override: &str, rend
 fn encode_page(page: image::RgbaImage) -> Result<Vec<u8>, String> {
     let rgb = image::DynamicImage::ImageRgba8(page).to_rgb8();
     let mut encoded = std::io::Cursor::new(Vec::new());
-    rgb.write_to(&mut encoded, image::ImageFormat::Bmp).map_err(|e| format!("the page could not be prepared for printing: {e}"))?;
+    rgb.write_to(&mut encoded, image::ImageFormat::Bmp).map_err(|e| {
+        log::error!("the page could not be prepared for printing: {e}");
+        tr(s::PrintHelper_Page_not_printed).to_string()
+    })?;
     Ok(encoded.into_inner())
 }
 
