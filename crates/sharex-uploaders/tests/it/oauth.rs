@@ -2,7 +2,6 @@ use sharex_uploaders::http::{Job, Method};
 use sharex_uploaders::oauth::listener::{LoopbackListener, OAuthListenerError, authorize_in_browser};
 use sharex_uploaders::oauth::oauth1;
 use sharex_uploaders::oauth::oauth2::{self, OAuth2ClientConfig};
-use sharex_uploaders::oauth::secrets::{FileSecretStore, MemorySecretStore, SecretError, SecretStore, oauth1_secret_key, oauth2_secret_key};
 use sharex_uploaders::oauth::{OAuth2ChallengeMethod, OAuth2Info, OAuth2ProofKey, OAuth2Token, OAuthInfo};
 use sharex_uploaders::url;
 use crate::support::{http_get_raw, serve_sequence};
@@ -177,77 +176,20 @@ fn loopback_listener_rejects_bad_state_and_supports_cancellation() {
 }
 
 #[test]
-fn secrets_stay_out_of_settings_json_and_encrypted_file_store_detects_tampering() {
-    let temp_dir = std::env::temp_dir().join(format!("sharex-oauth-test-{}", sharex_uploaders::crypto::random_alphanumeric(10)));
-    let secrets_path = temp_dir.join("Secrets.dat");
-    let store = FileSecretStore::with_passphrase(&secrets_path, "correct-horse-battery-staple");
-
-    // 1. Legacy C# JSON with inline secrets deserializes, migrates to SecretStore, and NEVER re-serializes secrets.
+fn secrets_stay_out_of_settings_json() {
     let legacy_json = r#"{
         "Client_ID": "my-client",
         "Client_Secret": "super-secret-client-key",
-        "Token": {
-            "access_token": "live-access-token-abc",
-            "refresh_token": "live-refresh-token-xyz",
-            "expires_in": 3600,
-            "token_type": "Bearer",
-            "ExpireDate": "2030-01-01T00:00:00Z"
-        }
+        "Token": { "access_token": "live-access-token-abc", "refresh_token": "live-refresh-token-xyz", "expires_in": 3600 }
     }"#;
-    let mut oauth2: OAuth2Info = serde_json::from_str(legacy_json).unwrap();
-    assert!(oauth2.has_inline_secrets());
-    let key = oauth2_secret_key("google_drive", "inst-1");
-    assert!(oauth2.migrate_inline_secrets(&store, &key).unwrap());
+    let oauth2: OAuth2Info = serde_json::from_str(legacy_json).unwrap();
+    assert_eq!(oauth2.client_secret, "super-secret-client-key");
+    let saved = serde_json::to_string(&oauth2).unwrap();
+    assert!(["super-secret-client-key", "live-access-token-abc", "live-refresh-token-xyz"].iter().all(|s| !saved.contains(s)), "{saved}");
 
-    // Serializing settings JSON must contain zero secret material.
-    let saved_settings = serde_json::to_string(&oauth2).unwrap();
-    assert!(!saved_settings.contains("super-secret-client-key"), "{saved_settings}");
-    assert!(!saved_settings.contains("live-access-token-abc"), "{saved_settings}");
-    assert!(!saved_settings.contains("live-refresh-token-xyz"), "{saved_settings}");
-    assert!(saved_settings.contains(&key), "{saved_settings}");
-
-    // On-disk Secrets.dat must also never contain plaintext secrets.
-    let raw_secrets_file = std::fs::read_to_string(&secrets_path).unwrap();
-    assert!(!raw_secrets_file.contains("super-secret-client-key"));
-    assert!(!raw_secrets_file.contains("live-access-token-abc"));
-
-    // Reloading settings JSON + hydrating from FileSecretStore restores all tokens.
-    let mut reloaded: OAuth2Info = serde_json::from_str(&saved_settings).unwrap();
-    assert!(!reloaded.is_authorized());
-    assert!(reloaded.load_secrets(&store).unwrap());
-    assert!(reloaded.check_oauth());
-    assert_eq!(reloaded.client_secret, "super-secret-client-key");
-    assert_eq!(reloaded.token.as_ref().unwrap().access_token, "live-access-token-abc");
-    assert_eq!(reloaded.token.as_ref().unwrap().refresh_token, "live-refresh-token-xyz");
-
-    // Wrong passphrase fails MAC verification.
-    let wrong_store = FileSecretStore::with_passphrase(&secrets_path, "wrong-passphrase");
-    assert!(matches!(wrong_store.get(&key), Err(SecretError::Corrupted(_))));
-
-    // Tampering with ciphertext fails MAC verification.
-    let mut tampered: serde_json::Value = serde_json::from_str(&raw_secrets_file).unwrap();
-    let ct = tampered["ciphertext"].as_str().unwrap().to_string();
-    let mut ct_bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &ct).unwrap();
-    ct_bytes[0] ^= 0xff;
-    tampered["ciphertext"] = serde_json::Value::String(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &ct_bytes));
-    std::fs::write(&secrets_path, serde_json::to_string(&tampered).unwrap()).unwrap();
-    assert!(matches!(store.get(&key), Err(SecretError::Corrupted(_))));
-
-    // 2. OAuth1 secrets also stay out of settings JSON and delete cleanly.
-    let mem = MemorySecretStore::new();
-    let mut oauth1 = OAuthInfo::with_user_token("ck", "cs-secret", "ut", "us-secret");
-    let k1 = oauth1_secret_key("flickr", "inst-2");
-    oauth1.save_secrets(&mem, &k1).unwrap();
-    let json1 = serde_json::to_string(&oauth1).unwrap();
-    assert!(!json1.contains("cs-secret") && !json1.contains("us-secret"), "{json1}");
-    let mut reloaded1: OAuthInfo = serde_json::from_str(&json1).unwrap();
-    assert!(reloaded1.load_secrets(&mem).unwrap());
-    assert!(reloaded1.is_authorized());
-    reloaded1.delete_secrets(&mem).unwrap();
-    assert!(!reloaded1.is_authorized());
-    assert!(mem.is_empty());
-
-    let _ = std::fs::remove_dir_all(&temp_dir);
+    let oauth1 = OAuthInfo::with_user_token("ck", "cs-secret", "ut", "us-secret");
+    let saved = serde_json::to_string(&oauth1).unwrap();
+    assert!(!saved.contains("cs-secret") && !saved.contains("us-secret"), "{saved}");
 }
 
 #[test]

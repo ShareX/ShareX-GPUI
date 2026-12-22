@@ -12,7 +12,6 @@ pub mod refreshed;
 pub mod secrets;
 
 use crate::crypto;
-use secrets::{SecretError, SecretStore};
 use serde::{Deserialize, Serialize};
 use sharex_core::named_enum;
 use sharex_l10n::{tr, uploaders as s};
@@ -64,7 +63,7 @@ pub(crate) fn redact_str(s: &str) -> &'static str {
 /// Secret fields (`consumer_secret`, `consumer_private_key`, `auth_secret`, `auth_verifier`, `user_secret`)
 /// are marked `#[serde(skip_serializing_if = "hide_secret")]` so serializing settings never writes secrets to disk (R008 §3.9),
 /// while legacy `UploadersConfig.json` files containing inline secrets can still be deserialized and migrated
-/// into a [`SecretStore`].
+/// into a [`secrets::SecretStore`].
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct OAuthInfo {
@@ -85,7 +84,7 @@ pub struct OAuthInfo {
     pub user_token: String,
     #[serde(skip_serializing_if = "hide_secret")]
     pub user_secret: String,
-    /// Reference key in [`SecretStore`] holding this account's secrets (R008 §3.9).
+    /// Reference key in [`secrets::SecretStore`] holding this account's secrets (R008 §3.9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret_ref: Option<String>,
 }
@@ -128,15 +127,6 @@ impl Default for OAuthInfo {
     }
 }
 
-#[derive(Serialize, Deserialize, Default)]
-struct OAuth1Secrets {
-    consumer_secret: String,
-    consumer_private_key: String,
-    auth_secret: String,
-    auth_verifier: String,
-    user_secret: String,
-}
-
 impl OAuthInfo {
     pub fn new(consumer_key: impl Into<String>, consumer_secret: impl Into<String>) -> Self {
         Self { consumer_key: consumer_key.into(), consumer_secret: consumer_secret.into(), ..Self::default() }
@@ -165,72 +155,6 @@ impl OAuthInfo {
                 OAuth1SignatureMethod::RSA_SHA1 => !self.consumer_private_key.is_empty(),
             };
         has_consumer && !self.user_token.is_empty() && !self.user_secret.is_empty()
-    }
-
-    pub fn has_inline_secrets(&self) -> bool {
-        !self.consumer_secret.is_empty()
-            || !self.consumer_private_key.is_empty()
-            || !self.auth_secret.is_empty()
-            || !self.auth_verifier.is_empty()
-            || !self.user_secret.is_empty()
-    }
-
-    /// Returns a copy with all secret fields cleared, suitable for diagnostics or settings serialization.
-    pub fn redacted_for_settings(&self) -> Self {
-        let mut copy = self.clone();
-        copy.consumer_secret.clear();
-        copy.consumer_private_key.clear();
-        copy.auth_secret.clear();
-        copy.auth_verifier.clear();
-        copy.user_secret.clear();
-        copy
-    }
-
-    /// Persists all OAuth 1.0a secrets to `store` under `key` and sets `secret_ref`.
-    pub fn save_secrets(&mut self, store: &dyn SecretStore, key: &str) -> Result<(), SecretError> {
-        let payload = OAuth1Secrets {
-            consumer_secret: self.consumer_secret.clone(),
-            consumer_private_key: self.consumer_private_key.clone(),
-            auth_secret: self.auth_secret.clone(),
-            auth_verifier: self.auth_verifier.clone(),
-            user_secret: self.user_secret.clone(),
-        };
-        let json = serde_json::to_string(&payload).map_err(|e| SecretError::Backend(e.to_string()))?;
-        store.set(key, &json)?;
-        self.secret_ref = Some(key.to_string());
-        Ok(())
-    }
-
-    /// Loads OAuth 1.0a secrets from `store` using `self.secret_ref` (if set). Returns `Ok(true)` if loaded.
-    pub fn load_secrets(&mut self, store: &dyn SecretStore) -> Result<bool, SecretError> {
-        let Some(key) = self.secret_ref.clone() else { return Ok(false) };
-        self.load_secrets_from(store, &key)
-    }
-
-    /// Loads OAuth 1.0a secrets from `store` under `key`.
-    pub fn load_secrets_from(&mut self, store: &dyn SecretStore, key: &str) -> Result<bool, SecretError> {
-        let Some(raw) = store.get(key)? else { return Ok(false) };
-        let payload: OAuth1Secrets = serde_json::from_str(&raw).map_err(|e| SecretError::Corrupted(e.to_string()))?;
-        self.consumer_secret = payload.consumer_secret;
-        self.consumer_private_key = payload.consumer_private_key;
-        self.auth_secret = payload.auth_secret;
-        self.auth_verifier = payload.auth_verifier;
-        self.user_secret = payload.user_secret;
-        self.secret_ref = Some(key.to_string());
-        Ok(true)
-    }
-
-    /// Deletes stored secrets from `store` and clears in-memory secret fields.
-    pub fn delete_secrets(&mut self, store: &dyn SecretStore) -> Result<(), SecretError> {
-        if let Some(key) = self.secret_ref.take() {
-            store.delete(&key)?;
-        }
-        self.consumer_secret.clear();
-        self.consumer_private_key.clear();
-        self.auth_secret.clear();
-        self.auth_verifier.clear();
-        self.user_secret.clear();
-        Ok(())
     }
 }
 
@@ -380,7 +304,7 @@ impl OAuth2Token {
 /// OAuth 2.0 client & token state (`OAuth2Info.cs`).
 ///
 /// `client_secret` and token secrets are skipped on serialization so settings files contain only non-secret
-/// metadata and a [`SecretStore`] reference (`secret_ref`).
+/// metadata and a [`secrets::SecretStore`] reference (`secret_ref`).
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OAuth2Info {
@@ -399,7 +323,7 @@ pub struct OAuth2Info {
     /// never shown by `Debug`.
     #[serde(rename = "Proof", deserialize_with = "keep_null_proof", skip_serializing_if = "skip_proof")]
     pub legacy_proof: Option<LegacyProof>,
-    /// Reference key in [`SecretStore`] holding this account's secrets (R008 §3.9).
+    /// Reference key in [`secrets::SecretStore`] holding this account's secrets (R008 §3.9).
     #[serde(rename = "SecretRef", default, skip_serializing_if = "Option::is_none")]
     pub secret_ref: Option<String>,
 }
@@ -437,15 +361,6 @@ impl std::fmt::Debug for LegacyProof {
     }
 }
 
-#[derive(Serialize, Deserialize, Default)]
-struct OAuth2Secrets {
-    client_secret: String,
-    access_token: String,
-    refresh_token: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    legacy_proof: Option<serde_json::Value>,
-}
-
 impl OAuth2Info {
     pub fn new(client_id: impl Into<String>, client_secret: impl Into<String>) -> Self {
         Self {
@@ -478,90 +393,6 @@ impl OAuth2Info {
     pub fn bearer_header(&self) -> Option<(String, String)> {
         let token = self.token.as_ref().filter(|t| !t.access_token.is_empty())?;
         Some(("Authorization".into(), format!("Bearer {}", token.access_token)))
-    }
-
-    pub fn has_inline_secrets(&self) -> bool {
-        !self.client_secret.is_empty()
-            || self.legacy_proof.as_ref().is_some_and(|p| !p.0.is_null())
-            || self.token.as_ref().is_some_and(|t| !t.access_token.is_empty() || !t.refresh_token.is_empty())
-    }
-
-    /// Returns a copy with all secret fields cleared.
-    pub fn redacted_for_settings(&self) -> Self {
-        let mut copy = self.clone();
-        copy.client_secret.clear();
-        copy.proof = None;
-        copy.legacy_proof = None;
-        if let Some(t) = &mut copy.token {
-            t.access_token.clear();
-            t.refresh_token.clear();
-        }
-        copy
-    }
-
-    /// Persists `client_secret`, `access_token`, and `refresh_token` to `store` under `key` and sets `secret_ref`.
-    pub fn save_secrets(&mut self, store: &dyn SecretStore, key: &str) -> Result<(), SecretError> {
-        let (access_token, refresh_token) = match &self.token {
-            Some(t) => (t.access_token.clone(), t.refresh_token.clone()),
-            None => (String::new(), String::new()),
-        };
-        let payload = OAuth2Secrets {
-            client_secret: self.client_secret.clone(),
-            access_token,
-            refresh_token,
-            legacy_proof: self.legacy_proof.as_ref().filter(|p| !p.0.is_null()).map(|p| p.0.clone()),
-        };
-        let json = serde_json::to_string(&payload).map_err(|e| SecretError::Backend(e.to_string()))?;
-        store.set(key, &json)?;
-        self.secret_ref = Some(key.to_string());
-        Ok(())
-    }
-
-    /// Loads secrets from `store` using `self.secret_ref` (if set). Returns `Ok(true)` if loaded.
-    pub fn load_secrets(&mut self, store: &dyn SecretStore) -> Result<bool, SecretError> {
-        let Some(key) = self.secret_ref.clone() else { return Ok(false) };
-        self.load_secrets_from(store, &key)
-    }
-
-    /// Loads secrets from `store` under `key`.
-    pub fn load_secrets_from(&mut self, store: &dyn SecretStore, key: &str) -> Result<bool, SecretError> {
-        let Some(raw) = store.get(key)? else { return Ok(false) };
-        let payload: OAuth2Secrets = serde_json::from_str(&raw).map_err(|e| SecretError::Corrupted(e.to_string()))?;
-        self.client_secret = payload.client_secret;
-        // A Proof read from the file wins (C# may have rewritten it); the store fills it in only when the file has none.
-        if self.legacy_proof.is_none() {
-            self.legacy_proof = payload.legacy_proof.map(LegacyProof);
-        }
-        if !payload.access_token.is_empty() || !payload.refresh_token.is_empty() {
-            let token = self.token.get_or_insert_with(OAuth2Token::default);
-            token.access_token = payload.access_token;
-            token.refresh_token = payload.refresh_token;
-        }
-        self.secret_ref = Some(key.to_string());
-        Ok(true)
-    }
-
-    /// Moves any inline secrets (e.g. imported from a legacy C# `UploadersConfig.json`) into `store`.
-    pub fn migrate_inline_secrets(&mut self, store: &dyn SecretStore, key: &str) -> Result<bool, SecretError> {
-        if !self.has_inline_secrets() {
-            return Ok(false);
-        }
-        self.save_secrets(store, key)?;
-        Ok(true)
-    }
-
-    /// Deletes stored secrets from `store` and clears in-memory secrets.
-    pub fn delete_secrets(&mut self, store: &dyn SecretStore) -> Result<(), SecretError> {
-        if let Some(key) = self.secret_ref.take() {
-            store.delete(&key)?;
-        }
-        self.client_secret.clear();
-        self.legacy_proof = None;
-        if let Some(t) = &mut self.token {
-            t.access_token.clear();
-            t.refresh_token.clear();
-        }
-        Ok(())
     }
 }
 

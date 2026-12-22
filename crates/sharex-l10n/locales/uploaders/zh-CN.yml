@@ -418,7 +418,6 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "正在等待浏览器中的授权完成..."
   OAuthListener_Authorization_completed_successfully: "授权成功完成。"
   OAuthListener_Authorization_did_not_succeed: "授权未成功。"
-  OAuthListener_Invalid_state_parameter: "无效的状态参数。"
   OAuthManager_Consumer_credentials_are_empty: "使用方密钥、使用方密码或使用方私钥为空。"
   OAuthManager_Unsupported_signature_method: "不支持的签名方法"
   OAuthPaste_Code_too_long: "该文本太长，不可能是登录代码。"

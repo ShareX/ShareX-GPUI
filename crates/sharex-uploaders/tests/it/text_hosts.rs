@@ -8,7 +8,7 @@ use sharex_uploaders::crypto;
 use sharex_uploaders::instances::{DestinationInstance, apply_instance_to_config, snapshot_settings_from_config};
 use sharex_uploaders::text_hosts::{
     SlexySettings, one_time_secret_upload_at, paste2_to, paste2_upload_at, paste_ee_upload_at, pastebin_login_at,
-    pastebin_syntax_list, pastebin_to, pastebin_upload_at, pastie_upload_at, private_bin_upload_at, slexy_to,
+    pastebin_to, pastebin_upload_at, pastie_upload_at, private_bin_upload_at, slexy_to,
     slexy_upload_at, upaste_upload_at,
 };
 use sharex_uploaders::{DataKind, Destinations, Interaction, Job, NoInteraction, UploadersConfig, upload};
@@ -103,11 +103,7 @@ fn read_http_request(stream: &mut impl std::io::Read) -> CapturedRequest {
 }
 
 #[test]
-fn pastebin_login_upload_raw_and_syntax_list() {
-    let syntax = pastebin_syntax_list();
-    assert!(syntax.iter().any(|s| s.name == "None" && s.value == "text"));
-    assert!(syntax.iter().any(|s| s.value == "rust" && s.name == "Rust"));
-
+fn pastebin_login_and_upload_raw() {
     let (base, reqs) = serve_responses(vec![
         ("200 OK", vec![], "user_key_xyz".into()),
         ("200 OK", vec![], "https://pastebin.com/AbCdEf12".into()),

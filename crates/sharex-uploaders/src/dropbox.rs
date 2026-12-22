@@ -18,27 +18,6 @@ pub const MAX_UPLOAD_BYTES: usize = 150_000_000;
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-pub struct DropboxAccountName {
-    pub given_name: String,
-    pub surname: String,
-    pub familiar_name: String,
-    pub display_name: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct DropboxAccount {
-    pub account_id: String,
-    pub name: Option<DropboxAccountName>,
-    pub email: String,
-    pub email_verified: bool,
-    pub disabled: bool,
-    pub locale: String,
-    pub country: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
 pub struct DropboxMetadata {
     #[serde(rename = ".tag")]
     pub tag: String,
@@ -123,20 +102,6 @@ pub fn get_direct_shareable_url(share_url: &str) -> Option<String> {
     let idx = share_url.find(MARKER)?;
     let tail = &share_url[idx + MARKER.len()..];
     (!tail.is_empty()).then(|| url::combine(DIRECT_SHARE_PREFIX, tail))
-}
-
-pub fn get_current_account_at(job: &Job, errors: &mut Vec<String>, auth: &OAuth2Info, api_base: &str) -> Option<DropboxAccount> {
-    let bearer = auth.bearer_header()?;
-    let endpoint = format!("{}/2/users/get_current_account", api_base.trim_end_matches('/'));
-    let resp = http::request(
-        job,
-        errors,
-        Method::Post,
-        &endpoint,
-        &[bearer],
-        Body::json(b"null".to_vec()),
-    )?;
-    resp.json_if_success()
 }
 
 /// Lists existing shared links for `path` (`Dropbox.ListSharedLinksAsync`).

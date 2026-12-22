@@ -418,7 +418,6 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "กำลังรอให้การอนุญาตในเบราว์เซอร์ของคุณเสร็จสมบูรณ์..."
   OAuthListener_Authorization_completed_successfully: "การอนุญาต เสร็จสมบูรณ์ สำเร็จ."
   OAuthListener_Authorization_did_not_succeed: "การอนุญาต ไม่ได้ สำเร็จ."
-  OAuthListener_Invalid_state_parameter: "ไม่ถูกต้อง สถานะ พารามิเตอร์."
   OAuthManager_Consumer_credentials_are_empty: "คีย์ผู้ใช้ ข้อมูลลับผู้ใช้ หรือคีย์ส่วนตัวของผู้ใช้ว่างเปล่า"
   OAuthManager_Unsupported_signature_method: "ไม่รองรับวิธีลงนาม"
   OAuthPaste_Code_too_long: "ข้อความนี้ยาวเกินกว่าจะเป็นรหัสลงชื่อเข้าใช้"

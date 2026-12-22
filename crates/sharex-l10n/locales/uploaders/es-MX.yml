@@ -418,7 +418,6 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Esperando a que se complete la autorización en el navegador..."
   OAuthListener_Authorization_completed_successfully: "Autorización completada correctamente."
   OAuthListener_Authorization_did_not_succeed: "La autorización no se completó."
-  OAuthListener_Invalid_state_parameter: "Parámetro de estado no válido."
   OAuthManager_Consumer_credentials_are_empty: "La clave, el secreto o la clave privada del consumidor están vacíos."
   OAuthManager_Unsupported_signature_method: "Método de firma no compatible"
   OAuthPaste_Code_too_long: "Ese texto es demasiado largo para ser un código de inicio de sesión."

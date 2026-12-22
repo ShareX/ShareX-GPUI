@@ -418,7 +418,6 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Đang chờ hoàn tất ủy quyền trong trình duyệt..."
   OAuthListener_Authorization_completed_successfully: "Ủy quyền đã hoàn tất thành công."
   OAuthListener_Authorization_did_not_succeed: "Ủy quyền không thành công."
-  OAuthListener_Invalid_state_parameter: "Tham số trạng thái không hợp lệ."
   OAuthManager_Consumer_credentials_are_empty: "Khóa, khóa bí mật hoặc khóa riêng của người dùng đang trống."
   OAuthManager_Unsupported_signature_method: "Phương thức chữ ký không được hỗ trợ"
   OAuthPaste_Code_too_long: "Văn bản đó quá dài để là mã đăng nhập."

@@ -418,7 +418,6 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Tarayıcınızdaki yetkilendirmenin tamamlanması bekleniyor..."
   OAuthListener_Authorization_completed_successfully: "Yetkilendirme başarıyla tamamlandı."
   OAuthListener_Authorization_did_not_succeed: "Yetkilendirme başarılı olmadı."
-  OAuthListener_Invalid_state_parameter: "Geçersiz durum parametresi."
   OAuthManager_Consumer_credentials_are_empty: "Tüketici anahtarı, tüketici gizli anahtarı veya tüketici özel anahtarı boş."
   OAuthManager_Unsupported_signature_method: "Desteklenmeyen imza yöntemi"
   OAuthPaste_Code_too_long: "Bu metin bir oturum açma kodu olamayacak kadar uzun."

@@ -23,8 +23,6 @@ const FILE_MAGIC: &str = "SHXSEC1";
 const FILE_MAGIC_USER: &str = "SHXSEC2";
 const KDF_USER: &str = "dpapi";
 const USER_ENTROPY: &[u8] = b"ShareX-LocalSecretStore-v2";
-const PBKDF2_ITERS: u32 = 100_000;
-
 /// Errors returned by a [`SecretStore`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SecretError {
@@ -61,16 +59,6 @@ pub trait SecretStore: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<String>, SecretError>;
     fn set(&self, key: &str, value: &str) -> Result<(), SecretError>;
     fn delete(&self, key: &str) -> Result<(), SecretError>;
-}
-
-/// Canonical secret key for an OAuth 2.0 account or destination instance.
-pub fn oauth2_secret_key(service: &str, instance_id: &str) -> String {
-    format!("oauth2:{service}:{instance_id}")
-}
-
-/// Canonical secret key for an OAuth 1.0a account or destination instance.
-pub fn oauth1_secret_key(service: &str, instance_id: &str) -> String {
-    format!("oauth1:{service}:{instance_id}")
 }
 
 /// In-memory secret store for tests and `-sandbox` mode.
@@ -140,7 +128,6 @@ const DPAPI: UserProtection = UserProtection { protect: sys::dpapi_protect_with_
 
 enum KeySource {
     RawKey([u8; 32]),
-    Passphrase(String),
     /// Writes with the user's data protection; `legacy` only reads the files written before that.
     User { protection: UserProtection, legacy: [u8; 32] },
 }
@@ -198,11 +185,6 @@ impl FileSecretStore {
         Self { path: path.into(), key_source: KeySource::RawKey(key), lock: Mutex::new(()) }
     }
 
-    /// Creates a store protected by a passphrase via PBKDF2-HMAC-SHA256 (suitable for portable encrypted export).
-    pub fn with_passphrase(path: impl Into<PathBuf>, passphrase: impl Into<String>) -> Self {
-        Self { path: path.into(), key_source: KeySource::Passphrase(passphrase.into()), lock: Mutex::new(()) }
-    }
-
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -232,7 +214,7 @@ impl FileSecretStore {
         let ciphertext = b64.decode(&env.ciphertext).map_err(|e| SecretError::Corrupted(format!("bad ciphertext: {e}")))?;
         let tag = b64.decode(&env.mac).map_err(|e| SecretError::Corrupted(format!("bad mac: {e}")))?;
 
-        let master = self.derive_master_key(&salt, env.iterations)?;
+        let master = self.derive_master_key(&salt);
         let (enc_key, mac_key) = split_keys(&master);
         let expected_tag = compute_mac(&mac_key, &env.version, &env.kdf, env.iterations, &salt, &nonce, &ciphertext);
         if !crypto::constant_time_eq(&tag, &expected_tag) {
@@ -272,11 +254,8 @@ impl FileSecretStore {
     fn seal_with_key(&self, plaintext: &[u8]) -> Result<EncryptedEnvelope, SecretError> {
         let salt = crypto::random_bytes(16);
         let nonce = crypto::random_bytes(16);
-        let (kdf, iterations) = match &self.key_source {
-            KeySource::Passphrase(_) => ("pbkdf2-hmac-sha256", PBKDF2_ITERS),
-            _ => ("hkdf-sha256", 1),
-        };
-        let master = self.derive_master_key(&salt, iterations)?;
+        let (kdf, iterations) = ("hkdf-sha256", 1);
+        let master = self.derive_master_key(&salt);
         let (enc_key, mac_key) = split_keys(&master);
         let ciphertext = xor_sha256_ctr(&enc_key, &nonce, plaintext);
         let tag = compute_mac(&mac_key, FILE_MAGIC, kdf, iterations, &salt, &nonce, &ciphertext);
@@ -293,16 +272,9 @@ impl FileSecretStore {
         })
     }
 
-    fn derive_master_key(&self, salt: &[u8], iterations: u32) -> Result<[u8; 32], SecretError> {
+    fn derive_master_key(&self, salt: &[u8]) -> [u8; 32] {
         match &self.key_source {
-            KeySource::RawKey(key) | KeySource::User { legacy: key, .. } => Ok(crypto::hmac_sha256(key, salt)),
-            KeySource::Passphrase(pass) => {
-                if iterations == 0 {
-                    return Err(SecretError::Corrupted("zero PBKDF2 iterations".into()));
-                }
-                let key = crypto::pbkdf2_hmac_sha256(pass.as_bytes(), salt, iterations, 32);
-                Ok(key.try_into().expect("PBKDF2 gives the 32 bytes asked for"))
-            }
+            KeySource::RawKey(key) | KeySource::User { legacy: key, .. } => crypto::hmac_sha256(key, salt),
         }
     }
 }
@@ -477,6 +449,27 @@ fn derive_local_key(path: &Path) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_key_or_a_changed_file_opens_nothing() {
+        let path = std::env::temp_dir().join(format!("sharex-secrets-{}.dat", crypto::random_alphanumeric(10)));
+        let store = FileSecretStore::with_key(&path, [3; 32]);
+        store.set("k", "live-access-token").unwrap();
+        assert_eq!(store.get("k").unwrap().as_deref(), Some("live-access-token"));
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("live-access-token"));
+        assert!(matches!(FileSecretStore::with_key(&path, [4; 32]).get("k"), Err(SecretError::Corrupted(_))));
+
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut envelope: serde_json::Value = serde_json::from_str(&written).unwrap();
+        let mut bytes = b64.decode(envelope["ciphertext"].as_str().unwrap()).unwrap();
+        bytes[0] ^= 0xff;
+        envelope["ciphertext"] = b64.encode(&bytes).into();
+        std::fs::write(&path, envelope.to_string()).unwrap();
+        let changed = store.get("k");
+        let _ = std::fs::remove_file(&path);
+        assert!(matches!(changed, Err(SecretError::Corrupted(_))));
+    }
 
     #[test]
     fn platform_secret_store_set_deletes_stale_fallback_when_os_store_succeeds() {

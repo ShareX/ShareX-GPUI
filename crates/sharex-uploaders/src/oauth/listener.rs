@@ -75,7 +75,6 @@ pub enum OAuthListenerError {
     Bind(String),
     Cancelled,
     Timeout,
-    InvalidState,
     AuthorizationFailed(String),
     Io(String),
 }
@@ -86,7 +85,6 @@ impl std::fmt::Display for OAuthListenerError {
             Self::Bind(m) => write!(f, "cannot bind loopback OAuth listener: {m}"),
             Self::Cancelled => write!(f, "authorization was cancelled"),
             Self::Timeout => write!(f, "timed out waiting for browser authorization"),
-            Self::InvalidState => write!(f, "{}", tr(s::OAuthListener_Invalid_state_parameter)),
             Self::AuthorizationFailed(m) => write!(f, "{m}"),
             Self::Io(m) => write!(f, "OAuth loopback I/O error: {m}"),
         }
@@ -317,7 +315,6 @@ impl LoopbackListener {
             RequestOutcome::Callback(result) => {
                 let status_text = match &result {
                     Ok(_) => tr(s::OAuthListener_Authorization_completed_successfully),
-                    Err(OAuthListenerError::InvalidState) => tr(s::OAuthListener_Invalid_state_parameter),
                     Err(_) => tr(s::OAuthListener_Authorization_did_not_succeed),
                 };
                 respond(stream, 200, Some(status_text));

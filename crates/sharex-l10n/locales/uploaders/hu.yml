@@ -418,7 +418,6 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Várakozás az engedélyezés befejezésére a böngészőben..."
   OAuthListener_Authorization_completed_successfully: "Az engedélyezés sikeresen befejeződött."
   OAuthListener_Authorization_did_not_succeed: "Az engedélyezés sikertelen."
-  OAuthListener_Invalid_state_parameter: "Érvénytelen állapotparaméter."
   OAuthManager_Consumer_credentials_are_empty: "A fogyasztói kulcs, titok vagy privát kulcs üres."
   OAuthManager_Unsupported_signature_method: "Nem támogatott aláírási módszer"
   OAuthPaste_Code_too_long: "Ez a szöveg túl hosszú ahhoz, hogy bejelentkezési kód legyen."

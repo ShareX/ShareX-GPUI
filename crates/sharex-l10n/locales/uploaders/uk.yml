@@ -418,7 +418,6 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Очікування завершення авторизації в браузері..."
   OAuthListener_Authorization_completed_successfully: "Авторизацію успішно завершено."
   OAuthListener_Authorization_did_not_succeed: "Авторизацію не виконано."
-  OAuthListener_Invalid_state_parameter: "Неприпустимий параметр стану."
   OAuthManager_Consumer_credentials_are_empty: "Ключ, секрет або закритий ключ споживача порожній."
   OAuthManager_Unsupported_signature_method: "Непідтримуваний метод підпису"
   OAuthPaste_Code_too_long: "Цей текст задовгий для коду входу."

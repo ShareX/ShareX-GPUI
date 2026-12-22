@@ -2,7 +2,6 @@
 //! values legacy ShareX saved with the Windows data protection API).
 //! All `cfg(target_os)` code in this crate lives under `src/sys/`.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub mod lock;
@@ -124,11 +123,6 @@ impl NtAuth {
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         true
     }
-}
-
-/// Restricts `path` to owner-only read/write permissions (`0600`) on Unix platforms.
-pub fn set_owner_only_permissions(path: &Path) -> std::io::Result<()> {
-    sharex_core::sys::set_owner_only_permissions(path)
 }
 
 /// The secret store the operating system offers, or the one the tests set instead of it (#1817).

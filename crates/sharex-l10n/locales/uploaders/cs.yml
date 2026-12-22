@@ -418,7 +418,6 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Čeká se na dokončení autorizace v prohlížeči..."
   OAuthListener_Authorization_completed_successfully: "Autorizace byla úspěšně dokončena."
   OAuthListener_Authorization_did_not_succeed: "Autorizace nebyla úspěšná."
-  OAuthListener_Invalid_state_parameter: "Neplatný parametr stavu."
   OAuthManager_Consumer_credentials_are_empty: "Spotřebitelský klíč, spotřebitelský tajný klíč nebo spotřebitelský soukromý klíč je prázdný."
   OAuthManager_Unsupported_signature_method: "Nepodporovaná metoda podpisu"
   OAuthPaste_Code_too_long: "Tento text je příliš dlouhý na to, aby byl přihlašovacím kódem."

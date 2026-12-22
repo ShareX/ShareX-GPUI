@@ -422,18 +422,6 @@ pub fn sign_in_instance_with_config(
     Ok(signed.who)
 }
 
-/// Signs `instance` in on its own with the real provider endpoints. See [`sign_in_instance_with_config`].
-pub fn sign_in_instance(
-    job: &Job,
-    store: &dyn SecretStore,
-    instance: &mut DestinationInstance,
-    open_browser: impl FnOnce(&str),
-    timeout: Duration,
-) -> Result<String, String> {
-    let config = oauth2_client_config_for(&instance.uploader).ok_or_else(|| format!("{} does not sign in with OAuth 2.0.", instance.uploader))?;
-    sign_in_instance_with_config(job, store, instance, None, &config, open_browser, timeout)
-}
-
 /// The consumer key and secret an OAuth 1.0a instance signs in with: its own (`ConsumerKey` in its settings, the
 /// secret in its entry), else `fallback` (see [`legacy_oauth1_consumer_for`]). Fails with a plain message when there
 /// is none.

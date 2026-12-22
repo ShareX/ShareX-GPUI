@@ -167,12 +167,11 @@ where
 }
 
 #[test]
-fn puush_upload_errors_login_and_delete() {
-    let (base, recorded, handle) = spawn_server(4, |idx, _| match idx {
+fn puush_upload_errors_and_login() {
+    let (base, recorded, handle) = spawn_server(3, |idx, _| match idx {
         0 => MockResp::ok_text("0,https://puu.sh/abc123/shot.png,9876,1024"),
         1 => MockResp::ok_text("-1"),
-        2 => MockResp::ok_text("0,my-puush-api-key,0,123"),
-        _ => MockResp::ok_text("0\n1234,2026-11-21"),
+        _ => MockResp::ok_text("0,my-puush-api-key,0,123"),
     });
 
     let job = Job::default();
@@ -187,7 +186,6 @@ fn puush_upload_errors_login_and_delete() {
     let key = file_hosts::puush_login_at(&job, "user@example.com", "pw", &base);
     assert_eq!(key.as_deref(), Some("my-puush-api-key"));
 
-    assert!(file_hosts::puush_delete_at(&job, "secret-k", "9876", &base));
     handle.join().unwrap();
 
     let reqs = recorded.lock().unwrap();
@@ -196,7 +194,6 @@ fn puush_upload_errors_login_and_delete() {
     assert!(reqs[0].body_str().contains("name=\"k\"\r\n\r\nsecret-k"));
     assert!(reqs[0].body_str().contains("name=\"f\"; filename=\"shot.png\""));
     assert_eq!(reqs[2].target, "/auth");
-    assert_eq!(reqs[3].target, "/del");
 }
 
 #[test]

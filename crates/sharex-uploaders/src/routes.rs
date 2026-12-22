@@ -536,7 +536,7 @@ impl FileTypeRouteTable {
             None => instances::max_accepts_for_uploader(uploader, &settings),
         };
         let inst = DestinationInstance {
-            id: crypto::uuid_v4(),
+            id: uuid::Uuid::new_v4().to_string(),
             name: name.to_string(),
             uploader: uploader.to_string(),
             settings,
@@ -612,7 +612,7 @@ impl FileTypeRouteTable {
             }
             None => instances::unique_instance_name(&self.instances, &src.name),
         };
-        let new_id = crypto::uuid_v4();
+        let new_id = uuid::Uuid::new_v4().to_string();
         let new_secret_ref = instances::clone_instance_secret(secret_store, src.secret_ref.as_deref(), &src.uploader, &new_id)
             .map_err(|e| e.to_string())?;
         if src.secret_ref.is_some() && new_secret_ref.is_none() {
@@ -756,7 +756,7 @@ impl FileTypeRouteTable {
         if norm_exts.is_empty() {
             return Err("A custom file type needs at least one extension.".into());
         }
-        let ct = CustomFileType { id: crypto::uuid_v4(), name: name.to_string(), extensions: norm_exts };
+        let ct = CustomFileType { id: uuid::Uuid::new_v4().to_string(), name: name.to_string(), extensions: norm_exts };
         self.custom_file_types.push(ct.clone());
         Ok(ct)
     }

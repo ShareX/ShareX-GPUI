@@ -1,7 +1,7 @@
 //! Google Drive API v3 OAuth 2.0 file uploader (`ShareX.UploadersLib/FileUploaders/GoogleDrive.cs`).
 
 use crate::UploadData;
-use crate::config::{GoogleDriveSharedDrive, UploadersConfig};
+use crate::config::UploadersConfig;
 use crate::http::{self, Body, Job, Method};
 use crate::oauth::oauth2::{self, OAuth2ClientConfig};
 use crate::oauth::{OAuth2Info, google_oauth2_config};
@@ -77,15 +77,6 @@ pub struct GoogleDriveFile {
 #[serde(default)]
 pub struct GoogleDriveFileList {
     pub files: Vec<GoogleDriveFile>,
-    #[serde(rename = "nextPageToken")]
-    pub next_page_token: String,
-}
-
-/// `GoogleDriveSharedDriveList`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GoogleDriveSharedDriveList {
-    pub drives: Vec<GoogleDriveSharedDrive>,
     #[serde(rename = "nextPageToken")]
     pub next_page_token: String,
 }
@@ -233,39 +224,6 @@ pub fn get_folders_at(
         }
     }
     Some(folders)
-}
-
-/// Lists Shared Drives against a configurable API base URL, for tests.
-pub fn get_drives_at(
-    job: &Job,
-    errors: &mut Vec<String>,
-    auth: &mut OAuth2Info,
-    api_base: &str,
-) -> Option<Vec<GoogleDriveSharedDrive>> {
-    let oauth_cfg = oauth2::google_oauth2_config_at(SCOPE, api_base);
-    let bearer = oauth2::authorized_bearer(job, errors, Some(auth), &oauth_cfg, "Google Drive")?;
-
-    let endpoint = format!("{}/drive/v3/drives", api_base.trim_end_matches('/'));
-    let mut drives = Vec::new();
-    let mut page_token = String::new();
-    loop {
-        let req_url = url::with_query(&endpoint, &[("pageToken".to_string(), page_token)]);
-        let Some(resp) = http::request(job, errors, Method::Get, &req_url, std::slice::from_ref(&bearer), Body::None) else {
-            break;
-        };
-        if !resp.is_success() {
-            break;
-        }
-        let Ok(drive_list) = serde_json::from_str::<GoogleDriveSharedDriveList>(&resp.text) else {
-            break;
-        };
-        drives.extend(drive_list.drives);
-        page_token = drive_list.next_page_token;
-        if page_token.is_empty() {
-            break;
-        }
-    }
-    Some(drives)
 }
 
 /// Uploads `data` as `file_name` to Google Drive (`GoogleDrive.UploadCoreAsync`).
