@@ -131,7 +131,8 @@ pub(crate) fn pointer(size: u32) -> Option<image::RgbaImage> {
     let mut target = Pixmap::new(size, size)?;
     let mut path = PathBuilder::new();
     // Parts of the picture's side.
-    let points = [(0.06, 0.06), (0.06, 0.80), (0.235, 0.645), (0.345, 0.905), (0.475, 0.85), (0.365, 0.595), (0.60, 0.575)];
+    let tip = POINTER_TIP as f32;
+    let points = [(tip, tip), (tip, 0.80), (0.235, 0.645), (0.345, 0.905), (0.475, 0.85), (0.365, 0.595), (0.60, 0.575)];
     for (i, (x, y)) in points.into_iter().enumerate() {
         if i == 0 { path.move_to(x, y) } else { path.line_to(x, y) }
     }

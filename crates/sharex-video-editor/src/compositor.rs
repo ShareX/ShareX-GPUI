@@ -122,7 +122,7 @@ pub struct Compositor {
     capacity: u32,
     targets: Option<Targets>,
     videos: Vec<OpenVideo>,
-    images: HashMap<PathBuf, Option<Textures>>,
+    images: HashMap<PathBuf, Textures>,
     drawings: HashMap<u64, Drawing>,
     renderer: sharex_render::Renderer,
     /// A zoom that is left out, while it is being set.
@@ -164,7 +164,6 @@ impl Compositor {
     /// Tries files again that could not be opened.
     pub fn forget_broken(&mut self) {
         self.broken.clear();
-        self.images.retain(|_, t| t.is_some());
     }
 
     /// The picture at `time`, `size` pixels large.
@@ -228,7 +227,7 @@ impl Compositor {
         let items = scene::items(project, time, canvas, self.bypass);
         let mut layers: Vec<(LayerUniform, Shown)> = Vec::new();
         let mut taken = Vec::new();
-        let base = self.backdrop(project, &items, size, &mut layers, &mut taken);
+        let base = self.backdrop(project, &items, size, &mut layers);
         for item in &items {
             match self.layer(project, item, size, &mut taken) {
                 Ok(layer) => {
@@ -276,7 +275,7 @@ impl Compositor {
                 for (uniform, shown) in now {
                     let group = match shown {
                         Shown::Video(v) => self.videos[*v].shown.as_ref().map(|(_, t)| &t.bind_group),
-                        Shown::Image(path) => self.images.get(path).and_then(Option::as_ref).map(|t| &t.bind_group),
+                        Shown::Image(path) => self.images.get(path).map(|t| &t.bind_group),
                         Shown::Drawing(key) => self.drawings.get(key).map(|d| &d.textures.bind_group),
                         Shown::Nothing | Shown::Behind(_) => Some(&self.nothing),
                     };
@@ -313,9 +312,24 @@ impl Compositor {
             drop(pass);
             rest = later;
         }
-        let tick = self.tick;
-        self.drawings.retain(|_, d| tick - d.used < 240);
+        self.forget_drawings();
         Ok(encoder)
+    }
+
+    /// Lets go of the drawings that were not used for long, and of the oldest when there are many: a shape being sized is
+    /// drawn anew for every step.
+    fn forget_drawings(&mut self) {
+        const MOST_BYTES: u64 = 64 << 20;
+        let tick = self.tick;
+        let mut kept: Vec<(u64, u64, u64)> = self.drawings.iter().map(|(&key, d)| (d.used, key, u64::from(d.size.0) * u64::from(d.size.1) * 4)).collect();
+        kept.sort_unstable_by_key(|k| std::cmp::Reverse(k.0));
+        let mut bytes = 0;
+        for (used, key, size) in kept {
+            bytes += size;
+            if used < tick && (bytes > MOST_BYTES || tick - used >= 240) {
+                self.drawings.remove(&key);
+            }
+        }
     }
 
     fn note_broken(&mut self, project: &Project, clip: &Clip, e: &anyhow::Error) {
@@ -326,7 +340,7 @@ impl Compositor {
     }
 
     /// Adds the layers that lie behind every clip and gives the colour under them.
-    fn backdrop(&mut self, project: &Project, items: &[Item], size: (u32, u32), layers: &mut Vec<(LayerUniform, Shown)>, taken: &mut Vec<usize>) -> [f32; 4] {
+    fn backdrop(&mut self, project: &Project, items: &[Item], size: (u32, u32), layers: &mut Vec<(LayerUniform, Shown)>) -> [f32; 4] {
         let canvas = (f64::from(size.0), f64::from(size.1));
         let whole = Place { center: (canvas.0 / 2.0, canvas.1 / 2.0), size: canvas, rotation: 0.0 };
         match &project.canvas.backdrop {
@@ -346,8 +360,8 @@ impl Compositor {
                 if !self.broken.contains_key(path) {
                     match self.load_image(path) {
                         Ok(()) => {
-                            if let Some(t) = self.images.get(path).and_then(Option::as_ref) {
-                                let place = whole.covering(t.size);
+                            if let Some(t) = self.images.get(path) {
+                                let place = whole.covering((f64::from(t.size.0), f64::from(t.size.1)));
                                 let mut u = LayerUniform::placed(&place, canvas);
                                 u.show(t, &place, Default::default(), (false, false));
                                 layers.push((u, Shown::Image(path.clone())));
@@ -365,10 +379,10 @@ impl Compositor {
                 let lowest = items.iter().find(|i| matches!(i.clip.content, Content::Media(_)));
                 if let Some(item) = lowest {
                     let mut plain = item.clone();
-                    let media = project.media_of(item.clip).map_or((16, 9), |m| (m.width, m.height));
-                    let place = whole.covering(media);
+                    let place = whole.covering(scene::natural_size(project, item.clip).unwrap_or((16.0, 9.0)));
                     (plain.center, plain.size, plain.rotation, plain.opacity, plain.reveal) = (place.center, place.size, 0.0, 1.0, None);
-                    if let Ok(Some((mut u, shown))) = self.layer(project, &plain, size, taken) {
+                    // The clip itself is the next to be drawn, with the same picture: nothing is taken.
+                    if let Ok(Some((mut u, shown))) = self.layer(project, &plain, size, &mut Vec::new()) {
                         (u.look, u.canvas[2]) = ([0.0; 4], 0.0);
                         layers.push((u, shown));
                         let mut u = LayerUniform::placed(&whole, canvas);
@@ -409,7 +423,7 @@ impl Compositor {
                 };
                 let textures = match &shown {
                     Shown::Video(v) => self.videos[*v].shown.as_ref().map(|(_, t)| t),
-                    _ => self.images.get(&media.path).and_then(Option::as_ref),
+                    _ => self.images.get(&media.path),
                 };
                 let Some(textures) = textures else { return Ok(None) };
                 let p = &clip.placement;
@@ -469,6 +483,7 @@ impl Compositor {
                 u.look = [(size / 2.0) as f32, (canvas.1 * grow * 0.004) as f32, 0.0, 0.0];
                 u.border = color;
                 u.opacity = (item.opacity * (1.0 - part * part)) as f32;
+                item.reveal.into_iter().for_each(|r| u.reveal(r));
                 layers.push((u, Shown::Nothing));
             }
         }
@@ -486,6 +501,7 @@ impl Compositor {
                 u.show(&d.textures, &place, Default::default(), (false, false));
             }
             u.opacity = item.opacity as f32;
+            item.reveal.into_iter().for_each(|r| u.reveal(r));
             layers.push((u, Shown::Drawing(drawing)));
         }
     }
@@ -510,7 +526,8 @@ impl Compositor {
         let step = |v: f64| 2f64.powf((v.max(1.0).log2() * 2.0).ceil() / 2.0);
         let grow = (step(size.1) / size.1.max(1.0)).min(most / size.0.max(size.1).max(1.0));
         let wanted = ((size.0 * grow).ceil().max(1.0) as u32, (size.1 * grow).ceil().max(1.0) as u32);
-        let good = |d: &Drawing| d.size.1 >= wanted.1 && d.size.1 <= wanted.1 * 4 || (d.size.1 as f64) >= size.1 && d.size.1 <= wanted.1 * 4;
+        // One that was drawn larger does as well, up to four times.
+        let good = |d: &Drawing| f64::from(d.size.1) >= size.1.min(f64::from(wanted.1)) && d.size.1 <= wanted.1 * 4;
         if !self.drawings.get(&key).is_some_and(good) {
             let image = crate::drawing::draw(content, &mut self.renderer, wanted).context("nothing to draw")?;
             let textures = self.image_textures(&image);
@@ -595,7 +612,7 @@ impl Compositor {
             image = image::imageops::resize(&image, side(image.width()), side(image.height()), image::imageops::FilterType::Triangle);
         }
         let textures = self.image_textures(&image);
-        self.images.insert(path.to_path_buf(), Some(textures));
+        self.images.insert(path.to_path_buf(), textures);
         Ok(())
     }
 
@@ -698,9 +715,9 @@ struct Place {
 }
 
 impl Place {
-    /// The place that covers all of this one with a picture of `media`'s shape.
-    fn covering(&self, media: (u32, u32)) -> Place {
-        let (w, h) = (f64::from(media.0.max(1)), f64::from(media.1.max(1)));
+    /// The place that covers all of this one with a picture of `shape`.
+    fn covering(&self, shape: (f64, f64)) -> Place {
+        let (w, h) = (shape.0.max(1e-6), shape.1.max(1e-6));
         let by = (self.size.0 / w).max(self.size.1 / h);
         Place { size: (w * by, h * by), ..*self }
     }

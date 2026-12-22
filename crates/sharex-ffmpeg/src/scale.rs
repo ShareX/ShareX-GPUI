@@ -8,12 +8,11 @@ pub struct Scaler {
     key: Option<Key>,
 }
 
-/// `SwsFlags`: `SWS_BILINEAR` and `SWS_BICUBIC`.
+/// `SwsFlags`: `SWS_BILINEAR`.
 const BILINEAR: i32 = 1 << 1;
-const BICUBIC: i32 = 1 << 2;
 
 /// The formats, sizes and colours a context was made for.
-type Key = (i32, u32, u32, i32, u32, u32, i32, i32, bool);
+type Key = (i32, u32, u32, i32, u32, u32, i32, i32);
 
 // SAFETY: the context is used by one thread at a time, through `&mut self`.
 unsafe impl Send for Scaler {}
@@ -25,24 +24,16 @@ impl Default for Scaler {
 }
 
 impl Scaler {
-    /// `source` in `format` at `width` x `height`, keeping its time. `smooth` scales with a bicubic filter rather than the
-    /// faster bilinear one.
-    pub fn convert(&mut self, source: &Frame, format: sys::AVPixelFormat, width: u32, height: u32, smooth: bool) -> Result<Frame> {
-        let mut out = Frame::video(format, width, height)?;
-        self.convert_into(source, &mut out, smooth)?;
-        Ok(out)
-    }
-
-    /// [`Self::convert`] into a picture the caller has.
-    pub fn convert_into(&mut self, source: &Frame, out: &mut Frame, smooth: bool) -> Result<()> {
-        let key = (source.format(), source.width(), source.height(), out.format(), out.width(), out.height(), source.color_space(), source.color_range(), smooth);
+    /// `source` in `format` at `width` x `height`, keeping its time.
+    pub fn convert(&mut self, source: &Frame, format: sys::AVPixelFormat, width: u32, height: u32) -> Result<Frame> {
+        let out = Frame::video(format, width, height)?;
+        let key = (source.format(), source.width(), source.height(), format, width, height, source.color_space(), source.color_range());
         // SAFETY: every size and format is the frames' own, and FFmpeg gives null for a conversion it can't do.
         unsafe {
             if self.key != Some(key) {
                 self.free();
-                let flags = if smooth { BICUBIC } else { BILINEAR };
                 self.context = sys::sws_getContext(
-                    key.1 as i32, key.2 as i32, key.0, key.4 as i32, key.5 as i32, key.3, flags, ptr::null_mut(), ptr::null_mut(), ptr::null(),
+                    key.1 as i32, key.2 as i32, key.0, key.4 as i32, key.5 as i32, key.3, BILINEAR, ptr::null_mut(), ptr::null_mut(), ptr::null(),
                 );
                 if self.context.is_null() {
                     return Err(Error::new("FFmpeg can't convert this picture format"));
@@ -61,7 +52,7 @@ impl Scaler {
                 sys::sws_scale(self.context, s.data.as_ptr().cast(), s.linesize.as_ptr(), 0, s.height, d.data.as_ptr(), d.linesize.as_ptr()),
             )?;
         }
-        Ok(())
+        Ok(out)
     }
 
     fn free(&mut self) {

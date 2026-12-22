@@ -13,7 +13,6 @@ use gpui::{
 use sharex_l10n::{photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_photo_editor_ui::{chrome as pe, menu_keys};
 use sharex_theme::photo_editor::{colors as c, metrics as m};
-use sharex_theme::Palette;
 use sharex_ui::color_picker::ColorPicker;
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
 use sharex_ui::fonts::TextFont as _;
@@ -62,7 +61,7 @@ pub struct VideoEditorWindow {
     pub(crate) strips: HashMap<PathBuf, Strip>,
     pub(crate) levels: HashMap<PathBuf, Arc<Vec<u8>>>,
     /// Files whose previews were asked for.
-    asked: Vec<PathBuf>,
+    asked: HashSet<PathBuf>,
     /// The project's file, once it has one.
     pub(crate) path: Option<PathBuf>,
     pub(crate) selection: Vec<Id>,
@@ -87,8 +86,10 @@ pub struct VideoEditorWindow {
     pub(crate) export_settings: sharex_video_editor::export::ExportSettings,
     /// How many files are being read.
     importing: usize,
+    /// Goes up with every project opened: what was read for the one before is not for this one.
+    opened: u64,
     volume: f32,
-    pub(crate) muted: bool,
+    muted: bool,
     pub(crate) focus: FocusHandle,
     title: String,
     /// The question about unsaved changes was answered: the window may close.
@@ -158,6 +159,13 @@ impl VideoEditorWindow {
         .detach();
         let focus = sharex_ui::focus::initial_focus(window, cx);
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus.clone(), cx)).detach();
+        // The user may have put a missing file back meanwhile.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.retry_files(cx);
+            }
+        })
+        .detach();
         Self {
             services,
             history,
@@ -165,7 +173,7 @@ impl VideoEditorWindow {
             previews,
             strips: HashMap::new(),
             levels: HashMap::new(),
-            asked: Vec::new(),
+            asked: HashSet::new(),
             path: None,
             selection: Vec::new(),
             picture: None,
@@ -184,6 +192,7 @@ impl VideoEditorWindow {
             export: None,
             export_settings: Default::default(),
             importing: 0,
+            opened: 0,
             volume: 1.0,
             muted: false,
             focus,
@@ -200,6 +209,10 @@ impl VideoEditorWindow {
         for preview in batch {
             match preview {
                 Preview::Picture { path, step, index, image } => {
+                    // The file may have been taken out of the project meanwhile.
+                    if !self.asked.contains(&path) {
+                        continue;
+                    }
                     let aspect = image.width as f32 / image.height.max(1) as f32;
                     let Some(pixels) = image::RgbaImage::from_raw(image.width, image.height, image.bgra) else { continue };
                     let strip = self.strips.entry(path).or_insert(Strip { step, pictures: Vec::new() });
@@ -207,11 +220,50 @@ impl VideoEditorWindow {
                         strip.pictures.resize(index + 1, None);
                     }
                     // The pixels are BGRA already, which is what `RenderImage` takes.
-                    strip.pictures[index] = Some((Arc::new(RenderImage::new([image::Frame::new(pixels)])), aspect));
+                    let made = (Arc::new(RenderImage::new([image::Frame::new(pixels)])), aspect);
+                    if let Some((old, _)) = strip.pictures[index].replace(made) {
+                        cx.drop_image(old, None);
+                    }
                 }
                 Preview::Levels { path, levels } => {
-                    self.levels.insert(path, levels);
+                    if self.asked.contains(&path) {
+                        self.levels.insert(path, levels);
+                    }
                 }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Asks for the previews of files new to the project, and lets go of those of files that left it. An undo that brings
+    /// one back asks again.
+    fn sync_previews(&mut self, project: &Project, cx: &mut Context<Self>) {
+        let used: HashSet<&PathBuf> = project.media.iter().map(|m| &m.path).collect();
+        self.asked.retain(|path| used.contains(path));
+        self.levels.retain(|path, _| used.contains(path));
+        for (_, strip) in self.strips.extract_if(|path, _| !used.contains(path)) {
+            for (image, _) in strip.pictures.into_iter().flatten() {
+                cx.drop_image(image, None);
+            }
+        }
+        for media in &project.media {
+            if self.asked.insert(media.path.clone()) {
+                self.previews.request(media);
+            }
+        }
+    }
+
+    /// Tries the files again that could not be read.
+    fn retry_files(&mut self, cx: &mut Context<Self>) {
+        let broken = self.player.broken();
+        if broken.is_empty() {
+            return;
+        }
+        self.player.retry();
+        // Their previews failed as well, unless they were made before.
+        for media in self.history.project().media.iter().filter(|m| broken.contains_key(&m.path)) {
+            if !self.strips.contains_key(&media.path) && !self.levels.contains_key(&media.path) {
+                self.previews.request(media);
             }
         }
         cx.notify();
@@ -240,12 +292,7 @@ impl VideoEditorWindow {
     fn changed(&mut self, cx: &mut Context<Self>) {
         let project = self.history.project().clone();
         self.selection.retain(|&id| project.clip(id).is_some());
-        for media in &project.media {
-            if !self.asked.contains(&media.path) {
-                self.asked.push(media.path.clone());
-                self.previews.request(media);
-            }
-        }
+        self.sync_previews(&project, cx);
         self.player.set_project(project);
         cx.notify();
     }
@@ -279,6 +326,11 @@ impl VideoEditorWindow {
     pub(crate) fn delete(&mut self, close_gap: bool, cx: &mut Context<Self>) {
         let clips = std::mem::take(&mut self.selection);
         self.edit(cx, |p| if close_gap { p.ripple_delete(&clips) } else { p.delete(&clips) });
+    }
+
+    /// Whether the playhead is inside a clip that can be split.
+    pub(crate) fn can_split(&self) -> bool {
+        !self.project().clips_across(self.player.position(), &[]).is_empty()
     }
 
     /// Whether the playhead is inside a clip that can be trimmed: a selected one, or any when none is.
@@ -318,10 +370,7 @@ impl VideoEditorWindow {
 
     /// Whether a selected clip is a video that still has its sound.
     pub(crate) fn can_detach(&self) -> bool {
-        let p = self.project();
-        self.selection.iter().any(|&id| {
-            p.is_editable(id) && p.clip(id).is_some_and(|c| !c.sound.muted && p.media_of(c).is_some_and(|m| m.is_visual() && m.has_audio))
-        })
+        self.selection.iter().any(|&id| self.project().can_detach(id))
     }
 
     // The playhead.
@@ -332,7 +381,8 @@ impl VideoEditorWindow {
         cx.notify();
     }
 
-    fn step(&mut self, frames: i64, cx: &mut Context<Self>) {
+    /// Goes `frames` pictures on, or back.
+    pub(crate) fn step(&mut self, frames: i64, cx: &mut Context<Self>) {
         self.player.pause();
         let rate = self.project().canvas.rate;
         let n = rate.frame_at(self.player.position()) + frames;
@@ -349,6 +399,13 @@ impl VideoEditorWindow {
         (self.volume, self.muted) = (volume, muted);
         self.player.set_volume(if muted { 0.0 } else { volume });
         cx.notify();
+    }
+
+    /// Mutes the preview, or gives it the volume back that it had.
+    pub(crate) fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        let on = self.volume() > 0.0;
+        let volume = if self.volume > 0.0 { self.volume } else { 1.0 };
+        self.set_volume(volume, on, cx);
     }
 
     pub(crate) fn volume(&self) -> f32 {
@@ -372,6 +429,7 @@ impl VideoEditorWindow {
         }
         self.importing += 1;
         cx.notify();
+        let opened = self.opened;
         let pointers = self.services.pointer_folder.clone();
         let work = sharex_ui::large_stack::spawn("video-editor-import", move || {
             let read = |f: &Path| {
@@ -385,6 +443,10 @@ impl VideoEditorWindow {
             let read = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.importing -= 1;
+                cx.notify();
+                if this.opened != opened {
+                    return;
+                }
                 let mut failed = Vec::new();
                 let mut good = Vec::new();
                 for (media, path) in read.unwrap_or_default() {
@@ -403,7 +465,6 @@ impl VideoEditorWindow {
                 if !failed.is_empty() {
                     this.show_error(failed.join("\n"), window, cx);
                 }
-                cx.notify();
             });
         })
         .detach();
@@ -482,6 +543,7 @@ impl VideoEditorWindow {
     /// Shows another project, with nothing to undo.
     fn replace_project(&mut self, project: Project, path: Option<PathBuf>, cx: &mut Context<Self>) {
         self.player.pause();
+        self.opened += 1;
         self.history = History::new(project);
         self.path = path;
         self.selection.clear();
@@ -510,6 +572,7 @@ impl VideoEditorWindow {
 
     fn open_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.after_saving(window, cx, move |this, window, cx| {
+            let before = this.project().clone();
             let (pointers, file) = (this.services.pointer_folder.clone(), path.clone());
             let work = sharex_ui::large_stack::spawn("video-editor-open", move || {
                 let mut project = file::open(&file)?;
@@ -519,7 +582,9 @@ impl VideoEditorWindow {
             cx.spawn_in(window, async move |this, cx| {
                 let Some(read) = work.await.into_iter().next() else { return };
                 let _ = this.update_in(cx, |this, window, cx| match read {
-                    Ok(project) => this.replace_project(project, Some(path), cx),
+                    Ok(project) if Arc::ptr_eq(&before, this.project()) => this.replace_project(project, Some(path), cx),
+                    // Something was changed meanwhile.
+                    Ok(project) => this.after_saving(window, cx, |this, _, cx| this.replace_project(project, Some(path), cx)),
                     Err(e) => this.show_error(describe_failure(&path, &e), window, cx),
                 });
             })
@@ -613,7 +678,6 @@ impl VideoEditorWindow {
         items: Vec<SharedString>,
         selected: Option<usize>,
         width: f32,
-        _: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
         on_select: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
@@ -811,14 +875,14 @@ impl Render for VideoEditorWindow {
         let p = crate::controls::palette(cx);
         let menu = self.menu.clone();
         let blocker = message_box::owner_blocker(window.window_handle(), cx);
-        let room = Self::window_size(window);
+        let room = own_frame::content_size(window);
         let (shelf_width, inspector_width, timeline_height) = self.panels.fitted(f32::from(room.width), f32::from(room.height));
         let title_bar = self.title_bar(window, cx);
         let rail = self.tool_rail(cx);
         let shelf = self.render_shelf(shelf_width, &p, cx);
-        let stage = self.render_stage(&p, window, cx);
+        let stage = self.render_stage(&p, cx);
         let inspector = self.render_inspector(inspector_width, &p, window, cx);
-        let timeline = self.render_timeline(timeline_height, &p, window, cx);
+        let timeline = self.render_timeline(timeline_height, &p, cx);
         let export = self.render_export(&p, window, cx);
         let gutters = [(Panel::Shelf, shelf_width), (Panel::Inspector, inspector_width), (Panel::Timeline, timeline_height)].map(|(panel, size)| self.gutter(panel, size, cx));
         let [beside_shelf, beside_inspector, over_timeline] = gutters;
@@ -908,11 +972,6 @@ impl VideoEditorWindow {
     pub(crate) fn toggle_snapping(&mut self, cx: &mut Context<Self>) {
         self.timeline.snapping = !self.timeline.snapping;
         cx.notify();
-    }
-
-    /// The transport's previous and next frame.
-    pub(crate) fn step_frames(&mut self, frames: i64, cx: &mut Context<Self>) {
-        self.step(frames, cx);
     }
 }
 
@@ -1219,7 +1278,7 @@ mod tests {
         // A selected clip that is not under the playhead stays as it is, with nothing to undo.
         view.update(cx, |v, _| v.selection = vec![b]);
         seek(1.0, cx);
-        assert!(!view.update(cx, |v, _| v.can_trim()));
+        assert_eq!(view.update(cx, |v, _| (v.can_trim(), v.can_split())), (false, true));
         cx.simulate_keystrokes("q w");
         assert_eq!(spans(&view, cx), [[(0.0, 2.0), (2.0, 4.0)]]);
         cx.simulate_keystrokes("secondary-z secondary-z");
@@ -1248,6 +1307,101 @@ mod tests {
         let from = at(&view, 0, 5.0, cx);
         drag(cx, from, from + point(px(2.0), px(1.0)));
         assert_eq!(view.update(cx, |v, _| (v.selection.clone(), v.history.can_redo())), (vec![b], true));
+    }
+
+    #[gpui::test]
+    fn thumbnails_go_with_their_file(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let picture = |index| {
+            let image = sharex_video_editor::compositor::Image { width: 1, height: 1, bgra: vec![0, 0, 0, 255] };
+            Preview::Picture { path: "a.mp4".into(), step: seconds(1.0), index, image }
+        };
+        view.update(cx, |v, cx| {
+            v.take_previews(vec![picture(0), picture(3), picture(3), Preview::Levels { path: "a.mp4".into(), levels: Arc::new(vec![1]) }], cx);
+            assert_eq!((v.strips.len(), v.levels.len(), v.strips[Path::new("a.mp4")].pictures.len()), (1, 1, 4));
+            let id = v.project().media[0].id;
+            v.edit(cx, |p| p.remove_media(id));
+            assert!(v.strips.is_empty() && v.levels.is_empty());
+            // One that was still being made.
+            v.take_previews(vec![picture(1)], cx);
+            assert!(v.strips.is_empty());
+            v.undo(cx);
+            v.take_previews(vec![picture(1)], cx);
+            assert_eq!(v.strips.len(), 1, "it is asked for again");
+        });
+    }
+
+    #[test]
+    fn the_first_picture_shapes_the_canvas_also_after_a_sound() {
+        let media = |name: &str, kind| Media { id: Id(0), path: name.into(), kind, width: 640, height: 360, duration: seconds(4.0), rate: None, has_audio: true, pointer: None };
+        let mut p = Project::default();
+        add_media(&mut p, media("a.mp3", MediaKind::Audio), true);
+        add_media(&mut p, media("b.mp3", MediaKind::Audio), true);
+        let sound = &p.tracks[1];
+        assert_eq!((sound.kind, sound.end(), p.canvas.width), (TrackKind::Sound, seconds(8.0), 1920));
+        p.add_content(sharex_video_editor::model::Content::Text(Default::default()), Time::ZERO);
+        add_media(&mut p, media("a.mp4", MediaKind::Video), true);
+        add_media(&mut p, Media { width: 100, ..media("b.mp4", MediaKind::Video) }, true);
+        assert_eq!((p.canvas.width, p.canvas.height), (640, 360));
+    }
+
+    #[gpui::test]
+    fn an_import_stays_with_the_project_it_was_for(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let file = std::env::temp_dir().join(format!("sharex-import-{}.png", std::process::id()));
+        image::RgbaImage::new(4, 4).save(&file).unwrap();
+        let import = |replace: bool, cx: &mut VisualTestContext| {
+            view.update_in(cx, |v, window, cx| {
+                v.import(vec![file.clone()], true, window, cx);
+                if replace {
+                    v.replace_project(Project::default(), None, cx);
+                }
+            });
+            let start = std::time::Instant::now();
+            while view.update(cx, |v, _| v.is_importing()) {
+                assert!(start.elapsed().as_secs() < 20);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                cx.run_until_parked();
+            }
+            view.update(cx, |v, _| v.project().media.len())
+        };
+        assert_eq!(import(false, cx), 3);
+        assert_eq!(import(true, cx), 0, "another project was opened meanwhile");
+        assert_eq!(import(false, cx), 1);
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[gpui::test]
+    fn a_mute_keeps_the_volume(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        view.update(cx, |v, cx| {
+            v.set_volume(0.3, false, cx);
+            v.toggle_mute(cx);
+            assert_eq!(v.volume(), 0.0);
+            v.toggle_mute(cx);
+            assert_eq!(v.volume(), 0.3);
+            // Turned down to nothing, there is no other to go back to.
+            v.set_volume(0.0, false, cx);
+            v.toggle_mute(cx);
+            assert_eq!(v.volume(), 1.0);
+        });
+    }
+
+    #[gpui::test]
+    fn the_speed_goes_back_and_forth(cx: &mut gpui::TestAppContext) {
+        let (view, [a, _], cx) = editor(cx);
+        let to = |speed: f64, cx: &mut VisualTestContext| view.update(cx, |v, cx| v.speed_to(a, speed, cx));
+        for speed in [1.1, 2.9, 7.3, 8.0, 5.7] {
+            to(speed, cx);
+        }
+        assert_eq!(spans(&view, cx)[0][0], (0.0, 0.7));
+        to(1.0, cx);
+        assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
+        // It is one step.
+        to(2.0, cx);
+        view.update(cx, |v, cx| v.finish_edit(cx));
+        cx.simulate_keystrokes("secondary-z");
+        assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
     }
 
     #[gpui::test]
@@ -1283,6 +1437,17 @@ mod tests {
         assert_eq!(spans(&view, cx)[0].len(), 2);
         cx.simulate_keystrokes("escape");
         assert!(view.update(cx, |v, _| v.export.is_none()));
+        // What was chosen for a larger canvas doesn't stay for a smaller one.
+        view.update(cx, |v, cx| {
+            let rate = sharex_video_editor::time::FrameRate::new(25, 1);
+            (v.export_settings.height, v.export_settings.rate) = (Some(480), rate);
+            v.open_export(cx);
+            assert_eq!((v.export_settings.height, v.export_settings.rate), (Some(480), rate));
+            v.close_export(cx);
+            v.edit(cx, |p| (p.canvas.width, p.canvas.height, p.canvas.rate) = (640, 360, rate.unwrap()));
+            v.open_export(cx);
+            assert_eq!((v.export_settings.height, v.export_settings.rate), (None, None));
+        });
     }
 
     #[gpui::test]
@@ -1353,6 +1518,26 @@ mod tests {
         drag(cx, middle - point(area.size.width * 0.25, area.size.height * 0.25), middle - point(area.size.width * 0.125, area.size.height * 0.125));
         assert!((zoom(cx).amount - 4.0).abs() < 0.2, "{:?}", zoom(cx));
         assert_eq!(view.update(cx, |v, _| v.bypassed()), Some(id));
+    }
+
+    #[gpui::test]
+    fn a_click_beside_the_frame_of_a_zoom_finds_what_is_shown(cx: &mut gpui::TestAppContext) {
+        use sharex_video_editor::model::{Content, Placement, Region, Zoom};
+        let (view, _, cx) = editor(cx);
+        let region = view.update(cx, |v, cx| {
+            let ids = v.edit(cx, |p| {
+                let region = p.add_content(Content::Region(Region { width: 0.2, height: 0.2, ..Default::default() }), Time::ZERO);
+                p.clip_mut(region).unwrap().placement = Placement { x: -0.3, y: -0.3, ..Default::default() };
+                [region, p.add_content(Content::Zoom(Zoom { amount: 4.0, ..Default::default() }), Time::ZERO)]
+            });
+            v.selection = vec![ids[1]];
+            v.seek(seconds(1.5), cx);
+            ids[0]
+        });
+        draw(cx);
+        let area = view.update(cx, |v, _| v.stage.area.get());
+        cx.simulate_click(area.origin + point(area.size.width * 0.2, area.size.height * 0.2), Modifiers::none());
+        assert_eq!(view.update(cx, |v, _| v.selection.clone()), [region]);
     }
 
     #[gpui::test]

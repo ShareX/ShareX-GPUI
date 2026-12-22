@@ -193,6 +193,10 @@ pub struct Slide {
     pub text: String,
 }
 
+pub fn slider(id: &'static str, label: &'static str, value: f64, range: (f64, f64), step: f64, rest: f64, text: String) -> Slide {
+    Slide { id, label: label.into(), value, range, step, rest, text }
+}
+
 /// The width of the names in front of the sliders.
 const LABEL_WIDTH: f32 = 92.0;
 

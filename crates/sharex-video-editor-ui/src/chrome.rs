@@ -6,7 +6,7 @@ use crate::inspector::rate_text;
 use crate::window::VideoEditorWindow;
 use gpui::{
     canvas, div, img, prelude::FluentBuilder, px, AnyElement, App, AppContext, Bounds, Context, CursorStyle, DispatchPhase, Entity, FocusHandle, FontWeight, ImageSource,
-    InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, SharedString, Size,
+    InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, SharedString,
     StatefulInteractiveElement, Styled, Window, WindowControlArea,
 };
 use sharex_icons::app as i;
@@ -164,7 +164,7 @@ impl VideoEditorWindow {
                 self.entry(tr(v::SelectAllClips), "", "Ctrl+A", window, cx, |this, _, cx| this.select_all(cx)).enabled(any),
             ],
             2 => vec![
-                self.entry(tr(v::Split), "", "S", window, cx, |this, _, cx| this.split(cx)).enabled(any),
+                self.entry(tr(v::Split), "", "S", window, cx, |this, _, cx| this.split(cx)).enabled(self.can_split()),
                 self.entry(tr(v::TrimStart), "", "Q", window, cx, |this, _, cx| this.trim_to_playhead(Edge::Start, cx)).enabled(trims),
                 self.entry(tr(v::TrimEnd), "", "W", window, cx, |this, _, cx| this.trim_to_playhead(Edge::End, cx)).enabled(trims),
                 FlyoutEntry::Separator,
@@ -498,36 +498,32 @@ impl VideoEditorWindow {
         }
         cx.notify();
     }
+}
 
-    /// The frame of the export over the editor.
-    pub(crate) fn dialog(&self, title: &'static str, width: f32, body: impl IntoElement, close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
-        use sharex_ui::border::ScaledBorder;
-        div()
-            .w(px(width))
-            .bg(hsla(c::CHROME))
-            .scaled_border(1.0)
-            .border_color(hsla(c::DIVIDER))
-            .rounded(px(5.0))
-            .overflow_hidden()
-            .shadow_lg()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .h(px(32.0))
-                    .pl(px(14.0))
-                    .bg(hsla(crate::controls::STRIP))
-                    .flex()
-                    .items_center()
-                    .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(hsla(c::HEADER_TEXT)).child(title))
-                    .child(pe::caption_button("ve-dialog-close", tr(ph::EditorCommands_Close), pe::CLOSE_GLYPH, WindowControlArea::Drag, true).on_click(move |_, window, cx| close(window, cx))),
-            )
-            .child(body)
-    }
-
-    pub(crate) fn window_size(window: &Window) -> Size<Pixels> {
-        own_frame::content_size(window)
-    }
+/// The frame of a dialog over the editor.
+pub fn dialog(title: &'static str, width: f32, body: impl IntoElement, close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+    use sharex_ui::border::ScaledBorder;
+    div()
+        .w(px(width))
+        .bg(hsla(c::CHROME))
+        .scaled_border(1.0)
+        .border_color(hsla(c::DIVIDER))
+        .rounded(px(5.0))
+        .overflow_hidden()
+        .shadow_lg()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .h(px(32.0))
+                .pl(px(14.0))
+                .bg(hsla(crate::controls::STRIP))
+                .flex()
+                .items_center()
+                .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(hsla(c::HEADER_TEXT)).child(title))
+                .child(pe::caption_button("ve-dialog-close", tr(ph::EditorCommands_Close), pe::CLOSE_GLYPH, WindowControlArea::Drag, true).on_click(move |_, window, cx| close(window, cx))),
+        )
+        .child(body)
 }
 
 #[cfg(test)]

@@ -27,6 +27,10 @@ const CATCH: f64 = 7.0;
 
 /// The least and most a picture can be scaled on the stage.
 pub const SCALES: (f64, f64) = (0.05, 8.0);
+/// How far a picture's middle can be from the canvas's, in canvas widths and heights.
+pub const FARTHEST: f64 = 2.0;
+/// The least a zoom that does anything moves in.
+pub const LEAST_ZOOM: f64 = 1.05;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Grip {
@@ -54,7 +58,7 @@ pub struct Stage {
     /// Where the picture was last drawn.
     pub area: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<StageDrag>,
-    /// The canvas's lines a moved clip caught on: x and y, 0 to 1.
+    /// Where the lines through the canvas's middle are that a moved clip caught on: x and y of the picture, 0 to 1.
     guides: (Option<f64>, Option<f64>),
 }
 
@@ -113,11 +117,11 @@ fn outline(s: &Staged, area: (f64, f64)) -> Outline {
 }
 
 /// The clip's place with its middle moved to (`x`, `y`) in canvas widths and heights, caught on the canvas's middle when
-/// near. Gives the lines it caught on.
-fn moved(before: &Placement, x: f64, y: f64, area: (f64, f64)) -> (Placement, (Option<f64>, Option<f64>)) {
-    let catch = |v: f64, size: f64| if (v * size).abs() < CATCH { (0.0, Some(0.5)) } else { (v, None) };
-    let ((x, gx), (y, gy)) = (catch(x, area.0), catch(y, area.1));
-    (Placement { x: x.clamp(-2.0, 2.0), y: y.clamp(-2.0, 2.0), ..*before }, (gx, gy))
+/// near. Gives whether it caught, across and down. `canvas` is the canvas's size in pixels, as a zoom shows it.
+fn moved(before: &Placement, x: f64, y: f64, canvas: (f64, f64)) -> (Placement, (bool, bool)) {
+    let catch = |v: f64, size: f64| if (v * size).abs() < CATCH { (0.0, true) } else { (v, false) };
+    let ((x, across), (y, down)) = (catch(x, canvas.0), catch(y, canvas.1));
+    (Placement { x: x.clamp(-FARTHEST, FARTHEST), y: y.clamp(-FARTHEST, FARTHEST), ..*before }, (across, down))
 }
 
 /// Degrees from -180 to 180, caught on the quarters when near.
@@ -187,7 +191,8 @@ impl VideoEditorWindow {
                 return;
             }
         }
-        let found = scene::hit_test(self.project(), self.shown_time(), (at.0 / area.0, at.1 / area.1), None);
+        let bypass = self.bypassed().filter(|_| !self.player.is_playing());
+        let found = scene::hit_test(self.project(), self.shown_time(), (at.0 / area.0, at.1 / area.1), bypass);
         self.selection = found.into_iter().collect();
         if let Some(before) = self.staged(area) {
             self.stage.drag = Some(StageDrag { clip: before.clip, grip: Grip::Move, from: at, before });
@@ -219,7 +224,7 @@ impl VideoEditorWindow {
                 })
             }
             (Grip::Scale, Handles::Frame) => {
-                let amount = (area.0 / (before.size.0 * reach(at) / reach(from))).clamp(1.05, ZOOMS.1);
+                let amount = (area.0 / (before.size.0 * reach(at) / reach(from))).clamp(LEAST_ZOOM, ZOOMS.1);
                 Box::new(move |c| {
                     if let Content::Zoom(z) = &mut c.content {
                         z.amount = (amount * 20.0).round() / 20.0;
@@ -227,8 +232,9 @@ impl VideoEditorWindow {
                 })
             }
             (Grip::Move, _) => {
-                let (place, guides) = moved(&b, b.x + (at.0 - from.0) / across, b.y + (at.1 - from.1) / down, area);
-                self.stage.guides = guides;
+                let (place, caught) = moved(&b, b.x + (at.0 - from.0) / across, b.y + (at.1 - from.1) / down, (across, down));
+                let middle = ((before.center.0 - b.x * across) / area.0, (before.center.1 - b.y * down) / area.1);
+                self.stage.guides = (caught.0.then_some(middle.0), caught.1.then_some(middle.1));
                 Box::new(move |c| c.placement = place)
             }
             (Grip::Scale, _) => {
@@ -287,7 +293,7 @@ impl VideoEditorWindow {
         }
     }
 
-    pub(crate) fn render_stage(&mut self, p: &Palette, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(crate) fn render_stage(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let canvas_size = (f64::from(self.project().canvas.width), f64::from(self.project().canvas.height));
         let empty = self.project().is_empty();
         let picture = self.picture.clone().filter(|_| !empty);
@@ -417,7 +423,6 @@ impl VideoEditorWindow {
         let any = !self.project().is_empty();
         let playing = self.player.is_playing();
         let volume = self.volume();
-        // Figures of one width, so the time doesn't wander while it runs.
         let clock = |time: Time, color: Rgba8| div().text_color(hsla(color)).child(format_time(time));
         div()
             .flex_none()
@@ -433,9 +438,9 @@ impl VideoEditorWindow {
                     .items_center()
                     .gap(px(2.0))
                     .child(tool_button("ve-start", i::ARROW_LEFT_TO_LINE, tr(v::GoToStart), any, false, cx.listener(|this, _, _, cx| this.seek(Time::ZERO, cx))))
-                    .child(tool_button("ve-back", i::STEP_BACK, tr(t::AnimatedGifTrimmer_PreviousFrame), any, false, cx.listener(|this, _, _, cx| this.step_frames(-1, cx))))
+                    .child(tool_button("ve-back", i::STEP_BACK, tr(t::AnimatedGifTrimmer_PreviousFrame), any, false, cx.listener(|this, _, _, cx| this.step(-1, cx))))
                     .child(tool_button("ve-play", if playing { i::PAUSE } else { i::PLAY }, play_tip(playing), any, false, cx.listener(|this, _, _, cx| this.toggle_play(cx))).size(36.0, 28.0).icon_size(20.0))
-                    .child(tool_button("ve-forward", i::STEP_FORWARD, tr(t::AnimatedGifTrimmer_NextFrame), any, false, cx.listener(|this, _, _, cx| this.step_frames(1, cx))))
+                    .child(tool_button("ve-forward", i::STEP_FORWARD, tr(t::AnimatedGifTrimmer_NextFrame), any, false, cx.listener(|this, _, _, cx| this.step(1, cx))))
                     .child(tool_button("ve-end", i::ARROW_RIGHT_TO_LINE, tr(v::GoToEnd), any, false, cx.listener(|this, _, _, cx| {
                         let end = this.project().duration();
                         this.seek(end, cx);
@@ -448,10 +453,7 @@ impl VideoEditorWindow {
                     .items_center()
                     .justify_end()
                     .gap(px(4.0))
-                    .child(tool_button("ve-mute", if volume > 0.0 { i::VOLUME } else { i::MUTE }, tr(if volume > 0.0 { t::VideoPlayer_Mute } else { t::VideoPlayer_Unmute }), true, false, cx.listener(|this, _, _, cx| {
-                        let on = this.volume() > 0.0;
-                        this.set_volume(1.0, on, cx);
-                    })))
+                    .child(tool_button("ve-mute", if volume > 0.0 { i::VOLUME } else { i::MUTE }, tr(if volume > 0.0 { t::VideoPlayer_Mute } else { t::VideoPlayer_Unmute }), true, false, cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
                     .child(Slider::new("ve-volume", volume, 0.0, 1.0).compact().step(0.01).small_change(0.05).large_change(0.2).width(84.0).name(tr(v::PreviewVolume)).on_change(sharex_ui::fields::by_value(cx, |this: &mut Self, v: f32, _, cx| this.set_volume(v, false, cx)))),
             )
     }
@@ -514,8 +516,8 @@ mod tests {
     #[test]
     fn a_moved_clip_catches_on_the_middle() {
         let b = Placement { x: 0.2, ..Default::default() };
-        let (p, guides) = moved(&b, 0.005, 0.3, (1000.0, 500.0));
-        assert_eq!((p.x, p.y, guides), (0.0, 0.3, (Some(0.5), None)));
+        let (p, caught) = moved(&b, 0.005, 0.3, (1000.0, 500.0));
+        assert_eq!((p.x, p.y, caught), (0.0, 0.3, (true, false)));
     }
 
     #[test]

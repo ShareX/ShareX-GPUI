@@ -35,8 +35,50 @@ fn every_picture_is_the_right_one() {
         assert_eq!(source.picture_at(frame(7) + Time::from_seconds(0.02)).unwrap().time, frame(7));
         assert_eq!(source.picture_at(Time::from_seconds(-1.0)).unwrap().time, Time::ZERO);
         assert_eq!(source.picture_at(Time::from_seconds(100.0)).unwrap().time, frame(59));
+        assert_eq!((source.distance(Time::from_seconds(100.0)), source.distance(frame(3))), (Some(Time::ZERO), None));
         assert_eq!(source.picture_at(frame(59)).unwrap().time, frame(59));
         assert_eq!(source.picture_at(frame(3)).unwrap().time, frame(3));
+    }
+}
+
+#[test]
+fn a_damaged_video_shows_what_is_left() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("damaged");
+    for codec in ["libx264", "libx265", "libvpx-vp9"] {
+        damaged(&folder.file("a.mp4"), codec);
+    }
+}
+
+fn damaged(path: &std::path::Path, codec: &'static str) {
+    Video { frames: 120, tone: None, codec, ..Default::default() }.write(path);
+    let mut bytes = std::fs::read(path).unwrap();
+    // The pictures' data starts after this name; two stretches of it are overwritten, and then its end.
+    let data = bytes.windows(4).position(|w| w == b"mdat").unwrap();
+    let length = u32::from_be_bytes(bytes[data - 4..data].try_into().unwrap()) as usize;
+    let mut cut = bytes.clone();
+    cut[data + length - 4 - length / 6..][..length / 6].fill(0xA5);
+    for part in [length / 4, length / 2] {
+        bytes[data + part..][..length / 12].fill(0xA5);
+    }
+    std::fs::write(path, cut).unwrap();
+    for threads in [1, 0] {
+        let mut source = VideoSource::open(path, DecodeOptions { threads, hardware: false }).unwrap();
+        for n in (0..120).chain([119, 5]) {
+            source.picture_at(frame(n)).unwrap_or_else(|e| panic!("{codec}, picture {n} with {threads} threads: {e:#}"));
+        }
+    }
+    std::fs::write(path, bytes).unwrap();
+    for threads in [1, 0] {
+        let mut source = VideoSource::open(path, DecodeOptions { threads, hardware: false }).unwrap();
+        for n in 0..120 {
+            source.picture_at(frame(n)).unwrap_or_else(|e| panic!("{codec}, picture {n} with {threads} threads: {e:#}"));
+        }
+        let picture = source.picture_at(frame(119)).unwrap();
+        let y = picture.frame.plane(0, 1).unwrap()[10];
+        assert!(picture.time == frame(119) && y.abs_diff(support::luma(119)) <= 2, "{codec}: the last picture is at {:?}, {y}", picture.time);
     }
 }
 
@@ -304,6 +346,12 @@ fn looks_and_colours_change_a_clip() {
     let (left, middle) = (pixel(&image, 0.05, 0.05), pixel(&image, 0.5, 0.05));
     assert!((left[0] - 140).abs() < 6 && left[2] < 5, "{left:?}: darker, and far from the edge as it was");
     assert!(middle[0] > 40 && middle[2] > 40, "{middle:?} is mixed");
+    // A crop keeps its shape: of 150 x 50 with a red third, twice as large, the middle 200 are seen.
+    p.canvas.backdrop = Backdrop::Blur { strength: 0.05 };
+    p.clip_mut(id).unwrap().placement.crop = Insets { left: 0.25, top: 0.5, ..Default::default() };
+    let image = c.render(&p, Time::ZERO, (400, 200)).unwrap();
+    let (left, right) = (pixel(&image, 0.2, 0.05), pixel(&image, 0.3, 0.05));
+    assert!(left[0] > 100 && left[2] < 30 && right[2] > 100 && right[0] < 30, "{left:?} {right:?}");
     assert!(c.broken().is_empty());
 }
 
@@ -383,6 +431,10 @@ fn the_pointer_is_drawn_and_followed() {
     assert!(near(at(&p, 10, 0.25 + dx, 0.5 + dy), [255; 3], 3), "{:?}", at(&p, 10, 0.25 + dx, 0.5 + dy));
     assert!(near(at(&p, 45, 0.75 + dx, 0.5 + dy), [255; 3], 3) && near(at(&p, 45, 0.25 + dx, 0.5 + dy), background(45), 3));
     assert!(near(at(&p, 10, 0.24, 0.5 - 0.02), background(10), 40));
+    // A wipe from the right hides it with the picture.
+    let mut wiped = p.clone();
+    wiped.clip_mut(id).unwrap().entry = Some(Transition { kind: TransitionKind::Wipe, from: Side::Right, length: frame(20) });
+    assert_eq!(at(&wiped, 10, 0.25 + dx, 0.5 + dy), [0; 3]);
     // A zoom that goes along keeps it in the middle, at twice the size.
     let zoom = Zoom { amount: 2.0, x: 0.5, y: 0.5, ease: Time::ZERO, follow: true };
     p.add_content(Content::Zoom(zoom), Time::ZERO);

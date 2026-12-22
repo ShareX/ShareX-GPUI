@@ -2470,37 +2470,23 @@ pub struct AVCodecInternal {
 crate::load::functions! {
   "avutil-61" avutil {
     fn avutil_version() -> c_uint;
-    fn av_version_info() -> *const c_char;
     fn av_strerror(errnum: c_int, errbuf: *mut c_char, errbuf_size: usize) -> c_int;
     fn av_malloc(size: usize) -> *mut c_void;
-    fn av_free(ptr: *mut c_void);
-    fn av_freep(ptr: *mut c_void);
-    fn av_rescale_q(a: i64, bq: AVRational, cq: AVRational) -> i64;
     fn av_log_set_level(level: c_int);
     fn av_channel_layout_default(ch_layout: *mut AVChannelLayout, nb_channels: c_int);
     fn av_channel_layout_uninit(channel_layout: *mut AVChannelLayout);
     fn av_channel_layout_copy(dst: *mut AVChannelLayout, src: *const AVChannelLayout) -> c_int;
-    fn av_get_bytes_per_sample(sample_fmt: AVSampleFormat) -> c_int;
-    fn av_buffer_ref(buf: *const AVBufferRef) -> *mut AVBufferRef;
-    fn av_buffer_unref(buf: *mut *mut AVBufferRef);
-    fn av_dict_get(m: *const AVDictionary, key: *const c_char, prev: *const AVDictionaryEntry, flags: c_int) -> *mut AVDictionaryEntry;
     fn av_dict_set(pm: *mut *mut AVDictionary, key: *const c_char, value: *const c_char, flags: c_int) -> c_int;
     fn av_dict_free(m: *mut *mut AVDictionary);
     fn av_frame_alloc() -> *mut AVFrame;
     fn av_frame_free(frame: *mut *mut AVFrame);
-    fn av_frame_ref(dst: *mut AVFrame, src: *const AVFrame) -> c_int;
-    fn av_frame_unref(frame: *mut AVFrame);
-    fn av_frame_move_ref(dst: *mut AVFrame, src: *mut AVFrame);
     fn av_frame_get_buffer(frame: *mut AVFrame, align: c_int) -> c_int;
     fn av_frame_make_writable(frame: *mut AVFrame) -> c_int;
     fn av_frame_copy_props(dst: *mut AVFrame, src: *const AVFrame) -> c_int;
-    fn av_frame_get_side_data(frame: *const AVFrame, type_: AVFrameSideDataType) -> *mut AVFrameSideData;
     fn av_hwdevice_ctx_create(device_ctx: *mut *mut AVBufferRef, type_: AVHWDeviceType, device: *const c_char, opts: *mut AVDictionary, flags: c_int) -> c_int;
     fn av_hwframe_transfer_data(dst: *mut AVFrame, src: *const AVFrame, flags: c_int) -> c_int;
     fn av_display_rotation_get(matrix: *const i32) -> f64;
     fn av_pix_fmt_desc_get(pix_fmt: AVPixelFormat) -> *const AVPixFmtDescriptor;
-    fn av_opt_set(obj: *mut c_void, name: *const c_char, val: *const c_char, search_flags: c_int) -> c_int;
-    fn av_opt_set_int(obj: *mut c_void, name: *const c_char, val: i64, search_flags: c_int) -> c_int;
   }
   "swresample-7" swresample {
     fn swr_init(s: *mut SwrContext) -> c_int;
@@ -2525,9 +2511,7 @@ crate::load::functions! {
     fn av_packet_free(pkt: *mut *mut AVPacket);
     fn av_packet_unref(pkt: *mut AVPacket);
     fn av_packet_rescale_ts(pkt: *mut AVPacket, tb_src: AVRational, tb_dst: AVRational);
-    fn avcodec_parameters_copy(dst: *mut AVCodecParameters, src: *const AVCodecParameters) -> c_int;
     fn avcodec_find_decoder(id: AVCodecID) -> *const AVCodec;
-    fn avcodec_find_encoder(id: AVCodecID) -> *const AVCodec;
     fn avcodec_find_encoder_by_name(name: *const c_char) -> *const AVCodec;
     fn avcodec_get_hw_config(codec: *const AVCodec, index: c_int) -> *const AVCodecHWConfig;
     fn avcodec_version() -> c_uint;
@@ -2546,7 +2530,6 @@ crate::load::functions! {
     fn avio_open2(s: *mut *mut AVIOContext, url: *const c_char, flags: c_int, int_cb: *const AVIOInterruptCB, options: *mut *mut AVDictionary) -> c_int;
     fn avio_closep(s: *mut *mut AVIOContext) -> c_int;
     fn avformat_version() -> c_uint;
-    fn avformat_alloc_context() -> *mut AVFormatContext;
     fn avformat_free_context(s: *mut AVFormatContext);
     fn avformat_new_stream(s: *mut AVFormatContext, c: *const AVCodec) -> *mut AVStream;
     fn avformat_alloc_output_context2(ctx: *mut *mut AVFormatContext, oformat: *const AVOutputFormat, format_name: *const c_char, filename: *const c_char) -> c_int;
@@ -2560,7 +2543,6 @@ crate::load::functions! {
     fn avformat_write_header(s: *mut AVFormatContext, options: *mut *mut AVDictionary) -> c_int;
     fn av_interleaved_write_frame(s: *mut AVFormatContext, pkt: *mut AVPacket) -> c_int;
     fn av_write_trailer(s: *mut AVFormatContext) -> c_int;
-    fn av_guess_sample_aspect_ratio(format: *mut AVFormatContext, stream: *mut AVStream, frame: *mut AVFrame) -> AVRational;
     fn av_guess_frame_rate(ctx: *mut AVFormatContext, stream: *mut AVStream, frame: *mut AVFrame) -> AVRational;
   }
   "avfilter-12" avfilter {
@@ -2574,7 +2556,6 @@ crate::load::functions! {
     fn avfilter_inout_free(inout: *mut *mut AVFilterInOut);
     fn avfilter_graph_parse_ptr(graph: *mut AVFilterGraph, filters: *const c_char, inputs: *mut *mut AVFilterInOut, outputs: *mut *mut AVFilterInOut, log_ctx: *mut c_void) -> c_int;
     fn av_buffersrc_add_frame_flags(buffer_src: *mut AVFilterContext, frame: *mut AVFrame, flags: c_int) -> c_int;
-    fn av_buffersink_get_time_base(ctx: *const AVFilterContext) -> AVRational;
     fn av_buffersink_get_frame(ctx: *mut AVFilterContext, frame: *mut AVFrame) -> c_int;
   }
 }

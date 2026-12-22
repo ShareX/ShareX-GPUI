@@ -63,11 +63,13 @@ pub struct Video {
     pub key_interval: u32,
     /// A tone of this frequency, or no sound.
     pub tone: Option<f32>,
+    /// The video encoder.
+    pub codec: &'static str,
 }
 
 impl Default for Video {
     fn default() -> Self {
-        Self { size: (640, 360), fps: 30, frames: 60, key_interval: 30, tone: Some(440.0) }
+        Self { size: (640, 360), fps: 30, frames: 60, key_interval: 30, tone: Some(440.0), codec: "libx264" }
     }
 }
 
@@ -82,9 +84,10 @@ impl Video {
             format: sys::AV_PIX_FMT_YUV420P,
             bit_rate: 0,
             key_interval: self.key_interval,
-            options: &[("preset", "ultrafast".into()), ("crf", "8".into())],
+            // An encoder leaves what it doesn't know.
+            options: &[("preset", "ultrafast".into()), ("crf", "8".into()), ("cpu-used", "8".into()), ("deadline", "realtime".into()), ("x265-params", "log-level=none".into())],
         };
-        let mut video = Encoder::video("libx264", &output, &settings).unwrap();
+        let mut video = Encoder::video(self.codec, &output, &settings).unwrap();
         let v = output.add(&video).unwrap();
         let mut audio = self.tone.map(|tone| {
             let e = Encoder::audio("aac", &output, sys::AV_SAMPLE_FMT_FLTP, AudioSettings { sample_rate: RATE, bit_rate: 192_000 }).unwrap();

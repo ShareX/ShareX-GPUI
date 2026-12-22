@@ -86,8 +86,10 @@ enum ClipKind {
     Effect,
 }
 
-fn clip_kind(project: &Project, clip: &Clip) -> ClipKind {
+fn clip_kind(project: &Project, track: &Track, clip: &Clip) -> ClipKind {
     match &clip.content {
+        // Sound taken from a video looks like sound.
+        _ if track.kind == TrackKind::Sound => ClipKind::Media(MediaKind::Audio),
         Content::Media(_) => ClipKind::Media(project.media_of(clip).map_or(MediaKind::Video, |m| m.kind)),
         Content::Text(_) | Content::Shape(_) => ClipKind::Drawn,
         Content::Region(_) | Content::Zoom(_) => ClipKind::Effect,
@@ -172,7 +174,7 @@ impl VideoEditorWindow {
                 self.timeline.drag = Some(Drag::Edge { clip, edge, from, moving: true });
                 let time = view.time(x);
                 // Every move starts over from the project before the drag, so it can go back and forth.
-                let before = self.history.before_open().clone();
+                let before = self.history.before_open("trim").clone();
                 let caught = if snapping { layout::snap(&before, &view, playhead, &[clip], &[time]) } else { None };
                 self.timeline.caught = caught.map(|(_, to)| to);
                 let time = caught.map_or(time, |(_, to)| to);
@@ -253,7 +255,7 @@ impl VideoEditorWindow {
 
     fn move_dragged(&mut self, clip: Id, start: Time, x: f32, y: f32, cx: &mut Context<Self>) {
         let (view, snapping, playhead) = (self.timeline.view, self.timeline.snapping, self.player.position());
-        let before = self.history.before_open().clone();
+        let before = self.history.before_open("move").clone();
         let Some(moving) = before.clip(clip).cloned() else { return };
         let kind = before.find(clip).map(|(t, _)| before.tracks[t].kind);
         let hit = layout::hit(&before, &view, x, y);
@@ -308,9 +310,10 @@ impl VideoEditorWindow {
             self.selection = vec![clip];
         }
         let editable = self.selection.iter().any(|&c| self.project().is_editable(c));
+        // The menu is the selected clips': they are cut where the playhead is inside them.
         let trims = self.can_trim();
         let entries = vec![
-            self.entry(tr(v::Split), i::SCISSORS, "S", window, cx, |this, _, cx| this.split(cx)).enabled(editable),
+            self.entry(tr(v::Split), i::SCISSORS, "S", window, cx, |this, _, cx| this.split(cx)).enabled(trims),
             self.entry(tr(v::TrimStart), vi::TRIM_START, "Q", window, cx, |this, _, cx| this.trim_to_playhead(Edge::Start, cx)).enabled(trims),
             self.entry(tr(v::TrimEnd), vi::TRIM_END, "W", window, cx, |this, _, cx| this.trim_to_playhead(Edge::End, cx)).enabled(trims),
             self.entry(tr(im::EditorView_Duplicate), i::DUPLICATE, "Ctrl+D", window, cx, |this, _, cx| this.duplicate(cx)).enabled(editable),
@@ -336,9 +339,10 @@ impl VideoEditorWindow {
                 Hit::Clip { clip, .. } => p.find(clip).map(|(t, _)| p.tracks[t].id),
                 Hit::Above | Hit::Below => None,
             };
-            // On a track of the other kind, or none: the first free one of its own, or a new one.
-            let good = |t: &Track| t.kind == kind && !t.locked;
-            let track = track.filter(|&t| p.track(t).is_some_and(good)).or_else(|| if p.is_empty() { p.main_track().filter(|_| kind == TrackKind::Visual) } else { None });
+            // On a track of the other kind, or none, it gets a new one; the first picture goes on the main track.
+            let good = |t: &Id| p.track(*t).is_some_and(|t| t.kind == kind && !t.locked);
+            let empty = |t: &Id| p.track(*t).is_some_and(|t| t.clips.is_empty());
+            let track = track.filter(good).or_else(|| p.main_track().filter(|t| empty(t) && good(t)));
             let track = track.unwrap_or_else(|| p.add_track(kind));
             crate::window::place_media(p, media, Some((track, time)))
         });
@@ -346,7 +350,7 @@ impl VideoEditorWindow {
         cx.notify();
     }
 
-    pub(crate) fn render_timeline(&mut self, tall: f32, p: &Palette, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(crate) fn render_timeline(&mut self, tall: f32, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let known = self.timeline.bounds.get().size;
         let (width, height) = (f32::from(known.width), f32::from(known.height));
         let duration = self.project().duration();
@@ -431,7 +435,7 @@ impl VideoEditorWindow {
                     .child(tool_button("ve-undo", i::UNDO, tr(ph::EditorCommands_Undo), self.history.can_undo(), false, cx.listener(|this, _, _, cx| this.undo(cx))))
                     .child(tool_button("ve-redo", i::REDO, tr(ph::EditorCommands_Redo), self.history.can_redo(), false, cx.listener(|this, _, _, cx| this.redo(cx))))
                     .child(vsep())
-                    .child(tool_button("ve-split", i::SCISSORS, tr(v::Split), any, false, cx.listener(|this, _, _, cx| this.split(cx))))
+                    .child(tool_button("ve-split", i::SCISSORS, tr(v::Split), self.can_split(), false, cx.listener(|this, _, _, cx| this.split(cx))))
                     .child(tool_button("ve-trim-start", vi::TRIM_START, tr(v::TrimStart), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::Start, cx))))
                     .child(tool_button("ve-trim-end", vi::TRIM_END, tr(v::TrimEnd), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::End, cx))))
                     .child(vsep())
@@ -455,13 +459,13 @@ impl VideoEditorWindow {
                     .child(tool_button("ve-zoom-out", i::MINUS, tr(ph::EditorCommands_ZoomOut), any, false, cx.listener(|this, _, _, cx| this.zoom_timeline(0.8, cx))).icon_size(13.0))
                     .child(
                         // By doublings, as the eye takes it.
-                        Slider::new("ve-zoom", zoom.log2() as f32, layout::ZOOMS.0.log2() as f32, layout::ZOOMS.1.log2() as f32)
+                        Slider::new("ve-timeline-zoom", zoom.log2() as f32, layout::ZOOMS.0.log2() as f32, layout::ZOOMS.1.log2() as f32)
                             .compact()
                             .step(0.0)
                             .small_change(0.25)
                             .large_change(1.0)
                             .width(110.0)
-                            .name(tr(ph::EditorCommands_ZoomIn))
+                            .name(tr(v::Zoom))
                             .on_change(sharex_ui::fields::by_value(cx, |this: &mut Self, value: f32, _, cx| {
                                 let factor = f64::from(value).exp2() / this.timeline.view.zoom;
                                 this.zoom_timeline(factor, cx);
@@ -478,7 +482,7 @@ impl VideoEditorWindow {
         let button = |name: &str, icon, tip, active, act: ClickAction| {
             div().id(SharedString::from(format!("{name}-{}", id.0))).child(tool_button("b", icon, tip, true, active, act).size(22.0, 22.0).icon_size(13.0))
         };
-        let packed = track.packed;
+        let (packed, locked) = (track.packed, track.locked);
         div()
             .id(("ve-track", id.0 as usize))
             .absolute()
@@ -510,11 +514,11 @@ impl VideoEditorWindow {
             .child(button("lock", if track.locked { i::LOCK } else { vi::LOCK_OPEN }, tr(if track.locked { v::UnlockTrack } else { v::LockTrack }), track.locked, Box::new(self.track_toggle(id, |t| t.locked = !t.locked, cx))))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 let entries = vec![
-                    this.entry(tr(v::KeepClipsTogether), vi::CLOSE_GAP, "", window, cx, move |this, _, cx| this.edit(cx, |p| p.set_packed(id, !packed))).toggle(sharex_ui::flyout::Toggle::CheckBox(packed)),
+                    this.entry(tr(v::KeepClipsTogether), vi::CLOSE_GAP, "", window, cx, move |this, _, cx| this.edit(cx, |p| p.set_packed(id, !packed))).toggle(sharex_ui::flyout::Toggle::CheckBox(packed)).enabled(!locked),
                     this.entry(tr(mn::AccessibleName_Remove), i::TRASH, "", window, cx, move |this, _, cx| {
                         this.edit(cx, |p| p.remove_track(id));
                     })
-                    .enabled(!main),
+                    .enabled(!main && !locked),
                 ];
                 this.open_menu(e.position, entries, cx);
             }))
@@ -624,7 +628,7 @@ impl VideoEditorWindow {
                 let line = (height - 6.0) / project.tracks.len().max(1) as f32;
                 for (i, track) in project.tracks.iter().enumerate() {
                     for clip in &track.clips {
-                        let kind = clip_kind(project, clip);
+                        let kind = clip_kind(project, track, clip);
                         let (from, to) = (x(clip.start.seconds()), x(clip.end().seconds()));
                         let b = Bounds::new(point(bounds.origin.x + px(from), bounds.origin.y + px(3.0 + i as f32 * line)), size(px((to - from - 0.5).max(1.0)), px((line - 1.0).max(1.0))));
                         window.paint_quad(gpui::fill(b, hsla(clip_color(kind))));
@@ -748,8 +752,7 @@ impl VideoEditorWindow {
 
     fn paint_clip(&self, track: &Track, clip: &Clip, place: Bounds<Pixels>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
         let media = self.project().media_of(clip);
-        // Sound taken from a video looks like sound.
-        let kind = if track.kind == TrackKind::Sound { ClipKind::Media(MediaKind::Audio) } else { clip_kind(self.project(), clip) };
+        let kind = clip_kind(self.project(), track, clip);
         let selected = self.selection.contains(&clip.id);
         let dim = track.hidden || track.locked || (track.kind == TrackKind::Sound && (track.muted || clip.sound.muted));
         let base = clip_color(kind);

@@ -4,7 +4,7 @@
 //! On a packed track an edit closes the gap it leaves or makes the room it needs, and what is on the other tracks moves
 //! with the clips it was over ([`Project::shift`]).
 
-use crate::model::{Clip, Content, Id, Media, MediaClip, MediaKind, Placement, Project, Track, TrackKind, Transition, SPEEDS};
+use crate::model::{Clip, Content, Id, Media, MediaClip, MediaKind, Project, Track, TrackKind, Transition, SPEEDS};
 use crate::time::Time;
 
 /// How long an image stays when it is added.
@@ -109,9 +109,28 @@ impl Project {
         id
     }
 
-    /// Puts zooms on a track of their own where the recordings on the timeline were clicked: clicks near each other share
-    /// one. Zooms that are there stay, and nothing is put where one is. Gives the new ones.
+    /// Puts zooms on a track of their own where the recordings on the timeline were clicked ([`Self::click_zooms`]). Gives
+    /// the new ones.
     pub fn add_click_zooms(&mut self, amount: f64) -> Vec<Id> {
+        let zooms = self.click_zooms(amount);
+        if zooms.is_empty() {
+            return Vec::new();
+        }
+        self.add_track(TrackKind::Visual);
+        let mut made = Vec::new();
+        for (start, end, (x, y)) in zooms {
+            let id = self.new_id();
+            let zoom = crate::model::Zoom { amount, x, y, follow: true, ..Default::default() };
+            // A new track for pictures is the first.
+            self.tracks[0].clips.push(Clip { start, ..Clip::new(id, end - start, Content::Zoom(zoom)) });
+            made.push(id);
+        }
+        made
+    }
+
+    /// The zooms that the clicks of the recordings call for: when each starts and ends, and the place on the canvas it is
+    /// for. Clicks near each other share one. Zooms that are there stay, and there is none where one is.
+    pub fn click_zooms(&self, amount: f64) -> Vec<(Time, Time, (f64, f64))> {
         /// What a zoom shows before its first click and after its last, and the longest wait between two clicks of one.
         const BEFORE: f64 = 0.9;
         const AFTER: f64 = 1.6;
@@ -146,57 +165,41 @@ impl Project {
         }
         let end = self.duration().seconds();
         let taken: Vec<(Time, Time)> = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| matches!(c.content, Content::Zoom(_))).map(|c| (c.start, c.end())).collect();
-        let mut spans: Vec<(f64, f64, (f64, f64))> = Vec::new();
+        let mut spans: Vec<(Time, Time, (f64, f64))> = Vec::new();
         for (i, group) in groups.iter().enumerate() {
             let next = groups.get(i + 1).map_or(end, |g| g[0].0 - BEFORE);
-            let from = (group[0].0 - BEFORE).max(spans.last().map_or(0.0, |s| s.1));
+            let from = (group[0].0 - BEFORE).max(spans.last().map_or(0.0, |s| s.1.seconds()));
             let to = (group[group.len() - 1].0 + AFTER).min(next.max(group[group.len() - 1].0 + 0.3)).min(end);
             let count = group.len() as f64;
             let middle = group.iter().fold((0.0, 0.0), |m, c| (m.0 + c.1.0 / count, m.1 + c.1.1 / count));
-            let free = taken.iter().all(|(a, b)| b.seconds() <= from || a.seconds() >= to);
-            if to - from >= 0.8 && free {
-                spans.push((from, to, middle));
+            let [start, stop] = [from, to].map(|t| self.canvas.rate.snap(Time::from_seconds(t)));
+            let free = taken.iter().all(|&(a, b)| b <= start || a >= stop);
+            if to - from >= 0.8 && stop > start && free {
+                spans.push((start, stop, middle));
             }
         }
-        if spans.is_empty() {
-            return Vec::new();
-        }
-        let rate = self.canvas.rate;
-        let track = self.add_track(TrackKind::Visual);
-        let mut made = Vec::new();
-        for (from, to, (x, y)) in spans {
-            let (from, to) = (rate.snap(Time::from_seconds(from)), rate.snap(Time::from_seconds(to)));
-            let id = self.new_id();
-            let zoom = crate::model::Zoom { amount, x, y, follow: true, ..Default::default() };
-            let clip = Clip { start: from, ..Clip::new(id, to - from, Content::Zoom(zoom)) };
-            let clips = &mut self.tracks.iter_mut().find(|t| t.id == track).expect("the track was just added").clips;
-            if clip.length > Time::ZERO && clips.last().is_none_or(|l| l.end() <= clip.start) {
-                clips.push(clip);
-                made.push(id);
-            }
-        }
-        made
+        spans
     }
 
-    /// Whether a recording on the timeline has clicks to zoom in on.
-    pub fn has_clicks(&self) -> bool {
-        self.tracks.iter().flat_map(|t| &t.clips).any(|c| self.media_of(c).and_then(|m| m.pointer.as_ref()).is_some_and(|p| !p.clicks.is_empty()))
-    }
-
-    /// Whether `clip` can go on a track of `kind`.
+    /// Whether a new clip like `clip` goes on a track of `kind`. A video's sound that was detached is on a sound track
+    /// all the same.
     pub fn fits(&self, clip: &Clip, kind: TrackKind) -> bool {
         let visual = self.media_of(clip).is_none_or(Media::is_visual);
         visual == (kind == TrackKind::Visual)
     }
 
     /// Puts `clip` on `track` at `time`: between the clips of a packed track, or in the free space nearest to `time` on
-    /// another. Gives where it starts, or `None` when the track can't take it.
-    pub fn insert(&mut self, track: Id, mut clip: Clip, time: Time) -> Option<Time> {
+    /// another. [`Time::MAX`] is right after the track's last clip. Gives where it starts, or `None` when the track can't
+    /// take it.
+    pub fn insert(&mut self, track: Id, clip: Clip, time: Time) -> Option<Time> {
         let t = self.tracks.iter().position(|t| t.id == track && !t.locked)?;
-        if !self.fits(&clip, self.tracks[t].kind) {
-            return None;
-        }
-        let time = self.canvas.rate.snap(time.max(Time::ZERO));
+        self.fits(&clip, self.tracks[t].kind).then(|| self.place(t, clip, time))
+    }
+
+    /// [`Self::insert`] for a clip that can go on track `t`. Gives where it starts.
+    fn place(&mut self, t: usize, mut clip: Clip, time: Time) -> Time {
+        let time = if time == Time::MAX { self.tracks[t].end() } else { time.max(Time::ZERO) };
+        let time = self.canvas.rate.snap(time);
         if self.tracks[t].packed {
             let clips = &self.tracks[t].clips;
             // The cut nearest to the time.
@@ -208,13 +211,13 @@ impl Project {
                 c.start += length;
             }
             self.shift(t, |s| if s >= start { s + length } else { s });
-            Some(start)
+            start
         } else {
             clip.start = free_place(&self.tracks[t].clips, time, clip.length);
             let start = clip.start;
             let at = self.tracks[t].clips.partition_point(|c| c.start < start);
             self.tracks[t].clips.insert(at, clip);
-            Some(start)
+            start
         }
     }
 
@@ -242,19 +245,17 @@ impl Project {
     pub fn split(&mut self, time: Time, only: &[Id]) -> Vec<Id> {
         let time = self.canvas.rate.snap(time);
         let mut made = Vec::new();
-        for t in 0..self.tracks.len() {
-            let track = &self.tracks[t];
-            if track.locked {
-                continue;
-            }
-            let Some(c) = track.clips.iter().position(|c| c.start < time && time < c.end() && (only.is_empty() || only.contains(&c.id))) else { continue };
+        for clip in self.clips_across(time, only) {
+            let Some((t, c)) = self.find(clip) else { continue };
             let id = self.new_id();
+            // The last frame of a fast clip can go on past the media, but no clip starts there.
+            let most = self.media_of(&self.tracks[t].clips[c]).filter(|m| m.kind != MediaKind::Image).map_or(Time::MAX, |m| m.duration);
             let left = &mut self.tracks[t].clips[c];
             let mut right = left.clone();
             right.id = id;
             right.start = time;
             right.length = left.end() - time;
-            let offset = left.source_time(time);
+            let offset = left.source_time(time).min(most);
             if let Some(source) = right.source_mut() {
                 source.offset = offset;
             }
@@ -345,22 +346,24 @@ impl Project {
         match edge {
             Edge::Start => {
                 // How far back the media and the neighbour allow.
-                let mut least = if media.is_some() { old.start - offset.scale(1.0 / speed) } else { Time(-Time::MAX.0) };
+                let mut limit = if media.is_some() { old.start - offset.scale(1.0 / speed) } else { Time(-Time::MAX.0) };
                 if !packed {
-                    least = least.max(c.checked_sub(1).map_or(Time::ZERO, |p| track.clips[p].end()));
+                    limit = limit.max(c.checked_sub(1).map_or(Time::ZERO, |p| track.clips[p].end()));
                 }
                 // The first frame from there.
-                let least = self.canvas.rate.time_of(self.canvas.rate.frame_at(least + shortest - Time(1)));
-                let start = time.max(least).min(old.end() - shortest);
+                let least = self.canvas.rate.time_of(self.canvas.rate.frame_at(limit + shortest - Time(1)));
+                // At another frame rate than it was made for, a clip can be shorter than a frame: it gets no longer than
+                // there is room for.
+                let start = time.max(least).min(old.end() - shortest).max(limit);
                 let moved = start - old.start;
                 if moved.is_zero() {
                     return false;
                 }
-                let limited = media.is_some();
+                let most = media.map(|m| m.duration);
                 let clip = &mut self.tracks[t].clips[c];
                 clip.length -= moved;
-                if let Some(source) = clip.source_mut().filter(|_| limited) {
-                    source.offset = (offset + moved.scale(speed)).max(Time::ZERO);
+                if let (Some(source), Some(most)) = (clip.source_mut(), most) {
+                    source.offset = (offset + moved.scale(speed)).clamp(Time::ZERO, most);
                 }
                 if packed {
                     // The clip stays where it is and what follows moves, with what lies over it.
@@ -373,13 +376,13 @@ impl Project {
                 }
             }
             Edge::End => {
-                let mut most = media.map_or(Time::MAX, |m| old.start + (m.duration - offset).scale(1.0 / speed));
-                if !packed {
-                    most = most.min(track.clips.get(c + 1).map_or(Time::MAX, |n| n.start));
-                }
                 // The last frame may be shorter than the media's end by less than a frame.
-                let most = self.canvas.rate.snap(most).max(old.start + shortest);
-                let end = time.clamp(old.start + shortest, most);
+                let most = media.map_or(Time::MAX, |m| self.canvas.rate.snap(old.start + (m.duration - offset).scale(1.0 / speed)));
+                let mut end = time.min(most).max(old.start + shortest);
+                if !packed && let Some(next) = track.clips.get(c + 1) {
+                    // Which starts between two frames when it was put there at another frame rate.
+                    end = end.min(next.start);
+                }
                 let moved = end - old.end();
                 if moved.is_zero() {
                     return false;
@@ -405,39 +408,34 @@ impl Project {
         self.shift(track, |s| if s >= end { s + by } else if by < Time::ZERO && s > end + by { end + by } else { s });
     }
 
-    /// Moves a clip to `time` on `track` ([`Self::insert`]). Gives whether anything changed.
+    /// Moves a clip to `time` on `track`, one of the kind it is on. Gives whether anything changed.
     pub fn move_clip(&mut self, clip: Id, track: Id, time: Time) -> bool {
         let Some((t, c)) = self.find(clip).filter(|(t, _)| !self.tracks[*t].locked) else { return false };
         let Some(target) = self.tracks.iter().position(|x| x.id == track && !x.locked) else { return false };
-        let moving = self.tracks[t].clips[c].clone();
-        if !self.fits(&moving, self.tracks[target].kind) {
+        if self.tracks[t].kind != self.tracks[target].kind {
             return false;
         }
-        let before = self.clone();
+        let moving = self.tracks[t].clips[c].clone();
+        let was = moving.start;
         if t == target && self.tracks[t].packed {
             // A new place in the row. The other tracks keep their places, as the length stays.
-            self.tracks[t].clips.remove(c);
-            let mut others: Vec<Clip> = std::mem::take(&mut self.tracks[t].clips);
-            pack(&mut others);
-            // It passes a clip once its leading edge is past that clip's middle, as the row was laid out.
+            // It passes a clip once its leading edge is past that clip's middle.
             let back = time < moving.start;
             let edge = if back { time } else { time + moving.length };
             let passed = |x: &Clip| {
                 let middle = x.start + Time(x.length.0 / 2);
                 if back { middle < edge } else { middle <= edge }
             };
-            let at = before.tracks[t].clips.iter().filter(|x| x.id != clip && passed(x)).count();
-            others.insert(at, moving);
-            pack(&mut others);
-            self.tracks[t].clips = others;
+            let row = &mut self.tracks[t].clips;
+            let at = row.iter().filter(|x| x.id != clip && passed(x)).count();
+            row.remove(c);
+            row.insert(at, moving);
+            pack(row);
         } else {
             self.remove(&[clip], false);
-            if self.insert(track, moving, time).is_none() {
-                *self = before;
-                return false;
-            }
+            self.place(target, moving, time);
         }
-        *self != before
+        t != target || self.clip(clip).is_some_and(|c| c.start != was)
     }
 
     /// Plays a media clip faster or slower, keeping the piece of media it shows.
@@ -449,7 +447,10 @@ impl Project {
         let speed = speed.clamp(SPEEDS.0, SPEEDS.1);
         let old = self.tracks[t].clips[c].clone();
         let Some(source) = old.source().filter(|m| m.speed != speed) else { return false };
-        let mut length = self.canvas.rate.snap(old.length.scale(source.speed / speed)).max(self.shortest());
+        // A fast clip's last frame can go on past the media: slowed down, that would be many frames.
+        let left = self.media_of(&old).map_or(Time::MAX, |m| m.duration - source.offset);
+        let shown = old.length.scale(source.speed).min(left);
+        let mut length = self.canvas.rate.snap(shown.scale(1.0 / speed)).max(self.shortest());
         let packed = self.tracks[t].packed;
         if !packed && let Some(next) = self.tracks[t].clips.get(c + 1) {
             length = length.min(next.start - old.start);
@@ -467,28 +468,42 @@ impl Project {
         true
     }
 
-    /// Puts copies of clips after the last of them on their tracks. Gives the copies.
+    /// Puts copies of clips on their tracks after the last of them all, in the same order and as far apart; on a packed
+    /// track end to end. Gives the copies.
     pub fn duplicate(&mut self, clips: &[Id]) -> Vec<Id> {
+        let mut copies: Vec<(usize, Clip)> = clips.iter().filter(|&&id| self.is_editable(id)).filter_map(|&id| self.find(id)).map(|(t, c)| (t, self.tracks[t].clips[c].clone())).collect();
+        // The packed track first: what lies over it moves out of the way before its own copies come.
+        copies.sort_by_key(|(t, c)| (!self.tracks[*t].packed, *t, c.start));
+        let first = copies.iter().map(|(_, c)| c.start).min().unwrap_or_default();
+        let last = copies.iter().map(|(_, c)| c.end()).max().unwrap_or_default();
         let mut made = Vec::new();
-        for &id in clips {
-            let Some((t, c)) = self.find(id).filter(|(t, _)| !self.tracks[*t].locked) else { continue };
-            let mut copy = self.tracks[t].clips[c].clone();
-            let (track, end) = (self.tracks[t].id, copy.end());
+        // Where the last copy on a packed track ended.
+        let mut end = None::<(usize, Time)>;
+        for (t, mut copy) in copies {
             copy.id = self.new_id();
-            let id = copy.id;
-            if self.insert(track, copy, end).is_some() {
-                made.push(id);
+            made.push(copy.id);
+            let (length, start) = (copy.length, copy.start);
+            if self.tracks[t].packed {
+                let row = end.filter(|e| e.0 == t).map_or_else(|| self.tracks[t].clips.iter().filter(|c| clips.contains(&c.id)).map(Clip::end).max().unwrap_or(last), |e| e.1);
+                end = Some((t, self.place(t, copy, row) + length));
+            } else {
+                self.place(t, copy, start + last - first);
             }
         }
         made
     }
 
+    /// Whether the clip is a video that still has its sound.
+    pub fn can_detach(&self, clip: Id) -> bool {
+        self.find(clip).is_some_and(|(t, c)| {
+            let (track, clip) = (&self.tracks[t], &self.tracks[t].clips[c]);
+            track.kind == TrackKind::Visual && !track.locked && !clip.sound.muted && self.media_of(clip).is_some_and(|m| m.has_audio)
+        })
+    }
+
     /// Moves a video's sound to a clip of its own on a sound track, under the same place. Gives the new clip.
     pub fn detach_sound(&mut self, clip: Id) -> Option<Id> {
-        let source = self.clip(clip).filter(|_| self.is_editable(clip))?.clone();
-        if !self.media_of(&source).is_some_and(|m| m.kind == MediaKind::Video && m.has_audio) || source.sound.muted {
-            return None;
-        }
+        let source = self.clip(clip).filter(|_| self.can_detach(clip))?.clone();
         let free = |t: &Track| t.kind == TrackKind::Sound && !t.locked && !t.packed && t.clips.iter().all(|c| c.end() <= source.start || c.start >= source.end());
         let track = match self.tracks.iter().position(free) {
             Some(t) => t,
@@ -497,10 +512,9 @@ impl Project {
                 self.tracks.len() - 1
             }
         };
-        let mut sound = source;
-        sound.id = self.new_id();
-        sound.placement = Placement::default();
-        let id = sound.id;
+        // The way it comes in stays: it still mixes with the sound before it.
+        let id = self.new_id();
+        let sound = Clip { start: source.start, sound: source.sound, entry: source.entry, ..Clip::new(id, source.length, source.content) };
         let at = self.tracks[track].clips.partition_point(|c| c.start < sound.start);
         self.tracks[track].clips.insert(at, sound);
         self.clip_mut(clip)?.sound.muted = true;
@@ -530,16 +544,17 @@ fn pack(clips: &mut [Clip]) {
 fn free_place(clips: &[Clip], time: Time, length: Time) -> Time {
     let mut best = None::<Time>;
     let mut from = Time::ZERO;
-    for to in clips.iter().map(|c| c.start).chain([Time::MAX]) {
+    for (to, next) in clips.iter().map(|c| (c.start, c.end())).chain([(Time::MAX, Time::MAX)]) {
         if to - from >= length {
             let start = time.clamp(from, to - length);
             if best.is_none_or(|b| (start - time).0.abs() < (b - time).0.abs()) {
                 best = Some(start);
             }
         }
-        from = clips.iter().find(|c| c.start == to).map_or(from, Clip::end);
+        from = next;
     }
-    best.unwrap_or(from)
+    // There is always room after the last clip.
+    best.unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -609,6 +624,18 @@ mod tests {
     }
 
     #[test]
+    fn sound_is_added_after_the_last_one() {
+        let mut p = Project::default();
+        let track = p.add_track(TrackKind::Sound);
+        for name in ["a.mp3", "b.mp3"] {
+            let m = p.add_media(media(name, MediaKind::Audio, 5.0));
+            let clip = p.new_clip(m).unwrap();
+            p.insert(track, clip, Time::MAX).unwrap();
+        }
+        assert_eq!(spans(&p, track), [(0.0, 5.0), (5.0, 5.0)]);
+    }
+
+    #[test]
     fn splitting_keeps_the_media_running() {
         let (mut p, main, [a, ..]) = project();
         p.clip_mut(a).unwrap().sound = crate::model::Sound { fade_in: s(1.0), fade_out: s(2.0), ..Default::default() };
@@ -671,6 +698,30 @@ mod tests {
     }
 
     #[test]
+    fn trimming_keeps_apart_what_another_frame_rate_put_there() {
+        let (mut p, ..) = project();
+        p.canvas.rate = crate::time::FrameRate::FPS_60;
+        let frames = |n: i64| crate::time::FrameRate::FPS_60.time_of(n);
+        let over = overlays(&mut p, &[0.0, 2.0], 1.0);
+        let track = p.tracks[0].id;
+        // One picture at 60 a second, right before and right after an odd one.
+        p.trim(over[0], Edge::End, frames(61));
+        p.trim(over[1], Edge::Start, frames(119));
+        p.move_clip(over[1], track, frames(61));
+        p.trim(over[1], Edge::End, frames(62));
+        p.canvas.rate = crate::time::FrameRate::FPS_30;
+        for time in [0.0, 1.0, 1.02, 1.05, 9.0] {
+            for edge in [Edge::Start, Edge::End] {
+                for clip in &over {
+                    let mut p = p.clone();
+                    p.trim(*clip, edge, s(time));
+                    assert!(p.is_valid(), "{edge:?} to {time}: {:?}", p.tracks[0].clips.iter().map(|c| (c.start.seconds(), c.end().seconds())).collect::<Vec<_>>());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn moving_reorders_the_main_track_and_finds_room_elsewhere() {
         let (mut p, main, [a, b, c]) = project();
         let order = |p: &Project| p.track(main).unwrap().clips.iter().map(|c| c.id).collect::<Vec<_>>();
@@ -724,8 +775,8 @@ mod tests {
         // Two clicks together, one elsewhere soon after, one much later that is cut away.
         let clicks = vec![(2000, 0.2, 0.2), (3000, 0.25, 0.3), (5000, 0.9, 0.9), (9500, 0.5, 0.5)];
         p.media[0].pointer = Some(std::sync::Arc::new(crate::pointer::PointerTrack { drawn: true, moves: Vec::new(), clicks }));
-        assert!(p.has_clicks());
         p.trim(a, Edge::End, s(8.0));
+        assert_eq!(p.click_zooms(2.0).len(), 2);
         let made = p.add_click_zooms(2.0);
         assert!(p.is_valid());
         let zooms: Vec<_> = made.iter().map(|&id| p.clip(id).unwrap()).map(|c| (c.start.seconds(), c.end().seconds(), c.content.clone())).collect();
@@ -734,8 +785,10 @@ mod tests {
         let Content::Zoom(z) = zooms[0].2 else { panic!() };
         assert!((z.x - 0.225).abs() < 1e-6 && (z.y - 0.25).abs() < 1e-6 && z.follow);
         assert!((zooms[1].1 - 6.6).abs() < 0.04);
-        // Again: they are there already.
-        assert!(p.add_click_zooms(2.0).is_empty());
+        // Again: they are there already, and no empty track is added.
+        let tracks = p.tracks.len();
+        assert!(p.click_zooms(2.0).is_empty() && p.add_click_zooms(2.0).is_empty());
+        assert_eq!(p.tracks.len(), tracks);
         // Twice as fast, the clicks come twice as soon.
         p.delete(&made);
         p.set_speed(a, 2.0);
@@ -799,14 +852,109 @@ mod tests {
     #[test]
     fn detached_sound_plays_from_its_own_track() {
         let (mut p, _, [a, b, _]) = project();
+        let video = p.clip_mut(b).unwrap();
+        (video.look.radius, video.color.contrast, video.exit) = (0.1, 0.5, Some(Transition::default()));
         let sound = p.detach_sound(b).unwrap();
         let clip = p.clip(sound).unwrap();
         assert_eq!((clip.start, clip.length, clip.sound.muted), (s(10.0), s(4.0), false));
         assert!(p.clip(b).unwrap().sound.muted);
+        assert!(clip.look == Default::default() && clip.color == Default::default() && clip.exit.is_none(), "nothing of the picture is left");
         assert!(p.detach_sound(b).is_none(), "it has no sound left");
+        assert!(!p.can_detach(sound) && p.detach_sound(sound).is_none(), "it is detached already");
         p.detach_sound(a).unwrap();
         assert_eq!(p.tracks.len(), 2, "both fit on one track");
         assert!(p.is_valid());
+        // It can be moved and copied there, but isn't a picture any more.
+        let track = p.tracks[1].id;
+        assert!(p.move_clip(sound, track, s(20.0)));
+        assert_eq!(p.clip(sound).unwrap().start, s(20.0));
+        assert_eq!(p.duplicate(&[sound]).len(), 1);
+        assert!(!p.move_clip(sound, p.main_track().unwrap(), s(0.0)) && !p.move_clip(b, track, s(0.0)));
+        assert!(p.is_valid());
+    }
+
+    #[test]
+    fn copies_follow_the_clips_as_a_group() {
+        let (mut p, main, [a, b, _]) = project();
+        let over = overlays(&mut p, &[2.0], 1.0);
+        let made = p.duplicate(&[b, over[0], a]);
+        // 10 s and 4 s, and again, before the 6 s clip; what lay over the first lies over its copy.
+        assert_eq!(spans(&p, main), [(0.0, 10.0), (10.0, 4.0), (14.0, 10.0), (24.0, 4.0), (28.0, 6.0)]);
+        assert_eq!(starts(&p, &made), [14.0, 24.0, 16.0]);
+        // One alone goes right after itself.
+        let one = p.duplicate(&[over[0]]);
+        assert_eq!(starts(&p, &one), [3.0]);
+        assert!(p.duplicate(&[]).is_empty());
+    }
+
+    /// Whatever is done in whatever order, the project stays in order, clips stay within their media, and locked tracks
+    /// stay as they are.
+    #[test]
+    fn any_edits_leave_the_project_valid() {
+        use crate::time::{FrameRate, TICKS};
+        for seed in 1..=300u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut random = |below: usize| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state % below.max(1) as u64) as usize
+            };
+            let (mut p, _, _) = project();
+            p.add_media(media("music.mp3", MediaKind::Audio, 7.3));
+            p.add_media(media("logo.png", MediaKind::Image, 0.0));
+            for step in 0..60 {
+                let clips: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+                let clip = clips.get(random(clips.len())).copied().unwrap_or_default();
+                let other = clips.get(random(clips.len())).copied().unwrap_or_default();
+                let track = p.tracks[random(p.tracks.len())].id;
+                let time = Time(random((TICKS * 30) as usize) as i64 - TICKS * 2);
+                let edge = if random(2) == 0 { Edge::Start } else { Edge::End };
+                let before = p.clone();
+                let what = random(18);
+                let mut unlocks = false;
+                match what {
+                    0 | 1 => {
+                        let m = p.media.get(random(p.media.len())).map(|m| m.id).unwrap_or_default();
+                        if let Some(clip) = p.new_clip(m) {
+                            p.insert(track, clip, if random(3) == 0 { Time::MAX } else { time });
+                        }
+                    }
+                    2 => drop(p.split(time, &[])),
+                    3 => drop(p.split(time, &[clip])),
+                    4 | 5 => drop(p.trim(clip, edge, time)),
+                    6 => drop(p.trim_to(time, edge, &[])),
+                    7 | 8 => drop(p.move_clip(clip, track, time)),
+                    9 => drop(p.duplicate(&[clip, other])),
+                    10 => drop(p.delete(&[clip])),
+                    11 => drop(p.ripple_delete(&[clip, other])),
+                    12 => drop(p.set_speed(clip, [0.1, 0.37, 1.0, 1.7, 5.3, 16.0][random(6)])),
+                    13 => drop(p.detach_sound(clip)),
+                    14 => drop(p.add_content(Content::Text(Default::default()), time)),
+                    15 => drop(p.set_packed(track, random(2) == 0)),
+                    16 => {
+                        p.canvas.rate = [FrameRate::FPS_30, FrameRate::FPS_60, FrameRate::new(24, 1).unwrap(), FrameRate::new(30000, 1001).unwrap()][random(4)];
+                    }
+                    _ => {
+                        unlocks = true;
+                        let t = random(p.tracks.len());
+                        p.tracks[t].locked = !p.tracks[t].locked;
+                    }
+                }
+                let at = format!("seed {seed}, step {step}, edit {what}");
+                assert!(p.is_valid(), "{at}");
+                for c in p.tracks.iter().flat_map(|t| &t.clips) {
+                    let Some(m) = p.media_of(c).filter(|m| m.kind != MediaKind::Image) else { continue };
+                    let (speed, over) = (c.source().unwrap().speed, c.source_time(c.end()) - m.duration);
+                    // A clip lasts at least a frame, and its last one can go on past its media. When that one is split at a
+                    // higher rate, its end does so by another: two frames of the slowest rate here.
+                    assert!(over.seconds() <= speed * 2.0 / 23.0, "{at}: a clip is {} s longer than its media at {speed}", over.seconds());
+                }
+                for t in before.tracks.iter().filter(|t| t.locked && !unlocks) {
+                    assert_eq!(p.track(t.id), Some(t), "{at}: a locked track changed");
+                }
+            }
+        }
     }
 
     #[test]
@@ -839,6 +987,15 @@ mod tests {
         h.edit_open("trim", |p| p.trim(a, Edge::End, s(10.0)));
         h.close();
         assert!(!h.can_undo() && h.is_saved());
+        // It also keeps what was undone, and a change of another name is a step of its own.
+        h.edit(|p| p.delete(&[a]));
+        h.undo();
+        h.edit_open("trim", |p| p.trim(a, Edge::End, s(5.0)));
+        assert_eq!(h.before_open("trim").duration(), s(20.0));
+        assert_eq!(h.before_open("move").duration(), s(15.0));
+        h.edit_open("trim", |p| p.trim(a, Edge::End, s(10.0)));
+        h.close();
+        assert!(h.can_redo() && !h.can_undo());
         // A new change forgets what was undone.
         h.edit(|p| p.delete(&[a]));
         h.undo();

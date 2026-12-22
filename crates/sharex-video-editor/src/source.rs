@@ -2,6 +2,7 @@
 
 use crate::time::Time;
 use anyhow::{Context, Result};
+use image::{metadata::Orientation, ImageDecoder};
 use sharex_ffmpeg::{sys, DecodeOptions, Decoder, Frame, Input, Kind, Packet, Scaler, Stream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -51,6 +52,10 @@ impl VideoSource {
     /// How far it is from being able to give `time`: zero when it has it, `None` when it must seek.
     pub fn distance(&self, time: Time) -> Option<Time> {
         let time = self.lenient(time);
+        // The last picture stays as long as it likes.
+        if self.holds(time) {
+            return Some(Time::ZERO);
+        }
         let current = self.current.as_ref()?.time;
         (current <= time && time - current <= RUN).then(|| time - current)
     }
@@ -162,16 +167,48 @@ impl VideoSource {
             sys::AV_PIX_FMT_P010LE | sys::AV_PIX_FMT_YUV420P10LE | sys::AV_PIX_FMT_YUV422P10LE | sys::AV_PIX_FMT_YUV444P10LE | sys::AV_PIX_FMT_YUV420P12LE => sys::AV_PIX_FMT_YUV420P,
             _ => sys::AV_PIX_FMT_BGRA,
         };
-        Ok(self.scaler.convert(&frame, format, frame.width(), frame.height(), false)?)
+        Ok(self.scaler.convert(&frame, format, frame.width(), frame.height())?)
     }
 }
 
 /// An image file, upright as its camera says.
 pub(crate) fn read_image(path: &Path) -> Result<image::RgbaImage> {
-    use image::ImageDecoder;
     let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
-    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut image = image::DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
     Ok(image.into_rgba8())
+}
+
+/// The size [`read_image`] gives, from the start of the file.
+pub(crate) fn image_size(path: &Path) -> Result<(u32, u32)> {
+    let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    Ok(match decoder.orientation().unwrap_or(Orientation::NoTransforms) {
+        Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH => (height, width),
+        _ => (width, height),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_images_size_is_that_of_the_upright_picture() {
+        let path = std::env::temp_dir().join(format!("sharex-image-size-{}.jpg", std::process::id()));
+        let mut jpeg = Vec::new();
+        image::DynamicImage::new_rgb8(30, 20).write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
+        // As a phone held upright writes it: turned by its EXIF orientation, 6.
+        let tiff = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        let mut segment = vec![0xFF, 0xE1];
+        segment.extend((tiff.len() as u16 + 2).to_be_bytes());
+        segment.extend(tiff);
+        let turned = [&jpeg[..2], &segment, &jpeg[2..]].concat();
+        for (bytes, size) in [(&jpeg, (30, 20)), (&turned, (20, 30))] {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!((image_size(&path).unwrap(), read_image(&path).unwrap().dimensions()), (size, size));
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
 }

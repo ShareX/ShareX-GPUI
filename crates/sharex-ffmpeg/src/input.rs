@@ -84,13 +84,6 @@ impl Input {
         best.or_else(|| self.streams.iter().find(|s| s.kind == kind && !s.attached_picture))
     }
 
-    /// The file's length in seconds.
-    pub fn duration(&self) -> Option<f64> {
-        // SAFETY: an open context.
-        let d = unsafe { self.context.as_ref().duration };
-        (d != NO_PTS && d > 0).then(|| d as f64 / f64::from(sys::AV_TIME_BASE))
-    }
-
     /// Makes the demuxer drop every stream but `keep`.
     pub fn keep_only(&mut self, keep: &[usize]) {
         for i in 0..self.streams.len() {

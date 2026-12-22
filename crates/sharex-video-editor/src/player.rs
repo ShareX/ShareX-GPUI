@@ -40,7 +40,9 @@ struct State {
     clock: Option<(Time, Instant)>,
     frames: VecDeque<(Time, Image)>,
     volume: f32,
+    /// The files whose pictures could not be read, and those whose sound could not, with the reasons.
     broken: HashMap<PathBuf, String>,
+    silent: HashMap<PathBuf, String>,
     error: Option<String>,
     retry: bool,
     /// A zoom left out while paused, as it is being set.
@@ -60,6 +62,13 @@ impl State {
     fn picture_time(&self, time: Time) -> Time {
         let (rate, end) = (self.project.canvas.rate, self.project.duration());
         rate.time_of(rate.frame_at(time.min(end - Time(1)).max(Time::ZERO)))
+    }
+
+    fn stop(&mut self) {
+        self.playing = false;
+        self.clock = None;
+        self.epoch += 1;
+        self.frames.clear();
     }
 }
 
@@ -101,6 +110,7 @@ impl Player {
             frames: VecDeque::new(),
             volume: 1.0,
             broken: HashMap::new(),
+            silent: HashMap::new(),
             error: None,
             retry: false,
             bypass: None,
@@ -180,7 +190,7 @@ impl Player {
     pub fn pause(&self) {
         self.change(|s| {
             if s.playing {
-                s.position = s.project.canvas.rate.snap(s.now());
+                s.position = s.picture_time(s.now());
                 s.stop();
             }
         });
@@ -243,7 +253,8 @@ impl Player {
 
     /// The media files that could not be read, with the reasons.
     pub fn broken(&self) -> HashMap<PathBuf, String> {
-        self.shared.lock().broken.clone()
+        let s = self.shared.lock();
+        s.silent.iter().chain(&s.broken).map(|(path, reason)| (path.clone(), reason.clone())).collect()
     }
 
     /// Why nothing can be drawn at all, if so.
@@ -256,16 +267,10 @@ impl Player {
         self.change(|s| {
             s.retry = true;
             s.stale += 1;
+            s.frames.clear();
+            // Every start of the sound tries again by itself.
+            s.silent.clear();
         });
-    }
-}
-
-impl State {
-    fn stop(&mut self) {
-        self.playing = false;
-        self.clock = None;
-        self.epoch += 1;
-        self.frames.clear();
     }
 }
 
@@ -280,6 +285,8 @@ fn draw_pictures(shared: &Shared) {
     // What was drawn last while paused, and the next picture while playing.
     let mut drawn = None;
     let mut next = (u64::MAX, u64::MAX, Time::ZERO);
+    // A lost graphics device was replaced for the picture being drawn.
+    let mut replaced = false;
     let mut state = shared.lock();
     loop {
         if state.quit {
@@ -331,9 +338,6 @@ fn draw_pictures(shared: &Shared) {
         let bypass = state.bypass.filter(|_| !state.playing);
         drop(state);
 
-        if compositor.as_ref().is_some_and(Compositor::is_lost) {
-            compositor = None;
-        }
         let made = match &mut compositor {
             Some(c) => Ok(c),
             None => Compositor::new(DecodeOptions::default()).map(|c| compositor.insert(c)),
@@ -347,7 +351,15 @@ fn draw_pictures(shared: &Shared) {
             c.render(&project, time, size)
         });
 
+        let lost = compositor.as_ref().is_some_and(Compositor::is_lost);
+        if lost {
+            compositor = None;
+        }
         state = shared.lock();
+        if lost && result.is_err() && !std::mem::replace(&mut replaced, true) {
+            continue;
+        }
+        replaced &= result.is_err();
         // A jump or an edit meanwhile: the picture is out of date. While paused it is shown all the same, so a drag that
         // changes something faster than it can be drawn still shows progress.
         let current = (state.epoch, state.stale) == asked;
@@ -439,6 +451,9 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
         let mut state = shared.lock();
         if state.epoch != epoch {
             return;
+        }
+        if state.silent.len() != mixer.broken().len() {
+            state.silent.clone_from(mixer.broken());
         }
         // The output reports in steps: following it slowly keeps the pictures even.
         let now = Instant::now();

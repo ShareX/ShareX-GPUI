@@ -7,23 +7,29 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// A failed FFmpeg call: what was being done, and FFmpeg's reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
-    code: c_int,
     message: String,
     missing: bool,
 }
 
 /// `AVERROR(EAGAIN)`: the codec wants more input, or its output taken first. FFmpeg uses the C library's number.
 pub(crate) const AGAIN: c_int = if cfg!(target_os = "macos") { -35 } else { -11 };
-/// `AVERROR_EOF`: `-MKTAG('E','O','F',' ')`.
-pub(crate) const END: c_int = -(('E' as c_int) | ('O' as c_int) << 8 | ('F' as c_int) << 16 | (' ' as c_int) << 24);
+/// `AVERROR_EOF`.
+pub(crate) const END: c_int = tag(*b"EOF ");
+/// `AVERROR_INVALIDDATA`.
+pub(crate) const INVALID: c_int = tag(*b"INDA");
+
+/// `-MKTAG(...)`, as FFmpeg numbers its own errors.
+const fn tag(name: [u8; 4]) -> c_int {
+    -c_int::from_le_bytes(name)
+}
 
 impl Error {
     pub(crate) fn new(message: impl Into<String>) -> Self {
-        Self { code: 0, message: message.into(), missing: false }
+        Self { message: message.into(), missing: false }
     }
 
     pub(crate) fn missing(message: impl Into<String>) -> Self {
-        Self { code: 0, message: message.into(), missing: true }
+        Self { message: message.into(), missing: true }
     }
 
     pub(crate) fn code(doing: &str, code: c_int) -> Self {
@@ -33,16 +39,12 @@ impl Error {
             sys::av_strerror(code, buffer.as_mut_ptr().cast(), buffer.len());
             CStr::from_ptr(buffer.as_ptr().cast()).to_string_lossy().into_owned()
         };
-        Self { code, message: format!("{doing}: {reason}"), missing: false }
+        Self { message: format!("{doing}: {reason}"), missing: false }
     }
 
     /// Whether FFmpeg's libraries themselves could not be loaded.
     pub fn is_missing_library(&self) -> bool {
         self.missing
-    }
-
-    pub fn ffmpeg_code(&self) -> i32 {
-        self.code
     }
 }
 

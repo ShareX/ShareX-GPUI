@@ -1,10 +1,11 @@
-//! The project file: JSON that names the media files, relative to itself where they are in its folder or below, so a
-//! project folder can be moved or given to someone.
+//! The project file: JSON that names the media files and the background image, relative to itself where they are in its
+//! folder or below, so a project folder can be moved or given to someone.
 
-use crate::model::Project;
+use crate::model::{Backdrop, Project};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
 
 /// The file extension of a project.
 pub const EXTENSION: &str = "sxve";
@@ -28,7 +29,7 @@ struct Read {
     project: Project,
 }
 
-/// Why a project file could not be opened.
+/// Why a project file could not be opened: a later ShareX wrote it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Newer;
 
@@ -40,13 +41,31 @@ impl std::fmt::Display for Newer {
 
 impl std::error::Error for Newer {}
 
+/// The files a project names.
+fn files(project: &mut Project) -> impl Iterator<Item = &mut PathBuf> {
+    let backdrop = if let Backdrop::Image { path } = &mut project.canvas.backdrop { Some(path) } else { None };
+    project.media.iter_mut().map(|m| &mut m.path).chain(backdrop)
+}
+
+/// A path below `folder` as it is written: relative, with the slashes every system reads.
+fn relative(path: &Path, folder: &Path) -> Option<PathBuf> {
+    let mut written = OsString::new();
+    for part in path.strip_prefix(folder).ok()?.components() {
+        if !written.is_empty() {
+            written.push("/");
+        }
+        written.push(part);
+    }
+    Some(written.into())
+}
+
 /// Writes `project` to `path`. The old file stays until the new one is whole.
 pub fn save(project: &Project, path: &Path) -> Result<()> {
     let mut project = project.clone();
     if let Some(folder) = path.parent() {
-        for media in &mut project.media {
-            if let Ok(inside) = media.path.strip_prefix(folder) {
-                media.path = inside.to_path_buf();
+        for file in files(&mut project) {
+            if let Some(inside) = relative(file, folder) {
+                *file = inside;
             }
         }
     }
@@ -68,18 +87,17 @@ pub fn open(path: &Path) -> Result<Project> {
     }
     let mut project = serde_json::from_slice::<Read>(&json).context("the project is damaged")?.project;
     if let Some(folder) = path.parent() {
-        for media in &mut project.media {
-            if media.path.is_relative() {
-                // Only a place below the project's own folder.
-                if media.path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
-                    bail!("the project is damaged: {}", media.path.display());
-                }
-                media.path = folder.join(&media.path);
+        for file in files(&mut project).filter(|f| f.is_relative()) {
+            // Only a place below the project's own folder.
+            if file.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
+                bail!("the project is damaged: {}", file.display());
             }
+            // Part by part, with the slashes of this system.
+            *file = folder.components().chain(file.components()).collect();
         }
     }
     let canvas = &project.canvas;
-    if !project.is_valid() || crate::model::Canvas::fit_size(canvas.width, canvas.height) != (canvas.width, canvas.height) {
+    if !project.is_valid() || project.main_track().is_none() || crate::model::Canvas::fit_size(canvas.width, canvas.height) != (canvas.width, canvas.height) {
         bail!("the project is damaged");
     }
     // Numbers are never given out twice, also when the file says otherwise.
@@ -108,6 +126,7 @@ mod tests {
         let inside = p.add_media(media(folder.join("media").join("a.mp4")));
         let outside = std::env::temp_dir().join("elsewhere.mp4");
         p.add_media(media(outside.clone()));
+        p.canvas.backdrop = Backdrop::Image { path: folder.join("media").join("back.png") };
         let clip = p.new_clip(inside).unwrap();
         p.insert(p.main_track().unwrap(), clip, Time::ZERO);
         let path = folder.join("project.sxve");
@@ -119,12 +138,33 @@ mod tests {
         let q = open(&moved.join("project.sxve")).unwrap();
         assert_eq!(q.media[0].path, moved.join("media").join("a.mp4"));
         assert_eq!(q.media[1].path, outside);
+        assert_eq!(q.canvas.backdrop, Backdrop::Image { path: moved.join("media").join("back.png") });
+        let text = std::fs::read_to_string(moved.join("project.sxve")).unwrap();
+        assert!(text.contains("\"media/a.mp4\"") && text.contains("\"media/back.png\""), "{text}");
 
         let path = moved.join("project.sxve");
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, text.replacen("\"version\": 1", "\"version\": 99, \"new\": {}", 1)).unwrap();
         assert_eq!(open(&path).unwrap_err().downcast::<Newer>().unwrap(), Newer);
-        for damage in [text.replace("media/a.mp4", "../a.mp4").replace("media\\\\a.mp4", "..\\\\a.mp4"), "{}".into(), text.replace("\"width\": 1920", "\"width\": 0"), text[..200].into()] {
+        let number = |name: &str, value: &str| {
+            let at = text.rfind(&format!("\"{name}\": ")).unwrap() + name.len() + 4;
+            let end = at + text[at..].find([',', '\n']).unwrap();
+            format!("{}{value}{}", &text[..at], &text[end..])
+        };
+        let damages = [
+            text.replace("media/a.mp4", "../a.mp4"),
+            "{}".into(),
+            text.replace("\"width\": 1920", "\"width\": 0"),
+            text[..200].into(),
+            // Times that would run over, and a number that is given twice.
+            number("start", "9223372036854775807"),
+            number("length", "9223372036854775807"),
+            number("length", "-1"),
+            text.replace("\"id\": 3", "\"id\": 2"),
+            text.replace("\"kind\": \"visual\"", "\"kind\": \"sound\""),
+            text.replace("\"media\": 2", "\"media\": 2, \"speed\": 0.0"),
+        ];
+        for damage in damages {
             assert_ne!(damage, text);
             std::fs::write(&path, damage).unwrap();
             assert!(open(&path).is_err());

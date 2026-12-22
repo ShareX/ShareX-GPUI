@@ -113,7 +113,7 @@ fn pictures(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
             return Ok(());
         }
         let picture = source.picture_at(Time(step.0 * index))?;
-        let small = scaler.convert(&picture.frame, sys::AV_PIX_FMT_BGRA, stored.0, stored.1, false)?;
+        let small = scaler.convert(&picture.frame, sys::AV_PIX_FMT_BGRA, stored.0, stored.1)?;
         let (stride, row) = (small.stride(0) as usize, stored.0 as usize * 4);
         let data = small.plane(0, stored.1 as usize).context("no picture")?;
         let tight = data.chunks_exact(stride).flat_map(|line| &line[..row]).copied().collect();

@@ -1,18 +1,16 @@
 //! What a file the user adds holds.
 
-use crate::model::{Canvas, Id, Media, MediaKind, Project};
+use crate::model::{Canvas, Id, Media, MediaKind, Project, TrackKind};
 use crate::time::{FrameRate, Time};
 use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{Input, Kind, Stream};
 use std::path::Path;
 
-/// Pictures the `image` crate reads. An animated GIF is a video.
-const IMAGES: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "ico"];
-
 /// The file extensions the editor offers to open.
 pub const VIDEO_EXTENSIONS: [&str; 13] = ["mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv", "ts", "mts", "m2ts", "mpg", "flv", "gif"];
 pub const AUDIO_EXTENSIONS: [&str; 8] = ["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "wma"];
-pub const IMAGE_EXTENSIONS: [&str; 8] = IMAGES;
+/// Pictures the `image` crate reads. An animated GIF is a video.
+pub const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "ico"];
 
 /// Reads what the editor keeps about a file ([`Media`], without its number).
 pub fn probe(path: &Path) -> Result<Media> {
@@ -28,23 +26,21 @@ pub fn probe(path: &Path) -> Result<Media> {
         pointer: None,
     };
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if IMAGES.contains(&extension.as_str()) {
-        let image = crate::source::read_image(path)?;
-        (media.width, media.height) = image.dimensions();
+    if IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+        (media.width, media.height) = crate::source::image_size(path)?;
         return Ok(media);
     }
     let input = Input::open(path)?;
-    let length = |s: &Stream| s.duration.or_else(|| input.duration());
     let audio = input.best(Kind::Audio);
     media.has_audio = audio.is_some();
     if let Some(video) = input.best(Kind::Video).filter(|v| v.width > 0 && v.height > 0) {
         media.kind = MediaKind::Video;
         (media.width, media.height) = shown_size(video);
         media.rate = video.frame_rate.and_then(usual_rate);
-        media.duration = Time::from_seconds(length(video).context("the video has no length")?);
+        media.duration = Time::from_seconds(video.duration.context("the video has no length")?);
     } else if let Some(audio) = audio {
         media.kind = MediaKind::Audio;
-        media.duration = Time::from_seconds(length(audio).context("the sound has no length")?);
+        media.duration = Time::from_seconds(audio.duration.context("the sound has no length")?);
     } else {
         bail!("the file has no picture and no sound");
     }
@@ -71,9 +67,12 @@ fn usual_rate(r: sharex_ffmpeg::Rational) -> Option<FrameRate> {
 }
 
 impl Project {
-    /// Gives an empty project the size and rate of its first video or image, as that is most likely what will be exported.
+    /// Gives a project the size and rate of the first video or image on its timeline, as that is most likely what will be
+    /// exported.
     pub fn adopt_canvas(&mut self, media: &Media) {
-        if self.is_empty() && media.is_visual() {
+        let visual = self.tracks.iter().filter(|t| t.kind == TrackKind::Visual);
+        let first = visual.flat_map(|t| &t.clips).all(|c| c.media().is_none());
+        if first && media.is_visual() {
             (self.canvas.width, self.canvas.height) = Canvas::fit_size(media.width, media.height);
             if let Some(rate) = media.rate {
                 self.canvas.rate = rate;

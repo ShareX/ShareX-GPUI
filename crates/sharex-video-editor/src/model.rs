@@ -8,6 +8,7 @@
 use crate::pointer::PointerTrack;
 use crate::time::{FrameRate, Time};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -177,9 +178,12 @@ impl Track {
     pub fn is_valid(&self) -> bool {
         let mut end = Time::ZERO;
         self.clips.iter().all(|c| {
-            let ok = c.length > Time::ZERO && if self.packed { c.start == end } else { c.start >= end };
+            let placed = if self.packed { c.start == end } else { (end..=Time::MAX).contains(&c.start) };
+            if !placed || !(Time(1)..=Time::MAX).contains(&c.length) {
+                return false;
+            }
             end = c.end();
-            ok
+            end <= Time::MAX && c.source().is_none_or(|s| (Time::ZERO..=Time::MAX).contains(&s.offset) && (SPEEDS.0..=SPEEDS.1).contains(&s.speed))
         })
     }
 }
@@ -663,9 +667,12 @@ impl Project {
         self.tracks.iter().all(|t| t.clips.is_empty())
     }
 
-    /// Whether every track is in order and every clip has its media.
+    /// Whether every track is in order, every clip has its media, and no two things have the same number.
     pub fn is_valid(&self) -> bool {
-        self.tracks.iter().all(Track::is_valid)
+        let mut used = HashSet::new();
+        let mut ids = self.media.iter().map(|m| m.id).chain(self.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id).chain([t.id])));
+        ids.all(|id| used.insert(id))
+            && self.tracks.iter().all(Track::is_valid)
             && self.tracks.iter().flat_map(|t| &t.clips).all(|c| c.media().is_none_or(|m| self.media_item(m).is_some()))
     }
 }

@@ -1,8 +1,9 @@
 //! The properties that belong to one kind of clip each: text, shapes, regions and zooms; and what every picture has: its
 //! frame, its colours and its transitions.
 
-use crate::controls::{check_row, row, tool_button, vsep, Slide};
+use crate::controls::{check_row, row, slider, tool_button, vsep};
 use crate::inspector::{percent, to_rgba8, COMBO_WIDTH, FILL};
+use crate::stage::LEAST_ZOOM;
 use crate::window::VideoEditorWindow;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
 use gpui::component::Sizable as _;
@@ -13,7 +14,8 @@ use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::hsla;
 use sharex_ui::text_undo::SetText as _;
-use sharex_video_editor::model::{Align, Clip, Color, Content, Id, Project, Region, RegionKind, Shape, ShapeKind, Side, Text, Transition, TransitionKind, Zoom, ZOOMS};
+use sharex_video_editor::model::{Align, Clip, Color, Content, Id, Region, RegionKind, Shape, ShapeKind, Side, Text, Transition, TransitionKind, Zoom, ZOOMS};
+use sharex_video_editor::font_families;
 use sharex_video_editor::pointer::PointerTrack;
 use sharex_video_editor::time::Time;
 
@@ -113,10 +115,6 @@ pub fn addable() -> Vec<(Content, &'static str, &'static str)> {
     ]
 }
 
-fn slider(id: &'static str, label: &'static str, value: f64, range: (f64, f64), step: f64, rest: f64, text: String) -> Slide {
-    Slide { id, label: label.into(), value, range, step, rest, text }
-}
-
 /// Parts of the canvas's height as pixels of a 1080 line video, which is what people know.
 fn pixels(v: f64) -> String {
     format!("{:.0}", v * 1080.0)
@@ -184,10 +182,10 @@ impl VideoEditorWindow {
             let area = sharex_ui::text_menu::textarea(Textarea::new(&b.state).appearance(false).aria_label(tr(im::ToolbarCustomizationItemViewModel_Text)).with_size(size).h_full(), &b.state);
             sharex_ui::text_area::text_area_box(&b.state, sharex_ui::text_area::VerticalContent::Top, size, true, true, p, area, cx).h(px(76.0)).px(px(4.0)).py(px(4.0))
         });
-        let fonts = sharex_render_fonts();
+        let fonts = font_families();
         let names = fonts.iter().map(|f| SharedString::from(f.clone())).collect();
-        let font = self.combo("ve-font", tr(fx::ImageEffectProperty_Font), names, fonts.iter().position(|f| *f == text.font), FILL, p, window, cx, move |this, i, _, cx| {
-            let font = sharex_render_fonts()[i].clone();
+        let font = self.combo("ve-font", tr(fx::ImageEffectProperty_Font), names, fonts.iter().position(|f| *f == text.font), FILL, window, cx, move |this, i, _, cx| {
+            let font = font_families()[i].clone();
             this.set_text(id, |t| t.font = font, cx);
         });
         let align = |align: Align, name, icon, label, cx: &mut Context<Self>| tool_button(name, icon, tr(label), true, text.align == align, cx.listener(move |this, _, _, cx| this.set_text(id, |t| t.align = align, cx)));
@@ -248,7 +246,7 @@ impl VideoEditorWindow {
             }
         };
         let kinds = ShapeKind::ALL.iter().map(|&k| shape_name(k).into()).collect();
-        let kind = self.combo("ve-shape", tr(hi::HistoryWindows_Type), kinds, ShapeKind::ALL.iter().position(|&k| k == shape.kind), COMBO_WIDTH, p, window, cx, move |this, i, _, cx| {
+        let kind = self.combo("ve-shape", tr(hi::HistoryWindows_Type), kinds, ShapeKind::ALL.iter().position(|&k| k == shape.kind), COMBO_WIDTH, window, cx, move |this, i, _, cx| {
             this.change_clip(id, cx, |c| {
                 if let Content::Shape(s) = &mut c.content {
                     s.kind = ShapeKind::ALL[i];
@@ -282,7 +280,7 @@ impl VideoEditorWindow {
             .into_any_element()
     }
 
-    pub(crate) fn region_card(&self, id: Id, region: &Region, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn region_card(&self, id: Id, region: &Region, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let edit = |set: fn(&mut Region, f64)| {
             move |c: &mut Clip, value: f64| {
                 if let Content::Region(r) = &mut c.content {
@@ -291,7 +289,7 @@ impl VideoEditorWindow {
             }
         };
         let kinds = RegionKind::ALL.iter().map(|&k| region_name(k).into()).collect();
-        let kind = self.combo("ve-region", tr(hi::HistoryWindows_Type), kinds, RegionKind::ALL.iter().position(|&k| k == region.kind), COMBO_WIDTH, p, window, cx, move |this, i, _, cx| {
+        let kind = self.combo("ve-region", tr(hi::HistoryWindows_Type), kinds, RegionKind::ALL.iter().position(|&k| k == region.kind), COMBO_WIDTH, window, cx, move |this, i, _, cx| {
             this.change_clip(id, cx, |c| {
                 if let Content::Region(r) = &mut c.content {
                     r.kind = RegionKind::ALL[i];
@@ -316,7 +314,7 @@ impl VideoEditorWindow {
         };
         self.section("ve-sec-zoom", tr(v::Zoom), cx)
             .child(div().pb(px(4.0)).text_color(hsla(c::TEXT_DIM)).child(tr(v::ZoomHint)))
-            .child(self.clip_slider(id, slider("ve-zoom", tr(t::ImageWatermarkWindow_Scale), zoom.amount, (1.05, ZOOMS.1 / 2.0), 0.05, 1.8, format!("{:.2}×", zoom.amount)), cx, edit(|z, v| z.amount = v)))
+            .child(self.clip_slider(id, slider("ve-zoom", tr(t::ImageWatermarkWindow_Scale), zoom.amount, (LEAST_ZOOM, ZOOMS.1), 0.05, 1.8, format!("{:.2}×", zoom.amount)), cx, edit(|z, v| z.amount = v)))
             .child(self.clip_slider(id, slider("ve-zoom-ease", tr(v::EaseLength), zoom.ease.seconds(), (0.0, 3.0), 0.05, 0.7, format!("{:.2} s", zoom.ease.seconds())), cx, edit(|z, v| z.ease = Time::from_seconds(v))))
             .when(pointer, |d| {
                 d.child(check_row("ve-zoom-follow", tr(v::FollowCursor), zoom.follow, true, p, cx.listener(move |this, _, _, cx| {
@@ -340,11 +338,9 @@ impl VideoEditorWindow {
                 }
             });
         });
-        let zooms = tool_button("ve-click-zooms", i::ZOOM_IN, tr(v::ZoomAtClicks), self.project().has_clicks(), false, cx.listener(|this, _, _, cx| {
-            if Project::clone(this.project()).add_click_zooms(Zoom::default().amount).is_empty() {
-                return;
-            }
-            this.edit(cx, |p| p.add_click_zooms(Zoom::default().amount));
+        let amount = Zoom::default().amount;
+        let zooms = tool_button("ve-click-zooms", i::ZOOM_IN, tr(v::ZoomAtClicks), !self.project().click_zooms(amount).is_empty(), false, cx.listener(move |this, _, _, cx| {
+            this.edit(cx, |p| p.add_click_zooms(amount));
         }));
         self.section("ve-sec-cursor", tr(mn::DisplayDiagnosticsWindow_MouseCursor), cx)
             .trailing(div().debug_selector(|| "ve-click-zooms".into()).child(zooms))
@@ -398,7 +394,7 @@ impl VideoEditorWindow {
     }
 
     /// How a clip comes and goes. `follows` says that another clip comes right after it, whose own entry leads over.
-    pub(crate) fn transition_card(&self, id: Id, clip: &Clip, follows: bool, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn transition_card(&self, id: Id, clip: &Clip, follows: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut section = self.section("ve-sec-transition", tr(v::Transition), cx);
         for entry in [true, false] {
             if !entry && follows {
@@ -415,14 +411,14 @@ impl VideoEditorWindow {
             let label = tr(if entry { v::TransitionIn } else { v::TransitionOut });
             let names = std::iter::once(tr(h::HotkeyType_None)).chain(TransitionKind::ALL.iter().map(|&k| transition_name(k))).map(SharedString::from).collect();
             let selected = now.map_or(0, |t| TransitionKind::ALL.iter().position(|&k| k == t.kind).unwrap_or(0) + 1);
-            let kind = self.combo(kind_id, label, names, Some(selected), COMBO_WIDTH, p, window, cx, move |this, i, _, cx| {
+            let kind = self.combo(kind_id, label, names, Some(selected), COMBO_WIDTH, window, cx, move |this, i, _, cx| {
                 set(this, cx, &|t| i.checked_sub(1).map(|i| Transition { kind: TransitionKind::ALL[i], ..t.unwrap_or_default() }));
             });
             section = section.child(row(label, kind));
             let Some(now) = now else { continue };
             if matches!(now.kind, TransitionKind::Slide | TransitionKind::Push | TransitionKind::Wipe) {
                 let names = Side::ALL.iter().map(|&s| side_name(s).into()).collect();
-                let side = self.combo(side_id, tr(v::TransitionFrom), names, Side::ALL.iter().position(|&s| s == now.from), COMBO_WIDTH, p, window, cx, move |this, i, _, cx| {
+                let side = self.combo(side_id, tr(v::TransitionFrom), names, Side::ALL.iter().position(|&s| s == now.from), COMBO_WIDTH, window, cx, move |this, i, _, cx| {
                     set(this, cx, &|t| t.map(|t| Transition { from: Side::ALL[i], ..t }));
                 });
                 section = section.child(row(tr(v::TransitionFrom), side));
@@ -462,9 +458,4 @@ impl VideoEditorWindow {
         let shown = self.project().clip(id).map_or(time, |c| c.start + c.entry.map_or(Time::ZERO, |t| t.length));
         self.seek(shown, cx);
     }
-}
-
-/// The fonts of this computer.
-fn sharex_render_fonts() -> &'static [String] {
-    sharex_video_editor::font_families()
 }
