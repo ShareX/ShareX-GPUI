@@ -31,7 +31,7 @@ const LIST_POPUP: &str = "BorderlessWindowList";
 /// `TaskHelpers.OpenBorderlessWindow`: the window, with the task's tools settings.
 pub fn show(task: &TaskSettings, cx: &mut App) {
     let settings = task.tools().borderless_window_settings;
-    let general = task.general();
+    let task = task.clone();
     // Width 580 (MinWidth 520), the height of its content, not resizable, CenterScreen.
     let bounds = sharex_ui::window_place::centered(None, size(px(580.0), px(360.0)), cx);
     let title = SharedString::from(tr(t::BorderlessWindowWindow_ShareX_Borderless_Window));
@@ -55,7 +55,7 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
                     cx.notify();
                 }
             });
-            let mut this = BorderlessWindow { settings, general, own, windows: Vec::new(), list_load: None, list_open: false, selected: None, title_box, error: String::new(), focus: cx.focus_handle(), _sub: sub };
+            let mut this = BorderlessWindow { settings, task, own, windows: Vec::new(), list_load: None, list_open: false, selected: None, title_box, error: String::new(), focus: cx.focus_handle(), _sub: sub };
             this.reload(window, cx);
             this
         })
@@ -86,8 +86,8 @@ struct Item {
 
 pub struct BorderlessWindow {
     settings: BorderlessWindowSettings,
-    /// The job's general settings, for the sound after a toggle (`PlayNotificationSoundAsync(ActionCompleted, taskSettings)`).
-    general: sharex_core::settings::task::TaskSettingsGeneral,
+    /// The task it was opened for: whose tools settings are edited, and its sound after a toggle.
+    task: TaskSettings,
     own: Handle,
     windows: Vec<Item>,
     list_load: Option<Task<()>>,
@@ -148,10 +148,10 @@ impl BorderlessWindow {
         self.title_box.read(cx).value().trim().to_string()
     }
 
-    /// `SaveOptions`, into the default task settings' tools settings.
+    /// `SaveOptions`, into the tools settings the task uses (`ToolsSettingsReference`).
     fn save(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings.clone();
-        let tools = AppState::get_mut(cx).config.default_task_settings.tools_settings.get_or_insert_with(Default::default);
+        let tools = AppState::get_mut(cx).tools_owner_mut(&self.task).tools_settings.get_or_insert_with(Default::default);
         tools.borderless_window_settings = settings;
         cx.notify();
     }
@@ -172,7 +172,7 @@ impl BorderlessWindow {
                 self.settings.window_title = if self.settings.remember_window_title { title } else { String::new() };
                 self.save(cx);
                 self.error.clear();
-                crate::sound::play_general(sharex_core::NotificationSound::ActionCompleted, &self.general);
+                crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &self.task);
                 if self.settings.auto_close_window {
                     window.remove_window();
                     return;
