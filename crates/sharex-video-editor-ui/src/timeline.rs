@@ -30,7 +30,7 @@ enum Drag {
     Playhead,
     /// A clip, held this far from its start.
     Clip { clip: Id, hold: Time, from: Point<Pixels>, moving: bool },
-    Edge { clip: Id, edge: Edge },
+    Edge { clip: Id, edge: Edge, from: Point<Pixels>, moving: bool },
     /// The window on the overview, held this far from its left end.
     Overview { hold: f32 },
 }
@@ -111,11 +111,17 @@ impl VideoEditorWindow {
                 } else if !self.selection.contains(&clip) {
                     self.selection = vec![clip];
                 }
-                if !toggle && self.project().is_editable(clip) {
+                if toggle {
+                    // Only the selection changes.
+                } else if !self.project().is_editable(clip) {
+                    // A locked clip can't be dragged, so the press is for the playhead.
+                    self.timeline.drag = Some(Drag::Playhead);
+                    self.timeline_move(e.position, cx);
+                } else {
                     let start = self.project().clip(clip).map_or(Time::ZERO, |c| c.start);
                     let hold = self.timeline.view.time(x) - start;
                     self.timeline.drag = Some(match edge {
-                        Some(edge) => Drag::Edge { clip, edge },
+                        Some(edge) => Drag::Edge { clip, edge, from: e.position, moving: false },
                         None => Drag::Clip { clip, hold, from: e.position, moving: false },
                     });
                 }
@@ -136,14 +142,15 @@ impl VideoEditorWindow {
         let view = self.timeline.view;
         let snapping = self.timeline.snapping;
         let playhead = self.player.position();
+        // A press that moves a little is a click.
+        let still = |from: Point<Pixels>| f32::from(at.x - from.x).abs().max(f32::from(at.y - from.y).abs()) < 4.0;
         match self.timeline.drag {
-            Some(Drag::Playhead) => {
-                let time = view.time(x).max(Time::ZERO);
-                // The playhead catches on cuts, as cuts catch on it.
-                let caught = if snapping { layout::snap(self.project(), &view, Time::ZERO, &[], &[time]) } else { None };
-                self.seek(caught.map_or(time, |(_, to)| to), cx);
-            }
-            Some(Drag::Edge { clip, edge }) => {
+            Some(Drag::Playhead) => self.playhead_to(x, cx),
+            Some(Drag::Edge { clip, edge, from, moving }) => {
+                if !moving && still(from) {
+                    return;
+                }
+                self.timeline.drag = Some(Drag::Edge { clip, edge, from, moving: true });
                 let time = view.time(x);
                 // Every move starts over from the project before the drag, so it can go back and forth.
                 let before = self.history.before_open().clone();
@@ -156,8 +163,7 @@ impl VideoEditorWindow {
                 });
             }
             Some(Drag::Clip { clip, hold, from, moving }) => {
-                // A press that moves a little is a click.
-                if !moving && f32::from(at.x - from.x).abs().max(f32::from(at.y - from.y).abs()) < 4.0 {
+                if !moving && still(from) {
                     return;
                 }
                 self.timeline.drag = Some(Drag::Clip { clip, hold, from, moving: true });
@@ -172,6 +178,14 @@ impl VideoEditorWindow {
             }
             None => {}
         }
+    }
+
+    /// Moves the playhead to a place on the tracks. It catches on cuts, as cuts catch on it.
+    fn playhead_to(&mut self, x: f32, cx: &mut Context<Self>) {
+        let view = self.timeline.view;
+        let time = view.time(x).max(Time::ZERO);
+        let caught = if self.timeline.snapping { layout::snap(self.project(), &view, Time::ZERO, &[], &[time]) } else { None };
+        self.seek(caught.map_or(time, |(_, to)| to), cx);
     }
 
     fn move_dragged(&mut self, clip: Id, start: Time, x: f32, y: f32, cx: &mut Context<Self>) {
@@ -200,9 +214,11 @@ impl VideoEditorWindow {
     fn timeline_up(&mut self, cx: &mut Context<Self>) {
         let Some(drag) = self.timeline.drag.take() else { return };
         self.timeline.caught = None;
-        // A click on one of several selected clips selects it alone.
-        if let Drag::Clip { clip, moving: false, .. } = drag {
+        // A click on a clip moves the playhead there, and on one of several selected clips selects it alone.
+        if let Drag::Clip { clip, from, moving: false, .. } | Drag::Edge { clip, from, moving: false, .. } = drag {
             self.selection = vec![clip];
+            let (x, _) = self.on_tracks(from);
+            self.playhead_to(x, cx);
         }
         self.finish_edit(cx);
     }

@@ -1006,7 +1006,7 @@ mod tests {
         assert_eq!(spans(&view, cx), [[(0.0, 1.0), (1.0, 3.0), (4.0, 4.0)]]);
         let first = at(&view, 0, 0.5, cx);
         cx.simulate_click(first, Modifiers::none());
-        assert_eq!(view.update(cx, |v, _| v.selection.clone()), [a]);
+        assert_eq!(view.update(cx, |v, _| (v.selection.clone(), v.player.position())), (vec![a], seconds(0.5)), "a click on a clip selects it and moves the playhead there");
         cx.simulate_keystrokes("delete");
         assert_eq!(spans(&view, cx), [[(0.0, 3.0), (3.0, 4.0)]]);
         cx.simulate_keystrokes("secondary-z secondary-z");
@@ -1015,7 +1015,37 @@ mod tests {
         assert_eq!(spans(&view, cx)[0].len(), 3);
         cx.simulate_keystrokes("right right shift-right");
         let position = view.update(cx, |v, _| v.player.position());
-        assert!((position.seconds() - (2.0 + 2.0 / 30.0)).abs() < 1e-6, "{position:?}");
+        assert!((position.seconds() - (1.5 + 2.0 / 30.0)).abs() < 1e-6, "{position:?}");
+    }
+
+    #[gpui::test]
+    fn a_click_on_a_clip_moves_the_playhead(cx: &mut gpui::TestAppContext) {
+        let (view, [a, b], cx) = editor(cx);
+        let state = |cx: &mut VisualTestContext| view.update(cx, |v, _| (v.player.position(), v.selection.clone()));
+        let click = |time: f64, keys: Modifiers, cx: &mut VisualTestContext| {
+            let place = at(&view, 0, time, cx);
+            cx.simulate_click(place, keys);
+        };
+        click(5.5, Modifiers::none(), cx);
+        assert_eq!(state(cx), (seconds(5.5), vec![b]));
+        // Adding to the selection leaves the playhead alone, and so do a drag and a trim.
+        click(1.0, Modifiers { shift: true, ..Modifiers::none() }, cx);
+        assert_eq!(state(cx), (seconds(5.5), vec![b, a]));
+        let from = at(&view, 0, 1.0, cx);
+        drag(cx, from, from + point(px(300.0), px(0.0)));
+        assert_eq!(state(cx).0, seconds(5.5));
+        cx.simulate_keystrokes("secondary-z");
+        let from = at(&view, 0, 3.97, cx);
+        drag(cx, from, from - point(px(97.0), px(0.0)));
+        assert_eq!((state(cx).0, spans(&view, cx)), (seconds(5.5), vec![vec![(0.0, 3.0), (3.0, 4.0)]]));
+        cx.simulate_keystrokes("secondary-z");
+        // Next to a cut it catches on the cut, and trims nothing.
+        click(3.97, Modifiers::none(), cx);
+        assert_eq!((state(cx).0, spans(&view, cx)), (seconds(4.0), vec![vec![(0.0, 4.0), (4.0, 4.0)]]));
+        // On a locked track too.
+        view.update(cx, |v, cx| v.edit(cx, |p| p.tracks[0].locked = true));
+        click(2.0, Modifiers::none(), cx);
+        assert_eq!(state(cx).0, seconds(2.0));
     }
 
     #[gpui::test]
