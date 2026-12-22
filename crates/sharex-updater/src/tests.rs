@@ -46,7 +46,7 @@ pub fn manifest_bytes() -> Vec<u8> {
       "kind": "installer",
       "os": "windows",
       "arch": "x64",
-      "file": "ShareX-0.3.0-setup-x64.exe",
+      "file": "ShareX-0.3.0-windows-x64-setup.exe",
       "size": 9999,
       "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
     }

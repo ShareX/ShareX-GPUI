@@ -155,7 +155,7 @@ try {
     Copy-Item -LiteralPath $stageDir -Destination $portableStage -Recurse -Force
     New-Item -ItemType File -Path (Join-Path $portableStage "Portable") -Force | Out-Null
 
-    $portableZip = Join-Path $resolvedOutput "ShareX-$Version-portable-$Arch.zip"
+    $portableZip = Join-Path $resolvedOutput "ShareX-$Version-windows-$Arch-portable.zip"
     if (Test-Path -LiteralPath $portableZip) {
         Remove-Item -LiteralPath $portableZip -Force
     }
@@ -198,7 +198,7 @@ try {
         if ($LASTEXITCODE -ne 0) {
             throw "ISCC.exe failed with exit code $LASTEXITCODE"
         }
-        Write-Host "Setup exe: $(Join-Path $resolvedOutput "ShareX-$Version-setup-$Arch.exe")"
+        Write-Host "Setup exe: $(Join-Path $resolvedOutput "ShareX-$Version-windows-$Arch-setup.exe")"
     }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {

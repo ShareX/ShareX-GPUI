@@ -73,9 +73,9 @@ fn write_tar_gz(path: &Path, files: &[(&str, &[u8])]) {
 
 /// The release directory of this test, with one artifact of every kind that the manifest names.
 fn a_release(directory: &Path) {
-    fs::write(directory.join("ShareX-0.3.0-setup-x64.exe"), b"an installer").expect("the installer is written");
+    fs::write(directory.join("ShareX-0.3.0-windows-x64-setup.exe"), b"an installer").expect("the installer is written");
     write_zip(
-        &directory.join("ShareX-0.3.0-portable-x64.zip"),
+        &directory.join("ShareX-0.3.0-windows-x64-portable.zip"),
         &[
             ("sharex.exe", b"the app"),
             ("Models/model.onnx", b"a model"),

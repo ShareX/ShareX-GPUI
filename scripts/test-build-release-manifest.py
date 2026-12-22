@@ -121,14 +121,14 @@ class ManifestTest(unittest.TestCase):
 
     def a_release(self):
         """A release directory with one artifact of every kind."""
-        (self.directory / "ShareX-0.3.0-setup-x64.exe").write_bytes(b"an installer")
-        (self.directory / "ShareX-0.3.0-setup-arm64.exe").write_bytes(b"an installer of another system")
+        (self.directory / "ShareX-0.3.0-windows-x64-setup.exe").write_bytes(b"an installer")
+        (self.directory / "ShareX-0.3.0-windows-arm64-setup.exe").write_bytes(b"an installer of another system")
         write_zip(
-            self.directory / "ShareX-0.3.0-portable-x64.zip",
+            self.directory / "ShareX-0.3.0-windows-x64-portable.zip",
             {"sharex.exe": b"the app", "Models/model.onnx": b"a model"},
         )
         write_zip(
-            self.directory / "ShareX-0.3.0-portable-arm64.zip",
+            self.directory / "ShareX-0.3.0-windows-arm64-portable.zip",
             {"sharex.exe": b"the app of another system"},
         )
         write_tar_gz(
@@ -190,8 +190,8 @@ class ManifestTest(unittest.TestCase):
         self.a_release()
         manifest = self.build()
         artifact = next(a for a in manifest["artifacts"] if a["id"] == "windows-x64-setup")
-        data = (self.directory / "ShareX-0.3.0-setup-x64.exe").read_bytes()
-        self.assertEqual(artifact["file"], "ShareX-0.3.0-setup-x64.exe")
+        data = (self.directory / "ShareX-0.3.0-windows-x64-setup.exe").read_bytes()
+        self.assertEqual(artifact["file"], "ShareX-0.3.0-windows-x64-setup.exe")
         self.assertEqual(artifact["size"], len(data))
         self.assertEqual(artifact["sha256"], digest_of(data))
 
@@ -212,7 +212,7 @@ class ManifestTest(unittest.TestCase):
         # folders separated by a slash, the way the zip crate reads the names on every system.
         self.a_release()
         write_zip(
-            self.directory / "ShareX-0.3.0-portable-x64.zip",
+            self.directory / "ShareX-0.3.0-windows-x64-portable.zip",
             {"sharex.exe": b"the app", "Models\\model.onnx": b"a model"},
         )
         manifest = self.build()
@@ -314,7 +314,7 @@ class ManifestTest(unittest.TestCase):
             generator.build_manifest(args)
 
     def test_a_link_in_an_archive_refuses_the_manifest(self):
-        with zipfile.ZipFile(self.directory / "ShareX-0.3.0-portable-x64.zip", "w") as archive:
+        with zipfile.ZipFile(self.directory / "ShareX-0.3.0-windows-x64-portable.zip", "w") as archive:
             info = zipfile.ZipInfo("sharex.exe")
             info.create_system = 3
             info.external_attr = 0o120777 << 16
@@ -332,7 +332,7 @@ class ManifestTest(unittest.TestCase):
         self.assertIn("link", message)
 
     def test_a_name_that_points_outside_refuses_the_manifest(self):
-        write_zip(self.directory / "ShareX-0.3.0-portable-x64.zip", {"../escape": b"out of the slot"})
+        write_zip(self.directory / "ShareX-0.3.0-windows-x64-portable.zip", {"../escape": b"out of the slot"})
         message = self.fail_to_build()
         self.assertIn("outside", message)
 
