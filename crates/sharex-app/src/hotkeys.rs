@@ -371,7 +371,13 @@ pub fn register_all(cx: &mut App) {
             let mut needs_permission = false;
             for (index, hk) in hotkeys.iter().enumerate() {
                 let info = hk.hotkey_info;
-                let Some(hotkey) = to_hotkey(&info) else { continue };
+                let Some(hotkey) = to_hotkey(&info) else {
+                    if info.is_valid() {
+                        log::warn!("hotkey {} has a key that cannot be registered here", info.display());
+                        failed.push(index);
+                    }
+                    continue;
+                };
                 match manager.register(hotkey) {
                     Ok(()) => {
                         registered.insert(hotkey.id(), index);
