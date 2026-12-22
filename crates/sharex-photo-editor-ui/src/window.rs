@@ -659,6 +659,7 @@ impl PhotoEditorWindow {
     /// `RefreshStartScreen`: reads the recent files again.
     pub(crate) fn refresh_start_screen(&mut self) {
         self.recent = start_screen::RecentList::read(&self.settings.recent_files);
+        self.thumbnails.forget_changed();
     }
 
     /// `SaveNormalWindowPlacement` on X11: a normal window's bounds with its frame's position, and once it is
@@ -1105,6 +1106,9 @@ impl PhotoEditorWindow {
     /// display (`Update`), and the replaced tiles out of the GPU atlas.
     fn update_active(&mut self, window: &mut Window) {
         let g = self.canvas.get();
+        for image in self.thumbnails.stale.drain(..) {
+            let _ = window.drop_image(image);
+        }
         let Some(i) = self.active else { return };
         let entry = &mut self.docs[i];
         if g.width > 0.0 && g.height > 0.0 {

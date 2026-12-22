@@ -17,6 +17,7 @@ use sharex_ui::{accent_gradient, hsla, icon, Theme};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 /// How many recent files the start screen lists (`Take(12)`).
 pub const SHOWN_RECENT_FILES: usize = 12;
@@ -52,9 +53,27 @@ enum Thumb {
     Failed,
 }
 
-/// Decoded thumbnails, by file and decode width (`Bitmap.DecodeToWidth`: 112 for a row, 304 for a tile).
+/// Decoded thumbnails, by file and decode width (`Bitmap.DecodeToWidth`: 112 for a row, 304 for a tile), with the
+/// file's last write time.
 #[derive(Default)]
-pub struct Thumbnails(HashMap<(PathBuf, u32), Thumb>);
+pub struct Thumbnails {
+    shown: HashMap<(PathBuf, u32), (Option<SystemTime>, Thumb)>,
+    /// Images no longer shown, for the window to take out of the GPU atlas.
+    pub(crate) stale: Vec<Arc<RenderImage>>,
+}
+
+impl Thumbnails {
+    /// Forgets the thumbnails of files written since, so they are decoded again.
+    pub(crate) fn forget_changed(&mut self) {
+        self.shown.retain(|(path, _), (time, thumb)| {
+            let same = write_time(path) == *time;
+            if !same && let Thumb::Ready(image) = thumb {
+                self.stale.push(image.clone());
+            }
+            same
+        });
+    }
+}
 
 fn decode(path: &Path, width: u32) -> Option<Arc<RenderImage>> {
     let image = image::open(path).ok()?.into_rgba8();
@@ -74,29 +93,36 @@ fn thumbnail(view: &mut PhotoEditorWindow, path: &Path, width: u32, cx: &mut Con
         return None;
     }
     let key = (path.to_path_buf(), width);
-    match view.thumbnails.0.get(&key) {
+    match view.thumbnails.shown.get(&key).map(|(_, thumb)| thumb) {
         Some(Thumb::Ready(image)) => return Some(image.clone()),
         Some(_) => return None,
         None => {}
     }
-    view.thumbnails.0.insert(key.clone(), Thumb::Loading);
+    let time = write_time(path);
+    view.thumbnails.shown.insert(key.clone(), (time, Thumb::Loading));
     let decode_path = key.0.clone();
     let task = sharex_ui::large_stack::spawn_opt("photo-editor-start-thumb", move || decode(&decode_path, width));
     cx.spawn(async move |this, cx| {
         let result = task.await;
         let _ = this.update(cx, |v, cx| {
-            v.thumbnails.0.insert(key, result.map(Thumb::Ready).unwrap_or(Thumb::Failed));
-            cx.notify();
+            // Unless the file was written meanwhile, and another decode started.
+            if let Some(entry) = v.thumbnails.shown.get_mut(&key).filter(|(t, _)| *t == time) {
+                entry.1 = result.map(Thumb::Ready).unwrap_or(Thumb::Failed);
+                cx.notify();
+            }
         });
     })
     .detach();
     None
 }
 
+fn write_time(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
 /// `File.GetLastWriteTime(path).ToString("g")`.
 fn modified(path: &Path) -> String {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
+    write_time(path)
         .map(|t| sharex_core::locale::short_date_time(&chrono::DateTime::<chrono::Local>::from(t).naive_local()))
         .unwrap_or_default()
 }
@@ -104,8 +130,7 @@ fn modified(path: &Path) -> String {
 /// `ActionButton`: `Button.primary` (the accent fill) or `Button.secondary` (a 2px outline), pill shaped.
 fn action_button(id: &'static str, text: &'static str, primary: bool, command: &'static str, cx: &mut Context<PhotoEditorWindow>) -> impl IntoElement {
     let p = crate::controls::editor_palette(cx);
-    let base = div()
-        .id(id)
+    let base = sharex_ui::a11y::button(div().id(id), text)
         .min_h(px(32.0))
         .px(px(16.0))
         .py(px(3.0))
@@ -137,8 +162,7 @@ fn action_button(id: &'static str, text: &'static str, primary: bool, command: &
 
 /// `LinkButton`: a `Button.icon` with a 16px icon and a label that wraps.
 fn link_button(id: &'static str, icon_key: &'static str, text: &'static str, command: &'static str, cx: &mut Context<PhotoEditorWindow>) -> impl IntoElement {
-    div()
-        .id(id)
+    sharex_ui::a11y::button(div().id(id), text)
         .px(px(6.0))
         .py(px(5.0))
         .rounded(px(3.0))
@@ -154,8 +178,7 @@ fn link_button(id: &'static str, icon_key: &'static str, text: &'static str, com
 
 /// The 28 by 26 icon buttons beside "Recent".
 fn header_button(id: &'static str, icon_key: &'static str, tip: &'static str, enabled: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
+    sharex_ui::a11y::button(div().id(id), tip)
         .w(px(28.0))
         .h(px(26.0))
         .rounded(px(3.0))
@@ -283,13 +306,7 @@ pub(crate) fn render(view: &mut PhotoEditorWindow, window: &mut gpui::Window, cx
         cx.notify();
     }));
     let clear = header_button("pe-start-clear", icons::TRASH, tr(s::StartScreen_ClearRecentFiles), any_recent).when(any_recent, |d| {
-        // `ClearRecentFiles`.
-        d.on_click(cx.listener(|v, _, window, cx| {
-            v.settings.recent_files.clear();
-            v.save_settings(window, cx);
-            v.refresh_start_screen();
-            cx.notify();
-        }))
+        d.on_click(cx.listener(|v, _, window, cx| v.clear_recent_files(window, cx)))
     });
     let header = div()
         .mb(px(6.0))
@@ -343,6 +360,21 @@ pub(crate) fn render(view: &mut PhotoEditorWindow, window: &mut gpui::Window, cx
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_written_again_loses_its_thumbnail() {
+        let path = std::env::temp_dir().join(format!("sharex-thumb-{}.png", std::process::id()));
+        std::fs::write(&path, b"one").unwrap();
+        let mut thumbs = Thumbnails::default();
+        thumbs.shown.insert((path.clone(), 112), (write_time(&path), Thumb::Failed));
+        thumbs.forget_changed();
+        assert_eq!(thumbs.shown.len(), 1);
+        let later = SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(later).unwrap();
+        thumbs.forget_changed();
+        let _ = std::fs::remove_file(&path);
+        assert!(thumbs.shown.is_empty());
+    }
 
     #[test]
     fn lists_the_first_twelve_recent_files_that_exist() {
