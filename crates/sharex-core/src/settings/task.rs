@@ -127,6 +127,9 @@ pub struct TaskSettings {
     /// Per-task/hotkey route overrides (ShareX#8868, R008 §3.4). Omitted when empty so legacy JSON stays unchanged.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub route_overrides: Vec<TaskRouteOverride>,
+    /// The hotkey these are the settings of, also in a copy a task or a window works with.
+    #[serde(skip)]
+    pub origin: super::HotkeyOrigin,
     #[serde(flatten)]
     pub other: Other,
 }
@@ -172,6 +175,7 @@ impl Default for TaskSettings {
             watch_folder_enabled: false,
             watch_folder_list: Vec::new(),
             route_overrides: Vec::new(),
+            origin: Default::default(),
             other: Other::new(),
         }
     }
@@ -1705,6 +1709,7 @@ impl TaskSettings {
             watch_folder_enabled: self.watch_folder_enabled,
             watch_folder_list: Vec::new(),
             route_overrides: self.route_overrides.clone(),
+            origin: self.origin,
             other: self.other.clone(),
         }
     }
@@ -1750,8 +1755,9 @@ impl TaskSettings {
             node = node.get_mut(*part).unwrap();
         }
         node[parts[parts.len() - 1]] = value;
-        match serde_json::from_value(root) {
-            Ok(t) => *self = t,
+        match serde_json::from_value::<Self>(root) {
+            // The origin is not in the JSON.
+            Ok(t) => *self = Self { origin: self.origin, ..t },
             Err(e) => log::warn!("setting {path} failed: {e}"),
         }
     }

@@ -20,7 +20,7 @@ use sharex_core::drawing::DRect;
 use crate::destination_routes::{file_type_name, fill};
 #[cfg(feature = "routes-ui")]
 use sharex_core::settings::TaskRouteOverride;
-use sharex_core::settings::{TaskSettings, UploaderFilter};
+use sharex_core::settings::{HotkeyId, TaskSettings, UploaderFilter};
 use sharex_core::*;
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr, Key};
@@ -50,7 +50,8 @@ mod notification_buttons;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Default,
-    Hotkey(usize),
+    /// A hotkey, wherever it moves in the list. Changes to one that is removed are dropped.
+    Hotkey(HotkeyId),
 }
 
 impl Target {
@@ -60,7 +61,7 @@ impl Target {
         let state = AppState::get(cx);
         match self {
             Target::Default => Cow::Borrowed(&state.config.default_task_settings),
-            Target::Hotkey(i) => state.hotkeys.hotkeys.get(i).map_or_else(|| Cow::Owned(TaskSettings::default()), |h| Cow::Borrowed(&h.task_settings)),
+            Target::Hotkey(i) => state.hotkeys.by_id(i).map_or_else(|| Cow::Owned(TaskSettings::default()), |h| Cow::Borrowed(&h.task_settings)),
         }
     }
 
@@ -86,7 +87,7 @@ impl Target {
         match self {
             Target::Default => f(&mut state.config.default_task_settings, &defaults),
             Target::Hotkey(i) => {
-                if let Some(h) = state.hotkeys.hotkeys.get_mut(i) {
+                if let Some(h) = state.hotkeys.by_id_mut(i) {
                     f(&mut h.task_settings, &defaults)
                 }
             }
@@ -2467,7 +2468,7 @@ fn open(t: Target, cx: &mut App) {
     let title = match t {
         Target::Default => tr(m::TaskSettingsWindow_ShareXTaskSettings).to_string(),
         Target::Hotkey(i) => {
-            let name = AppState::get(cx).hotkeys.hotkeys.get(i).map(|h| h.task_settings.display_name()).unwrap_or_default();
+            let name = AppState::get(cx).hotkeys.by_id(i).map(|h| h.task_settings.display_name()).unwrap_or_default();
             tr(m::TaskSettingsWindow_ShareXTaskSettingsFor0).replace("{0}", &name)
         }
     };
@@ -2536,7 +2537,9 @@ pub fn open_default(cx: &mut App) {
 
 /// Opens the task settings of the hotkey at `index`.
 pub fn open_for_hotkey(index: usize, cx: &mut App) {
-    open(Target::Hotkey(index), cx);
+    if let Some(id) = AppState::get(cx).hotkeys.hotkeys.get(index).and_then(|h| h.id()) {
+        open(Target::Hotkey(id), cx);
+    }
 }
 
 /// The names the Uploader accounts card lists (`FTPAccount.ToString` and `CustomUploaderItem.ToString`).
@@ -2631,6 +2634,10 @@ fn open_region_toolbar_editor(t: Target, cx: &mut App) {
 mod tests {
     use super::*;
 
+    fn some_hotkey() -> HotkeyId {
+        sharex_core::settings::HotkeySettings::default().id().unwrap()
+    }
+
     /// D251: both Customize toolbar... buttons open the dialog in a window of its own, not over Task settings.
     #[test]
     fn customize_toolbar_opens_the_dialog_in_its_own_window() {
@@ -2723,7 +2730,7 @@ mod tests {
 
     #[test]
     fn a_hotkeys_screenshots_folder_has_a_browse_button_enabled_with_its_override() {
-        let page = Pages { t: Target::Hotkey(0) }.task_page(&UploaderAccounts::default());
+        let page = Pages { t: Target::Hotkey(some_hotkey()) }.task_page(&UploaderAccounts::default());
         let card = page.cards.iter().find(|c| c.title.as_deref() == Some(tr(m::TaskSettingsWindow_ScreenshotsFolder))).expect("the Screenshots folder card");
         match &card.rows[1] {
             Row::TextButtons { buttons, spacing, height, enabled, .. } => {
@@ -2747,7 +2754,7 @@ mod tests {
     #[test]
     fn the_uploader_accounts_card_lists_what_there_is() {
         let accounts = UploaderAccounts { ftp: vec!["a (h:21)".into()], custom: vec!["One".into(), "Two".into()] };
-        let page = Pages { t: Target::Hotkey(0) }.task_page(&accounts);
+        let page = Pages { t: Target::Hotkey(some_hotkey()) }.task_page(&accounts);
         let titles: Vec<&str> = page.cards.iter().filter_map(|c| c.title.as_deref()).collect();
         let at = titles.iter().position(|t| *t == tr(m::TaskSettingsWindow_UploaderAccounts)).expect("the Uploader accounts card");
         // Between Destinations and Screenshots folder, as `BuildTaskPage` lists the cards.
@@ -2763,7 +2770,7 @@ mod tests {
             _ => panic!("the custom uploader row is a combo box"),
         }
         // Without accounts or uploaders, the card is its title alone.
-        let page = Pages { t: Target::Hotkey(0) }.task_page(&UploaderAccounts::default());
+        let page = Pages { t: Target::Hotkey(some_hotkey()) }.task_page(&UploaderAccounts::default());
         let card = page.cards.iter().find(|c| c.title.as_deref() == Some(tr(m::TaskSettingsWindow_UploaderAccounts))).unwrap();
         assert!(card.rows.is_empty());
         assert_eq!((index_or_first(1, 2), index_or_first(2, 2), index_or_first(-1, 2)), (1, 0, 0));
@@ -2869,7 +2876,7 @@ mod tests {
         let expected: Vec<(String, Vec<String>)> = expected.into_iter().map(|(t, rows)| (t.to_string(), rows.into_iter().map(str::to_string).collect())).collect();
         assert_eq!(cards(&Pages { t: Target::Default }.advanced_page()), expected);
         // A hotkey's page starts with its override check box, untitled.
-        let hotkey = cards(&Pages { t: Target::Hotkey(0) }.advanced_page());
+        let hotkey = cards(&Pages { t: Target::Hotkey(some_hotkey()) }.advanced_page());
         assert_eq!(hotkey[0], (String::new(), vec![tr(m::TaskSettingsWindow_OverrideAdvancedSettings).to_string()]));
         assert_eq!(hotkey[1..], expected[..]);
     }
@@ -2981,7 +2988,7 @@ mod tests {
         // `EnabledCard` disables a card's every control while a hotkey inherits the section, text and number boxes
         // and buttons included (#722). The pages built from `Row`s, for a hotkey: every row but the override check
         // box has an enabled condition. (Custom rows take theirs on render.)
-        let pages = Pages { t: Target::Hotkey(0) };
+        let pages = Pages { t: Target::Hotkey(some_hotkey()) };
         for page in [pages.region_page(), pages.thumbnail_page(), pages.file_naming_page(&NamePreviews::default()),pages.advanced_page(), pages.image_effects_page(), pages.ocr_page(), pages.clipboard_page()] {
             let overrides = [tr(m::TaskSettingsWindow_OverrideAdvancedSettings).to_string()];
             for (label, gated) in gated_rows(&page) {

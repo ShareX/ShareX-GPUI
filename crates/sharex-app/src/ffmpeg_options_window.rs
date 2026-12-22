@@ -685,16 +685,15 @@ pub fn open(
 }
 
 /// Convenience helper for opening `FFmpegOptionsWindow` directly against default task settings
-/// (`hotkey_index = None`) or a specific hotkey's task settings (`Some(index)`), over `owner` (Task settings).
-pub fn open_for_task_settings(hotkey_index: Option<usize>, owner: sharex_ui::window_place::OwnerPlace, cx: &mut App) {
+/// (`hotkey = None`) or a specific hotkey's task settings, over `owner` (Task settings).
+pub fn open_for_task_settings(hotkey: Option<sharex_core::settings::HotkeyId>, owner: sharex_ui::window_place::OwnerPlace, cx: &mut App) {
     let capture = {
         let state = AppState::get(cx);
-        match hotkey_index {
+        match hotkey {
             None => state.config.default_task_settings.capture(),
-            Some(i) => state
+            Some(id) => state
                 .hotkeys
-                .hotkeys
-                .get(i)
+                .by_id(id)
                 .map(|h| state.resolve(&h.task_settings).capture())
                 .unwrap_or_else(|| state.config.default_task_settings.capture()),
         }
@@ -708,7 +707,7 @@ pub fn open_for_task_settings(hotkey_index: Option<usize>, owner: sharex_ui::win
         move |updated, cx| {
             let state = AppState::get_mut(cx);
             let defaults = state.config.default_task_settings.capture();
-            match hotkey_index {
+            match hotkey {
                 None => {
                     state
                         .config
@@ -717,8 +716,8 @@ pub fn open_for_task_settings(hotkey_index: Option<usize>, owner: sharex_ui::win
                         .get_or_insert_with(TaskSettingsCapture::default)
                         .ffmpeg_options = updated;
                 }
-                Some(i) => {
-                    if let Some(hotkey) = state.hotkeys.hotkeys.get_mut(i) {
+                Some(id) => {
+                    if let Some(hotkey) = state.hotkeys.by_id_mut(id) {
                         hotkey.task_settings.use_default_capture_settings = false;
                         hotkey
                             .task_settings

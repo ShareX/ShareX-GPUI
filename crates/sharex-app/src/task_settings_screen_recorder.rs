@@ -9,7 +9,7 @@ use gpui::{
     IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use sharex_core::enums::{CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape};
-use sharex_core::settings::{TaskSettings, TaskSettingsCapture};
+use sharex_core::settings::{HotkeyId, TaskSettings, TaskSettingsCapture};
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr, Key};
 use sharex_ui::combo::{self, ComboKeys};
@@ -319,7 +319,7 @@ pub(super) fn clamp_float_seconds(value: f64, min: f64, max: f64) -> f32 {
     value.clamp(min, max) as f32
 }
 
-fn target_hotkey_index(t: Target) -> Option<usize> {
+fn target_hotkey(t: Target) -> Option<HotkeyId> {
     match t {
         Target::Default => None,
         Target::Hotkey(i) => Some(i),
@@ -329,7 +329,7 @@ fn target_hotkey_index(t: Target) -> Option<usize> {
 /// Opens FFmpeg screen recording options for `t` (`ShowScreenRecordingOptions`).
 fn open_screen_recording_options(t: Target, window: &mut Window, cx: &mut App) {
     let owner = sharex_ui::window_place::owner_place(window, cx);
-    crate::ffmpeg_options_window::open_for_task_settings(target_hotkey_index(t), owner, cx);
+    crate::ffmpeg_options_window::open_for_task_settings(target_hotkey(t), owner, cx);
 }
 
 fn enablement(t: Target, cx: &App) -> ScreenRecorderEnablement {
@@ -1294,8 +1294,9 @@ mod tests {
         assert_eq!(clamp_float_seconds(0.125, 0.0, 3600.0), 0.125);
         assert_eq!(clamp_float_seconds(99999.0, 0.0, 86400.0), 86400.0);
 
-        assert_eq!(target_hotkey_index(Target::Default), None);
-        assert_eq!(target_hotkey_index(Target::Hotkey(3)), Some(3));
+        assert_eq!(target_hotkey(Target::Default), None);
+        let id = sharex_core::settings::HotkeySettings::default().id().unwrap();
+        assert_eq!(target_hotkey(Target::Hotkey(id)), Some(id));
     }
 
     #[test]

@@ -116,8 +116,7 @@ impl ScreenRecorderBarSettings {
     /// own capture or tools settings the recording uses, else the default task settings
     /// ([`AppState::capture_owner_mut`], [`AppState::tools_owner_mut`]).
     pub fn commit(&self, recording: &mut TaskSettings, state: &mut crate::state::AppState) {
-        // The owners first: of hotkeys with the same job and description, the owner is the one whose settings still
-        // equal the recording's.
+        // The owners first: of a recording that does not know its hotkey, the owner is found by its settings.
         self.apply_capture(state.capture_owner_mut(recording).capture_settings.get_or_insert_with(Default::default));
         state.tools_owner_mut(recording).tools_settings.get_or_insert_with(Default::default).mouse_highlighter_options =
             self.mouse_highlighter.clone();
@@ -2805,6 +2804,8 @@ mod tests {
         let mut recording = state.hotkeys.hotkeys[1].task_settings.clone();
         let mut draft = ScreenRecorderBarSettings::from_task_settings(&recording);
         draft.capture.screen_record_fps = 60;
+        // As a GIF by FFmpeg changes its copy before the bar opens.
+        recording.capture_settings.as_mut().unwrap().screen_record_two_pass_encoding = true;
 
         draft.commit(&mut recording, &mut state);
 

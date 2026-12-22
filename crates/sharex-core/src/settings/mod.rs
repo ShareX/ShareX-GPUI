@@ -12,7 +12,7 @@ pub mod transfer;
 
 pub use application::{ApplicationConfig, ClipboardFormat, QuickTaskInfo, ThemeOptions};
 pub use history::{HistoryColumnSettings, HistorySettings, ImageHistorySettings, WindowState};
-pub use hotkeys::{HotkeySettings, HotkeysConfig};
+pub use hotkeys::{HotkeyId, HotkeyOrigin, HotkeySettings, HotkeysConfig};
 pub use task::*;
 pub use transfer::strip_bom;
 

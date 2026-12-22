@@ -130,12 +130,15 @@ impl AppState {
         self.own_hotkey(task, |t| t.use_default_capture_settings, |a, b| a.capture_settings == b.capture_settings)
     }
 
-    /// The hotkey `task` came from, when neither uses the default settings for a part (`uses_default`). Of hotkeys with
-    /// the same job and description, the one whose part is the same as the task's (`same_part`), so a second such hotkey
-    /// does not save into the first.
+    /// The hotkey `task` came from, when neither uses the default settings for a part (`uses_default`). A task that does
+    /// not know its hotkey (one removed or loaded again since) goes to one with the same job and description, best the
+    /// one whose part is the same as the task's (`same_part`).
     fn own_hotkey(&self, task: &TaskSettings, uses_default: impl Fn(&TaskSettings) -> bool, same_part: impl Fn(&TaskSettings, &TaskSettings) -> bool) -> Option<usize> {
         if task.is_using_default_settings() || uses_default(task) {
             return None;
+        }
+        if let Some(i) = task.origin.id().and_then(|id| self.hotkeys.position(id)) {
+            return (!uses_default(&self.hotkeys.hotkeys[i].task_settings)).then_some(i);
         }
         let candidates = || {
             self.hotkeys.hotkeys.iter().enumerate().filter(|(_, h)| h.task_settings.job == task.job && h.task_settings.description == task.description && !uses_default(&h.task_settings))

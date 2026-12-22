@@ -23,7 +23,7 @@ use gpui::{
 use image::RgbaImage;
 use model::{preset_display_name, EffectsModel};
 use sharex_core::image_effects::{self as fx, ImageEffectPreset};
-use sharex_core::settings::TaskSettings;
+use sharex_core::settings::{HotkeyId, TaskSettings};
 use sharex_l10n::{image_effects as s, tr};
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
 use sharex_ui::Theme;
@@ -51,9 +51,9 @@ const IMAGE_EFFECTS_PAGE: &str = "https://getsharex.com/image-effects";
 pub enum Target {
     /// The default task settings' image settings, stored as they change and saved when the window closes.
     Default,
-    /// The image settings of the hotkey at this index (Task settings for a hotkey that overrides them), stored and
-    /// saved as the default ones are.
-    Hotkey(usize),
+    /// The image settings of this hotkey (Task settings for a hotkey that overrides them), stored and saved as the
+    /// default ones are.
+    Hotkey(HotkeyId),
     /// A workflow's own image settings: the changes are for this capture only.
     Unsaved,
 }
@@ -70,7 +70,7 @@ impl Target {
 fn stored_presets(target: Target, cx: &App) -> (Vec<ImageEffectPreset>, i32) {
     let state = AppState::get(cx);
     let image = match target {
-        Target::Hotkey(i) => match state.hotkeys.hotkeys.get(i).and_then(|h| h.task_settings.image_settings.clone()) {
+        Target::Hotkey(i) => match state.hotkeys.by_id(i).and_then(|h| h.task_settings.image_settings.clone()) {
             Some(image) => image,
             None => state.config.default_task_settings.image(),
         },
@@ -144,7 +144,7 @@ fn store_presets(target: Target, presets: &[ImageEffectPreset], selected: usize,
         Target::Default => &mut state.config.default_task_settings,
         Target::Hotkey(i) => {
             let defaults = state.config.default_task_settings.clone();
-            match state.hotkeys.hotkeys.get_mut(i) {
+            match state.hotkeys.by_id_mut(i) {
                 Some(h) => {
                     h.task_settings.ensure_section("ImageSettings", &defaults);
                     &mut h.task_settings
@@ -222,7 +222,7 @@ fn open_decoded(img: RgbaImage, path: &Path, task: Option<TaskSettings>, cx: &mu
 /// settings or, with `hotkey`, that hotkey's own (Task settings' Image effects configuration...).
 /// One presets window at a time (`ImageEffectsIntegration`'s `_singletonWindow`): opening it again brings that one
 /// forward.
-pub fn show_presets(hotkey: Option<usize>, cx: &mut App) {
+pub fn show_presets(hotkey: Option<HotkeyId>, cx: &mut App) {
     open_presets(hotkey, None, cx);
 }
 
@@ -233,7 +233,7 @@ impl gpui::Global for PresetsWindow {}
 
 /// `ShowPresetWindow(presets, ..., importJson)`: the open presets window, or a new one, with the preset of `import`
 /// added.
-fn open_presets(hotkey: Option<usize>, import: Option<String>, cx: &mut App) {
+fn open_presets(hotkey: Option<HotkeyId>, import: Option<String>, cx: &mut App) {
     if let Some(handle) = cx.try_global::<PresetsWindow>().and_then(|w| w.0) {
         let import = import.clone();
         let reused = handle.update(cx, |view, window, cx| {
@@ -991,7 +991,7 @@ You can later disable it from \"After capture tasks\" menu.");
     #[test]
     fn only_settings_targets_store_their_presets() {
         assert!(Target::Default.is_stored());
-        assert!(Target::Hotkey(3).is_stored());
+        assert!(Target::Hotkey(sharex_core::settings::HotkeySettings::default().id().unwrap()).is_stored());
         assert!(!Target::Unsaved.is_stored());
     }
 
