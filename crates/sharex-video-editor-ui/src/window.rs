@@ -158,6 +158,13 @@ impl VideoEditorWindow {
         .detach();
         let focus = sharex_ui::focus::initial_focus(window, cx);
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus.clone(), cx)).detach();
+        // The user may have put a missing file back meanwhile.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.retry_files(cx);
+            }
+        })
+        .detach();
         Self {
             services,
             history,
@@ -242,6 +249,22 @@ impl VideoEditorWindow {
                 self.previews.request(media);
             }
         }
+    }
+
+    /// Tries the files again that could not be read.
+    fn retry_files(&mut self, cx: &mut Context<Self>) {
+        let broken = self.player.broken();
+        if broken.is_empty() {
+            return;
+        }
+        self.player.retry();
+        // Their previews failed as well, unless they were made before.
+        for media in self.history.project().media.iter().filter(|m| broken.contains_key(&m.path)) {
+            if !self.strips.contains_key(&media.path) && !self.levels.contains_key(&media.path) {
+                self.previews.request(media);
+            }
+        }
+        cx.notify();
     }
 
     /// Makes `change` one step to undo.

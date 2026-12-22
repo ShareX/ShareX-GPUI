@@ -40,7 +40,9 @@ struct State {
     clock: Option<(Time, Instant)>,
     frames: VecDeque<(Time, Image)>,
     volume: f32,
+    /// The files whose pictures could not be read, and those whose sound could not, with the reasons.
     broken: HashMap<PathBuf, String>,
+    silent: HashMap<PathBuf, String>,
     error: Option<String>,
     retry: bool,
     /// A zoom left out while paused, as it is being set.
@@ -101,6 +103,7 @@ impl Player {
             frames: VecDeque::new(),
             volume: 1.0,
             broken: HashMap::new(),
+            silent: HashMap::new(),
             error: None,
             retry: false,
             bypass: None,
@@ -243,7 +246,8 @@ impl Player {
 
     /// The media files that could not be read, with the reasons.
     pub fn broken(&self) -> HashMap<PathBuf, String> {
-        self.shared.lock().broken.clone()
+        let s = self.shared.lock();
+        s.silent.iter().chain(&s.broken).map(|(path, reason)| (path.clone(), reason.clone())).collect()
     }
 
     /// Why nothing can be drawn at all, if so.
@@ -256,6 +260,9 @@ impl Player {
         self.change(|s| {
             s.retry = true;
             s.stale += 1;
+            s.frames.clear();
+            // Every start of the sound tries again by itself.
+            s.silent.clear();
         });
     }
 }
@@ -439,6 +446,9 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
         let mut state = shared.lock();
         if state.epoch != epoch {
             return;
+        }
+        if state.silent.len() != mixer.broken().len() {
+            state.silent.clone_from(mixer.broken());
         }
         // The output reports in steps: following it slowly keeps the pictures even.
         let now = Instant::now();

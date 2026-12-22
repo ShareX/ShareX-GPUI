@@ -284,6 +284,42 @@ fn the_player_shows_what_is_asked_for() {
     shows(rate.frame_at(at));
     assert_eq!(player.position(), at);
     assert_eq!(player.error(), None);
+
+    // A file that isn't there is told, and read once it is.
+    let late = folder.file("late.mp4");
+    let mut p = p_with(&source, &late);
+    let player = Player::new(Arc::new(p.clone()), || {});
+    player.set_size((160, 90));
+    wait("the missing file", || player.broken().contains_key(&late).then_some(()));
+    std::fs::copy(&source, &late).unwrap();
+    player.retry();
+    wait("the file", || player.take_picture().filter(|i| near(pixel(i, 0.5, 0.5), [grey(0); 3], 3)));
+    assert!(player.broken().is_empty());
+    // Sound that can't be read is told too, once it is played.
+    let sound = folder.file("sound.mp3");
+    std::fs::write(&sound, "no sound").unwrap();
+    p.media[0].path = sound.clone();
+    p.media[0].kind = sharex_video_editor::model::MediaKind::Audio;
+    let track = p.add_track(sharex_video_editor::model::TrackKind::Sound);
+    let clip = p.new_clip(p.media[0].id).unwrap();
+    p.insert(track, clip, Time::ZERO).unwrap();
+    p.tracks[0].clips.clear();
+    player.set_project(Arc::new(p));
+    player.play();
+    let start = Instant::now();
+    while player.is_playing() && !player.broken().contains_key(&sound) {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // Without a sound output nothing is mixed, so nothing is found out.
+    assert!(player.broken().contains_key(&sound) || sharex_media::AudioOutput::open(RATE, 2, 0.1).is_none());
+}
+
+/// The project of `source` with `path` in its place.
+fn p_with(source: &Path, path: &Path) -> Project {
+    let (mut p, _) = project(&[source]);
+    p.media[0].path = path.to_path_buf();
+    p
 }
 
 #[test]
