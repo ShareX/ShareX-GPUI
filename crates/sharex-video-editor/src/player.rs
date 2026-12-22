@@ -287,6 +287,8 @@ fn draw_pictures(shared: &Shared) {
     // What was drawn last while paused, and the next picture while playing.
     let mut drawn = None;
     let mut next = (u64::MAX, u64::MAX, Time::ZERO);
+    // A lost graphics device was replaced for the picture being drawn.
+    let mut replaced = false;
     let mut state = shared.lock();
     loop {
         if state.quit {
@@ -338,9 +340,6 @@ fn draw_pictures(shared: &Shared) {
         let bypass = state.bypass.filter(|_| !state.playing);
         drop(state);
 
-        if compositor.as_ref().is_some_and(Compositor::is_lost) {
-            compositor = None;
-        }
         let made = match &mut compositor {
             Some(c) => Ok(c),
             None => Compositor::new(DecodeOptions::default()).map(|c| compositor.insert(c)),
@@ -354,7 +353,15 @@ fn draw_pictures(shared: &Shared) {
             c.render(&project, time, size)
         });
 
+        let lost = compositor.as_ref().is_some_and(Compositor::is_lost);
+        if lost {
+            compositor = None;
+        }
         state = shared.lock();
+        if lost && result.is_err() && !std::mem::replace(&mut replaced, true) {
+            continue;
+        }
+        replaced &= result.is_err();
         // A jump or an edit meanwhile: the picture is out of date. While paused it is shown all the same, so a drag that
         // changes something faster than it can be drawn still shows progress.
         let current = (state.epoch, state.stale) == asked;
