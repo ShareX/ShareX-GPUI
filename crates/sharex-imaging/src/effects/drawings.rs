@@ -333,11 +333,13 @@ fn load(path: &str) -> Option<Pixmap> {
     if path.trim().is_empty() || !std::path::Path::new(path).is_file() {
         return None;
     }
-    let image = image::open(path).ok()?.to_rgba8();
-    if image.width() == 0 || image.height() == 0 {
-        return None;
-    }
-    Some(to_pixmap(&image))
+    decode(path).map(|image| to_pixmap(&image))
+}
+
+/// The image file at `path`, read by its content whatever its extension says, as `SKBitmap.Decode` does.
+fn decode(path: &str) -> Option<RgbaImage> {
+    let image = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.to_rgba8();
+    (image.width() > 0 && image.height() > 0).then_some(image)
 }
 
 /// `DrawBackgroundImageEffect`: an image behind the source, filling it (keeping its aspect ratio) or tiled.
@@ -765,7 +767,7 @@ fn draw_image(source: &RgbaImage, v: &Values) -> RgbaImage {
     if path.trim().is_empty() || !std::path::Path::new(&path).is_file() {
         return source.clone();
     }
-    let Some(decoded) = image::open(&path).ok().map(|i| i.to_rgba8()).filter(|i| i.width() > 0 && i.height() > 0) else {
+    let Some(decoded) = decode(&path) else {
         return source.clone();
     };
     let watermark = rotate_flip(&decoded, v.choice("rotate_flip"));
@@ -863,13 +865,13 @@ fn draw_particles(source: &RgbaImage, v: &Values) -> RgbaImage {
         no_overlap: v.bool("no_overlap").then(|| v.int("no_overlap_offset")),
         edge_overlap: v.bool("edge_overlap"),
     };
-    let mut cache: Vec<Option<Option<Pixmap>>> = vec![None; files.len()];
-    let mut rects: Vec<RectI> = Vec::new();
     // Each file loaded once, while the cache stays under 1 GiB; past that a file is loaded for each particle it draws,
     // so a folder of large photos can't use up the memory.
     const CACHE_BYTES: usize = 1 << 30;
-    let mut random = DotNetRandom::shared();
+    let mut cache: Vec<Option<Option<Pixmap>>> = vec![None; files.len()];
     let mut cached = 0;
+    let mut rects: Vec<RectI> = Vec::new();
+    let mut random = DotNetRandom::shared();
     for _ in 0..v.int("image_count").clamp(1, 1000) {
         let index = random.next_range(0, files.len() as i32) as usize;
         if cache[index].is_none() {
@@ -1650,6 +1652,16 @@ fn split_lines(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_file_is_read_by_its_content() {
+        let path = std::env::temp_dir().join(format!("sharex-decode-{}.png", std::process::id()));
+        image::RgbImage::from_pixel(8, 6, image::Rgb([200, 10, 10])).save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
+        let size = decode(path.to_str().unwrap()).map(|i| i.dimensions());
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(size, Some((8, 6)));
+    }
+
     use crate::effects::test_util::run;
     use crate::effects::Value;
 
