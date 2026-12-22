@@ -47,7 +47,7 @@ pub fn output_stats(items: &[HistoryItem]) -> String {
 
     out.push_str(tr(s::HistoryHelpers_YearlyUsages));
     out.push('\n');
-    let mut years: Vec<(i32, usize)> = count(items.iter().map(|i| i.date_time.map(|d| d.year()).unwrap_or(1)));
+    let mut years: Vec<(i32, usize)> = count(items.iter().map(|i| i.date_time.map(|d| d.with_timezone(&chrono::Local).year()).unwrap_or(1)));
     years.sort_by_key(|y| std::cmp::Reverse(y.0));
     let years: Vec<String> = years.into_iter().map(|(y, n)| format!("{y}: {n} ({}%)", percent(n))).collect();
     out.push_str(&years.join("\n"));
