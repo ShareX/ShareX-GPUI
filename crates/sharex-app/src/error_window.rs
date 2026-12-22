@@ -39,8 +39,6 @@ pub struct ErrorReport {
     pub log_file: Option<PathBuf>,
     /// `bugReportPath`: Send bug report opens it, and is shown only when it is set.
     pub bug_report_url: Option<String>,
-    /// `unhandledException`: Continue and Quit instead of Close.
-    pub unhandled_exception: bool,
 }
 
 /// The buttons the window shows (`ErrorWindow`'s `IsVisible` settings).
@@ -48,8 +46,6 @@ pub struct ErrorReport {
 pub struct Buttons {
     pub bug_report: bool,
     pub open_log: bool,
-    pub continue_quit: bool,
-    pub close: bool,
 }
 
 impl Buttons {
@@ -58,8 +54,6 @@ impl Buttons {
         Buttons {
             bug_report: report.bug_report_url.as_deref().is_some_and(|u| !u.is_empty()),
             open_log: report.log_file.as_deref().is_some_and(|p| !p.as_os_str().is_empty() && exists(p)),
-            continue_quit: report.unhandled_exception,
-            close: !report.unhandled_exception,
         }
     }
 }
@@ -88,7 +82,6 @@ pub fn show_task_errors(task: &TaskItem, cx: &mut App) {
             message,
             log_file,
             bug_report_url: Some(GITHUB_ISSUES.to_string()),
-            unhandled_exception: false,
         },
         cx,
     );
@@ -103,7 +96,6 @@ pub fn show_crash(details: String, log_file: Option<PathBuf>, cx: &mut App) {
         message: details,
         log_file,
         bug_report_url: Some(GITHUB_ISSUES.to_string()),
-        unhandled_exception: false,
     };
     // The caret at the start: the crash's message and where it happened come first, the backtrace after.
     sharex_ui::when_open(open(report, Caret::Start, cx), cx, |opened, cx| {
@@ -128,10 +120,6 @@ enum Caret {
 }
 
 fn open(report: ErrorReport, caret: Caret, cx: &mut App) -> gpui::Task<anyhow::Result<gpui::WindowHandle<ErrorWindow>>> {
-    if report.unhandled_exception {
-        // `DebugHelper.WriteException(errorMessage, "Unhandled exception")`.
-        log::error!("Unhandled exception:\n{}", report.message);
-    }
     // Width 760, Height 560, MinWidth 620, MinHeight 440, CenterScreen.
     let bounds = sharex_ui::window_place::centered(None, gpui::size(px(760.0), px(560.0)), cx);
     let title = SharedString::from(tr(h::ErrorWindow_Title));
@@ -184,11 +172,8 @@ impl ErrorWindow {
         Self { report, buttons, text, focus, _enter: enter }
     }
 
-    /// The `IsDefault` button: Close, or Continue after an unhandled exception. Both close the window.
+    /// The `IsDefault` button: Close.
     fn press_default(&mut self, window: &mut Window, _: &mut Context<Self>) {
-        if self.buttons.continue_quit {
-            log::info!("ShareX continue.");
-        }
         window.remove_window();
     }
 
@@ -262,15 +247,7 @@ impl ErrorWindow {
             })
             .when(b.open_log, |d| d.child(compact(sharex_ui::a11y::name(dialog::button("open-log-file", p), tr(h::ErrorWindow_Open_log_file))).child(tr(h::ErrorWindow_Open_log_file)).on_click(move |_, _, _| sharex_core::shell::open_path(&log_file))))
             .child(div().flex_1())
-            .when(b.continue_quit, |d| {
-                d.child(compact(sharex_ui::a11y::name(dialog::primary_button("continue", p), tr(h::ErrorWindow_Continue))).child(tr(h::ErrorWindow_Continue)).on_click(cx.listener(|this, _, window, cx| this.press_default(window, cx))))
-                    .child(compact(sharex_ui::a11y::name(dialog::button("quit", p), tr(h::ErrorWindow_Quit))).child(tr(h::ErrorWindow_Quit)).on_click(|_, window, cx| {
-                        log::info!("ShareX closing. Reason: Unhandled exception.");
-                        window.remove_window();
-                        crate::exit(cx);
-                    }))
-            })
-            .when(b.close, |d| d.child(compact(sharex_ui::a11y::name(dialog::primary_button("close", p), tr(h::ErrorWindow_Close))).child(tr(h::ErrorWindow_Close)).on_click(cx.listener(|this, _, window, cx| this.press_default(window, cx)))))
+            .child(compact(sharex_ui::a11y::name(dialog::primary_button("close", p), tr(h::ErrorWindow_Close))).child(tr(h::ErrorWindow_Close)).on_click(cx.listener(|this, _, window, cx| this.press_default(window, cx))))
     }
 }
 
@@ -368,12 +345,11 @@ mod tests {
             message: "x".into(),
             log_file: Some(PathBuf::from("log.txt")),
             bug_report_url: Some(GITHUB_ISSUES.into()),
-            unhandled_exception: false,
         };
-        assert_eq!(Buttons::of(&report, |_| true), Buttons { bug_report: true, open_log: true, continue_quit: false, close: true });
+        assert_eq!(Buttons::of(&report, |_| true), Buttons { bug_report: true, open_log: true });
         // Open log file only while the file exists.
-        assert_eq!(Buttons::of(&report, |_| false), Buttons { bug_report: true, open_log: false, continue_quit: false, close: true });
-        let unhandled = ErrorReport { log_file: None, bug_report_url: Some(String::new()), unhandled_exception: true, ..report };
-        assert_eq!(Buttons::of(&unhandled, |_| true), Buttons { bug_report: false, open_log: false, continue_quit: true, close: false });
+        assert_eq!(Buttons::of(&report, |_| false), Buttons { bug_report: true, open_log: false });
+        let neither = ErrorReport { log_file: None, bug_report_url: Some(String::new()), ..report };
+        assert_eq!(Buttons::of(&neither, |_| true), Buttons::default());
     }
 }
