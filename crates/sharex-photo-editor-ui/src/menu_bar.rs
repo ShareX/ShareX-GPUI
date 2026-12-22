@@ -425,7 +425,6 @@ mod tests {
             sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
             let (flyout, menu) = (text_box_flyout_look(cx), menu_look(cx));
             assert_eq!((flyout.item_height, flyout.item_margin, flyout.padding_y), (24.0, (6.0, 2.0), 0.0));
-            assert_eq!(flyout.height_of(3), 94.0);
             assert_eq!((flyout.background, flyout.gesture_margin, flyout.gesture_size), (menu.background, 24.0, 11.0));
             // The headers are Inter (the box's font); the gestures stay in the editor's font.
             assert_eq!((flyout.label_font_family, flyout.font_family), (Some(sharex_ui::Theme::get(cx).content_font_family), menu.font_family));

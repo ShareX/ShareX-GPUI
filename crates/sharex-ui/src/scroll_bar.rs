@@ -20,7 +20,7 @@
 //! system's setting is (`notch_step`); touchpad scrolling stays GPUI's (`wheel_offset`). The innermost viewer the notch
 //! moves takes it, and one that can't passes it on to the viewers around it (`chain`). A viewer whose C# bar is hidden
 //! (a menu flyout, a tool bar) gets the same step without the bar ([`ScrollBar::wheel_only`], [`ScrollBarExt::wheel_step`]);
-//! every scroll viewer has one or the other, or [`ScrollBar::own_wheel`] (`tests/wheel_step_everywhere.rs`).
+//! every scroll viewer has one or the other (`tests/wheel_step_everywhere.rs`).
 
 use crate::layout_round::{device_px, device_stroke};
 use crate::flyout::{FlyoutEntry, FlyoutMenu};
@@ -164,9 +164,6 @@ pub struct Geometry {
     /// The thumb's start from the bar's start and its length, or none when it doesn't fit the track (`Track` hides
     /// it then).
     pub thumb: Option<(f32, f32)>,
-    /// A line's and a page's step (`SmallChange`, `LargeChange`) when the viewer sets them ([`ScrollBar::steps`]);
-    /// otherwise [`SMALL_CHANGE`] and the viewport.
-    pub steps: Option<(f32, f32)>,
 }
 
 impl Geometry {
@@ -182,13 +179,7 @@ impl Geometry {
         let track = (len - 2.0 * SIZE).max(0.0);
         let thumb_len = (track * viewport / extent).max(SIZE);
         let thumb = (thumb_len <= track).then(|| (SIZE + (track - thumb_len) * offset / range, thumb_len));
-        Some(Geometry { len, viewport, extent, offset, thumb, steps: None })
-    }
-
-    /// The bar with its viewer's own line and page steps, when it has them.
-    pub fn with_steps(mut self, steps: Option<(f32, f32)>) -> Geometry {
-        self.steps = steps;
-        self
+        Some(Geometry { len, viewport, extent, offset, thumb })
     }
 
     fn range(&self) -> f32 {
@@ -229,10 +220,9 @@ impl Geometry {
         (offset + moved * self.range() / travel).clamp(0.0, self.range())
     }
 
-    /// The offset after one click of `part` at `offset`: a line is [`SMALL_CHANGE`], a page the viewport, unless the
-    /// viewer set its own steps.
+    /// The offset after one click of `part` at `offset`: a line is [`SMALL_CHANGE`], a page the viewport.
     pub fn step(&self, part: Part, offset: f32) -> f32 {
-        let (line, page) = self.steps.unwrap_or((SMALL_CHANGE, self.viewport));
+        let (line, page) = (SMALL_CHANGE, self.viewport);
         let delta = match part {
             Part::LineBack => -line,
             Part::LineForward => line,
@@ -599,14 +589,12 @@ struct BarState {
     reserved: bool,
     /// The open context menu and where it opened.
     menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
-    /// The viewer's line and page steps, as its last frame set them ([`ScrollBar::steps`]).
-    steps: Option<(f32, f32)>,
 }
 
 impl BarState {
     fn new() -> Self {
         let now = Instant::now();
-        Self { axes: [AxisState::new(now), AxisState::new(now)], presses: 0, reserved: false, menu: None, steps: None }
+        Self { axes: [AxisState::new(now), AxisState::new(now)], presses: 0, reserved: false, menu: None }
     }
 }
 
@@ -647,10 +635,6 @@ pub struct ScrollBar {
     padding_top: Option<f32>,
     /// Whether the viewer was laid out with space for an always-expanded bar ([`ScrollBar::reserved_in_layout`]).
     reserved_in_layout: Option<bool>,
-    /// The line and page steps, in the handle's offset units ([`ScrollBar::steps`]).
-    steps: Option<(f32, f32)>,
-    /// The viewer handles the wheel itself ([`ScrollBar::own_wheel`]).
-    own_wheel: bool,
     /// Only the wheel step, no bar ([`ScrollBar::wheel_only`]).
     wheel_only: bool,
 }
@@ -658,14 +642,7 @@ pub struct ScrollBar {
 impl ScrollBar {
     #[track_caller]
     fn new<H: ScrollbarHandle + Clone>(handle: &H, vertical: bool, horizontal: bool) -> Self {
-        Self { id: ElementId::CodeLocation(*std::panic::Location::caller()), handle: Rc::new(handle.clone()), vertical, horizontal, border: 0.0, padding_top: None, reserved_in_layout: None, steps: None, own_wheel: false, wheel_only: false }
-    }
-
-    /// Leaves the wheel to a viewer that handles it itself (the C# control overrides `OnPointerWheelChanged`), instead of
-    /// stepping 50px a notch.
-    pub fn own_wheel(mut self) -> Self {
-        self.own_wheel = true;
-        self
+        Self { id: ElementId::CodeLocation(*std::panic::Location::caller()), handle: Rc::new(handle.clone()), vertical, horizontal, border: 0.0, padding_top: None, reserved_in_layout: None, wheel_only: false }
     }
 
     /// Draws no bar and keeps no space for one, and only makes a wheel notch over the viewer [`WHEEL_STEP`], with the
@@ -692,13 +669,6 @@ impl ScrollBar {
     /// `ScrollViewer` inside the `Border`.
     pub fn inside_border(mut self, width: f32) -> Self {
         self.border = width;
-        self
-    }
-
-    /// A line's and a page's step, in the handle's offset units, for a viewer with its own `SmallChange` and
-    /// `LargeChange` (a standalone `ScrollBar`); the arrows, the track and the menu step by them.
-    pub fn steps(mut self, line: f32, page: f32) -> Self {
-        self.steps = Some((line, page));
         self
     }
 
@@ -878,7 +848,7 @@ pub struct Prepaint {
     corner: Option<(Bounds<Pixels>, f32)>,
     menu: Option<AnyElement>,
     /// Over the viewer's viewport, for the wheel ([`listen_wheel`]); none when the viewer handles the wheel itself.
-    viewer: Option<Hitbox>,
+    viewer: Hitbox,
 }
 
 impl Element for ScrollBar {
@@ -905,14 +875,10 @@ impl Element for ScrollBar {
 
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Prepaint {
         let state = window.use_state(cx, |_, _| BarState::new());
-        let (steps, wheel_only) = (self.steps, self.wheel_only);
-        state.update(cx, |s, _| {
-            s.steps = steps;
-            if wheel_only {
-                // No bar to keep a menu open for.
-                s.menu = None;
-            }
-        });
+        if self.wheel_only {
+            // No bar to keep a menu open for.
+            state.update(cx, |s, _| s.menu = None);
+        }
         // The viewer's own prepaint, which runs before its children's and before a later sibling's, has just set
         // these for this frame.
         let b = px(crate::border::width_at(self.border, window.scale_factor()));
@@ -922,7 +888,7 @@ impl Element for ScrollBar {
         let content = size(content.width - b * 2.0, content.height - b * 2.0);
         let [v_bounds, h_bounds, corner] = if self.wheel_only { [None; 3] } else { layout(viewport, content, self.vertical, self.horizontal) };
         // Blocks nothing; clipped to what shows of the viewer, under whatever is drawn above it.
-        let viewer = (!self.own_wheel).then(|| window.insert_hitbox(viewport, HitboxBehavior::Normal));
+        let viewer = window.insert_hitbox(viewport, HitboxBehavior::Normal);
         let always = Theme::get(cx).always_expand_scroll_bars;
         let now = Instant::now();
         let view = window.current_view();
@@ -937,7 +903,7 @@ impl Element for ScrollBar {
                     Orientation::Vertical => (b.size.height, viewport.size.height, content.height),
                     Orientation::Horizontal => (b.size.width, viewport.size.width, content.width),
                 };
-                Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), orientation.offset(&*self.handle)).map(|g| g.with_steps(steps))
+                Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), orientation.offset(&*self.handle))
             });
             let expansion = state.update(cx, |s, _| {
                 let a = &mut s.axes[i];
@@ -1011,9 +977,7 @@ impl Element for ScrollBar {
             paint_bar(bar, &p.state, &colors, always, window, cx);
             listen(bar, &p.state, self.handle.clone(), always, view, window);
         }
-        if let Some(viewer) = &p.viewer {
-            listen_wheel(self.handle.clone(), (self.horizontal, self.vertical), viewer.id, view, window);
-        }
+        listen_wheel(self.handle.clone(), (self.horizontal, self.vertical), p.viewer.id, view, window);
         if let Some(menu) = &mut p.menu {
             menu.paint(window, cx);
         }
@@ -1070,14 +1034,14 @@ fn open_menu(state: &Entity<BarState>, i: usize, o: Orientation, handle: Rc<dyn 
 /// Runs a menu entry on bar `i` as it is now.
 #[allow(clippy::too_many_arguments)]
 fn run_command(state: &WeakEntity<BarState>, i: usize, o: Orientation, handle: &dyn ScrollbarHandle, command: Command, along: f32, view: gpui::EntityId, cx: &mut App) {
-    let Some((bounds, steps)) = state.upgrade().and_then(|s| s.read(cx).axes[i].frame.map(|f| (f, s.read(cx).steps))) else { return };
+    let Some(bounds) = state.upgrade().and_then(|s| s.read(cx).axes[i].frame) else { return };
     let viewport = handle.viewport_bounds().size;
     let content = handle.content_size();
     let (len, viewport, extent) = match o {
         Orientation::Vertical => (bounds.size.height, viewport.height, content.height),
         Orientation::Horizontal => (bounds.size.width, viewport.width, content.width),
     };
-    let Some(g) = Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), o.offset(handle)).map(|g| g.with_steps(steps)) else { return };
+    let Some(g) = Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), o.offset(handle)) else { return };
     if let Some(offset) = g.command(command, along) {
         o.set_offset(handle, offset);
         cx.notify(view);
@@ -1411,7 +1375,6 @@ fn start_repeat(state: &Entity<BarState>, o: Orientation, handle: Rc<dyn Scrollb
                     return false;
                 }
                 let Some(bounds) = a.frame else { return false };
-                let steps = state.read(cx).steps;
                 // The thumb has moved since the press: read where it is now.
                 let offset = o.offset(&*handle);
                 let viewport = handle.viewport_bounds().size;
@@ -1420,7 +1383,7 @@ fn start_repeat(state: &Entity<BarState>, o: Orientation, handle: Rc<dyn Scrollb
                     Orientation::Vertical => (bounds.size.height, viewport.height, content.height),
                     Orientation::Horizontal => (bounds.size.width, viewport.width, content.width),
                 };
-                let Some(g) = Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), offset).map(|g| g.with_steps(steps)) else { return false };
+                let Some(g) = Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), offset) else { return false };
                 let (along, across) = o.along_across(bounds.origin, window.mouse_position());
                 if g.part_at(along, across, 1.0) == Some(part) {
                     o.set_offset(&*handle, g.step(part, offset));
@@ -1595,10 +1558,6 @@ mod tests {
         assert_eq!(g.step(Part::PageForward, 0.0), 300.0);
         assert_eq!(g.step(Part::PageForward, 600.0), 700.0);
         assert_eq!(g.step(Part::PageBack, 200.0), 0.0);
-        // A viewer's own steps.
-        let g = g.with_steps(Some((24.0, 276.0)));
-        assert_eq!(g.step(Part::LineForward, 0.0), 24.0);
-        assert_eq!(g.step(Part::PageForward, 0.0), 276.0);
     }
 
     #[test]
