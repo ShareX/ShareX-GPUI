@@ -684,6 +684,8 @@ fn blank_flat_credentials(base: &UploadersConfig) -> UploadersConfig {
         if let Ok(mut cfg) = serde_json::from_value::<UploadersConfig>(Value::Object(map)) {
             // The task's text format never serializes: keep the one this upload was given.
             cfg.task_text_format = base.task_text_format.clone();
+            // Nor does what uploads share so that each refresh token is used only once.
+            cfg.refresh_coordinator = base.refresh_coordinator.clone();
             return cfg;
         }
     }

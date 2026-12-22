@@ -442,6 +442,8 @@ pub(crate) fn apply_instance_settings(base: &UploadersConfig, instance: &Destina
             // OAuth accounts (their secrets never serialize) are restored by the caller. The task's text format
             // never serializes either: keep the one this upload was given.
             merged.task_text_format = std::mem::take(&mut cfg.task_text_format);
+            // Nor does what uploads share so that each refresh token is used only once.
+            merged.refresh_coordinator = cfg.refresh_coordinator.clone();
             cfg = merged;
         }
     }
@@ -1685,6 +1687,26 @@ pub(crate) fn clone_instance_secret(
 mod validate_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_applied_instance_shares_the_token_refreshes() {
+        let base = UploadersConfig::default();
+        for secret_ref in [None, Some("instance/box".to_string())] {
+            let instance = DestinationInstance {
+                id: "box".into(),
+                name: "Box".into(),
+                uploader: "Box".into(),
+                settings: json!({ "BoxShare": false }),
+                accepts: Vec::new(),
+                secret_ref,
+            };
+            let store = crate::oauth::secrets::MemorySecretStore::default();
+            store.set("instance/box", "{}").unwrap();
+            let (applied, _) = crate::instance_secrets::apply_instance_to_config_with_secrets(&base, &instance, Some(&store));
+            assert!(!applied.box_share, "the settings must be merged");
+            assert!(applied.refresh_coordinator.shares_state_with(&base.refresh_coordinator));
+        }
+    }
 
     #[test]
     fn s3_enum_and_range_are_checked() {
