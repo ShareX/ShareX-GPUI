@@ -1207,8 +1207,8 @@ pub fn add_to_history_with_tags(
     // it stays one line in the tag editor.
     let ocr_image = (state.config.history_save_ocr_text && item.data_kind == sharex_uploaders::DataKind::Image).then(|| item.image.clone()).flatten();
     let path = state.paths.history_file();
-    std::thread::spawn(move || {
-        if let Some(image) = ocr_image {
+    let write = std::thread::spawn(move || {
+        if let Some(image) = ocr_image.filter(|_| !CLOSING.load(std::sync::atomic::Ordering::Relaxed)) {
             match sharex_ocr::recognize(&image) {
                 Ok(result) => {
                     let text = result.text(true, true, " ");
@@ -1225,6 +1225,24 @@ pub fn add_to_history_with_tags(
             log::error!("adding to the history failed: {e:#}");
         }
     });
+    let mut writes = HISTORY_WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    writes.retain(|write| !write.is_finished());
+    writes.push(write);
+}
+
+/// The threads adding tasks to the history, which ShareX waits for as it closes.
+static HISTORY_WRITES: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
+/// ShareX is closing: an entry that is still to be made does not wait for its text to be read.
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Waits until the tasks that ended are in the history, but not for long.
+pub fn finish_history_writes() {
+    CLOSING.store(true, std::sync::atomic::Ordering::Relaxed);
+    let writes = std::mem::take(&mut *HISTORY_WRITES.lock().unwrap_or_else(|e| e.into_inner()));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while writes.iter().any(|write| !write.is_finished()) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 #[cfg(test)]

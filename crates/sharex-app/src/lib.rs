@@ -1025,6 +1025,7 @@ fn close_sequence(cx: &mut App) {
     log::info!("ShareX closing.");
     upload::stop_all(cx);
     AppState::get_mut(cx).save();
+    tasks::finish_history_writes();
 }
 
 /// `ApplicationLifecycle.ForceClose`: Exit from the menus, the Exit ShareX hotkey and closing the main window with no
