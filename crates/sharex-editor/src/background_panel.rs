@@ -485,8 +485,7 @@ impl EditorView {
         .detach();
     }
 
-    /// The panel on the left of the canvas.
-    /// The Background panel, opening and closing with its transition.
+    /// The Background panel on the left of the canvas, opening and closing with its transition.
     pub(crate) fn background_panel(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.anim.background.visible() {
             return None;
@@ -496,7 +495,6 @@ impl EditorView {
     }
 
     fn background_panel_content(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let _ = window;
         let o = self.editor.options.clone();
         let can_smart = self.can_smart_pad();
         let capsule = |text: String| {

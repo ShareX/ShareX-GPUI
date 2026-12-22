@@ -1065,8 +1065,8 @@ fn border_style_of(a: &sharex_annotate::Annotation) -> Option<BorderStyle> {
 }
 
 /// A popup panel below a dropdown, centered on it (`Placement="Bottom"`, `VerticalOffset="4"`), in the
-/// `Border.popup-border popup-surface` style: Control.Background, 1px border, radius 4, padding 8, shadow
-/// `0 14 28 -14 #66000000`, fading in while it slides down 8px over 0.18 s.
+/// `Border.popup-border popup-surface` style: Control.Background, 1px border, radius 4, padding 8, fading in while it
+/// slides down 8px over 0.18 s.
 ///
 /// A press outside only closes it (`IsLightDismissEnabled`, no pass-through): the dismiss layer under it takes the press.
 fn popup_panel<H: ToolbarHost>(content: impl IntoElement, viewport: Viewport, p: &sharex_theme::Palette, cx: &mut Context<H>) -> impl IntoElement {

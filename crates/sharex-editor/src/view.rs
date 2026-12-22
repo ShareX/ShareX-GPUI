@@ -25,7 +25,6 @@ use std::sync::Arc;
 
 /// `EditorView`'s canvas margin.
 const CANVAS_MARGIN: f32 = 8.0;
-/// Selection handle diameter (`SelectionResizeNode`).
 use crate::annotation_canvas::{self, DoubleClick, HoverOutline};
 use crate::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget, LayersFrame};
 use crate::scroll_bars::{Axis, Bar, Part, ScrollPress};
@@ -946,10 +945,10 @@ impl EditorView {
         // The emoji picker takes the keys while it is open; Escape closes it.
         if matches!(self.modal, Some(Modal::Emoji { .. })) && e.keystroke.key != "escape" {
             return;
+        }
         // Nothing behind the Insert image dialog is edited while it asks; Escape closes it.
         if matches!(self.modal, Some(Modal::InsertImage { .. })) && e.keystroke.key != "escape" {
             return;
-        }
         }
         // Keys typed into a text box are not editor hotkeys; Escape ends the edit.
         if self.text_box.is_some() {
@@ -961,12 +960,12 @@ impl EditorView {
         let k = &e.keystroke;
         let ctrl = k.modifiers.control || k.modifiers.platform;
         let shift = k.modifiers.shift;
+        let key = k.key.as_str();
         // A tool's own hotkey goes before the editor's shortcuts, all but the keys that act on the selection.
         let reserved = matches!(key, "delete" | "up" | "down" | "left" | "right" | "escape" | "enter");
         if self.modal.is_none() && !reserved && self.try_toolbar_hotkey(k, window, cx) {
             return;
         }
-        let key = k.key.as_str();
         let changes = match (ctrl, shift, key) {
             (true, false, "z") => self.editor.undo(),
             (true, false, "y") | (true, true, "z") => self.editor.redo(),
@@ -1050,7 +1049,6 @@ impl EditorView {
             (false, false, "enter") => {
                 let changes = self.editor.confirm_crop();
                 if changes.image {
-                    self.apply(changes, window, cx);
                     self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx);
                 }
                 changes
@@ -1106,10 +1104,10 @@ impl EditorView {
             c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() })
         }) {
             log::error!("copy failed: {e}");
+            self.notify(None, tr(s::EditorView_FailedToCopyImageToClipboard), cx);
             return;
         }
         self.task_action_notification(sharex_icons::app::CLIPBOARD, tr(s::MainViewModel_ImageCopiedToClipboard), cx);
-            self.notify(None, tr(s::EditorView_FailedToCopyImageToClipboard), cx);
         self.close_after_task_action(window, cx);
     }
 
@@ -1426,10 +1424,10 @@ impl EditorView {
             }
             Err(e) => {
                 log::error!("save failed: {e:#}");
+                self.notify(None, &tr(s::EditorView_FailedToSaveImageFileFormat).replace("{0}", &path.display().to_string()), cx);
                 false
             }
         }
-                self.notify(None, &tr(s::EditorView_FailedToSaveImageFileFormat).replace("{0}", &path.display().to_string()), cx);
     }
 
     /// Whether there are changes since the image was opened or saved (`IsDirty`).
@@ -1495,6 +1493,10 @@ impl EditorView {
     }
 
     pub fn load(&mut self, image: image::RgbaImage, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        // The effect panel and the canvas size tool are open on the old image. Closing the tool restores the zoom, so
+        // it goes before the new image sets its own.
+        self.effects.session = None;
+        self.cancel_canvas_size(window, cx);
         let options = self.editor.options.clone();
         let tool = self.editor.tool;
         self.editor = Editor::new(image, options);
@@ -1908,10 +1910,10 @@ impl ToolbarHost for EditorView {
             }
             if changes.content || changes.image {
                 self.renderer.retain(&self.editor.document);
-                // The title shows the image size (`BuildWindowTitle` on `PreviewImage` changes).
-                window.set_window_title(&self.title());
             }
             if changes.image {
+                // The title shows the image size (`BuildWindowTitle` on `PreviewImage` changes).
+                window.set_window_title(&self.title());
             }
             cx.notify();
         }
@@ -2102,10 +2104,9 @@ impl Render for EditorView {
         let frame = self.canvas_frame(p.clone());
         let canvas_el = canvas(
             move |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |_, hitbox, window, cx| {
+            move |_, hitbox, window, _| {
                 let view = paint_entity.clone();
                 frame.paint(pl, &hitbox, window);
-                let _ = cx;
 
                 let v = view.clone();
                 let hb = hitbox.clone();
@@ -2379,9 +2380,6 @@ impl EditorView {
     }
 }
 
-/// The task buttons (`ShowTaskButtons`): Cancel (red, 55x40, radius 0,4,4,0, icon on its right part) under a round
-/// 56px green Continue button that overlaps its left end and sticks out 8px above and below. Continue reads "Continue"
-/// for an after capture task (`UseContinueWorkflow`) and "Run after capture tasks" otherwise; Cancel closes the editor
 /// The pack of the task buttons' icons whatever pack the user picked: the Modern play and X are drawn in white on the
 /// green and red buttons. The Legacy pack's full-colour play (blue) and X (red) are hard to see on them, so unlike
 /// C#'s `IconPresenter` they have no Legacy variant (D181). The play icon also has no `Margin="4,0,0,0"`: that margin
@@ -2389,6 +2387,9 @@ impl EditorView {
 /// already set right of centre in its box (as a triangle is centred by eye), so the margin would push it off centre.
 const TASK_BUTTON_ICON_PACK: sharex_icons::IconPack = sharex_icons::IconPack::Modern;
 
+/// The task buttons (`ShowTaskButtons`): Cancel (red, 55x40, radius 0,4,4,0, icon on its right part) under a round
+/// 56px green Continue button that overlaps its left end and sticks out 8px above and below. Continue reads "Continue"
+/// for an after capture task (`UseContinueWorkflow`) and "Run after capture tasks" otherwise; Cancel closes the editor
 /// as its close button does (`RequestClose`, which asks first when there are unsaved changes). Both icons come from
 /// [`TASK_BUTTON_ICON_PACK`].
 fn task_buttons(continue_workflow: bool, cx: &mut Context<EditorView>) -> impl IntoElement {
@@ -2744,6 +2745,17 @@ mod tests {
             if typing {
                 v.editor.set_tool(EditorTool::Text);
                 v.editor.press(P::new(200.0, 200.0), Modifiers::default());
+                v.editor.release(P::new(200.0, 200.0), Modifiers::default());
+                assert!(v.editor.editing_text().is_some());
+            }
+            v.layer_dirty = true;
+            window.refresh();
+            cx.notify();
+        });
+        draw_frame(cx);
+        (view, cx)
+    }
+
     #[gpui::test]
     fn a_selected_text_takes_the_picked_color(cx: &mut gpui::TestAppContext) {
         let (view, cx) = editor(true, cx);
@@ -2800,17 +2812,6 @@ mod tests {
             assert!(!v.canvas_size_active());
             assert_eq!(v.room, (0.0, 0.0));
         });
-    }
-
-                v.editor.release(P::new(200.0, 200.0), Modifiers::default());
-                assert!(v.editor.editing_text().is_some());
-            }
-            v.layer_dirty = true;
-            window.refresh();
-            cx.notify();
-        });
-        draw_frame(cx);
-        (view, cx)
     }
 
     /// Where the annotations' layer is painted, from the image's corner.
