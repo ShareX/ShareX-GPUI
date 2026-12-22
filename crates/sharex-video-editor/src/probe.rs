@@ -1,6 +1,6 @@
 //! What a file the user adds holds.
 
-use crate::model::{Canvas, Id, Media, MediaKind, Project};
+use crate::model::{Canvas, Id, Media, MediaKind, Project, TrackKind};
 use crate::time::{FrameRate, Time};
 use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{Input, Kind, Stream};
@@ -68,9 +68,11 @@ fn usual_rate(r: sharex_ffmpeg::Rational) -> Option<FrameRate> {
 }
 
 impl Project {
-    /// Gives an empty project the size and rate of its first video or image, as that is most likely what will be exported.
+    /// Gives a project without pictures the size and rate of its first video or image, as that is most likely what will be
+    /// exported.
     pub fn adopt_canvas(&mut self, media: &Media) {
-        if self.is_empty() && media.is_visual() {
+        let first = self.tracks.iter().filter(|t| t.kind == TrackKind::Visual).all(|t| t.clips.is_empty());
+        if first && media.is_visual() {
             (self.canvas.width, self.canvas.height) = Canvas::fit_size(media.width, media.height);
             if let Some(rate) = media.rate {
                 self.canvas.rate = rate;

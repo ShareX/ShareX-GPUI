@@ -1329,6 +1329,19 @@ mod tests {
         });
     }
 
+    #[test]
+    fn the_first_picture_shapes_the_canvas_also_after_a_sound() {
+        let media = |name: &str, kind| Media { id: Id(0), path: name.into(), kind, width: 640, height: 360, duration: seconds(4.0), rate: None, has_audio: true, pointer: None };
+        let mut p = Project::default();
+        add_media(&mut p, media("a.mp3", MediaKind::Audio), true);
+        add_media(&mut p, media("b.mp3", MediaKind::Audio), true);
+        let sound = &p.tracks[1];
+        assert_eq!((sound.kind, sound.end(), p.canvas.width), (TrackKind::Sound, seconds(8.0), 1920));
+        add_media(&mut p, media("a.mp4", MediaKind::Video), true);
+        add_media(&mut p, Media { width: 100, ..media("b.mp4", MediaKind::Video) }, true);
+        assert_eq!((p.canvas.width, p.canvas.height), (640, 360));
+    }
+
     #[gpui::test]
     fn a_mute_keeps_the_volume(cx: &mut gpui::TestAppContext) {
         let (view, _, cx) = editor(cx);
