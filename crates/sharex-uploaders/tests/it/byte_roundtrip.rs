@@ -9,11 +9,11 @@
 //! `Hosted.sxcu` has no `ApplicationVersion` field at all — its `Version` field says 18.0.0.
 //!
 //! Each fixture is saved through the writer that produces its file, called directly:
-//! `settings::save` for `ApplicationConfig` and `HotkeysConfig`, `UploadersConfig::save` for the
+//! `settings::save_private` for `ApplicationConfig` and `HotkeysConfig`, `UploadersConfig::save` for the
 //! uploaders files (it holds the legacy-file guard and rewrites `ApplicationVersion` itself, as C#
 //! `SettingsBase.Save` stamps the saving app's version), and `CustomUploaderItem::to_json` for
 //! the `.sxcu` file. For the first two that is one layer below the app's own save:
-//! `AppState::save` (crates/sharex-app/src/state.rs) calls `settings::save` only after stamping
+//! `AppState::save` (crates/sharex-app/src/state.rs) calls `settings::save_private` only after stamping
 //! `ApplicationVersion` to 22.5.0 on both configs and running `task_settings.cleanup()` on every
 //! hotkey — the app stamps the version on save as C# `SettingsBase.Save` does
 //! (legacy/ShareX.HelpersLib/Settings/SettingsBase.cs, line 88). So what these tests pin is the
@@ -34,7 +34,7 @@
 //! position differs only by that comma), the sorted line lists of the fixture and the written bytes
 //! are equal — the same lines, including repeats, in a different order. `Hosted.sxcu` has no
 //! key-order difference, so its test pins the first difference only. `HotkeysConfig.json` is
-//! byte-identical for `settings::save` alone — the app's save stamps the version and cleans up
+//! byte-identical for `settings::save_private` alone — the app's save stamps the version and cleans up
 //! the hotkeys first, so the file the app writes differs in at least the version line — and
 //! asserts full equality. Together the two assertions mean a change to either side fails unless it
 //! leaves the pinned first difference and the line multiset both intact (a further reorder below
@@ -68,7 +68,7 @@ fn fixture_bytes(text: &str) -> Vec<u8> {
         .to_vec()
 }
 
-/// Saves `value` through `settings::save`, the writer `AppState::save` calls for
+/// Saves `value` through `settings::save_private`, the writer `AppState::save` calls for
 /// `ApplicationConfig` and `HotkeysConfig`, and returns the bytes it wrote to disk. What
 /// `AppState::save` does before that call — stamping `ApplicationVersion` to 22.5.0 on the config
 /// and running `task_settings.cleanup()` on the hotkeys — is skipped here, so the bytes are the
@@ -78,7 +78,7 @@ fn settings_save_bytes<T: serde::Serialize>(name: &str, value: &T) -> Vec<u8> {
         "sharex-uploaders-byte-{}-{name}",
         std::process::id()
     ));
-    settings::save(value, &path, None).unwrap();
+    settings::save_private(value, &path, None).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let _ = std::fs::remove_file(&path);
     bytes
@@ -264,9 +264,9 @@ fn byte_roundtrip_hotkeys_config() {
     let config: HotkeysConfig = serde_json::from_str(text).unwrap();
     let actual = settings_save_bytes("hotkeys-config", &config);
     // Byte-identical after the BOM strip: field order, 2-space indent, nulls, numbers and no
-    // trailing newline all match what C# Newtonsoft wrote — for `settings::save` on the loaded
+    // trailing newline all match what C# Newtonsoft wrote — for `settings::save_private` on the loaded
     // struct only. The app's save (`AppState::save`) stamps `ApplicationVersion` to 22.5.0 on the
-    // config and runs `task_settings.cleanup()` on every hotkey before calling `settings::save`,
+    // config and runs `task_settings.cleanup()` on every hotkey before calling `settings::save_private`,
     // as C# `SettingsBase.Save` stamps the version, so the file the app writes differs in at
     // least the version line.
     assert_eq!(actual, fixture_bytes(HOTKEYS_CONFIG));
