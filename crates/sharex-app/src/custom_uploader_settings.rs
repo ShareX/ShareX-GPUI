@@ -523,7 +523,7 @@ impl CustomUploaderSettings {
         let (Some(index), Some(f)) = (self.selected, &self.fields) else { return };
         let v = |s: &Entity<InputState>| s.read(cx).value().to_string();
         let map = |rows: &Vec<Row>| -> Option<IndexMap<String, String>> {
-            let m: IndexMap<String, String> = rows.iter().map(|(k, val)| (v(k), v(val))).filter(|(k, _)| !k.trim().is_empty()).collect();
+            let m = rows_to_map(rows.iter().map(|(k, val)| (v(k), v(val))));
             (!m.is_empty()).then_some(m)
         };
         let values = (
@@ -1010,6 +1010,29 @@ fn token_entries(set: SyntaxTokenSet, descriptions: Descriptions, insert: impl F
             }
         })
         .collect()
+}
+
+/// `Synchronize`: the rows with a name; of two with the same name the first counts, so a name that is another's while it
+/// is being typed takes nothing from it.
+fn rows_to_map(rows: impl Iterator<Item = (String, String)>) -> IndexMap<String, String> {
+    let mut map = IndexMap::new();
+    for (key, value) in rows.filter(|(key, _)| !key.trim().is_empty()) {
+        map.entry(key).or_insert(value);
+    }
+    map
+}
+
+/// `FormatData`: the request data laid out by its kind (`Helpers.JSONFormat`, `Helpers.XMLFormat`); `None` for blank data.
+fn format_body(body: CustomUploaderBody, text: &str, pretty: bool) -> Result<Option<String>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    if body == CustomUploaderBody::XML {
+        return crate::response_window::format_xml(text).map(Some);
+    }
+    let value = serde_json::from_str::<serde_json::Value>(text).map_err(|e| e.to_string())?;
+    let out = if pretty { serde_json::to_string_pretty(&value) } else { serde_json::to_string(&value) };
+    out.map(Some).map_err(|e| e.to_string())
 }
 
 /// Which of a key/value editor's rows have a name another row has too (`CustomUploaderKeyValueCollection.Synchronize`:
@@ -1574,7 +1597,7 @@ impl CustomUploaderSettings {
                                     .child(icon(kind_icon(kind), 18.0, p.accent_icon))
                                     .child(card_title(kind_name(kind), &p))
                                     .child(div().flex_1())
-                                    .child(sharex_ui::a11y::name(compact(SharedString::from(format!("test-{k}")), ButtonContent::Primary, enabled, &p), tr(m::CustomUploaderSettingsWindow_Test)).h(px(40.0)).child(tr(m::CustomUploaderSettingsWindow_Test)).on_click(cx.listener(move |this, _, w, cx| this.test(kind, w, cx)))),
+                                    .child(sharex_ui::a11y::name(compact(SharedString::from(format!("test-{k}")), ButtonContent::Primary, enabled, &p), tr(m::CustomUploaderSettingsWindow_Test)).h(px(40.0)).child(tr(m::CustomUploaderSettingsWindow_Test)).when(enabled, |d| d.on_click(cx.listener(move |this, _, w, cx| this.test(kind, w, cx))))),
                             )
                             .into_any_element(),
                     );
@@ -1597,14 +1620,15 @@ impl CustomUploaderSettings {
         let Some(f) = &self.fields else { return };
         let state = f.data.clone();
         let text = state.read(cx).value().to_string();
-        match serde_json::from_str::<serde_json::Value>(&text) {
-            Ok(v) => {
-                let out = if pretty { serde_json::to_string_pretty(&v).unwrap_or(text) } else { v.to_string() };
+        let Some(body) = self.selected.and_then(|i| AppState::get(cx).uploaders.custom_uploaders_list.get(i)).map(|u| u.body) else { return };
+        match format_body(body, &text, pretty) {
+            Ok(Some(out)) => {
                 state.set_text(out, window, cx);
                 self.apply(cx);
             }
+            Ok(None) => {}
             Err(e) => {
-                self.status = e.to_string();
+                self.status = e;
                 cx.notify();
             }
         }
@@ -1988,6 +2012,21 @@ fn unique_file_name(name: &str, taken: &mut std::collections::HashSet<String>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_of_two_rows_with_one_name_counts() {
+        let rows = |pairs: &[(&str, &str)]| rows_to_map(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        assert_eq!(rows(&[("a", "1"), (" ", "x"), ("a", ""), ("b", "2")]), IndexMap::from([("a".to_string(), "1".to_string()), ("b".to_string(), "2".to_string())]));
+    }
+
+    #[test]
+    fn request_data_is_laid_out_by_its_kind() {
+        assert_eq!(format_body(CustomUploaderBody::JSON, r#"{ "a": 1 }"#, false), Ok(Some(r#"{"a":1}"#.into())));
+        assert!(format_body(CustomUploaderBody::JSON, r#"{"a":1}"#, true).unwrap().unwrap().contains("\n"));
+        assert!(format_body(CustomUploaderBody::XML, "<a><b/></a>", true).unwrap().unwrap().contains("\n"));
+        assert_eq!(format_body(CustomUploaderBody::JSON, "  ", true), Ok(None));
+        assert!(format_body(CustomUploaderBody::JSON, "<a/>", true).is_err());
+    }
 
     #[test]
     fn export_all_gives_uploaders_with_the_same_name_their_own_files() {
