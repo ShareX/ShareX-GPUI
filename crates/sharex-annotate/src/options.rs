@@ -186,8 +186,7 @@ pub struct EditorOptions {
     /// Effect ids of the Favorites group, in the order they were added (`FavoriteEffects`).
     pub favorite_effects: Vec<String>,
 
-    /// Settings of ShareX this port does not model yet (toolbar items, effects, ...), kept so saving does not
-    /// drop them.
+    /// Settings this version doesn't know, kept so saving does not drop them.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
 }

@@ -737,7 +737,7 @@ impl Editor {
         // Selecting: the Select tool picks any annotation, a drawing tool only its own kind (not freehand).
         let pick = match self.tool {
             EditorTool::Select => self.hit_test(p, None),
-            EditorTool::Freehand | EditorTool::CutOut => None,
+            EditorTool::Freehand => None,
             t => self.hit_test(p, Some(t)),
         };
         if let Some(id) = pick {
@@ -758,7 +758,7 @@ impl Editor {
             return PressResult::None;
         }
 
-        let p = if matches!(self.tool, EditorTool::SmartEraser | EditorTool::Clone) {
+        let p = if self.tool == EditorTool::SmartEraser {
             clamp_to(p, self.document.image_rect())
         } else {
             p
@@ -837,7 +837,7 @@ impl Editor {
             }
             Interaction::Drawing { id, origin, last, moving, ctrl_was_held, mut straight } => {
                 let tool = self.tool;
-                let p = if matches!(tool, EditorTool::SmartEraser | EditorTool::Clone) { clamp_to(p, image_rect) } else { p };
+                let p = if tool == EditorTool::SmartEraser { clamp_to(p, image_rect) } else { p };
 
                 // Ctrl moves the shape being drawn instead of resizing it.
                 if mods.control && (moving || !ctrl_was_held) && !matches!(tool, EditorTool::Freehand) {

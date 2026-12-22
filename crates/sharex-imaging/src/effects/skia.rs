@@ -294,32 +294,24 @@ pub fn map_pixels(src: &RgbaImage, f: impl Fn(Px) -> Px + Sync) -> RgbaImage {
 /// The Skia blend modes the effects use (`SKBlendMode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blend {
-    Clear,
     Src,
     SrcOver,
     SrcIn,
-    DstIn,
     DstOut,
     Modulate,
-    Multiply,
     Screen,
-    Overlay,
 }
 
 impl Blend {
     pub fn tiny_skia(self) -> tiny_skia::BlendMode {
         use tiny_skia::BlendMode as B;
         match self {
-            Self::Clear => B::Clear,
             Self::Src => B::Source,
             Self::SrcOver => B::SourceOver,
             Self::SrcIn => B::SourceIn,
-            Self::DstIn => B::DestinationIn,
             Self::DstOut => B::DestinationOut,
             Self::Modulate => B::Modulate,
-            Self::Multiply => B::Multiply,
             Self::Screen => B::Screen,
-            Self::Overlay => B::Overlay,
         }
     }
 }
@@ -331,26 +323,12 @@ pub fn blend_px(mode: Blend, src: Px, dst: Px) -> Px {
     let d = premul_f(skia_px(dst));
     let (sa, da) = (s[3], d[3]);
     let o: [f32; 4] = match mode {
-        Blend::Clear => [0.0; 4],
         Blend::Src => s,
         Blend::SrcOver => std::array::from_fn(|i| s[i] + d[i] * (1.0 - sa)),
         Blend::SrcIn => std::array::from_fn(|i| s[i] * da),
-        Blend::DstIn => std::array::from_fn(|i| d[i] * sa),
         Blend::DstOut => std::array::from_fn(|i| d[i] * (1.0 - sa)),
         Blend::Modulate => std::array::from_fn(|i| s[i] * d[i]),
-        Blend::Multiply => std::array::from_fn(|i| {
-            if i == 3 { sa + da - sa * da } else { s[i] * (1.0 - da) + d[i] * (1.0 - sa) + s[i] * d[i] }
-        }),
         Blend::Screen => std::array::from_fn(|i| s[i] + d[i] - s[i] * d[i]),
-        Blend::Overlay => std::array::from_fn(|i| {
-            if i == 3 {
-                sa + da - sa * da
-            } else {
-                let (sc, dc) = (s[i], d[i]);
-                let base = sc * (1.0 - da) + dc * (1.0 - sa);
-                if 2.0 * dc <= da { base + 2.0 * sc * dc } else { base + sa * da - 2.0 * (da - dc) * (sa - sc) }
-            }
-        }),
     };
     unpremul_f(o)
 }
