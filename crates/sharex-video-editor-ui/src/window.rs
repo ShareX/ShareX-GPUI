@@ -821,7 +821,9 @@ fn attach_pointer(media: &mut Media, folder: Option<&Path>) {
 
 /// Adds a file to the project, and its clip at the end of the main track, or on a sound track.
 pub(crate) fn add_media(p: &mut Project, media: Media, place: bool) {
-    p.adopt_canvas(&media);
+    if place {
+        p.adopt_canvas(&media);
+    }
     let id = p.add_media(media);
     if place {
         place_media(p, id, None);
@@ -985,6 +987,17 @@ mod tests {
     use super::*;
     use gpui::{point, Modifiers, VisualTestContext};
     use sharex_video_editor::model::MediaKind;
+
+    #[test]
+    fn a_file_for_the_shelf_only_leaves_the_canvas() {
+        let mut p = Project::default();
+        (p.canvas.width, p.canvas.height) = (1080, 1920);
+        let media = Media { id: Id(0), path: "a.mp4".into(), kind: MediaKind::Video, width: 1280, height: 720, duration: seconds(4.0), rate: None, has_audio: true, pointer: None };
+        add_media(&mut p, media.clone(), false);
+        assert_eq!((p.canvas.width, p.canvas.height), (1080, 1920));
+        add_media(&mut p, media, true);
+        assert_eq!((p.canvas.width, p.canvas.height), (1280, 720));
+    }
 
     fn draw(cx: &mut VisualTestContext) {
         cx.update(|window, cx| window.draw(cx).clear(cx));
