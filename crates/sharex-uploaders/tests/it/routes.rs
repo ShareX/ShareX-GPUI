@@ -282,3 +282,34 @@ fn an_unknown_destination_is_refused() {
     let outcome = resolve_upload_route(&cfg, &dests, &FileTypeRouteTable::default(), &[], None, DataKind::Image, "a.png");
     assert_eq!(outcome, RouteOutcome::BrokenRoute { extension: "Image".into(), missing_target: "Photobucket".into() });
 }
+
+/// A route file that does not read is never lost: what is damaged is kept, and a byte order mark is not damage.
+#[test]
+fn a_damaged_route_file_is_kept() {
+    let dir = std::env::temp_dir().join(format!("sharex-routes-damaged-{}", sharex_uploaders::crypto::random_alphanumeric(10)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("FileTypeRoutes.json");
+    let bad = dir.join("FileTypeRoutes.json.bad");
+    let gist = RouteTarget::BuiltIn(UploaderService::Text("Gist"));
+
+    // Not UTF-8, at the start.
+    std::fs::write(&path, b"\xff\xfe{\0").unwrap();
+    let store = RouteStore::load(&path, false);
+    store.set_route("md", &gist).unwrap();
+    assert_eq!(std::fs::read(&bad).unwrap(), b"\xff\xfe{\0");
+
+    // A typo made by hand while the app runs. The routes the app has go on.
+    std::fs::remove_file(&bad).unwrap();
+    std::fs::write(&path, "{ typo").unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+    store.set_route("txt", &gist).unwrap();
+    assert_eq!(std::fs::read(&bad).unwrap(), b"{ typo");
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(serde_json::from_str::<FileTypeRouteTable>(&saved).unwrap().file_type_overrides.len(), 2);
+
+    std::fs::remove_file(&bad).unwrap();
+    std::fs::write(&path, format!("\u{feff}{saved}")).unwrap();
+    assert_eq!(RouteStore::load(&path, false).snapshot().file_type_overrides.len(), 2);
+    assert!(!bad.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

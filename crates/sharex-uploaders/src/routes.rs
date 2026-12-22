@@ -16,16 +16,16 @@ use crate::instances::{
 };
 use crate::oauth::secrets::SecretStore;
 use crate::result::UploadResult;
+use crate::sys::lock::FileLock;
 use crate::url;
 use crate::{DataKind, Destinations, UploaderService};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sharex_core::files::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, file_name_extension};
 use sharex_core::settings::{TaskRouteOverride, UploaderFilter};
-use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 /// Extra modern image extensions accepted by Image uploaders (matching XerahS `OverrideImageExtensions`).
 const EXTRA_IMAGE_EXTENSIONS: &[&str] = &["tif", "tiff", "webp", "avif", "heic", "heif", "jxl", "svg"];
