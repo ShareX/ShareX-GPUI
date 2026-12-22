@@ -35,7 +35,7 @@ pub fn show(cx: &mut App) {
     };
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
-        cx.new(|cx| ImageComparerWindow { images: [None, None], comparison: None, comparison_version: 0, stale: Vec::new(), mode: Mode::Slider, slider: cx.new(|_| ComparisonSlider::new()), focus: cx.focus_handle() })
+        cx.new(|cx| ImageComparerWindow { images: [None, None], comparison: None, comparison_version: 0, load_versions: [0; 2], stale: Vec::new(), mode: Mode::Slider, slider: cx.new(|_| ComparisonSlider::new()), focus: cx.focus_handle() })
     });
     sharex_ui::open_detached(opened, "image comparer", cx);
 }
@@ -65,6 +65,8 @@ pub struct ImageComparerWindow {
     comparison: Option<ComparisonView>,
     /// Counts the comparisons started, so one that finishes after a newer one started is dropped.
     comparison_version: u64,
+    /// Counts the picks of each side: an image that takes longer to load than one picked after it is dropped.
+    load_versions: [u64; 2],
     /// Difference images replaced since the last render, freed from the sprite atlas at the next one.
     stale: Vec<Arc<RenderImage>>,
     mode: Mode,
@@ -79,6 +81,12 @@ impl ImageComparerWindow {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = receiver.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
+            let Ok(version) = this.update(cx, |this, _| {
+                this.load_versions[index] += 1;
+                this.load_versions[index]
+            }) else {
+                return;
+            };
             let load = sharex_ui::large_stack::spawn_opt("image-comparer-load", {
                 let path = path.clone();
                 move || {
@@ -90,6 +98,9 @@ impl ImageComparerWindow {
             match load.await {
                 Some((image, preview)) => {
                     let _ = this.update(cx, |this, cx| {
+                        if this.load_versions[index] != version {
+                            return;
+                        }
                         let preview_size = preview.dimensions();
                         this.images[index] = Some(Chosen { path, image: Arc::new(image), preview: sharex_ui::to_render_image(preview), preview_size });
                         let shown = |c: &Option<Chosen>| c.as_ref().map(|c| (c.preview.clone(), c.preview_size));
