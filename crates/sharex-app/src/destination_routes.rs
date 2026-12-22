@@ -2123,28 +2123,18 @@ impl DestinationSettingsWindow {
                 }
 
                 // Check if referenced by any route -> offer compatible replacement picker
-                let referencing: Vec<FileTypeRef> = table
-                    .routes
-                    .iter()
-                    .filter(|r| r.instance_id == inst.id)
-                    .map(|r| r.file_type.clone())
-                    .collect();
+                let uses = table.uses_of_instance(&inst.id);
                 let replacements: Vec<&DestinationInstance> = table
                     .instances
                     .iter()
-                    .filter(|cand| {
-                        cand.id != inst.id
-                            && referencing
-                                .iter()
-                                .all(|ft| instances::instance_compatible_with(cand, ft, &table.custom_file_types).is_ok())
-                    })
+                    .filter(|cand| cand.id != inst.id && table.can_replace_in(cand, &uses).is_ok())
                     .collect();
                 let rep_idx = self
                     .replacement_inst_id
                     .as_deref()
                     .and_then(|id| replacements.iter().position(|r| r.id == id))
                     .unwrap_or(0);
-                if !referencing.is_empty() && self.replacement_inst_id.is_none()
+                if !uses.is_empty() && self.replacement_inst_id.is_none()
                     && let Some(first) = replacements.first()
                 {
                     self.replacement_inst_id = Some(first.id.clone());
@@ -2191,7 +2181,7 @@ impl DestinationSettingsWindow {
                     rep_combo = combo::with_drop_down(rep_combo, list, 3);
                 }
 
-                let can_remove = referencing.is_empty() || !replacements.is_empty();
+                let can_remove = uses.is_empty() || !replacements.is_empty();
                 let json_toggle_text = tr(if self.json_view { m::DestinationRoutesWindow_EditAsForm } else { m::DestinationRoutesWindow_EditAsJson });
                 let account_row = instance_oauth::account_key_for(&inst.uploader).is_some().then(|| self.account_row(inst, &p, cx));
                 let settings_editor = if self.json_view || self.form.is_none() {
@@ -2408,7 +2398,7 @@ impl DestinationSettingsWindow {
                                     .on_click(cx.listener(|this, _, w, cx| this.toggle_json_view(w, cx))),
                             )
                             .child(div().flex_1())
-                            .when(!referencing.is_empty(), |d| d.child(field_label(tr(m::DestinationRoutesWindow_ReplaceRoutesWith), &p)).child(rep_combo))
+                            .when(!uses.is_empty(), |d| d.child(field_label(tr(m::DestinationRoutesWindow_ReplaceRoutesWith), &p)).child(rep_combo))
                             .child(
                                 sharex_ui::a11y::name(compact_btn("remove-inst", false, can_remove, &p), tr(m::DestinationRoutesWindow_Remove))
                                     .child(button_icon(i::TRASH, 14.0, false, can_remove, &p))

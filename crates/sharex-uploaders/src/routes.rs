@@ -316,6 +316,25 @@ pub fn normalize_extension(raw: &str) -> Option<String> {
     Some(ext)
 }
 
+/// The routes that use an instance ([`FileTypeRouteTable::uses_of_instance`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InstanceUses {
+    pub file_types: Vec<FileTypeRef>,
+    /// The extensions with a route of their own, without the dot.
+    pub extensions: Vec<String>,
+}
+
+impl InstanceUses {
+    pub fn is_empty(&self) -> bool {
+        self.file_types.is_empty() && self.extensions.is_empty()
+    }
+}
+
+/// Whether a [`FileTypeRoute::target`] is the instance `id`.
+fn targets_instance(target: &str, id: &str) -> bool {
+    strip_prefix_ignore_ascii_case(target.trim(), INSTANCE_TARGET_PREFIX).is_some_and(|rest| rest.trim().eq_ignore_ascii_case(id))
+}
+
 /// Checks whether `target` can accept files with `extension` (matching XerahS `InstanceManager.CanTakeExtension`).
 ///
 /// File uploaders accept any extension; Image uploaders accept image formats (plus video formats on Imgur);
@@ -647,6 +666,23 @@ impl FileTypeRouteTable {
         Ok(())
     }
 
+    /// The file types and the extensions whose routes use the instance `id`.
+    pub fn uses_of_instance(&self, id: &str) -> InstanceUses {
+        InstanceUses {
+            file_types: self.routes.iter().filter(|r| r.instance_id == id).map(|r| r.file_type.clone()).collect(),
+            extensions: self.file_type_overrides.iter().filter(|r| targets_instance(&r.target, id)).map(|r| r.extension.clone()).collect(),
+        }
+    }
+
+    /// Whether `instance` can take over every route in `uses`.
+    pub fn can_replace_in(&self, instance: &DestinationInstance, uses: &InstanceUses) -> Result<(), String> {
+        for ft in &uses.file_types {
+            instances::instance_compatible_with(instance, ft, &self.custom_file_types)?;
+        }
+        let target = RouteTarget::Instance { id: instance.id.clone(), name: instance.name.clone(), uploader: instance.uploader.clone() };
+        uses.extensions.iter().try_for_each(|extension| can_take_extension(&target, extension))
+    }
+
     /// Removes an instance, optionally replacing all routes pointing to it and deleting its stored secret (R008 §3.1).
     /// Refuses removal if any route uses it without a compatible replacement (especially `OtherFiles`).
     pub fn remove_instance(
@@ -659,16 +695,12 @@ impl FileTypeRouteTable {
             .find_instance(query)
             .cloned()
             .ok_or_else(|| format!("No instance matches '{query}'."))?;
-        let referencing: Vec<FileTypeRef> = self
-            .routes
-            .iter()
-            .filter(|r| r.instance_id == inst.id)
-            .map(|r| r.file_type.clone())
-            .collect();
+        let uses = self.uses_of_instance(&inst.id);
 
-        if !referencing.is_empty() {
+        if !uses.is_empty() {
             let rep_q = replacement_query.ok_or_else(|| {
-                let names: Vec<String> = referencing.iter().map(|ft| self.file_type_name(ft)).collect();
+                let mut names: Vec<String> = uses.file_types.iter().map(|ft| self.file_type_name(ft)).collect();
+                names.extend(uses.extensions.iter().map(|extension| format!(".{extension}")));
                 format!("Instance '{}' is used by route(s): {}. Specify a replacement instance first.", inst.name, names.join(", "))
             })?;
             let replacement = self
@@ -678,12 +710,15 @@ impl FileTypeRouteTable {
             if replacement.id == inst.id {
                 return Err("Replacement instance must be different from the instance being removed.".into());
             }
-            for ft in &referencing {
-                instances::instance_compatible_with(&replacement, ft, &self.custom_file_types)?;
-            }
+            self.can_replace_in(&replacement, &uses)?;
             for r in &mut self.routes {
                 if r.instance_id == inst.id {
                     r.instance_id = replacement.id.clone();
+                }
+            }
+            for r in &mut self.file_type_overrides {
+                if targets_instance(&r.target, &inst.id) {
+                    r.target = format!("{INSTANCE_TARGET_PREFIX}{}", replacement.id);
                 }
             }
         }
@@ -1057,6 +1092,10 @@ pub fn resolve_upload_route_for_task(
         DataKind::Text => "Text",
         DataKind::File => "File",
     };
+    let default_service = match default_service_for_kind(destinations, kind) {
+        Ok(service) => service,
+        Err(name) => return RouteOutcome::BrokenRoute { extension: kind_label.into(), missing_target: name.into() },
+    };
     let ext = file_name_extension(file_name);
     let no_route_note = if ext.is_empty() {
         "No route for files without an extension.".to_string()
@@ -1092,10 +1131,6 @@ fn resolve_instance_id(
             instance_id: Some(inst.id.clone()),
         }),
         None => RouteOutcome::BrokenRoute {
-    let default_service = match default_service_for_kind(destinations, kind) {
-        Ok(service) => service,
-        Err(name) => return RouteOutcome::BrokenRoute { extension: kind_label.into(), missing_target: name.into() },
-    };
             extension: route_label.to_string(),
             missing_target: format!("{INSTANCE_TARGET_PREFIX}{instance_id}"),
         },
@@ -1425,7 +1460,7 @@ fn offer_picker(
 /// Cross-process synchronized store for `FileTypeRoutes.json` (R008 §3.12 & XerahS finding #5).
 ///
 /// Readers check the file's modified timestamp and re-read automatically when another process updates it.
-/// Writers hold a cross-process lock file (`FileTypeRoutes.json.lock`) across read, modify, and atomic write.
+/// Writers hold a cross-process lock ([`FileLock`], on `FileTypeRoutes.json.lock`) across read, modify, and atomic write.
 pub struct RouteStore {
     path: PathBuf,
     sandbox: bool,
@@ -1446,7 +1481,10 @@ impl RouteStore {
     /// Returns a fresh snapshot of the route table, reloading from disk if another process modified it.
     pub fn snapshot(&self) -> FileTypeRouteTable {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        sync_if_changed(&self.path, &mut guard);
+        // The file is replaced by a rename, so it is read whole without the lock.
+        if let Err(e) = read_if_changed(&self.path, &mut guard) {
+            log::debug!("{e}");
+        }
         guard.1.clone()
     }
 
@@ -1471,8 +1509,8 @@ impl RouteStore {
         F: FnOnce(&mut FileTypeRouteTable) -> Result<R, String>,
     {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let _lock = if self.sandbox { None } else { Some(acquire_file_lock(&self.path).map_err(|e| e.to_string())?) };
-        read_while_locked(&self.path, &mut guard);
+        let _lock = if self.sandbox { None } else { Some(FileLock::acquire(&self.path).map_err(|e| e.to_string())?) };
+        read_if_changed(&self.path, &mut guard)?;
         let before = guard.1.clone();
         let out = match f(&mut guard.1) {
             Ok(out) => out,
@@ -1498,8 +1536,8 @@ impl RouteStore {
     /// Sets a file extension route atomically under the cross-process lock.
     pub fn set_route(&self, extension: &str, target: &RouteTarget) -> Result<String, String> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let _lock = if self.sandbox { None } else { Some(acquire_file_lock(&self.path).map_err(|e| e.to_string())?) };
-        read_while_locked(&self.path, &mut guard);
+        let _lock = if self.sandbox { None } else { Some(FileLock::acquire(&self.path).map_err(|e| e.to_string())?) };
+        read_if_changed(&self.path, &mut guard)?;
         let ext = guard.1.set(extension, target)?;
         if !self.sandbox {
             write_table_atomic(&self.path, &guard.1).map_err(|e| e.to_string())?;
@@ -1511,8 +1549,8 @@ impl RouteStore {
     /// Removes a file extension route atomically under the cross-process lock.
     pub fn remove_route(&self, extension: &str) -> Result<bool, String> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let _lock = if self.sandbox { None } else { Some(acquire_file_lock(&self.path).map_err(|e| e.to_string())?) };
-        read_while_locked(&self.path, &mut guard);
+        let _lock = if self.sandbox { None } else { Some(FileLock::acquire(&self.path).map_err(|e| e.to_string())?) };
+        read_if_changed(&self.path, &mut guard)?;
         if !guard.1.remove(extension) {
             return Ok(false);
         }
@@ -1524,48 +1562,55 @@ impl RouteStore {
     }
 }
 
+/// When the file was written; `None` when there is no file.
 fn file_mtime(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
+    std::fs::metadata(path).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok())
 }
 
-fn read_table_from_disk(path: &Path) -> (Option<SystemTime>, FileTypeRouteTable) {
-    let stamp = file_mtime(path);
-    let mut table = match std::fs::read_to_string(path) {
-        Ok(raw) => serde_json::from_str::<FileTypeRouteTable>(&raw).unwrap_or_else(|error| {
-            // The next change writes the empty table over the file, so the routes that did not read are kept beside it.
-            let backup = path.with_extension("json.bad");
-            let kept = std::fs::copy(path, &backup).is_ok();
-            log::warn!("{} could not be read ({error}); starting with no routes{}", path.display(), if kept { format!(", the file is kept as {}", backup.display()) } else { String::new() });
-            FileTypeRouteTable::default()
-        }),
-        Err(_) => FileTypeRouteTable::default(),
-    };
+/// The table a file's bytes hold. A byte order mark is skipped, as an editor may add one.
+fn parse_table(bytes: &[u8]) -> Result<FileTypeRouteTable, String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let mut table: FileTypeRouteTable = serde_json::from_str(sharex_core::settings::strip_bom(text)).map_err(|e| e.to_string())?;
     table.normalize();
-    (stamp, table)
+    Ok(table)
 }
 
-fn read_while_locked(path: &Path, state: &mut (Option<SystemTime>, FileTypeRouteTable)) {
-    let disk_stamp = file_mtime(path);
-    if disk_stamp.is_none() || disk_stamp == state.0 {
-        return;
-    }
-    if let Ok(raw) = std::fs::read_to_string(path)
-        && let Ok(mut table) = serde_json::from_str::<FileTypeRouteTable>(&raw)
-    {
-        table.normalize();
-        state.1 = table;
-        state.0 = disk_stamp;
-    }
+/// Keeps a file that does not hold a table beside it: the next change writes over it.
+fn keep_damaged(path: &Path, bytes: &[u8], error: &str) -> std::io::Result<()> {
+    let backup = path.with_extension("json.bad");
+    log::warn!("{} is damaged ({error}); it is kept as {}", path.display(), backup.display());
+    sharex_core::sys::write_owner_only(&backup, bytes)
 }
 
-fn sync_if_changed(path: &Path, state: &mut (Option<SystemTime>, FileTypeRouteTable)) {
+/// The table at the start. The stamp is `None` when the file is there but could not be read (another program has it
+/// open, or it cannot be kept): the next use then reads it again, and nothing is written over it before.
+fn read_table_from_disk(path: &Path) -> (Option<SystemTime>, FileTypeRouteTable) {
+    let mut state = (None, FileTypeRouteTable::default());
+    if let Err(e) = read_if_changed(path, &mut state) {
+        log::warn!("{e}");
+    }
+    state
+}
+
+/// Reads the table when the file is not the one `state` was read from. An error is a file that could not be read: a
+/// caller that is about to write must not, or its routes would be lost.
+fn read_if_changed(path: &Path, state: &mut (Option<SystemTime>, FileTypeRouteTable)) -> Result<(), String> {
     let disk_stamp = file_mtime(path);
     if disk_stamp.is_none() || disk_stamp == state.0 {
-        return;
+        return Ok(());
     }
-    if let Ok(_lock) = acquire_file_lock(path) {
-        read_while_locked(path, state);
+    let failed = |e: std::io::Error| format!("{}: {e}", path.display());
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(failed(e)),
+    };
+    match parse_table(&bytes) {
+        Ok(table) => state.1 = table,
+        Err(e) => keep_damaged(path, &bytes, &e).map_err(failed)?,
     }
+    state.0 = disk_stamp;
+    Ok(())
 }
 
 fn write_table_atomic(path: &Path, table: &FileTypeRouteTable) -> std::io::Result<()> {
@@ -1583,40 +1628,6 @@ fn write_table_atomic(path: &Path, table: &FileTypeRouteTable) -> std::io::Resul
     }
     sharex_core::sys::set_owner_only_permissions(path)?;
     Ok(())
-}
-
-struct LockGuard(PathBuf);
-
-impl Drop for LockGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-fn acquire_file_lock(target: &Path) -> std::io::Result<LockGuard> {
-    if let Some(parent) = target.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let lock_path = PathBuf::from(format!("{}.lock", target.display()));
-    for _ in 0..100 {
-        match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
-            Ok(_) => return Ok(LockGuard(lock_path)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                // Reclaim stale lock left behind by a crashed process (> 30s old).
-                if let Some(mtime) = file_mtime(&lock_path)
-                    && SystemTime::now().duration_since(mtime).unwrap_or_default() > Duration::from_secs(30)
-                {
-                    let _ = std::fs::remove_file(&lock_path);
-                    continue;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("timed out acquiring lock {}", lock_path.display())))
 }
 
 #[cfg(all(test, unix))]

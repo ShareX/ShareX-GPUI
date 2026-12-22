@@ -313,3 +313,21 @@ fn a_damaged_route_file_is_kept() {
     assert!(!bad.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// An extension's own route counts as a use of the instance it goes to.
+#[test]
+fn an_instance_an_extension_uses_is_not_removed_without_a_replacement() {
+    let mut table = FileTypeRouteTable::default();
+    let add = |table: &mut FileTypeRouteTable, name: &str, uploader: &str| table.add_instance(name, uploader, serde_json::json!({}), None).unwrap();
+    let first = add(&mut table, "First", "Dropbox");
+    let second = add(&mut table, "Second", "Dropbox");
+    let images = add(&mut table, "Pictures", "Imgur");
+    let target = RouteTarget::Instance { id: first.id.clone(), name: first.name.clone(), uploader: first.uploader.clone() };
+    table.set("md", &target).unwrap();
+
+    let refused = table.remove_instance(&first.id, None, None).unwrap_err();
+    assert!(refused.contains(".md"), "{refused}");
+    assert!(table.remove_instance(&first.id, Some(&images.id), None).is_err(), "Imgur takes no .md files");
+    table.remove_instance(&first.id, Some(&second.id), None).unwrap();
+    assert_eq!(table.file_type_overrides[0].target, format!("instance:{}", second.id));
+}
