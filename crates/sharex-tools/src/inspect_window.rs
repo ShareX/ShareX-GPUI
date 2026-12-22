@@ -115,7 +115,6 @@ pub fn set_top_most(handle: Handle, top_most: bool) -> anyhow::Result<()> {
     crate::sys::inspect_window::set_top_most(handle, top_most)
 }
 
-/// `WindowInfo.Opacity` setter: layered with this alpha below 255, not layered at 255.
 /// `CaptureHelpers.IsActiveWindowFullscreen`: whether the foreground window covers its monitor (always `false` where
 /// ShareX can't tell, outside Windows).
 pub fn is_active_window_fullscreen() -> bool {
@@ -131,6 +130,7 @@ pub fn covers_monitor(class_name: &str, window: Rect, monitor: Rect) -> bool {
     window.x <= monitor.x && monitor.x + monitor.width <= window.x + window.width && window.y <= monitor.y && monitor.y + monitor.height <= window.y + window.height
 }
 
+/// `WindowInfo.Opacity` setter: layered with this alpha below 255, not layered at 255.
 pub fn set_opacity(handle: Handle, alpha: u8) -> anyhow::Result<()> {
     crate::sys::inspect_window::set_opacity(handle, alpha)
 }

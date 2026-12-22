@@ -208,7 +208,7 @@ fn bmp_and_tiff_cannot_be_stripped() {
 
 // ------------------------------------------------------------------ containers, built byte by byte
 
-/// A little-endian TIFF with one IFD entry: Make (0x010F, ASCII).
+/// A RIFF file of `form` with `chunks`.
 fn riff(form: &[u8; 4], chunks: &[Vec<u8>]) -> Vec<u8> {
     let mut body = form.to_vec();
     for c in chunks {

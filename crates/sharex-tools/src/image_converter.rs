@@ -71,7 +71,7 @@ pub enum ImageConverterOutputFormat {
     Png,
     /// JPEG, which flattens onto the background colour first.
     Jpeg,
-    /// WebP, lossless through this crate's encoder, lossy refused with an error.
+    /// WebP, lossless through the `image` crate's encoder, lossy through libwebp.
     Webp,
     /// GIF, through legacy's own quantizer and writer.
     Gif,
