@@ -445,7 +445,10 @@ impl Project {
         let speed = speed.clamp(SPEEDS.0, SPEEDS.1);
         let old = self.tracks[t].clips[c].clone();
         let Some(source) = old.source().filter(|m| m.speed != speed) else { return false };
-        let mut length = self.canvas.rate.snap(old.length.scale(source.speed / speed)).max(self.shortest());
+        // A fast clip's last frame can go on past the media: slowed down, that would be many frames.
+        let left = self.media_of(&old).map_or(Time::MAX, |m| m.duration - source.offset);
+        let shown = old.length.scale(source.speed).min(left);
+        let mut length = self.canvas.rate.snap(shown.scale(1.0 / speed)).max(self.shortest());
         let packed = self.tracks[t].packed;
         if !packed && let Some(next) = self.tracks[t].clips.get(c + 1) {
             length = length.min(next.start - old.start);
@@ -880,6 +883,75 @@ mod tests {
         let one = p.duplicate(&[over[0]]);
         assert_eq!(starts(&p, &one), [3.0]);
         assert!(p.duplicate(&[]).is_empty());
+    }
+
+    /// Whatever is done in whatever order, the project stays in order, clips stay within their media, and locked tracks
+    /// stay as they are.
+    #[test]
+    fn any_edits_leave_the_project_valid() {
+        use crate::time::{FrameRate, TICKS};
+        for seed in 1..=300u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut random = |below: usize| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state % below.max(1) as u64) as usize
+            };
+            let (mut p, _, _) = project();
+            p.add_media(media("music.mp3", MediaKind::Audio, 7.3));
+            p.add_media(media("logo.png", MediaKind::Image, 0.0));
+            for step in 0..60 {
+                let clips: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+                let clip = clips.get(random(clips.len())).copied().unwrap_or_default();
+                let other = clips.get(random(clips.len())).copied().unwrap_or_default();
+                let track = p.tracks[random(p.tracks.len())].id;
+                let time = Time(random((TICKS * 30) as usize) as i64 - TICKS * 2);
+                let edge = if random(2) == 0 { Edge::Start } else { Edge::End };
+                let before = p.clone();
+                let what = random(18);
+                let mut unlocks = false;
+                match what {
+                    0 | 1 => {
+                        let m = p.media.get(random(p.media.len())).map(|m| m.id).unwrap_or_default();
+                        if let Some(clip) = p.new_clip(m) {
+                            p.insert(track, clip, if random(3) == 0 { Time::MAX } else { time });
+                        }
+                    }
+                    2 => drop(p.split(time, &[])),
+                    3 => drop(p.split(time, &[clip])),
+                    4 | 5 => drop(p.trim(clip, edge, time)),
+                    6 => drop(p.trim_to(time, edge, &[])),
+                    7 | 8 => drop(p.move_clip(clip, track, time)),
+                    9 => drop(p.duplicate(&[clip, other])),
+                    10 => drop(p.delete(&[clip])),
+                    11 => drop(p.ripple_delete(&[clip, other])),
+                    12 => drop(p.set_speed(clip, [0.1, 0.37, 1.0, 1.7, 5.3, 16.0][random(6)])),
+                    13 => drop(p.detach_sound(clip)),
+                    14 => drop(p.add_content(Content::Text(Default::default()), time)),
+                    15 => drop(p.set_packed(track, random(2) == 0)),
+                    16 => {
+                        p.canvas.rate = [FrameRate::FPS_30, FrameRate::FPS_60, FrameRate::new(24, 1).unwrap(), FrameRate::new(30000, 1001).unwrap()][random(4)];
+                    }
+                    _ => {
+                        unlocks = true;
+                        let t = random(p.tracks.len());
+                        p.tracks[t].locked = !p.tracks[t].locked;
+                    }
+                }
+                let at = format!("seed {seed}, step {step}, edit {what}");
+                assert!(p.is_valid(), "{at}");
+                for c in p.tracks.iter().flat_map(|t| &t.clips) {
+                    let Some(m) = p.media_of(c).filter(|m| m.kind != MediaKind::Image) else { continue };
+                    let (speed, over) = (c.source().unwrap().speed, c.source_time(c.end()) - m.duration);
+                    // A clip lasts at least a frame, and its last one can go on past its media: of the slowest rate here.
+                    assert!(over.seconds() <= speed * 1.01 / 23.0, "{at}: a clip is {} s longer than its media at {speed}", over.seconds());
+                }
+                for t in before.tracks.iter().filter(|t| t.locked && !unlocks) {
+                    assert_eq!(p.track(t.id), Some(t), "{at}: a locked track changed");
+                }
+            }
+        }
     }
 
     #[test]
