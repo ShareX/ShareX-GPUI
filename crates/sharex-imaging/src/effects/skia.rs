@@ -194,7 +194,9 @@ fn gauss_row(src: &[[u8; 4]], dst: &mut [[u8; 4]], passes: &[(usize, usize); 3],
     // reciprocal, keeping the high half.
     let half = (divisor + 1) >> 1;
     let factor = ((1.0 / divisor as f64) * (1u64 << 32) as f64).round() as u64;
-    let divide = |v: u64| (((v + half) & 0xFFFF_FFFF) * factor) >> 32;
+    // Past a window of 255 the sum of a bright channel no longer fits 32 bits: it is divided as it is.
+    let wide = 255 * divisor + half > u32::MAX as u64;
+    let divide = |v: u64| if wide { (v + half) / divisor } else { (((v + half) & 0xFFFF_FFFF) * factor) >> 32 };
     for (x, d) in dst.iter_mut().enumerate() {
         let v = a[left + x];
         let alpha = divide(v[3]).min(255) as u8;
@@ -204,7 +206,8 @@ fn gauss_row(src: &[[u8; 4]], dst: &mut [[u8; 4]], passes: &[(usize, usize); 3],
     }
 }
 
-fn par_bands(src: &[[u8; 4]], dst: &mut [[u8; 4]], w: usize, h: usize, f: impl Fn(&[[u8; 4]], &mut [[u8; 4]]) + Sync) {
+/// Runs `f(source row, target row)` for every row, split over the CPU cores.
+pub fn par_bands(src: &[[u8; 4]], dst: &mut [[u8; 4]], w: usize, h: usize, f: impl Fn(&[[u8; 4]], &mut [[u8; 4]]) + Sync) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(h).min((w * h / 65_536).max(1));
     if threads <= 1 {
         for (s, d) in src.chunks(w).zip(dst.chunks_mut(w)) {
@@ -1101,6 +1104,23 @@ impl<'a> Sampler<'a> {
                     }
                     for k in 0..4 {
                         out[k] += row[k] * wyj;
+    #[test]
+    fn a_large_blur_keeps_a_bright_line_bright() {
+        let row = [[255u8, 128, 0, 255]; 40];
+        for sigma in [100.0f32, 135.0, 136.0, 150.0, 200.0] {
+            // As `horizontal` picks them.
+            let d = box_window(sigma);
+            let r = d / 2;
+            let passes = if d % 2 == 1 { [(r, r); 3] } else { [(r, r - 1), (r - 1, r), (r, r)] };
+            let mut src = vec![row[0]; 3 * d + 40];
+            let mut dst = vec![[0u8; 4]; src.len()];
+            src[..40].copy_from_slice(&row);
+            gauss_row(&src, &mut dst, &passes, true);
+            assert_eq!(dst[src.len() / 2], [255, 128, 0, 255], "sigma {sigma}");
+        }
+    }
+
+
                     }
                 }
                 // Skia clamps a cubic's overshoot: alpha into 0..1, colors into 0..alpha.
