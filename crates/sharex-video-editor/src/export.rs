@@ -5,15 +5,13 @@ use crate::mixer::{sample_at, Mixer, RATE};
 use crate::model::{Backdrop, Canvas, Project, Track, TrackKind};
 use crate::time::{FrameRate, Time};
 use anyhow::{bail, Context, Result};
-use serde::{Deserialize, Serialize};
 use sharex_ffmpeg::{sys, AudioSettings, DecodeOptions, Encoder, FilterGraph, Frame, Output, VideoSettings};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Format {
     /// H.264 and AAC in MP4: plays everywhere.
     #[default]
@@ -47,8 +45,7 @@ impl Format {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Quality {
     Small,
     #[default]
@@ -60,8 +57,7 @@ impl Quality {
     pub const ALL: [Quality; 3] = [Quality::Small, Quality::Balanced, Quality::High];
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ExportSettings {
     pub format: Format,
     pub quality: Quality,

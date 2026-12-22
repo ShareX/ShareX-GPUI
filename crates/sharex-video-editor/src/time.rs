@@ -3,8 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use sharex_ffmpeg::Rational;
-use std::iter::Sum;
-use std::ops::{Add, AddAssign, Neg, Sub, SubAssign};
+use std::ops::{Add, AddAssign, Sub, SubAssign};
 
 /// Ticks in a second: a multiple of 24, 25, 30, 50, 60, 90, 100, 120 and 144 frames and of 44100 and 48000 samples.
 pub const TICKS: i64 = 705_600_000;
@@ -57,12 +56,6 @@ impl Sub for Time {
         Time(self.0 - o.0)
     }
 }
-impl Neg for Time {
-    type Output = Time;
-    fn neg(self) -> Time {
-        Time(-self.0)
-    }
-}
 impl AddAssign for Time {
     fn add_assign(&mut self, o: Time) {
         self.0 += o.0;
@@ -71,11 +64,6 @@ impl AddAssign for Time {
 impl SubAssign for Time {
     fn sub_assign(&mut self, o: Time) {
         self.0 -= o.0;
-    }
-}
-impl Sum for Time {
-    fn sum<I: Iterator<Item = Time>>(iter: I) -> Time {
-        iter.fold(Time::ZERO, Add::add)
     }
 }
 

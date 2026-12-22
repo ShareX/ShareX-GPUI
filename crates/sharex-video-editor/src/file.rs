@@ -29,7 +29,7 @@ struct Read {
     project: Project,
 }
 
-/// Why a project file could not be opened.
+/// Why a project file could not be opened: a later ShareX wrote it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Newer;
 

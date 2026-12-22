@@ -63,6 +63,13 @@ impl State {
         let (rate, end) = (self.project.canvas.rate, self.project.duration());
         rate.time_of(rate.frame_at(time.min(end - Time(1)).max(Time::ZERO)))
     }
+
+    fn stop(&mut self) {
+        self.playing = false;
+        self.clock = None;
+        self.epoch += 1;
+        self.frames.clear();
+    }
 }
 
 struct Shared {
@@ -264,15 +271,6 @@ impl Player {
             // Every start of the sound tries again by itself.
             s.silent.clear();
         });
-    }
-}
-
-impl State {
-    fn stop(&mut self) {
-        self.playing = false;
-        self.clock = None;
-        self.epoch += 1;
-        self.frames.clear();
     }
 }
 
