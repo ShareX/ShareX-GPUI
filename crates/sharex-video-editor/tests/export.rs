@@ -1,0 +1,252 @@
+//! Whole projects, played and written to files.
+
+mod support;
+
+use sharex_ffmpeg::DecodeOptions;
+use sharex_video_editor::compositor::{Compositor, Image};
+use sharex_video_editor::export::{export, ExportSettings, Format, Outcome, Quality};
+use sharex_video_editor::mixer::{Mixer, RATE};
+use sharex_video_editor::model::{Id, Project};
+use sharex_video_editor::player::Player;
+use sharex_video_editor::probe::probe;
+use sharex_video_editor::time::{FrameRate, Time};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use support::{available, grey, near, pixel, Folder, Video};
+
+fn seconds(s: f64) -> Time {
+    Time::from_seconds(s)
+}
+
+/// A project of whole files, one after another.
+fn project(files: &[&Path]) -> (Project, Vec<Id>) {
+    let mut p = Project::default();
+    let main = p.main_track().unwrap();
+    let clips = files
+        .iter()
+        .map(|f| {
+            let media = probe(f).unwrap();
+            p.adopt_canvas(&media);
+            let m = p.add_media(media);
+            let clip = p.new_clip(m).unwrap();
+            let id = clip.id;
+            p.insert(main, clip, Time::MAX).unwrap();
+            id
+        })
+        .collect();
+    (p, clips)
+}
+
+/// How often a mono version of the sound rises through zero in a second, and its loudest sample.
+fn tone(samples: &[f32]) -> (f64, f32) {
+    let left: Vec<f32> = samples.iter().step_by(2).copied().collect();
+    let rises = left.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+    (rises as f64 * f64::from(RATE) / left.len() as f64, left.iter().fold(0.0, |m, s| m.max(s.abs())))
+}
+
+fn mix(mixer: &mut Mixer, p: &Project, from: f64, length: f64) -> Vec<f32> {
+    let mut out = vec![0.0; (length * f64::from(RATE)) as usize * 2];
+    let mut at = (from * f64::from(RATE)) as i64;
+    // In blocks, as the player asks for it.
+    for block in out.chunks_mut(960 * 2) {
+        mixer.mix(p, at, block);
+        at += (block.len() / 2) as i64;
+    }
+    out
+}
+
+#[test]
+fn sound_follows_the_edits() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("sound");
+    let (a, b) = (folder.file("a.mp4"), folder.file("b.mp4"));
+    Video { tone: Some(440.0), ..Default::default() }.write(&a);
+    Video { tone: Some(1000.0), ..Default::default() }.write(&b);
+    let (mut p, clips) = project(&[&a, &b]);
+    let mut m = Mixer::default();
+    let heard = |m: &mut Mixer, p: &Project, from, hz: f64| {
+        let (f, peak) = tone(&mix(m, p, from, 0.5));
+        assert!((f - hz).abs() < 8.0 && (peak - 0.5).abs() < 0.08, "{f} Hz at {peak}, not {hz}");
+    };
+    heard(&mut m, &p, 0.5, 440.0);
+    heard(&mut m, &p, 2.5, 1000.0);
+    // Faster sound keeps its pitch.
+    p.set_speed(clips[0], 2.0);
+    heard(&mut m, &p, 0.25, 440.0);
+    heard(&mut m, &p, 1.25, 1000.0);
+    p.set_speed(clips[0], 0.5);
+    heard(&mut m, &p, 2.0, 440.0);
+    p.set_speed(clips[0], 1.0);
+
+    // A split alone changes nothing that can be heard.
+    let whole = mix(&mut Mixer::default(), &p, 0.0, 2.0);
+    let right = p.split(seconds(1.0), &[])[0];
+    let split = mix(&mut Mixer::default(), &p, 0.0, 2.0);
+    let worst = whole.iter().zip(&split).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(worst < 1e-4, "{worst}");
+    // A mix from the middle is the same as one that got there.
+    let late = mix(&mut Mixer::default(), &p, 1.5, 0.25);
+    let worst = whole[(1.5 * f64::from(RATE)) as usize * 2..].iter().zip(&late).skip(200).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(worst < 0.02, "{worst}");
+
+    // Volume, fades and mute.
+    p.clip_mut(right).unwrap().sound.volume = 0.5;
+    let (_, peak) = tone(&mix(&mut m, &p, 1.25, 0.5));
+    assert!((peak - 0.25).abs() < 0.04, "{peak}");
+    p.clip_mut(right).unwrap().sound.fade_out = seconds(1.0);
+    let faded = mix(&mut m, &p, 1.0, 1.0);
+    let (_, early) = tone(&faded[..9600]);
+    let (_, late) = tone(&faded[faded.len() - 1920..]);
+    assert!(early > 0.2 && late < 0.02, "{early} to {late}");
+    p.clip_mut(right).unwrap().sound.muted = true;
+    assert_eq!(tone(&mix(&mut m, &p, 1.25, 0.5)).1, 0.0);
+    p.tracks[0].muted = true;
+    assert_eq!(tone(&mix(&mut m, &p, 0.25, 0.5)).1, 0.0);
+    assert!(m.broken().is_empty());
+}
+
+/// The pictures of a written file, by drawing it as a project.
+fn picture(file: &Path, time: Time) -> Image {
+    let (p, _) = project(&[file]);
+    Compositor::new(DecodeOptions::default()).unwrap().render(&p, time, (160, 90)).unwrap()
+}
+
+#[test]
+fn an_export_has_every_picture_and_the_sound() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("export");
+    let source = folder.file("a.mp4");
+    Video::default().write(&source);
+    let (mut p, _) = project(&[&source]);
+    // The second second first, then the first half of the first.
+    let right = p.split(seconds(1.0), &[])[0];
+    let main = p.main_track().unwrap();
+    p.move_clip(right, main, Time::ZERO);
+    p.trim(p.tracks[0].clips[1].id, sharex_video_editor::edit::Edge::End, seconds(1.5));
+    let rate = FrameRate::FPS_30;
+
+    for (format, name, hardware) in [(Format::Mp4, "out.mp4", false), (Format::Mp4, "hardware.mp4", true), (Format::Hevc, "hevc.mp4", false), (Format::WebM, "out.webm", false)] {
+        let path = folder.file(name);
+        let mut last = 0.0;
+        let settings = ExportSettings { format, quality: Quality::High, hardware, ..Default::default() };
+        let outcome = export(&p, &settings, &path, &AtomicBool::new(false), |x| {
+            assert!(x >= last);
+            last = x;
+        });
+        assert_eq!((outcome.unwrap(), last), (Outcome::Saved, 1.0), "{name}");
+        let made = probe(&path).unwrap();
+        assert_eq!((made.width, made.height, made.rate, made.has_audio), (640, 360, Some(rate), true), "{name}");
+        assert!((made.duration - seconds(1.5)).seconds().abs() < 0.03, "{name} is {:?}", made.duration.seconds());
+        for (n, from) in [(0, 30), (17, 47), (29, 59), (30, 0), (44, 14)] {
+            let c = pixel(&picture(&path, rate.time_of(n)), 0.5, 0.5);
+            assert!(near(c, [grey(from); 3], 4), "picture {n} of {name} is {c:?}, not {}", grey(from));
+        }
+        let (q, _) = project(&[&path]);
+        let (hz, peak) = tone(&mix(&mut Mixer::default(), &q, 0.25, 0.5));
+        assert!((hz - 440.0).abs() < 8.0 && (peak - 0.5).abs() < 0.1, "{name}: {hz} Hz at {peak}");
+    }
+
+    // Another size and rate, as an animated picture.
+    let path = folder.file("out.gif");
+    let settings = ExportSettings { format: Format::Gif, height: Some(180), rate: FrameRate::new(10, 1), ..Default::default() };
+    export(&p, &settings, &path, &AtomicBool::new(false), |_| {}).unwrap();
+    let made = probe(&path).unwrap();
+    assert_eq!((made.width, made.height, made.has_audio), (320, 180, false));
+    assert!((made.duration - seconds(1.5)).seconds().abs() < 0.06);
+    assert!(near(pixel(&picture(&path, seconds(0.55)), 0.5, 0.5), [grey(45); 3], 6));
+
+    // Nothing is left of a cancelled one, and the file that was there stays.
+    let path = folder.file("out.mp4");
+    let before = std::fs::read(&path).unwrap();
+    let cancel = AtomicBool::new(false);
+    let outcome = export(&p, &ExportSettings::default(), &path, &cancel, |x| cancel.store(x > 0.2, Ordering::Relaxed));
+    assert_eq!(outcome.unwrap(), Outcome::Cancelled);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 6);
+    // Nor can it write over what it reads.
+    assert!(export(&p, &ExportSettings::default(), &source, &AtomicBool::new(false), |_| {}).is_err());
+    assert!(export(&Project::default(), &ExportSettings::default(), &path, &AtomicBool::new(false), |_| {}).is_err());
+}
+
+fn wait<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(value) = ready() {
+            return value;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "{what} took too long");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn the_player_shows_what_is_asked_for() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("player");
+    let source = folder.file("a.mp4");
+    Video::default().write(&source);
+    let (p, clips) = project(&[&source]);
+    let rate = FrameRate::FPS_30;
+    let player = Player::new(Arc::new(p.clone()), || {});
+    player.set_size((160, 90));
+    let shows = |n: i64| {
+        wait(&format!("picture {n}"), || player.take_picture().filter(|i| near(pixel(i, 0.5, 0.5), [grey(n); 3], 3)));
+    };
+    shows(0);
+    player.seek(rate.time_of(40));
+    shows(40);
+    assert_eq!(player.position(), rate.time_of(40));
+    // The very end shows the last picture.
+    player.seek(seconds(9.0));
+    assert_eq!(player.position(), seconds(2.0));
+    shows(59);
+    // An edit shows at once.
+    let mut q = p.clone();
+    q.clip_mut(clips[0]).unwrap().placement.opacity = 0.0;
+    player.set_project(Arc::new(q));
+    wait("the edit", || player.take_picture().filter(|i| pixel(i, 0.5, 0.5) == [0; 3]));
+    player.set_project(Arc::new(p));
+    shows(59);
+
+    // From the end it plays from the start, in step with the clock, to the end.
+    player.play();
+    assert!(player.is_playing());
+    let (mut last, mut count, mut steps) = (Time(-1), 0, Vec::new());
+    wait("playing", || {
+        let now = player.position();
+        assert!(now >= last, "time runs back from {last:?} to {now:?}");
+        last = now;
+        if let Some(image) = player.take_picture().filter(|_| player.is_playing()) {
+            count += 1;
+            steps.push((pixel(&image, 0.5, 0.5), now));
+        }
+        (!player.is_playing()).then_some(())
+    });
+    assert_eq!(player.position(), seconds(2.0));
+    assert!(count > 40, "{count} of 60 pictures were shown");
+    for (color, now) in steps {
+        let n = rate.frame_at(now);
+        assert!((n - 2..=n).any(|n| near(color, [grey(n.max(0)); 3], 3)), "{color:?} at picture {n}");
+    }
+
+    // Pausing stays where it is, and playing goes on from a jump.
+    player.seek(seconds(0.5));
+    player.play();
+    wait("a start", || (player.position() > seconds(0.7)).then_some(()));
+    player.seek(seconds(1.0));
+    wait("a jump", || (player.position() > seconds(1.1)).then_some(()));
+    player.pause();
+    let at = player.position();
+    assert!(at >= seconds(1.1) && at < seconds(1.9), "{at:?}");
+    shows(rate.frame_at(at));
+    assert_eq!(player.position(), at);
+    assert_eq!(player.error(), None);
+}

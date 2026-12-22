@@ -1,0 +1,626 @@
+//! The edits a user makes to a project. Each one leaves the project valid, says whether it changed anything, and keeps
+//! away from locked tracks.
+//!
+//! On a packed track an edit closes the gap it leaves or makes the room it needs, and what is on the other tracks moves
+//! with the clips it was over ([`Project::shift`]).
+
+use crate::model::{Clip, Content, Id, Media, MediaClip, MediaKind, Placement, Project, Sound, Track, TrackKind, SPEEDS};
+use crate::time::Time;
+
+/// How long an image stays when it is added.
+pub const IMAGE_LENGTH: Time = Time(5 * crate::time::TICKS);
+
+/// Which end of a clip is dragged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Start,
+    End,
+}
+
+impl Project {
+    /// The shortest a clip can be: one frame.
+    pub fn shortest(&self) -> Time {
+        self.canvas.rate.frame()
+    }
+
+    /// Adds a file to the project's media, or gives the one that is there already.
+    pub fn add_media(&mut self, mut media: Media) -> Id {
+        if let Some(there) = self.media.iter().find(|m| m.path == media.path) {
+            return there.id;
+        }
+        media.id = self.new_id();
+        let id = media.id;
+        self.media.push(media);
+        id
+    }
+
+    /// Takes a file out of the project, with its clips.
+    pub fn remove_media(&mut self, id: Id) {
+        let clips: Vec<Id> = self.tracks.iter().filter(|t| !t.locked).flat_map(|t| &t.clips).filter(|c| c.media() == Some(id)).map(|c| c.id).collect();
+        self.delete(&clips);
+        if !self.tracks.iter().flat_map(|t| &t.clips).any(|c| c.media() == Some(id)) {
+            self.media.retain(|m| m.id != id);
+        }
+    }
+
+    /// The main track: the lowest one for pictures.
+    pub fn main_track(&self) -> Option<Id> {
+        self.tracks.iter().rev().find(|t| t.kind == TrackKind::Visual).map(|t| t.id)
+    }
+
+    /// Adds a track: one for pictures above the others, one for sound below them.
+    pub fn add_track(&mut self, kind: TrackKind) -> Id {
+        let id = self.new_id();
+        let track = Track { id, kind, packed: false, hidden: false, muted: false, locked: false, clips: Vec::new() };
+        match kind {
+            TrackKind::Visual => self.tracks.insert(0, track),
+            TrackKind::Sound => self.tracks.push(track),
+        }
+        id
+    }
+
+    /// Takes away a track and its clips. The main track stays.
+    pub fn remove_track(&mut self, id: Id) -> bool {
+        let keep = self.main_track() == Some(id) || self.track(id).is_none_or(|t| t.locked);
+        if !keep {
+            self.tracks.retain(|t| t.id != id);
+        }
+        !keep
+    }
+
+    /// A clip of the whole of `media`, not on any track yet.
+    pub fn new_clip(&mut self, media: Id) -> Option<Clip> {
+        let item = self.media_item(media)?;
+        let length = if item.kind == MediaKind::Image { IMAGE_LENGTH } else { self.canvas.rate.snap(item.duration) }.max(self.shortest());
+        let id = self.new_id();
+        Some(Clip { id, start: Time::ZERO, length, content: Content::Media(MediaClip { media, offset: Time::ZERO, speed: 1.0 }), placement: Placement::default(), sound: Sound::default() })
+    }
+
+    /// Whether `clip` can go on a track of `kind`.
+    pub fn fits(&self, clip: &Clip, kind: TrackKind) -> bool {
+        let visual = self.media_of(clip).is_none_or(Media::is_visual);
+        visual == (kind == TrackKind::Visual)
+    }
+
+    /// Puts `clip` on `track` at `time`: between the clips of a packed track, or in the free space nearest to `time` on
+    /// another. Gives where it starts, or `None` when the track can't take it.
+    pub fn insert(&mut self, track: Id, mut clip: Clip, time: Time) -> Option<Time> {
+        let t = self.tracks.iter().position(|t| t.id == track && !t.locked)?;
+        if !self.fits(&clip, self.tracks[t].kind) {
+            return None;
+        }
+        let time = self.canvas.rate.snap(time.max(Time::ZERO));
+        if self.tracks[t].packed {
+            let clips = &self.tracks[t].clips;
+            // The cut nearest to the time.
+            let at = clips.iter().position(|c| time < c.start + Time(c.length.0 / 2)).unwrap_or(clips.len());
+            clip.start = clips.get(at).map_or(self.tracks[t].end(), |c| c.start);
+            let (start, length) = (clip.start, clip.length);
+            self.tracks[t].clips.insert(at, clip);
+            for c in &mut self.tracks[t].clips[at + 1..] {
+                c.start += length;
+            }
+            self.shift(t, |s| if s >= start { s + length } else { s });
+            Some(start)
+        } else {
+            clip.start = free_place(&self.tracks[t].clips, time, clip.length);
+            let start = clip.start;
+            let at = self.tracks[t].clips.partition_point(|c| c.start < start);
+            self.tracks[t].clips.insert(at, clip);
+            Some(start)
+        }
+    }
+
+    /// Moves the clips of the other tracks from where they start to where `to` says, with a packed track that changed.
+    /// Clips it would put over each other go after one another.
+    fn shift(&mut self, except: usize, to: impl Fn(Time) -> Time) {
+        for (i, track) in self.tracks.iter_mut().enumerate() {
+            if i == except || track.locked || track.packed {
+                continue;
+            }
+            let mut end = Time::ZERO;
+            for clip in &mut track.clips {
+                clip.start = to(clip.start).max(end);
+                end = clip.end();
+            }
+        }
+    }
+
+    /// Whether the clip is there and its track isn't locked.
+    pub fn is_editable(&self, clip: Id) -> bool {
+        self.find(clip).is_some_and(|(t, _)| !self.tracks[t].locked)
+    }
+
+    /// Cuts the clips at `time`: those of `only`, or of every unlocked track when it is empty. Gives the new right halves.
+    pub fn split(&mut self, time: Time, only: &[Id]) -> Vec<Id> {
+        let time = self.canvas.rate.snap(time);
+        let mut made = Vec::new();
+        for t in 0..self.tracks.len() {
+            let track = &self.tracks[t];
+            if track.locked {
+                continue;
+            }
+            let Some(c) = track.clips.iter().position(|c| c.start < time && time < c.end() && (only.is_empty() || only.contains(&c.id))) else { continue };
+            let id = self.new_id();
+            let left = &mut self.tracks[t].clips[c];
+            let mut right = left.clone();
+            right.id = id;
+            right.start = time;
+            right.length = left.end() - time;
+            let offset = left.source_time(time);
+            if let Some(source) = right.source_mut() {
+                source.offset = offset;
+            }
+            left.length = time - left.start;
+            // The fades stay at the outer ends.
+            left.sound.fade_out = Time::ZERO;
+            left.sound.fade_in = left.sound.fade_in.min(left.length);
+            right.sound.fade_in = Time::ZERO;
+            right.sound.fade_out = right.sound.fade_out.min(right.length);
+            self.tracks[t].clips.insert(c + 1, right);
+            made.push(id);
+        }
+        made
+    }
+
+    /// Takes clips away. A packed track closes up.
+    pub fn delete(&mut self, clips: &[Id]) -> bool {
+        self.remove(clips, false)
+    }
+
+    /// [`Self::delete`], closing the gap on every track.
+    pub fn ripple_delete(&mut self, clips: &[Id]) -> bool {
+        self.remove(clips, true)
+    }
+
+    fn remove(&mut self, clips: &[Id], close: bool) -> bool {
+        let mut changed = false;
+        for &id in clips {
+            let Some((t, c)) = self.find(id).filter(|(t, _)| !self.tracks[*t].locked) else { continue };
+            changed = true;
+            let gone = self.tracks[t].clips.remove(c);
+            let (from, to) = (gone.start, gone.end());
+            let packed = self.tracks[t].packed;
+            if packed || close {
+                for clip in &mut self.tracks[t].clips[c..] {
+                    clip.start -= gone.length;
+                }
+            }
+            if packed {
+                self.shift(t, |s| if s < from { s } else { from.max(s - (to - from)) });
+            }
+        }
+        changed
+    }
+
+    /// Drags one end of a clip to `time`. It stops at one frame, at the ends of its media, and at its neighbours (on a
+    /// packed track they move instead).
+    pub fn trim(&mut self, clip: Id, edge: Edge, time: Time) -> bool {
+        let Some((t, c)) = self.find(clip).filter(|(t, _)| !self.tracks[*t].locked) else { return false };
+        let shortest = self.shortest();
+        let time = self.canvas.rate.snap(time);
+        let packed = self.tracks[t].packed;
+        let track = &self.tracks[t];
+        let old = track.clips[c].clone();
+        // The media that limits it: an image, or a clip without media, can last as long as it likes.
+        let media = self.media_of(&old).filter(|m| m.kind != MediaKind::Image);
+        let (speed, offset) = old.source().map_or((1.0, Time::ZERO), |m| (m.speed, m.offset));
+        match edge {
+            Edge::Start => {
+                // How far back the media and the neighbour allow.
+                let mut least = if media.is_some() { old.start - offset.scale(1.0 / speed) } else { Time(-Time::MAX.0) };
+                if !packed {
+                    least = least.max(c.checked_sub(1).map_or(Time::ZERO, |p| track.clips[p].end()));
+                }
+                // The first frame from there.
+                let least = self.canvas.rate.time_of(self.canvas.rate.frame_at(least + shortest - Time(1)));
+                let start = time.max(least).min(old.end() - shortest);
+                let moved = start - old.start;
+                if moved.is_zero() {
+                    return false;
+                }
+                let limited = media.is_some();
+                let clip = &mut self.tracks[t].clips[c];
+                clip.length -= moved;
+                if let Some(source) = clip.source_mut().filter(|_| limited) {
+                    source.offset = (offset + moved.scale(speed)).max(Time::ZERO);
+                }
+                if packed {
+                    // The clip stays where it is and what follows moves, with what lies over it.
+                    for clip in &mut self.tracks[t].clips[c + 1..] {
+                        clip.start -= moved;
+                    }
+                    self.shift(t, |s| if s > old.start { old.start.max(s - moved) } else { s });
+                } else {
+                    clip.start = start;
+                }
+            }
+            Edge::End => {
+                let mut most = media.map_or(Time::MAX, |m| old.start + (m.duration - offset).scale(1.0 / speed));
+                if !packed {
+                    most = most.min(track.clips.get(c + 1).map_or(Time::MAX, |n| n.start));
+                }
+                // The last frame may be shorter than the media's end by less than a frame.
+                let most = self.canvas.rate.snap(most).max(old.start + shortest);
+                let end = time.clamp(old.start + shortest, most);
+                let moved = end - old.end();
+                if moved.is_zero() {
+                    return false;
+                }
+                self.tracks[t].clips[c].length += moved;
+                if packed {
+                    self.reflow(t, c + 1, old.end(), moved);
+                }
+            }
+        }
+        let clip = &mut self.tracks[t].clips[c];
+        clip.sound.fade_in = clip.sound.fade_in.min(clip.length);
+        clip.sound.fade_out = clip.sound.fade_out.min(clip.length);
+        true
+    }
+
+    /// After the clip before clip `from` of a packed track came to end `by` later than `end`: the rest follow, on every
+    /// track.
+    fn reflow(&mut self, track: usize, from: usize, end: Time, by: Time) {
+        for clip in &mut self.tracks[track].clips[from..] {
+            clip.start += by;
+        }
+        self.shift(track, |s| if s >= end { s + by } else if by < Time::ZERO && s > end + by { end + by } else { s });
+    }
+
+    /// Moves a clip to `time` on `track` ([`Self::insert`]). Gives whether anything changed.
+    pub fn move_clip(&mut self, clip: Id, track: Id, time: Time) -> bool {
+        let Some((t, c)) = self.find(clip).filter(|(t, _)| !self.tracks[*t].locked) else { return false };
+        let Some(target) = self.tracks.iter().position(|x| x.id == track && !x.locked) else { return false };
+        let moving = self.tracks[t].clips[c].clone();
+        if !self.fits(&moving, self.tracks[target].kind) {
+            return false;
+        }
+        let before = self.clone();
+        if t == target && self.tracks[t].packed {
+            // A new place in the row. The other tracks keep their places, as the length stays.
+            self.tracks[t].clips.remove(c);
+            let mut others: Vec<Clip> = std::mem::take(&mut self.tracks[t].clips);
+            pack(&mut others);
+            // It passes a clip once its leading edge is past that clip's middle, as the row was laid out.
+            let back = time < moving.start;
+            let edge = if back { time } else { time + moving.length };
+            let passed = |x: &Clip| {
+                let middle = x.start + Time(x.length.0 / 2);
+                if back { middle < edge } else { middle <= edge }
+            };
+            let at = before.tracks[t].clips.iter().filter(|x| x.id != clip && passed(x)).count();
+            others.insert(at, moving);
+            pack(&mut others);
+            self.tracks[t].clips = others;
+        } else {
+            self.remove(&[clip], false);
+            if self.insert(track, moving, time).is_none() {
+                *self = before;
+                return false;
+            }
+        }
+        *self != before
+    }
+
+    /// Plays a media clip faster or slower, keeping the piece of media it shows.
+    pub fn set_speed(&mut self, clip: Id, speed: f64) -> bool {
+        let Some((t, c)) = self.find(clip).filter(|(t, _)| !self.tracks[*t].locked) else { return false };
+        if !speed.is_finite() || self.media_of(&self.tracks[t].clips[c]).is_none_or(|m| m.kind == MediaKind::Image) {
+            return false;
+        }
+        let speed = speed.clamp(SPEEDS.0, SPEEDS.1);
+        let old = self.tracks[t].clips[c].clone();
+        let Some(source) = old.source().filter(|m| m.speed != speed) else { return false };
+        let mut length = self.canvas.rate.snap(old.length.scale(source.speed / speed)).max(self.shortest());
+        let packed = self.tracks[t].packed;
+        if !packed && let Some(next) = self.tracks[t].clips.get(c + 1) {
+            length = length.min(next.start - old.start);
+        }
+        let clip = &mut self.tracks[t].clips[c];
+        if let Some(source) = clip.source_mut() {
+            source.speed = speed;
+        }
+        clip.length = length;
+        clip.sound.fade_in = clip.sound.fade_in.min(length);
+        clip.sound.fade_out = clip.sound.fade_out.min(length);
+        if packed {
+            self.reflow(t, c + 1, old.end(), length - old.length);
+        }
+        true
+    }
+
+    /// Puts copies of clips after the last of them on their tracks. Gives the copies.
+    pub fn duplicate(&mut self, clips: &[Id]) -> Vec<Id> {
+        let mut made = Vec::new();
+        for &id in clips {
+            let Some((t, c)) = self.find(id).filter(|(t, _)| !self.tracks[*t].locked) else { continue };
+            let mut copy = self.tracks[t].clips[c].clone();
+            let (track, end) = (self.tracks[t].id, copy.end());
+            copy.id = self.new_id();
+            let id = copy.id;
+            if self.insert(track, copy, end).is_some() {
+                made.push(id);
+            }
+        }
+        made
+    }
+
+    /// Moves a video's sound to a clip of its own on a sound track, under the same place. Gives the new clip.
+    pub fn detach_sound(&mut self, clip: Id) -> Option<Id> {
+        let source = self.clip(clip).filter(|_| self.is_editable(clip))?.clone();
+        if !self.media_of(&source).is_some_and(|m| m.kind == MediaKind::Video && m.has_audio) || source.sound.muted {
+            return None;
+        }
+        let free = |t: &Track| t.kind == TrackKind::Sound && !t.locked && !t.packed && t.clips.iter().all(|c| c.end() <= source.start || c.start >= source.end());
+        let track = match self.tracks.iter().position(free) {
+            Some(t) => t,
+            None => {
+                self.add_track(TrackKind::Sound);
+                self.tracks.len() - 1
+            }
+        };
+        let mut sound = source;
+        sound.id = self.new_id();
+        sound.placement = Placement::default();
+        let id = sound.id;
+        let at = self.tracks[track].clips.partition_point(|c| c.start < sound.start);
+        self.tracks[track].clips.insert(at, sound);
+        self.clip_mut(clip)?.sound.muted = true;
+        Some(id)
+    }
+
+    /// Packs a track's clips end to end, or lets them be moved apart.
+    pub fn set_packed(&mut self, track: Id, packed: bool) {
+        if let Some(track) = self.tracks.iter_mut().find(|t| t.id == track && !t.locked) {
+            track.packed = packed;
+            if packed {
+                pack(&mut track.clips);
+            }
+        }
+    }
+}
+
+fn pack(clips: &mut [Clip]) {
+    let mut end = Time::ZERO;
+    for clip in clips {
+        clip.start = end;
+        end = clip.end();
+    }
+}
+
+/// Where a clip of `length` can start nearest to `time` without touching `clips`.
+fn free_place(clips: &[Clip], time: Time, length: Time) -> Time {
+    let mut best = None::<Time>;
+    let mut from = Time::ZERO;
+    for to in clips.iter().map(|c| c.start).chain([Time::MAX]) {
+        if to - from >= length {
+            let start = time.clamp(from, to - length);
+            if best.is_none_or(|b| (start - time).0.abs() < (b - time).0.abs()) {
+                best = Some(start);
+            }
+        }
+        from = clips.iter().find(|c| c.start == to).map_or(from, Clip::end);
+    }
+    best.unwrap_or(from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history::History;
+
+    fn s(seconds: f64) -> Time {
+        Time::from_seconds(seconds)
+    }
+
+    fn media(name: &str, kind: MediaKind, seconds: f64) -> Media {
+        Media { id: Id(0), path: name.into(), kind, width: 1920, height: 1080, duration: s(seconds), rate: None, has_audio: kind != MediaKind::Image }
+    }
+
+    /// A 10 s, a 4 s and a 6 s clip on the main track.
+    fn project() -> (Project, Id, [Id; 3]) {
+        let mut p = Project::default();
+        let main = p.main_track().unwrap();
+        let clips = [("a.mp4", 10.0), ("b.mp4", 4.0), ("c.mp4", 6.0)].map(|(name, seconds)| {
+            let m = p.add_media(media(name, MediaKind::Video, seconds));
+            let clip = p.new_clip(m).unwrap();
+            let id = clip.id;
+            p.insert(main, clip, Time::MAX).unwrap();
+            id
+        });
+        (p, main, clips)
+    }
+
+    /// An overlay image track with a clip at each time.
+    fn overlays(p: &mut Project, times: &[f64], seconds: f64) -> Vec<Id> {
+        let m = p.add_media(media("logo.png", MediaKind::Image, 0.0));
+        let track = p.add_track(TrackKind::Visual);
+        times
+            .iter()
+            .map(|&t| {
+                let mut clip = p.new_clip(m).unwrap();
+                clip.length = s(seconds);
+                let id = clip.id;
+                p.insert(track, clip, s(t)).unwrap();
+                id
+            })
+            .collect()
+    }
+
+    fn spans(p: &Project, track: Id) -> Vec<(f64, f64)> {
+        assert!(p.is_valid(), "{p:#?}");
+        p.track(track).unwrap().clips.iter().map(|c| ((c.start.seconds() * 1000.0).round() / 1000.0, (c.length.seconds() * 1000.0).round() / 1000.0)).collect()
+    }
+
+    fn starts(p: &Project, clips: &[Id]) -> Vec<f64> {
+        clips.iter().map(|&c| p.clip(c).unwrap().start.seconds()).collect()
+    }
+
+    #[test]
+    fn clips_go_end_to_end_on_the_main_track() {
+        let (mut p, main, _) = project();
+        assert_eq!(spans(&p, main), [(0.0, 10.0), (10.0, 4.0), (14.0, 6.0)]);
+        assert_eq!(p.duration(), s(20.0));
+        // Dropped over the second half of the first clip: after it.
+        let clip = p.new_clip(p.media[1].id).unwrap();
+        assert_eq!(p.insert(main, clip, s(7.0)), Some(s(10.0)));
+        assert_eq!(spans(&p, main), [(0.0, 10.0), (10.0, 4.0), (14.0, 4.0), (18.0, 6.0)]);
+        // The same file is one item.
+        assert_eq!(p.add_media(media("a.mp4", MediaKind::Video, 10.0)), p.media[0].id);
+        assert_eq!(p.media.len(), 3);
+    }
+
+    #[test]
+    fn splitting_keeps_the_media_running() {
+        let (mut p, main, [a, ..]) = project();
+        p.clip_mut(a).unwrap().sound = Sound { fade_in: s(1.0), fade_out: s(2.0), ..Default::default() };
+        assert!(p.set_speed(a, 2.0));
+        let made = p.split(s(2.0), &[]);
+        assert_eq!(spans(&p, main), [(0.0, 2.0), (2.0, 3.0), (5.0, 4.0), (9.0, 6.0)]);
+        let (left, right) = (p.clip(a).unwrap(), p.clip(made[0]).unwrap());
+        assert_eq!(right.source().unwrap().offset, s(4.0));
+        assert_eq!(left.source_time(s(2.0)), right.source_time(s(2.0)));
+        assert_eq!((left.sound.fade_in, left.sound.fade_out), (s(1.0), Time::ZERO));
+        assert_eq!((right.sound.fade_in, right.sound.fade_out), (Time::ZERO, s(2.0)));
+        // At a cut there is nothing to split.
+        assert!(p.split(s(2.0), &[]).is_empty());
+        assert!(p.split(s(6.0), &[a]).is_empty());
+    }
+
+    #[test]
+    fn deleting_closes_up_and_takes_the_overlays_along() {
+        let (mut p, main, [_, b, _]) = project();
+        let over = overlays(&mut p, &[1.0, 11.0, 15.0], 1.0);
+        assert!(p.delete(&[b]));
+        assert_eq!(spans(&p, main), [(0.0, 10.0), (10.0, 6.0)]);
+        // What was over the deleted clip goes to where it was; what came later moves with its clip.
+        assert_eq!(starts(&p, &over), [1.0, 10.0, 11.0]);
+        // On a free track a gap stays unless asked.
+        let track = p.tracks[0].id;
+        assert!(p.delete(&[over[0]]));
+        assert_eq!(spans(&p, track), [(10.0, 1.0), (11.0, 1.0)]);
+        assert!(p.ripple_delete(&[over[1]]));
+        assert_eq!(spans(&p, track), [(10.0, 1.0)]);
+        assert!(!p.delete(&[over[1]]));
+    }
+
+    #[test]
+    fn trimming_stops_at_the_media_and_the_neighbours() {
+        let (mut p, main, [a, b, _]) = project();
+        let over = overlays(&mut p, &[8.0, 12.0], 1.0);
+        assert!(!p.trim(a, Edge::End, s(30.0)), "a clip can't be longer than its media");
+        assert!(p.trim(a, Edge::End, s(6.0)));
+        assert_eq!(spans(&p, main), [(0.0, 6.0), (6.0, 4.0), (10.0, 6.0)]);
+        assert_eq!(starts(&p, &over), [6.0, 8.0]);
+        // The start of a clip in the row: it stays in place, shorter.
+        assert!(p.trim(b, Edge::Start, s(7.0)));
+        assert_eq!(spans(&p, main), [(0.0, 6.0), (6.0, 3.0), (9.0, 6.0)]);
+        assert_eq!(p.clip(b).unwrap().source().unwrap().offset, s(1.0));
+        assert_eq!(starts(&p, &over), [6.0, 7.0]);
+        assert!(p.trim(b, Edge::Start, s(-50.0)));
+        assert_eq!(p.clip(b).unwrap().source().unwrap().offset, Time::ZERO);
+        assert_eq!(spans(&p, main), [(0.0, 6.0), (6.0, 4.0), (10.0, 6.0)]);
+        // Never less than a frame.
+        assert!(p.trim(b, Edge::Start, s(100.0)));
+        assert_eq!(p.clip(b).unwrap().length, p.shortest());
+        // An image has no end, but its neighbour has a start.
+        let track = p.tracks[0].id;
+        assert!(p.trim(over[0], Edge::Start, s(0.0)));
+        assert!(p.trim(over[1], Edge::End, s(500.0)));
+        let v = spans(&p, track);
+        assert_eq!((v[0].0, v[1].0 + v[1].1), (0.0, 500.0));
+        assert!(!p.trim(over[0], Edge::End, s(400.0)), "it touches its neighbour already");
+    }
+
+    #[test]
+    fn moving_reorders_the_main_track_and_finds_room_elsewhere() {
+        let (mut p, main, [a, b, c]) = project();
+        let order = |p: &Project| p.track(main).unwrap().clips.iter().map(|c| c.id).collect::<Vec<_>>();
+        // Moved a little it stays.
+        assert!(!p.move_clip(a, main, s(1.0)));
+        assert!(p.move_clip(a, main, s(4.0)));
+        assert_eq!(order(&p), [b, a, c]);
+        assert_eq!(spans(&p, main), [(0.0, 4.0), (4.0, 10.0), (14.0, 6.0)]);
+        assert!(p.move_clip(c, main, s(0.0)));
+        assert_eq!(order(&p), [c, b, a]);
+        // To another track and back.
+        let over = overlays(&mut p, &[0.0, 5.0], 2.0);
+        let track = p.tracks[0].id;
+        assert!(p.move_clip(b, track, s(1.0)));
+        // The 3 s between the two images are too short for 4 s, so it goes after them.
+        assert_eq!(p.clip(b).unwrap().start, s(7.0));
+        assert_eq!(spans(&p, main), [(0.0, 6.0), (6.0, 10.0)]);
+        // An overlay can't land on another.
+        assert!(p.move_clip(over[0], track, s(4.0)));
+        assert_eq!(p.clip(over[0]).unwrap().start, s(3.0));
+        // A picture can't go on a sound track.
+        let sound = p.add_track(TrackKind::Sound);
+        assert!(!p.move_clip(a, sound, s(0.0)));
+        assert!(p.is_valid());
+    }
+
+    #[test]
+    fn a_locked_track_stays_as_it_is() {
+        let (mut p, main, [a, b, _]) = project();
+        let over = overlays(&mut p, &[12.0], 1.0);
+        p.tracks[0].locked = true;
+        p.delete(&[a]);
+        assert_eq!(starts(&p, &over), [12.0]);
+        p.tracks[1].locked = true;
+        let before = p.clone();
+        assert!(!p.delete(&[b]) && !p.trim(b, Edge::End, s(1.0)) && !p.set_speed(b, 2.0) && !p.move_clip(b, main, s(9.0)));
+        assert!(p.split(s(1.0), &[]).is_empty() && p.duplicate(&[b]).is_empty() && p.detach_sound(b).is_none());
+        assert_eq!(Project { last_id: before.last_id, ..p }, before);
+    }
+
+    #[test]
+    fn detached_sound_plays_from_its_own_track() {
+        let (mut p, _, [a, b, _]) = project();
+        let sound = p.detach_sound(b).unwrap();
+        let clip = p.clip(sound).unwrap();
+        assert_eq!((clip.start, clip.length, clip.sound.muted), (s(10.0), s(4.0), false));
+        assert!(p.clip(b).unwrap().sound.muted);
+        assert!(p.detach_sound(b).is_none(), "it has no sound left");
+        p.detach_sound(a).unwrap();
+        assert_eq!(p.tracks.len(), 2, "both fit on one track");
+        assert!(p.is_valid());
+    }
+
+    #[test]
+    fn a_media_item_goes_with_its_clips() {
+        let (mut p, main, [_, b, _]) = project();
+        let m = p.clip(b).unwrap().media().unwrap();
+        p.remove_media(m);
+        assert_eq!(p.media.len(), 2);
+        assert_eq!(spans(&p, main), [(0.0, 10.0), (10.0, 6.0)]);
+    }
+
+    #[test]
+    fn a_drag_is_one_step_to_undo() {
+        let (p, main, [a, ..]) = project();
+        let mut h = History::new(p.clone());
+        for end in [9.0, 8.0, 7.0] {
+            h.edit_open("trim", |p| p.trim(a, Edge::End, s(end)));
+        }
+        h.close();
+        h.edit(|p| p.delete(&[a]));
+        assert!(h.undo() && h.undo() && !h.undo());
+        assert_eq!(**h.project(), p);
+        assert!(h.is_saved());
+        assert!(h.redo());
+        assert_eq!(spans(h.project(), main)[0], (0.0, 7.0));
+        assert!(!h.is_saved());
+        // A drag back to where it began leaves no step.
+        let mut h = History::new(p);
+        h.edit_open("trim", |p| p.trim(a, Edge::End, s(5.0)));
+        h.edit_open("trim", |p| p.trim(a, Edge::End, s(10.0)));
+        h.close();
+        assert!(!h.can_undo() && h.is_saved());
+        // A new change forgets what was undone.
+        h.edit(|p| p.delete(&[a]));
+        h.undo();
+        h.edit(|p| p.split(s(1.0), &[]));
+        assert!(!h.can_redo());
+    }
+}

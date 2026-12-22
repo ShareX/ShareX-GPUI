@@ -1,0 +1,169 @@
+//! Pictures out of media files.
+
+use crate::time::Time;
+use anyhow::{Context, Result};
+use sharex_ffmpeg::{sys, DecodeOptions, Decoder, Frame, Input, Kind, Packet, Scaler, Stream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Going forward up to this far decodes on; further than that, looking for a key frame is quicker.
+const RUN: Time = Time(crate::time::TICKS);
+
+/// A decoded picture in a format the compositor draws: 8-bit planar YUV of any subsampling, NV12 or BGRA.
+pub struct Picture {
+    pub frame: Frame,
+    /// When it is first shown, from the start of the video.
+    pub time: Time,
+}
+
+/// A video file open for its pictures, at one place in it.
+pub struct VideoSource {
+    path: PathBuf,
+    input: Input,
+    decoder: Decoder,
+    stream: Stream,
+    packet: Packet,
+    scaler: Scaler,
+    /// The picture shown and the one after it, which says until when.
+    current: Option<Arc<Picture>>,
+    next: Option<Arc<Picture>>,
+    /// The file has no more packets.
+    drained: bool,
+}
+
+impl VideoSource {
+    pub fn open(path: &Path, options: DecodeOptions) -> Result<Self> {
+        let mut input = Input::open(path)?;
+        let stream = input.best(Kind::Video).context("the file has no picture")?.clone();
+        input.keep_only(&[stream.index]);
+        let decoder = Decoder::open(&input, stream.index, options)?;
+        Ok(Self { path: path.to_path_buf(), input, decoder, stream, packet: Packet::new()?, scaler: Scaler::default(), current: None, next: None, drained: false })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn stream(&self) -> &Stream {
+        &self.stream
+    }
+
+    /// How far it is from being able to give `time`: zero when it has it, `None` when it must seek.
+    pub fn distance(&self, time: Time) -> Option<Time> {
+        let current = self.current.as_ref()?.time;
+        (current <= time && time - current <= RUN).then(|| time - current)
+    }
+
+    /// The picture shown at `time`. Before the first picture that one, after the last one the last.
+    pub fn picture_at(&mut self, time: Time) -> Result<Arc<Picture>> {
+        let time = time.max(Time::ZERO);
+        if self.distance(time).is_none() && !self.holds(time) {
+            self.seek(time)?;
+        }
+        while !self.holds(time) {
+            let next = self.decode()?;
+            if next.is_none() && self.next.is_none() {
+                break;
+            }
+            self.current = self.next.take().or(self.current.take());
+            self.next = next;
+            // The first picture needs the second to know when it ends.
+            if self.current.is_none() {
+                self.current = self.next.take();
+                self.next = self.decode()?;
+            }
+        }
+        self.current.clone().context("the video has no pictures")
+    }
+
+    /// Whether the current picture is the one shown at `time`.
+    fn holds(&self, time: Time) -> bool {
+        match (&self.current, &self.next) {
+            (Some(current), Some(next)) => (current.time <= time && time < next.time) || (time < current.time && current.time <= self.first()),
+            (Some(current), None) => self.drained && current.time <= time,
+            (None, _) => false,
+        }
+    }
+
+    /// The latest the first picture can start: a frame in.
+    fn first(&self) -> Time {
+        Time::from_seconds(self.stream.frame_rate.map_or(0.05, |r| 1.0 / r.as_f64()))
+    }
+
+    fn seek(&mut self, time: Time) -> Result<()> {
+        // Some files put a key frame later than their index says: try from further back.
+        for back in [0.0, 2.0, 15.0] {
+            let from = (time - Time::from_seconds(back)).max(Time::ZERO);
+            self.input.seek(self.stream.index, self.stream.start + from.to_base(self.stream.time_base))?;
+            self.decoder.flush();
+            self.drained = false;
+            self.current = self.decode()?;
+            self.next = if self.current.is_some() { self.decode()? } else { None };
+            if from.is_zero() || self.current.as_ref().is_some_and(|c| c.time <= time) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// The next picture, or `None` at the end of the file.
+    fn decode(&mut self) -> Result<Option<Arc<Picture>>> {
+        loop {
+            if let Some(frame) = self.decoder.receive()? {
+                let time = match frame.timestamp() {
+                    // A file without times: a frame after the last.
+                    sharex_ffmpeg::NO_PTS => self.next.as_ref().or(self.current.as_ref()).map_or(Time::ZERO, |p| p.time + self.first()),
+                    t => Time::from_base(t - self.stream.start, self.stream.time_base),
+                };
+                return Ok(Some(Arc::new(Picture { frame: self.drawable(frame)?, time })));
+            }
+            if self.drained {
+                return Ok(None);
+            }
+            let more = loop {
+                if !self.input.read(&mut self.packet)? {
+                    break false;
+                }
+                if self.packet.stream() == self.stream.index {
+                    break true;
+                }
+            };
+            self.drained = !more;
+            // A damaged packet costs its picture, not the video.
+            if let Err(e) = self.decoder.send(more.then_some(&self.packet)) {
+                log::debug!("{}: {e}", self.path.display());
+                if !more {
+                    return Ok(None);
+                }
+            }
+        }
+    }
+
+    /// `frame` in a format the compositor draws.
+    fn drawable(&mut self, frame: Frame) -> Result<Frame> {
+        let format = match frame.format() {
+            sys::AV_PIX_FMT_YUV420P | sys::AV_PIX_FMT_YUVJ420P | sys::AV_PIX_FMT_YUV422P | sys::AV_PIX_FMT_YUVJ422P | sys::AV_PIX_FMT_YUV444P
+            | sys::AV_PIX_FMT_YUVJ444P | sys::AV_PIX_FMT_NV12 | sys::AV_PIX_FMT_BGRA => {
+                // One stored bottom row first is turned over by the conversion.
+                if frame.stride(0) > 0 {
+                    return Ok(frame);
+                }
+                sys::AV_PIX_FMT_BGRA
+            }
+            // 10-bit video, without the bits an 8-bit screen doesn't show.
+            sys::AV_PIX_FMT_P010LE | sys::AV_PIX_FMT_YUV420P10LE | sys::AV_PIX_FMT_YUV422P10LE | sys::AV_PIX_FMT_YUV444P10LE | sys::AV_PIX_FMT_YUV420P12LE => sys::AV_PIX_FMT_YUV420P,
+            _ => sys::AV_PIX_FMT_BGRA,
+        };
+        Ok(self.scaler.convert(&frame, format, frame.width(), frame.height(), false)?)
+    }
+}
+
+/// An image file, upright as its camera says.
+pub(crate) fn read_image(path: &Path) -> Result<image::RgbaImage> {
+    use image::ImageDecoder;
+    let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut image = image::DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(image.into_rgba8())
+}

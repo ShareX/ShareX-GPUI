@@ -1,0 +1,19 @@
+[package]
+name = "sharex-video-editor"
+description = "The Video editor's core, without any window: the project, its edits and history, the project file, media decoding, the compositor, playback, sound mixing and export."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
+anyhow.workspace = true
+log.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The compositor: the preview and the export draw every frame with the same shaders. The version GPUI builds on Linux.
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan", "gles"] }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"

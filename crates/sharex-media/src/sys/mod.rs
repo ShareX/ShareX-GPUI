@@ -5,6 +5,11 @@ mod windows;
 #[cfg(windows)]
 pub use windows::*;
 
+#[cfg(windows)]
+pub(crate) mod wasapi;
+#[cfg(windows)]
+pub(crate) use wasapi as audio;
+
 // Linux and macOS play through the FFmpeg executable; only the sound output differs.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod ffmpeg;
@@ -12,14 +17,14 @@ mod ffmpeg;
 pub use ffmpeg::*;
 
 #[cfg(target_os = "linux")]
-mod pulse;
+pub(crate) mod pulse;
 #[cfg(target_os = "linux")]
-use pulse as audio;
+pub(crate) use pulse as audio;
 
 #[cfg(target_os = "macos")]
-mod coreaudio;
+pub(crate) mod coreaudio;
 #[cfg(target_os = "macos")]
-use coreaudio as audio;
+pub(crate) use coreaudio as audio;
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod other;

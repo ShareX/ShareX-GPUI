@@ -8643,6 +8643,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharex-video-editor"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "image",
+ "log",
+ "pollster 0.4.0",
+ "serde",
+ "serde_json",
+ "sharex-ffmpeg",
+ "sharex-media",
+ "wgpu",
+]
+
+[[package]]
 name = "shlex"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
