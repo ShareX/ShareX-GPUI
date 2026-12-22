@@ -132,11 +132,6 @@ impl Decoder {
         // SAFETY: an open context.
         unsafe { sys::avcodec_flush_buffers(self.context.as_ptr()) }
     }
-
-    /// Whether the last frame was decoded on the GPU.
-    pub fn is_hardware(&self) -> bool {
-        self.on_gpu.is_some()
-    }
 }
 
 unsafe fn supports(codec: *const sys::AVCodec, device: sys::AVHWDeviceType, format: sys::AVPixelFormat) -> bool {

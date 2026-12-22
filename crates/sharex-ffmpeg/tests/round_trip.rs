@@ -122,7 +122,7 @@ fn a_written_file_reads_back() {
     assert_eq!(n, 15);
 
     // To RGB: a grey stays a grey, of the brightness the limited range means.
-    let rgb = Scaler::default().convert(first, sys::AV_PIX_FMT_BGRA, 160, 90, false).unwrap();
+    let rgb = Scaler::default().convert(first, sys::AV_PIX_FMT_BGRA, 160, 90).unwrap();
     let pixel = &rgb.plane(0, 90).unwrap()[45 * rgb.stride(0) as usize + 80 * 4..][..4];
     let expected = (f64::from(20 + 15 * 4 - 16) * 255.0 / 219.0).round() as i32;
     assert!(pixel[..3].iter().all(|&c| (i32::from(c) - expected).abs() <= 4), "{pixel:?}, not {expected}");

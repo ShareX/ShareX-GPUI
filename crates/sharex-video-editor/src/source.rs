@@ -163,7 +163,7 @@ impl VideoSource {
             sys::AV_PIX_FMT_P010LE | sys::AV_PIX_FMT_YUV420P10LE | sys::AV_PIX_FMT_YUV422P10LE | sys::AV_PIX_FMT_YUV444P10LE | sys::AV_PIX_FMT_YUV420P12LE => sys::AV_PIX_FMT_YUV420P,
             _ => sys::AV_PIX_FMT_BGRA,
         };
-        Ok(self.scaler.convert(&frame, format, frame.width(), frame.height(), false)?)
+        Ok(self.scaler.convert(&frame, format, frame.width(), frame.height())?)
     }
 }
 

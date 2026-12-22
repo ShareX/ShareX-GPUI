@@ -1,5 +1,5 @@
 use crate::error::check;
-use crate::{sys, Error, Rational, Result, NO_PTS};
+use crate::{sys, Error, Result, NO_PTS};
 use std::ptr::NonNull;
 
 /// A decoded picture or block of sound (`AVFrame`). Its data is reference counted by FFmpeg.
@@ -53,20 +53,6 @@ impl Frame {
         unsafe { self.0.as_ref() }
     }
 
-    /// Lets go of the data and clears every field.
-    pub fn clear(&mut self) {
-        // SAFETY: a valid frame.
-        unsafe { sys::av_frame_unref(self.as_ptr()) }
-    }
-
-    /// Another reference to the same data.
-    pub fn share(&self) -> Result<Self> {
-        let copy = Self::new()?;
-        // SAFETY: both frames are valid, and the new one is empty.
-        check("sharing a frame", unsafe { sys::av_frame_ref(copy.as_ptr(), self.as_ptr()) })?;
-        Ok(copy)
-    }
-
     pub fn width(&self) -> u32 {
         self.raw().width.max(0) as u32
     }
@@ -96,10 +82,6 @@ impl Frame {
         self.raw().color_range
     }
 
-    pub fn color_transfer(&self) -> sys::AVColorTransferCharacteristic {
-        self.raw().color_trc
-    }
-
     pub fn set_color(&mut self, space: sys::AVColorSpace, range: sys::AVColorRange) {
         // SAFETY: a valid frame this owns.
         unsafe {
@@ -112,10 +94,6 @@ impl Frame {
     pub fn timestamp(&self) -> i64 {
         let f = self.raw();
         if f.best_effort_timestamp == NO_PTS { f.pts } else { f.best_effort_timestamp }
-    }
-
-    pub fn duration(&self) -> i64 {
-        self.raw().duration
     }
 
     pub fn set_pts(&mut self, pts: i64) {
@@ -186,12 +164,6 @@ impl Frame {
             right[i] = pair[1];
         }
     }
-
-    /// The pixel's shape, 1:1 when unknown.
-    pub fn sample_aspect(&self) -> Rational {
-        let r = Rational::from(self.raw().sample_aspect_ratio);
-        if r.is_positive() { r } else { Rational::new(1, 1) }
-    }
 }
 
 impl Drop for Frame {
@@ -226,17 +198,6 @@ impl Packet {
     pub fn stream(&self) -> usize {
         // SAFETY: a valid packet.
         unsafe { self.0.as_ref().stream_index.max(0) as usize }
-    }
-
-    /// The presentation time in the stream's time base ([`NO_PTS`] when there is none).
-    pub fn pts(&self) -> i64 {
-        // SAFETY: a valid packet.
-        unsafe { self.0.as_ref().pts }
-    }
-
-    pub fn is_key(&self) -> bool {
-        // SAFETY: a valid packet.
-        unsafe { self.0.as_ref().flags & sys::AV_PKT_FLAG_KEY as i32 != 0 }
     }
 }
 

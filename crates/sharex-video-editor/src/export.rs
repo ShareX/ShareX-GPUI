@@ -205,7 +205,7 @@ fn write(project: &Project, settings: &ExportSettings, path: &Path, cancel: &Ato
                 } else if pixels == sys::AV_PIX_FMT_NV12 {
                     video.encode(Some(&frame), &mut output, video_stream)?;
                 } else {
-                    let mut converted = scaler.convert(&frame, pixels, size.0, size.1, false)?;
+                    let mut converted = scaler.convert(&frame, pixels, size.0, size.1)?;
                     converted.set_pts(n);
                     video.encode(Some(&converted), &mut output, video_stream)?;
                 }
