@@ -16,12 +16,10 @@ use sharex_video_editor::time::{format_time, Time};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// The room around the picture: enough for the turning handle of a clip that fills it.
-const MARGIN: f32 = 34.0;
 /// Half a handle's side, and how near the pointer must be to it.
 const HANDLE: f32 = 5.0;
 const REACH: f32 = 10.0;
-/// How far above the clip its turning handle is.
+/// How far above the clip its turning handle is, or below its upper edge where there is no room above.
 const TURN_ARM: f32 = 26.0;
 /// How near the middle or an edge of the canvas a moved clip must come to catch on it, in pixels.
 const CATCH: f64 = 7.0;
@@ -95,13 +93,19 @@ struct Outline {
     ends: Option<[(f64, f64); 2]>,
 }
 
-fn outline(s: &Staged) -> Outline {
+/// The outline of a clip on a picture of `area` pixels.
+fn outline(s: &Staged, area: (f64, f64)) -> Outline {
     let (sin, cos) = s.rotation.to_radians().sin_cos();
     let at = |dx: f64, dy: f64| (s.center.0 + dx * cos - dy * sin, s.center.1 + dx * sin + dy * cos);
     let (w, h) = (s.size.0 / 2.0, s.size.1 / 2.0);
+    // The picture fills the stage: a handle beside it could not be reached.
+    let (arm, reach) = (f64::from(TURN_ARM), f64::from(HANDLE));
+    let above = at(0.0, -h - arm);
+    let fits = (reach..=area.0 - reach).contains(&above.0) && (reach..=area.1 - reach).contains(&above.1);
+    let turn = if fits { above } else { at(0.0, -h + arm.min(h * 0.6)) };
     Outline {
         corners: [at(-w, -h), at(w, -h), at(w, h), at(-w, h)],
-        turn: matches!(s.handles, Handles::Picture | Handles::Box).then(|| at(0.0, -h - f64::from(TURN_ARM))),
+        turn: matches!(s.handles, Handles::Picture | Handles::Box).then_some(turn),
         middle: s.center,
         ends: (s.handles == Handles::Line).then(|| [at(-w, 0.0), at(w, 0.0)]),
     }
@@ -124,9 +128,9 @@ fn turned(degrees: f64) -> f64 {
 }
 
 impl VideoEditorWindow {
-    /// The time of the picture on the stage.
+    /// The time of the picture on the stage: the pointer's on the timeline, or the playhead's.
     fn shown_time(&self) -> Time {
-        self.player.position().min(self.project().duration() - Time(1))
+        self.peeked().unwrap_or_else(|| self.player.position()).min(self.project().duration() - Time(1))
     }
 
     /// The zoom left out of the picture: the selected one, whose frame the stage shows instead.
@@ -166,7 +170,7 @@ impl VideoEditorWindow {
         window.focus(&self.focus.clone(), cx);
         let near = |p: (f64, f64)| (p.0 - at.0).hypot(p.1 - at.1) <= f64::from(REACH);
         if let Some(before) = self.staged(area) {
-            let o = outline(&before);
+            let o = outline(&before, area);
             let grip = if o.turn.is_some_and(near) {
                 Some(Grip::Turn)
             } else if let Some(ends) = o.ends {
@@ -297,9 +301,9 @@ impl VideoEditorWindow {
             move |bounds: Bounds<Pixels>, hitbox, window, cx| {
                 // The largest place of the canvas's shape, on whole pixels.
                 let scale = f64::from(window.scale_factor());
-                let room = ((f64::from(bounds.size.width) - f64::from(MARGIN) * 2.0).max(16.0), (f64::from(bounds.size.height) - f64::from(MARGIN) * 2.0).max(16.0));
+                let room = (f64::from(bounds.size.width).max(16.0), f64::from(bounds.size.height).max(16.0));
                 let fit = (room.0 / canvas_size.0).min(room.1 / canvas_size.1);
-                let device = |v: f64| (v * fit * scale).round().max(2.0);
+                let device = |v: f64| (v * fit * scale + 0.01).floor().max(2.0);
                 let pixels = (device(canvas_size.0), device(canvas_size.1));
                 let shown = (pixels.0 / scale, pixels.1 / scale);
                 let origin = |start: Pixels, room: Pixels, size: f64| px((((f64::from(start) + (f64::from(room) - size) / 2.0) * scale).round() / scale) as f32);
@@ -325,12 +329,12 @@ impl VideoEditorWindow {
                         window.paint_quad(gpui::fill(line, hsla(accent)));
                     }
                 }
-                let handles = if playing { None } else { view.update(cx, |this, _| this.staged(shown)).ok().flatten().map(|s| (outline(&s), s.handles)) };
+                let handles = if playing { None } else { view.update(cx, |this, _| this.staged(shown)).ok().flatten().map(|s| (outline(&s, shown), s.handles)) };
                 if let Some((o, kind)) = &handles {
                     if *kind == Handles::Frame {
                         paint_around(o, to, whole, window);
                     }
-                    window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| paint_outline(o, to, accent, window));
+                    window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| paint_outline(o, to, bounds, accent, window));
                     let mouse = window.mouse_position();
                     let from = (f64::from(mouse.x - whole.origin.x), f64::from(mouse.y - whole.origin.y));
                     let near = |p: (f64, f64)| (p.0 - from.0).hypot(p.1 - from.1) <= f64::from(REACH);
@@ -464,7 +468,8 @@ fn paint_around(o: &Outline, to: impl Fn((f64, f64)) -> Point<Pixels>, whole: Bo
     }
 }
 
-fn paint_outline(o: &Outline, to: impl Fn((f64, f64)) -> Point<Pixels>, accent: Rgba8, window: &mut Window) {
+/// Handles at the edge of `stage` are drawn whole, inside it.
+fn paint_outline(o: &Outline, to: impl Fn((f64, f64)) -> Point<Pixels>, stage: Bounds<Pixels>, accent: Rgba8, window: &mut Window) {
     let stroke = |points: &[(f64, f64)], width: f32, color: Rgba8, window: &mut Window| {
         let mut path = gpui::PathBuilder::stroke(px(width));
         path.move_to(to(points[0]));
@@ -489,7 +494,12 @@ fn paint_outline(o: &Outline, to: impl Fn((f64, f64)) -> Point<Pixels>, accent: 
         None => c.iter().map(|&c| (c, 2.0)).chain(o.turn.map(|t| (t, HANDLE))).collect(),
     };
     for (at, radius) in grips {
-        let b = Bounds::new(to((at.0 - f64::from(HANDLE), at.1 - f64::from(HANDLE))), size(px(HANDLE * 2.0), px(HANDLE * 2.0)));
+        let mut middle = to(at);
+        if stage.dilate(px(1.0)).contains(&middle) {
+            middle.x = middle.x.max(stage.left() + px(HANDLE)).min(stage.right() - px(HANDLE));
+            middle.y = middle.y.max(stage.top() + px(HANDLE)).min(stage.bottom() - px(HANDLE));
+        }
+        let b = Bounds::new(middle - point(px(HANDLE), px(HANDLE)), size(px(HANDLE * 2.0), px(HANDLE * 2.0)));
         window.paint_quad(gpui::quad(b, Corners::all(px(radius)), gpui::white(), Edges::all(px(1.5)), hsla(accent), gpui::BorderStyle::Solid));
     }
 }
@@ -515,14 +525,30 @@ mod tests {
     }
 
     #[test]
+    fn the_turning_handle_stays_on_the_picture() {
+        let area = (640.0, 360.0);
+        let turn = |size: (f64, f64), center: (f64, f64), rotation: f64| {
+            let s = Staged { clip: Id(1), handles: Handles::Picture, placement: Placement::default(), center, size, rotation, view: 1.0 };
+            outline(&s, area).turn.unwrap()
+        };
+        let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
+        // Above a small clip, but inside one that fills the picture, at any turn on the same side of its middle.
+        assert!(near(turn((100.0, 50.0), (320.0, 180.0), 0.0), (320.0, 155.0 - f64::from(TURN_ARM))));
+        assert!(near(turn(area, (320.0, 180.0), 0.0), (320.0, f64::from(TURN_ARM))));
+        assert!(near(turn((360.0, 640.0), (320.0, 180.0), 90.0), (640.0 - f64::from(TURN_ARM), 180.0)));
+        // A flat clip at the top keeps it off its middle.
+        assert!(near(turn((100.0, 20.0), (320.0, 10.0), 0.0), (320.0, 4.0 + 2.0)));
+    }
+
+    #[test]
     fn the_outline_turns_with_the_clip() {
         let s = Staged { clip: Id(1), handles: Handles::Picture, placement: Placement::default(), center: (200.0, 100.0), size: (200.0, 100.0), rotation: 90.0, view: 1.0 };
-        let o = outline(&s);
+        let o = outline(&s, (400.0, 300.0));
         // 200 x 100 around (200, 100), a quarter turn: 100 x 200.
         assert!((o.corners[0].0 - 250.0).abs() < 1e-9 && o.corners[0].1.abs() < 1e-9);
         assert!((o.turn.unwrap().0 - (250.0 + f64::from(TURN_ARM))).abs() < 1e-9);
         // A line has its ends to drag, and no turn: dragging an end turns it.
-        let o = outline(&Staged { handles: Handles::Line, ..s });
+        let o = outline(&Staged { handles: Handles::Line, ..s }, (400.0, 300.0));
         assert!(o.turn.is_none() && (o.ends.unwrap()[1].1 - 200.0).abs() < 1e-9);
     }
 }

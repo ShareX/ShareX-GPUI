@@ -6,7 +6,7 @@ use crate::shelf::DraggedMedia;
 use crate::window::VideoEditorWindow;
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, Hsla, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, ScrollEvent, SharedString, Styled, TextRun, Window,
+    IntoElement, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, ScrollEvent, SharedString, Styled, TextRun, Window,
 };
 use sharex_icons::{app as i, video_editor as vi};
 use sharex_l10n::{helpers as h, image_editor as im, main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
@@ -35,6 +35,15 @@ enum Drag {
     Overview { hold: f32 },
 }
 
+/// The pointer over the tracks or the ruler, with nothing pressed.
+#[derive(Clone, Copy, Debug)]
+struct Hover {
+    /// Its distance from the tracks' left end.
+    x: f32,
+    /// Whether the stage shows the picture there: not when it moved while the project played.
+    picture: bool,
+}
+
 pub struct Timeline {
     pub view: View,
     pub snapping: bool,
@@ -43,6 +52,11 @@ pub struct Timeline {
     /// Shows all of the project as soon as the width is known.
     pub fit_next: bool,
     drag: Option<Drag>,
+    hover: Option<Hover>,
+    /// Whether the pointer was in the window when it was last drawn.
+    inside: bool,
+    /// Where the pointer was last seen: the system also reports a pointer that hasn't moved.
+    pointer: Option<Point<Pixels>>,
     /// The time a dragged edge caught on.
     caught: Option<Time>,
     /// The overview's place.
@@ -51,7 +65,7 @@ pub struct Timeline {
 
 impl Default for Timeline {
     fn default() -> Self {
-        Self { view: View::default(), snapping: true, bounds: Default::default(), fit_next: true, drag: None, caught: None, overview: Default::default() }
+        Self { view: View::default(), snapping: true, bounds: Default::default(), fit_next: true, drag: None, hover: None, inside: false, pointer: None, caught: None, overview: Default::default() }
     }
 }
 
@@ -95,6 +109,7 @@ impl VideoEditorWindow {
 
     fn timeline_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus.clone(), cx);
+        self.timeline.hover = None;
         let (x, y) = self.on_tracks(e.position);
         if y < 0.0 {
             self.timeline.drag = Some(Drag::Playhead);
@@ -180,12 +195,56 @@ impl VideoEditorWindow {
         }
     }
 
-    /// Moves the playhead to a place on the tracks. It catches on cuts, as cuts catch on it.
-    fn playhead_to(&mut self, x: f32, cx: &mut Context<Self>) {
+    /// The time a click at a place on the tracks is for. It catches on cuts, as cuts catch on the playhead.
+    fn time_at(&self, x: f32) -> Time {
         let view = self.timeline.view;
         let time = view.time(x).max(Time::ZERO);
         let caught = if self.timeline.snapping { layout::snap(self.project(), &view, Time::ZERO, &[], &[time]) } else { None };
-        self.seek(caught.map_or(time, |(_, to)| to), cx);
+        self.project().canvas.rate.snap(caught.map_or(time, |(_, to)| to))
+    }
+
+    fn playhead_to(&mut self, x: f32, cx: &mut Context<Self>) {
+        let time = self.time_at(x);
+        self.seek(time, cx);
+    }
+
+    /// The pointer moved over the tracks or the ruler with nothing pressed.
+    fn timeline_hover(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let free = self.menu.is_none() && self.export.is_none();
+        self.timeline.hover = free.then(|| Hover { x: self.on_tracks(at).0, picture: !self.player.is_playing() });
+        cx.notify();
+    }
+
+    /// Shows the playhead's picture again, until the pointer moves over the timeline.
+    pub(crate) fn end_hover(&mut self, cx: &mut Context<Self>) {
+        if self.timeline.hover.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The window is drawn with the pointer outside it, or not. The timeline goes to the window's edges, and Windows sends no
+    /// event when the pointer leaves there.
+    pub(crate) fn track_leaving(&mut self, outside: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.timeline.inside, !outside) && outside {
+            self.pointer_left(cx);
+        }
+    }
+
+    fn pointer_left(&mut self, cx: &mut Context<Self>) {
+        self.timeline.pointer = None;
+        self.end_hover(cx);
+    }
+
+    /// The time under the pointer, while there is something of the project there.
+    pub(crate) fn hover_time(&self) -> Option<Time> {
+        let time = self.time_at(self.timeline.hover?.x);
+        (!self.project().is_empty() && time <= self.project().duration()).then_some(time)
+    }
+
+    /// The time under the pointer when the stage shows its picture instead of the playhead's.
+    pub(crate) fn peeked(&self) -> Option<Time> {
+        self.timeline.hover.filter(|h| h.picture)?;
+        self.hover_time().filter(|_| !self.player.is_playing())
     }
 
     fn move_dragged(&mut self, clip: Id, start: Time, x: f32, y: f32, cx: &mut Context<Self>) {
@@ -237,6 +296,8 @@ impl VideoEditorWindow {
     }
 
     fn clip_menu(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // What the menu does, it does at the playhead.
+        self.end_hover(cx);
         let (x, y) = self.on_tracks(e.position);
         let Hit::Clip { clip, .. } = layout::hit(self.project(), &self.timeline.view, x, y) else { return };
         if !self.selection.contains(&clip) {
@@ -416,6 +477,12 @@ impl VideoEditorWindow {
                     }
                 });
                 let (down, drag, up) = (entity.clone(), entity.clone(), entity.clone());
+                let (over, exit) = (hitbox.clone(), entity.clone());
+                window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        let _ = exit.update(cx, |this, cx| this.pointer_left(cx));
+                    }
+                });
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble || !hitbox.is_hovered(window) {
                         return;
@@ -427,16 +494,22 @@ impl VideoEditorWindow {
                     });
                     cx.stop_propagation();
                 });
-                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble {
                         return;
                     }
+                    let free = over.is_hovered(window) && e.pressed_button.is_none() && !cx.has_active_drag();
                     let _ = drag.update(cx, |this, cx| {
+                        let rests = this.timeline.pointer.replace(e.position) == Some(e.position);
                         if this.timeline.drag.is_some() {
                             if e.pressed_button == Some(MouseButton::Left) { this.timeline_move(e.position, cx) } else { this.timeline_up(cx) }
-                        } else if bounds.contains(&e.position) {
-                            // The pointer's look follows the edges.
-                            cx.notify();
+                        } else if free {
+                            // The pointer's look follows the edges too.
+                            if !rests {
+                                this.timeline_hover(e.position, cx);
+                            }
+                        } else {
+                            this.end_hover(cx);
                         }
                     });
                 });
@@ -553,6 +626,9 @@ impl VideoEditorWindow {
         };
         if let Some(time) = self.timeline.caught {
             line(time, 1.0, p.status_success, window);
+        }
+        if let Some(time) = self.hover_time() {
+            line(time, 1.0, p.accent_icon.with_alpha(0x90), window);
         }
         let now = self.player.position();
         line(now, 1.5, p.accent_icon, window);

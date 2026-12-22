@@ -225,6 +225,14 @@ fn the_player_shows_what_is_asked_for() {
     player.seek(seconds(9.0));
     assert_eq!(player.position(), seconds(2.0));
     shows(59);
+    // A look elsewhere leaves the playhead alone.
+    player.peek(Some(rate.time_of(20)));
+    shows(20);
+    player.peek(Some(rate.time_of(5)));
+    shows(5);
+    assert_eq!(player.position(), seconds(2.0));
+    player.peek(None);
+    shows(59);
     // An edit shows at once.
     let mut q = p.clone();
     q.clip_mut(clips[0]).unwrap().placement.opacity = 0.0;
@@ -243,7 +251,8 @@ fn the_player_shows_what_is_asked_for() {
         last = now;
         if let Some(image) = player.take_picture().filter(|_| player.is_playing()) {
             count += 1;
-            steps.push((pixel(&image, 0.5, 0.5), now));
+            // The clock can go on to the next picture between the two calls.
+            steps.push((pixel(&image, 0.5, 0.5), now, player.position()));
         }
         (!player.is_playing()).then_some(())
     });
@@ -251,9 +260,9 @@ fn the_player_shows_what_is_asked_for() {
     // A computer that draws in software skips pictures to keep up, and each is that much later.
     assert!(count > 15, "{count} of 60 pictures were shown");
     let late = 2 * ((60 + count - 1) / count);
-    for (color, now) in steps {
+    for (color, now, then) in steps {
         let n = rate.frame_at(now);
-        assert!((n - late..=n).any(|n| near(color, [grey(n.max(0)); 3], 3)), "{color:?} at picture {n}");
+        assert!((n - late..=rate.frame_at(then)).any(|n| near(color, [grey(n.max(0)); 3], 3)), "{color:?} at picture {n}");
     }
 
     // Pausing stays where it is, and playing goes on from a jump.

@@ -309,6 +309,7 @@ impl VideoEditorWindow {
     // The playhead.
 
     pub(crate) fn seek(&mut self, time: Time, cx: &mut Context<Self>) {
+        self.end_hover(cx);
         self.player.seek(time);
         cx.notify();
     }
@@ -321,6 +322,7 @@ impl VideoEditorWindow {
     }
 
     pub(crate) fn toggle_play(&mut self, cx: &mut Context<Self>) {
+        self.end_hover(cx);
         self.player.toggle();
         cx.notify();
     }
@@ -687,6 +689,8 @@ impl VideoEditorWindow {
             }
             _ => return,
         }
+        // What a key does, it does at the playhead.
+        self.end_hover(cx);
         cx.stop_propagation();
     }
 
@@ -849,6 +853,8 @@ impl Render for VideoEditorWindow {
         self.poll(window);
         self.sync_text_box(window, cx);
         self.player.set_bypass(self.bypassed());
+        self.track_leaving(sharex_ui::pointer_left_window(window), cx);
+        self.player.peek(self.peeked());
         let title = format!("{}{} - {}", if self.history.is_saved() { "" } else { "*" }, self.name(), tr(v::WindowTitle));
         if title != self.title {
             window.set_window_title(&title);
@@ -1052,6 +1058,52 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_stage_shows_what_is_under_the_pointer(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        view.update(cx, |v, cx| v.seek(seconds(1.0), cx));
+        let state = |cx: &mut VisualTestContext| view.update(cx, |v, _| (v.hover_time(), v.peeked(), v.player.position()));
+        let hover = |place: Point<Pixels>, cx: &mut VisualTestContext| {
+            cx.simulate_mouse_move(place, None, Modifiers::none());
+            draw(cx);
+        };
+        let place = at(&view, 0, 2.5, cx);
+        hover(place, cx);
+        assert_eq!(state(cx), (Some(seconds(2.5)), Some(seconds(2.5)), seconds(1.0)), "the playhead stays");
+        // On the ruler too, and next to a cut it is where a click would go.
+        let ruler = at(&view, 0, 3.97, cx) - point(px(0.0), px(50.0));
+        hover(ruler, cx);
+        assert_eq!(state(cx).1, Some(seconds(4.0)));
+        // Past the end there is nothing.
+        let place = at(&view, 0, 9.0, cx);
+        hover(place, cx);
+        assert_eq!(state(cx).0, None);
+        // A key is for the playhead, whose picture shows until the pointer moves again.
+        let place = at(&view, 0, 2.5, cx);
+        hover(place, cx);
+        cx.simulate_keystrokes("right");
+        draw(cx);
+        hover(place, cx);
+        assert_eq!(state(cx).1, None, "a pointer that rests doesn't count");
+        hover(place + point(px(10.0), px(0.0)), cx);
+        assert_eq!(state(cx).1, Some(seconds(2.6)));
+        // A click takes the playhead there.
+        cx.simulate_click(place + point(px(10.0), px(0.0)), Modifiers::none());
+        assert_eq!(state(cx), (None, None, seconds(2.6)));
+        // Elsewhere in the window, and out of it.
+        hover(place, cx);
+        assert!(state(cx).1.is_some());
+        hover(point(px(400.0), px(200.0)), cx);
+        assert_eq!(state(cx).0, None);
+        hover(place, cx);
+        view.update(cx, |v, cx| {
+            v.track_leaving(false, cx);
+            assert!(v.peeked().is_some());
+            v.track_leaving(true, cx);
+            assert_eq!(v.hover_time(), None);
+        });
+    }
+
+    #[gpui::test]
     fn a_click_on_a_clip_moves_the_playhead(cx: &mut gpui::TestAppContext) {
         let (view, [a, b], cx) = editor(cx);
         let state = |cx: &mut VisualTestContext| view.update(cx, |v, _| (v.player.position(), v.selection.clone()));
@@ -1137,9 +1189,9 @@ mod tests {
         drag(cx, area.center(), area.center() + point(area.size.width * 0.25, px(3.0)));
         let p = place(cx);
         assert!((p.x - 0.25).abs() < 0.01 && p.y == 0.0, "{p:?}: near the middle it catches");
-        // A corner halfway to the clip's middle.
+        // A corner, held just inside the stage, halfway to the clip's middle.
         let middle = area.center() + point(area.size.width * 0.25, px(0.0));
-        let corner = middle + point(-area.size.width * 0.5, area.size.height * 0.5);
+        let corner = middle + point(-area.size.width * 0.5 + px(3.0), area.size.height * 0.5 - px(3.0));
         drag(cx, corner, point(middle.x - area.size.width * 0.25, middle.y + area.size.height * 0.25));
         assert!((place(cx).scale - 0.5).abs() < 0.02, "{:?}", place(cx));
         // The handle above the clip, a quarter round.
