@@ -46,6 +46,7 @@ pub mod documents;
 pub mod layout;
 pub mod ruler;
 pub mod settings;
+mod ruler_drag;
 pub mod text_image;
 pub mod thumbnails;
 pub mod view;

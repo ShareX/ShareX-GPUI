@@ -165,7 +165,7 @@ impl PhotoEditorWindow {
     }
 
     /// The active document (`w.Document`), which the guide dialogs read when they close.
-    fn active_doc_mut(&mut self) -> Option<&mut sharex_photo_editor::PhotoDocument> {
+    pub(crate) fn active_doc_mut(&mut self) -> Option<&mut sharex_photo_editor::PhotoDocument> {
         let i = self.active?;
         Some(&mut self.docs[i].doc)
     }

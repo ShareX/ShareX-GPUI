@@ -91,6 +91,8 @@ pub struct PhotoEditorWindow {
     pub(crate) recent: start_screen::RecentList,
     /// The status bar's zoom percentage (`_zoomBox`).
     pub(crate) zoom_box: crate::zoom_box::ZoomBox,
+    /// The guide being dragged out of a ruler (`PendingGuide`).
+    pub(crate) pending_guide: Option<crate::ruler_drag::PendingGuide>,
     /// The open documents (`_views`) and the active one (`_view`).
     pub(crate) docs: Vec<DocumentEntry>,
     pub(crate) active: Option<usize>,
@@ -224,6 +226,7 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             recent: Default::default(),
             docs: Vec::new(),
             active: None,
+            pending_guide: None,
             canvas: Default::default(),
             pan_last: None,
             zoom_box: crate::zoom_box::ZoomBox::new(window, cx),
@@ -1210,6 +1213,7 @@ impl PhotoEditorWindow {
         });
         let marker = crate::controls::accent_border(cx);
         let ruler = |horizontal: bool| {
+            pending_guide: self.pending_guide_shown(),
             entry.map(|e| RulerFrame { view: e.view.clone(), horizontal, pointer: self.last_doc_point, marker })
         };
         let canvas_element = div()
@@ -1241,7 +1245,7 @@ impl PhotoEditorWindow {
                         .h(size)
                         .flex()
                         .child(div().flex_none().size(size).bg(hsla(c::RULER_CORNER)))
-                        .child(div().flex_1().min_w_0().h_full().child(canvas::ruler_element(h, self.canvas.clone()))),
+                        .child(Self::ruler_drag(div().flex_1().min_w_0().h_full(), true, cx).child(canvas::ruler_element(h, self.canvas.clone()))),
                 )
             })
             .child(
@@ -1249,7 +1253,7 @@ impl PhotoEditorWindow {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .when(rulers, |d| d.child(div().flex_none().w(size).h_full().child(canvas::ruler_element(v, self.canvas.clone()))))
+                    .when(rulers, |d| d.child(Self::ruler_drag(div().flex_none().w(size).h_full(), false, cx).child(canvas::ruler_element(v, self.canvas.clone()))))
                     .child(canvas_element),
             )
     }
@@ -1311,7 +1315,7 @@ impl PhotoEditorWindow {
         out
     }
 
-    fn canvas_point(&self, p: gpui::Point<gpui::Pixels>) -> (f32, f32) {
+    pub(crate) fn canvas_point(&self, p: gpui::Point<gpui::Pixels>) -> (f32, f32) {
         let g = self.canvas.get();
         (f32::from(p.x) - g.x, f32::from(p.y) - g.y)
     }
@@ -1387,7 +1391,7 @@ impl PhotoEditorWindow {
             return;
         }
         // A press being dragged hears the window's moves (below).
-        if self.pan_last.is_some() || self.tools.pointer_down {
+        if self.pan_last.is_some() || self.tools.pointer_down || self.pending_guide.is_some() {
             return;
         }
         // The tool's move sets the snapped point for the status bar (`UpdateStatusForPointer`).
@@ -1846,10 +1850,10 @@ impl Render for PhotoEditorWindow {
                                 let _ = menu.update(cx, |v, cx| v.menu_press(e.position, window, cx));
                             }
                         });
-                        // While a tool drags, the canvas holds the pointer (C#'s capture): a second button's press
+                        // While a tool (or a guide from a ruler) drags, it holds the pointer (C#'s capture): a second button's press
                         // reaches nothing else, neither a tab nor a panel (#909).
                         window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
-                            if phase == gpui::DispatchPhase::Capture && pressed.read_with(cx, |v, _| v.tools.pointer_down).unwrap_or(false) {
+                            if phase == gpui::DispatchPhase::Capture && pressed.read_with(cx, |v, _| v.tools.pointer_down || v.pending_guide.is_some()).unwrap_or(false) {
                                 cx.stop_propagation();
                             }
                         });
@@ -1862,9 +1866,13 @@ impl Render for PhotoEditorWindow {
                                 });
                             }
                         });
+                                    v.guide_moved(e, cx);
                         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                             if phase == gpui::DispatchPhase::Capture && e.button == MouseButton::Left {
-                                let _ = released.update(cx, |v, cx| v.tool_release(e, window, cx));
+                                let _ = released.update(cx, |v, cx| {
+                                    v.tool_release(e, window, cx);
+                                    v.guide_released(e.position, window, cx);
+                                });
                             }
                         });
                     },
