@@ -356,14 +356,12 @@ impl Rgb {
 
 /// `ReadColors`: every pixel over white, so transparent pixels look like background.
 fn read_colors(image: &Pixmap) -> Vec<Rgb> {
-    image
-        .data()
-        .chunks_exact(4)
-        .map(|px| {
-            let (r, g, b, a) = cm::unpack(color::load(px));
-            Rgb { r: (r * a + (1.0 - a)) * 255.0, g: (g * a + (1.0 - a)) * 255.0, b: (b * a + (1.0 - a)) * 255.0 }
-        })
-        .collect()
+    image.data().chunks_exact(4).map(color_over_white).collect()
+}
+
+fn color_over_white(px: &[u8]) -> Rgb {
+    let (r, g, b, a) = cm::unpack(color::load(px));
+    Rgb { r: (r * a + (1.0 - a)) * 255.0, g: (g * a + (1.0 - a)) * 255.0, b: (b * a + (1.0 - a)) * 255.0 }
 }
 
 fn k_means(samples: &[Rgb], k: i32, seed: i32) -> Vec<Rgb> {
@@ -601,7 +599,8 @@ fn fill_holes(fg: &[bool], w: i32, h: i32) -> Vec<bool> {
 /// Quick Selection's growth step (`SmartSelection.QuickSelect`): from the pixels under the brush into similar
 /// colours, stopping at strong edges and within a distance of the stroke.
 pub fn quick_select(image: &Pixmap, stroke_points: &[Point], brush_radius: f32, edges: &LiveWire) -> Mask {
-    let colors = read_colors(image);
+    // Only the pixels around the stroke are read, not the whole image, as this runs on every step of a drag.
+    let color_at = |i: usize| color_over_white(&image.data()[i * 4..i * 4 + 4]);
     let (w, h) = (image.width() as i32, image.height() as i32);
     let mut result = Mask::new(w, h, 0);
     let Some(first) = stroke_points.first() else { return result };
@@ -634,7 +633,7 @@ pub fn quick_select(image: &Pixmap, stroke_points: &[Point], brush_radius: f32, 
                     continue;
                 }
                 visited[i] = true;
-                seeds.push(colors[i]);
+                seeds.push(color_at(i));
                 queue.push_back(i);
             }
         }
@@ -667,7 +666,7 @@ pub fn quick_select(image: &Pixmap, stroke_points: &[Point], brush_radius: f32, 
                 continue;
             }
             visited[ni] = true;
-            if edges.gradient_at(nx, ny) > edge_limit || model_distance(colors[ni], &model) > threshold {
+            if edges.gradient_at(nx, ny) > edge_limit || model_distance(color_at(ni), &model) > threshold {
                 continue;
             }
             queue.push_back(ni);
