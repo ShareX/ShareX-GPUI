@@ -573,8 +573,7 @@ mod tests {
 
     #[test]
     fn decode_rejects_files_that_are_not_images() {
-        let dir = std::env::temp_dir().join(format!("sharex-icon-window-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("icon-window");
         let bad = dir.join("not-an-image.png");
         std::fs::write(&bad, b"not an image").unwrap();
         assert!(decode(bad).is_none());

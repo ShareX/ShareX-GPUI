@@ -30,6 +30,7 @@ sharex-editor = { path = "crates/sharex-editor" }
 sharex-capture = { path = "crates/sharex-capture" }
 sharex-region = { path = "crates/sharex-region" }
 sharex-core = { path = "crates/sharex-core" }
+sharex-test-support = { path = "crates/sharex-test-support" }
 sharex-ipc = { path = "crates/sharex-ipc" }
 sharex-app = { path = "crates/sharex-app" }
 sharex-history = { path = "crates/sharex-history" }

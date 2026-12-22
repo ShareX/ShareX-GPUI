@@ -9,6 +9,9 @@ license.workspace = true
 anyhow.workspace = true
 log.workspace = true
 
+[dev-dependencies]
+sharex-test-support.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 # Media Foundation's media engine in frame server mode, as `WindowsMediaPlayer` uses it: Windows decodes and keeps
 # audio and video in sync; frames are copied out through a WIC bitmap. The same `windows` version as sharex-record.

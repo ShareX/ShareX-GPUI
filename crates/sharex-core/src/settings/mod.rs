@@ -864,9 +864,7 @@ mod tests {
             std::fs::metadata(path).unwrap().permissions().mode() & 0o777
         }
 
-        let dir = std::env::temp_dir().join(format!("sharex-core-private-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("core-private");
         let path = dir.join("UploadersConfig.json");
         let backup = dir.join("Backup");
         let value = serde_json::json!({"MegaPassword": "secret"});
@@ -919,7 +917,7 @@ mod backup_permission_tests {
 
     #[test]
     fn an_existing_backup_folder_and_its_old_weekly_backups_are_tightened() {
-        let dir = std::env::temp_dir().join(format!("sharex-core-tighten-{}-{}", std::process::id(), fastrand::u64(..)));
+        let dir = sharex_test_support::temp_path("core-tighten");
         let backup = dir.join("Backup");
         std::fs::create_dir_all(&backup).unwrap();
         set_mode(&backup, 0o755);

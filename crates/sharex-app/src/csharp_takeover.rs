@@ -472,8 +472,7 @@ mod tests {
 
     #[test]
     fn asked_once_and_never_in_the_sandbox() {
-        let folder = std::env::temp_dir().join(format!("sharex csharp takeover {}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
+        let folder = sharex_test_support::temp_path("csharp takeover");
         assert!(should_look(&folder, false), "a new personal folder looks");
         assert!(!should_look(&folder, true), "never in the sandbox");
         for answer in [Answer::Yes, Answer::No, Answer::NothingFound] {

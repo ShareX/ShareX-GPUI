@@ -54,9 +54,7 @@ fn store() -> Arc<TestSecrets> {
 fn folder(label: &str) -> (AppPaths, PathBuf) {
     // The store of the tests is put in place before anything is saved, so that no value goes to the Keychain.
     let _ = store();
-    let dir = std::env::temp_dir().join(format!("sharex-uploaders-race-{label}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = sharex_test_support::temp_dir(format!("uploaders-race-{label}"));
     let paths = AppPaths { personal_folder: dir, portable: false, sandbox: false };
     // The values go into the secret store, as they do off Windows.
     sharex_uploaders::legacy_secrets::set_up_secret_store(&paths);

@@ -2035,11 +2035,10 @@ mod tests {
 
     #[test]
     fn an_image_opens_by_its_content() {
-        let path = std::env::temp_dir().join(format!("sharex-history-content-{}.png", std::process::id()));
+        let path = sharex_test_support::temp_path("history-content.png");
         image::RgbImage::new(4, 3).save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
         let image = super::open_image(&path).unwrap();
         assert_eq!((image.width(), image.height()), (4, 3));
-        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
@@ -2063,12 +2062,7 @@ mod tests {
 
     #[test]
     fn preview_source_prefers_existing_local_image_then_remote_url_then_none() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("sharex-history-preview-test-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("history-preview");
         let img_path = dir.join("shot.png");
         let txt_path = dir.join("notes.txt");
         std::fs::write(&img_path, b"png").unwrap();
@@ -2111,7 +2105,6 @@ mod tests {
         let empty = HistoryItem::default();
         assert_eq!(preview_source(&empty), None);
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

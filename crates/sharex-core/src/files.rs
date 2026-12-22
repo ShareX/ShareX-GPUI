@@ -166,8 +166,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn mark_downloaded_writes_the_zone_identifier_stream() {
-        let dir = std::env::temp_dir().join(format!("sharex-motw-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("motw");
         let file = dir.join("download.bin");
         std::fs::write(&file, b"data").unwrap();
         mark_downloaded(&file, Some("https://user:pw@example.com/download.bin"));

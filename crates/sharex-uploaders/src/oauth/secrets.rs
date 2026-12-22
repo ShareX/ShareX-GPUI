@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn another_key_or_a_changed_file_opens_nothing() {
-        let path = std::env::temp_dir().join(format!("sharex-secrets-{}.dat", crypto::random_alphanumeric(10)));
+        let path = sharex_test_support::temp_path("secrets.dat");
         let store = FileSecretStore::with_key(&path, [3; 32]);
         store.set("k", "live-access-token").unwrap();
         assert_eq!(store.get("k").unwrap().as_deref(), Some("live-access-token"));
@@ -473,8 +473,7 @@ mod tests {
 
     #[test]
     fn platform_secret_store_set_deletes_stale_fallback_when_os_store_succeeds() {
-        let dir = std::env::temp_dir().join(format!("sharex-secrets-fb-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("secrets-fb");
         let store = PlatformSecretStore::new("ShareX-Test", dir.join("Secrets.dat"));
 
         // Seed a stale fallback entry via Unavailable.
@@ -506,13 +505,10 @@ mod tests {
         let del_err = corrupt_store.set_with_os("k1", "new-secret", |_, _, _| Ok(()), |_, _| Ok(())).unwrap_err();
         assert!(matches!(del_err, SecretError::Corrupted(_)), "unexpected error: {del_err:?}");
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("sharex-secrets-{name}-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        sharex_test_support::temp_dir(format!("secrets-{name}"))
     }
 
     /// Stands in for DPAPI: reversible, and bound to the entropy.

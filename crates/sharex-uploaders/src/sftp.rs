@@ -390,9 +390,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("sharex-sftp-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_file(&d);
-        d
+        sharex_test_support::temp_path(format!("sftp-{name}"))
     }
 
     #[test]

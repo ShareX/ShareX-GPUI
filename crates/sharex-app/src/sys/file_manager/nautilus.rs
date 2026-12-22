@@ -57,9 +57,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_file_named_like_a_switch_or_with_spaces_reaches_the_executable_as_an_absolute_path() {
-        let cwd = std::env::temp_dir().join(format!("sharex nautilus script {}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&cwd);
-        std::fs::create_dir_all(&cwd).unwrap();
+        let cwd = sharex_test_support::temp_dir("nautilus script");
         // The shell's `$PWD` has links resolved (macOS's temp folder is under the `/var` link).
         let cwd = cwd.canonicalize().unwrap();
         let c = cwd.display().to_string();

@@ -833,8 +833,7 @@ mod tests {
 
     #[test]
     fn a_thumbnail_is_read_by_content_not_extension() {
-        let dir = std::env::temp_dir().join(format!("sharex-thumbnail-image-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("thumbnail-image");
         // A PNG saved with a JPEG name.
         let path = dir.join("shot.jpg");
         image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255])).save_with_format(&path, image::ImageFormat::Png).unwrap();
@@ -842,7 +841,6 @@ mod tests {
         assert_eq!(image.dimensions(), (3, 2));
         std::fs::write(&path, b"not an image").unwrap();
         assert!(thumbnail_image(&path).is_none());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1042,8 +1040,7 @@ mod tests {
 
     #[test]
     fn sandbox_mode_skips_text_file_save_and_keeps_downloads_out_of_personal_folder() {
-        let personal = std::env::temp_dir().join(format!("sharex-upload-jobs-sandbox-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&personal);
+        let personal = sharex_test_support::temp_path("upload-jobs-sandbox");
         let config = sharex_core::settings::ApplicationConfig::default();
         let task = TaskSettings {
             advanced_settings: Some(sharex_core::settings::TaskSettingsAdvanced {

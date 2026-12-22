@@ -265,9 +265,7 @@ fn account(port: u16) -> FtpAccount {
 }
 
 fn known_hosts(name: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("sharex-sftp-it-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_file(&p);
-    p
+    sharex_test_support::temp_path(format!("sftp-it-{name}"))
 }
 
 fn opts(path: &std::path::Path) -> TransferOptions {
@@ -344,9 +342,7 @@ fn an_account_without_credentials_or_with_a_missing_key_file_is_refused_before_c
 }
 
 fn temp_file(name: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("sharex-sftp-key-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_file(&p);
-    p
+    sharex_test_support::temp_dir("sftp-key").join(name)
 }
 
 fn key_account(port: u16, key: &std::path::Path, passphrase: Option<&str>) -> FtpAccount {

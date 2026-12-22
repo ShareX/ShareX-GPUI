@@ -273,8 +273,7 @@ mod tests {
         /// `None` when there is no `sway` to run, or it did not come up (the test is skipped).
         fn start() -> Option<Self> {
             use std::process::{Command, Stdio};
-            let dir = std::env::temp_dir().join(format!("sharex-sway-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
+            let dir = sharex_test_support::temp_path("sway");
             std::fs::create_dir_all(&dir).ok()?;
             let _ = std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
             let config = dir.join("config");

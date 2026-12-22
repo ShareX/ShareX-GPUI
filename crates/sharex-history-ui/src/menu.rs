@@ -407,9 +407,7 @@ mod tests {
 
     impl Files {
         fn new(name: &str) -> Self {
-            let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-            let dir = std::env::temp_dir().join(format!("sharex-history-handoff-{name}-{}-{nonce}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
+            let dir = sharex_test_support::temp_dir(format!("history-handoff-{name}"));
             for f in ["shot.png", "anim.GIF", "clip.mp4", "notes.txt"] {
                 std::fs::write(dir.join(f), b"x").unwrap();
             }

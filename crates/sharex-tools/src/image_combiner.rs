@@ -282,8 +282,7 @@ mod tests {
 
     #[test]
     fn unreadable_files_are_skipped() {
-        let dir = std::env::temp_dir().join(format!("sharex-combiner-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("combiner");
         let a = dir.join("a.png");
         let b = dir.join("b.png");
         let bad = dir.join("bad.png");
@@ -293,7 +292,6 @@ mod tests {
         let out = combine_files(&[&a, &bad, &b], &CombineOptions::default()).unwrap();
         assert_eq!(out.dimensions(), (3, 2));
         assert!(combine_files(&[&a, &bad], &CombineOptions::default()).is_none());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

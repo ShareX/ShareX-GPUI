@@ -519,8 +519,7 @@ At least one output file must be specified";
 
     #[test]
     fn contact_sheet_lays_frames_out_in_rows() {
-        let dir = std::env::temp_dir().join(format!("sharex-video-thumbs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("video-thumbs");
         let frames: Vec<Thumbnail> = (0..4)
             .map(|i| {
                 let path = dir.join(format!("f{i}.png"));
@@ -542,6 +541,5 @@ At least one output file must be specified";
         // The fourth frame starts the second row; the rest of that row is empty.
         assert_eq!(sheet.get_pixel(60, 30 + 50 + 10 + 25).0, [200, 0, 0, 255]);
         assert_eq!(sheet.get_pixel(180, 30 + 50 + 10 + 25).0, [245, 245, 245, 255]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

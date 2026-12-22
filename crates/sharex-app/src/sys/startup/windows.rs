@@ -102,10 +102,7 @@ mod tests {
     use super::*;
 
     fn temp_folder(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("sharex-startup-lnk-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        folder
+        sharex_test_support::temp_dir(format!("startup-lnk-{name}"))
     }
 
     /// An executable that exists: `CreateShortcut` does nothing for a missing target.

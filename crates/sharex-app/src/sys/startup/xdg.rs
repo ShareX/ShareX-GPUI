@@ -173,9 +173,7 @@ mod tests {
     }
 
     fn temp_folder(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("sharex-startup-xdg-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        folder
+        sharex_test_support::temp_path(format!("startup-xdg-{name}"))
     }
 
     #[test]

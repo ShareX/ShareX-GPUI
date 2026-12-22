@@ -356,11 +356,7 @@ mod tests {
     }
 
     fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "sharex-tools-hash-checker-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("tools-hash-checker");
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
         path
@@ -499,10 +495,7 @@ mod tests {
     /// A file that cannot be read is an error the window turns into the failure status.
     #[test]
     fn hash_file_missing_is_an_error() {
-        let missing = std::env::temp_dir().join(format!(
-            "sharex-tools-hash-checker-test-{}-missing.bin",
-            std::process::id()
-        ));
+        let missing = sharex_test_support::temp_path("tools-hash-checker-missing.bin");
 
         let result = hash_file(&missing, HashType::Sha256, &mut |_| {}, &|| false);
 

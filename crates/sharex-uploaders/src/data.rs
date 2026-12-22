@@ -177,8 +177,7 @@ mod tests {
 
     #[test]
     fn bytes_and_files_read_the_same() {
-        let dir = std::env::temp_dir().join(format!("sharex-upload-data-{}", fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("upload-data");
         let path = dir.join("a.bin");
         std::fs::write(&path, b"0123456789").unwrap();
         for data in [UploadData::from(b"0123456789"), UploadData::from_file(&path).unwrap()] {
@@ -196,13 +195,11 @@ mod tests {
             data.for_each_block_in(7, 5, |b| part.extend_from_slice(b)).unwrap();
             assert_eq!(part, b"789");
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_file_that_shrank_is_an_error() {
-        let dir = std::env::temp_dir().join(format!("sharex-upload-data-{}", fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("upload-data");
         let path = dir.join("a.bin");
         std::fs::write(&path, b"0123456789").unwrap();
         let data = UploadData::from_file(&path).unwrap();
@@ -214,6 +211,5 @@ mod tests {
         // A file that grew sends the length it had.
         std::fs::write(&path, b"0123456789abc").unwrap();
         assert_eq!(&*data.read_all().unwrap(), b"0123456789");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

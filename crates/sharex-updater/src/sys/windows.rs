@@ -619,9 +619,7 @@ mod tests {
 
     /// A folder of the tests, made fresh in the temporary folder of the profile of the user.
     fn temp_dir(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("sharex-updater-acl-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("the folder is made");
+        let path = sharex_test_support::temp_dir(format!("updater-acl-{name}"));
         crate::test_support::make_private(&path);
         path
     }
@@ -706,20 +704,15 @@ mod tests {
         assert_eq!(authenticode_signer(&program).expect("the signature is read"), None);
 
         // A file that is not a program has no signature either.
-        let folder = std::env::temp_dir().join(format!("sharex-updater-authenticode-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let folder = sharex_test_support::temp_dir("updater-authenticode");
         let text = folder.join("notes.txt");
         std::fs::write(&text, b"not a program").expect("the file is written");
         assert_eq!(authenticode_signer(&text).expect("the signature is read"), None);
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
     fn an_installer_that_does_not_hash_right_is_not_started_and_not_kept_locked() {
-        let folder = std::env::temp_dir().join(format!("sharex-updater-installer-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let folder = sharex_test_support::temp_dir("updater-installer");
         let path = folder.join("ShareX-0.3.0-windows-x64-setup.exe");
         std::fs::write(&path, b"the installer").expect("the installer is written");
 
@@ -728,7 +721,6 @@ mod tests {
         assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
         // The handle is let go of when the call returns.
         std::fs::remove_file(&path).expect("the installer may be deleted again");
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

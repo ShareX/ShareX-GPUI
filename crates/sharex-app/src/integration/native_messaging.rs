@@ -250,10 +250,7 @@ mod tests {
     use super::*;
 
     fn temp_home(test: &str) -> PathBuf {
-        let home = std::env::temp_dir().join(format!("sharex native messaging {test} {}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).unwrap();
-        home
+        sharex_test_support::temp_dir(format!("native messaging {test}"))
     }
 
     fn read(path: &Path) -> serde_json::Value {

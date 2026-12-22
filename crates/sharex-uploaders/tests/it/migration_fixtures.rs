@@ -486,10 +486,7 @@ use sharex_uploaders::RouteStore;
 use sharex_uploaders::instances::{apply_migration, read_hotkeys_strict, repair_hotkeys_file};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("sharex-migration-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    sharex_test_support::temp_dir(format!("migration-{name}"))
 }
 
 fn write_hotkeys(path: &std::path::Path, hotkeys: &HotkeysConfig) {

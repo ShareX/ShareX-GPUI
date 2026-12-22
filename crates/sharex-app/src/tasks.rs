@@ -1326,8 +1326,7 @@ mod tests {
 
     #[test]
     fn sandbox_mode_skips_saving_captures_thumbnails_and_history_to_personal_folder() {
-        let base = std::env::temp_dir().join(format!("sharex-tasks-sandbox-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = sharex_test_support::temp_path("tasks-sandbox");
         let personal = base.join("ShareX");
         let paths = sharex_core::AppPaths { personal_folder: personal.clone(), portable: false, sandbox: true };
 
@@ -1375,7 +1374,6 @@ mod tests {
 
         // Still nothing created inside `personal_folder`.
         assert!(!personal.exists(), "sandbox capture must leave personal_folder untouched");
-        let _ = std::fs::remove_dir_all(&base);
     }
     use std::cell::{Cell, RefCell};
     use std::pin::pin;

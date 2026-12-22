@@ -19,3 +19,6 @@ cosmic-text = "0.19"
 anyhow.workspace = true
 log.workspace = true
 chrono.workspace = true
+
+[dev-dependencies]
+sharex-test-support.workspace = true

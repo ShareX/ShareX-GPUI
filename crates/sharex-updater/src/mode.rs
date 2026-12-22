@@ -260,9 +260,7 @@ mod tests {
 
     /// A folder of the tests that may be written.
     fn temp_dir(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("sharex-updater-mode-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("the folder is made");
+        let path = sharex_test_support::temp_dir(format!("updater-mode-{name}"));
         crate::test_support::make_private(&path);
         path
     }

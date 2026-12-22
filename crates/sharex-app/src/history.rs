@@ -157,8 +157,7 @@ mod tests {
     /// the confirmation window and sends nothing. Returns the tasks in the main window and the next task id.
     fn upload_file_with(policy: bool, setting: bool) -> (usize, u64) {
         crate::upload::with_disable_upload_policy_for_test(policy, || {
-            let dir = std::env::temp_dir().join(format!("sharex-history-upload-{}-{policy}-{setting}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
+            let dir = sharex_test_support::temp_dir(format!("history-upload-{policy}-{setting}"));
             let file = dir.join("data.bin");
             std::fs::write(&file, vec![0u8; 2 * 1024 * 1024]).unwrap();
             let state = {

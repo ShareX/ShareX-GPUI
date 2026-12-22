@@ -2065,8 +2065,7 @@ mod tests {
                 while matches!(stream.read(&mut buf), Ok(n) if n > 0) {}
             }
         });
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let path = std::env::temp_dir().join(format!("sharex-http-shrunk-test-{}-{nonce}.tmp", std::process::id()));
+        let path = sharex_test_support::temp_path("http-shrunk.tmp");
         std::fs::write(&path, b"0123456789").unwrap();
         let data = UploadData::from_file(&path).unwrap();
         std::fs::write(&path, b"01234").unwrap();
@@ -2101,8 +2100,7 @@ mod tests {
             }
         });
 
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let path = std::env::temp_dir().join(format!("sharex-http-cancel-test-{}-{nonce}.tmp", std::process::id()));
+        let path = sharex_test_support::temp_path("http-cancel.tmp");
         let url = format!("http://127.0.0.1:{}/file.bin", addr.port());
         let err = download_file(&job, &url, &path).unwrap_err();
         let _ = tx.send(());
@@ -2119,8 +2117,7 @@ mod tests {
         let reports = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counted = reports.clone();
         let job = Job { progress: Some(Arc::new(move |_| _ = counted.fetch_add(1, Ordering::SeqCst))), ..Default::default() };
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let path = std::env::temp_dir().join(format!("sharex-http-progress-test-{}-{nonce}.tmp", std::process::id()));
+        let path = sharex_test_support::temp_path("http-progress.tmp");
         download_file(&job, &url, &path).unwrap();
         handle.join().unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"12345");

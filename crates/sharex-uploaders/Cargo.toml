@@ -25,6 +25,7 @@ fancy-regex = "0.21"
 roxmltree = "0.21"
 base64 = "0.23"
 fastrand = "2"
+# The system's random numbers for keys, nonces and salts; russh and rustls already build this version.
 getrandom = { version = "0.4", features = ["std"] }
 indexmap = { version = "2", features = ["serde"] }
 suppaftp = { version = "13", default-features = false, features = ["rustls-ring", "deprecated"] }
@@ -38,4 +39,5 @@ russh-sftp = "=4.0.0"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "io-util", "sync"] }
 
 [dev-dependencies]
+sharex-test-support.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

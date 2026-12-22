@@ -277,8 +277,25 @@ impl AppState {
 /// Allocated once per process under `std::env::temp_dir()` with an unguessable 64-bit random suffix and owner-only
 /// permissions (`0700` on Unix), never following pre-existing files or symlinks.
 pub(crate) fn sandbox_temp_folder() -> PathBuf {
-    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    DIR.get_or_init(|| create_sandbox_temp_folder(&std::env::temp_dir())).clone()
+    let create = || create_sandbox_temp_folder(&std::env::temp_dir());
+    #[cfg(not(test))]
+    {
+        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        DIR.get_or_init(create).clone()
+    }
+    // Each test has its own, deleted when it ends.
+    #[cfg(test)]
+    {
+        thread_local!(static DIR: std::cell::OnceCell<PathBuf> = const { std::cell::OnceCell::new() });
+        DIR.with(|dir| {
+            dir.get_or_init(|| {
+                let dir = create();
+                sharex_test_support::delete_after_test(&dir);
+                dir
+            })
+            .clone()
+        })
+    }
 }
 
 fn create_sandbox_temp_folder(base: &std::path::Path) -> PathBuf {
@@ -329,9 +346,7 @@ mod tests {
     fn save_writes_application_and_hotkey_configs_owner_only() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        let dir = std::env::temp_dir().join(format!("sharex-app-state-private-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("app-state-private");
 
         let paths = AppPaths { personal_folder: dir.clone(), portable: false, sandbox: false };
         let app_cfg = paths.application_config_file();
@@ -348,14 +363,11 @@ mod tests {
         let hk_mode = std::fs::metadata(&hk_cfg).unwrap().permissions().mode() & 0o777;
         assert_eq!(app_mode, 0o600, "ApplicationConfig.json must be owner-only");
         assert_eq!(hk_mode, 0o600, "HotkeysConfig.json must be owner-only");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn loading_settings_an_older_sharex_saved_upgrades_them() {
-        let dir = std::env::temp_dir().join(format!("sharex-app-state-upgrade-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("app-state-upgrade");
         let paths = AppPaths { personal_folder: dir.clone(), portable: false, sandbox: true };
         std::fs::write(paths.application_config_file(), r#"{"ApplicationVersion":"16.0.0","CheckPreReleaseUpdates":true}"#).unwrap();
         std::fs::write(
@@ -369,14 +381,11 @@ mod tests {
         let item = &state.uploaders.custom_uploaders_list[0];
         assert_eq!(item.request_url, "https://example.com/up");
         assert_eq!(item.url, "{json:url}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn save_uploaders_records_save_failure_on_error() {
-        let dir = std::env::temp_dir().join(format!("sharex-app-state-uploaders-err-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("app-state-uploaders-err");
 
         let paths = AppPaths { personal_folder: dir.clone(), portable: false, sandbox: false };
         let mut state = AppState::load(paths.clone());
@@ -387,13 +396,11 @@ mod tests {
         state.save_uploaders();
         assert!(state.save_failure.is_some(), "expected save_uploaders failure to surface");
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn sandbox_load_and_save_write_nothing_to_personal_folder() {
-        let base = std::env::temp_dir().join(format!("sharex-app-state-sandbox-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = sharex_test_support::temp_path("app-state-sandbox");
         let personal = base.join("ShareX");
         let paths = AppPaths { personal_folder: personal.clone(), portable: false, sandbox: true };
 
@@ -404,14 +411,11 @@ mod tests {
         assert_eq!(state.paths.log_file(), None);
         assert_eq!(state.paths.sftp_known_hosts_file(), None);
         assert!(!personal.exists(), "sandbox mode must not create {}", personal.display());
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     fn sandbox_temp_folder_uses_unguessable_owner_only_directory() {
-        let base = std::env::temp_dir().join(format!("sharex-sandbox-temp-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
+        let base = sharex_test_support::temp_dir("sandbox-temp");
 
         let dir_a = create_sandbox_temp_folder(&base);
         let dir_b = create_sandbox_temp_folder(&base);
@@ -423,7 +427,7 @@ mod tests {
         assert!(suffix.chars().all(|c| c.is_ascii_hexdigit()), "{suffix}");
         assert!(dir_a.is_dir());
 
-        // `OnceLock` keeps the same per-process directory across calls.
+        // The same directory across calls.
         assert_eq!(sandbox_temp_folder(), sandbox_temp_folder());
         assert!(sandbox_temp_folder().is_dir());
 
@@ -444,6 +448,5 @@ mod tests {
             assert_eq!(link_err.kind(), std::io::ErrorKind::AlreadyExists);
         }
 
-        let _ = std::fs::remove_dir_all(&base);
     }
 }

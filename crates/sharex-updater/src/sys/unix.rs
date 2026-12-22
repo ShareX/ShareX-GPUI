@@ -326,9 +326,7 @@ mod tests {
 
     #[test]
     fn the_mode_of_a_file_is_read_back() {
-        let folder = std::env::temp_dir().join(format!("sharex-updater-sys-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let folder = sharex_test_support::temp_dir("updater-sys");
         let file = folder.join("file");
         std::fs::write(&file, b"x").expect("the file is written");
         set_mode(&file, 0o600).expect("the mode is set");
@@ -340,7 +338,6 @@ mod tests {
         set_mode(&folder, 0o777).expect("the mode is set");
         assert!(is_world_writable(&folder).expect("0777 is world writable"));
         set_mode(&folder, 0o755).expect("the mode is restored");
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

@@ -529,8 +529,7 @@ mod tests {
 
     #[test]
     fn check_needs_existing_files() {
-        let dir = std::env::temp_dir().join(format!("sharex-hash-window-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("hash-window");
         let file = dir.join("a.bin");
         std::fs::write(&file, b"abc").unwrap();
         let file = file.to_string_lossy().into_owned();
@@ -544,7 +543,6 @@ mod tests {
         assert!(!can_check("", "", false));
         assert!(!can_check(&file, &missing, true));
         assert!(can_check(&file, &file, true));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

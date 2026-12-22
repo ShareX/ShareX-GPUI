@@ -1785,8 +1785,7 @@ mod tests {
 
     #[test]
     fn displacement_map_reads_a_map_file() {
-        let dir = std::env::temp_dir().join(format!("sharex-dmap-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("dmap");
         let path = dir.join("map.png");
         // Full red and mid green: every pixel takes the one 20px to its right.
         RgbaImage::from_pixel(4, 4, Rgba([255, 128, 0, 255])).save(&path).unwrap();
@@ -1794,6 +1793,5 @@ mod tests {
         let out = run("displacement_map", &src, &[("map_file_path", Value::Text(path.display().to_string()))]);
         assert_eq!(out.get_pixel(0, 0), src.get_pixel(20, 0));
         assert_eq!(out.get_pixel(63, 0), src.get_pixel(63, 0));
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

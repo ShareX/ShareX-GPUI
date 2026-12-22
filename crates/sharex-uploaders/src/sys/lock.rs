@@ -304,8 +304,7 @@ mod tests {
 
     #[test]
     fn a_lock_is_taken_and_given_up_again() {
-        let dir = std::env::temp_dir().join(format!("sharex-uploaders-lock-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("uploaders-lock");
         let path = dir.join("UploadersConfig.json");
         {
             let _lock = FileLock::acquire(&path).unwrap();
@@ -316,13 +315,11 @@ mod tests {
         }
         // The lock is given up: it can be taken again.
         let _lock = FileLock::acquire(&path).unwrap();
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn the_lock_of_another_file_is_a_lock_of_its_own() {
-        let dir = std::env::temp_dir().join(format!("sharex-uploaders-lock-other-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("uploaders-lock-other");
         let settings = dir.join("UploadersConfig.json");
         let other = dir.join("OtherConfig.json");
         {
@@ -335,7 +332,6 @@ mod tests {
             assert!(holds(&settings), "the lock of the settings file was given up");
         }
         assert!(!holds(&settings), "the lock of the settings file is still held");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

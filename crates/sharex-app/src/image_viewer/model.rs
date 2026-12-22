@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn from_file_lists_the_folder() {
-        let dir = std::env::temp_dir().join(format!("sharex-viewer-{}", std::process::id()));
+        let dir = sharex_test_support::temp_path("viewer");
         std::fs::create_dir_all(dir.join("sub.png")).unwrap();
         for name in ["one.png", "two.jpg", "notes.txt"] {
             std::fs::write(dir.join(name), b"x").unwrap();
@@ -316,7 +316,6 @@ mod tests {
         assert_eq!(names, ["one.png", "two.jpg"]);
         assert!(Playlist::from_file(&dir.join("notes.txt")).is_none());
         assert!(Playlist::from_file(&dir.join("missing.png")).is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

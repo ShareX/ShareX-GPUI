@@ -139,9 +139,7 @@ mod tests {
 
     #[test]
     fn region_aliases_location_stripping_task_names_and_relative_paths_work() {
-        let dir = std::env::temp_dir().join(format!("sharex-trigger-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("trigger");
         let shot = dir.join("shot.png");
         std::fs::write(&shot, b"x").unwrap();
 
@@ -180,6 +178,5 @@ mod tests {
             }
         );
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

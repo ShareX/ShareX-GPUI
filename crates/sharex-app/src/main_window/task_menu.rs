@@ -1556,8 +1556,7 @@ mod tests {
         assert!(!check_extension("C:/a/b.gif", "png;jpg"));
         assert!(!check_extension(" ", ""));
         let programs = [ExternalProgram::new("", ""), ExternalProgram { extensions: "png".into(), ..ExternalProgram::new("Optimize", "") }];
-        let dir = std::env::temp_dir().join(format!("sharex-task-menu-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("task-menu");
         let png = dir.join("a.png");
         std::fs::write(&png, b"x").unwrap();
         assert_eq!(external_actions(Some(&png), Some(&programs)), vec![(1, "Optimize".to_string())]);
@@ -1567,7 +1566,6 @@ mod tests {
         let gif = dir.join("a.gif");
         std::fs::write(&gif, b"x").unwrap();
         assert!(external_actions(Some(&gif), Some(&programs)).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

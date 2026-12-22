@@ -772,7 +772,7 @@ fn the_shared_folder_takes_the_account_chosen_for_the_data_type() {
     use sharex_uploaders::config::LocalhostAccount;
     use sharex_uploaders::{DataKind, Interaction, NoInteraction};
     use std::sync::Arc;
-    let root = std::env::temp_dir().join(format!("sharex-shared-folder-kind-{}", std::process::id()));
+    let root = sharex_test_support::temp_path("shared-folder-kind");
     let account = |name: &str| LocalhostAccount { name: Some(name.into()), localhost_root: Some(root.join(name).to_string_lossy().into_owned()), ..Default::default() };
     let config = sharex_uploaders::config::UploadersConfig {
         localhost_account_list: vec![account("images"), account("text"), account("files")],
@@ -789,7 +789,6 @@ fn the_shared_folder_takes_the_account_chosen_for_the_data_type() {
         assert!(result.is_success, "{kind:?}: {:?}", result.errors);
         assert!(root.join(folder).join(&name).is_file(), "{kind:?} went to {}", result.response);
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A destination counts as set up only when its uploader takes the settings.

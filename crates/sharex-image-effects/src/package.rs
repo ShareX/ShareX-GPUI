@@ -134,10 +134,7 @@ mod tests {
     use sharex_core::image_effects::{effect_def, PresetEffect};
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("sharex-sxie-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        sharex_test_support::temp_dir(format!("sxie-{name}"))
     }
 
     #[test]

@@ -62,6 +62,7 @@ dirs.workspace = true
 raw-window-handle = "0.6"
 
 [dev-dependencies]
+sharex-test-support.workspace = true
 # The tests of the update stage build a gzipped tarball for the payload of a slot. Both are already in Cargo.lock
 # through sharex-updater.
 flate2 = "1"

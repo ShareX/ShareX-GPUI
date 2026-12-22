@@ -64,8 +64,7 @@ mod tests {
 
     #[test]
     fn falls_back_to_cmdline_then_comm_and_unwraps_bwrap() {
-        let root = std::env::temp_dir().join(format!("sharex-pn-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = sharex_test_support::temp_path("pn");
         let mk = |pid: &str, cmdline: &[u8], comm: &str| {
             let d = root.join(pid);
             std::fs::create_dir_all(&d).unwrap();
@@ -79,6 +78,5 @@ mod tests {
         assert_eq!(name_in(&root, 12), "kworker/0:1");
         // No `exe` link here, so cmdline's first argument is `bwrap` and its command after `--` is the app.
         assert_eq!(name_in(&root, 13), "obs");
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

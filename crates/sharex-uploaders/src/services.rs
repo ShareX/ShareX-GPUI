@@ -697,7 +697,7 @@ mod tests {
 
     #[test]
     fn a_shared_folder_copy_reports_and_stops() {
-        let dir = std::env::temp_dir().join(format!("sharex-shared-folder-{}", std::process::id()));
+        let dir = sharex_test_support::temp_path("shared-folder");
         let account = LocalhostAccount { localhost_root: Some(dir.to_string_lossy().into_owned()), ..Default::default() };
         let data = UploadData::from(vec![7u8; 200_000]);
         let last = Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -720,6 +720,5 @@ mod tests {
         }
         let job = Job { cancel, ..Job::default() };
         assert!(!copy_reporting(&job, u64::MAX, &mut Slow(stop), &mut std::io::sink()).unwrap());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

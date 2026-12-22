@@ -2045,9 +2045,7 @@ mod tests {
 
     #[test]
     fn update_folder_rewrites_only_the_readable_sxcu_files() {
-        let dir = std::env::temp_dir().join(format!("sharex-update-folder-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("update-folder");
         // A 13.0 file: the query moves to `Parameters` and `$json:url$` becomes `{json:url}`.
         std::fs::write(dir.join("old.SXCU"), r#"{"Version":"13.0.0","Name":"Old","DestinationType":"ImageUploader","RequestURL":"https://example.com/upload?key=1","URL":"$json:url$"}"#).unwrap();
         std::fs::write(dir.join("broken.sxcu"), "not json").unwrap();
@@ -2061,7 +2059,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("other.json")).unwrap(), "{}");
         assert_eq!(std::fs::read_to_string(dir.join("broken.sxcu")).unwrap(), "not json");
         assert_eq!(update_folder(&dir.join("missing")), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2330,7 +2327,7 @@ mod message_box_tests {
     fn test_button_refuses_when_disable_upload_setting_or_policy_is_on() {
         for (policy, setting, should_allow) in [(false, true, false), (true, false, false), (false, false, true)] {
             crate::upload::with_disable_upload_policy_for_test(policy, || {
-                let dir = std::env::temp_dir().join(format!("sharex-custom-uploader-disable-test-{policy}-{setting}"));
+                let dir = sharex_test_support::temp_path(format!("custom-uploader-disable-{policy}-{setting}"));
                 let mut state = AppState::load(sharex_core::paths::AppPaths { personal_folder: dir, portable: false, sandbox: true });
                 state.config.disable_upload = setting;
                 state.uploaders.custom_uploaders_list.push(CustomUploaderItem {

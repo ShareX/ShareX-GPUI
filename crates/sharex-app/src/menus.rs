@@ -1098,11 +1098,7 @@ mod tests {
     }
 
     fn test_state(disable_upload: bool) -> AppState {
-        let dir = std::env::temp_dir().join(format!(
-            "sharex-disable-upload-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
-        ));
+        let dir = sharex_test_support::temp_path("disable-upload");
         let mut state = AppState::load(sharex_core::paths::AppPaths { personal_folder: dir, portable: false, sandbox: true });
         state.config.disable_upload = disable_upload;
         state

@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn a_file_written_again_loses_its_thumbnail() {
-        let path = std::env::temp_dir().join(format!("sharex-thumb-{}.png", std::process::id()));
+        let path = sharex_test_support::temp_path("thumb.png");
         std::fs::write(&path, b"one").unwrap();
         let mut thumbs = Thumbnails::default();
         thumbs.shown.insert((path.clone(), 112), (write_time(&path), Thumb::Failed));

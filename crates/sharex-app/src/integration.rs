@@ -458,8 +458,7 @@ pub mod file_manager {
 
         #[test]
         fn the_page_glue_installs_with_the_localized_labels_and_reads_the_status_back() {
-            let data = std::env::temp_dir().join(format!("sharex page glue {}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&data);
+            let data = sharex_test_support::temp_path("page glue");
             std::fs::create_dir_all(data.join("nautilus")).unwrap();
             let homes = Homes { data: data.clone(), config: data.join("config") };
             let exe = Path::new("/opt/Share X/sharex");
@@ -473,7 +472,6 @@ pub mod file_manager {
             assert!(data.join("nautilus/scripts").join(labels().edit_image).is_file());
             set_in(&homes, exe, Action::EditImage, false, &detect).unwrap();
             assert!(!enabled_in(&homes, exe, Action::EditImage));
-            let _ = std::fs::remove_dir_all(&data);
         }
 
         #[test]
@@ -736,8 +734,7 @@ pub(crate) mod tests {
     #[test]
     fn the_registered_command_lines_parse_as_the_jobs_they_name() {
         use crate::{positional_upload, CliCommand, CliUpload, StartOptions};
-        let dir = std::env::temp_dir().join(format!("sharex integration args {}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("integration args");
         let image = dir.join("shot one.png");
         let uploader = dir.join("my uploader.sxcu");
         let effect = dir.join("my effect.sxie");
@@ -769,7 +766,6 @@ pub(crate) mod tests {
         let sxie = StartOptions::parse(arguments(&command(file_type_entry(FileType::ImageEffect, &app)), &effect));
         assert_eq!(sxie.commands, [CliCommand { command: "ImageEffect".into(), parameter: Some(effect.display().to_string()), is_command: true }]);
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

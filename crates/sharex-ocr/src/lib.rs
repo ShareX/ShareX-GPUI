@@ -202,8 +202,7 @@ mod tests {
 
     #[test]
     fn model_folder_prefers_the_bigger_model_and_download_names() {
-        let root = std::env::temp_dir().join(format!("sharex-ocr-models-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = sharex_test_support::temp_path("ocr-models");
         let make = |name: &str| {
             let folder = root.join(name);
             std::fs::create_dir_all(&folder).unwrap();
@@ -221,7 +220,6 @@ mod tests {
         std::fs::create_dir_all(root.join("PP-OCRv6_medium_rec")).unwrap();
         std::fs::write(root.join("PP-OCRv6_medium_rec").join(MODEL_FILE_NAME), b"").unwrap();
         assert_eq!(find_model_folder(&root, &RECOGNITION_MODEL_NAMES, BUILT_IN_RECOGNITION_MODEL_NAME), root.join("PP-OCRv6_small_rec"));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The only test that uses the shared engine, so no other one loads or frees it meanwhile.

@@ -253,8 +253,7 @@ mod tests {
 
     #[test]
     fn models_are_the_onnx_files_by_name() {
-        let folder = std::env::temp_dir().join(format!("sharex-bg-models-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
+        let folder = sharex_test_support::temp_path("bg-models");
         assert!(Model::list(&folder).unwrap().is_empty());
         assert!(folder.is_dir());
         std::fs::write(folder.join("b.onnx"), [0u8; 3]).unwrap();
@@ -264,7 +263,6 @@ mod tests {
         let models = Model::list(&folder).unwrap();
         let names: Vec<String> = models.iter().map(Model::display_name).collect();
         assert_eq!(names, ["A.ONNX (2 KB)", "b.onnx (3 B)"]);
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

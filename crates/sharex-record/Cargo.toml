@@ -22,6 +22,7 @@ log.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+sharex-test-support.workspace = true
 # Release-bench comparison for #719 against C#'s Deflate fastest (`CompressionLevel.Fastest`); already in `Cargo.lock`.
 flate2 = "1"
 

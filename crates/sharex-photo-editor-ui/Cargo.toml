@@ -23,6 +23,7 @@ sharex-render.workspace = true
 arboard.workspace = true
 
 [dev-dependencies]
+sharex-test-support.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dependencies]

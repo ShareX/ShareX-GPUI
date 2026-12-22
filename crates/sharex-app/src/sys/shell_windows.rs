@@ -270,8 +270,7 @@ mod tests {
 
     #[test]
     fn a_shortcut_is_created_with_the_target_and_read_back() {
-        let dir = std::env::temp_dir().join(format!("sharex-shortcut-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("shortcut");
         let target = std::env::current_exe().unwrap();
         let shortcut = crate::integration::send_to_shortcut(&dir);
         create_shortcut(&shortcut, &target, "").unwrap();

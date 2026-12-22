@@ -508,8 +508,7 @@ mod tests {
 
     #[test]
     fn a_unique_name_taken_meanwhile_moves_on_to_the_next_free_one() {
-        let dir = std::env::temp_dir().join(format!("sharex-file-exist-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("file-exist");
         let shot = dir.join("shot.png");
         std::fs::write(&shot, b"x").unwrap();
         let f = FileExist::new(shot.clone());
@@ -531,8 +530,7 @@ mod tests {
 
     #[test]
     fn an_existing_path_follows_the_action() {
-        let dir = std::env::temp_dir().join(format!("sharex-file-exist-action-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("file-exist-action");
         let shot = dir.join("shot.png");
         std::fs::write(&shot, b"x").unwrap();
         assert_eq!(task_helpers::handle_exists_file(shot.clone(), FileExistAction::Ask), ExistingFile::Ask(shot.clone()));

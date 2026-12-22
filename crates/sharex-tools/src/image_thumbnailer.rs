@@ -226,10 +226,7 @@ mod tests {
 
     impl TempFolder {
         fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "sharex-tools-image-thumbnailer-test-{}-{name}",
-                std::process::id()
-            ));
+            let path = sharex_test_support::temp_path(format!("tools-image-thumbnailer-{name}"));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).expect("create the test folder");
             Self(path)
@@ -758,7 +755,7 @@ mod tests {
     /// `SKJpegEncoderDownsample.Downsample420`, Skia's default: the first component is sampled 2x2.
     #[test]
     fn jpegs_halve_the_colour_as_skia_does() {
-        let path = std::env::temp_dir().join(format!("sharex-tools-thumbnail-420-{}.jpg", std::process::id()));
+        let path = sharex_test_support::temp_path("tools-thumbnail-420.jpg");
         save_jpeg(&RgbaImage::from_pixel(16, 16, Rgba([200, 30, 30, 255])), &path, 90).unwrap();
         let bytes = fs::read(&path).unwrap();
         let frame = bytes.windows(2).position(|marker| marker == [0xFF, 0xC0]).unwrap();

@@ -169,8 +169,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn only_the_appimage_sharex_runs_from_is_started() {
-        let root = std::env::temp_dir().join(format!("sharex own appimage {}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = sharex_test_support::temp_path("own appimage");
         let mount = root.join(".mount_ShareX");
         let other_mount = root.join(".mount_Other");
         std::fs::create_dir_all(mount.join("usr/bin")).unwrap();
@@ -207,6 +206,5 @@ mod tests {
         assert_eq!(own_appimage(Some(ours.clone().into()), Some(mount.clone().into()), &mount.join("usr/bin/link")), None);
         // Without the running executable there is nothing to start.
         assert!(own_launch_path(Some(ours.into()), Some(mount.into()), Err(std::io::Error::other("no exe"))).is_err());
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

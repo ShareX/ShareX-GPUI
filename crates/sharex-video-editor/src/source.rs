@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn an_images_size_is_that_of_the_upright_picture() {
-        let path = std::env::temp_dir().join(format!("sharex-image-size-{}.jpg", std::process::id()));
+        let path = sharex_test_support::temp_path("image-size.jpg");
         let mut jpeg = Vec::new();
         image::DynamicImage::new_rgb8(30, 20).write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
         // As a phone held upright writes it: turned by its EXIF orientation, 6.
@@ -215,6 +215,5 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             assert_eq!((image_size(&path).unwrap(), read_image(&path).unwrap().dimensions()), (size, size));
         }
-        std::fs::remove_file(&path).unwrap();
     }
 }

@@ -922,8 +922,7 @@ mod tests {
 
     #[test]
     fn a_forwarded_launch_shows_the_error_box_only_when_no_other_launch_shows_it() {
-        let path_dir = std::env::temp_dir().join(format!("sharex-fwdbox-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path_dir);
+        let path_dir = sharex_test_support::temp_path("fwdbox");
         let dir = TempTestDir(path_dir);
         std::fs::create_dir_all(&dir.0).unwrap();
         let path = dir.0.join("k.box.lock");

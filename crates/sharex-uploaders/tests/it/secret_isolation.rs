@@ -198,8 +198,7 @@ fn an_instance_with_credentials_is_refused_when_there_is_no_store() {
 #[test]
 fn saving_the_legacy_uploaders_file_keeps_every_oauth_secret_for_csharp_sharex() {
     let json = r#"{"DropboxOAuth2Info":{"Client_ID":"CID","Client_Secret":"CSECRET-XYZ","Token":{"access_token":"ACCESS-XYZ","refresh_token":"REFRESH-XYZ","expires_in":14400,"token_type":"bearer","scope":"","ExpireDate":"2026-01-01T00:00:00Z"}},"FlickrOAuthInfo":{"ConsumerKey":"ck","ConsumerSecret":"CONSUMER-SECRET-XYZ","UserToken":"ut","UserSecret":"USER-SECRET-XYZ"}}"#;
-    let dir = std::env::temp_dir().join(format!("sharex-sc01-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = sharex_test_support::temp_dir("sc01");
     let path = dir.join("UploadersConfig.json");
     std::fs::write(&path, json).unwrap();
     let mut cfg = UploadersConfig::load(&path, None);
@@ -215,7 +214,6 @@ fn saving_the_legacy_uploaders_file_keeps_every_oauth_secret_for_csharp_sharex()
     for s in ["CSECRET-XYZ", "ACCESS-XYZ", "REFRESH-XYZ"] {
         assert!(!settings.contains(s), "{s} is in an instance snapshot");
     }
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 // ---- no dead end: an invalid instance sends nothing and offers only valid, compatible instances ----

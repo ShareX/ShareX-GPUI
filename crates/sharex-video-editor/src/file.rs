@@ -113,7 +113,7 @@ mod tests {
     use crate::time::Time;
 
     fn folder() -> std::path::PathBuf {
-        let f = std::env::temp_dir().join(format!("sharex-video-project-{}", std::process::id()));
+        let f = sharex_test_support::temp_path("video-project");
         std::fs::create_dir_all(f.join("media")).unwrap();
         f
     }

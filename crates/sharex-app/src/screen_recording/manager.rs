@@ -2408,8 +2408,7 @@ mod tests {
 
     #[test]
     fn sandbox_mode_directs_screen_recordings_outside_personal_folder() {
-        let personal = std::env::temp_dir().join(format!("sharex-record-sandbox-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&personal);
+        let personal = sharex_test_support::temp_path("record-sandbox");
         let config = sharex_core::settings::ApplicationConfig::default();
         let task = TaskSettings::default();
         let metadata = TaskMetadata::default();

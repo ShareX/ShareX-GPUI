@@ -391,7 +391,7 @@ fn removing_the_instance_during_a_refresh_creates_no_entry() {
 
 #[test]
 fn a_table_write_failure_rolls_back_memory_and_the_secret_entry() {
-    let dir = std::env::temp_dir().join(format!("sharex-inst-oauth-{}", sharex_uploaders::crypto::random_alphanumeric(8)));
+    let dir = sharex_test_support::temp_path("inst-oauth");
     // The routes "file" is a directory, so the atomic write fails after the secrets were written.
     let path = dir.join("FileTypeRoutes.json");
     std::fs::create_dir_all(&path).unwrap();
@@ -418,7 +418,6 @@ fn a_table_write_failure_rolls_back_memory_and_the_secret_entry() {
     assert!(res.is_err());
     assert!(routes.snapshot().instances.is_empty(), "memory was rolled back");
     assert_eq!(store.get(a.secret_ref.as_deref().unwrap()).unwrap().unwrap(), entry_before);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

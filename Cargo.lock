@@ -8082,6 +8082,7 @@ dependencies = [
  "sharex-imaging",
  "sharex-ipc",
  "sharex-session",
+ "sharex-test-support",
  "sharex-theme",
  "sharex-ui",
  "sharex-uploaders",
@@ -8147,6 +8148,7 @@ dependencies = [
  "sharex-region",
  "sharex-render",
  "sharex-session",
+ "sharex-test-support",
  "sharex-theme",
  "sharex-tools",
  "sharex-ui",
@@ -8171,6 +8173,7 @@ dependencies = [
  "log",
  "ort",
  "sharex-onnx",
+ "sharex-test-support",
  "windows 0.101.0",
 ]
 
@@ -8195,6 +8198,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "sharex-panic",
+ "sharex-test-support",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
@@ -8225,6 +8229,7 @@ dependencies = [
  "sharex-imaging",
  "sharex-l10n",
  "sharex-panic",
+ "sharex-test-support",
  "uuid",
  "windows-sys 0.101.0",
  "wl-clipboard-rs",
@@ -8260,6 +8265,7 @@ name = "sharex-ffmpeg"
 version = "0.4.1"
 dependencies = [
  "sha2",
+ "sharex-test-support",
  "ureq",
  "windows-sys 0.101.0",
  "zip",
@@ -8275,6 +8281,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sharex-l10n",
+ "sharex-test-support",
 ]
 
 [[package]]
@@ -8291,6 +8298,7 @@ dependencies = [
  "sharex-history",
  "sharex-icons",
  "sharex-l10n",
+ "sharex-test-support",
  "sharex-theme",
  "sharex-ui",
  "tiny-skia",
@@ -8312,6 +8320,7 @@ dependencies = [
  "sharex-core",
  "sharex-imaging",
  "sharex-panic",
+ "sharex-test-support",
  "tiny-skia",
  "zip",
 ]
@@ -8327,6 +8336,7 @@ dependencies = [
  "moxcms",
  "sharex-panic",
  "sharex-render",
+ "sharex-test-support",
  "sharex-theme",
  "tiny-skia",
 ]
@@ -8363,6 +8373,7 @@ version = "0.4.1"
 dependencies = [
  "anyhow",
  "log",
+ "sharex-test-support",
  "windows 0.101.0",
  "windows-core 0.101.0",
 ]
@@ -8372,6 +8383,7 @@ name = "sharex-native-messaging-host"
 version = "0.4.1"
 dependencies = [
  "serde_json",
+ "sharex-test-support",
  "windows-sys 0.101.0",
 ]
 
@@ -8384,6 +8396,7 @@ dependencies = [
  "ort",
  "sharex-l10n",
  "sharex-onnx",
+ "sharex-test-support",
 ]
 
 [[package]]
@@ -8394,6 +8407,7 @@ dependencies = [
  "ort",
  "sha2",
  "sharex-l10n",
+ "sharex-test-support",
  "ureq",
  "windows-sys 0.101.0",
  "zip",
@@ -8444,6 +8458,7 @@ dependencies = [
  "sharex-panic",
  "sharex-photo-editor",
  "sharex-render",
+ "sharex-test-support",
  "sharex-theme",
  "sharex-ui",
  "tiny-skia",
@@ -8479,6 +8494,7 @@ dependencies = [
  "sharex-core",
  "sharex-l10n",
  "sharex-session",
+ "sharex-test-support",
  "uuid",
  "wayland-client",
  "wayland-protocols",
@@ -8529,7 +8545,12 @@ version = "0.4.1"
 dependencies = [
  "serde",
  "serde_json",
+ "sharex-test-support",
 ]
+
+[[package]]
+name = "sharex-test-support"
+version = "0.4.1"
 
 [[package]]
 name = "sharex-theme"
@@ -8555,6 +8576,7 @@ dependencies = [
  "sharex-capture",
  "sharex-imaging",
  "sharex-l10n",
+ "sharex-test-support",
  "socket2",
  "tiny-skia",
  "webp",
@@ -8568,6 +8590,7 @@ version = "0.4.1"
 dependencies = [
  "sharex-core",
  "sharex-ipc",
+ "sharex-test-support",
 ]
 
 [[package]]
@@ -8611,6 +8634,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sharex-test-support",
  "tar",
  "windows-sys 0.101.0",
  "zip",
@@ -8625,6 +8649,7 @@ dependencies = [
  "chrono",
  "fancy-regex",
  "fastrand",
+ "getrandom 0.4.4",
  "indexmap",
  "log",
  "md-5",
@@ -8640,6 +8665,7 @@ dependencies = [
  "sha2",
  "sharex-core",
  "sharex-l10n",
+ "sharex-test-support",
  "suppaftp",
  "tokio",
  "ureq",
@@ -8649,7 +8675,6 @@ dependencies = [
 
 [[package]]
 name = "sharex-video-editor"
- "getrandom 0.4.4",
 version = "0.4.1"
 dependencies = [
  "anyhow",
@@ -8664,6 +8689,7 @@ dependencies = [
  "sharex-ffmpeg",
  "sharex-media",
  "sharex-render",
+ "sharex-test-support",
  "tiny-skia",
  "wgpu",
 ]
@@ -8682,6 +8708,7 @@ dependencies = [
  "sharex-icons",
  "sharex-l10n",
  "sharex-photo-editor-ui",
+ "sharex-test-support",
  "sharex-theme",
  "sharex-ui",
  "sharex-video-editor",

@@ -517,12 +517,12 @@ mod tests {
         assert!(tls_config(&windows_path).unwrap_err().contains("was not found"));
         let pfx = FtpAccount { ftps_certificate_location: Some("/tmp/client.pfx".into()), ..Default::default() };
         assert!(tls_config(&pfx).unwrap_err().contains("PKCS#12"));
-        let junk = std::env::temp_dir().join(format!("sharex-ftps-junk-{}.cer", std::process::id()));
+        let junk = sharex_test_support::temp_path("ftps-junk.cer");
         std::fs::write(&junk, b"not a certificate at all").unwrap();
         let bad = FtpAccount { ftps_certificate_location: Some(junk.to_string_lossy().into_owned()), ..Default::default() };
         assert!(tls_config(&bad).unwrap_err().contains("not a PEM or DER certificate"));
         let _ = std::fs::remove_file(junk);
-        let path = std::env::temp_dir().join(format!("sharex-ftps-empty-{}.pem", std::process::id()));
+        let path = sharex_test_support::temp_path("ftps-empty.pem");
         std::fs::write(&path, "-----BEGIN NOTHING-----\n").unwrap();
         let empty = FtpAccount { ftps_certificate_location: Some(path.to_string_lossy().into_owned()), ..Default::default() };
         assert!(tls_config(&empty).unwrap_err().contains("no certificate"));

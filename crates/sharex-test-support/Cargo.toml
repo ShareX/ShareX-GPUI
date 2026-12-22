@@ -1,0 +1,7 @@
+[package]
+name = "sharex-test-support"
+description = "Temporary files and folders for the tests, deleted when the test that made them ends. A dev-dependency only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false

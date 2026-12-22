@@ -161,7 +161,6 @@ pub fn split_image_to_files(
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
     use image::GenericImageView;
 
@@ -177,16 +176,9 @@ mod tests {
         image
     }
 
-    /// A fresh folder under the system temp dir; each test removes it when it is done.
+    /// A fresh folder under the system temp dir; deleted when the test ends.
     fn temp_output_folder() -> PathBuf {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let folder = std::env::temp_dir().join(format!(
-            "sharex-tools-image-splitter-test-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(&folder).unwrap();
-        folder
+        sharex_test_support::temp_dir("tools-image-splitter")
     }
 
     #[test]
