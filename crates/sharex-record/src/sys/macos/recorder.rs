@@ -482,6 +482,8 @@ impl RecorderBackend for MacRecorder {
             .ok_or_else(|| anyhow!("The recorder has not been prepared."))?;
 
         self.started = true;
+        // From here on, also while the worker waits for the first frame; the worker clears it however it ends.
+        self.recording.store(true, Ordering::Release);
         let options = self.options.clone();
         let callbacks = self.callbacks.clone();
         let clock = Arc::clone(&self.clock);

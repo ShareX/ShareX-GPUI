@@ -2439,16 +2439,16 @@ impl RecorderBackend for FfmpegRecorder {
             );
             match res {
                 Ok(summary) => self.keep_segment(summary, seg_path),
+                // The segments before it are whole: a recording that was paused keeps them.
+                Err(err) if !self.completed_segments.is_empty() && !self.abort_requested.load(Ordering::Acquire) => {
+                    self.callbacks.emit_diagnostic(format!("{err:#}"));
+                }
                 Err(err) => {
                     self.clock.stop();
                     self.recording = false;
                     self.paused = false;
                     self.finished = true;
                     self.cleanup_temp_files(true);
-                // The segments before it are whole: a recording that was paused keeps them.
-                Err(err) if !self.completed_segments.is_empty() && !self.abort_requested.load(Ordering::Acquire) => {
-                    self.callbacks.emit_diagnostic(format!("{err:#}"));
-                }
                     return Err(err);
                 }
             }
@@ -2553,7 +2553,9 @@ impl RecorderBackend for FfmpegRecorder {
     }
 
     fn is_recording(&self) -> bool {
-        self.recording
+        // FFmpeg closes its log when it exits: by itself at the set duration, or because it failed.
+        let runs = |(process, _): &(RunningFfmpeg, PathBuf)| process.reader_handle.as_ref().is_some_and(|log| !log.is_finished());
+        self.recording && (self.paused || self.active_process.as_ref().is_some_and(runs))
     }
 
     fn is_paused(&self) -> bool {
