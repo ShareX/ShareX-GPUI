@@ -765,6 +765,7 @@ fn start_recording(
             let mut options = crate::jobs::region_options(&task.capture().region_capture_options);
             options.allow_multiple_regions = false;
             options.enable_annotations = false;
+            let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
             let editor_options = task.image_editor_options();
             let task_for_cb = task.clone();
             let res = sharex_region::start(

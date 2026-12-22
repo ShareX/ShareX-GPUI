@@ -386,13 +386,7 @@ impl ScrollingCaptureWindow {
                 rc.active_monitor_mode = active_monitor_mode;
                 let mut options = crate::jobs::region_options(&rc);
                 options.allow_multiple_regions = false;
-                let screenshot = if active_monitor_mode {
-                    let pointer = sharex_capture::cursor_position().unwrap_or(screenshot.origin);
-                    let monitor = screenshot.monitors.iter().position(|m| m.bounds.contains(pointer.0, pointer.1)).unwrap_or(0);
-                    screenshot.restrict_to(monitor).unwrap_or(screenshot)
-                } else {
-                    screenshot
-                };
+                let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
                 let view = cx.entity().downgrade();
                 let handle = window.window_handle();
                 let started = sharex_region::start(screenshot, options, editor_options, cx, move |result, _, cx| {

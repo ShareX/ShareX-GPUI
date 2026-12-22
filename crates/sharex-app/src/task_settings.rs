@@ -1808,6 +1808,7 @@ fn select_custom_region(t: Target, ui: &Entity<TaskSettingsUiState>, cx: &mut Ap
             return;
         }
     };
+    let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
     let ui = ui.clone();
     let result = sharex_region::start(screenshot, options, editor_options, cx, move |result, _, cx| {
         if let sharex_region::RegionResult::Captured { rect, .. } = result {
