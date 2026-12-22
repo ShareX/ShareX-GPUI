@@ -339,7 +339,7 @@ impl EditorView {
                     .child(div().flex_1().text_size(px(15.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(s::StartScreenDialogView_Title)))
                     .child(
                         // `Button.toolbar-button`, 32 x 32: the standard button frame.
-                        sharex_ui::controls::button_frame("start-close", p, false, false)
+                        sharex_ui::a11y::name(sharex_ui::controls::button_frame("start-close", p, false, false), tr(sharex_l10n::main::ActionsToolbarWindow_Close))
                             .size(px(32.0))
                             .flex()
                             .items_center()
