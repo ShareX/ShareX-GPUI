@@ -84,6 +84,13 @@ fn picture_step(duration: Time) -> Time {
     Time((duration.0 / PICTURES).max(crate::time::TICKS))
 }
 
+/// The order the pictures are made in: every eighth, so a long file soon has something to show along all of it, then the
+/// others in one go. More rounds would only look as if the pictures were made again and again.
+fn picture_order(count: i64) -> impl Iterator<Item = i64> {
+    const ROUGH: i64 = 8;
+    (0..count).step_by(ROUGH as usize).chain((0..count).filter(|i| i % ROUGH != 0))
+}
+
 fn pictures(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
     let height = PICTURE_HEIGHT.min(media.height.max(1));
     let width = (u64::from(media.width) * u64::from(height) / u64::from(media.height.max(1))).clamp(1, 1024) as u32;
@@ -101,9 +108,7 @@ fn pictures(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
     let mut scaler = Scaler::default();
     let step = picture_step(media.duration);
     let count = (media.duration.0 / step.0 + 1).max(1);
-    // Every eighth first, so a long file has something to show soon.
-    let order = [8, 4, 2, 1].into_iter().enumerate().flat_map(|(pass, by)| (0..count).step_by(by).filter(move |i| pass == 0 || i % (by as i64 * 2) != 0));
-    for index in order {
+    for index in picture_order(count) {
         if stop.load(Ordering::Relaxed) {
             return Ok(());
         }
@@ -169,6 +174,19 @@ mod tests {
     fn pictures_are_a_second_apart_until_there_are_too_many() {
         assert_eq!(picture_step(Time::from_seconds(10.0)), Time::from_seconds(1.0));
         assert_eq!(picture_step(Time::from_seconds(2400.0)), Time::from_seconds(10.0));
+    }
+
+    #[test]
+    fn every_picture_is_made_once_in_two_sweeps() {
+        for count in [1, 7, 8, 9, 241] {
+            let order: Vec<i64> = picture_order(count).collect();
+            let back = order.windows(2).filter(|w| w[1] < w[0]).count();
+            assert!(back <= 1, "{count}: {order:?}");
+            let mut all = order.clone();
+            all.sort();
+            assert!(all.into_iter().eq(0..count), "{count}");
+        }
+        assert_eq!(picture_order(20).take(4).collect::<Vec<_>>(), [0, 8, 16, 1]);
     }
 
     #[test]
