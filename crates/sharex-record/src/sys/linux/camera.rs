@@ -14,6 +14,8 @@ use std::thread::{self, JoinHandle};
 
 const V4L2_CAP_VIDEO_CAPTURE: u32 = 0x0000_0001;
 const V4L2_CAP_STREAMING: u32 = 0x0400_0000;
+/// The driver takes a frame rate (`v4l2_captureparm.capability`).
+const V4L2_CAP_TIMEPERFRAME: u32 = 0x1000;
 const V4L2_CAP_DEVICE_CAPS: u32 = 0x8000_0000;
 const V4L2_BUF_TYPE_VIDEO_CAPTURE: u32 = 1;
 const V4L2_MEMORY_MMAP: u32 = 1;
@@ -31,6 +33,7 @@ const VIDIOC_QBUF: u64 = 0xC058_560F;
 const VIDIOC_DQBUF: u64 = 0xC058_5611;
 const VIDIOC_STREAMON: u64 = 0x4004_5612;
 const VIDIOC_STREAMOFF: u64 = 0x4004_5613;
+const VIDIOC_S_PARM: u64 = 0xC0CC_5616;
 
 #[repr(C)]
 struct V4l2Capability {
@@ -66,6 +69,19 @@ struct V4l2Format {
     _pad: u32, // 8-byte alignment for union containing pointer on 64-bit Linux
     pix: V4l2PixFormat,
     _rest: [u8; 200 - std::mem::size_of::<V4l2PixFormat>()],
+}
+
+/// `v4l2_streamparm` with its union as `v4l2_captureparm`.
+#[repr(C)]
+struct V4l2StreamParm {
+    type_: u32,
+    capability: u32,
+    capturemode: u32,
+    /// The seconds between two frames, as a fraction.
+    timeperframe: (u32, u32),
+    extendedmode: u32,
+    readbuffers: u32,
+    _rest: [u32; 44],
 }
 
 #[repr(C)]
@@ -113,12 +129,12 @@ struct V4l2Buffer {
 const _: () = {
     assert!(std::mem::size_of::<V4l2Capability>() == 104);
     assert!(std::mem::size_of::<V4l2Format>() == 208);
+    assert!(std::mem::size_of::<V4l2StreamParm>() == 204);
     assert!(std::mem::size_of::<V4l2RequestBuffers>() == 20);
     assert!(std::mem::size_of::<V4l2Buffer>() == 88);
 };
 
 /// Latest decoded camera frame in tightly-packed BGRA8888.
-#[derive(Clone)]
 pub struct CameraFrame {
     pub width: u32,
     pub height: u32,
@@ -128,7 +144,7 @@ pub struct CameraFrame {
 /// Active background V4L2 camera capture handle.
 pub struct V4l2CameraCapture {
     info: CameraCaptureInfo,
-    latest: Arc<Mutex<Option<CameraFrame>>>,
+    latest: Arc<Mutex<Option<Arc<CameraFrame>>>>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -187,6 +203,8 @@ impl V4l2CameraCapture {
                 chosen.id
             );
         };
+
+        let frames_per_second = set_v4l2_frame_rate(fd, fps).unwrap_or(fps as f64);
 
         let mut req = V4l2RequestBuffers {
             count: 4,
@@ -248,7 +266,7 @@ impl V4l2CameraCapture {
             name: chosen.name,
             width: fmt.width,
             height: fmt.height,
-            frames_per_second: fps as f64,
+            frames_per_second,
             pixel_format: pix_name,
         };
 
@@ -270,7 +288,6 @@ impl V4l2CameraCapture {
                     .into_iter()
                     .map(|(p, l)| (p as *mut u8, l))
                     .collect();
-                let mut bgra = vec![0u8; (width as usize) * (height as usize) * 4];
 
                 while !worker_stop.load(Ordering::Acquire) {
                     let mut pfd = libc::pollfd {
@@ -301,8 +318,9 @@ impl V4l2CameraCapture {
                         let used = (buf.bytesused as usize).min(len);
                         let raw = unsafe { std::slice::from_raw_parts(ptr, used) };
                         let decoded = if pixelformat == V4L2_PIX_FMT_YUYV {
+                            let mut bgra = vec![0u8; (width as usize) * (height as usize) * 4];
                             yuyv_to_bgra(raw, width, height, &mut bgra);
-                            Some((width, height, bgra.clone()))
+                            Some((width, height, bgra))
                         } else if pixelformat == V4L2_PIX_FMT_MJPEG {
                             decode_mjpeg_to_bgra(raw)
                         } else {
@@ -311,11 +329,11 @@ impl V4l2CameraCapture {
                         if let Some((fw, fh, pixels)) = decoded
                             && let Ok(mut guard) = worker_latest.lock()
                         {
-                            *guard = Some(CameraFrame {
+                            *guard = Some(Arc::new(CameraFrame {
                                 width: fw,
                                 height: fh,
                                 bgra: pixels,
-                            });
+                            }));
                         }
                     }
 
@@ -341,7 +359,8 @@ impl V4l2CameraCapture {
         self.info.clone()
     }
 
-    pub fn latest_frame(&self) -> Option<CameraFrame> {
+    /// The latest frame, shared: a recording reads it far more often than the camera makes a new one.
+    pub fn latest_frame(&self) -> Option<Arc<CameraFrame>> {
         self.latest.lock().ok().and_then(|g| g.clone())
     }
 }
@@ -491,6 +510,16 @@ fn set_v4l2_format(fd: libc::c_int, width: u32, height: u32, pixelformat: u32) -
     fmt.pix.field = V4L2_FIELD_ANY;
     ioctl_mut(fd, VIDIOC_S_FMT, &mut fmt)?;
     Ok(fmt.pix)
+}
+
+/// Asks the camera for `fps` frames a second; returns the rate it will use, or `None` when it takes none.
+fn set_v4l2_frame_rate(fd: libc::c_int, fps: u32) -> Option<f64> {
+    let mut parm: V4l2StreamParm = unsafe { std::mem::zeroed() };
+    parm.type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    parm.timeperframe = (1, fps.max(1));
+    ioctl_mut(fd, VIDIOC_S_PARM, &mut parm).ok()?;
+    let (seconds, frames) = parm.timeperframe;
+    (parm.capability & V4L2_CAP_TIMEPERFRAME != 0 && seconds > 0 && frames > 0).then(|| frames as f64 / seconds as f64)
 }
 
 fn decode_mjpeg_to_bgra(raw: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
