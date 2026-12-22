@@ -1104,6 +1104,7 @@ impl EditorView {
             return;
         }
         self.task_action_notification(sharex_icons::app::CLIPBOARD, tr(s::MainViewModel_ImageCopiedToClipboard), cx);
+            self.notify(None, tr(s::EditorView_FailedToCopyImageToClipboard), cx);
         self.close_after_task_action(window, cx);
     }
 
@@ -1349,8 +1350,9 @@ impl EditorView {
             Some(path) => {
                 let saved = self.write_to(path, cx);
                 match close {
-                    true if saved => self.close_now(window, cx),
-                    true => {}
+                    // The editor stays open with the image that wasn't saved.
+                    _ if !saved => {}
+                    true => self.close_now(window, cx),
                     false => self.close_after_task_action(window, cx),
                 }
             }
@@ -1370,13 +1372,15 @@ impl EditorView {
                         let mut saved = false;
                         if let Some(path) = chosen {
                             saved = v.write_to(path.clone(), cx);
-                            v.file_path = Some(path);
-                            window.set_window_title(&v.title());
-                            cx.notify();
+                            if saved {
+                                v.file_path = Some(path);
+                                window.set_window_title(&v.title());
+                                cx.notify();
+                            }
                         }
                         match close {
-                            true if saved => v.close_now(window, cx),
-                            true => {}
+                            _ if !saved => {}
+                            true => v.close_now(window, cx),
                             false => v.close_after_task_action(window, cx),
                         }
                     });
@@ -1420,6 +1424,7 @@ impl EditorView {
                 false
             }
         }
+                self.notify(None, &tr(s::EditorView_FailedToSaveImageFileFormat).replace("{0}", &path.display().to_string()), cx);
     }
 
     /// Whether there are changes since the image was opened or saved (`IsDirty`).
