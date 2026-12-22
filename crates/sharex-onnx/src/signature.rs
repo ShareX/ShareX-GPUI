@@ -136,8 +136,7 @@ unsafe fn leaf_name(state: HANDLE) -> Option<String> {
 mod tests {
     #[test]
     fn an_unsigned_library_is_refused() {
-        let folder = std::env::temp_dir().join(format!("sharex-onnx-signature-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = sharex_test_support::temp_dir("onnx-signature");
         let path = folder.join("onnxruntime.dll");
         std::fs::write(&path, b"MZ not a signed library").unwrap();
         // Even when the executable's own signer is Microsoft: an unsigned file has no signer to compare.

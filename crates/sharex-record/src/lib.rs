@@ -900,7 +900,7 @@ mod tests {
 
     #[test]
     fn fake_recorder_lifecycle_pause_retarget_and_abort() {
-        let dir = std::env::temp_dir().join(format!("sharex-record-fake-{}", uuid::Uuid::new_v4()));
+        let dir = sharex_test_support::temp_path("record-fake");
         let gif_path = dir.join("clip.gif");
         let progress = Arc::new(Mutex::new(Vec::new()));
         let diagnostics = Arc::new(Mutex::new(Vec::new()));
@@ -954,7 +954,6 @@ mod tests {
         assert!(aborted.wait().is_err());
         assert!(!abort_path.exists());
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

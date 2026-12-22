@@ -10,6 +10,9 @@ anyhow.workspace = true
 sharex-l10n.workspace = true
 ort.workspace = true
 
+[dev-dependencies]
+sharex-test-support.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 # WinVerifyTrust and the signer's name, to check Microsoft's signature on ONNX Runtime's libraries before they are
 # loaded, and the share mode that keeps them unchanged until then. The version is the one already in Cargo.lock, so it adds no new packages.

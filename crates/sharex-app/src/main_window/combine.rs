@@ -176,8 +176,7 @@ mod tests {
 
     #[test]
     fn only_two_different_existing_images_combine() {
-        let dir = std::env::temp_dir().join(format!("sharex-combine-drag-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("combine-drag");
         let (a, b, text) = (dir.join("a.png"), dir.join("b.png"), dir.join("c.txt"));
         for f in [&a, &b, &text] {
             std::fs::write(f, b"x").unwrap();

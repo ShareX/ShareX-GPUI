@@ -98,8 +98,7 @@ mod tests {
     /// A mounted AppImage (`mount/usr/bin/sharex`), its file and another program's AppImage and mount.
     #[test]
     fn only_the_appimage_sharex_runs_from_counts() {
-        let root = std::env::temp_dir().join(format!("sharex session appimage {}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = sharex_test_support::temp_path("session appimage");
         let mount = root.join(".mount_ShareX");
         let other_mount = root.join(".mount_Other");
         std::fs::create_dir_all(mount.join("usr/bin")).unwrap();
@@ -123,6 +122,5 @@ mod tests {
         assert_eq!(own(Path::new(""), &mount, &exe), None);
         // The root holds everything.
         assert_eq!(own(&ours, Path::new("/"), &native), None);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

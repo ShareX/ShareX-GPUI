@@ -228,8 +228,7 @@ mod tests {
 
     #[test]
     fn applies_lua_rule_without_screen_share_exclusion() {
-        let path = std::env::temp_dir().join(format!("sharex-hypr-layer-lua-{}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let path = sharex_test_support::temp_path("hypr-layer-lua.sock");
         let listener = UnixListener::bind(&path).expect("mock cmd socket");
         let server = std::thread::spawn(move || {
             let mut stream = listener.incoming().next().unwrap().unwrap();
@@ -247,7 +246,7 @@ mod tests {
 
     #[test]
     fn falls_back_to_keyword_and_reapplies_on_config_reload() {
-        let base = std::env::temp_dir().join(format!("sharex-hypr-layer-kw-{}", std::process::id()));
+        let base = sharex_test_support::temp_path("hypr-layer-kw");
         let cmd_path = base.with_extension("cmd.sock");
         let evt_path = base.with_extension("evt.sock");
         let _ = std::fs::remove_file(&cmd_path);
@@ -306,7 +305,7 @@ mod tests {
 
     #[test]
     fn retries_after_transient_eof_and_handles_later_reload() {
-        let base = std::env::temp_dir().join(format!("sharex-hypr-layer-retry-{}", std::process::id()));
+        let base = sharex_test_support::temp_path("hypr-layer-retry");
         let cmd_path = base.with_extension("cmd.sock");
         let evt_path = base.with_extension("evt.sock");
         let _ = std::fs::remove_file(&cmd_path);

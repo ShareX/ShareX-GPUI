@@ -1205,13 +1205,7 @@ mod tests {
 
     /// A fresh working folder for one test, under the system temp dir.
     fn test_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "sharex-tools-directory-indexer-{tag}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        sharex_test_support::temp_dir(format!("tools-directory-indexer-{tag}"))
     }
 
     fn make_dir(parent: &std::path::Path, name: &str) -> PathBuf {

@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn the_source_reached_through_a_parent_folder_or_another_case_is_refused() {
-        let dir = std::env::temp_dir().join(format!("sharex-trim-same-{}", std::process::id()));
+        let dir = sharex_test_support::temp_path("trim-same");
         let source = dir.join("a.mp4");
         for output in [dir.join("x").join("..").join("a.mp4"), dir.join("A.MP4"), dir.join(".").join("a.mp4")] {
             assert_eq!(check(&source, &output, 0.0, 1.0, 2.0, false), Err(TrimError::SourceOverwrite), "{}", output.display());

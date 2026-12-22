@@ -170,8 +170,7 @@ mod tests {
 
     #[test]
     fn it_is_found_by_the_videos_contents() {
-        let folder = std::env::temp_dir().join(format!("sharex-pointer-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = sharex_test_support::temp_dir("pointer");
         let (a, b) = (folder.join("a.mp4"), folder.join("b.mp4"));
         std::fs::write(&a, vec![7; 600_000]).unwrap();
         let mut other = vec![7; 600_000];
@@ -185,6 +184,5 @@ mod tests {
         assert!(load(&kept, &b).is_none());
         std::fs::rename(&a, folder.join("moved.mp4")).unwrap();
         assert_eq!(*load(&kept, &folder.join("moved.mp4")).unwrap(), track);
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

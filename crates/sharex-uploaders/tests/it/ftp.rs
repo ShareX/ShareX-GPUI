@@ -65,7 +65,7 @@ fn tls_material(name: &str) -> (Arc<ServerConfig>, CertFile) {
         .with_no_client_auth()
         .with_single_cert(vec![cert.der().clone()], PrivateKeyDer::try_from(key.serialize_der()).unwrap())
         .unwrap();
-    let path = std::env::temp_dir().join(format!("sharex-ftps-test-{}-{name}.pem", std::process::id()));
+    let path = sharex_test_support::temp_path(format!("ftps-{name}.pem"));
     std::fs::write(&path, cert.pem()).unwrap();
     (Arc::new(config), CertFile(path.to_string_lossy().into_owned()))
 }

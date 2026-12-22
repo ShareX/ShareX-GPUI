@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "Vil du gemme ændringerne i \"{0}\", før du lukker?"
   PhotoEditorWindow_ViewRotation: "Visning: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Fotoeditor"
+  PhotoEditorWindow_ZoomLevel: "Zoomniveau"
   PreferencesDialog_GridSubdivisionsColon: "Underinddelinger:"
   PreferencesDialog_GridlineEveryColon: "Gitterlinje for hver (px):"
   PreferencesDialog_GuideColorColon: "Hjælpelinjefarve (hex):"

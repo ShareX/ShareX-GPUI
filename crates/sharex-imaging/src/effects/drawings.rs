@@ -1655,7 +1655,7 @@ mod tests {
 
     #[test]
     fn an_image_file_is_read_by_its_content() {
-        let path = std::env::temp_dir().join(format!("sharex-decode-{}.png", std::process::id()));
+        let path = sharex_test_support::temp_path("decode.png");
         image::RgbImage::from_pixel(8, 6, image::Rgb([200, 10, 10])).save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
         let size = decode(path.to_str().unwrap()).map(|i| i.dimensions());
         let _ = std::fs::remove_file(&path);

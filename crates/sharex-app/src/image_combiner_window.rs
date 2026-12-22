@@ -749,8 +749,7 @@ mod tests {
 
     #[test]
     fn moving_keeps_the_moved_image_selected() {
-        let dir = std::env::temp_dir().join(format!("sharex-image-combiner-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("image-combiner");
         let files: Vec<PathBuf> = ["a.png", "b.png", "c.png"].iter().map(|n| {
             let f = dir.join(n);
             std::fs::write(&f, b"x").unwrap();
@@ -767,6 +766,5 @@ mod tests {
         assert_eq!(list.primary, Some(0));
         assert!(!list.can_move(-1));
         assert!(!list.move_primary(-1));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

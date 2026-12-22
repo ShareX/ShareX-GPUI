@@ -734,8 +734,7 @@ mod tests {
 
     #[test]
     fn results_are_png_unless_the_name_says_webp() {
-        let dir = std::env::temp_dir().join(format!("sharex-bg-save-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("bg-save");
         let image = RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 128]));
         let png = save_result(&image, &dir.join("out")).unwrap();
         assert_eq!(png, dir.join("out.png"));
@@ -744,7 +743,6 @@ mod tests {
         assert_eq!(image::guess_format(&std::fs::read(&named_jpg).unwrap()).unwrap(), image::ImageFormat::Png);
         let webp = save_result(&image, &dir.join("out.webp")).unwrap();
         assert_eq!(image::guess_format(&std::fs::read(&webp).unwrap()).unwrap(), image::ImageFormat::WebP);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

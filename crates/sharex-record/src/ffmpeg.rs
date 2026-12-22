@@ -2629,8 +2629,6 @@ mod tests {
     use super::*;
     use std::process::Command;
 
-    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
     #[test]
     fn the_command_line_is_logged_as_csharp_logs_it() {
         let args: Vec<String> = ["-f", "gdigrab", "-i", "desktop", "-filter", "a b", "", "say \"hi\"", "C:\\out dir\\x.mp4"]
@@ -2644,14 +2642,7 @@ mod tests {
     }
 
     fn temp_dir(label: &str) -> PathBuf {
-        let id = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "sharex-ffmpeg-test-{label}-{}-{id}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        sharex_test_support::temp_dir(format!("ffmpeg-{label}"))
     }
 
     fn base_cmd(platform: CapturePlatform) -> FfmpegCommandOptions {

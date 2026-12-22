@@ -292,10 +292,8 @@ mod tests {
 
     /// A root of the tests, made fresh.
     fn root(name: &str) -> SlotStore {
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-        let path = base.join(format!("sharex-updater-swap-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("the root is made");
+        let path = sharex_test_support::temp_dir(format!("updater-swap-{name}"));
+        let path = path.canonicalize().unwrap_or(path);
         crate::test_support::make_private(&path);
         SlotStore::new(path)
     }

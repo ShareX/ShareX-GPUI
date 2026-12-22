@@ -16,7 +16,7 @@ fn available() -> bool {
 }
 
 fn file(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("sharex-ffmpeg-{}-{name}", std::process::id()))
+    sharex_test_support::temp_path(format!("ffmpeg-{name}"))
 }
 
 /// 1.5 s at 30 fps, each picture a grey that says its number, and a 440 Hz tone.

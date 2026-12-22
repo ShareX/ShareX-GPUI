@@ -1514,14 +1514,13 @@ mod open_folder_tests {
 
     #[test]
     fn the_sub_folder_opens_when_it_exists_else_the_parent() {
-        let dir = std::env::temp_dir().join(format!("sharex-open-shots-{}", std::process::id()));
+        let dir = sharex_test_support::temp_path("open-shots");
         let sub = dir.join("2026-11");
         std::fs::create_dir_all(&dir).unwrap();
         let _ = std::fs::remove_dir_all(&sub);
         assert_eq!(screenshots_folder_to_open(sub.clone(), dir.clone()), dir);
         std::fs::create_dir_all(&sub).unwrap();
         assert_eq!(screenshots_folder_to_open(sub.clone(), dir.clone()), sub);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

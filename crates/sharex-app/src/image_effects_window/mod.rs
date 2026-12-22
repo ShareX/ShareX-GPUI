@@ -965,15 +965,13 @@ mod tests {
 
     #[test]
     fn the_result_saves_as_jpeg_and_bmp() {
-        let dir = std::env::temp_dir().join(format!("sharex-effects-save-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("effects-save");
         let image = RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 128]));
         for name in ["a.jpg", "a.bmp", "a.png"] {
             let path = dir.join(name);
             sharex_imaging::save_image(&image, &path).unwrap();
             assert_eq!(image::open(&path).unwrap().width(), 4, "{name}");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

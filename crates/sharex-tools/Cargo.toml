@@ -32,6 +32,9 @@ base64 = "0.23"
 # Directory indexer: names sorted as .NET's culture comparison does (the ICU root collation), accents and non-Latin scripts included.
 icu_collator = "2"
 
+[dev-dependencies]
+sharex-test-support.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 

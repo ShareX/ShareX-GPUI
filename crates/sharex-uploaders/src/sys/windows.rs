@@ -1,11 +1,10 @@
-//! Windows CSPRNG (`BCryptGenRandom`), Windows Credential Manager (`advapi32`), DPAPI (`crypt32`) and the user's
+//! Windows Credential Manager (`advapi32`), DPAPI (`crypt32`) and the user's
 //! proxy settings (`winhttp`).
 
 use super::OsSecretError;
 use std::ffi::c_void;
 use std::ptr;
 
-const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
 const CRED_TYPE_GENERIC: u32 = 1;
 const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
 const CRED_MAX_CREDENTIAL_BLOB_SIZE: usize = 2560;
@@ -32,11 +31,6 @@ struct CredentialW {
     attributes: *mut c_void,
     target_alias: *mut u16,
     user_name: *mut u16,
-}
-
-#[link(name = "bcrypt")]
-unsafe extern "system" {
-    fn BCryptGenRandom(algorithm: *mut c_void, buffer: *mut u8, buffer_len: u32, flags: u32) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -165,19 +159,6 @@ fn protect(data: &[u8], entropy: Option<&[u8]>) -> Result<Vec<u8>, u32> {
         return Err(unsafe { GetLastError() });
     }
     Ok(take_blob(out))
-}
-
-pub fn os_random(buf: &mut [u8]) -> std::io::Result<()> {
-    if buf.is_empty() {
-        return Ok(());
-    }
-    let len = u32::try_from(buf.len()).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "buffer too large"))?;
-    let status = unsafe { BCryptGenRandom(ptr::null_mut(), buf.as_mut_ptr(), len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
-    if status == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::other(format!("BCryptGenRandom failed with NTSTATUS 0x{status:08x}")))
-    }
 }
 
 /// `s` as a NUL-terminated UTF-16 string for Win32 calls.

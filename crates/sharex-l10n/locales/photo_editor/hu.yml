@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "Menti a(z) „{0}” módosításait bezárás előtt?"
   PhotoEditorWindow_ViewRotation: "Nézet: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Fotószerkesztő"
+  PhotoEditorWindow_ZoomLevel: "Nagyítási szint"
   PreferencesDialog_GridSubdivisionsColon: "Felosztások:"
   PreferencesDialog_GridlineEveryColon: "Rácsvonal minden (px):"
   PreferencesDialog_GuideColorColon: "Segédvonal színe (hex):"

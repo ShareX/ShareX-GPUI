@@ -222,9 +222,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_of_an_open_database_is_a_readable_copy() {
-        let dir = std::env::temp_dir().join(format!("sharex-history-snapshot-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("history-snapshot");
         let mut h = History::open(&dir.join("History.db")).unwrap();
         let mut item = HistoryItem { file_name: "a.png".into(), kind: "Image".into(), date_time: Some(now()), ..Default::default() };
         h.append(std::slice::from_mut(&mut item)).unwrap();
@@ -241,8 +239,7 @@ mod tests {
 
     #[test]
     fn an_edit_keeps_a_date_that_could_not_be_read() {
-        let path = std::env::temp_dir().join(format!("sharex-history-unread-date-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let path = sharex_test_support::temp_dir("history-unread-date").join("History.db");
         let mut h = History::open(&path).unwrap();
         h.connection.execute("INSERT INTO History (FileName, DateTime) VALUES ('a.png', 'not a date');", []).unwrap();
         let mut item = h.load().unwrap().remove(0);
@@ -257,7 +254,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let path = std::env::temp_dir().join(format!("sharex-history-{}.db", std::process::id()));
+        let path = sharex_test_support::temp_dir("history").join("History.db");
         let mut h = History::open(&path).unwrap();
         let mut item = HistoryItem {
             file_name: "a.png".into(),

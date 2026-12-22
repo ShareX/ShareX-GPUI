@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn writes_and_clears_the_log() {
-        let dir = std::env::temp_dir().join(format!("sharex-network-monitor-{}", std::process::id()));
+        let dir = sharex_test_support::temp_path("network-monitor");
         let path = dir.join("Logs").join("NetworkMonitor.log");
         let log = EventLog::new(Some(path.clone()));
         log.append(&Event { timestamp: at(0), connected: true }).unwrap();

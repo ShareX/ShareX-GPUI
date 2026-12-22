@@ -1181,9 +1181,7 @@ mod tests {
 
     #[test]
     fn saved_capture_deleted_before_its_thumbnail_draws_falls_back_to_its_kept_copy() {
-        let dir = std::env::temp_dir().join(format!("sharex-thumbnails-deleted-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("thumbnails-deleted");
         let saved = dir.join("capture.png");
         std::fs::write(&saved, b"png").unwrap();
 
@@ -1217,7 +1215,6 @@ mod tests {
         // Once a file appears on disk, switch from the in-memory image to the file.
         assert!(!reuses_entry(&Source::Image, (400, 300), true, &file_source, (400, 300)));
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

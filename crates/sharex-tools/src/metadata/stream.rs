@@ -195,7 +195,7 @@ mod tests {
     use super::*;
 
     fn source(name: &str, bytes: &[u8]) -> (std::path::PathBuf, Source) {
-        let path = std::env::temp_dir().join(format!("sharex-stream-{}-{name}", std::process::id()));
+        let path = sharex_test_support::temp_path(format!("stream-{name}"));
         std::fs::write(&path, bytes).unwrap();
         let s = Source::open(&path).unwrap();
         (path, s)

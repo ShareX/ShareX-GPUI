@@ -1826,8 +1826,7 @@ mod tests {
         let error = prepare_save(&config).expect_err("the save is refused").to_string();
         assert!(!error.contains("changed") && !error.contains("second"), "the message holds a value");
 
-        let dir = std::env::temp_dir().join(format!("sharex-uploaders-no-store-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("uploaders-no-store");
         let path = dir.join("UploadersConfig.json");
         let before = legacy_value(&saved).unwrap().to_string();
         std::fs::write(&path, &before).unwrap();
@@ -1997,8 +1996,7 @@ mod tests {
 
     #[test]
     fn saving_refreshes_legacy_secrets_so_later_clears_never_resurrect_old_blobs() {
-        let dir = std::env::temp_dir().join(format!("sharex-legacy-refresh-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("legacy-refresh");
         let path = dir.join("UploadersConfig.json");
 
         let mut config = loaded(json!({
@@ -2014,7 +2012,6 @@ mod tests {
         let disk: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(disk["EmailPassword"], "");
         assert_eq!(disk["MegaPassword"], "$DPAPIEncrypted$AQAA");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -761,10 +761,7 @@ mod tests {
         // Also check through UploadersConfig::save.
         let mut config = crate::UploadersConfig::default();
         config.custom_uploaders_list.push(item.clone());
-        let path = std::env::temp_dir().join(format!(
-            "sharex-uploaders-custom-nulls-{}.json",
-            std::process::id()
-        ));
+        let path = sharex_test_support::temp_dir("uploaders-custom-nulls").join("UploadersConfig.json");
         config.save(&path, None).unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);

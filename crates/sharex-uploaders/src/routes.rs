@@ -1631,14 +1631,12 @@ mod tests {
 
     #[test]
     fn write_table_atomic_creates_owner_only_routes_file() {
-        let dir = std::env::temp_dir().join(format!("sharex-routes-mode-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("routes-mode");
         let path = dir.join("FileTypeRoutes.json");
 
         write_table_atomic(&path, &FileTypeRouteTable::default()).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "FileTypeRoutes.json must be owner-only");
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

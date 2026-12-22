@@ -30,19 +30,12 @@ pub struct Folder(pub PathBuf);
 
 impl Folder {
     pub fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("sharex-video-editor-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
+        let path = sharex_test_support::temp_dir(format!("video-editor-{name}"));
         Self(path)
     }
 
     pub fn file(&self, name: &str) -> PathBuf {
         self.0.join(name)
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

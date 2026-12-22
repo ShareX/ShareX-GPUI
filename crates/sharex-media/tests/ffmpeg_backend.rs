@@ -27,9 +27,7 @@ fn clip(dir: &Path, ffmpeg: &Path) -> PathBuf {
 
 /// A new folder under the temp folder for one test, named after `label`.
 fn test_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("sharex-media-test-{label}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    sharex_test_support::temp_dir(format!("media-{label}"))
 }
 
 fn until(what: &str, secs: f64, mut f: impl FnMut() -> bool) {

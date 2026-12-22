@@ -50,6 +50,8 @@ pub struct CanvasFrame {
     pub show_guides: bool,
     pub guides: Vec<Guide>,
     pub guide_color: Rgba8,
+    /// The guide being dragged out of a ruler (`PendingGuide`), drawn over everything whether or not the guides show.
+    pub pending_guide: Option<Guide>,
     /// From 200%: the nearest-neighbour picture of the visible document and where it goes (x, y, width, height in
     /// logical pixels from the canvas's top left), drawn instead of the tiles.
     pub zoomed: Option<((f32, f32, f32, f32), Arc<RenderImage>)>,
@@ -378,6 +380,9 @@ pub fn element(frame: Option<CanvasFrame>, geometry: Rc<Cell<CanvasGeometry>>) -
                     frame.view.set_viewport(f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64, scale as f64);
                     paint_document(&frame, bounds, window, cx);
                     crate::overlay::paint(&frame.overlay, bounds.origin, frame.accent, window, cx);
+                    if let Some(guide) = &frame.pending_guide {
+                        paint_guides(&frame, std::slice::from_ref(guide), PENDING_GUIDE_ALPHA, bounds, window);
+                    }
                 }
             });
         },
@@ -415,9 +420,7 @@ fn paint_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut Window, 
     }
     crate::doc_items::paint(&f.items.slices, origin, f.accent, window, cx);
     if f.show_guides {
-        for g in &f.guides {
-            paint_guide(f, g, bounds, window);
-        }
+        paint_guides(f, &f.guides, 255, bounds, window);
     }
     if let Some(edges) = &f.selection {
         paint_selection(f, edges, bounds, window);
@@ -495,17 +498,7 @@ fn paint_rotated_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut 
     }
     crate::doc_items::paint(&f.items.slices, origin, f.accent, window, cx);
     if f.show_guides {
-        // Across the whole canvas, whichever way it is turned.
-        let far = (v.viewport.0 + v.viewport.1) / v.zoom + w + h;
-        let guides: Vec<_> = f
-            .guides
-            .iter()
-            .map(|g| {
-                let p = g.position as f64;
-                if g.horizontal { ((-far, p), (far, p)) } else { ((p, -far), (p, far)) }
-            })
-            .collect();
-        lines(window, &guides, Rgba8 { a: 255, ..f.guide_color });
+        paint_guides(f, &f.guides, 255, bounds, window);
     }
     if let Some(edges) = &f.selection {
         paint_selection(f, edges, bounds, window);
@@ -578,16 +571,37 @@ fn paint_grid(f: &CanvasFrame, origin: gpui::Point<Pixels>, window: &mut Window)
     }
 }
 
-/// `DrawGuide`: a 1px line across the canvas in the guide color.
-fn paint_guide(f: &CanvasFrame, g: &Guide, clip: Bounds<Pixels>, window: &mut Window) {
-    let c = Rgba8 { a: 255, ..f.guide_color };
-    let m = f.view.doc_to_screen();
-    if g.horizontal {
-        let (_, y) = m.transform((0.0, g.position as f64));
-        line(window, false, f32::from(clip.origin.y) + y as f32, f32::from(clip.origin.x), f32::from(clip.size.width), c);
-    } else {
-        let (x, _) = m.transform((g.position as f64, 0.0));
-        line(window, true, f32::from(clip.origin.x) + x as f32, f32::from(clip.origin.y), f32::from(clip.size.height), c);
+/// The opacity of a guide being dragged out of a ruler (`DrawGuide(pending: true)`).
+const PENDING_GUIDE_ALPHA: u8 = 160;
+
+/// `DrawGuide`: a 1px line for each guide across the canvas in the guide color, whichever way the view is turned.
+fn paint_guides(f: &CanvasFrame, guides: &[Guide], alpha: u8, clip: Bounds<Pixels>, window: &mut Window) {
+    let v = &f.view;
+    let c = Rgba8 { a: alpha, ..f.guide_color };
+    let m = v.doc_to_screen();
+    let (ox, oy) = (f32::from(clip.origin.x), f32::from(clip.origin.y));
+    if v.rotation == 0.0 {
+        for g in guides {
+            let (x, y) = m.transform((g.position as f64, g.position as f64));
+            if g.horizontal {
+                line(window, false, oy + y as f32, ox, f32::from(clip.size.width), c);
+            } else {
+                line(window, true, ox + x as f32, oy, f32::from(clip.size.height), c);
+            }
+        }
+        return;
+    }
+    let far = (v.viewport.0 + v.viewport.1) / v.zoom + v.doc_width + v.doc_height;
+    let mut path = gpui::PathBuilder::stroke(px(1.0));
+    for g in guides {
+        let p = g.position as f64;
+        let (a, b) = if g.horizontal { ((-far, p), (far, p)) } else { ((p, -far), (p, far)) };
+        let (a, b) = (m.transform(a), m.transform(b));
+        path.move_to(point(px(ox + a.0 as f32), px(oy + a.1 as f32)));
+        path.line_to(point(px(ox + b.0 as f32), px(oy + b.1 as f32)));
+    }
+    if !guides.is_empty() && let Ok(path) = path.build() {
+        window.paint_path(path, rgba(c));
     }
 }
 

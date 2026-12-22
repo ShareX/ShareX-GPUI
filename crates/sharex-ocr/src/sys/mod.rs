@@ -67,10 +67,7 @@ mod tests {
     use super::*;
 
     fn temp_root(test: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("sharex-ocr-sys-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        root
+        sharex_test_support::temp_dir(format!("ocr-sys-{test}"))
     }
 
     #[test]

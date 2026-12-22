@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "تغییرات «{0}» پیش از بستن ذخیره شود؟"
   PhotoEditorWindow_ViewRotation: "نما: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - ویرایشگر عکس"
+  PhotoEditorWindow_ZoomLevel: "سطح بزرگ‌نمایی"
   PreferencesDialog_GridSubdivisionsColon: "زیرتقسیم‌ها:"
   PreferencesDialog_GridlineEveryColon: "خط شبکه هر (px):"
   PreferencesDialog_GuideColorColon: "رنگ خط راهنما (hex):"

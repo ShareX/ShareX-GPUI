@@ -16,6 +16,9 @@ sha2.workspace = true
 tar = "0.4"
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
 
+[dev-dependencies]
+sharex-test-support.workspace = true
+
 [target.'cfg(unix)'.dependencies]
 # The owner of the slot root has to be the user that runs the updater, which is read with the effective user of the
 # process. The crate is already in Cargo.lock through sharex-core, so it adds no new packages.

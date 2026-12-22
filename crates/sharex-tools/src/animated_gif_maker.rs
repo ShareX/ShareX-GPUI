@@ -120,7 +120,7 @@ mod tests {
     use image::{AnimationDecoder, Rgba};
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("sharex-gif-maker-{name}-{}", std::process::id()));
+        let dir = sharex_test_support::temp_path(format!("gif-maker-{name}"));
         fs::create_dir_all(&dir).unwrap();
         dir
     }

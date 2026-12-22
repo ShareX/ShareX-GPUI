@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "关闭前是否存储对“{0}”的更改？"
   PhotoEditorWindow_ViewRotation: "视图：{0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - 照片编辑器"
+  PhotoEditorWindow_ZoomLevel: "缩放比例"
   PreferencesDialog_GridSubdivisionsColon: "子网格："
   PreferencesDialog_GridlineEveryColon: "网格线间隔（像素）："
   PreferencesDialog_GuideColorColon: "参考线颜色（十六进制）："

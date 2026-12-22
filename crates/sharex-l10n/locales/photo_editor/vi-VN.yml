@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "Lưu các thay đổi của \"{0}\" trước khi đóng?"
   PhotoEditorWindow_ViewRotation: "Khung nhìn: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Trình chỉnh sửa ảnh"
+  PhotoEditorWindow_ZoomLevel: "Mức thu phóng"
   PreferencesDialog_GridSubdivisionsColon: "Phân chia nhỏ:"
   PreferencesDialog_GridlineEveryColon: "Đường lưới mỗi (px):"
   PreferencesDialog_GuideColorColon: "Màu đường gióng (hex):"

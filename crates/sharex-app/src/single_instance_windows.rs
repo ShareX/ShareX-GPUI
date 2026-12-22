@@ -62,8 +62,7 @@ fn windows() -> Vec<Opener> {
 /// Runs `requests` in the first turn of an application on the recording platform, and returns the number of windows
 /// the platform was asked to open.
 fn opened_by(label: &str, requests: impl FnOnce(&mut App) + 'static) -> usize {
-    let dir = std::env::temp_dir().join(format!("sharex-single-instance-{}-{}", std::process::id(), label.replace(' ', "-")));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = sharex_test_support::temp_path(format!("single-instance-{}", label.replace(' ', "-")));
     let state = AppState::load(AppPaths { personal_folder: dir.clone(), portable: false, sandbox: true });
     let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();
     gpui::Application::with_platform(platform).run(move |cx| {

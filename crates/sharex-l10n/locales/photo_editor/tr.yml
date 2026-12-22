@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "\"{0}\" kapatılmadan önce değişiklikler kaydedilsin mi?"
   PhotoEditorWindow_ViewRotation: "Görünüm: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Fotoğraf düzenleyici"
+  PhotoEditorWindow_ZoomLevel: "Yakınlaştırma düzeyi"
   PreferencesDialog_GridSubdivisionsColon: "Alt bölümler:"
   PreferencesDialog_GridlineEveryColon: "Izgara çizgisi aralığı (px):"
   PreferencesDialog_GuideColorColon: "Kılavuz rengi (hex):"

@@ -1456,9 +1456,7 @@ mod tests {
     #[test]
     fn store_refreshed_oauth_saves_unless_the_account_changed_meanwhile() {
         use sharex_uploaders::oauth::{OAuthAccount, RefreshedOAuth};
-        let dir = std::env::temp_dir().join(format!("sharex-app-refreshed-oauth-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("app-refreshed-oauth");
         let paths = sharex_core::AppPaths { personal_folder: dir.clone(), portable: false, sandbox: false };
         let mut state = AppState::load(paths.clone());
         let file = paths.uploaders_config_file_for(&state.config);
@@ -1475,7 +1473,6 @@ mod tests {
         let saved = UploadersConfig::load(&file, None);
         let token = saved.box_oauth2_info.and_then(|i| i.token).unwrap();
         assert_eq!((token.access_token.as_str(), token.refresh_token.as_str()), ("t2", "r2"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1501,8 +1498,7 @@ mod tests {
 
     /// A real file, like a saved screenshot.
     fn temp_file(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("sharex-upload-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("upload");
         let file = dir.join(name);
         std::fs::write(&file, b"png").unwrap();
         file

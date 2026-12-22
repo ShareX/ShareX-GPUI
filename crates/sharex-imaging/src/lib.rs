@@ -199,8 +199,7 @@ mod tests {
 
     #[test]
     fn round_trips_png() {
-        let dir = std::env::temp_dir().join("sharex-imaging-test");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("imaging");
         let path = dir.join("t.png");
         let mut img = RgbaImage::new(3, 2);
         img.put_pixel(1, 1, image::Rgba([10, 20, 30, 40]));
@@ -335,8 +334,7 @@ mod tests {
         let expected = expected_srgb_pixel(&adobe, adobe_pixel);
         assert_ne!(expected, adobe_pixel);
 
-        let dir = std::env::temp_dir().join("sharex-imaging-icc-test");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("imaging-icc");
         let path = dir.join("adobe-rgb.png");
         let img = RgbaImage::from_pixel(2, 2, image::Rgba(adobe_pixel));
         let mut png = Vec::new();

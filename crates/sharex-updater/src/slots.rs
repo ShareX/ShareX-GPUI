@@ -487,13 +487,11 @@ mod tests {
 
     /// A root of the tests, made fresh.
     ///
-    /// Canonicalises `temp_dir()` first so macOS's `/var -> /private/var` system symlink is resolved before
+    /// Canonicalises the path so macOS's `/var -> /private/var` system symlink is resolved before
     /// `check_root` inspects every path component for links.
     fn root(name: &str) -> SlotStore {
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-        let path = base.join(format!("sharex-updater-slots-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("the root is made");
+        let path = sharex_test_support::temp_dir(format!("updater-slots-{name}"));
+        let path = path.canonicalize().unwrap_or(path);
         crate::test_support::make_private(&path);
         SlotStore::new(path)
     }
@@ -595,10 +593,8 @@ mod tests {
 
     #[test]
     fn a_root_that_is_a_link_is_refused() {
-        let real = std::env::temp_dir().join(format!("sharex-updater-slots-real-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&real);
-        std::fs::create_dir_all(&real).expect("the folder is made");
-        let link = std::env::temp_dir().join(format!("sharex-updater-slots-rootlink-{}", std::process::id()));
+        let real = sharex_test_support::temp_dir("updater-slots-real");
+        let link = sharex_test_support::temp_path("updater-slots-rootlink");
         // The link itself is taken away, not what it points at: it is a link, not a folder.
         remove_directory_link(&link);
         #[cfg(unix)]
@@ -614,7 +610,6 @@ mod tests {
         let error = store.load().expect_err("the root is a link");
         assert!(matches!(error, UpdaterError::State(_)), "{error}");
         remove_directory_link(&link);
-        let _ = std::fs::remove_dir_all(&real);
     }
 
     #[cfg(unix)]
@@ -752,8 +747,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_ancestor_symlink_above_the_root_is_allowed() {
-        let base = std::env::temp_dir().join(format!("sharex-updater-ancestor-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = sharex_test_support::temp_path("updater-ancestor");
         let real_parent = base.join("real_parent");
         let real_root = real_parent.join("updater");
         std::fs::create_dir_all(&real_root).expect("the root is made");
@@ -763,7 +757,6 @@ mod tests {
         let store = SlotStore::new(link_parent.join("updater"));
         let state = store.load().expect("ancestor symlink above root is allowed");
         assert_eq!(state.active, Slot::A);
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

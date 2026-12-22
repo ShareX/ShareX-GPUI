@@ -599,8 +599,7 @@ mod tests {
     /// neither binds nor removes the first one's binding (#1599).
     #[test]
     fn the_first_of_two_shortcuts_with_the_same_keys_is_the_one_bound() {
-        let path = std::env::temp_dir().join(format!("sharex-hypr-test-{}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let path = sharex_test_support::temp_path("hypr.sock");
         let listener = UnixListener::bind(&path).expect("stand-in socket");
         let server = std::thread::spawn(move || {
             let mut requests = Vec::new();

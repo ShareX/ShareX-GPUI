@@ -222,7 +222,7 @@ fn end_to_end_custom_uploader_route_and_cross_process_sync() {
     let dests = default_dests();
 
     // Cross-process sync test using two RouteStore instances pointing at the same file.
-    let dir = std::env::temp_dir().join(format!("sharex-routes-test-{}", sharex_uploaders::crypto::random_alphanumeric(10)));
+    let dir = sharex_test_support::temp_path("routes");
     let path = dir.join("FileTypeRoutes.json");
 
     let app_store = RouteStore::load(&path, false);
@@ -271,7 +271,6 @@ fn end_to_end_custom_uploader_route_and_cross_process_sync() {
     // Removing the route works cleanly and returns false on second remove.
     assert!(cli_store.remove_route(".md").unwrap());
     assert!(!cli_store.remove_route("md").unwrap());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A name the settings of the C# ShareX can hold, of a service that is gone, must not send files somewhere else.
@@ -286,8 +285,7 @@ fn an_unknown_destination_is_refused() {
 /// A route file that does not read is never lost: what is damaged is kept, and a byte order mark is not damage.
 #[test]
 fn a_damaged_route_file_is_kept() {
-    let dir = std::env::temp_dir().join(format!("sharex-routes-damaged-{}", sharex_uploaders::crypto::random_alphanumeric(10)));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = sharex_test_support::temp_dir("routes-damaged");
     let path = dir.join("FileTypeRoutes.json");
     let bad = dir.join("FileTypeRoutes.json.bad");
     let gist = RouteTarget::BuiltIn(UploaderService::Text("Gist"));
@@ -311,7 +309,6 @@ fn a_damaged_route_file_is_kept() {
     std::fs::write(&path, format!("\u{feff}{saved}")).unwrap();
     assert_eq!(RouteStore::load(&path, false).snapshot().file_type_overrides.len(), 2);
     assert!(!bad.exists());
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// An extension's own route counts as a use of the instance it goes to.

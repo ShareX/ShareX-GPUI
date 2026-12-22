@@ -13,4 +13,5 @@ anyhow.workspace = true
 sharex-l10n.workspace = true
 
 [dev-dependencies]
+sharex-test-support.workspace = true
 image.workspace = true

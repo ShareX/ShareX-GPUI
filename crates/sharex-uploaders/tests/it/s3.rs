@@ -178,8 +178,7 @@ fn s3_multipart_upload_streams_a_file() {
         set_public_acl: false,
         ..Default::default()
     };
-    let dir = std::env::temp_dir().join(format!("sharex-s3-stream-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = sharex_test_support::temp_dir("s3-stream");
     let path = dir.join("big.bin");
     std::fs::write(&path, b"0123456789").unwrap();
     let result = s3::upload_with_part_size(&Job::default(), &settings, UploadData::from_file(&path).unwrap(), "big.bin", 6);

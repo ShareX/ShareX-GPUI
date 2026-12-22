@@ -1124,6 +1124,16 @@ pub fn mouse_button_down() -> Option<bool> {
     Some(reply.mask.intersects(KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3))
 }
 
+/// Whether Shift is down, as the X server has it now, on X11.
+pub fn shift_down() -> Option<bool> {
+    if !x11_session() {
+        return None;
+    }
+    let x = x()?;
+    let reply = x.conn.query_pointer(x.root).ok()?.reply().ok()?;
+    Some(reply.mask.contains(KeyButMask::SHIFT))
+}
+
 /// Keeps the window above the others (`_NET_WM_STATE_ABOVE`) or not. A window opened right after as its own
 /// ([`set_owner`]) takes that layer from what was asked here, not from the window's state, which the window manager
 /// changes after this returns (i3 never does): the Actions toolbar's editor opens as the bar leaves the top (#1413).

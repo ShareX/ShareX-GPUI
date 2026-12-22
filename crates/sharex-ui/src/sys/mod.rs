@@ -87,6 +87,26 @@ pub(crate) fn keypad_operator(key: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether Shift is down now, whichever window has the keyboard; `None` where the system doesn't say (Wayland).
+pub(crate) fn shift_down() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        Some(windows_keypad::shift_down())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Some(macos_keypad::shift_down())
+    }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        x11::shift_down()
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "freebsd")))]
+    {
+        None
+    }
+}
+
 /// A save dialog listing `types` ([`crate::save_dialog`]): the system's `IFileSaveDialog` on Windows, the XDG desktop
 /// portal's FileChooser with a filter for each type on Linux, and AppKit's `NSSavePanel` limited to the types on macOS
 /// (with a Format menu of them from macOS 15).

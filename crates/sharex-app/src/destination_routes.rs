@@ -2734,7 +2734,7 @@ mod tests {
             (true, false, &[][..]),
         ] {
             crate::upload::with_disable_upload_policy_for_test(policy, || {
-                let dir = std::env::temp_dir().join(format!("sharex-routes-disable-upload-{policy}-{setting}"));
+                let dir = sharex_test_support::temp_path(format!("routes-disable-upload-{policy}-{setting}"));
                 let mut state = AppState::load(sharex_core::paths::AppPaths { personal_folder: dir, portable: false, sandbox: true });
                 state.config.disable_upload = setting;
                 let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();

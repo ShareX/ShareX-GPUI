@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "هل تريد حفظ التغييرات على \"{0}\" قبل الإغلاق؟"
   PhotoEditorWindow_ViewRotation: "العرض: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - محرر الصور"
+  PhotoEditorWindow_ZoomLevel: "مستوى التكبير"
   PreferencesDialog_GridSubdivisionsColon: "التقسيمات الفرعية:"
   PreferencesDialog_GridlineEveryColon: "خط الشبكة كل (px):"
   PreferencesDialog_GuideColorColon: "لون خطوط الإرشاد (hex):"

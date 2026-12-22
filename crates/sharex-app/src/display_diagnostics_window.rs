@@ -772,8 +772,7 @@ mod tests {
 
     #[test]
     fn saving_adds_txt_only_to_a_new_file_and_never_replaces_one() {
-        let dir = std::env::temp_dir().join(format!("sharex-dd-save-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("dd-save");
         assert_eq!(write_report(dir.join("a"), "1").unwrap(), dir.join("a.txt"));
         // `b.txt` exists and was not picked: the name is kept as picked.
         std::fs::write(dir.join("b.txt"), "keep").unwrap();
@@ -785,7 +784,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("c")).unwrap(), "3");
         assert!(!dir.join("c.txt").exists());
         assert_eq!(write_report(dir.join("d.log"), "4").unwrap(), dir.join("d.log"));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -89,6 +89,12 @@ pub struct PhotoEditorWindow {
     pub(crate) focus: FocusHandle,
     pub(crate) thumbnails: start_screen::Thumbnails,
     pub(crate) recent: start_screen::RecentList,
+    /// The status bar's zoom percentage (`_zoomBox`).
+    pub(crate) zoom_box: crate::zoom_box::ZoomBox,
+    /// The guide being dragged out of a ruler (`PendingGuide`).
+    pub(crate) pending_guide: Option<crate::ruler_drag::PendingGuide>,
+    /// The files being dragged over the window, taken by a drop.
+    pub(crate) dragged_files: Option<gpui::ExternalPaths>,
     /// The open documents (`_views`) and the active one (`_view`).
     pub(crate) docs: Vec<DocumentEntry>,
     pub(crate) active: Option<usize>,
@@ -220,6 +226,9 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             focus: cx.focus_handle(),
             thumbnails: Default::default(),
             recent: Default::default(),
+            zoom_box: crate::zoom_box::ZoomBox::new(window, cx),
+            pending_guide: None,
+            dragged_files: None,
             docs: Vec::new(),
             active: None,
             canvas: Default::default(),
@@ -598,7 +607,7 @@ impl PhotoEditorWindow {
 
     /// `IsTextInput`: a text or number box has the keys, or a combo list is open.
     fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.layers.blend_open() || self.options_typing(window, cx) || self.properties_typing(window, cx)
+        self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.layers.blend_open() || self.options_typing(window, cx) || self.properties_typing(window, cx)
     }
 
     pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) {
@@ -995,11 +1004,14 @@ impl PhotoEditorWindow {
     }
 }
 
-fn status_bar(zoom: String, doc_info: String, cursor_info: String, status: String, line_height: f32) -> impl IntoElement {
+fn status_bar(zoom: impl IntoElement, doc_info: String, cursor_info: String, status: String, line_height: f32) -> impl IntoElement {
     // Sizes round up to device pixels as Avalonia rounds them (27.5 is 28 at 125%, #1087), and the line is centred in
     // device pixels.
     let scale = sharex_ui::border::scale();
     let (height, line) = (sharex_ui::layout_round::round_up(m::STATUS_HEIGHT, scale), sharex_ui::layout_round::round_up(m::SMALL_FONT_SIZE * line_height, scale));
+    // Avalonia rounds the 11px line (14.6px) up to 15 and centres it at 3.5px, which its layout rounding takes to 4
+    // (halves to even); GPUI would put it at 3.
+    let top = (((height * scale).round() - (line * scale).round()) / 2.0).round_ties_even() / scale;
     div().flex_none().mt(px(m::STATUS_MARGIN_TOP)).h(px(height)).bg(hsla(c::CHROME)).child(
         div()
             .mx(px(m::STATUS_MARGIN_X))
@@ -1008,13 +1020,11 @@ fn status_bar(zoom: String, doc_info: String, cursor_info: String, status: Strin
             .items_start()
             .gap(px(4.0))
             .text_size(px(m::SMALL_FONT_SIZE))
-            // Avalonia rounds the 11px line (14.6px) up to 15 and centres it at 3.5px, which its layout rounding takes
-            // to 4 (halves to even); GPUI would put it at 3.
             .line_height(px(line))
-            .pt(px((((height * scale).round() - (line * scale).round()) / 2.0).round_ties_even() / scale))
+            .pt(px(top))
             .text_color(hsla(c::TEXT_DIM))
-            // `_zoomBox`: a 54px borderless text box.
-            .child(div().flex_none().w(px(54.0)).px(px(4.0)).whitespace_nowrap().overflow_hidden().text_color(hsla(c::TEXT)).child(zoom))
+            // Centred in the bar's height, over the text's inset.
+            .child(div().flex_none().mt(px(-top)).h(px(height)).flex().items_center().child(zoom))
             .child(div().flex_none().mx(px(10.0)).whitespace_nowrap().child(doc_info))
             .child(div().flex_none().mx(px(10.0)).min_w(px(110.0)).whitespace_nowrap().child(cursor_info))
             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(status)),
@@ -1203,6 +1213,7 @@ impl PhotoEditorWindow {
             items: crate::doc_items::build(&e.doc, &crate::tool_host::tool_view(&e.view, e.ants_phase), &item_options),
             overlay,
             accent,
+            pending_guide: self.pending_guide_shown(),
         });
         let marker = crate::controls::accent_border(cx);
         let ruler = |horizontal: bool| {
@@ -1237,7 +1248,7 @@ impl PhotoEditorWindow {
                         .h(size)
                         .flex()
                         .child(div().flex_none().size(size).bg(hsla(c::RULER_CORNER)))
-                        .child(div().flex_1().min_w_0().h_full().child(canvas::ruler_element(h, self.canvas.clone()))),
+                        .child(Self::ruler_drag(div().flex_1().min_w_0().h_full(), true, cx).child(canvas::ruler_element(h, self.canvas.clone()))),
                 )
             })
             .child(
@@ -1245,7 +1256,7 @@ impl PhotoEditorWindow {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .when(rulers, |d| d.child(div().flex_none().w(size).h_full().child(canvas::ruler_element(v, self.canvas.clone()))))
+                    .when(rulers, |d| d.child(Self::ruler_drag(div().flex_none().w(size).h_full(), false, cx).child(canvas::ruler_element(v, self.canvas.clone()))))
                     .child(canvas_element),
             )
     }
@@ -1307,7 +1318,7 @@ impl PhotoEditorWindow {
         out
     }
 
-    fn canvas_point(&self, p: gpui::Point<gpui::Pixels>) -> (f32, f32) {
+    pub(crate) fn canvas_point(&self, p: gpui::Point<gpui::Pixels>) -> (f32, f32) {
         let g = self.canvas.get();
         (f32::from(p.x) - g.x, f32::from(p.y) - g.y)
     }
@@ -1383,7 +1394,7 @@ impl PhotoEditorWindow {
             return;
         }
         // A press being dragged hears the window's moves (below).
-        if self.pan_last.is_some() || self.tools.pointer_down {
+        if self.pan_last.is_some() || self.tools.pointer_down || self.pending_guide.is_some() {
             return;
         }
         // The tool's move sets the snapped point for the status bar (`UpdateStatusForPointer`).
@@ -1400,7 +1411,7 @@ impl PhotoEditorWindow {
         }
         // `IsBusy`: while slow work runs, a key goes nowhere unless it is typed in a text or number box (`IsTextInput`
         // comes first, and there an access key still opens its menu, as in the reference).
-        let typing = self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.options_typing(window, cx) || self.properties_typing(window, cx);
+        let typing = self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.options_typing(window, cx) || self.properties_typing(window, cx);
         if self.tools.busy && !typing {
             self.menu_keys.keys.window_took_key();
             cx.stop_propagation();
@@ -1680,10 +1691,7 @@ impl Render for PhotoEditorWindow {
                 )
             })
             .child(canvas_area);
-        let (zoom, info) = match self.active.map(|i| &self.docs[i]) {
-            Some(e) => (format!("{}%", documents::format_zoom(e.view.zoom * 100.0, 2)), documents::document_info(&e.doc, e.view.rotation)),
-            None => (String::new(), String::new()),
-        };
+        let info = self.active.map(|i| &self.docs[i]).map(|e| documents::document_info(&e.doc, e.view.rotation)).unwrap_or_default();
         let cursor_info = if self.active.is_some() { self.cursor_info.clone() } else { String::new() };
         // Built only while shown, so a hidden dock measures nothing; hiding it ends a splitter's drag where it got to
         // (the splitter loses the pointer, `DragCompleted`).
@@ -1720,6 +1728,7 @@ impl Render for PhotoEditorWindow {
             .when_some(toolbar, |d, toolbar| d.child(div().flex_none().mr(px(m::TOOLBAR_MARGIN_RIGHT)).h_full().child(toolbar)))
             .child(center)
             .when_some(dock, |d, (gutter, dock)| d.child(gutter).child(div().flex_none().w(px(dock_width)).h_full().child(dock)));
+        let zoom = self.zoom_box_element(window, cx);
         let menu_layer = self.menu_layer(cx);
         let dock_menu = crate::dock_view::dock_menu_layer(self, cx);
         let tool_flyout = self.toolbar_flyout_layer(cx);
@@ -1793,7 +1802,7 @@ impl Render for PhotoEditorWindow {
                 }
                 // In a text box Tab moves the keyboard on (`IsTextInput`).
                 // While a type layer is edited, Tab is the keyboard's, not `TogglePanels` (the tunnel returns first).
-                if v.text_editing.is_some() || v.layers.typing(window, cx) || v.colors.typing(window, cx) || v.options_box_focused(window, cx) || v.properties_text_focused(window, cx) || v.properties_form_focused(window, cx) {
+                if v.text_editing.is_some() || v.layers.typing(window, cx) || v.colors.typing(window, cx) || v.zoom_box.typing(window, cx) || v.options_box_focused(window, cx) || v.properties_text_focused(window, cx) || v.properties_form_focused(window, cx) {
                     window.focus_next(cx);
                     sharex_ui::focus::tabbed(window, cx);
                 } else if v.open_menu.is_none() {
@@ -1844,10 +1853,10 @@ impl Render for PhotoEditorWindow {
                                 let _ = menu.update(cx, |v, cx| v.menu_press(e.position, window, cx));
                             }
                         });
-                        // While a tool drags, the canvas holds the pointer (C#'s capture): a second button's press
+                        // While a tool (or a guide from a ruler) drags, it holds the pointer (C#'s capture): a second button's press
                         // reaches nothing else, neither a tab nor a panel (#909).
                         window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
-                            if phase == gpui::DispatchPhase::Capture && pressed.read_with(cx, |v, _| v.tools.pointer_down).unwrap_or(false) {
+                            if phase == gpui::DispatchPhase::Capture && pressed.read_with(cx, |v, _| v.tools.pointer_down || v.pending_guide.is_some()).unwrap_or(false) {
                                 cx.stop_propagation();
                             }
                         });
@@ -1857,12 +1866,16 @@ impl Render for PhotoEditorWindow {
                                     if v.tools.pointer_down {
                                         v.tool_move(e, window, cx);
                                     }
+                                    v.guide_moved(e, cx);
                                 });
                             }
                         });
                         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                             if phase == gpui::DispatchPhase::Capture && e.button == MouseButton::Left {
-                                let _ = released.update(cx, |v, cx| v.tool_release(e, window, cx));
+                                let _ = released.update(cx, |v, cx| {
+                                    v.tool_release(e, window, cx);
+                                    v.guide_released(e.position, window, cx);
+                                });
                             }
                         });
                     },
@@ -1870,6 +1883,7 @@ impl Render for PhotoEditorWindow {
                 .absolute()
                 .size_0()
             })
+            .map(|d| Self::file_drop(d, cx))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_pan_release))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_pan_release))
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::on_pan_release))

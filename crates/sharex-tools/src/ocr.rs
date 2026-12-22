@@ -90,9 +90,8 @@ mod tests {
     #[test]
     fn text_is_saved_beside_the_image_with_a_bom() {
         assert_eq!(text_file_path(Path::new("a/b/shot.png")), Path::new("a/b/shot.txt"));
-        let path = std::env::temp_dir().join(format!("sharex-ocr-text-{}.txt", std::process::id()));
+        let path = sharex_test_support::temp_path("ocr-text.txt");
         save_text(&path, "héllo").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"\xEF\xBB\xBFh\xC3\xA9llo");
-        let _ = std::fs::remove_file(&path);
     }
 }

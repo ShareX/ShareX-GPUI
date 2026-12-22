@@ -74,10 +74,7 @@ fn fixture_bytes(text: &str) -> Vec<u8> {
 /// and running `task_settings.cleanup()` on the hotkeys — is skipped here, so the bytes are the
 /// writer's alone.
 fn settings_save_bytes<T: serde::Serialize>(name: &str, value: &T) -> Vec<u8> {
-    let path = std::env::temp_dir().join(format!(
-        "sharex-uploaders-byte-{}-{name}",
-        std::process::id()
-    ));
+    let path = sharex_test_support::temp_dir("uploaders-byte").join(name);
     settings::save_private(value, &path, None).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let _ = std::fs::remove_file(&path);
@@ -89,10 +86,7 @@ fn settings_save_bytes<T: serde::Serialize>(name: &str, value: &T) -> Vec<u8> {
 /// with the port's version itself (as C# `SettingsBase.Save` does), so the saved bytes carry
 /// 22.5.0 whatever the fixture said.
 fn uploaders_save_bytes(name: &str, config: &mut UploadersConfig) -> Vec<u8> {
-    let path = std::env::temp_dir().join(format!(
-        "sharex-uploaders-byte-{}-{name}",
-        std::process::id()
-    ));
+    let path = sharex_test_support::temp_dir("uploaders-byte").join(name);
     config.save(&path, None).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let _ = std::fs::remove_file(&path);

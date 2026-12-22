@@ -441,7 +441,7 @@ mod tests {
     fn quick_task_menu_excludes_upload_entries_under_disable_upload_setting_or_policy() {
         for (policy, setting) in [(false, true), (true, false)] {
             crate::upload::with_disable_upload_policy_for_test(policy, || {
-                let dir = std::env::temp_dir().join(format!("sharex-quick-task-disable-{policy}-{setting}"));
+                let dir = sharex_test_support::temp_path(format!("quick-task-disable-{policy}-{setting}"));
                 let mut state = AppState::load(sharex_core::paths::AppPaths { personal_folder: dir, portable: false, sandbox: true });
                 state.config.disable_upload = setting;
                 let (platform, _) = crate::sys::test_platform::SilentStartupPlatform::new();

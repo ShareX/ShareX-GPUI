@@ -334,13 +334,12 @@ mod tests {
     #[test]
     fn a_device_or_pipe_is_not_opened() {
         assert!(!clipboard_file_is_readable(Path::new("/dev/null")));
-        let fifo = std::env::temp_dir().join(format!("sharex-clipboard-fifo-{}.png", std::process::id()));
+        let fifo = sharex_test_support::temp_path("clipboard-fifo.png");
         let path = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         // SAFETY: `path` is a valid C string.
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         // Not opened (an open for reading would block forever with no writer).
         assert!(!clipboard_file_is_readable(&fifo));
-        let _ = std::fs::remove_file(&fifo);
     }
 
     #[test]

@@ -12,6 +12,13 @@ fn ctrl_held_on(m: &Modifiers, macos: bool) -> bool {
     m.control || (macos && m.platform)
 }
 
+/// Whether Shift is down for files being dropped on `window`: GPUI's file drops carry no modifiers, and a window without
+/// the keyboard isn't told of them, so the system is asked. On Wayland, which only tells the window with the keyboard,
+/// it is what the window heard last.
+pub fn shift_held_for_drop(window: &gpui::Window) -> bool {
+    crate::sys::shift_down().unwrap_or_else(|| window.modifiers().shift)
+}
+
 /// A shortcut's text, or a tooltip that names one, as the shortcut key is called on this system: where Cmd does what
 /// Ctrl does (macOS, D161, D162) `Ctrl+S` reads `Cmd+S` and `Zoom (Ctrl + Wheel)` reads `Zoom (Cmd + Wheel)`; elsewhere
 /// the text is as it is. The key names in ShareX's own languages are `Ctrl` too, so no language is left out.

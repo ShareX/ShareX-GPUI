@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn write_owner_only_replaces_stale_wide_file_and_unlinks_symlinks() {
-        let dir = std::env::temp_dir().join(format!("sharex-unix-perm-{}-{}", std::process::id(), fastrand::u64(..)));
+        let dir = sharex_test_support::temp_path("unix-perm");
         create_dir_all_owner_only(&dir).unwrap();
         assert_eq!(mode(&dir), 0o700);
 
@@ -472,7 +472,6 @@ mod tests {
         dbg.set_file(&dbg_file).unwrap();
         assert_eq!(mode(&dbg_file), 0o600);
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

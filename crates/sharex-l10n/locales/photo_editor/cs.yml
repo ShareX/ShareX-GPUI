@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "Uložit změny v „{0}“ před zavřením?"
   PhotoEditorWindow_ViewRotation: "Zobrazení: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Editor fotografií"
+  PhotoEditorWindow_ZoomLevel: "Úroveň přiblížení"
   PreferencesDialog_GridSubdivisionsColon: "Dílčí dělení:"
   PreferencesDialog_GridlineEveryColon: "Čára mřížky každých (px):"
   PreferencesDialog_GuideColorColon: "Barva vodítek (hex):"

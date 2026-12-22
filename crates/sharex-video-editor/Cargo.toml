@@ -22,3 +22,6 @@ sha2.workspace = true
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan", "gles"] }
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
+
+[dev-dependencies]
+sharex-test-support.workspace = true

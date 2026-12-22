@@ -121,7 +121,7 @@ fn a_manifest(directory: &Path) -> Vec<u8> {
 fn the_manifest_of_the_release_workflow_is_read_by_the_updater() {
     let _python = python().expect("no python on this machine: the generator of the manifest cannot be run");
 
-    let directory = std::env::temp_dir().join(format!("sharex-release-manifest-{}", std::process::id()));
+    let directory = sharex_test_support::temp_path("release-manifest");
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).expect("the directory of the test");
     a_release(&directory);

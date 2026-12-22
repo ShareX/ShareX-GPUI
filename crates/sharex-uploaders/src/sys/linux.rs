@@ -1,34 +1,8 @@
-//! Linux CSPRNG (`getrandom`) and Secret Service via `secret-tool`.
+//! Secret Service via `secret-tool`.
 
 use super::OsSecretError;
-use std::ffi::c_void;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
-
-unsafe extern "C" {
-    fn getrandom(buf: *mut c_void, buflen: usize, flags: u32) -> isize;
-}
-
-pub fn os_random(mut buf: &mut [u8]) -> std::io::Result<()> {
-    while !buf.is_empty() {
-        let n = unsafe { getrandom(buf.as_mut_ptr().cast(), buf.len(), 0) };
-        if n < 0 {
-            let err = std::io::Error::last_os_error();
-            if err.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(err);
-        }
-        if n == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "getrandom returned 0",
-            ));
-        }
-        buf = &mut buf[n as usize..];
-    }
-    Ok(())
-}
 
 fn is_unavailable_stderr(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();

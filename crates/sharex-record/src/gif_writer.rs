@@ -704,7 +704,7 @@ mod tests {
 
     /// A new folder under the temp folder for one test, named after `label`.
     fn test_dir(label: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("sharex-gif-{label}-{}", uuid::Uuid::new_v4()))
+        sharex_test_support::temp_path(format!("gif-{label}"))
     }
 
     fn solid_bgra(width: u32, height: u32, stride: usize, b: u8, g: u8, r: u8, a: u8) -> Vec<u8> {

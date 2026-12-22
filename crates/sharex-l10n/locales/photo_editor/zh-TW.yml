@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "關閉前要儲存對「{0}」的變更嗎？"
   PhotoEditorWindow_ViewRotation: "檢視：{0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - 相片編輯器"
+  PhotoEditorWindow_ZoomLevel: "縮放比例"
   PreferencesDialog_GridSubdivisionsColon: "細格線："
   PreferencesDialog_GridlineEveryColon: "格線間隔 (像素)："
   PreferencesDialog_GuideColorColon: "參考線顏色 (十六進位)："

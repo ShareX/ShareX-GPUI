@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn create_package_checks_its_paths_first() {
-        let dir = std::env::temp_dir().join(format!("sharex-packager-{}", std::process::id()));
+        let dir = sharex_test_support::temp_path("packager");
         let effects = dir.join("ImageEffects");
         std::fs::create_dir_all(&effects).unwrap();
         let inside = effects.join("Frame").to_string_lossy().into_owned();
@@ -254,6 +254,5 @@ mod tests {
         std::fs::write(&out, b"x").unwrap();
         assert_eq!(check(&inside, &out, &effects, false), PackageCheck::AlreadyExists);
         assert_eq!(check(&inside, &out, &effects, true), PackageCheck::Ok);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

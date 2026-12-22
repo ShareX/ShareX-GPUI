@@ -455,8 +455,7 @@ mod tests {
 
         // Stored and saved, then read back as the next start would.
         assert!(refreshed.store_into(&mut app));
-        let dir = std::env::temp_dir().join(format!("sharex-box-rotate-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("box-rotate");
         let path = dir.join("UploadersConfig.json");
         app.save(&path, None).unwrap();
         let mut app = UploadersConfig::load(&path, None);

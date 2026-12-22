@@ -2642,11 +2642,7 @@ mod tests {
     /// D251: both Customize toolbar... buttons open the dialog in a window of its own, not over Task settings.
     #[test]
     fn customize_toolbar_opens_the_dialog_in_its_own_window() {
-        let dir = std::env::temp_dir().join(format!(
-            "sharex-toolbar-window-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
-        ));
+        let dir = sharex_test_support::temp_path("toolbar-window");
         let state = AppState::load(sharex_core::paths::AppPaths { personal_folder: dir, portable: false, sandbox: true });
         let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();
         sharex_ui::launch::run_on(gpui::Application::with_platform(platform), move |cx| {

@@ -12,3 +12,6 @@ path = "src/main.rs"
 [dependencies]
 sharex-core.workspace = true
 sharex-ipc.workspace = true
+
+[dev-dependencies]
+sharex-test-support.workspace = true

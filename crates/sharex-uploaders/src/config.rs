@@ -1402,8 +1402,7 @@ mod tests {
 
     #[test]
     fn a_file_with_encrypted_values_loads_without_them_and_saves_them_back() {
-        let dir = std::env::temp_dir().join(format!("sharex-uploaders-dpapi-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("uploaders-dpapi");
         let path = dir.join("UploadersConfig.json");
         let blob = "$DPAPIEncrypted$AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAA";
         let text = format!(
@@ -1433,7 +1432,6 @@ mod tests {
             assert_eq!(saved["EmailPassword"], "entered again");
         }
         assert_eq!(saved["MegaEmail"], "a@b.c");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The file that holds the passwords and tokens is readable by its owner only.
@@ -1442,8 +1440,7 @@ mod tests {
     fn the_uploaders_config_file_is_readable_by_its_owner_only() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        let dir = std::env::temp_dir().join(format!("sharex-uploaders-mode-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("uploaders-mode");
         let path = dir.join("UploadersConfig.json");
         let backup = dir.join("Backup");
         let mut cfg = UploadersConfig {
@@ -1453,7 +1450,6 @@ mod tests {
         cfg.save(&path, Some(&backup)).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "the file another user can read");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// On Windows the values C# saves encrypted are encrypted again, so the file holds no password in plain text and
@@ -1461,8 +1457,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_saved_file_holds_no_password_in_plain_text() {
-        let dir = std::env::temp_dir().join(format!("sharex-uploaders-plain-{}-{}", std::process::id(), fastrand::u64(..)));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("uploaders-plain");
         let path = dir.join("UploadersConfig.json");
         let mut cfg = UploadersConfig::default();
         cfg.mega_password = "the password".into();
@@ -1477,7 +1472,6 @@ mod tests {
         let loaded = UploadersConfig::load(&path, None);
         assert_eq!(loaded.mega_password, "the password");
         assert_eq!(loaded.ftp_account_list[0].password.as_deref(), Some("the ftp password"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

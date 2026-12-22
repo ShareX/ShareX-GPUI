@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "Wijzigingen in \"{0}\" opslaan voordat u sluit?"
   PhotoEditorWindow_ViewRotation: "Weergave: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Foto-editor"
+  PhotoEditorWindow_ZoomLevel: "Zoomniveau"
   PreferencesDialog_GridSubdivisionsColon: "Onderverdelingen:"
   PreferencesDialog_GridlineEveryColon: "Rasterlijn elke (px):"
   PreferencesDialog_GuideColorColon: "Hulplijnkleur (hex):"

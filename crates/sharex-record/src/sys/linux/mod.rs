@@ -792,8 +792,7 @@ mod tests {
     #[test]
     #[ignore = "Live Hyprland/Wayland integration test — run with --ignored"]
     fn live_hyprland_gif_and_mp4_recording_end_to_end() {
-        let dir = std::env::temp_dir().join(format!("sharex-linux-live-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("linux-live");
 
         // 1. Live GIF capture with pause + resume(Some(moved_region))
         let gif_path = dir.join("live.gif");
@@ -893,6 +892,5 @@ mod tests {
             cams.len(),
         );
 
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

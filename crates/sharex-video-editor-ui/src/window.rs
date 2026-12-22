@@ -1361,7 +1361,7 @@ mod tests {
     #[gpui::test]
     fn an_import_stays_with_the_project_it_was_for(cx: &mut gpui::TestAppContext) {
         let (view, _, cx) = editor(cx);
-        let file = std::env::temp_dir().join(format!("sharex-import-{}.png", std::process::id()));
+        let file = sharex_test_support::temp_path("import.png");
         image::RgbaImage::new(4, 4).save(&file).unwrap();
         let import = |replace: bool, cx: &mut VisualTestContext| {
             view.update_in(cx, |v, window, cx| {
@@ -1381,7 +1381,6 @@ mod tests {
         assert_eq!(import(false, cx), 3);
         assert_eq!(import(true, cx), 0, "another project was opened meanwhile");
         assert_eq!(import(false, cx), 1);
-        std::fs::remove_file(&file).unwrap();
     }
 
     #[gpui::test]
