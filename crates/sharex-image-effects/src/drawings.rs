@@ -678,10 +678,10 @@ fn is_visible(g: &Gradient) -> bool {
 
 /// `GradientInfo.GetSkiaPaint(rectangle)`: a linear gradient of the stops in location order across the rectangle
 /// (x, y, width, height) in the gradient's direction, clamped outside it; a solid paint for one stop. Antialiased.
-fn gradient_paint(g: &Gradient, (x, y, w, h): (i32, i32, i32, i32)) -> tiny_skia::Paint<'static> {
+pub(crate) fn gradient_paint(g: &Gradient, (x, y, w, h): (i32, i32, i32, i32)) -> tiny_skia::Paint<'static> {
     let mut sorted = g.clone();
     sorted.sort();
-        match sorted.stops.as_slice() {
+    match sorted.stops.as_slice() {
         [] => return solid([0, 0, 0, 0], true),
         [one] => return solid(stop_px(one), true),
         _ => {}

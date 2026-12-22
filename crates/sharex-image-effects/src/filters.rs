@@ -5,9 +5,9 @@
 //! on lock and premultiplies it again on unlock. [`lock`] and [`unlock`] do the same round trip, so the loops see the
 //! values the C# loops see.
 
-use crate::{Px, color, next_inclusive, stop_px, Applied};
+use crate::{Px, color, next_inclusive, Applied};
 use image::RgbaImage;
-use sharex_core::image_effects::{Gradient, GradientMode, PresetEffect};
+use sharex_core::image_effects::{Gradient, PresetEffect};
 use sharex_imaging::effects::skia::{self, from_pixmap, par_rows_px as par_rows, skia_round_trip, to_pixmap, DotNetRandom};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
@@ -116,20 +116,25 @@ fn box_blur(px: &mut [Px], w: usize, h: usize, range: i32) {
     // A box wider than the image already covers every pixel of a line, so a larger one gives the same pixels; this
     // keeps a huge radius from running for ages.
     let half = ((range / 2) as i64).min(w.max(h) as i64);
+    let mut tmp = vec![TRANSPARENT; px.len()];
     for _ in 0..2 {
-        box_blur_horizontal(px, w, h, half);
-        box_blur_vertical(px, w, h, half);
+        skia::par_bands(px, &mut tmp, w, h, |src, dst| box_blur_line(half, src, dst));
+        // The columns as rows, so both passes run along the memory.
+        let columns = skia::transpose(&tmp, w, h);
+        skia::par_bands(&columns, &mut tmp, h, w, |src, dst| box_blur_line(half, src, dst));
+        px.copy_from_slice(&skia::transpose(&tmp, h, w));
     }
 }
 
-/// One running-sum box pass over `len` pixels read and written through `at`.
-fn box_blur_line(len: usize, half: i64, get: impl Fn(usize) -> Px, out: &mut [Px]) {
+/// One running-sum box pass over the pixels of a line (`BoxBlurHorizontal`, `BoxBlurVertical`).
+fn box_blur_line(half: i64, line: &[Px], out: &mut [Px]) {
+    let len = line.len();
     let mut hits = 0i32;
     let mut sum = [0i32; 4];
     for x in -half..len as i64 {
         let old = x - half - 1;
         if old >= 0 {
-            let c = get(old as usize);
+            let c = line[old as usize];
             for i in 0..4 {
                 sum[i] -= c[i] as i32;
             }
@@ -137,7 +142,7 @@ fn box_blur_line(len: usize, half: i64, get: impl Fn(usize) -> Px, out: &mut [Px
         }
         let new = x + half;
         if new < len as i64 {
-            let c = get(new as usize);
+            let c = line[new as usize];
             for i in 0..4 {
                 sum[i] += c[i] as i32;
             }
@@ -145,27 +150,6 @@ fn box_blur_line(len: usize, half: i64, get: impl Fn(usize) -> Px, out: &mut [Px
         }
         if x >= 0 {
             out[x as usize] = std::array::from_fn(|i| (sum[i] / hits) as u8);
-        }
-    }
-}
-
-/// `BoxBlurHorizontal`.
-fn box_blur_horizontal(px: &mut [Px], w: usize, h: usize, half: i64) {
-    let mut line = vec![TRANSPARENT; w];
-    for y in 0..h {
-        let row = &mut px[y * w..(y + 1) * w];
-        box_blur_line(w, half, |x| row[x], &mut line);
-        row.copy_from_slice(&line);
-    }
-}
-
-/// `BoxBlurVertical`.
-fn box_blur_vertical(px: &mut [Px], w: usize, h: usize, half: i64) {
-    let mut line = vec![TRANSPARENT; h];
-    for x in 0..w {
-        box_blur_line(h, half, |y| px[y * w + x], &mut line);
-        for (y, c) in line.iter().enumerate() {
-            px[y * w + x] = *c;
         }
     }
 }
@@ -429,40 +413,11 @@ fn create_gradient_mask(image: &RgbaImage, gradient: &Gradient, opacity: f32) ->
     unlock(w, h, px)
 }
 
-/// `GradientInfo.DrawSkia`: the gradient (`SkiaDrawing.Gradient` of the sorted stops) over the whole bitmap.
+/// `GradientInfo.DrawSkia`: the gradient over the whole bitmap.
 fn draw_gradient(target: &mut Pixmap, gradient: &Gradient) {
-    let mut stops = gradient.stops.clone();
-    // `OrderBy` is stable.
-    stops.sort_by(|a, b| a.location.partial_cmp(&b.location).unwrap_or(std::cmp::Ordering::Equal));
-    let (w, h) = (target.width() as f32, target.height() as f32);
-    let mut paint = Paint { anti_alias: true, ..Default::default() };
-    match stops.len() {
-        0 => paint.set_color(tiny_skia::Color::TRANSPARENT),
-        1 => paint.set_color(skia::color(stop_px(&stops[0]))),
-        _ => {
-            let (mut start, end) = match gradient.mode {
-                GradientMode::Horizontal => ((0.0, 0.0), (w, 0.0)),
-                GradientMode::Vertical => ((0.0, 0.0), (0.0, h)),
-                GradientMode::BackwardDiagonal => ((0.0, 0.0), (0.0, h)),
-                GradientMode::ForwardDiagonal => ((0.0, 0.0), (w, h)),
-            };
-            if gradient.mode == GradientMode::BackwardDiagonal {
-                start = (w, 0.0);
-            }
-            let stops = stops.iter().map(|s| tiny_skia::GradientStop::new(s.location / 100.0, skia::color(stop_px(s)))).collect();
-            match tiny_skia::LinearGradient::new(
-                tiny_skia::Point::from_xy(start.0, start.1),
-                tiny_skia::Point::from_xy(end.0, end.1),
-                stops,
-                tiny_skia::SpreadMode::Pad,
-                Transform::identity(),
-            ) {
-                Some(shader) => paint.shader = shader,
-                None => return,
-            }
-        }
-    }
-    if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, w, h) {
+    let (w, h) = (target.width(), target.height());
+    let paint = crate::drawings::gradient_paint(gradient, (0, 0, w as i32, h as i32));
+    if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, w as f32, h as f32) {
         target.fill_rect(rect, &paint, Transform::identity(), None);
     }
 }
@@ -1057,6 +1012,27 @@ fn wavy_edges(image: &RgbaImage, depth: i32, range: i32, sides: i64) -> RgbaImag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_box_blur_averages_the_pixels_inside_the_image() {
+        // Large enough to be split over the cores.
+        let (w, h) = (400usize, 330usize);
+        let px: Vec<Px> = (0..w * h).map(|i| [(i * 7 % 256) as u8, (i * 31 % 251) as u8, (i / w) as u8, 255]).collect();
+        let mut expected = px.clone();
+        let at = |v: &[Px], x: i64, y: i64| (x >= 0 && y >= 0 && x < w as i64 && y < h as i64).then(|| v[y as usize * w + x as usize]);
+        for (dx, dy) in [(1, 0), (0, 1), (1, 0), (0, 1)] {
+            let from = expected.clone();
+            for (i, out) in expected.iter_mut().enumerate() {
+                let (x, y) = ((i % w) as i64, (i / w) as i64);
+                let seen: Vec<Px> = (-3..=3).filter_map(|k| at(&from, x + k * dx, y + k * dy)).collect();
+                *out = std::array::from_fn(|c| (seen.iter().map(|p| p[c] as i32).sum::<i32>() / seen.len() as i32) as u8);
+            }
+        }
+        let mut got = px;
+        box_blur(&mut got, w, h, 6);
+        assert!(got == expected);
+    }
+
 
     fn opaque(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, y| image::Rgba([(x * 7 % 256) as u8, (y * 5 % 256) as u8, 90, 255]))

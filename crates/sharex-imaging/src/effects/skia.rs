@@ -228,7 +228,8 @@ pub fn par_bands(src: &[[u8; 4]], dst: &mut [[u8; 4]], w: usize, h: usize, f: im
     });
 }
 
-fn transpose(px: &[[u8; 4]], w: usize, h: usize) -> Vec<[u8; 4]> {
+/// The `w` x `h` pixels with rows and columns swapped.
+pub fn transpose(px: &[[u8; 4]], w: usize, h: usize) -> Vec<[u8; 4]> {
     let mut out = vec![[0u8; 4]; w * h];
     const B: usize = 32;
     for by in (0..h).step_by(B) {
@@ -1082,23 +1083,6 @@ impl<'a> Sampler<'a> {
                     }
                     for k in 0..4 {
                         out[k] += row[k] * wyj;
-    #[test]
-    fn a_large_blur_keeps_a_bright_line_bright() {
-        let row = [[255u8, 128, 0, 255]; 40];
-        for sigma in [100.0f32, 135.0, 136.0, 150.0, 200.0] {
-            // As `horizontal` picks them.
-            let d = box_window(sigma);
-            let r = d / 2;
-            let passes = if d % 2 == 1 { [(r, r); 3] } else { [(r, r - 1), (r - 1, r), (r, r)] };
-            let mut src = vec![row[0]; 3 * d + 40];
-            let mut dst = vec![[0u8; 4]; src.len()];
-            src[..40].copy_from_slice(&row);
-            gauss_row(&src, &mut dst, &passes, true);
-            assert_eq!(dst[src.len() / 2], [255, 128, 0, 255], "sigma {sigma}");
-        }
-    }
-
-
                     }
                 }
                 // Skia clamps a cubic's overshoot: alpha into 0..1, colors into 0..alpha.
@@ -1119,6 +1103,23 @@ pub fn solid(c: Px, anti_alias: bool) -> tiny_skia::Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_blur_keeps_a_bright_line_bright() {
+        let row = [[255u8, 128, 0, 255]; 40];
+        for sigma in [100.0f32, 135.0, 136.0, 150.0, 200.0] {
+            // As `horizontal` picks them.
+            let d = box_window(sigma);
+            let r = d / 2;
+            let passes = if d % 2 == 1 { [(r, r); 3] } else { [(r, r - 1), (r - 1, r), (r, r)] };
+            let mut src = vec![row[0]; 3 * d + 40];
+            let mut dst = vec![[0u8; 4]; src.len()];
+            src[..40].copy_from_slice(&row);
+            gauss_row(&src, &mut dst, &passes, true);
+            assert_eq!(dst[src.len() / 2], [255, 128, 0, 255], "sigma {sigma}");
+        }
+    }
+
 
     #[test]
     fn seeded_random_matches_dotnet() {
