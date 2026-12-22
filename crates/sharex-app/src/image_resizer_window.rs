@@ -282,7 +282,6 @@ pub fn image_bounds(x: f32, y: f32, width: f32, height: f32, image_width: f32, i
     (x + left, y + top, (right - left).max(1.0), (bottom - top).max(1.0))
 }
 
-/// The preview: the image and its size in pixels.
 /// The preview's texture and size, and the decoded preview for the image viewer.
 type Preview = (Arc<RenderImage>, u32, u32, Arc<image::RgbaImage>);
 

@@ -2,7 +2,7 @@
 //! `TaskListColumnLayout`, the `List*` properties of `ThumbnailItemViewModel` and the row handlers of
 //! `MainWindow.axaml.cs`.
 //!
-//! Rows are 22px high and only the rows on screen are built, as the reference's `VirtualizingStackPanel` does. The
+//! Rows are 25px high (22px in the reference) and only the rows on screen are built, as the reference's `VirtualizingStackPanel` does. The
 //! six fixed columns can be resized from the header; the URL column fills the rest of the row.
 
 use sharex_ui::border::ScaledBorder;

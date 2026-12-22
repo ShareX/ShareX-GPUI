@@ -351,7 +351,6 @@ impl InspectWindow {
         cx.notify();
     }
 
-    /// `Refresh`.
     /// `Refresh`: the window selected last, which may not be the one shown yet while its read is waiting.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((handle, is_top_level)) = self.selected {
