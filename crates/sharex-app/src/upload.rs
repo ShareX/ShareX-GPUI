@@ -568,7 +568,9 @@ fn begin(
                     }
                     r
                 };
-                let r = with_retries(retries, || job.is_cancelled(), |r: &sharex_uploaders::RoutedUpload| r.result.is_error(), || std::thread::sleep(std::time::Duration::from_secs(1)), upload);
+                // Nothing was sent without a resolution: a broken route, or the destination picker was cancelled.
+                let failed = |r: &sharex_uploaders::RoutedUpload| r.result.is_error() && r.resolution.is_some();
+                let r = with_retries(retries, || job.is_cancelled(), failed, || std::thread::sleep(std::time::Duration::from_secs(1)), upload);
                 routed = r.resolution;
                 UploadResult { refreshed_oauth: refreshed, ..r.result }
             }
