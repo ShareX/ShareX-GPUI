@@ -276,6 +276,11 @@ fn kept_rows(
     ac: &[Option<Huffman>; 4],
     restart_interval: usize,
 ) -> Option<u32> {
+    // From a marker on, the reader gives zeros and never runs out, so a scan with one is complete; a normal file ends
+    // with one. The rest, which has to decode every coefficient, is for a file cut off or one with restart markers.
+    if restart_interval == 0 && data.windows(2).rev().any(|w| w[0] == 0xFF && !matches!(w[1], 0x00 | 0xFF)) {
+        return None;
+    }
     let hmax = components.iter().map(|c| c.h).max()?;
     let vmax = components.iter().map(|c| c.v).max()?;
     // One component is not interleaved: an MCU is one block, and an iMCU row 8 rows.
