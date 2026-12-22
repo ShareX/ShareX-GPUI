@@ -1493,6 +1493,10 @@ impl EditorView {
                             v.load(image, Some(path.clone()), window, cx);
                             v.notify_opened(&path, cx);
                         }
+        // The effect panel and the canvas size tool are open on the old image. Closing the tool restores the zoom, so
+        // it goes before the new image sets its own.
+        self.effects.session = None;
+        self.cancel_canvas_size(window, cx);
                         Err(e) => {
                             log::warn!("cannot open {}: {e:#}", path.display());
                             v.notify(None, &tr(s::EditorView_FailedToLoadImageFileFormat).replace("{0}", &path.display().to_string()), cx);
@@ -2752,6 +2756,64 @@ mod tests {
             if typing {
                 v.editor.set_tool(EditorTool::Text);
                 v.editor.press(P::new(200.0, 200.0), Modifiers::default());
+    #[gpui::test]
+    fn a_selected_text_takes_the_picked_color(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(true, cx);
+        view.update(cx, |v, _| {
+            let id = v.editor.editing_text().unwrap();
+            v.editor.finish_text_edit("text", |_| (40.0, 20.0));
+            v.editor.set_tool(EditorTool::Select);
+            v.editor.select(Some(id));
+            let color = Rgba8::rgb(0x123456);
+            toolbar::apply_color(v, Popup::TextColor, color, None);
+            assert_eq!(v.editor.selected().and_then(|a| a.text_style()).unwrap().color, color);
+        });
+    }
+
+    #[gpui::test]
+    fn a_shadow_setting_changes_only_itself(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            let own = sharex_annotate::Shadow { color: Rgba8::rgb(0xFF0000), blur_radius: 9.0, opacity: 0.5, offset_x: 7.0, offset_y: -2.0 };
+            v.editor.modify_selected(|a| a.shadow = Some(own));
+            toolbar::set_shadow(v, |o| o.shadow_blur_radius = 20.0, window, cx);
+            assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, ..own }));
+            toolbar::apply_color(v, Popup::ShadowColor, Rgba8::BLACK, None);
+            assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, color: Rgba8::BLACK, ..own }));
+        });
+    }
+
+    #[gpui::test]
+    fn an_edit_during_an_effect_preview_keeps_the_preview_out_of_undo(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        cx.executor().allow_parking();
+        let original = view.update(cx, |v, _| v.editor.document.image.clone());
+        let effect = sharex_imaging::effects::catalog().iter().find(|d| d.id == "brightness").expect("the brightness effect");
+        view.update_in(cx, |v, window, cx| v.choose_effect(effect, window, cx));
+        cx.run_until_parked();
+        view.update_in(cx, |v, window, cx| {
+            let changes = v.editor.delete_selected();
+            assert!(changes.any());
+            v.cancel_effect(window, cx);
+            assert!(Arc::ptr_eq(&v.editor.document.image, &original));
+            v.editor.undo();
+            assert_eq!(v.editor.document.annotations.len(), 1);
+            assert!(Arc::ptr_eq(&v.editor.document.image, &original), "undo brought the preview back");
+        });
+    }
+
+    #[gpui::test]
+    fn opening_an_image_closes_the_canvas_size_tool(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            v.toggle_canvas_size(window, cx);
+            assert!(v.canvas_size_active());
+            v.load(image::RgbaImage::new(900, 700), None, window, cx);
+            assert!(!v.canvas_size_active());
+            assert_eq!(v.room, (0.0, 0.0));
+        });
+    }
+
                 v.editor.release(P::new(200.0, 200.0), Modifiers::default());
                 assert!(v.editor.editing_text().is_some());
             }
