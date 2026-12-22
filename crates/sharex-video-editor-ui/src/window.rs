@@ -1189,9 +1189,9 @@ mod tests {
         drag(cx, area.center(), area.center() + point(area.size.width * 0.25, px(3.0)));
         let p = place(cx);
         assert!((p.x - 0.25).abs() < 0.01 && p.y == 0.0, "{p:?}: near the middle it catches");
-        // A corner halfway to the clip's middle.
+        // A corner, held just inside the stage, halfway to the clip's middle.
         let middle = area.center() + point(area.size.width * 0.25, px(0.0));
-        let corner = middle + point(-area.size.width * 0.5, area.size.height * 0.5);
+        let corner = middle + point(-area.size.width * 0.5 + px(3.0), area.size.height * 0.5 - px(3.0));
         drag(cx, corner, point(middle.x - area.size.width * 0.25, middle.y + area.size.height * 0.25));
         assert!((place(cx).scale - 0.5).abs() < 0.02, "{:?}", place(cx));
         // The handle above the clip, a quarter round.
