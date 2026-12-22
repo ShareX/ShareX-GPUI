@@ -191,7 +191,8 @@ impl Project {
     }
 
     /// Puts `clip` on `track` at `time`: between the clips of a packed track, or in the free space nearest to `time` on
-    /// another. Gives where it starts, or `None` when the track can't take it.
+    /// another. [`Time::MAX`] is right after the track's last clip. Gives where it starts, or `None` when the track can't
+    /// take it.
     pub fn insert(&mut self, track: Id, clip: Clip, time: Time) -> Option<Time> {
         let t = self.tracks.iter().position(|t| t.id == track && !t.locked)?;
         self.fits(&clip, self.tracks[t].kind).then(|| self.place(t, clip, time))
@@ -199,7 +200,8 @@ impl Project {
 
     /// [`Self::insert`] for a clip that can go on track `t`. Gives where it starts.
     fn place(&mut self, t: usize, mut clip: Clip, time: Time) -> Time {
-        let time = self.canvas.rate.snap(time.max(Time::ZERO));
+        let time = if time == Time::MAX { self.tracks[t].end() } else { time.max(Time::ZERO) };
+        let time = self.canvas.rate.snap(time);
         if self.tracks[t].packed {
             let clips = &self.tracks[t].clips;
             // The cut nearest to the time.
@@ -604,6 +606,18 @@ mod tests {
         // The same file is one item.
         assert_eq!(p.add_media(media("a.mp4", MediaKind::Video, 10.0)), p.media[0].id);
         assert_eq!(p.media.len(), 3);
+    }
+
+    #[test]
+    fn sound_is_added_after_the_last_one() {
+        let mut p = Project::default();
+        let track = p.add_track(TrackKind::Sound);
+        for name in ["a.mp3", "b.mp3"] {
+            let m = p.add_media(media(name, MediaKind::Audio, 5.0));
+            let clip = p.new_clip(m).unwrap();
+            p.insert(track, clip, Time::MAX).unwrap();
+        }
+        assert_eq!(spans(&p, track), [(0.0, 5.0), (5.0, 5.0)]);
     }
 
     #[test]
