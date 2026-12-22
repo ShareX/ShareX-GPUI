@@ -6,13 +6,11 @@ use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{Input, Kind, Stream};
 use std::path::Path;
 
-/// Pictures the `image` crate reads. An animated GIF is a video.
-const IMAGES: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "ico"];
-
 /// The file extensions the editor offers to open.
 pub const VIDEO_EXTENSIONS: [&str; 13] = ["mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv", "ts", "mts", "m2ts", "mpg", "flv", "gif"];
 pub const AUDIO_EXTENSIONS: [&str; 8] = ["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "wma"];
-pub const IMAGE_EXTENSIONS: [&str; 8] = IMAGES;
+/// Pictures the `image` crate reads. An animated GIF is a video.
+pub const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "ico"];
 
 /// Reads what the editor keeps about a file ([`Media`], without its number).
 pub fn probe(path: &Path) -> Result<Media> {
@@ -28,9 +26,8 @@ pub fn probe(path: &Path) -> Result<Media> {
         pointer: None,
     };
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if IMAGES.contains(&extension.as_str()) {
-        let image = crate::source::read_image(path)?;
-        (media.width, media.height) = image.dimensions();
+    if IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+        (media.width, media.height) = crate::source::image_size(path)?;
         return Ok(media);
     }
     let input = Input::open(path)?;
