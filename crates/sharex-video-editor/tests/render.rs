@@ -430,6 +430,10 @@ fn the_pointer_is_drawn_and_followed() {
     assert!(near(at(&p, 10, 0.25 + dx, 0.5 + dy), [255; 3], 3), "{:?}", at(&p, 10, 0.25 + dx, 0.5 + dy));
     assert!(near(at(&p, 45, 0.75 + dx, 0.5 + dy), [255; 3], 3) && near(at(&p, 45, 0.25 + dx, 0.5 + dy), background(45), 3));
     assert!(near(at(&p, 10, 0.24, 0.5 - 0.02), background(10), 40));
+    // A wipe from the right hides it with the picture.
+    let mut wiped = p.clone();
+    wiped.clip_mut(id).unwrap().entry = Some(Transition { kind: TransitionKind::Wipe, from: Side::Right, length: frame(20) });
+    assert_eq!(at(&wiped, 10, 0.25 + dx, 0.5 + dy), [0; 3]);
     // A zoom that goes along keeps it in the middle, at twice the size.
     let zoom = Zoom { amount: 2.0, x: 0.5, y: 0.5, ease: Time::ZERO, follow: true };
     p.add_content(Content::Zoom(zoom), Time::ZERO);

@@ -469,6 +469,7 @@ impl Compositor {
                 u.look = [(size / 2.0) as f32, (canvas.1 * grow * 0.004) as f32, 0.0, 0.0];
                 u.border = color;
                 u.opacity = (item.opacity * (1.0 - part * part)) as f32;
+                item.reveal.into_iter().for_each(|r| u.reveal(r));
                 layers.push((u, Shown::Nothing));
             }
         }
@@ -486,6 +487,7 @@ impl Compositor {
                 u.show(&d.textures, &place, Default::default(), (false, false));
             }
             u.opacity = item.opacity as f32;
+            item.reveal.into_iter().for_each(|r| u.reveal(r));
             layers.push((u, Shown::Drawing(drawing)));
         }
     }
