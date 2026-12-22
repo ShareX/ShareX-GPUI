@@ -224,18 +224,17 @@ pub fn apply_color<H: ToolbarHost>(host: &mut H, which: Popup, c: Rgba8, group: 
         }
         Popup::ShadowColor => {
             e.options.shadow_color = c;
-            let settings = e.options.shadow_settings();
             modify(e, &|a| {
-                if a.shadow.is_some() {
-                    a.shadow = Some(settings);
+                if let Some(shadow) = &mut a.shadow {
+                    shadow.color = c;
                 }
             })
         }
         _ => {
             e.options.set_text_color_for(tool, c);
             modify(e, &|a| {
-                if let Kind::Step { text, .. } | Kind::SpeechBalloon { style: text, .. } = &mut a.kind {
-                    text.color = c;
+                if let Some(style) = a.text_style_mut() {
+                    style.color = c;
                 }
             })
         }
@@ -536,7 +535,9 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         return None;
     }
     let o = &editor.options;
-    let selected = editor.selected().filter(|a| editor.tool == EditorTool::Select || a.tool == editor.tool);
+    let selected = shown_annotation(editor);
+    // The selected annotation's own text style, so the controls show and change what it has.
+    let text_style = selected.and_then(|a| a.text_style()).cloned().unwrap_or_else(|| o.text_style_for(tool));
     let popup = host.popup();
     let m = host.toolbar_metrics();
     METRICS.with(|c| c.set(m));
@@ -571,7 +572,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         row = row.child(color_dropdown(Popup::FillColor, "fill-color", color, false, false, popup, picker_for(host, Popup::FillColor), tr(s::AnnotationToolbar_Fillcolor), viewport, &p, cx));
     }
     if vis.text_color {
-        let color = o.text_color_for(tool);
+        let color = selected.and_then(|a| a.text_style()).map(|s| s.color).unwrap_or_else(|| o.text_color_for(tool));
         row = row.child(color_dropdown(Popup::TextColor, "text-color", color, false, true, popup, picker_for(host, Popup::TextColor), tr(s::AnnotationToolbar_Textcolor), viewport, &p, cx));
     }
     if vis.thickness {
@@ -593,7 +594,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
     }
     if vis.font_family {
         // `FontFamilyPickerDropdown`: the family name in its own font, 12px; MinWidth 180, MaxWidth 240.
-        let family = o.text_style_for(tool).font_family;
+        let family = text_style.font_family.clone();
         let open = popup == Some(Popup::FontFamily);
         let current = family.clone();
         let mut wrapper = div().relative().child(
@@ -627,7 +628,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         row = row.child(wrapper);
     }
     if vis.text_alignment {
-        let align = o.text_style_for(tool).alignment;
+        let align = text_style.alignment;
         let icon_key = alignment_icon(align);
         let mut wrapper = div().relative().child(
             DropdownButton::new("text-align", div().mr(px(8.0)).child(icon(icon_key, 18.0, p.text)))
@@ -736,7 +737,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         row = row.child(wrapper);
     }
     if vis.font_size {
-        let size = o.text_style_for(tool).font_size;
+        let size = text_style.font_size;
         let open = popup == Some(Popup::FontSize);
         let mut wrapper = div().relative().child(
             DropdownButton::new("font-size", div().text_size(px(12.0)).text_color(hsla(p.text_secondary)).mr(px(6.0)).child(format!("{size} pt")))
@@ -757,7 +758,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         row = row.child(wrapper);
     }
     if vis.text_style {
-        let bold = o.text_style_for(tool).bold;
+        let bold = text_style.bold;
         row = row.child(
             metrics().icon_button(IconButton::new("text-bold", sharex_icons::app::BOLD))
                 .active(bold)
@@ -777,7 +778,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         );
     }
     if vis.text_style && tool != EditorTool::Step {
-        let italic = o.text_style_for(tool).italic;
+        let italic = text_style.italic;
         row = row.child(
             metrics().icon_button(IconButton::new("text-italic", sharex_icons::app::ITALIC))
                 .active(italic)
@@ -885,7 +886,12 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
             .child(strength_slider("spotlight-blur", blur, 0.0, 200.0, tr(s::AnnotationToolbar_Bluramount), &p, cx, set_spotlight_blur::<H>));
     }
     if vis.effect_ellipse {
-        let on = o.effect_ellipse_for(tool);
+        let on = selected
+            .and_then(|a| match a.kind {
+                Kind::Magnify { ellipse, .. } | Kind::Spotlight { ellipse, .. } => Some(ellipse),
+                _ => None,
+            })
+            .unwrap_or_else(|| o.effect_ellipse_for(tool));
         row = row.child(
             metrics().icon_button(IconButton::new("effect-ellipse", sharex_icons::image_editor::ELLIPSE))
                 .active(on)
@@ -1021,6 +1027,11 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
             .pb(px(m.padding()))
             .child(row),
     )
+}
+
+/// The selected annotation the options row shows and changes, or `None` when it shows the tool's own options.
+fn shown_annotation(editor: &Editor) -> Option<&sharex_annotate::Annotation> {
+    editor.selected().filter(|a| editor.tool == EditorTool::Select || a.tool == editor.tool)
 }
 
 /// The tool whose options show: the selected annotation's when the Select tool is active.
@@ -1473,15 +1484,17 @@ fn set_spotlight_blur<H: ToolbarHost>(host: &mut H, v: f32, window: &mut Window,
     host.apply(changes | Changes::SELECTION, window, cx);
 }
 
-/// Changes a shadow setting of the tool, and of the selected annotation when it has a shadow
+/// Changes a shadow setting of the tool, and the same setting of the selected annotation when it has a shadow
 /// (`ApplySelectedShadowSettings`).
-fn set_shadow<H: ToolbarHost>(host: &mut H, f: impl Fn(&mut sharex_annotate::EditorOptions), window: &mut Window, cx: &mut Context<H>) {
+pub(crate) fn set_shadow<H: ToolbarHost>(host: &mut H, f: impl Fn(&mut sharex_annotate::EditorOptions), window: &mut Window, cx: &mut Context<H>) {
     let e = host.editor_mut();
     f(&mut e.options);
-    let settings = e.options.shadow_settings();
+    let mut own = e.options.clone();
     let changes = e.modify_selected_coalesced(SHADOW_GROUP, |a| {
-        if a.shadow.is_some() {
-            a.shadow = Some(settings);
+        if let Some(shadow) = &mut a.shadow {
+            own.set_shadow_settings(*shadow);
+            f(&mut own);
+            *shadow = own.shadow_settings();
         }
     });
     host.apply(changes | Changes::SELECTION, window, cx);
@@ -1512,7 +1525,10 @@ fn picker_for<H: ToolbarHost>(host: &H, which: Popup) -> Option<Entity<ColorPick
 /// `ShadowOptionsPopup`: color, blur, opacity and offsets of the shadow, in a 240px panel (`Background.Panel`,
 /// radius 8, padding 10).
 fn shadow_options<H: ToolbarHost>(host: &H, viewport: Viewport, p: &sharex_theme::Palette, cx: &mut Context<H>) -> impl IntoElement {
-    let o = &host.editor().options;
+    let mut o = host.editor().options.clone();
+    if let Some(shadow) = shown_annotation(host.editor()).and_then(|a| a.shadow) {
+        o.set_shadow_settings(shadow);
+    }
     let color_open = host.popup() == Some(Popup::ShadowColor);
     let shadow_color = o.shadow_color;
     let capsule = |text: String| {

@@ -480,6 +480,15 @@ impl EditorOptions {
         }
     }
 
+    /// The reverse of [`EditorOptions::shadow_settings`].
+    pub fn set_shadow_settings(&mut self, shadow: Shadow) {
+        self.shadow_color = shadow.color;
+        self.shadow_blur_radius = shadow.blur_radius.into();
+        self.shadow_opacity = shadow.opacity.into();
+        self.shadow_offset_x = shadow.offset_x.into();
+        self.shadow_offset_y = shadow.offset_y.into();
+    }
+
     /// The border color the tool uses.
     pub fn border_color_for(&self, tool: EditorTool) -> Rgba8 {
         match tool {
