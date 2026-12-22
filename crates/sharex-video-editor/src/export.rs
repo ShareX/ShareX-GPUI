@@ -2,7 +2,7 @@
 
 use crate::compositor::Compositor;
 use crate::mixer::{sample_at, Mixer, RATE};
-use crate::model::{Backdrop, Canvas, Project, Track, TrackKind};
+use crate::model::{Backdrop, Canvas, Clip, Project, Track, TrackKind};
 use crate::time::{FrameRate, Time};
 use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{sys, AudioSettings, DecodeOptions, Encoder, FilterGraph, Frame, Output, VideoSettings};
@@ -130,8 +130,13 @@ pub fn export(project: &Project, settings: &ExportSettings, path: &Path, cancel:
 
 /// The files of the clips that are seen or heard, and of the backdrop.
 fn used_files(project: &Project) -> impl Iterator<Item = &Path> {
-    let shown = |t: &&Track| !t.muted || (t.kind == TrackKind::Visual && !t.hidden);
-    let clips = project.tracks.iter().filter(shown).flat_map(|t| &t.clips).filter_map(|c| project.media_of(c));
+    let used = |(track, clip): (&Track, &Clip)| {
+        let media = project.media_of(clip)?;
+        let seen = track.kind == TrackKind::Visual && !track.hidden;
+        let heard = !track.muted && !clip.sound.muted && media.has_audio;
+        (seen || heard).then_some(media)
+    };
+    let clips = project.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (t, c))).filter_map(used);
     let backdrop = if let Backdrop::Image { path } = &project.canvas.backdrop { Some(path.as_path()) } else { None };
     clips.map(|m| m.path.as_path()).chain(backdrop)
 }
@@ -399,5 +404,24 @@ impl Sound {
         }
         self.encoder.encode(None, output, self.stream)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A track that is neither seen nor heard needs no files.
+    #[test]
+    fn a_hidden_picture_may_be_missing() {
+        use crate::model::{Id, Media, MediaKind};
+        let mut p = Project::default();
+        let media = p.add_media(Media { id: Id(0), path: "gone.png".into(), kind: MediaKind::Image, width: 16, height: 9, duration: Time::ZERO, rate: None, has_audio: false, pointer: None });
+        let clip = p.new_clip(media).unwrap();
+        let track = p.main_track().unwrap();
+        p.insert(track, clip, Time::ZERO).unwrap();
+        assert_eq!(used_files(&p).count(), 1);
+        p.tracks.iter_mut().find(|t| t.id == track).unwrap().hidden = true;
+        assert_eq!(used_files(&p).count(), 0);
     }
 }
