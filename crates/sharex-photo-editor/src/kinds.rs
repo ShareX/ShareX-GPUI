@@ -327,6 +327,12 @@ impl std::fmt::Debug for FilteredSource {
 impl SmartObjectContent {
     pub fn new(source: Surface) -> Self {
         Self { source, transform: Matrix::IDENTITY, filters: Vec::new(), filtered: FilteredSource::default() }
+    /// Takes over the filtered source of `old`, which this is a changed copy of, so moving a smart object doesn't run its
+    /// filters again. It is used only while the filters and the source are the ones it was made from.
+    pub(crate) fn adopt_filtered(&mut self, old: &mut Self) {
+        std::mem::swap(&mut self.filtered, &mut old.filtered);
+    }
+
     }
 
     /// The source with its enabled filters applied in order (`GetFilteredSource`); the source itself without
