@@ -19,6 +19,8 @@
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0"
 #endif
+; `VersionInfoVersion` takes numbers only: a pre-release's version goes without its `-rc1`.
+#define MyAppNumericVersion Pos("-", MyAppVersion) > 0 ? Copy(MyAppVersion, 1, Pos("-", MyAppVersion) - 1) : MyAppVersion
 #define MyAppFileName "sharex.exe"
 #define MyAppFilePath MyAppReleaseDirectory + "\" + MyAppFileName
 #define MyAppPublisher "ShareX Team"
@@ -51,7 +53,7 @@ UninstallDisplayIcon={app}\{#MyAppFileName}
 UninstallDisplayName={#MyAppName}
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoTextVersion={#MyAppVersion}
-VersionInfoVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppNumericVersion}
 #ifdef SignSetup
 ; package-windows.ps1 -Sign defines the "artifact" sign tool. Inno Setup signs the uninstaller before it goes into
 ; the setup, then the setup itself.
