@@ -19,8 +19,6 @@ mod linux_drag;
 #[cfg(windows)]
 mod windows_keypad;
 #[cfg(windows)]
-mod windows_close;
-#[cfg(windows)]
 mod windows_save;
 #[cfg(windows)]
 mod windows_open;

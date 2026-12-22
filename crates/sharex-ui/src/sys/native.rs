@@ -43,17 +43,6 @@ pub fn system_handle(window: &Window) -> isize {
     }
 }
 
-/// Makes a window the system closes (its caption's close button, Alt+F4, the taskbar) go the way GPUI closes one
-/// itself, for every window of the app from now on (#1039). On Windows GPUI lets the system destroy the native window
-/// first and keeps using its handle until it removes the window, which logs "Invalid window handle". Elsewhere this
-/// does nothing.
-pub fn close_windows_through_gpui(cx: &mut App) {
-    #[cfg(windows)]
-    super::windows_close::install(cx);
-    #[cfg(not(windows))]
-    let _ = cx;
-}
-
 /// The platform's shortcut that closes the key window ([`crate::close_shortcut`], #1531): Cmd+W on macOS, where a
 /// Window menu's Close item has it; none elsewhere (the C# app has none, and Alt+F4 is the system's own).
 pub const CLOSE_WINDOW_KEYS: Option<&str> = if cfg!(target_os = "macos") { Some("cmd-w") } else { None };

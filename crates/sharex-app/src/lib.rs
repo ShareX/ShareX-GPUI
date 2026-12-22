@@ -779,7 +779,6 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     // `MainForm` answers `WM_QUERYENDSESSION` for `ENDSESSION_CLOSEAPP` with `RegisterApplicationRestart("-silent")`.
     sys::register_restart_after_update_or_reboot();
     // A window the system closes is removed the way GPUI closes one itself (#1039).
-    sharex_ui::native::close_windows_through_gpui(cx);
 
     // The personal folder errors come before any other window (`PersonalPathManager.Initialize`). Then the start
     // screen, and ShareX starts when it closes (`Program.cs`).
@@ -814,7 +813,6 @@ pub fn show_forwarded_startup_errors(startup: sharex_core::paths::PersonalPathSt
     sharex_l10n::set_language(&language_code(config.language));
     cx.set_quit_mode(gpui::QuitMode::Explicit);
     // Closing a box with its caption's close button or Alt+F4 goes through GPUI, as in the app (#1039, #1067).
-    sharex_ui::native::close_windows_through_gpui(cx);
     message_box::show_startup_errors(startup.errors, |cx| cx.quit(), cx);
 }
 
@@ -828,7 +826,6 @@ pub fn show_crash_report(startup: sharex_core::paths::PersonalPathStartup, detai
     sharex_l10n::set_language(&language_code(config.language));
     cx.set_quit_mode(gpui::QuitMode::LastWindowClosed);
     // Closing it with its caption's close button or Alt+F4 goes through GPUI, as in the app (#1039, #1067).
-    sharex_ui::native::close_windows_through_gpui(cx);
     error_window::show_crash(details, log_file, cx);
 }
 
