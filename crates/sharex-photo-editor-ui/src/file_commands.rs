@@ -280,6 +280,10 @@ impl PhotoEditorWindow {
         if self.tools.busy {
             return then(self, false, window, cx);
         }
+        // A text being typed changes the document only once it is done.
+        if self.active == Some(index) {
+            self.end_text_editing_now(true, window, cx);
+        }
         let Some(entry) = self.docs.get(index) else { return then(self, true, window, cx) };
         if !entry.doc.is_dirty || entry.task {
             self.close_view(index, window, cx);

@@ -738,6 +738,8 @@ impl PhotoEditorWindow {
             return false;
         }
         // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed.
+        // A text being typed belongs to its document before the document is asked about or handed back.
+        self.end_text_editing_now(true, window, cx);
         if !self.closing_confirmed && self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
             self.close_all(
                 Box::new(|v, closed, window, cx| {
