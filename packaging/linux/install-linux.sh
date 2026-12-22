@@ -184,7 +184,7 @@ if [ $do_uninstall -eq 1 ]; then
   rm -f "$bin_link" "$trigger_link" "$desktop_file" "$icon_file" "$license_file"
   user_manifest_folders | while read -r family folder; do
     manifest="$folder/$(manifest_name "$family")"
-    [ -f "$manifest" ] && grep -qsF "\"$browser_host\"" "$manifest" && rm -f "$manifest"
+    if [ -f "$manifest" ] && grep -qsF "\"$browser_host\"" "$manifest"; then rm -f "$manifest"; fi
   done
   rmdir "$prefix/lib/sharex" "$prefix/share/licenses/sharex" 2>/dev/null || true
   command -v update-desktop-database >/dev/null && update-desktop-database "$prefix/share/applications" 2>/dev/null || true
