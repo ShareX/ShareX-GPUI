@@ -98,6 +98,7 @@ ShareX includes many utilities that support everyday desktop work:
 * [Animated GIF maker](https://getsharex.com/docs/animated-gif-maker)
 * [Animated GIF trimmer](https://getsharex.com/docs/animated-gif-trimmer)
 * [Video converter](https://getsharex.com/docs/video-converter)
+* Video editor
 * [Video player](https://getsharex.com/docs/video-player)
 * [Video thumbnailer](https://getsharex.com/docs/video-thumbnailer)
 * [Video trimmer](https://getsharex.com/docs/video-trimmer)
