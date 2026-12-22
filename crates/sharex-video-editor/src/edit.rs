@@ -488,12 +488,17 @@ impl Project {
         made
     }
 
+    /// Whether the clip is a video that still has its sound.
+    pub fn can_detach(&self, clip: Id) -> bool {
+        self.find(clip).is_some_and(|(t, c)| {
+            let (track, clip) = (&self.tracks[t], &self.tracks[t].clips[c]);
+            track.kind == TrackKind::Visual && !track.locked && !clip.sound.muted && self.media_of(clip).is_some_and(|m| m.has_audio)
+        })
+    }
+
     /// Moves a video's sound to a clip of its own on a sound track, under the same place. Gives the new clip.
     pub fn detach_sound(&mut self, clip: Id) -> Option<Id> {
-        let source = self.clip(clip).filter(|_| self.is_editable(clip))?.clone();
-        if !self.media_of(&source).is_some_and(|m| m.kind == MediaKind::Video && m.has_audio) || source.sound.muted {
-            return None;
-        }
+        let source = self.clip(clip).filter(|_| self.can_detach(clip))?.clone();
         let free = |t: &Track| t.kind == TrackKind::Sound && !t.locked && !t.packed && t.clips.iter().all(|c| c.end() <= source.start || c.start >= source.end());
         let track = match self.tracks.iter().position(free) {
             Some(t) => t,
@@ -850,6 +855,7 @@ mod tests {
         assert!(p.clip(b).unwrap().sound.muted);
         assert!(clip.look == Default::default() && clip.color == Default::default() && clip.exit.is_none(), "nothing of the picture is left");
         assert!(p.detach_sound(b).is_none(), "it has no sound left");
+        assert!(!p.can_detach(sound) && p.detach_sound(sound).is_none(), "it is detached already");
         p.detach_sound(a).unwrap();
         assert_eq!(p.tracks.len(), 2, "both fit on one track");
         assert!(p.is_valid());

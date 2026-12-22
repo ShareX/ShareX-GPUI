@@ -367,10 +367,7 @@ impl VideoEditorWindow {
 
     /// Whether a selected clip is a video that still has its sound.
     pub(crate) fn can_detach(&self) -> bool {
-        let p = self.project();
-        self.selection.iter().any(|&id| {
-            p.is_editable(id) && p.clip(id).is_some_and(|c| !c.sound.muted && p.media_of(c).is_some_and(|m| m.is_visual() && m.has_audio))
-        })
+        self.selection.iter().any(|&id| self.project().can_detach(id))
     }
 
     // The playhead.
