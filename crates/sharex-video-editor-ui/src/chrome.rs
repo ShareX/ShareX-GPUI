@@ -164,7 +164,7 @@ impl VideoEditorWindow {
                 self.entry(tr(v::SelectAllClips), "", "Ctrl+A", window, cx, |this, _, cx| this.select_all(cx)).enabled(any),
             ],
             2 => vec![
-                self.entry(tr(v::Split), "", "S", window, cx, |this, _, cx| this.split(cx)).enabled(any),
+                self.entry(tr(v::Split), "", "S", window, cx, |this, _, cx| this.split(cx)).enabled(self.can_split()),
                 self.entry(tr(v::TrimStart), "", "Q", window, cx, |this, _, cx| this.trim_to_playhead(Edge::Start, cx)).enabled(trims),
                 self.entry(tr(v::TrimEnd), "", "W", window, cx, |this, _, cx| this.trim_to_playhead(Edge::End, cx)).enabled(trims),
                 FlyoutEntry::Separator,

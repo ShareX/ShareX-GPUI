@@ -281,6 +281,11 @@ impl VideoEditorWindow {
         self.edit(cx, |p| if close_gap { p.ripple_delete(&clips) } else { p.delete(&clips) });
     }
 
+    /// Whether the playhead is inside a clip that can be split.
+    pub(crate) fn can_split(&self) -> bool {
+        !self.project().clips_across(self.player.position(), &[]).is_empty()
+    }
+
     /// Whether the playhead is inside a clip that can be trimmed: a selected one, or any when none is.
     pub(crate) fn can_trim(&self) -> bool {
         !self.project().clips_across(self.player.position(), &self.selection).is_empty()
@@ -1226,7 +1231,7 @@ mod tests {
         // A selected clip that is not under the playhead stays as it is, with nothing to undo.
         view.update(cx, |v, _| v.selection = vec![b]);
         seek(1.0, cx);
-        assert!(!view.update(cx, |v, _| v.can_trim()));
+        assert_eq!(view.update(cx, |v, _| (v.can_trim(), v.can_split())), (false, true));
         cx.simulate_keystrokes("q w");
         assert_eq!(spans(&view, cx), [[(0.0, 2.0), (2.0, 4.0)]]);
         cx.simulate_keystrokes("secondary-z secondary-z");

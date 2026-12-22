@@ -308,9 +308,10 @@ impl VideoEditorWindow {
             self.selection = vec![clip];
         }
         let editable = self.selection.iter().any(|&c| self.project().is_editable(c));
+        // The menu is the selected clips': they are cut where the playhead is inside them.
         let trims = self.can_trim();
         let entries = vec![
-            self.entry(tr(v::Split), i::SCISSORS, "S", window, cx, |this, _, cx| this.split(cx)).enabled(editable),
+            self.entry(tr(v::Split), i::SCISSORS, "S", window, cx, |this, _, cx| this.split(cx)).enabled(trims),
             self.entry(tr(v::TrimStart), vi::TRIM_START, "Q", window, cx, |this, _, cx| this.trim_to_playhead(Edge::Start, cx)).enabled(trims),
             self.entry(tr(v::TrimEnd), vi::TRIM_END, "W", window, cx, |this, _, cx| this.trim_to_playhead(Edge::End, cx)).enabled(trims),
             self.entry(tr(im::EditorView_Duplicate), i::DUPLICATE, "Ctrl+D", window, cx, |this, _, cx| this.duplicate(cx)).enabled(editable),
@@ -431,7 +432,7 @@ impl VideoEditorWindow {
                     .child(tool_button("ve-undo", i::UNDO, tr(ph::EditorCommands_Undo), self.history.can_undo(), false, cx.listener(|this, _, _, cx| this.undo(cx))))
                     .child(tool_button("ve-redo", i::REDO, tr(ph::EditorCommands_Redo), self.history.can_redo(), false, cx.listener(|this, _, _, cx| this.redo(cx))))
                     .child(vsep())
-                    .child(tool_button("ve-split", i::SCISSORS, tr(v::Split), any, false, cx.listener(|this, _, _, cx| this.split(cx))))
+                    .child(tool_button("ve-split", i::SCISSORS, tr(v::Split), self.can_split(), false, cx.listener(|this, _, _, cx| this.split(cx))))
                     .child(tool_button("ve-trim-start", vi::TRIM_START, tr(v::TrimStart), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::Start, cx))))
                     .child(tool_button("ve-trim-end", vi::TRIM_END, tr(v::TrimEnd), trims, false, cx.listener(|this, _, _, cx| this.trim_to_playhead(Edge::End, cx))))
                     .child(vsep())
@@ -478,7 +479,7 @@ impl VideoEditorWindow {
         let button = |name: &str, icon, tip, active, act: ClickAction| {
             div().id(SharedString::from(format!("{name}-{}", id.0))).child(tool_button("b", icon, tip, true, active, act).size(22.0, 22.0).icon_size(13.0))
         };
-        let packed = track.packed;
+        let (packed, locked) = (track.packed, track.locked);
         div()
             .id(("ve-track", id.0 as usize))
             .absolute()
@@ -510,11 +511,11 @@ impl VideoEditorWindow {
             .child(button("lock", if track.locked { i::LOCK } else { vi::LOCK_OPEN }, tr(if track.locked { v::UnlockTrack } else { v::LockTrack }), track.locked, Box::new(self.track_toggle(id, |t| t.locked = !t.locked, cx))))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 let entries = vec![
-                    this.entry(tr(v::KeepClipsTogether), vi::CLOSE_GAP, "", window, cx, move |this, _, cx| this.edit(cx, |p| p.set_packed(id, !packed))).toggle(sharex_ui::flyout::Toggle::CheckBox(packed)),
+                    this.entry(tr(v::KeepClipsTogether), vi::CLOSE_GAP, "", window, cx, move |this, _, cx| this.edit(cx, |p| p.set_packed(id, !packed))).toggle(sharex_ui::flyout::Toggle::CheckBox(packed)).enabled(!locked),
                     this.entry(tr(mn::AccessibleName_Remove), i::TRASH, "", window, cx, move |this, _, cx| {
                         this.edit(cx, |p| p.remove_track(id));
                     })
-                    .enabled(!main),
+                    .enabled(!main && !locked),
                 ];
                 this.open_menu(e.position, entries, cx);
             }))
