@@ -237,6 +237,8 @@ pub struct Editor {
     text_edit: Option<(Uuid, Snapshot)>,
     /// The image before the canvas grew while a new text was typed (`_liveExpandOriginal`).
     live_expand_original: Option<Arc<RgbaImage>>,
+    /// An effect preview that shows in place of the document's image, and the image it stands for.
+    preview: Option<(Arc<RgbaImage>, Arc<RgbaImage>)>,
     /// The group of the last undo step, while further changes of that group join it.
     coalesce: Option<(u64, Uuid)>,
 }
@@ -257,6 +259,7 @@ impl Editor {
             pending_crop: None,
             text_edit: None,
             live_expand_original: None,
+            preview: None,
             coalesce: None,
         }
     }
@@ -441,8 +444,19 @@ impl Editor {
 
     // ----- commands -----
 
+    /// Shows `image` without an undo step: an effect preview standing for `original`, or `original` itself. An edit
+    /// made meanwhile records `original`, so undoing it never brings a preview back.
+    pub fn show_preview(&mut self, image: Arc<RgbaImage>, original: Arc<RgbaImage>) {
+        self.document.image = image.clone();
+        self.preview = (!Arc::ptr_eq(&image, &original)).then_some((image, original));
+    }
+
     fn snapshot(&self) -> Snapshot {
-        Snapshot { image: self.document.image.clone(), annotations: self.document.annotations.clone(), selected: self.selected }
+        let image = match &self.preview {
+            Some((shown, original)) if Arc::ptr_eq(shown, &self.document.image) => original,
+            _ => &self.document.image,
+        };
+        Snapshot { image: image.clone(), annotations: self.document.annotations.clone(), selected: self.selected }
     }
 
     /// Records `snapshot` (the state before a change that is already made) as an undo step.
