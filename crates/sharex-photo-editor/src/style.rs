@@ -85,6 +85,13 @@ impl LayerStyle {
         shadow.max(stroke.max(glow))
     }
 
+    /// How far a changed pixel can change others: the effects outside the content, and the inner shadow, which reaches
+    /// into it.
+    pub fn reach(&self) -> f32 {
+        let inner = if self.inner_shadow { self.inner_shadow_distance.abs() + self.inner_shadow_size * 3.0 } else { 0.0 };
+        self.extent().max(inner)
+    }
+
     /// The content with its effects (`ApplyStyle`): glow and drop shadow under it, the body with color overlay and
     /// inner shadow at the fill opacity, the stroke on top.
     pub fn apply(&self, content: &Pixmap, fill_opacity: f32) -> Pixmap {

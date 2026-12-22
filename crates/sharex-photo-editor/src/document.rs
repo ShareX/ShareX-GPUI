@@ -198,7 +198,12 @@ impl PhotoDocument {
     // Changes.
 
     /// Pixels changed: a document rectangle, or `None` for everything (`Invalidate`).
-    pub fn invalidate(&mut self, area: Option<RectI>) {
+    /// Layer effects such as a shadow reach past the pixels that changed, so the area grows by what they reach.
+    pub fn invalidate(&mut self, mut area: Option<RectI>) {
+        if let Some(area) = &mut area {
+            let reach = style_reach(&self.root);
+            area.inflate(reach, reach);
+        }
         self.changes.pixels = Some(match (self.changes.pixels, area) {
             (Some(Invalidation::All), _) | (_, None) => Invalidation::All,
             (Some(Invalidation::Area(a)), Some(b)) => Invalidation::Area(RectI::union(a, b)),
@@ -607,9 +612,60 @@ impl PhotoDocument {
     }
 }
 
+/// How far a changed pixel of `layer` or of a layer in it can change others through the layers' effects.
+fn style_reach(layer: &Layer) -> i32 {
+    let own = layer.active_style().map_or(0, |s| s.reach().ceil() as i32);
+    own + layer.children().iter().map(style_reach).max().unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_painted_pixel_redraws_what_the_layer_effects_reach() {
+        use crate::color::Color;
+        use crate::compositor;
+        use crate::style::LayerStyle;
+        for (group_style, inner) in [(false, false), (false, true), (true, false)] {
+            let mut doc = PhotoDocument::new(80, 60);
+            doc.root_children_mut().clear();
+            let style = LayerStyle { drop_shadow: !inner, inner_shadow: inner, outer_glow: !inner, stroke: group_style, ..LayerStyle::default() };
+            let layer = Layer::raster("paint", crate::surface::Surface::new(80, 60), crate::geometry::PointI::new(0, 0));
+            let id = layer.id();
+            let root = doc.root().id();
+            if group_style {
+                let mut group = Layer::group("group");
+                group.style = Some(style);
+                let group_id = group.id();
+                doc.add_to_group(root, group, None);
+                doc.add_to_group(group_id, layer, None);
+            } else {
+                let mut layer = layer;
+                layer.style = Some(style);
+                doc.add_to_group(root, layer, None);
+            }
+            let paint = |doc: &mut PhotoDocument, area: RectI| {
+                let pixmap = doc.raster_mut(id).unwrap().surface.make_mut();
+                for y in area.top..area.bottom {
+                    for x in area.left..area.right {
+                        let i = (y * 80 + x) as usize * 4;
+                        crate::color::store(&mut pixmap.data_mut()[i..i + 4], Color::rgb(200, 80, 10).premultiplied());
+                    }
+                }
+            };
+            paint(&mut doc, RectI::new(20, 20, 50, 40));
+            let mut shown = compositor::flatten(&doc);
+            doc.take_changes();
+            let dab = RectI::new(48, 30, 56, 38);
+            paint(&mut doc, dab);
+            doc.invalidate(Some(dab));
+            let Some(Invalidation::Area(area)) = doc.take_changes().pixels else { panic!("the dab's area") };
+            compositor::render(&doc, &mut shown, area);
+            assert!(shown == compositor::flatten(&doc), "group {group_style}, inner shadow {inner}");
+        }
+    }
+
 
     #[test]
     fn a_hidden_root_hides_every_layer() {

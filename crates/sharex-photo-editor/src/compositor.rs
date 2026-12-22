@@ -23,6 +23,8 @@ pub struct RenderContext {
     pub document_width: i32,
     pub document_height: i32,
     pub area: RectI,
+    /// The area a full render covers, which `area` is a part of when only that part is drawn again.
+    pub full: RectI,
 }
 
 /// Renders the document into a document-sized target, touching only `area` (`Compositor.Render`).
@@ -33,7 +35,7 @@ pub fn render(document: &PhotoDocument, target: &mut Pixmap, mut area: RectI) {
     if area.width() <= 0 || area.height() <= 0 {
         return;
     }
-    let context = RenderContext { document_width: document.width(), document_height: document.height(), area };
+    let context = RenderContext { document_width: document.width(), document_height: document.height(), area, full: document.bounds() };
     let mut accumulator = new_pixmap(area.width(), area.height());
     let children: Vec<&Layer> = document.root().children().iter().collect();
     render_children(&children, &mut accumulator, &context);
@@ -53,14 +55,14 @@ pub fn flatten(document: &PhotoDocument) -> Pixmap {
 /// (`Compositor.RenderLayers`).
 pub fn render_layers(document: &PhotoDocument, layers: &[&Layer]) -> Pixmap {
     let mut result = new_pixmap(document.width(), document.height());
-    let context = RenderContext { document_width: document.width(), document_height: document.height(), area: document.bounds() };
+    let context = RenderContext { document_width: document.width(), document_height: document.height(), area: document.bounds(), full: document.bounds() };
     render_children(layers, &mut result, &context);
     result
 }
 
 /// One layer with its mask, at document size, ignoring the layer's own visibility (`Compositor.RenderLayer`).
 pub fn render_layer(document: &PhotoDocument, layer: &Layer, apply_mask: bool) -> Pixmap {
-    let context = RenderContext { document_width: document.width(), document_height: document.height(), area: document.bounds() };
+    let context = RenderContext { document_width: document.width(), document_height: document.height(), area: document.bounds(), full: document.bounds() };
     render_layer_content(layer, &context, apply_mask)
 }
 
@@ -272,13 +274,19 @@ fn render_layer_content(layer: &Layer, context: &RenderContext, apply_mask: bool
     let style = layer.active_style();
     let extent = style.map_or(0, |s| s.extent().ceil() as i32);
     let mut render_area = area;
-    render_area.inflate(extent, extent);
+    render_area.inflate(reach, reach);
+    render_area.intersect(full);
     let mut content = new_pixmap(render_area.width(), render_area.height());
     let offset = Transform::from_translate(-render_area.left as f32, -render_area.top as f32);
     match &layer.content {
-        LayerContent::Group(group) => render_group_isolated(group, &mut content, context, render_area),
+        LayerContent::Group(group) => render_group_isolated(group, &mut content, &RenderContext { area: render_area, full, ..*context }),
         // Source-over onto transparent pixels is a copy.
         LayerContent::Raster(raster) => {
+    // An inner shadow comes from around a pixel, so drawing a part again takes more than the part, but nothing a full
+    // render doesn't have.
+    let mut full = context.full;
+    full.inflate(extent, extent);
+    let reach = style.map_or(0, |s| s.reach().ceil() as i32);
             copy_into(&mut content, raster.surface.pixmap(), raster.offset.x - render_area.left, raster.offset.y - render_area.top)
         }
         LayerContent::Shape(shape) => shape.render(&mut content, offset),
@@ -292,7 +300,11 @@ fn render_layer_content(layer: &Layer, context: &RenderContext, apply_mask: bool
     let mut result = match style {
         Some(style) => {
             let styled = style.apply(&content, layer.fill_opacity);
-            if extent > 0 { crate::surface::crop(&styled, RectI::from_xywh(extent, extent, area.width(), area.height())) } else { styled }
+            if render_area == area {
+                styled
+            } else {
+                crate::surface::crop(&styled, RectI::from_xywh(area.left - render_area.left, area.top - render_area.top, area.width(), area.height()))
+            }
         }
         None => content,
     };
@@ -312,8 +324,8 @@ fn render_layer_content(layer: &Layer, context: &RenderContext, apply_mask: bool
     result
 }
 
-fn render_group_isolated(group: &GroupContent, target: &mut Pixmap, context: &RenderContext, render_area: RectI) {
-    let inner = RenderContext { area: render_area, ..*context };
+fn render_group_isolated(group: &GroupContent, target: &mut Pixmap, context: &RenderContext) {
+    let render_area = context.area;
     let children: Vec<&Layer> = group.children.iter().collect();
     if let Some(artboard) = group.artboard_bounds {
         let mut content = new_pixmap(target.width() as i32, target.height() as i32);
@@ -329,7 +341,7 @@ fn render_group_isolated(group: &GroupContent, target: &mut Pixmap, context: &Re
             paint.anti_alias = false;
             content.fill_rect(rect, &paint, Transform::identity(), None);
         }
-        render_children(&children, &mut content, &inner);
+        render_children(&children, &mut content, context);
         // Draw clipped to the artboard rectangle.
         let clip = RectI::intersection(
             RectI::from_xywh(artboard.left - render_area.left, artboard.top - render_area.top, artboard.width(), artboard.height()),
@@ -341,5 +353,5 @@ fn render_group_isolated(group: &GroupContent, target: &mut Pixmap, context: &Re
         }
         return;
     }
-    render_children(&children, target, &inner);
+    render_children(&children, target, context);
 }
