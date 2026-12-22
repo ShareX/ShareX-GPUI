@@ -36,8 +36,9 @@
 //! of its own and the name is read once. UI Automation sees them as the C# app's do: a `Button` with Invoke, a
 //! `CheckBox` with Toggle, a toggle switch as a `Button` with Toggle (Avalonia's `ToggleButtonAutomationPeer`), a
 //! `MenuItem` with Invoke, Toggle (a check mark or a radio dot) or ExpandCollapse (a submenu). A radio button is a
-//! `RadioButton` with SelectionItem, which is what AccessKit makes of a checked state on that role. GPUI has no
-//! disabled state yet, so a disabled control is announced like an enabled one; it has no Click action, though.
+//! `RadioButton` with SelectionItem, which is what AccessKit makes of a checked state on that role. The menus and the
+//! toolbar buttons report being disabled (`A11yDisabledExt`); a control built from a frame its caller goes on styling is
+//! announced like an enabled one, without a Click action.
 
 use gpui::{AccessibleAction, App, Role, SharedString, StatefulInteractiveElement, Toggled, Window};
 

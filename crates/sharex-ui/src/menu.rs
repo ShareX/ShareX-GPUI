@@ -12,6 +12,7 @@
 use crate::border::ScaledBorder;
 use crate::fonts::TextFont as _;
 use crate::{accent_gradient, hsla, icon, Theme};
+use gpui::base::A11yDisabledExt as _;
 use gpui::{
     div, prelude::FluentBuilder, px, AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, StatefulInteractiveElement, Styled, Window,
@@ -343,6 +344,7 @@ impl RenderOnce for Menu {
                             )
                         })
                         .when(columns.chevron, |d| d.child(chevron_column(None)))
+                        .a11y_disabled(!enabled)
                         .into_any_element()
                 }
                 MenuEntry::Submenu { icon: icon_key, label, entries } => {

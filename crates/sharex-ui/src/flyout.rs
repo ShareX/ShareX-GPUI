@@ -1429,7 +1429,7 @@ impl Render for FlyoutMenu {
                     let mut wrapper = div()
                         .relative()
                         .when(self.menu_flyout, |d| d.mx(sep_x(FLYOUT_ITEM_MARGIN.0)).my(px(FLYOUT_ITEM_MARGIN.1)))
-                        .child(row)
+                        .child(row.a11y_disabled(!item.enabled))
                         .child(
                         gpui::canvas(
                             move |bounds, _, _| {
