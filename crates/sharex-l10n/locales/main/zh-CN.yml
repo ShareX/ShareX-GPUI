@@ -1333,7 +1333,7 @@ main:
   UploadTask_OnUploadCompleted_Stopped: "停止"
   UploadTask_Prepare_Preparing: "准备"
   UploadTask_Prepare_Starting: "开始"
-  UploadTask_Stop_Stopping: "暂停"
+  UploadTask_Stop_Stopping: "正在停止"
   UploadTask_ThreadDoWork_URL_is_empty_: "URL是空的。"
   WorkerTask_AllFilesFilter: "所有文件 (*.*)"
   WorkerTask_ErrorTitle: "{0} 错误"

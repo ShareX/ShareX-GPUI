@@ -145,7 +145,7 @@ screen_capture:
   ScreenRecordForm_StartRecording_Encoding___: "การเข้ารหัส..."
   ScreenRecordForm_StartRecording_Waiting___: "กำลังรอ..."
   ScreenRecordForm_Stop: "หยุด"
-  ScreenRecordWindow_Abort: "ยกเลิก"
+  ScreenRecordWindow_Abort: "ยกเลิกการบันทึก"
   ScreenRecordWindow_Abort_this_recording: "ยกเลิก นี้ การบันทึก?"
   ScreenRecordWindow_Cancel: "ยกเลิก"
   ScreenRecordWindow_Pause: "หยุดชั่วคราว"

@@ -7,7 +7,7 @@ helpers:
   AfterCaptureTasks_BeautifyImage: "Покращити зображення"
   AfterCaptureTasks_CopyFilePathToClipboard: "Копіювати шлях до файла у буфер обміну"
   AfterCaptureTasks_CopyFileToClipboard: "Копіювати файл у буфер обміну"
-  AfterCaptureTasks_CopyFolderPathToClipboard: "Копіювати папка path to clipboard"
+  AfterCaptureTasks_CopyFolderPathToClipboard: "Копіювати шлях до папки в буфер обміну"
   AfterCaptureTasks_CopyImageToClipboard: "Копіювати зображення у буфер обміну"
   AfterCaptureTasks_DeleteFile: "Видалити файл локально"
   AfterCaptureTasks_DoOCR: "Розпізнати текст (OCR)"

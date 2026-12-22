@@ -710,7 +710,7 @@ main:
   MainMenuBuilder_History: "Lịch sử"
   MainMenuBuilder_HotkeySettings: "Cài đặt phím tắt..."
   MainMenuBuilder_IconConverter: "Trình chuyển đổi biểu tượng..."
-  MainMenuBuilder_ImageBeautifier: "Ảnh beautifier"
+  MainMenuBuilder_ImageBeautifier: "Làm đẹp ảnh..."
   MainMenuBuilder_ImageCombiner: "Trình gộp ảnh"
   MainMenuBuilder_ImageComparer: "Trình so sánh ảnh"
   MainMenuBuilder_ImageConverter: "Trình chuyển đổi hình ảnh..."

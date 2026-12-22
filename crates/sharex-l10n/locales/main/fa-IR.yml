@@ -902,7 +902,7 @@ main:
   QuickTaskMenu_ShowMenu_Cancel: "انصراف"
   QuickTaskMenu_ShowMenu_Continue: "ادامه دادن"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "ویرایش این منو..."
-  ScreenColorPicker: "صفحه رنگ picker"
+  ScreenColorPicker: "انتخابگر رنگ صفحه"
   ScreenRecord_OutputExists: "{0} از قبل وجود دارد. ضبط کامل‌شده در {1} است."
   ScreenRecord_OutputNotMoved: "ضبط به پایان رسید، اما انتقال آن به {0} ممکن نشد: {1}\nضبط کامل‌شده در {2} است."
   ScreenRecorderBar_Bar: "نوار"

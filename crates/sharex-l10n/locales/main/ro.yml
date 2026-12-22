@@ -710,7 +710,7 @@ main:
   MainMenuBuilder_History: "Istoric"
   MainMenuBuilder_HotkeySettings: "Setări taste rapide..."
   MainMenuBuilder_IconConverter: "Convertor de pictograme..."
-  MainMenuBuilder_ImageBeautifier: "Imagine beautifier"
+  MainMenuBuilder_ImageBeautifier: "Înfrumusețare imagini..."
   MainMenuBuilder_ImageCombiner: "Combinător de imagini"
   MainMenuBuilder_ImageComparer: "Comparator de imagini"
   MainMenuBuilder_ImageConverter: "Convertor de imagini..."

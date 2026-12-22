@@ -615,7 +615,7 @@ tools:
   RemoteStorageBrowser_SelectFilesToUpload: "Seleccionar archivos para subir"
   RemoteStorageBrowser_Size: "Tamaño"
   RemoteStorageBrowser_Title: "Explorador de almacenamiento remoto"
-  RemoteStorageBrowser_Up: "Subir"
+  RemoteStorageBrowser_Up: "Subir un nivel"
   RemoteStorageBrowser_Upload: "Subir archivos..."
   RemoteStorageBrowser_UploadedFiles: "Se subieron {0} archivo(s)."
   RemoteStorageBrowser_View: "Ver"

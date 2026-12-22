@@ -246,7 +246,7 @@ main:
   ApplicationSettingsWindow_TheseFormatsAppearUnderTheCopySubmenuInTheMainWindowContextMenu: "Эти форматы отображаются в подменю «Копировать» контекстного меню главного окна."
   ApplicationSettingsWindow_ThumbnailClickActionLabel: "Действие при нажатии:"
   ApplicationSettingsWindow_ThumbnailSizeLabel: "Размер миниатюры:"
-  ApplicationSettingsWindow_ThumbnailView: "Режим списка"
+  ApplicationSettingsWindow_ThumbnailView: "Режим миниатюр"
   ApplicationSettingsWindow_TitleLocationLabel: "Положение заголовка:"
   ApplicationSettingsWindow_TopCenter: "Сверху по центру"
   ApplicationSettingsWindow_TopLeft: "Сверху слева"

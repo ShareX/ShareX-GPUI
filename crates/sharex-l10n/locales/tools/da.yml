@@ -450,7 +450,7 @@ tools:
   MouseHighlighter_StartFailed: "Kunne ikke starte musemarkering."
   MouseHighlighter_Stop: "Stop med at fremhæve"
   MouseHighlighter_StopAfterRecording: "Stop med at fremhæve, når optagelsen stopper"
-  MouseHighlighter_Title: "Mus highlighter"
+  MouseHighlighter_Title: "Musefremhævning"
   NetworkMonitorViewModel_Automatic_recommended: "Automatisk (anbefalet)"
   NetworkMonitorViewModel_Checking: "Kontrollerer..."
   NetworkMonitorViewModel_Connected: "Forbundet."

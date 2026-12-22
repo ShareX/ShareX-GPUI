@@ -325,7 +325,7 @@ helpers:
   ThumbnailViewClickAction_EditImage: "Szerkesztés kép"
   ThumbnailViewClickAction_OpenFile: "Megnyitás fájl"
   ThumbnailViewClickAction_OpenFolder: "Megnyitás mappa"
-  ThumbnailViewClickAction_OpenImageViewer: "Megnyitás kép viewer"
+  ThumbnailViewClickAction_OpenImageViewer: "Képnéző megnyitása"
   ThumbnailViewClickAction_OpenURL: "Megnyitás URL"
   ThumbnailViewClickAction_Select: "Kijelölés"
   ToastClickAction_AnnotateImage: "Kép szerkesztése"

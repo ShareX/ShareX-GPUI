@@ -133,7 +133,7 @@ screen_capture:
   FFmpegOptionsWindow_Video: "Video"
   FFmpegOptionsWindow_Video_encoder: "Bộ mã hóa video"
   FFmpegOptionsWindow_Video_source: "Nguồn video"
-  Pause: "Dừng"
+  Pause: "Tạm dừng"
   RegionCaptureWindow_EllipseRegion: "Vùng: E-líp"
   RegionCaptureWindow_FreehandRegion: "Vùng: Tự vẽ"
   RegionCaptureWindow_MoveToolbar: "Kéo để di chuyển thanh công cụ, nhấp đúp để đặt lại vị trí"

@@ -145,7 +145,7 @@ screen_capture:
   ScreenRecordForm_StartRecording_Encoding___: "Koder..."
   ScreenRecordForm_StartRecording_Waiting___: "Venter..."
   ScreenRecordForm_Stop: "Stop"
-  ScreenRecordWindow_Abort: "Annuller"
+  ScreenRecordWindow_Abort: "Afbryd"
   ScreenRecordWindow_Abort_this_recording: "Afbryd denne optagelse?"
   ScreenRecordWindow_Cancel: "Annuller"
   ScreenRecordWindow_Pause: "Sæt på pause"

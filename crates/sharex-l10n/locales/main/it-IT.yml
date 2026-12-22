@@ -902,7 +902,7 @@ main:
   QuickTaskMenu_ShowMenu_Cancel: "Annulla"
   QuickTaskMenu_ShowMenu_Continue: "Continua"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "Modifica questo menu..."
-  ScreenColorPicker: "Schermo colore picker"
+  ScreenColorPicker: "Selettore colore schermo"
   ScreenRecord_OutputExists: "{0} esiste già. La registrazione completata si trova in {1}."
   ScreenRecord_OutputNotMoved: "La registrazione è terminata, ma non è stato possibile spostarla in {0}: {1}\nLa registrazione completata si trova in {2}."
   ScreenRecorderBar_Bar: "Barra"

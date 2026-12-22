@@ -902,7 +902,7 @@ main:
   QuickTaskMenu_ShowMenu_Cancel: "취소"
   QuickTaskMenu_ShowMenu_Continue: "계속"
   QuickTaskMenu_ShowMenu_Edit_this_menu___: "이 메뉴 편집하기..."
-  ScreenColorPicker: "화면 색상 picker"
+  ScreenColorPicker: "화면 색상 선택기"
   ScreenRecord_OutputExists: "{0}이(가) 이미 있습니다. 완료된 녹화는 {1}에 있습니다."
   ScreenRecord_OutputNotMoved: "녹화는 완료되었지만 {0}(으)로 이동할 수 없습니다: {1}\n완료된 녹화는 {2}에 있습니다."
   ScreenRecorderBar_Bar: "바"

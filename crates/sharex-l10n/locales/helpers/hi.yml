@@ -175,7 +175,7 @@ helpers:
   HotkeyType_OpenImageHistory: "छवि इतिहास विंडो खोलें"
   HotkeyType_OpenMainWindow: "मुख्य विंडो खोलें"
   HotkeyType_OpenScreenshotsFolder: "स्क्रीनशॉट फ़ोल्डर खोलें"
-  HotkeyType_PauseScreenRecording: "स्क्रीन रिकॉर्डिंग रोकें"
+  HotkeyType_PauseScreenRecording: "स्क्रीन रिकॉर्डिंग को विराम दें"
   HotkeyType_PhotoEditor: "फ़ोटो संपादक"
   HotkeyType_PinToScreen: "स्क्रीन पर पिन करें"
   HotkeyType_PinToScreenCloseAll: "स्क्रीन पर पिन करें (सभी बंद करें)"

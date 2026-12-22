@@ -867,7 +867,7 @@ main:
   MigrationReportWindow_NeedsAttention: "Kræver opmærksomhed ({0})"
   MigrationReportWindow_RoutesCreated: "Oprettede ruter ({0})"
   MigrationReportWindow_Title: "Migreringsrapport"
-  MouseHighlighter: "Mus highlighter"
+  MouseHighlighter: "Musefremhævning"
   MultiUploadConfirmationWindow_Cancel: "Annuller"
   MultiUploadConfirmationWindow_DontShowAgain: "Vis ikke det her meddelelsen igen."
   MultiUploadConfirmationWindow_Message: "Vil du virkelig upload {0} filer?"

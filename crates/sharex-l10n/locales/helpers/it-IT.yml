@@ -325,7 +325,7 @@ helpers:
   ThumbnailViewClickAction_EditImage: "Modifica immagine"
   ThumbnailViewClickAction_OpenFile: "Apri file"
   ThumbnailViewClickAction_OpenFolder: "Apri cartella"
-  ThumbnailViewClickAction_OpenImageViewer: "Apri immagine viewer"
+  ThumbnailViewClickAction_OpenImageViewer: "Apri visualizzatore immagini"
   ThumbnailViewClickAction_OpenURL: "Apri URL"
   ThumbnailViewClickAction_Select: "Seleziona"
   ToastClickAction_AnnotateImage: "Modifica immagine"

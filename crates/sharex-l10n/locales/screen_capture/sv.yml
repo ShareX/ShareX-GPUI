@@ -145,7 +145,7 @@ screen_capture:
   ScreenRecordForm_StartRecording_Encoding___: "Kodar..."
   ScreenRecordForm_StartRecording_Waiting___: "Väntar..."
   ScreenRecordForm_Stop: "Stoppa"
-  ScreenRecordWindow_Abort: "Avbryt"
+  ScreenRecordWindow_Abort: "Avbryt inspelning"
   ScreenRecordWindow_Abort_this_recording: "Avbryta den här inspelningen?"
   ScreenRecordWindow_Cancel: "Avbryt"
   ScreenRecordWindow_Pause: "Pausa"

@@ -141,7 +141,7 @@ screen_capture:
   Resume: "Reia"
   ScreenRecordForm_Start: "Pornește"
   ScreenRecordForm_StartRecording_Click_tray_icon_to_start_recording_: "Click pentru a începe înregistrarea."
-  ScreenRecordForm_StartRecording_Click_tray_icon_to_stop_recording_: "Click pentru a începe înregistrarea."
+  ScreenRecordForm_StartRecording_Click_tray_icon_to_stop_recording_: "Click pentru a opri înregistrarea."
   ScreenRecordForm_StartRecording_Encoding___: "Se codifică..."
   ScreenRecordForm_StartRecording_Waiting___: "În așteptare..."
   ScreenRecordForm_Stop: "Oprește"
