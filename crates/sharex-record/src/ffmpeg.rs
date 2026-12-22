@@ -1634,7 +1634,6 @@ pub fn concat_videos(
         false,
         &RecorderCallbacks::default(),
         abort_flag,
-        DEFAULT_STOP_TIMEOUT,
     );
 
     let _ = std::fs::remove_file(&list_file);
@@ -1696,7 +1695,6 @@ pub fn encode_two_pass_gif(
         true,
         callbacks,
         abort_flag,
-        DEFAULT_STOP_TIMEOUT,
     )?;
     Ok(())
 }
@@ -1738,13 +1736,14 @@ pub fn encode_two_pass_video(
         true,
         callbacks,
         abort_flag,
-        DEFAULT_STOP_TIMEOUT,
     )?;
     Ok(resolved_output)
 }
 
-/// Default timeout waiting for FFmpeg to exit after sending `q\n` before force-killing.
-pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a segment may take to end when the recording is paused. Nothing can abort that wait, so an FFmpeg that hangs
+/// is killed then; after Stop there is no limit, as Abort ends it. Writing a segment out takes long by itself: an
+/// encoder works off its queue, and `+faststart` rewrites the whole file.
+const PAUSE_LIMIT: Duration = Duration::from_secs(600);
 
 struct ProcessSummary {
     /// Why the screen frames stopped early. The segment is only usable when `complete`.
@@ -1874,11 +1873,11 @@ impl RunningFfmpeg {
         Ok(())
     }
 
-    /// Stops (when `send_stop` is true) and waits for FFmpeg to exit, force-killing after `timeout`.
+    /// Stops (when `send_stop` is true) and waits for FFmpeg to exit, killing it `limit` after it was told to stop.
     fn finish(
         mut self,
         send_stop: bool,
-        timeout: Duration,
+        limit: Option<Duration>,
         abort_flag: Option<&AtomicBool>,
         stop_flag: Option<&AtomicBool>,
     ) -> Result<ProcessSummary> {
@@ -1888,7 +1887,7 @@ impl RunningFfmpeg {
         if send_stop {
             self.send_graceful_stop();
             stop_sent = true;
-            stop_deadline = Some(Instant::now() + timeout);
+            stop_deadline = limit.map(|limit| Instant::now() + limit);
         }
 
         let status = loop {
@@ -1911,7 +1910,7 @@ impl RunningFfmpeg {
             if !stop_sent && stop_flag.is_some_and(|f| f.load(Ordering::Acquire)) {
                 self.send_graceful_stop();
                 stop_sent = true;
-                stop_deadline = Some(Instant::now() + timeout);
+                stop_deadline = limit.map(|limit| Instant::now() + limit);
             }
             if let Some(deadline) = stop_deadline
                 && Instant::now() >= deadline
@@ -1994,7 +1993,6 @@ fn run_ffmpeg_to_completion(
     track_progress: bool,
     callbacks: &RecorderCallbacks,
     abort_flag: Option<&AtomicBool>,
-    stop_timeout: Duration,
 ) -> Result<ProcessSummary> {
     let shared_stdin = Arc::new(Mutex::new(None));
     // Nothing is ever written to a batch run (concat, second pass), and an open pipe would keep one that reads its
@@ -2008,14 +2006,14 @@ fn run_ffmpeg_to_completion(
         Stdio::null(),
         shared_stdin,
     )?;
-    running.finish(false, stop_timeout, abort_flag, None)
+    running.finish(false, None, abort_flag, None)
 }
 
 /// FFmpeg CLI screen recorder implementing [`RecorderBackend`].
 ///
 /// Supports cross-platform inputs (`gdigrab`/`ddagrab`+`dshow`, `avfoundation`, `x11grab`+`pulse`/`alsa`,
 /// and Wayland `rawvideo` stdin pipe mode), pause/resume via segment files + `ffmpeg -f concat`,
-/// graceful `q\n` shutdown with kill timeout, and optional lossless first pass + second-pass encoding.
+/// graceful `q\n` shutdown, and optional lossless first pass + second-pass encoding.
 pub struct FfmpegRecorder {
     options: RecordingOptions,
     ffmpeg: FFmpegOptions,
@@ -2023,7 +2021,6 @@ pub struct FfmpegRecorder {
     ffmpeg_path: PathBuf,
     platform: CapturePlatform,
     two_pass: bool,
-    stop_timeout: Duration,
     x11_display: Option<String>,
     clock: RecordingClock,
     prepared: bool,
@@ -2067,7 +2064,6 @@ impl FfmpegRecorder {
             ffmpeg_path,
             platform,
             two_pass,
-            stop_timeout: DEFAULT_STOP_TIMEOUT,
             x11_display: None,
             clock: RecordingClock::new(),
             prepared: false,
@@ -2103,13 +2099,6 @@ impl FfmpegRecorder {
     #[cfg(test)]
     pub fn with_platform(mut self, platform: CapturePlatform) -> Self {
         self.platform = platform;
-        self
-    }
-
-    /// Overrides the graceful-stop timeout before killing FFmpeg.
-    #[cfg(test)]
-    pub fn with_stop_timeout(mut self, timeout: Duration) -> Self {
-        self.stop_timeout = timeout;
         self
     }
 
@@ -2371,7 +2360,7 @@ impl RecorderBackend for FfmpegRecorder {
         if let Some((proc, seg_path)) = self.active_process.take() {
             let summary = proc.finish(
                 true,
-                self.stop_timeout,
+                Some(PAUSE_LIMIT),
                 Some(&self.abort_requested),
                 Some(&self.stop_requested),
             )?;
@@ -2438,7 +2427,7 @@ impl RecorderBackend for FfmpegRecorder {
             let already_stopping = self.stop_requested.load(Ordering::Acquire);
             let res = proc.finish(
                 already_stopping,
-                self.stop_timeout,
+                None,
                 Some(&self.abort_requested),
                 Some(&self.stop_requested),
             );
@@ -2450,6 +2439,10 @@ impl RecorderBackend for FfmpegRecorder {
                     self.paused = false;
                     self.finished = true;
                     self.cleanup_temp_files(true);
+                // The segments before it are whole: a recording that was paused keeps them.
+                Err(err) if !self.completed_segments.is_empty() && !self.abort_requested.load(Ordering::Acquire) => {
+                    self.callbacks.emit_diagnostic(format!("{err:#}"));
+                }
                     return Err(err);
                 }
             }
@@ -3302,8 +3295,7 @@ esac
             .unwrap()
             .with_ffmpeg_path(&fake_ffmpeg)
             .with_platform(CapturePlatform::LinuxX11)
-            .with_x11_display(":99")
-            .with_stop_timeout(Duration::from_secs(2));
+            .with_x11_display(":99");
 
         recorder.prepare().unwrap();
         recorder.start().unwrap();
