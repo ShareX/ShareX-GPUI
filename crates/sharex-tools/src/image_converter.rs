@@ -4,7 +4,7 @@
 //! Port of `ImageConverterService` and the batch, naming and state rules of `ImageConverterViewModel`,
 //! without the window: the load with EXIF orientation, the encoder for every format (`PNG`, `JPEG`,
 //! `WebP`, `GIF`, `BMP`) with the quality, bit-depth, filter and subsampling options, the preview capped
-//! by [`MAX_PREVIEW_DIMENSION`], the [`FILE_NAME_TOKEN`] output name with `Path.ChangeExtension`
+//! by [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), the [`FILE_NAME_TOKEN`](crate::image_resizer::FILE_NAME_TOKEN) output name with `Path.ChangeExtension`
 //! semantics, the same-folder default of `AddFiles`, `CanConvert`'s checks, and the `ConvertImages`
 //! batch rules: missing and undecodable files are skipped, the first encode or write error stops the
 //! run, and an existing output is overwritten, never given a unique name.
@@ -60,9 +60,6 @@ pub const DEFAULT_BACKGROUND_COLOR: Rgba<u8> = Rgba([255, 255, 255, 255]);
 
 /// The output file name `ImageConverterViewModel` starts with.
 pub const DEFAULT_OUTPUT_FILE_NAME: &str = "$filename_converted";
-
-/// The token in the output file name that [`output_file_name`] replaces with the source image's name.
-pub const FILE_NAME_TOKEN: &str = "$filename";
 
 /// The encoded output format (`ImageConverterOutputFormat`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,7 +390,7 @@ impl Default for ConvertOptions {
 }
 
 /// `ImageConverterService.GetPreviewSize`: a size capped so its largest dimension is at most
-/// [`MAX_PREVIEW_DIMENSION`], keeping the aspect ratio, with each side at least 1 pixel. Halves round
+/// [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), keeping the aspect ratio, with each side at least 1 pixel. Halves round
 /// to the even side, like C#'s `Math.Round`.
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
     crate::image_resizer::preview_size(width, height)
@@ -739,12 +736,12 @@ fn flatten_background(source: &RgbaImage, color: Rgba<u8>) -> RgbaImage {
 /// `ImageConverterService.CreatePreviewBitmap`: the source stretched over `width` x `height` with the
 /// Catmull-Rom cubic resampler of `SKCubicResampler.CatmullRom`, on a transparent canvas. Filtering
 /// runs on premultiplied colour, like Skia's premultiplied bitmaps, so transparent edges blend without
-    if source.dimensions() == (width, height) {
-        return source.clone();
-    }
 /// halos. Catmull-Rom passes exactly through the source pixels, so a preview the size of its source
 /// is a copy.
 fn create_preview_bitmap(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    if source.dimensions() == (width, height) {
+        return source.clone();
+    }
     let mut canvas = RgbaImage::new(width, height);
     let (source_width, source_height) = source.dimensions();
     if source_width == 0 || source_height == 0 {

@@ -12,8 +12,7 @@
 //!   folder totals, hidden entries skipped, depth limited) and renders it with the formatter
 //!   the settings pick.
 //! - [`IndexerOutput`] is `Enums.cs`'s `IndexerOutput`; [`output_choices`] is the view model's
-//!   output list with each choice's file extension, and [`suggested_file_name`] is its
-//!   "Index for {folder}" save name.
+//!   output list with each choice's file extension.
 //! - Sizes are legacy's `NumberExtensions.ToSizeString`: decimal or binary units, two decimal
 //!   places, the unit picked by `floor(log(size, bytes))`, and rounding half away from zero on
 //!   the exact binary value, which is what .NET's custom `0.00` format does (Rust's `{:.2}`
@@ -56,8 +55,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use sharex_l10n::{tools as s, tr};
 use chrono::{DateTime, Utc};
+use sharex_l10n::{tools as s, tr};
 
 /// `Links.Website` (`legacy/ShareX.HelpersLib/Links.cs`), where both footers point.
 pub const WEBSITE: &str = "https://getsharex.com";
@@ -188,16 +187,6 @@ pub fn output_choices() -> [IndexerOutputChoice; 4] {
     ]
 }
 
-/// `DirectoryIndexerViewModel.SaveAsAsync`'s suggested file name: "Index for {folder}", where
-/// the folder is the path with its trailing directory separators trimmed (`Path.GetFileName` of
-/// `FolderPath.TrimEnd(...)`), so "/tmp/root/" suggests "Index for root". The extension comes
-/// from the selected [`IndexerOutputChoice`].
-pub fn suggested_file_name(folder_path: &str) -> String {
-    let windows = std::env::consts::OS == "windows";
-    let trimmed = folder_path.trim_end_matches(|c| c == '/' || (windows && c == '\\'));
-    format!("Index for {}", get_file_name(trimmed))
-}
-
 /// `Indexer.Index`: scan `folder_path` and render it with the formatter the settings pick.
 ///
 /// The scan follows legacy exactly: folders and files are enumerated per level down to
@@ -319,15 +308,6 @@ fn get_folder_info(
         };
 
         // The canonical path lets a symlink below be recognised when it points back here.
-            let hidden = crate::sys::is_hidden(&name, &listed);
-            // .NET classifies a symlink by its target. The others keep what the listing already
-            // says: asking again would open every file.
-            let metadata = if is_symlink {
-                let Ok(target) = fs::metadata(entry.path()) else { continue };
-                target
-            } else {
-                listed
-            };
         let canonical =
             fs::canonicalize(folder_path).unwrap_or_else(|_| PathBuf::from(folder_path));
         ancestors.push(canonical);
@@ -338,6 +318,15 @@ fn get_folder_info(
             let Ok(listed) = entry.metadata() else { continue };
             let is_symlink = listed.file_type().is_symlink();
             let name = entry.file_name().to_string_lossy().into_owned();
+            let hidden = crate::sys::is_hidden(&name, &listed);
+            // .NET classifies a symlink by its target. The others keep what the listing already
+            // says: asking again would open every file.
+            let metadata = if is_symlink {
+                let Ok(target) = fs::metadata(entry.path()) else { continue };
+                target
+            } else {
+                listed
+            };
 
             if metadata.is_dir() {
                 if settings.skip_hidden_folders && hidden {
@@ -494,12 +483,6 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
 
     let mut content: Vec<String> = Vec::new();
     index_folder_html(&mut content, &folder_info, settings, 0, pre_path_trim);
-/// `TrimEnd('\\')`, but the root of a drive keeps its separator: `C:` is the current folder of that drive.
-fn trim_separators(full_path: &str) -> &str {
-    let trimmed = full_path.trim_end_matches('\\');
-    if trimmed.ends_with(':') { &full_path[..full_path.len().min(trimmed.len() + 1)] } else { trimmed }
-}
-
     lines.push(content.join("\n").trim().to_string());
 
     if settings.add_footer {
@@ -509,6 +492,12 @@ fn trim_separators(full_path: &str) -> &str {
     lines.push("</html>".to_string());
 
     Ok(lines.join("\n").trim().to_string())
+}
+
+/// `TrimEnd('\\')`, but the root of a drive keeps its separator: `C:` is the current folder of that drive.
+fn trim_separators(full_path: &str) -> &str {
+    let trimmed = full_path.trim_end_matches('\\');
+    if trimmed.ends_with(':') { &full_path[..full_path.len().min(trimmed.len() + 1)] } else { trimmed }
 }
 
 /// `IndexerHtml.IndexFolder`: the heading row, the border div, this folder's files as a list,
@@ -1297,15 +1286,6 @@ mod tests {
             .all(|(choice, value)| choice.value == value));
     }
 
-    #[test]
-    fn suggested_file_name_trims_and_names_the_folder() {
-        assert_eq!(suggested_file_name("/tmp/root"), "Index for root");
-        assert_eq!(suggested_file_name("/tmp/root/"), "Index for root");
-        assert_eq!(suggested_file_name("/tmp/root//"), "Index for root");
-        assert_eq!(suggested_file_name("root"), "Index for root");
-        assert_eq!(suggested_file_name("/"), "Index for ");
-    }
-
     /// NumberExtensions.ToSizeString, decimal and binary, including the values that need the
     /// exact-value half-away-from-zero rounding and the log-based place.
     #[test]
@@ -1434,6 +1414,10 @@ mod tests {
         // Created out of order on purpose: the sort has to put them in order.
         for name in ["C.txt", "a.txt", "B.txt"] {
             write_file(&root, name, 10);
+        }
+        write_file(&root, ".hidden.txt", 5);
+        let hidden_dir = make_dir(&root, ".hiddendir");
+        write_file(&hidden_dir, "inner.txt", 7);
         #[cfg(windows)]
         for path in [root.join(".hidden.txt"), hidden_dir] {
             // Windows hides by attribute, not by name.
@@ -1441,10 +1425,6 @@ mod tests {
         }
         #[cfg(windows)]
         write_file(&root, ".visible", 0);
-        }
-        write_file(&root, ".hidden.txt", 5);
-        let hidden_dir = make_dir(&root, ".hiddendir");
-        write_file(&hidden_dir, "inner.txt", 7);
         let zzz = make_dir(&root, "zzz");
         write_file(&zzz, "deep.txt", 8);
 
@@ -1471,6 +1451,26 @@ mod tests {
         assert!(!folder.is_empty());
         assert!(!folder.folders[0].is_empty());
 
+        // Both hidden switches off: the dot entries come back.
+        let settings = IndexerSettings {
+            output: IndexerOutput::Txt,
+            skip_hidden_folders: false,
+            skip_hidden_files: false,
+            ..IndexerSettings::default()
+        };
+        let mut folder =
+            get_folder_info(&root.to_string_lossy(), &settings, 0, &mut Vec::new()).unwrap();
+        folder.update();
+        let file_names: Vec<&str> = folder.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(file_names, [&[".hidden.txt"], dot_name, &["a.txt", "B.txt", "C.txt"]].concat());
+        assert_eq!(folder.folders.len(), 2);
+        // Sorted by name: .hiddendir before zzz, same culture rule.
+        assert_eq!(folder.folders[0].folder_name(), ".hiddendir");
+        assert_eq!(folder.total_file_count, dot_name.len() + 6);
+        assert_eq!(folder.total_folder_count, 2);
+        assert_eq!(folder.size, 5 + 10 + 10 + 10 + 7 + 8);
+    }
+
     /// `C:` alone is the current folder of the drive, so the root keeps its separator.
     #[test]
     fn a_drive_root_keeps_its_separator() {
@@ -1492,26 +1492,6 @@ mod tests {
             ..IndexerSettings::default()
         };
         assert!(get_css_style(&settings).unwrap().contains("\r\nbody{} /* caf\u{FFFD} */\r\n"));
-    }
-
-        // Both hidden switches off: the dot entries come back.
-        let settings = IndexerSettings {
-            output: IndexerOutput::Txt,
-            skip_hidden_folders: false,
-            skip_hidden_files: false,
-            ..IndexerSettings::default()
-        };
-        let mut folder =
-            get_folder_info(&root.to_string_lossy(), &settings, 0, &mut Vec::new()).unwrap();
-        folder.update();
-        let file_names: Vec<&str> = folder.files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(file_names, [&[".hidden.txt"], dot_name, &["a.txt", "B.txt", "C.txt"]].concat());
-        assert_eq!(folder.folders.len(), 2);
-        // Sorted by name: .hiddendir before zzz, same culture rule.
-        assert_eq!(folder.folders[0].folder_name(), ".hiddendir");
-        assert_eq!(folder.total_file_count, dot_name.len() + 6);
-        assert_eq!(folder.total_folder_count, 2);
-        assert_eq!(folder.size, 5 + 10 + 10 + 10 + 7 + 8);
     }
 
     /// IndexerText: the default indentation, sizes on folders only when positive and always on

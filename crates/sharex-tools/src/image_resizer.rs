@@ -40,9 +40,6 @@ pub const DEFAULT_JPEG_QUALITY: u8 = 90;
 /// The output file name `ImageResizerViewModel` starts with.
 pub const DEFAULT_OUTPUT_FILE_NAME: &str = "$filename_resized";
 
-/// The background colour JPEG output is flattened onto; the legacy view model starts at opaque white.
-pub const DEFAULT_BACKGROUND_COLOR: Rgba<u8> = Rgba([255, 255, 255, 255]);
-
 /// The token in the output file name that [`output_file_name`] replaces with the source image's name.
 pub const FILE_NAME_TOKEN: &str = "$filename";
 
@@ -1177,7 +1174,7 @@ mod tests {
             ImageResizeMode::Fit,
             ImageResizeOutputFormat::Png,
             DEFAULT_JPEG_QUALITY,
-            DEFAULT_BACKGROUND_COLOR,
+            Rgba([255, 255, 255, 255]),
             &folder, // AddFiles' rule: output lands in the sources' folder.
             "$filename_resized",
         )
@@ -1267,7 +1264,7 @@ mod tests {
             &png_path,
             ImageResizeOutputFormat::Png,
             DEFAULT_JPEG_QUALITY,
-            DEFAULT_BACKGROUND_COLOR,
+            Rgba([255, 255, 255, 255]),
         )
         .unwrap();
         let png = image::open(&png_path).unwrap();

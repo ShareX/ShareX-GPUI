@@ -32,9 +32,6 @@ use crate::image_resizer::{self, round_to_even, ImageResizeOutputFormat};
 /// the same encoding.
 pub type ImageWatermarkOutputFormat = ImageResizeOutputFormat;
 
-/// The largest dimension a preview may have (`ImageWatermarkService.MaxPreviewDimension`).
-pub const MAX_PREVIEW_DIMENSION: u32 = image_resizer::MAX_PREVIEW_DIMENSION;
-
 /// The text size `ImageWatermarkViewModel` starts with.
 pub const DEFAULT_TEXT_SIZE: f32 = 48.0;
 
@@ -52,9 +49,6 @@ pub const DEFAULT_OPACITY: i32 = 70;
 
 /// The JPEG quality `ImageWatermarkViewModel` starts with.
 pub const DEFAULT_JPEG_QUALITY: u8 = 90;
-
-/// The background colour JPEG output is flattened onto; the legacy view model starts at opaque white.
-pub const DEFAULT_BACKGROUND_COLOR: Rgba<u8> = Rgba([255, 255, 255, 255]);
 
 /// The output file name `ImageWatermarkViewModel` starts with.
 pub const DEFAULT_OUTPUT_FILE_NAME: &str = "$filename_watermarked";
@@ -160,7 +154,7 @@ pub struct ImageWatermarkPreview {
 }
 
 /// `ImageWatermarkService.CreatePreview`: the watermarked, encoded preview of one image, its size capped at
-/// [`MAX_PREVIEW_DIMENSION`], with the margin and text size scaled down with it. A file that cannot be loaded
+/// [`MAX_PREVIEW_DIMENSION`](image_resizer::MAX_PREVIEW_DIMENSION), with the margin and text size scaled down with it. A file that cannot be loaded
 /// gives an empty preview, like legacy; an encode failure is returned.
 pub fn create_preview(
     file_path: &Path,
@@ -588,7 +582,7 @@ mod tests {
             &options,
             ImageWatermarkOutputFormat::Jpeg,
             DEFAULT_JPEG_QUALITY,
-            DEFAULT_BACKGROUND_COLOR,
+            Rgba([255, 255, 255, 255]),
             &out,
             DEFAULT_OUTPUT_FILE_NAME,
         )
