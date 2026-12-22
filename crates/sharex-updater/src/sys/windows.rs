@@ -720,7 +720,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("sharex-updater-installer-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
-        let path = folder.join("ShareX-0.3.0-setup-x64.exe");
+        let path = folder.join("ShareX-0.3.0-windows-x64-setup.exe");
         std::fs::write(&path, b"the installer").expect("the installer is written");
 
         let expected = crate::manifest::Digest::from_bytes([0; 32]);

@@ -72,10 +72,10 @@ class Rule:
 
 # The files of a release directory, in the order the manifest writes them.
 RULES = (
-    Rule("ShareX-*-setup-x64.exe", KIND_INSTALLER, OS_WINDOWS, ARCH_X86_64, "windows-x64-setup", False),
-    Rule("ShareX-*-setup-arm64.exe", KIND_INSTALLER, OS_WINDOWS, ARCH_AARCH64, "windows-arm64-setup", False),
-    Rule("ShareX-*-portable-x64.zip", KIND_SLOT, OS_WINDOWS, ARCH_X86_64, "windows-x64-slot", True),
-    Rule("ShareX-*-portable-arm64.zip", KIND_SLOT, OS_WINDOWS, ARCH_AARCH64, "windows-arm64-slot", True),
+    Rule("ShareX-*-windows-x64-setup.exe", KIND_INSTALLER, OS_WINDOWS, ARCH_X86_64, "windows-x64-setup", False),
+    Rule("ShareX-*-windows-arm64-setup.exe", KIND_INSTALLER, OS_WINDOWS, ARCH_AARCH64, "windows-arm64-setup", False),
+    Rule("ShareX-*-windows-x64-portable.zip", KIND_SLOT, OS_WINDOWS, ARCH_X86_64, "windows-x64-slot", True),
+    Rule("ShareX-*-windows-arm64-portable.zip", KIND_SLOT, OS_WINDOWS, ARCH_AARCH64, "windows-arm64-slot", True),
     Rule("ShareX-*-linux-x64.tar.gz", KIND_SLOT, OS_LINUX, ARCH_X86_64, "linux-x64-slot", True),
     Rule("ShareX-*-linux-arm64.tar.gz", KIND_SLOT, OS_LINUX, ARCH_AARCH64, "linux-arm64-slot", True),
     Rule("ShareX-*-linux-x64.AppImage", KIND_APPIMAGE, OS_LINUX, ARCH_X86_64, "linux-x64-appimage", False),

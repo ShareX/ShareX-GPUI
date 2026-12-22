@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn signed_running_program_requires_installer_with_same_signer() {
-        let installer = Path::new("ShareX-0.4.0-setup-x64.exe");
+        let installer = Path::new("ShareX-0.4.0-windows-x64-setup.exe");
         let publisher = signer("CN=ShareX, O=ShareX", "CN=Trusted Signing CA, O=Microsoft");
 
         // Renewed certificate with the same subject and issuer is accepted.
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn unsigned_dev_build_allows_installer_regardless_of_signer() {
-        let installer = Path::new("ShareX-0.4.0-setup-x64.exe");
+        let installer = Path::new("ShareX-0.4.0-windows-x64-setup.exe");
         let someone = signer("CN=Someone, O=Someone", "CN=Some CA, O=Some CA");
         assert!(require_same_signer(installer, "the running program", None, None).is_ok());
         assert!(require_same_signer(installer, "the running program", None, Some(&someone)).is_ok());

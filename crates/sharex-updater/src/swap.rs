@@ -167,7 +167,7 @@ pub fn prepare_windows_installer(
     Ok(path)
 }
 
-/// `ShareX-<version>-setup-<arch>.exe`, from the parsed version (which drops build metadata) and an architecture of
+/// `ShareX-<version>-windows-<arch>-setup.exe`, from the parsed version (which drops build metadata) and an architecture of
 /// letters, digits and `_` only: nothing the manifest says can name a file outside the updates folder.
 fn installer_file_name(version: &str, arch: &str) -> Result<String> {
     let version = crate::version::Version::parse(version).ok_or_else(|| UpdaterError::Manifest(format!("not a version: {version:?}")))?;
@@ -175,7 +175,7 @@ fn installer_file_name(version: &str, arch: &str) -> Result<String> {
     if arch.is_empty() || !arch.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err(UpdaterError::Manifest(format!("not an architecture: {arch:?}")));
     }
-    Ok(format!("ShareX-{version}-setup-{arch}.exe"))
+    Ok(format!("ShareX-{version}-windows-{arch}-setup.exe"))
 }
 
 /// Starts the installer of a release.
@@ -424,7 +424,7 @@ mod tests {
             kind: crate::manifest::ArtifactKind::Installer,
             os: "windows".to_string(),
             arch: "x64".to_string(),
-            file: "ShareX-0.3.0-setup-x64.exe".to_string(),
+            file: "ShareX-0.3.0-windows-x64-setup.exe".to_string(),
             size: installer.len() as u64,
             sha256: digest(installer),
             files: Vec::new(),
@@ -446,7 +446,7 @@ mod tests {
             .expect("the installer is written");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("ShareX-0.3.0-setup-x64.exe")
+            Some("ShareX-0.3.0-windows-x64-setup.exe")
         );
         assert_eq!(std::fs::read(&path).expect("the installer is read"), installer);
 
@@ -461,9 +461,9 @@ mod tests {
     /// Build metadata and the architecture come from the manifest; neither can lead the installer out of its folder.
     #[test]
     fn the_installer_name_cannot_leave_the_updates_folder() {
-        assert_eq!(installer_file_name("0.5.0+build.7", "x64").unwrap(), "ShareX-0.5.0-setup-x64.exe");
-        assert_eq!(installer_file_name("v1.2.0-rc.1", " arm64 ").unwrap(), "ShareX-1.2.0-rc.1-setup-arm64.exe");
-        assert_eq!(installer_file_name("0.5.0+/../../Startup/x", "x64").unwrap(), "ShareX-0.5.0-setup-x64.exe");
+        assert_eq!(installer_file_name("0.5.0+build.7", "x64").unwrap(), "ShareX-0.5.0-windows-x64-setup.exe");
+        assert_eq!(installer_file_name("v1.2.0-rc.1", " arm64 ").unwrap(), "ShareX-1.2.0-rc.1-windows-arm64-setup.exe");
+        assert_eq!(installer_file_name("0.5.0+/../../Startup/x", "x64").unwrap(), "ShareX-0.5.0-windows-x64-setup.exe");
         assert!(installer_file_name("0.5.0", "../x64").is_err());
         assert!(installer_file_name("not a version", "x64").is_err());
     }
@@ -525,7 +525,7 @@ mod tests {
     fn an_installer_that_is_not_the_one_the_manifest_says_is_not_started() {
         let folder = root("installer-digest").root().join("updates");
         std::fs::create_dir_all(&folder).expect("the folder is made");
-        let path = folder.join("ShareX-0.3.0-setup-x64.exe");
+        let path = folder.join("ShareX-0.3.0-windows-x64-setup.exe");
         std::fs::write(&path, b"the installer").expect("the installer is written");
 
         let error = launch_windows_installer(&path, &digest(b"something else"))
