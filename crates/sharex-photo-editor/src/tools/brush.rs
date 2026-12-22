@@ -72,6 +72,8 @@ pub struct BrushBase {
     pub(crate) last_stroke_end: Option<Point>,
     pub(crate) last_pressure: f32,
     pub(crate) timer: bool,
+    /// How far past the brush the stroke's dabs paint ([`BrushKind::dab_reach`]).
+    pub(crate) reach: f32,
     /// The document's state and layer tree generations when the stroke started
     /// ([`crate::document::PhotoDocument::state_generation`], [`crate::document::PhotoDocument::layers_generation`]).
     pub(crate) stroke_generation: (u64, u64),
@@ -96,6 +98,7 @@ impl Default for BrushBase {
             last_stroke_end: None,
             last_pressure: 1.0,
             timer: false,
+            reach: 0.0,
             stroke_generation: (0, 0),
         }
     }
@@ -128,6 +131,10 @@ pub trait BrushKind: Any {
     fn on_stroke_finished(&mut self, base: &mut BrushBase, host: &mut dyn EditorHost) {
         base.apply_target(host);
         push_history(host, &self.history_name());
+    }
+    /// How far past the brush a dab paints.
+    fn dab_reach(&self, _base: &BrushBase) -> f32 {
+        0.0
     }
     fn brush_outline_size(&self, base: &BrushBase, _host: &dyn EditorHost) -> f32 {
         base.size
@@ -237,8 +244,17 @@ impl BrushBase {
 
     /// `DabRect`: the area a dab at `p` can change.
     fn dab_rect(&self, p: Point) -> RectI {
-        let r = (self.size / 2.0 + self.tip.scatter * self.size + 2.0).ceil() as i32;
+        let r = (self.size / 2.0 + self.tip.scatter * self.size + self.reach + 2.0).ceil() as i32;
         RectI::new(p.x as i32 - r, p.y as i32 - r, p.x as i32 + r, p.y as i32 + r)
+    }
+
+    /// The area a stroke has changed, with what its dabs paint past the brush.
+    fn painted_area(&self, stroke: &BrushStroke) -> RectI {
+        let (mut area, reach) = (stroke.dirty(), self.reach.ceil() as i32);
+        if !area.is_empty() {
+            area.inflate(reach, reach);
+        }
+        area
     }
 
     fn pointer_down(&mut self, host: &mut dyn EditorHost, input: &ToolInput, kind: &mut dyn BrushKind) {
@@ -270,7 +286,8 @@ impl BrushBase {
             }
             None => stroke.begin(t, input.doc, input.pressure),
         });
-        let dirty = stroke.dirty();
+        self.reach = kind.dab_reach(self);
+        let dirty = self.painted_area(&stroke);
         self.stroke = Some(stroke);
         self.stroke_generation = host.document().map_or((0, 0), |d| (d.state_generation(), d.layers_generation()));
         self.apply_target(host);
@@ -324,7 +341,7 @@ impl BrushBase {
             self.with_target(host, |t| if stroke.fits(t) { stroke.line_to(t, p, pressure) });
         }
         self.last_stroke_end = Some(self.last_input);
-        let dirty = stroke.dirty();
+        let dirty = self.painted_area(&stroke);
         if stroke.has_painted() {
             self.stroke = Some(stroke);
             kind.on_stroke_finished(self, host);

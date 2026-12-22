@@ -646,6 +646,26 @@ impl ArtHistoryBrushTool {
         Painting::with_base(base, ArtHistoryBrushKind { style: ArtStyle::TightShort, area: 50.0, tolerance: 0 })
     }
 }
+impl ArtStyle {
+    /// The length, the curl and the spread (a part of the area) of its strokes at a brush size.
+    fn shape(self, size: f32) -> (f32, f32, f32) {
+        match self {
+            ArtStyle::TightShort => (size * 1.5, 0.0, 0.5),
+            ArtStyle::TightMedium => (size * 3.0, 0.0, 0.5),
+            ArtStyle::TightLong => (size * 5.0, 0.0, 0.5),
+            ArtStyle::LooseMedium => (size * 3.0, 0.3, 1.0),
+            ArtStyle::LooseLong => (size * 5.0, 0.3, 1.0),
+            ArtStyle::TightCurl => (size * 3.0, 1.2, 0.5),
+            ArtStyle::LooseCurl => (size * 4.0, 1.6, 1.0),
+            ArtStyle::Dab => (size * 0.2, 0.0, 1.0),
+        }
+    }
+}
+
+fn art_stroke_width(size: f32) -> f32 {
+    (size / 3.0).max(1.0)
+}
+
 
 /// The dabs of the Art History Brush: short stroked paths in the source's colours.
 struct ArtDabs {
@@ -661,17 +681,8 @@ impl DabProcessor for ArtDabs {
     fn process(&mut self, s: &DabInfo, pixels: &mut Pixmap, _rect: RectI, _alpha: &[f32], center: Point) {
         let count = (self.area / 4.0).clamp(4.0, 40.0) as i32;
         let size = self.size;
-        let (length, curl, spread) = match self.style {
-            ArtStyle::TightShort => (size * 1.5, 0.0, 0.5),
-            ArtStyle::TightMedium => (size * 3.0, 0.0, 0.5),
-            ArtStyle::TightLong => (size * 5.0, 0.0, 0.5),
-            ArtStyle::LooseMedium => (size * 3.0, 0.3, 1.0),
-            ArtStyle::LooseLong => (size * 5.0, 0.3, 1.0),
-            ArtStyle::TightCurl => (size * 3.0, 1.2, 0.5),
-            ArtStyle::LooseCurl => (size * 4.0, 1.6, 1.0),
-            ArtStyle::Dab => (size * 0.2, 0.0, 1.0),
-        };
-        let stroke = Stroke { width: (size / 3.0).max(1.0), line_cap: LineCap::Round, ..Stroke::default() };
+        let (length, curl, spread) = self.style.shape(size);
+        let stroke = Stroke { width: art_stroke_width(size), line_cap: LineCap::Round, ..Stroke::default() };
         for _ in 0..count {
             let px = center.x + (self.random.next_single() * 2.0 - 1.0) * self.area * spread;
             let py = center.y + (self.random.next_single() * 2.0 - 1.0) * self.area * spread;
@@ -716,6 +727,10 @@ impl BrushKind for ArtHistoryBrushKind {
     }
     fn hint(&self) -> &'static str {
         tr(s::HistoryBrushTools_ArtHistoryBrushHint)
+    fn dab_reach(&self, base: &BrushBase) -> f32 {
+        let (length, _, spread) = self.style.shape(base.size);
+        self.area * spread + length + art_stroke_width(base.size)
+    }
     }
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Direct
