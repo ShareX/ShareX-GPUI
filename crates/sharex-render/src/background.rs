@@ -270,7 +270,7 @@ fn gaussian(x: f32, sigma: f32) -> f32 {
 
 /// The editor's checkerboard behind a see-through frame (15px squares) when `backdrop` is set, then the fill, into
 /// `pixmap`, which sees the output through `t`.
-fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, backdrop: Option<(Rgba8, Rgba8)>, t: Transform) {
+fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, picture: Option<&Pixmap>, backdrop: Option<(Rgba8, Rgba8)>, t: Transform) {
     let (w, h) = (layout.width, layout.height);
     let Some(full) = tiny_skia::Rect::from_xywh(0.0, 0.0, w as f32, h as f32) else { return };
     if let Some((base, alt)) = backdrop {
@@ -313,8 +313,8 @@ fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, backdrop: Opti
                 pixmap.fill_rect(full, &Paint { shader, anti_alias: true, ..Default::default() }, t, None);
             }
         }
-        Fill::Image(img, mode) => {
-            if let Some(src) = crate::effects::pixmap_from_rgba(img.width().max(1), img.height().max(1), img.as_raw()) {
+        Fill::Image(_, mode) => {
+            if let Some(src) = picture {
                 let p = picture_placement(layout, src.width(), src.height(), *mode);
                 let pt = Transform::from_row(p.scale_x, 0.0, 0.0, p.scale_y, p.x, p.y);
                 let spread = if p.tiled { SpreadMode::Repeat } else { SpreadMode::Pad };
@@ -325,6 +325,14 @@ fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, backdrop: Opti
                 }
             }
         }
+    }
+}
+
+/// The background picture as a pixmap for [`paint_fill`], or `None` when the fill is something else.
+fn picture(s: &Settings) -> Option<Pixmap> {
+    match &s.fill {
+        Fill::Image(img, _) => crate::effects::pixmap_from_rgba(img.width().max(1), img.height().max(1), img.as_raw()),
+        _ => None,
     }
 }
 
@@ -346,7 +354,7 @@ fn shadow_layer(layout: &Layout, s: &Settings) -> Option<Pixmap> {
 fn under(layout: &Layout, s: &Settings, corner_color: Rgba8, shadow: impl FnOnce() -> Option<Pixmap>) -> Option<Pixmap> {
     let (w, h) = (layout.width, layout.height);
     let mut under = Pixmap::new(w, h)?;
-    paint_fill(&mut under, layout, s, None, Transform::identity());
+    paint_fill(&mut under, layout, s, picture(s).as_ref(), None, Transform::identity());
     if let Some(blurred) = shadow() {
         let blurred = blurred.data();
         in_bands(&mut under, |band, top, rows| {
@@ -390,6 +398,7 @@ pub fn corner_patches(layout: &Layout, s: &Settings, backdrop: Option<(Rgba8, Rg
         Rect::new(b.right - r, b.bottom - r, b.right, b.bottom),
     ];
     let mut out = Vec::new();
+    let mut fill_picture = None;
     for sq in squares {
         let (l, t, rt, bt) = (sq.left.max(vp.left), sq.top.max(vp.top), sq.right.min(vp.right), sq.bottom.min(vp.bottom));
         if rt <= l || bt <= t {
@@ -399,7 +408,9 @@ pub fn corner_patches(layout: &Layout, s: &Settings, backdrop: Option<(Rgba8, Rg
         let (pw, ph) = ((rt.ceil() as i32 - x0).max(1) as u32, (bt.ceil() as i32 - y0).max(1) as u32);
         let Some(mut patch) = Pixmap::new(pw, ph) else { continue };
         let to_patch = Transform::from_translate(-x0 as f32, -y0 as f32);
-        paint_fill(&mut patch, layout, s, backdrop, to_patch);
+        // The whole picture, made ready once for all the pieces.
+        let picture = fill_picture.get_or_insert_with(|| picture(s));
+        paint_fill(&mut patch, layout, s, picture.as_ref(), backdrop, to_patch);
         if let Some(sh) = shadow {
             let c = sh.color;
             for (i, p) in patch.pixels_mut().iter_mut().enumerate() {
@@ -742,7 +753,7 @@ mod tests {
         let corner = source.get_pixel_checked(0, 0).map(|p| Rgba8 { r: p.0[0], g: p.0[1], b: p.0[2], a: p.0[3] }).unwrap_or(Rgba8::TRANSPARENT);
         let (w, h) = (layout.width, layout.height);
         let mut under = Pixmap::new(w, h).unwrap();
-        paint_fill(&mut under, &layout, s, None, Transform::identity());
+        paint_fill(&mut under, &layout, s, picture(s).as_ref(), None, Transform::identity());
         let box_path = rounded(layout.frame_box, s.corner_radius);
         if let (Some(sh), Some(path)) = (shadow(&layout, s), &box_path) {
             let mut shadow = Pixmap::new(w, h).unwrap();
