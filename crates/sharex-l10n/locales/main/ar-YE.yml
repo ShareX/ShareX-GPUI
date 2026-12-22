@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "المثيل مفقود"
   DestinationRoutesWindow_MissingTarget: "الهدف مفقود: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} أخرى)"
+  DestinationRoutesWindow_MustBeNumber: "يجب أن تكون قيمة {0} رقمًا."
+  DestinationRoutesWindow_MustBeWholeNumber: "يجب أن تكون قيمة {0} رقمًا صحيحًا ضمن النطاق."
   DestinationRoutesWindow_NoCompatibleInstances: "لا توجد مثيلات متوافقة"
   DestinationRoutesWindow_NoCompatibleReplacement: "لا يوجد بديل متوافق"
   DestinationRoutesWindow_NoExtension: "أدخل امتداد ملف واحدًا على الأقل (مثلًا: png, mp4, md أو tar.gz)."

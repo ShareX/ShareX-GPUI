@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Instantie ontbreekt"
   DestinationRoutesWindow_MissingTarget: "Doel ontbreekt: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} meer)"
+  DestinationRoutesWindow_MustBeNumber: "{0} moet een getal zijn."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} moet een geheel getal binnen het bereik zijn."
   DestinationRoutesWindow_NoCompatibleInstances: "Geen passende instanties"
   DestinationRoutesWindow_NoCompatibleReplacement: "Geen passende vervanging"
   DestinationRoutesWindow_NoExtension: "Voer ten minste één bestandsextensie in (bijvoorbeeld: png, mp4, md of tar.gz)."

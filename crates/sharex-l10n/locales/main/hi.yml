@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "इंस्टेंस नहीं मिला"
   DestinationRoutesWindow_MissingTarget: "लक्ष्य नहीं मिला: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} और)"
+  DestinationRoutesWindow_MustBeNumber: "{0} एक संख्या होनी चाहिए।"
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} सीमा के भीतर एक पूर्ण संख्या होनी चाहिए।"
   DestinationRoutesWindow_NoCompatibleInstances: "कोई संगत इंस्टेंस नहीं"
   DestinationRoutesWindow_NoCompatibleReplacement: "कोई संगत विकल्प नहीं"
   DestinationRoutesWindow_NoExtension: "कम से कम एक फ़ाइल एक्सटेंशन दर्ज करें (उदाहरण: png, mp4, md या tar.gz)।"

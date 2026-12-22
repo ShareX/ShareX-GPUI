@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Instância em falta"
   DestinationRoutesWindow_MissingTarget: "Destino em falta: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} mais)"
+  DestinationRoutesWindow_MustBeNumber: "{0} deve ser um número."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} deve ser um número inteiro dentro do intervalo."
   DestinationRoutesWindow_NoCompatibleInstances: "Nenhuma instância compatível"
   DestinationRoutesWindow_NoCompatibleReplacement: "Nenhuma substituta compatível"
   DestinationRoutesWindow_NoExtension: "Introduza pelo menos uma extensão de ficheiro (por exemplo: png, mp4, md ou tar.gz)."

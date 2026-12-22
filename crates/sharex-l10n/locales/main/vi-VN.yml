@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Thiếu phiên bản"
   DestinationRoutesWindow_MissingTarget: "Thiếu đích: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} nữa)"
+  DestinationRoutesWindow_MustBeNumber: "{0} phải là một số."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} phải là số nguyên trong phạm vi cho phép."
   DestinationRoutesWindow_NoCompatibleInstances: "Không có phiên bản tương thích"
   DestinationRoutesWindow_NoCompatibleReplacement: "Không có thay thế tương thích"
   DestinationRoutesWindow_NoExtension: "Hãy nhập ít nhất một phần mở rộng tệp (ví dụ: png, mp4, md hoặc tar.gz)."

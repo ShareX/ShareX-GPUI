@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Instans tidak ada"
   DestinationRoutesWindow_MissingTarget: "Target tidak ada: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} lagi)"
+  DestinationRoutesWindow_MustBeNumber: "{0} harus berupa angka."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} harus berupa bilangan bulat dalam rentang."
   DestinationRoutesWindow_NoCompatibleInstances: "Tidak ada instans yang kompatibel"
   DestinationRoutesWindow_NoCompatibleReplacement: "Tidak ada pengganti yang kompatibel"
   DestinationRoutesWindow_NoExtension: "Masukkan setidaknya satu ekstensi file (misalnya: png, mp4, md, atau tar.gz)."

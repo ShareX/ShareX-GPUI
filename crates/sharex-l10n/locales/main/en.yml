@@ -503,6 +503,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Missing instance"
   DestinationRoutesWindow_MissingTarget: "Missing target: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} more)"
+  DestinationRoutesWindow_MustBeNumber: "{0} must be a number."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} must be a whole number in range."
   DestinationRoutesWindow_NoCompatibleInstances: "No compatible instances"
   DestinationRoutesWindow_NoCompatibleReplacement: "No compatible replacement"
   DestinationRoutesWindow_NoExtension: "Enter at least one file extension (for example: png, mp4, md, or tar.gz)."

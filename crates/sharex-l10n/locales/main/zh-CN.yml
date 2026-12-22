@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "缺少实例"
   DestinationRoutesWindow_MissingTarget: "缺少目标：{0}"
   DestinationRoutesWindow_MoreExtensions: "{0}（另有 {1} 个）"
+  DestinationRoutesWindow_MustBeNumber: "{0} 必须是数字。"
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} 必须是范围内的整数。"
   DestinationRoutesWindow_NoCompatibleInstances: "没有兼容的实例"
   DestinationRoutesWindow_NoCompatibleReplacement: "没有兼容的替代项"
   DestinationRoutesWindow_NoExtension: "请输入至少一个文件扩展名（例如：png, mp4, md 或 tar.gz）。"

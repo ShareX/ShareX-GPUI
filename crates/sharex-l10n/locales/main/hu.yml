@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Hiányzó példány"
   DestinationRoutesWindow_MissingTarget: "Hiányzó cél: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} további)"
+  DestinationRoutesWindow_MustBeNumber: "A(z) {0} értékének számnak kell lennie."
+  DestinationRoutesWindow_MustBeWholeNumber: "A(z) {0} értékének a tartományba eső egész számnak kell lennie."
   DestinationRoutesWindow_NoCompatibleInstances: "Nincs kompatibilis példány"
   DestinationRoutesWindow_NoCompatibleReplacement: "Nincs kompatibilis csere"
   DestinationRoutesWindow_NoExtension: "Adjon meg legalább egy fájlkiterjesztést (például: png, mp4, md vagy tar.gz)."

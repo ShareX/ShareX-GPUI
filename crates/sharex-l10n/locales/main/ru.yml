@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Экземпляр отсутствует"
   DestinationRoutesWindow_MissingTarget: "Назначение отсутствует: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (ещё {1})"
+  DestinationRoutesWindow_MustBeNumber: "Значение «{0}» должно быть числом."
+  DestinationRoutesWindow_MustBeWholeNumber: "Значение «{0}» должно быть целым числом в допустимом диапазоне."
   DestinationRoutesWindow_NoCompatibleInstances: "Нет совместимых экземпляров"
   DestinationRoutesWindow_NoCompatibleReplacement: "Нет совместимой замены"
   DestinationRoutesWindow_NoExtension: "Введите хотя бы одно расширение файла (например: png, mp4, md или tar.gz)."

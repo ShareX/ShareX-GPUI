@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "인스턴스 없음"
   DestinationRoutesWindow_MissingTarget: "대상 없음: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1}개 더)"
+  DestinationRoutesWindow_MustBeNumber: "{0}은(는) 숫자여야 합니다."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0}은(는) 범위 안의 정수여야 합니다."
   DestinationRoutesWindow_NoCompatibleInstances: "호환되는 인스턴스 없음"
   DestinationRoutesWindow_NoCompatibleReplacement: "호환되는 대체 항목 없음"
   DestinationRoutesWindow_NoExtension: "파일 확장자를 하나 이상 입력하세요 (예: png, mp4, md 또는 tar.gz)."

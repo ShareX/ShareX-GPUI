@@ -505,13 +505,13 @@ pub fn collect_edits(
                 match parsed {
                     Some(input) => input,
                     None => {
-                        return Err(format!("{} must be a whole number in range.", field.label));
+                        return Err(sharex_l10n::tr(sharex_l10n::main::DestinationRoutesWindow_MustBeWholeNumber).replace("{0}", &field.label));
                     }
                 }
             }
             (FieldKind::Number, RawInput::Text(text)) => match text.trim().parse::<f64>() {
                 Ok(n) if n.is_finite() => FieldInput::Number(n),
-                _ => return Err(format!("{} must be a number.", field.label)),
+                _ => return Err(sharex_l10n::tr(sharex_l10n::main::DestinationRoutesWindow_MustBeNumber).replace("{0}", &field.label)),
             },
             (FieldKind::StringList, RawInput::Lines(text)) => FieldInput::List(lines_to_list(text)),
             _ => {

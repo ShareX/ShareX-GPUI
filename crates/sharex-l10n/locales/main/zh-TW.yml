@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "缺少執行個體"
   DestinationRoutesWindow_MissingTarget: "缺少目標：{0}"
   DestinationRoutesWindow_MoreExtensions: "{0}（另有 {1} 個）"
+  DestinationRoutesWindow_MustBeNumber: "{0} 必須是數字。"
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} 必須是範圍內的整數。"
   DestinationRoutesWindow_NoCompatibleInstances: "沒有相容的執行個體"
   DestinationRoutesWindow_NoCompatibleReplacement: "沒有相容的替代項目"
   DestinationRoutesWindow_NoExtension: "請輸入至少一個副檔名（例如：png, mp4, md 或 tar.gz）。"

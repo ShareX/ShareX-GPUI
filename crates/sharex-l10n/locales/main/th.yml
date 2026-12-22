@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "ไม่มีอินสแตนซ์"
   DestinationRoutesWindow_MissingTarget: "ไม่มีเป้าหมาย: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+อีก {1})"
+  DestinationRoutesWindow_MustBeNumber: "{0} ต้องเป็นตัวเลข"
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} ต้องเป็นจำนวนเต็มที่อยู่ในช่วง"
   DestinationRoutesWindow_NoCompatibleInstances: "ไม่มีอินสแตนซ์ที่เข้ากันได้"
   DestinationRoutesWindow_NoCompatibleReplacement: "ไม่มีตัวแทนที่เข้ากันได้"
   DestinationRoutesWindow_NoExtension: "ป้อนนามสกุลไฟล์อย่างน้อยหนึ่งรายการ (เช่น png, mp4, md หรือ tar.gz)"

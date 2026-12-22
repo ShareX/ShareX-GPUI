@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Falta la instancia"
   DestinationRoutesWindow_MissingTarget: "Falta el destino: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} más)"
+  DestinationRoutesWindow_MustBeNumber: "{0} debe ser un número."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} debe ser un número entero dentro del rango."
   DestinationRoutesWindow_NoCompatibleInstances: "No hay instancias compatibles"
   DestinationRoutesWindow_NoCompatibleReplacement: "No hay reemplazo compatible"
   DestinationRoutesWindow_NoExtension: "Escribe al menos una extensión de archivo (por ejemplo: png, mp4, md o tar.gz)."

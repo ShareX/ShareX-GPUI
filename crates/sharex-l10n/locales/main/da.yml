@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Instans mangler"
   DestinationRoutesWindow_MissingTarget: "Destination mangler: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} mere)"
+  DestinationRoutesWindow_MustBeNumber: "{0} skal være et tal."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} skal være et helt tal inden for området."
   DestinationRoutesWindow_NoCompatibleInstances: "Ingen kompatible instanser"
   DestinationRoutesWindow_NoCompatibleReplacement: "Ingen kompatibel erstatning"
   DestinationRoutesWindow_NoExtension: "Angiv mindst ét filtypenavn (for eksempel: png, mp4, md eller tar.gz)."

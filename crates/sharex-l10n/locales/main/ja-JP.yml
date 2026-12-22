@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "インスタンスがありません"
   DestinationRoutesWindow_MissingTarget: "送信先がありません: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (他 {1} 件)"
+  DestinationRoutesWindow_MustBeNumber: "{0} は数値で入力してください。"
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} は範囲内の整数で入力してください。"
   DestinationRoutesWindow_NoCompatibleInstances: "互換性のあるインスタンスがありません"
   DestinationRoutesWindow_NoCompatibleReplacement: "互換性のある代わりがありません"
   DestinationRoutesWindow_NoExtension: "ファイル拡張子を 1 つ以上入力してください (例: png, mp4, md, tar.gz)。"

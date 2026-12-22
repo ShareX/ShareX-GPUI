@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Örnek eksik"
   DestinationRoutesWindow_MissingTarget: "Hedef eksik: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} tane daha)"
+  DestinationRoutesWindow_MustBeNumber: "{0} bir sayı olmalıdır."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} aralık içinde bir tam sayı olmalıdır."
   DestinationRoutesWindow_NoCompatibleInstances: "Uyumlu örnek yok"
   DestinationRoutesWindow_NoCompatibleReplacement: "Uyumlu yedek yok"
   DestinationRoutesWindow_NoExtension: "En az bir dosya uzantısı girin (örneğin: png, mp4, md veya tar.gz)."

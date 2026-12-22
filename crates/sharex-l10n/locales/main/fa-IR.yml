@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "نمونه موجود نیست"
   DestinationRoutesWindow_MissingTarget: "مقصد موجود نیست: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} مورد دیگر)"
+  DestinationRoutesWindow_MustBeNumber: "{0} باید یک عدد باشد."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} باید عدد صحیحی در محدوده مجاز باشد."
   DestinationRoutesWindow_NoCompatibleInstances: "نمونهٔ سازگاری وجود ندارد"
   DestinationRoutesWindow_NoCompatibleReplacement: "جایگزین سازگاری وجود ندارد"
   DestinationRoutesWindow_NoExtension: "دست‌کم یک پسوند فایل وارد کنید (مثلاً: png, mp4, md یا tar.gz)."

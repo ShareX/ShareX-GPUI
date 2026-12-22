@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Chybí instance"
   DestinationRoutesWindow_MissingTarget: "Chybí cíl: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} dalších)"
+  DestinationRoutesWindow_MustBeNumber: "Hodnota {0} musí být číslo."
+  DestinationRoutesWindow_MustBeWholeNumber: "Hodnota {0} musí být celé číslo v povoleném rozsahu."
   DestinationRoutesWindow_NoCompatibleInstances: "Žádné kompatibilní instance"
   DestinationRoutesWindow_NoCompatibleReplacement: "Žádná kompatibilní náhrada"
   DestinationRoutesWindow_NoExtension: "Zadejte alespoň jednu příponu souboru (například: png, mp4, md nebo tar.gz)."

@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "Instanță lipsă"
   DestinationRoutesWindow_MissingTarget: "Țintă lipsă: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+încă {1})"
+  DestinationRoutesWindow_MustBeNumber: "{0} trebuie să fie un număr."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} trebuie să fie un număr întreg din interval."
   DestinationRoutesWindow_NoCompatibleInstances: "Nicio instanță compatibilă"
   DestinationRoutesWindow_NoCompatibleReplacement: "Niciun înlocuitor compatibil"
   DestinationRoutesWindow_NoExtension: "Introdu cel puțin o extensie de fișier (de exemplu: png, mp4, md sau tar.gz)."

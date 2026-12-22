@@ -494,6 +494,8 @@ main:
   DestinationRoutesWindow_MissingInstance: "המופע חסר"
   DestinationRoutesWindow_MissingTarget: "היעד חסר: {0}"
   DestinationRoutesWindow_MoreExtensions: "{0} (+{1} נוספות)"
+  DestinationRoutesWindow_MustBeNumber: "{0} חייב להיות מספר."
+  DestinationRoutesWindow_MustBeWholeNumber: "{0} חייב להיות מספר שלם בטווח."
   DestinationRoutesWindow_NoCompatibleInstances: "אין מופעים תואמים"
   DestinationRoutesWindow_NoCompatibleReplacement: "אין תחליף תואם"
   DestinationRoutesWindow_NoExtension: "הזן לפחות סיומת קובץ אחת (לדוגמה: png, mp4, md או tar.gz)."
