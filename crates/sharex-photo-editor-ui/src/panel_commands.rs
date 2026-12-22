@@ -80,6 +80,9 @@ pub fn selection_to_path(doc: &mut PhotoDocument) -> CommandOutcome {
 pub fn fill_path(doc: &mut PhotoDocument, color: Color) -> Result<CommandOutcome, String> {
     let Some(path) = current_path(doc) else { return Ok(CommandOutcome::Nothing) };
     let layer = crate::doc_commands::editable_raster(doc, tr(s::EditorCommands_ActionFillPath))?;
+    if !crate::doc_commands::can_cover(doc, layer) {
+        return Err(crate::doc_commands::could_not(tr(s::EditorCommands_ActionFillPath)));
+    }
     let mask = path_mask(doc, &path);
     let pixel = color.premultiplied();
     let area = layer_ops::composite_masked(doc, layer, |_, _| pixel, Some(&mask), 1.0, LayerBlendMode::Normal, None);
@@ -92,6 +95,9 @@ pub fn fill_path(doc: &mut PhotoDocument, color: Color) -> Result<CommandOutcome
 pub fn stroke_path(doc: &mut PhotoDocument, brush: &sharex_photo_editor::tools::BrushBase, color: Color) -> Result<CommandOutcome, String> {
     let Some(path) = current_path(doc) else { return Ok(CommandOutcome::Nothing) };
     let layer = crate::doc_commands::editable_raster(doc, tr(s::EditorCommands_ActionStrokePath))?;
+    if !crate::doc_commands::can_cover(doc, layer) {
+        return Err(crate::doc_commands::could_not(tr(s::EditorCommands_ActionStrokePath)));
+    }
     sharex_photo_editor::tools::stroke_path(doc, layer, &path, brush, color);
     Ok(committed(doc, s::EditorCommands_StrokePath))
 }

@@ -4,10 +4,7 @@
 //! (`ToolsIntegration.ShowIconConverterWindow`). The conversion is `sharex_tools::icon_converter`, run off the UI
 //! thread, then the save dialog asks where the icon goes.
 //!
-//! GPUI's file dialogs take neither a title nor file type filters, so Browse shows every file and the save dialog
-//! offers no "Icon file (*.ico)" choice or `DefaultExtension="ico"`: the name starts as the source's name with `.ico`,
-//! and the icon is saved under exactly the name the dialog returns (adding `.ico` afterwards would skip the dialog's
-//! overwrite check). GPUI has no wait cursor either, so while converting the window shows "Creating icon..." with
+//! GPUI has no wait cursor, so while converting the window shows "Creating icon..." with
 //! Browse and Convert disabled, without `StandardCursorType.Wait`.
 
 use crate::tool_style::{panel, path_text, section_heading};

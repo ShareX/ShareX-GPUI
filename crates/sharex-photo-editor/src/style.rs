@@ -85,6 +85,13 @@ impl LayerStyle {
         shadow.max(stroke.max(glow))
     }
 
+    /// How far a changed pixel can change others: the effects outside the content, and the inner shadow, which reaches
+    /// into it.
+    pub fn reach(&self) -> f32 {
+        let inner = if self.inner_shadow { self.inner_shadow_distance.abs() + self.inner_shadow_size * 3.0 } else { 0.0 };
+        self.extent().max(inner)
+    }
+
     /// The content with its effects (`ApplyStyle`): glow and drop shadow under it, the body with color overlay and
     /// inner shadow at the fill opacity, the stroke on top.
     pub fn apply(&self, content: &Pixmap, fill_opacity: f32) -> Pixmap {
@@ -221,36 +228,36 @@ fn src_atop(target: &mut Pixmap, source: &Pixmap) {
 }
 
 /// Dilate (maximum) or erode (minimum) over a square of `r` pixels each way, on premultiplied values, transparent
-/// outside (`SKImageFilter.CreateDilate`, `CreateErode`).
+/// outside (`SKImageFilter.CreateDilate`, `CreateErode`). Two van Herk passes, so a large `r` costs no more than a
+/// small one.
 fn morphology(source: &Pixmap, r: usize, max: bool) -> Pixmap {
+    use sharex_imaging::effects::skia::transpose;
     let (w, h) = (source.width() as usize, source.height() as usize);
     let src: Vec<[u8; 4]> = source.data().chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect();
-    let pick = |a: u8, b: u8| if max { a.max(b) } else { a.min(b) };
+    let pick = |a: [u8; 4], b: [u8; 4]| -> [u8; 4] { std::array::from_fn(|c| if max { a[c].max(b[c]) } else { a[c].min(b[c]) }) };
+    let window = 2 * r + 1;
     let pass = |data: &[[u8; 4]], w: usize, h: usize| -> Vec<[u8; 4]> {
         let mut out = vec![[0u8; 4]; w * h];
-        for y in 0..h {
-            let row = &data[y * w..(y + 1) * w];
-            for x in 0..w {
-                if !max && (x < r || x + r >= w) {
-                    continue;
+        crate::imaging::par_chunks_mut_with_work(&mut out, w * 16, w * h * 4, |start, rows| {
+            // The line with `r` transparent pixels on each side, and its running picks from the start and from the end
+            // of each window-sized block: any window is the end of one block and the start of the next.
+            let mut line = vec![[0u8; 4]; w + 2 * r];
+            let (mut from_start, mut from_end) = (line.clone(), line.clone());
+            let last = line.len() - 1;
+            for (k, row) in rows.chunks_mut(w).enumerate() {
+                let at = start + k * w;
+                line[r..r + w].copy_from_slice(&data[at..at + w]);
+                for i in 0..=last {
+                    from_start[i] = if i % window == 0 { line[i] } else { pick(from_start[i - 1], line[i]) };
                 }
-                let (lo, hi) = (x.saturating_sub(r), (x + r).min(w - 1));
-                let mut v = row[lo];
-                for p in &row[lo + 1..=hi] {
-                    v = std::array::from_fn(|c| pick(v[c], p[c]));
+                for i in (0..=last).rev() {
+                    from_end[i] = if i == last || (i + 1) % window == 0 { line[i] } else { pick(from_end[i + 1], line[i]) };
                 }
-                out[y * w + x] = v;
+                for (x, o) in row.iter_mut().enumerate() {
+                    *o = pick(from_end[x], from_start[x + window - 1]);
+                }
             }
-        }
-        out
-    };
-    let transpose = |data: &[[u8; 4]], w: usize, h: usize| -> Vec<[u8; 4]> {
-        let mut out = vec![[0u8; 4]; w * h];
-        for y in 0..h {
-            for x in 0..w {
-                out[x * h + y] = data[y * w + x];
-            }
-        }
+        });
         out
     };
     let horizontal = pass(&src, w, h);
@@ -260,4 +267,38 @@ fn morphology(source: &Pixmap, r: usize, max: bool) -> Pixmap {
         o.copy_from_slice(&[p[0].min(p[3]), p[1].min(p[3]), p[2].min(p[3]), p[3]]);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn morphology_picks_over_the_whole_square() {
+        let (w, h) = (23usize, 17usize);
+        let mut source = new_pixmap(w as i32, h as i32);
+        for (i, px) in source.data_mut().chunks_exact_mut(4).enumerate() {
+            let a = (i * 97 % 256) as u8;
+            px.copy_from_slice(&[a / 2, a / 3, a, a]);
+        }
+        for r in [1usize, 2, 7, 40] {
+            for max in [true, false] {
+                let got = morphology(&source, r, max);
+                for (i, px) in got.data().chunks_exact(4).enumerate() {
+                    let (x, y) = ((i % w) as i64, (i / w) as i64);
+                    let r = r as i64;
+                    let mut expected = if max { [0u8; 4] } else { [255u8; 4] };
+                    for (sx, sy) in (y - r..=y + r).flat_map(|sy| (x - r..=x + r).map(move |sx| (sx, sy))) {
+                        let inside = sx >= 0 && sy >= 0 && sx < w as i64 && sy < h as i64;
+                        for c in 0..4 {
+                            let v = if inside { source.data()[(sy * w as i64 + sx) as usize * 4 + c] } else { 0 };
+                            expected[c] = if max { expected[c].max(v) } else { expected[c].min(v) };
+                        }
+                    }
+                    assert_eq!(px, expected, "r {r}, max {max}, ({x}, {y})");
+                }
+            }
+        }
+    }
+
 }

@@ -2,8 +2,7 @@
 //! transform (`DocToScreenMatrix`, with its pixel snapping), `ZoomAt`, `ZoomStep` and the fit commands.
 
 /// `ZoomSteps`: the zoom levels Zoom In and Zoom Out step through.
-pub const ZOOM_STEPS: [f64; 25] =
-    [0.01, 0.02, 0.03, 0.04, 0.05, 0.0625, 0.0833, 0.125, 0.1667, 0.25, 0.3333, 0.5, 0.6667, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 12.0, 16.0, 24.0, 32.0];
+pub use sharex_photo_editor::tools::view::ZOOM_STEPS;
 
 /// A 2D affine transform in Avalonia's row-vector form: `x' = x*m11 + y*m21 + m31`, `y' = x*m12 + y*m22 + m32`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,6 +162,12 @@ impl ViewState {
         self.needs_fit = false;
     }
 
+    /// Whether one document pixel is one device pixel at a display `scale`, upright: the display tiles can be drawn as
+    /// they are.
+    pub fn one_to_one(&self, scale: f64) -> bool {
+        self.rotation == 0.0 && (self.zoom * scale - 1.0).abs() < 1e-9
+    }
+
     /// `FitInitial`: a large document shrinks to fit, a small one stays at 100%.
     pub fn fit_initial(&mut self) {
         self.fit_on_screen();
@@ -195,6 +200,15 @@ impl ViewState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rotated_view_does_not_draw_the_tiles_as_they_are() {
+        let mut view = ViewState::new(100, 80);
+        view.zoom = 0.5;
+        assert!(view.one_to_one(2.0) && !view.one_to_one(1.0));
+        view.rotation = 30.0;
+        assert!(!view.one_to_one(2.0));
+    }
 
     fn close(a: (f64, f64), b: (f64, f64)) -> bool {
         (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9

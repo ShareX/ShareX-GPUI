@@ -18,7 +18,8 @@ use crate::ffmpeg::RawFrameSource;
 use crate::sys::linux::audio::AudioCaptureStream;
 use crate::sys::linux::camera::V4l2CameraCapture;
 use crate::sys::linux::encoder::LinuxEncoderSink;
-use crate::sys::linux::pixel::{composite_camera_pip, even_dimensions};
+use crate::camera_overlay::{camera_overlay_rect, composite_camera_bgra};
+use crate::sys::linux::pixel::even_dimensions;
 use crate::sys::linux::wayland_portal::PortalScreenCastCapturer;
 use crate::sys::linux::wayland_screencopy::{
     DirectWaylandProtocol, WaylandScreencopyCapturer, probe_wayland_globals,
@@ -475,7 +476,11 @@ impl RecorderBackend for LinuxNativeRecorder {
                         thread::sleep(wait);
                         continue;
                     }
-                    next_tick = now + frame_interval;
+                    // From tick to tick, so what a tick was late is not added up; a longer delay is not made up for.
+                    next_tick += frame_interval;
+                    if next_tick + frame_interval < now {
+                        next_tick = now;
+                    }
 
                     let region = *active_region.lock().unwrap();
                     match pipeline.capturer.capture_frame(
@@ -496,7 +501,13 @@ impl RecorderBackend for LinuxNativeRecorder {
                             {
                                 break;
                             }
-                            loop_error = Some(err);
+                            if video_frames > 0 {
+                                // The desktop's own Stop sharing, or a window that closed: what is recorded is kept.
+                                log::warn!("the recording ended early: {err:#}");
+                                callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
+                            } else {
+                                loop_error = Some(err);
+                            }
                             break;
                         }
                     }
@@ -513,17 +524,27 @@ impl RecorderBackend for LinuxNativeRecorder {
                     if let Some(cam) = &pipeline.camera
                         && let Some(cam_frame) = cam.latest_frame()
                     {
-                        composite_camera_pip(
-                            &mut bgra,
+                        let rect = camera_overlay_rect(
                             pipeline.out_w,
                             pipeline.out_h,
-                            &cam_frame.bgra,
                             cam_frame.width,
                             cam_frame.height,
                             options.camera_position,
                             options.camera_shape,
                             options.camera_width_percent,
                             options.camera_margin,
+                        );
+                        composite_camera_bgra(
+                            &mut bgra,
+                            pipeline.out_w,
+                            pipeline.out_h,
+                            pipeline.out_w as usize * 4,
+                            &cam_frame.bgra,
+                            cam_frame.width,
+                            cam_frame.height,
+                            cam_frame.width as usize * 4,
+                            rect,
+                            options.camera_shape,
                         );
                     }
 
@@ -561,6 +582,9 @@ impl RecorderBackend for LinuxNativeRecorder {
                     return Err(err);
                 }
 
+                if video_frames > 0 && !abort_requested.load(Ordering::Acquire) {
+                    pipeline.sink.fill_until(&bgra, final_duration_ns)?;
+                }
                 pipeline
                     .sink
                     .finish(final_duration_ns, &callbacks, &abort_requested)?;

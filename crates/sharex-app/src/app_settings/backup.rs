@@ -178,7 +178,7 @@ fn start_directory() -> PathBuf {
 
 /// `ShareX-<version>-<machine>-backup.sxb`.
 fn suggested_name() -> String {
-    let machine = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+    let machine = sharex_core::sys::machine_name();
     let machine: String = machine.to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
     let machine = if machine.is_empty() { String::new() } else { format!("{machine}-") };
     format!("ShareX-{}-{machine}backup.{ARCHIVE_EXTENSION}", sharex_core::settings::SHAREX_VERSION)

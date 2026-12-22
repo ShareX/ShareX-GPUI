@@ -563,14 +563,6 @@ pub struct MenuLook {
     pub separator_margin_y: f32,
 }
 
-impl MenuLook {
-    /// The height of a menu of `items` rows without separators: the border, the presenter's padding, the scroller's 4px
-    /// margins above and below, and each row with its margins.
-    pub fn height_of(&self, items: usize) -> f32 {
-        2.0 + 2.0 * self.padding_y + 8.0 + items as f32 * (self.item_height + 2.0 * self.item_margin.1)
-    }
-}
-
 /// `OverlayCornerRadius` in Fluent 12.1.6, the corner radius of `MenuFlyoutPresenter` and of a `MenuItem`'s popup.
 const PRESENTER_RADIUS: f32 = 5.0;
 
@@ -1429,7 +1421,7 @@ impl Render for FlyoutMenu {
                     let mut wrapper = div()
                         .relative()
                         .when(self.menu_flyout, |d| d.mx(sep_x(FLYOUT_ITEM_MARGIN.0)).my(px(FLYOUT_ITEM_MARGIN.1)))
-                        .child(row)
+                        .child(row.a11y_disabled(!item.enabled))
                         .child(
                         gpui::canvas(
                             move |bounds, _, _| {
@@ -1948,10 +1940,6 @@ fn gesture_column_width(entries: &[FlyoutEntry], full: bool, window: Option<&Win
 }
 
 /// The size a menu takes, measured with the theme's font: the widest item and the height of all rows.
-pub fn measure(entries: &[FlyoutEntry], full: bool, trim_toggle: bool, cx: &App) -> gpui::Size<gpui::Pixels> {
-    measure_menu(entries, Style { full, ..Style::default() }, trim_toggle, crate::border::scale(), cx)
-}
-
 fn measure_menu(entries: &[FlyoutEntry], style: Style, trim_toggle: bool, scale: f32, cx: &App) -> gpui::Size<gpui::Pixels> {
     let full = style.full;
     let theme = Theme::get(cx);

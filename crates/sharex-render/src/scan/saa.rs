@@ -385,7 +385,7 @@ enum Super {
     /// `MaskSuperBlitter`.
     Mask { left: i32, top: i32, width: i32, height: i32, clip: IntRect, storage: Vec<u8> },
     /// `SuperBlitter`.
-    Rle { curr_iy: i32, curr_y: i32, runs: Runs },
+    Rle { curr_iy: i32, runs: Runs },
     /// The target itself, for the aliased fill (`SkScan::FillPath`).
     Direct,
 }
@@ -395,7 +395,6 @@ struct Blitter<'a> {
     kind: Super,
     left: i32,
     super_left: i32,
-    width: i32,
     top: i32,
 }
 
@@ -449,9 +448,6 @@ impl Blitter<'_> {
                 if x < 0 {
                     width += x;
                     x = 0;
-                }
-                if let Super::Rle { curr_y, .. } = &mut self.kind {
-                    *curr_y = y;
                 }
                 let curr_iy = if let Super::Rle { curr_iy, .. } = &self.kind { *curr_iy } else { 0 };
                 if iy != curr_iy {
@@ -531,9 +527,8 @@ impl Blitter<'_> {
                 let (cl, cr) = (coverage_to_exact_alpha(xleft), coverage_to_exact_alpha(xrite));
                 self.target.blit_anti_rect(ileft + self.left, start_y, n, count, cl, cr);
             }
-            if let Super::Rle { curr_iy, curr_y, runs } = &mut self.kind {
+            if let Super::Rle { curr_iy, runs } = &mut self.kind {
                 *curr_iy = stop_y - 1;
-                *curr_y = y - 1;
                 runs.reset();
             }
         }
@@ -827,13 +822,9 @@ pub fn fill(path: &Path, facts: super::Facts, rule: FillRule, inverse: bool, ir:
             storage: vec![0; (ir.width() * ir.height()) as usize + 1],
         }
     } else {
-        Super::Rle { curr_iy: top - 1, curr_y: left_shift(top, SHIFT) - 1, runs: Runs { alpha: vec![0; width.max(0) as usize + 1] } }
+        Super::Rle { curr_iy: top - 1, runs: Runs { alpha: vec![0; width.max(0) as usize] } }
     };
-    let mut blitter = Blitter { target, kind, left, super_left: left_shift(left, SHIFT), width, top };
-    if let Super::Rle { runs, .. } = &mut blitter.kind {
-        runs.alpha.truncate(width.max(0) as usize);
-    }
-    let _ = blitter.width;
+    let mut blitter = Blitter { target, kind, left, super_left: left_shift(left, SHIFT), top };
 
     sk_fill_path(path, rule, inverse, convex, ir, clip, contained, SHIFT, &mut blitter);
     blitter.finish();
@@ -863,7 +854,7 @@ pub fn fill_aliased(path: &Path, facts: super::Facts, rule: FillRule, inverse: b
         target.blit_rect(clip.left(), clip.top(), clip.width() as i32, ir.top() - clip.top());
     }
     let convex = facts.convex;
-    let mut blitter = Blitter { target, kind: Super::Direct, left: 0, super_left: 0, width: 0, top: 0 };
+    let mut blitter = Blitter { target, kind: Super::Direct, left: 0, super_left: 0, top: 0 };
     sk_fill_path(path, rule, inverse, convex, ir, clip, contained, 0, &mut blitter);
     if inverse && ir.bottom() < clip.bottom() {
         blitter.target.blit_rect(clip.left(), ir.bottom(), clip.width() as i32, clip.bottom() - ir.bottom());

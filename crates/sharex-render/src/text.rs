@@ -454,9 +454,7 @@ impl TextEngine {
             lines.push(CaretLine { top: *top, height: line_height, start, end, stops });
         }
         if lines.is_empty() {
-            let top = lines.last().map_or(0.0, |l| l.top + l.height);
-            let at = offset;
-            lines.push(CaretLine { top, height: line_height, start: at, end: at, stops: vec![(at, dx(0.0))] });
+            lines.push(CaretLine { top: 0.0, height: line_height, start: offset, end: offset, stops: vec![(offset, dx(0.0))] });
         }
         let space = self.measure(&TextSpec { text: " ", ..spec.clone() }).0;
         let height = line_count(runs.len()) as f32 * line_height;

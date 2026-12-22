@@ -23,6 +23,8 @@ roxmltree = "0.21"
 # The Image watermark: drawing, rotation and text (the editor's text engine, with font fallback).
 tiny-skia.workspace = true
 sharex-imaging.workspace = true
+# The text of the Directory indexer's output.
+sharex-l10n.workspace = true
 # The QR code tool: ZXing's encoder and multi-format reader (`BarcodeWriter`, `BarcodeReader.DecodeMultiple`).
 rxing.workspace = true
 # Analyze image: the image in the providers' JSON requests (the same crate and version `sharex-uploaders` uses).

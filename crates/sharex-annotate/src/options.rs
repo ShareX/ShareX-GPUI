@@ -186,8 +186,7 @@ pub struct EditorOptions {
     /// Effect ids of the Favorites group, in the order they were added (`FavoriteEffects`).
     pub favorite_effects: Vec<String>,
 
-    /// Settings of ShareX this port does not model yet (toolbar items, effects, ...), kept so saving does not
-    /// drop them.
+    /// Settings this version doesn't know, kept so saving does not drop them.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
 }
@@ -478,6 +477,15 @@ impl EditorOptions {
             offset_x: self.shadow_offset_x as f32,
             offset_y: self.shadow_offset_y as f32,
         }
+    }
+
+    /// The reverse of [`EditorOptions::shadow_settings`].
+    pub fn set_shadow_settings(&mut self, shadow: Shadow) {
+        self.shadow_color = shadow.color;
+        self.shadow_blur_radius = shadow.blur_radius.into();
+        self.shadow_opacity = shadow.opacity.into();
+        self.shadow_offset_x = shadow.offset_x.into();
+        self.shadow_offset_y = shadow.offset_y.into();
     }
 
     /// The border color the tool uses.

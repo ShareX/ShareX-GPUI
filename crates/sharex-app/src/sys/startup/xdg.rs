@@ -30,6 +30,11 @@ pub fn entry(target: &Path) -> String {
 /// Quotes one `Exec` argument: inside double quotes, `"`, `` ` ``, `$` and `\` are escaped with a backslash and a
 /// literal `%` is `%%`. The string escapes of a desktop entry value apply on top, so each backslash is written twice.
 fn quote_exec_argument(argument: &str) -> String {
+    quote_exec_argument_with(argument, true)
+}
+
+/// [`quote_exec_argument`], optionally leaving `%` alone: Nemo does not unescape `%%` in `Exec`.
+pub(crate) fn quote_exec_argument_with(argument: &str, double_percent: bool) -> String {
     let mut quoted = String::from("\"");
     for c in argument.chars() {
         match c {
@@ -38,7 +43,8 @@ fn quote_exec_argument(argument: &str) -> String {
                 quoted.push(c);
             }
             '\\' => quoted.push_str("\\\\\\\\"),
-            '%' => quoted.push_str("%%"),
+            '%' if double_percent => quoted.push_str("%%"),
+            // A line break would end the `Exec=` line, so the value escapes it.
             '\n' => quoted.push_str("\\n"),
             '\t' => quoted.push_str("\\t"),
             '\r' => quoted.push_str("\\r"),

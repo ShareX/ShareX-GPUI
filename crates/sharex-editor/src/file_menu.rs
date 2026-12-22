@@ -80,16 +80,38 @@ impl EditorView {
             self.notify(None, &tr(s::EditorView_FileNoLongerExistsFormat).replace("{0}", &text), cx);
             return;
         }
-        match sharex_imaging::load_image(&path) {
-            Ok(image) => {
-                self.load(image, Some(path.clone()), window, cx);
-                self.notify_opened(&path, cx);
-            }
-            Err(e) => {
-                log::warn!("cannot open {}: {e:#}", path.display());
-                self.notify(None, &tr(s::EditorView_FailedToLoadImageFileFormat).replace("{0}", &path.display().to_string()), cx);
-            }
-        }
+        self.open_file(path, window, cx);
+    }
+
+    /// Opens the image file `path`, decoded off the UI thread. The start screen closes once it is read; a file that
+    /// can't be read is told about there, or in a notification.
+    pub(crate) fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let decoded = {
+            let path = path.clone();
+            cx.background_spawn(async move { sharex_imaging::load_image(&path) })
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let decoded = decoded.await;
+            let _ = this.update_in(cx, |v, window, cx| match decoded {
+                Ok(image) => {
+                    if v.start_screen_open() {
+                        v.modal = None;
+                    }
+                    v.load(image, Some(path.clone()), window, cx);
+                    v.notify_opened(&path, cx);
+                }
+                Err(e) => {
+                    log::warn!("cannot open {}: {e:#}", path.display());
+                    let text = tr(s::EditorView_FailedToLoadImageFileFormat).replace("{0}", &path.display().to_string());
+                    if v.start_screen_open() {
+                        v.start_status(text, cx);
+                    } else {
+                        v.notify(None, &text, cx);
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     /// Records an opened file in the recent files.

@@ -1092,17 +1092,23 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
 /// The file of a notification to the Recycle Bin or the trash, asked first while `ShowFileDeleteConfirmation` is on
 /// (Yes with "Don't remind me again" turns it off).
 fn delete_file(path: std::path::PathBuf, cx: &mut App) {
-    let delete = move || {
+    let delete = move |cx: &mut App| {
         if !path.is_file() {
             return;
         }
         match crate::sys::recycle::send_to_recycle_bin(&path) {
             Ok(()) => log::info!("File sent to the trash: {}", path.display()),
-            Err(e) => log::warn!("{} was not deleted: {e}", path.display()),
+            Err(e) => {
+                log::warn!("{} was not deleted: {e}", path.display());
+                // Windows shows the shell's own dialog.
+                if !cfg!(windows) {
+                    crate::message_box::show_over_active(crate::main_window::task_menu::delete_failed_message(&[path]), |_, _, _| {}, cx);
+                }
+            }
         }
     };
     if !AppState::get(cx).config.show_file_delete_confirmation {
-        delete();
+        delete(cx);
         return;
     }
     let mb = crate::main_window::task_menu::file_delete_confirmation();
@@ -1116,7 +1122,7 @@ fn delete_file(path: std::path::PathBuf, cx: &mut App) {
                 state.save();
             }
             if delete_it {
-                delete();
+                delete(cx);
             }
         },
         cx,
@@ -2348,7 +2354,7 @@ mod tests {
         assert!(can_execute(ToastClickAction::OpenUrl, &url));
         assert!(!can_execute(ToastClickAction::OpenFile, &url));
 
-        // Not ported: never offered.
+        // Pinning needs an image, deleting a file.
         assert!(can_execute(ToastClickAction::PinToScreen, &saved) == can_execute(ToastClickAction::AnnotateImage, &saved));
         assert!(can_execute(ToastClickAction::DeleteFile, &saved) == can_execute(ToastClickAction::OpenFile, &saved));
     }

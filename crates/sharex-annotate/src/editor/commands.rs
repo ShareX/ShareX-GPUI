@@ -61,6 +61,9 @@ impl Editor {
 
     /// Pastes the clipboard annotation 20px off its original position and selects it.
     pub fn paste_annotation(&mut self) -> Changes {
+        if self.is_interacting() {
+            return Changes::NONE;
+        }
         let Some(mut a) = CLIPBOARD.lock().ok().and_then(|c| c.clone()) else { return Changes::NONE };
         a.id = Uuid::new_v4();
         a.translate(PASTE_OFFSET, PASTE_OFFSET);

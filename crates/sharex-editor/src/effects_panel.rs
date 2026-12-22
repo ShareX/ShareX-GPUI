@@ -355,16 +355,17 @@ impl EditorView {
                 let shown = Arc::new(result);
                 session.shown = shown.clone();
                 session.shown_version = version;
-                v.show_effect_image(shown, window, cx);
+                let original = session.original.clone();
+                v.show_effect_image(shown, original, window, cx);
                 v.preview_effect(window, cx);
             });
         })
         .detach();
     }
 
-    /// Shows `image` without an undo step.
-    fn show_effect_image(&mut self, image: Arc<RgbaImage>, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor.document.image = image;
+    /// Shows `image`, a preview of an effect on `original` or `original` itself, without an undo step.
+    fn show_effect_image(&mut self, image: Arc<RgbaImage>, original: Arc<RgbaImage>, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.show_preview(image, original);
         self.apply_changes(Changes::ALL, window, cx);
     }
 
@@ -372,7 +373,7 @@ impl EditorView {
     pub(crate) fn cancel_effect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.take() else { return };
         if Arc::ptr_eq(&self.editor.document.image, &session.shown) && !Arc::ptr_eq(&session.shown, &session.original) {
-            self.show_effect_image(session.original, window, cx);
+            self.show_effect_image(session.original.clone(), session.original, window, cx);
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -390,7 +391,7 @@ impl EditorView {
         let preview = (shown_version == version && !Arc::ptr_eq(&shown, &original)).then_some(shown);
         // The original is shown again first, so an effect that ends up changing nothing leaves no preview behind. The
         // preview is then the image's only owner, and is taken without a copy.
-        self.show_effect_image(original, window, cx);
+        self.show_effect_image(original.clone(), original, window, cx);
         let preview = preview.map(Arc::unwrap_or_clone);
         self.run_effect(def, &values, preview, window, cx);
     }
@@ -697,8 +698,8 @@ impl EditorView {
         )
     }
 
-    /// The effect panel on the right (`SchemaDrivenEffectDialog` in the right sidebar).
-    /// The effect panel, opening and closing with its transition. Closing, it is empty: the C# editor clears its
+    /// The effect panel on the right (`SchemaDrivenEffectDialog` in the right sidebar), opening and closing with its
+    /// transition. Closing, it is empty: the C# editor clears its
     /// content (`EffectsPanelContent = null`) as the sidebar closes.
     pub(crate) fn effect_panel(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.anim.effect_panel.visible() {

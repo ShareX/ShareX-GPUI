@@ -16,7 +16,7 @@
 //! Copyright Yevhenii Reizner) as the starting point.
 
 use super::builder::{sect_with_horizontal, sect_with_vertical};
-use super::fixed::{FDot6, Fixed, FIXED1, FIXED_HALF, clz, fdot6_round, fdot6_to_fixed, fixed_div, left_shift, scalar_to_fdot6};
+use super::fixed::{FDot6, Fixed, FIXED_HALF, clz, fdot6_round, fdot6_to_fixed, fixed_ceil_to_int, fixed_div, fixed_floor_to_int, left_shift, scalar_to_fdot6};
 use super::geometry::{chop_cubic_at_many, pt};
 use super::target::Target;
 use crate::sk_path::{SkPath, Verb, conic_to_quads};
@@ -312,15 +312,6 @@ fn contribution_64(ordinate: FDot6) -> i32 {
     ((ordinate - 1) & 63) + 1
 }
 
-/// `SkFixedFloorToInt`, `SkFixedCeilToInt`.
-fn fixed_floor(x: Fixed) -> i32 {
-    x >> 16
-}
-
-fn fixed_ceil(x: Fixed) -> i32 {
-    x.wrapping_add(FIXED1 - 1) >> 16
-}
-
 /// `do_anti_hairline`: one line in 26.6, within `clip` when given.
 fn do_anti_hairline(mut x0: FDot6, mut y0: FDot6, mut x1: FDot6, mut y1: FDot6, mut clip: Option<IRect>, t: &mut Target) {
     // `any_bad_ints`: a huge or NaN float came through as 0x80000000.
@@ -381,9 +372,9 @@ fn do_anti_hairline(mut x0: FDot6, mut y0: FDot6, mut x1: FDot6, mut y1: FDot6, 
             // Whether the rows it reaches lie within the clip, a row more each way (`OUTSET_BEFORE_CLIP_TEST`).
             let end = fstart.wrapping_add((istop - istart - 1).wrapping_mul(slope));
             let (top, bottom) = if slope >= 0 {
-                (fixed_floor(fstart.wrapping_sub(FIXED_HALF)), fixed_ceil(end.wrapping_add(FIXED_HALF)))
+                (fixed_floor_to_int(fstart.wrapping_sub(FIXED_HALF)), fixed_ceil_to_int(end.wrapping_add(FIXED_HALF)))
             } else {
-                (fixed_floor(end.wrapping_sub(FIXED_HALF)), fixed_ceil(fstart.wrapping_add(FIXED_HALF)))
+                (fixed_floor_to_int(end.wrapping_sub(FIXED_HALF)), fixed_ceil_to_int(fstart.wrapping_add(FIXED_HALF)))
             };
             let (top, bottom) = (top - 1, bottom + 1);
             if top >= c.b || bottom <= c.t {
@@ -442,9 +433,9 @@ fn do_anti_hairline(mut x0: FDot6, mut y0: FDot6, mut x1: FDot6, mut y1: FDot6, 
             }
             let end = fstart.wrapping_add((istop - istart - 1).wrapping_mul(slope));
             let (left, right) = if slope >= 0 {
-                (fixed_floor(fstart.wrapping_sub(FIXED_HALF)), fixed_ceil(end.wrapping_add(FIXED_HALF)))
+                (fixed_floor_to_int(fstart.wrapping_sub(FIXED_HALF)), fixed_ceil_to_int(end.wrapping_add(FIXED_HALF)))
             } else {
-                (fixed_floor(end.wrapping_sub(FIXED_HALF)), fixed_ceil(fstart.wrapping_add(FIXED_HALF)))
+                (fixed_floor_to_int(end.wrapping_sub(FIXED_HALF)), fixed_ceil_to_int(fstart.wrapping_add(FIXED_HALF)))
             };
             let (left, right) = (left - 1, right + 1);
             if left >= c.r || right <= c.l {

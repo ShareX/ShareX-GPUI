@@ -5,7 +5,6 @@
 
 use crate::PixelRect;
 use anyhow::{Result, bail};
-use sharex_core::enums::{CameraOverlayPosition, CameraOverlayShape};
 use std::collections::HashSet;
 
 pub const MAX_D3D11_TEXTURE_DIM: u32 = 16_384;
@@ -187,60 +186,6 @@ pub fn score_camera_mode(
     let over_fps_penalty = if fps > req_fps { 1.0 } else { 0.0 };
     let compressed_penalty = if is_raw { 0.0 } else { 0.25 };
     area_ratio.ln().abs() * 2.0 + aspect_diff + fps_diff + over_fps_penalty + compressed_penalty
-}
-
-/// Computes the camera PiP overlay rectangle in canvas pixels (`CameraOverlay.GetBounds`).
-#[allow(clippy::too_many_arguments)]
-pub fn compute_camera_bounds(
-    recording_width: u32,
-    recording_height: u32,
-    camera_width: u32,
-    camera_height: u32,
-    position: CameraOverlayPosition,
-    shape: CameraOverlayShape,
-    width_percent: u32,
-    margin: u32,
-) -> PixelRect {
-    let w = recording_width.max(2);
-    let h = recording_height.max(2);
-    let cam_w = camera_width.max(1) as u64;
-    let cam_h = camera_height.max(1) as u64;
-
-    let max_margin = (w.min(h) / 2).saturating_sub(1);
-    let eff_margin = margin.min(max_margin);
-    let avail_w = w - eff_margin * 2;
-    let avail_h = h - eff_margin * 2;
-
-    let circular = shape == CameraOverlayShape::Circle;
-    let mut tile_w = ((w as u64 * width_percent as u64) / 100).clamp(2, avail_w as u64) as u32;
-    let mut tile_h = if circular {
-        tile_w
-    } else {
-        ((tile_w as u64 * cam_h) / cam_w).max(2) as u32
-    };
-    if tile_h > avail_h {
-        tile_h = avail_h;
-        tile_w = if circular {
-            tile_h
-        } else {
-            ((tile_h as u64 * cam_w) / cam_h).clamp(2, avail_w as u64) as u32
-        };
-    }
-
-    let x = match position {
-        CameraOverlayPosition::TopRight | CameraOverlayPosition::BottomRight => {
-            w - eff_margin - tile_w
-        }
-        CameraOverlayPosition::TopLeft | CameraOverlayPosition::BottomLeft => eff_margin,
-    };
-    let y = match position {
-        CameraOverlayPosition::BottomLeft | CameraOverlayPosition::BottomRight => {
-            h - eff_margin - tile_h
-        }
-        CameraOverlayPosition::TopLeft | CameraOverlayPosition::TopRight => eff_margin,
-    };
-
-    PixelRect::new(x as i32, y as i32, tile_w, tile_h)
 }
 
 /// Computes the chroma-aligned centered square crop for circular camera overlays (`CameraOverlay.cs`).
@@ -717,6 +662,8 @@ pub const fn audio_frame_to_hns(frame_offset: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera_overlay::camera_overlay_rect;
+    use sharex_core::enums::{CameraOverlayPosition, CameraOverlayShape};
 
     #[test]
     fn effective_output_size_clamps_even_for_mp4_and_preserves_odd_for_gif() {
@@ -760,9 +707,9 @@ mod tests {
     }
 
     #[test]
-    fn compute_camera_bounds_clamps_margin_and_shapes_correctly() {
+    fn camera_bounds_clamp_margin_and_shapes_correctly() {
         // Rectangle 16:9 bottom-right on 1920x1080 at 20%, margin 16.
-        let rect = compute_camera_bounds(
+        let rect = camera_overlay_rect(
             1920,
             1080,
             1280,
@@ -775,7 +722,7 @@ mod tests {
         assert_eq!(rect, PixelRect::new(1920 - 16 - 384, 1080 - 16 - 216, 384, 216));
 
         // Circle top-left on 1000x500 at 20% -> 200x200 square.
-        let circle = compute_camera_bounds(
+        let circle = camera_overlay_rect(
             1000,
             500,
             1280,
@@ -788,7 +735,7 @@ mod tests {
         assert_eq!(circle, PixelRect::new(10, 10, 200, 200));
 
         // Huge margin clamps safely without underflow on tiny canvas.
-        let tiny = compute_camera_bounds(
+        let tiny = camera_overlay_rect(
             100,
             60,
             1280,

@@ -32,7 +32,7 @@ impl FillKind {
     }
 
     pub fn from_id(id: &str) -> Option<FillKind> {
-        [FillKind::SolidColor, FillKind::Gradient, FillKind::Pattern].into_iter().find(|k| k.id() == id)
+        Self::ALL.into_iter().find(|k| k.id() == id)
     }
 }
 
@@ -63,17 +63,16 @@ impl FillContent {
     /// with the paint's default color, opaque black, as C#'s does.
     pub fn render(&self, target: &mut Pixmap, document_width: i32, document_height: i32, offset: Transform) {
         let area = Rect::new(0.0, 0.0, document_width as f32, document_height as f32);
-        let Some(rect) = tiny_skia::Rect::from_ltrb(area.left, area.top, area.right, area.bottom) else { return };
         match (self.fill_kind, &self.pattern) {
             (FillKind::Gradient, _) => {
                 let (start, end) = self.gradient.endpoints(area);
                 self.gradient.fill(target, area, start, end, offset);
             }
             (FillKind::Pattern, Some(pattern)) => {
-                let _ = rect;
                 pattern_fill(target, &pattern.tile, self.pattern_scale, document_width, document_height, offset);
             }
             (FillKind::Pattern, None) => {
+                let Some(rect) = tiny_skia::Rect::from_ltrb(area.left, area.top, area.right, area.bottom) else { return };
                 let mut black = paint(Color::BLACK);
                 black.anti_alias = false;
                 target.fill_rect(rect, &black, offset, None);
@@ -82,7 +81,6 @@ impl FillContent {
                 // Skia fills the rectangle with the color premultiplied as `SkAlphaMul(c, a + 1)`, `(c * (a + 1)) >> 8`
                 // (measured: 90 at alpha 180 is 63, 200 at alpha 200 is 157); the content starts transparent, so
                 // Source Over leaves exactly that.
-                let _ = rect;
                 let c = self.color;
                 let t = |v: u8| (v as u32 * (c.a as u32 + 1)) >> 8;
                 let p = ((c.a as u32) << 24) | (t(c.r) << 16) | (t(c.g) << 8) | t(c.b);
@@ -327,6 +325,12 @@ impl std::fmt::Debug for FilteredSource {
 impl SmartObjectContent {
     pub fn new(source: Surface) -> Self {
         Self { source, transform: Matrix::IDENTITY, filters: Vec::new(), filtered: FilteredSource::default() }
+    }
+
+    /// Takes over the filtered source of `old`, which this is a changed copy of, so moving a smart object doesn't run its
+    /// filters again. It is used only while the filters and the source are the ones it was made from.
+    pub(crate) fn adopt_filtered(&mut self, old: &mut Self) {
+        std::mem::swap(&mut self.filtered, &mut old.filtered);
     }
 
     /// The source with its enabled filters applied in order (`GetFilteredSource`); the source itself without

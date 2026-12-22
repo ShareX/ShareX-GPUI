@@ -238,7 +238,7 @@ mod tests {
         let (p, _) = resolve(&o, || WindowAppearance::VibrantLight, || Some(Rgba8::rgb(0x0078D4)));
         assert_eq!(p.kind, ThemeKind::Light);
         assert_eq!(p.accent_icon, Rgba8::rgb(0x0078D4));
-        // No system accent (macOS): the configured one.
+        // No system accent (a Windows without `UISettings`): the configured one.
         let (p, _) = resolve(&o, || WindowAppearance::Dark, || None);
         assert_eq!(p.kind, ThemeKind::Dark);
         assert_eq!(p.accent_icon, DEFAULT_ACCENT);

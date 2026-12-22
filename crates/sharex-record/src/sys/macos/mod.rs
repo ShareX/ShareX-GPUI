@@ -57,3 +57,11 @@ pub(crate) fn default_microphone() -> Result<Option<AudioDevice>> {
 pub(crate) fn list_cameras() -> Result<Vec<CameraDevice>> {
     camera::list_cameras()
 }
+
+/// The displays in the order FFmpeg numbers them, on the desktop's pixel grid, and whether each is the main one.
+#[cfg(target_os = "macos")]
+pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
+    let displays = sck::active_displays();
+    let scale = config::desktop_pixels_per_point(&displays);
+    displays.iter().enumerate().map(|(i, d)| (d.bounds_desktop_pixels(scale), i == 0)).collect()
+}

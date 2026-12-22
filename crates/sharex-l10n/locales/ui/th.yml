@@ -13,7 +13,7 @@ ui:
   MessageBox_Retry: "ลองใหม่"
   MessageBox_Try_again: "ลองอีกครั้ง"
   MessageBox_Yes: "ใช่"
-  SettingsNavigation_Search_settings: "ค้นหา การตั้งค่า"
+  SettingsNavigation_Search_settings: "ค้นหาการตั้งค่า"
   StringScrollBarBottom: "ด้านล่างสุด"
   StringScrollBarLeftEdge: "ขอบซ้าย"
   StringScrollBarPageDown: "หน้าลง"

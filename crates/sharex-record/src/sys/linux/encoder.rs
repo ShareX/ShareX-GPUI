@@ -333,8 +333,16 @@ impl LinuxEncoderSink {
             Self::Gif { writer, .. } => {
                 writer.try_write_bgra(bgra, (width as usize) * 4, relative_ns)
             }
-            Self::Mp4(mp4) => mp4.write_bgra(bgra),
+            Self::Mp4(mp4) => mp4.write_bgra(bgra, relative_ns),
         }
+    }
+
+    /// Repeats the last frame up to the end of the recording. A GIF's last frame lasts as long as it must by itself.
+    pub fn fill_until(&mut self, bgra: &[u8], duration_ns: i64) -> Result<()> {
+        if let Self::Mp4(mp4) = self {
+            mp4.write_bgra(bgra, duration_ns - 1)?;
+        }
+        Ok(())
     }
 
     /// Finalizes the output file, atomically moving it into place on success, or removes temp files on abort.
@@ -383,6 +391,14 @@ pub struct Mp4EncoderSession {
     temp_path: PathBuf,
     final_path: PathBuf,
     finished: bool,
+    fps: u32,
+    /// Frames given to FFmpeg.
+    written: u64,
+}
+
+/// How many frames a video of `fps` has at `relative_ns`: the first one is there from the start.
+fn frames_due(relative_ns: i64, fps: u32) -> u64 {
+    (relative_ns.max(0) as u128 * u128::from(fps) / 1_000_000_000) as u64 + 1
 }
 
 impl Mp4EncoderSession {
@@ -468,8 +484,9 @@ impl Mp4EncoderSession {
                         while !stop.load(Ordering::Acquire) {
                             let elapsed_ns = clock.elapsed_ns();
                             let target_frames = AudioMixer::ns_to_frames(elapsed_ns);
-                            // Keep a small 25 ms read lag so AudioMixer's 16-tap filter lookahead is populated.
-                            let safe_frames = target_frames - 1_200;
+                            // Read 100 ms behind: the mixer drops sound that comes after it was read, and PipeWire can
+                            // deliver blocks of 2048 frames and more.
+                            let safe_frames = target_frames - 4_800;
                             if safe_frames - read_cursor >= CHUNK_FRAMES as i64 {
                                 mixer.read(read_cursor, &mut pcm);
                                 read_cursor += CHUNK_FRAMES as i64;
@@ -519,16 +536,27 @@ impl Mp4EncoderSession {
             temp_path,
             final_path: options.output_path.clone(),
             finished: false,
+            fps: options.frames_per_second.max(1),
+            written: 0,
         })
     }
 
-    fn write_bgra(&mut self, bgra: &[u8]) -> Result<bool> {
+    /// Writes the frame as often as frames are due at `relative_ns`: every raw frame FFmpeg reads lasts exactly one
+    /// frame's time, so without the copies a late one makes the video shorter than the sound.
+    fn write_bgra(&mut self, bgra: &[u8], relative_ns: i64) -> Result<bool> {
         let Some(stdin) = self.video_stdin.as_mut() else {
             bail!("MP4 encoder stdin is closed.");
         };
-        stdin
-            .write_all(bgra)
-            .context("writing raw BGRA frame to MP4 encoder")?;
+        let due = frames_due(relative_ns, self.fps);
+        if self.written >= due {
+            return Ok(false);
+        }
+        while self.written < due {
+            stdin
+                .write_all(bgra)
+                .context("writing raw BGRA frame to MP4 encoder")?;
+            self.written += 1;
+        }
         Ok(true)
     }
 
@@ -730,6 +758,15 @@ fn probe_encoder(ffmpeg_path: &Path, kind: &Mp4EncoderKind, width: u32, height: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_frames_are_made_up_for() {
+        assert_eq!(frames_due(0, 30), 1);
+        assert_eq!(frames_due(33_000_000, 30), 1);
+        assert_eq!(frames_due(34_000_000, 30), 2);
+        assert_eq!(frames_due(60_000_000_000 - 1, 60), 3600);
+        assert_eq!(frames_due(-5, 60), 1);
+    }
 
     #[test]
     fn encoder_ladder_orders_hardware_first_and_honors_require_hardware() {

@@ -27,16 +27,14 @@ fn dropbox_oauth_upload_share_and_existing_link_fallback() {
     let (base, recorded) = serve_sequence(vec![
         // 1. OAuth token exchange
         ("200 OK", r#"{"access_token":"dbx-tok-1","token_type":"bearer","expires_in":14400}"#),
-        // 2. Get current account
-        ("200 OK", r#"{"account_id":"dbid:1","email":"mike@example.com","name":{"display_name":"Mike"}}"#),
-        // 3. Upload 1 -> direct share link
+        // 2. Upload 1 -> direct share link
         ("200 OK", r#"{".tag":"file","name":"shot.png","path_display":"/ShareX/shot.png"}"#),
         ("200 OK", r#"{".tag":"file","url":"https://www.dropbox.com/scl/fi/id1/shot.png?rlkey=k1&dl=0"}"#),
-        // 4. Upload 2 -> shared_link_already_exists -> list_shared_links fallback
+        // 3. Upload 2 -> shared_link_already_exists -> list_shared_links fallback
         ("200 OK", r#"{".tag":"file","name":"dup.png","path_display":"/ShareX/dup.png"}"#),
         ("409 Conflict", r#"{"error_summary":"shared_link_already_exists/..","error":{".tag":"shared_link_already_exists"}}"#),
         ("200 OK", r#"{"links":[{".tag":"file","url":"https://www.dropbox.com/scl/fi/id2/dup.png?rlkey=k2&dl=0"}]}"#),
-        // 5. Upload 3 -> no share link created
+        // 4. Upload 3 -> no share link created
         ("200 OK", r#"{".tag":"file","name":"raw.bin","path_display":"/ShareX/raw.bin"}"#),
     ]);
 
@@ -44,9 +42,6 @@ fn dropbox_oauth_upload_share_and_existing_link_fallback() {
     let mut errors = Vec::new();
     assert!(dropbox::exchange_code_at(&Job::default(), &mut errors, &mut auth, "code-1", &base));
     assert_eq!(auth.token.as_ref().unwrap().access_token, "dbx-tok-1");
-
-    let acct = dropbox::get_current_account_at(&Job::default(), &mut errors, &auth, &base).unwrap();
-    assert_eq!(acct.email, "mike@example.com");
 
     // Direct link mode
     let cfg = UploadersConfig {
@@ -71,9 +66,9 @@ fn dropbox_oauth_upload_share_and_existing_link_fallback() {
     assert!(res3.is_success && !res3.is_url_expected && res3.url.is_empty());
 
     let reqs = recorded.lock().unwrap();
-    assert!(reqs[2].starts_with("POST /2/files/upload?arg=") && reqs[2].contains("Authorization: Bearer dbx-tok-1"), "{}", reqs[2]);
-    assert!(reqs[5].starts_with("POST /2/sharing/create_shared_link_with_settings HTTP/1.1"), "{}", reqs[5]);
-    assert!(reqs[6].starts_with("POST /2/sharing/list_shared_links HTTP/1.1"), "{}", reqs[6]);
+    assert!(reqs[1].starts_with("POST /2/files/upload?arg=") && reqs[1].contains("Authorization: Bearer dbx-tok-1"), "{}", reqs[1]);
+    assert!(reqs[4].starts_with("POST /2/sharing/create_shared_link_with_settings HTTP/1.1"), "{}", reqs[4]);
+    assert!(reqs[5].starts_with("POST /2/sharing/list_shared_links HTTP/1.1"), "{}", reqs[5]);
 
     // Missing credentials via upload_file_to dispatch.
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);

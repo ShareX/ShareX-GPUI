@@ -692,6 +692,8 @@ impl HistoryView {
     pub(crate) fn save_items(&mut self, items: Vec<HistoryItem>, cx: &mut Context<Self>) {
         if let Err(e) = History::open(&self.db_path).and_then(|mut h| h.edit_many(&items)) {
             log::error!("editing the history failed: {e:#}");
+            show_errors(&[format!("{e:#}")], cx);
+            return;
         }
         // By id, once: a search per item is 250M comparisons for Favorite on 5k of 50k items.
         let mut edited: std::collections::HashMap<i64, HistoryItem> = items.into_iter().map(|i| (i.id, i)).collect();
@@ -707,19 +709,28 @@ impl HistoryView {
     }
 
     pub(crate) fn delete_items(&mut self, ids: Vec<i64>, delete_files: bool, cx: &mut Context<Self>) {
-        let set: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        let asked: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        let mut set = asked.clone();
+        let mut errors = Vec::new();
         if delete_files {
-            for item in self.items.iter().filter(|i| set.contains(&i.id)) {
-                if file_exists(&item.file_path) {
-                    if let Err(e) = std::fs::remove_file(&item.file_path) {
-                        log::error!("cannot delete {}: {e}", item.file_path);
-                    }
+            for item in self.items.iter().filter(|i| asked.contains(&i.id)) {
+                if file_exists(&item.file_path)
+                    && let Err(e) = std::fs::remove_file(&item.file_path)
+                {
+                    log::error!("cannot delete {}: {e}", item.file_path);
+                    // A file that is still there keeps its item, or nothing would lead to it any more.
+                    set.remove(&item.id);
+                    errors.push(format!("{}\n{e}", item.file_path));
                 }
             }
         }
+        let ids: Vec<i64> = ids.into_iter().filter(|id| set.contains(id)).collect();
         if let Err(e) = History::open(&self.db_path).and_then(|mut h| h.delete(&ids)) {
             log::error!("deleting from the history failed: {e:#}");
+            set.clear();
+            errors.push(format!("{e:#}"));
         }
+        show_errors(&errors, cx);
         self.items.retain(|i| !set.contains(&i.id));
         self.process_names = sharex_history::filter::process_names(&self.items);
         self.apply_filter(cx);
@@ -1126,6 +1137,20 @@ pub(crate) fn preview_source(item: &HistoryItem) -> Option<PreviewSource> {
     }
 }
 
+/// Tells the user what could not be done, the first few of many.
+fn show_errors(errors: &[String], cx: &mut gpui::App) {
+    use sharex_ui::message_box::{Buttons, Icon, MessageBox};
+    if errors.is_empty() {
+        return;
+    }
+    let mut text = errors.iter().take(5).cloned().collect::<Vec<_>>().join("\n\n");
+    if errors.len() > 5 {
+        text.push_str("\n\n...");
+    }
+    let caption = format!("ShareX - {}", tr(sharex_l10n::helpers::Error));
+    sharex_ui::message_box::show_over_active(MessageBox::new(text, caption, Buttons::Ok).icon(Icon::Error), |_, _, _| {}, cx);
+}
+
 /// Converts a decoded image for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
 pub(crate) fn decode_preview_image(mut img: image::DynamicImage) -> (Arc<RenderImage>, u32, u32) {
     if img.width() > 4096 || img.height() > 4096 {
@@ -1138,7 +1163,12 @@ pub(crate) fn decode_preview_image(mut img: image::DynamicImage) -> (Arc<RenderI
 
 /// Loads an image file for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
 fn load_preview(path: &std::path::Path) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    Ok(decode_preview_image(image::open(path)?))
+    Ok(decode_preview_image(open_image(path)?))
+}
+
+/// Opens an image by what is in the file, whatever its extension says (`new Bitmap(path)`).
+pub(crate) fn open_image(path: &std::path::Path) -> anyhow::Result<image::DynamicImage> {
+    Ok(image::ImageReader::open(path)?.with_guessed_format()?.decode()?)
 }
 
 /// Decodes in-memory image bytes for the preview, scaled down to at most 4096 pixels on a side, as a GPUI image.
@@ -2001,6 +2031,15 @@ mod tests {
         let bytes = render_image.as_bytes(0).expect("BGRA frame bytes");
         assert_eq!(&bytes[0..4], &[0x33, 0x22, 0x11, 0xff]);
         assert_eq!(&bytes[4..8], &[0xcc, 0xbb, 0xaa, 0x80]);
+    }
+
+    #[test]
+    fn an_image_opens_by_its_content() {
+        let path = std::env::temp_dir().join(format!("sharex-history-content-{}.png", std::process::id()));
+        image::RgbImage::new(4, 3).save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
+        let image = super::open_image(&path).unwrap();
+        assert_eq!((image.width(), image.height()), (4, 3));
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

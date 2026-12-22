@@ -460,6 +460,8 @@ impl GifTrimmerWindow {
 
     /// `ClearDocument`.
     fn clear(&mut self, window: &mut Window) {
+        // A frame of the old GIF that is still being made is not shown under the new one.
+        self.preview_version.fetch_add(1, Ordering::Relaxed);
         self.document = None;
         self.state = None;
         if let Some((old, _)) = self.preview.take() {

@@ -29,8 +29,9 @@ impl Os {
 pub enum SessionType {
     Wayland,
     X11,
-    /// Windows, macOS, or a Linux session with no display variables.
+    /// Windows or macOS.
     Native,
+    /// A Linux session with no display variables, or another system.
     Unknown,
 }
 

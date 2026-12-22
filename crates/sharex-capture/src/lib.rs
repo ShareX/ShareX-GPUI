@@ -1,7 +1,7 @@
 //! Screen capture: monitors, the virtual screen and top-level windows.
 //!
-//! Captures use xcap (Windows: DXGI/GDI, macOS: CoreGraphics, Linux: X11 or the XDG desktop portal on Wayland), and
-//! wlr-screencopy directly on Wayland compositors that have it.
+//! Captures use xcap (Windows: GDI, macOS: CoreGraphics, Linux: X11 or the XDG desktop portal on Wayland), and
+//! ext-image-copy-capture or wlr-screencopy directly on Wayland compositors that have one.
 //! The virtual screen is composed in capture pixels, the physical pixels on Windows and Linux; on macOS monitor
 //! positions are in points and are scaled by the largest monitor scale.
 

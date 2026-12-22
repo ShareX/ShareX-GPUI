@@ -82,7 +82,7 @@ fn image_signature(image: &image::RgbaImage) -> u64 {
 }
 
 /// A straight RGBA image as a premultiplied pixmap (`ImageOps.Convert`).
-fn to_pixmap(image: &image::RgbaImage) -> Option<Pixmap> {
+pub(crate) fn to_pixmap(image: &image::RgbaImage) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(image.width(), image.height())?;
     for (dst, src) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
         let [r, g, b, a] = src.0;
@@ -92,7 +92,7 @@ fn to_pixmap(image: &image::RgbaImage) -> Option<Pixmap> {
 }
 
 /// A premultiplied pixmap as a straight RGBA image.
-fn to_image(pixmap: &Pixmap) -> image::RgbaImage {
+pub(crate) fn to_image(pixmap: &Pixmap) -> image::RgbaImage {
     let mut data = Vec::with_capacity(pixmap.data().len());
     for p in pixmap.pixels() {
         let c = p.demultiply();

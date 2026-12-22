@@ -576,12 +576,11 @@ impl Default for FfmpegCommandOptions {
     }
 }
 
-/// The DXGI output `ddagrab` captures for `area` (desktop pixels) and the part of `area` on it, in that output's
-/// pixels (`ScreenRecordingOptions`): the screens in order with the primary first, the one with the largest
+/// The screen that FFmpeg's `ddagrab` or `avfoundation` captures for `area` (desktop pixels) and the part of `area` on
+/// it, from its corner (`ScreenRecordingOptions`): the screens in order with the primary first, the one with the largest
 /// intersection, else the first. `None` without screens.
-pub fn ddagrab_output(screens: &[(PixelRect, bool)], area: PixelRect) -> Option<(usize, PixelRect)> {
-    let mut ordered: Vec<PixelRect> = screens.iter().filter(|(_, primary)| *primary).map(|(b, _)| *b).collect();
-    ordered.extend(screens.iter().filter(|(_, primary)| !*primary).map(|(b, _)| *b));
+pub fn screen_holding(screens: &[(PixelRect, bool)], area: PixelRect) -> Option<(usize, PixelRect)> {
+    let ordered = ordered_screens(screens);
     let first = *ordered.first()?;
     let mut best = (0, PixelRect::new(0, 0, first.width, first.height));
     let mut best_area = 0u64;
@@ -597,6 +596,20 @@ pub fn ddagrab_output(screens: &[(PixelRect, bool)], area: PixelRect) -> Option<
         }
     }
     Some(best)
+}
+
+/// The screens as FFmpeg numbers them: the primary one first.
+fn ordered_screens(screens: &[(PixelRect, bool)]) -> Vec<PixelRect> {
+    let mut ordered: Vec<PixelRect> = screens.iter().filter(|(_, primary)| *primary).map(|(b, _)| *b).collect();
+    ordered.extend(screens.iter().filter(|(_, primary)| !*primary).map(|(b, _)| *b));
+    ordered
+}
+
+/// The crop filter for `part` of `screen`. A screen below the desktop's largest scale has fewer pixels of its own than
+/// its place on the desktop, so the crop is in shares of the picture FFmpeg gets.
+fn screen_crop(screen: PixelRect, part: PixelRect) -> String {
+    let (w, h) = (screen.width.max(1), screen.height.max(1));
+    format!("crop=trunc(iw*{}/{w}/2)*2:trunc(ih*{}/{h}/2)*2:iw*{}/{w}:ih*{}/{h}", part.width, part.height, part.x, part.y)
 }
 
 /// Rounds width and height down to even numbers (at least 2) when codecs require 4:2:0 even dimensions.
@@ -1053,7 +1066,7 @@ pub fn build_ffmpeg_args(
                     }
                     append_input_device(&mut args, "lavfi", false);
                     // ddagrab's offsets are on the output it captures, not on the desktop.
-                    let output = (!is_custom_template).then(|| ddagrab_output(&options.screens, options.capture_area)).flatten();
+                    let output = (!is_custom_template).then(|| screen_holding(&options.screens, options.capture_area)).flatten();
                     let (output_idx, x_str, y_str, w_str, h_str) = match output {
                         Some((index, local)) => {
                             let local = capture_size_rect(ffmpeg, local);
@@ -1092,13 +1105,16 @@ pub fn build_ffmpeg_args(
                     args.push(spec);
                 }
                 ResolvedVideoInput::AvFoundation => {
-                    let video_idx = ffmpeg
-                        .video_source
-                        .trim()
-                        .strip_prefix("avfoundation:")
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| avfoundation_screen_device(options.monitor_index));
+                    let chosen = ffmpeg.video_source.trim().strip_prefix("avfoundation:").filter(|s| !s.is_empty());
+                    // One display at a time: the one that holds most of the area.
+                    let screen = (chosen.is_none() && !is_custom_template)
+                        .then(|| screen_holding(&options.screens, options.capture_area))
+                        .flatten();
+                    let video_idx = match (chosen, screen) {
+                        (Some(device), _) => device.to_string(),
+                        (None, Some((index, _))) => avfoundation_screen_device(index),
+                        (None, None) => avfoundation_screen_device(options.monitor_index),
+                    };
                     let audio_idx = if ffmpeg.is_audio_source_selected() {
                         ffmpeg
                             .audio_source
@@ -1121,7 +1137,9 @@ pub fn build_ffmpeg_args(
                         "-i".into(),
                         format!("{video_idx}:{audio_idx}"),
                     ]);
-                    if is_custom_template || (area.width > 0 && area.height > 0) {
+                    if let Some((index, part)) = screen {
+                        avfoundation_crop = Some(screen_crop(ordered_screens(&options.screens)[index], part));
+                    } else if is_custom_template || (area.width > 0 && area.height > 0) {
                         avfoundation_crop = Some(format!("crop={w_str}:{h_str}:{x_str}:{y_str}"));
                     }
                 }
@@ -1634,7 +1652,6 @@ pub fn concat_videos(
         false,
         &RecorderCallbacks::default(),
         abort_flag,
-        DEFAULT_STOP_TIMEOUT,
     );
 
     let _ = std::fs::remove_file(&list_file);
@@ -1696,7 +1713,6 @@ pub fn encode_two_pass_gif(
         true,
         callbacks,
         abort_flag,
-        DEFAULT_STOP_TIMEOUT,
     )?;
     Ok(())
 }
@@ -1738,13 +1754,14 @@ pub fn encode_two_pass_video(
         true,
         callbacks,
         abort_flag,
-        DEFAULT_STOP_TIMEOUT,
     )?;
     Ok(resolved_output)
 }
 
-/// Default timeout waiting for FFmpeg to exit after sending `q\n` before force-killing.
-pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a segment may take to end when the recording is paused. Nothing can abort that wait, so an FFmpeg that hangs
+/// is killed then; after Stop there is no limit, as Abort ends it. Writing a segment out takes long by itself: an
+/// encoder works off its queue, and `+faststart` rewrites the whole file.
+const PAUSE_LIMIT: Duration = Duration::from_secs(600);
 
 struct ProcessSummary {
     /// Why the screen frames stopped early. The segment is only usable when `complete`.
@@ -1874,11 +1891,11 @@ impl RunningFfmpeg {
         Ok(())
     }
 
-    /// Stops (when `send_stop` is true) and waits for FFmpeg to exit, force-killing after `timeout`.
+    /// Stops (when `send_stop` is true) and waits for FFmpeg to exit, killing it `limit` after it was told to stop.
     fn finish(
         mut self,
         send_stop: bool,
-        timeout: Duration,
+        limit: Option<Duration>,
         abort_flag: Option<&AtomicBool>,
         stop_flag: Option<&AtomicBool>,
     ) -> Result<ProcessSummary> {
@@ -1888,7 +1905,7 @@ impl RunningFfmpeg {
         if send_stop {
             self.send_graceful_stop();
             stop_sent = true;
-            stop_deadline = Some(Instant::now() + timeout);
+            stop_deadline = limit.map(|limit| Instant::now() + limit);
         }
 
         let status = loop {
@@ -1911,7 +1928,7 @@ impl RunningFfmpeg {
             if !stop_sent && stop_flag.is_some_and(|f| f.load(Ordering::Acquire)) {
                 self.send_graceful_stop();
                 stop_sent = true;
-                stop_deadline = Some(Instant::now() + timeout);
+                stop_deadline = limit.map(|limit| Instant::now() + limit);
             }
             if let Some(deadline) = stop_deadline
                 && Instant::now() >= deadline
@@ -1994,7 +2011,6 @@ fn run_ffmpeg_to_completion(
     track_progress: bool,
     callbacks: &RecorderCallbacks,
     abort_flag: Option<&AtomicBool>,
-    stop_timeout: Duration,
 ) -> Result<ProcessSummary> {
     let shared_stdin = Arc::new(Mutex::new(None));
     // Nothing is ever written to a batch run (concat, second pass), and an open pipe would keep one that reads its
@@ -2008,14 +2024,14 @@ fn run_ffmpeg_to_completion(
         Stdio::null(),
         shared_stdin,
     )?;
-    running.finish(false, stop_timeout, abort_flag, None)
+    running.finish(false, None, abort_flag, None)
 }
 
 /// FFmpeg CLI screen recorder implementing [`RecorderBackend`].
 ///
 /// Supports cross-platform inputs (`gdigrab`/`ddagrab`+`dshow`, `avfoundation`, `x11grab`+`pulse`/`alsa`,
 /// and Wayland `rawvideo` stdin pipe mode), pause/resume via segment files + `ffmpeg -f concat`,
-/// graceful `q\n` shutdown with kill timeout, and optional lossless first pass + second-pass encoding.
+/// graceful `q\n` shutdown, and optional lossless first pass + second-pass encoding.
 pub struct FfmpegRecorder {
     options: RecordingOptions,
     ffmpeg: FFmpegOptions,
@@ -2023,7 +2039,6 @@ pub struct FfmpegRecorder {
     ffmpeg_path: PathBuf,
     platform: CapturePlatform,
     two_pass: bool,
-    stop_timeout: Duration,
     x11_display: Option<String>,
     clock: RecordingClock,
     prepared: bool,
@@ -2058,7 +2073,7 @@ impl FfmpegRecorder {
         ffmpeg.fix_sources();
         validate_ffmpeg_recording(&options, &ffmpeg)?;
         options.output_path = options.output_path.with_extension(ffmpeg.extension());
-        let ffmpeg_path = default_ffmpeg_path(&ffmpeg);
+        let ffmpeg_path = options.ffmpeg_path.clone();
         let platform = CapturePlatform::current();
         Ok(Self {
             options,
@@ -2067,7 +2082,6 @@ impl FfmpegRecorder {
             ffmpeg_path,
             platform,
             two_pass,
-            stop_timeout: DEFAULT_STOP_TIMEOUT,
             x11_display: None,
             clock: RecordingClock::new(),
             prepared: false,
@@ -2103,13 +2117,6 @@ impl FfmpegRecorder {
     #[cfg(test)]
     pub fn with_platform(mut self, platform: CapturePlatform) -> Self {
         self.platform = platform;
-        self
-    }
-
-    /// Overrides the graceful-stop timeout before killing FFmpeg.
-    #[cfg(test)]
-    pub fn with_stop_timeout(mut self, timeout: Duration) -> Self {
-        self.stop_timeout = timeout;
         self
     }
 
@@ -2252,6 +2259,12 @@ impl FfmpegRecorder {
             rawvideo_pixel_format: "bgra".into(),
             ffmpeg: self.ffmpeg.clone(),
         };
+        #[cfg(target_os = "windows")]
+        if self.ffmpeg.video_source.eq_ignore_ascii_case(FFmpegOptions::DEVICE_SCREEN_CAPTURE_RECORDER)
+            && let Err(err) = crate::sys::windows::set_screen_capture_recorder(cmd.capture_area, cmd.draw_cursor)
+        {
+            self.callbacks.emit_diagnostic(format!("screen-capture-recorder could not be told the area: {err:#}"));
+        }
         let mut args = build_ffmpeg_args(&cmd, false)?;
         // Custom commands are the user's own and run as written.
         if !self.input_thread_queue {
@@ -2371,7 +2384,7 @@ impl RecorderBackend for FfmpegRecorder {
         if let Some((proc, seg_path)) = self.active_process.take() {
             let summary = proc.finish(
                 true,
-                self.stop_timeout,
+                Some(PAUSE_LIMIT),
                 Some(&self.abort_requested),
                 Some(&self.stop_requested),
             )?;
@@ -2438,12 +2451,16 @@ impl RecorderBackend for FfmpegRecorder {
             let already_stopping = self.stop_requested.load(Ordering::Acquire);
             let res = proc.finish(
                 already_stopping,
-                self.stop_timeout,
+                None,
                 Some(&self.abort_requested),
                 Some(&self.stop_requested),
             );
             match res {
                 Ok(summary) => self.keep_segment(summary, seg_path),
+                // The segments before it are whole: a recording that was paused keeps them.
+                Err(err) if !self.completed_segments.is_empty() && !self.abort_requested.load(Ordering::Acquire) => {
+                    self.callbacks.emit_diagnostic(format!("{err:#}"));
+                }
                 Err(err) => {
                     self.clock.stop();
                     self.recording = false;
@@ -2554,7 +2571,9 @@ impl RecorderBackend for FfmpegRecorder {
     }
 
     fn is_recording(&self) -> bool {
-        self.recording
+        // FFmpeg closes its log when it exits: by itself at the set duration, or because it failed.
+        let runs = |(process, _): &(RunningFfmpeg, PathBuf)| process.reader_handle.as_ref().is_some_and(|log| !log.is_finished());
+        self.recording && (self.paused || self.active_process.as_ref().is_some_and(runs))
     }
 
     fn is_paused(&self) -> bool {
@@ -2658,12 +2677,12 @@ mod tests {
     fn ddagrab_takes_the_monitor_with_most_of_the_area() {
         let screens = [(PixelRect::new(1920, 0, 1920, 1080), false), (PixelRect::new(0, 0, 1920, 1080), true)];
         // The primary screen is output 0, whatever order the system lists them in.
-        assert_eq!(ddagrab_output(&screens, PixelRect::new(100, 100, 200, 200)), Some((0, PixelRect::new(100, 100, 200, 200))));
+        assert_eq!(screen_holding(&screens, PixelRect::new(100, 100, 200, 200)), Some((0, PixelRect::new(100, 100, 200, 200))));
         // Across two screens: the one with the larger part, only that part, on its own pixels.
-        assert_eq!(ddagrab_output(&screens, PixelRect::new(1800, 50, 400, 100)), Some((1, PixelRect::new(0, 50, 280, 100))));
+        assert_eq!(screen_holding(&screens, PixelRect::new(1800, 50, 400, 100)), Some((1, PixelRect::new(0, 50, 280, 100))));
         // Off every screen: the primary, whole.
-        assert_eq!(ddagrab_output(&screens, PixelRect::new(5000, 5000, 10, 10)), Some((0, PixelRect::new(0, 0, 1920, 1080))));
-        assert_eq!(ddagrab_output(&[], PixelRect::new(0, 0, 10, 10)), None);
+        assert_eq!(screen_holding(&screens, PixelRect::new(5000, 5000, 10, 10)), Some((0, PixelRect::new(0, 0, 1920, 1080))));
+        assert_eq!(screen_holding(&[], PixelRect::new(0, 0, 10, 10)), None);
     }
 
     #[test]
@@ -2920,6 +2939,12 @@ mod tests {
         let second = build_ffmpeg_args(&mac, false).unwrap();
         assert!(second.iter().any(|a| a == "Capture screen 1:none"), "{second:?}");
         assert!(mac_args.contains("-vf crop=1280:720:10:20"));
+        // With the displays known, the one holding the area is captured, cropped from its own corner.
+        mac.screens = vec![(PixelRect::new(0, 0, 2880, 1800), true), (PixelRect::new(2880, 0, 3840, 2160), false)];
+        mac.capture_area = PixelRect::new(2980, 50, 800, 600);
+        let on_second = build_ffmpeg_args(&mac, false).unwrap();
+        assert!(on_second.iter().any(|a| a == "Capture screen 1:none"), "{on_second:?}");
+        assert!(on_second.iter().any(|a| a.contains("crop=trunc(iw*800/3840/2)*2:trunc(ih*600/2160/2)*2:iw*100/3840:ih*50/2160")), "{on_second:?}");
 
         // Linux X11 x11grab + pulse & alsa
         let mut x11 = base_cmd(CapturePlatform::LinuxX11);
@@ -3302,8 +3327,7 @@ esac
             .unwrap()
             .with_ffmpeg_path(&fake_ffmpeg)
             .with_platform(CapturePlatform::LinuxX11)
-            .with_x11_display(":99")
-            .with_stop_timeout(Duration::from_secs(2));
+            .with_x11_display(":99");
 
         recorder.prepare().unwrap();
         recorder.start().unwrap();

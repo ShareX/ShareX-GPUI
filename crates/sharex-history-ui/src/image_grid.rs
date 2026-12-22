@@ -219,13 +219,12 @@ fn image_filter(items: &[HistoryItem], search: &str, settings: &ImageHistorySett
             if settings.image_only && !is_image(&item.file_path) && !is_video(&item.file_path) {
                 return false;
             }
-            if settings.filter_missing_files && !file_exists(&item.file_path) {
-                return false;
-            }
-            match &pattern {
+            let found = match &pattern {
                 Some(p) => p.is_match(&item.file_name) || item.tags.values().flatten().any(|v| !v.is_empty() && p.is_match(v)),
                 None => true,
-            }
+            };
+            // Last, as it asks the disk.
+            found && (!settings.filter_missing_files || file_exists(&item.file_path))
         })
         .map(|(i, _)| i)
         .collect()
@@ -304,7 +303,7 @@ fn to_render_image(rgba: image::RgbaImage) -> (Arc<RenderImage>, u32, u32) {
 
 /// Decodes a thumbnail that fits `width` x `height` pixels, as a GPUI image.
 fn load_thumbnail(path: &std::path::Path, width: u32, height: u32) -> anyhow::Result<(Arc<RenderImage>, u32, u32)> {
-    let img = image::open(path)?;
+    let img = crate::history_window::open_image(path)?;
     let img = if img.width() > width || img.height() > height { img.thumbnail(width, height) } else { img };
     Ok(to_render_image(img.to_rgba8()))
 }
@@ -754,8 +753,9 @@ impl HistoryView {
                         MouseButton::Right,
                         cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                             sharex_ui::focus::list_clicked(&this.list_focus, index, this.cursor, window, cx);
-                            let id = this.items[this.filtered[index]].id;
-                            if !this.selection.contains(&id) {
+                            // The list can have become shorter since this card was drawn.
+                            let id = this.filtered.get(index).map(|&i| this.items[i].id);
+                            if id.is_some_and(|id| !this.selection.contains(&id)) {
                                 this.select_card(index, Modifiers::default(), cx);
                             }
                             this.open_context_menu(e.position, cx);

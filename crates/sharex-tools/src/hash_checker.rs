@@ -5,7 +5,7 @@
 //! - [`HashType`] is legacy's `ShareX.HelpersLib.HashType` and `ShareX.Tools.HashCheckerAlgorithm`
 //!   (the two enums have the same members in the same order, so one Rust enum covers both).
 //! - [`hash_file`] is `ShareX.HelpersLib.HashChecker.Start` as the tool calls it through
-//!   `ShareX.TaskHelpers.CalculateFileHashAsync`: the file is streamed in 8 KiB chunks, progress is
+//!   `ShareX.TaskHelpers.CalculateFileHashAsync`: the file is streamed in chunks, progress is
 //!   reported at most every 200 ms, and cancelling between chunks abandons the hash. It returns the
 //!   lowercase hex that `HashChecker.Start` returns; the window shows that uppercased, which is
 //!   what [`display_hash`] produces.
@@ -68,15 +68,15 @@ impl Default for HashType {
     }
 }
 
-/// Legacy reads the file through an 8 KiB buffer and never holds the whole file in memory
-/// (`HashChecker.HashCheckThread`: `byte[] buffer = new byte[8192]`).
-const CHUNK_SIZE: usize = 8192;
+/// How much of the file is read at a time. Legacy reads 8 KiB (`HashChecker.HashCheckThread`), which spends more time
+/// in reads than the faster hashes take; the digest does not depend on it.
+const CHUNK_SIZE: usize = 256 * 1024;
 
 /// Legacy reports progress only when more than this much time has passed since the last report
 /// (`HashChecker.HashCheckThread`: `timer.ElapsedMilliseconds > 200`).
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 
-/// Hash the file at `path` with `hash_type`, streaming it in 8 KiB chunks: the file is never loaded
+/// Hash the file at `path` with `hash_type`, streaming it in chunks: the file is never loaded
 /// whole (`ShareX.HelpersLib.HashChecker.Start`, called through
 /// `ShareX.TaskHelpers.CalculateFileHashAsync`).
 ///
@@ -107,7 +107,7 @@ pub fn hash_file(
     let file_len = file.metadata()?.len();
 
     let mut hasher = Hasher::new(hash_type);
-    let mut chunk = [0u8; CHUNK_SIZE];
+    let mut chunk = vec![0u8; CHUNK_SIZE];
     let mut total_read = 0u64;
     let mut last_report = Instant::now();
 
@@ -207,8 +207,7 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// `HashChecker.GetHashAlgorithm`: one running state per algorithm. `md5`/`sha1` re-export
-/// `digest` 0.10's `Digest` while `sha2` re-exports `digest` 0.11's `Digest`.
+/// `HashChecker.GetHashAlgorithm`: one running state per algorithm.
 enum Hasher {
     Crc32(Crc32Hasher),
     Md5(Md5),
@@ -350,8 +349,9 @@ mod tests {
         );
     }
 
-    /// 24 KiB plus a tail: more than the 8 KiB chunk, with a short final chunk.
+    /// More than one chunk, with a short final chunk.
     fn multichunk_pattern() -> Vec<u8> {
+        const { assert!(CHUNK_SIZE == 256 * 1024, "the digests below are of this length") };
         (0..CHUNK_SIZE * 3 + 17).map(|i| (i % 251) as u8).collect()
     }
 
@@ -432,21 +432,21 @@ mod tests {
 
         assert_eq!(
             result.unwrap().as_deref(),
-            Some("599167761e973a3425ea84712157c410186d9f90850b10e57d672af836dd547f")
+            Some("77e58cd701d7bed6b14b3152dd556c1c0c9177f4c6d9e4d4d6dd367da5a4d654")
         );
         assert_eq!(
             hash_bytes(&bytes, HashType::Sha256),
-            "599167761e973a3425ea84712157c410186d9f90850b10e57d672af836dd547f"
+            "77e58cd701d7bed6b14b3152dd556c1c0c9177f4c6d9e4d4d6dd367da5a4d654"
         );
 
         let result = hash_file(&path, HashType::Md5, &mut |_| {}, &|| false);
         assert_eq!(
             result.unwrap().as_deref(),
-            Some("c5e9749303a08d8065ce1b27b486b36e")
+            Some("82d5d407c048afaabb9e9c6e523cd0d1")
         );
 
         let result = hash_file(&path, HashType::Crc32, &mut |_| {}, &|| false);
-        assert_eq!(result.unwrap().as_deref(), Some("f7b1efb8"));
+        assert_eq!(result.unwrap().as_deref(), Some("e9839b85"));
 
         assert!(progress.iter().all(|&value| (0.0..=100.0).contains(&value)));
         assert_eq!(*progress.last().unwrap(), 100.0);

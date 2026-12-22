@@ -218,7 +218,7 @@ impl PhotoEditorWindow {
         let name = definition.name.to_string();
         if !has_preset && !definition.params.is_empty() {
             if let Some(layer) = raster
-                && !self.begin_preview(layer, 96)
+                && !self.begin_preview(layer, 96, window, cx)
             {
                 return;
             }
@@ -279,7 +279,7 @@ impl PhotoEditorWindow {
         if let Some(layer) = smart {
             self.add_library_smart_filter(doc_id, layer, ty, &name, &values, cx);
         } else if let Some(layer) = raster {
-            if !self.begin_preview(layer, 96) {
+            if !self.begin_preview(layer, 96, window, cx) {
                 return;
             }
             self.commit_preview(make_library(ty, &values), name, window, cx);
@@ -324,7 +324,7 @@ impl PhotoEditorWindow {
         if !has_preset && !filter.parameters.is_empty() {
             // `new PreviewSession(w, raster, 96)` on a pixel layer; a smart object's dialog has no preview.
             if let Some(layer) = raster
-                && !self.begin_preview(layer, 96)
+                && !self.begin_preview(layer, 96, window, cx)
             {
                 return;
             }
@@ -422,7 +422,7 @@ impl PhotoEditorWindow {
             self.add_smart_filter(doc_id, layer, filter, &values, context, cx);
         } else if let Some(layer) = raster {
             // `new PreviewSession(w, raster, 96).CommitAsync(Make(), name)`.
-            if !self.begin_preview(layer, 96) {
+            if !self.begin_preview(layer, 96, window, cx) {
                 return;
             }
             self.commit_preview(make(filter, &values, context), name, window, cx);

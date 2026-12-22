@@ -44,9 +44,12 @@ impl Model {
         for entry in std::fs::read_dir(folder)? {
             let entry = entry?;
             let path = entry.path();
-            let is_onnx = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("onnx"));
-            let metadata = entry.metadata()?;
-            if is_onnx && metadata.is_file() {
+            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("onnx")) {
+                continue;
+            }
+            // Follows links, as a model is large enough to keep elsewhere; a dangling one is left out.
+            let Ok(metadata) = std::fs::metadata(&path) else { continue };
+            if metadata.is_file() {
                 let file_name = entry.file_name().to_string_lossy().into_owned();
                 models.push(Model { path, file_name, file_size: metadata.len() });
             }

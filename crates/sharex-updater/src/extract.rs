@@ -425,7 +425,8 @@ fn is_device_name(part: &str) -> bool {
     {
         return true;
     }
-    if let Some(number) = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")) {
+    let upper = stem.to_ascii_uppercase();
+    if let Some(number) = upper.strip_prefix("COM").or_else(|| upper.strip_prefix("LPT")) {
         return matches!(number, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9");
     }
     false
@@ -601,7 +602,7 @@ mod tests {
 
     #[test]
     fn the_names_of_windows_are_refused() {
-        for name in ["CON", "con.txt", "AUX", "NUL", "COM1", "LPT9", "sharex.exe.", "sharex.exe ", "a:b"] {
+        for name in ["CON", "con.txt", "AUX", "NUL", "COM1", "LPT9", "com1", "lpt9.txt", "sharex.exe.", "sharex.exe ", "a:b"] {
             let archive = zip_of(&[(name, b"x")]);
             let files = vec![file(name, b"x")];
             let dest = temp_dir("windows-names");

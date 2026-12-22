@@ -3,8 +3,9 @@
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
+use crate::side_panels::footer_button;
 use crate::dock;
-use crate::dock_view::{DockHost, DockState, DockTexts, LastItem};
+use crate::dock_view::{DockHost, DockState, DockTexts};
 use crate::window::PhotoEditorWindow;
 use gpui::prelude::FluentBuilder;
 use gpui::{div, px, AnyElement, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window};
@@ -56,7 +57,7 @@ impl DockHost for PhotoEditorWindow {
             expand: tr(s::PanelDock_ExpandPanelGroup),
             collapse: tr(s::PanelDock_CollapsePanelGroup),
             close_panel: tr(s::EditorCommands_Close),
-            last: LastItem::CloseTabGroup(tr(s::PanelDock_CloseTabGroup)),
+            close_tab_group: tr(s::PanelDock_CloseTabGroup),
         }
     }
 }
@@ -138,21 +139,6 @@ fn icon_for_english(name: &str) -> &'static str {
     }
 }
 
-/// `Button.icon` (`IconButton`): 28 x 26, the 16px icon, the hover fill with radius 3.
-fn icon_button(id: impl Into<gpui::ElementId>, key: &'static str, tip: &'static str) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .w(px(28.0))
-        .h(px(26.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(3.0))
-        .hover(|s| s.bg(hsla(c::HOVER)))
-        .child(icon(key, 16.0, c::TEXT))
-        .tip_styled(tip, crate::window::tooltip_style())
-}
-
 impl PhotoEditorWindow {
     /// `HistoryPanel`: the snapshots, a line, then the states (the current one selected, the ones after it dim), each
     /// with the history brush's source column; under them New Document, New Snapshot and Delete States.
@@ -202,14 +188,14 @@ impl PhotoEditorWindow {
             .flex()
             .justify_end()
             .gap(px(2.0))
-            .child(icon_button("pe-history-new", icons::NEW_DOCUMENT, tr(s::HistoryPanel_NewDocumentTip)).on_click(cx.listener(|v, _, window, cx| v.execute("image.duplicate", window, cx))))
-            .child(icon_button("pe-history-snapshot", icons::SNAPSHOT, tr(s::HistoryPanel_NewSnapshotTip)).on_click(cx.listener(|v, _, _, cx| {
+            .child(footer_button("pe-history-new", icons::NEW_DOCUMENT, s::HistoryPanel_NewDocumentTip).on_click(cx.listener(|v, _, window, cx| v.execute("image.duplicate", window, cx))))
+            .child(footer_button("pe-history-snapshot", icons::SNAPSHOT, s::HistoryPanel_NewSnapshotTip).on_click(cx.listener(|v, _, _, cx| {
                 if let Some(i) = v.active {
                     v.docs[i].doc.create_snapshot(None);
                 }
                 cx.notify();
             })))
-            .child(icon_button("pe-history-delete", icons::TRASH, tr(s::HistoryPanel_DeleteStatesTip)).on_click(cx.listener(|v, _, _, cx| {
+            .child(footer_button("pe-history-delete", icons::TRASH, s::HistoryPanel_DeleteStatesTip).on_click(cx.listener(|v, _, _, cx| {
                 if let Some(i) = v.active {
                     v.docs[i].doc.history_mut().discard_redo();
                 }

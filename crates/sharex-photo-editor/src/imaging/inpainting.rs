@@ -12,16 +12,15 @@ use crate::surface::Mask;
 /// Why a fill could not run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FillError {
-    /// No pixel around the hole may serve as a source (C# fails with a null reference here, which the window shows
-    /// as the operation having failed). The image is left as it was.
+    /// No pixel around the hole may serve as a source. The image is left as it was.
     NoSource,
 }
 
 impl FillError {
-    /// What C#'s window shows after "failed:" for it: the null reference's message.
+    /// What the window shows after "failed:" for it.
     pub fn message(self) -> &'static str {
         match self {
-            FillError::NoSource => "Object reference not set to an instance of an object.",
+            FillError::NoSource => sharex_l10n::tr(sharex_l10n::photo_editor::Inpainting_NoSourcePixels),
         }
     }
 }

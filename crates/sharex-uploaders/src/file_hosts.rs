@@ -148,26 +148,6 @@ pub fn puush_login_at(job: &Job, email: &str, password: &str, api_base: &str) ->
     None
 }
 
-/// Deletes a file on Puush (`Puush.DeleteFileAsync`).
-pub fn puush_delete_at(job: &Job, api_key: &str, id: &str, api_base: &str) -> bool {
-    let args = vec![
-        ("k".to_string(), api_key.to_string()),
-        ("i".to_string(), id.to_string()),
-        ("z".to_string(), http::user_agent()),
-    ];
-    let mut errors = Vec::new();
-    let Some(resp) = http::request(&job.without_progress(), &mut errors, Method::Post, &url::combine(api_base, "del"), &[], Body::Multipart(Multipart::new(args))) else {
-        return false;
-    };
-    resp.is_success()
-        && resp
-            .text
-            .lines()
-            .next()
-            .and_then(|line| line.trim().parse::<i32>().ok())
-            .is_some_and(|st| st >= 0)
-}
-
 // ---- MediaFire (`MediaFire.cs`) ----
 
 pub fn mediafire(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &str) -> UploadResult {

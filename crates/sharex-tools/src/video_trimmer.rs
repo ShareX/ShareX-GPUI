@@ -195,10 +195,7 @@ pub fn trim(
     if std::fs::metadata(&temporary.0).map(|m| m.len()).unwrap_or(0) == 0 {
         return Err(TrimError::EmptyOutput);
     }
-    // `File.Move(temporary, output, true)`.
-    if output.exists() {
-        std::fs::remove_file(output).context("replacing the existing file").map_err(failed)?;
-    }
+    // `File.Move(temporary, output, true)`: the rename replaces an existing file, which stays when it fails.
     std::fs::rename(&temporary.0, output).context("moving the trimmed video into place").map_err(failed)?;
     Ok(Outcome::Saved)
 }

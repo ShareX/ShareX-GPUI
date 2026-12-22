@@ -29,8 +29,6 @@ pub struct Combo {
     pub open: bool,
     pub enabled: bool,
     pub min_width: f32,
-    /// Fluent's own drop-down glyph (the Layers panel's), else the icon set's chevron.
-    pub fluent_glyph: bool,
 }
 
 /// The combo in the editor window, with [`combo`]'s parts: while its list is closed, the editor's gestures, Space and
@@ -75,7 +73,7 @@ pub(crate) fn element(
 /// window, a dialog's form). `set_open` opens and closes it, `select` takes a picked item's index; `width` keeps the
 /// box's drawn width for the list. The caller sizes the returned element.
 pub fn combo<V: 'static>(spec: Combo, width: Rc<Cell<f32>>, set_open: SetOpen, select: Select, window: &mut Window, cx: &mut Context<V>) -> gpui::Div {
-    let Combo { key, items, selected, text, open, enabled, min_width, fluent_glyph } = spec;
+    let Combo { key, items, selected, text, open, enabled, min_width } = spec;
     let open = open && enabled;
     // The editor is always dark: its own palette, whatever ShareX's theme is.
     let mut palette = crate::controls::editor_palette(cx);
@@ -101,12 +99,10 @@ pub fn combo<V: 'static>(spec: Combo, width: Rc<Cell<f32>>, set_open: SetOpen, s
         },
     )
     .enabled(enabled);
-    let trigger = if fluent_glyph && !enabled {
-        controls::combo_box_fluent_disabled(ElementId::Name(key.clone()), text, min_width)
-    } else if fluent_glyph {
+    let trigger = if enabled {
         controls::combo_box_fluent(ElementId::Name(key.clone()), text, min_width)
     } else {
-        controls::combo_box(ElementId::Name(key.clone()), text, min_width)
+        controls::combo_box_fluent_disabled(ElementId::Name(key.clone()), text, min_width)
     };
     let trigger = trigger.w_full().when(enabled, |d| {
         let set_open = set_open.clone();

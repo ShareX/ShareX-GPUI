@@ -77,7 +77,7 @@ fn in_window(p: &ListPointer, left_window: bool) -> ListPointer {
     p
 }
 
-/// `state` as drawn this frame. Windows sends no `MouseExitEvent`; X11, Wayland and macOS do ([`exit_tracker`]).
+/// `state` as drawn this frame: a pointer that has left the window is over no row (see [`exit_tracker`]).
 fn drawn(state: &Entity<ListPointer>, window: &Window, cx: &App) -> ListPointer {
     in_window(state.read(cx), crate::sys::pointer_left_window(window))
 }

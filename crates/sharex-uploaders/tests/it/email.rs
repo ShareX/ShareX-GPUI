@@ -462,3 +462,19 @@ fn a_greeting_that_is_not_utf8_fails_the_upload_instead_of_panicking() {
         assert!(result.is_error(), "{greeting:?}");
     }
 }
+
+#[test]
+fn the_address_headers_are_valid_lists() {
+    let message = EmailMessage {
+        from: "Jürgen <me@example.com>",
+        to: "a@example.com; \"Doe, Jane\" <b@example.com>, \"Zoë \\\"Z\\\"\" <c@example.com>",
+        subject: "s",
+        body: "b",
+        attachment: None,
+    };
+    let text = String::from_utf8(build_mime_message(&message, "example.com").unwrap()).unwrap();
+    let word = |name: &str| format!("=?UTF-8?B?{}?=", base64::engine::general_purpose::STANDARD.encode(name));
+    assert!(text.contains(&format!("From: {} <me@example.com>\r\n", word("Jürgen"))), "{text}");
+    let to = format!("To: a@example.com, \"Doe, Jane\" <b@example.com>, {} <c@example.com>\r\n", word("Zoë \"Z\""));
+    assert!(text.contains(&to), "{text}");
+}

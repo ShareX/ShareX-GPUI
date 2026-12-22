@@ -444,8 +444,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc g++ clang mold libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
-            libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
-            libssl-dev libzstd-dev libasound2-dev libvulkan1 desktop-file-utils
+            libxcb1-dev libxrandr-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
+            libvulkan1 desktop-file-utils
           linker="CARGO_TARGET_${TARGET^^}_LINKER"
           echo "${linker//-/_}=clang" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"

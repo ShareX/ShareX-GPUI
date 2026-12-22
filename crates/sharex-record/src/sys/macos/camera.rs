@@ -21,7 +21,7 @@ use objc2_av_foundation::{
     AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
 use objc2_core_foundation::CFString;
-use objc2_core_media::CMSampleBuffer;
+use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{
     CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
     CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
@@ -70,7 +70,6 @@ pub fn list_cameras() -> Result<Vec<CameraDevice>> {
 }
 
 /// Latest BGRA webcam frame captured by `AVCaptureVideoDataOutput`.
-#[derive(Clone)]
 pub struct CameraFrame {
     pub width: u32,
     pub height: u32,
@@ -79,7 +78,7 @@ pub struct CameraFrame {
 }
 
 struct CameraDelegateIvars {
-    latest: Arc<Mutex<Option<CameraFrame>>>,
+    latest: Arc<Mutex<Option<Arc<CameraFrame>>>>,
 }
 
 define_class!(
@@ -119,7 +118,8 @@ define_class!(
                 // SAFETY: Pixel buffer is locked read-only for `stride * height` bytes.
                 let slice = unsafe { std::slice::from_raw_parts(base, byte_len) };
                 let mut guard = self.ivars().latest.lock().unwrap();
-                match guard.as_mut() {
+                // Into the last frame's memory, unless the recording still reads it.
+                match guard.as_mut().and_then(Arc::get_mut) {
                     Some(existing)
                         if existing.width == width
                             && existing.height == height
@@ -129,12 +129,12 @@ define_class!(
                         existing.bgra.copy_from_slice(slice);
                     }
                     _ => {
-                        *guard = Some(CameraFrame {
+                        *guard = Some(Arc::new(CameraFrame {
                             width,
                             height,
                             stride,
                             bgra: slice.to_vec(),
-                        });
+                        }));
                     }
                 }
             }
@@ -147,7 +147,7 @@ define_class!(
 );
 
 impl ShareXMacCameraDelegate {
-    fn new(latest: Arc<Mutex<Option<CameraFrame>>>) -> Retained<Self> {
+    fn new(latest: Arc<Mutex<Option<Arc<CameraFrame>>>>) -> Retained<Self> {
         let this = Self::alloc().set_ivars(CameraDelegateIvars { latest });
         unsafe { msg_send![super(this), init] }
     }
@@ -158,7 +158,7 @@ pub struct MacCameraCapture {
     session: Retained<AVCaptureSession>,
     _delegate: Retained<ShareXMacCameraDelegate>,
     _queue: DispatchRetained<DispatchQueue>,
-    latest: Arc<Mutex<Option<CameraFrame>>>,
+    latest: Arc<Mutex<Option<Arc<CameraFrame>>>>,
     info: CameraCaptureInfo,
     running: bool,
 }
@@ -236,6 +236,8 @@ impl MacCameraCapture {
             session.addOutput(&output);
             session.commitConfiguration();
         }
+        // After the session has chosen the camera's format, which the rate belongs to.
+        let frames_per_second = set_frame_rate(&device, options.camera_frames_per_second);
 
         Ok(Self {
             session,
@@ -246,7 +248,7 @@ impl MacCameraCapture {
                 name,
                 width: target_w,
                 height: target_h,
-                frames_per_second: options.camera_frames_per_second as f64,
+                frames_per_second,
                 pixel_format: "BGRA".into(),
             },
             running: false,
@@ -271,10 +273,37 @@ impl MacCameraCapture {
         }
     }
 
-    /// Returns a cloned snapshot of the latest BGRA camera frame, if one has arrived.
-    pub fn latest_frame(&self) -> Option<CameraFrame> {
+    /// The latest BGRA camera frame, if one has arrived, shared: a recording reads it far more often than the camera
+    /// makes a new one.
+    pub fn latest_frame(&self) -> Option<Arc<CameraFrame>> {
         self.latest.lock().unwrap().clone()
     }
+}
+
+/// Holds the camera to `fps` frames a second when its format has that rate; returns the rate asked for, or the format's
+/// highest when it has not.
+fn set_frame_rate(device: &AVCaptureDevice, fps: u32) -> f64 {
+    let wanted = fps.max(1) as f64;
+    // SAFETY: plain reads of the device's format; the durations are set while it is locked for configuration.
+    unsafe {
+        let ranges = device.activeFormat().videoSupportedFrameRateRanges();
+        let (mut holds, mut highest) = (false, 0.0f64);
+        for range in ranges.iter() {
+            let (low, high) = (range.minFrameRate(), range.maxFrameRate());
+            holds |= low <= wanted && wanted <= high + 0.01;
+            highest = highest.max(high);
+        }
+        if !holds {
+            return if highest > 0.0 { highest } else { wanted };
+        }
+        if device.lockForConfiguration().is_ok() {
+            let duration = CMTime::new(1, fps.max(1) as i32);
+            device.setActiveVideoMinFrameDuration(duration);
+            device.setActiveVideoMaxFrameDuration(duration);
+            device.unlockForConfiguration();
+        }
+    }
+    wanted
 }
 
 impl Drop for MacCameraCapture {

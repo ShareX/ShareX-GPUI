@@ -58,7 +58,7 @@ fn services(task: &TaskSettings, cx: &mut App) -> PhotoEditorServices {
 }
 
 /// `PlaceOnMainWindowScreen`: the main window's screen while it is shown, else the one under the pointer (on X11 its
-/// monitor, where GPUI has one display for all of them). The Photo, Pixel and Image editors open there.
+/// monitor, where GPUI has one display for all of them). The Photo and Image editors open there.
 pub(crate) fn target_screen(cx: &mut App) -> Option<sharex_ui::window_place::TargetScreen> {
     crate::main_window::visible_screen(cx).or_else(|| sharex_ui::window_place::pointer_screen(cx)).or_else(|| {
         let cursor = sharex_capture::cursor_position()?;

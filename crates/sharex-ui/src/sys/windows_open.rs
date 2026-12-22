@@ -12,7 +12,7 @@ use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FILEOPENDIALOGOPTIONS, FOS_ALLOWMULTISELECT,
+    FileOpenDialog, IFileOpenDialog, IShellItem, FILEOPENDIALOGOPTIONS, FOS_ALLOWMULTISELECT,
     FOS_DONTADDTORECENT, FOS_FORCEFILESYSTEM, FOS_NOTESTFILECREATE, FOS_NOVALIDATE, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
     SIGDN_FILESYSPATH,
 };
@@ -144,14 +144,10 @@ fn show(options: &OpenOptions, owner: isize) -> anyhow::Result<Option<Vec<PathBu
             dialog.SetFileTypeIndex(1)?;
         }
     }
-    // As the save dialog does: a full path the shell can parse, and a folder it can't open is left to the system.
-    if let Some(folder) = options.existing_start_folder().and_then(|f| f.canonicalize().ok()) {
-        let folder = folder.to_string_lossy().trim_start_matches(r"\\?\").to_owned();
-        if let Ok(item) = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(folder), None) } {
-            unsafe {
-                let _ = dialog.SetFolder(&item);
-                let _ = dialog.SetDefaultFolder(&item);
-            }
+    if let Some(item) = options.existing_start_folder().and_then(super::windows_save::folder_item) {
+        unsafe {
+            let _ = dialog.SetFolder(&item);
+            let _ = dialog.SetDefaultFolder(&item);
         }
     }
     if abandoned() {

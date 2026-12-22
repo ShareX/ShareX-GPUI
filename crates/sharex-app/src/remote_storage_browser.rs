@@ -23,7 +23,6 @@ use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::controls::button_frame;
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
 use sharex_ui::message_box::{Buttons, DialogResult, Icon, MessageBox};
-use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::{hsla, icon, Theme};
 use sharex_uploaders::remote_storage::{RemoteStorageError, RemoteStorageItem, RemoteStorageProvider};
 use sharex_uploaders::Job;
@@ -118,7 +117,7 @@ pub struct RemoteStorageBrowserWindow {
     combo_open: bool,
     menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
     drag_over: bool,
-    list_scroll: gpui::ScrollHandle,
+    list_scroll: gpui::UniformListScrollHandle,
     list_focus: FocusHandle,
     /// The window, for the menu's commands.
     handle: gpui::AnyWindowHandle,
@@ -154,7 +153,7 @@ impl RemoteStorageBrowserWindow {
             combo_open: false,
             menu: None,
             drag_over: false,
-            list_scroll: gpui::ScrollHandle::new(),
+            list_scroll: gpui::UniformListScrollHandle::new(),
             list_focus: cx.focus_handle(),
             handle: window.window_handle(),
             opened: std::time::Instant::now(),
@@ -612,7 +611,7 @@ impl RemoteStorageBrowserWindow {
                     _ => count - 1,
                 };
                 self.select(Some(next), cx);
-                self.list_scroll.scroll_to_item(next);
+                self.list_scroll.scroll_to_item(next, gpui::ScrollStrategy::Nearest);
                 cx.stop_propagation();
             }
             _ => {}
@@ -903,13 +902,71 @@ impl RemoteStorageBrowserWindow {
             .child(columns(div().into_any_element(), name, size, modified).w_full())
     }
 
+    /// One item's row.
+    fn row(&self, index: usize, brushes: &sharex_theme::ListItemBrushes, pointer: &Entity<sharex_ui::list_item::ListPointer>, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let idle = !self.model.busy;
+        let Some(item) = self.model.items.get(index) else { return div().into_any_element() };
+        let is_selected = self.model.selected == Some(index);
+        let key = SharedString::from(index.to_string());
+        let text = if is_selected { p.accent_foreground } else { p.text };
+        let icon_key = if item.is_folder { i::FOLDER } else if model::is_image(item) { i::FILE_IMAGE } else { i::FILE };
+        let cell = |s: String| div().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::NORMAL).text_color(hsla(text)).child(s).into_any_element();
+        div()
+            .id(("rs-item", index))
+            .relative()
+            .w_full()
+            .px(px(10.0))
+            .py(px(8.0))
+            // The TextBlocks' line as Avalonia rounds it (18px for 13px text at 100%), so a row is 34px high.
+            .line_height(px(sharex_ui::form::text_block_line_scaled(13.0)))
+            .map(|d| {
+                if is_selected {
+                    sharex_ui::list_item::track(d.bg(sharex_ui::accent_gradient(p)), key, pointer)
+                        .child(div().absolute().inset_0().scaled_border(1.0).border_color(hsla(p.accent_border)))
+                } else if idle {
+                    sharex_ui::list_item::item(d, brushes, false, key, pointer, window, cx)
+                } else {
+                    d
+                }
+            })
+            .child(columns(icon(icon_key, 17.0, if is_selected { p.accent_foreground } else { p.text_secondary }).into_any_element(), cell(item.name.clone()), cell(model::size_text(item)), cell(model::modified_text(item))))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                if this.model.busy {
+                    return;
+                }
+                window.focus(&this.list_focus, cx);
+                this.select(Some(index), cx);
+                if e.click_count == 2 {
+                    this.activate(window, cx);
+                }
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                if this.model.busy {
+                    return;
+                }
+                window.focus(&this.list_focus, cx);
+                this.select(Some(index), cx);
+                this.open_menu(e.position, cx);
+                cx.stop_propagation();
+            }))
+        .into_any_element()
+    }
+
+    /// The items; only the rows in view are built, as a folder can hold thousands.
     fn rows(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let count = self.model.items.len();
-        let idle = !self.model.busy;
         let brushes = list_item_brushes(p);
         let pointer = sharex_ui::list_item::pointer("rs-items", |k| k.parse::<usize>().is_ok_and(|i| i < count), window, cx);
-        let mut rows = sharex_ui::a11y::list_box(div().id("rs-items"), count)
-            .track_scroll(&self.list_scroll)
+        let (row_pointer, row_palette) = (pointer.clone(), p.clone());
+        let list = gpui::uniform_list(
+            "rs-item-rows",
+            count,
+            cx.processor(move |this, range: std::ops::Range<usize>, window, cx| range.map(|index| this.row(index, &brushes, &row_pointer, &row_palette, window, cx)).collect::<Vec<_>>()),
+        )
+        .track_scroll(&self.list_scroll)
+        .size_full();
+        let list = sharex_ui::scroll_bar::reserve(list, &self.list_scroll, cx);
+        sharex_ui::a11y::list_box(div().id("rs-items"), count)
             .track_focus(&self.list_focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if !this.model.busy {
@@ -917,57 +974,10 @@ impl RemoteStorageBrowserWindow {
                 }
             }))
             .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col();
-        for (index, item) in self.model.items.iter().enumerate() {
-            let is_selected = self.model.selected == Some(index);
-            let key = SharedString::from(index.to_string());
-            let text = if is_selected { p.accent_foreground } else { p.text };
-            let icon_key = if item.is_folder { i::FOLDER } else if model::is_image(item) { i::FILE_IMAGE } else { i::FILE };
-            let cell = |s: String| div().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::NORMAL).text_color(hsla(text)).child(s).into_any_element();
-            let row = div()
-                .id(("rs-item", index))
-                .relative()
-                .flex_none()
-                .px(px(10.0))
-                .py(px(8.0))
-                // The TextBlocks' line as Avalonia rounds it (18px for 13px text at 100%), so a row is 34px high.
-                .line_height(px(sharex_ui::form::text_block_line_scaled(13.0)))
-                .map(|d| {
-                    if is_selected {
-                        sharex_ui::list_item::track(d.bg(sharex_ui::accent_gradient(p)), key, &pointer)
-                            .child(div().absolute().inset_0().scaled_border(1.0).border_color(hsla(p.accent_border)))
-                    } else if idle {
-                        sharex_ui::list_item::item(d, &brushes, false, key, &pointer, window, cx)
-                    } else {
-                        d
-                    }
-                })
-                .child(columns(icon(icon_key, 17.0, if is_selected { p.accent_foreground } else { p.text_secondary }).into_any_element(), cell(item.name.clone()), cell(model::size_text(item)), cell(model::modified_text(item))))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    if this.model.busy {
-                        return;
-                    }
-                    window.focus(&this.list_focus, cx);
-                    this.select(Some(index), cx);
-                    if e.click_count == 2 {
-                        this.activate(window, cx);
-                    }
-                }))
-                .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    if this.model.busy {
-                        return;
-                    }
-                    window.focus(&this.list_focus, cx);
-                    this.select(Some(index), cx);
-                    this.open_menu(e.position, cx);
-                    cx.stop_propagation();
-                }));
-            rows = rows.child(row);
-        }
-        let rows = rows.child(sharex_ui::list_item::exit_tracker(&pointer));
-        div().size_full().child(rows.vertical_scroll_bar(&self.list_scroll, cx))
+            .relative()
+            .child(list)
+            .child(sharex_ui::list_item::exit_tracker(&pointer))
+            .child(sharex_ui::scroll_bar::vertical(&self.list_scroll))
     }
 
     /// The list panel: headings, rows, and over them the empty notice, the drop notice or the busy veil.

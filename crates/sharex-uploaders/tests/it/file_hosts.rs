@@ -167,12 +167,11 @@ where
 }
 
 #[test]
-fn puush_upload_errors_login_and_delete() {
-    let (base, recorded, handle) = spawn_server(4, |idx, _| match idx {
+fn puush_upload_errors_and_login() {
+    let (base, recorded, handle) = spawn_server(3, |idx, _| match idx {
         0 => MockResp::ok_text("0,https://puu.sh/abc123/shot.png,9876,1024"),
         1 => MockResp::ok_text("-1"),
-        2 => MockResp::ok_text("0,my-puush-api-key,0,123"),
-        _ => MockResp::ok_text("0\n1234,2026-11-21"),
+        _ => MockResp::ok_text("0,my-puush-api-key,0,123"),
     });
 
     let job = Job::default();
@@ -187,7 +186,6 @@ fn puush_upload_errors_login_and_delete() {
     let key = file_hosts::puush_login_at(&job, "user@example.com", "pw", &base);
     assert_eq!(key.as_deref(), Some("my-puush-api-key"));
 
-    assert!(file_hosts::puush_delete_at(&job, "secret-k", "9876", &base));
     handle.join().unwrap();
 
     let reqs = recorded.lock().unwrap();
@@ -196,7 +194,6 @@ fn puush_upload_errors_login_and_delete() {
     assert!(reqs[0].body_str().contains("name=\"k\"\r\n\r\nsecret-k"));
     assert!(reqs[0].body_str().contains("name=\"f\"; filename=\"shot.png\""));
     assert_eq!(reqs[2].target, "/auth");
-    assert_eq!(reqs[3].target, "/del");
 }
 
 #[test]
@@ -744,7 +741,7 @@ fn upload_file_to_dispatches_all_up26_hosts() {
     let job = Job::default();
     let cfg = UploadersConfig::default();
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
-    // Every UP-26 destination must dispatch (returning its config validation error rather than "not available in this version yet")
+    // Every UP-26 destination must dispatch (returning its config validation error rather than "not available in this version")
     for dest in [
         "Puush",
         "Mega",
@@ -793,4 +790,28 @@ fn the_shared_folder_takes_the_account_chosen_for_the_data_type() {
         assert!(root.join(folder).join(&name).is_file(), "{kind:?} went to {}", result.response);
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A destination counts as set up only when its uploader takes the settings.
+#[test]
+fn the_configuration_check_asks_for_what_the_uploaders_need() {
+    use sharex_uploaders::instance_validate::validate_uploader_config;
+    let mut c = UploadersConfig::default();
+    c.plik_settings.url = "https://plik.example".into();
+    assert!(validate_uploader_config("Plik", &c).is_err());
+    c.plik_settings.api_key = "key".into();
+    assert!(validate_uploader_config("Plik", &c).is_ok());
+
+    c.image_shack_settings.username = Some("me".into());
+    c.image_shack_settings.password = Some("secret".into());
+    assert!(validate_uploader_config("ImageShack", &c).is_err());
+    c.image_shack_settings.auth_token = Some("token".into());
+    assert!(validate_uploader_config("ImageShack", &c).is_ok());
+
+    let s3 = &mut c.amazon_s3_settings;
+    (s3.access_key_id, s3.secret_access_key, s3.bucket) = (Some("id".into()), Some("secret".into()), Some("bucket".into()));
+    (s3.endpoint, s3.region) = (Some(String::new()), Some("eu-west-1".into()));
+    assert!(validate_uploader_config("AmazonS3", &c).is_err());
+    c.amazon_s3_settings.endpoint = Some("s3.amazonaws.com".into());
+    assert!(validate_uploader_config("AmazonS3", &c).is_ok());
 }

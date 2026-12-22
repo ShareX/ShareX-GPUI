@@ -31,11 +31,24 @@ fn is_shown(window: &NSWindow) -> bool {
     window.isVisible() && !window.isMiniaturized() && window.canBecomeKeyWindow()
 }
 
-fn ns_window(window: &gpui::Window, _mtm: MainThreadMarker) -> Option<Retained<NSWindow>> {
+/// The `NSWindow` of a GPUI window.
+pub(super) fn ns_window(window: &gpui::Window, _mtm: MainThreadMarker) -> Option<Retained<NSWindow>> {
     // `Window` has a `window_handle` of its own (GPUI's handle), so the trait's is named.
     let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
     // SAFETY: `_mtm` proves this runs on the AppKit main thread, and `handle.ns_view` comes from GPUI's live `Window`
     // borrow for the duration of this call; it is only borrowed to retain its owning `NSWindow`.
     let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
     view.window()
+}
+
+/// Leaves `window` out of native recordings (`sharex_record::sys::macos`), instead of the one named before: only the
+/// recording window asks for it, and a closed one's number means nothing any more.
+pub fn exclude_from_capture(window: &gpui::Window) {
+    use sharex_record::sys::macos::ExcludedWindowGuard;
+    static EXCLUDED: std::sync::Mutex<Option<ExcludedWindowGuard>> = std::sync::Mutex::new(None);
+    let Some(number) = MainThreadMarker::new().and_then(|mtm| ns_window(window, mtm)).map(|w| w.windowNumber()) else { return };
+    let mut excluded = EXCLUDED.lock().unwrap_or_else(|e| e.into_inner());
+    // The old guard goes first, or it would take the same window's number out again.
+    *excluded = None;
+    *excluded = u64::try_from(number).ok().map(ExcludedWindowGuard::new);
 }

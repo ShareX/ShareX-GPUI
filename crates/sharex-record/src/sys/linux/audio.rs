@@ -323,6 +323,8 @@ impl AudioCaptureStream {
                     *MEDIA_TYPE => "Audio",
                     *MEDIA_CATEGORY => "Capture",
                     *MEDIA_ROLE => "Screen",
+                    // Small blocks, so that they come in time for the mixer.
+                    "node.latency" => "480/48000",
                 };
                 if is_system_loopback {
                     props.insert(*STREAM_CAPTURE_SINK, "true");

@@ -392,7 +392,7 @@ pub fn macos_team_id_of(app: &Path) -> Result<Option<String>> {
     platform::macos_team_id_of(app)
 }
 
-/// Whether the bundle of macOS is notarized: the stapler says so.
+/// Whether the bundle of macOS is notarized: `spctl --assess` says so.
 pub fn macos_verify_notarization(app: &Path) -> Result<()> {
     platform::macos_verify_notarization(app)
 }

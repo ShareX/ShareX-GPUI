@@ -38,6 +38,7 @@ const AREA_BORDER: Rgba8 = Rgba8::rgb(0x5F5F5F);
 /// `TaskHelpers.ShowColorPickerDialog`: a new Color picker window with the task's options.
 pub fn show(task: &TaskSettings, cx: &mut App) {
     let tools = task.tools();
+    let task = task.clone();
     let recent_selected = tools.color_picker_options.recent_colors_selected;
     let screen_options = tools.screen_color_picker_options;
     // Width 790, SizeToContent height, not resizable, CenterScreen.
@@ -52,7 +53,7 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
     };
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
-        cx.new(|cx| ColorPickerWindow::new(recent_selected, screen_options, window, cx))
+        cx.new(|cx| ColorPickerWindow::new(task, recent_selected, screen_options, window, cx))
     });
     sharex_ui::open_detached(opened, "color picker", cx);
 }
@@ -228,6 +229,8 @@ fn render_image(width: u32, height: u32, rgba: Vec<u8>) -> Arc<RenderImage> {
 }
 
 pub struct ColorPickerWindow {
+    /// The task it was opened for.
+    task: TaskSettings,
     color: [u8; 4],
     previous: [u8; 4],
     has_previous: bool,
@@ -250,7 +253,7 @@ pub struct ColorPickerWindow {
 }
 
 impl ColorPickerWindow {
-    fn new(recent_selected: bool, screen_options: ScreenColorPickerOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(task: TaskSettings, recent_selected: bool, screen_options: ScreenColorPickerOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut inputs = Vec::new();
         let mut subscriptions = Vec::new();
         for field in Field::ALL {
@@ -273,6 +276,7 @@ impl ColorPickerWindow {
             inputs.push((field, state));
         }
         let mut this = Self {
+            task,
             color: [255, 0, 0, 255],
             previous: [255, 0, 0, 255],
             has_previous: false,
@@ -406,9 +410,8 @@ impl ColorPickerWindow {
 
     fn set_palette(&mut self, recent: bool, cx: &mut Context<Self>) {
         self.recent_selected = recent;
-        // `_options.RecentColorsSelected`: kept in the default task settings' Color picker options.
-        let state = AppState::get_mut(cx);
-        let tools = state.config.default_task_settings.tools_settings.get_or_insert_with(Default::default);
+        // `_options.RecentColorsSelected`: kept in the Color picker options the task uses (`ToolsSettingsReference`).
+        let tools = AppState::get_mut(cx).tools_owner_mut(&self.task).tools_settings.get_or_insert_with(Default::default);
         tools.color_picker_options.recent_colors_selected = recent;
         cx.notify();
     }

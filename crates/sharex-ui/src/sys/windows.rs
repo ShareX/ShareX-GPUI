@@ -13,8 +13,8 @@
 //! the toolbar drag handles) and [`HIDDEN`] (`StandardCursorType.None`, the Photo editor's canvas while it draws the
 //! brush outline instead).
 //!
-//! GPUI Fast's DirectWrite text system lays right-to-left runs out in visual order itself, so its text system passes
-//! through unchanged (Zed's GPUI left them in logical order, which `sys::bidi_layout::reorder` put right, #1284).
+//! GPUI Fast's DirectWrite text system lays right-to-left runs out in visual order itself (#1284), so its text system
+//! passes through unchanged.
 //!
 //! The title bars take ShareX's theme, not the system's (#1649). Avalonia's `WindowImpl.SetFrameThemeVariant` sets
 //! `DWMWA_USE_IMMERSIVE_DARK_MODE` from each window's theme when it opens and whenever the theme changes. GPUI sets

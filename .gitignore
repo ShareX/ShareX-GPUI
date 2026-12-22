@@ -34,7 +34,7 @@ APIKeysLocal.env
 .claude/skills
 
 # Personal configs and history (API keys, tokens, upload history) must never be committed.
-# Files already tracked stay tracked; JSON is allowed only in the fixture, asset and docs folders below.
+# Files already tracked stay tracked; JSON is allowed only in the fixture and asset folders below.
 *.json
 *.db
 *.db-journal
@@ -42,4 +42,3 @@ APIKeysLocal.env
 *.db-wal
 !crates/*/assets/**/*.json
 !crates/*/tests/**/*.json
-!crates/*/src/**/testdata/**/*.json

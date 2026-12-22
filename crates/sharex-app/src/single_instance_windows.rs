@@ -38,17 +38,14 @@ fn windows() -> Vec<Opener> {
         ("image effects presets", |cx| crate::image_effects_window::show_presets(None, cx)),
         ("clipboard upload", |cx| crate::upload_dialogs::show_clipboard_upload(TaskSettings::default(), cx)),
         ("actions toolbar", crate::actions_toolbar::show),
-        ("actions toolbar editor", |cx| crate::actions_toolbar_editor::open(None, None, |_| {}, cx)),
+        ("actions toolbar editor", |cx| crate::actions_toolbar_editor::open(None, None, |_| {}, |_| {}, cx)),
         ("response window", |cx| crate::response_window::show(sharex_uploaders::UploadResult::default(), cx)),
         ("update window", |cx| {
             let release = crate::update_check::Release {
                 repo: sharex_updater::manifest::REPO.into(),
                 tag_name: "v99.0.0".into(),
-                html_url: String::new(),
-                body: String::new(),
                 prerelease: false,
                 draft: false,
-                published_at: String::new(),
                 has_manifest: false,
             };
             crate::update_check::show(release, cx)

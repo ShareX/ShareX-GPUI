@@ -41,8 +41,8 @@ pub fn generate_link(url: &str, input: &str) -> Option<String> {
     Some(out)
 }
 
-/// `URLHelpers.URLEncode`: every UTF-8 byte percent encoded except the unreserved characters.
-fn url_encode(text: &str) -> String {
+/// `URLHelpers.URLEncode` and `Uri.EscapeDataString`: every UTF-8 byte percent encoded except the unreserved characters.
+pub(crate) fn url_encode(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {

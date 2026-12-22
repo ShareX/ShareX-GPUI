@@ -378,7 +378,6 @@ pub fn job_icon(job: HotkeyType) -> &'static str {
     }
 }
 
-/// `BuildToolsMenu`: the tool categories one after another.
 /// `BuildToolCategories`: the tools in their categories, for the Tools grid. Ids are the setting names ShareX keeps
 /// in `HiddenTools` (the names of the label strings). `hide` is `!_trayMenu`: OCR from the main window's grid hides it.
 fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
@@ -666,7 +665,7 @@ impl DestinationBinding {
                 let state = AppState::get(cx);
                 match target {
                     DestinationTarget::Defaults => state.config.default_task_settings.clone(),
-                    DestinationTarget::Hotkey(i) => state.hotkeys.hotkeys.get(i).map(|h| h.task_settings.clone()).unwrap_or_default(),
+                    DestinationTarget::Hotkey(id) => state.hotkeys.by_id(id).map(|h| h.task_settings.clone()).unwrap_or_default(),
                 }
             },
             move |cx, f| {
@@ -681,11 +680,11 @@ impl DestinationBinding {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestinationTarget {
     Defaults,
-    Hotkey(usize),
+    Hotkey(sharex_core::settings::HotkeyId),
 }
 
-/// Runs `f` on the target's settings only: `defaults` for `Defaults`, one hotkey's for `Hotkey(i)` (nothing
-/// if the index is gone). Pure, so the write routing is tested without an `App`.
+/// Runs `f` on the target's settings only: `defaults` for `Defaults`, one hotkey's for `Hotkey(id)` (nothing
+/// if it is gone). Pure, so the write routing is tested without an `App`.
 fn with_target_settings(
     target: DestinationTarget,
     defaults: &mut TaskSettings,
@@ -694,8 +693,8 @@ fn with_target_settings(
 ) {
     match target {
         DestinationTarget::Defaults => f(defaults),
-        DestinationTarget::Hotkey(i) => {
-            if let Some(h) = hotkeys.get_mut(i) {
+        DestinationTarget::Hotkey(id) => {
+            if let Some(h) = hotkeys.iter_mut().find(|h| h.id() == Some(id)) {
                 f(&mut h.task_settings)
             }
         }
@@ -1071,12 +1070,13 @@ mod tests {
     #[test]
     fn a_binding_writes_only_to_its_own_target() {
         use sharex_core::settings::HotkeySettings;
-        let hk = || HotkeySettings { task_settings: TaskSettings::default(), ..Default::default() };
+        let hk = HotkeySettings::default;
         let mut defaults = TaskSettings::default();
         let mut hotkeys = vec![hk(), hk(), hk()];
         let untouched = TaskSettings::default();
 
-        with_target_settings(DestinationTarget::Hotkey(1), &mut defaults, &mut hotkeys, |t| {
+        let second = hotkeys[1].id().unwrap();
+        with_target_settings(DestinationTarget::Hotkey(second), &mut defaults, &mut hotkeys, |t| {
             set_destination(DestinationSectionKind::Image, t, "Flickr")
         });
         assert_eq!(hotkeys[1].task_settings.image_destination, "Flickr");
@@ -1091,7 +1091,7 @@ mod tests {
         assert!(hotkeys.iter().all(|h| h.task_settings.text_destination == untouched.text_destination));
 
         // A hotkey that no longer exists is ignored, not redirected to the defaults.
-        with_target_settings(DestinationTarget::Hotkey(9), &mut defaults, &mut hotkeys, |t| {
+        with_target_settings(DestinationTarget::Hotkey(hk().id().unwrap()), &mut defaults, &mut hotkeys, |t| {
             set_destination(DestinationSectionKind::File, t, "FTP")
         });
         assert_eq!(defaults.file_destination, untouched.file_destination);

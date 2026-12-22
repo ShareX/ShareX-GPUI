@@ -282,7 +282,6 @@ pub struct RegionCapture {
     keyboard_enabled: bool,
     toolbar_hidden: bool,
     cursor: Option<PointD>,
-    /// The monitor the toolbar is on: the one under the pointer when capture started.
     /// The toolbar's top centre in desktop pixels.
     toolbar_anchor: (f64, f64),
     /// Until the user interacts with the capture, the toolbar follows the pointer to whichever monitor it is on.
@@ -2229,7 +2228,7 @@ fn start_with(
             {
                 // A compositor without wlr-layer-shell (GNOME): every overlay becomes a normal window, so the
                 // capture is never half layer-shell and half toplevel.
-                eprintln!("layer-shell overlay unavailable ({e}); falling back to normal windows");
+                log::warn!("layer-shell overlay unavailable ({e}); falling back to normal windows");
                 style = OverlayStyle::Windowed;
                 opened = cx.update(|cx| open_overlay(state.clone(), style, index, bounds, layer_bounds, display_id, focus, cx)).await;
             }
@@ -2253,7 +2252,7 @@ fn start_with(
                 }
                 // The overlays already open close, and `done` hears that nothing was captured.
                 Err(e) => {
-                    eprintln!("region capture failed: opening the overlay of monitor {index}: {e:#}");
+                    log::error!("region capture failed: opening the overlay of monitor {index}: {e:#}");
                     sharex_capture::profile::finish("region capture failed");
                     state.update(cx, |s, cx| s.cancel(cx));
                     false

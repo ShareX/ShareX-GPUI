@@ -62,15 +62,20 @@ pub(crate) fn blend(original: u32, value: u32, weight: f32, lock_alpha: bool) ->
 }
 
 fn pixel(p: &Pixmap, x: i32, y: i32) -> u32 {
-    let i = ((y * p.width() as i32 + x) * 4) as usize;
+    let i = (y as usize * p.width() as usize + x as usize) * 4;
     color::load(&p.data()[i..i + 4])
 }
 
 impl PhotoEditorWindow {
-    /// `new PreviewSession(editor, layer, margin)`: the layer made to cover the document and backed up.
-    pub(crate) fn begin_preview(&mut self, layer: LayerId, margin: i32) -> bool {
+    /// `new PreviewSession(editor, layer, margin)`: the layer made to cover the document and backed up. False, with a
+    /// message, when no bitmap can hold both.
+    pub(crate) fn begin_preview(&mut self, layer: LayerId, margin: i32, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(i) = self.active else { return false };
         let doc_id = self.docs[i].id;
+        if !crate::doc_commands::can_cover(&self.docs[i].doc, layer) {
+            self.show_message(crate::doc_commands::alloc_failed().to_string(), window, cx);
+            return false;
+        }
         let doc = &mut self.docs[i].doc;
         let bounds = doc.bounds();
         let selection = doc.selection_bounds();

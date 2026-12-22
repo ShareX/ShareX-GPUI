@@ -16,3 +16,7 @@ sharex-theme.workspace = true
 anyhow.workspace = true
 # The local time of the Text effect's date and time tokens (`DateTime.Now`); the version the workspace already builds.
 chrono.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# `gethostname`, for the Text effect's computer name.
+libc = "0.2"

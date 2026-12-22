@@ -197,7 +197,7 @@ impl EditorHost for Host<'_> {
         self.w.panels_refreshed(crate::text_editing::Refresh::All);
     }
 
-    /// The options bar comes with #122 part 6c; it reads the active tool's options each frame.
+    /// The options bar reads the active tool's options each frame.
     fn refresh_options(&mut self) {}
 
     fn set_status(&mut self, text: Option<String>) {
@@ -507,19 +507,11 @@ impl PhotoEditorWindow {
         }
         let (handle, view) = (window.window_handle(), cx.entity().downgrade());
         // The editor is the picker's host: Add to Swatches adds to the editor's swatches (`RefreshPanels`).
-        let swatches = view.clone();
-        let add: std::rc::Rc<dyn Fn(sharex_photo_editor::color::Color, &mut gpui::App)> = std::rc::Rc::new(move |color, cx| {
-            let _ = swatches.update(cx, |v, cx| {
-                v.settings.swatches.push(crate::color_panels::setting_hex(color));
-                v.panels_refreshed(crate::text_editing::Refresh::All);
-                cx.notify();
-            });
-        });
         crate::color_picker::pick_color_with_swatches(
             handle,
             initial,
             title,
-            Some(add),
+            Self::handle(window).map(crate::color_panels::add_to_swatches),
             move |chosen, cx| {
                 let Some(color) = chosen else { return };
                 let _ = handle.update(cx, |_, window, cx| {

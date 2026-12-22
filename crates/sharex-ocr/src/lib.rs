@@ -47,7 +47,6 @@ pub struct OcrEngine {
     detector: TextDetector,
     recognizer: TextRecognizer,
     detection_model_folder: PathBuf,
-    recognition_model_folder: PathBuf,
 }
 
 impl OcrEngine {
@@ -63,16 +62,12 @@ impl OcrEngine {
         let recognition_model_folder = find_model_folder(models_folder, &RECOGNITION_MODEL_NAMES, BUILT_IN_RECOGNITION_MODEL_NAME);
         let detector = TextDetector::new(environment, &detection_model_folder)?;
         let recognizer = TextRecognizer::new(environment, &recognition_model_folder)?;
-        Ok(Self { detector, recognizer, detection_model_folder, recognition_model_folder })
+        Ok(Self { detector, recognizer, detection_model_folder })
     }
 
-    /// The folders of the models in use.
+    /// The folder of the detection model in use.
     pub fn detection_model_folder(&self) -> &Path {
         &self.detection_model_folder
-    }
-
-    pub fn recognition_model_folder(&self) -> &Path {
-        &self.recognition_model_folder
     }
 
     pub fn recognize(&mut self, image: &RgbaImage, min_score: f32) -> anyhow::Result<OcrResult> {
@@ -157,7 +152,8 @@ fn take_unless_held(shared: &mut Option<OcrEngine>) -> Option<OcrEngine> {
 }
 
 /// Whether the shared engine is loaded now.
-pub fn is_loaded() -> bool {
+#[cfg(test)]
+fn is_loaded() -> bool {
     SHARED.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 

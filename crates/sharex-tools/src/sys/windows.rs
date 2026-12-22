@@ -101,3 +101,9 @@ pub fn background_command(program: &std::path::Path) -> std::process::Command {
     command.creation_flags(CREATE_NO_WINDOW);
     command
 }
+
+/// Whether a directory entry is hidden (`FileAttributes.Hidden`), from its own metadata (not a link target's).
+pub fn is_hidden(_name: &str, metadata: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    metadata.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN != 0
+}

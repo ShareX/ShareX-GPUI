@@ -199,6 +199,10 @@ impl HistoryStats {
     }
 
     pub fn count_days(&self, from: NaiveDate, to: NaiveDate, active: impl Fn(&Tally) -> bool) -> usize {
+        // Every item can be dated after today: a range that ends before it starts is a panic.
+        if from > to {
+            return 0;
+        }
         self.daily.range(from..=to).filter(|(_, t)| active(t)).count()
     }
 
@@ -256,6 +260,13 @@ mod tests {
     fn item(name: &str, y: i32, m: u32, d: u32, h: u32) -> HistoryItem {
         let dt = Local.with_ymd_and_hms(y, m, d, h, 0, 0).single().unwrap();
         HistoryItem { file_name: name.into(), date_time: Some(dt.fixed_offset()), ..Default::default() }
+    }
+
+    #[test]
+    fn a_history_that_is_all_in_the_future_has_no_days() {
+        let now = NaiveDate::from_ymd_opt(2026, 11, 19).unwrap().and_hms_opt(12, 0, 0).unwrap();
+        let s = HistoryStats::calculate(&[item("a.png", 2026, 11, 20, 9)], now, Weekday::Mon);
+        assert_eq!(s.count_days(NaiveDate::from_ymd_opt(2026, 11, 20).unwrap(), s.today, |_| true), 0);
     }
 
     #[test]

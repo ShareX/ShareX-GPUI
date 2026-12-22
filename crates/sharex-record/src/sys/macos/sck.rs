@@ -11,7 +11,7 @@ use objc2::{AnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_core_foundation::{CFString, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGDisplayPixelsHigh,
-    CGDisplayPixelsWide, kCGColorSpaceSRGB,
+    CGDisplayPixelsWide, CGError, CGGetActiveDisplayList, kCGColorSpaceSRGB,
 };
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::kCVImageBufferYCbCrMatrix_ITU_R_709_2;
@@ -107,55 +107,9 @@ impl ShareableContent {
         for i in 0..count {
             let disp = array.objectAtIndex(i);
             let display_id: u32 = unsafe { msg_send![&*disp, displayID] };
-            let bounds = CGDisplayBounds(display_id);
-            // `CGDisplayPixelsWide`/`High` and `SCDisplay.width`/`height` report logical points on
-            // scaled Retina modes (#1506); read hardware backing pixels from `CGDisplayMode`.
-            let display_mode = CGDisplayCopyDisplayMode(display_id);
-            let mode_pixel_width = CGDisplayMode::pixel_width(display_mode.as_deref()) as u32;
-            let mode_pixel_height = CGDisplayMode::pixel_height(display_mode.as_deref()) as u32;
             let sc_width: isize = unsafe { msg_send![&*disp, width] };
             let sc_height: isize = unsafe { msg_send![&*disp, height] };
-            let point_width = if bounds.size.width > 0.0 {
-                bounds.size.width
-            } else {
-                sc_width.max(0) as f64
-            };
-            let point_height = if bounds.size.height > 0.0 {
-                bounds.size.height
-            } else {
-                sc_height.max(0) as f64
-            };
-            let pixel_width = if mode_pixel_width > 0 {
-                mode_pixel_width
-            } else {
-                let cg_width = CGDisplayPixelsWide(display_id) as u32;
-                if cg_width > 0 {
-                    cg_width
-                } else {
-                    sc_width.max(0) as u32
-                }
-            };
-            let pixel_height = if mode_pixel_height > 0 {
-                mode_pixel_height
-            } else {
-                let cg_height = CGDisplayPixelsHigh(display_id) as u32;
-                if cg_height > 0 {
-                    cg_height
-                } else {
-                    sc_height.max(0) as u32
-                }
-            };
-            let info = MacDisplayInfo {
-                display_id,
-                bounds_points: PointRect::new(
-                    bounds.origin.x,
-                    bounds.origin.y,
-                    point_width,
-                    point_height,
-                ),
-                pixel_width,
-                pixel_height,
-            };
+            let info = display_info(display_id, (sc_width.max(0) as u32, sc_height.max(0) as u32));
             out.push((SendObj(disp), info));
         }
         out
@@ -540,4 +494,68 @@ fn run_error_completion(invoke: impl FnOnce(&block2::DynBlock<dyn Fn(*mut NSErro
     rx.recv_timeout(SCK_TIMEOUT)
         .map_err(|_| anyhow!("Timed out waiting for ScreenCaptureKit completion handler."))?
         .map_err(|e| anyhow!("{e}"))
+}
+
+/// A display's place in points and its size in pixels, `fallback` where CoreGraphics gives none.
+fn display_info(display_id: u32, fallback: (u32, u32)) -> MacDisplayInfo {
+    let bounds = CGDisplayBounds(display_id);
+    // `CGDisplayPixelsWide`/`High` and `SCDisplay.width`/`height` report logical points on
+    // scaled Retina modes (#1506); read hardware backing pixels from `CGDisplayMode`.
+    let display_mode = CGDisplayCopyDisplayMode(display_id);
+    let mode_pixel_width = CGDisplayMode::pixel_width(display_mode.as_deref()) as u32;
+    let mode_pixel_height = CGDisplayMode::pixel_height(display_mode.as_deref()) as u32;
+    let point_width = if bounds.size.width > 0.0 {
+        bounds.size.width
+    } else {
+        fallback.0 as f64
+    };
+    let point_height = if bounds.size.height > 0.0 {
+        bounds.size.height
+    } else {
+        fallback.1 as f64
+    };
+    let pixel_width = if mode_pixel_width > 0 {
+        mode_pixel_width
+    } else {
+        let cg_width = CGDisplayPixelsWide(display_id) as u32;
+        if cg_width > 0 {
+            cg_width
+        } else {
+            fallback.0
+        }
+    };
+    let pixel_height = if mode_pixel_height > 0 {
+        mode_pixel_height
+    } else {
+        let cg_height = CGDisplayPixelsHigh(display_id) as u32;
+        if cg_height > 0 {
+            cg_height
+        } else {
+            fallback.1
+        }
+    };
+    MacDisplayInfo {
+        display_id,
+        bounds_points: PointRect::new(
+            bounds.origin.x,
+            bounds.origin.y,
+            point_width,
+            point_height,
+        ),
+        pixel_width,
+        pixel_height,
+    }
+}
+
+/// The active displays in CoreGraphics' order, which FFmpeg numbers its `Capture screen` devices in; the main display is
+/// the first.
+pub(super) fn active_displays() -> Vec<MacDisplayInfo> {
+    let mut ids = [0u32; 32];
+    let mut count = 0u32;
+    // SAFETY: `ids` holds as many ids as the call is told, and `count` is writable.
+    let result = unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
+    if result != CGError::Success {
+        return Vec::new();
+    }
+    ids[..(count as usize).min(ids.len())].iter().map(|&id| display_info(id, (0, 0))).collect()
 }

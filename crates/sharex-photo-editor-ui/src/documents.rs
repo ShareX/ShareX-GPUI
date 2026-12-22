@@ -68,14 +68,7 @@ impl DocumentEntry {
 
     /// The flattened document (`Compositor.Flatten`) as a straight RGBA image, for the task's result.
     pub fn flattened(&self) -> image::RgbaImage {
-        let pixmap = sharex_photo_editor::compositor::flatten(&self.doc);
-        let (w, h) = (pixmap.width(), pixmap.height());
-        let mut data = Vec::with_capacity(pixmap.data().len());
-        for p in pixmap.pixels() {
-            let c = p.demultiply();
-            data.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
-        }
-        image::RgbaImage::from_raw(w, h, data).expect("the pixmap's size")
+        crate::clipboard_edits::to_image(&sharex_photo_editor::compositor::flatten(&self.doc))
     }
 }
 
@@ -145,11 +138,7 @@ pub fn open_path(path: &Path) -> Result<PhotoDocument, String> {
 
 /// `OpenBitmap`: an in-memory image as a one-layer document with `title`; `file_path` is kept unless it is a project.
 pub fn from_image(image: &image::RgbaImage, title: &str, file_path: Option<&Path>) -> PhotoDocument {
-    let (w, h) = image.dimensions();
-    let mut pixmap = tiny_skia::Pixmap::new(w.max(1), h.max(1)).expect("an image has a size");
-    for (dst, src) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
-        *dst = tiny_skia::ColorU8::from_rgba(src[0], src[1], src[2], src[3]).premultiply();
-    }
+    let pixmap = crate::clipboard_edits::to_pixmap(image).unwrap_or_else(|| tiny_skia::Pixmap::new(1, 1).expect("a pixel"));
     let mut doc = image_io::from_bitmap(pixmap, Some(title));
     doc.file_path = file_path.filter(|p| !image_io::is_project(p)).map(Path::to_path_buf);
     doc

@@ -6,8 +6,7 @@ use super::audio::{AvCaptureMicSession, current_macos_version, feed_audio_sample
 use super::camera::MacCameraCapture;
 use super::config::{
     CaptureMedia, DisplayRegionCrop, MacDisplayInfo, MacOsVersion, RegionCapturePlan,
-    blit_bgra_tile, blit_nv12_tile, build_stream_config_plan, composite_camera_bgra,
-    compute_camera_overlay_rect, excluded_window_ids, normalize_output_dimensions,
+    blit_bgra_tile, blit_nv12_tile, build_stream_config_plan, excluded_window_ids, normalize_output_dimensions,
     plan_region_capture,
 };
 use super::permission::ensure_capture_access;
@@ -17,6 +16,7 @@ use super::sck::{
     make_stream_configuration, make_window_content_filter,
 };
 use super::writer::AvAssetWriterEncoder;
+use crate::camera_overlay::{camera_overlay_rect, composite_camera_bgra};
 use crate::{
     AudioMixer, CameraCaptureInfo, GifWriter, PixelRect, RecorderBackend, RecorderCallbacks,
     RecordingClock, RecordingOptions, RecordingResult, RecordingTarget, VideoEncoderInfo,
@@ -482,6 +482,8 @@ impl RecorderBackend for MacRecorder {
             .ok_or_else(|| anyhow!("The recorder has not been prepared."))?;
 
         self.started = true;
+        // From here on, also while the worker waits for the first frame; the worker clears it however it ends.
+        self.recording.store(true, Ordering::Release);
         let options = self.options.clone();
         let callbacks = self.callbacks.clone();
         let clock = Arc::clone(&self.clock);
@@ -688,11 +690,17 @@ fn run_recording_loop(
             Vec::new()
         };
 
-        while !stop_requested.load(Ordering::Acquire) {
+        'recording: while !stop_requested.load(Ordering::Acquire) {
             // Check stream errors.
             for active in &session.streams {
                 if let Some(err) = active.sink.take_error() {
-                    bail!("ScreenCaptureKit stream stopped: {err}");
+                    if written_frames == 0 {
+                        bail!("ScreenCaptureKit stream stopped: {err}");
+                    }
+                    // Stop sharing in the menu bar, or a window that closed: what is recorded is kept.
+                    log::warn!("the recording ended early: {err}");
+                    callbacks.emit_diagnostic(format!("Recording ended early: {err}"));
+                    break 'recording;
                 }
             }
 
@@ -1106,14 +1114,15 @@ fn emit_video_frame(
     if let Some(cam) = session.camera.as_ref()
         && let Some(cam_frame) = cam.latest_frame()
     {
-        let mut cam_info = cam.info();
-        cam_info.width = cam_frame.width;
-        cam_info.height = cam_frame.height;
-        let rect = compute_camera_overlay_rect(
-            options,
-            &cam_info,
+        let rect = camera_overlay_rect(
             session.output_width,
             session.output_height,
+            cam_frame.width,
+            cam_frame.height,
+            options.camera_position,
+            options.camera_shape,
+            options.camera_width_percent,
+            options.camera_margin,
         );
         composite_camera_bgra(
             bgra_canvas,

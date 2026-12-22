@@ -140,7 +140,7 @@ pub fn dialog_frame(
                 .items_center()
                 .child(div().flex_1().text_size(px(15.0)).text_color(hsla(p.text)).child(title.into()))
                 .child(
-                    crate::controls::button_frame("dialog-close", &p, false, false)
+                    crate::a11y::name(crate::controls::button_frame("dialog-close", &p, false, false), sharex_l10n::tr(sharex_l10n::main::ActionsToolbarWindow_Close))
                         .size(px(32.0))
                         .flex()
                         .items_center()

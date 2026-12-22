@@ -25,7 +25,6 @@ use std::sync::Arc;
 
 /// `EditorView`'s canvas margin.
 const CANVAS_MARGIN: f32 = 8.0;
-/// Selection handle diameter (`SelectionResizeNode`).
 use crate::annotation_canvas::{self, DoubleClick, HoverOutline};
 use crate::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget, LayersFrame};
 use crate::scroll_bars::{Axis, Bar, Part, ScrollPress};
@@ -947,6 +946,10 @@ impl EditorView {
         if matches!(self.modal, Some(Modal::Emoji { .. })) && e.keystroke.key != "escape" {
             return;
         }
+        // Nothing behind the Insert image dialog is edited while it asks; Escape closes it.
+        if matches!(self.modal, Some(Modal::InsertImage { .. })) && e.keystroke.key != "escape" {
+            return;
+        }
         // Keys typed into a text box are not editor hotkeys; Escape ends the edit.
         if self.text_box.is_some() {
             if e.keystroke.key == "escape" {
@@ -958,6 +961,11 @@ impl EditorView {
         let ctrl = k.modifiers.control || k.modifiers.platform;
         let shift = k.modifiers.shift;
         let key = k.key.as_str();
+        // A tool's own hotkey goes before the editor's shortcuts, all but the keys that act on the selection.
+        let reserved = matches!(key, "delete" | "up" | "down" | "left" | "right" | "escape" | "enter");
+        if self.modal.is_none() && !reserved && self.try_toolbar_hotkey(k, window, cx) {
+            return;
+        }
         let changes = match (ctrl, shift, key) {
             (true, false, "z") => self.editor.undo(),
             (true, false, "y") | (true, true, "z") => self.editor.redo(),
@@ -1041,7 +1049,6 @@ impl EditorView {
             (false, false, "enter") => {
                 let changes = self.editor.confirm_crop();
                 if changes.image {
-                    self.apply(changes, window, cx);
                     self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx);
                 }
                 changes
@@ -1097,6 +1104,7 @@ impl EditorView {
             c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() })
         }) {
             log::error!("copy failed: {e}");
+            self.notify(None, tr(s::EditorView_FailedToCopyImageToClipboard), cx);
             return;
         }
         self.task_action_notification(sharex_icons::app::CLIPBOARD, tr(s::MainViewModel_ImageCopiedToClipboard), cx);
@@ -1167,23 +1175,13 @@ impl EditorView {
     /// (`OnPasteRequested`).
     pub fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            if let Ok(files) = clipboard.get().file_list() {
-                for file in files {
-                    // The list is another program's: a network share, a pipe or a device is not opened (#883).
-                    if sharex_core::files::is_image_file(&file) && sharex_core::clipboard_read::clipboard_file_is_readable(&file)
-                    {
-                        if let Ok(image) = sharex_imaging::load_image(&file) {
-                            self.insert_external_image(image, Some(file.to_string_lossy().into_owned()), window, cx);
-                            return;
-                        }
-                    }
-                }
+            if let Some((image, file)) = crate::start_screen::clipboard_image_file(&mut clipboard) {
+                self.insert_external_image(image, Some(file.to_string_lossy().into_owned()), window, cx);
+                return;
             }
-            if let Ok(data) = clipboard.get_image() {
-                if let Some(image) = image::RgbaImage::from_raw(data.width as u32, data.height as u32, data.bytes.into_owned()) {
-                    self.insert_external_image(image, None, window, cx);
-                    return;
-                }
+            if let Some(image) = crate::start_screen::clipboard_image(&mut clipboard) {
+                self.insert_external_image(image, None, window, cx);
+                return;
             }
         }
         let changes = self.editor.paste_annotation();
@@ -1355,8 +1353,9 @@ impl EditorView {
             Some(path) => {
                 let saved = self.write_to(path, cx);
                 match close {
-                    true if saved => self.close_now(window, cx),
-                    true => {}
+                    // The editor stays open with the image that wasn't saved.
+                    _ if !saved => {}
+                    true => self.close_now(window, cx),
                     false => self.close_after_task_action(window, cx),
                 }
             }
@@ -1376,13 +1375,15 @@ impl EditorView {
                         let mut saved = false;
                         if let Some(path) = chosen {
                             saved = v.write_to(path.clone(), cx);
-                            v.file_path = Some(path);
-                            window.set_window_title(&v.title());
-                            cx.notify();
+                            if saved {
+                                v.file_path = Some(path);
+                                window.set_window_title(&v.title());
+                                cx.notify();
+                            }
                         }
                         match close {
-                            true if saved => v.close_now(window, cx),
-                            true => {}
+                            _ if !saved => {}
+                            true => v.close_now(window, cx),
                             false => v.close_after_task_action(window, cx),
                         }
                     });
@@ -1423,6 +1424,7 @@ impl EditorView {
             }
             Err(e) => {
                 log::error!("save failed: {e:#}");
+                self.notify(None, &tr(s::EditorView_FailedToSaveImageFileFormat).replace("{0}", &path.display().to_string()), cx);
                 false
             }
         }
@@ -1483,21 +1485,7 @@ impl EditorView {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
                 if let Some(path) = paths.into_iter().next() {
-                    // Decoded off the UI thread; a file that does not load is told about, as File > Open recent does.
-                    let decoded = {
-                        let path = path.clone();
-                        cx.background_spawn(async move { sharex_imaging::load_image(&path) }).await
-                    };
-                    let _ = this.update_in(cx, |v, window, cx| match decoded {
-                        Ok(image) => {
-                            v.load(image, Some(path.clone()), window, cx);
-                            v.notify_opened(&path, cx);
-                        }
-                        Err(e) => {
-                            log::warn!("cannot open {}: {e:#}", path.display());
-                            v.notify(None, &tr(s::EditorView_FailedToLoadImageFileFormat).replace("{0}", &path.display().to_string()), cx);
-                        }
-                    });
+                    let _ = this.update_in(cx, |v, window, cx| v.open_file(path, window, cx));
                 }
             }
         })
@@ -1505,6 +1493,10 @@ impl EditorView {
     }
 
     pub fn load(&mut self, image: image::RgbaImage, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        // The effect panel and the canvas size tool are open on the old image. Closing the tool restores the zoom, so
+        // it goes before the new image sets its own.
+        self.effects.session = None;
+        self.cancel_canvas_size(window, cx);
         let options = self.editor.options.clone();
         let tool = self.editor.tool;
         self.editor = Editor::new(image, options);
@@ -1916,8 +1908,10 @@ impl ToolbarHost for EditorView {
             if changes.image && self.effects.session.as_ref().is_some_and(|s| !s.shows(&self.editor.document.image)) {
                 self.effects.session = None;
             }
-            if changes.image {
+            if changes.content || changes.image {
                 self.renderer.retain(&self.editor.document);
+            }
+            if changes.image {
                 // The title shows the image size (`BuildWindowTitle` on `PreviewImage` changes).
                 window.set_window_title(&self.title());
             }
@@ -2110,10 +2104,9 @@ impl Render for EditorView {
         let frame = self.canvas_frame(p.clone());
         let canvas_el = canvas(
             move |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |_, hitbox, window, cx| {
+            move |_, hitbox, window, _| {
                 let view = paint_entity.clone();
                 frame.paint(pl, &hitbox, window);
-                let _ = cx;
 
                 let v = view.clone();
                 let hb = hitbox.clone();
@@ -2387,9 +2380,6 @@ impl EditorView {
     }
 }
 
-/// The task buttons (`ShowTaskButtons`): Cancel (red, 55x40, radius 0,4,4,0, icon on its right part) under a round
-/// 56px green Continue button that overlaps its left end and sticks out 8px above and below. Continue reads "Continue"
-/// for an after capture task (`UseContinueWorkflow`) and "Run after capture tasks" otherwise; Cancel closes the editor
 /// The pack of the task buttons' icons whatever pack the user picked: the Modern play and X are drawn in white on the
 /// green and red buttons. The Legacy pack's full-colour play (blue) and X (red) are hard to see on them, so unlike
 /// C#'s `IconPresenter` they have no Legacy variant (D181). The play icon also has no `Margin="4,0,0,0"`: that margin
@@ -2397,6 +2387,9 @@ impl EditorView {
 /// already set right of centre in its box (as a triangle is centred by eye), so the margin would push it off centre.
 const TASK_BUTTON_ICON_PACK: sharex_icons::IconPack = sharex_icons::IconPack::Modern;
 
+/// The task buttons (`ShowTaskButtons`): Cancel (red, 55x40, radius 0,4,4,0, icon on its right part) under a round
+/// 56px green Continue button that overlaps its left end and sticks out 8px above and below. Continue reads "Continue"
+/// for an after capture task (`UseContinueWorkflow`) and "Run after capture tasks" otherwise; Cancel closes the editor
 /// as its close button does (`RequestClose`, which asks first when there are unsaved changes). Both icons come from
 /// [`TASK_BUTTON_ICON_PACK`].
 fn task_buttons(continue_workflow: bool, cx: &mut Context<EditorView>) -> impl IntoElement {
@@ -2761,6 +2754,64 @@ mod tests {
         });
         draw_frame(cx);
         (view, cx)
+    }
+
+    #[gpui::test]
+    fn a_selected_text_takes_the_picked_color(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(true, cx);
+        view.update(cx, |v, _| {
+            let id = v.editor.editing_text().unwrap();
+            v.editor.finish_text_edit("text", |_| (40.0, 20.0));
+            v.editor.set_tool(EditorTool::Select);
+            v.editor.select(Some(id));
+            let color = Rgba8::rgb(0x123456);
+            toolbar::apply_color(v, Popup::TextColor, color, None);
+            assert_eq!(v.editor.selected().and_then(|a| a.text_style()).unwrap().color, color);
+        });
+    }
+
+    #[gpui::test]
+    fn a_shadow_setting_changes_only_itself(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            let own = sharex_annotate::Shadow { color: Rgba8::rgb(0xFF0000), blur_radius: 9.0, opacity: 0.5, offset_x: 7.0, offset_y: -2.0 };
+            v.editor.modify_selected(|a| a.shadow = Some(own));
+            toolbar::set_shadow(v, |o| o.shadow_blur_radius = 20.0, window, cx);
+            assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, ..own }));
+            toolbar::apply_color(v, Popup::ShadowColor, Rgba8::BLACK, None);
+            assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, color: Rgba8::BLACK, ..own }));
+        });
+    }
+
+    #[gpui::test]
+    fn an_edit_during_an_effect_preview_keeps_the_preview_out_of_undo(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        cx.executor().allow_parking();
+        let original = view.update(cx, |v, _| v.editor.document.image.clone());
+        let effect = sharex_imaging::effects::catalog().iter().find(|d| d.id == "brightness").expect("the brightness effect");
+        view.update_in(cx, |v, window, cx| v.choose_effect(effect, window, cx));
+        cx.run_until_parked();
+        view.update_in(cx, |v, window, cx| {
+            let changes = v.editor.delete_selected();
+            assert!(changes.any());
+            v.cancel_effect(window, cx);
+            assert!(Arc::ptr_eq(&v.editor.document.image, &original));
+            v.editor.undo();
+            assert_eq!(v.editor.document.annotations.len(), 1);
+            assert!(Arc::ptr_eq(&v.editor.document.image, &original), "undo brought the preview back");
+        });
+    }
+
+    #[gpui::test]
+    fn opening_an_image_closes_the_canvas_size_tool(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            v.toggle_canvas_size(window, cx);
+            assert!(v.canvas_size_active());
+            v.load(image::RgbaImage::new(900, 700), None, window, cx);
+            assert!(!v.canvas_size_active());
+            assert_eq!(v.room, (0.0, 0.0));
+        });
     }
 
     /// Where the annotations' layer is painted, from the image's corner.

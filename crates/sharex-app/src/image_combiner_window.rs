@@ -341,7 +341,7 @@ impl ImageCombinerWindow {
     }
 
     /// `CombineAsync`: combines the images off the UI thread and hands the result to the task's after capture tasks.
-    fn combine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn combine(&mut self, cx: &mut Context<Self>) {
         if !combiner::can_combine(self.list.images.len(), self.busy) {
             return;
         }
@@ -350,14 +350,15 @@ impl ImageCombinerWindow {
         let task = self.task.clone();
         self.busy = true;
         cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let image = sharex_ui::large_stack::spawn_opt("image-combiner", move || combiner::combine_files(&files, &options)).await;
+            // Also when the window was closed meanwhile.
+            cx.update(|cx| match image {
+                Some(image) => crate::tasks::run_capture_task(image, Default::default(), task, cx),
+                None => log::warn!("combining images gave no image"),
+            });
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                match image {
-                    Some(image) => crate::tasks::run_capture_task(image, Default::default(), task, cx),
-                    None => log::warn!("combining images gave no image"),
-                }
                 cx.notify();
             });
         })
@@ -386,8 +387,8 @@ impl ImageCombinerWindow {
     }
 
     /// A square icon `Button` of the list toolbar.
-    fn icon_button(&self, id: &'static str, key: &'static str, enabled: bool, p: &Palette, on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> impl IntoElement {
-        sharex_ui::controls::button_frame(id, p, false, !enabled)
+    fn icon_button(&self, id: &'static str, name: &'static str, key: &'static str, enabled: bool, p: &Palette, on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> impl IntoElement {
+        sharex_ui::a11y::name(sharex_ui::controls::button_frame(id, p, false, !enabled), name)
             .min_h(px(40.0))
             .px(px(10.0))
             .flex()
@@ -452,9 +453,9 @@ impl ImageCombinerWindow {
                     .child(sharex_ui::fields::icon_label(8.0, |size| sharex_ui::controls::button_icon(i::PLUS, size, false, true, p), sharex_ui::fields::button_text_block(tr(s::ImageCombinerWindow_Add), cx)))
                     .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
             )
-            .child(self.icon_button("combine-remove", i::TRASH, can_remove, p, |this, window, cx| this.remove(window, cx), cx))
-            .child(self.icon_button("combine-up", i::ARROW_UP, self.list.can_move(-1), p, |this, window, cx| this.move_selected(-1, window, cx), cx))
-            .child(self.icon_button("combine-down", i::ARROW_DOWN, self.list.can_move(1), p, |this, window, cx| this.move_selected(1, window, cx), cx))
+            .child(self.icon_button("combine-remove", tr(sharex_l10n::main::AccessibleName_Remove), i::TRASH, can_remove, p, |this, window, cx| this.remove(window, cx), cx))
+            .child(self.icon_button("combine-up", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_up), i::ARROW_UP, self.list.can_move(-1), p, |this, window, cx| this.move_selected(-1, window, cx), cx))
+            .child(self.icon_button("combine-down", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_down), i::ARROW_DOWN, self.list.can_move(1), p, |this, window, cx| this.move_selected(1, window, cx), cx))
             .child(div().flex_1().flex().justify_end().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(image_count_text(self.list.images.len())));
         div().w(px(440.0)).flex_none().min_h_0().child(
             tool_panel(p).size_full().flex().flex_col().gap(px(10.0)).child(toolbar).child(
@@ -687,7 +688,7 @@ impl Render for ImageCombinerWindow {
                         .items_center()
                         .text_color(hsla(sharex_ui::controls::button_text(sharex_ui::controls::ButtonContent::TextBlock, can_combine, &p).rest))
                         .child(sharex_ui::fields::icon_label(8.0, |size| sharex_ui::controls::button_icon(i::COMBINE, size, false, can_combine, &p), sharex_ui::fields::button_text_block(tr(s::ImageCombinerWindow_Combine_images), cx)))
-                        .when(can_combine, |d| d.on_click(cx.listener(|this, _, window, cx| this.combine(window, cx)))),
+                        .when(can_combine, |d| d.on_click(cx.listener(|this, _, _, cx| this.combine(cx)))),
                 ),
             )
             .when(self.alignment_open, |d| {

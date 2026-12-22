@@ -1,7 +1,7 @@
 //! ShareX's history windows (`ShareX.HistoryLib/Views`): the History window (a list of every task with filters,
 //! a preview and the item actions), the Image history window and the Stats window.
 
-pub mod columns;
+mod columns;
 mod dialogs;
 mod history_window;
 mod image_grid;

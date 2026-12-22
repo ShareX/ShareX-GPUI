@@ -438,8 +438,16 @@ fn run_upload(args: &[String], paths: &AppPaths, app_config: &ApplicationConfig,
                     return 1;
                 }
             }
-            a if !a.starts_with('-') && file.is_none() => file = Some(a.to_string()),
-            _ => {}
+            // Nothing is uploaded when it is not clear what was asked: a mistyped `--explain` would send the file.
+            a if a.starts_with('-') => {
+                eprintln!("Unknown option '{a}'.\nUsage: {UPLOAD_USAGE}");
+                return 1;
+            }
+            a if file.is_some() => {
+                eprintln!("Only one file can be uploaded at a time ('{a}').\nUsage: {UPLOAD_USAGE}");
+                return 1;
+            }
+            a => file = Some(a.to_string()),
         }
         i += 1;
     }

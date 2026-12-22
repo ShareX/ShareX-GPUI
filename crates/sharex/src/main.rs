@@ -29,8 +29,14 @@ enum Command {
     App(Box<sharex_app::StartOptions>),
 }
 
+/// The arguments of the process. One that is not Unicode (a file name in another encoding on Linux) is read as well as it
+/// can be: `std::env::args` panics on it.
+fn process_args() -> Vec<String> {
+    std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect()
+}
+
 fn parse_args() -> Command {
-    parse_args_from(std::env::args().skip(1).collect())
+    parse_args_from(process_args())
 }
 
 fn parse_args_from(args: Vec<String>) -> Command {
@@ -255,7 +261,7 @@ fn main() {
     sharex_app::process_started();
     sharex_capture::profile::process_started();
     sharex_core::debug_log::log_panics();
-    let (raw_args, restart_after) = take_restart_after(std::env::args().skip(1).collect());
+    let (raw_args, restart_after) = take_restart_after(process_args());
     if let Some(pid) = restart_after {
         sys::wait_for_exit(pid, std::time::Duration::from_secs(10));
     }
@@ -327,19 +333,18 @@ fn main() {
         }
         match command {
             Command::ImageEditor(path) => {
-                // The caption's close button and Alt+F4 then close the editor the way GPUI does (#1067); its
-                // unsaved-changes prompt still decides, and the process ends with the last window.
-                sharex_ui::native::close_windows_through_gpui(cx);
                 sharex_ui::Theme::init(cx, ThemeKind::Dark);
-                let image = match &path {
-                    Some(p) => match sharex_imaging::load_image(p) {
-                        Ok(image) => image,
-                        Err(e) => {
-                            log::error!("{e:#}");
-                            sharex_editor::blank_image(cx)
-                        }
-                    },
-                    None => sharex_editor::blank_image(cx),
+                // A file that cannot be read is not the one that is edited, or Save would put the blank image over it.
+                let loaded = path.and_then(|path| match sharex_imaging::load_image(&path) {
+                    Ok(image) => Some((image, path)),
+                    Err(e) => {
+                        log::error!("{e:#}");
+                        None
+                    }
+                });
+                let (image, path) = match loaded {
+                    Some((image, path)) => (image, Some(path)),
+                    None => (sharex_editor::blank_image(cx), None),
                 };
                 // Without a file the start screen opens (`ShowStartScreen`), which can download an image by URL.
                 let fetch: sharex_editor::start_screen::FetchUrl = std::sync::Arc::new(|url: &str| sharex_uploaders::http::download_bytes(&sharex_uploaders::Job::default(), url, 100 * 1024 * 1024));
@@ -560,7 +565,7 @@ fn is_gpui_vsync_noise(file: Option<&str>, line: Option<u32>, message: &str) -> 
 
 /// GPUI's error for an activation change it reports to a window it has already removed ("handling active status
 /// change for window WindowId(..): window not found", #1544). The system sends the change after GPUI took the window
-/// out: macOS on every window close (61 lines in a few days), Windows around a drop (`windows_close.rs`). There is no
+/// out: macOS on every window close (61 lines in a few days), Windows around a drop. There is no
 /// window left to tell, so nothing is lost. Only that error is dropped, on every platform; "window not found" is
 /// GPUI's answer for an id it no longer has, so a live window never produces it, and any other error of the handler
 /// (a failure inside an observer, say) or of another handler still shows. It must come from GPUI's `window.rs`
@@ -647,7 +652,7 @@ fn init_logger() {
 /// `sharex --diagnose` prints the session profile and the backend plan; `--export-profile` prints a profile file (the recorded
 /// environment, with an empty `expect`), to add a desktop to `crates/sharex-session/tests/profiles/` (R003 §3.2).
 fn diagnose() -> bool {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = process_args();
     let has = |name: &str| args.iter().any(|a| a == name);
     if !has("--diagnose") {
         return false;
@@ -695,16 +700,6 @@ fn attach_parent_console() {}
 
 #[cfg(test)]
 mod tests {
-
-    /// The standalone editor runs its own GPUI app, so it installs the close hook itself (#1067), before it opens a window.
-    #[test]
-    fn the_standalone_editor_installs_the_close_hook_before_opening_its_window() {
-        let source = include_str!("main.rs");
-        let arm = &source[source.find("Command::ImageEditor(path) => {").expect("the editor arm")..];
-        let hook = arm.find("close_windows_through_gpui(cx)").expect("the arm installs the close hook");
-        let open = arm.find("open_editor_window(").expect("the arm opens the editor");
-        assert!(hook < open);
-    }
 
     #[test]
     fn a_crash_report_start_is_found_with_its_files_and_setup_options() {

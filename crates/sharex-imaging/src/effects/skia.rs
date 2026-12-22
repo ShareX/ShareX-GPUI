@@ -194,7 +194,9 @@ fn gauss_row(src: &[[u8; 4]], dst: &mut [[u8; 4]], passes: &[(usize, usize); 3],
     // reciprocal, keeping the high half.
     let half = (divisor + 1) >> 1;
     let factor = ((1.0 / divisor as f64) * (1u64 << 32) as f64).round() as u64;
-    let divide = |v: u64| (((v + half) & 0xFFFF_FFFF) * factor) >> 32;
+    // Past a window of 255 the sum of a bright channel no longer fits 32 bits: it is divided as it is.
+    let wide = 255 * divisor + half > u32::MAX as u64;
+    let divide = |v: u64| if wide { (v + half) / divisor } else { (((v + half) & 0xFFFF_FFFF) * factor) >> 32 };
     for (x, d) in dst.iter_mut().enumerate() {
         let v = a[left + x];
         let alpha = divide(v[3]).min(255) as u8;
@@ -204,7 +206,8 @@ fn gauss_row(src: &[[u8; 4]], dst: &mut [[u8; 4]], passes: &[(usize, usize); 3],
     }
 }
 
-fn par_bands(src: &[[u8; 4]], dst: &mut [[u8; 4]], w: usize, h: usize, f: impl Fn(&[[u8; 4]], &mut [[u8; 4]]) + Sync) {
+/// Runs `f(source row, target row)` for every row, split over the CPU cores.
+pub fn par_bands(src: &[[u8; 4]], dst: &mut [[u8; 4]], w: usize, h: usize, f: impl Fn(&[[u8; 4]], &mut [[u8; 4]]) + Sync) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(h).min((w * h / 65_536).max(1));
     if threads <= 1 {
         for (s, d) in src.chunks(w).zip(dst.chunks_mut(w)) {
@@ -225,7 +228,8 @@ fn par_bands(src: &[[u8; 4]], dst: &mut [[u8; 4]], w: usize, h: usize, f: impl F
     });
 }
 
-fn transpose(px: &[[u8; 4]], w: usize, h: usize) -> Vec<[u8; 4]> {
+/// The `w` x `h` pixels with rows and columns swapped.
+pub fn transpose(px: &[[u8; 4]], w: usize, h: usize) -> Vec<[u8; 4]> {
     let mut out = vec![[0u8; 4]; w * h];
     const B: usize = 32;
     for by in (0..h).step_by(B) {
@@ -291,32 +295,24 @@ pub fn map_pixels(src: &RgbaImage, f: impl Fn(Px) -> Px + Sync) -> RgbaImage {
 /// The Skia blend modes the effects use (`SKBlendMode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blend {
-    Clear,
     Src,
     SrcOver,
     SrcIn,
-    DstIn,
     DstOut,
     Modulate,
-    Multiply,
     Screen,
-    Overlay,
 }
 
 impl Blend {
     pub fn tiny_skia(self) -> tiny_skia::BlendMode {
         use tiny_skia::BlendMode as B;
         match self {
-            Self::Clear => B::Clear,
             Self::Src => B::Source,
             Self::SrcOver => B::SourceOver,
             Self::SrcIn => B::SourceIn,
-            Self::DstIn => B::DestinationIn,
             Self::DstOut => B::DestinationOut,
             Self::Modulate => B::Modulate,
-            Self::Multiply => B::Multiply,
             Self::Screen => B::Screen,
-            Self::Overlay => B::Overlay,
         }
     }
 }
@@ -328,26 +324,12 @@ pub fn blend_px(mode: Blend, src: Px, dst: Px) -> Px {
     let d = premul_f(skia_px(dst));
     let (sa, da) = (s[3], d[3]);
     let o: [f32; 4] = match mode {
-        Blend::Clear => [0.0; 4],
         Blend::Src => s,
         Blend::SrcOver => std::array::from_fn(|i| s[i] + d[i] * (1.0 - sa)),
         Blend::SrcIn => std::array::from_fn(|i| s[i] * da),
-        Blend::DstIn => std::array::from_fn(|i| d[i] * sa),
         Blend::DstOut => std::array::from_fn(|i| d[i] * (1.0 - sa)),
         Blend::Modulate => std::array::from_fn(|i| s[i] * d[i]),
-        Blend::Multiply => std::array::from_fn(|i| {
-            if i == 3 { sa + da - sa * da } else { s[i] * (1.0 - da) + d[i] * (1.0 - sa) + s[i] * d[i] }
-        }),
         Blend::Screen => std::array::from_fn(|i| s[i] + d[i] - s[i] * d[i]),
-        Blend::Overlay => std::array::from_fn(|i| {
-            if i == 3 {
-                sa + da - sa * da
-            } else {
-                let (sc, dc) = (s[i], d[i]);
-                let base = sc * (1.0 - da) + dc * (1.0 - sa);
-                if 2.0 * dc <= da { base + 2.0 * sc * dc } else { base + sa * da - 2.0 * (da - dc) * (sa - sc) }
-            }
-        }),
     };
     unpremul_f(o)
 }
@@ -1121,6 +1103,23 @@ pub fn solid(c: Px, anti_alias: bool) -> tiny_skia::Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_blur_keeps_a_bright_line_bright() {
+        let row = [[255u8, 128, 0, 255]; 40];
+        for sigma in [100.0f32, 135.0, 136.0, 150.0, 200.0] {
+            // As `horizontal` picks them.
+            let d = box_window(sigma);
+            let r = d / 2;
+            let passes = if d % 2 == 1 { [(r, r); 3] } else { [(r, r - 1), (r - 1, r), (r, r)] };
+            let mut src = vec![row[0]; 3 * d + 40];
+            let mut dst = vec![[0u8; 4]; src.len()];
+            src[..40].copy_from_slice(&row);
+            gauss_row(&src, &mut dst, &passes, true);
+            assert_eq!(dst[src.len() / 2], [255, 128, 0, 255], "sigma {sigma}");
+        }
+    }
+
 
     #[test]
     fn seeded_random_matches_dotnet() {

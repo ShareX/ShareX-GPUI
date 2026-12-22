@@ -63,19 +63,23 @@ pub struct Video {
     pub key_interval: u32,
     /// A tone of this frequency, or no sound.
     pub tone: Option<f32>,
+    /// How many samples after the first picture the sound begins.
+    pub sound_from: i64,
     /// The video encoder.
     pub codec: &'static str,
+    /// The kind of file.
+    pub format: &'static str,
 }
 
 impl Default for Video {
     fn default() -> Self {
-        Self { size: (640, 360), fps: 30, frames: 60, key_interval: 30, tone: Some(440.0), codec: "libx264" }
+        Self { size: (640, 360), fps: 30, frames: 60, key_interval: 30, tone: Some(440.0), sound_from: 0, codec: "libx264", format: "mp4" }
     }
 }
 
 impl Video {
     pub fn write(&self, path: &Path) {
-        let mut output = Output::create(path, "mp4").unwrap();
+        let mut output = Output::create(path, self.format).unwrap();
         let (w, h) = self.size;
         let settings = VideoSettings {
             width: w,
@@ -111,7 +115,7 @@ impl Video {
                 let samples: Vec<f32> = (start..start + size).flat_map(|i| [(i as f32 / RATE as f32 * *tone * std::f32::consts::TAU).sin() * 0.5; 2]).collect();
                 let mut frame = Frame::audio(sys::AV_SAMPLE_FMT_FLTP, RATE, size).unwrap();
                 frame.fill_planar(&samples);
-                frame.set_pts(start as i64);
+                frame.set_pts(self.sound_from + start as i64);
                 encoder.encode(Some(&frame), &mut output, *stream).unwrap();
             }
             encoder.encode(None, &mut output, *stream).unwrap();

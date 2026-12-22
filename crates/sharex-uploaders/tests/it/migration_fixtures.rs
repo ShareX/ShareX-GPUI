@@ -657,12 +657,11 @@ fn repair_refuses_ambiguous_swapped_or_edited_matches_and_keeps_existing_overrid
     // Swapped names between two instances of one uploader whose settings differ.
     let mut swapped = table.clone();
     let customs: Vec<usize> = swapped.instances.iter().enumerate().filter(|(_, i)| i.uploader == "CustomUploader").map(|(n, _)| n).collect();
-    if customs.len() >= 2 {
-        let (a, b) = (swapped.instances[customs[0]].name.clone(), swapped.instances[customs[1]].name.clone());
-        swapped.instances[customs[0]].name = b;
-        swapped.instances[customs[1]].name = a;
-        assert!(run(&swapped).changed <= base.changed);
-    }
+    assert!(customs.len() >= 2);
+    let (a, b) = (swapped.instances[customs[0]].name.clone(), swapped.instances[customs[1]].name.clone());
+    swapped.instances[customs[0]].name = b;
+    swapped.instances[customs[1]].name = a;
+    assert!(run(&swapped).unmatched.len() > base.unmatched.len());
 
     // An override the hotkey already has is kept, not replaced.
     let mut h = hotkeys.clone();

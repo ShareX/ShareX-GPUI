@@ -1,5 +1,5 @@
 //! Windows: window enumeration with `windows-sys`, the desktop wallpaper, and HDR displays' frames for the colour
-//! correction (`windows`, DXGI Desktop Duplication). Screen capture itself goes through xcap (DXGI).
+//! correction (`windows`, DXGI Desktop Duplication). Screen capture itself goes through xcap (GDI `BitBlt`).
 
 pub(crate) mod hdr;
 pub(crate) mod transparent;

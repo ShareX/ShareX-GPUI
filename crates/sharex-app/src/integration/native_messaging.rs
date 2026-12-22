@@ -20,7 +20,10 @@ pub enum Layout {
 pub fn chrome_family_folders(home: &Path, layout: Layout) -> Vec<PathBuf> {
     match layout {
         Layout::Linux => {
-            let config = home.join(".config");
+            // The browsers keep their folders under `$XDG_CONFIG_HOME` when it is set. A home that is not the user's own
+            // (a test's) has its own.
+            let own = dirs::home_dir().is_some_and(|own| own == home);
+            let config = own.then(dirs::config_dir).flatten().unwrap_or_else(|| home.join(".config"));
             ["google-chrome", "chromium", "BraveSoftware/Brave-Browser", "microsoft-edge"].iter().map(|f| config.join(f)).collect()
         }
         Layout::MacOs => {

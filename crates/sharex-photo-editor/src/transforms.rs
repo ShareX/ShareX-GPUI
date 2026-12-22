@@ -12,7 +12,7 @@ use crate::document::PhotoDocument;
 use crate::geometry::{Matrix, Point, PointI, Rect, RectI, Size, round_i};
 use crate::imaging::image_ops::create_bitmap;
 use crate::items::Guide;
-use crate::layer::{Layer, LayerContent, RasterContent};
+use crate::layer::{Layer, LayerContent, RasterContent, LayerId};
 use crate::resample::{self, ResampleMethod, Sampling};
 use crate::surface::{Mask, Surface};
 
@@ -400,6 +400,32 @@ pub fn crop_rotated(
         .post_concat(&Matrix::rotation_degrees(-angle))
         .post_concat(&Matrix::translation(width as f32 / 2.0, height as f32 / 2.0));
     apply_matrix(doc, &matrix, width, height, resample, Some(background), false);
+}
+
+/// Whether a bitmap of `width` x `height` can be made (tiny-skia's limits: a row and the whole image within `i32::MAX`
+/// bytes). Past them C#'s allocation fails and the edit says so; here it would end the program.
+pub fn fits_bitmap(width: i32, height: i32) -> bool {
+    width > 0 && height > 0 && (width as u64) * 4 <= i32::MAX as u64 && (width as u64) * (height as u64) * 4 <= i32::MAX as u64
+}
+
+/// Whether a bitmap covering both rectangles (left, top, width, height, in wide arithmetic: a layer's offset can be
+/// anywhere an `i32` goes) can be made.
+pub fn union_fits(a: (i64, i64, i64, i64), b: (i64, i64, i64, i64)) -> bool {
+    let (left, top) = (a.0.min(b.0), a.1.min(b.1));
+    let (right, bottom) = ((a.0 + a.2).max(b.0 + b.2), (a.1 + a.3).max(b.1 + b.3));
+    let (width, height) = (right - left, bottom - top);
+    width > 0 && height > 0 && width * 4 <= i32::MAX as i64 && width * height * 4 <= i32::MAX as i64
+}
+
+/// Whether the raster `layer` can grow to cover the document (`EnsureCovers`).
+pub fn can_cover(doc: &PhotoDocument, layer: LayerId) -> bool {
+    match doc.find_layer(layer).map(|l| &l.content) {
+        Some(LayerContent::Raster(r)) => {
+            let surface = (r.offset.x as i64, r.offset.y as i64, r.surface.width() as i64, r.surface.height() as i64);
+            union_fits(surface, (0, 0, doc.width() as i64, doc.height() as i64))
+        }
+        _ => true,
+    }
 }
 
 /// Warps a quad (top-left, top-right, bottom-right, bottom-left) to a `width` x `height` canvas (`PerspectiveCrop`).

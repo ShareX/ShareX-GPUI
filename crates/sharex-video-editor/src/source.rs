@@ -28,6 +28,9 @@ pub struct VideoSource {
     /// The picture shown and the one after it, which says until when.
     current: Option<Arc<Picture>>,
     next: Option<Arc<Picture>>,
+    /// The time of the first picture there is, once something before it was asked for: a file cut in the middle begins
+    /// with what can't be decoded.
+    begins: Option<Time>,
     /// The file has no more packets.
     drained: bool,
 }
@@ -38,7 +41,7 @@ impl VideoSource {
         let stream = input.best(Kind::Video).context("the file has no picture")?.clone();
         input.keep_only(&[stream.index]);
         let decoder = Decoder::open(&input, stream.index, options)?;
-        Ok(Self { path: path.to_path_buf(), input, decoder, stream, packet: Packet::new()?, scaler: Scaler::default(), current: None, next: None, drained: false })
+        Ok(Self { path: path.to_path_buf(), input, decoder, stream, packet: Packet::new()?, scaler: Scaler::default(), current: None, next: None, begins: None, drained: false })
     }
 
     pub fn path(&self) -> &Path {
@@ -91,9 +94,10 @@ impl VideoSource {
 
     /// Whether the current picture is the one shown at `time`.
     fn holds(&self, time: Time) -> bool {
+        let is_first = |current: &Picture| current.time <= self.first() || Some(current.time) == self.begins;
         match (&self.current, &self.next) {
-            (Some(current), Some(next)) => (current.time <= time && time < next.time) || (time < current.time && current.time <= self.first()),
-            (Some(current), None) => self.drained && current.time <= time,
+            (Some(current), Some(next)) => (current.time <= time && time < next.time) || (time < current.time && is_first(current)),
+            (Some(current), None) => self.drained && (current.time <= time || is_first(current)),
             (None, _) => false,
         }
     }
@@ -116,6 +120,8 @@ impl VideoSource {
                 break;
             }
         }
+        // Nothing is before it: it is shown for what was asked, rather than looking on to the end of the file.
+        self.begins = self.current.as_ref().map(|c| c.time).filter(|&begins| begins > time).or(self.begins);
         Ok(())
     }
 

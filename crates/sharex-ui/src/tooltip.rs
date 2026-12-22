@@ -49,7 +49,8 @@ const GPUI_POINTER_GAP: f32 = 1.0;
 /// left at the pointer's x and [`POINTER_OFFSET`] below it; where that would pass the bottom of `area`, above the
 /// pointer by the same offset; where it would pass the right, ending at the pointer. It isn't pushed back inside
 /// `area` beyond that.
-pub fn pointer_placement(pointer: (f32, f32), size: (f32, f32), area: (f32, f32, f32, f32)) -> (f32, f32) {
+#[cfg(test)]
+fn pointer_placement(pointer: (f32, f32), size: (f32, f32), area: (f32, f32, f32, f32)) -> (f32, f32) {
     let (left, top, width, height) = area;
     let x = if pointer.0 + size.0 > left + width { pointer.0 - size.0 } else { pointer.0 };
     let below = pointer.1 + POINTER_OFFSET;
@@ -60,9 +61,10 @@ pub fn pointer_placement(pointer: (f32, f32), size: (f32, f32), area: (f32, f32,
 /// Where [`Tooltip::view`]'s box lands when GPUI places it for the pointer at `pointer` in a window of `viewport`
 /// (`Window::prepaint_tooltip`: the element 1px right of and below the pointer, flipped left or up past the window's
 /// right or bottom edge, else pushed in). The view pads its box with [`POINTER_OFFSET`] less GPUI's gap above and below
-/// and draws it a pixel left, so this is [`pointer_placement`] wherever the box fits in the window, except that it
+/// and draws it a pixel left, so this is `pointer_placement` wherever the box fits in the window, except that it
 /// goes above the pointer once it comes within [`POINTER_OFFSET`] of the window's bottom rather than at the bottom.
-pub fn gpui_placement(pointer: (f32, f32), size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
+#[cfg(test)]
+fn gpui_placement(pointer: (f32, f32), size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
     let pad = POINTER_OFFSET - GPUI_POINTER_GAP;
     let (w, h) = (size.0, size.1 + 2.0 * pad);
     let flip = |p: f32, extent: f32, room: f32| {
@@ -101,7 +103,7 @@ pub fn measure_styled(text: &SharedString, style: &TooltipStyle, window: &mut Wi
 pub struct Tooltip {
     text: SharedString,
     style: Option<TooltipStyle>,
-    /// Pads the box for GPUI's pointer placement ([`gpui_placement`]); off for a box its caller places.
+    /// Pads the box for GPUI's pointer placement (`gpui_placement`); off for a box its caller places.
     at_pointer: bool,
     /// Each line centred in the text's width ([`TooltipExt::centered_tip`]).
     centered: bool,
@@ -215,12 +217,13 @@ impl Tooltip {
 /// its left edge on the control's right edge and its middle on the control's, moved down by the `VerticalOffset`
 /// that still applies, [`POINTER_OFFSET`]. Measured on the C# Photo editor's Lasso tool (a 32x29 button): the
 /// 299x44 tooltip at the button's right edge, its top 2px above the button's middle.
-pub fn right_placement(anchor: (f32, f32, f32, f32), size: (f32, f32)) -> (f32, f32) {
+#[cfg(test)]
+fn right_placement(anchor: (f32, f32, f32, f32), size: (f32, f32)) -> (f32, f32) {
     (anchor.0 + anchor.2, anchor.1 + anchor.3 / 2.0 - size.1 / 2.0 + POINTER_OFFSET)
 }
 
 /// How far [`right_of`]'s box starts right of GPUI's tooltip origin (the pointer plus its 1px gap), and how far down
-/// its middle is, for a control at `anchor` and the pointer at `pointer`, so that it lands at [`right_placement`]. A
+/// its middle is, for a control at `anchor` and the pointer at `pointer`, so that it lands at `right_placement`. A
 /// middle at a half pixel (an odd-height control) is taken a half pixel up, as Avalonia's popup drops the fraction of
 /// its position (measured: the 44px tooltip at 138, not 139, for the Lasso button's middle at 140.5), which also keeps
 /// GPUI from rounding the box's top and bottom apart.
@@ -244,7 +247,7 @@ impl TipAnchor {
 }
 
 /// A `.tooltip(..)` builder for `body` placed beside the control as Avalonia's `Placement="Right"` places it
-/// ([`right_placement`]). GPUI places a tooltip from the pointer, which it reads as the builder runs, so the view puts
+/// (`right_placement`). GPUI places a tooltip from the pointer, which it reads as the builder runs, so the view puts
 /// its box that far from there; a box taller than the room above its middle reaches up past GPUI's origin. GPUI flips
 /// or pushes the tooltip by the view's own size, not the box's, so near the window's bottom edge the box can move up
 /// sooner, or later, than it has to (it stays inside the window either way, D096).

@@ -934,15 +934,12 @@ fn show_editor(cx: &mut App) {
                 refresh(cx);
             }
         },
+        move |cx| {
+            sharex_ui::native::set_window_enabled(native, false);
+            refresh(cx);
+        },
         cx,
     );
-    if is_modal(cx) {
-        sharex_ui::native::set_window_enabled(native, false);
-    } else {
-        // The editor did not open.
-        change_topmost(bar, TopmostChange::EditorClosed { stayed_on_top }, cx);
-    }
-    refresh(cx);
 }
 
 /// Runs an action (`OnActionClick`): the toolbar leaves the top until the job is done (see

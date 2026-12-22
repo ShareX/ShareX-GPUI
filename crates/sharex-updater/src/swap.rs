@@ -199,7 +199,7 @@ pub fn launch_windows_installer(path: &Path, expected_sha256: &Digest) -> Result
 /// - the installed bundle verifies with codesign --verify --strict --deep;
 /// - it is signed with Developer ID and its team is the team of this build;
 /// - the new bundle verifies the same way and has the same team;
-/// - the new bundle is notarized: the stapler says so.
+/// - the new bundle is notarized: `spctl --assess` says so.
 ///
 /// A bundle that is signed ad hoc has no team, and is never replaced. The two bundles are exchanged in one
 /// step with renameatx_np, so that there is no moment in which one of them is missing.

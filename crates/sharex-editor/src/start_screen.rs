@@ -33,6 +33,22 @@ pub fn is_web_url(text: &str) -> bool {
     (t.starts_with("http://") || t.starts_with("https://")) && t.len() > "https://".len()
 }
 
+/// The image on the clipboard.
+pub(crate) fn clipboard_image(clipboard: &mut arboard::Clipboard) -> Option<image::RgbaImage> {
+    let image = clipboard.get_image().ok()?;
+    image::RgbaImage::from_raw(image.width as u32, image.height as u32, image.bytes.into_owned())
+}
+
+/// The first image file that reads among the files copied to the clipboard. The list is another program's: a network
+/// share, a pipe or a device is not opened (#883).
+pub(crate) fn clipboard_image_file(clipboard: &mut arboard::Clipboard) -> Option<(image::RgbaImage, PathBuf)> {
+    let files = clipboard.get().file_list().ok()?;
+    files
+        .into_iter()
+        .filter(|f| sharex_core::files::is_image_file(f) && sharex_core::clipboard_read::clipboard_file_is_readable(f))
+        .find_map(|f| sharex_imaging::load_image(&f).ok().map(|image| (image, f)))
+}
+
 impl EditorView {
     /// Shows the start screen (`OnStartScreenRequested`).
     pub(crate) fn open_start_screen(&mut self, cx: &mut Context<Self>) {
@@ -47,7 +63,11 @@ impl EditorView {
         }
     }
 
-    fn start_status(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(crate) fn start_screen_open(&self) -> bool {
+        matches!(self.modal, Some(Modal::StartScreen(_)))
+    }
+
+    pub(crate) fn start_status(&mut self, text: String, cx: &mut Context<Self>) {
         if let Some(s) = self.start_screen_mut() {
             s.status = Some(text);
             s.loading = false;
@@ -57,11 +77,11 @@ impl EditorView {
 
     /// Load image from clipboard (`OnLoadFromClipboardRequested`).
     fn start_from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let image = arboard::Clipboard::new().and_then(|mut c| c.get_image()).ok().and_then(|i| image::RgbaImage::from_raw(i.width as u32, i.height as u32, i.bytes.into_owned()));
-        match image {
-            Some(image) => {
+        let copied = arboard::Clipboard::new().ok().and_then(|mut c| clipboard_image(&mut c).map(|i| (i, None)).or_else(|| clipboard_image_file(&mut c).map(|(i, p)| (i, Some(p)))));
+        match copied {
+            Some((image, path)) => {
                 self.modal = None;
-                self.load(image, None, window, cx);
+                self.load(image, path, window, cx);
             }
             None => self.start_status(tr(s::EditorView_ClipboardDoesNotContainImage).to_string(), cx),
         }
@@ -99,7 +119,8 @@ impl EditorView {
         cx.spawn_in(window, async move |this, cx| {
             let result = sharex_ui::large_stack::spawn_fallible("editor-start-url", move || {
                 let bytes = fetch(&url)?;
-                anyhow::Ok(image::load_from_memory(&bytes).map(|img| img.to_rgba8()))
+                let reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format()?;
+                anyhow::Ok(sharex_imaging::decode_oriented(reader, sharex_imaging::rotate_by_exif_orientation()))
             })
             .await;
             let _ = this.update_in(cx, |v, window, cx| match result {
@@ -122,8 +143,12 @@ impl EditorView {
             self.start_status(tr(s::EditorView_FileNoLongerExistsFormat).replace("{0}", &text), cx);
             return;
         }
-        self.modal = None;
-        self.open_recent(path, window, cx);
+        if let Some(s) = self.start_screen_mut() {
+            s.loading = true;
+            s.status = None;
+        }
+        cx.notify();
+        self.open_file(path, window, cx);
     }
 
     /// `StartScreenDialogView`: 750px; actions on the left (350px), recent files on the right.
@@ -314,7 +339,7 @@ impl EditorView {
                     .child(div().flex_1().text_size(px(15.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(s::StartScreenDialogView_Title)))
                     .child(
                         // `Button.toolbar-button`, 32 x 32: the standard button frame.
-                        sharex_ui::controls::button_frame("start-close", p, false, false)
+                        sharex_ui::a11y::name(sharex_ui::controls::button_frame("start-close", p, false, false), tr(sharex_l10n::main::ActionsToolbarWindow_Close))
                             .size(px(32.0))
                             .flex()
                             .items_center()

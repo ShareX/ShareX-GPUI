@@ -139,27 +139,7 @@ pub(crate) fn desktop_quote(arg: &str) -> String {
     desktop_quote_with(arg, true)
 }
 
-/// [`desktop_quote`], optionally leaving `%` alone: Nemo does not unescape `%%` in `Exec`.
-pub(crate) fn desktop_quote_with(arg: &str, double_percent: bool) -> String {
-    let mut out = String::from("\"");
-    for c in arg.chars() {
-        match c {
-            '"' | '`' | '$' => {
-                out.push_str("\\\\");
-                out.push(c);
-            }
-            '\\' => out.push_str("\\\\\\\\"),
-            '%' if double_percent => out.push_str("%%"),
-            // A line break would end the `Exec=` line, so the value escapes it (as the autostart entry does).
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
+pub(crate) use crate::sys::startup::xdg::quote_exec_argument_with as desktop_quote_with;
 
 /// A localized menu text as a desktop entry value: one line, with a leading backslash or control character escaped.
 pub(crate) fn desktop_value(text: &str) -> String {

@@ -163,26 +163,37 @@ impl ImageList {
     }
 
     /// A click on a row: alone it selects only that row, with Ctrl (Cmd on macOS) it toggles the row, with Shift it
-    /// selects the range from the last clicked row (`SelectionMode="Multiple"`).
+    /// selects the range from the last clicked row, and with both it adds that range (`SelectionMode="Multiple"`).
     pub fn click(&mut self, index: usize, toggle: bool, range: bool) {
         if index >= self.images.len() {
             return;
         }
         if range && let Some(anchor) = self.anchor {
             let (from, to) = if anchor <= index { (anchor, index) } else { (index, anchor) };
-            self.selected = (from..=to).collect();
+            // With Ctrl as well, the range is added to the selection.
+            if !toggle {
+                self.selected.clear();
+            }
+            self.selected.extend(from..=to);
             self.active = Some(index);
             if self.primary.is_none_or(|p| !self.selected.contains(&p)) {
                 self.primary = Some(anchor);
             }
         } else if toggle {
+            // As in the Image thumbnailer's list: selecting a row makes it the anchor; deselecting another leaves the
+            // anchor, and deselecting the anchor or the active row itself moves it to a row still selected.
             if !self.selected.remove(&index) {
                 self.selected.insert(index);
+                self.anchor = Some(index);
                 self.active = Some(index);
-            } else if self.active == Some(index) {
-                self.active = self.selected.last().copied();
+            } else {
+                if self.active == Some(index) {
+                    self.active = self.selected.last().copied();
+                }
+                if self.anchor == Some(index) {
+                    self.anchor = self.active.or_else(|| self.selected.last().copied());
+                }
             }
-            self.anchor = Some(index);
             if self.primary.is_none_or(|p| !self.selected.contains(&p)) {
                 self.primary = self.selected.first().copied();
             }
@@ -282,7 +293,6 @@ pub fn image_bounds(x: f32, y: f32, width: f32, height: f32, image_width: f32, i
     (x + left, y + top, (right - left).max(1.0), (bottom - top).max(1.0))
 }
 
-/// The preview: the image and its size in pixels.
 /// The preview's texture and size, and the decoded preview for the image viewer.
 type Preview = (Arc<RenderImage>, u32, u32, Arc<image::RgbaImage>);
 
@@ -1183,14 +1193,16 @@ mod tests {
         assert_eq!((list.selected.clone(), list.primary), (BTreeSet::from([0, 2]), Some(2)));
         list.click(2, true, false);
         assert_eq!((list.selected.clone(), list.primary), (BTreeSet::from([0]), Some(0)));
-        // Shift extends from the last clicked row (2); the preview moves to it when its row left the selection.
-        list.click(3, false, true);
-        assert_eq!((list.selected.clone(), list.primary), (BTreeSet::from([2, 3]), Some(2)));
-        list.click(0, false, true);
-        assert_eq!((list.selected.clone(), list.primary), (BTreeSet::from([0, 1, 2]), Some(2)));
+        // Shift extends from the row last selected (0), not from the one deselected after it (2).
+        list.click(1, false, true);
+        assert_eq!((list.selected.clone(), list.primary), (BTreeSet::from([0, 1]), Some(0)));
+        // With Ctrl as well, the range is added.
+        list.click(3, true, false);
+        list.click(2, true, true);
+        assert_eq!(list.selected, BTreeSet::from([0, 1, 2, 3]));
         // A row past the end is ignored.
         list.click(9, false, false);
-        assert_eq!(list.selected.len(), 3);
+        assert_eq!(list.selected.len(), 4);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

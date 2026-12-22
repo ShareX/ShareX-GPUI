@@ -2,8 +2,7 @@
 //! and `BuildCopyTaskMenu`), the menu of the area beside the tasks, the window's keys (`OnWindowKeyDown`: Escape, the
 //! task shortcuts and Ctrl+V) and what they run (`UploadInfoManager`, `UploadInfoStatus`).
 //!
-//! The menu is built from the selection each time it opens. An entry the C# app hides is left out. An entry it shows
-//! whose feature the Rust app does not have yet is shown disabled.
+//! The menu is built from the selection each time it opens. An entry the C# app hides is left out.
 
 use sharex_core::files::{file_name, file_stem};
 use super::MainWindow;
@@ -183,17 +182,6 @@ pub(super) enum Command {
     RunAction(usize),
 }
 
-impl Command {
-    /// Whether the Rust app has the feature the command needs. The others are shown disabled.
-    pub(super) fn available(self) -> bool {
-        !matches!(
-            self,
-            // Deleting from Amazon S3 (UP-18).
-            Command::DeleteRemotely
-        )
-    }
-}
-
 /// The submenus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Submenu {
@@ -207,12 +195,6 @@ pub(super) enum Submenu {
     CombineImages,
 }
 
-impl Submenu {
-    fn available(self) -> bool {
-        true
-    }
-}
-
 /// An entry of the menu, before it becomes a `FlyoutEntry`.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Node {
@@ -222,15 +204,15 @@ pub(super) enum Node {
 }
 
 fn item(command: Command, label: impl Into<String>, icon: &'static str) -> Node {
-    Node::Item { command, label: label.into(), icon, gesture: None, enabled: command.available() }
+    Node::Item { command, label: label.into(), icon, gesture: None, enabled: true }
 }
 
 fn keyed(command: Command, label: impl Into<String>, icon: &'static str, gesture: &'static str) -> Node {
-    Node::Item { command, label: label.into(), icon, gesture: Some(gesture), enabled: command.available() }
+    Node::Item { command, label: label.into(), icon, gesture: Some(gesture), enabled: true }
 }
 
 fn menu(submenu: Submenu, label: &str, icon: &'static str, children: Vec<Node>) -> Node {
-    Node::Menu { submenu, label: label.to_string(), icon, enabled: submenu.available(), children }
+    Node::Menu { submenu, label: label.to_string(), icon, enabled: true, children }
 }
 
 /// Leaves out the separators that would come first, last or right after another one, as the reference's menus do.
@@ -544,7 +526,7 @@ pub(super) fn ids_to_remove(ids: &[u64], failed: &[u64], remove_failed: bool) ->
 }
 
 /// The error box listing the files the trash would not take.
-pub(super) fn delete_failed_message(files: &[PathBuf]) -> MessageBox {
+pub(crate) fn delete_failed_message(files: &[PathBuf]) -> MessageBox {
     let list: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
     MessageBox::new(
         format!("{}\n{}", tr(m::MainWindow_DeleteFilesNotTrashed), list.join("\n")),
@@ -856,9 +838,6 @@ impl MainWindow {
     /// Runs `command` for `tasks`, the selection when the menu opened or the key was pressed. Each check is the one
     /// `UploadInfoManager` makes, so a shortcut does nothing where the menu would hide the entry.
     fn run_command(&mut self, command: Command, tasks: &[TaskItem], window: &mut Window, cx: &mut Context<Self>) {
-        if !command.available() {
-            return;
-        }
         let statuses: Vec<Status> = tasks.iter().map(|t| Status::of(t, &file_exists)).collect();
         let first = tasks.first().zip(statuses.first().copied());
         let ids: Vec<u64> = tasks.iter().map(|t| t.id).collect();
@@ -1460,11 +1439,11 @@ mod tests {
         let one = [url];
         let mut i = input(&one);
         i.remote_delete = true;
-        assert!(shape(&task_menu(&i)).contains(&"!DeleteRemotely".to_string()));
+        assert!(shape(&task_menu(&i)).contains(&"DeleteRemotely".to_string()));
         let both = [url, url];
         let mut i = input(&both);
         i.remote_delete = true;
-        assert!(!shape(&task_menu(&i)).contains(&"!DeleteRemotely".to_string()));
+        assert!(!shape(&task_menu(&i)).contains(&"DeleteRemotely".to_string()));
     }
 
     #[test]

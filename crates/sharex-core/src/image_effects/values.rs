@@ -5,7 +5,8 @@ use super::schema_types::EnumValue;
 use serde_json::{Map, Value};
 use sharex_annotate::Rgba8;
 
-/// Reads a `System.Drawing.Color` (`ColorConverter`): `"R, G, B"`, `"A, R, G, B"`, a known color name or `#RRGGBB`.
+/// Reads a `System.Drawing.Color` (`ColorConverter`): `"R, G, B"`, `"A, R, G, B"`, a known or
+/// system color name or `#RRGGBB`.
 pub fn parse_color(text: &str) -> Option<Rgba8> {
     let t = text.trim();
     if t.contains(',') {
@@ -17,7 +18,7 @@ pub fn parse_color(text: &str) -> Option<Rgba8> {
             _ => None,
         };
     }
-    Rgba8::from_known_name(t).or_else(|| Rgba8::parse(t))
+    Rgba8::from_known_name(t).or_else(|| crate::drawing::system_color(t)).or_else(|| Rgba8::parse(t))
 }
 
 /// Writes a color picked in the editor as `ColorConverter` writes an unnamed color: `"R, G, B"` when opaque,
@@ -329,6 +330,8 @@ mod tests {
         assert_eq!(parse_color("125, 0, 0, 0"), Some(Rgba8 { r: 0, g: 0, b: 0, a: 125 }));
         assert_eq!(parse_color("LightGray"), Some(Rgba8::rgb(0xD3D3D3)));
         assert_eq!(parse_color("Transparent").map(|c| c.a), Some(0));
+        assert_eq!(parse_color("Highlight"), crate::drawing::DColor::parse("Highlight").map(|c| c.0));
+        assert!(parse_color("Highlight").is_some());
         assert_eq!(parse_color("300, 0, 0"), None);
         assert_eq!(format_color(Rgba8::rgb(0xEBEBEB)), "235, 235, 235");
         assert_eq!(format_color(Rgba8 { r: 0, g: 0, b: 0, a: 125 }), "125, 0, 0, 0");

@@ -1,7 +1,6 @@
-//! The adjustment editors (#122 part 8a, `Dialogs/AdjustmentEditor.cs`) and Image > Adjustments' dialogs
+//! The adjustment editors (`Dialogs/AdjustmentEditor.cs`) and Image > Adjustments' dialogs
 //! (`AdjustmentDialogAsync`, with a live preview): one form per adjustment kind, used by the dialog and by the
-//! Properties panel for an adjustment layer. Levels, Curves and Color Lookup came with part 8b; Match Color, Replace
-//! Color and HDR Toning, with editors of their own, come with part 8c.
+//! Properties panel for an adjustment layer.
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
@@ -31,35 +30,11 @@ fn lut_types() -> Vec<sharex_ui::save_dialog::FileType> {
 /// What a change in the editor runs (`changed`).
 pub(crate) type Changed = Rc<dyn Fn(&mut App)>;
 
-/// The kinds whose editor is ported.
-pub(crate) const PORTED_KINDS: [AdjustmentKind; 20] = [
-    AdjustmentKind::ReplaceColor,
-    AdjustmentKind::MatchColor,
-    AdjustmentKind::HdrToning,
-    AdjustmentKind::Levels,
-    AdjustmentKind::Curves,
-    AdjustmentKind::ColorLookup,
-    AdjustmentKind::BrightnessContrast,
-    AdjustmentKind::Exposure,
-    AdjustmentKind::Vibrance,
-    AdjustmentKind::HueSaturation,
-    AdjustmentKind::ColorBalance,
-    AdjustmentKind::BlackAndWhite,
-    AdjustmentKind::PhotoFilter,
-    AdjustmentKind::ChannelMixer,
-    AdjustmentKind::Posterize,
-    AdjustmentKind::Threshold,
-    AdjustmentKind::GradientMap,
-    AdjustmentKind::SelectiveColor,
-    AdjustmentKind::Invert,
-    AdjustmentKind::Desaturate,
-];
-
 /// The kind of an Image > Adjustments command with a dialog this part has (`image.adjust.<Kind>`, not Invert or
 /// Desaturate, which apply at once).
 pub(crate) fn dialog_kind(id: &str) -> Option<AdjustmentKind> {
     let kind = AdjustmentKind::from_id(id.strip_prefix("image.adjust.")?)?;
-    (PORTED_KINDS.contains(&kind) && !matches!(kind, AdjustmentKind::Invert | AdjustmentKind::Desaturate)).then_some(kind)
+    (!matches!(kind, AdjustmentKind::Invert | AdjustmentKind::Desaturate)).then_some(kind)
 }
 
 /// The window the editor's colour pickers and gradient editor answer to, and the colours a new gradient starts from.
@@ -184,8 +159,6 @@ fn curve_points(settings: &mut AdjustmentSettings, channel: usize) -> &mut Vec<s
     curve.as_mut().expect("set above")
 }
 
-/// `CurveControl`: the curve of `channel` over the histogram in a 256 × 256 box; a press on a point drags it, a press
-/// elsewhere adds one, and a middle point dragged 20 out of the box goes.
 /// A dragged point's x between its neighbours (`Math.Clamp(c.X, minX, maxX)`). C# throws when the neighbours are less
 /// than 2 apart (`minX > maxX`); here the upper bound wins (D089).
 pub(crate) fn drag_x(x: f32, min_x: f32, max_x: f32) -> f32 {
@@ -199,6 +172,8 @@ struct CurveState {
     drag: Rc<Cell<Option<usize>>>,
 }
 
+/// `CurveControl`: the curve of `channel` over the histogram in a 256 × 256 box; a press on a point drags it, a press
+/// elsewhere adds one, and a middle point dragged 20 out of the box goes.
 fn curve_control(settings: Rc<RefCell<AdjustmentSettings>>, channel: Rc<Cell<usize>>, histogram: [i32; 256], changed: Changed, state: CurveState) -> AnyElement {
     use sharex_photo_editor::geometry::Point;
     let CurveState { bounds, drag } = state;
@@ -1494,7 +1469,7 @@ impl PhotoEditorWindow {
         if let Some(LayerContent::Adjustment(a)) = layer.map(|l| &l.content)
             && a.settings.kind == kind
         {
-            crate::dock::show(&mut self.dock.layout, "properties");
+            self.dock.show("properties");
             cx.notify();
             return;
         }
@@ -1539,7 +1514,7 @@ impl PhotoEditorWindow {
         let source = self.with_tools(window, cx, |_, h| h.sample_image(false));
         let histograms = histograms_of(&source);
         host.source = Some(Rc::new(source));
-        if !self.begin_preview(layer, 0) {
+        if !self.begin_preview(layer, 0, window, cx) {
             return;
         }
         let preview_on = Rc::new(Cell::new(true));

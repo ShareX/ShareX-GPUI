@@ -60,18 +60,6 @@ pub fn open_append_owner_only(path: &Path) -> std::io::Result<File> {
     Ok(file)
 }
 
-/// `Environment.MachineName` on Unix: `gethostname`, up to the first dot.
-pub fn machine_name() -> String {
-    let mut buf = [0u8; 256];
-    // SAFETY: `buf` is writable for its whole length, which is what is passed.
-    if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } != 0 {
-        return String::new();
-    }
-    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    let name = String::from_utf8_lossy(&buf[..end]);
-    name.split('.').next().unwrap_or_default().to_string()
-}
-
 // --- Regional formats (#310, #371) ---
 //
 // .NET takes `CurrentCulture` from the environment's locale on Linux and macOS, so these read the POSIX locale the

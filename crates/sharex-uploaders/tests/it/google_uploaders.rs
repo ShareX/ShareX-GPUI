@@ -140,14 +140,11 @@ fn google_drive_upload_permissions_direct_link_and_token_refresh() {
 }
 
 #[test]
-fn google_drive_folders_drives_pagination_and_missing_auth() {
+fn google_drive_folders_pagination_and_missing_auth() {
     let (base, recorded) = serve_sequence(vec![
         // Folders page 1 & page 2
         ("200 OK", r#"{"files":[{"id":"f1","name":"Screenshots"}],"nextPageToken":"page-2"}"#),
         ("200 OK", r#"{"files":[{"id":"f2","name":"Docs"}]}"#),
-        // Drives page 1 & page 2
-        ("200 OK", r#"{"drives":[{"id":"d1","name":"Shared A"}],"nextPageToken":"d-page-2"}"#),
-        ("200 OK", r#"{"drives":[{"id":"d2","name":"Shared B"}]}"#),
         // Explicit set_permissions_at
         ("200 OK", r#"{"id":"perm-1"}"#),
     ]);
@@ -160,12 +157,6 @@ fn google_drive_folders_drives_pagination_and_missing_auth() {
     assert_eq!(folders.len(), 2);
     assert_eq!(folders[0].id, "f1");
     assert_eq!(folders[1].name, "Docs");
-
-    let drives = google_drive::get_drives_at(&Job::default(), &mut errors, &mut auth, &base).unwrap();
-    assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(drives.len(), 2);
-    assert_eq!(drives[0].id, "d1");
-    assert_eq!(drives[1].name, "Shared B");
 
     assert!(google_drive::set_permissions_at(
         &Job::default(),
@@ -181,8 +172,6 @@ fn google_drive_folders_drives_pagination_and_missing_auth() {
     let reqs = recorded.lock().unwrap();
     assert!(reqs[0].contains("GET /drive/v3/files?") && reqs[0].contains("driveId=d1") && reqs[0].contains("corpora=drive"), "{}", reqs[0]);
     assert!(reqs[1].contains("pageToken=page-2"), "{}", reqs[1]);
-    assert!(reqs[2].starts_with("GET /drive/v3/drives?pageToken HTTP/1.1"), "{}", reqs[2]);
-    assert!(reqs[3].contains("pageToken=d-page-2"), "{}", reqs[3]);
 
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
     let missing = upload_file_to(&Job::default(), &UploadersConfig::default(), "GoogleDrive", UploadData::from(b"x".to_vec()), "a.png", &interaction);

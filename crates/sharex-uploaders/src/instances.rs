@@ -10,7 +10,6 @@ use crate::config::{
     LocalhostAccount, PastebinSettings, PlikSettings, PomfUploader, PrivateBinSettings, PushbulletSettings,
     UploadersConfig,
 };
-use crate::crypto;
 use crate::custom::{CustomUploaderDestinationType, CustomUploaderItem};
 use crate::oauth::secrets::{SecretError, SecretStore};
 use crate::routes::{FileTypeRouteTable, is_override_image_ext, is_override_text_ext, normalize_extension};
@@ -442,6 +441,8 @@ pub(crate) fn apply_instance_settings(base: &UploadersConfig, instance: &Destina
             // OAuth accounts (their secrets never serialize) are restored by the caller. The task's text format
             // never serializes either: keep the one this upload was given.
             merged.task_text_format = std::mem::take(&mut cfg.task_text_format);
+            // Nor does what uploads share so that each refresh token is used only once.
+            merged.refresh_coordinator = cfg.refresh_coordinator.clone();
             cfg = merged;
         }
     }
@@ -1107,7 +1108,7 @@ pub fn migrate_from_legacy_with_secrets(
         let accepts = max_accepts_for_uploader(uploader_id, &settings);
         let name = unique_instance_name(&table.instances, &display);
         let mut inst = DestinationInstance {
-            id: crypto::uuid_v4(),
+            id: uuid::Uuid::new_v4().to_string(),
             name: name.clone(),
             uploader: uploader_id.to_string(),
             settings,
@@ -1142,7 +1143,7 @@ pub fn migrate_from_legacy_with_secrets(
         let settings = serde_json::to_value(item).unwrap_or(Value::Object(Map::new()));
         let accepts = max_accepts_for_uploader("CustomUploader", &settings);
         let mut inst = DestinationInstance {
-            id: crypto::uuid_v4(),
+            id: uuid::Uuid::new_v4().to_string(),
             name: name.clone(),
             uploader: "CustomUploader".into(),
             settings,
@@ -1178,7 +1179,7 @@ pub fn migrate_from_legacy_with_secrets(
         let name = unique_instance_name(&table.instances, &base_name);
         let settings = serde_json::to_value(acct).unwrap_or(Value::Object(Map::new()));
         let mut inst = DestinationInstance {
-            id: crypto::uuid_v4(),
+            id: uuid::Uuid::new_v4().to_string(),
             name: name.clone(),
             uploader: "SharedFolder".into(),
             settings,
@@ -1211,7 +1212,7 @@ pub fn migrate_from_legacy_with_secrets(
         let name = unique_instance_name(&table.instances, &base_name);
         let settings = crate::remote::instance_settings(acct);
         let mut inst = DestinationInstance {
-            id: crypto::uuid_v4(),
+            id: uuid::Uuid::new_v4().to_string(),
             name: name.clone(),
             uploader: "FTP".into(),
             settings,
@@ -1472,7 +1473,7 @@ pub fn migrate_from_legacy_with_secrets(
         let exts = std::mem::take(&mut moved[group]);
         let shown: Vec<&str> = exts.iter().filter(|e| !e.starts_with("tar.")).map(String::as_str).collect();
         let name = unique_custom_type_name(&table.custom_file_types, &format!("{label} in your ShareX settings ({})", shown.join(", ")));
-        let id = crypto::uuid_v4();
+        let id = uuid::Uuid::new_v4().to_string();
         table.custom_file_types.push(CustomFileType { id: id.clone(), name, extensions: exts });
         let instance_id = [&images_id, &text_id, &other_id][group].clone();
         custom_routes.push(DestinationRoute { file_type: FileTypeRef::Custom(id.clone()), instance_id });
@@ -1676,7 +1677,7 @@ pub(crate) fn clone_instance_secret(
     let Some(secret_val) = store.get(src_key)? else {
         return Ok(None);
     };
-    let new_key = format!("instance:{}:{new_instance_id}", uploader.to_ascii_lowercase());
+    let new_key = instance_secret_key(uploader, new_instance_id);
     store.set(&new_key, &secret_val)?;
     Ok(Some(new_key))
 }
@@ -1685,6 +1686,26 @@ pub(crate) fn clone_instance_secret(
 mod validate_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_applied_instance_shares_the_token_refreshes() {
+        let base = UploadersConfig::default();
+        for secret_ref in [None, Some("instance/box".to_string())] {
+            let instance = DestinationInstance {
+                id: "box".into(),
+                name: "Box".into(),
+                uploader: "Box".into(),
+                settings: json!({ "BoxShare": false }),
+                accepts: Vec::new(),
+                secret_ref,
+            };
+            let store = crate::oauth::secrets::MemorySecretStore::default();
+            store.set("instance/box", "{}").unwrap();
+            let (applied, _) = crate::instance_secrets::apply_instance_to_config_with_secrets(&base, &instance, Some(&store));
+            assert!(!applied.box_share, "the settings must be merged");
+            assert!(applied.refresh_coordinator.shares_state_with(&base.refresh_coordinator));
+        }
+    }
 
     #[test]
     fn s3_enum_and_range_are_checked() {

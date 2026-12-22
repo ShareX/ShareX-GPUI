@@ -366,8 +366,7 @@ impl PhotoEditorWindow {
         }
     }
 
-    /// The text layer being edited, as the document has it now.
-    /// The layer as the document has it, or as last seen once it has left the document (C#'s box stays).
+    /// The text layer being edited, as the document has it, or as last seen once it has left the document (C#'s box stays).
     fn edited_text(&self) -> Option<&TextContent> {
         let editor = self.text_editing.as_ref()?;
         let doc = &self.docs[self.active?].doc;

@@ -1,11 +1,12 @@
 //! Transparent region capture (`RegionCaptureTransparentWindow`): a rectangle drawn over the live desktop, which is
 //! captured after the selection windows close. One transparent window covers each monitor.
 
+use crate::overlay::{layer_shell_unsupported, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, OverlayStyle};
 use gpui::{
     canvas, div, fill, point, px, size, AnyWindowHandle, App, AppContext, Bounds, Context, CursorStyle, DispatchPhase,
     Entity, FocusHandle, HitboxBehavior, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Styled, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Styled, Window,
+    WindowBackgroundAppearance, WindowHandle, WindowOptions,
 };
 use sharex_capture::{MonitorInfo, PixelRect};
 use sharex_theme::Rgba8;
@@ -47,6 +48,10 @@ struct TransparentSelection {
     suppress_right_release: bool,
     lock_cursor: bool,
     focus: FocusHandle,
+    /// The keyboard the selection took on X11, to give back as it closes.
+    keyboard: Option<sharex_ui::native::TakenKeyboard>,
+    /// Ends the selection when one of its windows is closed another way (Alt+F4, the compositor).
+    close_watch: Option<gpui::Subscription>,
     done: Option<Done>,
 }
 
@@ -81,6 +86,10 @@ impl TransparentSelection {
     fn complete(&mut self, result: Option<PixelRect>, cx: &mut Context<Self>) {
         let Some(done) = self.done.take() else { return };
         self.selecting = false;
+        self.close_watch.take();
+        if let Some(keyboard) = self.keyboard.take() {
+            keyboard.give_back();
+        }
         if self.lock_cursor {
             sharex_capture::clip_cursor(None);
         }
@@ -93,6 +102,9 @@ impl TransparentSelection {
 
     fn on_mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.move_to(window);
+        }
         let Some(p) = self.to_screen(window, e.position) else { return };
         match e.button {
             MouseButton::Left => {
@@ -257,6 +269,8 @@ pub fn select_transparent_region(screen: PixelRect, lock_cursor: bool, cx: &mut 
         suppress_right_release: false,
         lock_cursor,
         focus: cx.focus_handle(),
+        keyboard: None,
+        close_watch: None,
         done: Some(Box::new(done)),
     });
     // Each monitor's display as Region Capture pairs them: by output name first, as GPUI can report every Wayland
@@ -265,26 +279,21 @@ pub fn select_transparent_region(screen: PixelRect, lock_cursor: bool, cx: &mut 
     let matched = crate::overlay::match_monitors(&monitors, &displays);
     let wayland = crate::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
     let x_screens = crate::overlay::displays_are_x_screens(std::env::consts::OS, wayland);
-    let mut opening = Vec::new();
-    for (index, monitor) in monitors.iter().enumerate() {
-        let display = matched[index].map(|i| &displays[i]);
-        let bounds = crate::overlay::overlay_bounds(monitor.logical, display.map(|d| d.bounds()), x_screens);
-        let options = WindowOptions {
-            window_bounds: Some(if cfg!(target_os = "windows") { WindowBounds::Fullscreen(bounds) } else { WindowBounds::Windowed(bounds) }),
-            titlebar: None::<TitlebarOptions>,
-            focus: index == focused,
-            show: true,
-            kind: WindowKind::PopUp,
-            is_movable: false,
-            is_resizable: false,
-            is_minimizable: false,
-            display_id: display.map(|d| d.id()),
-            window_background: WindowBackgroundAppearance::Transparent,
-            app_id: Some("ShareX".into()),
-            ..Default::default()
-        };
-        let s = state.clone();
-        let task: gpui::Task<anyhow::Result<WindowHandle<TransparentSelection>>> = cx.open_window(options, move |window, cx| {
+    let mut style = overlay_style(std::env::consts::OS, wayland);
+    // Each window: its monitor, the bounds of a window and of a layer surface (the output's logical size), its display.
+    let overlays: Vec<_> = overlay_open_order(style, monitors.len(), focused)
+        .into_iter()
+        .map(|index| {
+            let monitor = &monitors[index];
+            let display = matched[index].map(|i| &displays[i]);
+            let (x, y, w, h) = monitor.logical;
+            let layer_bounds = Bounds::new(point(px(x), px(y)), size(px(w.max(1.0)), px(h.max(1.0))));
+            (index, crate::overlay::overlay_bounds(monitor.logical, display.map(|d| d.bounds()), x_screens), layer_bounds, display.map(|d| d.id()))
+        })
+        .collect();
+    let open = move |s: Entity<TransparentSelection>, style: OverlayStyle, index: usize, bounds: Bounds<Pixels>, display: Option<gpui::DisplayId>, cx: &mut App| -> gpui::Task<anyhow::Result<WindowHandle<TransparentSelection>>> {
+        let options = WindowOptions { window_background: WindowBackgroundAppearance::Transparent, ..overlay_window_options(style, bounds, display, index == focused) };
+        cx.open_window(options, move |window, cx| {
             // The slot before the window's first frame, which GPUI draws as it opens.
             let any = window.window_handle();
             s.update(cx, |st, _| {
@@ -293,33 +302,73 @@ pub fn select_transparent_region(screen: PixelRect, lock_cursor: bool, cx: &mut 
             window.set_window_title(&format!("ShareX - {}", sharex_l10n::tr(sharex_l10n::helpers::HotkeyType_RectangleTransparent)));
             // macOS: the whole display, menu bar included, not the part below it (#1505).
             sharex_ui::native::cover_screen(window, cx);
-            if index == focused {
+            if overlay_takes_keys(style, index == focused) {
                 let focus = s.read(cx).focus.clone();
                 window.focus(&focus, cx);
+            }
+            if index == focused {
                 sharex_ui::native::bring_overlay_forward(window, cx);
+                // X11: an override-redirect window gets no keyboard from the window manager (Escape).
+                let keyboard = sharex_ui::native::take_overlay_keyboard(window, cx);
+                s.update(cx, |st, _| st.keyboard = keyboard);
             }
             s.clone()
-        });
-        opening.push(task);
-    }
+        })
+    };
     // GPUI opens the windows asynchronously; each joins the selection as it opens.
     cx.spawn(async move |cx| {
-        for task in opening {
-            let opened = task.await;
-            cx.update(|cx| match opened {
+        for (position, (index, bounds, layer_bounds, display)) in overlays.into_iter().enumerate() {
+            let mut opened = cx.update(|cx| open(state.clone(), style, index, if style == OverlayStyle::LayerShell { layer_bounds } else { bounds }, display, cx)).await;
+            if let Err(e) = &opened
+                && style == OverlayStyle::LayerShell
+                && position == 0
+                && layer_shell_unsupported(e)
+            {
+                // A compositor without wlr-layer-shell (GNOME): normal windows, as Region Capture falls back to.
+                log::warn!("layer-shell overlay unavailable ({e}); falling back to normal windows");
+                style = OverlayStyle::Windowed;
+                opened = cx.update(|cx| open(state.clone(), style, index, bounds, display, cx)).await;
+            }
+            let go_on = cx.update(|cx| match opened {
                 // The selection ended before this window opened.
                 Ok(handle) if state.read(cx).done.is_none() => {
-                    state.update(cx, |st, _| st.slots.remove(&handle.window_id()));
+                    state.update(cx, |st, _| {
+                        st.slots.remove(&handle.window_id());
+                        if let Some(keyboard) = st.keyboard.take() {
+                            keyboard.give_back();
+                        }
+                    });
                     let _ = handle.update(cx, |_, window, _| window.remove_window());
+                    false
                 }
-                Ok(_) => {}
+                Ok(_) => true,
                 // The windows already open close, and `done` hears that nothing was selected.
                 Err(e) => {
-                    eprintln!("transparent region selection failed: {e:#}");
+                    log::error!("transparent region selection failed: {e:#}");
                     state.update(cx, |st, cx| st.complete(None, cx));
+                    false
                 }
             });
+            if !go_on {
+                return;
+            }
         }
+        cx.update(|cx| {
+            // As Region Capture: after the windows are open, and `complete` drops it before it closes them itself.
+            let watched = state.downgrade();
+            let subscription = cx.on_window_closed(move |cx, id| {
+                let _ = watched.update(cx, |st, cx| {
+                    if st.done.is_some() && st.slots.contains_key(&id) {
+                        st.complete(None, cx);
+                    }
+                });
+            });
+            state.update(cx, |st, _| {
+                if st.done.is_some() {
+                    st.close_watch = Some(subscription);
+                }
+            });
+        });
     })
     .detach();
     Ok(())

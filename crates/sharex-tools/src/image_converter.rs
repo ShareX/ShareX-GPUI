@@ -4,7 +4,7 @@
 //! Port of `ImageConverterService` and the batch, naming and state rules of `ImageConverterViewModel`,
 //! without the window: the load with EXIF orientation, the encoder for every format (`PNG`, `JPEG`,
 //! `WebP`, `GIF`, `BMP`) with the quality, bit-depth, filter and subsampling options, the preview capped
-//! by [`MAX_PREVIEW_DIMENSION`], the [`FILE_NAME_TOKEN`] output name with `Path.ChangeExtension`
+//! by [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), the [`FILE_NAME_TOKEN`](crate::image_resizer::FILE_NAME_TOKEN) output name with `Path.ChangeExtension`
 //! semantics, the same-folder default of `AddFiles`, `CanConvert`'s checks, and the `ConvertImages`
 //! batch rules: missing and undecodable files are skipped, the first encode or write error stops the
 //! run, and an existing output is overwritten, never given a unique name.
@@ -43,10 +43,7 @@ use std::path::{Path, PathBuf};
 
 use crate::image_resizer::{create_parent_folder, unpremultiply};
 
-mod jpeg;
-
-/// The largest dimension a preview may have (`ImageConverterService.MaxPreviewDimension`).
-pub const MAX_PREVIEW_DIMENSION: u32 = 1600;
+pub(crate) mod jpeg;
 
 /// The quality `ImageConverterViewModel` starts with.
 pub const DEFAULT_QUALITY: u8 = 90;
@@ -64,9 +61,6 @@ pub const DEFAULT_BACKGROUND_COLOR: Rgba<u8> = Rgba([255, 255, 255, 255]);
 /// The output file name `ImageConverterViewModel` starts with.
 pub const DEFAULT_OUTPUT_FILE_NAME: &str = "$filename_converted";
 
-/// The token in the output file name that [`output_file_name`] replaces with the source image's name.
-pub const FILE_NAME_TOKEN: &str = "$filename";
-
 /// The encoded output format (`ImageConverterOutputFormat`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageConverterOutputFormat {
@@ -74,7 +68,7 @@ pub enum ImageConverterOutputFormat {
     Png,
     /// JPEG, which flattens onto the background colour first.
     Jpeg,
-    /// WebP, lossless through this crate's encoder, lossy refused with an error.
+    /// WebP, lossless through the `image` crate's encoder, lossy through libwebp.
     Webp,
     /// GIF, through legacy's own quantizer and writer.
     Gif,
@@ -396,7 +390,7 @@ impl Default for ConvertOptions {
 }
 
 /// `ImageConverterService.GetPreviewSize`: a size capped so its largest dimension is at most
-/// [`MAX_PREVIEW_DIMENSION`], keeping the aspect ratio, with each side at least 1 pixel. Halves round
+/// [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), keeping the aspect ratio, with each side at least 1 pixel. Halves round
 /// to the even side, like C#'s `Math.Round`.
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
     crate::image_resizer::preview_size(width, height)
@@ -745,6 +739,9 @@ fn flatten_background(source: &RgbaImage, color: Rgba<u8>) -> RgbaImage {
 /// halos. Catmull-Rom passes exactly through the source pixels, so a preview the size of its source
 /// is a copy.
 fn create_preview_bitmap(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    if source.dimensions() == (width, height) {
+        return source.clone();
+    }
     let mut canvas = RgbaImage::new(width, height);
     let (source_width, source_height) = source.dimensions();
     if source_width == 0 || source_height == 0 {
@@ -1695,7 +1692,8 @@ pub(crate) mod gif {
                     cached_indices: vec![0; 1 << 20],
                     node_count: 0,
                 };
-                let mut order: Vec<u8> = (0..colors.len() as u8).collect();
+                // 256 colours have the indexes 0 to 255: the count itself does not fit a byte.
+                let mut order: Vec<u8> = (0..colors.len()).map(|index| index as u8).collect();
                 let order_len = order.len();
                 let root = mapper.build_tree(&mut order, 0, order_len);
                 mapper.root = root;
@@ -3029,6 +3027,21 @@ mod tests {
             "{} distinct decoded colours",
             decoded_colors.len()
         );
+    }
+
+    #[test]
+    fn gif_adaptive_keeps_the_colors_of_an_opaque_gradient() {
+        // Opaque, so all 256 palette entries are colours.
+        let source = RgbaImage::from_fn(128, 128, |x, y| Rgba([(x * 2) as u8, (y * 2) as u8, (x + y) as u8, 255]));
+
+        let bytes = encode_to_cursor(&source, &gif_options(GifQuality::Adaptive));
+        let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+
+        let used: HashSet<_> = decoded.pixels().collect();
+        assert!(used.len() > 200, "{} distinct decoded colours", used.len());
+        let error: u64 = source.as_raw().iter().zip(decoded.as_raw()).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+        let mean = error as f64 / (128.0 * 128.0 * 3.0);
+        assert!(mean < 12.0, "mean error {mean} per channel");
     }
 
     #[test]

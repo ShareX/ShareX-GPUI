@@ -12,8 +12,7 @@
 //!   folder totals, hidden entries skipped, depth limited) and renders it with the formatter
 //!   the settings pick.
 //! - [`IndexerOutput`] is `Enums.cs`'s `IndexerOutput`; [`output_choices`] is the view model's
-//!   output list with each choice's file extension, and [`suggested_file_name`] is its
-//!   "Index for {folder}" save name.
+//!   output list with each choice's file extension.
 //! - Sizes are legacy's `NumberExtensions.ToSizeString`: decimal or binary units, two decimal
 //!   places, the unit picked by `floor(log(size, bytes))`, and rounding half away from zero on
 //!   the exact binary value, which is what .NET's custom `0.00` format does (Rust's `{:.2}`
@@ -32,11 +31,6 @@
 //!   The port writes LF for text and JSON (what legacy does on Linux and macOS) and CRLF for
 //!   XML and inside the `<style>` wrapper (legacy's constants), so legacy's Windows text and
 //!   JSON output differs only in line endings.
-//! - Hidden entries. .NET reports `FileAttributes.Hidden` for dot-prefixed names on Unix, and
-//!   the port applies the dot rule on every platform. Windows' hidden attribute is not readable
-//!   from stable Rust without platform code (R003 §6 rule 4), so on Windows the port skips
-//!   dot-named files that legacy would list and lists attribute-hidden files that legacy would
-//!   skip, until a `sys/` helper exposes the attribute.
 //! - Name sorting. Legacy sorts with the process culture's `String.CompareTo`; the port sorts
 //!   with the ICU root collation, which .NET's culture comparison uses: whole names compare
 //!   case-insensitively, whitespace and punctuation sort before digits before letters (so `_a`
@@ -62,6 +56,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use sharex_l10n::{tools as s, tr};
 
 /// `Links.Website` (`legacy/ShareX.HelpersLib/Links.cs`), where both footers point.
 pub const WEBSITE: &str = "https://getsharex.com";
@@ -192,16 +187,6 @@ pub fn output_choices() -> [IndexerOutputChoice; 4] {
     ]
 }
 
-/// `DirectoryIndexerViewModel.SaveAsAsync`'s suggested file name: "Index for {folder}", where
-/// the folder is the path with its trailing directory separators trimmed (`Path.GetFileName` of
-/// `FolderPath.TrimEnd(...)`), so "/tmp/root/" suggests "Index for root". The extension comes
-/// from the selected [`IndexerOutputChoice`].
-pub fn suggested_file_name(folder_path: &str) -> String {
-    let windows = std::env::consts::OS == "windows";
-    let trimmed = folder_path.trim_end_matches(|c| c == '/' || (windows && c == '\\'));
-    format!("Index for {}", get_file_name(trimmed))
-}
-
 /// `Indexer.Index`: scan `folder_path` and render it with the formatter the settings pick.
 ///
 /// The scan follows legacy exactly: folders and files are enumerated per level down to
@@ -328,17 +313,23 @@ fn get_folder_info(
         ancestors.push(canonical);
 
         for entry in entries.flatten() {
-            // .NET classifies a symlink by its target's attributes, so resolve with metadata
-            // (which follows symlinks) rather than the listing's file type.
-            let Ok(metadata) = fs::metadata(entry.path()) else {
-                // A broken symlink or a file deleted between listing and stat. See the
-                // module docs for why the port skips the entry instead of failing.
-                continue;
-            };
+            // A broken symlink or a file deleted between listing and stat is skipped. See the
+            // module docs for why the port does not fail.
+            let Ok(listed) = entry.metadata() else { continue };
+            let is_symlink = listed.file_type().is_symlink();
             let name = entry.file_name().to_string_lossy().into_owned();
+            let hidden = crate::sys::is_hidden(&name, &listed);
+            // .NET classifies a symlink by its target. The others keep what the listing already
+            // says: asking again would open every file.
+            let metadata = if is_symlink {
+                let Ok(target) = fs::metadata(entry.path()) else { continue };
+                target
+            } else {
+                listed
+            };
 
             if metadata.is_dir() {
-                if settings.skip_hidden_folders && is_hidden_name(&name) {
+                if settings.skip_hidden_folders && hidden {
                     continue;
                 }
                 let sub_path = entry.path().to_string_lossy().into_owned();
@@ -346,8 +337,6 @@ fn get_folder_info(
                 // folder already being scanned (an ancestor, this folder included) is listed
                 // but not descended into. Legacy follows every symlink, so such a loop ends
                 // in a stack overflow.
-                let is_symlink =
-                    matches!(entry.file_type(), Ok(file_type) if file_type.is_symlink());
                 if is_symlink
                     && fs::canonicalize(&sub_path).is_ok_and(|target| ancestors.contains(&target))
                 {
@@ -357,7 +346,7 @@ fn get_folder_info(
                 let sub_folder_info = get_folder_info(&sub_path, settings, level + 1, ancestors)?;
                 folder_info.folders.push(sub_folder_info);
             } else if !settings.skip_files {
-                if settings.skip_hidden_files && is_hidden_name(&name) {
+                if settings.skip_hidden_files && hidden {
                     continue;
                 }
                 folder_info.files.push(FileInfo {
@@ -460,11 +449,8 @@ fn text_file_name_row(file: &FileInfo, settings: &IndexerSettings, level: usize)
 /// `IndexerText.GetFooter`, `Localization.Strings.IndexerText_Generated_by`: the application,
 /// the UTC generation time and the website, one line.
 fn text_footer() -> String {
-    format!(
-        "Generated by ShareX Directory Indexer on {}. Latest version can be downloaded from: {}",
-        format_utc_timestamp(Utc::now()),
-        WEBSITE
-    )
+    let text = fill(tr(s::IndexerText_Generated_by), 0, &format_utc_timestamp(Utc::now()));
+    fill(&text, 1, WEBSITE)
 }
 
 /// `IndexerHtml.Index`: the full document, from `<!DOCTYPE html>` to `</html>`.
@@ -478,7 +464,7 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     // The title names the path as it was passed in, before the full path is taken below.
     lines.push(format!(
         "<title>{}</title>",
-        html_encode(&format!("Index for {}", get_file_name(folder_path)))
+        html_encode(&fill(tr(s::DirectoryIndexerViewModel_Index_for), 0, get_file_name(folder_path)))
     ));
     lines.push(get_css_style(settings)?);
     lines.push("</head>".to_string());
@@ -488,7 +474,7 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     // DisplayPathLimited trims displayed paths to after the last backslash of that path, which
     // on Unix (where '\\' is not a separator) is a no-op. Legacy behaves the same way.
     let full_path = get_full_path(folder_path);
-    let full_path = full_path.trim_end_matches('\\');
+    let full_path = trim_separators(&full_path);
     let pre_path_trim = full_path.rfind('\\').map_or(0, |index| index + 1);
 
     let mut ancestors = Vec::new();
@@ -506,6 +492,12 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     lines.push("</html>".to_string());
 
     Ok(lines.join("\n").trim().to_string())
+}
+
+/// `TrimEnd('\\')`, but the root of a drive keeps its separator: `C:` is the current folder of that drive.
+fn trim_separators(full_path: &str) -> &str {
+    let trimmed = full_path.trim_end_matches('\\');
+    if trimmed.ends_with(':') { &full_path[..full_path.len().min(trimmed.len() + 1)] } else { trimmed }
 }
 
 /// `IndexerHtml.IndexFolder`: the heading row, the border div, this folder's files as a list,
@@ -610,10 +602,8 @@ fn html_file_name_row(file: &FileInfo, settings: &IndexerSettings) -> String {
 /// `IndexerHtml.GetFooter`, `Localization.Strings.IndexerHtml_Generated_by_on`: the link back to
 /// the website and the UTC generation time, one line.
 fn html_footer() -> String {
-    format!(
-        "Generated by <a href=\"{WEBSITE}\">ShareX Directory Indexer</a> on {}",
-        format_utc_timestamp(Utc::now())
-    )
+    let link = format!("<a href=\"{WEBSITE}\">ShareX Directory Indexer</a>");
+    fill(&fill(tr(s::IndexerHtml_Generated_by_on), 0, &link), 1, &format_utc_timestamp(Utc::now()))
 }
 
 /// `IndexerHtml.GetCssStyle`: the custom style sheet when the settings ask for one and it
@@ -623,7 +613,9 @@ fn get_css_style(settings: &IndexerSettings) -> Result<String> {
         && !settings.custom_css_file_path.is_empty()
         && Path::new(&settings.custom_css_file_path).is_file()
     {
-        fs::read_to_string(&settings.custom_css_file_path)?
+        // As `File.ReadAllText`: without the byte order mark, and with bad bytes replaced.
+        let bytes = fs::read(&settings.custom_css_file_path)?;
+        String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).into_owned()
     } else {
         DEFAULT_CSS.to_string()
     };
@@ -897,13 +889,25 @@ fn json_folder_simple(out: &mut String, dir: &FolderInfo, level: usize) {
 /// `Localization.Strings.IndexerHtml_One_file` / `File_count` / `One_folder` / `Folder_count`:
 /// "{0:n0} file", "{0:n0} files", "{0:n0} folder", "{0:n0} folders".
 fn count_text(count: usize, folders: bool) -> String {
-    let noun = match (folders, count == 1) {
-        (false, true) => "file",
-        (false, false) => "files",
-        (true, true) => "folder",
-        (true, false) => "folders",
-    };
-    format!("{} {}", format_count_n0(count), noun)
+    let text = tr(match (folders, count == 1) {
+        (false, true) => s::IndexerHtml_One_file,
+        (false, false) => s::IndexerHtml_File_count,
+        (true, true) => s::IndexerHtml_One_folder,
+        (true, false) => s::IndexerHtml_Folder_count,
+    });
+    fill(text, 0, &format_count_n0(count))
+}
+
+/// `string.Format` for one argument: `value` in place of `{index}` or `{index:format}`. The value is already formatted
+/// the way the catalogs' formats ask for (`n0`, and one shape of time).
+fn fill(text: &str, index: usize, value: &str) -> String {
+    let start = format!("{{{index}");
+    text.find(&start)
+        .and_then(|at| {
+            let end = at + text[at..].find('}')?;
+            Some(format!("{}{value}{}", &text[..at], &text[end + 1..]))
+        })
+        .unwrap_or_else(|| text.to_string())
 }
 
 /// .NET's `N0` standard numeric format: the number in groups of three separated by the
@@ -1102,13 +1106,6 @@ fn json_string(text: &str) -> String {
     out
 }
 
-/// The names .NET hides, per platform: on Unix `FileSystemInfo.Attributes` reports
-/// `FileAttributes.Hidden` for names that begin with a dot, and the port applies that rule on
-/// every platform (see the module docs for the Windows caveat).
-fn is_hidden_name(name: &str) -> bool {
-    name.starts_with('.')
-}
-
 /// Legacy's culture `String.CompareTo` for names, as the sort comparison for files and folders: the ICU root collation,
 /// which .NET uses for its culture comparisons (ICU on Linux and macOS, and on Windows since .NET 5). It compares whole
 /// names case-insensitively first (`Apple` before `apricot`, `data` before `Documents`, punctuation before digits before
@@ -1289,15 +1286,6 @@ mod tests {
             .all(|(choice, value)| choice.value == value));
     }
 
-    #[test]
-    fn suggested_file_name_trims_and_names_the_folder() {
-        assert_eq!(suggested_file_name("/tmp/root"), "Index for root");
-        assert_eq!(suggested_file_name("/tmp/root/"), "Index for root");
-        assert_eq!(suggested_file_name("/tmp/root//"), "Index for root");
-        assert_eq!(suggested_file_name("root"), "Index for root");
-        assert_eq!(suggested_file_name("/"), "Index for ");
-    }
-
     /// NumberExtensions.ToSizeString, decimal and binary, including the values that need the
     /// exact-value half-away-from-zero rounding and the log-based place.
     #[test]
@@ -1430,6 +1418,13 @@ mod tests {
         write_file(&root, ".hidden.txt", 5);
         let hidden_dir = make_dir(&root, ".hiddendir");
         write_file(&hidden_dir, "inner.txt", 7);
+        #[cfg(windows)]
+        for path in [root.join(".hidden.txt"), hidden_dir] {
+            // Windows hides by attribute, not by name.
+            assert!(std::process::Command::new("attrib").arg("+h").arg(&path).status().unwrap().success());
+        }
+        #[cfg(windows)]
+        write_file(&root, ".visible", 0);
         let zzz = make_dir(&root, "zzz");
         write_file(&zzz, "deep.txt", 8);
 
@@ -1443,14 +1438,15 @@ mod tests {
 
         // Files sorted case-insensitively (a, B, C), the dot file skipped by default.
         let file_names: Vec<&str> = folder.files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(file_names, ["a.txt", "B.txt", "C.txt"]);
+        let dot_name: &[&str] = if cfg!(windows) { &[".visible"] } else { &[] };
+        assert_eq!(file_names, [dot_name, &["a.txt", "B.txt", "C.txt"]].concat());
         // The hidden folder is skipped by default; zzz sorted after the files' folder list.
         assert_eq!(folder.folders.len(), 1);
         assert_eq!(folder.folders[0].folder_name(), "zzz");
 
         // Sizes and totals from everything below.
         assert_eq!(folder.size, 30 + 8);
-        assert_eq!(folder.total_file_count, 4);
+        assert_eq!(folder.total_file_count, dot_name.len() + 4);
         assert_eq!(folder.total_folder_count, 1);
         assert!(!folder.is_empty());
         assert!(!folder.folders[0].is_empty());
@@ -1466,13 +1462,36 @@ mod tests {
             get_folder_info(&root.to_string_lossy(), &settings, 0, &mut Vec::new()).unwrap();
         folder.update();
         let file_names: Vec<&str> = folder.files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(file_names, [".hidden.txt", "a.txt", "B.txt", "C.txt"]);
+        assert_eq!(file_names, [&[".hidden.txt"], dot_name, &["a.txt", "B.txt", "C.txt"]].concat());
         assert_eq!(folder.folders.len(), 2);
         // Sorted by name: .hiddendir before zzz, same culture rule.
         assert_eq!(folder.folders[0].folder_name(), ".hiddendir");
-        assert_eq!(folder.total_file_count, 6);
+        assert_eq!(folder.total_file_count, dot_name.len() + 6);
         assert_eq!(folder.total_folder_count, 2);
         assert_eq!(folder.size, 5 + 10 + 10 + 10 + 7 + 8);
+    }
+
+    /// `C:` alone is the current folder of the drive, so the root keeps its separator.
+    #[test]
+    fn a_drive_root_keeps_its_separator() {
+        assert_eq!(trim_separators("C:\\"), "C:\\");
+        assert_eq!(trim_separators("C:\\a\\"), "C:\\a");
+        assert_eq!(trim_separators("C:\\a"), "C:\\a");
+        assert_eq!(trim_separators("/tmp/a"), "/tmp/a");
+    }
+
+    /// `File.ReadAllText(path, Encoding.UTF8)`: a style sheet in another encoding is still used.
+    #[test]
+    fn a_style_sheet_that_is_not_utf8_is_used() {
+        let dir = test_dir("css-encoding");
+        let css = dir.join("style.css");
+        fs::write(&css, b"\xEF\xBB\xBFbody{} /* caf\xE9 */").unwrap();
+        let settings = IndexerSettings {
+            use_custom_css_file: true,
+            custom_css_file_path: css.to_string_lossy().into_owned(),
+            ..IndexerSettings::default()
+        };
+        assert!(get_css_style(&settings).unwrap().contains("\r\nbody{} /* caf\u{FFFD} */\r\n"));
     }
 
     /// IndexerText: the default indentation, sizes on folders only when positive and always on

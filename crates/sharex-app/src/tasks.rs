@@ -878,7 +878,7 @@ pub(crate) fn history_kind(kind: sharex_uploaders::DataKind) -> &'static str {
 }
 
 /// `StopRequested`: the task ends stopped, without uploading or reaching the history.
-fn stop_task(mut item: TaskItem, reason: &str, cx: &mut App) {
+pub(crate) fn stop_task(mut item: TaskItem, reason: &str, cx: &mut App) {
     log::warn!("task stopped: {reason}");
     item.status = TaskStatus::Stopped;
     list_task(&item, cx);
@@ -1016,8 +1016,17 @@ fn after_actions(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
 fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delete_path: Option<PathBuf>, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
     let jobs = task.after_capture_job;
     let uploads = jobs.contains(AfterCaptureTasks::UploadImageToHost);
+    // Also when the file could not be saved, which is reported on its own (`ImageData.Write`); without its data
+    // (it could not be encoded) there is nothing to send.
+    let upload_data = uploads.then_some(encoded).flatten().map(|e| sharex_uploaders::UploadData::from(e.bytes));
+    if upload_data.is_some()
+        && let Some(error) = item.error.take()
+    {
+        log::error!("saving failed: {error}");
+        let message = format!("{}\n{error}", tr(m::ImageData_Write_Error_Message));
+        crate::notification::show_tip(&message, &crate::notification::sharex_title(tr(m::Error)), Some(5000), cx);
+    }
     item.status = if item.error.is_some() { TaskStatus::Failed } else { TaskStatus::Completed };
-    let upload_data = (uploads && item.error.is_none()).then(|| encoded.map(|e| sharex_uploaders::UploadData::from(e.bytes))).flatten();
     let tasks = &mut AppState::get_mut(cx).tasks;
     match tasks.iter_mut().find(|t| t.id == item.id) {
         Some(t) => *t = item.clone(),
@@ -1198,8 +1207,8 @@ pub fn add_to_history_with_tags(
     // it stays one line in the tag editor.
     let ocr_image = (state.config.history_save_ocr_text && item.data_kind == sharex_uploaders::DataKind::Image).then(|| item.image.clone()).flatten();
     let path = state.paths.history_file();
-    std::thread::spawn(move || {
-        if let Some(image) = ocr_image {
+    let write = std::thread::spawn(move || {
+        if let Some(image) = ocr_image.filter(|_| !CLOSING.load(std::sync::atomic::Ordering::Relaxed)) {
             match sharex_ocr::recognize(&image) {
                 Ok(result) => {
                     let text = result.text(true, true, " ");
@@ -1216,6 +1225,24 @@ pub fn add_to_history_with_tags(
             log::error!("adding to the history failed: {e:#}");
         }
     });
+    let mut writes = HISTORY_WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    writes.retain(|write| !write.is_finished());
+    writes.push(write);
+}
+
+/// The threads adding tasks to the history, which ShareX waits for as it closes.
+static HISTORY_WRITES: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
+/// ShareX is closing: an entry that is still to be made does not wait for its text to be read.
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Waits until the tasks that ended are in the history, but not for long.
+pub fn finish_history_writes() {
+    CLOSING.store(true, std::sync::atomic::Ordering::Relaxed);
+    let writes = std::mem::take(&mut *HISTORY_WRITES.lock().unwrap_or_else(|e| e.into_inner()));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while writes.iter().any(|write| !write.is_finished()) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 #[cfg(test)]

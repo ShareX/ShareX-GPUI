@@ -132,8 +132,8 @@ impl Theme {
 }
 
 /// Whether the pointer has left `window`, by the window's own hover flag (Windows, Linux, FreeBSD): a view that tracks
-/// the pointer checks this when it renders, because GPUI sends no `MouseExitEvent` on Windows and the element hover it
-/// keeps on X11 and Wayland can come back after one.
+/// the pointer checks this when it renders, because the element hover GPUI keeps on X11 and Wayland can come back after a
+/// `MouseExitEvent`.
 pub fn pointer_left_window(window: &gpui::Window) -> bool {
     sys::pointer_left_window(window)
 }

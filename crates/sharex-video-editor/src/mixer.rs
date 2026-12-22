@@ -3,7 +3,7 @@
 use crate::model::{Clip, Id, Project, Track, TrackKind};
 use crate::time::{Time, TICKS};
 use anyhow::{Context, Result};
-use sharex_ffmpeg::{sys, DecodeOptions, Decoder, FilterGraph, Frame, Input, Kind, Packet, Rational, Resampler, NO_PTS};
+use sharex_ffmpeg::{sys, DecodeOptions, Decoder, FilterGraph, Frame, Input, Kind, Packet, Rational, Resampler, Stream, NO_PTS};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -15,6 +15,12 @@ const SAMPLE: i64 = TICKS / RATE as i64;
 /// The number of the sample at `time`.
 pub fn sample_at(time: Time) -> i64 {
     time.0.div_euclid(SAMPLE)
+}
+
+/// The timestamp in the sound's stream that is time zero of the file: where its pictures begin, as the two can begin at
+/// different times (a recording whose microphone opened later).
+pub(crate) fn sound_origin(input: &Input, sound: &Stream) -> i64 {
+    input.best(Kind::Video).map_or(sound.start, |video| sharex_ffmpeg::rescale(video.start, video.time_base, sound.time_base))
 }
 
 /// A media file open for its sound, giving it from one place on.
@@ -37,6 +43,7 @@ impl Reader {
     fn open(path: &Path, from: i64) -> Result<Self> {
         let mut input = Input::open(path)?;
         let stream = input.best(Kind::Audio).context("the file has no sound")?.clone();
+        let start = sound_origin(&input, &stream);
         input.keep_only(&[stream.index]);
         let decoder = Decoder::open(&input, stream.index, DecodeOptions { threads: 1, hardware: false })?;
         let mut reader = Self {
@@ -44,7 +51,7 @@ impl Reader {
             decoder,
             stream: stream.index,
             time_base: stream.time_base,
-            start: stream.start,
+            start,
             packet: Packet::new()?,
             resampler: Resampler::new(RATE),
             buffer: Vec::new(),

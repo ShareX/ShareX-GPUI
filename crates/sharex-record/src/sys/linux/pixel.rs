@@ -1,7 +1,6 @@
-//! Pure Linux video pixel conversion, cropping, cursor compositing, and camera PiP helpers.
+//! Pure Linux video pixel conversion, cropping and cursor compositing helpers.
 
 use crate::PixelRect;
-use sharex_core::enums::{CameraOverlayPosition, CameraOverlayShape};
 
 /// Pixel memory layout of a captured frame buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -341,130 +340,6 @@ pub fn composite_xfixes_cursor_bgra(
     }
 }
 
-/// Composites a BGRA camera frame as a picture-in-picture overlay onto `dst_bgra`.
-#[allow(clippy::too_many_arguments)]
-pub fn composite_camera_pip(
-    dst_bgra: &mut [u8],
-    dst_w: u32,
-    dst_h: u32,
-    cam_bgra: &[u8],
-    cam_w: u32,
-    cam_h: u32,
-    position: CameraOverlayPosition,
-    shape: CameraOverlayShape,
-    width_percent: u32,
-    margin: u32,
-) {
-    if dst_w < 4 || dst_h < 4 || cam_w == 0 || cam_h == 0 {
-        return;
-    }
-    if cam_bgra.len() < (cam_w as usize) * (cam_h as usize) * 4 {
-        return;
-    }
-
-    let pct = width_percent.clamp(5, 50);
-    let max_w = dst_w.saturating_sub(margin.saturating_mul(2)).max(2);
-    let max_h = dst_h.saturating_sub(margin.saturating_mul(2)).max(2);
-
-    let desired_w = ((dst_w as u64 * pct as u64) / 100).max(16) as u32;
-    let (pip_w, pip_h) = match shape {
-        CameraOverlayShape::Circle => {
-            let side = desired_w.min(max_w).min(max_h);
-            (side, side)
-        }
-        CameraOverlayShape::Rectangle => {
-            let mut w = desired_w.min(max_w);
-            let mut h = ((w as u64 * cam_h as u64) / cam_w as u64).max(2) as u32;
-            if h > max_h {
-                h = max_h;
-                w = ((h as u64 * cam_w as u64) / cam_h as u64).max(2) as u32;
-            }
-            (w.min(dst_w), h.min(dst_h))
-        }
-    };
-
-    if pip_w == 0 || pip_h == 0 {
-        return;
-    }
-
-    let m = margin.min(dst_w.saturating_sub(pip_w)).min(dst_h.saturating_sub(pip_h));
-    let ox = match position {
-        CameraOverlayPosition::TopLeft | CameraOverlayPosition::BottomLeft => m,
-        CameraOverlayPosition::TopRight | CameraOverlayPosition::BottomRight => {
-            dst_w.saturating_sub(pip_w).saturating_sub(m)
-        }
-    };
-    let oy = match position {
-        CameraOverlayPosition::TopLeft | CameraOverlayPosition::TopRight => m,
-        CameraOverlayPosition::BottomLeft | CameraOverlayPosition::BottomRight => {
-            dst_h.saturating_sub(pip_h).saturating_sub(m)
-        }
-    };
-
-    // For circle shape, center-crop the camera image to a square so faces aren't squashed.
-    let (crop_x0, crop_y0, crop_w, crop_h) = match shape {
-        CameraOverlayShape::Circle => {
-            let side = cam_w.min(cam_h);
-            ((cam_w - side) / 2, (cam_h - side) / 2, side, side)
-        }
-        CameraOverlayShape::Rectangle => (0, 0, cam_w, cam_h),
-    };
-
-    let dst_row_bytes = (dst_w as usize) * 4;
-    let cam_row_bytes = (cam_w as usize) * 4;
-    let radius = (pip_w as f32) * 0.5;
-    let center = radius - 0.5;
-
-    for y in 0..pip_h {
-        let sy = crop_y0 + ((y as u64 * crop_h as u64) / pip_h as u64) as u32;
-        let dy = oy + y;
-        if dy >= dst_h {
-            continue;
-        }
-        let dy_f = (y as f32) - center;
-        for x in 0..pip_w {
-            let dx = ox + x;
-            if dx >= dst_w {
-                continue;
-            }
-            let alpha = if shape == CameraOverlayShape::Circle {
-                let dx_f = (x as f32) - center;
-                let dist = (dx_f * dx_f + dy_f * dy_f).sqrt();
-                if dist > radius + 0.5 {
-                    continue;
-                } else if dist >= radius - 0.5 {
-                    ((radius + 0.5 - dist).clamp(0.0, 1.0) * 255.0) as u32
-                } else {
-                    255
-                }
-            } else {
-                255
-            };
-
-            let sx = crop_x0 + ((x as u64 * crop_w as u64) / pip_w as u64) as u32;
-            let s_off = (sy as usize) * cam_row_bytes + (sx as usize) * 4;
-            let d_off = (dy as usize) * dst_row_bytes + (dx as usize) * 4;
-            if s_off + 4 > cam_bgra.len() || d_off + 4 > dst_bgra.len() {
-                continue;
-            }
-            if alpha == 255 {
-                dst_bgra[d_off] = cam_bgra[s_off];
-                dst_bgra[d_off + 1] = cam_bgra[s_off + 1];
-                dst_bgra[d_off + 2] = cam_bgra[s_off + 2];
-                dst_bgra[d_off + 3] = 255;
-            } else {
-                let inv = 255 - alpha;
-                for c in 0..3 {
-                    let s_val = cam_bgra[s_off + c] as u32;
-                    let d_val = dst_bgra[d_off + c] as u32;
-                    dst_bgra[d_off + c] = ((s_val * alpha + d_val * inv + 127) / 255) as u8;
-                }
-                dst_bgra[d_off + 3] = 255;
-            }
-        }
-    }
-}
-
 /// Converts V4L2 YUYV 4:2:2 (`[Y0, U, Y1, V]`) to packed opaque BGRA8888.
 pub fn yuyv_to_bgra(yuyv: &[u8], width: u32, height: u32, dst_bgra: &mut [u8]) {
     let pixel_pairs = ((width as usize) * (height as usize)) / 2;
@@ -620,50 +495,6 @@ mod tests {
         assert_eq!(&frame[0..4], &[100, 100, 100, 255]);
         // Pixel (1, 0): B=100*127/255=50, G=50, R=128+50=178
         assert_eq!(&frame[4..8], &[50, 50, 178, 255]);
-    }
-
-    #[test]
-    fn camera_pip_places_rectangle_and_circle_overlays() {
-        let mut frame = [0u8, 0, 0, 255].repeat(100 * 100);
-        let cam = [255u8, 0, 0, 255].repeat(40 * 40); // solid blue BGRA
-
-        composite_camera_pip(
-            &mut frame,
-            100,
-            100,
-            &cam,
-            40,
-            40,
-            CameraOverlayPosition::BottomRight,
-            CameraOverlayShape::Rectangle,
-            20,
-            5,
-        );
-        // Bottom-right box is x in 75..95, y in 75..95.
-        let center_off = (85 * 100 + 85) * 4;
-        assert_eq!(&frame[center_off..center_off + 4], &[255, 0, 0, 255]);
-        // Top-left pixel remains black.
-        assert_eq!(&frame[0..4], &[0, 0, 0, 255]);
-
-        // Circle overlay at TopLeft: corner of the bounding box stays black, center is blue.
-        let mut frame2 = [0u8, 0, 0, 255].repeat(100 * 100);
-        composite_camera_pip(
-            &mut frame2,
-            100,
-            100,
-            &cam,
-            40,
-            40,
-            CameraOverlayPosition::TopLeft,
-            CameraOverlayShape::Circle,
-            20,
-            0,
-        );
-        // Corner (0, 0) of 20x20 circle is outside radius -> stays black.
-        assert_eq!(&frame2[0..4], &[0, 0, 0, 255]);
-        // Center (10, 10) is inside circle -> blue.
-        let c2 = (10 * 100 + 10) * 4;
-        assert_eq!(&frame2[c2..c2 + 4], &[255, 0, 0, 255]);
     }
 
     #[test]

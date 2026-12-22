@@ -82,22 +82,7 @@ pub fn from_path(path: Option<&Path>, fill: FillType, width: i32, height: i32, a
 /// `MaskOps.Transform` by a whole-pixel translation: the values moved by `(dx, dy)` into a mask of the given size,
 /// 0 where nothing lands. At whole pixels Skia copies the values unchanged, filtered or not.
 pub fn translate(mask: &Mask, dx: i32, dy: i32, width: i32, height: i32) -> Mask {
-    let mut result = Mask::new(width, height, 0);
-    let (w, h) = (result.width(), result.height());
-    let data = result.make_mut();
-    for y in 0..h {
-        let sy = y - dy;
-        if sy < 0 || sy >= mask.height() {
-            continue;
-        }
-        for x in 0..w {
-            let v = mask.get(x - dx, sy);
-            if v != 0 {
-                data.set(x, y, v);
-            }
-        }
-    }
-    result
+    reframe(mask, width, height, dx, dy, 0)
 }
 
 /// `MaskOps.FromRect`: 255 inside the rectangle (clipped to the mask) and 0 outside.

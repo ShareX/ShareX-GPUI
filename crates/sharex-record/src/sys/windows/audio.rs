@@ -2,14 +2,15 @@
 
 use super::devices::{ComGuard, qpc_hns_to_clock_ns};
 use super::layout::wasapi_capture_format_params;
+use super::recorder::WinEvent;
 use crate::{AudioMixer, RecordingClock, RecordingOptions};
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT,
-    AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
     AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient,
     IAudioClient3, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture,
@@ -17,49 +18,14 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Threading::{
-    AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, CreateEventW, SetEvent,
-    WaitForMultipleObjects,
+    AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, WaitForMultipleObjects,
 };
 use windows_core::{GUID, HSTRING, w};
-
-/// `AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE`: the loopback capture's session is hidden from the Windows volume mixer, so muting
-/// ShareX there never silences the captured system audio.
-const AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE: u32 = windows::Win32::Media::Audio::AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE;
-
-/// Thin `Send` wrapper for Win32 `HANDLE` owned by `WasapiCapture`.
-struct OwnedEvent(HANDLE);
-
-unsafe impl Send for OwnedEvent {}
-unsafe impl Sync for OwnedEvent {}
-
-impl OwnedEvent {
-    fn new(manual_reset: bool) -> Result<Self> {
-        let handle = unsafe { CreateEventW(None, manual_reset, false, None) }
-            .context("CreateEventW failed")?;
-        Ok(Self(handle))
-    }
-
-    fn set(&self) {
-        let _ = unsafe { SetEvent(self.0) };
-    }
-
-    fn raw(&self) -> HANDLE {
-        self.0
-    }
-}
-
-impl Drop for OwnedEvent {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() {
-            let _ = unsafe { CloseHandle(self.0) };
-        }
-    }
-}
 
 struct Endpoint {
     client: IAudioClient3,
     capture: IAudioCaptureClient,
-    ready: OwnedEvent,
+    ready: WinEvent,
     source: usize,
     gain: f32,
     started: bool,
@@ -76,16 +42,16 @@ impl Drop for Endpoint {
 
 /// Dedicated event-driven MTA WASAPI capture session for system loopback + microphone.
 pub(crate) struct WasapiCapture {
-    stop_event: Arc<OwnedEvent>,
-    start_event: Arc<OwnedEvent>,
+    stop_event: Arc<WinEvent>,
+    start_event: Arc<WinEvent>,
     failure: Arc<Mutex<Option<String>>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl WasapiCapture {
     pub(crate) fn new(options: &RecordingOptions, mixer: Arc<AudioMixer>) -> Result<Self> {
-        let stop_event = Arc::new(OwnedEvent::new(true)?);
-        let start_event = Arc::new(OwnedEvent::new(true)?);
+        let stop_event = Arc::new(WinEvent::new(true)?);
+        let start_event = Arc::new(WinEvent::new(true)?);
         let failure: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let (prep_tx, prep_rx) = mpsc::sync_channel::<Result<()>>(1);
 
@@ -171,8 +137,8 @@ impl Drop for MmcssGuard {
 fn run_wasapi_thread(
     cfg: WasapiConfig,
     mixer: Arc<AudioMixer>,
-    stop_event: Arc<OwnedEvent>,
-    start_event: Arc<OwnedEvent>,
+    stop_event: Arc<WinEvent>,
+    start_event: Arc<WinEvent>,
     failure: Arc<Mutex<Option<String>>>,
     prep_tx: mpsc::SyncSender<Result<()>>,
 ) {
@@ -288,7 +254,7 @@ fn open_endpoint(
     };
 
     let mut client = activate_audio_client(&device)?;
-    let ready = OwnedEvent::new(false)?;
+    let ready = WinEvent::new(false)?;
 
     let params = wasapi_capture_format_params();
     let format = WAVEFORMATEX {
@@ -305,6 +271,8 @@ fn open_endpoint(
         | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
         | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
         | if loopback {
+            // The loopback capture's session is hidden from the Windows volume mixer, so muting ShareX there never
+            // silences the captured system audio.
             AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE
         } else {
             0

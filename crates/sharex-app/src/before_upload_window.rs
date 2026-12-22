@@ -379,7 +379,7 @@ impl BeforeUploadWindow {
             )
     }
 
-    /// A `RadioButton.destination-option`: `Margin="2,0"`, `Padding="7,1"`. Its `FontWeight="Normal"` loses to ShareX's own\r\n    /// `RadioButton` style, so the label is SemiBold, as measured on the reference.
+    /// A `RadioButton.destination-option`: `Margin="2,0"`, `Padding="7,1"`, `FontWeight="Normal"`.
     fn destination(&self, index: usize, option: &DestinationOption, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let checked = self.selected == Some(index);
         let entity = cx.entity().downgrade();

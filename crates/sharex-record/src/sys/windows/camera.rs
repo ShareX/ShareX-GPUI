@@ -3,9 +3,10 @@
 use super::devices::{enum_video_device_activates, mf_get_string};
 use super::graphics::{CameraCircleShader, GraphicsDevice};
 use super::layout::{
-    compute_camera_bounds, compute_camera_source_rect, score_camera_mode,
+    compute_camera_source_rect, score_camera_mode,
     unpack_mf_ratio, video_processor_color_space_bits,
 };
+use crate::camera_overlay::camera_overlay_rect;
 use crate::{CameraCaptureInfo, PixelRect, RecordingOptions};
 use anyhow::{Context, Result, bail};
 use sharex_core::enums::CameraOverlayShape;
@@ -479,7 +480,7 @@ impl CameraOverlay {
                 .checked_mul(info.height as usize)
                 .context("camera image bytes overflow")?
         };
-        let bounds = compute_camera_bounds(
+        let bounds = camera_overlay_rect(
             recording_width,
             recording_height,
             info.width,

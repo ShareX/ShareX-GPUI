@@ -899,7 +899,6 @@ impl PhotoEditorWindow {
             enabled: true,
             min_width: 0.0,
             // The theme's glyph style doesn't take in the C# app: every combo shows Fluent's `ComboBoxIcon`.
-            fluent_glyph: true,
         };
         let width_store = self.options.combo_widths.entry(id).or_default().clone();
         let combo = crate::combo_list::element(spec, width_store, set_open, select, window, cx).w_full();

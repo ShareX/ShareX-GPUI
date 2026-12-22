@@ -29,6 +29,27 @@ pub fn load_image(path: &Path) -> Result<RgbaImage> {
     decode_oriented(reader, rotate_by_exif_orientation()).with_context(|| format!("decoding {}", path.display()))
 }
 
+/// `Environment.MachineName`: on Windows the computer's NetBIOS name (`COMPUTERNAME`), elsewhere the host name up to
+/// its first dot, as .NET reads it there. Empty when it can't be read. It is in this crate for the Text effect's
+/// computer name; `sharex_core::sys` gives it to the rest of ShareX.
+pub fn machine_name() -> String {
+    #[cfg(unix)]
+    {
+        let mut buf = [0u8; 256];
+        // SAFETY: `buf` is writable for its whole length, which is what is passed.
+        if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } != 0 {
+            return String::new();
+        }
+        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        let name = String::from_utf8_lossy(&buf[..end]);
+        name.split('.').next().unwrap_or_default().to_string()
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::var("COMPUTERNAME").unwrap_or_default()
+    }
+}
+
 /// Decodes `reader` within the image crate's default limits (as `ImageReader::decode` does), turned as its EXIF
 /// orientation says when `rotate` is on and converted to sRGB when the file carries an embedded ICC profile.
 pub fn decode_oriented<R: std::io::BufRead + std::io::Seek>(reader: image::ImageReader<R>, rotate: bool) -> image::ImageResult<RgbaImage> {

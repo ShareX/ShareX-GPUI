@@ -96,7 +96,17 @@ pub fn with_query(url: &str, args: &[(String, String)]) -> String {
 }
 
 pub fn has_prefix(url: &str) -> bool {
-    PREFIXES.iter().any(|p| strip_prefix_ignore_ascii_case(url, p).is_some())
+    split_prefix(url).is_some()
+}
+
+/// The URL's scheme prefix, in lower case, and what follows it.
+pub(crate) fn split_prefix(url: &str) -> Option<(&'static str, &str)> {
+    PREFIXES.iter().find_map(|prefix| strip_prefix_ignore_ascii_case(url, prefix).map(|rest| (*prefix, rest)))
+}
+
+/// `RemovePrefixes`: the URL without its scheme.
+pub(crate) fn remove_prefix(url: &str) -> &str {
+    split_prefix(url).map_or(url, |(_, rest)| rest)
 }
 
 /// `s` without `prefix`, compared ignoring ASCII case. It compares bytes, so a URL with a character across the
@@ -141,12 +151,15 @@ pub fn combine(a: &str, b: &str) -> String {
 
 /// `GetHostName`: the host without `www.`.
 pub fn host_name(url: &str) -> String {
-    let rest = PREFIXES.iter().find_map(|p| strip_prefix_ignore_ascii_case(url, p));
-    let Some(rest) = rest else { return String::new() };
+    let Some((_, rest)) = split_prefix(url) else { return String::new() };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = host.rsplit('@').next().unwrap_or(host);
-    let host = host.split(':').next().unwrap_or(host);
-    host.strip_prefix("www.").unwrap_or(host).to_string()
+    // An IPv6 address is in brackets, with colons of its own.
+    let host = match host.find(']') {
+        Some(end) if host.starts_with('[') => &host[..=end],
+        _ => host.split(':').next().unwrap_or(host),
+    };
+    strip_prefix_ignore_ascii_case(host, "www.").unwrap_or(host).to_string()
 }
 
 /// `RemoveQueryString`.
@@ -255,6 +268,15 @@ fn redacted_authority(rest: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schemes_are_read_in_any_case() {
+        assert_eq!(split_prefix("HTTPS://a/b"), Some(("https://", "a/b")));
+        assert_eq!(remove_prefix("Http://a"), "a");
+        assert_eq!(remove_prefix("a.b"), "a.b");
+        assert_eq!(host_name("http://WWW.example.com:80/x"), "example.com");
+        assert_eq!(host_name("http://[::1]:8080/up"), "[::1]");
+    }
 
     #[test]
     fn redact_url_keeps_only_scheme_and_host() {

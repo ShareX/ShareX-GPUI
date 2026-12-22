@@ -205,12 +205,10 @@ pub mod app {
     pub const GRID: &str = "app/grid";
     pub const LIST_VIEW: &str = "app/list-view";
     pub const FILE_EDIT: &str = "app/file-edit";
-    pub const FACTORY: &str = "app/factory";
     pub const DATABASE_BACKUP: &str = "app/database-backup";
     pub const ZOOM_IN: &str = "app/zoom-in";
     pub const WALLPAPER: &str = "app/wallpaper";
     pub const TROPHY: &str = "app/trophy";
-    pub const TARGET: &str = "app/target";
     pub const SWATCHES: &str = "app/swatches";
     pub const THEME: &str = "app/theme";
     pub const BRING_TO_FRONT: &str = "app/bring-to-front";

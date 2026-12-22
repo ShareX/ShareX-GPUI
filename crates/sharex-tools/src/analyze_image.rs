@@ -72,14 +72,7 @@ pub fn combine_url(a: &str, b: &str) -> String {
 /// `SkiaImageHelpers.SaveJPEG(image, stream, 90)`: Skia's JPEG encoder ignores the alpha of the premultiplied pixels,
 /// so a transparent pixel comes out black.
 fn jpeg(image: &RgbaImage) -> anyhow::Result<Vec<u8>> {
-    let rgb = image::RgbImage::from_fn(image.width(), image.height(), |x, y| {
-        let [r, g, b, a] = image.get_pixel(x, y).0;
-        let pre = |c: u8| ((u32::from(c) * u32::from(a) + 127) / 255) as u8;
-        image::Rgb([pre(r), pre(g), pre(b)])
-    });
-    let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&rgb)?;
-    Ok(out)
+    crate::image_converter::jpeg::encode(image, [0, 0, 0], crate::image_converter::jpeg::Sampling::Halved, 90)
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -278,7 +271,7 @@ pub fn models_request(s: &Settings) -> Result<Request, MissingKey> {
             if s.gemini_api_key.trim().is_empty() {
                 return Err(MissingKey::Gemini);
             }
-            let key: String = url_escape(s.gemini_api_key.trim());
+            let key: String = crate::ocr::url_encode(s.gemini_api_key.trim());
             Ok(Request { url: format!("https://generativelanguage.googleapis.com/v1beta/models?key={key}"), headers: Vec::new(), body: None })
         }
         Some(Provider::OpenRouter) => {
@@ -289,19 +282,6 @@ pub fn models_request(s: &Settings) -> Result<Request, MissingKey> {
         }
         None => Err(MissingKey::Provider),
     }
-}
-
-/// `Uri.EscapeDataString`: everything but the unreserved characters percent-encoded as UTF-8.
-fn url_escape(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// `TestConnectionAsync`'s message for a failed answer: the reason (else the status), then up to 200 characters of

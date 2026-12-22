@@ -74,11 +74,6 @@ impl DotnetRandom {
         self.internal_sample() as f64 * (1.0 / i32::MAX as f64)
     }
 
-    /// `Next()`: 0 to `int.MaxValue - 1`.
-    pub fn next_int(&mut self) -> i32 {
-        self.internal_sample()
-    }
-
     /// `Next(maxValue)`: 0 to `max_value - 1`.
     pub fn next_below(&mut self, max_value: i32) -> i32 {
         (self.sample() * max_value as f64) as i32

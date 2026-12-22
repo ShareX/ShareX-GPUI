@@ -290,7 +290,12 @@ impl QuickSelectionTool {
             mask_ops::blur(grown.make_mut(), 1.0);
         }
         doc.set_selection(mask_ops::combine(self.start_selection.as_ref(), &grown, self.mode));
-        host.invalidate_canvas(None);
+        // The canvas shows the selection only as the quick mask.
+        if doc.quick_mask {
+            host.invalidate_canvas(None);
+        } else {
+            host.invalidate_overlay();
+        }
     }
 }
 

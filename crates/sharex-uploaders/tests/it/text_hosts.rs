@@ -8,7 +8,7 @@ use sharex_uploaders::crypto;
 use sharex_uploaders::instances::{DestinationInstance, apply_instance_to_config, snapshot_settings_from_config};
 use sharex_uploaders::text_hosts::{
     SlexySettings, one_time_secret_upload_at, paste2_to, paste2_upload_at, paste_ee_upload_at, pastebin_login_at,
-    pastebin_syntax_list, pastebin_to, pastebin_upload_at, pastie_upload_at, private_bin_upload_at, slexy_to,
+    pastebin_to, pastebin_upload_at, pastie_upload_at, private_bin_upload_at, slexy_to,
     slexy_upload_at, upaste_upload_at,
 };
 use sharex_uploaders::{DataKind, Destinations, Interaction, Job, NoInteraction, UploadersConfig, upload};
@@ -103,11 +103,7 @@ fn read_http_request(stream: &mut impl std::io::Read) -> CapturedRequest {
 }
 
 #[test]
-fn pastebin_login_upload_raw_and_syntax_list() {
-    let syntax = pastebin_syntax_list();
-    assert!(syntax.iter().any(|s| s.name == "None" && s.value == "text"));
-    assert!(syntax.iter().any(|s| s.value == "rust" && s.name == "Rust"));
-
+fn pastebin_login_and_upload_raw() {
     let (base, reqs) = serve_responses(vec![
         ("200 OK", vec![], "user_key_xyz".into()),
         ("200 OK", vec![], "https://pastebin.com/AbCdEf12".into()),
@@ -459,9 +455,6 @@ fn dispatch_and_instances_support_text_hosts() {
     assert!(!overlaid.pastebin_settings.raw_url);
     assert_eq!(overlaid.pastebin_settings.text_format.as_deref(), Some("rust"));
 
-    // Dispatch through `upload()` for Text kind with PrivateBin (unconfigured local port only fails on HTTP or hits mock).
-    let mut cfg_pbin = UploadersConfig::default();
-    cfg_pbin.private_bin_settings.custom_url = format!("{base}/");
     let ots_res = one_time_secret_upload_at(&Job::default(), &cfg, "x", &format!("{base}/share"), "https://onetimesecret.com/secret/");
     assert!(ots_res.is_success);
     let dests = Destinations {
@@ -472,10 +465,10 @@ fn dispatch_and_instances_support_text_hosts() {
         file: "Dropbox".into(),
         url_shortener: "Isgd".into(),
     };
-    // With the built-in Paste.ee key this would upload to paste.ee itself, so it only runs in a build without it.
+    // Dispatch through `upload()`: Paste.ee without a key says so. With the built-in key this would upload to paste.ee itself, so it only runs in a build without it.
     if sharex_uploaders::api_keys::PASTE_EE_KEY.is_empty() {
         let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
-        let res = upload(&Job::default(), &cfg_pbin, &dests, DataKind::Text, UploadData::from(b"hi".to_vec()), "a.txt", &interaction);
+        let res = upload(&Job::default(), &cfg, &dests, DataKind::Text, UploadData::from(b"hi".to_vec()), "a.txt", &interaction);
         assert!(!res.errors.is_empty());
         assert!(res.errors.iter().any(|e| e.to_lowercase().contains("api key")));
     }

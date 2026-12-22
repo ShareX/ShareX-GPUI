@@ -1,7 +1,7 @@
 //! The Photo editor's core, ported from `legacy/ShareX.PhotoEditor/Core` (PE-01, #121): the document, layers, blend
-//! modes, the compositor, history (undo and redo) and the layer commands. It has no window, no UI framework and no
-//! async runtime, so it builds and tests the same on Windows, Linux and macOS. The window (PE-02) and the tools and
-//! imaging (PE-03) build on it.
+//! modes, the compositor, history (undo and redo), the layer commands, the tools and the imaging. It has no window, no
+//! UI framework and no async runtime, so it builds and tests the same on Windows, Linux and macOS. The window is
+//! `sharex-photo-editor-ui`.
 //!
 //! - [`PhotoDocument`] holds the layer tree, the selection, the overlay items and the [`History`]; its methods are
 //!   the document operations and the Layer menu's commands ([`commands`]).

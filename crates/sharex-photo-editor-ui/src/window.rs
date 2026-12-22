@@ -82,7 +82,7 @@ pub struct PhotoEditorWindow {
     ants: Rc<RefCell<canvas::AntsCache>>,
     /// The selection's edges worked out for the frame being rendered.
     pending_selection: Option<canvas::SelectionEdges>,
-    /// A status message (`SetStatus`); the tool's hint comes with the tools.
+    /// A status message (`SetStatus`).
     status_text: Option<String>,
     /// Set for a window opened by an after capture task (`TaskDocument`): closing it hands the image back.
     task: Option<TaskSlot>,
@@ -659,6 +659,7 @@ impl PhotoEditorWindow {
     /// `RefreshStartScreen`: reads the recent files again.
     pub(crate) fn refresh_start_screen(&mut self) {
         self.recent = start_screen::RecentList::read(&self.settings.recent_files);
+        self.thumbnails.forget_changed();
     }
 
     /// `SaveNormalWindowPlacement` on X11: a normal window's bounds with its frame's position, and once it is
@@ -737,6 +738,8 @@ impl PhotoEditorWindow {
         if Self::dialog_open(window, cx) || self.tools.busy {
             return false;
         }
+        // A text being typed belongs to its document before the document is asked about or handed back.
+        self.end_text_editing_now(true, window, cx);
         // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed.
         if !self.closing_confirmed && self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
             self.close_all(
@@ -951,7 +954,7 @@ impl PhotoEditorWindow {
 }
 
 /// The status bar: the zoom box, the document's size and the pointer's position on the left, the status text
-/// filling the rest (`RefreshStatus`). The tool's hint comes with the tools, and typing a zoom with the commands.
+/// filling the rest (`RefreshStatus`).
 impl PhotoEditorWindow {
     /// `_busy`: over the whole window (it takes every press), black at 120 of 255, with the message (white, 14px) 10
     /// above a 260 wide progress bar, centred. Fluent's `ProgressBar`: 4 high, the track base-low (white at 0x33),
@@ -1103,6 +1106,9 @@ impl PhotoEditorWindow {
     /// display (`Update`), and the replaced tiles out of the GPU atlas.
     fn update_active(&mut self, window: &mut Window) {
         let g = self.canvas.get();
+        for image in self.thumbnails.stale.drain(..) {
+            let _ = window.drop_image(image);
+        }
         let Some(i) = self.active else { return };
         let entry = &mut self.docs[i];
         if g.width > 0.0 && g.height > 0.0 {
@@ -1126,8 +1132,7 @@ impl PhotoEditorWindow {
         // GPUI draws the tiles only where one document pixel is one device pixel: anywhere else its linear sampling of
         // separate tiles would show their edges.
         let wanted = self.active.filter(|&i| {
-            let one_to_one = (self.docs[i].view.zoom * g.scale as f64 - 1.0).abs() < 1e-9;
-            !one_to_one && g.width > 0.0 && g.height > 0.0
+            !self.docs[i].view.one_to_one(g.scale as f64) && g.width > 0.0 && g.height > 0.0
         });
         let Some(i) = wanted else {
             if let Some((_, _, image)) = self.zoomed.take() {
@@ -1193,7 +1198,6 @@ impl PhotoEditorWindow {
             show_guides: self.settings.show_guides,
             guides: e.doc.guides.clone(),
             guide_color: guide_color(&self.settings.guide_color),
-            pending_guide: None,
             zoomed: self.zoomed.as_ref().filter(|(k, _, _)| k.doc == e.id).map(|(_, r, image)| (*r, image.clone())),
             selection,
             items: crate::doc_items::build(&e.doc, &crate::tool_host::tool_view(&e.view, e.ants_phase), &item_options),
@@ -1202,7 +1206,7 @@ impl PhotoEditorWindow {
         });
         let marker = crate::controls::accent_border(cx);
         let ruler = |horizontal: bool| {
-            entry.map(|e| RulerFrame { view: e.view.clone(), horizontal, canvas_offset: 0.0, pointer: self.last_doc_point, marker })
+            entry.map(|e| RulerFrame { view: e.view.clone(), horizontal, pointer: self.last_doc_point, marker })
         };
         let canvas_element = div()
             .id("pe-canvas")
@@ -1890,8 +1894,8 @@ impl Render for PhotoEditorWindow {
             .children(tool_flyout)
             .children(options_popup)
             // While a dialog is open, a press anywhere brings it to the front.
-            // `RunBusyAsync`'s overlay takes every press while slow work runs (its look and progress come with the
-            // busy overlay, #122 part 7c): nothing may change the document under the work.
+            // `RunBusyAsync`'s overlay takes every press while slow work runs: nothing may change the document under the
+            // work.
             .when(self.tools.busy, |d| d.child(self.busy_overlay(window, cx)))
             .children(crate::dialogs::owner_blocker(window.window_handle(), cx))
             .children(sharex_ui::message_box::owner_blocker(window.window_handle(), cx));

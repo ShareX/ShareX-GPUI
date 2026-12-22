@@ -12,7 +12,7 @@ pub mod transfer;
 
 pub use application::{ApplicationConfig, ClipboardFormat, QuickTaskInfo, ThemeOptions};
 pub use history::{HistoryColumnSettings, HistorySettings, ImageHistorySettings, WindowState};
-pub use hotkeys::{HotkeySettings, HotkeysConfig};
+pub use hotkeys::{HotkeyId, HotkeyOrigin, HotkeySettings, HotkeysConfig};
 pub use task::*;
 pub use transfer::strip_bom;
 
@@ -414,60 +414,32 @@ fn read<T>(path: &Path, parse: &mut dyn FnMut(serde_json::Value) -> anyhow::Resu
 }
 
 /// Saves `value` to `path` through `path.temp`, moving the previous file to `backup_folder` and making a
-/// weekly backup there.
-pub fn save<T: Serialize>(
-    value: &T,
-    path: &Path,
-    backup_folder: Option<&Path>,
-) -> anyhow::Result<()> {
-    save_with(value, path, backup_folder, false)
-}
-
-/// [`save`] for a file that holds secrets (`UploadersConfig.json` with the passwords and tokens of the
-/// destinations): on Unix the file, the file it is written through and the backups are readable by their owner
-/// only (`0600`), so another user of the computer cannot read them.
+/// weekly backup there. Settings hold secrets (the passwords and tokens of the destinations): on Unix the file, the
+/// file it is written through and the backups are readable by their owner only (`0600`), so another user of the
+/// computer cannot read them.
 pub fn save_private<T: Serialize>(
     value: &T,
     path: &Path,
     backup_folder: Option<&Path>,
-) -> anyhow::Result<()> {
-    save_with(value, path, backup_folder, true)
-}
-
-/// [`save`], with the file and its backups readable by their owner only when `owner_only` is set.
-fn save_with<T: Serialize>(
-    value: &T,
-    path: &Path,
-    backup_folder: Option<&Path>,
-    owner_only: bool,
 ) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let json = serde_json::to_string_pretty(value)?;
     let temp = with_suffix(path, ".temp");
-    if owner_only {
-        crate::sys::write_owner_only(&temp, json.as_bytes())
-            .with_context(|| format!("writing {}", temp.display()))?;
-    } else {
-        std::fs::write(&temp, json.as_bytes())
-            .with_context(|| format!("writing {}", temp.display()))?;
-    }
+    crate::sys::write_owner_only(&temp, json.as_bytes())
+        .with_context(|| format!("writing {}", temp.display()))?;
     if path.exists()
         && let (Some(folder), Some(name)) = (backup_folder, path.file_name())
     {
-        backup_to(path, folder, &folder.join(name), owner_only);
+        backup_to(path, folder, &folder.join(name));
     }
     std::fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))?;
-    if owner_only {
-        crate::sys::set_owner_only_permissions(path)
-            .with_context(|| format!("setting permissions on {}", path.display()))?;
-    }
+    crate::sys::set_owner_only_permissions(path)
+        .with_context(|| format!("setting permissions on {}", path.display()))?;
     if let Some(folder) = backup_folder {
-        backup_weekly(path, folder, owner_only);
-        if owner_only {
-            tighten_backups(path, folder);
-        }
+        backup_weekly(path, folder);
+        tighten_backups(path, folder);
     }
     Ok(())
 }
@@ -523,22 +495,16 @@ fn copy_owner_only(src: &Path, dst: &Path) -> std::io::Result<()> {
     crate::sys::set_owner_only_permissions(dst)
 }
 
-/// Copies `path` to `target` in the Backup `folder`, owner-only when `owner_only` is set. A backup is a convenience:
-/// a failure (a read-only or full Backup drive, a locked file) is logged and the save goes on, so it never keeps the
+/// Copies `path` to `target` in the Backup `folder`, owner-only. A backup is a convenience: a failure (a read-only or full Backup drive, a locked file) is logged and the save goes on, so it never keeps the
 /// settings from being saved. A failed owner-only copy leaves nothing readable by others behind (`copy_owner_only`).
-fn backup_to(path: &Path, folder: &Path, target: &Path, owner_only: bool) {
-    let result = if owner_only {
-        crate::sys::create_dir_all_owner_only(folder).and_then(|()| copy_owner_only(path, target))
-    } else {
-        std::fs::create_dir_all(folder).and_then(|()| std::fs::copy(path, target).map(drop))
-    };
-    if let Err(e) = result {
+fn backup_to(path: &Path, folder: &Path, target: &Path) {
+    if let Err(e) = crate::sys::create_dir_all_owner_only(folder).and_then(|()| copy_owner_only(path, target)) {
         log::warn!("Could not back up {} to {}: {e}", path.display(), target.display());
     }
 }
 
 /// `FileHelpers.BackupFileWeekly`: `<name>-yyyy-MM-Www.json`, once per week.
-fn backup_weekly(path: &Path, folder: &Path, owner_only: bool) {
+fn backup_weekly(path: &Path, folder: &Path) {
     let (Some(stem), Some(ext)) = (path.file_stem(), path.extension()) else {
         return;
     };
@@ -553,7 +519,7 @@ fn backup_weekly(path: &Path, folder: &Path, owner_only: bool) {
     );
     let target = folder.join(name);
     if !target.exists() {
-        backup_to(path, folder, &target, owner_only);
+        backup_to(path, folder, &target);
     }
 }
 
@@ -855,9 +821,9 @@ mod tests {
         let path = dir.join("ApplicationConfig.json");
         let backup = dir.join("Backup");
         let mut c = ApplicationConfig::default();
-        save(&c, &path, Some(&backup)).unwrap();
+        save_private(&c, &path, Some(&backup)).unwrap();
         c.show_tray = false;
-        save(&c, &path, Some(&backup)).unwrap();
+        save_private(&c, &path, Some(&backup)).unwrap();
         let loaded: ApplicationConfig = load(&path, Some(&backup));
         assert!(!loaded.show_tray);
         assert!(backup.join("ApplicationConfig.json").exists());
@@ -878,11 +844,11 @@ mod tests {
         let backup = dir.join("Backup");
         std::fs::write(&backup, b"not a folder").unwrap();
         let mut c = ApplicationConfig::default();
-        for private in [false, true] {
-            c.show_tray = private;
-            if private { save_private(&c, &path, Some(&backup)) } else { save(&c, &path, Some(&backup)) }.unwrap();
+        for show_tray in [false, true] {
+            c.show_tray = show_tray;
+            save_private(&c, &path, Some(&backup)).unwrap();
             let loaded: ApplicationConfig = load(&path, None);
-            assert_eq!(loaded.show_tray, private);
+            assert_eq!(loaded.show_tray, show_tray);
             assert!(!with_suffix(&path, ".temp").exists());
         }
         let _ = std::fs::remove_dir_all(dir);

@@ -123,6 +123,9 @@ pub fn commit_temp_output(
     }
 }
 
+/// How much longer than its duration an FFmpeg recording may run before it is stopped.
+const FFMPEG_DURATION_SLACK: Duration = Duration::from_secs(10);
+
 /// Configuration for a pure, testable [`RecordingSession`].
 #[derive(Clone, Debug)]
 pub struct RecordingSessionConfig {
@@ -133,6 +136,8 @@ pub struct RecordingSessionConfig {
     pub capture_window: Option<u64>,
     pub is_gif: bool,
     pub use_native: bool,
+    /// The FFmpeg the app uses; the default folders are searched without one.
+    pub ffmpeg_path: Option<PathBuf>,
 }
 
 /// Outcome of a [`RecordingSession`].
@@ -205,6 +210,9 @@ where
                 &temp_path,
                 target,
             );
+            if let Some(path) = &self.config.ffmpeg_path {
+                options.ffmpeg_path = path.clone();
+            }
             if self.config.is_gif {
                 options.capture_system_audio = false;
                 options.capture_microphone = false;
@@ -369,10 +377,18 @@ where
                     }
                 }
 
+                // The recorded window closed, FFmpeg reached its duration or failed: `wait` tells which.
+                if !recorder.is_paused() && !recorder.is_recording() {
+                    break;
+                }
+
                 if fixed_duration > Duration::ZERO {
                     let current_elapsed = active_elapsed
                         + segment_start.map_or(Duration::ZERO, |s| s.elapsed());
-                    if current_elapsed >= fixed_duration {
+                    // FFmpeg counts the duration itself (`-t`) and only from when its devices are open, so stopping it
+                    // here would cut the recording short. This is for custom commands without `$duration$`.
+                    let slack = if self.config.use_native { Duration::ZERO } else { FFMPEG_DURATION_SLACK };
+                    if current_elapsed >= fixed_duration + slack {
                         recorder.request_stop();
                         break;
                     }
@@ -749,6 +765,7 @@ fn start_recording(
             let mut options = crate::jobs::region_options(&task.capture().region_capture_options);
             options.allow_multiple_regions = false;
             options.enable_annotations = false;
+            let screenshot = crate::jobs::restrict_to_active_monitor(screenshot, &options);
             let editor_options = task.image_editor_options();
             let task_for_cb = task.clone();
             let res = sharex_region::start(
@@ -1017,7 +1034,6 @@ fn launch_recording_window_and_runner(
     let mut control_state = RecordControlState::new(region);
     control_state.capture_window = capture_window;
     // Both native and FFmpeg `RecorderBackend` implementations support in-process pause/resume.
-    control_state.use_in_process_pause = true;
     control_state.exclude_from_capture = use_native;
     control_state.ask_confirmation_on_abort = capture.screen_record_ask_confirmation_on_abort;
     control_state.show_timer = capture.screen_record_show_timer;
@@ -1043,7 +1059,7 @@ fn launch_recording_window_and_runner(
                     RecordControlAction::Resume(r) => RunnerCommand::Resume(r),
                     RecordControlAction::MoveRegion(r) => RunnerCommand::MoveRegion(r),
                     RecordControlAction::Abort => RunnerCommand::Abort,
-                    RecordControlAction::Restart { .. } => RunnerCommand::Restart,
+                    RecordControlAction::Restart => RunnerCommand::Restart,
                 };
                 let _ = cmd_tx_for_ui.send(cmd);
             }
@@ -1089,6 +1105,7 @@ fn launch_recording_window_and_runner(
             capture_window,
             is_gif,
             use_native,
+            ffmpeg_path: Some(crate::video_thumbnailer_window::ffmpeg_path(&task, cx)),
         };
 
         let spawned = std::thread::Builder::new()
@@ -1146,6 +1163,10 @@ fn launch_recording_window_and_runner(
                             view.remove_tray();
                             win.remove_window();
                         });
+                        // As soon as it has ended, before the after capture tasks.
+                        if !matches!(outcome, RecordingSessionOutcome::Failed(_)) {
+                            crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &task);
+                        }
                         match outcome {
                             RecordingSessionOutcome::Completed { path, result } => {
                                 log::info!(
@@ -1415,6 +1436,7 @@ mod tests {
             capture_window: None,
             is_gif: true,
             use_native: true,
+            ffmpeg_path: None,
         };
 
         struct SpyRecorder {
@@ -1490,6 +1512,7 @@ mod tests {
             capture_window: None,
             is_gif: true,
             use_native: true,
+            ffmpeg_path: None,
         };
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let mut release_rx = Some(release_rx);
@@ -1550,6 +1573,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1583,6 +1607,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, move |opts, cbs| {
             launches_clone.fetch_add(1, Ordering::Relaxed);
@@ -1617,6 +1642,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, move |opts, cbs| {
             targets_clone.lock().unwrap().push(opts.target.clone());
@@ -1626,6 +1652,46 @@ mod tests {
         let outcome = session.run(&cmd_rx, |_| {});
         assert!(matches!(outcome, RecordingSessionOutcome::Completed { .. }));
         assert_eq!(targets.lock().unwrap().last(), Some(&RecordingTarget::Region(moved)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The recorded window closes: the recording ends without a Stop, and is kept.
+    #[test]
+    fn session_ends_when_the_recorder_does() {
+        struct Ending {
+            inner: FakeRecorder,
+            until: Option<Instant>,
+        }
+        impl RecorderBackend for Ending {
+            forward_to_inner!(prepare, pause, resume, request_stop, request_abort, wait, is_paused, elapsed);
+            fn start(&mut self) -> anyhow::Result<()> {
+                self.until = Some(Instant::now() + Duration::from_millis(50));
+                self.inner.start()
+            }
+            fn is_recording(&self) -> bool {
+                self.until.is_some_and(|until| Instant::now() < until)
+            }
+        }
+        let dir = temp_dir("ends-itself");
+        let final_path = dir.join("clip.mp4");
+        let config = RecordingSessionConfig {
+            final_output_path: final_path.clone(),
+            replace_existing: true,
+            capture: TaskSettingsCapture::default(),
+            region: PixelRect::new(0, 0, 640, 360),
+            capture_window: None,
+            is_gif: false,
+            use_native: true,
+            ffmpeg_path: Some("the/ffmpeg".into()),
+        };
+        // Kept open: nobody presses Stop.
+        let (_cmd_tx, cmd_rx) = mpsc::channel();
+        let session = RecordingSession::new(config, |opts, cbs| {
+            assert_eq!(opts.ffmpeg_path, PathBuf::from("the/ffmpeg"));
+            Ok(Box::new(Ending { inner: FakeRecorder::new(opts, cbs)?, until: None }))
+        });
+        assert!(matches!(session.run(&cmd_rx, |_| {}), RecordingSessionOutcome::Completed { .. }));
+        assert!(final_path.is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1648,6 +1714,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1700,6 +1767,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: true,
+            ffmpeg_path: None,
         };
         let mut saw_countdown = false;
         let outcome = RecordingSession::new(config, |opts, cbs| {
@@ -1726,6 +1794,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: true,
+            ffmpeg_path: None,
         };
         let outcome2 = RecordingSession::new(config2, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1751,6 +1820,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
@@ -1787,6 +1857,7 @@ mod tests {
             capture_window: None,
             is_gif: false,
             use_native: false,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             let mut fake = FakeRecorder::new(opts, cbs)?;
@@ -1870,6 +1941,7 @@ mod tests {
             capture_window: None,
             is_gif: true,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             let output = opts.output_path.clone();
@@ -1952,6 +2024,7 @@ mod tests {
             capture_window: None,
             is_gif: true,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config.clone(), |opts, cbs| {
             let inner = FakeRecorder::new(opts, cbs.clone())?;
@@ -2051,6 +2124,7 @@ mod tests {
             capture_window: None,
             is_gif: true,
             use_native: true,
+            ffmpeg_path: None,
         };
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -2130,6 +2204,7 @@ mod tests {
             capture_window: None,
             is_gif: true,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session3 = RecordingSession::new(config3, |opts, cbs| {
             let inner = FakeRecorder::new(opts, cbs.clone())?;
@@ -2192,6 +2267,7 @@ mod tests {
             capture_window: None,
             is_gif: true,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             let mut inner = FakeRecorder::new(opts, cbs.clone())?;
@@ -2280,6 +2356,7 @@ mod tests {
             capture_window: None,
             is_gif: true,
             use_native: true,
+            ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, |opts, cbs| {
             let output = opts.output_path.clone();

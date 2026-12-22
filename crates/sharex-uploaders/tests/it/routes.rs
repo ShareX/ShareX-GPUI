@@ -273,3 +273,61 @@ fn end_to_end_custom_uploader_route_and_cross_process_sync() {
     assert!(!cli_store.remove_route("md").unwrap());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A name the settings of the C# ShareX can hold, of a service that is gone, must not send files somewhere else.
+#[test]
+fn an_unknown_destination_is_refused() {
+    let cfg = UploadersConfig::default();
+    let dests = Destinations { image: "Photobucket".into(), ..default_dests() };
+    let outcome = resolve_upload_route(&cfg, &dests, &FileTypeRouteTable::default(), &[], None, DataKind::Image, "a.png");
+    assert_eq!(outcome, RouteOutcome::BrokenRoute { extension: "Image".into(), missing_target: "Photobucket".into() });
+}
+
+/// A route file that does not read is never lost: what is damaged is kept, and a byte order mark is not damage.
+#[test]
+fn a_damaged_route_file_is_kept() {
+    let dir = std::env::temp_dir().join(format!("sharex-routes-damaged-{}", sharex_uploaders::crypto::random_alphanumeric(10)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("FileTypeRoutes.json");
+    let bad = dir.join("FileTypeRoutes.json.bad");
+    let gist = RouteTarget::BuiltIn(UploaderService::Text("Gist"));
+
+    // Not UTF-8, at the start.
+    std::fs::write(&path, b"\xff\xfe{\0").unwrap();
+    let store = RouteStore::load(&path, false);
+    store.set_route("md", &gist).unwrap();
+    assert_eq!(std::fs::read(&bad).unwrap(), b"\xff\xfe{\0");
+
+    // A typo made by hand while the app runs. The routes the app has go on.
+    std::fs::remove_file(&bad).unwrap();
+    std::fs::write(&path, "{ typo").unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+    store.set_route("txt", &gist).unwrap();
+    assert_eq!(std::fs::read(&bad).unwrap(), b"{ typo");
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(serde_json::from_str::<FileTypeRouteTable>(&saved).unwrap().file_type_overrides.len(), 2);
+
+    std::fs::remove_file(&bad).unwrap();
+    std::fs::write(&path, format!("\u{feff}{saved}")).unwrap();
+    assert_eq!(RouteStore::load(&path, false).snapshot().file_type_overrides.len(), 2);
+    assert!(!bad.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An extension's own route counts as a use of the instance it goes to.
+#[test]
+fn an_instance_an_extension_uses_is_not_removed_without_a_replacement() {
+    let mut table = FileTypeRouteTable::default();
+    let add = |table: &mut FileTypeRouteTable, name: &str, uploader: &str| table.add_instance(name, uploader, serde_json::json!({}), None).unwrap();
+    let first = add(&mut table, "First", "Dropbox");
+    let second = add(&mut table, "Second", "Dropbox");
+    let images = add(&mut table, "Pictures", "Imgur");
+    let target = RouteTarget::Instance { id: first.id.clone(), name: first.name.clone(), uploader: first.uploader.clone() };
+    table.set("md", &target).unwrap();
+
+    let refused = table.remove_instance(&first.id, None, None).unwrap_err();
+    assert!(refused.contains(".md"), "{refused}");
+    assert!(table.remove_instance(&first.id, Some(&images.id), None).is_err(), "Imgur takes no .md files");
+    table.remove_instance(&first.id, Some(&second.id), None).unwrap();
+    assert_eq!(table.file_type_overrides[0].target, format!("instance:{}", second.id));
+}

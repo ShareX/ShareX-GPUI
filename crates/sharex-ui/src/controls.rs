@@ -4,6 +4,7 @@
 
 use crate::border::ScaledBorder;
 use crate::{accent_gradient, hsla, icon, tooltip::TooltipExt, Theme};
+use gpui::base::A11yDisabledExt as _;
 use gpui::{
     div, prelude::FluentBuilder, px, AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement,
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
@@ -167,7 +168,7 @@ impl RenderOnce for IconButton {
                 });
             }
         }
-        el
+        el.a11y_disabled(self.disabled)
     }
 }
 
@@ -434,7 +435,7 @@ impl RenderOnce for DropdownButton {
         if let Some(f) = self.on_click.filter(|_| !self.disabled) {
             el = el.on_click(move |e, w, cx| f(e, w, cx));
         }
-        el
+        el.a11y_disabled(self.disabled)
     }
 }
 

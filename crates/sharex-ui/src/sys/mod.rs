@@ -19,8 +19,6 @@ mod linux_drag;
 #[cfg(windows)]
 mod windows_keypad;
 #[cfg(windows)]
-mod windows_close;
-#[cfg(windows)]
 mod windows_save;
 #[cfg(windows)]
 mod windows_open;
@@ -49,9 +47,8 @@ mod macos_keypad;
 #[cfg(target_os = "macos")]
 mod macos_window;
 mod dialog_types;
-// Used by GPUI's text system wrappers on Windows (`windows.rs`, the reordering) and Linux (`linux_platform.rs`, the
-// left-to-right marks), each its own part; tested on every platform.
-#[allow(dead_code)]
+// Used by the wrapper of GPUI's text system on Linux (`linux_platform.rs`); tested on every platform.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod bidi_layout;
 pub mod native;
 
@@ -220,8 +217,7 @@ pub(crate) fn wheel_amounts() -> (f32, f32) {
 }
 
 /// Whether the pointer has left `window`, by the window's own hover flag, which GPUI keeps from the system's enter and
-/// leave and redraws the window on. GPUI on Windows sends no `MouseExitEvent` (the flag clears on `WM_MOUSELEAVE`). X11
-/// and Wayland send one, but an element's hover is tested again at the next frame against the last pointer position,
+/// leave and redraws the window on. GPUI sends a `MouseExitEvent` too, but on X11 and Wayland an element's hover is tested again at the next frame against the last pointer position,
 /// still inside, so a hover over the whole window came back: a pinned image kept its toolbar after the pointer left
 /// on X11. On macOS `is_window_hovered` means active, so it can't be used there.
 pub(crate) fn pointer_left_window(window: &gpui::Window) -> bool {

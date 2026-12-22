@@ -2,7 +2,7 @@
 //! `TaskListColumnLayout`, the `List*` properties of `ThumbnailItemViewModel` and the row handlers of
 //! `MainWindow.axaml.cs`.
 //!
-//! Rows are 22px high and only the rows on screen are built, as the reference's `VirtualizingStackPanel` does. The
+//! Rows are 25px high (22px in the reference) and only the rows on screen are built, as the reference's `VirtualizingStackPanel` does. The
 //! six fixed columns can be resized from the header; the URL column fills the rest of the row.
 
 use sharex_ui::border::ScaledBorder;
@@ -164,7 +164,7 @@ pub(super) fn refresh_cells(cells: &mut RowCells, task: &TaskItem, binary_units:
     if status == TaskStatus::History {
         cells.status = tr(m::TaskListView_History).to_string();
         // `TaskEndTime.ToString()`: a history task's time is the one it was listed with.
-        cells.progress = task.started.format("%-m/%-d/%Y %-I:%M:%S %p").to_string();
+        cells.progress = sharex_core::locale::date_time(&task.started.naive_local());
         cells.url = info_text(task);
         return;
     }

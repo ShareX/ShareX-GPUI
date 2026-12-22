@@ -1,7 +1,7 @@
 //! Imgur anonymous and OAuth 2.0 account uploader (`ShareX.UploadersLib/ImageUploaders/Imgur.cs`).
 
 use crate::UploadData;
-use crate::config::{AccountType, ImgurAlbumData, ImgurImageData, ImgurThumbnailType, UploadersConfig};
+use crate::config::{AccountType, ImgurAlbumData, ImgurThumbnailType, UploadersConfig};
 use crate::http::{self, Body, Job, Method, Multipart};
 use crate::oauth::{OAuth2Info, OAuth2Token};
 use crate::result::UploadResult;
@@ -134,31 +134,6 @@ pub fn get_albums_at(
         }
     }
     albums
-}
-
-pub fn get_album_images_at(
-    job: &Job,
-    errors: &mut Vec<String>,
-    info: &mut OAuth2Info,
-    album_id: &str,
-    api_base: &str,
-) -> Vec<ImgurImageData> {
-    let base = api_base.trim_end_matches('/');
-    if !check_authorization(job, errors, info, base) {
-        return Vec::new();
-    }
-    let Some(auth) = info.bearer_header() else { return Vec::new() };
-    let req_url = format!("{base}/3/album/{}/images", url::url_encode(album_id, false));
-    let Some(resp) = http::request(job, errors, Method::Get, &req_url, &[auth], Body::None) else {
-        return Vec::new();
-    };
-    let Ok(v) = serde_json::from_str::<Value>(&resp.text) else { return Vec::new() };
-    if v.get("success").and_then(Value::as_bool) == Some(true) && v.get("status").and_then(Value::as_i64) == Some(200) {
-        v.get("data").cloned().and_then(|d| serde_json::from_value(d).ok()).unwrap_or_default()
-    } else {
-        record_api_error(errors, &v);
-        Vec::new()
-    }
 }
 
 /// Uploads an image or video to Imgur using anonymous or authenticated account mode (`Imgur.UploadCoreAsync`).

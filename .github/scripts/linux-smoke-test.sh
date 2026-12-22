@@ -26,13 +26,14 @@ test -f "$app/slot_a/Licenses/FFmpeg_license.txt"
 "$app/slot_a/ffmpeg" -version > /dev/null
 echo "::endgroup::"
 
-# The .deb and .rpm depend on the distribution's FFmpeg instead of bundling one.
+# The .deb and .rpm depend on the distribution's ffmpeg program and carry only FFmpeg's libraries, with their licence.
 echo "::group::.deb"
 sudo apt-get install -yq "$pkg_dir/$base.deb"
 /usr/bin/sharex --version
 /usr/bin/sharex-trigger --version
 test ! -e /usr/lib/sharex/app/ffmpeg
-test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
 command -v ffmpeg > /dev/null
 sudo apt-get remove -yq sharex
 echo "::endgroup::"
@@ -61,7 +62,8 @@ docker run --rm \
     /usr/bin/sharex --version
     /usr/bin/sharex-trigger --version
     test ! -e /usr/lib/sharex/app/ffmpeg
-    test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+    test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+    test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
     command -v ffmpeg > /dev/null
   '
 echo "::endgroup::"

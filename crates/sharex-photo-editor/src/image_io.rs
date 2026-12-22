@@ -66,12 +66,6 @@ pub fn is_project(path: &Path) -> bool {
     extension(path) == PROJECT_EXTENSION
 }
 
-/// Whether the path has an extension of a format the editor opens (`IsSupported`).
-pub fn is_supported(path: &Path) -> bool {
-    let ext = extension(path);
-    formats().iter().any(|f| f.extensions.contains(&ext.as_str()))
-}
-
 /// Why a document did not open, with the message the C# app shows (`FileNotFoundException`,
 /// `DocumentOpenException`).
 #[derive(Debug)]
@@ -107,7 +101,7 @@ pub fn open(path: &Path) -> Result<PhotoDocument, OpenError> {
         let mut doc = match project::load(path) {
             Ok(doc) => doc,
             Err(ProjectError::NewerVersion) => {
-                let message = sharex_l10n::tr(s::ImageIO_CouldNotOpenReason).replace("{0}", &name).replace("{1}", &ProjectError::NewerVersion.to_string());
+                let message = crate::string_format(sharex_l10n::tr(s::ImageIO_CouldNotOpenReason), &[&name, &ProjectError::NewerVersion.to_string()]);
                 return Err(OpenError::Failed(message));
             }
             // An I/O failure is not caught in C# either; its own message goes up.
@@ -220,7 +214,7 @@ fn convert(image: image::RgbaImage, options: sharex_tools::image_converter::Conv
 }
 
 fn encode_to(pixmap: &Pixmap, ext: &str, quality: u8, lossless: bool, temp: &Path) -> Result<(), SaveError> {
-    use sharex_tools::image_converter::{ConvertOptions, ImageConverterOutputFormat, JpegSubsampling};
+    use sharex_tools::image_converter::{BmpBitDepth, ConvertOptions, GifQuality, ImageConverterOutputFormat, JpegSubsampling};
     let encode_err = |e: image::ImageError| SaveError::Encode(e.to_string());
     let no_pixels = || SaveError::Encode("the image has no pixels".into());
     match ext {
@@ -255,13 +249,11 @@ fn encode_to(pixmap: &Pixmap, ext: &str, quality: u8, lossless: bool, temp: &Pat
             write_file(temp, &bytes)
         }
         ".bmp" | ".gif" => {
-            use sharex_tools::image_converter::{BmpBitDepth, ConvertOptions, GifQuality, ImageConverterOutputFormat};
             // The converter's `save` creates a missing folder; C# fails there, as the other formats here do.
             if let Some(parent) = temp.parent().filter(|p| !p.as_os_str().is_empty() && !p.is_dir()) {
                 return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} does not exist", parent.display()))));
             }
-            let straight = image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), codec::unpremultiply_pipeline(pixmap))
-                .ok_or_else(|| SaveError::Encode("the image has no pixels".into()))?;
+            let straight = crate::imaging::library_effects::unpremultiply(pixmap);
             let options = ConvertOptions {
                 format: if ext == ".bmp" { ImageConverterOutputFormat::Bmp } else { ImageConverterOutputFormat::Gif },
                 bmp_bit_depth: BmpBitDepth::Automatic,

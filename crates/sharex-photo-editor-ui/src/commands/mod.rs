@@ -4,9 +4,6 @@
 
 mod table;
 
-/// Matching a keystroke to a gesture, for the window's key dispatch.
-pub use crate::menu_bar::{ctrl_held, first_match, keystroke_matches};
-
 use sharex_l10n::{photo_editor as s, tr, Key};
 use sharex_photo_editor::text::TextAntiAlias;
 use sharex_photo_editor::AdjustmentKind;
@@ -384,6 +381,7 @@ pub fn gesture_of<'a>(command: &'a Command, shortcuts: &'a std::collections::BTr
 }
 
 /// `CommandRegistry.Match`: the first command, in registration order, one of whose gestures is the keystroke.
+#[cfg(test)]
 pub fn find(key: &str, ctrl: bool, shift: bool, alt: bool, meta: bool, shortcuts: &std::collections::BTreeMap<String, String>) -> Option<&'static Command> {
     find_by(shortcuts, |g| matches(g, key, ctrl, shift, alt, meta))
 }

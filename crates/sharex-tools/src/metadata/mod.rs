@@ -73,9 +73,6 @@ impl MetadataFormat {
     }
 }
 
-pub(crate) const ASF_HEADER_GUID: [u8; 16] =
-    [0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C];
-
 /// `MetadataFormatDetector.Detect`: from the first 32 bytes (and `.mov`).
 pub fn detect(path: impl AsRef<Path>) -> std::io::Result<MetadataFormat> {
     use std::io::Read;
@@ -122,7 +119,7 @@ fn detect_bytes(d: &[u8], path: &Path) -> MetadataFormat {
     if d.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return Matroska;
     }
-    if d.starts_with(&ASF_HEADER_GUID) {
+    if d.starts_with(&asf::HEADER) {
         return Asf;
     }
     if d.len() >= 12 && &d[4..8] == b"ftyp" {
@@ -322,7 +319,7 @@ pub(crate) fn ascii(b: &[u8]) -> String {
 
 /// `Encoding.Unicode` / `BigEndianUnicode.GetString` (lossy).
 pub(crate) fn utf16(b: &[u8], big_endian: bool) -> String {
-    let mut units: Vec<u16> = b
+    let units: Vec<u16> = b
         .chunks_exact(2)
         .map(|c| if big_endian { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) })
         .collect();
@@ -330,7 +327,6 @@ pub(crate) fn utf16(b: &[u8], big_endian: bool) -> String {
     if b.len() % 2 == 1 {
         s.push('\u{FFFD}');
     }
-    units.clear();
     s
 }
 

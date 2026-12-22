@@ -7,7 +7,7 @@ description: Publish a requested ShareX release from ShareX-GPUI: update the cha
 
 Use this skill only when explicitly asked to publish a ShareX release. Local builds or packaging requests do not authorize bumping versions, pushing tags, or publishing GitHub releases.
 
-Release asset names, titles, and release-body format follow `https://github.com/ShareX/ShareX.git` (`.github/workflows/build.yml` and `.github/workflows/platform.yml`). See [references/artifact-naming.md](references/artifact-naming.md) for the complete asset matrix and Windows PowerShell fallback.
+Release titles and the release-body format follow `https://github.com/ShareX/ShareX.git` (`.github/workflows/build.yml`); asset names are `ShareX-<version>-<os>-<arch>`. See [references/artifact-naming.md](references/artifact-naming.md) for the complete asset matrix and Windows PowerShell fallback.
 
 > [!NOTE]
 > `.github/workflows/release.yml` (`name: Release`) builds and packages Windows, macOS, and Linux release assets on `v*` tags (matching `--workflow Release` by default), and `.github/workflows/ci.yml` (`name: CI`) runs the PR/branch/nightly CI checks. A manual dispatch of `release.yml` (choose `profile` and `platforms`) only stages run artifacts; it never signs or publishes a GitHub release.
@@ -96,7 +96,7 @@ Target a specific workflow and asset subset (e.g. Windows x64 first release):
 - `--skip-maintenance` / `--auto-commit`: skip git pull/fetch prep, or auto-commit pending tree changes before pulling.
 - `--skip-precheck`: skip `cargo test` and `cargo check --release` before bumping.
 - `--monitor` / `--monitor-interval <sec>` / `--release-wait <min>` / `--workflow <name>`: control tag-workflow polling and release wait timeout.
-- `--assets <all|windows|windows-x64|linux|macos>`: select which `ShareX/ShareX` asset matrix to require.
+- `--assets <all|windows|windows-x64|linux|macos>`: select which asset set to require.
 - `--set-prerelease` / `--no-prerelease` / `--keep-draft`: override channel policy or leave the release as a draft.
 - `--no-tag` / `--no-push` / `--allow-empty` / `--dry-run` / `--yes`: partial or preview execution.
 

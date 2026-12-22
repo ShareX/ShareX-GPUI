@@ -9,6 +9,7 @@ use sharex_video_editor::mixer::{Mixer, RATE};
 use sharex_video_editor::model::{Id, Project};
 use sharex_video_editor::player::Player;
 use sharex_video_editor::probe::probe;
+use sharex_video_editor::source::VideoSource;
 use sharex_video_editor::time::{FrameRate, Time};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -360,4 +361,46 @@ fn previews_show_the_pictures_and_the_levels() {
     let levels = sound.unwrap();
     assert!((levels.len() as i64 - 3 * LEVELS as i64).abs() <= 4, "{}", levels.len());
     assert!(levels[10..140].iter().all(|l| (115..145).contains(l)), "{levels:?}");
+}
+
+/// The sound of a file begins where the file says, not with its first picture (a microphone that opened late).
+#[test]
+fn sound_that_begins_late_stays_late() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("late-sound");
+    let file = folder.file("late.mp4");
+    Video { sound_from: i64::from(RATE) / 2, ..Default::default() }.write(&file);
+    let (p, _) = project(&[&file]);
+    let peak = |samples: &[f32]| samples.iter().fold(0f32, |m, s| m.max(s.abs()));
+    let mut mixer = Mixer::default();
+    assert!(peak(&mix(&mut mixer, &p, 0.0, 0.45)) < 0.02);
+    assert!(peak(&mix(&mut mixer, &p, 0.55, 0.3)) > 0.2);
+    // Also when it starts from there.
+    assert!(peak(&mix(&mut Mixer::default(), &p, 0.3, 0.15)) < 0.02);
+    assert!(peak(&mix(&mut Mixer::default(), &p, 1.0, 0.3)) > 0.2);
+}
+
+/// A stream cut in the middle begins with pictures that can't be decoded: the first one that can is shown for them.
+#[test]
+fn a_stream_cut_in_the_middle_begins_with_its_first_picture() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("cut");
+    let whole = folder.file("whole.ts");
+    Video { frames: 90, tone: None, format: "mpegts", ..Default::default() }.write(&whole);
+    let bytes = std::fs::read(&whole).unwrap();
+    let packets = bytes.len() / 188;
+    let cut = folder.file("cut.ts");
+    std::fs::write(&cut, &bytes[packets / 6 * 188..]).unwrap();
+    let mut source = VideoSource::open(&cut, Default::default()).unwrap();
+    let first = source.picture_at(Time::ZERO).unwrap();
+    assert!(first.time > seconds(0.1), "the cut is inside a group of pictures: {:?}", first.time);
+    let last = source.picture_at(seconds(1.5)).unwrap();
+    assert!(last.time > first.time);
+    for early in [0.0, 0.03, 0.07] {
+        assert_eq!(source.picture_at(seconds(early)).unwrap().time, first.time, "{early}");
+    }
 }

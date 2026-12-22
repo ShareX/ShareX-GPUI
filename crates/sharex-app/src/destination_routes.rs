@@ -1041,7 +1041,7 @@ impl DestinationSettingsWindow {
                 Err(e) => return self.set_status(StatusKind::Error, e, cx),
             };
             self.pending_code = None;
-            let job = Job::default();
+            let job = sign_in_job(cx);
             self.sign_in = Some((id.clone(), job.cancel.clone()));
             self.set_status(StatusKind::Info, fill(m::DestinationRoutesWindow_RequestingAuthorization, &[&inst.name]), cx);
             let uploader = inst.uploader.clone();
@@ -1076,7 +1076,7 @@ impl DestinationSettingsWindow {
             return self.start_pasted_code(&inst, pending, window, cx);
         }
         self.pending_code = None;
-        let job = Job::default();
+        let job = sign_in_job(cx);
         self.sign_in = Some((id.clone(), job.cancel.clone()));
         self.set_status(StatusKind::Info, fill(m::DestinationRoutesWindow_WaitingForBrowserSignIn, &[&inst.name]), cx);
         let uploader = inst.uploader.clone();
@@ -1136,7 +1136,7 @@ impl DestinationSettingsWindow {
         }
         let Some((id, pending)) = self.pending_code.clone() else { return };
         let text = self.code_input.read(cx).value().to_string();
-        let job = Job::default();
+        let job = sign_in_job(cx);
         self.sign_in = Some((id.clone(), job.cancel.clone()));
         self.set_status(StatusKind::Info, tr(m::DestinationRoutesWindow_CheckingCodeWithProvider), cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -1486,12 +1486,19 @@ fn combo_keys(which: OpenCombo, open: bool, labels: Vec<SharedString>, selected:
     ComboKeys::new(open, labels, Some(selected), set_open, move |i, w, cx| select(i, w, cx)).enabled(enabled)
 }
 
+/// A sign-in's requests, through the proxy the application settings name.
+fn sign_in_job(cx: &App) -> Job {
+    Job { proxy: crate::upload::job_proxy(&AppState::get(cx).config), ..Job::default() }
+}
+
 impl DestinationSettingsWindow {
     fn render_extension_routes_tab(&mut self, table: &FileTypeRouteTable, uploaders: &UploadersConfig, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Theme::get(cx).palette.clone();
         let options = build_target_options(table, uploaders);
-        let selected_idx = options.iter().position(|o| o.key.eq_ignore_ascii_case(&self.ext_target_key)).unwrap_or(0);
-        let selected_label = options.get(selected_idx).map(|o| SharedString::from(o.label.clone()));
+        let selected = options.iter().position(|o| o.key.eq_ignore_ascii_case(&self.ext_target_key));
+        let selected_idx = selected.unwrap_or(0);
+        // A target that is gone shows none, as Save route would not take the first one either.
+        let selected_label = selected.map(|i| SharedString::from(options[i].label.clone()));
         let combo_open = self.open_combo == Some(OpenCombo::ExtTarget);
 
         // Target combo box
@@ -1721,11 +1728,8 @@ impl DestinationSettingsWindow {
             .and_then(|k| unrouted.iter().position(|(key, _, _)| key == k))
             .unwrap_or(0);
         let active_add_ft = unrouted.get(selected_ft_idx).cloned();
-        if self.add_route_ft_key.is_none()
-            && let Some((k, _, _)) = &active_add_ft
-        {
-            self.add_route_ft_key = Some(k.clone());
-        }
+        // Add route takes the type that shows, also when the one picked is no longer in the list.
+        self.add_route_ft_key = active_add_ft.as_ref().map(|(k, _, _)| k.clone());
 
         let add_compat: Vec<&DestinationInstance> = active_add_ft
             .as_ref()
@@ -2123,31 +2127,20 @@ impl DestinationSettingsWindow {
                 }
 
                 // Check if referenced by any route -> offer compatible replacement picker
-                let referencing: Vec<FileTypeRef> = table
-                    .routes
-                    .iter()
-                    .filter(|r| r.instance_id == inst.id)
-                    .map(|r| r.file_type.clone())
-                    .collect();
+                let uses = table.uses_of_instance(&inst.id);
                 let replacements: Vec<&DestinationInstance> = table
                     .instances
                     .iter()
-                    .filter(|cand| {
-                        cand.id != inst.id
-                            && referencing
-                                .iter()
-                                .all(|ft| instances::instance_compatible_with(cand, ft, &table.custom_file_types).is_ok())
-                    })
+                    .filter(|cand| cand.id != inst.id && table.can_replace_in(cand, &uses).is_ok())
                     .collect();
                 let rep_idx = self
                     .replacement_inst_id
                     .as_deref()
                     .and_then(|id| replacements.iter().position(|r| r.id == id))
                     .unwrap_or(0);
-                if !referencing.is_empty() && self.replacement_inst_id.is_none()
-                    && let Some(first) = replacements.first()
-                {
-                    self.replacement_inst_id = Some(first.id.clone());
+                // Remove takes the replacement that shows, also when the one picked can't be one any more.
+                if !uses.is_empty() {
+                    self.replacement_inst_id = replacements.get(rep_idx).map(|r| r.id.clone());
                 }
 
                 let rep_open = self.open_combo == Some(OpenCombo::RemoveReplacement);
@@ -2191,7 +2184,7 @@ impl DestinationSettingsWindow {
                     rep_combo = combo::with_drop_down(rep_combo, list, 3);
                 }
 
-                let can_remove = referencing.is_empty() || !replacements.is_empty();
+                let can_remove = uses.is_empty() || !replacements.is_empty();
                 let json_toggle_text = tr(if self.json_view { m::DestinationRoutesWindow_EditAsForm } else { m::DestinationRoutesWindow_EditAsJson });
                 let account_row = instance_oauth::account_key_for(&inst.uploader).is_some().then(|| self.account_row(inst, &p, cx));
                 let settings_editor = if self.json_view || self.form.is_none() {
@@ -2408,7 +2401,7 @@ impl DestinationSettingsWindow {
                                     .on_click(cx.listener(|this, _, w, cx| this.toggle_json_view(w, cx))),
                             )
                             .child(div().flex_1())
-                            .when(!referencing.is_empty(), |d| d.child(field_label(tr(m::DestinationRoutesWindow_ReplaceRoutesWith), &p)).child(rep_combo))
+                            .when(!uses.is_empty(), |d| d.child(field_label(tr(m::DestinationRoutesWindow_ReplaceRoutesWith), &p)).child(rep_combo))
                             .child(
                                 sharex_ui::a11y::name(compact_btn("remove-inst", false, can_remove, &p), tr(m::DestinationRoutesWindow_Remove))
                                     .child(button_icon(i::TRASH, 14.0, false, can_remove, &p))

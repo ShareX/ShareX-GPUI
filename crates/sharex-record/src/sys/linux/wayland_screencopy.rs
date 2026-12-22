@@ -695,27 +695,11 @@ pub struct WaylandScreencopyCapturer {
 
 impl WaylandScreencopyCapturer {
     pub fn open(protocol: DirectWaylandProtocol, include_cursor: bool) -> Result<Self> {
-        let conn = Connection::connect_to_env()
-            .context("connecting to Wayland display for direct screencopy")?;
-        let mut queue: EventQueue<WaylandState> = conn.new_event_queue();
+        let (conn, mut queue, mut state) = connect_outputs()?;
         let qh = queue.handle();
-        let mut state = WaylandState::new();
-
-        let _registry = conn.display().get_registry(&qh, ());
-        queue.roundtrip(&mut state)?;
-
-        // Bind xdg_output for accurate logical positions & sizes across fractional/multi-monitor setups.
-        if let Some(mgr) = state.xdg_output_mgr.clone() {
-            for out in &mut state.outputs {
-                out.xdg_output = Some(mgr.get_xdg_output(&out.wl_output, &qh, out.name));
-            }
-        }
-        queue.roundtrip(&mut state)?;
-
         if state.shm.is_none() {
             bail!("Wayland compositor did not advertise wl_shm.");
         }
-        set_grid_scale(&mut state.outputs);
         if state.outputs.is_empty() {
             bail!("Wayland compositor advertised no wl_output objects.");
         }
@@ -1173,6 +1157,35 @@ fn dispatch_with_timeout(
     }
     queue.dispatch_pending(state)?;
     Ok(())
+}
+
+/// A connection to the compositor with its globals bound and its outputs on the desktop's pixel grid.
+fn connect_outputs() -> Result<(Connection, EventQueue<WaylandState>, WaylandState)> {
+    let conn = Connection::connect_to_env()
+        .context("connecting to Wayland display for direct screencopy")?;
+    let mut queue: EventQueue<WaylandState> = conn.new_event_queue();
+    let qh = queue.handle();
+    let mut state = WaylandState::new();
+
+    let _registry = conn.display().get_registry(&qh, ());
+    queue.roundtrip(&mut state)?;
+
+    // Bind xdg_output for accurate logical positions & sizes across fractional/multi-monitor setups.
+    if let Some(mgr) = state.xdg_output_mgr.clone() {
+        for out in &mut state.outputs {
+            out.xdg_output = Some(mgr.get_xdg_output(&out.wl_output, &qh, out.name));
+        }
+    }
+    queue.roundtrip(&mut state)?;
+    set_grid_scale(&mut state.outputs);
+    Ok((conn, queue, state))
+}
+
+/// Where the output at the compositor's logical `position` is on the desktop's pixel grid, which the regions to record
+/// are on. A portal stream tells only that position. `None` when the compositor doesn't name the output.
+pub(super) fn output_place(position: (i32, i32)) -> Option<PixelRect> {
+    let (_conn, _queue, state) = connect_outputs().inspect_err(|e| log::warn!("the outputs could not be read: {e:#}")).ok()?;
+    state.outputs.iter().find(|o| o.has_logical && (o.logical_x, o.logical_y) == position).map(OutputInfo::physical_rect)
 }
 
 fn pixels_per_unit(logical_h: i32, mode_h: u32) -> f64 {

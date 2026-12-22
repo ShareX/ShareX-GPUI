@@ -86,8 +86,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc g++ clang mold libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
-            libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
-            libssl-dev libzstd-dev libasound2-dev libvulkan1
+            libxcb1-dev libxrandr-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
+            libvulkan1
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
 
@@ -120,16 +120,16 @@ jobs:
           echo "Testing: ${args:-nothing}"
           echo "args=$args" >> "$GITHUB_OUTPUT"
 
-      - name: Cache ONNX Runtime binaries
+      - name: Cache ONNX Runtime and FFmpeg libraries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cache/sharex-build/onnxruntime
-            ~/Library/Caches/sharex-build/onnxruntime
-            ~/AppData/Local/sharex-build/onnxruntime
-          key: onnxruntime-${{ runner.os }}-${{ hashFiles('crates/sharex-onnx/build.rs') }}
+            ~/.cache/sharex-build
+            ~/Library/Caches/sharex-build
+            ~/AppData/Local/sharex-build
+          key: pinned-libraries-${{ runner.os }}-${{ hashFiles('crates/sharex-onnx/build.rs', 'crates/sharex-ffmpeg/build.rs') }}
           restore-keys: |
-            onnxruntime-${{ runner.os }}-
+            pinned-libraries-${{ runner.os }}-
 
       # Only whole-workspace runs on rust (nightly or by hand) save the build cache; everything else restores it. A
       # push builds only the packages it reaches, and a cache key is saved once, so it would fill the cache with a few

@@ -280,6 +280,9 @@ impl TransformTool {
         let resample = if final_pass { self.interpolation } else { ResampleMethod::Bilinear };
         transforms::transform_layer_in_place(&mut updated, &matrix, doc.width(), doc.height(), resample, known);
         let Some(slot) = doc.find_layer_mut(current) else { return };
+        if let (LayerContent::SmartObject(new), LayerContent::SmartObject(old)) = (&mut updated.content, &mut slot.content) {
+            new.adopt_filtered(old);
+        }
         *slot = updated;
         doc.active_layer = Some(current);
         doc.notify_structure_changed();

@@ -19,8 +19,6 @@ fn imgur_pin_oauth_and_albums_pagination() {
         ("200 OK", r#"{"success":true,"status":200,"data":[{"id":"alb1","title":"Screens"},{"id":"alb2","title":"Clips"}]}"#),
         // 3. Albums page 1 (1 item < per_page -> stops)
         ("200 OK", r#"{"success":true,"status":200,"data":[{"id":"alb3","title":"Archive"}]}"#),
-        // 4. Album images
-        ("200 OK", r#"{"success":true,"status":200,"data":[{"id":"img9","link":"https://i.imgur.com/img9.png"}]}"#),
     ]);
 
     let mut info = OAuth2Info::new("cid-1", "csec-1");
@@ -35,17 +33,11 @@ fn imgur_pin_oauth_and_albums_pagination() {
     assert_eq!(albums[0].id.as_deref(), Some("alb1"));
     assert_eq!(albums[2].title.as_deref(), Some("Archive"));
 
-    let images = imgur::get_album_images_at(&Job::default(), &mut errors, &mut info, "alb1", &base);
-    assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(images.len(), 1);
-    assert_eq!(images[0].id.as_deref(), Some("img9"));
-
     let reqs = recorded.lock().unwrap();
     assert!(reqs[0].contains("name=\"grant_type\"\r\n\r\npin\r\n") && reqs[0].contains("PIN99"), "{}", reqs[0]);
     assert!(reqs[1].starts_with("GET /3/account/me/albums?page=0&perPage=2 HTTP/1.1"), "{}", reqs[1]);
     assert!(reqs[1].contains("Authorization: Bearer img-tok-1"), "{}", reqs[1]);
     assert!(reqs[2].starts_with("GET /3/account/me/albums?page=1&perPage=2 HTTP/1.1"), "{}", reqs[2]);
-    assert!(reqs[3].starts_with("GET /3/album/alb1/images HTTP/1.1"), "{}", reqs[3]);
 }
 
 #[test]

@@ -19,7 +19,7 @@ use crate::glyphs::PathGlyph;
 pub(crate) const MAX_DIM: u32 = 8191;
 
 /// `SkPathPriv::kW0PlaneDistance`: perspective clips paths in front of this plane.
-const W0_PLANE_DISTANCE: f32 = 1.0 / (1 << 14) as f32;
+
 
 /// Bounding rectangle of all fill paths and sprites clipped to `(0..w, 0..h)`.
 pub(crate) fn glyphs_dirty_bounds(w: u32, h: u32, glyphs: &[PathGlyph]) -> RectI {
@@ -274,7 +274,7 @@ enum Side {
 /// (`SkHalfPlane::normalize` and `test`).
 fn perspective_side(path: &Path, m: &Matrix) -> Side {
     let v = &m.values;
-    let (a, b, c) = (v[6] as f64, v[7] as f64, (v[8] - W0_PLANE_DISTANCE) as f64);
+    let (a, b, c) = (v[6] as f64, v[7] as f64, (v[8] - Matrix::W0_PLANE) as f64);
     let mag = (a * a + b * b).sqrt();
     let (fa, fb, fc) = if mag == 0.0 {
         (0f32, 0f32, 1f32)

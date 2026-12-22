@@ -80,11 +80,7 @@ impl UploadResult {
     pub fn force_https(&mut self) {
         for u in [&mut self.url, &mut self.thumbnail_url, &mut self.deletion_url, &mut self.shortened_url] {
             if !u.is_empty() {
-                let rest = ["http://", "https://", "ftp://", "ftps://", "file://", "//"]
-                    .iter()
-                    .find_map(|p| u.strip_prefix(p).map(str::to_string))
-                    .unwrap_or_else(|| u.clone());
-                *u = format!("https://{rest}");
+                *u = format!("https://{}", crate::url::remove_prefix(u));
             }
         }
     }
@@ -93,6 +89,13 @@ impl UploadResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn https_replaces_a_scheme_in_capitals() {
+        let mut result = UploadResult { url: "HTTP://host/x".into(), ..Default::default() };
+        result.force_https();
+        assert_eq!(result.url, "https://host/x");
+    }
 
     #[test]
     fn set_response_keeps_only_2xx_text() {

@@ -6,7 +6,8 @@
 //!
 //! The rules:
 //!
-//! - Only the launcher writes the state file, and it writes it whole: a temporary file in the same folder, flushed,
+//! - The launcher writes the state file, and the app when it stages an update or marks its slot healthy. It is
+//!   written whole: a temporary file in the same folder, flushed,
 //!   renamed over the old one, and the folder flushed again. A crash leaves the old state or the new one.
 //! - The state file is a pointer to what is run, so it is never a link and never a file of another user, and the
 //!   folder it lives in is private to the user and is not a link either.

@@ -3,7 +3,7 @@ use serde_json::json;
 use sharex_core::settings::{ApplicationConfig, HotkeySettings, HotkeysConfig, TaskRouteOverride};
 use sharex_uploaders::config::{AmazonS3Settings, LocalhostAccount, UploadersConfig};
 use sharex_uploaders::custom::{CustomUploaderBody, CustomUploaderDestinationType, CustomUploaderItem};
-use sharex_uploaders::instances::{self, FileTypeRef, PremadeFileType, migrate_from_legacy};
+use sharex_uploaders::instances::{FileTypeRef, PremadeFileType, migrate_from_legacy};
 use sharex_uploaders::oauth::secrets::{MemorySecretStore, SecretStore};
 use sharex_uploaders::routes::{
     FileTypeRouteTable, RouteOutcome, RouteSource, resolve_upload_route_for_task,
@@ -384,6 +384,4 @@ fn legacy_migration_preserves_exact_routing_and_keeps_legacy_json_compatible() {
     let tar_type = t2.add_custom_file_type("Tarballs", &["tar.gz", "tar.xz"]).unwrap();
     assert_eq!(tar_type.kind(), vec![PremadeFileType::Archives]);
     assert_eq!(t2.extension_to_keep("/tmp/backup.TAR.GZ"), "TAR.GZ");
-
-    let _ = instances::snapshot_settings_from_config("AmazonS3", &uploaders);
 }

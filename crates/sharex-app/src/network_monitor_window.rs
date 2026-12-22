@@ -23,6 +23,7 @@ use sharex_tools::network_monitor::{
 use sharex_ui::controls::button_frame;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::{accent_gradient, hsla, icon, Theme};
+use std::rc::Rc;
 use std::time::Instant;
 
 /// The single open window (`ToolsIntegration._networkMonitorWindow`).
@@ -78,6 +79,9 @@ pub struct NetworkMonitorWindow {
     /// When the Average latency and Availability cards were last worked out: after each probe and when the range
     /// changes, as in ShareX, not as time passes.
     summary_time: DateTime<Local>,
+    /// What the cards and the chart show, worked out for `summary_time`: the status dot's fade draws every frame.
+    summary: nm::Summary,
+    chart: Rc<Option<nm::Chart>>,
     /// When the last ping started, for the status dot's fade.
     ping_started: Option<Instant>,
     open_combo: Option<Combo>,
@@ -97,6 +101,8 @@ impl NetworkMonitorWindow {
             interval: DEFAULT_INTERVAL,
             range: TimeRange::default(),
             summary_time: Local::now(),
+            summary: Default::default(),
+            chart: Rc::new(None),
             ping_started: None,
             open_combo: None,
             selected_event: None,
@@ -114,6 +120,13 @@ impl NetworkMonitorWindow {
             self.monitoring = Some(cx.spawn_in(window, async move |this, cx| Self::monitor(this, cx).await));
             cx.notify();
         }
+    }
+
+    /// Works out the cards and the chart anew, after a sample or another range.
+    fn measure(&mut self) {
+        self.summary_time = Local::now();
+        self.summary = self.monitor.summary(self.range, self.summary_time);
+        self.chart = Rc::new(self.monitor.chart(self.range, self.summary_time));
     }
 
     /// `StopMonitoring`.
@@ -160,7 +173,7 @@ impl NetworkMonitorWindow {
         }
         this.update(cx, |this, cx| {
             this.monitor.add_sample(&result);
-            this.summary_time = Local::now();
+            this.measure();
             cx.notify();
         })
         .ok()?;
@@ -242,7 +255,7 @@ impl NetworkMonitorWindow {
                         Combo::Range => {
                             this.range = TimeRange::ALL[index];
                             // `OnSelectedTimeRangeChanged`.
-                            this.summary_time = Local::now();
+                            this.measure();
                         }
                     }
                     this.open_combo = None;
@@ -355,7 +368,7 @@ impl NetworkMonitorWindow {
 
     /// The four `metric-card`s.
     fn cards(&self, p: &Palette) -> impl IntoElement + use<> {
-        let summary = self.monitor.summary(self.range, self.summary_time);
+        let summary = self.summary;
         let ms = |v: Option<f64>| v.map_or_else(|| "—".to_string(), milliseconds);
         let value_line = line(21.0);
         div()
@@ -387,7 +400,7 @@ impl NetworkMonitorWindow {
             })
             .collect();
         let selected = TimeRange::ALL.iter().position(|r| *r == self.range).unwrap_or(0);
-        let chart = self.monitor.chart(self.range, Local::now());
+        let chart = self.chart.clone();
         let family = Theme::get(cx).font_family;
         grow(panel(p), 1.0)
             .min_h_0()
@@ -406,7 +419,7 @@ impl NetworkMonitorWindow {
                     .child(self.combo(Combo::Range, 150.0, ranges, selected, p, window, cx)),
             )
             .child(
-                canvas(|_, _, _| (), move |bounds, _, window, cx| paint_chart(chart.as_ref(), bounds, family, window, cx))
+                canvas(|_, _, _| (), move |bounds, _, window, cx| paint_chart(chart.as_ref().as_ref(), bounds, family, window, cx))
                     .mx(px(10.0))
                     .mb(px(10.0))
                     .flex_1()
@@ -418,8 +431,7 @@ impl NetworkMonitorWindow {
     fn events(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let has_events = !self.monitor.events().is_empty();
         let can_open = self.log.path().is_some();
-        let rows: Vec<(String, bool)> =
-            self.monitor.events().iter().map(|e| (locale::date_time(&e.timestamp.naive_local()), e.connected)).collect();
+        let rows: Vec<nm::Event> = self.monitor.events().iter().copied().collect();
         let selected = self.selected_event;
         let event_count = rows.len();
         let entity = cx.entity().downgrade();
@@ -428,18 +440,19 @@ impl NetworkMonitorWindow {
             let p = &lp;
             range
                 .map(|n| {
-                    let (time, connected) = &rows[n];
+                    let nm::Event { timestamp, connected } = rows[n];
+                    let time = locale::date_time(&timestamp.naive_local());
                     let is_selected = selected == Some(n);
                     let status_color = if is_selected {
                         p.accent_foreground
-                    } else if *connected {
+                    } else if connected {
                         p.status_success
                     } else {
                         p.status_error
                     };
                     let entity = entity.clone();
                     let hover = hsla(p.control_background_hover);
-                    event_a11y(time, *connected, n, is_selected)
+                    event_a11y(&time, connected, n, is_selected)
                         .apply(div().id(("nm-event", n)))
                         .w_full()
                         .px(px(10.0))
@@ -458,7 +471,7 @@ impl NetworkMonitorWindow {
                                 .text_color(hsla(if is_selected { p.accent_foreground } else { p.text }))
                                 .child(time.clone()),
                         )
-                        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(hsla(status_color)).child(tr(if *connected {
+                        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(hsla(status_color)).child(tr(if connected {
                             t::NetworkMonitorViewModel_Connected
                         } else {
                             t::NetworkMonitorViewModel_Disconnected

@@ -268,8 +268,21 @@ pub fn close_all(cx: &mut App) {
     }
 }
 
+/// From this many pixels on, scaling takes long enough to be felt on the UI thread.
+const LARGE_IMAGE: i64 = 1_000_000;
+
+/// The image at `size`: smooth with `HighQualityScale`, nearest pixel without.
+fn scaled_image(original: &RgbaImage, size: (i32, i32), smooth: bool) -> Arc<RenderImage> {
+    let (w, h) = (size.0 as u32, size.1 as u32);
+    if (w, h) == original.dimensions() {
+        return sharex_editor::surface::render_image(original, 0, 0, w, h);
+    }
+    let filter = if smooth { image::imageops::FilterType::CatmullRom } else { image::imageops::FilterType::Nearest };
+    sharex_editor::surface::render_image(&image::imageops::resize(original, w, h, filter), 0, 0, w, h)
+}
+
 pub struct PinnedImage {
-    original: RgbaImage,
+    original: Arc<RgbaImage>,
     options: PinToScreenOptions,
     save_options: OptionsSaver,
     scale: i32,
@@ -299,7 +312,7 @@ impl PinnedImage {
         let scale = clamp_scale(options.initial_scale);
         let opacity = clamp_opacity(options.initial_opacity);
         let mut view = Self {
-            original,
+            original: Arc::new(original),
             options,
             save_options,
             scale,
@@ -334,29 +347,39 @@ impl PinnedImage {
         (w + inset * 2, h + inset * 2)
     }
 
-    /// Scales the image to its displayed size: smooth with `HighQualityScale`, nearest pixel without.
-    fn update_shown(&mut self, scaling: f32) {
-        let (w, h) = displayed_size(self.original.dimensions(), self.scale, self.minimize_size(), scaling);
-        if (w, h) == self.shown_size {
-            return;
+    /// Sets the image's displayed size and scales the image to it. A large one is left to the caller, to scale off the UI
+    /// thread ([`scaled_image`]): true, and the image shown until then is stretched.
+    fn update_shown(&mut self, scaling: f32) -> bool {
+        let size = displayed_size(self.original.dimensions(), self.scale, self.minimize_size(), scaling);
+        if size == self.shown_size {
+            return false;
         }
-        let scaled;
-        let source = if (w as u32, h as u32) == self.original.dimensions() {
-            &self.original
-        } else {
-            let filter = if self.options.high_quality_scale { image::imageops::FilterType::CatmullRom } else { image::imageops::FilterType::Nearest };
-            scaled = image::imageops::resize(&self.original, w as u32, h as u32, filter);
-            &scaled
-        };
-        self.shown = Some(sharex_editor::surface::render_image(source, 0, 0, w as u32, h as u32));
-        self.shown_size = (w, h);
+        self.shown_size = size;
+        if self.shown.is_some() && i64::from(size.0) * i64::from(size.1) > LARGE_IMAGE {
+            return true;
+        }
+        self.shown = Some(scaled_image(&self.original, size, self.options.high_quality_scale));
+        false
     }
 
     /// `ResizeWindow`: sizes the window for the image, keeping its center with `KeepCenterLocation`.
     fn resize(&mut self, keep_center: bool, window: &mut Window, cx: &mut Context<Self>) {
         let scaling = window.scale_factor();
         self.scaling = scaling;
-        self.update_shown(scaling);
+        if self.update_shown(scaling) {
+            let (original, size, smooth) = (self.original.clone(), self.shown_size, self.options.high_quality_scale);
+            cx.spawn(async move |this, cx| {
+                let image = cx.background_executor().spawn(async move { scaled_image(&original, size, smooth) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    // Scaled again meanwhile: another one is on its way.
+                    if this.shown_size == size {
+                        this.shown = Some(image);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         let (w, h) = self.window_size(scaling);
         let (x, y) = self.window_rect(window).map_or((0, 0), |old| resized_origin(old, (w, h), keep_center));
         self.asked = Some((w, h));

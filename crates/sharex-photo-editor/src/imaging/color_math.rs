@@ -115,12 +115,6 @@ pub fn from_hsv(h: f32, s: f32, v: f32, alpha: u8) -> Color {
     Color::rgba(round_byte(r * 255.0), round_byte(g * 255.0), round_byte(b * 255.0), alpha)
 }
 
-/// `ColorMath.FromHsl`.
-pub fn from_hsl(h: f32, s: f32, l: f32, alpha: u8) -> Color {
-    let (r, g, b) = hsl_to_rgb(h, s, l);
-    Color::rgba(round_byte(r * 255.0), round_byte(g * 255.0), round_byte(b * 255.0), alpha)
-}
-
 /// `ColorMath.RgbToLab`: sRGB in 0..1 to CIE Lab (D50), L in 0..100.
 pub fn rgb_to_lab(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
     let (lr, lg, lb) = (to_linear(r), to_linear(g), to_linear(b));

@@ -13,6 +13,7 @@
 
 use crate::PixelRect;
 use image::RgbaImage;
+use rayon::prelude::*;
 
 /// The nits of SDR white in scene-referred scRGB (1.0).
 const SCENE_REFERRED_SDR_WHITE_NITS: f32 = 80.0;
@@ -58,20 +59,44 @@ impl HdrFrame<'_> {
         self.width > 0 && self.height > 0 && self.pitch >= row && self.data.len() >= self.pitch * (self.height as usize - 1) + row
     }
 
-    /// The pixel at `x, y` in linear sRGB primaries, 1.0 being SDR white.
-    fn linear(&self, x: usize, y: usize, sdr_white_scale: f32) -> [f32; 3] {
+    /// The linear light of every channel value of the format ([`HdrFrame::linear`] looks them up).
+    fn levels(&self, sdr_white_scale: f32) -> Vec<f32> {
+        match self.format {
+            HdrFormat::ScRgb16 => (0..=u16::MAX).map(|half| half_to_f32(half) / sdr_white_scale).collect(),
+            HdrFormat::Hdr10 => (0..=0x3FFu16).map(|code| pq_to_linear(code as f32 / 1023.0, sdr_white_scale)).collect(),
+        }
+    }
+
+    /// The channel values of the pixel at `x, y`.
+    fn channels(&self, x: usize, y: usize) -> [usize; 3] {
         let at = y * self.pitch + x * self.format.bytes_per_pixel();
         match self.format {
-            HdrFormat::ScRgb16 => {
-                let h = |i: usize| half_to_f32(u16::from_le_bytes([self.data[at + i * 2], self.data[at + i * 2 + 1]])) / sdr_white_scale;
-                [h(0), h(1), h(2)]
-            }
+            HdrFormat::ScRgb16 => [0, 2, 4].map(|i| u16::from_le_bytes([self.data[at + i], self.data[at + i + 1]]) as usize),
             HdrFormat::Hdr10 => {
                 let p = u32::from_le_bytes([self.data[at], self.data[at + 1], self.data[at + 2], self.data[at + 3]]);
-                let c = |shift: u32| pq_to_linear(((p >> shift) & 0x3FF) as f32 / 1023.0, sdr_white_scale);
-                rec2020_to_srgb([c(0), c(10), c(20)])
+                [0, 10, 20].map(|shift| ((p >> shift) & 0x3FF) as usize)
             }
         }
+    }
+
+    /// The pixel at `x, y` in linear sRGB primaries, 1.0 being SDR white. `levels` are [`HdrFrame::levels`].
+    fn linear(&self, x: usize, y: usize, levels: &[f32]) -> [f32; 3] {
+        let channels = self.channels(x, y).map(|value| levels[value]);
+        match self.format {
+            HdrFormat::ScRgb16 => channels,
+            HdrFormat::Hdr10 => rec2020_to_srgb(channels),
+        }
+    }
+
+    /// An image of the frame's size with the pixels `pixel(x, y)`, its rows made on several threads.
+    fn map(&self, pixel: impl Fn(usize, usize) -> [u8; 4] + Sync) -> RgbaImage {
+        let mut image = RgbaImage::new(self.width, self.height);
+        image.par_chunks_mut((self.width as usize * 4).max(1)).enumerate().for_each(|(y, row)| {
+            for (x, out) in row.chunks_exact_mut(4).enumerate() {
+                out.copy_from_slice(&pixel(x, y));
+            }
+        });
+        image
     }
 }
 
@@ -159,9 +184,10 @@ pub fn peak_nits(max_luminance: f32) -> f32 {
 /// `ConvertToSrgb`: the frame tone-mapped to sRGB by ShareX's own curve, opaque.
 pub fn convert_to_srgb(frame: &HdrFrame, sdr_white_scale: f32, peak_nits: f32) -> RgbaImage {
     let relative_peak = (peak_nits / (SCENE_REFERRED_SDR_WHITE_NITS * sdr_white_scale)).clamp(1.25, 125.0);
-    RgbaImage::from_fn(frame.width, frame.height, |x, y| {
-        let [r, g, b] = tone_map_and_compress_gamut(frame.linear(x as usize, y as usize, sdr_white_scale), relative_peak);
-        image::Rgba([linear_to_srgb_byte(r), linear_to_srgb_byte(g), linear_to_srgb_byte(b), 255])
+    let levels = frame.levels(sdr_white_scale);
+    frame.map(|x, y| {
+        let [r, g, b] = tone_map_and_compress_gamut(frame.linear(x, y, &levels), relative_peak);
+        [linear_to_srgb_byte(r), linear_to_srgb_byte(g), linear_to_srgb_byte(b), 255]
     })
 }
 
@@ -169,10 +195,19 @@ pub fn convert_to_srgb(frame: &HdrFrame, sdr_white_scale: f32, peak_nits: f32) -
 /// [`merge`]; it is not transparency.
 pub fn convert_to_sdr_reference(frame: &HdrFrame, sdr_white_scale: f32) -> RgbaImage {
     let sdr = |c: f32| c.is_finite() && (0.0..=1.0).contains(&c);
-    RgbaImage::from_fn(frame.width, frame.height, |x, y| {
-        let [r, g, b] = frame.linear(x as usize, y as usize, sdr_white_scale);
+    let levels = frame.levels(sdr_white_scale);
+    if frame.format == HdrFormat::ScRgb16 {
+        // Each channel depends on its own half only, so its byte is looked up as well.
+        let bytes: Vec<(u8, bool)> = levels.iter().map(|&c| (linear_to_srgb_byte(c), sdr(c))).collect();
+        return frame.map(|x, y| {
+            let [r, g, b] = frame.channels(x, y).map(|half| bytes[half]);
+            [r.0, g.0, b.0, if r.1 && g.1 && b.1 { 0 } else { 255 }]
+        });
+    }
+    frame.map(|x, y| {
+        let [r, g, b] = frame.linear(x, y, &levels);
         let extended = !(sdr(r) && sdr(g) && sdr(b));
-        image::Rgba([linear_to_srgb_byte(r), linear_to_srgb_byte(g), linear_to_srgb_byte(b), if extended { 255 } else { 0 }])
+        [linear_to_srgb_byte(r), linear_to_srgb_byte(g), linear_to_srgb_byte(b), if extended { 255 } else { 0 }]
     })
 }
 
@@ -322,6 +357,41 @@ mod tests {
         assert!(v[0] >= 250 && v[0] == v[1] && v[1] == v[2], "{v:?}");
         let short = HdrFrame { data: &data[..3], pitch: 4, width: 1, height: 1, format: HdrFormat::Hdr10 };
         assert!(!short.is_complete());
+    }
+
+    /// The looked-up conversion gives the bytes of the plain formulas, for every channel value of both formats.
+    #[test]
+    fn frames_convert_as_the_formulas_do() {
+        const SCALE: f32 = 2.5;
+        let sdr = |c: f32| c.is_finite() && (0.0..=1.0).contains(&c);
+        let check = |frame: HdrFrame, linear: &dyn Fn(usize, usize) -> [f32; 3]| {
+            let reference = convert_to_sdr_reference(&frame, SCALE);
+            let tone = convert_to_srgb(&frame, SCALE, 1000.0);
+            for (x, y, pixel) in reference.enumerate_pixels() {
+                let c = linear(x as usize, y as usize);
+                let [r, g, b] = c.map(linear_to_srgb_byte);
+                assert_eq!(pixel.0, [r, g, b, if c.iter().all(|&c| sdr(c)) { 0 } else { 255 }], "{x}, {y}");
+                let [r, g, b] = tone_map_and_compress_gamut(c, 5.0).map(linear_to_srgb_byte);
+                assert_eq!(tone.get_pixel(x, y).0, [r, g, b, 255], "{x}, {y}");
+            }
+        };
+        // Rows with padding after them, as a mapped texture has.
+        let halves = |x: usize, y: usize| [(y * 256 + x) as u16, (y * 256 + x) as u16 ^ 0x0155, 0x3C00];
+        let mut data = vec![0u8; (256 * 8 + 16) * 256];
+        for (y, row) in data.chunks_exact_mut(256 * 8 + 16).enumerate() {
+            for (x, pixel) in row[..256 * 8].chunks_exact_mut(8).enumerate() {
+                for (channel, half) in pixel.chunks_exact_mut(2).zip(halves(x, y)) {
+                    channel.copy_from_slice(&half.to_le_bytes());
+                }
+            }
+        }
+        let frame = HdrFrame { data: &data, pitch: 256 * 8 + 16, width: 256, height: 256, format: HdrFormat::ScRgb16 };
+        check(frame, &|x, y| halves(x, y).map(|half| half_to_f32(half) / SCALE));
+
+        let codes = |x: usize, y: usize| [(y * 32 + x) as u32, 1023 - (y * 32 + x) as u32, (x * 33) as u32];
+        let data: Vec<u8> = (0..1024).flat_map(|i| { let [r, g, b] = codes(i % 32, i / 32); (r | g << 10 | b << 20).to_le_bytes() }).collect();
+        let frame = HdrFrame { data: &data, pitch: 128, width: 32, height: 32, format: HdrFormat::Hdr10 };
+        check(frame, &|x, y| rec2020_to_srgb(codes(x, y).map(|code| pq_to_linear(code as f32 / 1023.0, SCALE))));
     }
 
     #[test]

@@ -588,7 +588,8 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
             finish(Some(screenshot.image), meta, task, cx);
         }
         CaptureKind::ActiveMonitor => {
-            let (x, y) = sharex_capture::cursor_position().unwrap_or(screenshot.origin);
+            // The pointer when the screenshot was taken: Hyprland tells it only then.
+            let (x, y) = screenshot.pointer().unwrap_or(screenshot.origin);
             let rect = screenshot.monitor_at(x, y).map(|m| m.bounds);
             let image = rect.and_then(|r| screenshot.crop(r));
             // `CreateMetadata(CaptureHelpers.GetActiveScreenWorkingArea())`.
@@ -766,6 +767,16 @@ fn classic_ruler_now(task: &TaskSettings, cx: &mut App) {
     }
 }
 
+/// `ActiveMonitorMode`: only the monitor under the pointer, and the pointer stays on it.
+pub(crate) fn restrict_to_active_monitor(screenshot: Screenshot, options: &sharex_region::RegionOptions) -> Screenshot {
+    if !options.active_monitor_mode {
+        return screenshot;
+    }
+    let pointer = screenshot.pointer().unwrap_or(screenshot.origin);
+    let monitor = screenshot.monitors.iter().position(|m| m.bounds.contains(pointer.0, pointer.1)).unwrap_or(0);
+    screenshot.restrict_to(monitor).unwrap_or(screenshot)
+}
+
 /// Region Capture with the task's options (`CaptureRegion.ExecuteRegionCaptureAvaloniaAsync`); the selected regions
 /// become the last region.
 fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
@@ -773,14 +784,7 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
     options.allow_multiple_regions = true;
     options.enable_annotations = !task.advanced().region_capture_disable_annotation;
     options.last_regions = AppState::get(cx).last_regions.clone();
-    // `ActiveMonitorMode`: only the monitor under the pointer, and the pointer stays on it.
-    let screenshot = if options.active_monitor_mode {
-        let pointer = screenshot.pointer().unwrap_or(screenshot.origin);
-        let monitor = screenshot.monitors.iter().position(|m| m.bounds.contains(pointer.0, pointer.1)).unwrap_or(0);
-        screenshot.restrict_to(monitor).unwrap_or(screenshot)
-    } else {
-        screenshot
-    };
+    let screenshot = restrict_to_active_monitor(screenshot, &options);
     if task.capture().show_cursor {
         options.cursor = sharex_capture::cursor_image(Some(&screenshot));
     }
@@ -844,8 +848,8 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
 /// which creates, opens, pastes or downloads one.
 pub fn open_image_editor(cx: &mut App) {
     let options = AppState::get(cx).config.default_task_settings.image_editor_options();
-    let fetch: sharex_editor::start_screen::FetchUrl =
-        std::sync::Arc::new(|url: &str| sharex_uploaders::http::download_bytes(&sharex_uploaders::Job::default(), url, 100 * 1024 * 1024));
+    let job = sharex_uploaders::Job { proxy: crate::upload::job_proxy(&AppState::get(cx).config), ..Default::default() };
+    let fetch: sharex_editor::start_screen::FetchUrl = std::sync::Arc::new(move |url: &str| sharex_uploaders::http::download_bytes(&job, url, 100 * 1024 * 1024));
     let task = AppState::get(cx).config.default_task_settings.clone();
     let config = sharex_editor::EditorConfig {
         on_options: Some(editor_options_saver(None)),
@@ -1225,11 +1229,10 @@ fn select_region_now(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::Rg
             return done(None, cx);
         }
     };
+    // `RegionCaptureTasks.CaptureAsync`: no annotation tools, and no cursor in a picture that is read or pinned.
     let mut options = region_options(&task.capture().region_capture_options);
-    options.enable_annotations = !task.advanced().region_capture_disable_annotation;
-    if task.capture().show_cursor {
-        options.cursor = sharex_capture::cursor_image(Some(&screenshot));
-    }
+    options.enable_annotations = false;
+    let screenshot = restrict_to_active_monitor(screenshot, &options);
     let task = task.clone();
     let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
     let finish = done.clone();
