@@ -104,12 +104,12 @@ const BAR_GAP: f32 = 2.0;
 
 /// `list` in the rest of a panel, with a scroll bar when it is longer. `id` names it: every bar keeps its state by it.
 pub fn scrolled(id: &'static str, list: gpui::Stateful<gpui::Div>, scroll: &gpui::ScrollHandle, cx: &App) -> impl IntoElement {
-    use sharex_ui::scroll_bar::{reserve, reserved_width, vertical};
+    use sharex_ui::scroll_bar::{reserve, reserved_width};
     let list = list.flex_1().min_w_0().h_full().overflow_y_scroll().track_scroll(scroll);
     // The bar is drawn over the list's own right end, so the room is inside the list. A bar that always is wide gets a
     // column of its own while there is one.
     let list = if Theme::get(cx).always_expand_scroll_bars { reserve(list.pr(px(BAR_GAP)), scroll, cx) } else { list.pr(px(BAR_ROOM + BAR_GAP)) };
-    div().id(id).relative().flex_1().min_h_0().w_full().flex().child(list).child(vertical(scroll).reserved_in_layout(reserved_width(scroll, cx) > 0.0))
+    div().id(id).relative().flex_1().min_h_0().w_full().flex().child(list).child(sharex_ui::scroll_bar::vertical(scroll).reserved_in_layout(reserved_width(scroll, cx) > 0.0))
 }
 
 /// The strip above a panel with its name, as the only tab, and what is on its right.

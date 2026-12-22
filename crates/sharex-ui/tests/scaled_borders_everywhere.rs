@@ -14,11 +14,11 @@ use common::rust_files;
 use std::path::{Path, PathBuf};
 
 /// The crates scanned, under `crates/`.
-const CRATES: &[&str] = &["sharex-ui", "sharex-app", "sharex-history-ui", "sharex-photo-editor-ui"];
+const CRATES: &[&str] = &["sharex-ui", "sharex-app", "sharex-history-ui", "sharex-photo-editor-ui", "sharex-video-editor-ui"];
 
 /// The crates whose views must record their window's scale: [`CRATES`] and the ones that only use `sharex_ui`'s
 /// bordered controls.
-const VIEW_CRATES: &[&str] = &["sharex-ui", "sharex-app", "sharex-history-ui", "sharex-photo-editor-ui", "sharex-editor", "sharex-region"];
+const VIEW_CRATES: &[&str] = &["sharex-ui", "sharex-app", "sharex-history-ui", "sharex-photo-editor-ui", "sharex-video-editor-ui", "sharex-editor", "sharex-region"];
 
 /// Fixed border widths left as they are, each with why: the file (relative to `crates/`), the call as written, and the
 /// reason.

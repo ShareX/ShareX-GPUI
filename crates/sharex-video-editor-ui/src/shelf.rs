@@ -28,7 +28,8 @@ pub struct DraggedMedia {
 }
 
 impl Render for DraggedMedia {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        sharex_ui::border::set_scale(window);
         let p = palette(cx);
         div().px(px(8.0)).py(px(4.0)).rounded(px(3.0)).bg(hsla(p.background_popup)).scaled_border(1.0).border_color(hsla(p.accent_border)).text_size(px(12.0)).text_color(hsla(p.text)).child(self.name.clone())
     }
@@ -56,7 +57,7 @@ impl VideoEditorWindow {
                 .flex_1()
                 .m(px(8.0))
                 .rounded(px(3.0))
-                .border_1()
+                .scaled_border(1.0)
                 .border_dashed()
                 .border_color(hsla(c::BUTTON_BORDER))
                 .flex()

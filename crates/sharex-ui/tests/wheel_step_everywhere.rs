@@ -1,8 +1,7 @@
 //! Every scroll viewer moves 50px a wheel notch, as Avalonia's `ScrollContentPresenter` does, where GPUI moves three of
 //! its lines (#917): it has the shared bar (`sharex_ui::scroll_bar::vertical`, `both`, `horizontal`,
 //! `ScrollBarExt::vertical_scroll_bar`), or, where the C# `ScrollViewer` shows no bar, the step without one
-//! (`ScrollBar::wheel_only`, `ScrollBarExt::wheel_step`), or `ScrollBar::own_wheel` where the C# control handles the
-//! wheel itself. A viewer is an element with `overflow_y_scroll`, `overflow_x_scroll` or `overflow_scroll`, or a
+//! (`ScrollBar::wheel_only`, `ScrollBarExt::wheel_step`). A viewer is an element with `overflow_y_scroll`, `overflow_x_scroll` or `overflow_scroll`, or a
 //! `uniform_list`; its scroll handle is the one it tracks (`track_scroll`), and one of those calls must take the same
 //! handle in the same file. The Image editor's canvas has its own bars and wheel (`scroll_bars.rs`, zoom on Ctrl).
 
@@ -12,7 +11,7 @@ use common::rust_files;
 use std::path::Path;
 
 /// The crates scanned, under `crates/`.
-const CRATES: &[&str] = &["sharex-ui", "sharex-app", "sharex-history-ui", "sharex-photo-editor-ui", "sharex-editor"];
+const CRATES: &[&str] = &["sharex-ui", "sharex-app", "sharex-history-ui", "sharex-photo-editor-ui", "sharex-video-editor-ui", "sharex-editor"];
 
 /// Viewers left without the step, each with why: the file (relative to `crates/`), the viewer's element id (or its
 /// handle's name when it has no id), and the reason.
@@ -264,5 +263,5 @@ fn every_scroll_viewer_moves_50px_a_notch() {
     }
     found.extend(ALLOWED.iter().filter(|(f, _, _)| !seen.iter().any(|s| s == f)).map(|(f, k, _)| format!("{f}: allowed {k:?}, but the file is gone")));
     assert!(checked > 50, "found only {checked} viewers; the scan is broken");
-    assert!(found.is_empty(), "scroll viewers without the wheel step (give them the shared bar, `wheel_step` or `own_wheel`, or allow them with a reason):\n{}", found.join("\n"));
+    assert!(found.is_empty(), "scroll viewers without the wheel step (give them the shared bar or `wheel_step`, or allow them with a reason):\n{}", found.join("\n"));
 }
