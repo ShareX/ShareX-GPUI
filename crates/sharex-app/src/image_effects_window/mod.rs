@@ -843,12 +843,13 @@ impl ImageEffectsWindow {
     }
 
     /// `UploadCommand`: the result through the workflow's image task (`UploadManager.RunImageTask`).
-    fn upload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn upload(&mut self, cx: &mut Context<Self>) {
         let Some(result) = self.apply_selected() else { return };
         let task = self.task.clone();
-        cx.spawn_in(window, async move |_, cx| {
+        // Not of the window, which may be closed before the effects are done.
+        cx.spawn(async move |_, cx| {
             if let Some(image) = result.await {
-                let _ = cx.update(|_, cx| {
+                cx.update(|cx| {
                     let task = task.unwrap_or_else(|| AppState::get(cx).default_task_settings());
                     crate::tasks::run_capture_task(image, Default::default(), task, cx);
                 });

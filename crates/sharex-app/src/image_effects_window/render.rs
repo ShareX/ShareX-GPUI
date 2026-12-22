@@ -378,7 +378,7 @@ impl ImageEffectsWindow {
         if tool {
             bar = bar
                 .child(bar_button("effects-save", i::SAVE, tr(s::ImageEffectsWindow_Save_image), p, cx).on_click(cx.listener(|this, _, window, cx| this.save(window, cx))))
-                .child(bar_button("effects-upload", i::UPLOAD, tr(s::ImageEffectsWindow_Upload_image), p, cx).on_click(cx.listener(|this, _, window, cx| this.upload(window, cx))));
+                .child(bar_button("effects-upload", i::UPLOAD, tr(s::ImageEffectsWindow_Upload_image), p, cx).on_click(cx.listener(|this, _, _, cx| this.upload(cx))));
         }
         if self.mode == Mode::Editor {
             bar = bar.child(

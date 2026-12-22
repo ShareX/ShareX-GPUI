@@ -341,7 +341,7 @@ impl ImageCombinerWindow {
     }
 
     /// `CombineAsync`: combines the images off the UI thread and hands the result to the task's after capture tasks.
-    fn combine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn combine(&mut self, cx: &mut Context<Self>) {
         if !combiner::can_combine(self.list.images.len(), self.busy) {
             return;
         }
@@ -350,14 +350,15 @@ impl ImageCombinerWindow {
         let task = self.task.clone();
         self.busy = true;
         cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let image = sharex_ui::large_stack::spawn_opt("image-combiner", move || combiner::combine_files(&files, &options)).await;
+            // Also when the window was closed meanwhile.
+            cx.update(|cx| match image {
+                Some(image) => crate::tasks::run_capture_task(image, Default::default(), task, cx),
+                None => log::warn!("combining images gave no image"),
+            });
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                match image {
-                    Some(image) => crate::tasks::run_capture_task(image, Default::default(), task, cx),
-                    None => log::warn!("combining images gave no image"),
-                }
                 cx.notify();
             });
         })
@@ -687,7 +688,7 @@ impl Render for ImageCombinerWindow {
                         .items_center()
                         .text_color(hsla(sharex_ui::controls::button_text(sharex_ui::controls::ButtonContent::TextBlock, can_combine, &p).rest))
                         .child(sharex_ui::fields::icon_label(8.0, |size| sharex_ui::controls::button_icon(i::COMBINE, size, false, can_combine, &p), sharex_ui::fields::button_text_block(tr(s::ImageCombinerWindow_Combine_images), cx)))
-                        .when(can_combine, |d| d.on_click(cx.listener(|this, _, window, cx| this.combine(window, cx)))),
+                        .when(can_combine, |d| d.on_click(cx.listener(|this, _, _, cx| this.combine(cx)))),
                 ),
             )
             .when(self.alignment_open, |d| {
