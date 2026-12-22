@@ -180,7 +180,7 @@ impl Player {
     pub fn pause(&self) {
         self.change(|s| {
             if s.playing {
-                s.position = s.project.canvas.rate.snap(s.now());
+                s.position = s.picture_time(s.now());
                 s.stop();
             }
         });
