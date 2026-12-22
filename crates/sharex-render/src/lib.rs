@@ -500,7 +500,7 @@ impl Renderer {
             }
             Kind::Highlight => {
                 let fill = a.fill_color;
-                if let Some(region) = self.region(a, source, rect.round_out(), |p| highlight(p, fill)) {
+                if let Some(region) = self.region(a, source, rotated_bounds(rect, a.rotation).round_out(), |p| highlight(p, fill)) {
                     if let Some(path) = region_path(rect, false) {
                         let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
                         fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
