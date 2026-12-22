@@ -10,7 +10,7 @@ use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
 use sharex_ui::hsla;
-use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Content, Id, MediaKind, SPEEDS};
+use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Content, Id, MediaKind};
 use sharex_video_editor::time::{format_time, FrameRate, Time};
 
 /// The width of a list that fills its place.
@@ -102,14 +102,13 @@ impl VideoEditorWindow {
         if media.as_ref().is_some_and(|m| m.kind != MediaKind::Image) {
             let speed = clip.source().map_or(1.0, |s| s.speed);
             // The slider goes by doublings, so slower has as much room as faster.
-            let step = format!("ve-speed-{}", id.0);
             about = about.child(slide(
                 Slide { id: "ve-speed", label: tr(t::MonitorTestWindow_Speed).into(), value: speed.log2(), range: (-2.0, 3.0), step: 0.05, rest: 0.0, text: format!("{speed:.2}×") },
                 sharex_ui::fields::by_value(cx, move |this: &mut Self, value: f64, _, cx| {
                     let speed = value.exp2();
                     // Whole numbers of tenths near them.
                     let speed = if (speed * 10.0 - (speed * 10.0).round()).abs() < 0.15 { (speed * 10.0).round() / 10.0 } else { (speed * 100.0).round() / 100.0 };
-                    this.edit_open(&step, cx, |p| p.set_speed(id, speed.clamp(SPEEDS.0, SPEEDS.1)));
+                    this.speed_to(id, speed, cx);
                 }),
                 self.committer(cx),
             ));
@@ -206,6 +205,17 @@ impl VideoEditorWindow {
         move |_, cx| {
             let _ = view.update(cx, |this, cx| this.finish_edit(cx));
         }
+    }
+
+    /// Sets a clip's speed while its slider is moved. Each move starts over from the clip before it, whose length would
+    /// otherwise be rounded to frames again and again.
+    pub(crate) fn speed_to(&mut self, clip: Id, speed: f64, cx: &mut Context<Self>) {
+        let step = format!("ve-speed-{}", clip.0);
+        let before = self.history.before_open(&step).clone();
+        self.edit_open(&step, cx, |p| {
+            *p = (*before).clone();
+            p.set_speed(clip, speed);
+        });
     }
 
     /// Changes a clip as one step to undo.

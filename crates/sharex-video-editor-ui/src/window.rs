@@ -1251,6 +1251,23 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_speed_goes_back_and_forth(cx: &mut gpui::TestAppContext) {
+        let (view, [a, _], cx) = editor(cx);
+        let to = |speed: f64, cx: &mut VisualTestContext| view.update(cx, |v, cx| v.speed_to(a, speed, cx));
+        for speed in [1.1, 2.9, 7.3, 8.0, 5.7] {
+            to(speed, cx);
+        }
+        assert_eq!(spans(&view, cx)[0][0], (0.0, 0.7));
+        to(1.0, cx);
+        assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
+        // It is one step.
+        to(2.0, cx);
+        view.update(cx, |v, cx| v.finish_edit(cx));
+        cx.simulate_keystrokes("secondary-z");
+        assert_eq!(spans(&view, cx), [[(0.0, 4.0), (4.0, 4.0)]]);
+    }
+
+    #[gpui::test]
     fn the_stage_moves_and_scales_the_selected_clip(cx: &mut gpui::TestAppContext) {
         let (view, [a, _], cx) = editor(cx);
         let area = view.update(cx, |v, _| v.stage.area.get());
