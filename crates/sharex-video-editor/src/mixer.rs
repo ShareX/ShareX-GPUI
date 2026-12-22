@@ -223,6 +223,11 @@ fn continues(a: &Clip, b: &Clip) -> bool {
     }
 }
 
+/// Whether nothing at all changes from `a` to `b`: they go on, and sound the same.
+fn seamless(a: &Clip, b: &Clip) -> bool {
+    continues(a, b) && a.sound.muted == b.sound.muted && a.sound.volume == b.sound.volume && filters(a) == filters(b)
+}
+
 /// The sound of a mouse button, in one channel: it goes down, and more quietly up again.
 fn click_sound() -> &'static [f32] {
     static SOUND: OnceLock<Vec<f32>> = OnceLock::new();
@@ -336,13 +341,14 @@ impl Mixer {
         let voice = self.voices.get_mut(&clip.id).context("no voice")?;
         self.scratch.resize(out.len(), 0.0);
         voice.read(&mut self.scratch)?;
-        let soft_end = tail == 0 && !track.clips.get(index + 1).is_some_and(|n| continues(clip, n));
+        let soft_start = !before.is_some_and(|b| seamless(b, clip));
+        let soft_end = tail == 0 && !track.clips.get(index + 1).is_some_and(|n| seamless(clip, n));
         // The transition it comes in by.
         let entry = if track.before(index).is_some() { sample_at(crate::scene::entry_length(track, index)) } else { 0 };
         let volume = clip.sound.volume.min(crate::model::MAX_VOLUME) as f32;
         for (i, (out, sample)) in out.as_chunks_mut::<2>().0.iter_mut().zip(self.scratch.as_chunks::<2>().0).enumerate() {
             let n = at + i as i64;
-            let gain = volume * if n < length { envelope(clip, n, length, before.is_none(), soft_end) } else { 1.0 } * crossfade(n, length, entry, tail);
+            let gain = volume * if n < length { envelope(clip, n, length, soft_start, soft_end) } else { 1.0 } * crossfade(n, length, entry, tail);
             out[0] += sample[0] * gain;
             out[1] += sample[1] * gain;
         }

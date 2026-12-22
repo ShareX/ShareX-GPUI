@@ -110,6 +110,13 @@ fn sound_follows_the_edits() {
     let (hz, peak) = tone(&mix(&mut Mixer::default(), &clean, 0.25, 0.5));
     assert!((hz - 440.0).abs() < 8.0 && peak > 0.3, "{hz} Hz at {peak}");
 
+    // A half that is muted, though, leaves a cut to soften.
+    let mut half = p.clone();
+    half.clip_mut(clips[0]).unwrap().sound.muted = true;
+    let cut = mix(&mut Mixer::default(), &half, 1.0, 0.1);
+    let unsoftened = mix(&mut Mixer::default(), &p, 1.0, 0.1);
+    assert!((0..40).all(|i| cut[i * 2].abs() <= unsoftened[i * 2].abs() * 0.6 + 1e-4), "{:?}", &cut[..80]);
+
     // Volume, fades and mute.
     p.clip_mut(right).unwrap().sound.volume = 0.5;
     let (_, peak) = tone(&mix(&mut m, &p, 1.25, 0.5));
