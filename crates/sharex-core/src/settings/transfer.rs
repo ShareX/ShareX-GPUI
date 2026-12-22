@@ -233,7 +233,7 @@ pub fn read_entry_bytes(path: &Path, name: &str) -> Result<Option<Vec<u8>>, Tran
     let mut bytes = Vec::new();
     (&mut entry).take(declared + 1).read_to_end(&mut bytes).map_err(|e| TransferError::Damaged { name: name.to_string(), reason: e.to_string() })?;
     if bytes.len() as u64 > declared {
-        return Err(TransferError::Damaged { name: name.to_string(), reason: "it is larger than its header says".into() });
+        return Err(TransferError::Damaged { name: name.to_string(), reason: tr(m::SettingManager_BackupEntryLargerThanDeclared).into() });
     }
     Ok(Some(bytes))
 }
@@ -257,9 +257,9 @@ fn read_entry_text<R: Read>(entry: &mut R, name: &str, declared: u64) -> Result<
         .read_to_end(&mut bytes)
         .map_err(|e| TransferError::Damaged { name: name.to_string(), reason: e.to_string() })?;
     if bytes.len() as u64 > declared {
-        return Err(TransferError::Damaged { name: name.to_string(), reason: "it is larger than its header says".into() });
+        return Err(TransferError::Damaged { name: name.to_string(), reason: tr(m::SettingManager_BackupEntryLargerThanDeclared).into() });
     }
-    String::from_utf8(bytes).map_err(|_| TransferError::InvalidSettings { name: name.to_string(), reason: "the file is not UTF-8 text".into() })
+    String::from_utf8(bytes).map_err(|_| TransferError::InvalidSettings { name: name.to_string(), reason: tr(m::SettingManager_BackupNotUtf8).into() })
 }
 
 /// The JSON of a settings file: ShareX writes a byte order mark.
@@ -278,7 +278,7 @@ fn check_package(package: &ImportPackage) -> Result<(), TransferError> {
         let Some(text) = text else { continue };
         let value: serde_json::Value = serde_json::from_str(strip_bom(text)).map_err(|e| invalid(name, e.to_string()))?;
         if !value.is_object() {
-            return Err(invalid(name, "the JSON is not an object".into()));
+            return Err(invalid(name, tr(m::SettingManager_BackupNotJsonObject).into()));
         }
         if let Some(found) = value.get("ApplicationVersion").and_then(|v| v.as_str())
             && is_newer_version(found, SHAREX_VERSION)
@@ -321,7 +321,7 @@ fn parse_version(text: &str) -> [u64; 4] {
 
 /// Copies the files that exist into a new folder `<backup_folder>/<reason>-yyyy-MM-dd-HHmmss` (with the files' own
 /// names), before an import or a reset replaces them. It is a folder of its own, not `Backup/<name>`: that file is
-/// the single previous version `settings::save` keeps, which the next save would overwrite with the imported
+/// the single previous version `settings::save_private` keeps, which the next save would overwrite with the imported
 /// settings. Returns the folder, or `None` when none of the files exists.
 pub fn backup_files(backup_folder: &Path, reason: &str, files: &[&Path]) -> std::io::Result<Option<PathBuf>> {
     let existing: Vec<&Path> = files.iter().copied().filter(|f| f.is_file()).collect();
