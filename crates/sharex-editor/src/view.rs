@@ -1906,10 +1906,12 @@ impl ToolbarHost for EditorView {
             if changes.image && self.effects.session.as_ref().is_some_and(|s| !s.shows(&self.editor.document.image)) {
                 self.effects.session = None;
             }
-            if changes.image {
+            if changes.content || changes.image {
                 self.renderer.retain(&self.editor.document);
                 // The title shows the image size (`BuildWindowTitle` on `PreviewImage` changes).
                 window.set_window_title(&self.title());
+            }
+            if changes.image {
             }
             cx.notify();
         }
