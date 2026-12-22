@@ -350,13 +350,15 @@ impl Project {
         match edge {
             Edge::Start => {
                 // How far back the media and the neighbour allow.
-                let mut least = if media.is_some() { old.start - offset.scale(1.0 / speed) } else { Time(-Time::MAX.0) };
+                let mut limit = if media.is_some() { old.start - offset.scale(1.0 / speed) } else { Time(-Time::MAX.0) };
                 if !packed {
-                    least = least.max(c.checked_sub(1).map_or(Time::ZERO, |p| track.clips[p].end()));
+                    limit = limit.max(c.checked_sub(1).map_or(Time::ZERO, |p| track.clips[p].end()));
                 }
                 // The first frame from there.
-                let least = self.canvas.rate.time_of(self.canvas.rate.frame_at(least + shortest - Time(1)));
-                let start = time.max(least).min(old.end() - shortest);
+                let least = self.canvas.rate.time_of(self.canvas.rate.frame_at(limit + shortest - Time(1)));
+                // At another frame rate than it was made for, a clip can be shorter than a frame: it gets no longer than
+                // there is room for.
+                let start = time.max(least).min(old.end() - shortest).max(limit);
                 let moved = start - old.start;
                 if moved.is_zero() {
                     return false;
@@ -378,13 +380,13 @@ impl Project {
                 }
             }
             Edge::End => {
-                let mut most = media.map_or(Time::MAX, |m| old.start + (m.duration - offset).scale(1.0 / speed));
-                if !packed {
-                    most = most.min(track.clips.get(c + 1).map_or(Time::MAX, |n| n.start));
-                }
                 // The last frame may be shorter than the media's end by less than a frame.
-                let most = self.canvas.rate.snap(most).max(old.start + shortest);
-                let end = time.clamp(old.start + shortest, most);
+                let most = media.map_or(Time::MAX, |m| self.canvas.rate.snap(old.start + (m.duration - offset).scale(1.0 / speed)));
+                let mut end = time.min(most).max(old.start + shortest);
+                if !packed && let Some(next) = track.clips.get(c + 1) {
+                    // Which starts between two frames when it was put there at another frame rate.
+                    end = end.min(next.start);
+                }
                 let moved = end - old.end();
                 if moved.is_zero() {
                     return false;
@@ -680,6 +682,30 @@ mod tests {
         let v = spans(&p, track);
         assert_eq!((v[0].0, v[1].0 + v[1].1), (0.0, 500.0));
         assert!(!p.trim(over[0], Edge::End, s(400.0)), "it touches its neighbour already");
+    }
+
+    #[test]
+    fn trimming_keeps_apart_what_another_frame_rate_put_there() {
+        let (mut p, ..) = project();
+        p.canvas.rate = crate::time::FrameRate::FPS_60;
+        let frames = |n: i64| crate::time::FrameRate::FPS_60.time_of(n);
+        let over = overlays(&mut p, &[0.0, 2.0], 1.0);
+        let track = p.tracks[0].id;
+        // One picture at 60 a second, right before and right after an odd one.
+        p.trim(over[0], Edge::End, frames(61));
+        p.trim(over[1], Edge::Start, frames(119));
+        p.move_clip(over[1], track, frames(61));
+        p.trim(over[1], Edge::End, frames(62));
+        p.canvas.rate = crate::time::FrameRate::FPS_30;
+        for time in [0.0, 1.0, 1.02, 1.05, 9.0] {
+            for edge in [Edge::Start, Edge::End] {
+                for clip in &over {
+                    let mut p = p.clone();
+                    p.trim(*clip, edge, s(time));
+                    assert!(p.is_valid(), "{edge:?} to {time}: {:?}", p.tracks[0].clips.iter().map(|c| (c.start.seconds(), c.end().seconds())).collect::<Vec<_>>());
+                }
+            }
+        }
     }
 
     #[test]
