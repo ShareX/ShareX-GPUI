@@ -475,7 +475,11 @@ impl RecorderBackend for LinuxNativeRecorder {
                         thread::sleep(wait);
                         continue;
                     }
-                    next_tick = now + frame_interval;
+                    // From tick to tick, so what a tick was late is not added up; a longer delay is not made up for.
+                    next_tick += frame_interval;
+                    if next_tick + frame_interval < now {
+                        next_tick = now;
+                    }
 
                     let region = *active_region.lock().unwrap();
                     match pipeline.capturer.capture_frame(
@@ -567,6 +571,9 @@ impl RecorderBackend for LinuxNativeRecorder {
 
                 Ok(WorkerOutcome {
                     video_frames,
+                if video_frames > 0 && !abort_requested.load(Ordering::Acquire) {
+                    pipeline.sink.fill_until(&bgra, final_duration_ns)?;
+                }
                     dropped_video_frames,
                     audio_discontinuities,
                     duration: final_duration,
