@@ -228,29 +228,36 @@ fn mask_weight(mask: Option<&Mask>, context: &RenderContext, x: i32, y: i32) -> 
     }
 }
 
-fn lerp_into(destination: &mut Pixmap, source: &Pixmap, weight: impl Fn(i32, i32) -> f32) {
-    let width = destination.width() as i32;
+fn lerp_into(destination: &mut Pixmap, source: &Pixmap, weight: impl Fn(i32, i32) -> f32 + Sync) {
     let src = source.data();
-    for (i, px) in destination.data_mut().chunks_exact_mut(4).enumerate() {
-        let (x, y) = (i as i32 % width, i as i32 / width);
+    each_pixel(destination, |i, x, y, px| {
         let w = weight(x, y);
-        if w <= 0.0 {
-            continue;
+        if w > 0.0 {
+            let s = color::load(&src[i * 4..i * 4 + 4]);
+            color::store(px, color::lerp_premul(color::load(px), s, w));
         }
-        let s = color::load(&src[i * 4..i * 4 + 4]);
-        color::store(px, color::lerp_premul(color::load(px), s, w));
-    }
+    });
+}
+
+/// Runs `f(index, x, y, pixel)` on every pixel, the rows split over the CPU's threads.
+fn each_pixel(pixmap: &mut Pixmap, f: impl Fn(usize, i32, i32, &mut [u8]) + Sync) {
+    let (width, pixels) = (pixmap.width() as usize, pixmap.width() as usize * pixmap.height() as usize);
+    crate::imaging::par_chunks_mut_with_work(pixmap.data_mut(), width * 4 * 16, pixels, |start, rows| {
+        for (k, px) in rows.chunks_exact_mut(4).enumerate() {
+            let i = start / 4 + k;
+            f(i, (i % width) as i32, (i / width) as i32, px);
+        }
+    });
 }
 
 /// Every pixel scaled by a weight below 1 (`ScaleAlpha`).
-fn scale_alpha(pixmap: &mut Pixmap, weight: impl Fn(i32, i32) -> f32) {
-    let width = pixmap.width() as i32;
-    for (i, px) in pixmap.data_mut().chunks_exact_mut(4).enumerate() {
-        let w = weight(i as i32 % width, i as i32 / width);
+fn scale_alpha(pixmap: &mut Pixmap, weight: impl Fn(i32, i32) -> f32 + Sync) {
+    each_pixel(pixmap, |_, x, y, px| {
+        let w = weight(x, y);
         if w < 1.0 {
             color::store(px, color::scale_pixel(color::load(px), (w.clamp(0.0, 1.0) * 255.0) as i32));
         }
-    }
+    });
 }
 
 /// Draws rendered layer content onto what is below, with Skia where it has the mode (`Composite`).

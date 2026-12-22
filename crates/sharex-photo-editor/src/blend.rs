@@ -501,9 +501,12 @@ pub fn blend_bitmaps(destination: &mut Pixmap, source: &Pixmap, mode: LayerBlend
     let dst_stride = destination.width() as usize;
     let src_stride = source.width() as usize;
     let src = source.data();
-    let dst = destination.data_mut();
-    for y in area.top..area.bottom {
-        for x in area.left..area.right {
+    let rows = &mut destination.data_mut()[area.top as usize * dst_stride * 4..area.bottom as usize * dst_stride * 4];
+    let work = area.width() as usize * area.height() as usize;
+    crate::imaging::par_chunks_mut_with_work(rows, dst_stride * 4 * 16, work, |start, dst| {
+        let top = area.top as usize + start / (dst_stride * 4);
+        for (row, x) in (0..dst.len() / (dst_stride * 4)).flat_map(|row| (area.left..area.right).map(move |x| (row, x))) {
+            let y = (top + row) as i32;
             let si = (y as usize * src_stride + x as usize) * 4;
             let sp = color::load(&src[si..si + 4]);
             let s_alpha = sp >> 24;
@@ -520,11 +523,11 @@ pub fn blend_bitmaps(destination: &mut Pixmap, source: &Pixmap, mode: LayerBlend
                 sa = if dissolve_noise(x, y) < sa { 1.0 } else { 0.0 };
                 pixel_mode = M::Normal;
             }
-            let di = (y as usize * dst_stride + x as usize) * 4;
+            let di = (row * dst_stride + x as usize) * 4;
             let d = color::load(&dst[di..di + 4]);
             color::store(&mut dst[di..di + 4], composite_pixel(d, r, g, b, sa, pixel_mode, preserve_alpha));
         }
-    }
+    });
 }
 
 #[cfg(test)]
