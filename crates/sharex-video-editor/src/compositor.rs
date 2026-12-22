@@ -122,7 +122,7 @@ pub struct Compositor {
     capacity: u32,
     targets: Option<Targets>,
     videos: Vec<OpenVideo>,
-    images: HashMap<PathBuf, Option<Textures>>,
+    images: HashMap<PathBuf, Textures>,
     drawings: HashMap<u64, Drawing>,
     renderer: sharex_render::Renderer,
     /// A zoom that is left out, while it is being set.
@@ -164,7 +164,6 @@ impl Compositor {
     /// Tries files again that could not be opened.
     pub fn forget_broken(&mut self) {
         self.broken.clear();
-        self.images.retain(|_, t| t.is_some());
     }
 
     /// The picture at `time`, `size` pixels large.
@@ -276,7 +275,7 @@ impl Compositor {
                 for (uniform, shown) in now {
                     let group = match shown {
                         Shown::Video(v) => self.videos[*v].shown.as_ref().map(|(_, t)| &t.bind_group),
-                        Shown::Image(path) => self.images.get(path).and_then(Option::as_ref).map(|t| &t.bind_group),
+                        Shown::Image(path) => self.images.get(path).map(|t| &t.bind_group),
                         Shown::Drawing(key) => self.drawings.get(key).map(|d| &d.textures.bind_group),
                         Shown::Nothing | Shown::Behind(_) => Some(&self.nothing),
                     };
@@ -361,7 +360,7 @@ impl Compositor {
                 if !self.broken.contains_key(path) {
                     match self.load_image(path) {
                         Ok(()) => {
-                            if let Some(t) = self.images.get(path).and_then(Option::as_ref) {
+                            if let Some(t) = self.images.get(path) {
                                 let place = whole.covering((f64::from(t.size.0), f64::from(t.size.1)));
                                 let mut u = LayerUniform::placed(&place, canvas);
                                 u.show(t, &place, Default::default(), (false, false));
@@ -424,7 +423,7 @@ impl Compositor {
                 };
                 let textures = match &shown {
                     Shown::Video(v) => self.videos[*v].shown.as_ref().map(|(_, t)| t),
-                    _ => self.images.get(&media.path).and_then(Option::as_ref),
+                    _ => self.images.get(&media.path),
                 };
                 let Some(textures) = textures else { return Ok(None) };
                 let p = &clip.placement;
@@ -527,7 +526,8 @@ impl Compositor {
         let step = |v: f64| 2f64.powf((v.max(1.0).log2() * 2.0).ceil() / 2.0);
         let grow = (step(size.1) / size.1.max(1.0)).min(most / size.0.max(size.1).max(1.0));
         let wanted = ((size.0 * grow).ceil().max(1.0) as u32, (size.1 * grow).ceil().max(1.0) as u32);
-        let good = |d: &Drawing| d.size.1 >= wanted.1 && d.size.1 <= wanted.1 * 4 || (d.size.1 as f64) >= size.1 && d.size.1 <= wanted.1 * 4;
+        // One that was drawn larger does as well, up to four times.
+        let good = |d: &Drawing| f64::from(d.size.1) >= size.1.min(f64::from(wanted.1)) && d.size.1 <= wanted.1 * 4;
         if !self.drawings.get(&key).is_some_and(good) {
             let image = crate::drawing::draw(content, &mut self.renderer, wanted).context("nothing to draw")?;
             let textures = self.image_textures(&image);
@@ -612,7 +612,7 @@ impl Compositor {
             image = image::imageops::resize(&image, side(image.width()), side(image.height()), image::imageops::FilterType::Triangle);
         }
         let textures = self.image_textures(&image);
-        self.images.insert(path.to_path_buf(), Some(textures));
+        self.images.insert(path.to_path_buf(), textures);
         Ok(())
     }
 
