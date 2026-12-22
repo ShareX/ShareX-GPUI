@@ -238,6 +238,12 @@ impl Render for DragDropUploadWindow {
                     cx.notify();
                 }
             }))
+            // A file drag leaving the window gives no hover change (GPUI holds the hover state during a drag).
+            .on_file_drop_exit(cx.listener(|this, _, _, cx| {
+                if std::mem::take(&mut this.drag_over) {
+                    cx.notify();
+                }
+            }))
             // `BeginMoveDrag`: on Windows the drag area alone moves the window (GPUI's `start_window_move` does
             // nothing there).
             .on_mouse_down(MouseButton::Left, |_, window, _| crate::platform::begin_move_drag(window))
