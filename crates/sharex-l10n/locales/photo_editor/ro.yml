@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "Salvați modificările din „{0}” înainte de închidere?"
   PhotoEditorWindow_ViewRotation: "Vizualizare: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Editor foto"
+  PhotoEditorWindow_ZoomLevel: "Nivel de zoom"
   PreferencesDialog_GridSubdivisionsColon: "Subdiviziuni:"
   PreferencesDialog_GridlineEveryColon: "Linie de grilă la fiecare (px):"
   PreferencesDialog_GuideColorColon: "Culoarea ghidajelor (hex):"

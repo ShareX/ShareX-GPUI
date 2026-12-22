@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "Vill du spara ändringarna i ”{0}” innan du stänger?"
   PhotoEditorWindow_ViewRotation: "Vy: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Fotoredigerare"
+  PhotoEditorWindow_ZoomLevel: "Zoomnivå"
   PreferencesDialog_GridSubdivisionsColon: "Underavdelningar:"
   PreferencesDialog_GridlineEveryColon: "Stödlinje var (px):"
   PreferencesDialog_GuideColorColon: "Stödlinjefärg (hex):"

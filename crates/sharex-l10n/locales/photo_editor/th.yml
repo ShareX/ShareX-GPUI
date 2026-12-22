@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "บันทึกการเปลี่ยนแปลงใน \"{0}\" ก่อนปิดหรือไม่?"
   PhotoEditorWindow_ViewRotation: "มุมมอง: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - โปรแกรมแก้ไขรูปภาพ"
+  PhotoEditorWindow_ZoomLevel: "ระดับการซูม"
   PreferencesDialog_GridSubdivisionsColon: "การแบ่งย่อย:"
   PreferencesDialog_GridlineEveryColon: "เส้นตารางทุก (px):"
   PreferencesDialog_GuideColorColon: "สีเส้นนำ (hex):"

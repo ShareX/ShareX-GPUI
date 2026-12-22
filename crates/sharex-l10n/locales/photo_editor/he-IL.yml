@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "לשמור את השינויים ב-\"{0}\" לפני הסגירה?"
   PhotoEditorWindow_ViewRotation: "תצוגה: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - עורך תמונות"
+  PhotoEditorWindow_ZoomLevel: "רמת זום"
   PreferencesDialog_GridSubdivisionsColon: "חלוקות משנה:"
   PreferencesDialog_GridlineEveryColon: "קו רשת כל (px):"
   PreferencesDialog_GuideColorColon: "צבע קווי עזר (hex):"

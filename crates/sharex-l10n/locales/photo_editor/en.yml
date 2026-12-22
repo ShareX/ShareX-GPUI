@@ -1127,6 +1127,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "Save changes to \"{0}\" before closing?"
   PhotoEditorWindow_ViewRotation: "View: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - Photo editor"
+  PhotoEditorWindow_ZoomLevel: "Zoom level"
   PreferencesDialog_GridSubdivisionsColon: "Grid Subdivisions:"
   PreferencesDialog_GridlineEveryColon: "Gridline Every (px):"
   PreferencesDialog_GuideColorColon: "Guide Color (hex):"

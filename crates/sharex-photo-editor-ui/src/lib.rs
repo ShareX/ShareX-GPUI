@@ -63,6 +63,7 @@ mod sys;
 mod window;
 
 /// The Photo editor's window chrome, for other windows that use its theme and title bar look: the caption buttons and
+mod zoom_box;
 /// their glyphs, the light tooltip, menu header access keys, the combo box with its list and what differs between systems.
 pub mod chrome {
     pub use crate::combo_list::{combo, Combo};

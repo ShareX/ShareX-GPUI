@@ -89,6 +89,8 @@ pub struct PhotoEditorWindow {
     pub(crate) focus: FocusHandle,
     pub(crate) thumbnails: start_screen::Thumbnails,
     pub(crate) recent: start_screen::RecentList,
+    /// The status bar's zoom percentage (`_zoomBox`).
+    pub(crate) zoom_box: crate::zoom_box::ZoomBox,
     /// The open documents (`_views`) and the active one (`_view`).
     pub(crate) docs: Vec<DocumentEntry>,
     pub(crate) active: Option<usize>,
@@ -224,6 +226,7 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             active: None,
             canvas: Default::default(),
             pan_last: None,
+            zoom_box: crate::zoom_box::ZoomBox::new(window, cx),
             space_held: false,
             last_doc_point: (0.0, 0.0),
             cursor_info: String::new(),
@@ -598,7 +601,7 @@ impl PhotoEditorWindow {
 
     /// `IsTextInput`: a text or number box has the keys, or a combo list is open.
     fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.layers.blend_open() || self.options_typing(window, cx) || self.properties_typing(window, cx)
+        self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.layers.blend_open() || self.options_typing(window, cx) || self.properties_typing(window, cx)
     }
 
     pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) {
@@ -995,7 +998,7 @@ impl PhotoEditorWindow {
     }
 }
 
-fn status_bar(zoom: String, doc_info: String, cursor_info: String, status: String, line_height: f32) -> impl IntoElement {
+fn status_bar(zoom: impl IntoElement, doc_info: String, cursor_info: String, status: String, line_height: f32) -> impl IntoElement {
     // Sizes round up to device pixels as Avalonia rounds them (27.5 is 28 at 125%, #1087), and the line is centred in
     // device pixels.
     let scale = sharex_ui::border::scale();
@@ -1006,15 +1009,16 @@ fn status_bar(zoom: String, doc_info: String, cursor_info: String, status: Strin
             .h_full()
             .flex()
             .items_start()
+    // Avalonia rounds the 11px line (14.6px) up to 15 and centres it at 3.5px, which its layout rounding takes to 4
+    // (halves to even); GPUI would put it at 3.
+    let top = (((height * scale).round() - (line * scale).round()) / 2.0).round_ties_even() / scale;
             .gap(px(4.0))
             .text_size(px(m::SMALL_FONT_SIZE))
-            // Avalonia rounds the 11px line (14.6px) up to 15 and centres it at 3.5px, which its layout rounding takes
-            // to 4 (halves to even); GPUI would put it at 3.
             .line_height(px(line))
-            .pt(px((((height * scale).round() - (line * scale).round()) / 2.0).round_ties_even() / scale))
+            .pt(px(top))
             .text_color(hsla(c::TEXT_DIM))
-            // `_zoomBox`: a 54px borderless text box.
-            .child(div().flex_none().w(px(54.0)).px(px(4.0)).whitespace_nowrap().overflow_hidden().text_color(hsla(c::TEXT)).child(zoom))
+            // Centred in the bar's height, over the text's inset.
+            .child(div().flex_none().mt(px(-top)).h(px(height)).flex().items_center().child(zoom))
             .child(div().flex_none().mx(px(10.0)).whitespace_nowrap().child(doc_info))
             .child(div().flex_none().mx(px(10.0)).min_w(px(110.0)).whitespace_nowrap().child(cursor_info))
             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(status)),
@@ -1400,7 +1404,7 @@ impl PhotoEditorWindow {
         }
         // `IsBusy`: while slow work runs, a key goes nowhere unless it is typed in a text or number box (`IsTextInput`
         // comes first, and there an access key still opens its menu, as in the reference).
-        let typing = self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.options_typing(window, cx) || self.properties_typing(window, cx);
+        let typing = self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.options_typing(window, cx) || self.properties_typing(window, cx);
         if self.tools.busy && !typing {
             self.menu_keys.keys.window_took_key();
             cx.stop_propagation();
@@ -1680,10 +1684,7 @@ impl Render for PhotoEditorWindow {
                 )
             })
             .child(canvas_area);
-        let (zoom, info) = match self.active.map(|i| &self.docs[i]) {
-            Some(e) => (format!("{}%", documents::format_zoom(e.view.zoom * 100.0, 2)), documents::document_info(&e.doc, e.view.rotation)),
-            None => (String::new(), String::new()),
-        };
+        let info = self.active.map(|i| &self.docs[i]).map(|e| documents::document_info(&e.doc, e.view.rotation)).unwrap_or_default();
         let cursor_info = if self.active.is_some() { self.cursor_info.clone() } else { String::new() };
         // Built only while shown, so a hidden dock measures nothing; hiding it ends a splitter's drag where it got to
         // (the splitter loses the pointer, `DragCompleted`).
@@ -1727,6 +1728,7 @@ impl Render for PhotoEditorWindow {
         // The frame the window draws on Linux (`own_frame`), its grips idle while a dialog blocks the window.
         let resizable = !Self::dialog_open(window, cx);
         let editor = div()
+        let zoom = self.zoom_box_element(window, cx);
             .id("photo-editor")
             .track_focus(&self.focus)
             .size_full()
@@ -1793,7 +1795,7 @@ impl Render for PhotoEditorWindow {
                 }
                 // In a text box Tab moves the keyboard on (`IsTextInput`).
                 // While a type layer is edited, Tab is the keyboard's, not `TogglePanels` (the tunnel returns first).
-                if v.text_editing.is_some() || v.layers.typing(window, cx) || v.colors.typing(window, cx) || v.options_box_focused(window, cx) || v.properties_text_focused(window, cx) || v.properties_form_focused(window, cx) {
+                if v.text_editing.is_some() || v.layers.typing(window, cx) || v.colors.typing(window, cx) || v.zoom_box.typing(window, cx) || v.options_box_focused(window, cx) || v.properties_text_focused(window, cx) || v.properties_form_focused(window, cx) {
                     window.focus_next(cx);
                     sharex_ui::focus::tabbed(window, cx);
                 } else if v.open_menu.is_none() {

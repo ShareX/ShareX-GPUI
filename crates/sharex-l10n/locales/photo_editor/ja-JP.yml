@@ -1125,6 +1125,7 @@ photo_editor:
   PhotoEditorWindow_SaveChangesPrompt: "閉じる前に「{0}」の変更を保存しますか?"
   PhotoEditorWindow_ViewRotation: "表示: {0:0}°"
   PhotoEditorWindow_WindowTitle: "ShareX - フォトエディター"
+  PhotoEditorWindow_ZoomLevel: "ズーム倍率"
   PreferencesDialog_GridSubdivisionsColon: "分割数:"
   PreferencesDialog_GridlineEveryColon: "グリッド線 (px):"
   PreferencesDialog_GuideColorColon: "ガイドのカラー (16 進):"
