@@ -31,7 +31,8 @@ fn is_shown(window: &NSWindow) -> bool {
     window.isVisible() && !window.isMiniaturized() && window.canBecomeKeyWindow()
 }
 
-fn ns_window(window: &gpui::Window, _mtm: MainThreadMarker) -> Option<Retained<NSWindow>> {
+/// The `NSWindow` of a GPUI window.
+pub(super) fn ns_window(window: &gpui::Window, _mtm: MainThreadMarker) -> Option<Retained<NSWindow>> {
     // `Window` has a `window_handle` of its own (GPUI's handle), so the trait's is named.
     let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
     // SAFETY: `_mtm` proves this runs on the AppKit main thread, and `handle.ns_view` comes from GPUI's live `Window`

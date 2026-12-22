@@ -6,13 +6,13 @@
 //! scrolled. Such a window now lets the pointer through, and whenever it becomes key it is ordered out and in again,
 //! which hands the keyboard back to the active app without taking it again.
 
+use super::macos_front::ns_window;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{msg_send, MainThreadMarker};
-use objc2_app_kit::{NSView, NSWindow};
+use objc2_app_kit::NSWindow;
 use objc2_foundation::NSString;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::RefCell;
 use std::ptr::NonNull;
 
@@ -198,13 +198,4 @@ fn hand_back_later(windows: Vec<isize>) {
         let queue: Retained<AnyObject> = msg_send![objc2::class!(NSOperationQueue), mainQueue];
         let () = msg_send![&*queue, addOperationWithBlock: &*block];
     }
-}
-
-fn ns_window(window: &gpui::Window, _mtm: MainThreadMarker) -> Option<Retained<NSWindow>> {
-    // `Window` has a `window_handle` of its own (GPUI's handle), so the trait's is named.
-    let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
-    // SAFETY: `_mtm` proves this runs on the AppKit main thread, and `handle.ns_view` comes from GPUI's live `Window`
-    // borrow for the duration of this call; it is only borrowed to retain its owning `NSWindow`.
-    let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    view.window()
 }

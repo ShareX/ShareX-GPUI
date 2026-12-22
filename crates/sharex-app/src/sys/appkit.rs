@@ -29,8 +29,8 @@ mod imp {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
-    use objc2::{available, MainThreadMarker};
-    use objc2_app_kit::{NSApp, NSAppearance, NSColor, NSColorSpace, NSSystemColorsDidChangeNotification};
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApp, NSColor, NSColorSpace, NSSystemColorsDidChangeNotification};
     use objc2_foundation::{NSNotification, NSNotificationCenter, NSOperationQueue};
     use sharex_theme::Rgba8;
     use std::cell::Cell;
@@ -41,28 +41,9 @@ mod imp {
     fn read(mtm: MainThreadMarker) -> Option<Rgba8> {
         let appearance = NSApp(mtm).effectiveAppearance();
         let srgb = || NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace());
-        let color = if available!(macos = 11.0) {
-            let color = Cell::new(None);
-            appearance.performAsCurrentDrawingAppearance(&RcBlock::new(|| color.set(srgb())));
-            color.into_inner()
-        } else {
-            // macOS 10.15, before `performAsCurrentDrawingAppearance`: set the current appearance around the read
-            // and put the previous one back, as Avalonia does there.
-            #[allow(deprecated)]
-            let previous = NSAppearance::currentAppearance();
-            // SAFETY: on the main thread, as drawing code sets it; restored right after the read.
-            #[allow(deprecated)]
-            unsafe {
-                NSAppearance::setCurrentAppearance(Some(&appearance))
-            };
-            let color = srgb();
-            // SAFETY: as above; `None` is valid, as AppKit declares `currentAppearance` `null_resettable`.
-            #[allow(deprecated)]
-            unsafe {
-                NSAppearance::setCurrentAppearance(previous.as_deref())
-            };
-            color
-        };
+        let color = Cell::new(None);
+        appearance.performAsCurrentDrawingAppearance(&RcBlock::new(|| color.set(srgb())));
+        let color = color.into_inner();
         let color = color?;
         accent_from_components(color.redComponent(), color.greenComponent(), color.blueComponent(), color.alphaComponent())
     }
