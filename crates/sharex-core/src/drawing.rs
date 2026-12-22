@@ -143,7 +143,7 @@ const SYSTEM_COLORS: [(&str, i32, u32); 33] = [
 
 /// A system colour name, such as `Highlight`, read as `ColorConverter` reads it (`Color.FromKnownColor`): the
 /// system's colour on Windows, .NET's fixed one elsewhere. Any case, like the converter.
-fn system_color(name: &str) -> Option<sharex_annotate::Rgba8> {
+pub(crate) fn system_color(name: &str) -> Option<sharex_annotate::Rgba8> {
     let &(_, index, fallback) = SYSTEM_COLORS.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(name))?;
     let argb = crate::sys::system_color(index).unwrap_or(fallback);
     let [a, r, g, b] = argb.to_be_bytes();
