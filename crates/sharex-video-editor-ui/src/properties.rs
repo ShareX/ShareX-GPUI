@@ -179,8 +179,8 @@ impl VideoEditorWindow {
         };
         let writing = self.text_box.as_ref().filter(|b| b.clip == id).map(|b| {
             let size = gpui::component::Size::Size(px(16.0));
-            let area = Textarea::new(&b.state).appearance(false).aria_label(tr(im::ToolbarCustomizationItemViewModel_Text)).with_size(size).h_full();
-            sharex_ui::text_area::text_area_box(&b.state, sharex_ui::text_area::VerticalContent::Top, size, true, true, p, sharex_ui::text_menu::textarea(area, &b.state), cx).h(px(76.0)).px(px(4.0)).py(px(4.0))
+            let area = sharex_ui::text_menu::textarea(Textarea::new(&b.state).appearance(false).aria_label(tr(im::ToolbarCustomizationItemViewModel_Text)).with_size(size).h_full(), &b.state);
+            sharex_ui::text_area::text_area_box(&b.state, sharex_ui::text_area::VerticalContent::Top, size, true, true, p, area, cx).h(px(76.0)).px(px(4.0)).py(px(4.0))
         });
         let fonts = sharex_render_fonts();
         let names = fonts.iter().map(|f| SharedString::from(f.clone())).collect();
