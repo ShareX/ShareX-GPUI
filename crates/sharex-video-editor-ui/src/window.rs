@@ -1396,6 +1396,26 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_click_beside_the_frame_of_a_zoom_finds_what_is_shown(cx: &mut gpui::TestAppContext) {
+        use sharex_video_editor::model::{Content, Placement, Region, Zoom};
+        let (view, _, cx) = editor(cx);
+        let region = view.update(cx, |v, cx| {
+            let ids = v.edit(cx, |p| {
+                let region = p.add_content(Content::Region(Region { width: 0.2, height: 0.2, ..Default::default() }), Time::ZERO);
+                p.clip_mut(region).unwrap().placement = Placement { x: -0.3, y: -0.3, ..Default::default() };
+                [region, p.add_content(Content::Zoom(Zoom { amount: 4.0, ..Default::default() }), Time::ZERO)]
+            });
+            v.selection = vec![ids[1]];
+            v.seek(seconds(1.5), cx);
+            ids[0]
+        });
+        draw(cx);
+        let area = view.update(cx, |v, _| v.stage.area.get());
+        cx.simulate_click(area.origin + point(area.size.width * 0.2, area.size.height * 0.2), Modifiers::none());
+        assert_eq!(view.update(cx, |v, _| v.selection.clone()), [region]);
+    }
+
+    #[gpui::test]
     fn a_recording_is_zoomed_in_where_it_was_clicked(cx: &mut gpui::TestAppContext) {
         use sharex_video_editor::model::{Content, TrackKind};
         let (view, [a, _], cx) = editor(cx);

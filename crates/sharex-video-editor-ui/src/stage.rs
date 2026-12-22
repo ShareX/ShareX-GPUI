@@ -54,7 +54,7 @@ pub struct Stage {
     /// Where the picture was last drawn.
     pub area: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<StageDrag>,
-    /// The canvas's lines a moved clip caught on: x and y, 0 to 1.
+    /// Where the lines through the canvas's middle are that a moved clip caught on: x and y of the picture, 0 to 1.
     guides: (Option<f64>, Option<f64>),
 }
 
@@ -113,11 +113,11 @@ fn outline(s: &Staged, area: (f64, f64)) -> Outline {
 }
 
 /// The clip's place with its middle moved to (`x`, `y`) in canvas widths and heights, caught on the canvas's middle when
-/// near. Gives the lines it caught on.
-fn moved(before: &Placement, x: f64, y: f64, area: (f64, f64)) -> (Placement, (Option<f64>, Option<f64>)) {
-    let catch = |v: f64, size: f64| if (v * size).abs() < CATCH { (0.0, Some(0.5)) } else { (v, None) };
-    let ((x, gx), (y, gy)) = (catch(x, area.0), catch(y, area.1));
-    (Placement { x: x.clamp(-2.0, 2.0), y: y.clamp(-2.0, 2.0), ..*before }, (gx, gy))
+/// near. Gives whether it caught, across and down. `canvas` is the canvas's size in pixels, as a zoom shows it.
+fn moved(before: &Placement, x: f64, y: f64, canvas: (f64, f64)) -> (Placement, (bool, bool)) {
+    let catch = |v: f64, size: f64| if (v * size).abs() < CATCH { (0.0, true) } else { (v, false) };
+    let ((x, across), (y, down)) = (catch(x, canvas.0), catch(y, canvas.1));
+    (Placement { x: x.clamp(-2.0, 2.0), y: y.clamp(-2.0, 2.0), ..*before }, (across, down))
 }
 
 /// Degrees from -180 to 180, caught on the quarters when near.
@@ -187,7 +187,8 @@ impl VideoEditorWindow {
                 return;
             }
         }
-        let found = scene::hit_test(self.project(), self.shown_time(), (at.0 / area.0, at.1 / area.1), None);
+        let bypass = self.bypassed().filter(|_| !self.player.is_playing());
+        let found = scene::hit_test(self.project(), self.shown_time(), (at.0 / area.0, at.1 / area.1), bypass);
         self.selection = found.into_iter().collect();
         if let Some(before) = self.staged(area) {
             self.stage.drag = Some(StageDrag { clip: before.clip, grip: Grip::Move, from: at, before });
@@ -227,8 +228,9 @@ impl VideoEditorWindow {
                 })
             }
             (Grip::Move, _) => {
-                let (place, guides) = moved(&b, b.x + (at.0 - from.0) / across, b.y + (at.1 - from.1) / down, area);
-                self.stage.guides = guides;
+                let (place, caught) = moved(&b, b.x + (at.0 - from.0) / across, b.y + (at.1 - from.1) / down, (across, down));
+                let middle = ((before.center.0 - b.x * across) / area.0, (before.center.1 - b.y * down) / area.1);
+                self.stage.guides = (caught.0.then_some(middle.0), caught.1.then_some(middle.1));
                 Box::new(move |c| c.placement = place)
             }
             (Grip::Scale, _) => {
@@ -511,8 +513,8 @@ mod tests {
     #[test]
     fn a_moved_clip_catches_on_the_middle() {
         let b = Placement { x: 0.2, ..Default::default() };
-        let (p, guides) = moved(&b, 0.005, 0.3, (1000.0, 500.0));
-        assert_eq!((p.x, p.y, guides), (0.0, 0.3, (Some(0.5), None)));
+        let (p, caught) = moved(&b, 0.005, 0.3, (1000.0, 500.0));
+        assert_eq!((p.x, p.y, caught), (0.0, 0.3, (true, false)));
     }
 
     #[test]
