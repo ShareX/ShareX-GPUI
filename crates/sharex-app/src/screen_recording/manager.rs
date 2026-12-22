@@ -1034,7 +1034,6 @@ fn launch_recording_window_and_runner(
     let mut control_state = RecordControlState::new(region);
     control_state.capture_window = capture_window;
     // Both native and FFmpeg `RecorderBackend` implementations support in-process pause/resume.
-    control_state.use_in_process_pause = true;
     control_state.exclude_from_capture = use_native;
     control_state.ask_confirmation_on_abort = capture.screen_record_ask_confirmation_on_abort;
     control_state.show_timer = capture.screen_record_show_timer;
@@ -1060,7 +1059,7 @@ fn launch_recording_window_and_runner(
                     RecordControlAction::Resume(r) => RunnerCommand::Resume(r),
                     RecordControlAction::MoveRegion(r) => RunnerCommand::MoveRegion(r),
                     RecordControlAction::Abort => RunnerCommand::Abort,
-                    RecordControlAction::Restart { .. } => RunnerCommand::Restart,
+                    RecordControlAction::Restart => RunnerCommand::Restart,
                 };
                 let _ = cmd_tx_for_ui.send(cmd);
             }
@@ -1163,11 +1162,11 @@ fn launch_recording_window_and_runner(
                         let _ = record_window.update(cx, |view, win, _| {
                             view.remove_tray();
                             win.remove_window();
+                        });
                         // As soon as it has ended, before the after capture tasks.
                         if !matches!(outcome, RecordingSessionOutcome::Failed(_)) {
                             crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &task);
                         }
-                        });
                         match outcome {
                             RecordingSessionOutcome::Completed { path, result } => {
                                 log::info!(

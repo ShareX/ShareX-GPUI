@@ -77,7 +77,7 @@ pub enum RecordControlAction {
     /// Abort and discard the active recording.
     Abort,
     /// Abort the active segment and restart recording from scratch.
-    Restart { stop_active: bool },
+    Restart,
 }
 
 /// Computes the compact toolbar width matching `ScreenRecordWindow.CurrentToolbarWidth`.
@@ -290,7 +290,6 @@ pub struct RecordControlState {
     pub status: ScreenRecordingStatus,
     pub recording_region: PixelRect,
     pub capture_window: Option<u64>,
-    pub use_in_process_pause: bool,
     pub exclude_from_capture: bool,
     pub duration: Duration,
     pub ask_confirmation_on_abort: bool,
@@ -311,7 +310,6 @@ impl RecordControlState {
             status: ScreenRecordingStatus::Waiting,
             recording_region: region,
             capture_window: None,
-            use_in_process_pause: true,
             exclude_from_capture: true,
             duration: Duration::ZERO,
             ask_confirmation_on_abort: false,
@@ -391,12 +389,7 @@ impl RecordControlState {
             ScreenRecordingStatus::Paused => {
                 self.status = ScreenRecordingStatus::Stopped;
                 self.stop_timer_at(Instant::now());
-                let mut actions = Vec::new();
-                if self.use_in_process_pause {
-                    actions.push(RecordControlAction::Stop);
-                }
-                actions.push(RecordControlAction::WakeGate);
-                actions
+                vec![RecordControlAction::Stop, RecordControlAction::WakeGate]
             }
             _ => vec![RecordControlAction::WakeGate],
         }
@@ -420,13 +413,9 @@ impl RecordControlState {
             ScreenRecordingStatus::Recording => {
                 self.status = ScreenRecordingStatus::Paused;
                 self.stop_timer_at(Instant::now());
-                if self.use_in_process_pause {
-                    vec![RecordControlAction::Pause]
-                } else {
-                    vec![RecordControlAction::Stop]
-                }
+                vec![RecordControlAction::Pause]
             }
-            ScreenRecordingStatus::Paused if self.use_in_process_pause => {
+            ScreenRecordingStatus::Paused => {
                 self.status = ScreenRecordingStatus::Recording;
                 self.timer_started_at = Some(Instant::now());
                 let moved = self.capture_window.is_none().then_some(self.recording_region);
@@ -464,8 +453,6 @@ impl RecordControlState {
         if !self.can_restart() {
             return Vec::new();
         }
-        let stop_active = self.status == ScreenRecordingStatus::Recording
-            || (self.use_in_process_pause && self.status == ScreenRecordingStatus::Paused);
         self.abort_confirmation_visible = false;
         self.status = ScreenRecordingStatus::Waiting;
         self.is_countdown = false;
@@ -473,7 +460,7 @@ impl RecordControlState {
         self.elapsed_accumulated = Duration::ZERO;
         self.timer_started_at = None;
         vec![
-            RecordControlAction::Restart { stop_active },
+            RecordControlAction::Restart,
             RecordControlAction::WakeGate,
         ]
     }
@@ -1623,7 +1610,7 @@ mod tests {
         assert_eq!(
             state.restart(),
             vec![
-                RecordControlAction::Restart { stop_active: true },
+                RecordControlAction::Restart,
                 RecordControlAction::WakeGate,
             ]
         );
