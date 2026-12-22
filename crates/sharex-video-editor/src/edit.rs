@@ -944,8 +944,9 @@ mod tests {
                 for c in p.tracks.iter().flat_map(|t| &t.clips) {
                     let Some(m) = p.media_of(c).filter(|m| m.kind != MediaKind::Image) else { continue };
                     let (speed, over) = (c.source().unwrap().speed, c.source_time(c.end()) - m.duration);
-                    // A clip lasts at least a frame, and its last one can go on past its media: of the slowest rate here.
-                    assert!(over.seconds() <= speed * 1.01 / 23.0, "{at}: a clip is {} s longer than its media at {speed}", over.seconds());
+                    // A clip lasts at least a frame, and its last one can go on past its media. When that one is split at a
+                    // higher rate, its end does so by another: two frames of the slowest rate here.
+                    assert!(over.seconds() <= speed * 2.0 / 23.0, "{at}: a clip is {} s longer than its media at {speed}", over.seconds());
                 }
                 for t in before.tracks.iter().filter(|t| t.locked && !unlocks) {
                     assert_eq!(p.track(t.id), Some(t), "{at}: a locked track changed");
