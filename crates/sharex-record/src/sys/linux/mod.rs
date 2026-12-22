@@ -500,7 +500,13 @@ impl RecorderBackend for LinuxNativeRecorder {
                             {
                                 break;
                             }
-                            loop_error = Some(err);
+                            if video_frames > 0 {
+                                // The desktop's own Stop sharing, or a window that closed: what is recorded is kept.
+                                log::warn!("the recording ended early: {err:#}");
+                                callbacks.emit_diagnostic(format!("Recording ended early: {err:#}"));
+                            } else {
+                                loop_error = Some(err);
+                            }
                             break;
                         }
                     }
@@ -565,15 +571,15 @@ impl RecorderBackend for LinuxNativeRecorder {
                     return Err(err);
                 }
 
+                if video_frames > 0 && !abort_requested.load(Ordering::Acquire) {
+                    pipeline.sink.fill_until(&bgra, final_duration_ns)?;
+                }
                 pipeline
                     .sink
                     .finish(final_duration_ns, &callbacks, &abort_requested)?;
 
                 Ok(WorkerOutcome {
                     video_frames,
-                if video_frames > 0 && !abort_requested.load(Ordering::Acquire) {
-                    pipeline.sink.fill_until(&bgra, final_duration_ns)?;
-                }
                     dropped_video_frames,
                     audio_discontinuities,
                     duration: final_duration,

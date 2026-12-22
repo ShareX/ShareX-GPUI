@@ -688,11 +688,17 @@ fn run_recording_loop(
             Vec::new()
         };
 
-        while !stop_requested.load(Ordering::Acquire) {
+        'recording: while !stop_requested.load(Ordering::Acquire) {
             // Check stream errors.
             for active in &session.streams {
                 if let Some(err) = active.sink.take_error() {
-                    bail!("ScreenCaptureKit stream stopped: {err}");
+                    if written_frames == 0 {
+                        bail!("ScreenCaptureKit stream stopped: {err}");
+                    }
+                    // Stop sharing in the menu bar, or a window that closed: what is recorded is kept.
+                    log::warn!("the recording ended early: {err}");
+                    callbacks.emit_diagnostic(format!("Recording ended early: {err}"));
+                    break 'recording;
                 }
             }
 
