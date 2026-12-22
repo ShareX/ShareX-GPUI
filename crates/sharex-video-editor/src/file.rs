@@ -97,7 +97,7 @@ pub fn open(path: &Path) -> Result<Project> {
         }
     }
     let canvas = &project.canvas;
-    if !project.is_valid() || crate::model::Canvas::fit_size(canvas.width, canvas.height) != (canvas.width, canvas.height) {
+    if !project.is_valid() || project.main_track().is_none() || crate::model::Canvas::fit_size(canvas.width, canvas.height) != (canvas.width, canvas.height) {
         bail!("the project is damaged");
     }
     // Numbers are never given out twice, also when the file says otherwise.
@@ -146,7 +146,25 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, text.replacen("\"version\": 1", "\"version\": 99, \"new\": {}", 1)).unwrap();
         assert_eq!(open(&path).unwrap_err().downcast::<Newer>().unwrap(), Newer);
-        for damage in [text.replace("media/a.mp4", "../a.mp4"), "{}".into(), text.replace("\"width\": 1920", "\"width\": 0"), text[..200].into()] {
+        let number = |name: &str, value: &str| {
+            let at = text.rfind(&format!("\"{name}\": ")).unwrap() + name.len() + 4;
+            let end = at + text[at..].find([',', '\n']).unwrap();
+            format!("{}{value}{}", &text[..at], &text[end..])
+        };
+        let damages = [
+            text.replace("media/a.mp4", "../a.mp4"),
+            "{}".into(),
+            text.replace("\"width\": 1920", "\"width\": 0"),
+            text[..200].into(),
+            // Times that would run over, and a number that is given twice.
+            number("start", "9223372036854775807"),
+            number("length", "9223372036854775807"),
+            number("length", "-1"),
+            text.replace("\"id\": 3", "\"id\": 2"),
+            text.replace("\"kind\": \"visual\"", "\"kind\": \"sound\""),
+            text.replace("\"media\": 2", "\"media\": 2, \"speed\": 0.0"),
+        ];
+        for damage in damages {
             assert_ne!(damage, text);
             std::fs::write(&path, damage).unwrap();
             assert!(open(&path).is_err());
