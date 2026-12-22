@@ -25,6 +25,7 @@ fancy-regex = "0.21"
 roxmltree = "0.21"
 base64 = "0.23"
 fastrand = "2"
+getrandom = { version = "0.4", features = ["std"] }
 indexmap = { version = "2", features = ["serde"] }
 suppaftp = { version = "13", default-features = false, features = ["rustls-ring", "deprecated"] }
 # Since 0.66 the algorithms are features; these are the ones 0.65 always built (all but DSA, 3DES and ML-DSA), so

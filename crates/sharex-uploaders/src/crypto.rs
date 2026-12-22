@@ -81,9 +81,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 /// Generates `len` cryptographically secure random bytes from the OS CSPRNG.
 pub fn random_bytes(len: usize) -> Vec<u8> {
-    let mut buf = vec![0u8; len];
-    sys::os_random(&mut buf).expect("OS CSPRNG failed");
-    buf
+    sys::os_random_vec(len).expect("OS CSPRNG failed")
 }
 
 /// Generates `len` cryptographically secure ASCII alphanumeric characters (`[A-Za-z0-9]`).

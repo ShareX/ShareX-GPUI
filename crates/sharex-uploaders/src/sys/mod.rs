@@ -42,18 +42,16 @@ impl std::error::Error for OsSecretError {}
 
 /// Fills `buf` with cryptographically secure random bytes from the OS CSPRNG.
 pub fn os_random(buf: &mut [u8]) -> std::io::Result<()> {
-    #[cfg(target_os = "windows")]
-    return windows::os_random(buf);
-    #[cfg(target_os = "macos")]
-    return macos::os_random(buf);
-    #[cfg(target_os = "linux")]
-    return linux::os_random(buf);
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        use std::io::Read as _;
-        let mut f = std::fs::File::open("/dev/urandom")?;
-        f.read_exact(buf)
-    }
+    Ok(getrandom::fill(buf)?)
+}
+
+/// `len` cryptographically secure random bytes from the OS CSPRNG, written straight into the new buffer.
+pub fn os_random_vec(len: usize) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(len);
+    let filled = getrandom::fill_uninit(&mut out.spare_capacity_mut()[..len])?.len();
+    // SAFETY: `fill_uninit` initialised the first `filled` bytes of the spare capacity.
+    unsafe { out.set_len(filled) };
+    Ok(out)
 }
 
 /// The proxy the operating system's settings give for the request URL `target`, as `http://host:port`, or none to go

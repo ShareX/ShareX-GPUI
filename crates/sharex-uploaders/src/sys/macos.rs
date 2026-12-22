@@ -1,7 +1,6 @@
-//! macOS CSPRNG (`arc4random_buf`) and Keychain via `/usr/bin/security`.
+//! macOS Keychain via `/usr/bin/security`.
 
 use super::OsSecretError;
-use std::ffi::c_void;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
@@ -17,17 +16,6 @@ const PART_MAX: usize = 1800;
 const SECURITY_LINE_LIMIT: usize = 4096;
 /// The value of an item whose secret is in parts: this, the parts' tag, `$` and their number.
 const PARTS_PREFIX: &str = "$ShareXKeychainParts$";
-
-unsafe extern "C" {
-    fn arc4random_buf(buf: *mut c_void, nbytes: usize);
-}
-
-pub fn os_random(buf: &mut [u8]) -> std::io::Result<()> {
-    if !buf.is_empty() {
-        unsafe { arc4random_buf(buf.as_mut_ptr().cast(), buf.len()) };
-    }
-    Ok(())
-}
 
 fn quote_security_arg(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -162,7 +150,7 @@ pub fn secret_get(service: &str, account: &str) -> Result<Option<String>, OsSecr
 
 pub fn secret_set(service: &str, account: &str, secret: &str) -> Result<(), OsSecretError> {
     let mut tag = [0u8; 4];
-    os_random(&mut tag).map_err(|e| OsSecretError::Backend(format!("no random bytes: {e}")))?;
+    super::os_random(&mut tag).map_err(|e| OsSecretError::Backend(format!("no random bytes: {e}")))?;
     let tag: String = tag.iter().map(|b| format!("{b:02x}")).collect();
     set_secret(&mut Tool { service }, account, secret.as_bytes(), &tag)
 }
