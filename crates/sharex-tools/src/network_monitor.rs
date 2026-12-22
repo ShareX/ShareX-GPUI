@@ -336,8 +336,8 @@ impl Monitor {
         let observed = visible.iter().filter_map(|s| s.latency_ms).fold(0.0, f64::max);
         let max_latency_ms = f64::max(50.0, (observed / 25.0).ceil() * 25.0);
         let span = (end - start).num_milliseconds() as f64;
-        let points = visible
-            .iter()
+        let points = thinned(&visible)
+            .into_iter()
             .map(|s| ChartPoint {
                 x: ((s.timestamp - start).num_milliseconds() as f64 / span).clamp(0.0, 1.0),
                 y: s.latency_ms.map_or(0.0, |ms| (ms / max_latency_ms).clamp(0.0, 1.0)),
@@ -346,6 +346,16 @@ impl Monitor {
             .collect();
         Some(Chart { start, end, max_latency_ms, points })
     }
+}
+
+/// The most points a chart has: more than it has pixels across.
+const MAXIMUM_CHART_POINTS: usize = 2000;
+
+/// The samples a chart of a long time shows: of each few neighbours the slowest, or a failure when there is one.
+fn thinned<'a>(samples: &[&'a Sample]) -> Vec<&'a Sample> {
+    let group = samples.len().div_ceil(MAXIMUM_CHART_POINTS).max(1);
+    let rank = |s: &Sample| s.latency_ms.unwrap_or(f64::INFINITY);
+    samples.chunks(group).filter_map(|group| group.iter().copied().max_by(|a, b| rank(a).total_cmp(&rank(b)))).collect()
 }
 
 /// `NetworkMonitorEventLog`: the connection events, one line each, in UTF-8 without a byte order mark. With no
@@ -396,6 +406,19 @@ fn create_parent(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_chart_keeps_its_peaks_and_failures() {
+        let start = Local::now();
+        let samples: Vec<Sample> = (0..86_400).map(|n| Sample { timestamp: start + TimeDelta::seconds(n), latency_ms: if n == 50_000 { None } else { Some(if n == 30_000 { 900.0 } else { 10.0 }) } }).collect();
+        let all: Vec<&Sample> = samples.iter().collect();
+        let shown = thinned(&all);
+        assert!(shown.len() <= MAXIMUM_CHART_POINTS, "{}", shown.len());
+        assert_eq!(shown.iter().filter(|s| s.latency_ms.is_none()).count(), 1);
+        assert_eq!(shown.iter().filter(|s| s.latency_ms == Some(900.0)).count(), 1);
+        assert!(shown.windows(2).all(|w| w[0].timestamp < w[1].timestamp));
+        assert_eq!(thinned(&all[..100]).len(), 100);
+    }
     use chrono::TimeZone;
 
     fn at(seconds: i64) -> DateTime<Local> {
