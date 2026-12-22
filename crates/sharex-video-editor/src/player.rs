@@ -27,6 +27,8 @@ struct State {
     size: (u32, u32),
     /// Where the playhead is, while nothing plays.
     position: Time,
+    /// Another time to show while nothing plays. The playhead stays where it is.
+    peek: Option<Time>,
     playing: bool,
     /// Goes up with every start, stop and jump: a thread that sees another number starts over.
     epoch: u64,
@@ -90,6 +92,7 @@ impl Player {
             project,
             size: (0, 0),
             position: Time::ZERO,
+            peek: None,
             playing: false,
             epoch: 0,
             stale: 0,
@@ -200,6 +203,17 @@ impl Player {
         });
     }
 
+    /// Shows the picture at `time` while nothing plays, or the playhead's again with `None`. The playhead stays.
+    pub fn peek(&self, time: Option<Time>) {
+        // The window says it every time it draws.
+        let mut s = self.shared.lock();
+        if s.peek != time {
+            s.peek = time;
+            drop(s);
+            self.shared.changed.notify_all();
+        }
+    }
+
     pub fn position(&self) -> Time {
         self.shared.lock().now()
     }
@@ -301,7 +315,7 @@ fn draw_pictures(shared: &Shared) {
             }
             next.2
         } else {
-            let time = state.picture_time(state.position);
+            let time = state.picture_time(state.peek.unwrap_or(state.position));
             if drawn == Some((state.epoch, state.stale, time)) || state.size.0 == 0 || state.size.1 == 0 {
                 state = shared.wait(state, Duration::from_secs(60));
                 continue;

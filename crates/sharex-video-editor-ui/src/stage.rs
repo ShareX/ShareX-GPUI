@@ -124,9 +124,9 @@ fn turned(degrees: f64) -> f64 {
 }
 
 impl VideoEditorWindow {
-    /// The time of the picture on the stage.
+    /// The time of the picture on the stage: the pointer's on the timeline, or the playhead's.
     fn shown_time(&self) -> Time {
-        self.player.position().min(self.project().duration() - Time(1))
+        self.peeked().unwrap_or_else(|| self.player.position()).min(self.project().duration() - Time(1))
     }
 
     /// The zoom left out of the picture: the selected one, whose frame the stage shows instead.
