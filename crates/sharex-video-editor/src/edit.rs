@@ -4,7 +4,7 @@
 //! On a packed track an edit closes the gap it leaves or makes the room it needs, and what is on the other tracks moves
 //! with the clips it was over ([`Project::shift`]).
 
-use crate::model::{Clip, Content, Id, Media, MediaClip, MediaKind, Placement, Project, Track, TrackKind, Transition, SPEEDS};
+use crate::model::{Clip, Content, Id, Media, MediaClip, MediaKind, Project, Track, TrackKind, Transition, SPEEDS};
 use crate::time::Time;
 
 /// How long an image stays when it is added.
@@ -499,10 +499,9 @@ impl Project {
                 self.tracks.len() - 1
             }
         };
-        let mut sound = source;
-        sound.id = self.new_id();
-        sound.placement = Placement::default();
-        let id = sound.id;
+        // The way it comes in stays: it still mixes with the sound before it.
+        let id = self.new_id();
+        let sound = Clip { start: source.start, sound: source.sound, entry: source.entry, ..Clip::new(id, source.length, source.content) };
         let at = self.tracks[track].clips.partition_point(|c| c.start < sound.start);
         self.tracks[track].clips.insert(at, sound);
         self.clip_mut(clip)?.sound.muted = true;
@@ -837,10 +836,13 @@ mod tests {
     #[test]
     fn detached_sound_plays_from_its_own_track() {
         let (mut p, _, [a, b, _]) = project();
+        let video = p.clip_mut(b).unwrap();
+        (video.look.radius, video.color.contrast, video.exit) = (0.1, 0.5, Some(Transition::default()));
         let sound = p.detach_sound(b).unwrap();
         let clip = p.clip(sound).unwrap();
         assert_eq!((clip.start, clip.length, clip.sound.muted), (s(10.0), s(4.0), false));
         assert!(p.clip(b).unwrap().sound.muted);
+        assert!(clip.look == Default::default() && clip.color == Default::default() && clip.exit.is_none(), "nothing of the picture is left");
         assert!(p.detach_sound(b).is_none(), "it has no sound left");
         p.detach_sound(a).unwrap();
         assert_eq!(p.tracks.len(), 2, "both fit on one track");
