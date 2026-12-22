@@ -248,12 +248,14 @@ impl Project {
         for clip in self.clips_across(time, only) {
             let Some((t, c)) = self.find(clip) else { continue };
             let id = self.new_id();
+            // The last frame of a fast clip can go on past the media, but no clip starts there.
+            let most = self.media_of(&self.tracks[t].clips[c]).filter(|m| m.kind != MediaKind::Image).map_or(Time::MAX, |m| m.duration);
             let left = &mut self.tracks[t].clips[c];
             let mut right = left.clone();
             right.id = id;
             right.start = time;
             right.length = left.end() - time;
-            let offset = left.source_time(time);
+            let offset = left.source_time(time).min(most);
             if let Some(source) = right.source_mut() {
                 source.offset = offset;
             }
@@ -357,11 +359,11 @@ impl Project {
                 if moved.is_zero() {
                     return false;
                 }
-                let limited = media.is_some();
+                let most = media.map(|m| m.duration);
                 let clip = &mut self.tracks[t].clips[c];
                 clip.length -= moved;
-                if let Some(source) = clip.source_mut().filter(|_| limited) {
-                    source.offset = (offset + moved.scale(speed)).max(Time::ZERO);
+                if let (Some(source), Some(most)) = (clip.source_mut(), most) {
+                    source.offset = (offset + moved.scale(speed)).clamp(Time::ZERO, most);
                 }
                 if packed {
                     // The clip stays where it is and what follows moves, with what lies over it.
