@@ -164,7 +164,7 @@ pub(super) fn refresh_cells(cells: &mut RowCells, task: &TaskItem, binary_units:
     if status == TaskStatus::History {
         cells.status = tr(m::TaskListView_History).to_string();
         // `TaskEndTime.ToString()`: a history task's time is the one it was listed with.
-        cells.progress = task.started.format("%-m/%-d/%Y %-I:%M:%S %p").to_string();
+        cells.progress = sharex_core::locale::date_time(&task.started.naive_local());
         cells.url = info_text(task);
         return;
     }
