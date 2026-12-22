@@ -273,3 +273,12 @@ fn end_to_end_custom_uploader_route_and_cross_process_sync() {
     assert!(!cli_store.remove_route("md").unwrap());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A name the settings of the C# ShareX can hold, of a service that is gone, must not send files somewhere else.
+#[test]
+fn an_unknown_destination_is_refused() {
+    let cfg = UploadersConfig::default();
+    let dests = Destinations { image: "Photobucket".into(), ..default_dests() };
+    let outcome = resolve_upload_route(&cfg, &dests, &FileTypeRouteTable::default(), &[], None, DataKind::Image, "a.png");
+    assert_eq!(outcome, RouteOutcome::BrokenRoute { extension: "Image".into(), missing_target: "Photobucket".into() });
+}

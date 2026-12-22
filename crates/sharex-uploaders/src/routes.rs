@@ -1052,7 +1052,6 @@ pub fn resolve_upload_route_for_task(
         });
     }
 
-    let default_service = default_service_for_kind(destinations, kind);
     let kind_label = match kind {
         DataKind::Image => "Image",
         DataKind::Text => "Text",
@@ -1093,25 +1092,27 @@ fn resolve_instance_id(
             instance_id: Some(inst.id.clone()),
         }),
         None => RouteOutcome::BrokenRoute {
+    let default_service = match default_service_for_kind(destinations, kind) {
+        Ok(service) => service,
+        Err(name) => return RouteOutcome::BrokenRoute { extension: kind_label.into(), missing_target: name.into() },
+    };
             extension: route_label.to_string(),
             missing_target: format!("{INSTANCE_TARGET_PREFIX}{instance_id}"),
         },
     }
 }
 
-fn default_service_for_kind(destinations: &Destinations, kind: DataKind) -> UploaderService {
-    match kind {
-        DataKind::Image if destinations.image != "FileUploader" => UploaderService::from_identifier(&destinations.image)
-            .unwrap_or(UploaderService::File("Dropbox")),
-        DataKind::Image => UploaderService::from_identifier(&destinations.image_file)
-            .unwrap_or(UploaderService::File("Dropbox")),
-        DataKind::Text if destinations.text != "FileUploader" => UploaderService::from_identifier(&destinations.text)
-            .unwrap_or(UploaderService::File("Dropbox")),
-        DataKind::Text => UploaderService::from_identifier(&destinations.text_file)
-            .unwrap_or(UploaderService::File("Dropbox")),
-        DataKind::File => UploaderService::from_identifier(&destinations.file)
-            .unwrap_or(UploaderService::File("Dropbox")),
-    }
+/// The destination of the task's settings for `kind`, or the name of one this port does not have (a service that shut
+/// down, from the C# ShareX's settings): its files must not go to another host.
+fn default_service_for_kind(destinations: &Destinations, kind: DataKind) -> Result<UploaderService, &str> {
+    let name = match kind {
+        DataKind::Image if destinations.image != "FileUploader" => &destinations.image,
+        DataKind::Image => &destinations.image_file,
+        DataKind::Text if destinations.text != "FileUploader" => &destinations.text,
+        DataKind::Text => &destinations.text_file,
+        DataKind::File => &destinations.file,
+    };
+    UploaderService::from_identifier(name).ok_or(name.as_str())
 }
 
 /// Uploads `data` directly to a resolved [`RouteTarget`]. Instances upload without stored credentials; see
