@@ -156,11 +156,11 @@ impl VideoEditorWindow {
             cards.push(
                 self.section("ve-sec-crop", tr(ph::EditorCommands_Crop), cx)
                     .child(self.clip_slider(id, slider("ve-crop-left", tr(ph::Enum_CanvasAnchor_Left), crop.left, (0.0, 0.9), 0.005, 0.0, percent(crop.left)), cx, |c, v| {
-                        c.placement.crop.left = v;
+                        c.placement.crop.left = v.min(0.98 - c.placement.crop.right);
                         c.placement.crop = c.placement.crop.valid();
                     }))
                     .child(self.clip_slider(id, slider("ve-crop-top", tr(ph::Enum_CanvasAnchor_Top), crop.top, (0.0, 0.9), 0.005, 0.0, percent(crop.top)), cx, |c, v| {
-                        c.placement.crop.top = v;
+                        c.placement.crop.top = v.min(0.98 - c.placement.crop.bottom);
                         c.placement.crop = c.placement.crop.valid();
                     }))
                     .child(self.clip_slider(id, slider("ve-crop-right", tr(ph::Enum_CanvasAnchor_Right), crop.right, (0.0, 0.9), 0.005, 0.0, percent(crop.right)), cx, |c, v| {
