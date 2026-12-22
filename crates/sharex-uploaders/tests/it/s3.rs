@@ -172,6 +172,8 @@ fn s3_multipart_upload_streams_a_file() {
         bucket: Some("media".into()),
         object_prefix: Some(String::new()),
         use_multipart_upload: true,
+        // One after another: the server here gives its answers in order.
+        multipart_concurrency: 1,
         signed_payload: true,
         set_public_acl: false,
         ..Default::default()
@@ -192,6 +194,43 @@ fn s3_multipart_upload_streams_a_file() {
     }
 }
 
+/// Parts are sent several at a time, completed in their order, and their progress is that of the whole file.
+#[test]
+fn s3_multipart_upload_sends_parts_at_once() {
+    let mut answers = vec![MockResp::ok("<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>")];
+    answers.extend((0..5).map(|_| MockResp::ok_etag("\"etag\"")));
+    answers.push(MockResp::ok("<CompleteMultipartUploadResult/>"));
+    let (address, recorded) = serve_sequence(answers);
+    let settings = AmazonS3Settings {
+        access_key_id: Some("AKID".into()),
+        secret_access_key: Some("SECRET".into()),
+        endpoint: Some(address),
+        use_path_style: true,
+        bucket: Some("media".into()),
+        object_prefix: Some(String::new()),
+        use_multipart_upload: true,
+        multipart_concurrency: 3,
+        set_public_acl: false,
+        ..Default::default()
+    };
+    let positions: Arc<Mutex<Vec<u64>>> = Arc::default();
+    let seen = positions.clone();
+    let job = Job { progress: Some(Arc::new(move |p| seen.lock().unwrap().push(p.position))), ..Job::default() };
+    let result = s3::upload_with_part_size(&job, &settings, UploadData::from(b"0123456789".to_vec()), "big.bin", 2);
+    assert!(result.is_success, "{:?}", result.errors);
+    let reqs = recorded.lock().unwrap();
+    assert_eq!(reqs.len(), 7);
+    for (number, bytes) in [(1, "01"), (2, "23"), (3, "45"), (4, "67"), (5, "89")] {
+        let part = reqs.iter().find(|r| r.starts_with(&format!("PUT /media/big.bin?partNumber={number}&"))).expect("every part is sent");
+        assert!(part.ends_with(&format!("\r\n\r\n{bytes}")), "{part}");
+    }
+    let order: Vec<_> = reqs[6].match_indices("<PartNumber>").map(|(at, tag)| reqs[6].as_bytes()[at + tag.len()] - b'0').collect();
+    assert_eq!(order, [1, 2, 3, 4, 5]);
+    let positions = positions.lock().unwrap();
+    assert!(positions.is_sorted(), "{positions:?}");
+    assert_eq!(positions.last(), Some(&10));
+}
+
 #[test]
 fn s3_multipart_upload_and_abort_on_failure() {
     // 1. Successful 2-part multipart upload: initiate -> part 1 -> part 2 -> complete.
@@ -209,6 +248,8 @@ fn s3_multipart_upload_and_abort_on_failure() {
         bucket: Some("media".into()),
         object_prefix: Some(String::new()),
         use_multipart_upload: true,
+        // One after another: the server here gives its answers in order.
+        multipart_concurrency: 1,
         set_public_acl: false,
         ..Default::default()
     };

@@ -12,6 +12,9 @@ use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 const DEFAULT_REGION: &str = "us-east-1";
 const SIGNATURE_ALGORITHM: &str = "AWS4-HMAC-SHA256";
@@ -495,22 +498,21 @@ fn upload_multipart(
         return false;
     };
 
-    // 2. Upload parts sequentially (tracking ETag per part).
-    let mut parts: Vec<(usize, String)> = Vec::new();
-    let mut failed = false;
-    for (idx, position) in (0..data.len()).step_by(part_size as usize).enumerate() {
-        if job.is_cancelled() {
-            failed = true;
-            break;
-        }
-        let part_num = idx + 1;
-        let query = format!("partNumber={part_num}&uploadId={}", url::url_encode(&upload_id, false));
+    // 2. Upload the parts, `MultipartConcurrency` at a time (`UploadPartsAsync`).
+    let part_count = data.len().div_ceil(part_size) as usize;
+    let workers = usize::try_from(settings.multipart_concurrency).unwrap_or(1).clamp(1, 16).min(part_count);
+    // The progress is of the whole file, the parts together.
+    let progress = Arc::new(Mutex::new(http::ProgressManager::new(data.len(), Instant::now())));
+    let next_part = AtomicUsize::new(0);
+    let stopped = AtomicBool::new(false);
+    let upload_part = |index: usize, errors: &mut Vec<String>| -> Option<String> {
+        let position = index as u64 * part_size;
+        let query = format!("partNumber={}&uploadId={}", index + 1, url::url_encode(&upload_id, false));
         let part_hash = match payload_hash_of(settings, &data, position, part_size) {
             Ok(hash) => hash,
             Err(e) => {
-                result.errors.push(e.to_string());
-                failed = true;
-                break;
+                errors.push(e.to_string());
+                return None;
             }
         };
         let headers = create_signed_headers(
@@ -525,23 +527,52 @@ fn upload_multipart(
             region,
             unix_now_secs(),
         );
-        let part_url = request_url(req_data, &query);
-        // Progress over the whole file (`UploadPartsAsync`'s one `ProgressManager`), not 0 to 100% per part.
+        let sent = Arc::new(AtomicU64::new(position));
+        // Reports what the part sent since it last did, as part of the whole.
+        let report = {
+            let (progress, sent, job) = (progress.clone(), sent.clone(), job.clone());
+            move |now_at: u64| {
+                let before = sent.fetch_max(now_at, Ordering::Relaxed);
+                progress.lock().unwrap_or_else(|e| e.into_inner()).report(&job, now_at.saturating_sub(before));
+            }
+        };
+        let part_progress = report.clone();
+        let part_job = Job { progress: Some(Arc::new(move |p: http::Progress| part_progress(p.position))), ..job.without_progress() };
         let body = Body::StreamRange { data: data.clone(), content_type: Some(content_type.into()), position, len: part_size };
-        match http::request(job, &mut result.errors, Method::Put, &part_url, &headers, body) {
-            Some(r) if r.is_success() => match r.header("ETag").map(str::trim).filter(|e| !e.is_empty()) {
-                Some(etag) => parts.push((part_num, etag.to_string())),
-                None => {
-                    failed = true;
+        let response = http::request(&part_job, errors, Method::Put, &request_url(req_data, &query), &headers, body).filter(|r| r.is_success())?;
+        report((position + part_size).min(data.len()));
+        response.header("ETag").map(str::trim).filter(|etag| !etag.is_empty()).map(str::to_string)
+    };
+    let (mut parts, mut errors) = (Vec::new(), Vec::new());
+    std::thread::scope(|scope| {
+        let work = || {
+            let (mut parts, mut errors) = (Vec::new(), Vec::new());
+            while !job.is_cancelled() && !stopped.load(Ordering::Relaxed) {
+                let index = next_part.fetch_add(1, Ordering::Relaxed);
+                if index >= part_count {
                     break;
                 }
-            },
-            _ => {
-                failed = true;
-                break;
+                match upload_part(index, &mut errors) {
+                    Some(etag) => parts.push((index + 1, etag)),
+                    None => stopped.store(true, Ordering::Relaxed),
+                }
+            }
+            (parts, errors)
+        };
+        let handles: Vec<_> = (0..workers).map(|_| scope.spawn(work)).collect();
+        for handle in handles {
+            match handle.join() {
+                Ok((p, e)) => {
+                    parts.extend(p);
+                    errors.extend(e);
+                }
+                Err(panic) => std::panic::resume_unwind(panic),
             }
         }
-    }
+    });
+    result.errors.extend(errors);
+    parts.sort_by_key(|(number, _)| *number);
+    let failed = job.is_cancelled() || parts.len() != part_count;
 
     if !failed {
         // 3. Complete multipart upload (`POST ?uploadId=...`).
