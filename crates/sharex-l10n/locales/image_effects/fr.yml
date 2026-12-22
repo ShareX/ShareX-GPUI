@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Descendre"
   ImageEffectsWindow_Move_up: "Monter"
   ImageEffectsWindow_New_preset: "Nouveau Préréglage"
-  ImageEffectsWindow_Open_image: "Ouvrir une image"
+  ImageEffectsWindow_Open_image: "Ouvrir une image..."
   ImageEffectsWindow_Package_preset: "Empaqueter le préréglage..."
   ImageEffectsWindow_Preset_name: "Préréglage Nom"
   ImageEffectsWindow_Presets: "Préréglages"

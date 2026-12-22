@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "העבר למטה"
   ImageEffectsWindow_Move_up: "העבר למעלה"
   ImageEffectsWindow_New_preset: "חדש הגדרה קבועה מראש"
-  ImageEffectsWindow_Open_image: "פתיחת תמונה"
+  ImageEffectsWindow_Open_image: "פתיחת תמונה..."
   ImageEffectsWindow_Package_preset: "אריזת הגדרה קבועה מראש..."
   ImageEffectsWindow_Preset_name: "הגדרה קבועה מראש שם"
   ImageEffectsWindow_Presets: "הגדרות קבועות מראש"

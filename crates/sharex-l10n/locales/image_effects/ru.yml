@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Переместить вниз"
   ImageEffectsWindow_Move_up: "Переместить вверх"
   ImageEffectsWindow_New_preset: "Создать Предустановка"
-  ImageEffectsWindow_Open_image: "Открыть изображение"
+  ImageEffectsWindow_Open_image: "Открыть изображение..."
   ImageEffectsWindow_Package_preset: "Упаковать предустановку..."
   ImageEffectsWindow_Preset_name: "Предустановка Имя"
   ImageEffectsWindow_Presets: "Предустановки"

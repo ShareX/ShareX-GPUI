@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "아래로 이동"
   ImageEffectsWindow_Move_up: "위로 이동"
   ImageEffectsWindow_New_preset: "새로 만들기프리셋"
-  ImageEffectsWindow_Open_image: "이미지 열기"
+  ImageEffectsWindow_Open_image: "이미지 열기..."
   ImageEffectsWindow_Package_preset: "프리셋 패키지 만들기..."
   ImageEffectsWindow_Preset_name: "프리셋이름"
   ImageEffectsWindow_Presets: "프리셋"

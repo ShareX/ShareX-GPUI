@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "下へ移動"
   ImageEffectsWindow_Move_up: "上へ移動"
   ImageEffectsWindow_New_preset: "新規プリセット"
-  ImageEffectsWindow_Open_image: "画像を開く"
+  ImageEffectsWindow_Open_image: "画像を開く..."
   ImageEffectsWindow_Package_preset: "プリセットをパッケージ化..."
   ImageEffectsWindow_Preset_name: "プリセット名前"
   ImageEffectsWindow_Presets: "プリセット"

@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Przenieś w dół"
   ImageEffectsWindow_Move_up: "Przenieś w górę"
   ImageEffectsWindow_New_preset: "Nowa Ustawienie wstępne"
-  ImageEffectsWindow_Open_image: "Otwórz obraz"
+  ImageEffectsWindow_Open_image: "Otwórz obraz..."
   ImageEffectsWindow_Package_preset: "Pakuj ustawienie wstępne..."
   ImageEffectsWindow_Preset_name: "Ustawienie wstępne Nazwa"
   ImageEffectsWindow_Presets: "Ustawienia wstępne"

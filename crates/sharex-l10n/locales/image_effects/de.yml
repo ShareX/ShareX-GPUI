@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Nach unten"
   ImageEffectsWindow_Move_up: "Nach oben"
   ImageEffectsWindow_New_preset: "Neu Voreinstellung"
-  ImageEffectsWindow_Open_image: "Bild öffnen"
+  ImageEffectsWindow_Open_image: "Bild öffnen..."
   ImageEffectsWindow_Package_preset: "Voreinstellung paketieren..."
   ImageEffectsWindow_Preset_name: "Voreinstellung Name"
   ImageEffectsWindow_Presets: "Voreinstellungen"

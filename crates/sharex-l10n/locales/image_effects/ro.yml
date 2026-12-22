@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Mută în jos"
   ImageEffectsWindow_Move_up: "Mută în sus"
   ImageEffectsWindow_New_preset: "Nou Presetare"
-  ImageEffectsWindow_Open_image: "Deschideți imaginea"
+  ImageEffectsWindow_Open_image: "Deschideți imaginea..."
   ImageEffectsWindow_Package_preset: "Creare pachet presetare..."
   ImageEffectsWindow_Preset_name: "Presetare Nume"
   ImageEffectsWindow_Presets: "Presetări"

@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Sposta giù"
   ImageEffectsWindow_Move_up: "Sposta su"
   ImageEffectsWindow_New_preset: "Nuovo Preimpostazione"
-  ImageEffectsWindow_Open_image: "Apri immagine"
+  ImageEffectsWindow_Open_image: "Apri immagine..."
   ImageEffectsWindow_Package_preset: "Crea pacchetto preimpostazione..."
   ImageEffectsWindow_Preset_name: "Preimpostazione Nome"
   ImageEffectsWindow_Presets: "Preimpostazioni"

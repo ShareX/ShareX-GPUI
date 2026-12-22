@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "انتقال به پایین"
   ImageEffectsWindow_Move_up: "انتقال به بالا"
   ImageEffectsWindow_New_preset: "جدید پیش‌تنظیم"
-  ImageEffectsWindow_Open_image: "باز کردن تصویر"
+  ImageEffectsWindow_Open_image: "باز کردن تصویر..."
   ImageEffectsWindow_Package_preset: "بسته‌بندی پیش‌تنظیم..."
   ImageEffectsWindow_Preset_name: "پیش‌تنظیم نام"
   ImageEffectsWindow_Presets: "پیش‌تنظیم‌ها"

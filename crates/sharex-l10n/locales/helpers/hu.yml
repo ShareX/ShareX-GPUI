@@ -91,7 +91,7 @@ helpers:
   ColorPickerWindow_Title: "ShareX - Színválasztó"
   ColorPickerWindow_Yellow_percent: "Sárga %"
   DownloaderForm_StartDownload_Cancel: "Mégsem"
-  DownloaderForm_StartDownload_Downloading_: "Letöltés."
+  DownloaderForm_StartDownload_Downloading_: "Letöltés..."
   Error: "Hiba"
   ErrorWindow_Close: "Bezárás"
   ErrorWindow_Crashed: "A ShareX váratlan hiba miatt bezárult.\nAz alábbi részletekkel hibajelentést küldhet, hogy segítsen kijavítani."

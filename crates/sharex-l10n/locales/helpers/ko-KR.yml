@@ -91,7 +91,7 @@ helpers:
   ColorPickerWindow_Title: "ShareX - 색 선택기"
   ColorPickerWindow_Yellow_percent: "노랑 %"
   DownloaderForm_StartDownload_Cancel: "취소"
-  DownloaderForm_StartDownload_Downloading_: "다운로드 중."
+  DownloaderForm_StartDownload_Downloading_: "다운로드 중..."
   Error: "오류"
   ErrorWindow_Close: "닫기"
   ErrorWindow_Crashed: "예기치 않은 오류로 ShareX가 종료되었습니다.\n아래 세부 정보와 함께 버그 보고서를 보내 주시면 문제 해결에 도움이 됩니다."

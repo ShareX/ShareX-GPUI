@@ -91,7 +91,7 @@ helpers:
   ColorPickerWindow_Title: "ShareX - Bộ chọn màu"
   ColorPickerWindow_Yellow_percent: "Vàng %"
   DownloaderForm_StartDownload_Cancel: "Hủy bỏ"
-  DownloaderForm_StartDownload_Downloading_: "Đang tải về."
+  DownloaderForm_StartDownload_Downloading_: "Đang tải về..."
   Error: "Lỗi"
   ErrorWindow_Close: "Đóng"
   ErrorWindow_Crashed: "ShareX đã đóng do một lỗi không mong muốn.\nBạn có thể gửi báo cáo lỗi kèm các chi tiết bên dưới để giúp chúng tôi khắc phục."

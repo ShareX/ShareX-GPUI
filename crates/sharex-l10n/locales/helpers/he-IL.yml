@@ -91,7 +91,7 @@ helpers:
   ColorPickerWindow_Title: "ShareX - בורר צבעים"
   ColorPickerWindow_Yellow_percent: "צהוב %"
   DownloaderForm_StartDownload_Cancel: "ביטול"
-  DownloaderForm_StartDownload_Downloading_: "מוריד."
+  DownloaderForm_StartDownload_Downloading_: "מוריד..."
   Error: "שגיאה"
   ErrorWindow_Close: "סגירה"
   ErrorWindow_Crashed: "ShareX נסגר בגלל שגיאה לא צפויה.\nאפשר לשלוח דיווח על באג עם הפרטים שלהלן כדי לעזור לנו לתקן אותה."

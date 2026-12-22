@@ -91,7 +91,7 @@ helpers:
   ColorPickerWindow_Title: "ShareX - Selector de color"
   ColorPickerWindow_Yellow_percent: "Amarillo %"
   DownloaderForm_StartDownload_Cancel: "Cancelar"
-  DownloaderForm_StartDownload_Downloading_: "Descargando."
+  DownloaderForm_StartDownload_Downloading_: "Descargando..."
   Error: "Error"
   ErrorWindow_Close: "Cerrar"
   ErrorWindow_Crashed: "ShareX se ha cerrado debido a un error inesperado.\nPuedes enviar un informe de error con los detalles de abajo para ayudarnos a corregirlo."

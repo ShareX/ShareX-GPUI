@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Di chuyển xuống"
   ImageEffectsWindow_Move_up: "Di chuyển lên"
   ImageEffectsWindow_New_preset: "Mới Thiết lập sẵn"
-  ImageEffectsWindow_Open_image: "Mở ảnh"
+  ImageEffectsWindow_Open_image: "Mở ảnh..."
   ImageEffectsWindow_Package_preset: "Đóng gói thiết lập sẵn..."
   ImageEffectsWindow_Preset_name: "Thiết lập sẵn Tên"
   ImageEffectsWindow_Presets: "Thiết lập sẵn"

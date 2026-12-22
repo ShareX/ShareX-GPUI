@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Pindah ke bawah"
   ImageEffectsWindow_Move_up: "Pindah ke atas"
   ImageEffectsWindow_New_preset: "Baru Prasetel"
-  ImageEffectsWindow_Open_image: "Buka gambar"
+  ImageEffectsWindow_Open_image: "Buka gambar..."
   ImageEffectsWindow_Package_preset: "Kemas prasetel..."
   ImageEffectsWindow_Preset_name: "Prasetel Nama"
   ImageEffectsWindow_Presets: "Prasetel"

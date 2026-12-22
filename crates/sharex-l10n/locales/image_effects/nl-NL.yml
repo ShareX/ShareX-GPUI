@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Omlaag"
   ImageEffectsWindow_Move_up: "Omhoog"
   ImageEffectsWindow_New_preset: "Nieuw Voorinstelling"
-  ImageEffectsWindow_Open_image: "Afbeelding openen"
+  ImageEffectsWindow_Open_image: "Afbeelding openen..."
   ImageEffectsWindow_Package_preset: "Voorinstelling verpakken..."
   ImageEffectsWindow_Preset_name: "Voorinstelling Naam"
   ImageEffectsWindow_Presets: "Voorinstellingen"

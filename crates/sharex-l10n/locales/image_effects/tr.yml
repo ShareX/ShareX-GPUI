@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Aşağı taşı"
   ImageEffectsWindow_Move_up: "Yukarı taşı"
   ImageEffectsWindow_New_preset: "Yeni Ön ayar"
-  ImageEffectsWindow_Open_image: "Görüntü aç"
+  ImageEffectsWindow_Open_image: "Görüntü aç..."
   ImageEffectsWindow_Package_preset: "Ön ayarı paketle..."
   ImageEffectsWindow_Preset_name: "Ön ayar İsim"
   ImageEffectsWindow_Presets: "Ön ayarlar"

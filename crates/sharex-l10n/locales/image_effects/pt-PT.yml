@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Mover para baixo"
   ImageEffectsWindow_Move_up: "Mover para cima"
   ImageEffectsWindow_New_preset: "Novo Predefinição"
-  ImageEffectsWindow_Open_image: "Abrir imagem"
+  ImageEffectsWindow_Open_image: "Abrir imagem..."
   ImageEffectsWindow_Package_preset: "Criar pacote da predefinição..."
   ImageEffectsWindow_Preset_name: "Predefinição Nome"
   ImageEffectsWindow_Presets: "Predefinições"

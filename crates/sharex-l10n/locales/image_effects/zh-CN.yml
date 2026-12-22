@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "下移"
   ImageEffectsWindow_Move_up: "上移"
   ImageEffectsWindow_New_preset: "新建预设"
-  ImageEffectsWindow_Open_image: "打开图像"
+  ImageEffectsWindow_Open_image: "打开图像..."
   ImageEffectsWindow_Package_preset: "打包预设..."
   ImageEffectsWindow_Preset_name: "预设名称"
   ImageEffectsWindow_Presets: "预设"

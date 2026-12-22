@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "Bajar"
   ImageEffectsWindow_Move_up: "Subir"
   ImageEffectsWindow_New_preset: "Nuevo Preajuste"
-  ImageEffectsWindow_Open_image: "Abrir imagen"
+  ImageEffectsWindow_Open_image: "Abrir imagen..."
   ImageEffectsWindow_Package_preset: "Empaquetar preajuste..."
   ImageEffectsWindow_Preset_name: "Preajuste Nombre"
   ImageEffectsWindow_Presets: "Preajustes"

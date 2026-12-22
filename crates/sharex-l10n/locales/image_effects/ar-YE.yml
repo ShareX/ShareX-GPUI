@@ -331,7 +331,7 @@ image_effects:
   ImageEffectsWindow_Move_down: "تحريك لأسفل"
   ImageEffectsWindow_Move_up: "تحريك لأعلى"
   ImageEffectsWindow_New_preset: "جديد إعداد مسبق"
-  ImageEffectsWindow_Open_image: "فتح صورة"
+  ImageEffectsWindow_Open_image: "فتح صورة..."
   ImageEffectsWindow_Package_preset: "حزم الإعداد المسبق..."
   ImageEffectsWindow_Preset_name: "إعداد مسبق الاسم"
   ImageEffectsWindow_Presets: "الإعدادات المسبقة"

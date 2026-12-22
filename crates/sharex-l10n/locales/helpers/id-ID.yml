@@ -91,7 +91,7 @@ helpers:
   ColorPickerWindow_Title: "ShareX - Pemilih warna"
   ColorPickerWindow_Yellow_percent: "Kuning %"
   DownloaderForm_StartDownload_Cancel: "Batal"
-  DownloaderForm_StartDownload_Downloading_: "Mengunduh"
+  DownloaderForm_StartDownload_Downloading_: "Mengunduh..."
   Error: "Eror"
   ErrorWindow_Close: "Tutup"
   ErrorWindow_Crashed: "ShareX tertutup karena kesalahan yang tidak terduga.\nAnda dapat mengirim laporan bug dengan detail di bawah ini untuk membantu kami memperbaikinya."
