@@ -331,15 +331,17 @@ fn main() {
                 // unsaved-changes prompt still decides, and the process ends with the last window.
                 sharex_ui::native::close_windows_through_gpui(cx);
                 sharex_ui::Theme::init(cx, ThemeKind::Dark);
-                let image = match &path {
-                    Some(p) => match sharex_imaging::load_image(p) {
-                        Ok(image) => image,
-                        Err(e) => {
-                            log::error!("{e:#}");
-                            sharex_editor::blank_image(cx)
-                        }
-                    },
-                    None => sharex_editor::blank_image(cx),
+                // A file that cannot be read is not the one that is edited, or Save would put the blank image over it.
+                let loaded = path.and_then(|path| match sharex_imaging::load_image(&path) {
+                    Ok(image) => Some((image, path)),
+                    Err(e) => {
+                        log::error!("{e:#}");
+                        None
+                    }
+                });
+                let (image, path) = match loaded {
+                    Some((image, path)) => (image, Some(path)),
+                    None => (sharex_editor::blank_image(cx), None),
                 };
                 // Without a file the start screen opens (`ShowStartScreen`), which can download an image by URL.
                 let fetch: sharex_editor::start_screen::FetchUrl = std::sync::Arc::new(|url: &str| sharex_uploaders::http::download_bytes(&sharex_uploaders::Job::default(), url, 100 * 1024 * 1024));
