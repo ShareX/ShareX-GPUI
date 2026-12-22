@@ -1093,10 +1093,12 @@ fn close_layer<H: ToolbarHost>(id: &'static str, viewport: Viewport, cx: &mut Co
 }
 
 fn popup_surface(content: impl IntoElement, p: &sharex_theme::Palette) -> impl IntoElement {
+    // 4px below the button, which Region Capture draws smaller or larger.
+    let top = metrics().button() + 4.0;
     sharex_ui::dismiss::popup(
         div()
             .absolute()
-            .top(px(44.0))
+            .top(px(top))
             .left_0()
             .right_0()
             .flex()
@@ -1115,8 +1117,8 @@ fn popup_surface(content: impl IntoElement, p: &sharex_theme::Palette) -> impl I
                     // border, so none of it shows (measured on Windows, #1751).
                     .child(content),
             )
-            .with_animation("popup-open", gpui::Animation::new(std::time::Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), |d, t| {
-                d.top(px(36.0 + 8.0 * t)).opacity(t)
+            .with_animation("popup-open", gpui::Animation::new(std::time::Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), move |d, t| {
+                d.top(px(top - 8.0 + 8.0 * t)).opacity(t)
             }),
     )
     .with_priority(1)
