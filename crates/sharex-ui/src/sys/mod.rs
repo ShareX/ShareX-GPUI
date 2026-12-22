@@ -49,9 +49,8 @@ mod macos_keypad;
 #[cfg(target_os = "macos")]
 mod macos_window;
 mod dialog_types;
-// Used by GPUI's text system wrappers on Windows (`windows.rs`, the reordering) and Linux (`linux_platform.rs`, the
-// left-to-right marks), each its own part; tested on every platform.
-#[allow(dead_code)]
+// Used by the wrapper of GPUI's text system on Linux (`linux_platform.rs`); tested on every platform.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod bidi_layout;
 pub mod native;
 

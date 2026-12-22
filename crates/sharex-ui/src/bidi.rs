@@ -1,7 +1,7 @@
 //! Right-to-left text that wraps (#1291).
 //!
 //! GPUI wraps a shaped line by where its glyphs sit from the left (`compute_wrap_boundaries` walks them in visual
-//! order). Right-to-left text is in visual order once laid out (cosmic-text on Linux, `sys::bidi_layout` on Windows),
+//! order). Right-to-left text is in visual order once laid out (GPUI's text systems do that),
 //! so GPUI would put the end of an Arabic sentence on its first line. The Unicode Bidirectional Algorithm (UAX #9) and
 //! Avalonia's `TextLayout` break a paragraph in logical order and then put each line in visual order on its own.
 //!
@@ -71,6 +71,15 @@ pub fn break_lines(text: &str, width: f32, mut measure: impl FnMut(Range<usize>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn right_to_left_text_is_found() {
+        assert!(!has_right_to_left("Application settings"));
+        assert!(!has_right_to_left("Größe 123 ٣"), "Arabic-Indic digits alone stay left to right");
+        assert!(has_right_to_left("إعدادات"));
+        assert!(has_right_to_left("שלום"));
+        assert!(has_right_to_left("a\u{202B}b\u{202C}"));
+    }
 
     /// One unit a character.
     fn wrap(text: &str, width: f32) -> Option<String> {
