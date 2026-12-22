@@ -278,12 +278,6 @@ impl DocumentView {
         self.needs_fit = false;
     }
 
-    /// `FitInitial`: a document's first view; large images shrink to fit, smaller ones stay at 100%.
-    pub fn fit_initial(&mut self) {
-        self.fit_on_screen();
-        self.zoom = self.zoom.min(1.0);
-    }
-
     /// `FillScreen`.
     pub fn fill_screen(&mut self) {
         let zoom = (self.viewport_width / self.document_width as f64).max(self.viewport_height / self.document_height as f64);

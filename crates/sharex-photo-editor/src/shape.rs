@@ -28,7 +28,7 @@ impl StrokePosition {
     }
 
     pub fn from_id(id: &str) -> Option<StrokePosition> {
-        [StrokePosition::Outside, StrokePosition::Inside, StrokePosition::Center].into_iter().find(|p| p.id() == id)
+        Self::ALL.into_iter().find(|p| p.id() == id)
     }
 }
 

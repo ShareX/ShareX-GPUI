@@ -31,7 +31,7 @@ impl FillType {
     }
 
     pub fn from_id(id: &str) -> Option<FillType> {
-        [FillType::Winding, FillType::EvenOdd, FillType::InverseWinding, FillType::InverseEvenOdd].into_iter().find(|f| f.id() == id)
+        Self::ALL.into_iter().find(|f| f.id() == id)
     }
 
     pub fn is_inverse(self) -> bool {

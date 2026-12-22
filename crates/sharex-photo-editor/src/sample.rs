@@ -46,7 +46,7 @@ fn sample(source: &Pixmap, x: f32, y: f32) -> [f32; 4] {
 }
 
 /// Skia clips perspective geometry at this distance in front of the horizon (`SkPathPriv`'s `kW0PlaneDistance`).
-const W0_PLANE: f32 = 1.0 / 16384.0;
+const W0_PLANE: f32 = Matrix::W0_PLANE;
 
 /// A target point mapped back into the source, or `None` behind the horizon (the inverse's divisor is not positive).
 fn map_front(inverse: &Matrix, q: Point) -> Option<Point> {

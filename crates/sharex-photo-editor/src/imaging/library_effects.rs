@@ -50,11 +50,6 @@ impl LibraryType {
         TYPES.iter().find(|t| t.full_name == full_name)
     }
 
-    /// The effect type of an effect.
-    pub fn by_id(id: &str) -> Option<&'static LibraryType> {
-        TYPES.iter().find(|t| t.id == id)
-    }
-
     /// Every effect type, in the order of their full names.
     pub fn all() -> &'static [LibraryType] {
         TYPES

@@ -475,27 +475,6 @@ pub(crate) fn unpremultiply_for_encoder(pixmap: &Pixmap) -> Vec<u8> {
         .collect()
 }
 
-/// The raster pipeline unpremultiplying an 8-bit channel, as reading pixels into an unpremultiplied bitmap does
-/// (`SkiaPixelBuffer`): loads scale by 1/255, the colour is multiplied by 1/alpha, stores round to nearest even.
-#[inline]
-fn unpremultiply_channel_pipeline(p: u8, a: u8) -> u8 {
-    if a == 0 {
-        return 0;
-    }
-    let k = 1.0f32 / 255.0;
-    let scale = 1.0 / (a as f32 * k);
-    ((p as f32 * k * scale).clamp(0.0, 1.0) * 255.0).round_ties_even() as u8
-}
-
-/// Straight RGBA as `SkiaPixelBuffer` reads it, for ShareX's own GIF and BMP writers.
-pub(crate) fn unpremultiply_pipeline(pixmap: &Pixmap) -> Vec<u8> {
-    pixmap
-        .data()
-        .chunks_exact(4)
-        .flat_map(|p| [unpremultiply_channel_pipeline(p[0], p[3]), unpremultiply_channel_pipeline(p[1], p[3]), unpremultiply_channel_pipeline(p[2], p[3]), p[3]])
-        .collect()
-}
-
 /// A PNG of premultiplied pixels, unpremultiplied as Skia's encoder does. The bytes differ from Skia's; the pixels
 /// they hold are the same.
 pub(crate) fn encode_png(pixmap: &Pixmap) -> Result<Vec<u8>, String> {

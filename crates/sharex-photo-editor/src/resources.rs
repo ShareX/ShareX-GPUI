@@ -1,5 +1,4 @@
-//! Gradients and patterns (`Core/Resources.cs`). The pattern presets (`PatternDefinition.CreateDefaults`) and brush
-//! presets are made by the window and tools (PE-02, PE-03).
+//! Gradients, patterns and brush presets (`Core/Resources.cs`).
 
 use sharex_l10n::photo_editor as s;
 use tiny_skia::{GradientStop as SkStop, LinearGradient, Paint, Pixmap, RadialGradient, Shader, SpreadMode, Transform};
@@ -33,7 +32,7 @@ impl GradientType {
     }
 
     pub fn from_id(id: &str) -> Option<GradientType> {
-        [GradientType::Linear, GradientType::Radial, GradientType::Angle, GradientType::Reflected, GradientType::Diamond].into_iter().find(|t| t.id() == id)
+        Self::ALL.into_iter().find(|t| t.id() == id)
     }
 }
 

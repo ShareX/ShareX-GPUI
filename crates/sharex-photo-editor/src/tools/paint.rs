@@ -108,7 +108,7 @@ impl BrushKind for EraserKind {
         }
     }
 
-    fn draw_overlay(&self, base: &BrushBase, host: &dyn EditorHost, overlay: &mut Overlay) {
+    fn draw_overlay(&self, base: &BrushBase, _host: &dyn EditorHost, overlay: &mut Overlay) {
         if self.erase_mode == EraserMode::Block
             && let Some(p) = base.hover
         {
@@ -116,7 +116,6 @@ impl BrushKind for EraserKind {
             overlay.rect(Rect::new(p.x - half, p.y - half, p.x + half, p.y + half), OverlayPen::Light);
             return;
         }
-        let _ = host;
         base.draw_outline(overlay);
     }
 
@@ -646,6 +645,7 @@ impl ArtHistoryBrushTool {
         Painting::with_base(base, ArtHistoryBrushKind { style: ArtStyle::TightShort, area: 50.0, tolerance: 0 })
     }
 }
+
 impl ArtStyle {
     /// The length, the curl and the spread (a part of the area) of its strokes at a brush size.
     fn shape(self, size: f32) -> (f32, f32, f32) {
@@ -665,7 +665,6 @@ impl ArtStyle {
 fn art_stroke_width(size: f32) -> f32 {
     (size / 3.0).max(1.0)
 }
-
 
 /// The dabs of the Art History Brush: short stroked paths in the source's colours.
 struct ArtDabs {
@@ -727,10 +726,10 @@ impl BrushKind for ArtHistoryBrushKind {
     }
     fn hint(&self) -> &'static str {
         tr(s::HistoryBrushTools_ArtHistoryBrushHint)
+    }
     fn dab_reach(&self, base: &BrushBase) -> f32 {
         let (length, _, spread) = self.style.shape(base.size);
         self.area * spread + length + art_stroke_width(base.size)
-    }
     }
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Direct

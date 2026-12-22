@@ -281,6 +281,11 @@ fn render_layer_content(layer: &Layer, context: &RenderContext, apply_mask: bool
     let area = context.area;
     let style = layer.active_style();
     let extent = style.map_or(0, |s| s.extent().ceil() as i32);
+    // An inner shadow comes from around a pixel, so drawing a part again takes more than the part, but nothing a full
+    // render doesn't have.
+    let mut full = context.full;
+    full.inflate(extent, extent);
+    let reach = style.map_or(0, |s| s.reach().ceil() as i32);
     let mut render_area = area;
     render_area.inflate(reach, reach);
     render_area.intersect(full);
@@ -290,11 +295,6 @@ fn render_layer_content(layer: &Layer, context: &RenderContext, apply_mask: bool
         LayerContent::Group(group) => render_group_isolated(group, &mut content, &RenderContext { area: render_area, full, ..*context }),
         // Source-over onto transparent pixels is a copy.
         LayerContent::Raster(raster) => {
-    // An inner shadow comes from around a pixel, so drawing a part again takes more than the part, but nothing a full
-    // render doesn't have.
-    let mut full = context.full;
-    full.inflate(extent, extent);
-    let reach = style.map_or(0, |s| s.reach().ceil() as i32);
             copy_into(&mut content, raster.surface.pixmap(), raster.offset.x - render_area.left, raster.offset.y - render_area.top)
         }
         LayerContent::Shape(shape) => shape.render(&mut content, offset),

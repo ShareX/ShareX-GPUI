@@ -2,8 +2,8 @@
 //! window: each one edits the document, records a history state as the C# `Commit` does, and says what happened so
 //! the window can refresh or show the message.
 //!
-//! The Layer Style dialog and the fill layer's color, gradient and pattern pickers are the window's (PE-02), which
-//! passes their result in; loading a layer's transparency as a selection comes with the selection operations (PE-03).
+//! The Layer Style dialog and the fill layer's color, gradient and pattern pickers are the window's, which passes their
+//! result in.
 
 use sharex_l10n::{Key, photo_editor as s, tr};
 
@@ -16,7 +16,7 @@ use crate::adjustment::{AdjustmentKind, AdjustmentSettings};
 use crate::geometry::Matrix;
 use crate::kinds::{FillContent, FillKind, SmartObjectContent};
 use crate::layer::{Layer, LayerContent, LayerId};
-use crate::resources::{FOREGROUND_TO_BACKGROUND, GradientDefinition, PatternDefinition};
+use crate::resources::{FOREGROUND_TO_BACKGROUND, GradientDefinition};
 use crate::style::LayerStyle;
 use crate::layer_ops;
 use crate::surface::{Mask, Surface, crop};
@@ -544,11 +544,6 @@ impl PhotoDocument {
         layer.mask = self.selection().map(Mask::deep_clone);
         self.add_layer(layer, None);
         self.committed(s::EditorCommands_NewFillLayer)
-    }
-
-    /// A pattern fill layer's content.
-    pub fn pattern_fill(pattern: PatternDefinition) -> FillContent {
-        FillContent { fill_kind: FillKind::Pattern, pattern: Some(pattern), ..FillContent::default() }
     }
 
     /// Layer > New Adjustment Layer (`NewAdjustmentLayer`): named after the adjustment with " 1", masked by the

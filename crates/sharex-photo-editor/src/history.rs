@@ -234,13 +234,7 @@ impl PhotoDocument {
     pub fn commit(&mut self, name: impl Into<String>) {
         let state = Arc::new(self.capture_state());
         let h = &mut self.history;
-        if h.index < h.entries.len() as i32 - 1 {
-            let removed: Vec<HistoryEntry> = h.entries.drain((h.index + 1) as usize..).collect();
-            // As in DiscardRedo: the history brush must not keep sampling a dropped state.
-            if h.source.is_some_and(|s| removed.iter().any(|e| e.id == s)) {
-                h.source = h.snapshots.first().or(h.current()).map(|e| e.id);
-            }
-        }
+        h.discard_redo();
         let entry = h.entry(name.into(), state);
         h.entries.push(entry);
         while h.entries.len() > h.max_states {

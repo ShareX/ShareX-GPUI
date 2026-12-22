@@ -15,8 +15,6 @@ use crate::imaging::{color_math, flood_fill};
 use crate::layer_ops;
 use crate::resources::{GradientDefinition, GradientType};
 
-const GRADIENT_TYPES: [GradientType; 5] = [GradientType::Linear, GradientType::Radial, GradientType::Angle, GradientType::Reflected, GradientType::Diamond];
-
 /// Each type's button: its option id and icon.
 fn gradient_button(t: GradientType) -> (&'static str, &'static str) {
     match t {
@@ -200,7 +198,7 @@ impl Tool for GradientTool {
             ToolOption::button("edit", tr(s::FillTools_EditEllipsis)),
             ToolOption::Separator,
         ];
-        for t in GRADIENT_TYPES {
+        for t in GradientType::ALL {
             let (id, icon) = gradient_button(t);
             options.push(ToolOption::IconButton {
                 id,
@@ -228,8 +226,8 @@ impl Tool for GradientTool {
                 }
             }
             ("edit", _) => host.run_command(EditorCommand::EditGradient),
-            (id, _) if GRADIENT_TYPES.iter().any(|&t| gradient_button(t).0 == id) => {
-                self.gradient_type = *GRADIENT_TYPES.iter().find(|&&t| gradient_button(t).0 == id).unwrap();
+            (id, _) if GradientType::ALL.iter().any(|&t| gradient_button(t).0 == id) => {
+                self.gradient_type = *GradientType::ALL.iter().find(|&&t| gradient_button(t).0 == id).unwrap();
                 host.refresh_options();
             }
             ("blend", OptionValue::Index(i)) => set_blend_mode(&mut self.blend_mode, i),

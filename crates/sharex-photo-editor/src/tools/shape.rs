@@ -86,8 +86,6 @@ impl PathCombine {
     }
 }
 
-const STROKE_POSITIONS: [StrokePosition; 3] = [StrokePosition::Outside, StrokePosition::Inside, StrokePosition::Center];
-
 fn stroke_position_key(p: StrokePosition) -> Key {
     match p {
         StrokePosition::Outside => s::Enum_StrokePosition_Outside,
@@ -580,8 +578,8 @@ impl Tool for ShapeTool {
             options.push(combo(
                 "strokealign",
                 None,
-                STROKE_POSITIONS.iter().map(|&p| tr(stroke_position_key(p)).to_string()).collect(),
-                STROKE_POSITIONS.iter().position(|&p| p == settings.stroke_align).unwrap_or(0),
+                StrokePosition::ALL.iter().map(|&p| tr(stroke_position_key(p)).to_string()).collect(),
+                StrokePosition::ALL.iter().position(|&p| p == settings.stroke_align).unwrap_or(0),
                 80.0,
             ));
             options.push(combo(
@@ -630,7 +628,7 @@ impl Tool for ShapeTool {
             ("stroke", OptionValue::Color(c)) => update(|s| s.stroke = c),
             ("strokewidth", OptionValue::Number(v)) => update(|s| s.stroke_width = v as f32),
             ("strokealign", OptionValue::Index(i)) => {
-                if let Some(&p) = STROKE_POSITIONS.get(i) {
+                if let Some(&p) = StrokePosition::ALL.get(i) {
                     update(|s| s.stroke_align = p);
                 }
             }

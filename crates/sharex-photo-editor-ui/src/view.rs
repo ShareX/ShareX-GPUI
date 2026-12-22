@@ -2,8 +2,7 @@
 //! transform (`DocToScreenMatrix`, with its pixel snapping), `ZoomAt`, `ZoomStep` and the fit commands.
 
 /// `ZoomSteps`: the zoom levels Zoom In and Zoom Out step through.
-pub const ZOOM_STEPS: [f64; 25] =
-    [0.01, 0.02, 0.03, 0.04, 0.05, 0.0625, 0.0833, 0.125, 0.1667, 0.25, 0.3333, 0.5, 0.6667, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 12.0, 16.0, 24.0, 32.0];
+pub use sharex_photo_editor::tools::view::ZOOM_STEPS;
 
 /// A 2D affine transform in Avalonia's row-vector form: `x' = x*m11 + y*m21 + m31`, `y' = x*m12 + y*m22 + m32`.
 #[derive(Clone, Copy, Debug, PartialEq)]

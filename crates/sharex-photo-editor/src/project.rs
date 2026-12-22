@@ -197,11 +197,7 @@ impl<W: Write + Seek> Writer<W> {
 
     /// `WriteMask`: the mask as an opaque grey image (`ImageOps.MaskToGray`).
     fn mask(&mut self, mask: &Mask, folder: &str) -> Result<String, ProjectError> {
-        let mut gray = Pixmap::new(mask.width().max(1) as u32, mask.height().max(1) as u32).ok_or_else(|| invalid("a mask has no pixels"))?;
-        for (px, &v) in gray.data_mut().chunks_exact_mut(4).zip(mask.data()) {
-            px.copy_from_slice(&[v, v, v, 255]);
-        }
-        self.png(&gray, folder)
+        self.png(&crate::imaging::image_ops::mask_to_gray(mask), folder)
     }
 
     /// `ToDto`: a layer's members in `LayerDto`'s order, its files written as they come up.
@@ -410,7 +406,7 @@ fn obj(members: Vec<(&str, Json)>) -> Json {
 
 /// `#RRGGBBAA` (`ColorMath.ToHex(c, true)`).
 fn color(c: Color) -> Json {
-    Json::Str(format!("#{:02X}{:02X}{:02X}{:02X}", c.r, c.g, c.b, c.a))
+    Json::Str(format!("#{}", c.to_hex(true)))
 }
 
 fn floats(values: &[f32]) -> Json {
@@ -909,13 +905,7 @@ fn enum_value<T: Copy>(o: &Json, key: &str, all: &[T], id: fn(T) -> &'static str
 
 /// `ColorConverter.Read`: a hex colour, black when it does not parse (`ColorMath.TryParseHex`).
 fn parse_color(text: &str) -> Color {
-    let hex = text.trim().trim_start_matches('#');
-    let hex: String = if hex.len() == 3 { hex.chars().flat_map(|c| [c, c]).collect() } else { hex.to_string() };
-    if (hex.len() != 6 && hex.len() != 8) || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Color::BLACK;
-    }
-    let Ok(v) = u32::from_str_radix(&hex, 16) else { return Color::BLACK };
-    if hex.len() == 6 { Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8) } else { Color::rgba((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8) }
+    Color::parse_hex(text).unwrap_or(Color::BLACK)
 }
 
 fn color_value(o: &Json, key: &str) -> Result<Option<Color>, ProjectError> {

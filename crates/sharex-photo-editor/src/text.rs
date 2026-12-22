@@ -155,7 +155,7 @@ impl TextAlignment {
     }
 
     pub fn from_id(id: &str) -> Option<TextAlignment> {
-        [TextAlignment::Left, TextAlignment::Center, TextAlignment::Right, TextAlignment::Justify].into_iter().find(|a| a.id() == id)
+        Self::ALL.into_iter().find(|a| a.id() == id)
     }
 }
 
@@ -185,9 +185,7 @@ impl TextAntiAlias {
     }
 
     pub fn from_id(id: &str) -> Option<TextAntiAlias> {
-        [TextAntiAlias::None, TextAntiAlias::Sharp, TextAntiAlias::Crisp, TextAntiAlias::Strong, TextAntiAlias::Smooth]
-            .into_iter()
-            .find(|a| a.id() == id)
+        Self::ALL.into_iter().find(|a| a.id() == id)
     }
 }
 
@@ -478,14 +476,14 @@ impl TextContent {
     pub(crate) fn bitmap_bounds(&self) -> RectI {
         let bounds = self.content_bounds().ceiling();
         if bounds.width() <= 0 || bounds.height() <= 0 {
+            return RectI::from_xywh(self.position.x as i32, self.position.y as i32, 1, 1);
+        }
         bounds
     }
 
     /// Renders the text content into its own tightly bounded bitmap without touching [`text_cache`].
     pub(crate) fn render_uncached(&self) -> (RectI, Pixmap) {
         let bounds = self.bitmap_bounds();
-            return RectI::from_xywh(self.position.x as i32, self.position.y as i32, 1, 1);
-        }
         let mut cache = new_pixmap(bounds.width(), bounds.height());
         let transform = Matrix::concat(&Matrix::translation(-bounds.left as f32, -bounds.top as f32), &self.transform_around_block());
         self.draw_text(&mut cache, &transform);
