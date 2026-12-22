@@ -183,7 +183,8 @@ impl Project {
         self.tracks.iter().flat_map(|t| &t.clips).any(|c| self.media_of(c).and_then(|m| m.pointer.as_ref()).is_some_and(|p| !p.clicks.is_empty()))
     }
 
-    /// Whether `clip` can go on a track of `kind`.
+    /// Whether a new clip like `clip` goes on a track of `kind`. A video's sound that was detached is on a sound track
+    /// all the same.
     pub fn fits(&self, clip: &Clip, kind: TrackKind) -> bool {
         let visual = self.media_of(clip).is_none_or(Media::is_visual);
         visual == (kind == TrackKind::Visual)
@@ -191,11 +192,13 @@ impl Project {
 
     /// Puts `clip` on `track` at `time`: between the clips of a packed track, or in the free space nearest to `time` on
     /// another. Gives where it starts, or `None` when the track can't take it.
-    pub fn insert(&mut self, track: Id, mut clip: Clip, time: Time) -> Option<Time> {
+    pub fn insert(&mut self, track: Id, clip: Clip, time: Time) -> Option<Time> {
         let t = self.tracks.iter().position(|t| t.id == track && !t.locked)?;
-        if !self.fits(&clip, self.tracks[t].kind) {
-            return None;
-        }
+        self.fits(&clip, self.tracks[t].kind).then(|| self.place(t, clip, time))
+    }
+
+    /// [`Self::insert`] for a clip that can go on track `t`. Gives where it starts.
+    fn place(&mut self, t: usize, mut clip: Clip, time: Time) -> Time {
         let time = self.canvas.rate.snap(time.max(Time::ZERO));
         if self.tracks[t].packed {
             let clips = &self.tracks[t].clips;
@@ -208,13 +211,13 @@ impl Project {
                 c.start += length;
             }
             self.shift(t, |s| if s >= start { s + length } else { s });
-            Some(start)
+            start
         } else {
             clip.start = free_place(&self.tracks[t].clips, time, clip.length);
             let start = clip.start;
             let at = self.tracks[t].clips.partition_point(|c| c.start < start);
             self.tracks[t].clips.insert(at, clip);
-            Some(start)
+            start
         }
     }
 
@@ -405,14 +408,14 @@ impl Project {
         self.shift(track, |s| if s >= end { s + by } else if by < Time::ZERO && s > end + by { end + by } else { s });
     }
 
-    /// Moves a clip to `time` on `track` ([`Self::insert`]). Gives whether anything changed.
+    /// Moves a clip to `time` on `track`, one of the kind it is on. Gives whether anything changed.
     pub fn move_clip(&mut self, clip: Id, track: Id, time: Time) -> bool {
         let Some((t, c)) = self.find(clip).filter(|(t, _)| !self.tracks[*t].locked) else { return false };
         let Some(target) = self.tracks.iter().position(|x| x.id == track && !x.locked) else { return false };
-        let moving = self.tracks[t].clips[c].clone();
-        if !self.fits(&moving, self.tracks[target].kind) {
+        if self.tracks[t].kind != self.tracks[target].kind {
             return false;
         }
+        let moving = self.tracks[t].clips[c].clone();
         let before = self.clone();
         if t == target && self.tracks[t].packed {
             // A new place in the row. The other tracks keep their places, as the length stays.
@@ -432,10 +435,7 @@ impl Project {
             self.tracks[t].clips = others;
         } else {
             self.remove(&[clip], false);
-            if self.insert(track, moving, time).is_none() {
-                *self = before;
-                return false;
-            }
+            self.place(target, moving, time);
         }
         *self != before
     }
@@ -473,12 +473,10 @@ impl Project {
         for &id in clips {
             let Some((t, c)) = self.find(id).filter(|(t, _)| !self.tracks[*t].locked) else { continue };
             let mut copy = self.tracks[t].clips[c].clone();
-            let (track, end) = (self.tracks[t].id, copy.end());
+            let end = copy.end();
             copy.id = self.new_id();
-            let id = copy.id;
-            if self.insert(track, copy, end).is_some() {
-                made.push(id);
-            }
+            made.push(copy.id);
+            self.place(t, copy, end);
         }
         made
     }
@@ -806,6 +804,13 @@ mod tests {
         assert!(p.detach_sound(b).is_none(), "it has no sound left");
         p.detach_sound(a).unwrap();
         assert_eq!(p.tracks.len(), 2, "both fit on one track");
+        assert!(p.is_valid());
+        // It can be moved and copied there, but isn't a picture any more.
+        let track = p.tracks[1].id;
+        assert!(p.move_clip(sound, track, s(20.0)));
+        assert_eq!(p.clip(sound).unwrap().start, s(20.0));
+        assert_eq!(p.duplicate(&[sound]).len(), 1);
+        assert!(!p.move_clip(sound, p.main_track().unwrap(), s(0.0)) && !p.move_clip(b, track, s(0.0)));
         assert!(p.is_valid());
     }
 
