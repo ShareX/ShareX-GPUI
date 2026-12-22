@@ -1346,6 +1346,32 @@ mod tests {
     }
 
     #[gpui::test]
+    fn an_import_stays_with_the_project_it_was_for(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let file = std::env::temp_dir().join(format!("sharex-import-{}.png", std::process::id()));
+        image::RgbaImage::new(4, 4).save(&file).unwrap();
+        let import = |replace: bool, cx: &mut VisualTestContext| {
+            view.update_in(cx, |v, window, cx| {
+                v.import(vec![file.clone()], true, window, cx);
+                if replace {
+                    v.replace_project(Project::default(), None, cx);
+                }
+            });
+            let start = std::time::Instant::now();
+            while view.update(cx, |v, _| v.is_importing()) {
+                assert!(start.elapsed().as_secs() < 20);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                cx.run_until_parked();
+            }
+            view.update(cx, |v, _| v.project().media.len())
+        };
+        assert_eq!(import(false, cx), 3);
+        assert_eq!(import(true, cx), 0, "another project was opened meanwhile");
+        assert_eq!(import(false, cx), 1);
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[gpui::test]
     fn a_mute_keeps_the_volume(cx: &mut gpui::TestAppContext) {
         let (view, _, cx) = editor(cx);
         view.update(cx, |v, cx| {
