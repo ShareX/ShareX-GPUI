@@ -499,14 +499,19 @@ impl Render for VideoConverterWindow {
                 // Fluent's horizontal slider: 50 high with its 2px track.
                 .height(50.0)
                 .track(sharex_ui::slider::fluent_track(&p))
-                .track_height(2.0)
-                .on_change(fields::by_value(cx, |this: &mut Self, v: f32, _, cx| {
+                .track_height(2.0);
+            // `IsEnabled="{Binding IsIdle}"`: no change while it encodes, by the pointer or the keyboard.
+            let slider = if idle {
+                slider.on_change(fields::by_value(cx, |this: &mut Self, v: f32, _, cx| {
                     let v = v.round() as i32;
                     this.update(cx, |o| o.video_quality = v);
-                }));
+                }))
+            } else {
+                slider
+            };
             quality_section = quality_section
                 .child(div().flex().items_center().child(div().flex_1().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(tr(t::VideoConverterWindow_Constant_quality))).child(div().child(quality.to_string())))
-                .child(div().when(!idle, |d| d.opacity(0.5)).child(slider))
+                .child(div().relative().when(!idle, |d| d.opacity(0.5)).child(slider).when(!idle, |d| d.child(div().id("vc-quality-disabled").absolute().inset_0().occlude())))
                 .child(
                     div()
                         .flex()
