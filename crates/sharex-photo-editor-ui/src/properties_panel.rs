@@ -11,6 +11,7 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FocusHandle, FontWeight, SharedString, Window, div, px};
 use sharex_l10n::{Key, photo_editor as s, tr};
+use sharex_photo_editor::string_format;
 use sharex_photo_editor::color::Color;
 use sharex_photo_editor::commands::{CommandOutcome, MaskMode};
 use sharex_photo_editor::geometry::Matrix;
@@ -63,9 +64,14 @@ fn one_decimal(v: f32) -> String {
     text.strip_suffix(".0").map(str::to_string).unwrap_or(text)
 }
 
+/// The size and the position under it, from width, height, left and top.
+fn size_and_place([w, h, x, y]: [String; 4]) -> String {
+    format!("{}\n{}", string_format(tr(s::PropertiesPanel_Size), &[&w, &h]), string_format(tr(s::PropertiesPanel_Position), &[&x, &y]))
+}
+
 /// A shape's path bounds as the panel shows them (`{0:0.#}`).
 pub(crate) fn shape_bounds_text(left: f32, top: f32, width: f32, height: f32) -> String {
-    format!("W: {} px   H: {} px\nX: {} px   Y: {} px", one_decimal(width), one_decimal(height), one_decimal(left), one_decimal(top))
+    size_and_place([width, height, left, top].map(one_decimal))
 }
 
 /// The fill kinds in the order of the combo (`Enum.GetValues<FillKind>`).
@@ -152,7 +158,7 @@ pub(crate) fn resolution_text(resolution: f32) -> String {
 /// A pixel layer's opaque bounds as the panel shows them, or "Empty layer".
 pub(crate) fn bounds_text(bounds: Option<(i32, i32, i32, i32)>) -> String {
     match bounds {
-        Some((x, y, w, h)) => format!("W: {w} px   H: {h} px\nX: {x} px   Y: {y} px"),
+        Some((x, y, w, h)) => size_and_place([w, h, x, y].map(|v| v.to_string())),
         None => tr(s::PropertiesPanel_EmptyLayer).to_string(),
     }
 }
@@ -640,7 +646,8 @@ impl PhotoEditorWindow {
         let (w, h, full, stroke) = (frame.frame.width(), frame.frame.height(), frame.content.is_some(), frame.stroke_width);
         items.push(header(tr(s::PropertiesPanel_Frame)));
         let contents = tr(if full { s::PropertiesPanel_ContainsImage } else { s::PropertiesPanel_EmptyFrame });
-        items.push(text(format!("W: {} px   H: {} px\n{contents}", dotnet_fixed(w, 0), dotnet_fixed(h, 0))));
+        let size = string_format(tr(s::PropertiesPanel_Size), &[&dotnet_fixed(w, 0), &dotnet_fixed(h, 0)]);
+        items.push(text(format!("{size}\n{contents}")));
         items.push(self.left(self.property_button("pe-prop-place", tr(s::PropertiesPanel_PlaceImageEllipsis), |v, window, cx| v.place_into_frame(window, cx), cx)));
         let label = tr(s::PropertiesPanel_StrokeColon);
         let slider = self.property_slider("pe-prop-frame-stroke", label, stroke as f64, window, cx);
