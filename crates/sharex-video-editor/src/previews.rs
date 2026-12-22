@@ -1,0 +1,181 @@
+//! Small pictures and sound levels of media files, for the timeline and the media list. They are made one file at a time
+//! on two threads and delivered as they come.
+
+use crate::compositor::Image;
+use crate::mixer::RATE;
+use crate::model::{Media, MediaKind};
+use crate::source::{read_image, VideoSource};
+use crate::time::Time;
+use anyhow::{Context, Result};
+use sharex_ffmpeg::{sys, DecodeOptions, Decoder, Input, Kind, Packet, Resampler, Scaler};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+
+/// The pictures' height in pixels.
+pub const PICTURE_HEIGHT: u32 = 72;
+/// Sound levels a second.
+pub const LEVELS: usize = 50;
+/// The most pictures of one file.
+const PICTURES: i64 = 240;
+
+pub enum Preview {
+    /// The picture of `path` at `index` times `step`.
+    Picture { path: PathBuf, step: Time, index: usize, image: Image },
+    /// The loudest sample of each fiftieth of a second, 0 to 255. Comes again, longer, while the file is read.
+    Levels { path: PathBuf, levels: Arc<Vec<u8>> },
+}
+
+type Deliver = Arc<dyn Fn(Preview) + Send + Sync>;
+
+/// Makes previews until it is dropped.
+pub struct Previews {
+    pictures: Sender<Media>,
+    sound: Sender<Media>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Previews {
+    /// `deliver` runs on the preview threads.
+    pub fn new(deliver: impl Fn(Preview) + Send + Sync + 'static) -> Self {
+        let deliver: Deliver = Arc::new(deliver);
+        let stop = Arc::new(AtomicBool::new(false));
+        let run = |name: &str, make: fn(&Media, &Deliver, &AtomicBool) -> Result<()>| {
+            let (tx, rx): (Sender<Media>, Receiver<Media>) = channel();
+            let (deliver, stop) = (deliver.clone(), stop.clone());
+            let started = std::thread::Builder::new().name(name.into()).stack_size(8 << 20).spawn(move || {
+                for media in rx {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if let Err(e) = make(&media, &deliver, &stop) {
+                        log::debug!("no preview of {}: {e:#}", media.path.display());
+                    }
+                }
+            });
+            if let Err(e) = started {
+                log::error!("the {name} thread could not start: {e}");
+            }
+            tx
+        };
+        Self { pictures: run("video-editor-thumbnails", pictures), sound: run("video-editor-levels", levels), stop }
+    }
+
+    /// Asks for the previews of a file. Ask once for each.
+    pub fn request(&self, media: &Media) {
+        if media.is_visual() {
+            let _ = self.pictures.send(media.clone());
+        }
+        if media.has_audio {
+            let _ = self.sound.send(media.clone());
+        }
+    }
+}
+
+impl Drop for Previews {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The time between two pictures of a file this long: a second, or more when that would be too many.
+fn picture_step(duration: Time) -> Time {
+    Time((duration.0 / PICTURES).max(crate::time::TICKS))
+}
+
+fn pictures(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
+    let height = PICTURE_HEIGHT.min(media.height.max(1));
+    let width = (u64::from(media.width) * u64::from(height) / u64::from(media.height.max(1))).clamp(1, 1024) as u32;
+    let send = |step, index, bgra| deliver(Preview::Picture { path: media.path.clone(), step, index, image: Image { width, height, bgra } });
+    if media.kind == MediaKind::Image {
+        let small = image::imageops::thumbnail(&read_image(&media.path)?, width, height);
+        let bgra = small.pixels().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+        send(Time::MAX, 0, bgra);
+        return Ok(());
+    }
+    // Two threads: the preview and the playback matter more.
+    let mut source = VideoSource::open(&media.path, DecodeOptions { threads: 2, hardware: false })?;
+    let turns = source.stream().rotation / 90;
+    let stored = if turns % 2 == 1 { (height, width) } else { (width, height) };
+    let mut scaler = Scaler::default();
+    let step = picture_step(media.duration);
+    let count = (media.duration.0 / step.0 + 1).max(1);
+    // Every eighth first, so a long file has something to show soon.
+    let order = [8, 4, 2, 1].into_iter().enumerate().flat_map(|(pass, by)| (0..count).step_by(by).filter(move |i| pass == 0 || i % (by as i64 * 2) != 0));
+    for index in order {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let picture = source.picture_at(Time(step.0 * index))?;
+        let small = scaler.convert(&picture.frame, sys::AV_PIX_FMT_BGRA, stored.0, stored.1, false)?;
+        let (stride, row) = (small.stride(0) as usize, stored.0 as usize * 4);
+        let data = small.plane(0, stored.1 as usize).context("no picture")?;
+        let tight = data.chunks_exact(stride).flat_map(|line| &line[..row]).copied().collect();
+        send(step, index as usize, turned(tight, stored, turns));
+    }
+    Ok(())
+}
+
+/// BGRA pixels turned clockwise by quarters.
+fn turned(bgra: Vec<u8>, size: (u32, u32), turns: u32) -> Vec<u8> {
+    let Some(image) = image::RgbaImage::from_raw(size.0, size.1, bgra) else { return Vec::new() };
+    match turns % 4 {
+        1 => image::imageops::rotate90(&image).into_raw(),
+        2 => image::imageops::rotate180(&image).into_raw(),
+        3 => image::imageops::rotate270(&image).into_raw(),
+        _ => image.into_raw(),
+    }
+}
+
+fn levels(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
+    let mut input = Input::open(&media.path)?;
+    let stream = input.best(Kind::Audio).context("no sound")?.clone();
+    input.keep_only(&[stream.index]);
+    let mut decoder = Decoder::open(&input, stream.index, DecodeOptions { threads: 1, hardware: false })?;
+    let mut resampler = Resampler::new(RATE);
+    let mut packet = Packet::new()?;
+    let (mut samples, mut levels): (Vec<f32>, Vec<u8>) = (Vec::new(), Vec::new());
+    let block = RATE as usize / LEVELS * 2;
+    let mut sent = 0;
+    let send = |levels: &Vec<u8>| deliver(Preview::Levels { path: media.path.clone(), levels: Arc::new(levels.clone()) });
+    let mut more = true;
+    while more && !stop.load(Ordering::Relaxed) {
+        more = input.read(&mut packet)?;
+        if more && packet.stream() != stream.index {
+            continue;
+        }
+        let _ = decoder.send(more.then_some(&packet));
+        while let Some(frame) = decoder.receive()? {
+            resampler.push(&frame, &mut samples)?;
+        }
+        let whole = samples.len() / block * block;
+        levels.extend(samples[..whole].chunks_exact(block).map(|b| (b.iter().fold(0f32, |m, s| m.max(s.abs())).min(1.0) * 255.0) as u8));
+        samples.drain(..whole);
+        if levels.len() - sent > LEVELS * 120 {
+            sent = levels.len();
+            send(&levels);
+        }
+    }
+    send(&levels);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_are_a_second_apart_until_there_are_too_many() {
+        assert_eq!(picture_step(Time::from_seconds(10.0)), Time::from_seconds(1.0));
+        assert_eq!(picture_step(Time::from_seconds(2400.0)), Time::from_seconds(10.0));
+    }
+
+    #[test]
+    fn turning_moves_the_corners() {
+        // Two pixels side by side, turned clockwise, stand one above the other with the left one on top.
+        let pair = vec![1, 1, 1, 1, 2, 2, 2, 2];
+        assert_eq!(turned(pair.clone(), (2, 1), 1), pair);
+        assert_eq!(turned(pair, (2, 1), 2), [2, 2, 2, 2, 1, 1, 1, 1]);
+    }
+}

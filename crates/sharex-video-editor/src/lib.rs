@@ -11,6 +11,7 @@ pub mod history;
 pub mod mixer;
 pub mod model;
 pub mod player;
+pub mod previews;
 pub mod probe;
 pub mod source;
 pub mod time;

@@ -250,3 +250,36 @@ fn the_player_shows_what_is_asked_for() {
     assert_eq!(player.position(), at);
     assert_eq!(player.error(), None);
 }
+
+#[test]
+fn previews_show_the_pictures_and_the_levels() {
+    use sharex_video_editor::previews::{Preview, Previews, LEVELS};
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("previews");
+    let source = folder.file("a.mp4");
+    Video { frames: 90, ..Default::default() }.write(&source);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    let previews = Previews::new(move |p| drop(tx.lock().unwrap().send(p)));
+    previews.request(&probe(&source).unwrap());
+    let (mut pictures, mut sound) = (Vec::new(), None);
+    while pictures.len() < 4 || sound.is_none() {
+        match rx.recv_timeout(Duration::from_secs(20)).unwrap() {
+            Preview::Picture { step, index, image, .. } => {
+                assert_eq!((step, image.width, image.height), (seconds(1.0), 128, 72));
+                pictures.push((index, pixel(&image, 0.5, 0.5)));
+            }
+            Preview::Levels { levels, .. } => sound = Some(levels),
+        }
+    }
+    pictures.sort();
+    // The last one is asked for at the end, where the last picture still stands.
+    for ((index, color), n) in pictures.iter().zip([0, 30, 60, 89]) {
+        assert!(near(*color, [grey(n); 3], 4), "{index}: {color:?}, not {}", grey(n));
+    }
+    let levels = sound.unwrap();
+    assert!((levels.len() as i64 - 3 * LEVELS as i64).abs() <= 4, "{}", levels.len());
+    assert!(levels[10..140].iter().all(|l| (115..145).contains(l)), "{levels:?}");
+}
