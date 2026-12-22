@@ -171,7 +171,7 @@ pub fn firebase_shorten_at(job: &Job, config: &UploadersConfig, long_url: &str, 
         return result;
     }
 
-    let domain = strip_scheme(&config.firebase_dynamic_link_domain);
+    let domain = url::remove_prefix(&config.firebase_dynamic_link_domain);
     let payload = FirebaseRequest {
         dynamic_link_info: FirebaseDynamicLinkInfo { dynamic_link_domain: domain, link: long_url },
         suffix: config.firebase_is_short.then_some(FirebaseSuffix { option: "SHORT" }),
@@ -204,11 +204,3 @@ pub fn firebase_shorten_at(job: &Job, config: &UploadersConfig, long_url: &str, 
     result
 }
 
-fn strip_scheme(raw: &str) -> &str {
-    for prefix in ["https://", "http://", "ftp://", "ftps://", "file://", "//"] {
-        if let Some(rest) = url::strip_prefix_ignore_ascii_case(raw, prefix) {
-            return rest;
-        }
-    }
-    raw
-}

@@ -373,7 +373,7 @@ impl LocalhostAccount {
             home = h.to_string();
             auto_add = false;
         }
-        let home = ["http://", "https://", "ftp://", "ftps://", "file://", "//"].iter().find_map(|p| home.strip_prefix(p).map(str::to_string)).unwrap_or(home);
+        let home = url::remove_prefix(&home);
         let home = sharex_core::name_parser::NameParser::parse_with(sharex_core::name_parser::NameParserType::Url, &home.replace("%host", &expand_folder(self.root())));
         let (mut path, protocol) = if home.is_empty() {
             let local = url::url_encode(&expand_folder(self.root()).replace('\\', "/"), true);

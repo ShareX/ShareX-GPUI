@@ -88,12 +88,9 @@ pub struct S3ObjectInfo {
 /// Extracts the scheme prefix (`"http://"` or `"https://"`) if present.
 fn endpoint_scheme_and_host(endpoint: &str) -> (&str, &str) {
     let trimmed = endpoint.trim().trim_end_matches('/');
-    if let Some(rest) = trimmed.strip_prefix("https://") {
-        ("https://", rest)
-    } else if let Some(rest) = trimmed.strip_prefix("http://") {
-        ("http://", rest)
-    } else {
-        ("", trimmed)
+    match url::split_prefix(trimmed) {
+        Some((scheme @ ("https://" | "http://"), rest)) => (scheme, rest),
+        _ => ("", trimmed),
     }
 }
 
