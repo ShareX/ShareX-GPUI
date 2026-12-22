@@ -76,7 +76,7 @@ fn a_percentage_typed_in_the_status_bar_zooms(cx: &mut gpui::TestAppContext) {
 
     cx.simulate_click(box_at, Modifiers::none());
     assert!(window.update(cx, |v, window, cx| v.zoom_box.typing(window, cx)).unwrap(), "a click puts the keyboard in the box");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("250");
     assert_eq!(zoom(cx), 1.0, "nothing until Enter");
     cx.simulate_keystrokes("enter");
@@ -85,7 +85,7 @@ fn a_percentage_typed_in_the_status_bar_zooms(cx: &mut gpui::TestAppContext) {
 
     // What isn't a zoom leaves it.
     cx.simulate_click(box_at, Modifiers::none());
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("abc");
     cx.simulate_keystrokes("enter");
     assert_eq!(zoom(cx), 2.5);
