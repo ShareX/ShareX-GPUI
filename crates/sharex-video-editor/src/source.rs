@@ -50,14 +50,22 @@ impl VideoSource {
 
     /// How far it is from being able to give `time`: zero when it has it, `None` when it must seek.
     pub fn distance(&self, time: Time) -> Option<Time> {
+        let time = self.lenient(time);
         let current = self.current.as_ref()?.time;
         (current <= time && time - current <= RUN).then(|| time - current)
     }
 
+    /// A file's times are rounded to its time base (a millisecond in WebM), so a picture can say it starts a little after
+    /// the frame it is: half a unit later finds it.
+    fn lenient(&self, time: Time) -> Time {
+        time + Time(Time::from_base(1, self.stream.time_base).0 / 2)
+    }
+
     /// The picture shown at `time`. Before the first picture that one, after the last one the last.
     pub fn picture_at(&mut self, time: Time) -> Result<Arc<Picture>> {
-        let time = time.max(Time::ZERO);
-        if self.distance(time).is_none() && !self.holds(time) {
+        let asked = time.max(Time::ZERO);
+        let time = self.lenient(asked);
+        if self.distance(asked).is_none() && !self.holds(time) {
             self.seek(time)?;
         }
         while !self.holds(time) {

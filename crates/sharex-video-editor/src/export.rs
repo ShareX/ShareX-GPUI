@@ -138,13 +138,9 @@ fn write(project: &Project, settings: &ExportSettings, path: &Path, cancel: &Ato
     // Every picture that starts before the end.
     let frames = (rate.frame_at(end - Time(1)) + 1).max(1);
     let gif = settings.format == Format::Gif;
-    let (container, pixels) = match settings.format {
-        Format::Mp4 | Format::Hevc => ("mp4", sys::AV_PIX_FMT_NV12),
-        Format::WebM => ("webm", sys::AV_PIX_FMT_YUV420P),
-        Format::Gif => ("gif", sys::AV_PIX_FMT_PAL8),
-    };
+    let container = settings.format.extension();
     let mut output = Output::create(path, container)?;
-    let mut video = open_video(settings, &output, size, rate, pixels)?;
+    let (mut video, pixels) = open_video(settings, &output, size, rate)?;
     let video_stream = output.add(&video)?;
     let mut sound = if settings.format.has_sound() { Some(Sound::open(settings.format, &mut output)?) } else { None };
     output.begin(if container == "mp4" { &[("movflags", "+faststart")] } else { &[] })?;
@@ -240,8 +236,9 @@ fn draw(compositor: &mut Compositor, project: &Project, time: Time, size: (u32, 
     Ok(frame)
 }
 
-/// Opens the first encoder that works for the format, the graphics card's before the software one when asked.
-fn open_video(settings: &ExportSettings, output: &Output, size: (u32, u32), rate: FrameRate, format: sys::AVPixelFormat) -> Result<Encoder> {
+/// Opens the first encoder that works for the format, the graphics card's before the software one when asked, and gives it
+/// with the pixel format it takes.
+fn open_video(settings: &ExportSettings, output: &Output, size: (u32, u32), rate: FrameRate) -> Result<(Encoder, sys::AVPixelFormat)> {
     let hardware: &[&str] = match settings.format {
         Format::Mp4 if cfg!(target_os = "macos") => &["h264_videotoolbox"],
         Format::Mp4 => &["h264_nvenc", "h264_amf", "h264_qsv"],
@@ -259,6 +256,11 @@ fn open_video(settings: &ExportSettings, output: &Output, size: (u32, u32), rate
     let mut last = None;
     for name in names {
         let options = encoder_options(name, settings.quality);
+        let format = match name {
+            "gif" => sys::AV_PIX_FMT_PAL8,
+            "libx265" | "libvpx-vp9" => sys::AV_PIX_FMT_YUV420P,
+            _ => sys::AV_PIX_FMT_NV12,
+        };
         let video = VideoSettings {
             width: size.0,
             height: size.1,
@@ -273,7 +275,7 @@ fn open_video(settings: &ExportSettings, output: &Output, size: (u32, u32), rate
         match Encoder::video(name, output, &video) {
             Ok(encoder) => {
                 log::info!("exporting with {name}");
-                return Ok(encoder);
+                return Ok((encoder, format));
             }
             Err(e) => {
                 log::debug!("{e}");
