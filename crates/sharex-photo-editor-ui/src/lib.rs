@@ -46,8 +46,8 @@ mod toolbar;
 pub mod documents;
 pub mod layout;
 pub mod ruler;
-pub mod settings;
 mod ruler_drag;
+pub mod settings;
 pub mod text_image;
 pub mod thumbnails;
 pub mod view;
@@ -63,9 +63,9 @@ pub mod menu_keys;
 mod start_screen;
 mod sys;
 mod window;
+mod zoom_box;
 
 /// The Photo editor's window chrome, for other windows that use its theme and title bar look: the caption buttons and
-mod zoom_box;
 /// their glyphs, the light tooltip, menu header access keys, the combo box with its list and what differs between systems.
 pub mod chrome {
     pub use crate::combo_list::{combo, Combo};
@@ -211,3 +211,6 @@ fn window_closed(handle: WindowHandle<PhotoEditorWindow>, cx: &mut App) {
         cx.set_global(SharedWindow(None));
     }
 }
+
+#[cfg(test)]
+mod window_tests;
