@@ -64,8 +64,15 @@ struct OpenEditor(Option<WindowHandle<ActionsToolbarEditor>>);
 impl Global for OpenEditor {}
 
 /// Opens the editor above `owner` (`ShowDialog(toolbar)`), centred on it (`WindowStartupLocation="CenterOwner"`;
-/// `owner_rect` in desktop pixels); `on_closed` runs when it closes.
-pub fn open(owner: Option<crate::platform::Owner>, owner_rect: Option<crate::actions_toolbar::Rect>, on_closed: impl Fn(&mut App) + 'static, cx: &mut App) {
+/// `owner_rect` in desktop pixels); `on_closed` runs when it closes, or when it can't be opened. It opens after this returns:
+/// `on_opened` runs then.
+pub fn open(
+    owner: Option<crate::platform::Owner>,
+    owner_rect: Option<crate::actions_toolbar::Rect>,
+    on_closed: impl Fn(&mut App) + 'static,
+    on_opened: impl FnOnce(&mut App) + 'static,
+    cx: &mut App,
+) {
     cx.default_global::<OpenEditor>();
     if let Some(handle) = cx.global::<OpenEditor>().0
         && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
@@ -100,6 +107,7 @@ pub fn open(owner: Option<crate::platform::Owner>, owner_rect: Option<crate::act
         ..Default::default()
     };
     let closed = on_closed.clone();
+    let failed = on_closed.clone();
     let result = cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
         // Kept as the window opens, so a second request after it finds it open.
@@ -131,8 +139,15 @@ pub fn open(owner: Option<crate::platform::Owner>, owner_rect: Option<crate::act
                     }
                 });
             }
+            // It may have been closed again meanwhile.
+            if is_open(cx) {
+                on_opened(cx);
+            }
         }
-        Err(e) => log::error!("opening the actions toolbar editor failed: {e:#}"),
+        Err(e) => {
+            log::error!("opening the actions toolbar editor failed: {e:#}");
+            failed(cx);
+        }
     });
 }
 
