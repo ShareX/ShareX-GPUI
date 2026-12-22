@@ -96,10 +96,16 @@ pub fn accent_button(id: &'static str, name: &'static str, enabled: bool, p: &Pa
     sharex_ui::focus::tab_stop(button, enabled, p)
 }
 
-/// `list` in the rest of a panel, with a scroll bar when it is longer.
-pub fn scrolled(list: gpui::Stateful<gpui::Div>, scroll: &gpui::ScrollHandle, cx: &App) -> gpui::Div {
+/// Room on the right of a list, which with the margin of what is in it keeps the scroll bar beside that, also when the bar
+/// widens under the pointer. It is there without a bar too, so nothing moves when one comes.
+const BAR_ROOM: f32 = 8.0;
+
+/// `list` in the rest of a panel, with a scroll bar when it is longer. `id` names it: every bar keeps its state by it.
+pub fn scrolled(id: &'static str, list: gpui::Stateful<gpui::Div>, scroll: &gpui::ScrollHandle, cx: &App) -> impl IntoElement {
     use sharex_ui::scroll_bar::ScrollBarExt as _;
-    div().relative().flex_1().min_h_0().w_full().flex().child(list.flex_1().min_w_0().h_full().overflow_y_scroll().track_scroll(scroll)).vertical_scroll_bar(scroll, cx)
+    // A bar that always is wide gets a column of its own.
+    let room = if Theme::get(cx).always_expand_scroll_bars { 0.0 } else { BAR_ROOM };
+    div().id(id).relative().flex_1().min_h_0().w_full().flex().child(list.flex_1().min_w_0().h_full().pr(px(room)).overflow_y_scroll().track_scroll(scroll)).vertical_scroll_bar(scroll, cx)
 }
 
 /// The strip above a panel with its name, as the only tab, and what is on its right.
@@ -228,7 +234,7 @@ pub fn slide(s: Slide, on_change: impl Fn(f64, &mut Window, &mut App) + 'static,
                 .on_change(move |v, w, cx| on_change(f64::from(v), w, cx))
                 .on_commit(move |w, cx| on_commit(w, cx)),
         )
-        .child(div().flex_none().w(px(46.0)).text_right().whitespace_nowrap().child(s.text))
+        .child(div().debug_selector(|| "ve-value".into()).flex_none().w(px(46.0)).text_right().whitespace_nowrap().child(s.text))
 }
 
 /// A row with a name on the left and a control on the right.

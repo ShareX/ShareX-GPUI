@@ -74,7 +74,7 @@ impl VideoEditorWindow {
                 .on_click(cx.listener(|this, _, w, cx| this.browse_media(w, cx)))
                 .into_any_element()
         } else {
-            crate::controls::scrolled(div().id("ve-shelf-list").flex().flex_col().children(rows), &self.shelf_scroll, cx).into_any_element()
+            crate::controls::scrolled("ve-shelf-viewer", div().id("ve-shelf-list").flex().flex_col().children(rows), &self.shelf_scroll, cx).into_any_element()
         };
         let import = tool_button("ve-import", i::PLUS, tr(v::ImportMedia), !self.is_importing(), false, cx.listener(|this, _, w, cx| this.browse_media(w, cx))).size(26.0, 22.0).icon_size(14.0);
         div()

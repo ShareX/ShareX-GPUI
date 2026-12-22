@@ -82,7 +82,7 @@ impl VideoEditorWindow {
             _ => vec![note(tr(v::ClipsSelected).replace("{0}", &self.selection.len().to_string()))],
         };
         div().flex_none().w(px(width)).h_full().flex().flex_col().overflow_hidden().bg(hsla(c::CHROME)).child(panel_strip(tr(ph::EditorCommands_Properties), None)).child(
-            crate::controls::scrolled(div().id("ve-inspector").flex().flex_col().children(cards), &self.inspector_scroll, cx),
+            crate::controls::scrolled("ve-inspector-list", div().id("ve-inspector").flex().flex_col().children(cards), &self.inspector_scroll, cx),
         )
     }
 

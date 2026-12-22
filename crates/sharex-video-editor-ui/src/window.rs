@@ -1080,6 +1080,28 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_properties_scroll_by_their_bar(cx: &mut gpui::TestAppContext) {
+        let (view, [a, _], cx) = editor(cx);
+        view.update(cx, |v, cx| {
+            v.selection = vec![a];
+            cx.notify();
+        });
+        draw(cx);
+        draw(cx);
+        let scroll = view.update(cx, |v, _| v.inspector_scroll.clone());
+        let place = scroll.bounds();
+        assert!(scroll.max_offset().y > px(100.0), "a clip has more properties than fit: {:?}", scroll.max_offset());
+        // The thumb is at the top, under the bar's arrow, and thin until the pointer has been on it a while.
+        let thumb = point(place.right() - px(3.0), place.top() + px(30.0));
+        drag(cx, thumb, thumb + point(px(0.0), px(80.0)));
+        assert!(scroll.offset().y < px(-60.0), "{:?}", scroll.offset());
+        assert_eq!(view.update(cx, |v, _| v.selection.clone()), [a], "nothing under the bar was pressed");
+        // The options end before the widest the bar gets.
+        let value = cx.debug_bounds("ve-value").expect("a slider's value");
+        assert!(value.right() <= place.right() - px(sharex_ui::scroll_bar::SIZE), "{value:?} {place:?}");
+    }
+
+    #[gpui::test]
     fn the_gutters_size_the_panels_and_groups_fold(cx: &mut gpui::TestAppContext) {
         let (view, _, cx) = editor(cx);
         let stage = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.stage.area.get());
