@@ -471,16 +471,27 @@ impl Project {
         true
     }
 
-    /// Puts copies of clips after the last of them on their tracks. Gives the copies.
+    /// Puts copies of clips on their tracks after the last of them all, in the same order and as far apart; on a packed
+    /// track end to end. Gives the copies.
     pub fn duplicate(&mut self, clips: &[Id]) -> Vec<Id> {
+        let mut copies: Vec<(usize, Clip)> = clips.iter().filter(|&&id| self.is_editable(id)).filter_map(|&id| self.find(id)).map(|(t, c)| (t, self.tracks[t].clips[c].clone())).collect();
+        // The packed track first: what lies over it moves out of the way before its own copies come.
+        copies.sort_by_key(|(t, c)| (!self.tracks[*t].packed, *t, c.start));
+        let first = copies.iter().map(|(_, c)| c.start).min().unwrap_or_default();
+        let last = copies.iter().map(|(_, c)| c.end()).max().unwrap_or_default();
         let mut made = Vec::new();
-        for &id in clips {
-            let Some((t, c)) = self.find(id).filter(|(t, _)| !self.tracks[*t].locked) else { continue };
-            let mut copy = self.tracks[t].clips[c].clone();
-            let end = copy.end();
+        // Where the last copy on a packed track ended.
+        let mut end = None::<(usize, Time)>;
+        for (t, mut copy) in copies {
             copy.id = self.new_id();
             made.push(copy.id);
-            self.place(t, copy, end);
+            let (length, start) = (copy.length, copy.start);
+            if self.tracks[t].packed {
+                let row = end.filter(|e| e.0 == t).map_or_else(|| self.tracks[t].clips.iter().filter(|c| clips.contains(&c.id)).map(Clip::end).max().unwrap_or(last), |e| e.1);
+                end = Some((t, self.place(t, copy, row) + length));
+            } else {
+                self.place(t, copy, start + last - first);
+            }
         }
         made
     }
@@ -854,6 +865,20 @@ mod tests {
         assert_eq!(p.duplicate(&[sound]).len(), 1);
         assert!(!p.move_clip(sound, p.main_track().unwrap(), s(0.0)) && !p.move_clip(b, track, s(0.0)));
         assert!(p.is_valid());
+    }
+
+    #[test]
+    fn copies_follow_the_clips_as_a_group() {
+        let (mut p, main, [a, b, _]) = project();
+        let over = overlays(&mut p, &[2.0], 1.0);
+        let made = p.duplicate(&[b, over[0], a]);
+        // 10 s and 4 s, and again, before the 6 s clip; what lay over the first lies over its copy.
+        assert_eq!(spans(&p, main), [(0.0, 10.0), (10.0, 4.0), (14.0, 10.0), (24.0, 4.0), (28.0, 6.0)]);
+        assert_eq!(starts(&p, &made), [14.0, 24.0, 16.0]);
+        // One alone goes right after itself.
+        let one = p.duplicate(&[over[0]]);
+        assert_eq!(starts(&p, &one), [3.0]);
+        assert!(p.duplicate(&[]).is_empty());
     }
 
     #[test]
