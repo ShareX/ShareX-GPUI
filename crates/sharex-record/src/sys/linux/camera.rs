@@ -286,6 +286,14 @@ impl V4l2CameraCapture {
                     buf.type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
                     buf.memory = V4L2_MEMORY_MMAP;
                     if ioctl_mut(fd, VIDIOC_DQBUF, &mut buf).is_err() {
+                        if pfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                            // Unplugged: `poll` never waits again, and the last picture must not stay on the video.
+                            log::warn!("the camera is gone; its picture is removed");
+                            if let Ok(mut guard) = worker_latest.lock() {
+                                *guard = None;
+                            }
+                            break;
+                        }
                         continue;
                     }
 
