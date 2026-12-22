@@ -753,8 +753,9 @@ impl HistoryView {
                         MouseButton::Right,
                         cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                             sharex_ui::focus::list_clicked(&this.list_focus, index, this.cursor, window, cx);
-                            let id = this.items[this.filtered[index]].id;
-                            if !this.selection.contains(&id) {
+                            // The list can have become shorter since this card was drawn.
+                            let id = this.filtered.get(index).map(|&i| this.items[i].id);
+                            if id.is_some_and(|id| !this.selection.contains(&id)) {
                                 this.select_card(index, Modifiers::default(), cx);
                             }
                             this.open_context_menu(e.position, cx);
