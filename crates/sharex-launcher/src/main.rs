@@ -10,7 +10,8 @@ fn main() {
     // anything else of the system is called.
     sharex_launcher::sys::restrict_dll_search_path();
 
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    // `std::env::args` panics on an argument that is not Unicode, such as a file name in another encoding.
+    let arguments: Vec<String> = std::env::args_os().skip(1).map(|argument| argument.to_string_lossy().into_owned()).collect();
     let launcher = match std::env::current_exe() {
         Ok(path) => path,
         Err(error) => {

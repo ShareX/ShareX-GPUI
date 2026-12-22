@@ -29,8 +29,14 @@ enum Command {
     App(Box<sharex_app::StartOptions>),
 }
 
+/// The arguments of the process. One that is not Unicode (a file name in another encoding on Linux) is read as well as it
+/// can be: `std::env::args` panics on it.
+fn process_args() -> Vec<String> {
+    std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect()
+}
+
 fn parse_args() -> Command {
-    parse_args_from(std::env::args().skip(1).collect())
+    parse_args_from(process_args())
 }
 
 fn parse_args_from(args: Vec<String>) -> Command {
@@ -255,7 +261,7 @@ fn main() {
     sharex_app::process_started();
     sharex_capture::profile::process_started();
     sharex_core::debug_log::log_panics();
-    let (raw_args, restart_after) = take_restart_after(std::env::args().skip(1).collect());
+    let (raw_args, restart_after) = take_restart_after(process_args());
     if let Some(pid) = restart_after {
         sys::wait_for_exit(pid, std::time::Duration::from_secs(10));
     }
@@ -649,7 +655,7 @@ fn init_logger() {
 /// `sharex --diagnose` prints the session profile and the backend plan; `--export-profile` prints a profile file (the recorded
 /// environment, with an empty `expect`), to add a desktop to `crates/sharex-session/tests/profiles/` (R003 §3.2).
 fn diagnose() -> bool {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = process_args();
     let has = |name: &str| args.iter().any(|a| a == name);
     if !has("--diagnose") {
         return false;

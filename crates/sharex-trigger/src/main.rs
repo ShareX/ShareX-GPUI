@@ -74,7 +74,8 @@ fn parse_trigger_args_in(raw: &[String], cwd: &Path) -> TriggerCommand {
 fn main() {
     // First, before anything loads a DLL: on Windows only System32 and the executable's folder are searched.
     sharex_core::sys::restrict_dll_search_path();
-    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    // `std::env::args` panics on an argument that is not Unicode.
+    let raw_args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
     let code = match parse_trigger_args(&raw_args) {
         TriggerCommand::Help => {
             println!("{USAGE}");

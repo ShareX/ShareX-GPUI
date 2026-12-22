@@ -1118,8 +1118,9 @@ fn restart_to_update(cx: &mut App) -> bool {
     }
     // The flags that set this instance up (portable, sandbox, a folder of its own) go with it, so that the new
     // version runs the way this one does.
-    let mut arguments: Vec<String> = std::env::args()
+    let mut arguments: Vec<String> = std::env::args_os()
         .skip(1)
+        .map(|argument| argument.to_string_lossy().into_owned())
         .filter(|argument| {
             (argument.starts_with('-') || argument.starts_with('/'))
                 && crate::is_process_setup_flag(argument.trim_start_matches(['-', '/']))
