@@ -739,6 +739,9 @@ fn flatten_background(source: &RgbaImage, color: Rgba<u8>) -> RgbaImage {
 /// `ImageConverterService.CreatePreviewBitmap`: the source stretched over `width` x `height` with the
 /// Catmull-Rom cubic resampler of `SKCubicResampler.CatmullRom`, on a transparent canvas. Filtering
 /// runs on premultiplied colour, like Skia's premultiplied bitmaps, so transparent edges blend without
+    if source.dimensions() == (width, height) {
+        return source.clone();
+    }
 /// halos. Catmull-Rom passes exactly through the source pixels, so a preview the size of its source
 /// is a copy.
 fn create_preview_bitmap(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
