@@ -1167,23 +1167,13 @@ impl EditorView {
     /// (`OnPasteRequested`).
     pub fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            if let Ok(files) = clipboard.get().file_list() {
-                for file in files {
-                    // The list is another program's: a network share, a pipe or a device is not opened (#883).
-                    if sharex_core::files::is_image_file(&file) && sharex_core::clipboard_read::clipboard_file_is_readable(&file)
-                    {
-                        if let Ok(image) = sharex_imaging::load_image(&file) {
-                            self.insert_external_image(image, Some(file.to_string_lossy().into_owned()), window, cx);
-                            return;
-                        }
-                    }
-                }
+            if let Some((image, file)) = crate::start_screen::clipboard_image_file(&mut clipboard) {
+                self.insert_external_image(image, Some(file.to_string_lossy().into_owned()), window, cx);
+                return;
             }
-            if let Ok(data) = clipboard.get_image() {
-                if let Some(image) = image::RgbaImage::from_raw(data.width as u32, data.height as u32, data.bytes.into_owned()) {
-                    self.insert_external_image(image, None, window, cx);
-                    return;
-                }
+            if let Some(image) = crate::start_screen::clipboard_image(&mut clipboard) {
+                self.insert_external_image(image, None, window, cx);
+                return;
             }
         }
         let changes = self.editor.paste_annotation();
@@ -1483,25 +1473,7 @@ impl EditorView {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
                 if let Some(path) = paths.into_iter().next() {
-                    // Decoded off the UI thread; a file that does not load is told about, as File > Open recent does.
-                    let decoded = {
-                        let path = path.clone();
-                        cx.background_spawn(async move { sharex_imaging::load_image(&path) }).await
-                    };
-                    let _ = this.update_in(cx, |v, window, cx| match decoded {
-                        Ok(image) => {
-                            v.load(image, Some(path.clone()), window, cx);
-                            v.notify_opened(&path, cx);
-                        }
-        // The effect panel and the canvas size tool are open on the old image. Closing the tool restores the zoom, so
-        // it goes before the new image sets its own.
-        self.effects.session = None;
-        self.cancel_canvas_size(window, cx);
-                        Err(e) => {
-                            log::warn!("cannot open {}: {e:#}", path.display());
-                            v.notify(None, &tr(s::EditorView_FailedToLoadImageFileFormat).replace("{0}", &path.display().to_string()), cx);
-                        }
-                    });
+                    let _ = this.update_in(cx, |v, window, cx| v.open_file(path, window, cx));
                 }
             }
         })
