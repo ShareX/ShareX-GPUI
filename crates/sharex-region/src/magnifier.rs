@@ -190,29 +190,25 @@ impl Layers {
 
         // Grid, center row/column tint and center outlines, on whole device pixels.
         let mut over = Pixmap::new(outer, outer)?;
-        let (o, size_px) = (offset, inner);
-        let left = o;
-        let top = o;
-        let right = o + size_px;
-        let bottom = o + size_px;
+        // The magnifier is square: where the content and its centre cell start and end, across and down alike.
+        let (first, last) = (offset, offset + inner);
         let ci = (count / 2) as i32;
-        let at = |i: i32| snap(o as f32 + i as f32 * size_px as f32 / count as f32);
-        let (center_left, center_top, center_right, center_bottom) = (at(ci), at(ci), at(ci + 1), at(ci + 1));
+        let at = |i: i32| snap(offset as f32 + i as f32 * inner as f32 / count as f32);
+        let (from, to) = (at(ci), at(ci + 1));
         let tint = Color::from_rgba8(accent.r, accent.g, accent.b, 75);
         let m = mask.as_ref();
-        fill_rect(&mut over, left, center_top, center_left, center_bottom - 1, tint, m);
-        fill_rect(&mut over, center_right, center_top, right, center_bottom - 1, tint, m);
-        fill_rect(&mut over, center_left, top, center_right - 1, center_top, tint, m);
-        fill_rect(&mut over, center_left, center_bottom, center_right - 1, bottom, tint, m);
+        fill_rect(&mut over, first, from, from, to - 1, tint, m);
+        fill_rect(&mut over, to, from, last, to - 1, tint, m);
+        fill_rect(&mut over, from, first, to - 1, from, tint, m);
+        fill_rect(&mut over, from, to, to - 1, last, tint, m);
         let grid = Color::from_rgba8(0, 0, 0, 75);
         for index in 1..count as i32 {
-            let x = at(index);
-            let y = at(index);
-            fill_rect(&mut over, x - 1, top, x, bottom, grid, m);
-            fill_rect(&mut over, left, y - 1, right, y, grid, m);
+            let line = at(index);
+            fill_rect(&mut over, line - 1, first, line, last, grid, m);
+            fill_rect(&mut over, first, line - 1, last, line, grid, m);
         }
-        outline(&mut over, center_left - 1, center_top - 1, center_right, center_bottom, Color::BLACK, m);
-        outline(&mut over, center_left, center_top, center_right - 1, center_bottom - 1, Color::WHITE, m);
+        outline(&mut over, from - 1, from - 1, to, to, Color::BLACK, m);
+        outline(&mut over, from, from, to - 1, to - 1, Color::WHITE, m);
 
         // Black inner ring: a 1px stroke inside the content bounds.
         let mut black = Paint::default();
