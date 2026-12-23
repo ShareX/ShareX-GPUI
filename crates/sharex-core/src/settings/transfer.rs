@@ -107,8 +107,9 @@ impl ImportPackage {
     }
 }
 
-/// Builds the archive: every entry Deflated at the root, like `ZipManager.Compress`.
-pub fn build_archive(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, TransferError> {
+/// Builds the archive in memory, for the tests.
+#[cfg(test)]
+fn build_archive(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, TransferError> {
     let mut buffer = std::io::Cursor::new(Vec::new());
     write_archive_to(&mut buffer, entries)?;
     Ok(buffer.into_inner())
@@ -137,6 +138,7 @@ pub fn write_archive(path: &Path, entries: &[(&str, &[u8])]) -> Result<(), Trans
     result
 }
 
+/// Writes the archive: every entry Deflated at the root, like `ZipManager.Compress`.
 fn write_archive_to<W: Write + Seek>(out: &mut W, entries: &[(&str, &[u8])]) -> Result<(), TransferError> {
     let mut zip = zip::ZipWriter::new(&mut *out);
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(false);

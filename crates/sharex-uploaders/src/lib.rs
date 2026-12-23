@@ -169,14 +169,6 @@ pub fn host_name(destinations: &Destinations, kind: DataKind) -> String {
     }
 }
 
-/// The display name of the uploader that handles `file_name`, applying `UploaderFilters` first.
-pub fn host_name_for(destinations: &Destinations, filters: &[UploaderFilter], kind: DataKind, file_name: &str) -> String {
-    match match_filter(filters, file_name) {
-        Some(service) => service.service_name().into(),
-        None => host_name(destinations, kind),
-    }
-}
-
 pub fn shortener_name(destinations: &Destinations) -> String {
     URL_SHORTENERS.describe(&destinations.url_shortener).into()
 }

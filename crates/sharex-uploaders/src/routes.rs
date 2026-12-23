@@ -1149,21 +1149,8 @@ fn default_service_for_kind(destinations: &Destinations, kind: DataKind) -> Resu
     UploaderService::from_identifier(name).ok_or(name.as_str())
 }
 
-/// Uploads `data` directly to a resolved [`RouteTarget`]. Instances upload without stored credentials; see
-/// [`upload_resolved_with_secrets`].
-pub fn upload_resolved(
-    job: &Job,
-    config: &UploadersConfig,
-    routes: &FileTypeRouteTable,
-    target: &RouteTarget,
-    data: UploadData,
-    file_name: &str,
-    interaction: &Arc<dyn Interaction>,
-) -> UploadResult {
-    upload_resolved_with_secrets(job, config, routes, None, target, data, file_name, interaction)
-}
-
-/// [`upload_resolved`], hydrating an instance's credentials from `secrets` in memory only (R008 §3.9).
+/// Uploads `data` directly to a resolved [`RouteTarget`], hydrating an instance's credentials from `secrets` in memory
+/// only (R008 §3.9); without `secrets` it uploads without stored credentials.
 #[allow(clippy::too_many_arguments)]
 pub fn upload_resolved_with_secrets(
     job: &Job,

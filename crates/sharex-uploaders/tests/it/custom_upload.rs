@@ -138,14 +138,7 @@ fn uploader_filter_overrides_default_destination() {
         sharex_uploaders::match_filter(&filters, "shot.WEBP"),
         Some(sharex_uploaders::UploaderService::File("Pomf"))
     );
-    assert_eq!(
-        sharex_uploaders::host_name_for(&destinations, &filters, DataKind::Image, "shot.webp"),
-        "Pomf"
-    );
-    assert_eq!(
-        sharex_uploaders::host_name_for(&destinations, &filters, DataKind::Image, "shot.png"),
-        "Imgur"
-    );
+    assert_eq!(sharex_uploaders::match_filter(&filters, "shot.png"), None);
 
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
     let result = sharex_uploaders::upload_with_filters(

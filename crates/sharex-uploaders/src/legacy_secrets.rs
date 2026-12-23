@@ -1580,7 +1580,7 @@ mod tests {
         let inst = routes.add_instance("My Mega", "Mega", json!({}), None).unwrap();
         let target = crate::RouteTarget::Instance { id: inst.id.clone(), name: inst.name.clone(), uploader: inst.uploader };
         let interaction: std::sync::Arc<dyn crate::Interaction> = std::sync::Arc::new(crate::NoInteraction);
-        let r = crate::routes::upload_resolved(&crate::Job::default(), &config, &routes, &target, crate::UploadData::from(&b"x"[..]), "x.png", &interaction);
+        let r = crate::routes::upload_resolved_with_secrets(&crate::Job::default(), &config, &routes, None, &target, crate::UploadData::from(&b"x"[..]), "x.png", &interaction);
         assert!(r.is_error() && r.errors_text().contains("MegaPassword") && r.errors_text().contains("Nothing was sent"), "{}", r.errors_text());
     }
 
