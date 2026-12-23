@@ -1036,77 +1036,36 @@ impl NameParser {
             &instant.with_timezone(&chrono::Utc).timestamp().to_string(),
         );
 
-        if [
-            "%i", "%ib", "%iB", "%iAa", "%iaA", "%ia", "%iA", "%ix", "%iX",
-        ]
-        .iter()
-        .any(|e| s.contains(e))
-        {
+        // Every auto increment entry starts with `%i`.
+        if s.contains("%i") {
             // `AutoIncrementNumber++` wraps as C#'s unchecked arithmetic does; a number edited to the maximum in the
             // settings file must not panic a debug build.
             self.auto_increment_number = self.auto_increment_number.wrapping_add(1);
             let n = self.auto_increment_number;
-            for (t, v) in entries_with_values(&s, "%ib") {
-                let radix = *v.first().unwrap_or(&0) as usize;
-                if (2..=ALPHANUMERIC.len()).contains(&radix) {
-                    s = s.replace(
-                        &t,
-                        &pad(
-                            to_base(n, radix, ALPHANUMERIC_INVERSE),
-                            *v.get(1).unwrap_or(&0) as usize,
-                        ),
-                    );
+            for (entry, digits) in [("%ib", ALPHANUMERIC_INVERSE), ("%iB", ALPHANUMERIC)] {
+                for (t, v) in entries_with_values(&s, entry) {
+                    let radix = v[0] as usize;
+                    if (2..=digits.len()).contains(&radix) {
+                        s = s.replace(&t, &pad(to_base(n, radix, digits), v.get(1).map_or(0, |&w| w as usize)));
+                    }
                 }
             }
-            for (t, v) in entries_with_values(&s, "%iB") {
-                let radix = *v.first().unwrap_or(&0) as usize;
-                if (2..=ALPHANUMERIC.len()).contains(&radix) {
-                    s = s.replace(
-                        &t,
-                        &pad(
-                            to_base(n, radix, ALPHANUMERIC),
-                            *v.get(1).unwrap_or(&0) as usize,
-                        ),
-                    );
+            // The number, at least this many digits wide: `%i{4}`, or 0 for `%i`.
+            let numbers: [(&str, &dyn Fn(usize) -> String); 7] = [
+                ("%iAa", &|width| pad(to_base(n, 62, ALPHANUMERIC), width)),
+                ("%iaA", &|width| pad(to_base(n, 62, ALPHANUMERIC_INVERSE), width)),
+                ("%ia", &|width| pad(to_base(n, 36, ALPHANUMERIC), width).to_lowercase()),
+                ("%iA", &|width| pad(to_base(n, 36, ALPHANUMERIC), width)),
+                ("%ix", &|width| format!("{n:0width$x}")),
+                ("%iX", &|width| format!("{n:0width$X}")),
+                ("%i", &|width| format!("{n:0width$}")),
+            ];
+            for (entry, number) in numbers {
+                for (t, v) in entries_with_values(&s, entry) {
+                    s = s.replace(&t, &number(v[0] as usize));
                 }
+                s = s.replace(entry, &number(0));
             }
-            for (t, v) in entries_with_values(&s, "%iAa") {
-                s = s.replace(&t, &pad(to_base(n, 62, ALPHANUMERIC), v[0] as usize));
-            }
-            s = s.replace("%iAa", &to_base(n, 62, ALPHANUMERIC));
-            for (t, v) in entries_with_values(&s, "%iaA") {
-                s = s.replace(
-                    &t,
-                    &pad(to_base(n, 62, ALPHANUMERIC_INVERSE), v[0] as usize),
-                );
-            }
-            s = s.replace("%iaA", &to_base(n, 62, ALPHANUMERIC_INVERSE));
-            for (t, v) in entries_with_values(&s, "%ia") {
-                s = s.replace(
-                    &t,
-                    &pad(to_base(n, 36, ALPHANUMERIC), v[0] as usize).to_lowercase(),
-                );
-            }
-            s = s.replace("%ia", &to_base(n, 36, ALPHANUMERIC).to_lowercase());
-            for (t, v) in entries_with_values(&s, "%iA") {
-                s = s.replace(
-                    &t,
-                    &pad(to_base(n, 36, ALPHANUMERIC), v[0] as usize).to_uppercase(),
-                );
-            }
-            s = s.replace("%iA", &to_base(n, 36, ALPHANUMERIC).to_uppercase());
-            for (t, v) in entries_with_values(&s, "%ix") {
-                s = s.replace(&t, &format!("{:0width$x}", n, width = v[0] as usize));
-            }
-            s = s.replace("%ix", &format!("{n:x}"));
-            for (t, v) in entries_with_values(&s, "%iX") {
-                s = s.replace(&t, &format!("{:0width$X}", n, width = v[0] as usize));
-            }
-            s = s.replace("%iX", &format!("{n:X}"));
-            for (t, v) in entries_with_values(&s, "%i") {
-                s = s.replace(&t, &format!("{:0width$}", n, width = v[0] as usize));
-            }
-            s = s.replace("%i", &n.to_string());
         }
 
         let user = std::env::var("USERNAME")
@@ -1143,7 +1102,7 @@ impl NameParser {
         ];
         for (entry, generate) in repeats {
             for (t, v) in entries_with_values(&s, entry) {
-                s = replace_all(&s, &t, || (0..v[0].max(0)).map(|_| generate()).collect());
+                s = replace_all(&s, &t, || (0..v[0]).map(|_| generate()).collect());
             }
         }
         for (entry, generate) in repeats {
