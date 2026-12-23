@@ -702,7 +702,7 @@ impl PhotoEditorWindow {
                     });
                 }, cx);
                 items.push(self.left(edit));
-                items.push(self.property_slider("pe-prop-fill-angle", tr(s::PropertiesPanel_FillLayer), fill.gradient.angle as f64, window, cx));
+                items.push(self.property_slider("pe-prop-fill-angle", tr(s::LayerStyleDialog_AngleColon), fill.gradient.angle as f64, window, cx));
             }
             FillKind::Pattern => {
                 let patterns: Vec<_> = self.patterns().to_vec();
@@ -731,7 +731,7 @@ impl PhotoEditorWindow {
                         }
                     }, window, cx);
                 }, window, cx));
-                items.push(self.property_slider("pe-prop-fill-scale", tr(s::PropertiesPanel_FillLayer), (fill.pattern_scale * 100.0) as f64, window, cx));
+                items.push(self.property_slider("pe-prop-fill-scale", tr(s::EditorCommands_Scale), (fill.pattern_scale * 100.0) as f64, window, cx));
             }
         }
     }
