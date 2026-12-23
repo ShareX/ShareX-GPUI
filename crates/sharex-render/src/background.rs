@@ -6,8 +6,9 @@
 //! and the box, the GPU's box shadow for the shadow) and only the few small [`corner_patches`] where the rounded box
 //! covers the image on the CPU, so moving a slider does not redraw and upload the whole output.
 
-use crate::{color, solid};
 use crate::effects::{gaussian_blur, par_bands, pixmap_from_image, radius_to_sigma};
+use crate::shapes::{rounded_rect, skia_rect};
+use crate::{color, solid};
 use image::RgbaImage;
 use sharex_annotate::{Rect, Rgba8};
 use std::sync::Arc;
@@ -161,9 +162,9 @@ pub fn layout(width: u32, height: u32, insets: (u32, u32, u32, u32), s: &Setting
 fn rounded(r: Rect, radius: f32) -> Option<tiny_skia::Path> {
     let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
     if radius <= 0.0 {
-        return tiny_skia::Rect::from_ltrb(r.left, r.top, r.right, r.bottom).map(PathBuilder::from_rect);
+        return skia_rect(r).map(PathBuilder::from_rect);
     }
-    crate::shapes::rounded_rect(r, radius)
+    rounded_rect(r, radius)
 }
 
 /// The rounded box's corner radius, no more than half its shorter side.
@@ -414,7 +415,7 @@ pub fn corner_patches(layout: &Layout, s: &Settings, backdrop: Option<(Rgba8, Rg
         // Keep what lies outside the box and inside the viewport.
         let (Some(mut inside), Some(mut in_vp)) = (tiny_skia::Mask::new(pw, ph), tiny_skia::Mask::new(pw, ph)) else { continue };
         inside.fill_path(&path, FillRule::Winding, true, to_patch);
-        if let Some(v) = tiny_skia::Rect::from_ltrb(vp.left, vp.top, vp.right, vp.bottom) {
+        if let Some(v) = skia_rect(vp) {
             in_vp.fill_path(&PathBuilder::from_rect(v), FillRule::Winding, false, to_patch);
         }
         for ((p, a), v) in patch.pixels_mut().iter_mut().zip(inside.data()).zip(in_vp.data()) {
@@ -450,7 +451,7 @@ fn in_bands(target: &mut Pixmap, f: impl Fn(&mut PixmapMut, u32, u32) + Sync) {
 fn hole_mask(layout: &Layout, s: &Settings) -> Option<tiny_skia::Mask> {
     let (w, h) = (layout.width, layout.height);
     let path = rounded(layout.frame_box, s.corner_radius)?;
-    let vp = tiny_skia::Rect::from_ltrb(layout.viewport.left, layout.viewport.top, layout.viewport.right, layout.viewport.bottom)?;
+    let vp = skia_rect(layout.viewport)?;
     let mut hole = tiny_skia::Mask::new(w, h)?;
     hole.fill_path(&path, FillRule::Winding, true, Transform::identity());
     let mut vmask = tiny_skia::Mask::new(w, h)?;

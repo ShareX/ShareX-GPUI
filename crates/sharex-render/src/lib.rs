@@ -19,7 +19,7 @@ pub mod text;
 use effects::{blur_reach, crop, gaussian_blur, highlight, pixelate, pixelate_bounds, pixmap_from_image, radius_to_sigma};
 use image::RgbaImage;
 use sharex_annotate::{Annotation, Document, IntRect, Kind, Point, Rect, Rgba8, TextMeasure};
-use shapes::{outline, region_path, step_path, Figure};
+use shapes::{outline, region_path, skia_rect, step_path, Figure};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tiny_skia::{
@@ -424,7 +424,7 @@ impl Renderer {
     /// took four times as long (a 3840 x 2160 image at 75%: 39 ms a frame against 9.4 ms, measured).
     fn draw_spotlights(&mut self, target: &mut Pixmap, document: &Document, source: &Arc<Pixmap>, spots: &[&&Annotation], view: View) {
         let image = document.image_rect();
-        let Some(outside) = tiny_skia::Rect::from_ltrb(image.left, image.top, image.right, image.bottom)
+        let Some(outside) = skia_rect(image)
             .map(tiny_skia::PathBuilder::from_rect)
             .and_then(|p| p.transform(view.transform))
         else {
@@ -1116,8 +1116,7 @@ pub fn text_natural_size(text: &str, style: &sharex_annotate::TextStyle, stroke_
 
 fn clip_mask(target: &Pixmap, clip: &Rect, transform: Transform) -> Option<Mask> {
     let mut mask = Mask::new(target.width(), target.height())?;
-    let r = tiny_skia::Rect::from_ltrb(clip.left, clip.top, clip.right, clip.bottom)?;
-    mask.fill_path(&tiny_skia::PathBuilder::from_rect(r), FillRule::Winding, true, transform);
+    mask.fill_path(&tiny_skia::PathBuilder::from_rect(skia_rect(*clip)?), FillRule::Winding, true, transform);
     Some(mask)
 }
 

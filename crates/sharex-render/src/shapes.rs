@@ -81,11 +81,16 @@ pub fn rounded_rect(r: Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
+/// `r` for tiny-skia, `None` when its sides aren't finite or in order.
+pub(crate) fn skia_rect(r: Rect) -> Option<tiny_skia::Rect> {
+    tiny_skia::Rect::from_ltrb(r.left, r.top, r.right, r.bottom)
+}
+
 pub fn ellipse(r: Rect) -> Option<Path> {
     if r.width() <= 0.0 || r.height() <= 0.0 {
         return None;
     }
-    PathBuilder::from_oval(tiny_skia::Rect::from_ltrb(r.left, r.top, r.right, r.bottom)?)
+    PathBuilder::from_oval(skia_rect(r)?)
 }
 
 fn dot(center: Point) -> Option<Path> {
