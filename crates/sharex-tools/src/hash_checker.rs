@@ -9,8 +9,6 @@
 //!   reported at most every 200 ms, and cancelling between chunks abandons the hash. It returns the
 //!   lowercase hex that `HashChecker.Start` returns; the window shows that uppercased, which is
 //!   what [`display_hash`] produces.
-//! - [`hash_text`] is `TranslatorHelper.TextToHash` (UTF-8 bytes, lowercase hex unless uppercase is
-//!   asked for) and [`hash_bytes`] is the same for raw bytes.
 //! - [`has_comparison`], [`hashes_match`] and [`hashes_differ`] are the view model's
 //!   `HasComparison`, `HashesMatch` and `HashesDiffer`, which drive the window's result states.
 
@@ -157,25 +155,6 @@ fn percentage(total_read: u64, file_len: u64) -> f64 {
     (raw as f64).clamp(0.0, 100.0)
 }
 
-/// Hash raw bytes and return the hex digest, as legacy's `HashAlgorithm.ComputeHash` followed by
-/// `TranslatorHelper.BytesToHexadecimal` does: lowercase, two digits per byte, no separators.
-pub fn hash_bytes(bytes: &[u8], hash_type: HashType) -> String {
-    let mut hasher = Hasher::new(hash_type);
-    hasher.update(bytes);
-    bytes_to_hex(&hasher.finalize())
-}
-
-/// `TranslatorHelper.TextToHash`: hash the UTF-8 encoding of `text` and return the hex digest, lowercase by default
-/// (legacy's `uppercase = false`) and uppercase when `uppercase` is set. No tool of this app hashes text yet.
-#[cfg(test)]
-pub fn hash_text(text: &str, hash_type: HashType, uppercase: bool) -> String {
-    let mut result = hash_bytes(text.as_bytes(), hash_type);
-    if uppercase {
-        result.make_ascii_uppercase();
-    }
-    result
-}
-
 /// The format the window shows for a computed hash: `HashCheckerViewModel` stores
 /// `result.ToUpperInvariant()`, so the HashChecker window displays hashes in uppercase.
 pub fn display_hash(hash: &str) -> String {
@@ -260,6 +239,13 @@ mod tests {
 
     use super::*;
 
+    /// The digest of `bytes`, as [`hash_file`] gives it for a file that holds them.
+    fn hash_bytes(bytes: &[u8], hash_type: HashType) -> String {
+        let mut hasher = Hasher::new(hash_type);
+        hasher.update(bytes);
+        bytes_to_hex(&hasher.finalize())
+    }
+
     /// The window's algorithm list, with the names it shows, in order, and its default.
     #[test]
     fn hash_type_set_matches_legacy() {
@@ -275,30 +261,30 @@ mod tests {
     /// check value of "123456789").
     #[test]
     fn known_text_hashes() {
-        assert_eq!(hash_text("abc", HashType::Crc32, false), "352441c2");
+        assert_eq!(hash_bytes(b"abc", HashType::Crc32), "352441c2");
         assert_eq!(
-            hash_text("abc", HashType::Md5, false),
+            hash_bytes(b"abc", HashType::Md5),
             "900150983cd24fb0d6963f7d28e17f72"
         );
         assert_eq!(
-            hash_text("abc", HashType::Sha1, false),
+            hash_bytes(b"abc", HashType::Sha1),
             "a9993e364706816aba3e25717850c26c9cd0d89d"
         );
         assert_eq!(
-            hash_text("abc", HashType::Sha256, false),
+            hash_bytes(b"abc", HashType::Sha256),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(
-            hash_text("abc", HashType::Sha384, false),
+            hash_bytes(b"abc", HashType::Sha384),
             "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed\
              8086072ba1e7cc2358baeca134c825a7"
         );
         assert_eq!(
-            hash_text("abc", HashType::Sha512, false),
+            hash_bytes(b"abc", HashType::Sha512),
             "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a\
              2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
         );
-        assert_eq!(hash_text("123456789", HashType::Crc32, false), "cbf43926");
+        assert_eq!(hash_bytes(b"123456789", HashType::Crc32), "cbf43926");
     }
 
     /// Digests of the empty input, which the file path also has to handle for empty files.
@@ -316,26 +302,6 @@ mod tests {
         assert_eq!(
             hash_bytes(&[], HashType::Sha256),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-    }
-
-    /// `TextToHash` uppercases only when asked to, and text is hashed as UTF-8.
-    #[test]
-    fn hash_text_uppercase_and_utf8() {
-        assert_eq!(
-            hash_text("abc", HashType::Md5, true),
-            "900150983CD24FB0D6963F7D28E17F72"
-        );
-        assert_eq!(hash_text("abc", HashType::Crc32, true), "352441C2");
-        assert_eq!(
-            hash_text("abc", HashType::Sha1, true),
-            "A9993E364706816ABA3E25717850C26C9CD0D89D"
-        );
-
-        // "é" is UTF-8 C3 A9; MD5 of those two bytes.
-        assert_eq!(
-            hash_text("é", HashType::Md5, false),
-            hash_bytes(&[0xc3, 0xa9], HashType::Md5)
         );
     }
 
