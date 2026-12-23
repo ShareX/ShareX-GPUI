@@ -42,7 +42,6 @@ video_editor:
   Placement: "การจัดวาง"
   PlayClickSound: "เล่นเสียงคลิก"
   PreviewFailed: "ไม่สามารถแสดงตัวอย่าง: {0}"
-  PreviewVolume: "ระดับเสียงตัวอย่าง"
   Project: "โปรเจกต์"
   ProjectFiles: "โปรเจกต์วิดีโอ"
   QualityBalanced: "สมดุล"

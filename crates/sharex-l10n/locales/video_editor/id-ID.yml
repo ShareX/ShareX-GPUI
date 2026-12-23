@@ -42,7 +42,6 @@ video_editor:
   Placement: "Penempatan"
   PlayClickSound: "Putar suara klik"
   PreviewFailed: "Pratinjau tidak dapat ditampilkan: {0}"
-  PreviewVolume: "Volume pratinjau"
   Project: "Proyek"
   ProjectFiles: "Proyek video"
   QualityBalanced: "Seimbang"

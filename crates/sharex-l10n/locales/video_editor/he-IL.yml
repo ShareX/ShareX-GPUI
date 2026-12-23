@@ -42,7 +42,6 @@ video_editor:
   Placement: "מיקום"
   PlayClickSound: "השמעת צליל לחיצה"
   PreviewFailed: "לא ניתן להציג את התצוגה המקדימה: {0}"
-  PreviewVolume: "עוצמת התצוגה המקדימה"
   Project: "פרויקט"
   ProjectFiles: "פרויקטי וידאו"
   QualityBalanced: "מאוזן"

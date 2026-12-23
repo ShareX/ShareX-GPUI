@@ -42,7 +42,6 @@ video_editor:
   Placement: "Położenie"
   PlayClickSound: "Odtwarzaj dźwięk kliknięcia"
   PreviewFailed: "Nie można wyświetlić podglądu: {0}"
-  PreviewVolume: "Głośność podglądu"
   Project: "Projekt"
   ProjectFiles: "Projekty wideo"
   QualityBalanced: "Zrównoważona"

@@ -3,7 +3,7 @@
 use crate::controls::{check_row, row};
 use crate::exporting::{ExportDialog, ExportServices, Exports};
 use crate::inspector::rate_text;
-use crate::host::VideoWindow as _;
+use crate::host::PlaysVideo as _;
 use crate::window::VideoEditorWindow;
 use gpui::{AnyElement, Context, IntoElement, SharedString, Window};
 use sharex_l10n::{main as mn, tools as t, tr, video_editor as v};

@@ -42,7 +42,6 @@ video_editor:
   Placement: "Elhelyezés"
   PlayClickSound: "Kattintáshang lejátszása"
   PreviewFailed: "Az előnézet nem jeleníthető meg: {0}"
-  PreviewVolume: "Előnézet hangereje"
   Project: "Projekt"
   ProjectFiles: "Videóprojektek"
   QualityBalanced: "Kiegyensúlyozott"

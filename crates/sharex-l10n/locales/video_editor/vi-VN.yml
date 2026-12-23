@@ -42,7 +42,6 @@ video_editor:
   Placement: "Vị trí"
   PlayClickSound: "Phát âm thanh nhấp chuột"
   PreviewFailed: "Không thể hiển thị bản xem trước: {0}"
-  PreviewVolume: "Âm lượng xem trước"
   Project: "Dự án"
   ProjectFiles: "Dự án video"
   QualityBalanced: "Cân bằng"

@@ -1,6 +1,6 @@
 use super::*;
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
-use sharex_video_editor::model::Id;
+use sharex_video_editor::model::{Id, Media, MediaKind};
 use sharex_video_editor::time::FrameRate;
 
 fn seconds(s: f64) -> Time {

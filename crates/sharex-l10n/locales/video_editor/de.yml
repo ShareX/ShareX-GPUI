@@ -42,7 +42,6 @@ video_editor:
   Placement: "Platzierung"
   PlayClickSound: "Klickgeräusch abspielen"
   PreviewFailed: "Die Vorschau kann nicht angezeigt werden: {0}"
-  PreviewVolume: "Vorschaulautstärke"
   Project: "Projekt"
   ProjectFiles: "Videoprojekte"
   QualityBalanced: "Ausgewogen"

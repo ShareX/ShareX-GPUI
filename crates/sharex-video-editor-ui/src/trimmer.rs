@@ -6,35 +6,34 @@
 use crate::controls::{palette, tool_button, vsep};
 use crate::exporting::{ExportDialog, ExportServices, Exports};
 use crate::frame;
-use crate::host::{VideoWindow, Viewer};
-use crate::inspector::rate_text;
+use crate::host::{PlaysVideo, VideoWindow, Viewer};
 use crate::layout::{self, View};
 use crate::media::MediaPreviews;
+use crate::single::{self, OneVideo, Opened};
 use crate::timeline::{self, clip_color, clip_kind, paint_cut_label, paint_frame, paint_media, Drag, Timeline, BAR_HEIGHT, CUT, LANE, LEFT_OUT};
 use crate::viewer;
-use crate::window::{add_media, describe_failure};
 use crate::TitleIcon;
 use gpui::component::input::{InputEvent, InputState};
 use gpui::component::{Sizable as _, Size as InputSize};
 use gpui::{
-    canvas, div, point, prelude::FluentBuilder, px, size, AnyElement, App, AppContext, Bounds, Context, Corners, Entity, ExternalPaths, FocusHandle, Focusable, HitboxBehavior,
+    div, point, prelude::FluentBuilder, px, size, AnyElement, App, AppContext, Bounds, Context, Corners, Entity, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, WindowHandle,
+    Subscription, Window,
 };
 use sharex_icons::{app as i, video_editor as vi};
 use sharex_l10n::{photo_editor as ph, tools as t, tr, video_editor as v};
-use sharex_photo_editor_ui::{chrome as pe, controls};
+use sharex_photo_editor_ui::controls;
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::Palette;
 use sharex_tools::video_trimmer::{self as ffmpeg, TrimError};
 use sharex_ui::border::ScaledBorder;
-use sharex_ui::message_box::{self, Buttons, MessageBox};
+use sharex_ui::message_box;
 use sharex_ui::text_undo::SetText as _;
 use sharex_ui::{hsla, own_frame, Theme};
 use sharex_video_editor::edit::Edge;
 use sharex_video_editor::export::Outcome;
 use sharex_video_editor::history::History;
-use sharex_video_editor::model::{Media, MediaKind, Project};
+use sharex_video_editor::model::Project;
 use sharex_video_editor::probe;
 use sharex_video_editor::time::Time;
 use sharex_video_editor::trim::Span;
@@ -73,11 +72,8 @@ pub(crate) struct Grab {
 
 pub struct VideoTrimmerWindow {
     services: VideoTrimmerServices,
-    path: Option<PathBuf>,
-    project: Arc<Project>,
+    video: Opened,
     history: History<Span>,
-    /// How much later than the file its pictures begin, which the FFmpeg program counts from.
-    lead_in: Time,
     viewer: Viewer,
     previews: MediaPreviews,
     timeline: Timeline<Grab>,
@@ -86,28 +82,14 @@ pub struct VideoTrimmerWindow {
     /// Re-encodes for exact cuts rather than copying.
     precise: bool,
     export: Option<ExportDialog>,
-    /// Goes up with every video asked for: only the last one is shown.
-    asked: u64,
     focus: FocusHandle,
     _subscriptions: [Subscription; 2],
 }
 
 /// Opens the trimmer, with `file` when given.
 pub fn show(services: VideoTrimmerServices, file: Option<PathBuf>, cx: &mut App) -> gpui::Task<anyhow::Result<gpui::AnyWindowHandle>> {
-    let options = frame::window_options(services.screen, tr(t::VideoTrimmer_Title), size(px(1100.0), px(760.0)), size(px(920.0), px(520.0)), cx);
-    let opening = cx.open_window(options, move |window, cx| {
-        window.set_window_title(tr(t::VideoTrimmer_Title));
-        // The text boxes' own menus have the look of the others.
-        sharex_ui::text_menu::set_flyout_look(window, cx, true, pe::text_box_flyout_look);
-        cx.new(|cx| {
-            let mut view = VideoTrimmerWindow::new(services, window, cx);
-            if let Some(file) = file {
-                view.load(file, window, cx);
-            }
-            view
-        })
-    });
-    cx.spawn(async move |_| opening.await.map(|h: WindowHandle<VideoTrimmerWindow>| h.into()).inspect_err(|e| log::error!("the Video trimmer window could not be opened: {e:#}")))
+    let sizes = [size(px(1100.0), px(760.0)), size(px(920.0), px(520.0))];
+    single::show(services.screen, tr(t::VideoTrimmer_Title), sizes, file, move |window, cx| VideoTrimmerWindow::new(services, window, cx), cx)
 }
 
 /// The words for an export that went wrong.
@@ -142,8 +124,8 @@ fn catch(view: &View, time: Time, targets: &[Time]) -> Option<Time> {
 
 impl VideoTrimmerWindow {
     fn new(services: VideoTrimmerServices, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let project = Arc::new(Project::default());
-        let viewer = Viewer::new(project.clone(), cx);
+        let video = Opened::default();
+        let viewer = Viewer::new(video.project.clone(), cx);
         let previews = MediaPreviews::new(cx);
         let [start_text, end_text] = [(); 2].map(|()| cx.new(|cx| InputState::new(window, cx).default_value(ffmpeg::format_time(0.0))));
         // A typed time is taken on Enter or when its box is left.
@@ -171,10 +153,8 @@ impl VideoTrimmerWindow {
         .detach();
         Self {
             services,
-            path: None,
-            project,
+            video,
             history: History::new(Span::whole(Time::ZERO)),
-            lead_in: Time::ZERO,
             viewer,
             previews,
             timeline: Timeline::default(),
@@ -182,7 +162,6 @@ impl VideoTrimmerWindow {
             end_text,
             precise: false,
             export: None,
-            asked: 0,
             focus,
             _subscriptions,
         }
@@ -194,102 +173,15 @@ impl VideoTrimmerWindow {
 
     /// Whether there is something to export: a video that something is cut off.
     fn can_export(&self) -> bool {
-        !self.project.is_empty() && !self.span().is_whole()
-    }
-
-    fn is_exporting(&self) -> bool {
-        matches!(self.export, Some(ExportDialog::Running { .. }))
-    }
-
-    // The video.
-
-    /// Reads a video and shows it in place of the one before, which stays when it can't be read.
-    fn load(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_exporting() {
-            return;
-        }
-        self.close_export(cx);
-        self.asked += 1;
-        let (asked, file) = (self.asked, path.clone());
-        let work = sharex_ui::large_stack::spawn("video-trimmer-open", move || {
-            let media = probe::probe(&file)?;
-            let lead_in = if media.kind == MediaKind::Video { probe::lead_in(&file)? } else { Time::ZERO };
-            anyhow::Ok((media, lead_in))
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(read) = work.await.into_iter().next() else { return };
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.asked != asked {
-                    return;
-                }
-                match read {
-                    Ok((media, lead_in)) if media.kind == MediaKind::Video => this.set_video(media, lead_in, cx),
-                    Ok(_) => this.show_error(tr(t::VideoTrimmer_InvalidVideo).to_owned(), window, cx),
-                    Err(e) => this.show_error(describe_failure(&path, &e), window, cx),
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn set_video(&mut self, media: Media, lead_in: Time, cx: &mut Context<Self>) {
-        // It could have been asked for an export while the video was read.
-        if self.export.is_some() {
-            return;
-        }
-        let mut project = Project::default();
-        self.path = Some(media.path.clone());
-        add_media(&mut project, media, true);
-        self.history = History::new(Span::whole(project.duration()));
-        self.lead_in = lead_in;
-        self.project = Arc::new(project);
-        self.previews.sync(&self.project, cx);
-        self.timeline.fit_next = true;
-        self.timeline.drag = None;
-        let player = &self.viewer.player;
-        player.pause();
-        player.set_range(None);
-        player.set_project(self.project.clone());
-        self.seek(Time::ZERO, cx);
-    }
-
-    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A GIF has a trimmer of its own.
-        let videos: Vec<&str> = probe::VIDEO_EXTENSIONS.into_iter().filter(|&e| e != "gif").collect();
-        let types = sharex_ui::open_dialog::type_and_all(tr(t::VideoTrimmer_VideoFiles), &videos);
-        let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-        let options = sharex_ui::open_dialog::OpenOptions::file().file_types(types).title(tr(t::VideoTrimmer_Open)).start_folder_opt(folder);
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(options, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update_in(cx, |this, window, cx| this.load(path, window, cx));
-            }
-        })
-        .detach();
-    }
-
-    fn show_error(&self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = window.window_handle();
-        cx.defer(move |cx| {
-            let mb = MessageBox::new(text, tr(t::VideoTrimmer_Title), Buttons::Ok).icon(message_box::Icon::Error);
-            message_box::show_over(Some(handle), mb, |_, _, _| {}, cx);
-        });
-    }
-
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !message_box::blocks(window.window_handle(), cx) {
-            window.remove_window();
-        }
+        !self.video.project.is_empty() && !self.span().is_whole()
     }
 
     // The kept part.
 
     /// Moves an end to `time`, as one step to undo.
     fn trim(&mut self, edge: Edge, time: Time, cx: &mut Context<Self>) {
-        let rate = self.project.canvas.rate;
-        if !self.project.is_empty() {
+        let rate = self.video.project.canvas.rate;
+        if !self.video.project.is_empty() {
             self.history.edit(|s| s.trim(edge, time, rate));
             cx.notify();
         }
@@ -303,7 +195,7 @@ impl VideoTrimmerWindow {
     }
 
     fn reset(&mut self, cx: &mut Context<Self>) {
-        let duration = self.project.duration();
+        let duration = self.video.project.duration();
         self.history.edit(|s| *s = Span::whole(duration));
         cx.notify();
     }
@@ -331,11 +223,11 @@ impl VideoTrimmerWindow {
 
     /// Takes a typed time, and shows what is there. Text that is no time changes nothing.
     fn take_time(&mut self, edge: Edge, text: &str, cx: &mut Context<Self>) {
-        if self.export.is_some() || self.project.is_empty() || text == self.time_text(edge) {
+        if self.export.is_some() || self.video.project.is_empty() || text == self.time_text(edge) {
             return;
         }
         if let Some(seconds) = ffmpeg::parse_time(text) {
-            self.trim(edge, Time::from_seconds(seconds.min(self.project.duration().seconds())), cx);
+            self.trim(edge, Time::from_seconds(seconds.min(self.video.project.duration().seconds())), cx);
             self.seek(self.span().at(edge), cx);
         }
     }
@@ -395,8 +287,6 @@ impl VideoTrimmerWindow {
             // The Video editor's keys, and those the trimmer always had.
             (false, false, "q" | "i") => self.trim_here(Edge::Start, cx),
             (false, false, "w" | "o") => self.trim_here(Edge::End, cx),
-            (false, false, ",") => self.step(-1, cx),
-            (false, false, ".") => self.step(1, cx),
             (_, _, key) => return self.view_shortcut(command, m.shift, key, cx),
         }
         true
@@ -416,10 +306,10 @@ impl VideoTrimmerWindow {
     /// The kept part in seconds as the FFmpeg program counts them, and the video's end.
     fn file_times(&self) -> (f64, f64, f64) {
         let span = self.span();
-        let at = |time: Time| (time + self.lead_in).seconds();
+        let at = |time: Time| (time + self.video.lead_in).seconds();
         // From the very start everything stays, also sound that begins before the pictures.
         let start = if span.start() == Time::ZERO { 0.0 } else { at(span.start()) };
-        (start, at(span.end()), at(self.project.duration()))
+        (start, at(span.end()), at(self.video.project.duration()))
     }
 
     fn mode(&self, precise: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -447,48 +337,18 @@ impl VideoTrimmerWindow {
 
     // The window's parts.
 
-    fn title_bar(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let open = frame::title_button("vt-open", tr(t::VideoTrimmer_Open), i::FOLDER_OPEN, p).ml(px(8.0)).on_click(cx.listener(|this, _, w, cx| this.browse(w, cx)));
+    fn export_button(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let ready = self.can_export();
-        let export = frame::main_button("vt-export", tr(ph::EditorCommands_Export), i::FILE_VIDEO, ready, p)
+        frame::main_button("vt-export", tr(ph::EditorCommands_Export), i::FILE_VIDEO, ready, p)
             .mr(px(10.0))
-            .when(ready, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))));
-        let name = self.path.as_deref().and_then(Path::file_name).map_or_else(|| tr(t::VideoTrimmer_Title).to_owned(), |n| n.to_string_lossy().into_owned());
-        frame::title_bar(self.services.title_icon.as_ref(), open.into_any_element(), name, export.into_any_element(), Self::close, window, cx)
-    }
-
-    fn stage(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let shape = (f64::from(self.project.canvas.width), f64::from(self.project.canvas.height));
-        let empty = self.project.is_empty();
-        let view = cx.entity().downgrade();
-        let surface = canvas(
-            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |bounds, hitbox, window, cx| {
-                if empty {
-                    return;
-                }
-                let (whole, pixels) = viewer::place(bounds, shape, f64::from(window.scale_factor()));
-                viewer::paint(&view, whole, pixels, window, cx);
-                window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-                    if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left && hitbox.is_hovered(window) {
-                        let _ = view.update(cx, |this, cx| {
-                            window.focus(&this.focus.clone(), cx);
-                            this.toggle_play(cx);
-                        });
-                    }
-                });
-            },
-        )
-        .absolute()
-        .inset_0();
-        let open = sharex_ui::focus::tab_stop(controls::button("vt-stage-open", tr(t::VideoTrimmer_Open), None), true, p).on_click(cx.listener(|this, _, w, cx| this.browse(w, cx)));
-        viewer::stage(self, surface, (tr(t::VideoTrimmer_ChooseVideo), open.into_any_element()), cx)
+            .when(ready, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))))
+            .into_any_element()
     }
 
     /// A box with the time of an end.
     fn time_field(&self, edge: Edge, name: &'static str, window: &Window, cx: &App) -> impl IntoElement + use<> {
         let state = self.time_box(edge);
-        let enabled = !self.project.is_empty();
+        let enabled = !self.video.project.is_empty();
         div().flex_none().flex().items_center().gap(px(6.0)).child(div().text_color(hsla(c::TEXT_DIM)).child(name)).child(
             controls::field(&state.focus_handle(cx), window, cx)
                 .debug_selector(move || format!("vt-time-{edge:?}"))
@@ -499,7 +359,7 @@ impl VideoTrimmerWindow {
     }
 
     fn bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let any = !self.project.is_empty();
+        let any = !self.video.project.is_empty();
         let span = self.span();
         div()
             .flex_none()
@@ -538,22 +398,11 @@ impl VideoTrimmerWindow {
             )
             .child(timeline::view_controls(self, cx).flex_none())
     }
-
-    fn status_bar(&self) -> impl IntoElement + use<> {
-        let canvas = &self.project.canvas;
-        let media = self.project.media.first();
-        let facts = media.map(|m| vec![format!("{} × {}", m.width, m.height), format!("{}: {}", tr(v::FrameRate), rate_text(canvas.rate))]);
-        frame::status_bar(facts.unwrap_or_default(), tr(t::VideoTrimmer_Hint))
-    }
 }
 
-impl VideoWindow for VideoTrimmerWindow {
-    type Grab = Grab;
-    /// So the start can be grabbed from both sides.
-    const MARGIN: f32 = 14.0;
-
+impl PlaysVideo for VideoTrimmerWindow {
     fn project(&self) -> &Arc<Project> {
-        &self.project
+        &self.video.project
     }
 
     fn viewer(&self) -> &Viewer {
@@ -563,6 +412,58 @@ impl VideoWindow for VideoTrimmerWindow {
     fn viewer_mut(&mut self) -> &mut Viewer {
         &mut self.viewer
     }
+
+    fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    fn ends(&self) -> (Time, Time) {
+        (self.span().start(), self.span().end())
+    }
+
+    fn before_moving(&mut self, cx: &mut Context<Self>) {
+        self.end_hover(cx);
+    }
+}
+
+impl OneVideo for VideoTrimmerWindow {
+    fn title(&self) -> &'static str {
+        tr(t::VideoTrimmer_Title)
+    }
+
+    fn title_icon(&self) -> Option<&TitleIcon> {
+        self.services.title_icon.as_ref()
+    }
+
+    fn opened(&self) -> &Opened {
+        &self.video
+    }
+
+    fn opened_mut(&mut self) -> &mut Opened {
+        &mut self.video
+    }
+
+    fn video_opened(&mut self, cx: &mut Context<Self>) {
+        self.history = History::new(Span::whole(self.video.project.duration()));
+        self.previews.sync(&self.video.project, cx);
+        self.timeline.fit_next = true;
+        self.timeline.drag = None;
+    }
+
+    fn may_open(&self) -> bool {
+        self.export.is_none()
+    }
+
+    fn extensions(&self) -> Vec<&'static str> {
+        // A GIF has a trimmer of its own.
+        probe::VIDEO_EXTENSIONS.into_iter().filter(|&e| e != "gif").collect()
+    }
+}
+
+impl VideoWindow for VideoTrimmerWindow {
+    type Grab = Grab;
+    /// So the start can be grabbed from both sides.
+    const MARGIN: f32 = 14.0;
 
     fn timeline(&self) -> &Timeline<Grab> {
         &self.timeline
@@ -580,21 +481,17 @@ impl VideoWindow for VideoTrimmerWindow {
         &mut self.previews
     }
 
-    fn focus(&self) -> &FocusHandle {
-        &self.focus
-    }
-
     fn is_free(&self) -> bool {
         self.export.is_none()
     }
 
     fn catch(&self, time: Time) -> Option<Time> {
         let span = self.span();
-        catch(&self.timeline.view, time, &[Time::ZERO, span.start(), span.end(), self.project.duration()])
+        catch(&self.timeline.view, time, &[Time::ZERO, span.start(), span.end(), self.video.project.duration()])
     }
 
     fn press(&mut self, e: &MouseDownEvent, x: f32, _: f32) -> Option<Drag<Grab>> {
-        let edge = edge_at(&self.span(), &self.timeline.view, x).filter(|_| !self.project.is_empty());
+        let edge = edge_at(&self.span(), &self.timeline.view, x).filter(|_| !self.video.project.is_empty());
         Some(edge.map_or(Drag::Playhead, |edge| Drag::Own(Grab { edge, from: e.position, moving: false, before: self.span().at(edge) })))
     }
 
@@ -608,7 +505,7 @@ impl VideoWindow for VideoTrimmerWindow {
         let caught = if self.timeline.snapping { catch(&self.timeline.view, time, &[self.viewer.player.position()]) } else { None };
         self.timeline.caught = caught;
         self.timeline.drag = Some(Drag::Own(Grab { moving: true, ..grab }));
-        let rate = self.project.canvas.rate;
+        let rate = self.video.project.canvas.rate;
         self.history.edit_open("trim", |s| s.trim(grab.edge, caught.unwrap_or(time), rate));
         cx.notify();
     }
@@ -622,20 +519,16 @@ impl VideoWindow for VideoTrimmerWindow {
     }
 
     fn is_edge(&self, x: f32, _: f32) -> bool {
-        !self.project.is_empty() && edge_at(&self.span(), &self.timeline.view, x).is_some()
+        !self.video.project.is_empty() && edge_at(&self.span(), &self.timeline.view, x).is_some()
     }
 
     fn drags_edge(&self, _: Grab) -> bool {
         true
     }
 
-    fn ends(&self) -> (Time, Time) {
-        (self.span().start(), self.span().end())
-    }
-
     fn left_out(&self) -> Vec<(Time, Time)> {
         let span = self.span();
-        [(Time::ZERO, span.start()), (span.end(), self.project.duration())].into_iter().filter(|(from, to)| from < to).collect()
+        [(Time::ZERO, span.start()), (span.end(), self.video.project.duration())].into_iter().filter(|(from, to)| from < to).collect()
     }
 
     fn peeked(&self) -> Option<Time> {
@@ -649,15 +542,15 @@ impl VideoWindow for VideoTrimmerWindow {
         let view = self.timeline.view;
         let row = Bounds::new(point(tracks.origin.x, tracks.origin.y + px(layout::GAP)), size(tracks.size.width, px(CLIP_HEIGHT)));
         window.paint_quad(gpui::fill(row, hsla(LANE)));
-        let Some((track, clip)) = self.project.tracks.iter().find_map(|t| Some((t, t.clips.first()?))) else { return };
-        let Some(media) = self.project.media_of(clip) else { return };
+        let Some((track, clip)) = self.video.project.tracks.iter().find_map(|t| Some((t, t.clips.first()?))) else { return };
+        let Some(media) = self.video.project.media_of(clip) else { return };
         let part = |from: Time, to: Time| {
             let (from, to) = (view.x(from), view.x(to));
             Bounds::new(point(row.origin.x + px(from), row.origin.y), size(px((to - from).max(2.0)), row.size.height))
         };
         let place = part(clip.start, clip.end());
         let radius = px(3.0);
-        window.paint_quad(gpui::fill(place, hsla(clip_color(clip_kind(&self.project, track, clip)))).corner_radii(Corners::all(radius)));
+        window.paint_quad(gpui::fill(place, hsla(clip_color(clip_kind(&self.video.project, track, clip)))).corner_radii(Corners::all(radius)));
         // What lies outside the window costs nothing, and the last picture ends with the video.
         let shown = place.intersect(&tracks);
         window.with_content_mask(Some(gpui::ContentMask { bounds: shown }), |window| paint_media(clip, media, track.kind, &self.previews, &view, place, shown, p, window));
@@ -697,7 +590,7 @@ impl Exports for VideoTrimmerWindow {
     }
 
     fn start_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(input) = self.path.clone().filter(|_| self.can_export()) else { return };
+        let Some(input) = self.video.path.clone().filter(|_| self.can_export()) else { return };
         let find = self.services.ffmpeg.clone();
         let Some(program) = find(cx) else { return };
         let precise = self.precise;
@@ -741,24 +634,14 @@ impl Render for VideoTrimmerWindow {
         let theme = Theme::get(cx).clone();
         let p = palette(cx);
         let blocker = message_box::owner_blocker(window.window_handle(), cx);
-        let title_bar = self.title_bar(&p, window, cx);
-        let stage = self.stage(&p, cx);
+        let title_bar = self.title_bar(self.export_button(&p, cx), &p, window, cx);
+        let (surface, begin) = self.surface(&p, cx);
+        let stage = viewer::stage(self, surface, begin, cx);
         let bar = self.bar(window, cx);
         let export = self.render_export(&p, window, cx);
-        let trimmer = div()
-            .id("video-trimmer")
-            .track_focus(&self.focus)
-            .map(sharex_ui::focus::tab_navigation)
+        let trimmer = self
+            .root("video-trimmer", &theme, cx)
             .on_key_down(cx.listener(Self::key))
-            .map(|d| frame::root(d, &theme))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                if this.export.is_none()
-                    && !message_box::blocks(window.window_handle(), cx)
-                    && let Some(file) = paths.paths().first().cloned()
-                {
-                    this.load(file, window, cx);
-                }
-            }))
             // The keys go to the window again after a press on a button.
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
                 if this.export.is_none() && ![Edge::Start, Edge::End].into_iter().any(|edge| this.is_typing(edge, window, cx)) {
@@ -786,7 +669,7 @@ impl Render for VideoTrimmerWindow {
                     )
                     .child(timeline::overview(self, &p, cx)),
             )
-            .child(self.status_bar())
+            .child(self.status_bar(tr(t::VideoTrimmer_Hint)))
             .children(export)
             .children(blocker);
         // The frame the window draws itself on Linux.

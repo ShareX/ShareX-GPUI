@@ -42,7 +42,6 @@ video_editor:
   Placement: "स्थान"
   PlayClickSound: "क्लिक की ध्वनि चलाएँ"
   PreviewFailed: "पूर्वावलोकन नहीं दिखाया जा सकता: {0}"
-  PreviewVolume: "पूर्वावलोकन वॉल्यूम"
   Project: "प्रोजेक्ट"
   ProjectFiles: "वीडियो प्रोजेक्ट"
   QualityBalanced: "संतुलित"

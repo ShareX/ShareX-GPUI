@@ -42,7 +42,6 @@ video_editor:
   Placement: "جای‌گیری"
   PlayClickSound: "پخش صدای کلیک"
   PreviewFailed: "پیش‌نمایش قابل نمایش نیست: {0}"
-  PreviewVolume: "صدای پیش‌نمایش"
   Project: "پروژه"
   ProjectFiles: "پروژه‌های ویدیویی"
   QualityBalanced: "متعادل"

@@ -42,7 +42,6 @@ video_editor:
   Placement: "Posicionamento"
   PlayClickSound: "Reproduzir som de clique"
   PreviewFailed: "Não é possível mostrar a pré-visualização: {0}"
-  PreviewVolume: "Volume da pré-visualização"
   Project: "Projeto"
   ProjectFiles: "Projetos de vídeo"
   QualityBalanced: "Equilibrada"
