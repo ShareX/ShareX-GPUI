@@ -8138,7 +8138,6 @@ dependencies = [
  "sharex-image-effects",
  "sharex-imaging",
  "sharex-l10n",
- "sharex-media",
  "sharex-ocr",
  "sharex-panic",
  "sharex-photo-editor",
@@ -8370,11 +8369,8 @@ dependencies = [
 name = "sharex-media"
 version = "0.4.1"
 dependencies = [
- "anyhow",
  "log",
- "sharex-test-support",
  "windows 0.101.0",
- "windows-core 0.101.0",
 ]
 
 [[package]]
