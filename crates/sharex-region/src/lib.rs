@@ -319,6 +319,16 @@ impl RegionCapture {
         (w as f64, h as f64)
     }
 
+    /// The captured screens' rectangle in desktop pixels.
+    fn screen_rect(&self) -> PixelRect {
+        PixelRect { x: self.origin.0, y: self.origin.1, width: self.editor.document.width(), height: self.editor.document.height() }
+    }
+
+    /// The desktop pixel at an image point.
+    fn to_desktop(&self, p: PointD) -> (i32, i32) {
+        (p.0.round() as i32 + self.origin.0, p.1.round() as i32 + self.origin.1)
+    }
+
     /// The monitor's rectangle in image pixels.
     fn monitor_rect(&self, index: usize) -> PixelRect {
         self.monitors[index].bounds.offset(-self.origin.0, -self.origin.1)
@@ -451,15 +461,13 @@ impl RegionCapture {
             self.hover_window = None;
             return;
         }
-        let desktop = (p.0.round() as i32 + self.origin.0, p.1.round() as i32 + self.origin.1);
-        let screen = PixelRect { x: self.origin.0, y: self.origin.1, width: self.editor.document.width(), height: self.editor.document.height() };
+        let desktop = self.to_desktop(p);
+        let screen = self.screen_rect();
         let window = self.windows.iter().find(|w| w.bounds.contains(desktop.0, desktop.1)).cloned();
         let rect = match &window {
             Some(w) => w.bounds.intersect(&screen).map(|r| r.offset(-self.origin.0, -self.origin.1)),
-            None => {
-                // Over the desktop: the monitor itself.
-                self.monitors.iter().position(|m| m.bounds.contains(desktop.0, desktop.1)).map(|m| self.monitor_rect(m))
-            }
+            // Over the desktop: the monitor itself.
+            None => self.monitor_at(desktop).map(|m| self.monitor_rect(m)),
         };
         match rect {
             Some(r) => {
@@ -573,14 +581,13 @@ impl RegionCapture {
     }
 
     fn complete_active_monitor(&mut self, cx: &mut Context<Self>) {
-        let desktop = (self.last_pointer.0.round() as i32 + self.origin.0, self.last_pointer.1.round() as i32 + self.origin.1);
-        let Some(i) = self.monitors.iter().position(|m| m.bounds.contains(desktop.0, desktop.1)) else { return };
+        let Some(i) = self.monitor_at(self.to_desktop(self.last_pointer)) else { return };
         let r = RectD::from_pixel(self.monitor_rect(i)).intersect(&self.image_rect());
         self.complete(vec![CaptureRegion::rectangle(r)], false, cx);
     }
 
     fn complete_last_region(&mut self, cx: &mut Context<Self>) {
-        let screen = PixelRect { x: self.origin.0, y: self.origin.1, width: self.editor.document.width(), height: self.editor.document.height() };
+        let screen = self.screen_rect();
         let regions: Vec<CaptureRegion> = self
             .options
             .last_regions
