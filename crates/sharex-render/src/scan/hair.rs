@@ -821,16 +821,7 @@ pub(crate) fn hair_path(path: &SkPath, cap: LineCap, anti_alias: bool, rclip: &H
     }
     let proc_ = LineProc(anti_alias);
     // `getBounds().roundOut().makeOutset(capOut)`: a pixel more each way for a butt cap, two for the others.
-    let points: Vec<Point> = path
-        .verbs
-        .iter()
-        .flat_map(|v| match *v {
-            Verb::Move(p) | Verb::Line(p) => vec![p],
-            Verb::Quad(c, p) | Verb::Conic(c, p, _) => vec![c, p],
-            Verb::Cubic(c1, c2, p) => vec![c1, c2, p],
-            Verb::Close => vec![],
-        })
-        .collect();
+    let points = path.points();
     let Some(first) = points.first() else { return false };
     let mut fb = FRect { l: first.x, t: first.y, r: first.x, b: first.y };
     for p in &points {
