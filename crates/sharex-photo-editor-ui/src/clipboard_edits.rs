@@ -15,7 +15,7 @@ use sharex_photo_editor::{compositor, layer_ops, LayerBlendMode, PhotoDocument};
 
 use sharex_core::clipboard_read::{is_current, own_copy_matches};
 
-use crate::doc_commands::{can_cover, could_not_complete, editable_raster};
+use crate::doc_commands::{can_cover, could_not_complete, could_not_complete_because, editable_raster};
 use crate::window::PhotoEditorWindow;
 
 /// The editor's own clipboard (`_clipboard`, `_clipboardOrigin`, `_clipboardLayers`, `_clipboardHash`), shared by
@@ -137,30 +137,29 @@ impl PhotoEditorWindow {
                 None => surface::crop(raster.surface.pixmap(), RectI::from_xywh(bounds.left - raster.offset.x, bounds.top - raster.offset.y, bounds.width(), bounds.height())),
             }
         };
-        // `ClipboardHelpers.CopyImage`, then the signature of what the system now holds (0 when that failed), read
-        // off the UI thread: a paste waits for it.
-        let copied = sharex_core::clipboard::copy_image(&to_image(&copy));
-        if let Err(e) = &copied {
+        // `ClipboardHelpers.CopyImage`. When it fails the system clipboard still has what it had, which a paste would
+        // then give, so nothing is copied and Cut takes nothing away (C# only logs it and goes on).
+        if let Err(e) = sharex_core::clipboard::copy_image(&to_image(&copy)) {
             log::warn!("Photo editor: copying to the clipboard failed: {e:#}");
+            let id = if cut { "edit.cut" } else if merged { "edit.copyMerged" } else { "edit.copy" };
+            return self.show_message(could_not_complete_because(id, &format!("{e:#}")), window, cx);
         }
-        let number = COPIES.get() + 1;
-        COPIES.set(number);
-        let reading = if copied.is_ok() { number } else { 0 };
+        // Then the signature of what the system now holds, read off the UI thread: a paste waits for it.
+        let reading = COPIES.get() + 1;
+        COPIES.set(reading);
         CLIP.with(|c| *c.borrow_mut() = Clip { image: Some(copy), origin: PointI::new(bounds.left, bounds.top), layers, signature: 0, reading });
-        if reading != 0 {
-            // Not tied to this window: the copy stands after the window closes, and so does its signature.
-            cx.spawn(async move |_, _| {
-                let signature = sharex_core::clipboard_read::read_image().await.map_or(0, |image| image_signature(&image));
-                CLIP.with(|c| {
-                    let mut c = c.borrow_mut();
-                    if c.reading == reading {
-                        c.signature = signature;
-                        c.reading = 0;
-                    }
-                });
-            })
-            .detach();
-        }
+        // Not tied to this window: the copy stands after the window closes, and so does its signature.
+        cx.spawn(async move |_, _| {
+            let signature = sharex_core::clipboard_read::read_image().await.map_or(0, |image| image_signature(&image));
+            CLIP.with(|c| {
+                let mut c = c.borrow_mut();
+                if c.reading == reading {
+                    c.signature = signature;
+                    c.reading = 0;
+                }
+            });
+        })
+        .detach();
         if cut {
             self.clear("edit.cut", window, cx);
         }

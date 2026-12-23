@@ -235,8 +235,13 @@ pub(crate) fn could_not(action: &str) -> String {
 
 /// `PhotoEditorWindow_CouldNotComplete` for a bitmap that can't be made, as `Execute` reports a command that throws.
 pub(crate) fn could_not_complete(id: &str) -> String {
+    could_not_complete_because(id, alloc_failed())
+}
+
+/// The text of a command that failed for `reason` (`PhotoEditorWindow_CouldNotComplete`).
+pub(crate) fn could_not_complete_because(id: &str, reason: &str) -> String {
     let text = crate::commands::get(id).map(|c| c.text.replace("...", "")).unwrap_or_default();
-    tr(s::PhotoEditorWindow_CouldNotComplete).replacen("{0}", &text, 1).replacen("{1}", alloc_failed(), 1)
+    sharex_photo_editor::string_format(tr(s::PhotoEditorWindow_CouldNotComplete), &[&text, reason])
 }
 
 /// `string.Format` with one argument.
