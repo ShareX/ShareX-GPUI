@@ -1508,45 +1508,30 @@ impl RouteStore {
                 return Err(e);
             }
         };
-        if !self.sandbox
-            && let Err(e) = write_table_atomic(&self.path, &guard.1)
-        {
+        if self.sandbox {
+            return Ok(out);
+        }
+        if let Err(e) = write_table_atomic(&self.path, &guard.1) {
             guard.1 = before;
             undo();
             return Err(e.to_string());
         }
-        if !self.sandbox {
-            guard.0 = file_mtime(&self.path);
-        }
+        guard.0 = file_mtime(&self.path);
         Ok(out)
     }
 
     /// Sets a file extension route atomically under the cross-process lock.
     pub fn set_route(&self, extension: &str, target: &RouteTarget) -> Result<String, String> {
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let _lock = if self.sandbox { None } else { Some(FileLock::acquire(&self.path).map_err(|e| e.to_string())?) };
-        read_if_changed(&self.path, &mut guard)?;
-        let ext = guard.1.set(extension, target)?;
-        if !self.sandbox {
-            write_table_atomic(&self.path, &guard.1).map_err(|e| e.to_string())?;
-            guard.0 = file_mtime(&self.path);
-        }
-        Ok(ext)
+        self.update(|table| table.set(extension, target))
     }
 
     /// Removes a file extension route atomically under the cross-process lock.
     pub fn remove_route(&self, extension: &str) -> Result<bool, String> {
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let _lock = if self.sandbox { None } else { Some(FileLock::acquire(&self.path).map_err(|e| e.to_string())?) };
-        read_if_changed(&self.path, &mut guard)?;
-        if !guard.1.remove(extension) {
+        // Without a route to remove, the file is not written.
+        if !self.snapshot().remove(extension) {
             return Ok(false);
         }
-        if !self.sandbox {
-            write_table_atomic(&self.path, &guard.1).map_err(|e| e.to_string())?;
-            guard.0 = file_mtime(&self.path);
-        }
-        Ok(true)
+        self.update(|table| Ok(table.remove(extension)))
     }
 }
 
