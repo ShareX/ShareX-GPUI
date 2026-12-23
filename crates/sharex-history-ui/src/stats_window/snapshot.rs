@@ -234,9 +234,7 @@ impl Page<'_> {
 /// Card border and padding.
 const CARD_INSET: f32 = 13.0;
 
-fn muted(p: &Palette) -> Rgba8 {
-    Rgba8 { a: 158, ..p.text }
-}
+
 
 /// Draws the Stats page, or `None` when there is nothing to show (the Share button is disabled then).
 pub(super) fn render(snap: &Snapshot) -> Option<image::RgbaImage> {
@@ -304,11 +302,7 @@ fn title_row(page: &mut Page, snap: &Snapshot, x: f32, y: f32, width: f32) -> f3
         + 6.0 * snap.actions.len().saturating_sub(1) as f32;
     let sub_x = title_x + title_w + 9.0 + 6.0;
     let sub_right = x + width - if actions > 0.0 { actions + 9.0 } else { 0.0 };
-    let subtitle = snap
-        .stats
-        .first_day
-        .map(|f| tr(s::StatsWindow_CountingSince).replace("{0}", &date(f)).replace("{1}", &days(snap.stats.days_counted())))
-        .unwrap_or_default();
+    let subtitle = counting_since(&snap.stats);
     let box_h = 4.0 + page.lh(12.0);
     page.text_fit(sub_x, y + (height - box_h) / 2.0 + 4.0, &subtitle, 12.0, NORMAL, p.text_secondary, (sub_right - sub_x).max(0.0));
     height
@@ -389,33 +383,10 @@ fn total_card(page: &mut Page, stats: &HistoryStats, colors: &StatsColors, p: &P
 }
 
 fn highlights(page: &mut Page, stats: &HistoryStats, p: &Palette, x: f32, y: f32, width: f32) -> f32 {
-    let week_note = if stats.previous_7_days == 0 {
-        AnyNote::Text(tr(if stats.past_7_days == 0 { s::StatsWindow_NonePrevious7DaysEither } else { s::StatsWindow_NoneInPrevious7Days }).into())
-    } else {
-        let change = (stats.past_7_days as f64 - stats.previous_7_days as f64) * 100.0 / stats.previous_7_days as f64;
-        let up = change >= 0.0;
-        AnyNote::Change(format!("{}{}%", if up { "▲ " } else { "▼ " }, change.abs().round()), up, tr(s::StatsWindow_VsPrevious7Days).into())
-    };
-    let streak_note = if stats.longest_streak == 0 {
-        String::new()
-    } else if stats.streak >= stats.longest_streak {
-        tr(s::StatsWindow_LongestYet).into()
-    } else {
-        tr(s::StatsWindow_LongestStreak).replace("{0}", &number(stats.longest_streak)).replace("{1}", &date(stats.longest_streak_end))
-    };
-    let (busiest, busiest_note) = match stats.busiest_day {
-        Some(d) => (number(stats.busiest_day_count), date_with_day(d)),
-        None => ("—".into(), tr(s::StatsWindow_NothingYet).into()),
-    };
-    let cards = [
-        (tr(s::StatsWindow_Today), number(stats.today_tally.total()), AnyNote::Text(tally_summary(&stats.today_tally))),
-        (tr(s::StatsWindow_Past7Days), number(stats.past_7_days), week_note),
-        (tr(s::StatsWindow_Streak), days(stats.streak), AnyNote::Text(streak_note)),
-        (tr(s::StatsWindow_BusiestDay), busiest, AnyNote::Text(busiest_note)),
-    ];
+
     let card_w = (width - 3.0 * 8.0) / 4.0;
     let height = 2.0 * CARD_INSET + page.lh(15.0) + 3.0 + page.lh(26.0) + page.lh(12.0);
-    for (n, (title, value, note)) in cards.into_iter().enumerate() {
+    for (n, (title, value, note)) in highlight_texts(stats).into_iter().enumerate() {
         let cx = x + n as f32 * (card_w + 8.0);
         page.card(cx, y, card_w, height, p);
         let (ix, iw) = (cx + CARD_INSET, card_w - 2.0 * CARD_INSET);
@@ -441,14 +412,9 @@ fn calendar_card(page: &mut Page, snap: &Snapshot, colors: &StatsColors, x: f32,
     let p = &snap.palette;
     let stats = &snap.stats;
     let spans = StatsView::spans(stats);
-    let span = if spans.iter().any(|(v, _)| *v == snap.span) { snap.span } else { PAST_YEAR };
+    let span = shown_span(&spans, snap.span);
     let (ix, iy, iw) = (x + CARD_INSET, y + CARD_INSET, width - 2.0 * CARD_INSET);
-    let note = calendar_range(stats, span)
-        .map(|(from, to)| {
-            let total_days = (to - from).num_days().max(0) as usize + 1;
-            tr(s::StatsWindow_ActiveDays).replace("{0}", &number(stats.count_days(from, to, |t| t.total() > 0))).replace("{1}", &days(total_days))
-        })
-        .unwrap_or_default();
+    let note = active_days(stats, span);
     let layout = calendar_layout(stats, span, iw);
     // Rounded as GPUI's layout rounds the canvas.
     let chart_h = layout.as_ref().map(calendar_height).unwrap_or(0.0).round();
@@ -509,7 +475,7 @@ fn calendar_card(page: &mut Page, snap: &Snapshot, colors: &StatsColors, x: f32,
                     last_month_x = mx;
                 }
             }
-            month = if month.month() == 12 { NaiveDate::from_ymd_opt(month.year() + 1, 1, 1) } else { NaiveDate::from_ymd_opt(month.year(), month.month() + 1, 1) }.unwrap_or(run.to + Duration::days(1));
+            month = next_month(month);
         }
         let mut day = run.from;
         while day <= run.to {
@@ -550,7 +516,7 @@ fn hour_card(page: &mut Page, snap: &Snapshot, colors: &StatsColors, x: f32, y: 
         bx += w + 6.0;
     }
     let peak = stats.peak_hour(filter);
-    let note = peak.map(|h| tr(s::StatsWindow_BusiestTime).replace("{0}", &hour_span(h))).unwrap_or_default();
+    let note = peak.map(busiest_time).unwrap_or_default();
     let title_w = section_title(page, ix, iy + 2.0, tr(s::StatsWindow_TimeOfDay), p);
     let note_x = ix + title_w + 10.0;
     page.text_fit(note_x, iy + 2.0 + (page.lh(15.0) - page.lh(12.0)) / 2.0, &note, 12.0, NORMAL, p.text_secondary, (buttons_x - 10.0 - note_x).max(0.0));
@@ -630,9 +596,8 @@ fn weekdays_card(page: &mut Page, stats: &HistoryStats, colors: &StatsColors, p:
     page.card(x, y, width, height, p);
     let (ix, iy, iw) = (x + CARD_INSET, y + CARD_INSET, width - 2.0 * CARD_INSET);
     let total: usize = stats.weekdays.iter().map(|t| t.total()).sum();
-    let max = stats.weekdays.iter().map(|t| t.total()).max().unwrap_or(0);
-    let peak = (max > 0).then(|| stats.weekdays.iter().position(|t| t.total() == max)).flatten();
-    let note = peak.map(|i| tr(s::StatsWindow_BusiestOn).replace("{0}", &locale::day_name(weekday_from_sunday(i), false))).unwrap_or_default();
+    let (max, peak) = weekday_peak(stats);
+    let note = peak.map(busiest_on).unwrap_or_default();
     let header_h = page.lh(15.0).max(page.lh(12.0));
     let title_w = section_title(page, ix, iy + (header_h - page.lh(15.0)) / 2.0, tr(s::StatsWindow_DayOfWeek), p);
     page.text_fit(ix + title_w + 10.0, iy + (header_h - page.lh(12.0)) / 2.0, &note, 12.0, NORMAL, p.text_secondary, (iw - title_w - 10.0).max(0.0));
@@ -664,9 +629,9 @@ fn entries_card(page: &mut Page, title: &str, entries: &[StatsEntry], colors: &S
     let total: usize = entries.iter().map(|e| e.count).sum();
     let max = entries.iter().map(|e| e.count).max().unwrap_or(0);
     for e in entries {
-        let name = if e.name.is_empty() { tr(s::StatsWindow_Other).to_string() } else { e.name.clone() };
+
         let fraction = if max > 0 { e.count as f32 / max as f32 } else { 0.0 };
-        stats_row(page, ix, ry, iw, &name, 150.0, fraction, &share(e.count, total), false, colors, p);
+        stats_row(page, ix, ry, iw, entry_name(e), 150.0, fraction, &share(e.count, total), false, colors, p);
         ry += 26.0;
     }
     natural
