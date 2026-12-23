@@ -16,7 +16,7 @@ use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, EventMask, Gravity, InputFocus, KeyButMask,
-    MapState, PropMode, Rectangle, StackMode, UnmapNotifyEvent, UNMAP_NOTIFY_EVENT,
+    MapState, PropMode, QueryPointerReply, Rectangle, StackMode, UnmapNotifyEvent, UNMAP_NOTIFY_EVENT,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -219,7 +219,7 @@ fn frame_extents(x: &X, id: u32) -> (i32, i32, i32, i32) {
     }
     if x.estimates_frames {
         let ask = ClientMessageEvent::new(32, id, x.atoms._NET_REQUEST_FRAME_EXTENTS, [0u32; 5]);
-        if x.conn.send_event(false, x.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ask).is_err() || x.conn.flush().is_err() {
+        if !tell_window_manager(x, ask) || x.conn.flush().is_err() {
             return (0, 0, 0, 0);
         }
     }
@@ -397,7 +397,7 @@ pub(crate) fn place_before_map(window: &dyn gpui::PlatformWindow, bounds: Bounds
         log::debug!("no screen to place X window {id:#x} on ({startup:?}); the window manager places it");
         return;
     };
-    let mut hints = WmSizeHints::get_normal_hints(&x.conn, id).ok().and_then(|c| c.reply().ok()).flatten().unwrap_or_default();
+    let mut hints = normal_hints(x, id);
     hints.position = Some((WmSizeHintsSpecification::ProgramSpecified, left, top));
     hints.size = Some((WmSizeHintsSpecification::ProgramSpecified, size.0, size.1));
     let placed = hints.set_normal_hints(&x.conn, id).is_ok() && x.conn.configure_window(id, &ConfigureWindowAux::new().x(left).y(top)).is_ok();
@@ -425,6 +425,21 @@ pub(crate) fn place_before_map(window: &dyn gpui::PlatformWindow, bounds: Bounds
 /// answered.
 fn sync(x: &X) -> bool {
     x.conn.get_input_focus().ok().and_then(|c| c.reply().ok()).is_some()
+}
+
+/// The window's size hints as they are now (`WM_NORMAL_HINTS`), empty when it has none.
+fn normal_hints(x: &X, id: u32) -> WmSizeHints {
+    WmSizeHints::get_normal_hints(&x.conn, id).ok().and_then(|c| c.reply().ok()).flatten().unwrap_or_default()
+}
+
+/// Sends the window manager `event` as the EWMH and ICCCM ask, through the root window; whether it was sent.
+fn tell_window_manager(x: &X, event: impl Into<[u8; 32]>) -> bool {
+    x.conn.send_event(false, x.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, event).is_ok()
+}
+
+/// The pointer as the X server has it now.
+fn query_pointer(x: &X) -> Option<QueryPointerReply> {
+    x.conn.query_pointer(x.root).ok()?.reply().ok()
 }
 
 /// Whether the window is override-redirect (GPUI's `PopUp`), which the window manager doesn't manage.
@@ -514,7 +529,7 @@ fn rect_of(x: &X, id: u32) -> Option<Rect> {
 pub fn set_window_rect(window: &Window, rect: Rect) -> bool {
     let Some((x, id)) = target(window) else { return false };
     let (cx, cy, cw, ch) = client_request(rect, frame_extents(x, id));
-    let mut hints = WmSizeHints::get_normal_hints(&x.conn, id).ok().and_then(|c| c.reply().ok()).flatten().unwrap_or_default();
+    let mut hints = normal_hints(x, id);
     hints.position = Some((WmSizeHintsSpecification::UserSpecified, cx, cy));
     hints.size = Some((WmSizeHintsSpecification::UserSpecified, cw, ch));
     hints.win_gravity = Some(Gravity::NORTH_WEST);
@@ -596,7 +611,7 @@ pub(crate) fn fixed_motif_hints(framed: bool, minimizable: bool) -> [u32; 5] {
 /// whether the window is an X window.
 pub fn set_max_size(window: &Window, size: (i32, i32)) -> bool {
     let Some((x, id)) = target(window) else { return false };
-    let mut hints = WmSizeHints::get_normal_hints(&x.conn, id).ok().and_then(|c| c.reply().ok()).flatten().unwrap_or_default();
+    let mut hints = normal_hints(x, id);
     hints.max_size = Some(max_size_hint(hints.min_size, size));
     if hints.set_normal_hints(&x.conn, id).is_err() || x.conn.flush().is_err() {
         log::warn!("setting the maximum size of X window {id:#x} failed");
@@ -641,7 +656,7 @@ pub(crate) fn fixed_size_open(window: &dyn gpui::PlatformWindow, minimizable: bo
 
 /// Fixes a window's size at `size` in its size hints, read back and written again so the rest stays.
 fn set_fixed_size(x: &X, id: u32, size: (i32, i32)) -> bool {
-    let hints = WmSizeHints::get_normal_hints(&x.conn, id).ok().and_then(|c| c.reply().ok()).flatten().unwrap_or_default();
+    let hints = normal_hints(x, id);
     fixed_size_hints(hints, size).set_normal_hints(&x.conn, id).is_ok()
 }
 
@@ -862,7 +877,7 @@ fn retake(x: &X, id: u32) -> bool {
     }
     let unmapped = UnmapNotifyEvent { response_type: UNMAP_NOTIFY_EVENT, sequence: 0, event: x.root, window: id, from_configure: false };
     let sent = x.conn.unmap_window(id).is_ok()
-        && x.conn.send_event(false, x.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, unmapped).is_ok()
+        && tell_window_manager(x, unmapped)
         && x.conn.flush().is_ok();
     if !sent {
         log::warn!("withdrawing X window {id:#x} failed");
@@ -875,7 +890,7 @@ fn retake(x: &X, id: u32) -> bool {
     let activate = ClientMessageEvent::new(32, id, x.atoms._NET_ACTIVE_WINDOW, [1, 0, 0, 0, 0]);
     let mapped = restored && x.conn.map_window(id).is_ok();
     let activated =
-        !had_focus || x.conn.send_event(false, x.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, activate).is_ok();
+        !had_focus || tell_window_manager(x, activate);
     if !mapped || !activated || x.conn.flush().is_err() {
         log::warn!("mapping X window {id:#x} again failed");
         return false;
@@ -888,8 +903,7 @@ fn retake(x: &X, id: u32) -> bool {
 /// gets them in its property, which the window manager reads when it maps it; a mapped one is asked with a client
 /// message, as the EWMH says. Both are done for a window still being mapped, so neither order misses.
 fn change_state(x: &X, id: u32, add: bool, states: [u32; 2]) -> bool {
-    let mapped = x.conn.get_window_attributes(id).ok().and_then(|c| c.reply().ok()).is_some_and(|a| a.map_state == MapState::VIEWABLE);
-    if !mapped {
+    if !viewable(x, id) {
         let current: Vec<u32> = x
             .conn
             .get_property(false, id, x.atoms._NET_WM_STATE, AtomEnum::ATOM, 0, 64)
@@ -902,7 +916,7 @@ fn change_state(x: &X, id: u32, add: bool, states: [u32; 2]) -> bool {
     }
     // `_NET_WM_STATE_ADD` (1) or `_REMOVE` (0), the two states, and 1: the request comes from an application.
     let message = ClientMessageEvent::new(32, id, x.atoms._NET_WM_STATE, [u32::from(add), states[0], states[1], 1, 0]);
-    let sent = x.conn.send_event(false, x.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, message).is_ok();
+    let sent = tell_window_manager(x, message);
     sent && x.conn.flush().is_ok()
 }
 
@@ -927,7 +941,7 @@ pub fn cancel_move_resize(window: &Window) -> bool {
     let Some((x, id)) = target(window) else { return false };
     // x_root, y_root (unused for a cancel), _NET_WM_MOVERESIZE_CANCEL (11), button 1, source: an application (1).
     let message = ClientMessageEvent::new(32, id, x.atoms._NET_WM_MOVERESIZE, [0, 0, 11, 1, 1]);
-    let sent = x.conn.send_event(false, x.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, message).is_ok();
+    let sent = tell_window_manager(x, message);
     if !sent || x.conn.flush().is_err() {
         log::warn!("cancelling the move of X window {id:#x} failed");
     }
@@ -1110,7 +1124,7 @@ pub fn hit_id(window: &Window) -> Option<u32> {
 /// follows its bounding and input shapes and its place on the screen. `None` without an X connection.
 pub fn pointer_over(id: u32) -> Option<bool> {
     let x = x()?;
-    let reply = x.conn.query_pointer(x.root).ok()?.reply().ok()?;
+    let reply = query_pointer(x)?;
     Some(reply.child == id)
 }
 
@@ -1120,7 +1134,7 @@ pub fn mouse_button_down() -> Option<bool> {
         return None;
     }
     let x = x()?;
-    let reply = x.conn.query_pointer(x.root).ok()?.reply().ok()?;
+    let reply = query_pointer(x)?;
     Some(reply.mask.intersects(KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3))
 }
 
@@ -1130,7 +1144,7 @@ pub fn shift_down() -> Option<bool> {
         return None;
     }
     let x = x()?;
-    let reply = x.conn.query_pointer(x.root).ok()?.reply().ok()?;
+    let reply = query_pointer(x)?;
     Some(reply.mask.contains(KeyButMask::SHIFT))
 }
 
@@ -1353,7 +1367,7 @@ pub fn pointer() -> Option<((i32, i32), bool)> {
         return None;
     }
     let x = x()?;
-    let reply = x.conn.query_pointer(x.root).ok()?.reply().ok()?;
+    let reply = query_pointer(x)?;
     Some(((reply.root_x as i32, reply.root_y as i32), reply.mask.contains(KeyButMask::BUTTON1)))
 }
 
