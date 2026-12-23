@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Küçük dosya"
   ReduceNoise: "Gürültüyü azalt"
   Roundness: "Yuvarlaklık"
+  SecondsShort: "{0} sn"
   SelectAllClips: "Tümünü seç"
   ShelfEmpty: "Video, ses ve resimleri buraya bırakın veya göz atmak için tıklayın"
   ShowFile: "Klasörde göster"

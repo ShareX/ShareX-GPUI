@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Tệp nhỏ"
   ReduceNoise: "Giảm tiếng ồn"
   Roundness: "Độ bo tròn"
+  SecondsShort: "{0} giây"
   SelectAllClips: "Chọn tất cả"
   ShelfEmpty: "Thả video, âm thanh và hình ảnh vào đây hoặc nhấp để duyệt"
   ShowFile: "Hiện trong thư mục"

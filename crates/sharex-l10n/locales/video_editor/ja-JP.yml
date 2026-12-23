@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "小さいファイル"
   ReduceNoise: "ノイズを低減"
   Roundness: "丸み"
+  SecondsShort: "{0}秒"
   SelectAllClips: "すべて選択"
   ShelfEmpty: "動画、音声、画像をここにドロップ、またはクリックして参照"
   ShowFile: "フォルダーに表示"

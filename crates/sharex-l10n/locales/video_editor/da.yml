@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Lille fil"
   ReduceNoise: "Reducer støj"
   Roundness: "Afrunding"
+  SecondsShort: "{0} s"
   SelectAllClips: "Vælg alle"
   ShelfEmpty: "Slip videoer, lyd og billeder her, eller klik for at gennemse"
   ShowFile: "Vis i mappe"

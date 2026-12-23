@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Malý soubor"
   ReduceNoise: "Omezit šum"
   Roundness: "Zaoblení"
+  SecondsShort: "{0} s"
   SelectAllClips: "Vybrat vše"
   ShelfEmpty: "Přetáhněte sem videa, zvuky a obrázky nebo klikněte a vyberte je"
   ShowFile: "Zobrazit ve složce"

@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Kis fájl"
   ReduceNoise: "Zajcsökkentés"
   Roundness: "Lekerekítés"
+  SecondsShort: "{0} mp"
   SelectAllClips: "Összes kijelölése"
   ShelfEmpty: "Húzzon ide videókat, hangokat és képeket, vagy kattintson a tallózáshoz"
   ShowFile: "Megjelenítés a mappában"

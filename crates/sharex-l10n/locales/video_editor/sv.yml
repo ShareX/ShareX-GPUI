@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Liten fil"
   ReduceNoise: "Minska brus"
   Roundness: "Rundhet"
+  SecondsShort: "{0} s"
   SelectAllClips: "Markera alla"
   ShelfEmpty: "Släpp videor, ljud och bilder här eller klicka för att bläddra"
   ShowFile: "Visa i mapp"

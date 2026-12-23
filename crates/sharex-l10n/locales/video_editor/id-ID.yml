@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Berkas kecil"
   ReduceNoise: "Kurangi derau"
   Roundness: "Kebulatan"
+  SecondsShort: "{0} dtk"
   SelectAllClips: "Pilih semua"
   ShelfEmpty: "Letakkan video, audio, dan gambar di sini, atau klik untuk menelusuri"
   ShowFile: "Tampilkan di folder"
