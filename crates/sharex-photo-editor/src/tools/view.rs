@@ -256,12 +256,13 @@ impl DocumentView {
         self.pan += anchor - after;
     }
 
-    /// `ZoomStep`: the next zoom step in or out.
+    /// `ZoomStep`: the next zoom step in or out. Past the last step (the wheel and Fill Screen go further) the zoom stays
+    /// where it is, where C# goes back to that step.
     pub fn zoom_step(&mut self, zoom_in: bool, anchor: ScreenPoint) {
         let next = if zoom_in {
-            ZOOM_STEPS.iter().copied().find(|&z| z > self.zoom * 1.001).unwrap_or(ZOOM_STEPS[ZOOM_STEPS.len() - 1])
+            ZOOM_STEPS.iter().copied().find(|&z| z > self.zoom * 1.001).unwrap_or(self.zoom)
         } else {
-            ZOOM_STEPS.iter().copied().rev().find(|&z| z < self.zoom / 1.001).unwrap_or(ZOOM_STEPS[0])
+            ZOOM_STEPS.iter().copied().rev().find(|&z| z < self.zoom / 1.001).unwrap_or(self.zoom)
         };
         self.zoom_at(next, anchor);
     }

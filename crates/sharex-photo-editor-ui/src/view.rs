@@ -139,12 +139,13 @@ impl ViewState {
         self.pan = (self.pan.0 + anchor.0 - after.0, self.pan.1 + anchor.1 - after.1);
     }
 
-    /// `ZoomStep`: the next zoom step up or down from the current zoom.
+    /// `ZoomStep`: the next zoom step up or down from the current zoom. Past the last step (the wheel and Fill Screen go
+    /// further) the zoom stays where it is, where C# goes back to that step.
     pub fn zoom_step(&mut self, zoom_in: bool, anchor: (f64, f64)) {
         let next = if zoom_in {
-            ZOOM_STEPS.iter().copied().find(|&z| z > self.zoom * 1.001).unwrap_or(ZOOM_STEPS[ZOOM_STEPS.len() - 1])
+            ZOOM_STEPS.iter().copied().find(|&z| z > self.zoom * 1.001).unwrap_or(self.zoom)
         } else {
-            ZOOM_STEPS.iter().rev().copied().find(|&z| z < self.zoom / 1.001).unwrap_or(ZOOM_STEPS[0])
+            ZOOM_STEPS.iter().rev().copied().find(|&z| z < self.zoom / 1.001).unwrap_or(self.zoom)
         };
         self.zoom_at(next, anchor);
     }
@@ -277,6 +278,11 @@ mod tests {
         v.zoom = 0.01;
         v.zoom_step(false, (0.0, 0.0));
         assert_eq!(v.zoom, 0.01);
+        for (zoom, zoom_in) in [(50.0, true), (0.006, false)] {
+            v.zoom = zoom;
+            v.zoom_step(zoom_in, (0.0, 0.0));
+            assert_eq!(v.zoom, zoom, "zooming never goes the other way");
+        }
     }
 
     #[test]
