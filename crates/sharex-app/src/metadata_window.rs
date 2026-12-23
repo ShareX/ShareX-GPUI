@@ -392,6 +392,10 @@ impl MetadataWindow {
                     // A strip that worked (`StripMetadataAsync`, then the ActionCompleted sound).
                     crate::sound::play_default(sharex_core::NotificationSound::ActionCompleted, cx);
                     this.load(window, cx);
+                } else if !this.state.groups.is_empty() {
+                    // The message of the empty area is covered by the metadata still listed.
+                    let error = crate::message_box::MessageBox::error(this.state.empty_message.text());
+                    crate::message_box::show(error, Some(&mut *window), |_, _, _| {}, cx);
                 }
                 cx.notify();
             });
@@ -657,6 +661,7 @@ impl Render for MetadataWindow {
             }))
             .child(div().size_full().p(px(16.0)).flex().flex_col().gap(px(12.0)).child(self.file_panel(&p, cx)).child(self.metadata_panel(&p, window, cx)))
             .when(self.state.confirming_strip, |d| d.child(self.confirm_overlay(&p, cx)))
+            .children(crate::message_box::owner_blocker(window.window_handle(), cx))
     }
 }
 
