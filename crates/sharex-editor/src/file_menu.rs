@@ -10,7 +10,7 @@ use sharex_theme::Palette;
 use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::dialog::footer_button;
-use sharex_ui::hsla;
+use sharex_ui::{form, hsla};
 use std::path::{Path, PathBuf};
 
 /// The New image dialog's state (`NewImageDialogViewModel`).
@@ -170,30 +170,22 @@ impl EditorView {
                 .items_center()
                 .gap(px(8.0))
                 .child(div().w(px(60.0)).child(tr(label)))
-                .child(sharex_ui::form::text_box_frame(true, p).flex_1().h(px(32.0)).child(sharex_ui::text_menu::input(Input::new(state).appearance(false).px_0(), state)))
+                .child(form::text_box_frame(true, p).flex_1().h(px(32.0)).child(sharex_ui::text_menu::input(Input::new(state).appearance(false).px_0(), state)))
                 .child(div().text_color(hsla(p.text_secondary)).child(tr(s::NewImageDialogView_Pixels)))
         };
-        let radio = |id: &'static str, on: bool, label: sharex_l10n::Key| {
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .cursor_pointer()
-                .child(
-                    div()
-                        .size(px(20.0))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(hsla(if on { p.accent_start } else { p.text_secondary }))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(on, |d| d.bg(hsla(p.accent_start)).child(div().size(px(8.0)).rounded_full().bg(hsla(p.accent_foreground)))),
-                )
-                .child(tr(label))
+        // A `TextBlock FontWeight="Normal"` in a `RadioButton`.
+        let radio = |id: &'static str, label: sharex_l10n::Key, transparent: bool| {
+            let view = cx.entity();
+            let text = div().font_weight(gpui::FontWeight::NORMAL).child(tr(label));
+            form::radio_button(id, tr(label), form::RadioContent::TextBlock, text, n.transparent == transparent, p, move |_, cx| {
+                view.update(cx, |this, cx| {
+                    if let Some(n) = this.new_image_state() {
+                        n.transparent = transparent;
+                    }
+                    cx.notify();
+                })
+            })
         };
-        let transparent = n.transparent;
         let mut color_button = div().relative().child(
             sharex_ui::controls::DropdownButton::new("new-image-color", div().mr(px(6.0)).child(sharex_ui::controls::color_swatch(n.color, 24.0, 4.0, false, p)))
                 .height(40.0)
@@ -201,7 +193,7 @@ impl EditorView {
                 .open(n.picker.is_some())
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_new_image_picker(window, cx))),
         );
-        if transparent {
+        if n.transparent {
             color_button = color_button.opacity(0.5);
         }
         if let Some((picker, _)) = &n.picker {
@@ -243,23 +235,13 @@ impl EditorView {
                                     .flex()
                                     .items_center()
                                     .gap(px(16.0))
-                                    .child(radio("new-image-transparent", transparent, s::NewImageDialogView_Transparent).on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(n) = this.new_image_state() {
-                                            n.transparent = true;
-                                        }
-                                        cx.notify();
-                                    })))
+                                    .child(radio("new-image-transparent", s::NewImageDialogView_Transparent, true))
                                     .child(
                                         div()
                                             .flex()
                                             .items_center()
                                             .gap(px(8.0))
-                                            .child(radio("new-image-solid", !transparent, s::NewImageDialogView_SolidColor).on_click(cx.listener(|this, _, _, cx| {
-                                                if let Some(n) = this.new_image_state() {
-                                                    n.transparent = false;
-                                                }
-                                                cx.notify();
-                                            })))
+                                            .child(radio("new-image-solid", s::NewImageDialogView_SolidColor, false))
                                             .child(color_button),
                                     ),
                             ),
