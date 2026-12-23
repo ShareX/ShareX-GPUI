@@ -370,6 +370,17 @@ pub fn open(cx: &mut App) {
     opening.detached(result, "custom uploader settings window", cx);
 }
 
+/// The uploaders were replaced (a settings import or reset): an open window shows the ones there are now, or its boxes
+/// would write the old uploader over the new one at its place in the list.
+pub(crate) fn reload(cx: &mut App) {
+    let Some(handle) = cx.try_global::<OpenWindow>().and_then(|w| w.0) else { return };
+    let _ = handle.update(cx, |view, window, cx| {
+        view.modal = None;
+        let initial = initial_selection(uploaders(cx).len(), AppState::get(cx).uploaders.custom_image_uploader_selected);
+        view.select(initial, window, cx);
+    });
+}
+
 /// The uploader the window opens on: the image uploader's, within the list; none when the list is empty.
 pub(crate) fn initial_selection(count: usize, image_selected: i32) -> Option<usize> {
     (count > 0).then(|| (image_selected.max(0) as usize).min(count - 1))
