@@ -314,6 +314,49 @@ pub(crate) fn compile_hlsl(
     Ok(bytes.to_vec())
 }
 
+/// The shaders of a pass that draws one triangle over the whole viewport, with the rasterizer state it takes.
+struct ShaderStages {
+    vertex: ID3D11VertexShader,
+    pixel: ID3D11PixelShader,
+    rasterizer: ID3D11RasterizerState,
+}
+
+impl ShaderStages {
+    /// The `VS` and `PS` entry points of `hlsl`, compiled once into `code`.
+    fn new(graphics: &GraphicsDevice, code: &OnceLock<(Vec<u8>, Vec<u8>)>, hlsl: &str, name: &str) -> Result<Self> {
+        if code.get().is_none() {
+            let compiled = (compile_hlsl(hlsl, name, "VS", "vs_5_0")?, compile_hlsl(hlsl, name, "PS", "ps_5_0")?);
+            let _ = code.set(compiled);
+        }
+        let (vertex_code, pixel_code) = code.get().unwrap();
+
+        let (mut vertex, mut pixel, mut rasterizer) = (None, None, None);
+        let rasterizer_desc = D3D11_RASTERIZER_DESC {
+            FillMode: D3D11_FILL_SOLID,
+            CullMode: D3D11_CULL_NONE,
+            ..Default::default()
+        };
+        unsafe {
+            let device = &graphics.device;
+            device.CreateVertexShader(vertex_code, None, Some(&mut vertex)).with_context(|| format!("creating the {name} vertex shader"))?;
+            device.CreatePixelShader(pixel_code, None, Some(&mut pixel)).with_context(|| format!("creating the {name} pixel shader"))?;
+            device.CreateRasterizerState(&rasterizer_desc, Some(&mut rasterizer)).with_context(|| format!("creating the {name} rasterizer state"))?;
+        }
+        Ok(Self { vertex: vertex.unwrap(), pixel: pixel.unwrap(), rasterizer: rasterizer.unwrap() })
+    }
+
+    /// Sets the pass up in `context` for `Draw(3, 0)`.
+    unsafe fn bind(&self, context: &ID3D11DeviceContext) {
+        unsafe {
+            context.IASetInputLayout(None);
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.VSSetShader(&self.vertex, None);
+            context.PSSetShader(&self.pixel, None);
+            context.RSSetState(&self.rasterizer);
+        }
+    }
+}
+
 const HDR_TONE_MAP_HLSL: &str = r#"
 Texture2D<float4> source : register(t0);
 
@@ -390,47 +433,15 @@ struct HdrConstants {
 pub(crate) struct HdrToneMapShader {
     context: ID3D11DeviceContext,
     multithread: ID3D11Multithread,
-    vertex_shader: ID3D11VertexShader,
-    pixel_shader: ID3D11PixelShader,
+    stages: ShaderStages,
     constants: ID3D11Buffer,
-    rasterizer: ID3D11RasterizerState,
 }
 
 impl HdrToneMapShader {
     pub(crate) fn new(graphics: &GraphicsDevice) -> Result<Self> {
-        static VS_CODE: OnceLock<Vec<u8>> = OnceLock::new();
-        static PS_CODE: OnceLock<Vec<u8>> = OnceLock::new();
-        let vs_bytes = if let Some(b) = VS_CODE.get() {
-            b
-        } else {
-            let compiled = compile_hlsl(HDR_TONE_MAP_HLSL, "HDR tone mapping", "VS", "vs_5_0")?;
-            let _ = VS_CODE.set(compiled);
-            VS_CODE.get().unwrap()
-        };
-        let ps_bytes = if let Some(b) = PS_CODE.get() {
-            b
-        } else {
-            let compiled = compile_hlsl(HDR_TONE_MAP_HLSL, "HDR tone mapping", "PS", "ps_5_0")?;
-            let _ = PS_CODE.set(compiled);
-            PS_CODE.get().unwrap()
-        };
-
+        static CODE: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+        let stages = ShaderStages::new(graphics, &CODE, HDR_TONE_MAP_HLSL, "HDR tone mapping")?;
         let multithread: ID3D11Multithread = graphics.context.cast()?;
-        let mut vertex_shader = None;
-        unsafe {
-            graphics
-                .device
-                .CreateVertexShader(vs_bytes, None, Some(&mut vertex_shader))
-        }
-        .context("creating HDR tone-map vertex shader")?;
-        let mut pixel_shader = None;
-        unsafe {
-            graphics
-                .device
-                .CreatePixelShader(ps_bytes, None, Some(&mut pixel_shader))
-        }
-        .context("creating HDR tone-map pixel shader")?;
-
         let buf_desc = D3D11_BUFFER_DESC {
             ByteWidth: size_of::<HdrConstants>() as u32,
             Usage: D3D11_USAGE_DEFAULT,
@@ -443,26 +454,11 @@ impl HdrToneMapShader {
         unsafe { graphics.device.CreateBuffer(&buf_desc, None, Some(&mut constants)) }
             .context("creating HDR tone-map constant buffer")?;
 
-        let rast_desc = D3D11_RASTERIZER_DESC {
-            FillMode: D3D11_FILL_SOLID,
-            CullMode: D3D11_CULL_NONE,
-            ..Default::default()
-        };
-        let mut rasterizer = None;
-        unsafe {
-            graphics
-                .device
-                .CreateRasterizerState(&rast_desc, Some(&mut rasterizer))
-        }
-        .context("creating HDR tone-map rasterizer state")?;
-
         Ok(Self {
             context: graphics.context.clone(),
             multithread,
-            vertex_shader: vertex_shader.unwrap(),
-            pixel_shader: pixel_shader.unwrap(),
+            stages,
             constants: constants.unwrap(),
-            rasterizer: rasterizer.unwrap(),
         })
     }
 
@@ -497,16 +493,11 @@ impl HdrToneMapShader {
                 0,
                 0,
             );
-            self.context.IASetInputLayout(None);
-            self.context
-                .IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            self.context.VSSetShader(&self.vertex_shader, None);
-            self.context.PSSetShader(&self.pixel_shader, None);
+            self.stages.bind(&self.context);
             self.context
                 .PSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
             self.context
                 .PSSetShaderResources(0, Some(&[Some(source.clone())]));
-            self.context.RSSetState(&self.rasterizer);
             self.context.RSSetViewports(Some(&[viewport]));
             self.context.OMSetBlendState(None, None, u32::MAX);
             self.context
@@ -548,51 +539,19 @@ float4 PS(Vertex input) : SV_Target
 pub(crate) struct CameraCircleShader {
     context: ID3D11DeviceContext,
     multithread: ID3D11Multithread,
-    vertex_shader: ID3D11VertexShader,
-    pixel_shader: ID3D11PixelShader,
+    stages: ShaderStages,
     camera_view: ID3D11ShaderResourceView,
     target_view: ID3D11RenderTargetView,
     sampler: ID3D11SamplerState,
     blend: ID3D11BlendState,
-    rasterizer: ID3D11RasterizerState,
     texture: ID3D11Texture2D,
 }
 
 impl CameraCircleShader {
     pub(crate) fn new(graphics: &GraphicsDevice, camera_texture: &ID3D11Texture2D) -> Result<Self> {
-        static VS_CODE: OnceLock<Vec<u8>> = OnceLock::new();
-        static PS_CODE: OnceLock<Vec<u8>> = OnceLock::new();
-        let vs_bytes = if let Some(b) = VS_CODE.get() {
-            b
-        } else {
-            let compiled = compile_hlsl(CAMERA_CIRCLE_HLSL, "camera circle", "VS", "vs_5_0")?;
-            let _ = VS_CODE.set(compiled);
-            VS_CODE.get().unwrap()
-        };
-        let ps_bytes = if let Some(b) = PS_CODE.get() {
-            b
-        } else {
-            let compiled = compile_hlsl(CAMERA_CIRCLE_HLSL, "camera circle", "PS", "ps_5_0")?;
-            let _ = PS_CODE.set(compiled);
-            PS_CODE.get().unwrap()
-        };
-
+        static CODE: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+        let stages = ShaderStages::new(graphics, &CODE, CAMERA_CIRCLE_HLSL, "camera circle")?;
         let multithread: ID3D11Multithread = graphics.context.cast()?;
-        let mut vertex_shader = None;
-        unsafe {
-            graphics
-                .device
-                .CreateVertexShader(vs_bytes, None, Some(&mut vertex_shader))
-        }
-        .context("creating camera circle vertex shader")?;
-        let mut pixel_shader = None;
-        unsafe {
-            graphics
-                .device
-                .CreatePixelShader(ps_bytes, None, Some(&mut pixel_shader))
-        }
-        .context("creating camera circle pixel shader")?;
-
         let mut camera_view = None;
         unsafe {
             graphics
@@ -648,29 +607,14 @@ impl CameraCircleShader {
         unsafe { graphics.device.CreateBlendState(&blend_desc, Some(&mut blend)) }
             .context("creating camera circle blend state")?;
 
-        let rast_desc = D3D11_RASTERIZER_DESC {
-            FillMode: D3D11_FILL_SOLID,
-            CullMode: D3D11_CULL_NONE,
-            ..Default::default()
-        };
-        let mut rasterizer = None;
-        unsafe {
-            graphics
-                .device
-                .CreateRasterizerState(&rast_desc, Some(&mut rasterizer))
-        }
-        .context("creating camera circle rasterizer")?;
-
         Ok(Self {
             context: graphics.context.clone(),
             multithread,
-            vertex_shader: vertex_shader.unwrap(),
-            pixel_shader: pixel_shader.unwrap(),
+            stages,
             camera_view: camera_view.unwrap(),
             target_view: target_view.unwrap(),
             sampler: sampler.unwrap(),
             blend: blend.unwrap(),
-            rasterizer: rasterizer.unwrap(),
             texture,
         })
     }
@@ -700,14 +644,9 @@ impl CameraCircleShader {
             self.multithread.Enter();
             self.context
                 .CopySubresourceRegion(&self.texture, 0, 0, 0, 0, canvas, 0, Some(&src_box));
-            self.context.IASetInputLayout(None);
-            self.context
-                .IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            self.context.VSSetShader(&self.vertex_shader, None);
-            self.context.PSSetShader(&self.pixel_shader, None);
+            self.stages.bind(&self.context);
             self.context
                 .PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
-            self.context.RSSetState(&self.rasterizer);
             self.context.RSSetViewports(Some(&[viewport]));
             self.context.OMSetBlendState(&self.blend, None, u32::MAX);
             self.context
