@@ -213,11 +213,6 @@ pub(crate) fn protocol_of(text: &str) -> FtpProtocol {
     FtpProtocol::from_name(text).unwrap_or_default()
 }
 
-/// Whether the warning under the Accept invalid certificate box shows.
-pub(crate) fn warning_visible(accept_invalid: bool) -> bool {
-    accept_invalid
-}
-
 /// Whether the form's fields fit the page: every page member exists with the editor kind its row needs. A member of
 /// another type (a hand-edited file) keeps the generic form.
 pub(crate) fn layout_supported(fields: &[FormField]) -> bool {
@@ -529,7 +524,7 @@ pub(crate) fn render<V: 'static>(
         let mut card = card(title, p);
         for spec in specs {
             card = card.child(render_row(form, spec, protocol, p, id_prefix, open, hooks, window, cx));
-            if spec.key == "FTPSAcceptInvalidCertificate" && warning_visible(check_of(form, spec.key)) {
+            if spec.key == "FTPSAcceptInvalidCertificate" && check_of(form, spec.key) {
                 card = card.child(
                     div()
                         .pl(px(LABEL_WIDTH + 8.0))
@@ -839,8 +834,6 @@ mod tests {
         }
         assert_eq!(protocol_of("sftp"), FtpProtocol::SFTP);
         assert_eq!(protocol_of("nonsense"), FtpProtocol::FTP);
-        assert!(warning_visible(true));
-        assert!(!warning_visible(false));
     }
 
     #[test]

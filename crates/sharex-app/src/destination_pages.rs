@@ -14,6 +14,7 @@ use serde_json::Value;
 use sharex_icons::app as i;
 use sharex_l10n::uploaders as s;
 use sharex_uploaders::UploadersConfig;
+use sharex_uploaders::config::ImgFishSettings;
 use sharex_uploaders::legacy_secrets as legacy;
 
 /// What a property holds, which decides its editor (`CreateEditor`).
@@ -189,14 +190,10 @@ fn clamp_selection(sel: &mut i32, len: usize) -> bool {
 }
 
 fn adjust_selected_after_remove(sel: &mut i32, index: usize, new_len: usize) {
-    if new_len == 0 {
-        *sel = -1;
-    } else if i32::try_from(index).is_ok_and(|removed| *sel > removed) {
+    if i32::try_from(index).is_ok_and(|removed| *sel > removed) {
         *sel -= 1;
-        clamp_selection(sel, new_len);
-    } else {
-        clamp_selection(sel, new_len);
     }
+    clamp_selection(sel, new_len);
 }
 
 /// Clamps all selection drop-down indices (`FTPSelected*`, `LocalhostSelected*`, `PushbulletSettings.SelectedDevice`)
@@ -421,7 +418,7 @@ static PLIK: &[Member] = &[
     m("Comment", Kind::Text),
 ];
 static KUTT: &[Member] = &[m("Host", Kind::Text), enc("APIKey"), enc("Password"), m("Reuse", Kind::Bool), m("Domain", Kind::Text)];
-static IMG_FISH: &[Member] = &[enc("APIKey"), m("FileIDLength", Kind::Int { min: 8, max: 32 })];
+static IMG_FISH: &[Member] = &[enc("APIKey"), m("FileIDLength", Kind::Int { min: ImgFishSettings::MIN_FILE_ID_LENGTH as i64, max: ImgFishSettings::MAX_FILE_ID_LENGTH as i64 })];
 static AMAZON_S3: &[Member] = &[
     m("AccessKeyID", Kind::Text),
     enc("SecretAccessKey"),
