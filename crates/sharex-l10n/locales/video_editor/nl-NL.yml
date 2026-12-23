@@ -42,7 +42,6 @@ video_editor:
   Placement: "Plaatsing"
   PlayClickSound: "Klikgeluid afspelen"
   PreviewFailed: "Het voorbeeld kan niet worden getoond: {0}"
-  PreviewVolume: "Volume van voorbeeld"
   Project: "Project"
   ProjectFiles: "Videoprojecten"
   QualityBalanced: "Gebalanceerd"

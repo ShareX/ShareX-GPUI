@@ -42,7 +42,6 @@ video_editor:
   Placement: "配置"
   PlayClickSound: "クリック音を鳴らす"
   PreviewFailed: "プレビューを表示できません: {0}"
-  PreviewVolume: "プレビューの音量"
   Project: "プロジェクト"
   ProjectFiles: "動画プロジェクト"
   QualityBalanced: "標準"

@@ -4,7 +4,7 @@
 use crate::controls::{check_row, row, slider, tool_button, vsep};
 use crate::inspector::{percent, to_rgba8, whole, COMBO_WIDTH, FILL};
 use crate::stage::LEAST_ZOOM;
-use crate::host::VideoWindow as _;
+use crate::host::PlaysVideo as _;
 use crate::window::VideoEditorWindow;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
 use gpui::component::Sizable as _;

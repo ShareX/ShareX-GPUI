@@ -1,7 +1,7 @@
 //! The stage: the project's picture, with handles on the selected clip, and the transport under it.
 
 use crate::layout;
-use crate::host::VideoWindow as _;
+use crate::host::{PlaysVideo as _, VideoWindow as _};
 use crate::viewer;
 use crate::window::VideoEditorWindow;
 use gpui::{
@@ -411,7 +411,7 @@ impl VideoEditorWindow {
         .absolute()
         .inset_0();
         let import = sharex_ui::focus::tab_stop(sharex_photo_editor_ui::controls::button("ve-stage-import", tr(v::ImportMedia), None), true, p).on_click(cx.listener(|this, _, w, cx| this.browse_media(w, cx)));
-        viewer::stage(self, surface, (tr(v::StageEmpty), import.into_any_element()), cx)
+        viewer::stage(self, surface, (tr(v::StageEmpty), Some(import.into_any_element())), cx)
     }
 }
 

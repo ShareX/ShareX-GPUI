@@ -1,4 +1,4 @@
-//! What is around both windows: the options they open with, the title bar, the status bar and the frame of a dialog.
+//! What is around every window: the options they open with, the title bar, the status bar and the frame of a dialog.
 
 use crate::TitleIcon;
 use gpui::{

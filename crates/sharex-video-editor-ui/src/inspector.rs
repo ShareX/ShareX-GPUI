@@ -2,7 +2,7 @@
 
 use crate::controls::{check_row, panel_strip, row, slide, slider, tool_button, Section, Slide};
 use crate::stage::{FARTHEST, SCALES};
-use crate::host::VideoWindow as _;
+use crate::host::PlaysVideo as _;
 use crate::window::{OpenPicker, VideoEditorWindow};
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_icons::image_effect as fx_icons;

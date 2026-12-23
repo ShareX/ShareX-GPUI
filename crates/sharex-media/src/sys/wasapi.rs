@@ -1,6 +1,5 @@
 //! Sound output on Windows through WASAPI's shared mode: the same small interface as PulseAudio on Linux (`pulse.rs`), a
-//! stream that takes interleaved 32-bit floats, blocks while it holds enough, and says how late the sound is. The Video
-//! player doesn't use it: the media engine plays its own sound.
+//! stream that takes interleaved 32-bit floats, blocks while it holds enough, and says how late the sound is.
 
 use std::time::Duration;
 use windows::Win32::Media::Audio::{

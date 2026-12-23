@@ -42,7 +42,6 @@ video_editor:
   Placement: "Plasare"
   PlayClickSound: "Redă sunetul de clic"
   PreviewFailed: "Previzualizarea nu poate fi afișată: {0}"
-  PreviewVolume: "Volumul previzualizării"
   Project: "Proiect"
   ProjectFiles: "Proiecte video"
   QualityBalanced: "Echilibrată"

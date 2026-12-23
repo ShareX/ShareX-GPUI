@@ -42,7 +42,6 @@ video_editor:
   Placement: "Расположение"
   PlayClickSound: "Воспроизводить звук щелчка"
   PreviewFailed: "Не удаётся показать предпросмотр: {0}"
-  PreviewVolume: "Громкость предпросмотра"
   Project: "Проект"
   ProjectFiles: "Видеопроекты"
   QualityBalanced: "Сбалансированное"

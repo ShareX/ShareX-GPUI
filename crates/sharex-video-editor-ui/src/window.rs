@@ -3,7 +3,7 @@
 use crate::chrome::{MainMenu, Panel, Panels};
 use crate::exporting::{ExportDialog, Exports as _};
 use crate::frame;
-use crate::host::{VideoWindow, Viewer};
+use crate::host::{PlaysVideo, VideoWindow, Viewer};
 use crate::layout::{self, Hit};
 use crate::media::MediaPreviews;
 use crate::timeline::{Drag, Timeline};
@@ -764,10 +764,7 @@ impl Render for VideoEditorWindow {
     }
 }
 
-impl VideoWindow for VideoEditorWindow {
-    type Grab = Grab;
-    const HEADER: f32 = layout::HEADER_WIDTH;
-
+impl PlaysVideo for VideoEditorWindow {
     fn project(&self) -> &Arc<Project> {
         self.history.project()
     }
@@ -779,6 +776,19 @@ impl VideoWindow for VideoEditorWindow {
     fn viewer_mut(&mut self) -> &mut Viewer {
         &mut self.viewer
     }
+
+    fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    fn before_moving(&mut self, cx: &mut Context<Self>) {
+        self.end_hover(cx);
+    }
+}
+
+impl VideoWindow for VideoEditorWindow {
+    type Grab = Grab;
+    const HEADER: f32 = layout::HEADER_WIDTH;
 
     fn timeline(&self) -> &Timeline<Grab> {
         &self.timeline
@@ -794,10 +804,6 @@ impl VideoWindow for VideoEditorWindow {
 
     fn previews_mut(&mut self) -> &mut MediaPreviews {
         &mut self.previews
-    }
-
-    fn focus(&self) -> &FocusHandle {
-        &self.focus
     }
 
     fn is_free(&self) -> bool {

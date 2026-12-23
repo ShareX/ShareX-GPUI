@@ -1,7 +1,7 @@
-//! The picture both windows show, and the transport under it.
+//! The picture every window shows, and the transport under it.
 
 use crate::controls::tool_button;
-use crate::host::VideoWindow;
+use crate::host::PlaysVideo;
 use gpui::{div, point, prelude::FluentBuilder, px, size, AnyElement, Bounds, Context, Corners, Div, FontWeight, IntoElement, ParentElement, Pixels, Styled, WeakEntity, Window};
 use sharex_icons::app as i;
 use sharex_l10n::{tools as t, tr, video_editor as v};
@@ -27,7 +27,7 @@ pub fn place(bounds: Bounds<Pixels>, shape: (f64, f64), scale: f64) -> (Bounds<P
 }
 
 /// Draws the player's picture at `whole`, and has the next ones made as large as that.
-pub fn paint<V: VideoWindow>(view: &WeakEntity<V>, whole: Bounds<Pixels>, pixels: (u32, u32), window: &mut Window, cx: &mut gpui::App) {
+pub fn paint<V: PlaysVideo>(view: &WeakEntity<V>, whole: Bounds<Pixels>, pixels: (u32, u32), window: &mut Window, cx: &mut gpui::App) {
     let picture = view.update(cx, |this, _| {
         // Without a size the player draws nothing. No test here looks at its pictures, and its thread could still be in the
         // graphics driver when the tests end, which crashed software drivers.
@@ -42,47 +42,44 @@ pub fn paint<V: VideoWindow>(view: &WeakEntity<V>, whole: Bounds<Pixels>, pixels
     }
 }
 
-/// The stage with `surface` on it, which has the picture, and the transport under it. Over an empty one, or when nothing
-/// can be drawn, it says so; `begin` says how to begin.
-pub fn stage<V: VideoWindow>(this: &V, surface: impl IntoElement, begin: (&'static str, AnyElement), cx: &mut Context<V>) -> Div {
+/// The stage: [`picture`] with the transport under it.
+pub fn stage<V: PlaysVideo>(this: &V, surface: impl IntoElement, begin: (&'static str, Option<AnyElement>), cx: &mut Context<V>) -> Div {
+    div().flex_1().min_w_0().min_h_0().flex().flex_col().child(picture(this, surface, begin)).child(transport(this, None, cx).bg(hsla(c::CHROME)))
+}
+
+/// The place with `surface` on it, which has the picture. Over an empty one, or when nothing can be drawn, it says so;
+/// `begin` says how to begin, with a button for it.
+pub fn picture<V: PlaysVideo>(this: &V, surface: impl IntoElement, begin: (&'static str, Option<AnyElement>)) -> Div {
     let empty = this.project().is_empty();
     let error = this.viewer().player.error();
     div()
         .flex_1()
-        .min_w_0()
         .min_h_0()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .relative()
-                .overflow_hidden()
-                .bg(hsla(c::DEEP))
-                .child(surface.into_any_element())
-                .when(empty || error.is_some(), |d| {
-                    d.flex().items_center().justify_center().child(
-                        div()
-                            .max_w(px(460.0))
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(12.0))
-                            .text_center()
-                            .child(icon(if error.is_some() { i::WARNING } else { i::CLAPPERBOARD }, 36.0, c::TEXT_DIM))
-                            .child(match error {
-                                Some(e) => tr(v::PreviewFailed).replace("{0}", &e),
-                                None => begin.0.to_owned(),
-                            })
-                            .when(empty, |d| d.child(begin.1)),
-                    )
-                }),
-        )
-        .child(transport(this, cx))
+        .relative()
+        .overflow_hidden()
+        .bg(hsla(c::DEEP))
+        .child(surface.into_any_element())
+        .when(empty || error.is_some(), |d| {
+            d.flex().items_center().justify_center().child(
+                div()
+                    .max_w(px(460.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.0))
+                    .text_center()
+                    .child(icon(if error.is_some() { i::WARNING } else { i::CLAPPERBOARD }, 36.0, c::TEXT_DIM))
+                    .child(match error {
+                        Some(e) => tr(v::PreviewFailed).replace("{0}", &e),
+                        None => begin.0.to_owned(),
+                    })
+                    .when(empty, |d| d.children(begin.1)),
+            )
+        })
 }
 
-fn transport<V: VideoWindow>(this: &V, cx: &mut Context<V>) -> impl IntoElement + use<V> {
+/// The time, the buttons to play and to go somewhere, and the volume with `last` after it.
+pub fn transport<V: PlaysVideo>(this: &V, last: Option<AnyElement>, cx: &mut Context<V>) -> Div {
     let any = !this.project().is_empty();
     let playing = this.viewer().player.is_playing();
     let volume = this.viewer().volume();
@@ -95,7 +92,6 @@ fn transport<V: VideoWindow>(this: &V, cx: &mut Context<V>) -> impl IntoElement 
         .px(px(10.0))
         .flex()
         .items_center()
-        .bg(hsla(c::CHROME))
         .child(div().flex_1().flex().items_center().gap(px(6.0)).child(position).child(div().text_color(hsla(c::TEXT_DISABLED)).child("/")).child(clock(this.project().duration(), c::TEXT_DIM)))
         .child(
             div()
@@ -119,10 +115,11 @@ fn transport<V: VideoWindow>(this: &V, cx: &mut Context<V>) -> impl IntoElement 
                     this.viewer_mut().toggle_mute();
                     cx.notify();
                 })))
-                .child(Slider::new("ve-volume", volume, 0.0, 1.0).compact().step(0.01).small_change(0.05).large_change(0.2).width(84.0).name(tr(v::PreviewVolume)).on_change(sharex_ui::fields::by_value(cx, |this: &mut V, volume: f32, _, cx| {
+                .child(Slider::new("ve-volume", volume, 0.0, 1.0).compact().step(0.01).small_change(0.05).large_change(0.2).width(84.0).name(tr(t::VideoPlayer_Volume)).on_change(sharex_ui::fields::by_value(cx, |this: &mut V, volume: f32, _, cx| {
                     this.viewer_mut().set_volume(volume, false);
                     cx.notify();
-                }))),
+                })))
+                .children(last),
         )
 }
 

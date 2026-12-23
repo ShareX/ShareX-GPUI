@@ -42,7 +42,6 @@ video_editor:
   Placement: "Placering"
   PlayClickSound: "Spela klickljud"
   PreviewFailed: "Förhandsvisningen kan inte visas: {0}"
-  PreviewVolume: "Förhandsvisningens volym"
   Project: "Projekt"
   ProjectFiles: "Videoprojekt"
   QualityBalanced: "Balanserad"

@@ -4,7 +4,7 @@
 use crate::controls::palette;
 use crate::inspector::rate_text;
 use crate::frame;
-use crate::host::VideoWindow as _;
+use crate::host::{PlaysVideo as _, VideoWindow as _};
 use crate::viewer::TRANSPORT_HEIGHT;
 use crate::window::VideoEditorWindow;
 use gpui::{

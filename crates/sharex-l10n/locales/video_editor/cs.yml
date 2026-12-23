@@ -42,7 +42,6 @@ video_editor:
   Placement: "Umístění"
   PlayClickSound: "Přehrát zvuk kliknutí"
   PreviewFailed: "Náhled nelze zobrazit: {0}"
-  PreviewVolume: "Hlasitost náhledu"
   Project: "Projekt"
   ProjectFiles: "Video projekty"
   QualityBalanced: "Vyvážená"

@@ -42,7 +42,6 @@ video_editor:
   Placement: "الموضع"
   PlayClickSound: "تشغيل صوت النقر"
   PreviewFailed: "لا يمكن عرض المعاينة: {0}"
-  PreviewVolume: "مستوى صوت المعاينة"
   Project: "المشروع"
   ProjectFiles: "مشاريع الفيديو"
   QualityBalanced: "متوازن"

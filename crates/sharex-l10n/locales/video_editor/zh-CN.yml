@@ -42,7 +42,6 @@ video_editor:
   Placement: "位置"
   PlayClickSound: "播放点击声"
   PreviewFailed: "无法显示预览：{0}"
-  PreviewVolume: "预览音量"
   Project: "项目"
   ProjectFiles: "视频项目"
   QualityBalanced: "均衡"

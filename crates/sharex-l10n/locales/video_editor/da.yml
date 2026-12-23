@@ -42,7 +42,6 @@ video_editor:
   Placement: "Placering"
   PlayClickSound: "Afspil kliklyd"
   PreviewFailed: "Forhåndsvisningen kan ikke vises: {0}"
-  PreviewVolume: "Lydstyrke for forhåndsvisning"
   Project: "Projekt"
   ProjectFiles: "Videoprojekter"
   QualityBalanced: "Afbalanceret"

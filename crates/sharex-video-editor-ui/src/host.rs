@@ -1,4 +1,5 @@
-//! What the Video editor and the Video trimmer have in common: a project that plays in the window, with a timeline under it.
+//! What the video windows have in common: a project that plays in the window ([`PlaysVideo`]), and for the Video editor and
+//! the Video trimmer a timeline under it ([`VideoWindow`]).
 
 use crate::layout::{self, View};
 use crate::media::MediaPreviews;
@@ -9,6 +10,8 @@ use sharex_ui::scroll_bar;
 use sharex_video_editor::model::Project;
 use sharex_video_editor::player::Player;
 use sharex_video_editor::time::Time;
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,7 +47,7 @@ impl Viewer {
     }
 
     pub fn set_volume(&mut self, volume: f32, muted: bool) {
-        (self.volume, self.muted) = (volume, muted);
+        (self.volume, self.muted) = (volume.clamp(0.0, 1.0), muted);
         self.player.set_volume(self.volume());
     }
 
@@ -52,6 +55,20 @@ impl Viewer {
     pub fn toggle_mute(&mut self) {
         let on = self.volume() > 0.0;
         self.set_volume(if self.volume > 0.0 { self.volume } else { 1.0 }, on);
+    }
+
+    /// Louder or quieter. Louder is heard, also when it was muted.
+    pub fn change_volume(&mut self, by: f32) {
+        self.set_volume(self.volume + by, self.muted && by < 0.0);
+    }
+
+    /// Tries the files again that could not be read, and gives them.
+    pub fn retry(&self) -> HashMap<PathBuf, String> {
+        let broken = self.player.broken();
+        if !broken.is_empty() {
+            self.player.retry();
+        }
+        broken
     }
 
     /// Takes in what the player drew, waiting up to `wait` for the picture of the last change.
@@ -71,23 +88,72 @@ impl Viewer {
     }
 }
 
-/// A window with a [`Viewer`] and a [`Timeline`].
-pub(crate) trait VideoWindow: Render + Sized {
+/// A window with a [`Viewer`].
+pub(crate) trait PlaysVideo: Render + Sized {
+    fn project(&self) -> &Arc<Project>;
+    fn viewer(&self) -> &Viewer;
+    fn viewer_mut(&mut self) -> &mut Viewer;
+    /// What has the keyboard while nothing else needs it.
+    fn focus(&self) -> &FocusHandle;
+
+    /// Where the buttons and keys for the start and the end go.
+    fn ends(&self) -> (Time, Time) {
+        (Time::ZERO, self.project().duration())
+    }
+
+    /// The playhead is about to move, or to play.
+    fn before_moving(&mut self, _: &mut Context<Self>) {}
+
+    fn seek(&mut self, time: Time, cx: &mut Context<Self>) {
+        self.before_moving(cx);
+        self.viewer().player.seek(time);
+        cx.notify();
+    }
+
+    fn seek_by(&mut self, seconds: f64, cx: &mut Context<Self>) {
+        self.seek((self.viewer().player.position() + Time::from_seconds(seconds)).max(Time::ZERO), cx);
+    }
+
+    /// Goes `frames` pictures on, or back.
+    fn step(&mut self, frames: i64, cx: &mut Context<Self>) {
+        self.viewer().player.pause();
+        let rate = self.project().canvas.rate;
+        let n = rate.frame_at(self.viewer().player.position()) + frames;
+        self.seek(rate.time_of(n.max(0)), cx);
+    }
+
+    fn toggle_play(&mut self, cx: &mut Context<Self>) {
+        self.before_moving(cx);
+        self.viewer().player.toggle();
+        cx.notify();
+    }
+
+    /// Does what a key without others is for in every window. Whether it is for anything.
+    fn play_shortcut(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        match key {
+            "space" => self.toggle_play(cx),
+            "," => self.step(-1, cx),
+            "." => self.step(1, cx),
+            "home" => self.seek(self.ends().0, cx),
+            "end" => self.seek(self.ends().1, cx),
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// A window with a [`Timeline`] too.
+pub(crate) trait VideoWindow: PlaysVideo {
     /// What can be dragged on the timeline, other than the playhead.
     type Grab: Copy + 'static;
     /// The room for something beside the tracks, and the room between that and the start of the timeline.
     const HEADER: f32 = 0.0;
     const MARGIN: f32 = 0.0;
 
-    fn project(&self) -> &Arc<Project>;
-    fn viewer(&self) -> &Viewer;
-    fn viewer_mut(&mut self) -> &mut Viewer;
     fn timeline(&self) -> &Timeline<Self::Grab>;
     fn timeline_mut(&mut self) -> &mut Timeline<Self::Grab>;
     fn previews(&self) -> &MediaPreviews;
     fn previews_mut(&mut self) -> &mut MediaPreviews;
-    /// What has the keyboard while nothing else needs it.
-    fn focus(&self) -> &FocusHandle;
     /// Whether nothing is open over the window.
     fn is_free(&self) -> bool;
     /// The time near `time` that the playhead catches on.
@@ -104,11 +170,6 @@ pub(crate) trait VideoWindow: Render + Sized {
 
     fn context_menu(&mut self, _: &MouseDownEvent, _: &mut Window, _: &mut Context<Self>) {}
 
-    /// Where the buttons and keys for the start and the end go.
-    fn ends(&self) -> (Time, Time) {
-        (Time::ZERO, self.project().duration())
-    }
-
     /// The parts of the timeline that are cut off.
     fn left_out(&self) -> Vec<(Time, Time)> {
         Vec::new()
@@ -117,28 +178,6 @@ pub(crate) trait VideoWindow: Render + Sized {
     /// The time the stage shows instead of the playhead's.
     fn peeked(&self) -> Option<Time> {
         self.hovered_picture()
-    }
-
-    // The playhead.
-
-    fn seek(&mut self, time: Time, cx: &mut Context<Self>) {
-        self.end_hover(cx);
-        self.viewer().player.seek(time);
-        cx.notify();
-    }
-
-    /// Goes `frames` pictures on, or back.
-    fn step(&mut self, frames: i64, cx: &mut Context<Self>) {
-        self.viewer().player.pause();
-        let rate = self.project().canvas.rate;
-        let n = rate.frame_at(self.viewer().player.position()) + frames;
-        self.seek(rate.time_of(n.max(0)), cx);
-    }
-
-    fn toggle_play(&mut self, cx: &mut Context<Self>) {
-        self.end_hover(cx);
-        self.viewer().player.toggle();
-        cx.notify();
     }
 
     // The timeline's view.
@@ -191,21 +230,18 @@ pub(crate) trait VideoWindow: Render + Sized {
         timeline.scroll.content_height.set(content);
     }
 
-    /// Does what a key is for in both windows. Whether it is for anything.
+    /// Does what a key is for in both. Whether it is for anything.
     fn view_shortcut(&mut self, command: bool, shift: bool, key: &str, cx: &mut Context<Self>) -> bool {
-        let second = Time::from_seconds(1.0);
         match (command, shift, key) {
             (true, false, "=" | "+") => self.zoom_timeline(1.25, cx),
             (true, false, "-") => self.zoom_timeline(0.8, cx),
             (true, false, "0") => self.fit_timeline(cx),
-            (false, false, "space") => self.toggle_play(cx),
             (false, false, "n") => self.toggle_snapping(cx),
             (false, false, "left") => self.step(-1, cx),
             (false, false, "right") => self.step(1, cx),
-            (false, true, "left") => self.seek((self.viewer().player.position() - second).max(Time::ZERO), cx),
-            (false, true, "right") => self.seek(self.viewer().player.position() + second, cx),
-            (false, false, "home") => self.seek(self.ends().0, cx),
-            (false, false, "end") => self.seek(self.ends().1, cx),
+            (false, true, "left") => self.seek_by(-1.0, cx),
+            (false, true, "right") => self.seek_by(1.0, cx),
+            (false, false, key) => return self.play_shortcut(key, cx),
             _ => return false,
         }
         true
@@ -326,15 +362,13 @@ pub(crate) trait VideoWindow: Render + Sized {
 
     /// Tries the files again that could not be read.
     fn retry_files(&mut self, cx: &mut Context<Self>) {
-        let broken = self.viewer().player.broken();
-        if broken.is_empty() {
-            return;
-        }
-        self.viewer().player.retry();
+        let broken = self.viewer().retry();
         // Their previews failed as well, unless they were made before.
         for media in self.project().media.iter().filter(|m| broken.contains_key(&m.path)) {
             self.previews().retry(media);
         }
-        cx.notify();
+        if !broken.is_empty() {
+            cx.notify();
+        }
     }
 }

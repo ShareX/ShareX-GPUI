@@ -117,7 +117,7 @@ pub mod upload_info;
 pub mod upload_jobs;
 pub mod video_converter_window;
 pub mod video_editor;
-pub mod video_player_window;
+pub mod video_player;
 pub mod video_thumbnailer_window;
 pub mod trimmer_timeline;
 pub mod video_trimmer;

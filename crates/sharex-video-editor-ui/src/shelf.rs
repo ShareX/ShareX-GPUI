@@ -1,7 +1,7 @@
 //! The media shelf: the project's files, to put on the timeline.
 
 use crate::controls::{palette, panel_strip, tool_button};
-use crate::host::VideoWindow as _;
+use crate::host::PlaysVideo as _;
 use crate::window::VideoEditorWindow;
 use gpui::{
     div, img, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, MouseButton, ObjectFit, ParentElement, Render, SharedString,

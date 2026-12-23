@@ -1,7 +1,7 @@
 //! What is on the Video editor's timeline: the tracks with their heads, their clips, and what the mouse does with them.
 
 use crate::controls::{tool_button, vsep};
-use crate::host::VideoWindow;
+use crate::host::{PlaysVideo as _, VideoWindow as _};
 use crate::layout::{self, Hit, HEADER_WIDTH, RULER_HEIGHT};
 use crate::shelf::DraggedMedia;
 use crate::timeline::{self, clip_color, clip_kind, paint_cut_label, paint_frame, paint_media, split_place, text, Drag, BAR_HEIGHT, CUT, LANE, NAME_HEIGHT, RULER};
