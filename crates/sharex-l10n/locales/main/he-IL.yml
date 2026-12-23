@@ -217,7 +217,7 @@ main:
   ApplicationSettingsWindow_ShowMultiUploadWarning: "הזהר לפני העלאת יותר מ־10 קבצים"
   ApplicationSettingsWindow_ShowProgressInTaskbarButton: "הצג התקדמות בסמל שורת המשימות"
   ApplicationSettingsWindow_ShowProgressInTrayIcon: "הצג התקדמות בסמל המגש"
-  ApplicationSettingsWindow_ShowRecentTasksInMainWindowOnStartup: "בעת עלייה הצג משימות  אחרונות בחלון הראשי"
+  ApplicationSettingsWindow_ShowRecentTasksInMainWindowOnStartup: "בעת עלייה הצג משימות אחרונות בחלון הראשי"
   ApplicationSettingsWindow_ShowRecentTasksInTrayMenu: "הצג משימות אחרונות בתפריט המגש"
   ApplicationSettingsWindow_ShowShareXInSendToMenu: "הצג את ShareX בתפריט \"שלח אל\""
   ApplicationSettingsWindow_ShowTaskBar: "הצגת סרגל הכלים של המשימות"

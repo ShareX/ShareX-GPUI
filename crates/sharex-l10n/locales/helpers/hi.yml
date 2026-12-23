@@ -148,7 +148,7 @@ helpers:
   HotkeyType_DragDropUpload: "खींचकर छोड़ने वाला अपलोड"
   HotkeyType_ExitShareX: "ShareX से बाहर निकलें"
   HotkeyType_FileUpload: "फ़ाइल अपलोड करें"
-  HotkeyType_FolderUpload: "अपलोड फ़ोल्डर"
+  HotkeyType_FolderUpload: "फ़ोल्डर अपलोड करें"
   HotkeyType_HashCheck: "हैश जाँचकर्ता"
   HotkeyType_IconConverter: "आइकन रूपांतरक"
   HotkeyType_ImageBeautifier: "छवि सुंदरकर्ता"

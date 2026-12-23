@@ -635,7 +635,7 @@ uploaders:
   TextUploadWindow_Upload: "Feltöltés"
   URLSharingService_Not_available: "{0}: ez az URL-megosztó szolgáltatás még nem érhető el ebben a verzióban."
   URLSharingServices_BingVisualSearch: "Bing vizuális keresés"
-  URLSharingServices_CustomURLSharingService: "Egyéni URL sharing szolgáltatás"
+  URLSharingServices_CustomURLSharingService: "Egyéni URL-megosztó szolgáltatás"
   URLSharingServices_Delicious: "Delicious"
   URLSharingServices_Email: "Email"
   URLSharingServices_Facebook: "Facebook"

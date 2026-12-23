@@ -782,7 +782,7 @@ main:
   MainMenuBuilder_Workflows: "Munkafolyamatok"
   MainWindow_AddImageEffects: "Hozzáadás képeffektusok..."
   MainWindow_AlwaysOnTop: "Mindig felül"
-  MainWindow_AnalyzeImage: "Analyze kép..."
+  MainWindow_AnalyzeImage: "Kép elemzése..."
   MainWindow_BeautifyImage: "Beautify kép..."
   MainWindow_ClearSearch: "Keresés törlése"
   MainWindow_ClearTaskList: "Lista törlése"

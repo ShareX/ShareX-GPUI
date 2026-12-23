@@ -635,7 +635,7 @@ uploaders:
   TextUploadWindow_Upload: "Uploaden"
   URLSharingService_Not_available: "{0}: deze dienst voor het delen van URL's is nog niet beschikbaar in deze versie."
   URLSharingServices_BingVisualSearch: "Visueel zoeken met Bing"
-  URLSharingServices_CustomURLSharingService: "Aangepast URL sharing service"
+  URLSharingServices_CustomURLSharingService: "Aangepaste service voor het delen van URL's"
   URLSharingServices_Delicious: "Delicious"
   URLSharingServices_Email: "E-mail"
   URLSharingServices_Facebook: "Facebook"

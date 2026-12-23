@@ -1,6 +1,6 @@
 helpers:
   ActionsCodeMenuEntry_FilePath_File_path: "Percorso File"
-  ActionsCodeMenuEntry_OutputFilePath_File_path_without_extension____Output_file_name_extension_: "Percorso File senza Estensione"
+  ActionsCodeMenuEntry_OutputFilePath_File_path_without_extension____Output_file_name_extension_: "Percorso del file con l'estensione del file di output"
   AfterCaptureTasks_AddImageEffects: "Aggiungi effetti all'immagine"
   AfterCaptureTasks_AnalyzeImage: "Analizza immagine"
   AfterCaptureTasks_AnnotateImage: "Apri nell'editor di immagini"

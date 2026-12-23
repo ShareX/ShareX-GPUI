@@ -163,7 +163,7 @@ main:
   ApplicationSettingsWindow_ImportingBackup: "正在导入备份..."
   ApplicationSettingsWindow_InTrayMenuShowMostRecentTasksFirst: "在托盘菜单显示最新的一个任务"
   ApplicationSettingsWindow_InstallShareXChromeExtension: "安装 ShareX 的 Chrome 扩展程序..."
-  ApplicationSettingsWindow_InstallShareXFirefoxAddon: "安装 Sharex 的 Firefox 扩展支持..."
+  ApplicationSettingsWindow_InstallShareXFirefoxAddon: "安装 ShareX 的 Firefox 扩展支持..."
   ApplicationSettingsWindow_Integration: "综合"
   ApplicationSettingsWindow_LanguageLabel: "语言："
   ApplicationSettingsWindow_Light: "浅色"

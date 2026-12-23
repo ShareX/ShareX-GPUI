@@ -1,6 +1,6 @@
 helpers:
   ActionsCodeMenuEntry_FilePath_File_path: "Caminho do ficheiro"
-  ActionsCodeMenuEntry_OutputFilePath_File_path_without_extension____Output_file_name_extension_: "Caminho do ficheiro sem extensão + \"Output file name extension\""
+  ActionsCodeMenuEntry_OutputFilePath_File_path_without_extension____Output_file_name_extension_: "Caminho do ficheiro com a extensão do ficheiro de saída"
   AfterCaptureTasks_AddImageEffects: "Adicionar efeitos de imagem / marca d'água"
   AfterCaptureTasks_AnalyzeImage: "Analisar imagem"
   AfterCaptureTasks_AnnotateImage: "Abrir imagem no editor"
@@ -131,7 +131,7 @@ helpers:
   HotkeyType_AnimatedGifTrimmer: "Ferramenta de corte de GIFs animados"
   HotkeyType_AutoCapture: "Capturar automáticamente"
   HotkeyType_BackgroundRemover: "Removedor de fundo"
-  HotkeyType_BorderlessWindow: "Margemless janela"
+  HotkeyType_BorderlessWindow: "Janela sem contornos"
   HotkeyType_Category_Other: "Outro"
   HotkeyType_Category_ScreenCapture: "Capturar ecrã"
   HotkeyType_Category_ScreenRecord: "Gravar ecrã"

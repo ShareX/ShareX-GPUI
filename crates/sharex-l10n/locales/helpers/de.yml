@@ -1,6 +1,6 @@
 helpers:
   ActionsCodeMenuEntry_FilePath_File_path: "Dateipfad"
-  ActionsCodeMenuEntry_OutputFilePath_File_path_without_extension____Output_file_name_extension_: "Dateipfad ohne Erweiterung + \"Output Dateinamenserweiterung\""
+  ActionsCodeMenuEntry_OutputFilePath_File_path_without_extension____Output_file_name_extension_: "Dateipfad mit der Ausgabedateierweiterung"
   AfterCaptureTasks_AddImageEffects: "Bildeffekte / Wasserzeichen hinzufügen"
   AfterCaptureTasks_AnalyzeImage: "Bild analysieren"
   AfterCaptureTasks_AnnotateImage: "Bild im Editor öffnen"

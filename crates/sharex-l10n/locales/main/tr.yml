@@ -706,7 +706,7 @@ main:
   MainMenuBuilder_FinishEditingTools: "Tamamlandı"
   MainMenuBuilder_FollowShareX: "ShareX'i takip et..."
   MainMenuBuilder_Fullscreen: "Tam ekran"
-  MainMenuBuilder_HashChecker: "Dosya denetleyici..."
+  MainMenuBuilder_HashChecker: "Hash kontrol..."
   MainMenuBuilder_History: "Geçmiş..."
   MainMenuBuilder_HotkeySettings: "Kısayol ayarları..."
   MainMenuBuilder_IconConverter: "Simge dönüştürücü..."
