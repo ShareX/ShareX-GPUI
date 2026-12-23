@@ -275,9 +275,13 @@ impl VideoEditorWindow {
                 if this.opened != opened {
                     return;
                 }
+                let read = match read {
+                    Ok(read) => read,
+                    Err(e) => return this.show_error(e.to_string(), window, cx),
+                };
                 let mut failed = Vec::new();
                 let mut good = Vec::new();
-                for (media, path) in read.unwrap_or_default() {
+                for (media, path) in read {
                     match media {
                         Ok(media) => good.push(media),
                         Err(e) => failed.push(describe_failure(&path, &e)),
@@ -408,7 +412,7 @@ impl VideoEditorWindow {
                 anyhow::Ok(project)
             });
             cx.spawn_in(window, async move |this, cx| {
-                let Some(read) = work.await.into_iter().next() else { return };
+                let read = work.await.unwrap_or_else(|e| Err(e.into()));
                 let _ = this.update_in(cx, |this, window, cx| match read {
                     Ok(project) if Arc::ptr_eq(&before, this.project()) => this.replace_project(project, Some(path), cx),
                     // Something was changed meanwhile.
