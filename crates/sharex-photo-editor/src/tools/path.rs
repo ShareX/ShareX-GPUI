@@ -335,14 +335,13 @@ pub(crate) fn activate_work_path(host: &mut dyn EditorHost) {
 
 /// The mode combo the pens show (`EnumCombo(Strings.EditorCommands_ModeColon, ...)`).
 pub(crate) fn mode_combo(mode: PathToolMode) -> ToolOption {
-    ToolOption::Combo {
-        id: "mode",
-        label: Some(tr(s::EditorCommands_ModeColon).into()),
-        items: PathToolMode::ALL.iter().map(|m| m.name().to_string()).collect(),
-        selected: PathToolMode::ALL.iter().position(|&m| m == mode).unwrap_or(0),
-        width: 90.0,
-        tooltip: None,
-    }
+    ToolOption::combo(
+        "mode",
+        Some(tr(s::EditorCommands_ModeColon)),
+        PathToolMode::ALL.iter().map(|m| m.name().to_string()).collect(),
+        PathToolMode::ALL.iter().position(|&m| m == mode).unwrap_or(0),
+        90.0,
+    )
 }
 
 /// `PenTool.PathOperationButtons`: Make: Selection..., Mask and Shape.

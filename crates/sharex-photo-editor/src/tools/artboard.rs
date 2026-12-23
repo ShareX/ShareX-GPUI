@@ -221,14 +221,7 @@ impl Tool for ArtboardTool {
         let presets = size_presets();
         let selected = presets.iter().position(|(_, v)| *v == self.preset_size).unwrap_or(0);
         vec![
-            ToolOption::Combo {
-                id: "size",
-                label: Some(tr(s::PropertiesPanel_SizeColon).into()),
-                items: presets.into_iter().map(|(t, _)| t).collect(),
-                selected,
-                width: 170.0,
-                tooltip: None,
-            },
+            ToolOption::combo("size", Some(tr(s::PropertiesPanel_SizeColon)), presets.into_iter().map(|(t, _)| t).collect(), selected, 170.0),
             ToolOption::ColorButton { id: "background", tooltip: tr(s::ArtboardTool_BackgroundTip).into(), value: self.background_color, allow_none: false, none: false },
             ToolOption::button("add", tr(s::ArtboardTool_AddNewArtboard)),
         ]

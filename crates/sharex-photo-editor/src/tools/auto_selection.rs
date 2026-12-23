@@ -65,14 +65,13 @@ impl Tool for MagicWandTool {
         vec![
             ToolOption::SelectionMode { id: "mode", value: self.base.mode },
             ToolOption::Separator,
-            ToolOption::Combo {
-                id: "size",
-                label: Some(tr(s::Tools_SampleSizeColon).into()),
-                items: WAND_SIZES.iter().map(|&n| if n == 1 { tr(s::Tools_PointSample).to_string() } else { format1(tr(s::Tools_SampleAverage), n) }).collect(),
-                selected: WAND_SIZES.iter().position(|&n| n == self.sample_size).unwrap_or(0),
-                width: 130.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "size",
+                Some(tr(s::Tools_SampleSizeColon)),
+                WAND_SIZES.iter().map(|&n| if n == 1 { tr(s::Tools_PointSample).to_string() } else { format1(tr(s::Tools_SampleAverage), n) }).collect(),
+                WAND_SIZES.iter().position(|&n| n == self.sample_size).unwrap_or(0),
+                130.0,
+            ),
             ToolOption::number("tolerance", tr(s::Tools_ToleranceColon).into(), 0.0, 255.0, self.tolerance as f64, "0", None),
             ToolOption::check("antialias", s::Tools_AntiAlias, self.base.anti_alias),
             ToolOption::check("contiguous", s::Tools_Contiguous, self.contiguous),
@@ -222,14 +221,13 @@ impl Tool for ObjectSelectionTool {
         vec![
             ToolOption::SelectionMode { id: "mode", value: self.base.mode },
             ToolOption::Separator,
-            ToolOption::Combo {
-                id: "lasso",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: vec![tr(s::Enum_ShapeKind_Rectangle).into(), tr(s::AutoSelectionTools_Lasso).into()],
-                selected: self.lasso_mode as usize,
-                width: 100.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "lasso",
+                Some(tr(s::EditorCommands_ModeColon)),
+                vec![tr(s::Enum_ShapeKind_Rectangle).into(), tr(s::AutoSelectionTools_Lasso).into()],
+                self.lasso_mode as usize,
+                100.0,
+            ),
             ToolOption::check("alllayers", s::Tools_SampleAllLayers, self.sample_all_layers),
             ToolOption::Separator,
             select_subject_button(),
@@ -533,14 +531,13 @@ impl Tool for SelectionBrushTool {
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         let modes = [SelectionMode::Add, SelectionMode::Subtract];
         vec![
-            ToolOption::Combo {
-                id: "mode",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: vec![tr(s::AutoSelectionTools_Add).into(), tr(s::BlendModes_Subtract).into()],
-                selected: modes.iter().position(|&m| m == self.base.mode).unwrap_or(0),
-                width: 100.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "mode",
+                Some(tr(s::EditorCommands_ModeColon)),
+                vec![tr(s::AutoSelectionTools_Add).into(), tr(s::BlendModes_Subtract).into()],
+                modes.iter().position(|&m| m == self.base.mode).unwrap_or(0),
+                100.0,
+            ),
             ToolOption::number("size", tr(s::PropertiesPanel_SizeColon).into(), 1.0, 2500.0, self.size as f64, "0", Some("px".into())),
             // `Percent`: the value times 100 in single precision.
             ToolOption::number("hardness", tr(s::OptionsBuilder_HardnessColon).into(), 0.0, 100.0, (self.hardness * 100.0) as f64, "0", Some("%".into()))

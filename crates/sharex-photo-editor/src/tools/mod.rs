@@ -697,6 +697,11 @@ impl ToolOption {
         ToolOption::Number { id, label, min, max, value: value.clamp(min, max), format, suffix, increment: 1.0, width: 50.0, tooltip: None, enabled: true }
     }
 
+    /// `Combo` without a tooltip.
+    pub fn combo(id: &'static str, label: Option<&str>, items: Vec<String>, selected: usize, width: f64) -> ToolOption {
+        ToolOption::Combo { id, label: label.map(Into::into), items, selected, width, tooltip: None }
+    }
+
     /// A number box's step (`increment`).
     pub fn with_increment(mut self, step: f64) -> ToolOption {
         if let ToolOption::Number { increment, .. } = &mut self {

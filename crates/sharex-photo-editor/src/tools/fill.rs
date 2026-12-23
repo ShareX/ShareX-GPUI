@@ -187,14 +187,13 @@ impl Tool for GradientTool {
         let presets = GradientDefinition::presets(host.foreground(), host.background());
         let current = host.gradient().name;
         let mut options = vec![
-            ToolOption::Combo {
-                id: "gradient",
-                label: Some(tr(s::FillTools_GradientColon).into()),
-                items: presets.iter().map(|g| g.display_name().to_string()).collect(),
-                selected: presets.iter().position(|g| g.name == current).unwrap_or(0),
-                width: 170.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "gradient",
+                Some(tr(s::FillTools_GradientColon)),
+                presets.iter().map(|g| g.display_name().to_string()).collect(),
+                presets.iter().position(|g| g.name == current).unwrap_or(0),
+                170.0,
+            ),
             ToolOption::button("edit", tr(s::FillTools_EditEllipsis)),
             ToolOption::Separator,
         ];
@@ -302,14 +301,13 @@ impl Tool for PaintBucketTool {
     }
 
     fn options(&self, host: &dyn EditorHost) -> Vec<ToolOption> {
-        let mut options = vec![ToolOption::Combo {
-            id: "fill",
-            label: Some(tr(s::PropertiesPanel_FillColon).into()),
-            items: vec![tr(s::CanvasSizeDialog_Foreground).into(), tr(s::EditorCommands_Pattern).into()],
-            selected: self.use_pattern as usize,
-            width: 110.0,
-            tooltip: None,
-        }];
+        let mut options = vec![ToolOption::combo(
+            "fill",
+            Some(tr(s::PropertiesPanel_FillColon)),
+            vec![tr(s::CanvasSizeDialog_Foreground).into(), tr(s::EditorCommands_Pattern).into()],
+            self.use_pattern as usize,
+            110.0,
+        )];
         if self.use_pattern {
             let patterns = host.patterns();
             let current = host.pattern();

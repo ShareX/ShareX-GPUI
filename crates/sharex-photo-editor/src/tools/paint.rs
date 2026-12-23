@@ -148,14 +148,13 @@ impl BrushKind for EraserKind {
         };
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "erasemode",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: ERASER_MODES.iter().map(|&m| name(m)).collect(),
-                selected: ERASER_MODES.iter().position(|&m| m == self.erase_mode).unwrap(),
-                width: 90.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "erasemode",
+                Some(tr(s::EditorCommands_ModeColon)),
+                ERASER_MODES.iter().map(|&m| name(m)).collect(),
+                ERASER_MODES.iter().position(|&m| m == self.erase_mode).unwrap(),
+                90.0,
+            ),
             percent("opacity", s::EditorCommands_OpacityColon, base.opacity, None),
             percent("flow", s::Tools_FlowColon, base.flow, None),
             percent("smoothing", s::BrushToolBase_SmoothingColon, base.smoothing, None),
@@ -270,22 +269,20 @@ impl BrushKind for BackgroundEraserKind {
         };
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "sampling",
-                label: Some(tr(s::BrushTools_SamplingColon).into()),
-                items: SAMPLINGS.iter().map(|&m| name(m)).collect(),
-                selected: SAMPLINGS.iter().position(|&m| m == self.sample_mode).unwrap(),
-                width: 140.0,
-                tooltip: None,
-            },
-            ToolOption::Combo {
-                id: "limits",
-                label: Some(tr(s::EraserTools_LimitsColon).into()),
-                items: vec![tr(s::Tools_Contiguous).into(), tr(s::EraserTools_Discontiguous).into()],
-                selected: if self.contiguous { 0 } else { 1 },
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "sampling",
+                Some(tr(s::BrushTools_SamplingColon)),
+                SAMPLINGS.iter().map(|&m| name(m)).collect(),
+                SAMPLINGS.iter().position(|&m| m == self.sample_mode).unwrap(),
+                140.0,
+            ),
+            ToolOption::combo(
+                "limits",
+                Some(tr(s::EraserTools_LimitsColon)),
+                vec![tr(s::Tools_Contiguous).into(), tr(s::EraserTools_Discontiguous).into()],
+                if self.contiguous { 0 } else { 1 },
+                110.0,
+            ),
             ToolOption::number("tolerance", tr(s::Tools_ToleranceColon).into(), 0.0, 100.0, self.tolerance as f64, "0", Some("%".into())),
             ToolOption::check("protect", s::EraserTools_ProtectForeground, self.protect_foreground),
         ]
@@ -512,14 +509,13 @@ impl BrushKind for DodgeBurnKind {
         };
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "range",
-                label: Some(tr(s::ToningTools_RangeColon).into()),
-                items: TONE_RANGES.iter().map(|&r| name(r)).collect(),
-                selected: TONE_RANGES.iter().position(|&r| r == self.range).unwrap(),
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "range",
+                Some(tr(s::ToningTools_RangeColon)),
+                TONE_RANGES.iter().map(|&r| name(r)).collect(),
+                TONE_RANGES.iter().position(|&r| r == self.range).unwrap(),
+                110.0,
+            ),
             percent("exposure", s::AdjustmentEditor_ExposureColon, self.exposure, None),
             airbrush_button(base.airbrush),
             ToolOption::check("protect", s::ToningTools_ProtectTones, self.protect_tones),
@@ -572,14 +568,13 @@ impl BrushKind for SpongeKind {
     fn options(&self, base: &BrushBase, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "saturate",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: vec![tr(s::Adjustments_Desaturate).into(), tr(s::ToningTools_Saturate).into()],
-                selected: self.saturate as usize,
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "saturate",
+                Some(tr(s::EditorCommands_ModeColon)),
+                vec![tr(s::Adjustments_Desaturate).into(), tr(s::ToningTools_Saturate).into()],
+                self.saturate as usize,
+                110.0,
+            ),
             percent("flow", s::Tools_FlowColon, base.flow, None),
             ToolOption::check("vibrance", s::Adjustments_Vibrance, self.vibrance),
         ]
@@ -780,14 +775,13 @@ impl BrushKind for ArtHistoryBrushKind {
         vec![
             base.brush_picker(),
             percent("opacity", s::EditorCommands_OpacityColon, base.opacity, None),
-            ToolOption::Combo {
-                id: "style",
-                label: Some(tr(s::MarqueeTools_StyleColon).into()),
-                items: ART_STYLES.iter().map(|&a| name(a)).collect(),
-                selected: ART_STYLES.iter().position(|&a| a == self.style).unwrap(),
-                width: 120.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "style",
+                Some(tr(s::MarqueeTools_StyleColon)),
+                ART_STYLES.iter().map(|&a| name(a)).collect(),
+                ART_STYLES.iter().position(|&a| a == self.style).unwrap(),
+                120.0,
+            ),
             ToolOption::number("area", tr(s::HistoryBrushTools_AreaColon).into(), 1.0, 500.0, self.area as f64, "0", Some("px".into())),
             ToolOption::number("tolerance", tr(s::Tools_ToleranceColon).into(), 0.0, 100.0, self.tolerance as f64, "0", Some("%".into())),
         ]

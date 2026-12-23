@@ -334,14 +334,13 @@ impl Tool for MarqueeTool {
         };
         options.extend([
             ToolOption::Separator,
-            ToolOption::Combo {
-                id: "style",
-                label: Some(tr(s::MarqueeTools_StyleColon).into()),
-                items: MarqueeStyle::ALL.iter().map(|m| m.name().to_string()).collect(),
-                selected: MarqueeStyle::ALL.iter().position(|&m| m == self.style).unwrap(),
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "style",
+                Some(tr(s::MarqueeTools_StyleColon)),
+                MarqueeStyle::ALL.iter().map(|m| m.name().to_string()).collect(),
+                MarqueeStyle::ALL.iter().position(|&m| m == self.style).unwrap(),
+                110.0,
+            ),
             size("width", s::CropTools_WColon, self.fixed_width),
             size("height", s::CropTools_HColon, self.fixed_height),
             ToolOption::Separator,

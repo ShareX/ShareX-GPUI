@@ -223,14 +223,13 @@ impl Tool for PatchTool {
     }
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
-            ToolOption::Combo {
-                id: "patch",
-                label: Some(tr(s::RetouchTools_PatchColon).into()),
-                items: vec![tr(s::RetouchTools_Source).into(), tr(s::RetouchTools_Destination).into()],
-                selected: self.destination_mode as usize,
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "patch",
+                Some(tr(s::RetouchTools_PatchColon)),
+                vec![tr(s::RetouchTools_Source).into(), tr(s::RetouchTools_Destination).into()],
+                self.destination_mode as usize,
+                110.0,
+            ),
             ToolOption::check("transparent", s::NewDocumentDialog_Transparent, self.transparent),
         ]
     }
@@ -345,14 +344,13 @@ impl Tool for ContentAwareMoveTool {
     }
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
-            ToolOption::Combo {
-                id: "extend",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: vec![tr(s::RetouchTools_Move).into(), tr(s::RetouchTools_Extend).into()],
-                selected: self.extend as usize,
-                width: 100.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "extend",
+                Some(tr(s::EditorCommands_ModeColon)),
+                vec![tr(s::RetouchTools_Move).into(), tr(s::RetouchTools_Extend).into()],
+                self.extend as usize,
+                100.0,
+            ),
             ToolOption::number("structure", tr(s::RetouchTools_StructureColon).into(), 1.0, 7.0, self.structure as f64, "0", None),
         ]
     }

@@ -436,14 +436,13 @@ impl Tool for MoveTool {
                 value: settings.move_auto_select,
                 tooltip: Some(tr(s::TransformTools_AutoSelectTip).into()),
             },
-            ToolOption::Combo {
-                id: "autoselectgroups",
-                label: None,
-                items: vec![tr(s::LayerNames_NewTypeLayer).into(), tr(s::TransformTools_Group).into()],
-                selected: settings.move_auto_select_groups as usize,
-                width: 80.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "autoselectgroups",
+                None,
+                vec![tr(s::LayerNames_NewTypeLayer).into(), tr(s::TransformTools_Group).into()],
+                settings.move_auto_select_groups as usize,
+                80.0,
+            ),
             ToolOption::Check {
                 id: "controls",
                 text: tr(s::TransformTools_ShowTransformControls).into(),

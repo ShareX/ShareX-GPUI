@@ -24,14 +24,13 @@ fn source_sampler(image: Arc<Pixmap>, offset: Point) -> Box<dyn Fn(i32, i32) -> 
 
 /// The Sample combo the source tools share (Current Layer, All Layers).
 fn sample_combo(all_layers: bool) -> ToolOption {
-    ToolOption::Combo {
-        id: "sample",
-        label: Some(tr(s::SamplingTools_SampleColon).into()),
-        items: vec![tr(s::SamplingTools_CurrentLayer).into(), tr(s::EditorCommands_AllLayers).into()],
-        selected: all_layers as usize,
-        width: 130.0,
-        tooltip: None,
-    }
+    ToolOption::combo(
+        "sample",
+        Some(tr(s::SamplingTools_SampleColon)),
+        vec![tr(s::SamplingTools_CurrentLayer).into(), tr(s::EditorCommands_AllLayers).into()],
+        all_layers as usize,
+        130.0,
+    )
 }
 
 /// The source point an Alt-click set, and the offset to it the stroke keeps (aligned) or takes anew.
@@ -185,14 +184,7 @@ impl BrushKind for PatternStampKind {
         let patterns = host.patterns();
         let current = host.pattern();
         let selected = current.and_then(|c| patterns.iter().position(|p| p.name == c.name && Arc::ptr_eq(&p.tile, &c.tile))).unwrap_or(0);
-        options.push(ToolOption::Combo {
-            id: "pattern",
-            label: Some(tr(s::FillDialog_PatternColon).into()),
-            items: patterns.iter().map(|p| p.name.clone()).collect(),
-            selected,
-            width: 130.0,
-            tooltip: None,
-        });
+        options.push(ToolOption::combo("pattern", Some(tr(s::FillDialog_PatternColon)), patterns.iter().map(|p| p.name.clone()).collect(), selected, 130.0));
         options.push(ToolOption::check("aligned", s::StampTools_Aligned, self.aligned));
         options.push(ToolOption::check("impressionist", s::StampTools_Impressionist, self.impressionist));
         options
@@ -444,14 +436,13 @@ impl BrushKind for SpotHealingKind {
                 })
                 .to_string()
             };
-            options.push(ToolOption::Combo {
-                id: "type",
-                label: Some(tr(s::StampTools_TypeColon).into()),
-                items: HEAL_TYPES.iter().map(|&t| name(t)).collect(),
-                selected: HEAL_TYPES.iter().position(|&t| t == self.heal_type).unwrap(),
-                width: 130.0,
-                tooltip: None,
-            });
+            options.push(ToolOption::combo(
+                "type",
+                Some(tr(s::StampTools_TypeColon)),
+                HEAL_TYPES.iter().map(|&t| name(t)).collect(),
+                HEAL_TYPES.iter().position(|&t| t == self.heal_type).unwrap(),
+                130.0,
+            ));
         }
         options.push(ToolOption::check("alllayers", s::Tools_SampleAllLayers, self.sample_all_layers));
         options

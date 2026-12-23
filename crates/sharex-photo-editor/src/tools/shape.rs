@@ -550,8 +550,7 @@ impl Tool for ShapeTool {
 
     fn options(&self, host: &dyn EditorHost) -> Vec<ToolOption> {
         let settings = shape_settings();
-        let combo = |id, label: Option<String>, items: Vec<String>, selected, width| ToolOption::Combo { id, label, items, selected, width, tooltip: None };
-        let mut options = vec![combo(
+        let mut options = vec![ToolOption::combo(
             "mode",
             None,
             ShapeToolMode::ALL.iter().map(|m| tr(m.key()).to_string()).collect(),
@@ -576,16 +575,16 @@ impl Tool for ShapeTool {
                 none: settings.stroke.is_none(),
             });
             options.push(ToolOption::number("strokewidth", String::new(), 0.0, 1000.0, settings.stroke_width as f64, "0.#", Some("px".into())).with_increment(0.5).with_width(56.0));
-            options.push(combo(
+            options.push(ToolOption::combo(
                 "strokealign",
                 None,
                 StrokePosition::ALL.iter().map(|&p| tr(stroke_position_key(p)).to_string()).collect(),
                 StrokePosition::ALL.iter().position(|&p| p == settings.stroke_align).unwrap_or(0),
                 80.0,
             ));
-            options.push(combo(
+            options.push(ToolOption::combo(
                 "combine",
-                Some(tr(s::ShapeTools_PathOpColon).into()),
+                Some(tr(s::ShapeTools_PathOpColon)),
                 PathCombine::ALL.iter().map(|c| tr(c.key()).to_string()).collect(),
                 PathCombine::ALL.iter().position(|&c| c == settings.combine).unwrap_or(0),
                 100.0,
@@ -606,9 +605,9 @@ impl Tool for ShapeTool {
                 options.push(ToolOption::check("arrowstart", s::ShapeTools_StartArrow, self.arrow_start));
                 options.push(ToolOption::check("arrowend", s::ShapeTools_EndArrow, self.arrow_end));
             }
-            ShapeKind::Custom => options.push(combo(
+            ShapeKind::Custom => options.push(ToolOption::combo(
                 "custom",
-                Some(tr(s::ShapeTools_ShapeColon).into()),
+                Some(tr(s::ShapeTools_ShapeColon)),
                 (0..custom_shape_count()).map(custom_shape_name).collect(),
                 self.custom,
                 140.0,

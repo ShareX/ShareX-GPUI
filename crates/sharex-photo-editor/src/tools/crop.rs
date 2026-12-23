@@ -320,14 +320,7 @@ impl Tool for CropTool {
         let presets = ratio_presets();
         let selected = presets.iter().position(|(_, v)| *v == (self.ratio_width, self.ratio_height)).unwrap_or(0);
         vec![
-            ToolOption::Combo {
-                id: "ratio",
-                label: Some(tr(s::CropTools_RatioColon).into()),
-                items: presets.into_iter().map(|(t, _)| t).collect(),
-                selected,
-                width: 140.0,
-                tooltip: None,
-            },
+            ToolOption::combo("ratio", Some(tr(s::CropTools_RatioColon)), presets.into_iter().map(|(t, _)| t).collect(), selected, 140.0),
             ToolOption::number("ratiowidth", tr(s::CropTools_WColon).into(), 0.0, 100000.0, self.ratio_width as f64, "0.##", None).with_width(60.0),
             ToolOption::IconButton { id: "swap", icon: "photo-editor/swap-dimensions", tooltip: tr(s::CropTools_SwapTip).into(), active: false },
             ToolOption::number("ratioheight", tr(s::CropTools_HColon).into(), 0.0, 100000.0, self.ratio_height as f64, "0.##", None).with_width(60.0),

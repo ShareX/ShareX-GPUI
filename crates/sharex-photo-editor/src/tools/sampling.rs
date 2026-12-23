@@ -150,22 +150,20 @@ impl Tool for EyedropperTool {
 
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
-            ToolOption::Combo {
-                id: "size",
-                label: Some(tr(s::Tools_SampleSizeColon).into()),
-                items: sample_size_items(&EYEDROPPER_SIZES),
-                selected: index_of(&EYEDROPPER_SIZES, self.sample_size),
-                width: 140.0,
-                tooltip: None,
-            },
-            ToolOption::Combo {
-                id: "layers",
-                label: Some(tr(s::SamplingTools_SampleColon).into()),
-                items: vec![tr(s::SamplingTools_CurrentLayer).into(), tr(s::EditorCommands_AllLayers).into()],
-                selected: self.all_layers as usize,
-                width: 130.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "size",
+                Some(tr(s::Tools_SampleSizeColon)),
+                sample_size_items(&EYEDROPPER_SIZES),
+                index_of(&EYEDROPPER_SIZES, self.sample_size),
+                140.0,
+            ),
+            ToolOption::combo(
+                "layers",
+                Some(tr(s::SamplingTools_SampleColon)),
+                vec![tr(s::SamplingTools_CurrentLayer).into(), tr(s::EditorCommands_AllLayers).into()],
+                self.all_layers as usize,
+                130.0,
+            ),
             ToolOption::check("ring", s::SamplingTools_ShowSamplingRing, self.show_ring),
         ]
     }
@@ -264,14 +262,13 @@ impl Tool for ColorSamplerTool {
 
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
-            ToolOption::Combo {
-                id: "size",
-                label: Some(tr(s::Tools_SampleSizeColon).into()),
-                items: sample_size_items(&SAMPLER_SIZES),
-                selected: index_of(&SAMPLER_SIZES, self.sample_size),
-                width: 130.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "size",
+                Some(tr(s::Tools_SampleSizeColon)),
+                sample_size_items(&SAMPLER_SIZES),
+                index_of(&SAMPLER_SIZES, self.sample_size),
+                130.0,
+            ),
             ToolOption::button("clear", tr(s::AnnotationTools_ClearAll)),
         ]
     }
