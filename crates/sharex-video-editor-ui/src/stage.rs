@@ -198,7 +198,8 @@ impl VideoEditorWindow {
     fn stage_down(&mut self, at: (f64, f64), area: (f64, f64), window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus.clone(), cx);
         let near = |p: (f64, f64)| (p.0 - at.0).hypot(p.1 - at.1) <= f64::from(REACH);
-        if let Some(before) = self.staged(area) {
+        // The handles aren't shown while the project plays.
+        if let Some(before) = self.staged(area).filter(|_| !self.player.is_playing()) {
             let o = outline(&before, area);
             let grip = if o.turn.is_some_and(near) {
                 Some(Grip::Turn)
