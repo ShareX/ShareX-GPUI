@@ -119,7 +119,7 @@ pub fn upload_at(
         if job.is_cancelled() {
             return result;
         }
-        let mut chunk = if chunk_size > 0 {
+        let chunk = if chunk_size > 0 {
             let mut buf = match data.read_range(upload_position, chunk_size as u64) {
                 Ok(buf) => buf,
                 Err(e) => {
@@ -139,7 +139,7 @@ pub fn upload_at(
             Method::Post,
             &chunk_url,
             &[],
-            Body::Bytes(std::mem::take(&mut chunk), Some("application/octet-stream".into())),
+            Body::Bytes(chunk, Some("application/octet-stream".into())),
         ) {
             Ok(r) => r,
             Err(e) => {

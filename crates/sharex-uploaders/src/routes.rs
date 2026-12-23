@@ -163,13 +163,7 @@ impl RouteTarget {
         }
 
         // Custom uploader by display name (or request URL host if unnamed).
-        if let Ok(custom) = find_custom_uploader(q, config) {
-            return Ok(custom);
-        } else if let Err(e @ RouteTargetError::Ambiguous { .. }) = find_custom_uploader(q, config) {
-            return Err(e);
-        }
-
-        Err(RouteTargetError::NotFound(q.into()))
+        find_custom_uploader(q, config)
     }
 
     /// Canonical string stored in `FileTypeRoute.target`.
@@ -565,8 +559,7 @@ impl FileTypeRouteTable {
             }
             return self.add_instance(name, uploader, settings, accepts);
         };
-        let mut sealed = settings;
-        let mut inst = self.add_instance(name, uploader, std::mem::take(&mut sealed), accepts)?;
+        let mut inst = self.add_instance(name, uploader, settings, accepts)?;
         if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, Some(&extra)) {
             self.instances.retain(|i| i.id != inst.id);
             return Err(tr(s::DestinationInstance_Account_not_stored).replace("{0}", name).replace("{1}", &e.to_string()));
