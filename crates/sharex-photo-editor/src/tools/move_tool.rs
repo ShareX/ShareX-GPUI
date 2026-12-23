@@ -46,6 +46,13 @@ fn union_bounds(doc: &PhotoDocument, layers: &[LayerId]) -> Rect {
     layers.iter().filter_map(|&id| doc.find_layer(id)).map(Layer::content_bounds).reduce(Rect::union).unwrap_or(Rect::EMPTY)
 }
 
+/// The layers that move together: every selected layer and the layers linked to them, without the locked ones; `active`
+/// when none is left.
+fn movable_targets(doc: &PhotoDocument, active: LayerId) -> Vec<LayerId> {
+    let targets: Vec<LayerId> = doc.move_targets().into_iter().filter(|&t| doc.find_layer(t).is_some_and(Layer::can_move)).collect();
+    if targets.is_empty() { vec![active] } else { targets }
+}
+
 /// The Move tool (`MoveTool`): moves the selected and linked layers, or the selected pixels on a floating layer
 /// (Alt copies); drags guides; picks the layer under the pointer with Auto-Select or Ctrl; nudges with the arrow
 /// keys. A press on its transform controls starts Free Transform (the manager hands it over).
@@ -258,10 +265,7 @@ impl Tool for MoveTool {
             self.layers.extend(self.floating);
         } else {
             // Every selected layer (and the layers linked to them) moves together.
-            let mut targets: Vec<LayerId> = doc.move_targets().into_iter().filter(|&t| doc.find_layer(t).is_some_and(Layer::can_move)).collect();
-            if targets.is_empty() {
-                targets.push(id);
-            }
+            let mut targets = movable_targets(doc, id);
             if input.alt() {
                 let doc = host.document_mut().unwrap();
                 let mut copies = Vec::new();
@@ -375,10 +379,7 @@ impl Tool for MoveTool {
             self.layers_generation = doc.layers_generation();
             self.finish(host, false);
         } else {
-            let mut targets: Vec<LayerId> = doc.move_targets().into_iter().filter(|&t| doc.find_layer(t).is_some_and(Layer::can_move)).collect();
-            if targets.is_empty() {
-                targets.push(id);
-            }
+            let targets = movable_targets(doc, id);
             let doc = host.document_mut().unwrap();
             for target in targets {
                 if let Some(layer) = doc.find_layer_mut(target) {
