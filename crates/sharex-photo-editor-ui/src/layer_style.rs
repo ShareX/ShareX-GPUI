@@ -154,40 +154,35 @@ impl Cells {
                 *target = if percent { fraction(v) } else { v as f32 };
             }
         };
-        let set_b = |target: &mut bool, t: &Tracked<bool>| {
+        fn set<T: Copy>(target: &mut T, t: &Tracked<T>) {
             if let Some(v) = t.changed() {
                 *target = v;
             }
-        };
-        let set_c = |target: &mut Color, t: &Tracked<Color>| {
-            if let Some(v) = t.changed() {
-                *target = v;
-            }
-        };
-        set_b(&mut style.drop_shadow, &self.drop_shadow);
-        set_c(&mut style.shadow_color, &self.shadow_color);
+        }
+        set(&mut style.drop_shadow, &self.drop_shadow);
+        set(&mut style.shadow_color, &self.shadow_color);
         set_f(&mut style.shadow_opacity, &self.shadow_opacity, true);
         set_f(&mut style.shadow_angle, &self.shadow_angle, false);
         set_f(&mut style.shadow_distance, &self.shadow_distance, false);
         set_f(&mut style.shadow_size, &self.shadow_size, false);
-        set_b(&mut style.inner_shadow, &self.inner_shadow);
-        set_c(&mut style.inner_shadow_color, &self.inner_color);
+        set(&mut style.inner_shadow, &self.inner_shadow);
+        set(&mut style.inner_shadow_color, &self.inner_color);
         set_f(&mut style.inner_shadow_opacity, &self.inner_opacity, true);
         set_f(&mut style.inner_shadow_distance, &self.inner_distance, false);
         set_f(&mut style.inner_shadow_size, &self.inner_size, false);
-        set_b(&mut style.outer_glow, &self.outer_glow);
-        set_c(&mut style.glow_color, &self.glow_color);
+        set(&mut style.outer_glow, &self.outer_glow);
+        set(&mut style.glow_color, &self.glow_color);
         set_f(&mut style.glow_opacity, &self.glow_opacity, true);
         set_f(&mut style.glow_size, &self.glow_size, false);
-        set_b(&mut style.stroke, &self.stroke);
+        set(&mut style.stroke, &self.stroke);
         set_f(&mut style.stroke_size, &self.stroke_size, false);
         if let Some(p) = self.stroke_position.changed() {
             style.stroke_position = StrokePosition::ALL[p.min(2)];
         }
         set_f(&mut style.stroke_opacity, &self.stroke_opacity, true);
-        set_c(&mut style.stroke_color, &self.stroke_color);
-        set_b(&mut style.color_overlay, &self.color_overlay);
-        set_c(&mut style.overlay_color, &self.overlay_color);
+        set(&mut style.stroke_color, &self.stroke_color);
+        set(&mut style.color_overlay, &self.color_overlay);
+        set(&mut style.overlay_color, &self.overlay_color);
         set_f(&mut style.overlay_opacity, &self.overlay_opacity, true);
     }
 }
