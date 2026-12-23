@@ -28,7 +28,6 @@ use crate::image_resizer::{
 use anyhow::{Context, Result, bail};
 use image::{Rgba, RgbaImage};
 use std::fs;
-use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 /// The width `ImageThumbnailerViewModel` starts with.
@@ -121,13 +120,7 @@ pub fn save_jpeg(image: &RgbaImage, file_path: &Path, quality: u8) -> Result<()>
     let quality = quality.min(100);
     // SKJpegEncoderAlphaOption.Ignore on premultiplied pixels is the same as black behind them.
     let bytes = jpeg::encode(image, [0, 0, 0], jpeg::Sampling::Halved, quality)?;
-    let file = fs::File::create(file_path)
-        .with_context(|| format!("failed to create {}", file_path.display()))?;
-    let mut writer = BufWriter::new(file);
-    writer
-        .write_all(&bytes)
-        .and_then(|()| writer.flush())
-        .with_context(|| format!("failed to write {}", file_path.display()))
+    fs::write(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
 }
 
 /// The output path for one image (`GenerateThumbnails`): the folder joined with the filled-in template,
