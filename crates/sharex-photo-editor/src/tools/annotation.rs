@@ -165,6 +165,8 @@ impl Tool for NoteTool {
 #[derive(Default)]
 pub struct CountTool {
     dragging: Option<usize>,
+    /// Whether the drag moved it.
+    moved: bool,
 }
 
 impl Tool for CountTool {
@@ -194,6 +196,7 @@ impl Tool for CountTool {
                 host.invalidate_overlay();
             } else {
                 self.dragging = Some(i);
+                self.moved = false;
             }
             return;
         }
@@ -207,13 +210,14 @@ impl Tool for CountTool {
 
     fn pointer_move(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
         let Some(i) = self.dragging else { return };
+        self.moved = true;
         let Some(count) = host.document_mut().and_then(|d| d.counts.get_mut(i)) else { return };
         count.position = input.doc;
         host.invalidate_overlay();
     }
 
     fn pointer_up(&mut self, host: &mut dyn EditorHost, _input: &ToolInput) {
-        if self.dragging.take().is_none() {
+        if self.dragging.take().is_none() || !self.moved {
             return;
         }
         push_history(host, tr(s::AnnotationTools_MoveCount));

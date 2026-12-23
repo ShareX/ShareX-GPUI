@@ -100,7 +100,9 @@ impl SelectionBase {
     }
 
     pub fn end_move(&mut self, host: &mut dyn EditorHost) {
-        if self.move_original.take().is_none() {
+        let Some(original) = self.move_original.take() else { return };
+        // A click without a move changed nothing.
+        if host.document().and_then(|d| d.selection()).is_some_and(|s| s.data() == original.data()) {
             return;
         }
         push_history(host, tr(s::SelectionToolBase_MoveSelection));
