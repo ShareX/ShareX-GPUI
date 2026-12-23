@@ -470,8 +470,9 @@ impl HistoryView {
     fn select_card(&mut self, index: usize, modifiers: Modifiers, cx: &mut Context<Self>) {
         let Some(&item) = self.filtered.get(index) else { return };
         let id = self.items[item].id;
-        if modifiers.shift && self.anchor.is_some() {
-            let anchor = self.anchor.unwrap_or(index);
+        if modifiers.shift
+            && let Some(anchor) = self.anchor
+        {
             let (a, b) = if anchor <= index { (anchor, index) } else { (index, anchor) };
             self.selection = (a..=b).map(|r| self.items[self.filtered[r]].id).collect();
         } else if sharex_ui::keys::ctrl_held(&modifiers) {

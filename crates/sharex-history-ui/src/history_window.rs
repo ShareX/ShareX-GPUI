@@ -1038,10 +1038,8 @@ impl HistoryView {
                 self.confirm_delete(m.shift, window, cx);
                 true
             }
-            k if ctrl && crate::menu::Handoff::for_ctrl_key(k).is_some() => {
-                if let Some(handoff) = crate::menu::Handoff::for_ctrl_key(k) {
-                    self.run_handoff(handoff, cx);
-                }
+            k if ctrl && let Some(handoff) = crate::menu::Handoff::for_ctrl_key(k) => {
+                self.run_handoff(handoff, cx);
                 true
             }
             "a" if ctrl => {
@@ -1230,7 +1228,7 @@ impl HistoryView {
         let search_width = if images { 280.0 } else { 250.0 };
         let scale = sharex_ui::border::scale();
         widths.set(0, (search_width * scale - 0.5).ceil() / scale);
-        let gaps = widths.gaps(if images { 5 } else { 6 }, 6.0, sharex_ui::border::scale());
+        let gaps = widths.gaps(if images { 5 } else { 6 }, 6.0, scale);
         let advanced = usize::from(!images);
         fn spaced<E: Styled + ParentElement>(d: E, column: usize, gaps: &[f32], widths: &sharex_ui::layout_round::Measured) -> E {
             if column == 0 {
