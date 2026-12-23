@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(HashType::default(), HashType::Sha256);
     }
 
-    /// Known digests of "abc" for every algorithm (RFC 3171-style vectors, plus the CRC-32
+    /// Known digests of "abc" for every algorithm (the published test vectors, plus the CRC-32
     /// check value of "123456789").
     #[test]
     fn known_text_hashes() {
