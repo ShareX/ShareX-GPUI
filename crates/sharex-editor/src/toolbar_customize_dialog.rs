@@ -294,6 +294,16 @@ impl ToolbarCustomizationDialog {
         cx.notify();
     }
 
+    /// After the toolbar changed: a spacer that is gone is no longer selected, so Delete doesn't take the item that
+    /// was before it (`UpdateSelection`).
+    fn keep_selection(&mut self) {
+        if let Selected::Spacer(id) = &self.selected
+            && !self.model.item(id).is_some_and(|i| i.visible && i.begin_group)
+        {
+            self.selected = Selected::None;
+        }
+    }
+
     /// A drop at toolbar position `index` (the end when `None`).
     fn drop_on_toolbar(&mut self, drag: &DragSlot, index: Option<usize>, cx: &mut Context<Self>) {
         let index = index.unwrap_or(usize::MAX);
@@ -308,6 +318,7 @@ impl ToolbarCustomizationDialog {
                 }
             }
         }
+        self.keep_selection();
         self.capturing = None;
         cx.notify();
     }
@@ -316,6 +327,7 @@ impl ToolbarCustomizationDialog {
     fn drop_on_palette(&mut self, drag: &DragSlot, cx: &mut Context<Self>) {
         if let Some(i) = drag.from_toolbar {
             self.model.remove_slot(i);
+            self.keep_selection();
             cx.notify();
         }
     }
@@ -359,6 +371,7 @@ impl ToolbarCustomizationDialog {
                 };
                 if let Some(i) = index {
                     self.model.remove_slot(i);
+                    self.keep_selection();
                     cx.notify();
                 }
             }

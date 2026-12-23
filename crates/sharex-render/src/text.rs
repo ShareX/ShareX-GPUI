@@ -22,9 +22,15 @@ fn line_count(runs: usize) -> usize {
     runs.max(1)
 }
 
+/// How many bytes of drawn glyph images are kept. A color emoji is an image as large as it is drawn, and every step of
+/// a zoom or a resize asks for another size, so without a limit they would pile up.
+const GLYPH_KEPT_BYTES: usize = 16 << 20;
+
 pub struct TextEngine {
     fonts: FontSystem,
     cache: SwashCache,
+    /// The bytes of the glyph images in `cache` ([`GLYPH_KEPT_BYTES`]).
+    glyph_bytes: usize,
     resolved: HashMap<(String, bool, bool), Option<ResolvedFace>>,
     /// [`TextEngine::measure`]'s answers by text, family, size bits, bold and italic: the editor measures each step
     /// number on every hit test and every draw, several times per pointer move.
@@ -39,6 +45,7 @@ pub fn engine() -> &'static Mutex<TextEngine> {
         Mutex::new(TextEngine {
             fonts: FontSystem::new(),
             cache: SwashCache::new(),
+            glyph_bytes: 0,
             resolved: HashMap::new(),
             measured: HashMap::new(),
         })
@@ -188,7 +195,11 @@ impl TextEngine {
             })
             .collect();
         for (glyph, line_y) in runs {
+            let drawn_before = self.cache.image_cache.contains_key(&glyph.cache_key);
             let Some(image) = self.cache.get_image(&mut self.fonts, glyph.cache_key).as_ref() else { continue };
+            if !drawn_before {
+                self.glyph_bytes += image.data.len();
+            }
             let gx = glyph.x + image.placement.left;
             let gy = glyph.y + line_y as i32 - image.placement.top;
             let (gw, gh) = (image.placement.width as i32, image.placement.height as i32);
@@ -222,6 +233,10 @@ impl TextEngine {
                     *dst = blend(*dst, r, g, b, a);
                 }
             }
+        }
+        if self.glyph_bytes > GLYPH_KEPT_BYTES {
+            self.cache.image_cache.clear();
+            self.glyph_bytes = 0;
         }
     }
 }
@@ -529,6 +544,26 @@ mod tests {
             stretch: Stretch::Normal,
             monospaced,
         }
+    }
+
+    #[test]
+    fn glyph_images_of_many_sizes_are_not_all_kept() {
+        let mut engine = TextEngine {
+            fonts: FontSystem::new(),
+            cache: SwashCache::new(),
+            glyph_bytes: 0,
+            resolved: HashMap::new(),
+            measured: HashMap::new(),
+        };
+        let mut pixmap = Pixmap::new(64, 64).unwrap();
+        for i in 0..12 {
+            let spec = TextSpec { text: "W", family: DEFAULT_FAMILY, size: 1800.0 + i as f32, bold: true, italic: false };
+            engine.draw(&mut pixmap, &spec, Rgba8::WHITE, 0.0, 0.0, 1.0);
+            let kept: usize = engine.cache.image_cache.values().flatten().map(|image| image.data.len()).sum();
+            assert_eq!(kept, engine.glyph_bytes);
+            assert!(kept <= GLYPH_KEPT_BYTES);
+        }
+        assert!(engine.cache.image_cache.len() < 12, "nothing was dropped");
     }
 
     #[test]

@@ -22,6 +22,8 @@ pub type FetchUrl = Arc<dyn Fn(&str) -> anyhow::Result<Vec<u8>> + Send + Sync>;
 pub(crate) struct StartScreen {
     url: Option<Entity<InputState>>,
     loading: bool,
+    /// The image being downloaded: Cancel, or leaving the start screen, drops it, so it can't replace the image later.
+    download: Option<gpui::Task<()>>,
     status: Option<String>,
     /// The recent files' `ScrollViewer`.
     scroll: gpui::ScrollHandle,
@@ -71,6 +73,7 @@ impl EditorView {
         if let Some(s) = self.start_screen_mut() {
             s.status = Some(text);
             s.loading = false;
+            s.download = None;
         }
         cx.notify();
     }
@@ -95,13 +98,16 @@ impl EditorView {
         if let Some(s) = self.start_screen_mut() {
             s.url = Some(state);
             s.status = None;
+            s.loading = false;
+            s.download = None;
         }
         cx.notify();
     }
 
     /// Load: downloads the image on a background thread (`OnLoadFromUrlRequested`).
     fn start_submit_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(url) = self.start_screen_mut().and_then(|s| s.url.clone()).map(|u| u.read(cx).value().trim().to_string()) else { return };
+        // One download at a time (`CanSubmitUrl`).
+        let Some(url) = self.start_screen_mut().filter(|s| !s.loading).and_then(|s| s.url.clone()).map(|u| u.read(cx).value().trim().to_string()) else { return };
         if !is_web_url(&url) {
             self.start_status(tr(s::StartScreenDialogView_InvalidURL).to_string(), cx);
             return;
@@ -111,12 +117,7 @@ impl EditorView {
             self.start_status(tr(s::EditorView_FailedToDownloadImageFormat).replace("{0}", &url), cx);
             return;
         };
-        if let Some(s) = self.start_screen_mut() {
-            s.loading = true;
-            s.status = None;
-        }
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
+        let download = cx.spawn_in(window, async move |this, cx| {
             let result = sharex_ui::large_stack::spawn_fallible("editor-start-url", move || {
                 let bytes = fetch(&url)?;
                 let reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format()?;
@@ -131,8 +132,13 @@ impl EditorView {
                 Ok(Err(_)) => v.start_status(tr(s::EditorView_UrlDoesNotPointToValidImage).to_string(), cx),
                 Err(e) => v.start_status(tr(s::EditorView_FailedToDownloadImageFormat).replace("{0}", &e.to_string()), cx),
             });
-        })
-        .detach();
+        });
+        if let Some(s) = self.start_screen_mut() {
+            s.loading = true;
+            s.status = None;
+            s.download = Some(download);
+        }
+        cx.notify();
     }
 
     /// A recent file: opens it, or says it is gone and drops it (`OnLoadRecentFileRequested`).
@@ -230,6 +236,7 @@ impl EditorView {
                                 if let Some(s) = this.start_screen_mut() {
                                     s.url = None;
                                     s.loading = false;
+                                    s.download = None;
                                 }
                                 cx.notify();
                             }))),
@@ -316,6 +323,13 @@ impl EditorView {
 
         let dialog = div()
             .id("start-screen")
+            // A file dropped on the start screen is opened, as there is no image to insert it in yet (`OnDrop`).
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                let paths = paths.paths();
+                if let Some(path) = paths.iter().find(|p| sharex_core::files::is_image_file(p)).or(paths.first()) {
+                    this.start_open_recent(path.clone(), window, cx);
+                }
+            }))
             .w(px(750.0))
             .bg(hsla(p.background_panel))
             .border_1()

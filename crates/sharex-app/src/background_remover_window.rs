@@ -127,7 +127,7 @@ pub(crate) fn save_result(image: &RgbaImage, path: &Path) -> anyhow::Result<Path
     }
     let webp = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("webp"));
     let format = if webp { image::ImageFormat::WebP } else { image::ImageFormat::Png };
-    image.save_with_format(&path, format)?;
+    sharex_imaging::save_image_as(image, &path, format)?;
     Ok(path)
 }
 

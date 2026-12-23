@@ -217,7 +217,10 @@ impl HistoryView {
 
     fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Modal::Edit { id, fields, tags, .. }) = self.modal.take() else { return };
-        let Some(mut item) = self.item_by_id(id).cloned() else { return };
+        let Some(mut item) = self.item_by_id(id).cloned() else {
+            // Gone from the history meanwhile (reloaded with F5): the dialog still closes.
+            return self.close_modal(window, cx);
+        };
         let v: Vec<String> = fields.iter().map(|f| f.read(cx).value().to_string()).collect();
         item.file_name = v[0].clone();
         item.file_path = v[1].clone();
@@ -246,17 +249,27 @@ impl HistoryView {
             if *skip_duplicates { self.items.iter().filter(|i| !i.file_path.trim().is_empty()).map(|i| i.file_path.to_lowercase()).collect() } else { HashSet::new() };
         let images_only = *images_only;
         let db = self.db_path.clone();
+        // The dialog can be closed, and opened again, while the files are read: the result is this one's.
+        let dialog = folder.entity_id();
         let task = sharex_ui::large_stack::spawn_fallible("history-import-folder", move || import_folder(&db, &path, images_only, &existing));
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 let imported = result.as_ref().map(|n| *n).unwrap_or(0);
-                if let Some(Modal::Import { status, busy, .. }) = &mut this.modal {
-                    *busy = false;
-                    *status = match &result {
-                        Ok(n) => crate::format_count(tr(s::HistoryWindow_SuccessfullyImportedFilesFormat), *n),
-                        Err(e) => e.to_string(),
-                    };
+                if let Err(e) = &result {
+                    log::error!("importing a folder into the history failed: {e:#}");
+                }
+                match (&mut this.modal, &result) {
+                    (Some(Modal::Import { folder, status, busy, .. }), result) if folder.entity_id() == dialog => {
+                        *busy = false;
+                        *status = match result {
+                            Ok(n) => crate::format_count(tr(s::HistoryWindow_SuccessfullyImportedFilesFormat), *n),
+                            Err(e) => format!("{e:#}"),
+                        };
+                    }
+                    // Nothing shows the status any more.
+                    (_, Err(e)) => crate::history_window::show_errors(&[format!("{e:#}")], cx),
+                    _ => {}
                 }
                 if imported > 0 {
                     this.refresh(cx);

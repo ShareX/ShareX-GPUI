@@ -2207,6 +2207,8 @@ fn start_with(
                 let handle = state_for_window.read(cx).focus.clone();
                 window.focus(&handle, cx);
             }
+            // A font or color picker that had the focus gives it back as it closes, so Escape and the hotkeys still work.
+            state_for_window.update(cx, |s, cx| sharex_ui::focus::keep_focus(&s.focus.clone(), window, cx));
             if focus {
                 // X11: an override-redirect overlay gets no keyboard from the window manager (Escape).
                 let keyboard = sharex_ui::native::take_overlay_keyboard(window, cx);

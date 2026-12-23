@@ -2,6 +2,7 @@
 //! ratio and the fill (gradient, color, transparent or image). While the panel is open the image is shown, copied and
 //! saved in its background frame (`AreBackgroundEffectsActive`); closing it turns the frame off.
 
+use crate::toolbar::ToolbarHost as _;
 use crate::view::EditorView;
 use gpui::{
     div, point, prelude::FluentBuilder, px, size, AnyElement, AppContext, Bounds, Context, Corners, Edges, Entity, InteractiveElement, IntoElement,
@@ -467,19 +468,26 @@ impl EditorView {
     }
 
     fn browse_background_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(SharedString::from(tr(s::EditorView_BrowsebackgroundimageEllipsis).to_string())),
-        });
+        let receiver = crate::annotation_canvas::pick_image(tr(s::EditorView_SelectBackgroundImage), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = receiver.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
-            let _ = this.update(cx, |v, cx| {
-                v.editor.options.background_image_path = path.to_string_lossy().into_owned();
-                v.background.picture = None;
-                v.background_changed(cx);
+            // Decoded off the UI thread; a file that can't be read leaves the background as it is.
+            let decoded = {
+                let path = path.clone();
+                sharex_ui::large_stack::spawn_fallible("editor-background-image", move || sharex_imaging::load_image(&path)).await
+            };
+            let _ = this.update(cx, |v, cx| match decoded {
+                Ok(image) => {
+                    let path = path.to_string_lossy().into_owned();
+                    v.background.picture = Some((path.clone(), Some(Arc::new(image))));
+                    v.editor.options.background_image_path = path;
+                    v.background_changed(cx);
+                }
+                Err(e) => {
+                    log::warn!("cannot open the background image {}: {e:#}", path.display());
+                    v.image_unreadable(&path, cx);
+                }
             });
         })
         .detach();

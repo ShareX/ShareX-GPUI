@@ -205,6 +205,13 @@ impl GridGeometry {
     }
 }
 
+/// The card an arrow key moves from: the first selected one, as `OnWindowKeyDown` takes it, but with Shift the one the
+/// last key or press was on (`cursor`). From the first selected card, a selection growing to the right or down would
+/// start over at its anchor each time and never reach past the next card, as in C#.
+fn key_start(first_selected: Option<usize>, cursor: Option<usize>, shift: bool) -> usize {
+    cursor.filter(|_| shift).or(first_selected).unwrap_or(0)
+}
+
 /// `ApplyFilterAsync` of the Image history window.
 fn image_filter(items: &[HistoryItem], search: &str, settings: &ImageHistorySettings, favorites: bool) -> Vec<usize> {
     let search = search.trim();
@@ -535,7 +542,8 @@ impl HistoryView {
             return false;
         }
         let columns = grid.columns.max(1) as isize;
-        let current = self.filtered[..count].iter().position(|&i| self.selection.contains(&self.items[i].id)).unwrap_or(0) as isize;
+        let first = self.filtered[..count].iter().position(|&i| self.selection.contains(&self.items[i].id));
+        let current = key_start(first, self.cursor.filter(|&c| c < count), shift) as isize;
         let next = match key {
             "left" => current - 1,
             "right" => current + 1,
@@ -848,6 +856,15 @@ impl HistoryView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shift_arrow_goes_on_from_the_last_card() {
+        // Cards 3 to 5 selected from 3 with Shift+Right: the next one reaches 6.
+        assert_eq!(key_start(Some(3), Some(5), true), 5);
+        assert_eq!(key_start(Some(3), Some(5), false), 3);
+        assert_eq!(key_start(None, None, true), 0);
+        assert_eq!(key_start(Some(2), None, true), 2);
+    }
 
     #[test]
     fn filter() {

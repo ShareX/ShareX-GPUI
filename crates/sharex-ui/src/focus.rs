@@ -610,13 +610,19 @@ pub fn reveal(handle: &FocusHandle) -> impl IntoElement + use<> {
 }
 
 /// A view's focus handle, focused: for a window's root, so that Tab has a window to start from (with nothing
-/// focused, GPUI dispatches keys to no element of the view). When the focused control goes from the window, the
-/// root takes the focus back, so Tab still works; when a menu that had the focus goes, the focus goes back to what
-/// the menu took it from ([`crate::flyout::focus_to_give_back`]).
+/// focused, GPUI dispatches keys to no element of the view). [`keep_focus`] keeps the window focused.
 pub fn initial_focus<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> FocusHandle {
     let handle = cx.focus_handle();
     window.focus(&handle, cx);
-    let root = handle.clone();
+    keep_focus(&handle, window, cx);
+    handle
+}
+
+/// When the focused control goes from the window, `root` takes the focus back, so Tab and the window's shortcuts still
+/// work; when a menu that had the focus goes, the focus goes back to what the menu took it from
+/// ([`crate::flyout::focus_to_give_back`]).
+pub fn keep_focus<T: 'static>(root: &FocusHandle, window: &mut Window, cx: &mut Context<T>) {
+    let root = root.clone();
     cx.on_focus_lost(window, move |_, window, cx| match crate::flyout::focus_to_give_back(window, cx).filter(|f| root.contains(f, window)) {
         Some(target) => {
             window.focus(&target, cx);
@@ -626,7 +632,6 @@ pub fn initial_focus<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Fo
         None => window.focus(&root, cx),
     })
     .detach();
-    handle
 }
 
 /// Makes `element` a scroll viewer that brings a focused control into view, scrolling as little as it can

@@ -1972,7 +1972,7 @@ impl PromptDialog {
                     .items_center()
                     .child(content_text(dialog_button("copy-all", tr(h::OutputBoxWindow_Copy_all), 96.0, false, !text.is_empty(), p)).when(!text.is_empty(), |b| {
                         b.on_click(move |_, _, _| {
-                            let _ = crate::tasks::copy_text(&text);
+                            crate::tasks::log_copy_failure(crate::tasks::copy_text(&text));
                         })
                     }))
                     .child(div().flex_1())

@@ -140,16 +140,17 @@ pub fn format_for(path: &Path) -> ImageFormat {
 }
 
 /// Saves an image in the format of its extension. Formats without alpha (JPEG, BMP) get the image flattened
-/// onto white, as ShareX does.
+/// onto white, as ShareX does. The image is encoded before the file is touched, so one the format can't hold (an icon
+/// over 256 pixels, a WebP over 16383) leaves the file that was there.
 pub fn save_image(image: &RgbaImage, path: &Path) -> Result<()> {
-    let format = format_for(path);
-    match format {
-        ImageFormat::Jpeg | ImageFormat::Bmp => {
-            let rgb = flatten_onto(image, [255, 255, 255]);
-            rgb.save_with_format(path, format)?;
-        }
-        _ => image.save_with_format(path, format)?,
-    }
+    save_image_as(image, path, format_for(path))
+}
+
+/// [`save_image`] in `format`, whatever the extension.
+pub fn save_image_as(image: &RgbaImage, path: &Path, format: ImageFormat) -> Result<()> {
+    /// `JpegEncoder::new`'s quality.
+    const JPEG_QUALITY: u8 = 75;
+    std::fs::write(path, encode(image, format, JPEG_QUALITY)?)?;
     Ok(())
 }
 
@@ -207,6 +208,16 @@ pub fn flatten_onto(image: &RgbaImage, background: [u8; 3]) -> image::RgbImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_the_format_cannot_hold_leaves_the_file_that_was_there() {
+        let path = std::env::temp_dir().join(format!("sharex-save-image-{}.ico", std::process::id()));
+        save_image(&RgbaImage::new(32, 32), &path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(save_image(&RgbaImage::new(300, 300), &path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn round_trips_png() {

@@ -455,6 +455,12 @@ fn capture_screen_for_region(task: &TaskSettings, show_cursor: bool) -> anyhow::
     Ok(screenshot)
 }
 
+/// Logs that a capture failed and shows why in a notification: the hotkey or menu entry would seem to do nothing.
+pub(crate) fn capture_failed(e: &anyhow::Error, task: &TaskSettings, cx: &mut App) {
+    log::error!("capture failed: {e:#}");
+    crate::notification::show_task_error(&task.general(), &format!("{e:#}"), cx);
+}
+
 /// `TaskHelpers.GetScreenshot().CaptureActiveMonitor()`: the monitor under the pointer, with the cursor when the
 /// task's capture settings ask for it.
 pub(crate) fn capture_active_monitor(task: &TaskSettings) -> Option<image::RgbaImage> {
@@ -552,9 +558,8 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
     let mut screenshot = match if interactive { capture_screen_for_region(&task, task.capture().show_cursor) } else { capture_screen(&task) } {
         Ok(s) => s,
         Err(e) => {
-            log::error!("capture failed: {e:#}");
             sharex_capture::profile::finish("capture failed");
-            return;
+            return capture_failed(&e, &task, cx);
         }
     };
     // `Screenshot.CaptureCursor`: the cursor is drawn into every capture but Region Capture, which shows it as an
@@ -760,10 +765,10 @@ fn classic_ruler(task: &TaskSettings, cx: &mut App) {
 fn classic_ruler_now(task: &TaskSettings, cx: &mut App) {
     let screenshot = match sharex_capture::capture_all() {
         Ok(s) => s,
-        Err(e) => return log::error!("capture failed: {e:#}"),
+        Err(e) => return capture_failed(&e, task, cx),
     };
     if let Err(e) = sharex_region::classic_ruler(screenshot, region_options(&task.capture().region_capture_options), cx) {
-        log::error!("classic ruler failed: {e:#}");
+        capture_failed(&e, task, cx);
     }
 }
 
@@ -789,6 +794,7 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
         options.cursor = sharex_capture::cursor_image(Some(&screenshot));
     }
     let editor_options = task.image_editor_options();
+    let failed = task.clone();
     let result = sharex_region::start(screenshot, options, editor_options, cx, move |result, options, cx| {
         save_region_options(&task, options, cx);
         if let Some(eo) = &options.editor_options {
@@ -839,8 +845,8 @@ fn region_capture(screenshot: Screenshot, task: TaskSettings, cx: &mut App) {
         }
     });
     if let Err(e) = result {
-        log::error!("region capture failed: {e:#}");
         sharex_capture::profile::finish("region capture failed");
+        capture_failed(&e, &failed, cx);
     }
 }
 
@@ -1029,6 +1035,7 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, cx: &mut
         }
         return;
     };
+    let failed = task.clone();
     let result = sharex_region::select_transparent_region(screen, rc.active_monitor_mode, cx, move |rect, cx| {
         let Some(rect) = rect else {
             if restore_main_window {
@@ -1065,7 +1072,7 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, cx: &mut
                 }
                 let mut screenshot = match screenshot {
                     Ok(s) => s,
-                    Err(e) => return log::error!("capture failed: {e:#}"),
+                    Err(e) => return capture_failed(&e, &task, cx),
                 };
                 if show_cursor {
                     draw_cursor(&mut screenshot);
@@ -1082,7 +1089,7 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, cx: &mut
         .detach();
     });
     if let Err(e) = result {
-        log::error!("transparent region capture failed: {e:#}");
+        capture_failed(&e, &failed, cx);
         if restore_main_window {
             crate::main_window::restore_after_capture(true, cx);
         }
@@ -1215,7 +1222,7 @@ fn editor_save_image_dialog(image: image::RgbaImage, path: std::path::PathBuf, d
 /// A full screen screenshot for the editors (`GetScreenshot(taskSettings).CaptureFullscreen()`), with the cursor when
 /// the task shows it.
 pub(crate) fn capture_fullscreen_image(task: &TaskSettings, done: Box<dyn FnOnce(Option<image::RgbaImage>, &mut App)>, cx: &mut App) {
-    let image = capture_screen(task).map_err(|e| log::error!("capture failed: {e:#}")).ok().map(|mut s| {
+    let image = capture_screen(task).map_err(|e| capture_failed(&e, task, cx)).ok().map(|mut s| {
         if task.capture().show_cursor {
             draw_cursor(&mut s);
         }
@@ -1242,18 +1249,18 @@ fn select_region_now(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::Rg
     let screenshot = match capture_screen_for_region(task, false) {
         Ok(s) => s,
         Err(e) => {
-            log::error!("capture failed: {e:#}");
+            capture_failed(&e, task, cx);
             return done(None, cx);
         }
     };
     let mut options = region_options(&task.capture().region_capture_options);
     options.enable_annotations = false;
     let screenshot = restrict_to_active_monitor(screenshot, &options);
-    let task = task.clone();
+    let own = task.clone();
     let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
     let finish = done.clone();
     let result = sharex_region::start(screenshot, options, task.image_editor_options(), cx, move |result, options, cx| {
-        save_region_options(&task, options, cx);
+        save_region_options(&own, options, cx);
         let selection = match result {
             sharex_region::RegionResult::Captured { image, rect, .. } => Some((image, (rect.x, rect.y))),
             _ => None,
@@ -1264,8 +1271,8 @@ fn select_region_now(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::Rg
         }
     });
     if let Err(e) = result {
-        log::error!("region capture failed: {e:#}");
         sharex_capture::profile::finish("region capture failed");
+        capture_failed(&e, task, cx);
         // The caller still hears that nothing was captured (a window hidden for the capture comes back).
         let done = done.borrow_mut().take();
         if let Some(done) = done {

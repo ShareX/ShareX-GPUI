@@ -78,6 +78,14 @@ fn editor_window_options(options: &EditorOptions, screen: Option<TargetScreen>, 
     (window_options, state)
 }
 
+/// Focuses a window's `view`, which takes the focus back when the box or picker that had it closes, so its shortcuts
+/// still work.
+fn take_focus<V: Focusable>(view: &gpui::Entity<V>, window: &mut gpui::Window, cx: &mut App) {
+    let handle = view.focus_handle(cx);
+    window.focus(&handle, cx);
+    view.update(cx, |_, cx| sharex_ui::focus::keep_focus(&handle, window, cx));
+}
+
 /// Opens the editor on `image` in its own window; the task gives the window once it is open (`sharex_ui::when_open`).
 pub fn open_editor_window(
     image: image::RgbaImage,
@@ -105,8 +113,7 @@ pub fn open_editor_window(
         });
         window.set_window_title(&view.read(cx).title());
         EditorView::watch_window_state(&view, state.maximized, window, cx);
-        let handle = view.focus_handle(cx);
-        window.focus(&handle, cx);
+        take_focus(&view, window, cx);
         // Closing with unsaved changes asks first (`RequestClose`).
         let v = view.clone();
         window.on_window_should_close(cx, move |window, cx| v.update(cx, |v, cx| v.should_close(window, cx)));
@@ -139,8 +146,7 @@ pub fn open_editor_task(
         });
         window.set_window_title(&view.read(cx).title());
         EditorView::watch_window_state(&view, state.maximized, window, cx);
-        let handle = view.focus_handle(cx);
-        window.focus(&handle, cx);
+        take_focus(&view, window, cx);
         let v = view.clone();
         window.on_window_should_close(cx, move |window, cx| {
             if !v.update(cx, |v, cx| v.should_close(window, cx)) {
@@ -179,8 +185,7 @@ pub fn open_toolbar_customization(
         });
         let cancel: CancelCallback = std::rc::Rc::new(|window, _| window.remove_window());
         let view = cx.new(|cx| ToolbarCustomizationDialog::new(&layout, &defaults, save, cancel, cx));
-        let handle = view.focus_handle(cx);
-        window.focus(&handle, cx);
+        take_focus(&view, window, cx);
         view
     });
     cx.spawn(async move |_| opening.await.map(|(window, _)| window))

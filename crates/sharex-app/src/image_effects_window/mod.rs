@@ -194,9 +194,17 @@ pub fn show_tool(path: Option<PathBuf>, task: Option<TaskSettings>, cx: &mut App
 fn open_file(path: PathBuf, task: Option<TaskSettings>, cx: &mut App) {
     cx.spawn(async move |cx| match decode(path.clone()).await {
         Ok(img) => cx.update(|cx| open_decoded(img, &path, task, cx)),
-        Err(e) => log::warn!("failed to open {} for image effects: {e}", path.display()),
+        Err(e) => {
+            log::error!("failed to open {} for image effects: {e:#}", path.display());
+            cx.update(|cx| crate::message_box::show_over_active(crate::message_box::MessageBox::error(load_error(&e)), |_, _, _| {}, cx));
+        }
     })
     .detach();
+}
+
+/// What to say when an image file can't be loaded.
+fn load_error(e: &anyhow::Error) -> String {
+    tr(sharex_l10n::image_editor::EditorView_FailedToLoadImageFileFormat).replace("{0}", &format!("{e:#}"))
 }
 
 /// `sharex_imaging::load_image` on a thread of its own: a large image takes a while to decode.
@@ -772,13 +780,19 @@ impl ImageEffectsWindow {
         .detach();
     }
 
-    /// `LoadImageFile`: an image file that can't be read leaves the image as it is.
+    /// `LoadImageFile`: an image file that can't be read leaves the image as it is, and the window says why.
     fn load_image_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let path = path.to_path_buf();
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(img) = decode(path.clone()).await {
-                let _ = this.update_in(cx, |this, window, cx| this.replace_source(img, path.to_string_lossy().into_owned(), window, cx));
-            }
+            let loaded = decode(path.clone()).await;
+            let _ = this.update_in(cx, |this, window, cx| match loaded {
+                Ok(img) => this.replace_source(img, path.to_string_lossy().into_owned(), window, cx),
+                Err(e) => {
+                    log::error!("failed to open {} for image effects: {e:#}", path.display());
+                    this.error = load_error(&e);
+                    cx.notify();
+                }
+            });
         })
         .detach();
     }
@@ -808,6 +822,12 @@ impl ImageEffectsWindow {
         Some(sharex_ui::large_stack::spawn_opt("image-effects-apply", move || sharex_image_effects::apply_preset(&preset, &source)))
     }
 
+    /// Says that the selected preset gave no image to save or upload.
+    fn apply_failed(&mut self, cx: &mut Context<Self>) {
+        self.error = tr(s::ImageEffectsWindow_Apply_failed).into();
+        cx.notify();
+    }
+
     /// `SaveCommand`: the result saved where the save dialog says, as the extension there says. With no preset
     /// selected there is no result, and no dialog.
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -821,7 +841,10 @@ impl ImageEffectsWindow {
         let receiver = sharex_ui::save_dialog::prompt_for_new_path(&start, name.as_deref(), &sharex_ui::save_dialog::image_types(), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(mut path))) = receiver.await else { return };
-            let Some(image) = result.await else { return };
+            let Some(image) = result.await else {
+                let _ = this.update(cx, |this, cx| this.apply_failed(cx));
+                return;
+            };
             // A name without an image extension is saved as PNG.
             if image::ImageFormat::from_path(&path).is_err() {
                 let name = format!("{}.png", file_name(&path));
@@ -850,12 +873,13 @@ impl ImageEffectsWindow {
         let Some(result) = self.apply_selected() else { return };
         let task = self.task.clone();
         // Not of the window, which may be closed before the effects are done.
-        cx.spawn(async move |_, cx| {
-            if let Some(image) = result.await {
-                cx.update(|cx| {
-                    let task = task.unwrap_or_else(|| AppState::get(cx).default_task_settings());
-                    crate::tasks::run_capture_task(image, Default::default(), task, cx);
-                });
+        cx.spawn(async move |this, cx| match result.await {
+            Some(image) => cx.update(|cx| {
+                let task = task.unwrap_or_else(|| AppState::get(cx).default_task_settings());
+                crate::tasks::run_capture_task(image, Default::default(), task, cx);
+            }),
+            None => {
+                let _ = this.update(cx, |this, cx| this.apply_failed(cx));
             }
         })
         .detach();
@@ -933,7 +957,11 @@ impl ImageEffectsWindow {
         match sharex_image_effects::package::extract(path, &folder) {
             Ok(None) => {}
             Ok(Some(json)) => self.import_preset(&json, window, cx),
-            Err(e) => log::warn!("failed to extract {}: {e:#}", path.display()),
+            Err(e) => {
+                log::error!("failed to extract {}: {e:#}", path.display());
+                self.error = format!("{e:#}");
+                cx.notify();
+            }
         }
     }
 

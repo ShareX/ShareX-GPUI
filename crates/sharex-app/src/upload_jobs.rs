@@ -179,6 +179,9 @@ fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, listed: Option
                     log::error!("cannot read {}: {e}", path.display());
                     state.tasks.remove(at);
                     crate::main_window::refresh(cx);
+                    // `LoadFileStream`: `e.ShowError()`.
+                    let text = format!("{}\n\n{e}", path.display());
+                    crate::message_box::show_over_active(crate::message_box::MessageBox::error(text), |_, _, _| {}, cx);
                     // Its slot is free: the next queued upload starts, and `-AutoClose` exits once nothing is left.
                     crate::tasks::task_completed(cx);
                 }
@@ -636,7 +639,9 @@ fn download_url(url: String, upload: bool, task: TaskSettings, cx: &mut App) {
     let url = url.trim().to_string();
     let mut file_name = url_file_name(&url);
     let use_pattern = task.upload().file_upload_use_name_pattern;
-    if use_pattern {
+    // A URL whose path names no file ("https://example.com/?id=5"), where the reference does nothing, takes the name
+    // pattern's name too, which the server's own name replaces.
+    if use_pattern || file_name.is_empty() {
         let ext = Path::new(&file_name).extension().map(|e| e.to_string_lossy().into_owned());
         file_name = task_helpers::get_file_name(&mut AppState::get_mut(cx).config, &task, ext.as_deref(), &TaskMetadata::default());
     }

@@ -212,13 +212,19 @@ impl QrCodeWindow {
 
     fn scan_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.scanning = true;
-        let work = sharex_ui::large_stack::spawn("qr-scan", move || sharex_imaging::load_image(&path).map(|i| qr::scan(&i)).unwrap_or_default());
+        let work = sharex_ui::large_stack::spawn_fallible("qr-scan", move || anyhow::Ok(qr::scan(&sharex_imaging::load_image(&path)?)));
         cx.spawn_in(window, async move |this, cx| {
-            let results = work.await.unwrap_or_else(|e| {
-                log::error!("{e}");
-                Vec::new()
+            let results = work.await;
+            let _ = this.update_in(cx, |this, window, cx| match results {
+                Ok(results) => this.apply_scan(results, window, cx),
+                Err(e) => {
+                    log::error!("scanning an image file for QR codes failed: {e:#}");
+                    this.scanning = false;
+                    let text = tr(sharex_l10n::image_editor::EditorView_FailedToLoadImageFileFormat).replace("{0}", &format!("{e:#}"));
+                    crate::message_box::show(crate::message_box::MessageBox::error(text), Some(window), |_, _, _| {}, cx);
+                    cx.notify();
+                }
             });
-            let _ = this.update_in(cx, |this, window, cx| this.apply_scan(results, window, cx));
         })
         .detach();
     }
@@ -276,11 +282,13 @@ impl QrCodeWindow {
             sharex_ui::save_dialog::FileType::new(tr(t::QRCodeWindow_SVG_image), &["svg"]),
         ];
         let receiver = sharex_ui::save_dialog::prompt_for_new_path(&dir, Some(&suggested_file_name(&text)), &types, cx);
-        cx.spawn_in(window, async move |_, _cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = receiver.await else { return };
             let work = sharex_ui::large_stack::spawn_fallible("qr-save", move || save_qr(&text, size, &path));
             if let Err(e) = work.await {
                 log::error!("saving the QR code failed: {e:#}");
+                let text = tr(sharex_l10n::image_editor::EditorView_FailedToSaveImageFileFormat).replace("{0}", &format!("{e:#}"));
+                let _ = this.update_in(cx, |_, window, cx| crate::message_box::show(crate::message_box::MessageBox::error(text), Some(window), |_, _, _| {}, cx));
             }
         })
         .detach();
@@ -522,6 +530,7 @@ impl Render for QrCodeWindow {
             .child(scans)
             .child(div().flex_1().min_h_0().flex().gap(px(12.0)).child(content).child(preview))
             .child(actions)
+            .children(crate::message_box::owner_blocker(window.window_handle(), cx))
     }
 }
 
