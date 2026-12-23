@@ -4,7 +4,7 @@
 
 use crate::ruler;
 use crate::view::ViewState;
-use gpui::{canvas, fill, point, px, size, Bounds, ContentMask, Corners, Hsla, IntoElement, Pixels, RenderImage, Styled, Window};
+use gpui::{canvas, fill, point, px, size, Bounds, ContentMask, Corners, IntoElement, Pixels, RenderImage, Styled, Window};
 use sharex_photo_editor::geometry::RectI;
 use sharex_photo_editor::items::Guide;
 use sharex_theme::Rgba8;
@@ -334,10 +334,6 @@ fn ants_tiles(edges: &SelectionEdges, view: &ViewState, width: u32, height: u32,
     out
 }
 
-fn rgba(c: Rgba8) -> Hsla {
-    hsla(c)
-}
-
 /// A screen rectangle from document coordinates through the view: the bounds of what it covers when the view is rotated.
 fn screen_rect(view: &ViewState, origin: gpui::Point<Pixels>, (x, y, w, h): (f64, f64, f64, f64)) -> Bounds<Pixels> {
     let (l, t, rw, rh) = view.doc_to_screen().transform_rect((x, y, w, h));
@@ -362,7 +358,7 @@ pub fn element(frame: Option<CanvasFrame>, geometry: Rc<Cell<CanvasGeometry>>) -
                 window.on_next_frame(|window, _| window.refresh());
             }
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                window.paint_quad(fill(bounds, rgba(PASTEBOARD)));
+                window.paint_quad(fill(bounds, hsla(PASTEBOARD)));
                 if let Some(mut frame) = frame.clone() {
                     frame.view.set_viewport(f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64, scale as f64);
                     paint_document(&frame, bounds, window, cx);
@@ -385,7 +381,7 @@ fn paint_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut Window, 
     }
     let doc = screen_rect(v, origin, (0.0, 0.0, v.doc_width, v.doc_height));
     // `DrawRectangle(shadow, docRect.Inflate(3 / zoom))`.
-    window.paint_quad(fill(Bounds::new(point(doc.origin.x - px(3.0), doc.origin.y - px(3.0)), size(doc.size.width + px(6.0), doc.size.height + px(6.0))), rgba(SHADOW)));
+    window.paint_quad(fill(Bounds::new(point(doc.origin.x - px(3.0), doc.origin.y - px(3.0)), size(doc.size.width + px(6.0), doc.size.height + px(6.0))), hsla(SHADOW)));
     paint_checker(f.checker_size.max(2) as f32, doc, window);
     if let Some(((x, y, w, h), image)) = &f.zoomed {
         let b = Bounds::new(point(origin.x + px(*x), origin.y + px(*y)), size(px(*w), px(*h)));
@@ -418,13 +414,13 @@ fn paint_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut Window, 
 /// The transparency checker: squares of `CheckerSize` screen pixels, anchored on the document's top left, white and
 /// #CCCCCC, only where the document is. The canvas's content mask cuts it.
 fn paint_checker(cell: f32, doc: Bounds<Pixels>, window: &mut Window) {
-    window.paint_quad(fill(doc, rgba(CHECKER_LIGHT)));
+    window.paint_quad(fill(doc, hsla(CHECKER_LIGHT)));
     window.paint_quad(fill(doc, dark_cells(cell, window)));
 }
 
 /// The checker's dark squares as a pattern, which the GPU draws in one piece from the filled shape's top left.
 fn dark_cells(cell: f32, window: &Window) -> gpui::Background {
-    gpui::checkerboard(rgba(CHECKER_DARK), cell * window.scale_factor())
+    gpui::checkerboard(hsla(CHECKER_DARK), cell * window.scale_factor())
 }
 
 /// [`paint_document`] in a view turned by the Rotate View tool: everything the document's edges bound goes through the
@@ -444,10 +440,10 @@ fn paint_rotated_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut 
         path.build().ok()
     };
     if let Some(path) = outline(3.0 / v.zoom) {
-        window.paint_path(path, rgba(SHADOW));
+        window.paint_path(path, hsla(SHADOW));
     }
     if let Some(path) = outline(0.0) {
-        window.paint_path(path.clone(), rgba(CHECKER_LIGHT));
+        window.paint_path(path.clone(), hsla(CHECKER_LIGHT));
         window.paint_path(path, dark_cells(f.checker_size.max(2) as f32, window));
     }
     if let Some(((x, y, w, h), image)) = &f.zoomed {
@@ -461,7 +457,7 @@ fn paint_rotated_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut 
             path.line_to(at(b.0, b.1));
         }
         if !ends.is_empty() && let Ok(path) = path.build() {
-            window.paint_path(path, rgba(color));
+            window.paint_path(path, hsla(color));
         }
     };
     if f.show_pixel_grid && v.zoom >= 8.0 {
@@ -588,7 +584,7 @@ fn paint_guides(f: &CanvasFrame, guides: &[Guide], alpha: u8, clip: Bounds<Pixel
         path.line_to(point(px(ox + b.0 as f32), px(oy + b.1 as f32)));
     }
     if !guides.is_empty() && let Ok(path) = path.build() {
-        window.paint_path(path, rgba(c));
+        window.paint_path(path, hsla(c));
     }
 }
 
@@ -607,7 +603,7 @@ pub fn ruler_element(frame: Option<RulerFrame>, geometry: Rc<Cell<CanvasGeometry
         move |_, _, _| (),
         move |bounds, _, window, _| {
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                window.paint_quad(fill(bounds, rgba(RULER_BACKGROUND)));
+                window.paint_quad(fill(bounds, hsla(RULER_BACKGROUND)));
                 let Some(mut f) = frame.clone() else { return };
                 let g = geometry.get();
                 f.view.set_viewport(g.width as f64, g.height as f64, g.scale as f64);
