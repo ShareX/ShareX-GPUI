@@ -196,6 +196,21 @@ pub fn par_rows_px(w: usize, h: usize, f: impl Fn(usize, &mut [Px]) + Sync) -> V
     out
 }
 
+/// The border of `border` pixels around a `w` x `h` image, as an image of the grown size: `f(x, y)` gives each pixel
+/// of the border, and the inside, where the image goes, is left transparent.
+pub fn border_pixels(w: i32, h: i32, border: i32, f: impl Fn(i32, i32) -> Px + Sync) -> RgbaImage {
+    par_rows((w + border * 2) as usize, (h + border * 2) as usize, |y, row| {
+        let y = y as i32;
+        let beside = (border..border + h).contains(&y);
+        for (x, out) in row.iter_mut().enumerate() {
+            let x = x as i32;
+            if !(beside && (border..border + w).contains(&x)) {
+                *out = f(x, y);
+            }
+        }
+    })
+}
+
 pub fn from_pixels(w: u32, h: u32, px: Vec<Px>) -> RgbaImage {
     RgbaImage::from_raw(w, h, px.into_flattened()).expect("pixel count matches the size")
 }

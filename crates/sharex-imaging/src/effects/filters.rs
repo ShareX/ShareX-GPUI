@@ -2950,47 +2950,38 @@ fn brick_wall_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mortar_h = mortar_t / brick_h;
     let mortar_w = mortar_t / brick_w;
 
-    let px = par_rows(nw as usize, nh as usize, |py, row| {
-        let py = py as i32;
+    let px = border_pixels(sw, sh, border, |px, py| {
         let top = py < border;
         let bottom = py >= border + sh;
-        for (px, d) in row.iter_mut().enumerate() {
-            let px = px as i32;
-            let left = px < border;
-            let right = px >= border + sw;
-            if !top && !bottom && !left && !right {
-                continue;
-            }
-            let (lx, ly) = if top {
-                (px as f32, py as f32)
-            } else if bottom {
-                ((nw - 1 - px) as f32, (nh - 1 - py) as f32)
-            } else if left {
-                (py as f32, px as f32)
-            } else {
-                ((nh - 1 - py) as f32, (nw - 1 - px) as f32)
-            };
-            let brow = (ly / brick_h) as i32;
-            let row_frac = (ly % brick_h) / brick_h;
-            let offset = if brow % 2 == 0 { 0.0 } else { brick_w * 0.5 };
-            let col = ((lx + offset) / brick_w) as i32;
-            let col_frac = ((lx + offset) % brick_w) / brick_w;
-            if row_frac < mortar_h || col_frac < mortar_w {
-                *d = mortar;
-                continue;
-            }
-            let var1 = hash01(col, brow ^ (brow.wrapping_mul(31).wrapping_add(SEED)), SEED);
-            let var2 = hash01(col ^ col.wrapping_mul(13), brow, SEED ^ 0x5A);
-            let red_var = (var1 - 0.5) * color_var * 0.5;
-            let green_var = (var2 - 0.5) * color_var * 0.25;
-            let bevel_frac = (row_frac - mortar_h).min(1.0 - row_frac).min((col_frac - mortar_w).min(1.0 - col_frac));
-            let bevel_shade = if bevel > 0.0 { (1.0 - smooth_step(0.0, 0.18, bevel_frac)) * bevel * 0.35 } else { 0.0 };
-            let surface = hash01((lx * 2.0) as i32, (ly * 2.0) as i32, SEED ^ 0x99) * 0.08 - 0.04;
-            let r = brick[0] as f32 / 255.0 + red_var + surface - bevel_shade;
-            let g = brick[1] as f32 / 255.0 + green_var * 0.5 + surface * 0.4 - bevel_shade;
-            let b = brick[2] as f32 / 255.0 - red_var * 0.2 - bevel_shade;
-            *d = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255];
+        let left = px < border;
+        let (lx, ly) = if top {
+            (px as f32, py as f32)
+        } else if bottom {
+            ((nw - 1 - px) as f32, (nh - 1 - py) as f32)
+        } else if left {
+            (py as f32, px as f32)
+        } else {
+            ((nh - 1 - py) as f32, (nw - 1 - px) as f32)
+        };
+        let brow = (ly / brick_h) as i32;
+        let row_frac = (ly % brick_h) / brick_h;
+        let offset = if brow % 2 == 0 { 0.0 } else { brick_w * 0.5 };
+        let col = ((lx + offset) / brick_w) as i32;
+        let col_frac = ((lx + offset) % brick_w) / brick_w;
+        if row_frac < mortar_h || col_frac < mortar_w {
+            return mortar;
         }
+        let var1 = hash01(col, brow ^ (brow.wrapping_mul(31).wrapping_add(SEED)), SEED);
+        let var2 = hash01(col ^ col.wrapping_mul(13), brow, SEED ^ 0x5A);
+        let red_var = (var1 - 0.5) * color_var * 0.5;
+        let green_var = (var2 - 0.5) * color_var * 0.25;
+        let bevel_frac = (row_frac - mortar_h).min(1.0 - row_frac).min((col_frac - mortar_w).min(1.0 - col_frac));
+        let bevel_shade = if bevel > 0.0 { (1.0 - smooth_step(0.0, 0.18, bevel_frac)) * bevel * 0.35 } else { 0.0 };
+        let surface = hash01((lx * 2.0) as i32, (ly * 2.0) as i32, SEED ^ 0x99) * 0.08 - 0.04;
+        let r = brick[0] as f32 / 255.0 + red_var + surface - bevel_shade;
+        let g = brick[1] as f32 / 255.0 + green_var * 0.5 + surface * 0.4 - bevel_shade;
+        let b = brick[2] as f32 / 255.0 - red_var * 0.2 - bevel_shade;
+        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255]
     });
     let mut canvas = to_pixmap(&px);
     draw_bitmap(&mut canvas, source, border, border);
@@ -3363,39 +3354,32 @@ fn chrome_metallic_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (tr, tg, tb) = (tint[0] as f32 / 200.0, tint[1] as f32 / 200.0, tint[2] as f32 / 200.0);
     let b = border as f32;
     let (inner_r, inner_b) = ((border + sw) as f32, (border + sh) as f32);
-    let px = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
+    let px = border_pixels(sw, sh, border, |x, y| {
         let top = y < border;
         let bottom = y >= border + sh;
-        for (x, d) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let left = x < border;
-            let right = x >= border + sw;
-            if !top && !bottom && !left && !right {
-                continue;
-            }
-            let (fx, fy) = (x as f32, y as f32);
-            let cx = fx.clamp(b, inner_r - 1.0);
-            let cy = fy.clamp(b, inner_b - 1.0);
-            let cross = (((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)).sqrt() / b).clamp(0.0, 1.0);
-            let mut value = chrome_gradient(cross, reflectivity);
-            let in_x = x >= border && x < border + sw;
-            let in_y = y >= border && y < border + sh;
-            let side = if top && in_x {
-                bevel * 0.5
-            } else if bottom && in_x {
-                bevel * -0.4
-            } else if left && in_y {
-                bevel * 0.2
-            } else if right && in_y {
-                bevel * -0.2
-            } else {
-                0.0
-            };
-            value = (value + side * 0.12).clamp(0.0, 1.0);
-            let brightness = value * 255.0;
-            *d = [to_byte(brightness * tr), to_byte(brightness * tg), to_byte(brightness * tb), 255];
-        }
+        let left = x < border;
+        let right = x >= border + sw;
+        let (fx, fy) = (x as f32, y as f32);
+        let cx = fx.clamp(b, inner_r - 1.0);
+        let cy = fy.clamp(b, inner_b - 1.0);
+        let cross = (((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)).sqrt() / b).clamp(0.0, 1.0);
+        let mut value = chrome_gradient(cross, reflectivity);
+        let in_x = x >= border && x < border + sw;
+        let in_y = y >= border && y < border + sh;
+        let side = if top && in_x {
+            bevel * 0.5
+        } else if bottom && in_x {
+            bevel * -0.4
+        } else if left && in_y {
+            bevel * 0.2
+        } else if right && in_y {
+            bevel * -0.2
+        } else {
+            0.0
+        };
+        value = (value + side * 0.12).clamp(0.0, 1.0);
+        let brightness = value * 255.0;
+        [to_byte(brightness * tr), to_byte(brightness * tg), to_byte(brightness * tb), 255]
     });
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType) { Pixels = ... }`: opaque or transparent pixels, which
     // premultiplying leaves as they are.
@@ -4832,36 +4816,27 @@ fn frost_ice_border(s: &RgbaImage, v: &Values) -> RgbaImage {
     let (ice_r, ice_g, ice_b) = (ice[0] as f32 / 255.0, ice[1] as f32 / 255.0, ice[2] as f32 / 255.0);
     let bf = border as f32;
     let (inner_l, inner_t, inner_r, inner_b) = (bf, bf, (border + sw) as f32, (border + sh) as f32);
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let (top, bottom) = (y < border, y >= border + sh);
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let (left, right) = (x < border, x >= border + sw);
-            if !top && !bottom && !left && !right {
-                continue;
-            }
-            let (xf, yf) = (x as f32, y as f32);
-            let cx = xf.clamp(inner_l, inner_r - 1.0);
-            let cy = yf.clamp(inner_t, inner_b - 1.0);
-            let cross = (((xf - cx) * (xf - cx) + (yf - cy) * (yf - cy)).sqrt() / bf).clamp(0.0, 1.0);
-            let thickness = smooth_step(0.0, 0.5, cross);
-            let coarse = fractal_noise(xf * 0.02, yf * 0.02, 4, 2.5, 0.45, SEED);
-            let fine = fractal_noise(xf * 0.08, yf * 0.08, 3, 2.0, 0.5, SEED ^ 0x3F);
-            let pattern = coarse + fine * 0.5;
-            let crystallized = if crystal > 0.0 { pattern.clamp(0.0, 1.0).powf(1.0 - crystal * 0.7) } else { pattern };
-            let highlight = smooth_step(0.55, 0.75, crystallized);
-            let mut r = lerp(ice_r, 1.0, highlight * 0.6);
-            let mut g = lerp(ice_g, 1.0, highlight * 0.5);
-            let b = lerp(ice_b, 1.0, highlight * 0.35);
-            let vein = smooth_step(0.2, 0.35, pattern);
-            r -= vein * 0.12;
-            g -= vein * 0.06;
-            let mut alpha = lerp(1.0 - transparency, 1.0, thickness);
-            alpha *= 0.85 + crystallized * 0.15;
-            let alpha = alpha.clamp(0.0, 1.0);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), to_byte(alpha * 255.0)];
-        }
+    let frame = border_pixels(sw, sh, border, |x, y| {
+        let (xf, yf) = (x as f32, y as f32);
+        let cx = xf.clamp(inner_l, inner_r - 1.0);
+        let cy = yf.clamp(inner_t, inner_b - 1.0);
+        let cross = (((xf - cx) * (xf - cx) + (yf - cy) * (yf - cy)).sqrt() / bf).clamp(0.0, 1.0);
+        let thickness = smooth_step(0.0, 0.5, cross);
+        let coarse = fractal_noise(xf * 0.02, yf * 0.02, 4, 2.5, 0.45, SEED);
+        let fine = fractal_noise(xf * 0.08, yf * 0.08, 3, 2.0, 0.5, SEED ^ 0x3F);
+        let pattern = coarse + fine * 0.5;
+        let crystallized = if crystal > 0.0 { pattern.clamp(0.0, 1.0).powf(1.0 - crystal * 0.7) } else { pattern };
+        let highlight = smooth_step(0.55, 0.75, crystallized);
+        let mut r = lerp(ice_r, 1.0, highlight * 0.6);
+        let mut g = lerp(ice_g, 1.0, highlight * 0.5);
+        let b = lerp(ice_b, 1.0, highlight * 0.35);
+        let vein = smooth_step(0.2, 0.35, pattern);
+        r -= vein * 0.12;
+        g -= vein * 0.06;
+        let mut alpha = lerp(1.0 - transparency, 1.0, thickness);
+        alpha *= 0.85 + crystallized * 0.15;
+        let alpha = alpha.clamp(0.0, 1.0);
+        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), to_byte(alpha * 255.0)]
     });
     let mut pm = to_pixmap(&frame);
     draw_bitmap(&mut pm, s, border, border);
@@ -5139,26 +5114,19 @@ fn gradient_fade_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let (nw, nh) = (sw + border * 2, sh + border * 2);
     let lerp_c = |a: Px, b: Px, t: f32| -> Px { std::array::from_fn(|i| to_byte(a[i] as f32 + (b[i] as f32 - a[i] as f32) * t)) };
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
+    let frame = border_pixels(sw, sh, border, |x, y| {
         let (top, bottom) = (y < border, y >= border + sh);
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let (left, right) = (x < border, x >= border + sw);
-            if !top && !bottom && !left && !right {
-                continue;
-            }
-            let dl = if left { border - x } else { 0 };
-            let dr = if right { x - border - sw + 1 } else { 0 };
-            let dt = if top { border - y } else { 0 };
-            let db = if bottom { y - border - sh + 1 } else { 0 };
-            let dist = dl.max(dr).max(dt.max(db));
-            let t = (dist as f32 / border as f32).clamp(0.0, 1.0);
-            *out = if t < mid_t {
-                lerp_c(inner, mid, smooth_step(0.0, 1.0, t / mid_t))
-            } else {
-                lerp_c(mid, outer, smooth_step(0.0, 1.0, (t - mid_t) / (1.0 - mid_t)))
-            };
+        let (left, right) = (x < border, x >= border + sw);
+        let dl = if left { border - x } else { 0 };
+        let dr = if right { x - border - sw + 1 } else { 0 };
+        let dt = if top { border - y } else { 0 };
+        let db = if bottom { y - border - sh + 1 } else { 0 };
+        let dist = dl.max(dr).max(dt.max(db));
+        let t = (dist as f32 / border as f32).clamp(0.0, 1.0);
+        if t < mid_t {
+            lerp_c(inner, mid, smooth_step(0.0, 1.0, t / mid_t))
+        } else {
+            lerp_c(mid, outer, smooth_step(0.0, 1.0, (t - mid_t) / (1.0 - mid_t)))
         }
     });
     let mut canvas = to_pixmap(&frame);
@@ -5901,32 +5869,23 @@ fn lava_molten_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let crack_width = 0.08 + density * 0.12;
     let rock_f = [rock[0] as f32 / 255.0, rock[1] as f32 / 255.0, rock[2] as f32 / 255.0];
     let lava_f = [lava[0] as f32 / 255.0, lava[1] as f32 / 255.0, lava[2] as f32 / 255.0];
-    let base = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let top = y < border;
-        let bottom = y >= border + sh;
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !top && !bottom && x >= border && x < border + sw {
-                continue;
-            }
-            let (xf, yf) = (x as f32, y as f32);
-            let n1 = fractal_noise(xf * noise_scale, yf * noise_scale, 4, 2.0, 0.5, SEED);
-            let n2 = fractal_noise(xf * noise_scale * 1.7 + 100.0, yf * noise_scale * 1.7 + 200.0, 3, 2.0, 0.5, SEED ^ 0x55);
-            let crack1 = 1.0 - smooth_step(0.0, crack_width, n1.abs());
-            let crack2 = 1.0 - smooth_step(0.0, crack_width, n2.abs());
-            let crack = crack1.max(crack2);
-            let lava_blend = crack * glow_str;
-            let rock_noise = hash01(x, y, SEED ^ 0x77) * 0.15 - 0.075;
-            let mut c: [f32; 3] = std::array::from_fn(|i| (rock_f[i] + rock_noise) * (1.0 - lava_blend) + lava_f[i] * lava_blend);
-            if crack > 0.7 {
-                let boost = (crack - 0.7) / 0.3 * glow_str;
-                c[0] += boost * 0.6;
-                c[1] += boost * 0.3;
-                c[2] += boost * 0.05;
-            }
-            *out = rgb01(c[0], c[1], c[2], 255);
+    let base = border_pixels(sw, sh, border, |x, y| {
+        let (xf, yf) = (x as f32, y as f32);
+        let n1 = fractal_noise(xf * noise_scale, yf * noise_scale, 4, 2.0, 0.5, SEED);
+        let n2 = fractal_noise(xf * noise_scale * 1.7 + 100.0, yf * noise_scale * 1.7 + 200.0, 3, 2.0, 0.5, SEED ^ 0x55);
+        let crack1 = 1.0 - smooth_step(0.0, crack_width, n1.abs());
+        let crack2 = 1.0 - smooth_step(0.0, crack_width, n2.abs());
+        let crack = crack1.max(crack2);
+        let lava_blend = crack * glow_str;
+        let rock_noise = hash01(x, y, SEED ^ 0x77) * 0.15 - 0.075;
+        let mut c: [f32; 3] = std::array::from_fn(|i| (rock_f[i] + rock_noise) * (1.0 - lava_blend) + lava_f[i] * lava_blend);
+        if crack > 0.7 {
+            let boost = (crack - 0.7) / 0.3 * glow_str;
+            c[0] += boost * 0.6;
+            c[1] += boost * 0.3;
+            c[2] += boost * 0.05;
         }
+        rgb01(c[0], c[1], c[2], 255)
     });
     let mut canvas = to_pixmap(&base);
     if v.bool("ember_sparks") {
@@ -6344,33 +6303,24 @@ fn marble_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let vein = v.color("vein_color");
     let bevel = v.bool("inner_bevel");
     let (sw, sh) = (source.width() as i32, source.height() as i32);
-    let (nw, nh) = (sw + border * 2, sh + border * 2);
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let band_y = y < border || y >= border + sh;
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !band_y && x >= border && x < border + sw {
-                continue;
+    let frame = border_pixels(sw, sh, border, |x, y| {
+        let turbulence = fractal_noise(x as f32 * scale, y as f32 * scale, 6, 2.0, 0.5, 42);
+        let diag = (x + y) as f32 * scale * 2.0;
+        let marble = ((diag + vein_str * turbulence * 20.0).sin() + 1.0) * 0.5;
+        let marble = marble.powf(1.5);
+        let mut c = [
+            to_byte(lerp(base[0] as f32, vein[0] as f32, marble)),
+            to_byte(lerp(base[1] as f32, vein[1] as f32, marble)),
+            to_byte(lerp(base[2] as f32, vein[2] as f32, marble)),
+            255,
+        ];
+        if bevel {
+            let depth = inner_bevel_shade(x, y, border, sw, sh);
+            if depth > 0.0 {
+                c = shade(c, -depth * 0.25);
             }
-            let turbulence = fractal_noise(x as f32 * scale, y as f32 * scale, 6, 2.0, 0.5, 42);
-            let diag = (x + y) as f32 * scale * 2.0;
-            let marble = ((diag + vein_str * turbulence * 20.0).sin() + 1.0) * 0.5;
-            let marble = marble.powf(1.5);
-            let mut c = [
-                to_byte(lerp(base[0] as f32, vein[0] as f32, marble)),
-                to_byte(lerp(base[1] as f32, vein[1] as f32, marble)),
-                to_byte(lerp(base[2] as f32, vein[2] as f32, marble)),
-                255,
-            ];
-            if bevel {
-                let depth = inner_bevel_shade(x, y, border, sw, sh);
-                if depth > 0.0 {
-                    c = shade(c, -depth * 0.25);
-                }
-            }
-            *out = c;
         }
+        c
     });
     let mut canvas = to_pixmap(&frame);
     draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
@@ -6776,39 +6726,29 @@ fn mosaic_tile_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let sat = v.f32("saturation").clamp(0.0, 100.0);
     let grout = v.color("grout_color");
     let (sw, sh) = (source.width() as i32, source.height() as i32);
-    let (nw, nh) = (sw + border * 2, sh + border * 2);
     let half = grout_w * 0.5;
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let band_y = y < border || y >= border + sh;
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !band_y && x >= border && x < border + sw {
-                continue;
-            }
-            let (xf, yf) = (x as f32, y as f32);
-            let col = (xf / tile).floor() as i32;
-            let row = (yf / tile).floor() as i32;
-            let mut wx = xf % tile;
-            let mut wy = yf % tile;
-            if wx < 0.0 {
-                wx += tile;
-            }
-            if wy < 0.0 {
-                wy += tile;
-            }
-            if wx < half || wx > tile - half || wy < half || wy > tile - half {
-                *out = grout;
-                continue;
-            }
-            let hue = hash01(col, row, SEED) * 360.0 * variety;
-            let brightness = 55.0 + hash01(col ^ 0x55, row ^ 0xAA, SEED ^ 0x17) * 40.0;
-            let c = from_hsv(hue, sat, brightness, 255);
-            let dist = (wx - half).min(tile - half - wx).min((wy - half).min(tile - half - wy));
-            let bevel = smooth_step(tile * 0.15, 0.0, dist) * 0.2;
-            let noise = (hash01(x, y, SEED ^ 0x99) - 0.5) * 0.06;
-            *out = rgb01(c[0] as f32 / 255.0 - bevel + noise, c[1] as f32 / 255.0 - bevel + noise, c[2] as f32 / 255.0 - bevel + noise, 255);
+    let frame = border_pixels(sw, sh, border, |x, y| {
+        let (xf, yf) = (x as f32, y as f32);
+        let col = (xf / tile).floor() as i32;
+        let row = (yf / tile).floor() as i32;
+        let mut wx = xf % tile;
+        let mut wy = yf % tile;
+        if wx < 0.0 {
+            wx += tile;
         }
+        if wy < 0.0 {
+            wy += tile;
+        }
+        if wx < half || wx > tile - half || wy < half || wy > tile - half {
+            return grout;
+        }
+        let hue = hash01(col, row, SEED) * 360.0 * variety;
+        let brightness = 55.0 + hash01(col ^ 0x55, row ^ 0xAA, SEED ^ 0x17) * 40.0;
+        let c = from_hsv(hue, sat, brightness, 255);
+        let dist = (wx - half).min(tile - half - wx).min((wy - half).min(tile - half - wy));
+        let bevel = smooth_step(tile * 0.15, 0.0, dist) * 0.2;
+        let noise = (hash01(x, y, SEED ^ 0x99) - 0.5) * 0.06;
+        rgb01(c[0] as f32 / 255.0 - bevel + noise, c[1] as f32 / 255.0 - bevel + noise, c[2] as f32 / 255.0 - bevel + noise, 255)
     });
     let mut canvas = to_pixmap(&frame);
     draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
@@ -8114,40 +8054,32 @@ fn rainbow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let perim_w = sw as f32 + border as f32 * 2.0;
     let perim_h = sh as f32 + border as f32 * 2.0;
     let total_perim = 2.0 * (perim_w + perim_h - 4.0);
-    let frame = par_rows(new_w as usize, new_h as usize, |y, row| {
-        let y = y as i32;
-        let (top_band, bottom_band) = (y < border, y >= border + sh);
-        for (x, d) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !top_band && !bottom_band && x >= border && x < border + sw {
-                continue;
-            }
-            // ComputePerimeterHue
-            let clamp_x = (x as f32).clamp(0.0, (new_w - 1) as f32);
-            let clamp_y = (y as f32).clamp(0.0, (new_h - 1) as f32);
-            let dist_top = clamp_y;
-            let dist_bottom = (new_h - 1) as f32 - clamp_y;
-            let dist_left = clamp_x;
-            let dist_right = (new_w - 1) as f32 - clamp_x;
-            let min_dist = dist_top.min(dist_bottom).min(dist_left.min(dist_right));
-            let along = if min_dist == dist_top {
-                clamp_x
-            } else if min_dist == dist_right {
-                perim_w + clamp_y
-            } else if min_dist == dist_bottom {
-                perim_w + perim_h + ((new_w - 1) as f32 - clamp_x)
-            } else {
-                perim_w + perim_h + (new_w - 1) as f32 + ((new_h - 1) as f32 - clamp_y)
-            };
-            let hue = ((along / total_perim) * 360.0 + hue_off) % 360.0;
-            // ComputeCrossRatio
-            let cx = (x as f32).clamp(border as f32, (border + sw) as f32 - 1.0);
-            let cy = (y as f32).clamp(border as f32, (border + sh) as f32 - 1.0);
-            let dist_inner = ((x as f32 - cx) * (x as f32 - cx) + (y as f32 - cy) * (y as f32 - cy)).sqrt();
-            let cross_ratio = (dist_inner / border as f32).clamp(0.0, 1.0);
-            let scale = if glow > 0.0 { 1.0 - smooth_step(0.6, 1.0, cross_ratio) * glow * 0.5 } else { 1.0 };
-            *d = from_hsv(hue, sat, brightness * scale, 255);
-        }
+    let frame = border_pixels(sw, sh, border, |x, y| {
+        // ComputePerimeterHue
+        let clamp_x = (x as f32).clamp(0.0, (new_w - 1) as f32);
+        let clamp_y = (y as f32).clamp(0.0, (new_h - 1) as f32);
+        let dist_top = clamp_y;
+        let dist_bottom = (new_h - 1) as f32 - clamp_y;
+        let dist_left = clamp_x;
+        let dist_right = (new_w - 1) as f32 - clamp_x;
+        let min_dist = dist_top.min(dist_bottom).min(dist_left.min(dist_right));
+        let along = if min_dist == dist_top {
+            clamp_x
+        } else if min_dist == dist_right {
+            perim_w + clamp_y
+        } else if min_dist == dist_bottom {
+            perim_w + perim_h + ((new_w - 1) as f32 - clamp_x)
+        } else {
+            perim_w + perim_h + (new_w - 1) as f32 + ((new_h - 1) as f32 - clamp_y)
+        };
+        let hue = ((along / total_perim) * 360.0 + hue_off) % 360.0;
+        // ComputeCrossRatio
+        let cx = (x as f32).clamp(border as f32, (border + sw) as f32 - 1.0);
+        let cy = (y as f32).clamp(border as f32, (border + sh) as f32 - 1.0);
+        let dist_inner = ((x as f32 - cx) * (x as f32 - cx) + (y as f32 - cy) * (y as f32 - cy)).sqrt();
+        let cross_ratio = (dist_inner / border as f32).clamp(0.0, 1.0);
+        let scale = if glow > 0.0 { 1.0 - smooth_step(0.6, 1.0, cross_ratio) * glow * 0.5 } else { 1.0 };
+        from_hsv(hue, sat, brightness * scale, 255)
     });
     let mut canvas = to_pixmap(&frame);
     draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
@@ -8406,46 +8338,39 @@ fn rope_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (r_r, r_g, r_b) = (rope[0] as f32 / 255.0, rope[1] as f32 / 255.0, rope[2] as f32 / 255.0);
     let rope_radius = border as f32 * 0.42;
     let pi = std::f32::consts::PI;
-    let frame = par_rows(new_w as usize, new_h as usize, |y, row| {
-        let y = y as i32;
+    let frame = border_pixels(sw, sh, border, |x, y| {
         let (top_band, bottom_band) = (y < border, y >= border + sh);
-        for (x, d) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let (left_band, right_band) = (x < border, x >= border + sw);
-            if !top_band && !bottom_band && !left_band && !right_band {
-                continue;
+        let left_band = x < border;
+        let center_cross = border as f32 * 0.5;
+        let (along, across, board_seed) = if top_band {
+            (x as f32, y as f32 - center_cross, SEED ^ 0x1A)
+        } else if bottom_band {
+            (( new_w - x) as f32, -(((y - (new_h - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x2B)
+        } else if left_band {
+            ((new_h - y) as f32, x as f32 - center_cross, SEED ^ 0x3C)
+        } else {
+            (y as f32, -(((x - (new_w - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x4D)
+        };
+        let (mut best_dist, mut best_shade) = (f32::MAX, 0.0f32);
+        for s in 0..3 {
+            let phase = s as f32 * (pi * 2.0 / 3.0);
+            let offset = (along * twist_freq * pi * 2.0 + phase).sin() * rope_radius * 0.45;
+            let dist = (across - offset).abs();
+            let strand_radius = rope_radius * 0.38;
+            if dist < strand_radius && dist < best_dist {
+                best_dist = dist;
+                let n = dist / strand_radius;
+                best_shade = 1.0 - n * n;
             }
-            let center_cross = border as f32 * 0.5;
-            let (along, across, board_seed) = if top_band {
-                (x as f32, y as f32 - center_cross, SEED ^ 0x1A)
-            } else if bottom_band {
-                (( new_w - x) as f32, -(((y - (new_h - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x2B)
-            } else if left_band {
-                ((new_h - y) as f32, x as f32 - center_cross, SEED ^ 0x3C)
-            } else {
-                (y as f32, -(((x - (new_w - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x4D)
-            };
-            let (mut best_dist, mut best_shade) = (f32::MAX, 0.0f32);
-            for s in 0..3 {
-                let phase = s as f32 * (pi * 2.0 / 3.0);
-                let offset = (along * twist_freq * pi * 2.0 + phase).sin() * rope_radius * 0.45;
-                let dist = (across - offset).abs();
-                let strand_radius = rope_radius * 0.38;
-                if dist < strand_radius && dist < best_dist {
-                    best_dist = dist;
-                    let n = dist / strand_radius;
-                    best_shade = 1.0 - n * n;
-                }
-            }
-            *d = if best_dist < rope_radius * 0.38 {
-                let fiber_noise =
-                    if fiber > 0.0 { (hash01((along * 1.5) as i32, (across * 3.0) as i32, board_seed) * 2.0 - 1.0) * fiber * 0.18 } else { 0.0 };
-                let twist_highlight = (along * twist_freq * pi * 2.0).cos() * 0.08;
-                let shade = best_shade * 0.35 + twist_highlight + fiber_noise;
-                [to_byte((r_r + shade) * 255.0), to_byte((r_g + shade * 0.8) * 255.0), to_byte((r_b + shade * 0.5) * 255.0), 255]
-            } else {
-                bg
-            };
+        }
+        if best_dist < rope_radius * 0.38 {
+            let fiber_noise =
+                if fiber > 0.0 { (hash01((along * 1.5) as i32, (across * 3.0) as i32, board_seed) * 2.0 - 1.0) * fiber * 0.18 } else { 0.0 };
+            let twist_highlight = (along * twist_freq * pi * 2.0).cos() * 0.08;
+            let shade = best_shade * 0.35 + twist_highlight + fiber_noise;
+            [to_byte((r_r + shade) * 255.0), to_byte((r_g + shade * 0.8) * 255.0), to_byte((r_b + shade * 0.5) * 255.0), 255]
+        } else {
+            bg
         }
     });
     let mut canvas = to_pixmap(&frame);
@@ -9164,33 +9089,25 @@ fn starfield_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let base = [bg[0] as f32 / 255.0, bg[1] as f32 / 255.0, bg[2] as f32 / 255.0];
     let tint = [neb[0] as f32 / 255.0, neb[1] as f32 / 255.0, neb[2] as f32 / 255.0];
     let star_threshold = 1.0 - star_dens * 0.015;
-    let bands = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let vertical_band = y < border || y >= border + sh;
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !vertical_band && x >= border && x < border + sw {
-                continue;
-            }
-            let (fx, fy) = (x as f32, y as f32);
-            let neb1 = fractal_noise(fx * scale, fy * scale, 4, 2.0, 0.5, STAR_SEED);
-            let neb2 = fractal_noise(fx * scale * 0.7 + 300.0, fy * scale * 0.7 + 500.0, 3, 2.0, 0.5, STAR_SEED ^ 0x33);
-            let mask = clamp01((neb1 + 0.3) * 0.7) * nebula_str;
-            let mask2 = clamp01((neb2 + 0.2) * 0.5) * nebula_str * 0.5;
-            let mut r = base[0] + tint[0] * mask + 0.1 * mask2;
-            let mut g = base[1] + tint[1] * mask + 0.15 * mask2;
-            let mut b = base[2] + tint[2] * mask + 0.25 * mask2;
-            let star_hash = hash01(x, y, STAR_SEED ^ 0xAA);
-            if star_hash > star_threshold {
-                let mut bright = (star_hash - star_threshold) / (1.0 - star_threshold);
-                bright *= bright;
-                let hue_shift = hash01(x ^ 0x55, y ^ 0x33, STAR_SEED ^ 0xBB);
-                r += bright * (0.7 + hue_shift * 0.3);
-                g += bright * (0.7 + (1.0 - hue_shift) * 0.3);
-                b += bright * 0.9;
-            }
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255];
+    let bands = border_pixels(sw, sh, border, |x, y| {
+        let (fx, fy) = (x as f32, y as f32);
+        let neb1 = fractal_noise(fx * scale, fy * scale, 4, 2.0, 0.5, STAR_SEED);
+        let neb2 = fractal_noise(fx * scale * 0.7 + 300.0, fy * scale * 0.7 + 500.0, 3, 2.0, 0.5, STAR_SEED ^ 0x33);
+        let mask = clamp01((neb1 + 0.3) * 0.7) * nebula_str;
+        let mask2 = clamp01((neb2 + 0.2) * 0.5) * nebula_str * 0.5;
+        let mut r = base[0] + tint[0] * mask + 0.1 * mask2;
+        let mut g = base[1] + tint[1] * mask + 0.15 * mask2;
+        let mut b = base[2] + tint[2] * mask + 0.25 * mask2;
+        let star_hash = hash01(x, y, STAR_SEED ^ 0xAA);
+        if star_hash > star_threshold {
+            let mut bright = (star_hash - star_threshold) / (1.0 - star_threshold);
+            bright *= bright;
+            let hue_shift = hash01(x ^ 0x55, y ^ 0x33, STAR_SEED ^ 0xBB);
+            r += bright * (0.7 + hue_shift * 0.3);
+            g += bright * (0.7 + (1.0 - hue_shift) * 0.3);
+            b += bright * 0.9;
         }
+        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255]
     });
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType) { Pixels = ... }`: opaque or transparent pixels, which
     // premultiplying leaves as they are.
@@ -10436,36 +10353,29 @@ fn wooden_frame(source: &RgbaImage, v: &Values) -> RgbaImage {
     let wood = v.color("wood_color");
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let (nw, nh) = (sw + fw * 2, sh + fw * 2);
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
+    let frame = border_pixels(sw, sh, fw, |x, y| {
         let (top_band, bottom_band) = (y < fw, y >= fw + sh);
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let (left_band, right_band) = (x < fw, x >= fw + sw);
-            if !top_band && !bottom_band && !left_band && !right_band {
-                continue;
-            }
-            let (side, along, across, outer, inner, board) = if top_band {
-                (Side::Top, x, y, y, (fw - 1) - y, WOOD_SEED ^ 0x1C3)
-            } else if bottom_band {
-                (Side::Bottom, x, y - (fw + sh), (nh - 1) - y, y - (fw + sh), WOOD_SEED ^ 0x29B)
-            } else if left_band {
-                (Side::Left, y, x, x, (fw - 1) - x, WOOD_SEED ^ 0x35F)
-            } else {
-                (Side::Right, y, x - (fw + sw), (nw - 1) - x, x - (fw + sw), WOOD_SEED ^ 0x41D)
-            };
-            let (along, across) = (along as f32, across as f32);
-            let span = (fw as f32 - 1.0).max(1.0);
-            let across_ratio = across / span;
-            let variation = (hash01(board, fw, WOOD_SEED) * 2.0 - 1.0) * 0.06;
-            let grain = wood_grain(along, across, grain_strength, board);
-            let mut shade = variation + bevel_shade(side, across_ratio, outer as f32, inner as f32, fw, bevel_strength);
-            shade -= miter_seam_shade(x, y, nw, nh, fw);
-            let r = wood[0] as f32 * (1.0 + grain + shade + 0.03);
-            let g = wood[1] as f32 * (1.0 + grain * 0.82 + shade);
-            let b = wood[2] as f32 * (1.0 + grain * 0.48 + shade - 0.03);
-            *out = [to_byte(r), to_byte(g), to_byte(b), 255];
-        }
+        let left_band = x < fw;
+        let (side, along, across, outer, inner, board) = if top_band {
+            (Side::Top, x, y, y, (fw - 1) - y, WOOD_SEED ^ 0x1C3)
+        } else if bottom_band {
+            (Side::Bottom, x, y - (fw + sh), (nh - 1) - y, y - (fw + sh), WOOD_SEED ^ 0x29B)
+        } else if left_band {
+            (Side::Left, y, x, x, (fw - 1) - x, WOOD_SEED ^ 0x35F)
+        } else {
+            (Side::Right, y, x - (fw + sw), (nw - 1) - x, x - (fw + sw), WOOD_SEED ^ 0x41D)
+        };
+        let (along, across) = (along as f32, across as f32);
+        let span = (fw as f32 - 1.0).max(1.0);
+        let across_ratio = across / span;
+        let variation = (hash01(board, fw, WOOD_SEED) * 2.0 - 1.0) * 0.06;
+        let grain = wood_grain(along, across, grain_strength, board);
+        let mut shade = variation + bevel_shade(side, across_ratio, outer as f32, inner as f32, fw, bevel_strength);
+        shade -= miter_seam_shade(x, y, nw, nh, fw);
+        let r = wood[0] as f32 * (1.0 + grain + shade + 0.03);
+        let g = wood[1] as f32 * (1.0 + grain * 0.82 + shade);
+        let b = wood[2] as f32 * (1.0 + grain * 0.48 + shade - 0.03);
+        [to_byte(r), to_byte(g), to_byte(b), 255]
     });
     let mut canvas = to_pixmap(&frame);
     draw_layer(&mut canvas, &to_pixmap(source), fw, fw, Blend::SrcOver, 1.0);

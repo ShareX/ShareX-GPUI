@@ -440,66 +440,56 @@ fn candy_cane_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let inner_r = (bw + iw - 1) as f32;
     let inner_b = (bw + ih - 1) as f32;
     let (img_w, img_h) = (iw as f32, ih as f32);
-    let px = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let in_top = y < bw;
-        let in_bottom = y >= bw + ih;
-        for (x, d) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !in_top && !in_bottom && x >= bw && x < bw + iw {
-                continue;
-            }
-            let (fx, fy) = (x as f32, y as f32);
-            let cx = fx.clamp(inner_l, inner_r);
-            let cy = fy.clamp(inner_t, inner_b);
-            let dist = ((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)).sqrt();
-            let cross = (dist / fbw).clamp(0.0, 1.0);
-            let along = if cy == inner_t && cx > inner_l {
-                cx - inner_l
-            } else if cx == inner_r && cy > inner_t {
-                img_w + (cy - inner_t)
-            } else if cy == inner_b && cx < inner_r {
-                img_w + img_h + (inner_r - cx)
-            } else if cx == inner_l && cy < inner_b {
-                img_w * 2.0 + img_h + (inner_b - cy)
-            } else if cx == inner_r && cy == inner_t {
-                img_w
-            } else if cx == inner_r && cy == inner_b {
-                img_w + img_h
-            } else if cx == inner_l && cy == inner_b {
-                img_w * 2.0 + img_h
-            } else {
-                0.0
-            };
-            if rounded && corner > 0.0 {
-                let in_cx = fx < corner || fx > (nw - 1) as f32 - corner;
-                let in_cy = fy < corner || fy > (nh - 1) as f32 - corner;
-                if in_cx && in_cy {
-                    let ocx = if fx < corner { corner } else { (nw - 1) as f32 - corner };
-                    let ocy = if fy < corner { corner } else { (nh - 1) as f32 - corner };
-                    if ((fx - ocx) * (fx - ocx) + (fy - ocy) * (fy - ocy)).sqrt() > corner {
-                        *d = TRANSPARENT;
-                        continue;
-                    }
+    let px = border_pixels(iw, ih, bw, |x, y| {
+        let (fx, fy) = (x as f32, y as f32);
+        let cx = fx.clamp(inner_l, inner_r);
+        let cy = fy.clamp(inner_t, inner_b);
+        let dist = ((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)).sqrt();
+        let cross = (dist / fbw).clamp(0.0, 1.0);
+        let along = if cy == inner_t && cx > inner_l {
+            cx - inner_l
+        } else if cx == inner_r && cy > inner_t {
+            img_w + (cy - inner_t)
+        } else if cy == inner_b && cx < inner_r {
+            img_w + img_h + (inner_r - cx)
+        } else if cx == inner_l && cy < inner_b {
+            img_w * 2.0 + img_h + (inner_b - cy)
+        } else if cx == inner_r && cy == inner_t {
+            img_w
+        } else if cx == inner_r && cy == inner_b {
+            img_w + img_h
+        } else if cx == inner_l && cy == inner_b {
+            img_w * 2.0 + img_h
+        } else {
+            0.0
+        };
+        if rounded && corner > 0.0 {
+            let in_cx = fx < corner || fx > (nw - 1) as f32 - corner;
+            let in_cy = fy < corner || fy > (nh - 1) as f32 - corner;
+            if in_cx && in_cy {
+                let ocx = if fx < corner { corner } else { (nw - 1) as f32 - corner };
+                let ocy = if fy < corner { corner } else { (nh - 1) as f32 - corner };
+                if ((fx - ocx) * (fx - ocx) + (fy - ocy) * (fy - ocy)).sqrt() > corner {
+                    return TRANSPARENT;
                 }
             }
-            let phase = (along + cross * fbw) / sw;
-            let mut t = ((phase * std::f32::consts::PI * 2.0).sin() + 1.0) * 0.5;
-            t = if t < 0.5 { smooth_step(0.15, 0.45, t) } else { 1.0 - smooth_step(0.55, 0.85, 1.0 - t) };
-            let mut r = lerp(f(ca[0]), f(cb[0]), t);
-            let mut g = lerp(f(ca[1]), f(cb[1]), t);
-            let mut b = lerp(f(ca[2]), f(cb[2]), t);
-            if gloss > 0.001 {
-                let centered = (cross - 0.5) * 2.0;
-                let highlight = (-3.0 * centered * centered).exp();
-                let dark_edge = 1.0 - 0.15 * (1.0 - highlight);
-                let combined = dark_edge + highlight * 0.25 * gloss;
-                r = (r * combined).clamp(0.0, 1.0);
-                g = (g * combined).clamp(0.0, 1.0);
-                b = (b * combined).clamp(0.0, 1.0);
-            }
-            *d = [round_half_even(r * 255.0) as u8, round_half_even(g * 255.0) as u8, round_half_even(b * 255.0) as u8, 255];
         }
+        let phase = (along + cross * fbw) / sw;
+        let mut t = ((phase * std::f32::consts::PI * 2.0).sin() + 1.0) * 0.5;
+        t = if t < 0.5 { smooth_step(0.15, 0.45, t) } else { 1.0 - smooth_step(0.55, 0.85, 1.0 - t) };
+        let mut r = lerp(f(ca[0]), f(cb[0]), t);
+        let mut g = lerp(f(ca[1]), f(cb[1]), t);
+        let mut b = lerp(f(ca[2]), f(cb[2]), t);
+        if gloss > 0.001 {
+            let centered = (cross - 0.5) * 2.0;
+            let highlight = (-3.0 * centered * centered).exp();
+            let dark_edge = 1.0 - 0.15 * (1.0 - highlight);
+            let combined = dark_edge + highlight * 0.25 * gloss;
+            r = (r * combined).clamp(0.0, 1.0);
+            g = (g * combined).clamp(0.0, 1.0);
+            b = (b * combined).clamp(0.0, 1.0);
+        }
+        [round_half_even(r * 255.0) as u8, round_half_even(g * 255.0) as u8, round_half_even(b * 255.0) as u8, 255]
     });
     let mut canvas = to_pixmap(&px);
     draw_bitmap(&mut canvas, source, bw, bw);
