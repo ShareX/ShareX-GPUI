@@ -648,9 +648,11 @@ fn file_exists(p: &Path) -> bool {
     p.is_file()
 }
 
-fn log_err<T>(r: anyhow::Result<T>) {
-    if let Err(e) = r {
-        log::error!("{e:#}");
+/// Plays the ActionCompleted sound after a copy that worked, as every Copy command of `UploadInfoManager` does.
+fn copied(r: anyhow::Result<()>, cx: &mut App) {
+    match r {
+        Ok(()) => crate::sound::play_default(sharex_core::NotificationSound::ActionCompleted, cx),
+        Err(e) => log::error!("{e:#}"),
     }
 }
 
@@ -1116,20 +1118,20 @@ impl MainWindow {
             // The first task's file, image, text or thumbnail.
             CopyItem::File => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.file_exists) {
-                    log_err(sharex_core::clipboard::copy_file(&path(t)));
+                    copied(sharex_core::clipboard::copy_file(&path(t)), cx);
                 }
                 return;
             }
             CopyItem::Image => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    sharex_history_ui::copy_image_from_file(&path(t), cx, |r, _| log_err(r));
+                    sharex_history_ui::copy_image_from_file(&path(t), cx, copied);
                 }
                 return;
             }
             CopyItem::ImageDimensions => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
                     match sharex_imaging::image_size(&path(t)) {
-                        Ok((w, h)) if w > 0 && h > 0 => log_err(sharex_core::clipboard::copy_text(&format!("{w} x {h}"))),
+                        Ok((w, h)) if w > 0 && h > 0 => copied(sharex_core::clipboard::copy_text(&format!("{w} x {h}")), cx),
                         Ok(_) => {}
                         Err(e) => log::warn!("cannot read the size of {}: {e:#}", path(t).display()),
                     }
@@ -1138,7 +1140,7 @@ impl MainWindow {
             }
             CopyItem::Text => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.text_file) {
-                    log_err(sharex_core::clipboard::copy_text_from_file(&path(t)));
+                    copied(sharex_core::clipboard::copy_text_from_file(&path(t)), cx);
                 }
                 return;
             }
@@ -1146,16 +1148,16 @@ impl MainWindow {
                 if let Some((t, _)) = first.filter(|(_, s)| s.thumbnail_file_exists) {
                     let thumbnail = t.thumbnail_file.clone().unwrap_or_default();
                     if what == CopyItem::ThumbnailFile {
-                        log_err(sharex_core::clipboard::copy_file(&thumbnail));
+                        copied(sharex_core::clipboard::copy_file(&thumbnail), cx);
                     } else {
-                        sharex_history_ui::copy_image_from_file(&thumbnail, cx, |r, _| log_err(r));
+                        sharex_history_ui::copy_image_from_file(&thumbnail, cx, copied);
                     }
                 }
                 return;
             }
         };
         if let Some(text) = join_texts(&lines) {
-            log_err(sharex_core::clipboard::copy_text(&text));
+            copied(sharex_core::clipboard::copy_text(&text), cx);
         }
     }
 
