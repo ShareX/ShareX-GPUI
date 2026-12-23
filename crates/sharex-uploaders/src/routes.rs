@@ -1386,14 +1386,17 @@ pub fn upload_routed_for_task_with_secrets(
         RouteOutcome::Resolved(res) => res,
     };
 
+    // FTP and Shared folder pick their account by the data type (`FTPSelectedImage`, `FTPSelectedText`,
+    // `FTPSelectedFile`).
+    let kind_config = crate::remote::config_for_kind(config, kind);
     let mut target = res.target.clone();
     let mut final_res = res.clone();
-    if let Err(reason) = crate::instance_validate::validate_target_config(config, routes, secrets, &target) {
+    if let Err(reason) = crate::instance_validate::validate_target_config(&kind_config, routes, secrets, &target) {
         // A destination picked for this one upload is the user's choice: report it, never swap it.
         let picked = if matches!(res.source, RouteSource::ExplicitOverride) {
             None
         } else {
-            offer_picker(config, routes, secrets, &res, file_name, &reason, interaction)
+            offer_picker(&kind_config, routes, secrets, &res, file_name, &reason, interaction)
         };
         match picked {
             Some(chosen) => {
@@ -1416,8 +1419,6 @@ pub fn upload_routed_for_task_with_secrets(
         }
     }
 
-    // FTP picks its account by the data type (`FTPSelectedImage`, `FTPSelectedText`, `FTPSelectedFile`).
-    let kind_config = crate::remote::config_for_kind(config, kind);
     let mut result = upload_resolved_with_secrets(job, &kind_config, routes, secrets, &target, data, file_name, interaction);
     if !result.errors.is_empty() {
         let host = target.display_name();
