@@ -234,7 +234,11 @@ impl Compositor {
                     layers.extend(layer);
                     self.pointer_layers(project, item, canvas, &mut layers);
                 }
-                Err(e) => self.note_broken(project, item.clip, &e),
+                Err(e) => {
+                    if let Some(media) = project.media_of(item.clip) {
+                        self.note_broken(&media.path, &e);
+                    }
+                }
             }
         }
 
@@ -332,11 +336,9 @@ impl Compositor {
         }
     }
 
-    fn note_broken(&mut self, project: &Project, clip: &Clip, e: &anyhow::Error) {
-        if let Some(media) = project.media_of(clip) {
-            log::warn!("{} can't be drawn: {e:#}", media.path.display());
-            self.broken.insert(media.path.clone(), format!("{e:#}"));
-        }
+    fn note_broken(&mut self, path: &Path, e: &anyhow::Error) {
+        log::warn!("{} can't be drawn: {e:#}", path.display());
+        self.broken.insert(path.to_path_buf(), format!("{e:#}"));
     }
 
     /// Adds the layers that lie behind every clip and gives the colour under them.
@@ -367,10 +369,7 @@ impl Compositor {
                                 layers.push((u, Shown::Image(path.clone())));
                             }
                         }
-                        Err(e) => {
-                            log::warn!("{} can't be drawn: {e:#}", path.display());
-                            self.broken.insert(path.clone(), format!("{e:#}"));
-                        }
+                        Err(e) => self.note_broken(path, &e),
                     }
                 }
             }
