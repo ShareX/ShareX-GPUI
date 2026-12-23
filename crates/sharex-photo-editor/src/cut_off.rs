@@ -12,7 +12,7 @@
 
 use tiny_skia::Pixmap;
 
-use crate::codec::MAX_DECODE_BYTES;
+use crate::codec::{MAX_DECODE_BYTES, TOO_LARGE};
 
 const CUT: &str = "the file is cut off before its image data";
 
@@ -27,7 +27,7 @@ fn le32(bytes: &[u8], at: usize) -> Option<u32> {
 /// A transparent pixmap of `w` x `h`, or an error past the decode limit.
 fn canvas(w: u32, h: u32) -> Result<Pixmap, String> {
     if w as u64 * h as u64 * 4 > MAX_DECODE_BYTES {
-        return Err("the image is too large to decode".into());
+        return Err(TOO_LARGE.into());
     }
     Pixmap::new(w, h).ok_or_else(|| "the image has no pixels".into())
 }
@@ -170,7 +170,7 @@ pub(crate) fn decode_bmp(bytes: &[u8], decode_whole: impl Fn(&[u8]) -> Result<Pi
         Header::Read(header) => header,
     };
     if bmp_over_limit(bytes) {
-        return Some(Err("the image is too large to decode".into()));
+        return Some(Err(TOO_LARGE.into()));
     }
     let colors = if header.format != BmpFormat::Masks && header.bpp <= 8 {
         let max = 1u32 << header.bpp;
