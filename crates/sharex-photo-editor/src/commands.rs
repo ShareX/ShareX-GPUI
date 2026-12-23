@@ -430,9 +430,13 @@ impl PhotoDocument {
         let mut below_normal = below.clone();
         below_normal.blend_mode = LayerBlendMode::Normal;
         below_normal.opacity = 1.0;
+        below_normal.visible = true;
+        let clipped = below.is_clipped && top_layer.is_clipped;
         let mut merged = self.merge_layers(&[&below_normal, self.find_layer(top).expect("layer")], &below.name);
         merged.blend_mode = if below.blend_mode == LayerBlendMode::PassThrough { LayerBlendMode::Normal } else { below.blend_mode };
         merged.opacity = below.opacity;
+        merged.visible = below.visible;
+        merged.is_clipped = clipped;
         merged.is_background = below.is_background;
         merged.lock_position = below.is_background;
         merged.lock_transparency = below.is_background;
