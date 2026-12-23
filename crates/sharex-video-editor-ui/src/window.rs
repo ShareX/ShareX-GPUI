@@ -1560,6 +1560,9 @@ mod tests {
         let area = view.update(cx, |v, _| v.stage.area.get());
         assert!(area.size.width > px(400.0));
         let place = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.project().clip(a).unwrap().placement);
+        // A click with a hand that isn't quite still only selects.
+        drag(cx, area.center() + point(px(60.0), px(60.0)), area.center() + point(px(62.0), px(61.0)));
+        assert_eq!((place(cx), view.update(cx, |v, _| v.selection.clone())), (Default::default(), vec![a]));
         drag(cx, area.center(), area.center() + point(area.size.width * 0.25, px(3.0)));
         let p = place(cx);
         assert!((p.x - 0.25).abs() < 0.01 && p.y == 0.0, "{p:?}: near the middle it catches");

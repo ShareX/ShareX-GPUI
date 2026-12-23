@@ -201,8 +201,7 @@ impl VideoEditorWindow {
         let view = self.timeline.view;
         let snapping = self.timeline.snapping;
         let playhead = self.player.position();
-        // A press that moves a little is a click.
-        let still = |from: Point<Pixels>| f32::from(at.x - from.x).abs().max(f32::from(at.y - from.y).abs()) < 4.0;
+        let still = |from: Point<Pixels>| layout::is_click(f64::from(at.x - from.x), f64::from(at.y - from.y));
         match self.timeline.drag {
             Some(Drag::Playhead) => self.playhead_to(x, cx),
             Some(Drag::Edge { clip, edge, from, moving, .. }) => {

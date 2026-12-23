@@ -1,6 +1,7 @@
 //! The stage: the project's picture, with handles on the selected clip, and the transport under it.
 
 use crate::controls::tool_button;
+use crate::layout;
 use crate::window::{play_tip, VideoEditorWindow};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, IntoElement, MouseButton,
@@ -53,6 +54,8 @@ struct StageDrag {
     /// Where it began, in pixels of the picture, and the clip's place then.
     from: (f64, f64),
     before: Staged,
+    /// Whether it has gone far enough to be more than a click.
+    moving: bool,
 }
 
 #[derive(Default)]
@@ -212,7 +215,7 @@ impl VideoEditorWindow {
             let inside = |c: &(f64, f64)| (at.0 - c.0).abs() <= before.size.0 / 2.0 && (at.1 - c.1).abs() <= before.size.1 / 2.0;
             let grip = grip.or_else(|| (before.handles == Handles::Frame && inside(&before.center)).then_some(Grip::Move));
             if let Some(grip) = grip {
-                self.stage.drag = Some(StageDrag { clip: before.clip, grip, from: at, before });
+                self.stage.drag = Some(StageDrag { clip: before.clip, grip, from: at, before, moving: false });
                 return;
             }
         }
@@ -220,13 +223,18 @@ impl VideoEditorWindow {
         let found = scene::hit_test(self.project(), self.shown_time(), (at.0 / area.0, at.1 / area.1), bypass);
         self.selection = found.into_iter().collect();
         if let Some(before) = self.staged(area) {
-            self.stage.drag = Some(StageDrag { clip: before.clip, grip: Grip::Move, from: at, before });
+            self.stage.drag = Some(StageDrag { clip: before.clip, grip: Grip::Move, from: at, before, moving: false });
         }
         cx.notify();
     }
 
     fn stage_drag(&mut self, at: (f64, f64), area: (f64, f64), cx: &mut Context<Self>) {
-        let Some(StageDrag { clip, grip, from, before }) = self.stage.drag else { return };
+        let Some(drag) = &mut self.stage.drag else { return };
+        drag.moving |= !layout::is_click(at.0 - drag.from.0, at.1 - drag.from.1);
+        let StageDrag { clip, grip, from, before, moving } = *drag;
+        if !moving {
+            return;
+        }
         let b = before.placement;
         // Pixels of the picture to canvas widths and heights, as a zoom shows them.
         let (across, down) = (area.0 * before.view, area.1 * before.view);

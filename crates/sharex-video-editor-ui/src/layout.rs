@@ -16,6 +16,11 @@ const EDGE: f32 = 7.0;
 /// How near a dragged edge must come to catch on something.
 pub const SNAP: f64 = 9.0;
 
+/// Whether the pointer is still where it was pressed: a press that moves a little is a click.
+pub fn is_click(dx: f64, dy: f64) -> bool {
+    dx.abs().max(dy.abs()) < 4.0
+}
+
 /// Pixels a second.
 pub const ZOOMS: (f64, f64) = (0.05, 2000.0);
 
