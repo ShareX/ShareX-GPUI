@@ -98,7 +98,10 @@ fn upload_file_unprocessed(path: PathBuf, task: TaskSettings, cx: &mut App) {
         // `DoThreadJob` clears the clipboard before the file jobs, so a path they copy stays.
         crate::tasks::auto_clear_clipboard(&task);
         crate::tasks::file_upload_jobs(path, task.clone(), kind == DataKind::Image, cx, move |path, cx| {
-            // Gone when it was removed from the list meanwhile.
+            // Removed from the list or stopped meanwhile.
+            if !crate::upload::still_wanted(id, cx) {
+                return;
+            }
             let Some(item) = AppState::get(cx).tasks.iter().find(|t| t.id == id).cloned() else { return };
             match path {
                 Some(path) => upload_existing_file(path, Some(original), Some(id), task, cx),
@@ -160,6 +163,9 @@ fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, listed: Option
     cx.spawn(async move |cx| {
         let read = reading.await.map_err(std::io::Error::from).and_then(|r| r);
         cx.update(|cx| {
+            if !crate::upload::still_wanted(id, cx) {
+                return;
+            }
             let state = AppState::get_mut(cx);
             let Some(at) = state.tasks.iter().position(|t| t.id == id) else { return };
             match read {

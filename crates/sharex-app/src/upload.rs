@@ -349,6 +349,20 @@ fn stop_requested(item_id: u64, cx: &App) -> bool {
         .is_none_or(|t| t.upload_cancel.as_ref().is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)))
 }
 
+/// Whether a task goes on after something it waited for: not once it was removed from the main window (which stops it,
+/// `TaskManager.Remove`), nor once it was stopped, which ends it here.
+pub(crate) fn still_wanted(item_id: u64, cx: &mut App) -> bool {
+    let Some(status) = AppState::get(cx).tasks.iter().find(|t| t.id == item_id).map(|t| t.status) else { return false };
+    if status == TaskStatus::Stopped {
+        return false;
+    }
+    if stop_requested(item_id, cx) {
+        stop_before_upload(item_id, cx);
+        return false;
+    }
+    true
+}
+
 /// A task stopped before its upload began (`WorkerTask.Stop` from `DoUploadJob`).
 fn stop_before_upload(item_id: u64, cx: &mut App) {
     if let Some(t) = AppState::get_mut(cx).tasks.iter_mut().find(|t| t.id == item_id) {
@@ -1177,15 +1191,14 @@ pub fn stop_all(cx: &mut App) {
 pub fn stop(ids: &[u64], cx: &mut App) {
     let mut stopping = false;
     let mut queued = Vec::new();
-    for t in AppState::get_mut(cx).tasks.iter_mut().filter(|t| ids.contains(&t.id)) {
-        if let Some(c) = &t.upload_cancel {
-            c.store(true, std::sync::atomic::Ordering::Relaxed);
-            if matches!(t.status, TaskStatus::Preparing | TaskStatus::Working) {
-                t.status = TaskStatus::Stopping;
-                stopping = true;
-            } else if t.status == TaskStatus::InQueue {
-                queued.push(t.id);
-            }
+    for t in AppState::get_mut(cx).tasks.iter_mut().filter(|t| ids.contains(&t.id) && crate::tasks::is_busy(t.status)) {
+        // A task whose upload hasn't begun has no flag yet: what it waits for finds this one ([`still_wanted`]).
+        t.upload_cancel.get_or_insert_with(Default::default).store(true, std::sync::atomic::Ordering::Relaxed);
+        if t.status == TaskStatus::InQueue {
+            queued.push(t.id);
+        } else {
+            t.status = TaskStatus::Stopping;
+            stopping = true;
         }
     }
     // A queued task ends at once (`Stop` calls `OnTaskCompleted` for `InQueue`); the queue drops it.

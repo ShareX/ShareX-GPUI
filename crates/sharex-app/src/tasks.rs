@@ -350,7 +350,7 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
     cx.spawn(async move |cx| {
         let encoded = encoding.await;
         cx.update(|cx| {
-            if !still_listed(item.id, cx) {
+            if !crate::upload::still_wanted(item.id, cx) {
                 return;
             }
             let encoded = match encoded {
@@ -401,7 +401,7 @@ fn name_and_save(
             cx.spawn(async move |cx| {
                 let chosen = cx.update(|cx| crate::file_exist_window::ask(path, cx)).recv().await.ok().flatten();
                 cx.update(|cx| {
-                    if still_listed(item.id, cx) {
+                    if crate::upload::still_wanted(item.id, cx) {
                         match (chosen, encoded) {
                             (Some(path), Some(encoded)) => save_then_continue(item, path, encoded, metadata, task, cx),
                             (_, encoded) => after_image_saved(item, encoded, metadata, task, cx),
@@ -470,12 +470,6 @@ fn list_task(item: &TaskItem, cx: &mut App) {
     crate::main_window::refresh(cx);
 }
 
-/// Whether the task is still listed: one removed from the main window while it waited was stopped
-/// (`TaskManager.Remove`), so it neither comes back nor uploads.
-fn still_listed(id: u64, cx: &App) -> bool {
-    AppState::get(cx).tasks.iter().any(|t| t.id == id)
-}
-
 /// Writes the encoded image to `path` off the UI thread, then goes on with [`after_image_saved`], unless the task was
 /// removed from the main window meanwhile.
 fn save_then_continue(mut item: TaskItem, path: PathBuf, encoded: sharex_imaging::Encoded, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
@@ -487,7 +481,7 @@ fn save_then_continue(mut item: TaskItem, path: PathBuf, encoded: sharex_imaging
     cx.spawn(async move |cx| {
         let (path, encoded, result) = writing.await;
         cx.update(|cx| {
-            if still_listed(item.id, cx) {
+            if crate::upload::still_wanted(item.id, cx) {
                 saved(&mut item, path, result);
                 after_image_saved(item, Some(encoded), metadata, task, cx);
             }
@@ -659,7 +653,7 @@ fn finish_capture_task(item: TaskItem, encoded: Option<sharex_imaging::Encoded>,
             cx.spawn(async move |cx| {
                 let chosen = cx.update(|cx| crate::file_exist_window::ask(path, cx)).recv().await.ok().flatten();
                 cx.update(|cx| {
-                    if still_listed(item.id, cx) {
+                    if crate::upload::still_wanted(item.id, cx) {
                         match chosen {
                             Some(path) => thumbnail_then_continue(item, image, path, encoded, delete_path, metadata, task, cx),
                             None => after_thumbnail(item, encoded, delete_path, metadata, task, cx),
@@ -695,7 +689,7 @@ fn thumbnail_then_continue(
     cx.spawn(async move |cx| {
         let thumbnail = writing.await;
         cx.update(|cx| {
-            if still_listed(item.id, cx) {
+            if crate::upload::still_wanted(item.id, cx) {
                 item.thumbnail_file = thumbnail;
                 after_thumbnail(item, encoded, delete_path, metadata, task, cx);
             }
@@ -723,7 +717,7 @@ fn after_thumbnail(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, del
     cx.spawn(async move |cx| {
         let Ok(outcome) = receiver.recv().await else { return };
         cx.update(|cx| {
-            if !still_listed(item.id, cx) {
+            if !crate::upload::still_wanted(item.id, cx) {
                 return;
             }
             let mut item = item;
@@ -816,7 +810,7 @@ pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSett
     list_task(&item, cx);
     let is_image = kind == sharex_uploaders::DataKind::Image;
     file_upload_jobs(path, task.clone(), is_image, cx, move |path, cx| {
-        if !still_listed(item.id, cx) {
+        if !crate::upload::still_wanted(item.id, cx) {
             return;
         }
         let mut item = item;
@@ -841,7 +835,7 @@ pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSett
         cx.spawn(async move |cx| {
             let read = reading.await;
             cx.update(|cx| {
-                if !still_listed(item.id, cx) {
+                if !crate::upload::still_wanted(item.id, cx) {
                     return;
                 }
                 match read {
@@ -1002,7 +996,7 @@ fn after_actions(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
         list_task(&item, cx);
         let rest = task.clone();
         let on_closed: crate::ocr_window::OnClosed = Box::new(move |_, cx| {
-            if still_listed(item.id, cx) {
+            if crate::upload::still_wanted(item.id, cx) {
                 after_ocr(item, encoded, delete_path, metadata, rest, cx);
             }
         });
