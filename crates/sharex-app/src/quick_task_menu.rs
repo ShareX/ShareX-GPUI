@@ -132,17 +132,12 @@ fn entries(presets: &[QuickTaskInfo], hide_uploads: bool, pending: &Pending) -> 
                     if let Some(task) = chosen {
                         continued(task, cx);
                     } else if edit {
-                        edit_menu(cx);
+                        crate::quick_task_menu_editor::open(cx);
                     }
                 });
             })
         })
         .collect()
-}
-
-/// "Edit this menu..." (`QuickTaskMenuEditorIntegration.Show`).
-fn edit_menu(cx: &mut App) {
-    crate::quick_task_menu_editor::open(cx);
 }
 
 struct QuickTaskMenuWindow {
