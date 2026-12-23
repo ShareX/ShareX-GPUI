@@ -76,7 +76,8 @@ impl Thumbnails {
 }
 
 fn decode(path: &Path, width: u32) -> Option<Arc<RenderImage>> {
-    let image = image::open(path).ok()?.into_rgba8();
+    // By what the file holds, as opening it does: a PNG saved as `.jpg` has a thumbnail too.
+    let image = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.into_rgba8();
     let (w, h) = image.dimensions();
     if w == 0 || h == 0 {
         return None;
@@ -374,6 +375,15 @@ mod tests {
         thumbs.forget_changed();
         let _ = std::fs::remove_file(&path);
         assert!(thumbs.shown.is_empty());
+    }
+
+    #[test]
+    fn an_image_named_as_another_format_has_a_thumbnail() {
+        let path = sharex_test_support::temp_path("misnamed.jpg");
+        image::RgbaImage::new(8, 4).save_with_format(&path, image::ImageFormat::Png).unwrap();
+        let thumb = decode(&path, 4);
+        let _ = std::fs::remove_file(&path);
+        assert!(thumb.is_some());
     }
 
     #[test]
