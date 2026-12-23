@@ -341,12 +341,6 @@ impl Tool for TransformTool {
         self.request.take()
     }
 
-    fn deactivate(&mut self, host: &mut dyn EditorHost) {
-        if self.active {
-            self.commit(host);
-        }
-    }
-
     fn pointer_down(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
         if !self.active || !input.left_button {
             return;

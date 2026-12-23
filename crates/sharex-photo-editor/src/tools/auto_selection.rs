@@ -443,9 +443,7 @@ impl SelectionBrushTool {
         doc.set_selection_live(Some(target.clone()));
         host.invalidate_canvas(Some(stroke.dirty()));
     }
-}
 
-impl SelectionBrushTool {
     /// Drops a stroke an undo or redo has replaced the document's state under (see `generation`). True when it did.
     fn drop_stale_stroke(&mut self, host: &dyn EditorHost) -> bool {
         if self.stroke.is_none() || host.document().is_some_and(|d| d.state_generation() == self.generation) {

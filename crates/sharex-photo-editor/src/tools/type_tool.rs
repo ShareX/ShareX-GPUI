@@ -9,9 +9,8 @@ use sharex_l10n::{Key, tr};
 
 use super::{EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, drag_rect, push_history};
 use crate::geometry::{Point, Rect, Size};
-use crate::imaging::mask_ops;
+use crate::imaging::{SelectionMode, mask_ops};
 use crate::layer::{Layer, LayerContent, LayerId};
-use crate::imaging::mask_ops::SelectionMode;
 use crate::text::{TextAlignment, TextAntiAlias, TextContent};
 use crate::vector::FillType;
 
