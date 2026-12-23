@@ -108,12 +108,16 @@ pub fn hover_fill<E: StatefulInteractiveElement + Styled>(
     window: &Window,
     cx: &App,
 ) -> E {
-    let (over, _) = pointer_state(&key, &drawn(state, window, cx));
-    let element = match fill {
-        Some(fill) if over => element.bg(crate::hsla(fill)),
-        _ => element,
-    };
+    let element = filled(element, &key, fill, state, window, cx);
     track(element, key, state)
+}
+
+/// `element` with the background `fill` while the pointer is over the item `key`.
+fn filled<E: Styled>(element: E, key: &str, fill: Option<Rgba8>, state: &Entity<ListPointer>, window: &Window, cx: &App) -> E {
+    match fill {
+        Some(fill) if is_pointer_over(key, state, window, cx) => element.bg(crate::hsla(fill)),
+        _ => element,
+    }
 }
 
 /// Whether the pointer is over the item `key` this frame, for a list that draws the look on a part of the item.
@@ -133,20 +137,7 @@ pub fn track<E: StatefulInteractiveElement>(element: E, key: SharedString, state
     let (k_hover, k_down) = (key.clone(), key);
     element
         .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-        .on_hover(move |&over, _, cx| {
-            hover.update(cx, |s, cx| {
-                if over {
-                    s.over = Some(k_hover.clone());
-                } else if s.over.as_ref() == Some(&k_hover) {
-                    s.over = None;
-                } else {
-                    return;
-                }
-                if !s.exited {
-                    cx.notify();
-                }
-            })
-        })
+        .on_hover(move |&over, _, cx| set_over(&hover, &k_hover, over, cx))
         .on_mouse_down(MouseButton::Left, move |_, _, cx| down.update(cx, |s, cx| set_held(s, Some(k_down.clone()), cx)))
         .on_mouse_up(MouseButton::Left, move |_, _, cx| up.update(cx, |s, cx| set_held(s, None, cx)))
         .on_mouse_up_out(MouseButton::Left, move |_, _, cx| out.update(cx, |s, cx| set_held(s, None, cx)))
@@ -165,11 +156,7 @@ pub fn hover_fill_clickable<E: ParentElement + Styled>(
     window: &Window,
     cx: &App,
 ) -> E {
-    let over = is_pointer_over(&key, state, window, cx);
-    let element = match fill {
-        Some(fill) if over => element.bg(crate::hsla(fill)),
-        _ => element,
-    };
+    let element = filled(element, &key, fill, state, window, cx);
     element.child(pointer_area(key, state))
 }
 
