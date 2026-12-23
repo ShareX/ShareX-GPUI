@@ -1143,9 +1143,13 @@ fn write_thumbnail(image: &image::RgbaImage, path: PathBuf, task: &TaskSettings)
     };
     let (nw, nh) = (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1));
     let thumb = image::imageops::resize(image, nw, nh, image::imageops::FilterType::CatmullRom);
-    let bytes = sharex_imaging::encode(&thumb, image::ImageFormat::Jpeg, 90).ok()?;
-    write_file(&path, &bytes).ok()?;
-    Some(path)
+    match sharex_imaging::encode(&thumb, image::ImageFormat::Jpeg, 90).and_then(|bytes| write_file(&path, &bytes)) {
+        Ok(()) => Some(path),
+        Err(e) => {
+            log::error!("saving the thumbnail {} failed: {e:#}", path.display());
+            None
+        }
+    }
 }
 
 /// Records a finished task in `History.db` (`TaskManager` with `HistorySaveTasks`), on a background thread.
