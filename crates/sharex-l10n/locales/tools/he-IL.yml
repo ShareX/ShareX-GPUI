@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "יציאה ממסך מלא"
   VideoPlayer_Fullscreen: "מסך מלא"
-  VideoPlayer_Hint: "יש ללחוץ על התמונה או על Space כדי לנגן. Left ו-Right מדלגים 5 שניות, F11 הוא מסך מלא."
   VideoPlayer_Loading: "טוען וידאו..."
   VideoPlayer_Mute: "השתקה"
   VideoPlayer_Seek: "מיקום ההפעלה"

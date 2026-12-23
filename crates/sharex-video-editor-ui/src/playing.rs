@@ -242,7 +242,7 @@ impl Render for VideoPlayerWindow {
         } else {
             self.over_controls = false;
             let title_bar = self.title_bar(gpui::Empty.into_any_element(), &p, window, cx);
-            player.child(title_bar).child(picture.mt(px(2.0))).child(self.controls(window, cx)).child(self.status_bar(tr(t::VideoPlayer_Hint)))
+            player.child(title_bar).child(picture.mt(px(2.0))).child(self.controls(window, cx))
         };
         // The frame the window draws itself on Linux.
         let resizable = !message_box::blocks(window.window_handle(), cx);

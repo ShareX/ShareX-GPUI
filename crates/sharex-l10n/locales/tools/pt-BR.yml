@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Sair da tela inteira"
   VideoPlayer_Fullscreen: "Tela inteira"
-  VideoPlayer_Hint: "Clique na imagem ou pressione Space para reproduzir. Left e Right avançam 5 segundos, F11 é tela cheia."
   VideoPlayer_Loading: "Carregando vídeo..."
   VideoPlayer_Mute: "Silenciar"
   VideoPlayer_Seek: "Posição de reprodução"

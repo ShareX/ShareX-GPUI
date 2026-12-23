@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Ieșire din ecran complet"
   VideoPlayer_Fullscreen: "Ecran complet"
-  VideoPlayer_Hint: "Faceți clic pe imagine sau apăsați Space pentru redare. Left și Right sar 5 secunde, F11 este ecran complet."
   VideoPlayer_Loading: "Se încarcă videoclipul..."
   VideoPlayer_Mute: "Dezactivează sunetul"
   VideoPlayer_Seek: "Poziția redării"

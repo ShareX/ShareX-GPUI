@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Keluar dari layar penuh"
   VideoPlayer_Fullscreen: "Layar penuh"
-  VideoPlayer_Hint: "Klik gambar atau tekan Space untuk memutar. Left dan Right melompat 5 detik, F11 layar penuh."
   VideoPlayer_Loading: "Memuat video..."
   VideoPlayer_Mute: "Bisukan"
   VideoPlayer_Seek: "Posisi pemutaran"

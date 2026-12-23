@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "전체 화면 종료"
   VideoPlayer_Fullscreen: "전체 화면"
-  VideoPlayer_Hint: "화면을 클릭하거나 Space를 눌러 재생합니다. Left와 Right는 5초 이동, F11은 전체 화면입니다."
   VideoPlayer_Loading: "동영상 불러오는 중..."
   VideoPlayer_Mute: "음소거"
   VideoPlayer_Seek: "재생 위치"

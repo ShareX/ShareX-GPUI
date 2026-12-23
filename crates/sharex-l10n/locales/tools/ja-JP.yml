@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "全画面表示を終了"
   VideoPlayer_Fullscreen: "全画面"
-  VideoPlayer_Hint: "映像をクリックするか Space で再生。Left と Right で 5 秒移動、F11 で全画面表示。"
   VideoPlayer_Loading: "動画を読み込み中..."
   VideoPlayer_Mute: "ミュート"
   VideoPlayer_Seek: "再生位置"

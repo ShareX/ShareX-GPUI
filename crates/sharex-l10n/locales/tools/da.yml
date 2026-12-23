@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Afslut fuld skærm"
   VideoPlayer_Fullscreen: "Fuld skærm"
-  VideoPlayer_Hint: "Klik på billedet, eller tryk på Space for at afspille. Left og Right går 5 sekunder, F11 er fuld skærm."
   VideoPlayer_Loading: "Indlæser video..."
   VideoPlayer_Mute: "Slå lyden fra"
   VideoPlayer_Seek: "Afspilningsposition"

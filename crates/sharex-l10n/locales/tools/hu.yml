@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Kilépés a teljes képernyőből"
   VideoPlayer_Fullscreen: "Teljes képernyő"
-  VideoPlayer_Hint: "Kattintson a képre vagy nyomja meg a Space billentyűt a lejátszáshoz. A Left és a Right 5 másodpercet ugrik, az F11 teljes képernyő."
   VideoPlayer_Loading: "Videó betöltése..."
   VideoPlayer_Mute: "Némítás"
   VideoPlayer_Seek: "Lejátszási pozíció"

@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Вийти з повноекранного режиму"
   VideoPlayer_Fullscreen: "Увесь екран"
-  VideoPlayer_Hint: "Клацніть зображення або натисніть Space, щоб відтворити. Left і Right переходять на 5 секунд, F11 — повний екран."
   VideoPlayer_Loading: "Завантаження відео..."
   VideoPlayer_Mute: "Вимкнути звук"
   VideoPlayer_Seek: "Позиція відтворення"

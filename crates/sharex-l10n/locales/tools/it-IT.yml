@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Esci da schermo intero"
   VideoPlayer_Fullscreen: "Schermo intero"
-  VideoPlayer_Hint: "Fai clic sull'immagine o premi Space per riprodurre. Left e Right saltano di 5 secondi, F11 è lo schermo intero."
   VideoPlayer_Loading: "Caricamento del video..."
   VideoPlayer_Mute: "Disattiva audio"
   VideoPlayer_Seek: "Posizione di riproduzione"

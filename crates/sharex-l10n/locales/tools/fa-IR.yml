@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "خروج از حالت تمام‌صفحه"
   VideoPlayer_Fullscreen: "تمام‌صفحه"
-  VideoPlayer_Hint: "برای پخش روی تصویر کلیک کنید یا Space را بزنید. Left و Right به اندازه ۵ ثانیه جابه‌جا می‌کنند و F11 تمام‌صفحه است."
   VideoPlayer_Loading: "در حال بارگذاری ویدیو..."
   VideoPlayer_Mute: "بی‌صدا کردن"
   VideoPlayer_Seek: "موقعیت پخش"

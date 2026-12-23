@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Thoát toàn màn hình"
   VideoPlayer_Fullscreen: "Toàn màn hình"
-  VideoPlayer_Hint: "Nhấp vào hình hoặc nhấn Space để phát. Left và Right nhảy 5 giây, F11 là toàn màn hình."
   VideoPlayer_Loading: "Đang tải video..."
   VideoPlayer_Mute: "Tắt tiếng"
   VideoPlayer_Seek: "Vị trí phát"

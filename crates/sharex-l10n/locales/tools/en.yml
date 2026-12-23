@@ -663,7 +663,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Exit fullscreen"
   VideoPlayer_Fullscreen: "Fullscreen"
-  VideoPlayer_Hint: "Click the picture or press Space to play. Left and Right go 5 seconds, F11 is fullscreen."
   VideoPlayer_Loading: "Loading video..."
   VideoPlayer_Mute: "Mute"
   VideoPlayer_Seek: "Playback position"

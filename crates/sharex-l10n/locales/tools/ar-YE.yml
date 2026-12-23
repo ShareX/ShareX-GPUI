@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "الخروج من وضع ملء الشاشة"
   VideoPlayer_Fullscreen: "ملء الشاشة"
-  VideoPlayer_Hint: "انقر الصورة أو اضغط Space للتشغيل. Left وRight للانتقال 5 ثوانٍ، وF11 لملء الشاشة."
   VideoPlayer_Loading: "جارٍ تحميل الفيديو..."
   VideoPlayer_Mute: "كتم الصوت"
   VideoPlayer_Seek: "موضع التشغيل"

@@ -3,7 +3,6 @@
 
 use crate::frame;
 use crate::host::PlaysVideo;
-use crate::inspector::rate_text;
 use crate::viewer;
 use crate::window::{add_media, describe_failure};
 use crate::TitleIcon;
@@ -12,7 +11,7 @@ use gpui::{
     MouseDownEvent, Pixels, SharedString, Size, Stateful, StatefulInteractiveElement, Styled, Window, WindowHandle,
 };
 use sharex_icons::app as i;
-use sharex_l10n::{tools as t, tr, video_editor as v};
+use sharex_l10n::{tools as t, tr};
 use sharex_photo_editor_ui::{chrome as pe, controls};
 use sharex_theme::Palette;
 use sharex_ui::message_box::{self, Buttons, MessageBox};
@@ -208,13 +207,6 @@ pub(crate) trait OneVideo: PlaysVideo + 'static {
             (tr(t::VideoTrimmer_ChooseVideo), Some(open.into_any_element()))
         };
         (surface.into_any_element(), begin)
-    }
-
-    /// The video's size and rate, and what the mouse and the keys do.
-    fn status_bar(&self, hint: &str) -> impl IntoElement + use<Self> {
-        let project = &self.opened().project;
-        let facts = project.media.first().map(|m| vec![format!("{} × {}", m.width, m.height), format!("{}: {}", tr(v::FrameRate), rate_text(project.canvas.rate))]);
-        frame::status_bar(facts.unwrap_or_default(), hint)
     }
 
     /// The root of the window, which files can be dropped on.

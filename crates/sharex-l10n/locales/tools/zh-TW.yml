@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "結束全螢幕"
   VideoPlayer_Fullscreen: "全螢幕"
-  VideoPlayer_Hint: "按一下畫面或按 Space 播放。Left 和 Right 跳轉 5 秒，F11 全螢幕。"
   VideoPlayer_Loading: "正在載入影片..."
   VideoPlayer_Mute: "靜音"
   VideoPlayer_Seek: "播放位置"

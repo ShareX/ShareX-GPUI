@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "वीडियो-आउटपुट"
   VideoPlayer_ExitFullscreen: "पूर्ण स्क्रीन से बाहर निकलें"
   VideoPlayer_Fullscreen: "पूर्ण स्क्रीन"
-  VideoPlayer_Hint: "चलाने के लिए चित्र पर क्लिक करें या Space दबाएँ। Left और Right 5 सेकंड ले जाते हैं, F11 पूर्ण स्क्रीन है।"
   VideoPlayer_Loading: "वीडियो लोड हो रहा है..."
   VideoPlayer_Mute: "आवाज़ बंद करें"
   VideoPlayer_Seek: "प्लेबैक की स्थिति"

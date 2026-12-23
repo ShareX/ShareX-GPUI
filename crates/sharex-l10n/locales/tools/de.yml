@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Vollbild verlassen"
   VideoPlayer_Fullscreen: "Vollbild"
-  VideoPlayer_Hint: "Auf das Bild klicken oder Space drücken, um abzuspielen. Left und Right springen 5 Sekunden, F11 ist Vollbild."
   VideoPlayer_Loading: "Video wird geladen..."
   VideoPlayer_Mute: "Stummschalten"
   VideoPlayer_Seek: "Wiedergabeposition"

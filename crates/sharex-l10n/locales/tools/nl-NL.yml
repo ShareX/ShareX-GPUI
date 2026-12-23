@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Volledig scherm verlaten"
   VideoPlayer_Fullscreen: "Volledig scherm"
-  VideoPlayer_Hint: "Klik op het beeld of druk op Space om af te spelen. Left en Right springen 5 seconden, F11 is volledig scherm."
   VideoPlayer_Loading: "Video laden..."
   VideoPlayer_Mute: "Dempen"
   VideoPlayer_Seek: "Afspeelpositie"

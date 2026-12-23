@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-utdata"
   VideoPlayer_ExitFullscreen: "Lämna helskärm"
   VideoPlayer_Fullscreen: "Helskärm"
-  VideoPlayer_Hint: "Klicka på bilden eller tryck på Space för att spela upp. Left och Right hoppar 5 sekunder, F11 är helskärm."
   VideoPlayer_Loading: "Läser in video..."
   VideoPlayer_Mute: "Stäng av ljudet"
   VideoPlayer_Seek: "Uppspelningsposition"

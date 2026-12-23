@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "วิดีโอ-ผลลัพธ์"
   VideoPlayer_ExitFullscreen: "ออกจากโหมดเต็มหน้าจอ"
   VideoPlayer_Fullscreen: "เต็มหน้าจอ"
-  VideoPlayer_Hint: "คลิกที่ภาพหรือกด Space เพื่อเล่น Left และ Right เลื่อนไป 5 วินาที, F11 เต็มหน้าจอ"
   VideoPlayer_Loading: "กำลังโหลดวิดีโอ..."
   VideoPlayer_Mute: "ปิดเสียง"
   VideoPlayer_Seek: "ตำแหน่งการเล่น"

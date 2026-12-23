@@ -661,7 +661,6 @@ tools:
   VideoConverterWindow_video_output: "video-output"
   VideoPlayer_ExitFullscreen: "Tam ekrandan çık"
   VideoPlayer_Fullscreen: "Tam ekran"
-  VideoPlayer_Hint: "Oynatmak için görüntüye tıklayın veya Space tuşuna basın. Left ve Right 5 saniye atlar, F11 tam ekrandır."
   VideoPlayer_Loading: "Video yükleniyor..."
   VideoPlayer_Mute: "Sesi kapat"
   VideoPlayer_Seek: "Oynatma konumu"
