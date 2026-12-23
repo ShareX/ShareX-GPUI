@@ -75,6 +75,8 @@ pub struct VideoEditorWindow {
     pub(crate) timeline: Timeline,
     pub(crate) open_combo: Option<&'static str>,
     pub(crate) picker: Option<OpenPicker>,
+    /// The selection the properties were last drawn for.
+    shown: Vec<Id>,
     pub(crate) text_box: Option<crate::properties::TextBox>,
     /// The context menu.
     pub(crate) menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
@@ -185,6 +187,7 @@ impl VideoEditorWindow {
             timeline: Timeline::default(),
             open_combo: None,
             picker: None,
+            shown: Vec::new(),
             text_box: None,
             menu: None,
             main_menu: MainMenu::new(cx),
@@ -813,6 +816,18 @@ impl VideoEditorWindow {
         }
     }
 
+    /// Closes the list and the colour picker of properties that are not shown any more: they would come back with those of
+    /// another clip, and still change the one before.
+    fn sync_lists(&mut self) {
+        if self.shown != self.selection {
+            self.shown.clone_from(&self.selection);
+            self.open_combo = None;
+            if self.picker.take().is_some() {
+                self.history.close();
+            }
+        }
+    }
+
     pub(crate) fn is_importing(&self) -> bool {
         self.importing > 0
     }
@@ -870,6 +885,7 @@ impl Render for VideoEditorWindow {
         sharex_ui::border::set_scale(window);
         self.poll(window);
         self.sync_text_box(window, cx);
+        self.sync_lists();
         self.player.set_bypass(self.bypassed());
         self.track_leaving(sharex_ui::pointer_left_window(window), cx);
         self.player.peek(self.peeked());
@@ -1172,6 +1188,35 @@ mod tests {
         draw(cx);
         assert_ne!(view.update(cx, |v, _| v.project().canvas.clone()), before);
         assert_eq!(view.update(cx, |v, _| v.open_combo), None);
+    }
+
+    #[gpui::test]
+    fn a_picker_closes_with_the_properties_it_is_in(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let [first, second] = view.update(cx, |v, cx| {
+            v.edit(cx, |p| [0.0, 4.0].map(|t| p.add_content(sharex_video_editor::model::Content::Shape(Default::default()), seconds(t))))
+        });
+        view.update(cx, |v, cx| {
+            v.selection = vec![first];
+            cx.notify();
+        });
+        draw(cx);
+        cx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                let picker = cx.new(|cx| ColorPicker::new(sharex_theme::Rgba8::rgb(0xFFFFFF), window, cx));
+                let _subscription = cx.subscribe(&picker, |_, _, _, _| {});
+                v.picker = Some(OpenPicker { id: "ve-fill-color", picker, _subscription });
+                v.open_combo = Some("ve-shape");
+            })
+        });
+        draw(cx);
+        assert!(view.update(cx, |v, _| v.picker.is_some() && v.open_combo.is_some()));
+        view.update(cx, |v, cx| {
+            v.selection = vec![second];
+            cx.notify();
+        });
+        draw(cx);
+        assert!(view.update(cx, |v, _| v.picker.is_none() && v.open_combo.is_none()));
     }
 
     #[gpui::test]
