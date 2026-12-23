@@ -12,22 +12,22 @@ use sharex_core::files::file_stem;
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::{path_text, section_heading, tool_panel};
-use crate::image_resizer_window::{cut_label, drop_hint, image_count_text};
+use crate::image_resizer_window::{cut_label, drop_hint, image_count_text, ListKey};
 use crate::image_thumbnailer_window::ThumbnailList;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     canvas, div, prelude::FluentBuilder, px, relative, size, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity,
-    ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Render, RenderImage,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window,
+    ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render,
+    RenderImage, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window,
     WindowBounds, WindowOptions,
 };
 use sharex_icons::app as i;
-use sharex_l10n::{tools as s, tr};
+use sharex_l10n::{main as m, tools as s, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_tools::animated_gif_maker as maker;
 use sharex_ui::controls::{button_frame, button_icon, button_text, ButtonContent};
 use sharex_ui::scroll_bar::ScrollBarExt;
-use sharex_ui::{dialog, fields, hsla, icon, Theme};
+use sharex_ui::{combo, dialog, fields, hsla, icon, Theme};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -235,7 +235,25 @@ impl AnimatedGifMakerWindow {
         let Some(target) = target else { return };
         self.list.images.swap(index, target);
         self.list.click(target, false, false);
+        self.list_scroll.scroll_to_item(target);
         self.images_changed(window, cx);
+    }
+
+    fn on_list_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = ListKey::of(e, cx) else { return };
+        let before = self.list.active_row();
+        key.apply(&mut self.list);
+        cx.notify();
+        if key.moves() {
+            if let Some(row) = self.list.active_row() {
+                self.list_scroll.scroll_to_item(row);
+            }
+            // `ListBox` moves the focus to the next item with the arrow keys, without the focus adorner (`Focus()`).
+            if self.list.active_row() != before {
+                sharex_ui::focus::moved_without_adorner(window, cx);
+            }
+        }
+        cx.stop_propagation();
     }
 
     /// Shows `preview`, freeing the old frames' textures, as the other tool windows free theirs.
@@ -393,11 +411,13 @@ impl AnimatedGifMakerWindow {
             )
     }
 
-    fn image_list(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn image_list(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hover = hsla(p.control_background_hover);
+        let focused = sharex_ui::focus::keyboard_focused(&self.list_focus, window, cx);
         let mut rows = sharex_ui::a11y::list_box(div().id("gif-images"), self.list.images.len())
             .map(|d| sharex_ui::focus::list_area(d, &self.list_focus))
             .track_scroll(&self.list_scroll)
+            .on_key_down(cx.listener(Self::on_list_key_down))
             .size_full()
             .overflow_y_scroll()
             .flex()
@@ -409,7 +429,8 @@ impl AnimatedGifMakerWindow {
             let name = path.to_string_lossy().into_owned();
             rows = rows.child(
                 sharex_ui::a11y::OptionA11y::new(name.clone(), index, selected, active == Some(index))
-                    .apply(div().id(("gif-image", index)))
+                    .apply(div().id(("gif-image", index))).map(sharex_ui::focus::list_item)
+                    .relative()
                     .flex_none()
                     .pl(px(16.0))
                     .pr(px(16.0))
@@ -423,7 +444,12 @@ impl AnimatedGifMakerWindow {
                     .when(!selected, |d| d.hover(move |s| s.bg(hover)))
                     .child(icon(i::IMAGE, 12.0, if selected { p.accent_foreground } else { p.text_secondary }))
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(hsla(fg)).child(name))
+                    .when(focused && active == Some(index), |d| d.child(combo::focus_ring(p)))
                     .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                        // Another item takes the focus from the pointer, without the focus rectangle.
+                        if this.list.active_row() != Some(index) {
+                            sharex_ui::focus::moved_without_adorner(window, cx);
+                        }
                         window.focus(&this.list_focus, cx);
                         let m = e.modifiers();
                         this.list.click(index, m.secondary(cx), m.shift);
@@ -434,8 +460,8 @@ impl AnimatedGifMakerWindow {
         let can_remove = self.list.can_remove();
         let can_up = active.is_some_and(|i| i > 0);
         let can_down = active.is_some_and(|i| i + 1 < self.list.images.len());
-        let icon_button = |id: &'static str, glyph: &'static str, enabled: bool| {
-            button_frame(id, p, false, !enabled).min_h(px(40.0)).px(px(10.0)).flex().items_center().child(sharex_ui::fields::icon_only(40.0, 13.0, |size| button_icon(glyph, size, false, enabled, p)))
+        let icon_button = |id: &'static str, name: &'static str, glyph: &'static str, enabled: bool| {
+            sharex_ui::a11y::name(button_frame(id, p, false, !enabled), name).min_h(px(40.0)).px(px(10.0)).flex().items_center().child(sharex_ui::fields::icon_only(40.0, 13.0, |size| button_icon(glyph, size, false, enabled, p)))
         };
         tool_panel(p)
             .w(px(360.0))
@@ -453,9 +479,9 @@ impl AnimatedGifMakerWindow {
                             .child(sharex_ui::fields::icon_label(8.0, |size| button_icon(i::PLUS, size, false, true, p), sharex_ui::fields::button_text_block(tr(s::ImageThumbnailerWindow_Add), cx)))
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     )
-                    .child(icon_button("gif-remove", i::TRASH, can_remove).when(can_remove, |d| d.on_click(cx.listener(|this, _, window, cx| this.remove(window, cx)))))
-                    .child(icon_button("gif-up", i::ARROW_UP, can_up).when(can_up, |d| d.on_click(cx.listener(|this, _, window, cx| this.move_selected(true, window, cx)))))
-                    .child(icon_button("gif-down", i::ARROW_DOWN, can_down).when(can_down, |d| d.on_click(cx.listener(|this, _, window, cx| this.move_selected(false, window, cx)))))
+                    .child(icon_button("gif-remove", tr(m::AccessibleName_Remove), i::TRASH, can_remove).when(can_remove, |d| d.on_click(cx.listener(|this, _, window, cx| this.remove(window, cx)))))
+                    .child(icon_button("gif-up", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_up), i::ARROW_UP, can_up).when(can_up, |d| d.on_click(cx.listener(|this, _, window, cx| this.move_selected(true, window, cx)))))
+                    .child(icon_button("gif-down", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_down), i::ARROW_DOWN, can_down).when(can_down, |d| d.on_click(cx.listener(|this, _, window, cx| this.move_selected(false, window, cx)))))
                     .child(div().flex_1().flex().justify_end().text_color(hsla(p.text_secondary)).child(image_count_text(self.list.images.len()))),
             )
             .child(
@@ -478,7 +504,8 @@ impl AnimatedGifMakerWindow {
                                 .child(icon(i::DRAG_DROP_UPLOAD, 42.0, p.text_secondary))
                                 .child(drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p)),
                         )
-                    }),
+                    })
+                    .when(focused && active.is_none(), |d| d.child(combo::focus_ring(p))),
             )
     }
 
@@ -634,7 +661,7 @@ impl Render for AnimatedGifMakerWindow {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(div().flex_1().min_h_0().flex().gap(px(12.0)).child(self.image_list(&p, cx)).child(self.options(&p, cx)).child(self.preview_panel(&p)))
+            .child(div().flex_1().min_h_0().flex().gap(px(12.0)).child(self.image_list(&p, window, cx)).child(self.options(&p, cx)).child(self.preview_panel(&p)))
             .child(
                 div().flex().justify_end().child(
                     sharex_ui::a11y::name(button_frame("gif-create", &p, false, !can_create), tr(s::AnimatedGifMakerWindow_Create_GIF))
