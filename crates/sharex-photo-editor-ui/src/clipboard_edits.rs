@@ -209,7 +209,7 @@ impl PhotoEditorWindow {
             return self.show_message(tr(s::EditorCommands_ClipboardHasNoImage).to_string(), window, cx);
         };
         let Some(i) = self.active else {
-            return self.open_image(to_image(&image), Some(tr(s::EditorCommands_Clipboard).to_string()), window, cx);
+            return self.open_image(to_image(&image), Some(tr(s::EditorCommands_Clipboard).to_string()), cx);
         };
         if let Some(layers) = layers.filter(|l| !l.is_empty())
             && !into

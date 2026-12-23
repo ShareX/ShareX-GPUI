@@ -141,18 +141,18 @@ pub fn show(services: PhotoEditorServices, files: Vec<PathBuf>, image: Option<(i
                 v.open_file(&path, window, cx);
             }
             if let Some((image, title)) = image {
-                v.open_image(image, title, window, cx);
+                v.open_image(image, title, cx);
             }
         });
     };
-    if let Some(handle) = existing.filter(|h| h.update(cx, |v, window, cx| v.bring_to_front(window, cx)).is_ok()) {
+    if let Some(handle) = existing.filter(|h| h.update(cx, |v, window, _| v.bring_to_front(window)).is_ok()) {
         open_documents(handle, cx);
         return gpui::Task::ready(Ok(handle.into()));
     }
     // The shared window is kept once it is open, a turn after this: a request in between joins the open that is
     // pending, and brings the window forward and opens its documents in it once it is open (#1623).
     let pending = sharex_ui::single_window::begin_awaiting("photo editor", cx, open_documents, |open_documents, handle: &WindowHandle<PhotoEditorWindow>, cx| {
-        let _ = handle.update(cx, |v, window, cx| v.bring_to_front(window, cx));
+        let _ = handle.update(cx, |v, window, _| v.bring_to_front(window));
         open_documents(*handle, cx);
     });
     let (pending, open_documents) = match pending {
@@ -190,7 +190,7 @@ pub fn show_task(services: PhotoEditorServices, image: image::RgbaImage, title: 
         let opened = opening.await;
         cx.update(|cx| match opened {
             Ok(handle) => {
-                let _ = handle.update(cx, |v, window, cx| v.open_task_image(image, title, window, cx));
+                let _ = handle.update(cx, |v, _, cx| v.open_task_image(image, title, cx));
                 Ok(handle.into())
             }
             Err(e) => {

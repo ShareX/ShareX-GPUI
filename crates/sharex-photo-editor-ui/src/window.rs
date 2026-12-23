@@ -336,7 +336,7 @@ pub(crate) fn defer_in<V: 'static>(view: &gpui::WeakEntity<V>, window: gpui::Any
 
 impl PhotoEditorWindow {
     /// `BringToFront`: activates the window, restoring it when minimized.
-    pub(crate) fn bring_to_front(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+    pub(crate) fn bring_to_front(&mut self, window: &mut Window) {
         window.activate_window();
     }
 
@@ -358,7 +358,7 @@ impl PhotoEditorWindow {
 
     /// `EditorCommands.OpenBitmap` as `PhotoEditorIntegration.Show` calls it: titled "Screenshot" unless a title is
     /// given, keeping the title as the file path when it names a file.
-    pub(crate) fn open_image(&mut self, image: image::RgbaImage, title: Option<String>, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_image(&mut self, image: image::RgbaImage, title: Option<String>, cx: &mut Context<Self>) {
         let name = title.clone().unwrap_or_else(|| tr(s::EditorCommands_Screenshot).to_string());
         let file = title.as_deref().map(Path::new).filter(|p| p.is_file());
         let doc = documents::from_image(&image, &name, file);
@@ -366,8 +366,8 @@ impl PhotoEditorWindow {
     }
 
     /// The image of a task window (`TaskDocument = Document`).
-    pub(crate) fn open_task_image(&mut self, image: image::RgbaImage, title: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_image(image, title, window, cx);
+    pub(crate) fn open_task_image(&mut self, image: image::RgbaImage, title: Option<String>, cx: &mut Context<Self>) {
+        self.open_image(image, title, cx);
         if let Some(entry) = self.docs.last_mut() {
             entry.task = true;
         }
@@ -1944,10 +1944,10 @@ impl Render for PhotoEditorWindow {
             .children(dock_menu)
             .children(tool_flyout)
             .children(options_popup)
-            // While a dialog is open, a press anywhere brings it to the front.
             // `RunBusyAsync`'s overlay takes every press while slow work runs: nothing may change the document under the
             // work.
             .when(self.tools.busy, |d| d.child(self.busy_overlay(window, cx)))
+            // While a dialog is open, a press anywhere brings it to the front.
             .children(crate::dialogs::owner_blocker(window.window_handle(), cx))
             .children(sharex_ui::message_box::owner_blocker(window.window_handle(), cx));
         sharex_ui::own_frame::frame(window, resizable, editor)

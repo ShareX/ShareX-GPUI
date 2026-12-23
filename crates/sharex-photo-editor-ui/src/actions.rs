@@ -627,7 +627,7 @@ impl PhotoEditorWindow {
                     return;
                 }
                 match image {
-                    Some(image) => this.open_image(image, Some(tr(s::EditorCommands_Clipboard).to_string()), window, cx),
+                    Some(image) => this.open_image(image, Some(tr(s::EditorCommands_Clipboard).to_string()), cx),
                     None => this.show_message(tr(s::EditorCommands_ClipboardHasNoImage).to_string(), window, cx),
                 }
             });
@@ -651,7 +651,7 @@ impl PhotoEditorWindow {
                         let _ = handle.update(cx, |v, window, cx| {
                             window.activate_window();
                             if let Some(image) = image {
-                                v.open_image(image, Some(tr(s::EditorCommands_Screenshot).to_string()), window, cx);
+                                v.open_image(image, Some(tr(s::EditorCommands_Screenshot).to_string()), cx);
                             }
                         });
                     }),
