@@ -15,11 +15,6 @@ use sharex_history::{History, HistoryItem};
 use sharex_l10n::{history as s, tr};
 use sharex_ui::form::{check_box, toggle_switch};
 use sharex_ui::text_undo::SetText as _;
-
-/// The frame padding of a `TextBox.dialog-multiline` (the global `TextBox` padding 8,6) around a textarea sized
-/// `Size::Size(16)`, whose own editor padding is 8,2 around 14px text.
-const DIALOG_TEXT_FRAME_PX: f32 = 0.0;
-const DIALOG_TEXT_FRAME_PY: f32 = 4.0;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::text_area::{text_area_box, VerticalContent};
@@ -27,6 +22,11 @@ use sharex_ui::{hsla, Theme};
 use std::rc::Rc;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+
+/// The frame padding of a `TextBox.dialog-multiline` (the global `TextBox` padding 8,6) around a textarea sized
+/// `Size::Size(16)`, whose own editor padding is 8,2 around 14px text.
+const DIALOG_TEXT_FRAME_PX: f32 = 0.0;
+const DIALOG_TEXT_FRAME_PY: f32 = 4.0;
 
 pub(crate) enum PromptAction {
     EditTag(i64),
