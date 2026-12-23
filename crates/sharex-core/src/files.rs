@@ -19,6 +19,21 @@ fn has_extension(path: &Path, list: &[&str]) -> bool {
         .is_some_and(|e| list.contains(&e.as_str()))
 }
 
+/// `File.ReadAllText`: the file's text, UTF-8 or what its byte order mark says (UTF-16 in either order), without the
+/// mark. Bytes that are no text in that encoding become replacement characters.
+pub fn read_text(path: &Path) -> std::io::Result<String> {
+    let bytes = std::fs::read(path)?;
+    let utf16 = |bytes: &[u8], unit: fn([u8; 2]) -> u16| {
+        String::from_utf16_lossy(&bytes.chunks_exact(2).map(|b| unit([b[0], b[1]])).collect::<Vec<_>>())
+    };
+    Ok(match bytes.as_slice() {
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        text => String::from_utf8_lossy(text).into_owned(),
+    })
+}
+
 /// `path` with `suffix` added to the end of its last part (`settings.json` + `.temp` is `settings.json.temp`).
 pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
@@ -118,6 +133,21 @@ fn without_userinfo(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_is_read_in_the_encoding_of_its_byte_order_mark() {
+        let dir = crate::test_support::temp_dir("read-text");
+        let file = dir.join("lines.txt");
+        let utf16 = |unit: fn(u16) -> [u8; 2]| "\u{feff}é\nb".encode_utf16().flat_map(unit).collect::<Vec<u8>>();
+        for bytes in ["é\nb".as_bytes().to_vec(), "\u{feff}é\nb".as_bytes().to_vec(), utf16(u16::to_le_bytes), utf16(u16::to_be_bytes)] {
+            std::fs::write(&file, &bytes).unwrap();
+            assert_eq!(read_text(&file).unwrap(), "é\nb", "{bytes:?}");
+        }
+        // A file in an old single-byte encoding still reads.
+        std::fs::write(&file, b"caf\xE9").unwrap();
+        assert_eq!(read_text(&file).unwrap(), "caf\u{fffd}");
+        assert!(read_text(&dir.join("missing.txt")).is_err());
+    }
 
     #[test]
     fn file_name_is_the_last_part_of_the_path() {

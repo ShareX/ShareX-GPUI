@@ -1163,7 +1163,7 @@ impl NameParser {
                 continue;
             }
             let path = std::path::PathBuf::from(args.first().cloned().unwrap_or_default());
-            let text = if crate::files::is_text_file(&path) { std::fs::read_to_string(&path).ok() } else { None };
+            let text = if crate::files::is_text_file(&path) { crate::files::read_text(&path).ok() } else { None };
             // Each occurrence gets a line of its own (`ReplaceAll` with `GetRandomLineFromFile`).
             s = replace_all(&s, &t, || text.as_deref().map(random_line).unwrap_or_default());
         }
