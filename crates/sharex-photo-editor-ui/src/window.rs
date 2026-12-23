@@ -1644,6 +1644,13 @@ impl Render for PhotoEditorWindow {
         if !window.is_window_active() {
             self.space_held = false;
         }
+        // Alt was let go where this window didn't hear it (in a dialog a gesture with Alt opened, or another window):
+        // the painting tool comes back now.
+        if self.spring_return.is_some() && !window.modifiers().alt {
+            cx.defer_in(window, |v, window, cx| {
+                v.alt_spring_up(window, cx);
+            });
+        }
         // A tool change resets the options bar's controls first (its popups and boxes go with the old tool), before
         // the bars and the dock make the new tool's.
         let tool = self.active_tool();

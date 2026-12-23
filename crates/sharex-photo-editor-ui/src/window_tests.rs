@@ -155,3 +155,21 @@ fn a_filter_that_crashes_as_it_is_applied_changes_nothing(cx: &mut gpui::TestApp
     assert_eq!(steps(cx), 2, "no step for it");
     assert!(cx.update(|window, cx| crate::dialogs::blocks(window.window_handle(), cx)), "a message says so");
 }
+
+#[gpui::test]
+fn alt_let_go_under_a_dialog_gives_the_painting_tool_back(cx: &mut gpui::TestAppContext) {
+    use sharex_photo_editor::tools::ToolId;
+    let (window, mut cx) = editor(cx);
+    let cx = &mut cx;
+    window.update(cx, |v, window, cx| v.select_tool(ToolId::Brush, window, cx)).unwrap();
+    cx.simulate_modifiers_change(Modifiers::alt());
+    assert_eq!(read(window, cx, |v| v.active_tool()), ToolId::Eyedropper);
+    window.update(cx, |v, window, cx| v.show_message("open".into(), window, cx)).unwrap();
+    cx.run_until_parked();
+    window.update(cx, |_, window, cx| assert!(PhotoEditorWindow::dialog_open(window, cx))).unwrap();
+    cx.simulate_modifiers_change(Modifiers::none());
+    // The window draws again when it is active again.
+    window.update(cx, |_, window, _| window.refresh()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(read(window, cx, |v| v.active_tool()), ToolId::Brush);
+}
