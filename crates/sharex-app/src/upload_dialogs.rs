@@ -435,7 +435,6 @@ impl UploadDialog {
         } else {
             (tr(m::URLUploadWindow_URL), tr(m::URLUploadWindow_Validation), "https://example.com/file")
         };
-        let hover = hsla(p.control_background_hover);
         let line_height = Theme::get(cx).line_height;
         // `Border.input-card` (padding 12, border 1) around a `StackPanel Spacing="6"`: the label, the 32px text box and
         // the validation line, placed and sized as Avalonia rounds them (#1087).
@@ -457,21 +456,7 @@ impl UploadDialog {
             .flex_col()
             .child(div().h(line_box(13.0, line_height)).child(label))
             .child(
-                content_text(div())
-                    .mt(gap(0))
-                    .h(px(32.0))
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(4.0))
-                    .scaled_border(1.0)
-                    .border_color(hsla(p.border))
-                    .bg(hsla(p.control_background))
-                    .hover(move |s| s.bg(hover))
-                    .font_weight(FontWeight::NORMAL)
-                    .child(sharex_ui::text_menu::frame(true))
-                    .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(state, cx), true, p))
-                    .child(div().flex_1().relative().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(input(state), label), state)).children(watermark(state, placeholder, 0.0, cx))),
+                line_field(state, label, placeholder, 32.0, p, cx).mt(gap(0)),
             )
             .when(invalid, |d| d.child(div().mt(gap(1)).h(line_box(12.0, line_height)).text_size(px(12.0)).font_weight(FontWeight::NORMAL).text_color(hsla(error_text(p))).child(validation)))
             .into_any_element()
@@ -700,6 +685,37 @@ fn field_label(text: &'static str, p: &Palette) -> gpui::Div {
     div().flex_none().h(px(sharex_ui::form::text_block_line_scaled(13.0))).text_color(hsla(p.text_secondary)).child(text)
 }
 
+/// A `TextBox` of one line, `height` high, named `name`, with its watermark (none when empty).
+fn line_field(state: &Entity<InputState>, name: impl Into<SharedString>, placeholder: &'static str, height: f32, p: &Palette, cx: &App) -> gpui::Div {
+    let text = sharex_ui::text_menu::input(sharex_ui::a11y::text_input(input(state), name), state);
+    sharex_ui::fields::text_box_for(&gpui::Focusable::focus_handle(state, cx), true, p)
+        .min_h(px(height))
+        .h(px(height))
+        .child(div().flex_1().relative().child(text).children((!placeholder.is_empty()).then(|| watermark(state, placeholder, 0.0, cx)).flatten()))
+}
+
+/// The multi-line `TextBox` of the Email message and the YouTube description, filling its row.
+fn text_area_field(state: &Entity<TextareaState>, name: &'static str, p: &Palette, cx: &App) -> gpui::Div {
+    let hover = hsla(p.control_background_hover);
+    let text = Textarea::new(state).appearance(false).aria_label(name).with_size(gpui::component::Size::Size(px(16.0))).line_height(px(multi_line_height())).h_full();
+    content_text(div())
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .rounded(px(4.0))
+        .scaled_border(1.0)
+        .border_color(hsla(p.border))
+        .bg(hsla(p.control_background))
+        .hover(move |s| s.bg(hover))
+        .child(sharex_ui::text_menu::frame(true))
+        .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(state, cx), true, p))
+        // `Padding="9"`, less the textarea's own editor padding of 8,2 at its 16 size (14px text).
+        .px(px(1.0))
+        .py(px(7.0))
+        .font_weight(FontWeight::NORMAL)
+        .child(sharex_ui::text_area::wrap_room(state, sharex_ui::text_menu::textarea(text, state), cx))
+}
+
 impl Render for UploadDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
@@ -899,9 +915,7 @@ impl SelectPromptState {
         self.values.first().cloned()
     }
 
-    fn fallback(values: &[String]) -> Option<String> {
-        values.iter().find(|v| !v.is_empty()).cloned()
-    }
+
 }
 
 /// `ParserSelectWindow.ItemsPerColumn`: the buttons fill columns of ten, left to right.
@@ -997,10 +1011,6 @@ impl InstancePickerPromptState {
         }
     }
 
-    fn is_empty(&self) -> bool {
-        self.instances.is_empty()
-    }
-
     /// The id of the selected row: `None` while nothing is selected, never a silent default.
     fn selected_id(&self) -> Option<String> {
         self.selected.and_then(|idx| self.instances.get(idx)).map(|instance| instance.id.clone())
@@ -1072,22 +1082,22 @@ impl AppInteraction {
     fn with_sender(sender: async_channel::Sender<PromptRequest>) -> Self {
         Self { sender: Some(sender) }
     }
+
+    /// Asks with the window of `request` and waits for its answer. `None` when no window can be shown.
+    fn ask<T>(&self, request: impl FnOnce(SyncSender<PromptOutcome<T>>) -> PromptRequest) -> Option<T> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        self.sender.as_ref()?.try_send(request(reply)).ok()?;
+        match answer.recv() {
+            Ok(PromptOutcome::Resolved(value)) => Some(value),
+            Ok(PromptOutcome::Unavailable) | Err(_) => None,
+        }
+    }
 }
 
 impl Interaction for AppInteraction {
     fn input_box(&self, title: &str, default: &str) -> Option<String> {
-        let Some(sender) = &self.sender else {
-            return InputPromptState::fallback(default);
-        };
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let req = PromptRequest::InputBox { title: title.to_string(), default: default.to_string(), buttons: None, reply: reply_tx };
-        if sender.try_send(req).is_err() {
-            return InputPromptState::fallback(default);
-        }
-        match reply_rx.recv() {
-            Ok(PromptOutcome::Resolved(value)) => value,
-            Ok(PromptOutcome::Unavailable) | Err(_) => InputPromptState::fallback(default),
-        }
+        self.ask(|reply| PromptRequest::InputBox { title: title.to_string(), default: default.to_string(), buttons: None, reply })
+            .unwrap_or_else(|| InputPromptState::fallback(default))
     }
 
     fn select(&self, values: &[String]) -> Option<String> {
@@ -1095,88 +1105,33 @@ impl Interaction for AppInteraction {
         if filtered.is_empty() {
             return None;
         }
-        let Some(sender) = &self.sender else {
-            return SelectPromptState::fallback(&filtered.values);
-        };
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let req = PromptRequest::Select { values: filtered.values.clone(), reply: reply_tx };
-        if sender.try_send(req).is_err() {
-            return SelectPromptState::fallback(&filtered.values);
-        }
-        match reply_rx.recv() {
-            Ok(PromptOutcome::Resolved(value)) => value,
-            Ok(PromptOutcome::Unavailable) | Err(_) => SelectPromptState::fallback(&filtered.values),
-        }
+        self.ask(|reply| PromptRequest::Select { values: filtered.values.clone(), reply }).unwrap_or_else(|| filtered.closed_value())
     }
 
     fn output_box(&self, title: &str, text: &str) {
         if text.is_empty() {
             return;
         }
-        let Some(sender) = &self.sender else {
-            return;
-        };
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let req = PromptRequest::OutputBox { title: title.to_string(), text: text.to_string(), reply: reply_tx };
-        if sender.try_send(req).is_ok() {
-            let _ = reply_rx.recv();
-        }
+        self.ask(|reply| PromptRequest::OutputBox { title: title.to_string(), text: text.to_string(), reply });
     }
 
     fn email_dialog(&self, to_email: &str, subject: &str, body: &str) -> Option<EmailPromptResult> {
-        let sender = self.sender.as_ref()?;
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let req = PromptRequest::Email {
-            to_email: to_email.to_string(),
-            subject: subject.to_string(),
-            body: body.to_string(),
-            reply: reply_tx,
-        };
-        if sender.try_send(req).is_err() {
-            return None;
-        }
-        match reply_rx.recv() {
-            Ok(PromptOutcome::Resolved(value)) => value,
-            Ok(PromptOutcome::Unavailable) | Err(_) => None,
-        }
+        self.ask(|reply| PromptRequest::Email { to_email: to_email.to_string(), subject: subject.to_string(), body: body.to_string(), reply }).flatten()
     }
 
     /// The per-upload picker (R008 §3.3). Unlike the other prompts there is no fallback: when no window can be
     /// shown, the upload is never silently redirected to another instance.
     fn pick_instance(&self, prompt: &InstancePickerPrompt) -> Option<String> {
-        let state = InstancePickerPromptState::new(prompt);
-        if state.is_empty() {
+        if prompt.compatible_instances.is_empty() {
             return None;
         }
-        let Some(sender) = &self.sender else {
-            return None;
-        };
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let req = PromptRequest::PickInstance { prompt: prompt.clone(), reply: reply_tx };
-        if sender.try_send(req).is_err() {
-            return None;
-        }
-        match reply_rx.recv() {
-            Ok(PromptOutcome::Resolved(value)) => value,
-            Ok(PromptOutcome::Unavailable) | Err(_) => None,
-        }
+        self.ask(|reply| PromptRequest::PickInstance { prompt: prompt.clone(), reply }).flatten()
     }
 
     /// `YouTubeVideoOptionsWindowIntegration.Show`: `None` when cancelled or closed. Where no window can be shown the
     /// options go as they are.
     fn youtube_video_options(&self, options: &YouTubeVideoOptions) -> Option<YouTubeVideoOptions> {
-        let Some(sender) = &self.sender else {
-            return Some(options.clone());
-        };
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let req = PromptRequest::YouTube { options: options.clone(), reply: reply_tx };
-        if sender.try_send(req).is_err() {
-            return Some(options.clone());
-        }
-        match reply_rx.recv() {
-            Ok(PromptOutcome::Resolved(value)) => value,
-            Ok(PromptOutcome::Unavailable) | Err(_) => Some(options.clone()),
-        }
+        self.ask(|reply| PromptRequest::YouTube { options: options.clone(), reply }).unwrap_or_else(|| Some(options.clone()))
     }
 }
 
@@ -1595,21 +1550,8 @@ impl PromptDialog {
             PromptBody::InputBox { input: state, state: prompt } => div()
                 .flex_none()
                 .child(
-                    content_text(div())
-                        .h(px(36.0))
-                        .px(px(8.0))
-                        .flex()
-                        .items_center()
-                        .rounded(px(4.0))
-                        .scaled_border(1.0)
-                        .border_color(hsla(p.border))
-                        .bg(hsla(p.control_background))
-                        .hover(move |s| s.bg(hover))
-                        .font_weight(FontWeight::NORMAL)
-                        .child(sharex_ui::text_menu::frame(true))
-                        .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(state, cx), true, p))
-                        // Named after the title, now only in the title bar (D034).
-                        .child(div().flex_1().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(input(state), prompt.display_title().to_string()), state))),
+                    // Named after the title, now only in the title bar (D034).
+                    line_field(state, prompt.display_title().to_string(), "", 36.0, p, cx),
                 )
                 .into_any_element(),
             PromptBody::Select(select) => {
@@ -1754,22 +1696,7 @@ impl PromptDialog {
                 .into_any_element(),
             PromptBody::Email { to_email, subject, message } => {
                 // `EmailWindow.axaml`: `Border.section-card` (radius 8, padding 16) with To, Subject and Message.
-                let field_box = |state: &Entity<InputState>, name: &'static str, placeholder: &'static str, cx: &App| {
-                    content_text(div())
-                        .h(px(TEXT_BOX_HEIGHT))
-                        .px(px(8.0))
-                        .flex()
-                        .items_center()
-                        .rounded(px(4.0))
-                        .scaled_border(1.0)
-                        .border_color(hsla(p.border))
-                        .bg(hsla(p.control_background))
-                        .hover(move |s| s.bg(hover))
-                        .font_weight(FontWeight::NORMAL)
-                        .child(sharex_ui::text_menu::frame(true))
-                        .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(state, cx), true, p))
-                        .child(div().flex_1().relative().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(input(state), name), state)).children(watermark(state, placeholder, 0.0, cx)))
-                };
+                let field_box = |state: &Entity<InputState>, name: &'static str, placeholder: &'static str, cx: &App| line_field(state, name, placeholder, TEXT_BOX_HEIGHT, p, cx);
                 div()
                     .flex_1()
                     .min_h_0()
@@ -1808,22 +1735,7 @@ impl PromptDialog {
                             .gap(px(5.0))
                             .child(field_label(tr(u::EmailWindow_Message), p))
                             .child(
-                                content_text(div())
-                                    .flex_1()
-                                    .min_h_0()
-                                    .min_w_0()
-                                    .rounded(px(4.0))
-                                    .scaled_border(1.0)
-                                    .border_color(hsla(p.border))
-                                    .bg(hsla(p.control_background))
-                                    .hover(move |s| s.bg(hover))
-                                    .child(sharex_ui::text_menu::frame(true))
-                                    .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(message, cx), true, p))
-                                    // `Padding="9"`, less the textarea's own editor padding of 8,2 at its 16 size (14px text).
-                                    .px(px(1.0))
-                                    .py(px(7.0))
-                                    .font_weight(FontWeight::NORMAL)
-                                    .child(sharex_ui::text_area::wrap_room(message, sharex_ui::text_menu::textarea(Textarea::new(message).appearance(false).aria_label(tr(u::EmailWindow_Message)).with_size(gpui::component::Size::Size(px(16.0))).line_height(px(multi_line_height())).h_full(), message), cx)),
+                                text_area_field(message, tr(u::EmailWindow_Message), p, cx),
                             ),
                     )
                     .into_any_element()
@@ -1832,45 +1744,8 @@ impl PromptDialog {
                 // `YouTubeVideoOptionsWindow.axaml`: `Border.section-card` (radius 8, padding 16) holding Title, the
                 // Description filling the rest, and Visibility, 12 apart; each label 5 above its control.
                 let label = |text: &'static str| field_label(text, p);
-                let title_box = content_text(div())
-                    .h(px(TEXT_BOX_HEIGHT))
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(4.0))
-                    .scaled_border(1.0)
-                    .border_color(hsla(p.border))
-                    .bg(hsla(p.control_background))
-                    .hover(move |s| s.bg(hover))
-                    .font_weight(FontWeight::NORMAL)
-                    .child(sharex_ui::text_menu::frame(true))
-                    .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(title, cx), true, p))
-                    .child(
-                        div()
-                            .flex_1()
-                            .relative()
-                            .child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(input(title), tr(u::YouTubeVideoOptionsWindow_Title)), title))
-                            .children(watermark(title, tr(u::YouTubeVideoOptionsWindow_Video_title), 0.0, cx)),
-                    );
-                let description_box = content_text(div())
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .rounded(px(4.0))
-                    .scaled_border(1.0)
-                    .border_color(hsla(p.border))
-                    .bg(hsla(p.control_background))
-                    .hover(move |s| s.bg(hover))
-                    .child(sharex_ui::text_menu::frame(true))
-                    .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(description, cx), true, p))
-                    // `Padding="9"`, less the textarea's own editor padding of 8,2 at its 16 size (14px text).
-                    .px(px(1.0))
-                    .py(px(7.0))
-                    .font_weight(FontWeight::NORMAL)
-                    .child(sharex_ui::text_area::wrap_room(description, sharex_ui::text_menu::textarea(
-                        Textarea::new(description).appearance(false).aria_label(tr(u::YouTubeVideoOptionsWindow_Description)).with_size(gpui::component::Size::Size(px(16.0))).line_height(px(multi_line_height())).h_full(),
-                        description,
-                    ), cx));
+                let title_box = line_field(title, tr(u::YouTubeVideoOptionsWindow_Title), tr(u::YouTubeVideoOptionsWindow_Video_title), TEXT_BOX_HEIGHT, p, cx);
+                let description_box = text_area_field(description, tr(u::YouTubeVideoOptionsWindow_Description), p, cx);
                 let visibility_combo = self.visibility_combo(*visibility, *visibility_open, p, window, cx);
                 div()
                     .flex_1()
@@ -2187,7 +2062,6 @@ mod tests {
         let empty = SelectPromptState::new(&[String::new(), String::new()]);
         assert!(empty.is_empty());
         assert_eq!(empty.closed_value(), None);
-        assert_eq!(SelectPromptState::fallback(&[String::new()]), None);
     }
 
     #[test]
@@ -2466,7 +2340,7 @@ mod tests {
     #[test]
     fn instance_picker_state_empty_list_gives_none() {
         let mut state = InstancePickerPromptState::new(&picker_prompt(&[]));
-        assert!(state.is_empty());
+        assert!(state.instances.is_empty());
         assert_eq!(state.selected_id(), None);
         assert_eq!(state.confirm(), None);
         state.move_selection(1);
