@@ -8,15 +8,12 @@ use super::{
     EditorCommand, EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, arrow_step, base_key_down, dotnet_fixed,
     push_history,
 };
-use crate::blend::LayerBlendMode;
-use crate::color;
 use crate::commands::LayerAlignment;
 use crate::document::{PhotoDocument, format1};
 use crate::geometry::{Matrix, Point, PointI, Rect};
 use crate::imaging::image_ops;
 use crate::layer::{Layer, LayerContent, LayerId};
 use crate::layer_ops;
-use crate::skia::{self, SkBlend};
 use crate::surface::{Mask, Surface};
 use crate::transforms;
 
@@ -126,21 +123,10 @@ impl MoveTool {
         let background = host.background();
         let doc = host.document_mut().unwrap();
         let Some(selection) = doc.selection().cloned() else { return };
-        let lock_transparency = doc.find_layer(raster).is_some_and(|l| l.lock_transparency);
-        let (doc_bounds, bounds) = (doc.bounds(), doc.selection_bounds());
         let content = doc.raster_mut(raster).unwrap();
         self.before_lift = Some((content.surface.clone(), content.offset));
-        content.ensure_covers(doc_bounds);
-        let pixels = image_ops::extract_masked(content.surface.pixmap(), content.offset, &selection, bounds);
-        if !duplicate {
-            if lock_transparency {
-                let fill = color::from_color(background);
-                layer_ops::composite_solid_masked(doc, raster, fill, None, 1.0, LayerBlendMode::Normal, None);
-            } else {
-                layer_ops::erase_masked(doc, raster, Some(&selection), 1.0);
-            }
-        }
-        let floating = Layer::raster(tr(s::TransformTools_Floating), Surface::from_pixmap(pixels), PointI::new(bounds.left, bounds.top));
+        let (pixels, at) = layer_ops::lift_selected(doc, raster, &selection, !duplicate, background);
+        let floating = Layer::raster(tr(s::TransformTools_Floating), Surface::from_pixmap(pixels), at);
         self.floating = Some(floating.id());
         self.floating_source = Some(raster);
         self.selection_at_start = Some(selection);
@@ -181,19 +167,15 @@ impl MoveTool {
         }
         if let (Some(floating), Some(source)) = (self.floating, self.floating_source) {
             // Drop the floating pixels back into their layer.
-            let bounds = doc.bounds();
             let unmoved = self.before_lift.take().filter(|_| self.applied == Point::default() && !alt);
             if let Some((surface, offset)) = unmoved {
                 let content = doc.raster_mut(source).unwrap();
                 (content.surface, content.offset) = (surface, offset);
-            } else if let Some((pixels, offset)) = doc.find_layer(floating).and_then(|l| l.as_raster()).map(|r| (r.surface.clone(), r.offset)) {
-                let content = doc.raster_mut(source).unwrap();
-                content.ensure_covers(bounds);
-                let (dx, dy) = (offset.x - content.offset.x, offset.y - content.offset.y);
-                skia::draw(content.surface.make_mut(), pixels.pixmap(), dx, dy, SkBlend::SrcOver, 255);
+                doc.remove_layer(floating);
+                doc.active_layer = Some(source);
+            } else if !layer_ops::drop_floating(doc, floating, source) {
+                doc.active_layer = Some(source);
             }
-            doc.remove_layer(floating);
-            doc.active_layer = Some(source);
             self.floating = None;
             self.floating_source = None;
             self.selection_at_start = None;

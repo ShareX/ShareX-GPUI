@@ -10,14 +10,10 @@ use super::{
     EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, ToolRequest, arrow_step, base_key_down, polygon_contains,
     push_history, sign,
 };
-use crate::blend::LayerBlendMode;
-use crate::color;
-use crate::geometry::{Matrix, Point, PointI, Rect};
-use crate::imaging::image_ops;
+use crate::geometry::{Matrix, Point, Rect};
 use crate::layer::{Layer, LayerContent, LayerId};
 use crate::layer_ops;
 use crate::resample::ResampleMethod;
-use crate::skia::{self, SkBlend};
 use crate::surface::Surface;
 use crate::transforms;
 
@@ -193,7 +189,7 @@ impl TransformTool {
         let Some(doc) = host.document() else { return false };
         let Some(layer) = doc.active() else { return false };
         let (mut id, is_raster, editable) = (layer.id(), matches!(layer.content, LayerContent::Raster(_)), layer.can_edit_pixels());
-        let (lock_transparency, blend_mode) = (layer.lock_transparency, layer.blend_mode);
+        let blend_mode = layer.blend_mode;
         let movable = layer.can_move() && !matches!(layer.content, LayerContent::Adjustment(_) | LayerContent::Fill(_));
         let selection = doc.selection().cloned();
         if !movable {
@@ -210,17 +206,8 @@ impl TransformTool {
             }
             // Lift the selected pixels onto a temporary floating layer.
             let doc = host.document_mut().unwrap();
-            let (doc_bounds, bounds) = (doc.bounds(), doc.selection_bounds());
-            let raster = doc.raster_mut(id).unwrap();
-            raster.ensure_covers(doc_bounds);
-            let floating = image_ops::extract_masked(raster.surface.pixmap(), raster.offset, &selection, bounds);
-            if lock_transparency {
-                let fill = color::from_color(background);
-                layer_ops::composite_solid_masked(doc, id, fill, None, 1.0, LayerBlendMode::Normal, None);
-            } else {
-                layer_ops::erase_masked(doc, id, Some(&selection), 1.0);
-            }
-            let mut float_layer = Layer::raster(tr(s::TransformTools_FloatingSelection), Surface::from_pixmap(floating), PointI::new(bounds.left, bounds.top));
+            let (floating, at) = layer_ops::lift_selected(doc, id, &selection, true, background);
+            let mut float_layer = Layer::raster(tr(s::TransformTools_FloatingSelection), Surface::from_pixmap(floating), at);
             float_layer.blend_mode = blend_mode;
             let float_id = float_layer.id();
             doc.add_layer(float_layer, Some(id));
@@ -471,19 +458,11 @@ impl Tool for TransformTool {
         let matrix = self.current_matrix();
         if let (Some(base), Some(current)) = (self.floating_base, self.current) {
             let doc = host.document_mut().unwrap();
-            if let Some((pixels, offset)) = doc.find_layer(current).and_then(|l| l.as_raster()).map(|r| (r.surface.clone(), r.offset)) {
-                // Merge the floating pixels back into the layer they came from.
-                let bounds = doc.bounds();
-                let raster = doc.raster_mut(base).unwrap();
-                raster.ensure_covers(bounds);
-                let (dx, dy) = (offset.x - raster.offset.x, offset.y - raster.offset.y);
-                skia::draw(raster.surface.make_mut(), pixels.pixmap(), dx, dy, SkBlend::SrcOver, 255);
-                doc.remove_layer(current);
-                doc.active_layer = Some(base);
-                if let Some(selection) = doc.selection() {
-                    let moved = transforms::transform_mask(selection, &matrix, doc.width(), doc.height(), true);
-                    doc.set_selection_live(Some(moved));
-                }
+            if layer_ops::drop_floating(doc, current, base)
+                && let Some(selection) = doc.selection()
+            {
+                let moved = transforms::transform_mask(selection, &matrix, doc.width(), doc.height(), true);
+                doc.set_selection_live(Some(moved));
             }
         }
         self.end(host);
