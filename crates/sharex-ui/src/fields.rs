@@ -271,12 +271,7 @@ pub fn watermark_text_width(text: &str, window: &Window, cx: &App) -> f32 {
 
 /// How wide `text` is in `family` at `weight` and `size`, rounded up to whole pixels.
 pub fn text_width(text: &str, family: &'static str, weight: FontWeight, size: f32, window: &Window) -> f32 {
-    if text.is_empty() {
-        return 0.0;
-    }
-    let font = gpui::Font { weight, ..crate::fonts::font(family) };
-    let run = gpui::TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().layout_line(text, px(size), &[run], None).width).ceil()
+    crate::fonts::line_width(window.text_system(), text, &gpui::Font { weight, ..crate::fonts::font(family) }, size).ceil()
 }
 
 /// Goes over the input of a disabled [`text_box_with`] to take the pointer, as a disabled control does. GPUI Kit's

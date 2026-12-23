@@ -169,8 +169,7 @@ fn char_width(s: &str, size: f32, weight: FontWeight, cx: &App) -> f32 {
 /// A text's shaped width (with kerning), rounded to whole pixels like Avalonia's layout rounding.
 fn shaped_width(s: &str, size: f32, weight: FontWeight, window: &Window, cx: &App) -> f32 {
     let font = gpui::Font { weight, ..crate::fonts::font(Theme::get(cx).font_family) };
-    let run = gpui::TextRun { len: s.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().layout_line(s, px(size), &[run], None).width).round()
+    crate::fonts::line_width(window.text_system(), s, &font, size).round()
 }
 
 /// The width of a column: the widest button (`UniformGrid` makes every cell as wide as its widest child).
