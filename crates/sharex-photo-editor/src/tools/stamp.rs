@@ -6,7 +6,7 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::Pixmap;
 
-use super::brush::{BrushBase, BrushKind, Painting, clock_random};
+use super::brush::{BrushBase, BrushKind, Painting, clock_random, pattern_combo};
 use super::{BusyJob, BusyResult, EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption, dotnet_fixed, format_args, push_history, report_failure};
 use crate::blend::LayerBlendMode;
 use crate::color::Color;
@@ -180,10 +180,7 @@ impl BrushKind for PatternStampKind {
     }
     fn options(&self, base: &BrushBase, host: &dyn EditorHost) -> Vec<ToolOption> {
         let mut options = base.brush_options(true, true, true, true);
-        let patterns = host.patterns();
-        let current = host.pattern();
-        let selected = current.and_then(|c| patterns.iter().position(|p| p.name == c.name && Arc::ptr_eq(&p.tile, &c.tile))).unwrap_or(0);
-        options.push(ToolOption::combo("pattern", Some(tr(s::FillDialog_PatternColon)), patterns.iter().map(|p| p.name.clone()).collect(), selected, 130.0));
+        options.push(pattern_combo(host, Some(tr(s::FillDialog_PatternColon)), 130.0));
         options.push(ToolOption::check("aligned", s::StampTools_Aligned, self.aligned));
         options.push(ToolOption::check("impressionist", s::StampTools_Impressionist, self.impressionist));
         options

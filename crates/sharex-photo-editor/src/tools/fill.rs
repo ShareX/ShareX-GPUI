@@ -4,7 +4,7 @@
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
-use super::brush::{blend_mode_option, percent, set_blend_mode};
+use super::brush::{blend_mode_option, pattern_combo, percent, set_blend_mode};
 use super::{
     EditorCommand, EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, constrain_45, dotnet_fixed, format_args,
     push_history, require_editable_layer,
@@ -299,11 +299,7 @@ impl Tool for PaintBucketTool {
             110.0,
         )];
         if self.use_pattern {
-            let patterns = host.patterns();
-            let current = host.pattern();
-            // `Equals`: the same pattern object.
-            let selected = current.and_then(|c| patterns.iter().position(|p| p.name == c.name && std::sync::Arc::ptr_eq(&p.tile, &c.tile))).unwrap_or(0);
-            options.push(ToolOption::Combo { id: "pattern", label: None, items: patterns.iter().map(|p| p.name.clone()).collect(), selected, width: 120.0, tooltip: None });
+            options.push(pattern_combo(host, None, 120.0));
         }
         options.extend([
             blend_mode_option(self.blend_mode),

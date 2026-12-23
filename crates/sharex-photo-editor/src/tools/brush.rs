@@ -490,6 +490,14 @@ pub(crate) fn blend_mode_option(value: LayerBlendMode) -> ToolOption {
     )
 }
 
+/// The combo of the host's patterns, on the one it paints with.
+pub(crate) fn pattern_combo(host: &dyn EditorHost, label: Option<&str>, width: f64) -> ToolOption {
+    let patterns = host.patterns();
+    // `Equals`: the same pattern object.
+    let selected = host.pattern().and_then(|c| patterns.iter().position(|p| p.name == c.name && std::sync::Arc::ptr_eq(&p.tile, &c.tile))).unwrap_or(0);
+    ToolOption::combo("pattern", label, patterns.iter().map(|p| p.name.clone()).collect(), selected, width)
+}
+
 /// Sets `target` to the paint mode at `i` of the Mode combo, if there is one.
 pub(crate) fn set_blend_mode(target: &mut LayerBlendMode, i: usize) {
     if let Some(&m) = blend::paint_modes().get(i) {
