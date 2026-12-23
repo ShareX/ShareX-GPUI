@@ -2170,7 +2170,8 @@ impl FfmpegRecorder {
             RecordingTarget::Window(_) => {
                 // Known when ShareX captures the window itself; the grabbers get a fixed size.
                 let (width, height) = self.window_size.unwrap_or((1280, 720));
-                PixelRect::new(0, 0, width, height)
+                // Even where the codec needs it, as the app makes a region: custom commands take the area as it is.
+                capture_size_rect(&self.ffmpeg, PixelRect::new(0, 0, width, height))
             }
         }
     }
@@ -3652,7 +3653,7 @@ esac
             .unwrap()
             .with_ffmpeg_path(&fake_ffmpeg)
             .with_platform(CapturePlatform::LinuxWayland);
-        recorder.frame_source_opener = Some(|_| Ok((Box::new(CountingFrames(0)), (640, 480))));
+        recorder.frame_source_opener = Some(|_| Ok((Box::new(CountingFrames(0)), (641, 481))));
         recorder.prepare().unwrap();
         assert_eq!(recorder.capture_rect(), PixelRect::new(0, 0, 640, 480));
         within(Duration::from_secs(60), move || {
