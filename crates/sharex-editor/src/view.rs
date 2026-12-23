@@ -2817,7 +2817,21 @@ mod tests {
     /// Where the annotations' layer is painted, from the image's corner.
     fn layer_offset(view: &Entity<EditorView>, cx: &mut VisualTestContext) -> (f32, f32, f32) {
         view.update(cx, |v, _| {
-            let layer = v.layers.below_bounds().expect("the annotations have a layer");
+            let Some(layer) = v.layers.below_bounds() else {
+                // Seen once on a macOS CI run and never reproduced: say what the view was showing.
+                panic!(
+                    "the annotations have no layer: {} annotations, {:?}, image {}x{}, dirty {}, editing {:?}, interacting {:?}, effect panel {:?}, background panel {:?}",
+                    v.editor.document.annotations.len(),
+                    v.placement,
+                    v.editor.document.width(),
+                    v.editor.document.height(),
+                    v.layer_dirty,
+                    v.editor.editing_text(),
+                    v.editor.interacting_id(),
+                    v.anim.effect_panel,
+                    v.anim.background,
+                );
+            };
             let origin = v.placement.origin;
             (f32::from(layer.origin.x - origin.x), f32::from(layer.origin.y - origin.y), f32::from(origin.x))
         })
