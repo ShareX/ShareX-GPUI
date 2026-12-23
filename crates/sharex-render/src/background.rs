@@ -6,7 +6,7 @@
 //! and the box, the GPU's box shadow for the shadow) and only the few small [`corner_patches`] where the rounded box
 //! covers the image on the CPU, so moving a slider does not redraw and upload the whole output.
 
-use crate::color;
+use crate::{color, solid};
 use crate::effects::{gaussian_blur, par_bands, radius_to_sigma};
 use image::RgbaImage;
 use sharex_annotate::{Rect, Rgba8};
@@ -274,10 +274,8 @@ fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, picture: Optio
     let (w, h) = (layout.width, layout.height);
     let Some(full) = tiny_skia::Rect::from_xywh(0.0, 0.0, w as f32, h as f32) else { return };
     if let Some((base, alt)) = backdrop {
-        let mut paint = Paint::default();
-        paint.set_color(color(base));
-        pixmap.fill_rect(full, &paint, t, None);
-        paint.set_color(color(alt));
+        pixmap.fill_rect(full, &solid(base), t, None);
+        let paint = solid(alt);
         // Only the squares the pixmap shows.
         let inv = t.invert().unwrap_or_default();
         let mut seen = [tiny_skia::Point::from_xy(0.0, 0.0), tiny_skia::Point::from_xy(pixmap.width() as f32, pixmap.height() as f32)];
@@ -296,11 +294,7 @@ fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, picture: Optio
     }
     match &s.fill {
         Fill::Transparent => {}
-        Fill::Color(c) => {
-            let mut paint = Paint::default();
-            paint.set_color(color(*c));
-            pixmap.fill_rect(full, &paint, t, None);
-        }
+        Fill::Color(c) => pixmap.fill_rect(full, &solid(*c), t, None),
         Fill::Gradient(a, b) => {
             let shader = LinearGradient::new(
                 tiny_skia::Point::from_xy(0.0, 0.0),
@@ -341,10 +335,7 @@ fn shadow_layer(layout: &Layout, s: &Settings) -> Option<Pixmap> {
     let sh = shadow(layout, s)?;
     let path = rounded(layout.frame_box, s.corner_radius)?;
     let mut shadow = Pixmap::new(layout.width, layout.height)?;
-    let mut paint = Paint::default();
-    paint.set_color(color(sh.color));
-    paint.anti_alias = true;
-    shadow.fill_path(&path, &paint, FillRule::Winding, Transform::from_translate(0.0, SHADOW_OFFSET_Y), None);
+    shadow.fill_path(&path, &solid(sh.color), FillRule::Winding, Transform::from_translate(0.0, SHADOW_OFFSET_Y), None);
     Some(gaussian_blur(&shadow, sh.sigma))
 }
 
@@ -364,10 +355,7 @@ fn under(layout: &Layout, s: &Settings, corner_color: Rgba8, shadow: impl FnOnce
         });
     }
     if let Some(path) = rounded(layout.frame_box, s.corner_radius) {
-        let mut paint = Paint::default();
-        paint.set_color(color(corner_color));
-        paint.anti_alias = true;
-        under.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        under.fill_path(&path, &solid(corner_color), FillRule::Winding, Transform::identity(), None);
     }
     Some(under)
 }
@@ -438,7 +426,6 @@ pub fn corner_patches(layout: &Layout, s: &Settings, backdrop: Option<(Rgba8, Rg
     out
 }
 
-
 /// The result of a scoped thread, with its panic passed on.
 fn join<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> T {
     handle.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
@@ -472,6 +459,7 @@ fn hole_mask(layout: &Layout, s: &Settings) -> Option<tiny_skia::Mask> {
     }
     Some(hole)
 }
+
 /// The flattened `image` in its background frame, as exported (`GetSnapshot` with the background on). `source` is
 /// the image without annotations, for the smart padding border and the corner color.
 pub fn compose(image: &RgbaImage, source: &RgbaImage, s: &Settings) -> RgbaImage {

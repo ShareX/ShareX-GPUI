@@ -32,7 +32,8 @@ pub(crate) fn color(c: Rgba8) -> Color {
     Color::from_rgba8(c.r, c.g, c.b, c.a)
 }
 
-fn solid(c: Rgba8) -> Paint<'static> {
+/// Antialiased paint of one straight color.
+pub(crate) fn solid(c: Rgba8) -> Paint<'static> {
     let mut p = Paint::default();
     p.set_color(color(c));
     p.anti_alias = true;
