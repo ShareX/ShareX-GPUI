@@ -620,7 +620,7 @@ impl PhotoEditorWindow {
             Ok(Ok(Some(after))) => EditResult::Done(Box::new(after)),
             Ok(Ok(None)) => EditResult::Nothing,
             Ok(Err(reason)) => EditResult::Failed(reason),
-            Err(panic) => EditResult::Failed(panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()),
+            Err(panic) => EditResult::Failed(sharex_panic::message(panic.as_ref())),
         };
         if pixels < BACKGROUND_EDIT_PIXELS {
             let result = run();

@@ -63,16 +63,6 @@ impl From<LargeStackError> for String {
     }
 }
 
-fn panic_message(payload: &(dyn Any + Send)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        String::new()
-    }
-}
-
 enum TaskState<T> {
     Running(futures_channel::oneshot::Receiver<Result<T, LargeStackError>>),
     SpawnFailed(Option<LargeStackError>),
@@ -173,7 +163,7 @@ where
         let outcome = match sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
             Ok(value) => Ok(value),
             Err(payload) => {
-                let msg = panic_message(payload.as_ref());
+                let msg = sharex_panic::message(payload.as_ref());
                 log::error!("large-stack worker panicked: {msg}");
                 Err(LargeStackError::Panicked(msg))
             }
