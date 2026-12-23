@@ -207,10 +207,27 @@ pub fn resize(
     height: u32,
     mode: ImageResizeMode,
 ) -> Result<RgbaImage> {
+    check_size(width, height)?;
+    resize_any_size(source, width, height, mode)
+}
+
+/// Refuses a size with an empty side, or one larger than the window accepts ([`MAX_DIMENSION`]).
+pub(crate) fn check_size(width: u32, height: u32) -> Result<()> {
+    check_not_empty(width, height)?;
     if width > MAX_DIMENSION || height > MAX_DIMENSION {
         bail!("width and height must be at most {MAX_DIMENSION}");
     }
-    resize_any_size(source, width, height, mode)
+    Ok(())
+}
+
+fn check_not_empty(width: u32, height: u32) -> Result<()> {
+    if width == 0 {
+        bail!("width must be at least 1");
+    }
+    if height == 0 {
+        bail!("height must be at least 1");
+    }
+    Ok(())
 }
 
 /// [`resize`] without the window's [`MAX_DIMENSION`], which the legacy service doesn't have: for the Animated GIF
@@ -221,12 +238,7 @@ pub(crate) fn resize_any_size(
     height: u32,
     mode: ImageResizeMode,
 ) -> Result<RgbaImage> {
-    if width == 0 {
-        bail!("width must be at least 1");
-    }
-    if height == 0 {
-        bail!("height must be at least 1");
-    }
+    check_not_empty(width, height)?;
 
     let (source_width, source_height) = source.dimensions();
     if source_width == 0 || source_height == 0 {
