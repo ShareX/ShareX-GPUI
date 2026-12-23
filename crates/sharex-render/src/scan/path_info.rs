@@ -2,6 +2,7 @@
 //! rectangle (`SkPathPriv::IsRectContour`).
 
 use super::Verb as PathVerb;
+use crate::sk_path::SkPath;
 use tiny_skia::{Path, Point, Rect};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -217,109 +218,6 @@ pub fn is_convex(path: &Path) -> bool {
 
 /// `SkPath::isRect`: the rectangle when the path is one closed rectangle contour of lines.
 pub fn is_rect(path: &Path) -> Option<Rect> {
-    let (verbs, points) = super::verbs_and_points(path);
-    let (verbs, points) = (verbs.as_slice(), points.as_slice());
-    let rect_make_dir = |dx: f32, dy: f32| ((dx != 0.0) as i32) | (((dx > 0.0 || dy > 0.0) as i32) << 1);
-    let mut corners = 0;
-    let mut line_start = Point::zero();
-    let mut first_pt: Option<usize> = None;
-    let mut last_pt: Option<usize> = None;
-    let (mut first_corner, mut third_corner) = (Point::zero(), Point::zero());
-    let mut directions = [-1i32; 5];
-    let mut closed_or_moved = false;
-    let mut auto_close = false;
-    let mut pi = 0usize;
-    for verb in verbs {
-        match verb {
-            PathVerb::Close | PathVerb::Line => {
-                let is_close = *verb == PathVerb::Close;
-                if is_close {
-                    auto_close = true;
-                } else {
-                    last_pt = Some(pi);
-                }
-                let line_end = if is_close { points[first_pt?] } else {
-                    pi += 1;
-                    points[pi - 1]
-                };
-                let delta = sub(line_end, line_start);
-                if delta.x != 0.0 && delta.y != 0.0 {
-                    return None;
-                }
-                if !delta.x.is_finite() || !delta.y.is_finite() {
-                    return None;
-                }
-                if line_start == line_end {
-                    continue;
-                }
-                let next = rect_make_dir(delta.x, delta.y);
-                if corners == 0 {
-                    directions[0] = next;
-                    corners = 1;
-                    closed_or_moved = false;
-                    line_start = line_end;
-                    continue;
-                }
-                if closed_or_moved {
-                    return None;
-                }
-                if auto_close && next == directions[0] {
-                    continue;
-                }
-                closed_or_moved = auto_close;
-                if directions[corners - 1] == next {
-                    if corners == 3 && !is_close {
-                        third_corner = line_end;
-                    }
-                    line_start = line_end;
-                    continue;
-                }
-                directions[corners] = next;
-                corners += 1;
-                match corners {
-                    2 => first_corner = line_start,
-                    3 => {
-                        if (directions[0] ^ directions[2]) != 2 {
-                            return None;
-                        }
-                        third_corner = line_end;
-                    }
-                    4 => {
-                        if (directions[1] ^ directions[3]) != 2 {
-                            return None;
-                        }
-                    }
-                    _ => return None,
-                }
-                line_start = line_end;
-            }
-            PathVerb::Quad | PathVerb::Cubic => return None,
-            PathVerb::Move => {
-                if corners == 0 {
-                    first_pt = Some(pi);
-                } else {
-                    let close = sub(points[first_pt?], points[last_pt?]);
-                    if close.x != 0.0 && close.y != 0.0 {
-                        return None;
-                    }
-                }
-                line_start = points[pi];
-                pi += 1;
-                closed_or_moved = true;
-            }
-        }
-    }
-    if !(3..=4).contains(&corners) {
-        return None;
-    }
-    let close = sub(points[first_pt?], points[last_pt?]);
-    if close.x != 0.0 && close.y != 0.0 {
-        return None;
-    }
-    Rect::from_ltrb(
-        first_corner.x.min(third_corner.x),
-        first_corner.y.min(third_corner.y),
-        first_corner.x.max(third_corner.x),
-        first_corner.y.max(third_corner.y),
-    )
+    let ([l, t, r, b], ..) = SkPath::from_path(path).is_rect()?;
+    Rect::from_ltrb(l, t, r, b)
 }
