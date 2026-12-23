@@ -422,11 +422,7 @@ fn run_worker(
             match CameraCapture::new(&graphics, &options).and_then(|cam| {
                 let overlay = CameraOverlay::new(
                     &graphics,
-                    cam.info.clone(),
-                    cam.subtype,
-                    cam.stride,
-                    cam.yuv_matrix,
-                    cam.nominal_range,
+                    cam.format.clone(),
                     &options,
                     width,
                     height,
@@ -434,7 +430,7 @@ fn run_worker(
                 Ok((cam, overlay))
             }) {
                 Ok((cam, overlay)) => {
-                    *shared.camera.lock().unwrap() = Some(cam.info.clone());
+                    *shared.camera.lock().unwrap() = Some(cam.format.info.clone());
                     camera = Some(cam);
                     camera_overlay = Some(overlay);
                 }

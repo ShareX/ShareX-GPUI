@@ -7,15 +7,16 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{HWND, RPC_E_CHANGED_MODE};
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, EDataFlow, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
     eCapture, eCommunications, eMultimedia, eRender,
 };
 use windows::Win32::Media::MediaFoundation::{
-    IMFActivate, IMFAttributes, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME,
+    IMFActivate, IMFAttributes, IMFDXGIDeviceManager, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME,
     MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
     MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, MF_VERSION, MFCreateAttributes,
-    MFEnumDeviceSources, MFSTARTUP_LITE, MFShutdown, MFStartup,
+    MFCreateDXGIDeviceManager, MFEnumDeviceSources, MFSTARTUP_LITE, MFShutdown, MFStartup,
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{
@@ -122,6 +123,23 @@ pub(crate) unsafe fn pwstr_to_string_and_free(pwstr: PWSTR) -> String {
     result
 }
 
+/// An empty Media Foundation attribute store with room for `count` attributes.
+pub(crate) fn create_attributes(count: u32) -> Result<IMFAttributes> {
+    let mut attrs = None;
+    unsafe { MFCreateAttributes(&mut attrs, count) }.context("MFCreateAttributes failed")?;
+    attrs.context("MFCreateAttributes returned null")
+}
+
+/// A DXGI device manager through which Media Foundation uses `device`.
+pub(crate) fn create_device_manager(device: &ID3D11Device) -> Result<IMFDXGIDeviceManager> {
+    let mut reset_token = 0u32;
+    let mut manager = None;
+    unsafe { MFCreateDXGIDeviceManager(&mut reset_token, &mut manager) }.context("MFCreateDXGIDeviceManager failed")?;
+    let manager = manager.context("MFCreateDXGIDeviceManager returned null")?;
+    unsafe { manager.ResetDevice(device, reset_token) }.context("IMFDXGIDeviceManager::ResetDevice failed")?;
+    Ok(manager)
+}
+
 /// Reads a Media Foundation string attribute (`GetAllocatedString`) safely.
 pub(crate) fn mf_get_string(attrs: &IMFAttributes, key: &GUID) -> Result<String> {
     let mut raw = PWSTR::null();
@@ -201,9 +219,7 @@ fn list_audio_devices(flow: EDataFlow) -> Result<Vec<AudioDevice>> {
 
 /// Enumerates video capture devices via Media Foundation (`MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID`).
 pub(crate) fn enum_video_device_activates() -> Result<Vec<IMFActivate>> {
-    let mut attrs: Option<IMFAttributes> = None;
-    unsafe { MFCreateAttributes(&mut attrs, 1) }.context("MFCreateAttributes failed")?;
-    let attrs = attrs.context("MFCreateAttributes returned null")?;
+    let attrs = create_attributes(1)?;
     unsafe {
         attrs.SetGUID(
             &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,

@@ -1,6 +1,6 @@
 //! Media Foundation webcam capture (`IMFSourceReader`) and GPU D3D11 camera PiP overlay compositor.
 
-use super::devices::{enum_video_device_activates, mf_get_string};
+use super::devices::{create_attributes, create_device_manager, enum_video_device_activates, mf_get_string};
 use super::graphics::{CameraCircleShader, GraphicsDevice, create_texture, video_input_view, video_output_view};
 use super::layout::{
     compute_camera_source_rect, score_camera_mode,
@@ -34,8 +34,7 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_YUV_MATRIX, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
     MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_ASYNC_CALLBACK, MF_SOURCE_READER_D3D_MANAGER,
     MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
-    MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MFCreateAttributes,
-    MFCreateDXGIDeviceManager, MFCreateMediaType, MFCreateSourceReaderFromMediaSource,
+    MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MFCreateMediaType, MFCreateSourceReaderFromMediaSource,
     MFGetStrideForBitmapInfoHeader, MFMediaType_Video, MFVideoFormat_H264, MFVideoFormat_MJPG,
     MFVideoFormat_NV12, MFVideoFormat_RGB32, MFVideoFormat_YUY2,
 };
@@ -43,6 +42,8 @@ use windows_core::{GUID, HRESULT, Interface, Ref, implement};
 
 /// `MF_E_NO_MORE_TYPES` (`0xC00D36B9`).
 const MF_E_NO_MORE_TYPES: HRESULT = HRESULT(0xC00D_36B9u32 as i32);
+
+const VIDEO_STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
 struct CameraCallbackState {
     reader: Option<IMFSourceReader>,
@@ -91,16 +92,7 @@ impl IMFSourceReaderCallback_Impl for SourceReaderCallback_Impl {
             state.latest = Some(sample.clone());
         }
         if let Some(reader) = &state.reader
-            && let Err(err) = unsafe {
-                reader.ReadSample(
-                    MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
-                    0,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-            }
+            && let Err(err) = request_sample(reader)
         {
             state.failure = Some(format!("Camera ReadSample failed: {err}"));
         }
@@ -120,6 +112,11 @@ impl IMFSourceReaderCallback_Impl for SourceReaderCallback_Impl {
     }
 }
 
+/// Asks for the next sample, which [`SourceReaderCallback`] gets.
+fn request_sample(reader: &IMFSourceReader) -> windows_core::Result<()> {
+    unsafe { reader.ReadSample(VIDEO_STREAM, 0, None, None, None, None) }
+}
+
 /// Asynchronous Media Foundation webcam capture keeping only the latest frame.
 pub(crate) struct CameraCapture {
     source: IMFMediaSource,
@@ -127,11 +124,17 @@ pub(crate) struct CameraCapture {
     _manager: IMFDXGIDeviceManager,
     state: Arc<Mutex<CameraCallbackState>>,
     started: bool,
+    pub(crate) format: CameraFormat,
+}
+
+/// The format a camera delivers its frames in.
+#[derive(Clone)]
+pub(crate) struct CameraFormat {
     pub(crate) info: CameraCaptureInfo,
-    pub(crate) subtype: GUID,
-    pub(crate) stride: i32,
-    pub(crate) yuv_matrix: u32,
-    pub(crate) nominal_range: u32,
+    subtype: GUID,
+    stride: i32,
+    yuv_matrix: u32,
+    nominal_range: u32,
 }
 
 impl CameraCapture {
@@ -169,13 +172,7 @@ impl CameraCapture {
         let source: IMFMediaSource =
             unsafe { activate.ActivateObject() }.context("activating camera IMFMediaSource")?;
 
-        let mut reset_token = 0u32;
-        let mut manager = None;
-        unsafe { MFCreateDXGIDeviceManager(&mut reset_token, &mut manager) }
-            .context("MFCreateDXGIDeviceManager failed for camera")?;
-        let manager = manager.context("MFCreateDXGIDeviceManager returned null")?;
-        unsafe { manager.ResetDevice(&graphics.device, reset_token) }
-            .context("IMFDXGIDeviceManager::ResetDevice failed for camera")?;
+        let manager = create_device_manager(&graphics.device)?;
 
         let state = Arc::new(Mutex::new(CameraCallbackState {
             reader: None,
@@ -188,9 +185,7 @@ impl CameraCapture {
         }
         .into();
 
-        let mut attrs = None;
-        unsafe { MFCreateAttributes(&mut attrs, 3) }.context("MFCreateAttributes for camera")?;
-        let attrs = attrs.unwrap();
+        let attrs = create_attributes(3)?;
         unsafe {
             attrs.SetUnknown(&MF_SOURCE_READER_ASYNC_CALLBACK, &callback)?;
             attrs.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &manager)?;
@@ -201,11 +196,10 @@ impl CameraCapture {
             .context("MFCreateSourceReaderFromMediaSource failed")?;
         unsafe {
             reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
-            reader.SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, true)?;
+            reader.SetStreamSelection(VIDEO_STREAM, true)?;
         }
 
-        let (info, subtype, stride, yuv_matrix, nominal_range) =
-            configure_camera_format(&reader, &selected_name, options)?;
+        let format = configure_camera_format(&reader, &selected_name, options)?;
 
         state.lock().unwrap().reader = Some(reader.clone());
 
@@ -215,11 +209,7 @@ impl CameraCapture {
             _manager: manager,
             state,
             started: false,
-            info,
-            subtype,
-            stride,
-            yuv_matrix,
-            nominal_range,
+            format,
         })
     }
 
@@ -231,17 +221,7 @@ impl CameraCapture {
         if guard.stopped {
             bail!("Camera capture has been stopped.");
         }
-        unsafe {
-            self.reader.ReadSample(
-                MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
-                0,
-                None,
-                None,
-                None,
-                None,
-            )
-        }
-        .context("initial camera ReadSample failed")?;
+        request_sample(&self.reader).context("initial camera ReadSample failed")?;
         self.started = true;
         Ok(())
     }
@@ -264,7 +244,7 @@ impl Drop for CameraCapture {
             state.reader = None;
         }
         // Release the lock before Flush/Shutdown because queued MF callbacks may enter OnReadSample.
-        let _ = unsafe { self.reader.Flush(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32) };
+        let _ = unsafe { self.reader.Flush(VIDEO_STREAM) };
         let _ = unsafe { self.source.Shutdown() };
     }
 }
@@ -277,12 +257,12 @@ fn configure_camera_format(
     reader: &IMFSourceReader,
     name: &str,
     options: &RecordingOptions,
-) -> Result<(CameraCaptureInfo, GUID, i32, u32, u32)> {
+) -> Result<CameraFormat> {
     let (req_w, req_h) = options.camera_resolution.dimensions();
     let mut modes: Vec<(IMFMediaType, f64)> = Vec::new();
     for idx in 0..512u32 {
         let mt = match unsafe {
-            reader.GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, idx)
+            reader.GetNativeMediaType(VIDEO_STREAM, idx)
         } {
             Ok(mt) => mt,
             Err(err) if err.code() == MF_E_NO_MORE_TYPES => break,
@@ -323,7 +303,7 @@ fn configure_camera_format(
 
     for (mt, _) in &modes {
         if unsafe {
-            reader.SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, None, mt)
+            reader.SetCurrentMediaType(VIDEO_STREAM, None, mt)
         }
         .is_err()
         {
@@ -352,7 +332,7 @@ fn configure_camera_format(
                     && decoded.SetUINT64(&MF_MT_FRAME_RATE, rate_packed).is_ok()
                     && reader
                         .SetCurrentMediaType(
-                            MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
+                            VIDEO_STREAM,
                             None,
                             &decoded,
                         )
@@ -370,9 +350,9 @@ fn configure_camera_format(
 fn read_selected_camera_format(
     reader: &IMFSourceReader,
     name: &str,
-) -> Result<(CameraCaptureInfo, GUID, i32, u32, u32)> {
+) -> Result<CameraFormat> {
     let current =
-        unsafe { reader.GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32) }
+        unsafe { reader.GetCurrentMediaType(VIDEO_STREAM) }
             .context("GetCurrentMediaType for camera")?;
     let subtype = unsafe { current.GetGUID(&MF_MT_SUBTYPE) }?;
     let (width, height) = unpack_mf_ratio(unsafe { current.GetUINT64(&MF_MT_FRAME_SIZE) }?);
@@ -408,7 +388,7 @@ fn read_selected_camera_format(
         frames_per_second: fps,
         pixel_format: format_name.to_string(),
     };
-    Ok((info, subtype, stride, yuv_matrix, nominal_range))
+    Ok(CameraFormat { info, subtype, stride, yuv_matrix, nominal_range })
 }
 
 /// Converts incoming camera samples to a reusable BGRA overlay tile (rectangle or antialiased circle).
@@ -436,31 +416,21 @@ pub(crate) struct CameraOverlay {
 }
 
 impl CameraOverlay {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         graphics: &GraphicsDevice,
-        info: CameraCaptureInfo,
-        subtype: GUID,
-        stride: i32,
-        yuv_matrix: u32,
-        nominal_range: u32,
+        camera: CameraFormat,
         options: &RecordingOptions,
         recording_width: u32,
         recording_height: u32,
     ) -> Result<Self> {
-        let format = if subtype == MFVideoFormat_NV12 {
-            DXGI_FORMAT_NV12
+        let CameraFormat { info, subtype, stride, yuv_matrix, nominal_range } = camera;
+        // The bytes per pixel (of the luma plane), and what a crop has to be a multiple of.
+        let (format, bpp, (align_x, align_y)) = if subtype == MFVideoFormat_NV12 {
+            (DXGI_FORMAT_NV12, 1, (2, 2))
         } else if subtype == MFVideoFormat_YUY2 {
-            DXGI_FORMAT_YUY2
+            (DXGI_FORMAT_YUY2, 2, (2, 1))
         } else {
-            DXGI_FORMAT_B8G8R8A8_UNORM
-        };
-        let bpp = if format == DXGI_FORMAT_NV12 {
-            1usize
-        } else if format == DXGI_FORMAT_YUY2 {
-            2usize
-        } else {
-            4usize
+            (DXGI_FORMAT_B8G8R8A8_UNORM, 4, (1, 1))
         };
         let row_bytes = (info.width as usize)
             .checked_mul(bpp)
@@ -546,13 +516,6 @@ impl CameraOverlay {
         };
         let out_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
             _bitfield: video_processor_color_space_bits(0, 0, 2),
-        };
-        let (align_x, align_y) = if format == DXGI_FORMAT_NV12 {
-            (2, 2)
-        } else if format == DXGI_FORMAT_YUY2 {
-            (2, 1)
-        } else {
-            (1, 1)
         };
         let src_crop = compute_camera_source_rect(info.width, info.height, circular, align_x, align_y);
         let src_rect = RECT {
