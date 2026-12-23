@@ -43,7 +43,7 @@ const LIST_LINE_HEIGHT: f32 = 18.0;
 /// Fluent's `ListBoxItem` backgrounds unselected: none at rest, `SystemListLowColor` (the base colour at 0x19) with the
 /// pointer over it and `SystemListMediumColor` (0x33) pressed. The selected fields aren't drawn from here: ShareX gives
 /// a selected item the accent gradient in every state, which the list paints itself.
-fn list_box_item_brushes(p: &Palette) -> sharex_theme::ListItemBrushes {
+pub(crate) fn list_box_item_brushes(p: &Palette) -> sharex_theme::ListItemBrushes {
     sharex_theme::ListItemBrushes {
         rest: Rgba8::TRANSPARENT,
         pointer_over: Rgba8 { a: 0x19, ..p.text_strong },
