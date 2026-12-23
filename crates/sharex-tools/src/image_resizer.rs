@@ -383,6 +383,20 @@ pub fn can_resize(
         && !output_file_name.trim().is_empty()
 }
 
+/// The images of a batch one after another, decoded as they are reached. A file that is missing or cannot be decoded
+/// is left out, like the `File.Exists` and `LoadImage` checks of every tool's legacy loop.
+pub(crate) fn loadable_images<I, P>(image_files: I) -> impl Iterator<Item = (PathBuf, RgbaImage)>
+where
+    I: IntoIterator<Item = P>,
+    P: AsRef<Path>,
+{
+    image_files.into_iter().filter_map(|file_path| {
+        let file_path = file_path.as_ref();
+        let source = file_path.is_file().then(|| load_image(file_path)).flatten()?;
+        Some((file_path.to_path_buf(), source))
+    })
+}
+
 /// `ImageResizerViewModel.ResizeImages`: resize every loadable image in `image_files` and save it to
 /// `output_folder` under the filled-in `output_file_name`, returning the files written, in order. A file
 /// that is missing or cannot be decoded is skipped, like the `File.Exists` and `LoadImage` checks of the
@@ -405,21 +419,12 @@ where
     P: AsRef<Path>,
 {
     let mut output_files = Vec::new();
-    for file_path in image_files {
-        let file_path = file_path.as_ref();
-        if !file_path.is_file() {
-            continue;
-        }
-
-        let Some(source) = load_image(file_path) else {
-            continue;
-        };
-
+    for (file_path, source) in loadable_images(image_files) {
         let output = resize(&source, width, height, mode)?;
         let output_path = build_output_path(
             output_folder,
             output_file_name,
-            &source_stem(file_path),
+            &source_stem(&file_path),
             format,
         );
         save(

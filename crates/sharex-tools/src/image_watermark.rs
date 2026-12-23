@@ -252,18 +252,10 @@ where
 {
     let watermark_image = load_watermark_image(options, watermark_image_path);
     let mut output_files = Vec::new();
-    for file_path in image_files {
-        let file_path = file_path.as_ref();
-        if !file_path.is_file() {
-            continue;
-        }
-        let Some(source) = image_resizer::load_image(file_path) else {
-            continue;
-        };
-
+    for (file_path, source) in image_resizer::loadable_images(image_files) {
         let output = apply(&source, watermark_image.as_ref(), options);
         let output_path =
-            image_resizer::build_output_path(output_folder, output_file_name, &image_resizer::source_stem(file_path), format);
+            image_resizer::build_output_path(output_folder, output_file_name, &image_resizer::source_stem(&file_path), format);
         save(&output, &output_path, format, jpeg_quality, background_color)?;
         output_files.push(output_path);
     }

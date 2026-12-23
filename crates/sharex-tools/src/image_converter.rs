@@ -41,7 +41,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::image_resizer::{catmull_rom_kernel, create_parent_folder, resample};
+use crate::image_resizer::{catmull_rom_kernel, create_parent_folder, loadable_images, resample};
 
 pub(crate) mod jpeg;
 
@@ -459,20 +459,11 @@ where
     P: AsRef<Path>,
 {
     let mut output_files = Vec::new();
-    for file_path in image_files {
-        let file_path = file_path.as_ref();
-        if !file_path.is_file() {
-            continue;
-        }
-
-        let Some(source) = load_image(file_path) else {
-            continue;
-        };
-
+    for (file_path, source) in loadable_images(image_files) {
         let output_path = build_output_path(
             output_folder,
             output_file_name,
-            &source_stem(file_path),
+            &source_stem(&file_path),
             options.format,
         );
         save(&source, &output_path, options)?;
