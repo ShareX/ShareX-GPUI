@@ -388,7 +388,7 @@ uploaders:
   ImgurThumbnailType_Large_Thumbnail: "大 640x640"
   ImgurThumbnailType_Medium_Thumbnail: "中 320x320"
   ImgurThumbnailType_Small_Square: "小 (正方形) 90x90"
-  ImgurThumbnailType_Small_Thumbnail: "小  160x160"
+  ImgurThumbnailType_Small_Thumbnail: "小 160x160"
   Imgur_Error_details: "状態: {0}、要求: {1}、エラー: {2}"
   Imgur_Upload_failed: "Imgur へのアップロードに失敗しました: ({0}) {1}"
   Lambda_Upload_failed_check_API_key: "不明な理由でアップロードに失敗しました。API キーを確認してください。"

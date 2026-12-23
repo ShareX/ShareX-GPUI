@@ -875,7 +875,7 @@ main:
   MultiUploadConfirmationWindow_Upload: "رفع"
   PinToScreen: "تثبيت على الشاشة"
   Program_Run_Unable_to_create_folder_: "خطأ في إنشاء المجلد:"
-  Program_WritePersonalPathConfig_Cant_access_to_file: "لا يمكن الوصول إلى الملف {0}.\nقم بإعادة تشغيل التطبق كمسؤول لتغيير مسار المجلد الشخصي."
+  Program_WritePersonalPathConfig_Cant_access_to_file: "لا يمكن الوصول إلى الملف {0}.\nقم بإعادة تشغيل التطبيق كمسؤول لتغيير مسار المجلد الشخصي."
   QuickTaskMenuEditorWindow_Add: "إضافة..."
   QuickTaskMenuEditorWindow_AddQuickTask: "إضافة مهمة سريعة"
   QuickTaskMenuEditorWindow_AfterCaptureTasks: "مهام بعد الالتقاط"

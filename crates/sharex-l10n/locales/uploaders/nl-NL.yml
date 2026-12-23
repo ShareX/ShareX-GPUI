@@ -285,7 +285,7 @@ uploaders:
   DestinationSettings_Folder_count_singular: "{0} map"
   DestinationSettings_Get_user_key: "Gebruikerssleutel ophalen"
   DestinationSettings_Log_in: "Aanmelden"
-  DestinationSettings_Login_failed: "Login failed."
+  DestinationSettings_Login_failed: "Aanmelden mislukt."
   DestinationSettings_My_images: "Mijn afbeeldingen"
   DestinationSettings_No_additional_configuration_required: "Deze bestemming vereist geen aanvullende configuratie."
   DestinationSettings_No_albums_loaded: "Geen albums geladen"
