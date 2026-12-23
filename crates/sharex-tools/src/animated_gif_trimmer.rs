@@ -1137,15 +1137,15 @@ fn full_path(path: &Path) -> PathBuf {
     full
 }
 
-/// The `.sharex-gif-trim-<unique>.gif` file an export writes before moving it over the output. Deleted when
+/// The `.sharex-gif-<unique>.gif` file an export writes before moving it over the output. Deleted when
 /// dropped unless it was moved.
-struct TemporaryFile {
+pub(crate) struct TemporaryFile {
     path: PathBuf,
     file: Option<File>,
 }
 
 impl TemporaryFile {
-    fn create(output: &Path) -> Result<Self> {
+    pub(crate) fn create(output: &Path) -> Result<Self> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1158,7 +1158,7 @@ impl TemporaryFile {
                 COUNTER.fetch_add(1, Ordering::Relaxed)
             );
             // Beside the output as the system resolves it, so the move never crosses file systems.
-            let path = output.with_file_name(format!(".sharex-gif-trim-{unique}.gif"));
+            let path = output.with_file_name(format!(".sharex-gif-{unique}.gif"));
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(file) => {
                     return Ok(Self {
@@ -1176,12 +1176,12 @@ impl TemporaryFile {
         &self.path
     }
 
-    fn file(&self) -> &File {
+    pub(crate) fn file(&self) -> &File {
         self.file.as_ref().expect("open until persisted")
     }
 
     /// Move the file over `output`, replacing it.
-    fn persist(mut self, output: &Path) -> Result<()> {
+    pub(crate) fn persist(mut self, output: &Path) -> Result<()> {
         self.file = None; // Closed before the move, which Windows needs.
         fs::rename(&self.path, output).with_context(|| output.display().to_string())?;
         self.path = PathBuf::new();
