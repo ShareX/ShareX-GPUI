@@ -30,9 +30,17 @@ pub struct PreviewImage {
     render: Arc<RenderImage>,
 }
 
+/// The texture a whole image is previewed from: the image itself, or a smaller copy when a GPU texture can't hold it
+/// (a long scrolling capture), as GPUI draws nothing for one that is too large.
+pub(crate) fn preview_texture(image: &image::RgbaImage) -> Arc<RenderImage> {
+    let (w, h) = image.dimensions();
+    let (tw, th) = crate::image_viewer::model::texture_size((w, h), (w as f32, h as f32));
+    sharex_ui::to_render_image(if (tw, th) == (w, h) { image.clone() } else { image::imageops::thumbnail(image, tw, th) })
+}
+
 impl PreviewImage {
     pub fn new(source: Arc<image::RgbaImage>) -> Self {
-        Self { render: sharex_ui::to_render_image((*source).clone()), source }
+        Self { render: preview_texture(&source), source }
     }
 
     /// Copies the image to the clipboard, logging a failure.

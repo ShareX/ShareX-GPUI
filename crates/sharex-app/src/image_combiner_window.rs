@@ -297,7 +297,7 @@ impl ImageCombinerWindow {
             let preview = sharex_ui::large_stack::spawn_opt("image-combiner-preview", move || {
                 combiner::combine_files(&files, &options).map(|image| {
                     let (w, h) = image.dimensions();
-                    (sharex_editor::surface::render_image(&image, 0, 0, w, h), w, h)
+                    (crate::image_preview::preview_texture(&image), w, h)
                 })
             })
             .await;

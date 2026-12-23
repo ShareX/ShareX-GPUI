@@ -617,7 +617,7 @@ impl ImageEffectsWindow {
             let result = sharex_ui::large_stack::spawn_opt("image-effects-preview", move || {
                 let out = sharex_image_effects::apply_preset(&preset, &source)?;
                 let (w, h) = out.dimensions();
-                let image = sharex_editor::surface::render_image(&out, 0, 0, w, h);
+                let image = crate::image_preview::preview_texture(&out);
                 Some(Preview { image, rgba: Arc::new(out), width: w, height: h })
             })
             .await;
