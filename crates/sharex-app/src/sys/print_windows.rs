@@ -231,7 +231,7 @@ fn draw_page(dc: &Dc, to_file: bool, render: &dyn Fn((u32, u32)) -> image::RgbaI
             return Err(tr(s::PrintHelper_Job_not_started).into());
         }
         if StartPage(dc) <= 0 {
-            EndDoc(dc);
+            AbortDoc(dc);
             return Err(tr(s::PrintHelper_Page_not_printed).into());
         }
         // `PageBounds` scaled by the printer's resolution over the whole sheet, from the printable area's corner.
