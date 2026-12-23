@@ -13,7 +13,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_COLOR_F, DWRITE_FACTORY_TYPE_ISOLATED, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_AXIS_TAG, DWRITE_FONT_AXIS_VALUE, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_METRICS, DWRITE_FONT_WEIGHT, DWRITE_GLYPH_METRICS, DWRITE_GLYPH_IMAGE_FORMATS_COLR, DWRITE_GLYPH_IMAGE_FORMATS_PNG,
     DWRITE_GLYPH_IMAGE_FORMATS_SVG, DWRITE_GLYPH_OFFSET, DWRITE_GLYPH_RUN,
-    DWRITE_GRID_FIT_MODE, DWRITE_GRID_FIT_MODE_DISABLED, DWRITE_GRID_FIT_MODE_ENABLED, DWRITE_MATRIX, DWRITE_MEASURING_MODE, DWRITE_MEASURING_MODE_GDI_CLASSIC,
+    DWRITE_GRID_FIT_MODE_ENABLED, DWRITE_MATRIX, DWRITE_MEASURING_MODE, DWRITE_MEASURING_MODE_GDI_CLASSIC,
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_RENDERING_MODE, DWRITE_RENDERING_MODE_ALIASED, DWRITE_RENDERING_MODE_NATURAL, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
     DWRITE_TEXT_ANTIALIAS_MODE, DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, DWRITE_TEXTURE_ALIASED_1x1,
     DWRITE_TEXTURE_CLEARTYPE_3x1, DWRITE_TEXTURE_TYPE, DWriteCreateFactory, IDWriteFactory, IDWriteFactory2, IDWriteFactory3, IDWriteFactory6, IDWriteFont,
@@ -249,7 +249,6 @@ pub(crate) struct Strike {
     measure_size: f32,
     rendering: DWRITE_RENDERING_MODE,
     measuring: DWRITE_MEASURING_MODE,
-    grid_fit: DWRITE_GRID_FIT_MODE,
     antialias: DWRITE_TEXT_ANTIALIAS_MODE,
     texture: DWRITE_TEXTURE_TYPE,
     glyph_count: u16,
@@ -320,7 +319,6 @@ impl Strike {
             measure_size: if spec.aliased { gdi } else { real },
             rendering,
             measuring,
-            grid_fit: DWRITE_GRID_FIT_MODE_ENABLED,
             antialias,
             texture,
             glyph_count,
@@ -422,9 +420,9 @@ impl Strike {
         let analysis = unsafe {
             match &self.factory2 {
                 // `IDWriteFactory2::CreateGlyphRunAnalysis` is very bad at aliased glyphs, Skia notes, so it is only
-                // used for grey levels or without grid fitting.
-                Some(f2) if self.grid_fit == DWRITE_GRID_FIT_MODE_DISABLED || self.antialias == DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE => {
-                    f2.CreateGlyphRunAnalysis(&run, Some(&xform), rendering, self.measuring, self.grid_fit, self.antialias, 0.0, 0.0)
+                // used for grey levels. (Skia also uses it without grid fitting, which this hinting never turns off.)
+                Some(f2) if self.antialias == DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE => {
+                    f2.CreateGlyphRunAnalysis(&run, Some(&xform), rendering, self.measuring, DWRITE_GRID_FIT_MODE_ENABLED, self.antialias, 0.0, 0.0)
                 }
                 _ => self.factory.CreateGlyphRunAnalysis(&run, 1.0, Some(&xform), rendering, self.measuring, 0.0, 0.0),
             }
