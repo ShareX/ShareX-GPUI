@@ -422,14 +422,26 @@ pub fn dilate(src: &RgbaImage, rx: u32, ry: u32) -> RgbaImage {
     let pass = |data: &[[u8; 4]], w: usize, h: usize, r: usize| -> Vec<[u8; 4]> {
         let mut out = vec![[0u8; 4]; w * h];
         par_bands(data, &mut out, w, h, |s, d| {
-            for x in 0..w {
-                let lo = x.saturating_sub(r);
-                let hi = (x + r).min(w - 1);
-                let mut v = s[lo];
-                for p in &s[lo + 1..=hi] {
-                    v = std::array::from_fn(|c| v[c].max(p[c]));
-                }
-                d[x] = v;
+            // The row in blocks as long as the window (van Herk): a window spans at most two of them, so its maximum is
+            // that of the end of one block and of the start of the next, whatever the radius.
+            let window = 2 * r + 1;
+            let max = |a: [u8; 4], b: [u8; 4]| -> [u8; 4] { std::array::from_fn(|c| a[c].max(b[c])) };
+            let (mut from_start, mut to_end) = (s.to_vec(), s.to_vec());
+            for x in (1..w).filter(|x| x % window != 0) {
+                from_start[x] = max(from_start[x], from_start[x - 1]);
+            }
+            for x in (0..w - 1).rev().filter(|x| (x + 1) % window != 0) {
+                to_end[x] = max(to_end[x], to_end[x + 1]);
+            }
+            for (x, out) in d.iter_mut().enumerate() {
+                let last = (x + r).min(w - 1);
+                *out = match x.checked_sub(r) {
+                    // Cut off by the left edge, the window starts with the first block and lies in it.
+                    None => from_start[last],
+                    // Cut off by the right edge, it can lie in one block without starting with it.
+                    Some(first) if first / window == last / window => to_end[first],
+                    Some(first) => max(to_end[first], from_start[last]),
+                };
             }
         });
         out
@@ -1104,6 +1116,23 @@ pub fn solid(c: Px, anti_alias: bool) -> Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dilate_takes_the_maximum_of_the_whole_window() {
+        let image = RgbaImage::from_fn(23, 9, |x, y| {
+            let v = (x * 73 + y * 151 + x * y * 7) % 256;
+            image::Rgba([v as u8, 255 - v as u8, (v / 2) as u8, 255])
+        });
+        for (rx, ry) in [(0, 1), (1, 0), (2, 3), (5, 4), (11, 2), (30, 30)] {
+            let out = dilate(&image, rx, ry);
+            for (x, y, p) in out.enumerate_pixels() {
+                let (columns, rows) = (x.saturating_sub(rx)..=(x + rx).min(22), y.saturating_sub(ry)..=(y + ry).min(8));
+                let window = rows.flat_map(|sy| columns.clone().map(move |sx| (sx, sy)));
+                let expected = window.fold([0; 4], |m: Px, (sx, sy)| std::array::from_fn(|c| m[c].max(image.get_pixel(sx, sy).0[c])));
+                assert_eq!(p.0, expected, "radius {rx} x {ry} at {x}, {y}");
+            }
+        }
+    }
 
     #[test]
     fn a_large_blur_keeps_a_bright_line_bright() {
