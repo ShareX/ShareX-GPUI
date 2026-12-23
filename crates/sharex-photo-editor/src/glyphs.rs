@@ -332,7 +332,7 @@ fn layer_bounds(paths: &LayerPaths, matrix: &Matrix) -> Option<crate::geometry::
         }
         let r = crate::geometry::Rect::new(b.left(), b.top(), b.right(), b.bottom());
         joined = Some(match joined {
-            Some(j) => crate::geometry::Rect::new(j.left.min(r.left), j.top.min(r.top), j.right.max(r.right), j.bottom.max(r.bottom)),
+            Some(j) => crate::geometry::Rect::union(j, r),
             None => r,
         });
     }

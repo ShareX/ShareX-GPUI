@@ -137,6 +137,11 @@ impl Rect {
         Rect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom))
     }
 
+    /// The bounds of `points`; the empty rectangle for none.
+    fn around(points: impl IntoIterator<Item = Point>) -> Rect {
+        points.into_iter().map(|p| Rect::new(p.x, p.y, p.x, p.y)).reduce(Rect::union).unwrap_or(Rect::EMPTY)
+    }
+
     pub fn inflate(&mut self, dx: f32, dy: f32) {
         self.left -= dx;
         self.top -= dy;
@@ -338,25 +343,9 @@ impl Matrix {
     pub fn map_rect(&self, r: Rect) -> Rect {
         let corners = [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)];
         if self.has_perspective() {
-            let pts: Vec<Point> = self.perspective_clip(&corners).into_iter().map(|p| self.map_point(p)).collect();
-            if pts.is_empty() {
-                return Rect::EMPTY;
-            }
-            return pts.iter().skip(1).fold(Rect::new(pts[0].x, pts[0].y, pts[0].x, pts[0].y), |b, p| {
-                Rect::new(b.left.min(p.x), b.top.min(p.y), b.right.max(p.x), b.bottom.max(p.y))
-            });
+            return Rect::around(self.perspective_clip(&corners).into_iter().map(|p| self.map_point(p)));
         }
-        let pts = corners.map(|p| self.map_point(p));
-        let (mut out, mut first) = (Rect::EMPTY, true);
-        for p in pts {
-            if first {
-                out = Rect::new(p.x, p.y, p.x, p.y);
-                first = false;
-            } else {
-                out = Rect::new(out.left.min(p.x), out.top.min(p.y), out.right.max(p.x), out.bottom.max(p.y));
-            }
-        }
-        out
+        Rect::around(corners.map(|p| self.map_point(p)))
     }
 
     /// `TryInvert`, with Skia's arithmetic (`SkMatrix::invertNonIdentity`): float reciprocals for scale and
