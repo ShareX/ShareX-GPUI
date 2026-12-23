@@ -367,13 +367,11 @@ impl PhotoEditorWindow {
         let tool = self.brushes.tool;
         let initial = format!("{} {}", tip.name, sharex_photo_editor::tools::dotnet_fixed(size, 0));
         let (handle, view) = (window.window_handle(), cx.entity().downgrade());
-        crate::dialogs::prompt(
+        crate::dialogs::prompt_name(
             handle,
-            tr(s::EditorCommands_BrushName).to_owned(),
-            tr(s::EditorCommands_NameColon).to_owned(),
+            tr(s::EditorCommands_BrushName),
             initial,
             move |name, cx| {
-                let Some(name) = name.filter(|n| !n.trim().is_empty()) else { return };
                 let _ = view.update(cx, |v, cx| {
                     // The tip of the tool the button was for, as it is when the name is given.
                     if tool.is_some()

@@ -291,6 +291,16 @@ pub fn prompt(owner: AnyWindowHandle, title: String, label: String, initial: Str
     prompt_with(owner, title, label, initial, false, on_closed, cx);
 }
 
+/// [`prompt`] for a name; nothing happens when it is left empty.
+pub fn prompt_name(owner: AnyWindowHandle, title: &str, initial: String, on_name: impl FnOnce(String, &mut App) + 'static, cx: &mut App) {
+    let named = move |name: Option<String>, cx: &mut App| {
+        if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
+            on_name(name, cx);
+        }
+    };
+    prompt(owner, title.to_string(), tr(s::EditorCommands_NameColon).to_string(), initial, named, cx);
+}
+
 /// [`prompt`], or with `multiline` its box taking new lines (`AcceptsReturn`), wrapping and at least 100 high (the
 /// Note tool's text).
 pub fn prompt_with(

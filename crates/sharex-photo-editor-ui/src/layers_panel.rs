@@ -1029,13 +1029,11 @@ impl PhotoEditorWindow {
         let Some(layer) = id.or(self.docs[i].doc.active_layer).and_then(|l| self.docs[i].doc.find_layer(l)) else { return };
         let (layer_id, name) = (layer.id(), layer.name.clone());
         let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-        crate::dialogs::prompt(
+        crate::dialogs::prompt_name(
             window.window_handle(),
-            tr(title).to_string(),
-            tr(s::EditorCommands_NameColon).to_string(),
+            tr(title),
             name,
             move |text, cx| {
-                let Some(text) = text.filter(|t| !t.trim().is_empty()) else { return };
                 let _ = handle.update(cx, |v, _, cx| {
                     let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
                     let Some(layer) = entry.doc.find_layer_mut(layer_id) else { return };

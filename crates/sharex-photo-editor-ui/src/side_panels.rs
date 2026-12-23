@@ -330,8 +330,7 @@ impl PhotoEditorWindow {
         let Some(channel) = doc.channels.get(n) else { return };
         if e.click_count >= 2 {
             let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-            crate::dialogs::prompt(window.window_handle(), tr(s::ChannelsPanel_ChannelOptions).to_string(), tr(s::EditorCommands_NameColon).to_string(), channel.name.clone(), move |name, cx| {
-                let Some(name) = name.filter(|t| !t.trim().is_empty()) else { return };
+            crate::dialogs::prompt_name(window.window_handle(), tr(s::ChannelsPanel_ChannelOptions), channel.name.clone(), move |name, cx| {
                 let _ = handle.update(cx, |v, _, cx| {
                     let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
                     let Some(ch) = entry.doc.channels.get_mut(n) else { return };
@@ -450,8 +449,7 @@ impl PhotoEditorWindow {
         if e.click_count >= 2 {
             let Some(handle) = PhotoEditorWindow::handle(window) else { return };
             let offered = tr(s::EditorCommands_PathNumber).replacen("{0}", &(self.docs[i].doc.paths.len() + 1).to_string(), 1);
-            crate::dialogs::prompt(window.window_handle(), tr(s::PathsPanel_SavePath).to_string(), tr(s::EditorCommands_NameColon).to_string(), offered, move |name, cx| {
-                let Some(name) = name.filter(|t| !t.trim().is_empty()) else { return };
+            crate::dialogs::prompt_name(window.window_handle(), tr(s::PathsPanel_SavePath), offered, move |name, cx| {
                 let _ = handle.update(cx, |v, _, cx| {
                     if let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) {
                         panel_commands::save_work_path(&mut entry.doc, name);
@@ -474,8 +472,7 @@ impl PhotoEditorWindow {
         let Some(name) = self.docs[i].doc.paths.get(n).map(|p| p.name.clone()) else { return };
         if e.click_count >= 2 {
             let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-            crate::dialogs::prompt(window.window_handle(), tr(s::PathsPanel_RenamePath).to_string(), tr(s::EditorCommands_NameColon).to_string(), name, move |name, cx| {
-                let Some(name) = name.filter(|t| !t.trim().is_empty()) else { return };
+            crate::dialogs::prompt_name(window.window_handle(), tr(s::PathsPanel_RenamePath), name, move |name, cx| {
                 let _ = handle.update(cx, |v, _, cx| {
                     let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
                     let Some(path) = entry.doc.paths.get_mut(n) else { return };

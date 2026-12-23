@@ -405,8 +405,7 @@ impl PhotoEditorWindow {
         let bounds = doc.selection_bounds();
         let tip = sharex_photo_editor::surface::crop(&compositor::flatten(doc), bounds);
         let initial = format(tr(s::EditorCommands_SampledBrushNumber), &[&(self.brush_presets.len() + 1).to_string()]);
-        dialogs::prompt(handle.into(), tr(s::EditorCommands_BrushName).to_string(), tr(s::EditorCommands_NameColon).to_string(), initial, move |name, cx| {
-            let Some(name) = name.filter(|n| !n.trim().is_empty()) else { return };
+        dialogs::prompt_name(handle.into(), tr(s::EditorCommands_BrushName), initial, move |name, cx| {
             let _ = handle.update(cx, |v, _, cx| {
                 v.brush_presets.push(BrushPreset {
                     name,
@@ -433,8 +432,7 @@ impl PhotoEditorWindow {
             return self.show_message(tr(s::EditorCommands_SelectPatternTileFirst).to_string(), window, cx);
         }
         let initial = format(tr(s::EditorCommands_PatternNumber), &[&(self.patterns().len() + 1).to_string()]);
-        dialogs::prompt(handle.into(), tr(s::EditorCommands_PatternName).to_string(), tr(s::EditorCommands_NameColon).to_string(), initial, move |name, cx| {
-            let Some(name) = name.filter(|n| !n.trim().is_empty()) else { return };
+        dialogs::prompt_name(handle.into(), tr(s::EditorCommands_PatternName), initial, move |name, cx| {
             let _ = handle.update(cx, |v, _, cx| {
                 let Some(i) = v.doc_index(id) else { return };
                 let doc = &v.docs[i].doc;
@@ -459,8 +457,7 @@ impl PhotoEditorWindow {
         };
         let Some(path) = path.filter(|p| !p.is_empty()) else { return };
         let initial = format(tr(s::EditorCommands_ShapeNumber), &[&(sharex_photo_editor::tools::custom_shape_count() + 1).to_string()]);
-        dialogs::prompt(handle.into(), tr(s::EditorCommands_ShapeName).to_string(), tr(s::EditorCommands_NameColon).to_string(), initial, move |name, cx| {
-            let Some(name) = name.filter(|n| !n.trim().is_empty()) else { return };
+        dialogs::prompt_name(handle.into(), tr(s::EditorCommands_ShapeName), initial, move |name, cx| {
             sharex_photo_editor::tools::define_custom_shape(name, &path);
             // `RefreshOptions`: the Custom Shape tool's list shows it.
             let _ = handle.update(cx, |_, _, cx| cx.notify());
