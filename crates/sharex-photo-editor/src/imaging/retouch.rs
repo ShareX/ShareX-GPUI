@@ -7,7 +7,7 @@ use tiny_skia::Pixmap;
 use crate::color;
 use crate::geometry::{Point, PointI, Rect, RectI};
 use crate::imaging::color_math::{self as cm, clamp, max_nan};
-use crate::imaging::dotnet_random::DotnetRandom;
+use sharex_imaging::effects::skia::DotNetRandom;
 use crate::imaging::{filter_ops, mask_ops, par_chunks_mut};
 use crate::surface::Mask;
 
@@ -368,10 +368,10 @@ fn k_means(samples: &[Rgb], k: i32, seed: i32) -> Vec<Rgb> {
     if samples.is_empty() {
         return vec![Rgb { r: 0.0, g: 0.0, b: 0.0 }];
     }
-    let mut random = DotnetRandom::new(seed);
+    let mut random = DotNetRandom::new(seed);
     let count = samples.len() as i32;
     let k = k.min(count) as usize;
-    let mut centers: Vec<Rgb> = (0..k).map(|_| samples[random.next_below(count) as usize]).collect();
+    let mut centers: Vec<Rgb> = (0..k).map(|_| samples[random.next_max(count) as usize]).collect();
     let mut assign = vec![0usize; samples.len()];
     for _ in 0..8 {
         for (i, s) in samples.iter().enumerate() {
@@ -428,7 +428,7 @@ pub fn select_object(image: &Pixmap, rect: RectI) -> Mask {
     let mut fg = vec![false; (rw * rh) as usize];
     let band = 2.max(rw.min(rh) / 20);
     let (inner_x, inner_y) = (rw / 6, rh / 6);
-    let mut random = DotnetRandom::new(5);
+    let mut random = DotNetRandom::new(5);
 
     let mut bg_samples = Vec::new();
     let mut outer = rect;
@@ -437,7 +437,7 @@ pub fn select_object(image: &Pixmap, rect: RectI) -> Mask {
     for y in outer.top..outer.bottom {
         for x in outer.left..outer.right {
             let in_border = x < rect.left + band || x >= rect.right - band || y < rect.top + band || y >= rect.bottom - band;
-            if in_border && random.next_below(3) == 0 {
+            if in_border && random.next_max(3) == 0 {
                 bg_samples.push(colors[(y * w + x) as usize]);
             }
         }
@@ -445,7 +445,7 @@ pub fn select_object(image: &Pixmap, rect: RectI) -> Mask {
     let mut fg_samples = Vec::new();
     for y in inner_y..rh - inner_y {
         for x in inner_x..rw - inner_x {
-            if random.next_below(3) == 0 {
+            if random.next_max(3) == 0 {
                 fg_samples.push(colors[((y + rect.top) * w + x + rect.left) as usize]);
             }
         }
@@ -475,7 +475,7 @@ pub fn select_object(image: &Pixmap, rect: RectI) -> Mask {
                 let c = colors[((i as i32 / rw + rect.top) * w + i as i32 % rw + rect.left) as usize];
                 if fg[i] {
                     new_fg.push(c);
-                } else if random.next_below(4) == 0 {
+                } else if random.next_max(4) == 0 {
                     new_bg.push(c);
                 }
             }

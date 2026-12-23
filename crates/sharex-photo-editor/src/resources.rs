@@ -531,7 +531,7 @@ impl PatternDefinition {
                 line(t, (1.0, size / 2.0), (1.0, size), &p, 2.0);
             }),
             create(s::Filters_CategoryNoise, 64, &|t, size| {
-                let mut random = crate::imaging::dotnet_random::DotnetRandom::new(7);
+                let mut random = sharex_imaging::effects::skia::DotNetRandom::new(7);
                 for y in 0..size as i32 {
                     for x in 0..size as i32 {
                         let v = random.next_range(96, 224) as u8;

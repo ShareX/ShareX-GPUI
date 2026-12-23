@@ -816,7 +816,7 @@ fn hue_of(r: f32, g: f32, b: f32, max: f32, delta: f32) -> f32 {
 /// `System.Random`. Seeded, it is .NET's subtractive generator (`Net5CompatSeedImpl`), so a seeded effect draws
 /// the same pattern as the C# editor. `Random.Shared` is unseeded there, so [`DotNetRandom::shared`] seeds from
 /// the clock.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DotNetRandom {
     seed_array: [i32; 56],
     inext: usize,
@@ -912,17 +912,18 @@ impl DotNetRandom {
         self.internal_sample()
     }
 
-    /// `Next(max)`: 0 to `max - 1` (0 when `max` is 0 or less).
+    /// `Next(max)`: 0 to `max - 1` (0 when `max` is 0, which takes a sample as in .NET, or less).
     pub fn next_max(&mut self, max: i32) -> i32 {
-        if max <= 0 {
+        if max < 0 {
             return 0;
         }
         (self.sample() * max as f64) as i32
     }
 
-    /// `Next(min, max)`: `min` to `max - 1` (`min` when `max <= min`).
+    /// `Next(min, max)`: `min` to `max - 1` (`min` when they are equal, which takes a sample as in .NET, or when `max`
+    /// is less).
     pub fn next_range(&mut self, min: i32, max: i32) -> i32 {
-        if max <= min {
+        if max < min {
             return min;
         }
         let range = max as i64 - min as i64;
@@ -938,10 +939,14 @@ impl DotNetRandom {
         self.sample()
     }
 
-    /// `NextSingle()`.
+    /// `NextSingle()`: a float in 0..1. A sample that rounds up to 1 is drawn again, as .NET does.
     pub fn next_single(&mut self) -> f32 {
-        let v = self.sample() as f32;
-        if v >= 1.0 { 0.999_999_94 } else { v }
+        loop {
+            let v = self.sample() as f32;
+            if v < 1.0 {
+                return v;
+            }
+        }
     }
 }
 

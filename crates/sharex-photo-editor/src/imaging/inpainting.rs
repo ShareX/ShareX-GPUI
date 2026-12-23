@@ -6,7 +6,7 @@ use tiny_skia::Pixmap;
 use crate::color;
 use crate::geometry::RectI;
 use crate::imaging::color_math as cm;
-use crate::imaging::dotnet_random::DotnetRandom;
+use sharex_imaging::effects::skia::DotNetRandom;
 use crate::surface::Mask;
 
 /// Why a fill could not run.
@@ -366,7 +366,7 @@ fn distance(level: &Level, px: i32, py: i32, sx: i32, sy: i32, r: i32, limit: f3
 fn run_patch_match(level: &Level, r: i32, nn: &mut Option<(Vec<i32>, Vec<i32>)>, iterations: i32, seed: i32) -> Vec<f32> {
     let (w, h) = (level.w, level.h);
     let n = (w * h) as usize;
-    let mut random = DotnetRandom::new(seed);
+    let mut random = DotNetRandom::new(seed);
     let valid_list: Vec<i32> = (0..n as i32).filter(|&i| level.valid[i as usize]).collect();
     if valid_list.is_empty() {
         return vec![0.0; n];
@@ -376,7 +376,7 @@ fn run_patch_match(level: &Level, r: i32, nn: &mut Option<(Vec<i32>, Vec<i32>)>,
     if nn.as_ref().is_none_or(|(x, _)| x.len() != n) {
         let (mut nn_x, mut nn_y) = (vec![0i32; n], vec![0i32; n]);
         for i in 0..n {
-            let s = valid_list[random.next_below(count) as usize];
+            let s = valid_list[random.next_max(count) as usize];
             nn_x[i] = s % w;
             nn_y[i] = s / w;
         }
@@ -397,7 +397,7 @@ fn run_patch_match(level: &Level, r: i32, nn: &mut Option<(Vec<i32>, Vec<i32>)>,
     for &i in &targets {
         let (x, y) = (i as i32 % w, i as i32 / w);
         if !level.valid[(by[i] * w + bx[i]) as usize] {
-            let s = valid_list[random.next_below(count) as usize];
+            let s = valid_list[random.next_max(count) as usize];
             bx[i] = s % w;
             by[i] = s / w;
         }

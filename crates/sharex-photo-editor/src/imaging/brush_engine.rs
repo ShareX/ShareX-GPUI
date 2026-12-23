@@ -12,7 +12,7 @@ use crate::blend::{self, LayerBlendMode};
 use crate::color::{self, Color};
 use crate::geometry::{Point, PointI, RectI};
 use crate::imaging::color_math::{self as cm, clamp, max_nan};
-use crate::imaging::dotnet_random::DotnetRandom;
+use sharex_imaging::effects::skia::DotNetRandom;
 use crate::imaging::filter_ops::skia_unpremultiply;
 use crate::resources::{BrushPreset, BrushTipShape};
 use crate::surface::{Mask, MaskData};
@@ -92,7 +92,7 @@ pub struct BrushStroke {
     coverage: Option<Vec<u16>>,
     base_color: Option<Vec<u32>>,
     base_mask: Option<Vec<u8>>,
-    random: DotnetRandom,
+    random: DotNetRandom,
     last: Option<Point>,
     last_pressure: f32,
     distance_carry: f32,
@@ -133,7 +133,7 @@ impl BrushStroke {
             coverage,
             base_color,
             base_mask,
-            random: DotnetRandom::new(17),
+            random: DotNetRandom::new(17),
             last: None,
             last_pressure: 1.0,
             distance_carry: 0.0,

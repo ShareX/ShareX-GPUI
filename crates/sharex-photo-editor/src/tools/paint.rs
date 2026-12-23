@@ -678,7 +678,7 @@ fn art_stroke_width(size: f32) -> f32 {
 /// The dabs of the Art History Brush: short stroked paths in the source's colours.
 struct ArtDabs {
     sample: Box<dyn Fn(i32, i32) -> u32>,
-    random: crate::imaging::dotnet_random::DotnetRandom,
+    random: sharex_imaging::effects::skia::DotNetRandom,
     area: f32,
     size: f32,
     style: ArtStyle,
@@ -756,7 +756,7 @@ impl BrushKind for ArtHistoryBrushKind {
         stroke.spacing_pixels = crate::imaging::color_math::max_nan(4.0, self.area / 3.0);
         stroke.processor = Some(Box::new(ArtDabs {
             sample,
-            random: crate::imaging::dotnet_random::DotnetRandom::new(seed),
+            random: sharex_imaging::effects::skia::DotNetRandom::new(seed),
             area: self.area,
             size: base.size,
             style: self.style,

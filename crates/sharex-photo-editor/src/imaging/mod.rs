@@ -12,7 +12,6 @@ pub mod brush_engine;
 pub mod color_lut;
 pub mod color_match;
 pub mod color_math;
-pub mod dotnet_random;
 pub mod filter_ops;
 pub mod filters;
 pub mod flood_fill;

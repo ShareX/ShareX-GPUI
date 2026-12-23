@@ -12,7 +12,7 @@ use crate::color::{self, Color};
 use crate::geometry::{Matrix, RectI};
 use crate::imaging::adjustments::rows_per_chunk;
 use crate::imaging::color_math::{self as cm, clamp, max_nan};
-use crate::imaging::dotnet_random::DotnetRandom;
+use sharex_imaging::effects::skia::DotNetRandom;
 use crate::imaging::{image_ops, par_chunks_mut, par_map};
 use crate::resample::{self, Sampling};
 use crate::skia::{self, SkBlend};
@@ -363,7 +363,7 @@ pub fn add_noise(source: &Pixmap, amount: f32, gaussian: bool, monochromatic: bo
     let mut px = Px::of(source);
     let scale = amount / 100.0;
     px.rows(|y, row| {
-        let mut random = DotnetRandom::new(seed.wrapping_mul(7919).wrapping_add(y));
+        let mut random = DotNetRandom::new(seed.wrapping_mul(7919).wrapping_add(y));
         let mut next = || {
             if !gaussian {
                 return random.next_single() * 2.0 - 1.0;
@@ -569,7 +569,7 @@ pub fn crystallize(source: &Pixmap, size: i32, seed: i32) -> Pixmap {
     let (width, height) = (src.width, src.height);
     let size = size.max(1);
     let (gw, gh) = (width / size + 2, height / size + 2);
-    let mut random = DotnetRandom::new(seed);
+    let mut random = DotNetRandom::new(seed);
     let mut points = Vec::with_capacity((gw * gh) as usize);
     for gy in 0..gh {
         for gx in 0..gw {
@@ -644,11 +644,11 @@ pub fn pointillize(source: &Pixmap, size: i32, background: Color, seed: i32) -> 
     for px in result.data_mut().chunks_exact_mut(4) {
         color::store(px, fill);
     }
-    let mut random = DotnetRandom::new(seed);
+    let mut random = DotNetRandom::new(seed);
     let count = width * height / (size * size / 2).max(1);
     for _ in 0..count {
-        let x = random.next_below(width);
-        let y = random.next_below(height);
+        let x = random.next_max(width);
+        let y = random.next_max(height);
         let c = skia_unpremultiply(cells.at(x, y));
         let mut paint = tiny_skia::Paint::default();
         paint.set_color_rgba8(c.r, c.g, c.b, c.a);
@@ -756,7 +756,7 @@ pub fn diffuse(source: &Pixmap, radius: i32, seed: i32) -> Pixmap {
     let (width, height) = (src.width, src.height);
     let mut result = Px::new(width, height);
     result.rows(|y, row| {
-        let mut random = DotnetRandom::new(seed.wrapping_add(y.wrapping_mul(977)));
+        let mut random = DotNetRandom::new(seed.wrapping_add(y.wrapping_mul(977)));
         for x in 0..width {
             let sx = (x + random.next_range(-radius, radius + 1)).clamp(0, width - 1);
             let sy = (y + random.next_range(-radius, radius + 1)).clamp(0, height - 1);
@@ -806,7 +806,7 @@ pub fn tiles(source: &Pixmap, count: i32, max_offset: f32, seed: i32) -> Pixmap 
     let (w, h) = (source.width() as i32, source.height() as i32);
     let mut result = new_pixmap(w, h);
     let tile = (w.min(h) / count.max(1)).max(1);
-    let mut random = DotnetRandom::new(seed);
+    let mut random = DotNetRandom::new(seed);
     for y in (0..h).step_by(tile as usize) {
         for x in (0..w).step_by(tile as usize) {
             let ox = (random.next_single() * 2.0 - 1.0) * tile as f32 * max_offset;
