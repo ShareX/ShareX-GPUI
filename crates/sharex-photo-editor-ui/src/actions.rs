@@ -584,6 +584,8 @@ impl PhotoEditorWindow {
         self.screen_mode = self.screen_mode.next();
         self.apply_visibility();
         match self.screen_mode {
+            // The system can have made it full screen already.
+            ScreenMode::Full if window.is_fullscreen() => {}
             ScreenMode::Full => window.toggle_fullscreen(),
             ScreenMode::FullWithMenu => {
                 if !window.is_maximized() {
