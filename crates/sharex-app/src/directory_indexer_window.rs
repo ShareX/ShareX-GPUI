@@ -343,6 +343,8 @@ pub struct DirectoryIndexerWindow {
     settings: IndexerSettings,
     /// `FolderPath`.
     folder: String,
+    /// Whether `folder` existed when it was set.
+    folder_exists: bool,
     depth_input: Entity<InputState>,
     indentation_input: Entity<InputState>,
     css_input: Entity<InputState>,
@@ -395,6 +397,7 @@ impl DirectoryIndexerWindow {
             source_output: settings.output,
             settings,
             folder: String::new(),
+            folder_exists: false,
             depth_input,
             indentation_input,
             css_input,
@@ -450,6 +453,11 @@ impl DirectoryIndexerWindow {
         cx.notify();
     }
 
+    fn set_folder(&mut self, folder: &Path) {
+        self.folder = folder.to_string_lossy().into_owned();
+        self.folder_exists = folder.is_dir();
+    }
+
     fn can_index(&self) -> bool {
         can_index(self.busy, &self.folder)
     }
@@ -479,7 +487,7 @@ impl DirectoryIndexerWindow {
                     if this.busy {
                         return;
                     }
-                    this.folder = folder.to_string_lossy().into_owned();
+                    this.set_folder(&folder);
                     this.index(window, cx);
                     cx.notify();
                 });
@@ -621,7 +629,7 @@ impl DirectoryIndexerWindow {
             return;
         }
         if let Some(folder) = dropped_folder(paths.paths()) {
-            self.folder = folder.to_string_lossy().into_owned();
+            self.set_folder(&folder);
             cx.notify();
         }
     }
@@ -909,7 +917,7 @@ impl Render for DirectoryIndexerWindow {
         sharex_ui::border::set_scale(window);
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
-        let can_index = self.can_index();
+        let can_index = !self.busy && self.folder_exists;
         let has_source = has_source(&self.source);
         if !self.focus.contains_focused(window, cx) && window.focused(cx).is_none() {
             window.focus(&self.focus, cx);
