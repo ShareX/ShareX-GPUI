@@ -674,7 +674,7 @@ impl CustomUploaderSettings {
     fn import_paths(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let mut imported = 0;
         for path in paths {
-            match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| CustomUploaderItem::from_json(&t)) {
+            match CustomUploaderItem::from_file(&path) {
                 Ok(item) => {
                     self.add(item, window, cx);
                     imported += 1;
@@ -1998,7 +1998,7 @@ fn update_folder(dir: &Path) -> usize {
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("sxcu")))
-        .filter(|p| match std::fs::read_to_string(p).map_err(anyhow::Error::from).and_then(|t| CustomUploaderItem::from_json(&t)) {
+        .filter(|p| match CustomUploaderItem::from_file(p) {
             Ok(item) => std::fs::write(p, item.to_json()).inspect_err(|e| log::error!("{}: {e}", p.display())).is_ok(),
             Err(e) => {
                 log::error!("{}: {e}", p.display());
@@ -2060,10 +2060,14 @@ mod tests {
         let dir = sharex_test_support::temp_dir("update-folder");
         // A 13.0 file: the query moves to `Parameters` and `$json:url$` becomes `{json:url}`.
         std::fs::write(dir.join("old.SXCU"), r#"{"Version":"13.0.0","Name":"Old","DestinationType":"ImageUploader","RequestURL":"https://example.com/upload?key=1","URL":"$json:url$"}"#).unwrap();
+        // Saved as "Unicode" by Notepad.
+        let utf16: Vec<u8> = "\u{FEFF}{\"Version\":\"15.0.0\",\"Name\":\"Wide é\",\"RequestURL\":\"https://example.com\"}".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        std::fs::write(dir.join("wide.sxcu"), utf16).unwrap();
         std::fs::write(dir.join("broken.sxcu"), "not json").unwrap();
         std::fs::write(dir.join("other.json"), "{}").unwrap();
-        assert_eq!(update_folder(&dir), 1);
-        let updated = CustomUploaderItem::from_json(&std::fs::read_to_string(dir.join("old.SXCU")).unwrap()).unwrap();
+        assert_eq!(update_folder(&dir), 2);
+        assert_eq!(CustomUploaderItem::from_file(&dir.join("wide.sxcu")).unwrap().name, "Wide é");
+        let updated = CustomUploaderItem::from_file(&dir.join("old.SXCU")).unwrap();
         assert_eq!(updated.request_url, "https://example.com/upload");
         assert_eq!(updated.parameters.as_ref().and_then(|p| p.get("key")).map(String::as_str), Some("1"));
         assert_eq!(updated.url, "{json:url}");

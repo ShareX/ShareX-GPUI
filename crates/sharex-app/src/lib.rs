@@ -400,7 +400,7 @@ fn request_url_host(url: &str) -> String {
 pub fn import_custom_uploader(path: &Path, cx: &mut App) {
     use crate::message_box::{Buttons, DialogResult, Icon, MessageBox};
     use sharex_l10n::{main as m, tr};
-    let item = match std::fs::read_to_string(path).map_err(anyhow::Error::from).and_then(|t| CustomUploaderItem::from_json(&t)) {
+    let item = match CustomUploaderItem::from_file(path) {
         Ok(item) => item,
         Err(e) => {
             log::error!("importing custom uploader {} failed: {e:#}", path.display());
@@ -435,8 +435,7 @@ pub fn import_custom_uploader(path: &Path, cx: &mut App) {
 /// [`import_custom_uploader`] for a file, adding it as active (the tests' shortcut past the question).
 #[cfg(test)]
 fn import_custom_uploader_into_state(path: &Path, state: &mut AppState) -> anyhow::Result<usize> {
-    let text = std::fs::read_to_string(path)?;
-    let item = CustomUploaderItem::from_json(&text)?;
+    let item = CustomUploaderItem::from_file(path)?;
     Ok(add_custom_uploader(item, true, state))
 }
 
