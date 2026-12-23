@@ -1,7 +1,7 @@
 //! The colour picker (`UI/Dialogs/ColorPickerDialog.cs`), shared by both editors: a 256px field and a strip, the
 //! chosen HSB, RGB or Lab component along the strip and the other two across the field, the new and current colours,
 //! a warning with the nearest web colour, the HSB, RGB, Lab and CMYK values and the hex, web colours only, and the
-//! opacity. [`pick_color`] opens it as `ColorPickerDialog.ShowAsync`.
+//! opacity. [`pick_color_with_swatches`] opens it as `ColorPickerDialog.ShowAsync`.
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
