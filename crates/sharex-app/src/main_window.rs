@@ -1178,6 +1178,11 @@ impl MainWindow {
     }
 }
 
+/// Whether a modal dialog is open over the window, which then takes no drop.
+fn drop_blocked(window: &Window, cx: &App) -> bool {
+    window.has_active_prompt() || crate::message_box::blocks(window.window_handle(), cx)
+}
+
 /// `UploadManager.DragDropUpload` for files and folders dropped on the main window, with the default task settings. It
 /// runs after the drop event: the upload may open a confirmation window, which GPUI cannot open while it is
 /// dispatching that window's event.
@@ -1288,8 +1293,9 @@ impl Render for MainWindow {
                 if cfg!(any(target_os = "linux", target_os = "freebsd", target_os = "macos")) && selection::own_file_drag(window) {
                     v.own_drag_over(e.event.position, cx);
                 }
+                let blocked = drop_blocked(window, cx);
                 let paths = e.drag(cx);
-                let files = (!paths.paths().is_empty() && !window.has_active_prompt() && !selection::own_file_drag(window)).then_some(paths);
+                let files = (!paths.paths().is_empty() && !blocked && !selection::own_file_drag(window)).then_some(paths);
                 if v.dragged_files.as_ref() == files {
                     return;
                 }
@@ -1313,7 +1319,7 @@ impl Render for MainWindow {
             }))
             .on_drop(cx.listener(|v, paths: &ExternalPaths, window, cx| {
                 v.dragged_files = None;
-                if !window.has_active_prompt() && !selection::own_file_drag(window) {
+                if !drop_blocked(window, cx) && !selection::own_file_drag(window) {
                     upload_dropped(paths, cx);
                 } else if cfg!(any(target_os = "linux", target_os = "freebsd", target_os = "macos")) && selection::own_file_drag(window) {
                     v.own_drag_drop(window.mouse_position(), cx);
@@ -1339,7 +1345,7 @@ impl Render for MainWindow {
                 MouseButton::Left,
                 cx.listener(|v, _, window, cx| {
                     if let Some(paths) = v.dragged_files.take() {
-                        if cx.stop_active_drag(window) && !window.has_active_prompt() {
+                        if cx.stop_active_drag(window) && !drop_blocked(window, cx) {
                             upload_dropped(&paths, cx);
                             cx.stop_propagation();
                         }
