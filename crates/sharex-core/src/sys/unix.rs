@@ -471,7 +471,6 @@ mod tests {
         let mut dbg = crate::debug_log::DebugLog::new();
         dbg.set_file(&dbg_file).unwrap();
         assert_eq!(mode(&dbg_file), 0o600);
-
     }
 }
 

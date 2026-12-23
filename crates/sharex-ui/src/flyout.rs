@@ -1835,7 +1835,6 @@ fn device_list_height(entries: &[FlyoutEntry], style: Style, d: &sharex_theme::D
     2.0 * len(4.0) + entries.iter().map(|e| entry_height_with(e, style, d, scale, &len)).sum::<f32>()
 }
 
-
 /// The width of the menu's input gesture column: its widest gesture, shaped in `window` when there is one.
 fn gesture_column_width(entries: &[FlyoutEntry], full: bool, window: Option<&Window>, cx: &App) -> f32 {
     let theme = Theme::get(cx);

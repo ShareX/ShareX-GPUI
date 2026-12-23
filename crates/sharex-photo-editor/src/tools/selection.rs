@@ -1,6 +1,5 @@
 //! What the selection tools share (`Tools/SelectionToolBase.cs`), and the marquee tools (`Tools/MarqueeTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::{Path, PathBuilder};
@@ -352,7 +351,6 @@ impl Tool for MarqueeTool {
             _ => {}
         }
     }
-
 }
 
 /// The Single Row and Single Column Marquee tools (`SingleLineMarqueeTool`): a one-pixel line across the document.
@@ -416,5 +414,4 @@ impl Tool for SingleLineMarqueeTool {
     fn set_option(&mut self, _host: &mut dyn EditorHost, id: &str, value: OptionValue) {
         self.base.set_common_option(id, &value);
     }
-
 }

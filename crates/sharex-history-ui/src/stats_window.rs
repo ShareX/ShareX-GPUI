@@ -1134,8 +1134,6 @@ impl StatsView {
     }
 }
 
-
-
 impl Render for StatsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);

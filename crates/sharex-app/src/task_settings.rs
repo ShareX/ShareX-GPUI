@@ -2292,7 +2292,6 @@ fn build_file_naming_preview_parser(upload: &sharex_core::settings::TaskSettings
     parser
 }
 
-
 /// UI state for the Uploader filters page within a single task settings window.
 struct UploaderFiltersEditorState {
     services: Vec<UploaderService>,

@@ -1836,7 +1836,6 @@ mod tests {
         assert!(e.document.annotations.is_empty());
     }
 
-
     #[test]
     fn a_text_being_created_has_no_handles_until_committed() {
         let mut e = editor();

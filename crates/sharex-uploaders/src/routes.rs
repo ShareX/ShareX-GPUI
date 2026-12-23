@@ -1616,6 +1616,5 @@ mod tests {
         write_table_atomic(&path, &FileTypeRouteTable::default()).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "FileTypeRoutes.json must be owner-only");
-
     }
 }

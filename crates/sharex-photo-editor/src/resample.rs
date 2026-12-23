@@ -926,7 +926,6 @@ impl Coverage {
     }
 }
 
-
 fn coverage(m: &Matrix, sw: i32, sh: i32, tw: i32, th: i32, aa: bool) -> Option<Coverage> {
     let v = &m.values;
     let persp = v[6] != 0.0 || v[7] != 0.0 || v[8] != 1.0;

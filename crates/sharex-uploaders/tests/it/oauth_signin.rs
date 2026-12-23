@@ -23,7 +23,6 @@ use std::sync::atomic::AtomicBool;
 use std::thread;
 use std::time::{Duration, Instant};
 
-
 fn authority(listener: &LoopbackListener) -> String {
     listener.redirect_uri().trim_start_matches("http://").trim_end_matches('/').to_string()
 }

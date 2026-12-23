@@ -1,6 +1,5 @@
 //! The Note and Count tools (`Tools/AnnotationTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -158,7 +157,6 @@ impl Tool for NoteTool {
             _ => {}
         }
     }
-
 }
 
 /// The index of the count group the options bar is built for; past the end without any group (C# throws then).
@@ -292,5 +290,4 @@ impl Tool for CountTool {
             _ => {}
         }
     }
-
 }

@@ -189,8 +189,6 @@ impl Editor {
         Changes::ALL
     }
 
-
-
     /// While typing a new text grows the canvas: room on the right and at the bottom, in steps (`ExpandCanvasLive`).
     const LIVE_EXPAND_STEP: i64 = 150;
 
@@ -389,8 +387,6 @@ mod tests {
         Editor::new(img, EditorOptions::default())
     }
 
-
-
     #[test]
     fn replace_annotation_image_recenters_at_the_new_size() {
         let mut e = editor(400, 300);
@@ -450,8 +446,6 @@ mod tests {
         e.undo();
         assert_eq!(e.document.width(), 100);
     }
-
-
 
     #[test]
     fn live_expansion_grows_in_steps_and_goes_back() {

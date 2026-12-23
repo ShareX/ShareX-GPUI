@@ -700,7 +700,6 @@ impl Renderer {
     }
 }
 
-
 /// How many bytes of drawn emoji are kept.
 const EMOJI_KEPT_BYTES: usize = 64 << 20;
 /// How much larger an emoji is drawn while it is resized, so growing it reuses the drawing for a while.

@@ -891,6 +891,5 @@ mod tests {
             mics.len(),
             cams.len(),
         );
-
     }
 }

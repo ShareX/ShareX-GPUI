@@ -637,7 +637,6 @@ impl ImageConverterWindow {
                 .child(image_list_box(self, hint, p, window, cx)),
         )
     }
-
 }
 
 impl Render for ImageConverterWindow {

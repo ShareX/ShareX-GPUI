@@ -234,8 +234,6 @@ impl Page<'_> {
 /// Card border and padding.
 const CARD_INSET: f32 = 13.0;
 
-
-
 /// Draws the Stats page, or `None` when there is nothing to show (the Share button is disabled then).
 pub(super) fn render(snap: &Snapshot) -> Option<image::RgbaImage> {
     let stats = &snap.stats;
@@ -378,7 +376,6 @@ fn total_card(page: &mut Page, stats: &HistoryStats, colors: &StatsColors, p: &P
 }
 
 fn highlights(page: &mut Page, stats: &HistoryStats, p: &Palette, x: f32, y: f32, width: f32) -> f32 {
-
     let card_w = (width - 3.0 * 8.0) / 4.0;
     let height = 2.0 * CARD_INSET + page.lh(15.0) + 3.0 + page.lh(26.0) + page.lh(12.0);
     for (n, (title, value, note)) in highlight_texts(stats).into_iter().enumerate() {
@@ -624,7 +621,6 @@ fn entries_card(page: &mut Page, title: &str, entries: &[StatsEntry], colors: &S
     let total: usize = entries.iter().map(|e| e.count).sum();
     let max = entries.iter().map(|e| e.count).max().unwrap_or(0);
     for e in entries {
-
         let fraction = if max > 0 { e.count as f32 / max as f32 } else { 0.0 };
         stats_row(page, ix, ry, iw, entry_name(e), 150.0, fraction, &share(e.count, total), false, colors, p);
         ry += 26.0;

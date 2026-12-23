@@ -17,8 +17,6 @@ const SIDE_RIGHT: i64 = 8;
 // ---------------------------------------------------------------------------------------------------------------------
 // Skia drawing
 
-
-
 /// The `w` x `h` image rectangle mapped through `matrix`, as a path.
 fn image_quad(w: f32, h: f32, matrix: Transform) -> Option<tiny_skia::Path> {
     let mut pb = PathBuilder::new();

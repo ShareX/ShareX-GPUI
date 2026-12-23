@@ -676,7 +676,6 @@ fn parse_proxy_url(url: &str) -> Option<ProxyUrlParts> {
     Some((scheme, host.to_string(), port, credentials))
 }
 
-
 /// A redirect target: `Location` resolved against the URL it came from, as far as real redirect
 /// headers go, with the `.` and `..` segments resolved as `Url::join` normalizes them. Absolute
 /// URLs pass, `//host` keeps the scheme, `/path` joins the authority, a query joins the path and a

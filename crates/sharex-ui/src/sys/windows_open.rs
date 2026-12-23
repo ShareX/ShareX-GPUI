@@ -173,8 +173,6 @@ fn results(dialog: &IFileOpenDialog, multiple: bool) -> anyhow::Result<Option<Ve
     Ok((!paths.is_empty()).then_some(paths))
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

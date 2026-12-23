@@ -982,8 +982,6 @@ impl Render for DirectoryIndexerWindow {
     }
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

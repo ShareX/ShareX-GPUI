@@ -131,7 +131,6 @@ fn decimal_fixed(value: f64, decimals: usize) -> String {
     if decimals == 0 { format!("{sign}{int}") } else { format!("{sign}{int}.{frac:0decimals$}") }
 }
 
-
 /// The value a drag of `dx` pixels on a number's label gives (`PointerMoved`): a step per 2 pixels, 1 for ranges over
 /// 200 or else the box's increment, ten times that with Shift.
 pub(crate) fn scrub_value(start: f64, dx: f64, min: f64, max: f64, increment: f64, shift: bool) -> f64 {

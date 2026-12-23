@@ -273,7 +273,6 @@ impl TaskListView {
     pub(super) fn new(widths: &[i32]) -> Self {
         Self { columns: ColumnLayout::load(widths), ..Default::default() }
     }
-
 }
 
 impl MainWindow {

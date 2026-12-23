@@ -504,7 +504,6 @@ impl StartScreen {
         Some(image)
     }
 
-
     /// Fluent's `ComboBox` `DropDownGlyph`: a 12px wide chevron path in `ComboBoxDropDownGlyphForeground`
     /// (`TextFillColorSecondary`: white at 77% on dark, black at 62% on light).
     fn drop_down_glyph(&mut self, p: &Palette, window: &mut Window) -> Option<Arc<RenderImage>> {

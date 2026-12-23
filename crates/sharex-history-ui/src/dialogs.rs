@@ -573,7 +573,6 @@ fn import_folder(db: &Path, folder: &Path, images_only: bool, existing: &HashSet
     Ok(items.len())
 }
 
-
 /// `FileHelpers.RenameFile`'s box when the file cannot be renamed.
 fn rename_error_box(e: &std::io::Error) -> sharex_ui::message_box::MessageBox {
     use sharex_l10n::helpers as h;

@@ -1,6 +1,5 @@
 //! The Gradient, Paint Bucket and Magic Eraser tools (`Tools/FillTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -227,7 +226,6 @@ impl Tool for GradientTool {
             }
         }
     }
-
 }
 
 /// The Paint Bucket (`PaintBucketTool`): fills the similar colours around a click with the foreground or a pattern.
@@ -332,7 +330,6 @@ impl Tool for PaintBucketTool {
             _ => {}
         }
     }
-
 }
 
 /// The Magic Eraser (`MagicEraserTool`): erases the similar colours around a click.
@@ -400,5 +397,4 @@ impl Tool for MagicEraserTool {
             _ => {}
         }
     }
-
 }

@@ -661,7 +661,6 @@ impl<K: BrushKind> Tool for Painting<K> {
             self.kind.set_option(&mut self.base, host, id, &value);
         }
     }
-
 }
 
 /// The Brush (`BrushTool`): paints the foreground colour.

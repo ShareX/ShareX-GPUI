@@ -1,6 +1,5 @@
 //! The Slice and Slice Select tools (`Tools/SliceTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -151,7 +150,6 @@ impl Tool for SliceTool {
             _ => {}
         }
     }
-
 }
 
 /// What a Slice Select prompt was for.
@@ -416,7 +414,6 @@ impl Tool for SliceSelectTool {
             SlicePrompt::Divide => self.divide(host, &text),
         }
     }
-
 }
 
 #[cfg(test)]

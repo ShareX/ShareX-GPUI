@@ -334,7 +334,6 @@ impl Tool for TypeTool {
             _ => {}
         }
     }
-
 }
 
 /// The document side of editing a text layer in place (`BeginTextEditing`, the text box's `TextChanged` and

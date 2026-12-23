@@ -219,7 +219,6 @@ fn url_parts(url: &str) -> Option<(String, String, Option<u16>, String)> {
     Some((scheme, host.to_ascii_lowercase(), port, path.to_string()))
 }
 
-
 /// `AmazonS3.TryGetObjectKey`: the object key of an uploaded file's `url`, when the URL is under the object base URL
 /// these settings make (same scheme, host and port, and a path below the base path). `None` otherwise.
 pub fn try_get_object_key(settings: &AmazonS3Settings, url: &str) -> Option<String> {

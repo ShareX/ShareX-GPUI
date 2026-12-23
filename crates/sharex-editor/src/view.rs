@@ -290,7 +290,6 @@ pub(crate) enum InsertPlacement {
     CanvasExpandRight,
 }
 
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Placement {
     pub(crate) host: Bounds<Pixels>,
@@ -1782,7 +1781,6 @@ impl CanvasFrame {
 }
 
 impl EditorView {
-
     fn bottom_toolbar(&mut self, viewport: gpui::Size<Pixels>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = Theme::get(cx).palette.clone();
         let zoom_text = format!("{} %", (self.zoom * 100.0).round() as i32);
@@ -2366,10 +2364,7 @@ impl EditorView {
         );
         out
     }
-
 }
-
-
 
 impl EditorView {
     /// Ends a task-mode session: Continue runs the remaining tasks with the edited image, Cancel stops them.
@@ -2469,7 +2464,6 @@ fn task_buttons(continue_workflow: bool, cx: &mut Context<EditorView>) -> impl I
                 .on_click(cx.listener(|v, _, window, cx| v.continue_task(window, cx))),
         )
 }
-
 
 /// The crop adorner (`CropAdorner`, `CropAnnotation.CreateResizeHandle`), in overlay units that scale with the zoom:
 /// #8C000000 shade outside the crop, a white 2px dashed outline, rule-of-thirds guides (1px dashed #D2FFFFFF) once the

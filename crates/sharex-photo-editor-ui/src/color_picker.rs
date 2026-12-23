@@ -519,8 +519,8 @@ impl ColorPickerView {
         cx.notify();
     }
 
-    /// `ApplyHex` of the text typed since it last applied. A press that picks another color calls it first: the box only loses the focus after
-    /// the press, and would put its hex over the pick.
+    /// `ApplyHex` of the text typed since it last applied. A press that picks another color calls it first: the box
+    /// only loses the focus after the press, and would put its hex over the pick.
     fn apply_pending_hex(&mut self) {
         let Some(text) = self.pending_hex.borrow_mut().take() else { return };
         if self.picker.borrow_mut().apply_hex(&text) {

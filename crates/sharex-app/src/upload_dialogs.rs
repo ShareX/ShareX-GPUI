@@ -914,8 +914,6 @@ impl SelectPromptState {
     fn closed_value(&self) -> Option<String> {
         self.values.first().cloned()
     }
-
-
 }
 
 /// `ParserSelectWindow.ItemsPerColumn`: the buttons fill columns of ten, left to right.

@@ -992,5 +992,4 @@ mod tests {
         let names = ["  ", "Header", "header", "Header_2", "Header", "/", "slice_03"].map(|name| slice_file_name(name, 3, &mut used));
         assert_eq!(names, ["slice_03", "Header", "header_2", "Header_2_2", "Header_3", "slice_03_2", "slice_03_3"]);
     }
-
 }

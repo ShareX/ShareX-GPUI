@@ -1201,7 +1201,6 @@ mod tests {
         assert!(!reuses_entry(&file_source, (400, 300), true, &Source::Image, (200, 150)));
         // Once a file appears on disk, switch from the in-memory image to the file.
         assert!(!reuses_entry(&Source::Image, (400, 300), true, &file_source, (400, 300)));
-
     }
 
     #[test]

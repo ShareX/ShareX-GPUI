@@ -2236,7 +2236,6 @@ fn reveal_on_focus(had_focus: bool, has_focus: bool, pending: bool, focused: Opt
     (has_focus && !had_focus && !pending).then(|| focused.unwrap_or(selected))
 }
 
-
 /// The height of a row label, a 13px `TextBlock` in a font whose lines are `line_height` times its size: Avalonia rounds
 /// a `TextBlock`'s line up to whole device pixels at `scale`.
 fn label_line_height(line_height: f32, scale: f32) -> f32 {

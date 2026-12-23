@@ -168,7 +168,6 @@ pub fn assert_no_symlink_under(root: &Path, relative: &Path) -> Result<()> {
     Ok(())
 }
 
-
 /// The path of the program that is running.
 ///
 /// On Linux an AppImage is mounted while it runs, so the path of the running binary is inside the mount and not the

@@ -388,7 +388,6 @@ impl RegionOutlineWindow {
             })
         })
     }
-
 }
 
 impl Render for RegionOutlineWindow {

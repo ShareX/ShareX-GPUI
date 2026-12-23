@@ -639,7 +639,6 @@ impl Tool for ShapeTool {
             _ => {}
         }
     }
-
 }
 
 #[cfg(test)]

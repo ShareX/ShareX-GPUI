@@ -777,7 +777,6 @@ impl ImageWatermarkWindow {
                 .child(image_list_box(self, hint, p, window, cx)),
         )
     }
-
 }
 
 impl Render for ImageWatermarkWindow {

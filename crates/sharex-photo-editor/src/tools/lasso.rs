@@ -1,6 +1,5 @@
 //! The Lasso, Polygonal Lasso and Magnetic Lasso tools (`Tools/LassoTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -96,7 +95,6 @@ impl Tool for LassoTool {
             host.run_command(EditorCommand::SelectAndMask);
         }
     }
-
 }
 
 /// The Polygonal Lasso (`PolygonalLassoTool`): click the corners; double-click, Enter or a click on the first point
@@ -202,7 +200,6 @@ impl Tool for PolygonalLassoTool {
     fn set_option(&mut self, _host: &mut dyn EditorHost, id: &str, value: OptionValue) {
         self.base.set_common_option(id, &value);
     }
-
 }
 
 fn centre(p: PointI) -> Point {
@@ -396,5 +393,4 @@ impl Tool for MagneticLassoTool {
             _ => {}
         }
     }
-
 }

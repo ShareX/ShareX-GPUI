@@ -1450,7 +1450,6 @@ pub(crate) fn set_shadow<H: ToolbarHost>(host: &mut H, f: impl Fn(&mut sharex_an
     host.apply(changes | Changes::SELECTION, window, cx);
 }
 
-
 fn alignment_name(align: TextAlignment) -> &'static str {
     // `TextHorizontalAlignmentHelper.GetDisplayName`.
     tr(match align {

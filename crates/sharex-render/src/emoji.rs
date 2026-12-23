@@ -135,7 +135,6 @@ mod tests {
         assert!((small - large).abs() < 0.01, "{small} {large}");
     }
 
-
     #[test]
     fn glyph_reads_code_point_sequences() {
         assert_eq!(glyph("1f600"), "\u{1f600}");

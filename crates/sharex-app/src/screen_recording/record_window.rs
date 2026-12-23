@@ -967,7 +967,6 @@ fn show_tray(handle: WindowHandle<ScreenRecordWindow>, cx: &mut App) {
 }
 
 impl ScreenRecordWindow {
-
     fn reconfigure_geometry(&mut self, window: &mut Window, cx: &mut App) {
         let screen = super::region_border::desktop_screen_at((
             self.state.recording_region.x,

@@ -885,8 +885,6 @@ fn empty(w: u32, h: u32) -> Pixmap {
     Pixmap::new(w.max(1), h.max(1)).expect("non-empty size")
 }
 
-
-
 /// `canvas.DrawRect` of an integer rectangle (x, y, width, height) with `paint`.
 fn fill_rect(canvas: &mut Pixmap, (x, y, w, h): (i32, i32, i32, i32), paint: &tiny_skia::Paint) {
     if let Some(rect) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {

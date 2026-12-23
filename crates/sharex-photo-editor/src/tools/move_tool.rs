@@ -1,6 +1,5 @@
 //! The Move tool (`Tools/TransformTools.cs`' `MoveTool`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -452,7 +451,6 @@ impl Tool for MoveTool {
         }
         host.set_settings(settings);
     }
-
 }
 
 #[cfg(test)]

@@ -889,8 +889,6 @@ impl HistoryView {
         self.close_search(cx);
     }
 
-
-
     pub(crate) fn reset_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.suppress_filter = true;
         for input in [&self.adv.filename, &self.adv.url, &self.adv.host] {

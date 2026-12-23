@@ -1,6 +1,5 @@
 //! The Crop and Perspective Crop tools (`Tools/CropTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -365,7 +364,6 @@ impl Tool for CropTool {
             _ => {}
         }
     }
-
 }
 
 /// The Perspective Crop tool (`PerspectiveCropTool`): a quad dragged out and shaped from its corners, warped to a
@@ -524,5 +522,4 @@ impl Tool for PerspectiveCropTool {
             _ => {}
         }
     }
-
 }

@@ -1,6 +1,5 @@
 //! The Magic Wand, Object Selection, Quick Selection and Selection Brush tools (`Tools/AutoSelectionTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::Pixmap;
@@ -94,7 +93,6 @@ impl Tool for MagicWandTool {
             _ => {}
         }
     }
-
 }
 
 /// An Object Selection waiting for its busy job.
@@ -245,7 +243,6 @@ impl Tool for ObjectSelectionTool {
             _ => {}
         }
     }
-
 }
 
 /// Quick Selection (`QuickSelectionTool`): paint over an area to grow a selection that stops at edges.
@@ -412,7 +409,6 @@ impl Tool for QuickSelectionTool {
             _ => {}
         }
     }
-
 }
 
 /// The Selection Brush (`SelectionBrushTool`): paints the selection, adding or subtracting.
@@ -491,7 +487,6 @@ impl Tool for SelectionBrushTool {
         self.set_live_selection(host);
     }
 
-
     fn pointer_move(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
         self.hover = Some(input.doc);
         self.drop_stale_stroke(host);
@@ -549,5 +544,4 @@ impl Tool for SelectionBrushTool {
             _ => {}
         }
     }
-
 }

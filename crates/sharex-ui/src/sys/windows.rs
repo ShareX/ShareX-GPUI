@@ -984,5 +984,4 @@ mod tests {
         let latin = layout("Application settings");
         assert_eq!(latin.len(), "Application settings".len());
     }
-
 }

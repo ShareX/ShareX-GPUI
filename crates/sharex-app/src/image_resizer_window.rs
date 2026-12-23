@@ -443,7 +443,6 @@ impl ImageResizerWindow {
         )
     }
 
-
     fn options(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let row = |label_width: f32, label: &'static str, control: gpui::AnyElement| {
             div().flex().items_center().gap(px(10.0)).child(cut_label(label, label_width, p)).child(control)
@@ -518,7 +517,6 @@ impl ImageResizerWindow {
             })
     }
 }
-
 
 /// `TextBlock.row-label`: normal weight in the secondary text color.
 pub(crate) fn row_label(text: &'static str, p: &Palette) -> gpui::Div {

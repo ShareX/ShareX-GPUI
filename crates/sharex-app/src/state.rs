@@ -406,7 +406,6 @@ mod tests {
 
         state.save_uploaders();
         assert!(state.save_failure.is_some(), "expected save_uploaders failure to surface");
-
     }
 
     #[test]
@@ -458,6 +457,5 @@ mod tests {
             let link_err = crate::sys::create_new_dir_owner_only(&link).unwrap_err();
             assert_eq!(link_err.kind(), std::io::ErrorKind::AlreadyExists);
         }
-
     }
 }

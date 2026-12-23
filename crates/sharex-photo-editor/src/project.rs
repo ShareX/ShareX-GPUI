@@ -709,7 +709,6 @@ impl<R: Read + Seek> Reader<R> {
                     leading: if leading > 0.0 { leading } else { 1.2 },
                     anti_alias: enum_value(d, "AntiAlias", &TextAntiAlias::ALL[..], TextAntiAlias::id)?.unwrap_or(TextAntiAlias::None),
                     transform: matrix_value(d, "Transform")?.unwrap_or(Matrix::IDENTITY),
-
                 };
                 Layer::text(name, text)
             }

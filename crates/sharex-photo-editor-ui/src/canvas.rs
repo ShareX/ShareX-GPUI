@@ -648,7 +648,6 @@ fn paint_ruler(f: &RulerFrame, bounds: Bounds<Pixels>, window: &mut Window) {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

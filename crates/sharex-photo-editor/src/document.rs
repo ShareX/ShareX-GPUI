@@ -670,7 +670,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn a_hidden_root_hides_every_layer() {
         let mut doc = PhotoDocument::new(4, 4);

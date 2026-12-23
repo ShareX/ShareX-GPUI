@@ -122,7 +122,6 @@ fn focus_from_code_keeps_the_caret(cx: &mut gpui::TestAppContext) {
     assert_eq!(selection(&height, cx), 1..1);
 }
 
-
 /// Selecting adds no undo step (Avalonia's `SelectAll` doesn't): undo after the typed 7 gives the old text back.
 #[gpui::test]
 fn undo_after_typing_over_the_selection_gives_the_old_text(cx: &mut gpui::TestAppContext) {

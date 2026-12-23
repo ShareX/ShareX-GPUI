@@ -187,7 +187,6 @@ pub fn get_files_with_coordinator(
     get_files_at_with_coordinator(job, errors, auth, folder_id, API_BASE, TOKEN_URL, coordinator)
 }
 
-
 /// Lists items inside a Box folder against configurable API and token URLs with an optional [`RefreshCoordinator`].
 pub fn get_files_at_with_coordinator(
     job: &Job,

@@ -1,6 +1,5 @@
 //! The anchor point, Path Selection and Direct Selection tools (`Tools/PathEditTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -186,7 +185,6 @@ impl Tool for AnchorPointTool {
     fn draw_overlay(&self, host: &dyn EditorHost, overlay: &mut Overlay) {
         draw_path(host, overlay, None, &self.fresh);
     }
-
 }
 
 /// A boolean operation of Path Selection's Combine buttons (`SKPathOp`).
@@ -488,7 +486,6 @@ impl Tool for PathSelectionTool {
             }
         }
     }
-
 }
 
 /// The Direct Selection tool (`DirectSelectionTool`): selects anchors and handles (Shift adds, a drag on empty
@@ -711,7 +708,6 @@ impl Tool for DirectSelectionTool {
     fn set_option(&mut self, host: &mut dyn EditorHost, id: &str, _value: OptionValue) {
         path_operation(host, id);
     }
-
 }
 
 #[cfg(test)]

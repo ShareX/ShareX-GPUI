@@ -1,6 +1,5 @@
 //! The Pen, Freeform Pen and Curvature Pen tools (`Tools/PenTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -264,7 +263,6 @@ impl Tool for PenTool {
             }
         }
     }
-
 }
 
 /// The Freeform Pen (`FreeformPenTool`): a free-hand drag fitted with curves; Magnetic follows edges.
@@ -374,7 +372,6 @@ impl Tool for FreeformPenTool {
             }
         }
     }
-
 }
 
 /// The Curvature Pen (`CurvaturePenTool`): each click adds a point the curve passes through; a click on the first
@@ -512,5 +509,4 @@ impl Tool for CurvaturePenTool {
             }
         }
     }
-
 }

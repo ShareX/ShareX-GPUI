@@ -124,7 +124,6 @@ fn style(italic: bool) -> Style {
     if italic { Style::Italic } else { Style::Normal }
 }
 
-
 /// The installed families, ordered as .NET's `StringComparer.OrdinalIgnoreCase` orders them
 /// (`SKFontManager.Default.FontFamilies`, as the Type tools list them): the system font manager's families where it
 /// lists them (DirectWrite on Windows; on Linux every family name of every font fontconfig has, so a font's legacy,

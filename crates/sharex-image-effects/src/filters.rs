@@ -73,8 +73,6 @@ pub(crate) fn unlock(w: u32, h: u32, px: Vec<Px>) -> RgbaImage {
     RgbaImage::from_raw(w, h, px.into_iter().flat_map(skia_round_trip).collect()).expect("pixel count matches the size")
 }
 
-
-
 /// `SkiaImageHelpers.CreateBitmap(width, height)`: a transparent canvas (at least 1 x 1).
 fn canvas(w: i32, h: i32) -> Pixmap {
     crate::check_size(w as i64, h as i64);
@@ -975,7 +973,6 @@ mod tests {
         box_blur(&mut got, w, h, 6);
         assert!(got == expected);
     }
-
 
     fn opaque(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, y| image::Rgba([(x * 7 % 256) as u8, (y * 5 % 256) as u8, 90, 255]))

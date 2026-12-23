@@ -45,7 +45,6 @@ pub fn cursor_image() -> Option<(RgbaImage, (i32, i32))> {
     Some((rgba, (left, top)))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -389,8 +389,6 @@ fn resize_nearest(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
     from_pixmap(&output)
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

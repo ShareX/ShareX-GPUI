@@ -1,6 +1,5 @@
 //! The Patch, Content-Aware Move and Red Eye tools (`Tools/RetouchTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::Pixmap;

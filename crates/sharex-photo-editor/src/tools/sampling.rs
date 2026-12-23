@@ -1,6 +1,5 @@
 //! The Eyedropper and Color Sampler tools (`Tools/SamplingTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -174,7 +173,6 @@ impl Tool for EyedropperTool {
             _ => {}
         }
     }
-
 }
 
 /// The Color Sampler (`ColorSamplerTool`): places up to ten sampler points on pixel centres; drag one to move it,
@@ -286,5 +284,4 @@ impl Tool for ColorSamplerTool {
             _ => {}
         }
     }
-
 }

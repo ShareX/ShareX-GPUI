@@ -115,7 +115,6 @@ impl Geometry {
 }
 
 impl RulerOverlay {
-
     fn to_screen(&self, window: &Window, p: gpui::Point<Pixels>) -> Option<Point> {
         self.windows.to_screen(window, p).map(|(x, y)| Point::new(x, y))
     }

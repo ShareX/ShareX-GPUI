@@ -1241,7 +1241,6 @@ impl Canvas {
             self.fill_path_shader(&outline, FillRule::Winding, shader, blend, anti_alias);
         }
     }
-
 }
 
 #[cfg(test)]
