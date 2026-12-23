@@ -462,7 +462,8 @@ mod tests {
     }
 
     impl gpui::Render for HangingHost {
-        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            crate::border::set_scale(window);
             let content = div().w(px(200.0)).h(px(300.0)).debug_selector(|| "hanging".into());
             let button = div().w(px(60.0)).h(px(40.0));
             div().size_full().child(
