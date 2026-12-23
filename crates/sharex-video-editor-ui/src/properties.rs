@@ -57,6 +57,17 @@ fn transition_name(kind: TransitionKind) -> &'static str {
     })
 }
 
+/// The transitions that differ from each other. A push without a clip right before to push out is a slide, so it is left out.
+fn transition_kinds(pushes: bool) -> Vec<TransitionKind> {
+    TransitionKind::ALL.into_iter().filter(|&k| pushes || k != TransitionKind::Push).collect()
+}
+
+/// Where `kind` is in `kinds`. A push set while there was a clip to push out is the slide it now looks like.
+fn transition_index(kinds: &[TransitionKind], kind: TransitionKind) -> usize {
+    let at = |kind| kinds.iter().position(|&k| k == kind);
+    at(kind).or_else(|| at(TransitionKind::Slide)).unwrap_or(0)
+}
+
 fn side_name(side: Side) -> &'static str {
     tr(match side {
         Side::Left => ph::Enum_CanvasAnchor_Left,
@@ -393,8 +404,9 @@ impl VideoEditorWindow {
         [frame.into_any_element(), colors.into_any_element()]
     }
 
-    /// How a clip comes and goes. `follows` says that another clip comes right after it, whose own entry leads over.
-    pub(crate) fn transition_card(&self, id: Id, clip: &Clip, follows: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// How a clip comes and goes. `neighbours` says whether another clip is right before it, which it can push out, and right
+    /// after it, whose own entry leads over.
+    pub(crate) fn transition_card(&self, id: Id, clip: &Clip, (precedes, follows): (bool, bool), window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut section = self.section("ve-sec-transition", tr(v::Transition), cx);
         for entry in [true, false] {
             if !entry && follows {
@@ -409,10 +421,11 @@ impl VideoEditorWindow {
             };
             let (kind_id, side_id, length_id) = if entry { ("ve-entry", "ve-entry-side", "ve-entry-length") } else { ("ve-exit", "ve-exit-side", "ve-exit-length") };
             let label = tr(if entry { v::TransitionIn } else { v::TransitionOut });
-            let names = std::iter::once(tr(h::HotkeyType_None)).chain(TransitionKind::ALL.iter().map(|&k| transition_name(k))).map(SharedString::from).collect();
-            let selected = now.map_or(0, |t| TransitionKind::ALL.iter().position(|&k| k == t.kind).unwrap_or(0) + 1);
+            let kinds = transition_kinds(entry && precedes);
+            let names = std::iter::once(tr(h::HotkeyType_None)).chain(kinds.iter().map(|&k| transition_name(k))).map(SharedString::from).collect();
+            let selected = now.map_or(0, |t| transition_index(&kinds, t.kind) + 1);
             let kind = self.combo(kind_id, label, names, Some(selected), COMBO_WIDTH, window, cx, move |this, i, _, cx| {
-                set(this, cx, &|t| i.checked_sub(1).map(|i| Transition { kind: TransitionKind::ALL[i], ..t.unwrap_or_default() }));
+                set(this, cx, &|t| i.checked_sub(1).map(|i| Transition { kind: kinds[i], ..t.unwrap_or_default() }));
             });
             section = section.child(row(label, kind));
             let Some(now) = now else { continue };
@@ -457,5 +470,22 @@ impl VideoEditorWindow {
         // Where it has come in, to see what was added.
         let shown = self.project().clip(id).map_or(time, |c| c.start + c.entry.map_or(Time::ZERO, |t| t.length));
         self.seek(shown, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_push_is_offered_only_with_a_clip_to_push_out() {
+        assert_eq!(transition_kinds(true), TransitionKind::ALL);
+        let kinds = transition_kinds(false);
+        assert!(!kinds.contains(&TransitionKind::Push) && kinds.len() == TransitionKind::ALL.len() - 1);
+        for kind in TransitionKind::ALL {
+            let shown = if kind == TransitionKind::Push { TransitionKind::Slide } else { kind };
+            assert_eq!(kinds[transition_index(&kinds, kind)], shown);
+            assert_eq!(TransitionKind::ALL[transition_index(&transition_kinds(true), kind)], kind);
+        }
     }
 }

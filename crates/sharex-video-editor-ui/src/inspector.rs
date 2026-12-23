@@ -95,7 +95,7 @@ impl VideoEditorWindow {
         if project.tracks[track].locked {
             return vec![self.section("ve-sec-clip", name, cx).child(tr(v::TrackIsLocked)).into_any_element()];
         }
-        let follows = project.tracks[track].after(index).is_some();
+        let neighbours = (project.tracks[track].before(index).is_some(), project.tracks[track].after(index).is_some());
         let on_picture = project.tracks[track].kind == sharex_video_editor::model::TrackKind::Visual;
         let mut cards = Vec::new();
 
@@ -148,7 +148,7 @@ impl VideoEditorWindow {
                     .child(self.clip_slider(id, slider("ve-opacity", tr(im::AnnotationToolbar_Opacity), b.opacity, (0.0, 1.0), 0.01, 1.0, percent(b.opacity)), cx, |c, v| c.placement.opacity = v))
                     .into_any_element(),
             );
-            cards.push(self.transition_card(id, &clip, follows, window, cx));
+            cards.push(self.transition_card(id, &clip, neighbours, window, cx));
         }
         if on_picture && media.is_some() {
             cards.extend(self.look_cards(id, &clip, p, cx));
