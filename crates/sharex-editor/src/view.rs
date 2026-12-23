@@ -2044,18 +2044,15 @@ impl ToolbarHost for EditorView {
     }
 
     fn file_menu(&self, cx: &mut Context<Self>) -> Vec<MenuEntry> {
+        use sharex_icons::app as i;
         let view = cx.entity();
-        let v1 = view.clone();
-        let v2 = view.clone();
-        let v3 = view.clone();
-        let v4 = view.clone();
+        let entry = |icon: &'static str, label: sharex_l10n::Key, keys: Option<&str>, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let view = view.clone();
+            MenuEntry::item(Some(icon), tr(label), keys.map(sharex_ui::keys::shortcut_text).as_deref(), move |w, cx| view.update(cx, |v, cx| run(v, w, cx)))
+        };
         let mut entries = vec![
-            MenuEntry::item(Some(sharex_icons::app::FILE_ADD), tr(s::AnnotationToolbar_NewEllipsis), Some(&sharex_ui::keys::shortcut_text("Ctrl+N")), move |w, cx| {
-                v4.update(cx, |v, cx| v.open_new_image_dialog(w, cx))
-            }),
-            MenuEntry::item(Some(sharex_icons::app::FOLDER_OPEN), tr(s::AnnotationToolbar_OpenEllipsis), Some(&sharex_ui::keys::shortcut_text("Ctrl+O")), move |w, cx| {
-                v1.update(cx, |v, cx| v.open(w, cx))
-            }),
+            entry(i::FILE_ADD, s::AnnotationToolbar_NewEllipsis, Some("Ctrl+N"), |v, w, cx| v.open_new_image_dialog(w, cx)),
+            entry(i::FOLDER_OPEN, s::AnnotationToolbar_OpenEllipsis, Some("Ctrl+O"), |v, w, cx| v.open(w, cx)),
         ];
         // Open recent, when there are recent files (`HasRecentImageFiles`).
         let recent: Vec<MenuEntry> = self
@@ -2071,31 +2068,21 @@ impl ToolbarHost for EditorView {
             })
             .collect();
         if !recent.is_empty() {
-            entries.push(MenuEntry::Submenu { icon: Some(sharex_icons::app::HISTORY), label: tr(s::AnnotationToolbar_Openrecent).into(), entries: recent });
+            entries.push(MenuEntry::Submenu { icon: Some(i::HISTORY), label: tr(s::AnnotationToolbar_Openrecent).into(), entries: recent });
         }
         // New from screenshot, when the host can capture (`CanCaptureRegion`, `CanCaptureFullscreen`).
         if self.config.services.capture_region.is_some() {
-            let v = view.clone();
-            entries.push(MenuEntry::item(Some(sharex_icons::app::REGION), tr(s::EditorView_NewFromScreenshotRegionEllipsis), None, move |w, cx| {
-                v.update(cx, |v, cx| v.new_from_screenshot(true, w, cx))
-            }));
+            entries.push(entry(i::REGION, s::EditorView_NewFromScreenshotRegionEllipsis, None, |v, w, cx| v.new_from_screenshot(true, w, cx)));
         }
         if self.config.services.capture_fullscreen.is_some() {
-            let v = view.clone();
-            entries.push(MenuEntry::item(Some(sharex_icons::app::FULLSCREEN), tr(s::EditorView_NewFromScreenshotFullScreen), None, move |w, cx| {
-                v.update(cx, |v, cx| v.new_from_screenshot(false, w, cx))
-            }));
+            entries.push(entry(i::FULLSCREEN, s::EditorView_NewFromScreenshotFullScreen, None, |v, w, cx| v.new_from_screenshot(false, w, cx)));
         }
         entries.extend([
             MenuEntry::Separator,
-            MenuEntry::item(Some(sharex_icons::app::SAVE), tr(s::AnnotationToolbar_Save), Some(&sharex_ui::keys::shortcut_text("Ctrl+S")), move |w, cx| {
-                v2.update(cx, |v, cx| v.save(false, w, cx))
-            }),
-            MenuEntry::item(Some(sharex_icons::app::SAVE_AS), tr(s::AnnotationToolbar_SaveasEllipsis), Some(&sharex_ui::keys::shortcut_text("Ctrl+Shift+S")), move |w, cx| {
-                v3.update(cx, |v, cx| v.save(true, w, cx))
-            }),
+            entry(i::SAVE, s::AnnotationToolbar_Save, Some("Ctrl+S"), |v, w, cx| v.save(false, w, cx)),
+            entry(i::SAVE_AS, s::AnnotationToolbar_SaveasEllipsis, Some("Ctrl+Shift+S"), |v, w, cx| v.save(true, w, cx)),
             MenuEntry::Separator,
-            MenuEntry::item(Some(sharex_icons::app::EXIT), tr(s::AnnotationToolbar_Exit), Some("Escape"), move |w, cx| view.update(cx, |v, cx| v.request_close(w, cx))),
+            entry(i::EXIT, s::AnnotationToolbar_Exit, Some("Escape"), |v, w, cx| v.request_close(w, cx)),
         ]);
         entries
     }
