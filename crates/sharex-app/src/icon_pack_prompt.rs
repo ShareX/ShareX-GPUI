@@ -9,8 +9,8 @@
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
-use crate::start_screen::{fit_window, icon_pack, measure, primary_button, set_icon_pack, text_block, Fit, Placement};
-use sharex_ui::size_to_content::text_block_line;
+use crate::start_screen::{icon_pack, primary_button, set_icon_pack};
+use sharex_ui::size_to_content::{fit_to_content, text_block, text_block_line, Fit, Placement};
 use crate::state::AppState;
 use gpui::{
     div, prelude::FluentBuilder, px, size, App, AppContext, Context, FocusHandle, FontWeight, Global,
@@ -22,7 +22,7 @@ use sharex_icons::{app as i, IconPack};
 use sharex_l10n::{main as m, tr};
 use sharex_theme::Palette;
 use sharex_ui::{hsla, icon, Theme};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// `IconPackPromptWindow.PreviewIcons`: main menu commands that look clearly different in the two packs.
@@ -97,7 +97,7 @@ fn show(cx: &mut App) {
         });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        cx.new(|_| IconPackPrompt { focus, fit: Rc::default(), height: Rc::default(), owner_rect: owner.and_then(|(_, r)| r) })
+        cx.new(|_| IconPackPrompt { focus, fit: Rc::default(), owner_rect: owner.and_then(|(_, r)| r) })
     });
     sharex_ui::open_detached(opened, "icon pack prompt", cx);
 }
@@ -116,7 +116,6 @@ fn close(cx: &mut App) {
 pub struct IconPackPrompt {
     focus: FocusHandle,
     fit: Rc<RefCell<Fit>>,
-    height: Rc<Cell<f32>>,
     owner_rect: Option<(i32, i32, i32, i32)>,
 }
 
@@ -192,8 +191,6 @@ impl Render for IconPackPrompt {
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
         let pack = icon_pack(&AppState::get(cx).config.theme_options);
-        let height = self.height.clone();
-        let fit = self.fit.clone();
         let placement = Placement::CenterOwner(self.owner_rect);
         let lh = theme.line_height;
 
@@ -262,24 +259,10 @@ impl Render for IconPackPrompt {
                     .relative()
                     .flex()
                     .flex_col()
-                    .child(measure(self.height.clone()))
+                    .child(fit_to_content(self.fit.clone(), placement))
                     .child(header)
                     .child(cards)
-                    .child(footer)
-                    .child(
-                        gpui::canvas(
-                            move |_, window, _| {
-                                let h = height.get();
-                                let fit = fit.clone();
-                                if h > 0.0 && fit.borrow().needs(h, window) {
-                                    window.on_next_frame(move |window, cx| fit_window(&fit, h, placement, window, cx));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    ),
+                    .child(footer),
             )
     }
 }

@@ -40,8 +40,8 @@ use std::time::{Duration, Instant};
 
 use crate::dialog_style::{close, dialog_button};
 use crate::state::AppState;
-use sharex_ui::size_to_content::{fit_window, measure, text_block, Fit, Placement};
-use std::cell::{Cell, RefCell};
+use sharex_ui::size_to_content::{fit_to_content, text_block, Fit, Placement};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The version of this build.
@@ -832,7 +832,6 @@ fn open_window(release: Release, opener: Opener, cx: &mut App) {
                 can_download,
                 download: Download::Idle,
                 focus: sharex_ui::focus::initial_focus(window, cx),
-                height: Rc::new(Cell::new(0.0)),
                 fit: Rc::new(RefCell::new(Fit::default())),
             }
         })
@@ -868,8 +867,7 @@ struct UpdateWindow {
     can_download: bool,
     download: Download,
     focus: FocusHandle,
-    /// The content's natural height, measured each frame, and the window fitted to it.
-    height: Rc<Cell<f32>>,
+    /// The window fitted to its content's height.
     fit: Rc<RefCell<Fit>>,
 }
 
@@ -1027,8 +1025,6 @@ impl Render for UpdateWindow {
             }
         }
         let footer = div().flex().justify_end().gap(px(7.0)).children(buttons);
-        let height = self.height.clone();
-        let fit = self.fit.clone();
         div()
             .id("update-dialog")
             .track_focus(&self.focus)
@@ -1053,23 +1049,10 @@ impl Render for UpdateWindow {
                     .flex()
                     .flex_col()
                     .gap(px(14.0))
-                    .child(measure(self.height.clone()))
+                    .child(fit_to_content(self.fit.clone(), Placement::CenterScreen))
                     .child(header)
                     .child(body)
-                    .child(footer)
-                    .child(
-                        gpui::canvas(
-                            move |_, window, _| {
-                                let h = height.get();
-                                if h > 0.0 && fit.borrow().needs(h, window) {
-                                    window.on_next_frame(move |window, cx| fit_window(&fit, h, Placement::CenterScreen, window, cx));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    ),
+                    .child(footer),
             )
     }
 }

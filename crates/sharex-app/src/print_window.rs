@@ -27,7 +27,7 @@ use sharex_icons::app as i;
 use sharex_l10n::{helpers as h, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::controls::ButtonContent;
-use sharex_ui::size_to_content::{fit_window, measure, Fit, Placement};
+use sharex_ui::size_to_content::{fit_to_content, Fit, Placement};
 use sharex_ui::window_place::OwnerPlace;
 use sharex_ui::{hsla, icon, Theme};
 use std::cell::{Cell, RefCell};
@@ -231,7 +231,6 @@ pub struct PrintWindow {
     margin: Entity<InputState>,
     focus: FocusHandle,
     fit: Rc<RefCell<Fit>>,
-    height: Rc<Cell<f32>>,
     _subscription: Subscription,
 }
 
@@ -261,7 +260,7 @@ impl PrintWindow {
             }
             _ => {}
         });
-        Self { image, settings, preview_only, placement, owner_lock, printing: false, margin, focus: sharex_ui::focus::initial_focus(window, cx), fit: Rc::default(), height: Rc::default(), _subscription: subscription }
+        Self { image, settings, preview_only, placement, owner_lock, printing: false, margin, focus: sharex_ui::focus::initial_focus(window, cx), fit: Rc::default(), _subscription: subscription }
     }
 
     fn store(&self, cx: &mut App) {
@@ -516,9 +515,7 @@ impl Render for PrintWindow {
             .child(compact("print-print", print_label, ButtonContent::Primary, !self.preview_only, &p).when(!self.preview_only, |d| d.on_click(cx.listener(|this, _, window, cx| this.print(window, cx)))))
             .child(compact("print-cancel", tr(h::MyMessageBox_MyMessageBox_Cancel).into(), ButtonContent::Text, true, &p).on_click(cx.listener(|this, _, window, _| this.close(window))));
 
-        let height = self.height.clone();
         let placement = self.placement;
-        let fit = self.fit.clone();
         div()
             .id("print-window")
             .track_focus(&self.focus)
@@ -536,24 +533,10 @@ impl Render for PrintWindow {
                     .relative()
                     .flex()
                     .flex_col()
-                    .child(measure(self.height.clone()))
+                    .child(fit_to_content(self.fit.clone(), placement))
                     .child(self.header(&p, cx))
                     .child(panel)
-                    .child(buttons)
-                    .child(
-                        canvas(
-                            move |_, window, _| {
-                                let h = height.get();
-                                let fit = fit.clone();
-                                if h > 0.0 && fit.borrow().needs(h, window) {
-                                    window.on_next_frame(move |window, cx| fit_window(&fit, h, placement, window, cx));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    ),
+                    .child(buttons),
             )
     }
 }

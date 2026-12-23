@@ -27,7 +27,7 @@ use crate::border::ScaledBorder;
 use crate::fonts::TextFont as _;
 use crate::native;
 use crate::scroll_bar::ScrollBarExt;
-use crate::size_to_content::{fit_window, measure, Fit, Placement};
+use crate::size_to_content::{fit_to_content, Fit, Placement};
 use crate::{hsla, icon, Theme};
 use gpui::{
     div, px, AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, FocusHandle,
@@ -38,7 +38,7 @@ use gpui::{
 use sharex_icons::app as i;
 use sharex_l10n::{ui as a, tr, Key};
 use sharex_theme::Rgba8;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -431,7 +431,6 @@ pub struct MessageBoxView {
     /// The access keys are underlined (after Alt was pressed, until the next click).
     show_access_keys: bool,
     fit: Rc<RefCell<Fit>>,
-    height: Rc<Cell<f32>>,
 }
 
 impl MessageBoxView {
@@ -458,7 +457,6 @@ impl MessageBoxView {
             disabled_owner: None,
             show_access_keys: false,
             fit: Rc::default(),
-            height: Rc::default(),
         }
     }
 
@@ -538,8 +536,6 @@ impl Render for MessageBoxView {
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
         let lh = theme.line_height;
-        let height = self.height.clone();
-        let fit = self.fit.clone();
         let placement = if self.owner.is_some() { Placement::CenterOwner(self.owner_rect) } else { Placement::CenterScreen };
         // Margins, paddings and spacings rounded to device pixels as Avalonia rounds them (22px at 125% is 28, not 27).
         let scale = window.scale_factor();
@@ -649,23 +645,9 @@ impl Render for MessageBoxView {
                     .relative()
                     .flex()
                     .flex_col()
-                    .child(measure(self.height.clone()))
+                    .child(fit_to_content(self.fit.clone(), placement))
                     .child(message)
-                    .child(footer)
-                    .child(
-                        gpui::canvas(
-                            move |_, window, _| {
-                                let h = height.get();
-                                let fit = fit.clone();
-                                if h > 0.0 && fit.borrow().needs(h, window) {
-                                    window.on_next_frame(move |window, cx| fit_window(&fit, h, placement, window, cx));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    ),
+                    .child(footer),
             )
     }
 }
