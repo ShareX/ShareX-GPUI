@@ -366,11 +366,16 @@ fn get_folder_info(
     Ok(folder_info)
 }
 
+/// The folder tree with its sizes and totals filled in, as every formatter begins (`GetFolderInfo`, `Update`).
+fn scan_folder(folder_path: &str, settings: &IndexerSettings) -> Result<FolderInfo> {
+    let mut folder_info = get_folder_info(folder_path, settings, 0, &mut Vec::new())?;
+    folder_info.update();
+    Ok(folder_info)
+}
+
 /// `IndexerText.Index`: the whole tree as indented text, plus the footer when asked.
 fn index_text(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
-    let mut ancestors = Vec::new();
-    let mut folder_info = get_folder_info(folder_path, settings, 0, &mut ancestors)?;
-    folder_info.update();
+    let folder_info = scan_folder(folder_path, settings)?;
 
     let mut content: Vec<String> = Vec::new();
     index_folder_text(&mut content, &folder_info, settings, 0);
@@ -478,9 +483,7 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     // The root of a drive or of the system has no name to begin at: its paths stay whole.
     let pre_path_trim = full_path.rfind(std::path::is_separator).map(|index| index + 1).filter(|&at| at < full_path.len()).unwrap_or(0);
 
-    let mut ancestors = Vec::new();
-    let mut folder_info = get_folder_info(full_path, settings, 0, &mut ancestors)?;
-    folder_info.update();
+    let folder_info = scan_folder(full_path, settings)?;
 
     let mut content: Vec<String> = Vec::new();
     index_folder_html(&mut content, &folder_info, settings, 0, pre_path_trim);
@@ -629,9 +632,7 @@ fn get_css_style(settings: &IndexerSettings) -> Result<String> {
 /// `Indent = true`, which is the declaration line, two-space indentation and CRLF newlines that
 /// this formatter reproduces.
 fn index_xml(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
-    let mut ancestors = Vec::new();
-    let mut folder_info = get_folder_info(folder_path, settings, 0, &mut ancestors)?;
-    folder_info.update();
+    let folder_info = scan_folder(folder_path, settings)?;
 
     // XmlWriterSettings { Encoding = new UTF8Encoding(false), ConformanceLevel = Document,
     // Indent = true }: the declaration .NET writes for that setup, exactly.
@@ -758,9 +759,7 @@ fn xml_folder(out: &mut String, dir: &FolderInfo, settings: &IndexerSettings, de
 /// and one member per line, reproduced here so the exact output (including the "simple" mode's
 /// duplicate-friendly property names) comes out byte for byte.
 fn index_json(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
-    let mut ancestors = Vec::new();
-    let mut folder_info = get_folder_info(folder_path, settings, 0, &mut ancestors)?;
-    folder_info.update();
+    let folder_info = scan_folder(folder_path, settings)?;
 
     let mut out = String::from("{");
     if settings.create_parseable_json {
@@ -1425,9 +1424,7 @@ mod tests {
             output: IndexerOutput::Txt,
             ..IndexerSettings::default()
         };
-        let mut folder =
-            get_folder_info(&root.to_string_lossy(), &settings, 0, &mut Vec::new()).unwrap();
-        folder.update();
+        let folder = scan_folder(&root.to_string_lossy(), &settings).unwrap();
 
         // Files sorted case-insensitively (a, B, C), the dot file skipped by default.
         let file_names: Vec<&str> = folder.files.iter().map(|f| f.name.as_str()).collect();
@@ -1451,9 +1448,7 @@ mod tests {
             skip_hidden_files: false,
             ..IndexerSettings::default()
         };
-        let mut folder =
-            get_folder_info(&root.to_string_lossy(), &settings, 0, &mut Vec::new()).unwrap();
-        folder.update();
+        let folder = scan_folder(&root.to_string_lossy(), &settings).unwrap();
         let file_names: Vec<&str> = folder.files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(file_names, [&[".hidden.txt"], dot_name, &["a.txt", "B.txt", "C.txt"]].concat());
         assert_eq!(folder.folders.len(), 2);
