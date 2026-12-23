@@ -17,6 +17,7 @@
 
 use std::path::Path;
 
+use crate::image_resizer::blend;
 use image::RgbaImage;
 
 /// `ImageCombinerOrientation`.
@@ -147,27 +148,6 @@ fn draw_over(dst: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64) {
         let d = dst.get_pixel_mut(dx as u32, dy as u32);
         *d = blend(*d, *s);
     }
-}
-
-fn blend(d: image::Rgba<u8>, s: image::Rgba<u8>) -> image::Rgba<u8> {
-    let sa = s[3] as u32;
-    if sa == 255 {
-        return s;
-    }
-    if sa == 0 {
-        return d;
-    }
-    let da = d[3] as u32;
-    // Alpha times 255, so the sums stay in integers until the final rounding.
-    let out_a255 = sa * 255 + da * (255 - sa);
-    if out_a255 == 0 {
-        return image::Rgba([0, 0, 0, 0]);
-    }
-    let channel = |i: usize| {
-        let c = s[i] as u32 * sa * 255 + d[i] as u32 * da * (255 - sa);
-        ((c + out_a255 / 2) / out_a255) as u8
-    };
-    image::Rgba([channel(0), channel(1), channel(2), ((out_a255 + 127) / 255) as u8])
 }
 
 /// `CombineImages(IEnumerable<string>, ...)`: decode each file, skip the ones that fail, and combine the rest.

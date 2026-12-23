@@ -274,24 +274,27 @@ pub(crate) fn resize_any_size(
 pub fn fill_background(source: &RgbaImage, color: Rgba<u8>) -> RgbaImage {
     let mut output = RgbaImage::new(source.width(), source.height());
     for (destination, source) in output.pixels_mut().zip(source.pixels()) {
-        let source_alpha = u32::from(source.0[3]);
-        let inverse_alpha = 255 - source_alpha;
-        let color_alpha = u32::from(color.0[3]);
-
-        // The result alpha, scaled by 255 so the channels can share its denominator.
-        let alpha = source_alpha * 255 + color_alpha * inverse_alpha;
-        destination.0[3] = ((alpha + 127) / 255).min(255) as u8;
-        if alpha == 0 {
-            continue; // Transparent over transparent: the blank pixel is the result.
-        }
-
-        for channel in 0..3 {
-            let blended = u32::from(source.0[channel]) * source_alpha * 255
-                + u32::from(color.0[channel]) * color_alpha * inverse_alpha;
-            destination.0[channel] = ((blended + alpha / 2) / alpha).min(255) as u8;
-        }
+        *destination = blend(color, *source);
     }
     output
+}
+
+/// `over` drawn source-over onto `under`, both straight alpha, in exact integer arithmetic. A transparent `over` leaves
+/// `under` as it is.
+pub(crate) fn blend(under: Rgba<u8>, over: Rgba<u8>) -> Rgba<u8> {
+    match over.0[3] {
+        0 => return under,
+        255 => return over,
+        _ => {}
+    }
+    let (over_alpha, under_alpha) = (u32::from(over.0[3]), u32::from(under.0[3]));
+    // The result alpha, scaled by 255 so the channels can share its denominator.
+    let alpha = over_alpha * 255 + under_alpha * (255 - over_alpha);
+    let channel = |i: usize| {
+        let sum = u32::from(over.0[i]) * over_alpha * 255 + u32::from(under.0[i]) * under_alpha * (255 - over_alpha);
+        ((sum + alpha / 2) / alpha) as u8
+    };
+    Rgba([channel(0), channel(1), channel(2), ((alpha + 127) / 255) as u8])
 }
 
 /// `ImageResizerService.Save` with `FileHelpers.CreateDirectoryFromFilePath`: create the output folder if it
