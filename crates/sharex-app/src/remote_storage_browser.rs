@@ -637,7 +637,7 @@ impl RemoteStorageBrowserWindow {
         if commands.create_folder {
             entries.push(item(tr(t::RemoteStorageBrowser_CreateFolder), Self::ask_create_folder));
         }
-        if commands.rename || commands.delete {
+        if !entries.is_empty() && (commands.rename || commands.delete) {
             entries.push(FlyoutEntry::Separator);
         }
         if commands.rename {
@@ -646,7 +646,7 @@ impl RemoteStorageBrowserWindow {
         if commands.delete {
             entries.push(item(tr(t::RemoteStorageBrowser_Delete), Self::ask_delete));
         }
-        if commands.view || commands.use_url {
+        if !entries.is_empty() && (commands.view || commands.use_url) {
             entries.push(FlyoutEntry::Separator);
         }
         if commands.view {
@@ -656,7 +656,7 @@ impl RemoteStorageBrowserWindow {
             entries.push(item(tr(t::RemoteStorageBrowser_OpenUrl), |this, _, cx| this.open_url(cx)));
             entries.push(item(tr(t::RemoteStorageBrowser_CopyUrl), |this, _, cx| this.copy_url(cx)));
         }
-        if entries.iter().all(|e| matches!(e, FlyoutEntry::Separator)) {
+        if entries.is_empty() {
             return;
         }
         let close = cx.entity().downgrade();
