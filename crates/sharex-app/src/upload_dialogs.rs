@@ -187,10 +187,10 @@ fn clipboard_text() -> Option<String> {
 async fn read_clipboard() -> ClipboardContent {
     use crate::upload_jobs::ClipboardContent as Read;
     match crate::upload_jobs::read_clipboard().await {
-        Some(Read::Image(image)) => ClipboardContent::Image(PreviewImage::new(Arc::new(image))),
-        Some(Read::Text(text)) => ClipboardContent::Text(text),
-        Some(Read::Files(files)) => ClipboardContent::Files(files),
-        None => ClipboardContent::Empty,
+        Ok(Some(Read::Image(image))) => ClipboardContent::Image(PreviewImage::new(Arc::new(image))),
+        Ok(Some(Read::Text(text))) => ClipboardContent::Text(text),
+        Ok(Some(Read::Files(files))) => ClipboardContent::Files(files),
+        Ok(None) | Err(_) => ClipboardContent::Empty,
     }
 }
 
