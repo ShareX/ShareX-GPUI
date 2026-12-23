@@ -450,7 +450,8 @@ mod tests {
         std::fs::write(
             a.join("ApplicationConfig.json"),
             // This build's own version, which the export stamps, so the two configs compare equal.
-            r#"{"ApplicationVersion":"22.5.0","ShowTray":false,"FutureField":{"X":[1,{"Y":null}]},"DefaultTaskSettings":{"FutureTask":7}}"#,
+            r#"{"ApplicationVersion":"VERSION","ShowTray":false,"FutureField":{"X":[1,{"Y":null}]},"DefaultTaskSettings":{"FutureTask":7}}"#
+                .replace("VERSION", settings::SHAREX_VERSION),
         )
         .unwrap();
         std::fs::write(a.join("UploadersConfig.json"), r#"{"FutureUploaders":"yes","ImgurAccountType":"Account"}"#).unwrap();
