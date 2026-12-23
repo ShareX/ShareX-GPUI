@@ -9,20 +9,18 @@
 //! The bottom half only draws it. Every control is one of the form's own controls, so Apply, the dirty check, the
 //! validation and the sealed-credential handling are the generic form's, unchanged.
 
-use sharex_ui::border::ScaledBorder;
 use crate::destination_form::{FieldKind, FormField, RawInput, format_label, raw_input_of};
 use crate::destination_ftp_view::{card, check_of, combo_control, labeled, not_shown_note, state_of, text_editor, text_of};
 use crate::destination_settings_form_view::{RowControl, SettingsForm};
 use gpui::component::input::{Input, InputState};
 use gpui::{
-    App, Context, Entity, FontWeight, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, Context, Entity, FontWeight, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
 use serde_json::Value;
 use sharex_theme::Palette;
-use sharex_ui::combo::{self, ComboKeys};
+use sharex_ui::combo::{self};
 use sharex_ui::fields::by_value;
-use sharex_ui::form::{check_box, combo_box, combo_list, compact_button, text_box_frame};
+use sharex_ui::form::{check_box, compact_button, text_box_frame};
 use sharex_ui::hsla;
 use sharex_uploaders::config::{AmazonS3Settings, AmazonS3StorageClass};
 use sharex_uploaders::s3::{S3_ENDPOINTS, s3_endpoint_for, s3_preview_url_at};
