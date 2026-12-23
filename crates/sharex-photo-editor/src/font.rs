@@ -17,7 +17,7 @@ use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 use tiny_skia::{Path, PathBuilder, Stroke};
 
 use crate::geometry::Point;
-use crate::glyphs::{MeasureStrike, PathStrike, insert_bounded};
+use crate::glyphs::{MeasureStrike, PathStrike, resolve_all};
 use crate::sys::{self, GlyphFace, SystemFace};
 
 fn database() -> &'static Database {
@@ -502,16 +502,15 @@ impl Font {
         }
     }
 
-    fn glyph_path_key(&self, face: &Face, glyph: GlyphId, bold_width: f32) -> Option<GlyphPathKey> {
-        let id = self.face?;
-        Some(GlyphPathKey {
+    fn glyph_path_key(&self, id: fontdb::ID, face: &Face, glyph: u16, bold_width: f32) -> GlyphPathKey {
+        GlyphPathKey {
             face: id,
             axes: self.axes.iter().map(|&(t, v)| (t, v.to_bits())).collect(),
-            glyph: glyph.0,
+            glyph,
             scale_bits: self.scale(face).to_bits(),
             skew_bits: self.skew_x.to_bits(),
             bold_bits: self.embolden.then(|| bold_width.to_bits()),
-        })
+        }
     }
 
     fn cached_origin_glyph_paths(
@@ -535,49 +534,21 @@ impl Font {
             }
             return out;
         }
-        let mut out = HashMap::new();
-        let mut misses = Vec::new();
-        {
-            let cache = glyph_path_cache().lock().unwrap();
-            for glyph in glyphs {
-                if out.contains_key(&glyph.0) {
-                    continue;
-                }
-                if let Some(key) = self.glyph_path_key(face, glyph, bold_width) {
-                    if let Some(found) = cache.get(&key) {
-                        out.insert(glyph.0, found.clone());
-                    } else {
-                        out.insert(glyph.0, None);
-                        misses.push((glyph, key));
-                    }
-                }
-            }
-        }
-        if !misses.is_empty() {
-            let scale = self.scale(face);
-            let resolved: Vec<(u16, GlyphPathKey, Option<Arc<Path>>)> = misses
-                .into_iter()
-                .map(|(glyph, key)| {
-                    let mut one = PathBuilder::new();
-                    let skew = self.skew_x;
-                    // Font units (y up) to pixels (y down) around the baseline origin.
-                    let p = |x: f32, y: f32| {
-                        let (px, py) = (x * scale, -y * scale);
-                        (px + skew * py, py)
-                    };
-                    let mut sink = MapSink { pb: &mut one, p };
-                    face.outline_glyph(glyph, &mut sink);
-                    let path = one.finish().map(|p| if self.embolden { embolden(&p, bold_width) } else { p }).map(Arc::new);
-                    (glyph.0, key, path)
-                })
-                .collect();
-            for (g, _, path) in &resolved {
-                out.insert(*g, path.clone());
-            }
-            let mut cache = glyph_path_cache().lock().unwrap();
-            insert_bounded(&mut cache, MAX_GLYPH_PATHS, resolved.len(), resolved.into_iter().map(|(_, key, path)| (key, path)));
-        }
-        out
+        let Some(id) = self.face else { return HashMap::new() };
+        let scale = self.scale(face);
+        let make = |glyph: u16| {
+            let mut one = PathBuilder::new();
+            let skew = self.skew_x;
+            // Font units (y up) to pixels (y down) around the baseline origin.
+            let p = |x: f32, y: f32| {
+                let (px, py) = (x * scale, -y * scale);
+                (px + skew * py, py)
+            };
+            let mut sink = MapSink { pb: &mut one, p };
+            face.outline_glyph(GlyphId(glyph), &mut sink);
+            one.finish().map(|p| if self.embolden { embolden(&p, bold_width) } else { p }).map(Arc::new)
+        };
+        resolve_all(glyph_path_cache(), MAX_GLYPH_PATHS, glyphs.map(|g| g.0), |glyph| self.glyph_path_key(id, face, glyph, bold_width), make)
     }
 
     /// The whole pixel size GDI's classic mode works at: the size rounded half up.

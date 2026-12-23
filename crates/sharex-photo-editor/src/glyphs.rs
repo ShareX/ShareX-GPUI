@@ -455,6 +455,41 @@ pub(crate) fn insert_bounded<K: Eq + std::hash::Hash, V>(
     }
 }
 
+/// What `cache` holds for each of `keys` (`cache_key` gives a key's place in it), made and kept there where it holds
+/// nothing yet, in at most two locks.
+pub(crate) fn resolve_all<S: Copy + Eq + std::hash::Hash, K: Eq + std::hash::Hash, V: Clone>(
+    cache: &Mutex<HashMap<K, V>>,
+    cap: usize,
+    keys: impl Iterator<Item = S>,
+    cache_key: impl Fn(S) -> K,
+    make: impl Fn(S) -> V,
+) -> HashMap<S, V> {
+    let mut out = HashMap::new();
+    let mut misses = std::collections::HashSet::new();
+    {
+        let cache = cache.lock().unwrap();
+        for key in keys {
+            if out.contains_key(&key) || misses.contains(&key) {
+                continue;
+            }
+            match cache.get(&cache_key(key)) {
+                Some(found) => {
+                    out.insert(key, found.clone());
+                }
+                None => {
+                    misses.insert(key);
+                }
+            }
+        }
+    }
+    if !misses.is_empty() {
+        let made: Vec<(S, V)> = misses.into_iter().map(|key| (key, make(key))).collect();
+        out.extend(made.iter().cloned());
+        insert_bounded(&mut cache.lock().unwrap(), cap, made.len(), made.into_iter().map(|(key, value)| (cache_key(key), value)));
+    }
+    out
+}
+
 /// A system strike and what it gave so far: glyph masks (before the pre-blend, which the blit applies for the text
 /// colour), advances and the font metrics, as Skia's strike cache keeps them.
 struct CachedStrike {
@@ -474,31 +509,7 @@ type Outline = (Vec<OutlineVerb>, bool);
 
 impl CachedStrike {
     fn resolve_color_layers(&self, glyphs: impl Iterator<Item = u16>) -> HashMap<u16, Option<Arc<Vec<ColorLayer>>>> {
-        let mut out = HashMap::new();
-        let mut misses = Vec::new();
-        {
-            let colors = self.colors.lock().unwrap();
-            for g in glyphs {
-                if out.contains_key(&g) {
-                    continue;
-                }
-                if let Some(found) = colors.get(&g) {
-                    out.insert(g, found.clone());
-                } else {
-                    out.insert(g, None);
-                    misses.push(g);
-                }
-            }
-        }
-        if !misses.is_empty() {
-            let resolved: Vec<(u16, Option<Arc<Vec<ColorLayer>>>)> = misses.into_iter().map(|g| (g, self.system.color_layers(g).map(Arc::new))).collect();
-            for (g, v) in &resolved {
-                out.insert(*g, v.clone());
-            }
-            let mut colors = self.colors.lock().unwrap();
-            insert_bounded(&mut colors, MAX_GLYPHS_PER_STRIKE, resolved.len(), resolved);
-        }
-        out
+        resolve_all(&self.colors, MAX_GLYPHS_PER_STRIKE, glyphs, |g| g, |g| self.system.color_layers(g).map(Arc::new))
     }
 
     /// The matrix a system outline still goes through: `fSkXform`, or none where the system gave it through the
@@ -513,11 +524,7 @@ impl CachedStrike {
             return found.clone();
         }
         let made = self.system.outline(glyph).map(Arc::new);
-        let mut outlines = self.outlines.lock().unwrap();
-        if outlines.len() >= MAX_GLYPHS_PER_STRIKE {
-            outlines.clear();
-        }
-        outlines.insert(glyph, made.clone());
+        insert_bounded(&mut self.outlines.lock().unwrap(), MAX_GLYPHS_PER_STRIKE, 1, [(glyph, made.clone())]);
         made
     }
 }
@@ -563,11 +570,7 @@ pub(crate) fn glyph_index(face: GlyphFace, c: char) -> Option<u16> {
         return found;
     }
     let found = sys::glyph_index(face, c);
-    let mut cache = cache.lock().unwrap();
-    if cache.len() >= MAX_GLYPHS_PER_STRIKE * 4 {
-        cache.clear();
-    }
-    cache.insert((face, c), found);
+    insert_bounded(&mut cache.lock().unwrap(), MAX_GLYPHS_PER_STRIKE * 4, 1, [((face, c), found)]);
     found
 }
 
@@ -579,36 +582,7 @@ fn glyph_cache() -> &'static Mutex<HashMap<(GlyphFace, char), Option<u16>>> {
 
 /// Resolves all unique characters in `text` against the glyph-index cache in at most two lock acquisitions.
 pub(crate) fn resolve_glyph_indices(face: GlyphFace, chars: impl Iterator<Item = char>) -> HashMap<char, Option<u16>> {
-    let mut out = HashMap::new();
-    let mut misses = Vec::new();
-    {
-        let cache = glyph_cache().lock().unwrap();
-        for c in chars {
-            if out.contains_key(&c) {
-                continue;
-            }
-            if let Some(&found) = cache.get(&(face, c)) {
-                out.insert(c, found);
-            } else {
-                out.insert(c, None);
-                misses.push(c);
-            }
-        }
-    }
-    if !misses.is_empty() {
-        let resolved: Vec<(char, Option<u16>)> = misses.into_iter().map(|c| (c, sys::glyph_index(face, c))).collect();
-        for &(c, g) in &resolved {
-            out.insert(c, g);
-        }
-        let mut cache = glyph_cache().lock().unwrap();
-        insert_bounded(
-            &mut cache,
-            MAX_GLYPHS_PER_STRIKE * 4,
-            resolved.len(),
-            resolved.into_iter().map(|(c, g)| ((face, c), g)),
-        );
-    }
-    out
+    resolve_all(glyph_cache(), MAX_GLYPHS_PER_STRIKE * 4, chars, |c| (face, c), |c| sys::glyph_index(face, c))
 }
 
 /// The strike Skia builds glyph paths with (`SkFont::getPaths`, and the path drawing in `drawForBitmapDevice`): the
@@ -645,12 +619,7 @@ impl PathStrike {
     /// fake bold width at 64 px) stroked and filled as `internalGetPath` does. `None` for an empty glyph or one the
     /// system gives no outline for.
     pub(crate) fn glyph_path(&self, glyph: u16, frame: Option<f32>) -> Option<tiny_skia::Path> {
-        let outline = self.cached.outline(glyph)?;
-        let path = outline_path(&outline, self.cached.outline_xform(self.xform), (0.0, 0.0))?;
-        Some(match frame {
-            Some(width) => stroke_frame(&self.cached.system, IDENTITY_POST, &path, width)?,
-            None => path,
-        })
+        self.glyph_path_and_rule(glyph, frame).map(|(path, _)| path)
     }
 }
 
@@ -750,41 +719,13 @@ impl MeasureStrike {
             return found;
         }
         let advance = self.cached.system.advance(glyph).unwrap_or(0.0);
-        let mut advances = self.cached.advances.lock().unwrap();
-        if advances.len() >= MAX_GLYPHS_PER_STRIKE {
-            advances.clear();
-        }
-        advances.insert(glyph, advance);
+        insert_bounded(&mut self.cached.advances.lock().unwrap(), MAX_GLYPHS_PER_STRIKE, 1, [(glyph, advance)]);
         advance
     }
 
     /// Resolves unscaled advances for a batch of glyph ids in at most two lock acquisitions.
     pub(crate) fn resolve_advances(&self, glyphs: impl Iterator<Item = u16>) -> HashMap<u16, f32> {
-        let mut out = HashMap::new();
-        let mut misses = Vec::new();
-        {
-            let advances = self.cached.advances.lock().unwrap();
-            for g in glyphs {
-                if out.contains_key(&g) {
-                    continue;
-                }
-                if let Some(&found) = advances.get(&g) {
-                    out.insert(g, found);
-                } else {
-                    out.insert(g, 0.0);
-                    misses.push(g);
-                }
-            }
-        }
-        if !misses.is_empty() {
-            let resolved: Vec<(u16, f32)> = misses.into_iter().map(|g| (g, self.cached.system.advance(g).unwrap_or(0.0))).collect();
-            for &(g, a) in &resolved {
-                out.insert(g, a);
-            }
-            let mut advances = self.cached.advances.lock().unwrap();
-            insert_bounded(&mut advances, MAX_GLYPHS_PER_STRIKE, resolved.len(), resolved);
-        }
-        out
+        resolve_all(&self.cached.advances, MAX_GLYPHS_PER_STRIKE, glyphs, |g| g, |g| self.cached.system.advance(g).unwrap_or(0.0))
     }
 }
 
@@ -910,11 +851,7 @@ impl Strike {
             }
             Some(Arc::new(ColorImage { left: l, top: t, width: w, height: h, pixels: canvas.into_pixels() }))
         });
-        let mut images = self.cached.color_images.lock().unwrap();
-        if images.len() >= MAX_GLYPHS_PER_STRIKE {
-            images.clear();
-        }
-        images.insert(key, made.clone());
+        insert_bounded(&mut self.cached.color_images.lock().unwrap(), MAX_GLYPHS_PER_STRIKE, 1, [(key, made.clone())]);
         made
     }
 
@@ -932,63 +869,28 @@ impl Strike {
         if made.as_ref().is_some_and(|image| image.pixels.len() > MAX_CACHED_BITMAP_PIXELS) {
             return made;
         }
-        let mut images = self.cached.color_images.lock().unwrap();
-        if images.len() >= MAX_GLYPHS_PER_STRIKE {
-            images.clear();
-        }
-        images.insert(key, made.clone());
+        insert_bounded(&mut self.cached.color_images.lock().unwrap(), MAX_GLYPHS_PER_STRIKE, 1, [(key, made.clone())]);
         made
     }
 
     fn resolve_images(&self, face: &Face, keys: impl Iterator<Item = (GlyphId, (u8, u8))>) -> HashMap<(u16, u8, u8), Option<Arc<GlyphMask>>> {
-        let mut out = HashMap::new();
-        let mut misses = Vec::new();
         let extra = self.frame.map(|w| (w.to_bits(), self.post.map(f32::to_bits)));
-        {
-            let glyphs = self.cached.glyphs.lock().unwrap();
-            for (glyph, sub) in keys {
-                let short = (glyph.0, sub.0, sub.1);
-                if out.contains_key(&short) {
-                    continue;
+        let make = |(glyph, sub_x, sub_y): (u16, u8, u8)| {
+            let (sx, sy) = (sub_x as f32 / 4.0, sub_y as f32 / 4.0);
+            let outline = || self.outline_mask(face, GlyphId(glyph), (sx, sy));
+            let made = if self.frame.is_some() {
+                outline()
+            } else {
+                match self.cached.system.image(glyph, sx, sy) {
+                    GlyphImage::Mask { left, top, width, height, bw, coverage } => Some(GlyphMask { left, top, width, height, bw, coverage }),
+                    GlyphImage::Outline | GlyphImage::Color => outline(),
+                    GlyphImage::Bitmap { .. } | GlyphImage::Empty => None,
                 }
-                let full_key = (glyph.0, sub.0, sub.1, extra);
-                if let Some(found) = glyphs.get(&full_key) {
-                    out.insert(short, found.clone());
-                } else {
-                    out.insert(short, None);
-                    misses.push((glyph, sub, full_key));
-                }
-            }
-        }
-        if !misses.is_empty() {
-            let resolved: Vec<_> = misses
-                .into_iter()
-                .map(|(glyph, sub, full_key)| {
-                    let (sx, sy) = (sub.0 as f32 / 4.0, sub.1 as f32 / 4.0);
-                    let made = if self.frame.is_some() {
-                        self.outline_mask(face, glyph, (sx, sy))
-                    } else {
-                        match self.cached.system.image(glyph.0, sx, sy) {
-                            GlyphImage::Mask { left, top, width, height, bw, coverage } => Some(GlyphMask { left, top, width, height, bw, coverage }),
-                            GlyphImage::Outline | GlyphImage::Color => self.outline_mask(face, glyph, (sx, sy)),
-                            GlyphImage::Bitmap { .. } | GlyphImage::Empty => None,
-                        }
-                    };
-                    ((glyph.0, sub.0, sub.1), full_key, made.map(Arc::new))
-                })
-                .collect();
-            for (short, _, made) in &resolved {
-                out.insert(*short, made.clone());
-            }
-            let mut glyphs = self.cached.glyphs.lock().unwrap();
-            insert_bounded(
-                &mut glyphs,
-                MAX_GLYPHS_PER_STRIKE,
-                resolved.len(),
-                resolved.into_iter().map(|(_, full_key, made)| (full_key, made)),
-            );
-        }
-        out
+            };
+            made.map(Arc::new)
+        };
+        let keys = keys.map(|(glyph, sub)| (glyph.0, sub.0, sub.1));
+        resolve_all(&self.cached.glyphs, MAX_GLYPHS_PER_STRIKE, keys, |(glyph, x, y)| (glyph, x, y, extra), make)
     }
 
     /// `internalGetPath` and `GenerateImageFromPath`: the outline at the render size (the system scaler context's,
