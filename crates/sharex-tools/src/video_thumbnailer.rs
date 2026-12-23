@@ -4,6 +4,7 @@
 
 use anyhow::{Context, Result};
 use image::RgbaImage;
+use sharex_imaging::effects::skia::{from_pixmap, to_pixmap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -379,7 +380,7 @@ pub fn contact_sheet(frames: &[Thumbnail], info: Option<&str>, options: &Options
             } else {
                 frame
             };
-            blit(&mut pixmap, frame, x, y);
+            pixmap.draw_pixmap(x as i32, y as i32, to_pixmap(frame).as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
             if options.draw_border {
                 // `DrawRectangleProper`: a 1px line on the frame's outermost pixels.
                 let black = fill([0, 0, 0, 255]);
@@ -409,30 +410,7 @@ pub fn contact_sheet(frames: &[Thumbnail], info: Option<&str>, options: &Options
         }
         y += th + spacing;
     }
-    Ok(pixmap_to_rgba(&pixmap))
-}
-
-/// Draws `image` over the pixmap at (x, y), source-over.
-fn blit(pixmap: &mut tiny_skia::Pixmap, image: &RgbaImage, x: u32, y: u32) {
-    let mut premul = image.clone();
-    for p in premul.pixels_mut() {
-        let a = p[3] as u32;
-        for c in 0..3 {
-            p[c] = ((p[c] as u32 * a + 127) / 255) as u8;
-        }
-    }
-    if let Some(src) = tiny_skia::PixmapRef::from_bytes(premul.as_raw(), image.width(), image.height()) {
-        pixmap.draw_pixmap(x as i32, y as i32, src, &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
-    }
-}
-
-fn pixmap_to_rgba(pixmap: &tiny_skia::Pixmap) -> RgbaImage {
-    let mut out = RgbaImage::new(pixmap.width(), pixmap.height());
-    for (o, p) in out.pixels_mut().zip(pixmap.pixels()) {
-        let c = p.demultiply();
-        *o = image::Rgba([c.red(), c.green(), c.blue(), c.alpha()]);
-    }
-    out
+    Ok(from_pixmap(&pixmap))
 }
 
 #[cfg(test)]

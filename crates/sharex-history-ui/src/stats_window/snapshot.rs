@@ -254,12 +254,7 @@ pub(super) fn render(snap: &Snapshot) -> Option<image::RgbaImage> {
     for op in ops {
         draw(&mut pixmap, &mut fonts, op, snap, scale);
     }
-    let mut out = image::RgbaImage::new(pixmap.width(), pixmap.height());
-    for (dst, src) in out.pixels_mut().zip(pixmap.pixels()) {
-        let c = src.demultiply();
-        *dst = image::Rgba([c.red(), c.green(), c.blue(), c.alpha()]);
-    }
-    Some(out)
+    Some(sharex_imaging::effects::skia::from_pixmap(&pixmap))
 }
 
 /// Lays out the page (`Render for StatsView`) and returns its height.

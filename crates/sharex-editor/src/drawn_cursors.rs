@@ -52,7 +52,7 @@ pub fn drawn_cursor(t: CursorType) -> Option<RgbaImage> {
         }
         _ => return None,
     }
-    Some(unpremultiplied(&pm))
+    Some(sharex_imaging::effects::skia::from_pixmap(&pm))
 }
 
 /// A polyline or polygon through `points`.
@@ -122,15 +122,6 @@ fn shape(pm: &mut Pixmap, path: &Path, t: Transform) {
 fn line(pm: &mut Pixmap, path: &Path, t: Transform) {
     pm.stroke_path(path, &paint(0, 0, 0), &stroke(3.0), t, None);
     pm.stroke_path(path, &paint(255, 255, 255), &stroke(1.0), t, None);
-}
-
-fn unpremultiplied(pm: &Pixmap) -> RgbaImage {
-    let mut out = RgbaImage::new(pm.width(), pm.height());
-    for (px, c) in out.pixels_mut().zip(pm.pixels()) {
-        let c = c.demultiply();
-        px.0 = [c.red(), c.green(), c.blue(), c.alpha()];
-    }
-    out
 }
 
 #[cfg(test)]
