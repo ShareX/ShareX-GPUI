@@ -51,20 +51,8 @@ impl VideoEditorWindow {
     /// A slider that changes something of a clip.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn clip_slider(&self, clip: Id, slide_: Slide, cx: &mut Context<Self>, set: impl Fn(&mut Clip, f64) + 'static) -> AnyElement {
-        let step = format!("{}-{}", slide_.id, clip.0);
-        slide(
-            slide_,
-            sharex_ui::fields::by_value(cx, move |this: &mut Self, value: f64, _, cx| {
-                this.edit_open(&step, cx, |p| {
-                    if p.is_editable(clip)
-                        && let Some(c) = p.clip_mut(clip)
-                    {
-                        set(c, value);
-                    }
-                });
-            }),
-            self.committer(cx),
-        )
+        let name = slide_.id;
+        slide(slide_, sharex_ui::fields::by_value(cx, move |this: &mut Self, value: f64, _, cx| this.change_clip_open(clip, name, cx, |c| set(c, value))), self.committer(cx))
         .into_any_element()
     }
 
@@ -222,15 +210,15 @@ impl VideoEditorWindow {
         });
     }
 
-    /// Changes a clip as one step to undo.
+    /// Changes a clip as one step to undo, unless its track is locked.
     pub(crate) fn change_clip(&mut self, clip: Id, cx: &mut Context<Self>, change: impl FnOnce(&mut Clip)) {
-        self.edit(cx, |p| {
-            if p.is_editable(clip)
-                && let Some(c) = p.clip_mut(clip)
-            {
-                change(c);
-            }
-        });
+        self.edit(cx, |p| p.clip_mut_unlocked(clip).map(change));
+    }
+
+    /// [`Self::change_clip`] as part of the step `name` of the clip, which goes on: a slider, a colour being picked, text
+    /// being written.
+    pub(crate) fn change_clip_open(&mut self, clip: Id, name: &str, cx: &mut Context<Self>, change: impl FnOnce(&mut Clip)) {
+        self.edit_open(&format!("{name}-{}", clip.0), cx, |p| p.clip_mut_unlocked(clip).map(change));
     }
 
     fn canvas_card(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

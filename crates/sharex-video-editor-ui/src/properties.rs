@@ -167,11 +167,7 @@ impl VideoEditorWindow {
             InputEvent::Change => {
                 let text = state.read(cx).value().to_string();
                 if this.project().clip(clip).is_some_and(|c| matches!(&c.content, Content::Text(t) if t.text != text)) {
-                    this.edit_open(&format!("text-{}", clip.0), cx, |p| {
-                        if let Some(Content::Text(t)) = p.clip_mut(clip).map(|c| &mut c.content) {
-                            t.text = text;
-                        }
-                    });
+                    this.edit_text_open(clip, "text", cx, |t| t.text = text);
                 }
             }
             InputEvent::Blur => this.finish_edit(cx),
@@ -239,10 +235,10 @@ impl VideoEditorWindow {
             .into_any_element()
     }
 
-    /// Changes text as part of a step that goes on (a colour being picked).
+    /// Changes text as part of a step that goes on.
     fn edit_text_open(&mut self, clip: Id, name: &str, cx: &mut Context<Self>, change: impl FnOnce(&mut Text)) {
-        self.edit_open(&format!("text-{name}-{}", clip.0), cx, |p| {
-            if let Some(Content::Text(t)) = p.clip_mut(clip).map(|c| &mut c.content) {
+        self.change_clip_open(clip, name, cx, |c| {
+            if let Content::Text(t) = &mut c.content {
                 change(t);
             }
         });
@@ -265,8 +261,8 @@ impl VideoEditorWindow {
             });
         });
         let set_color = move |this: &mut Self, name: &str, cx: &mut Context<Self>, set: &dyn Fn(&mut Shape)| {
-            this.edit_open(&format!("shape-{name}-{}", id.0), cx, |p| {
-                if let Some(Content::Shape(s)) = p.clip_mut(id).map(|c| &mut c.content) {
+            this.change_clip_open(id, name, cx, |c| {
+                if let Content::Shape(s) = &mut c.content {
                     set(s);
                 }
             });
@@ -345,11 +341,7 @@ impl VideoEditorWindow {
     pub(crate) fn pointer_card(&self, id: Id, clip: &Clip, track: &PointerTrack, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let look = clip.pointer;
         let color = self.color_button("ve-click-color", to_rgba8(look.click_color), true, p, cx, move |this, c, cx| {
-            this.edit_open(&format!("click-{}", id.0), cx, |p| {
-                if let Some(clip) = p.clip_mut(id) {
-                    clip.pointer.click_color = to_color(c);
-                }
-            });
+            this.change_clip_open(id, "click", cx, |clip| clip.pointer.click_color = to_color(c));
         });
         let amount = Zoom::default().amount;
         let zooms = tool_button("ve-click-zooms", i::ZOOM_IN, tr(v::ZoomAtClicks), !self.project().click_zooms(amount).is_empty(), false, cx.listener(move |this, _, _, cx| {
@@ -380,11 +372,7 @@ impl VideoEditorWindow {
     pub(crate) fn look_cards(&self, id: Id, clip: &Clip, p: &Palette, cx: &mut Context<Self>) -> [AnyElement; 2] {
         let look = clip.look;
         let color = self.color_button("ve-border-color", to_rgba8(look.border_color), true, p, cx, move |this, c, cx| {
-            this.edit_open(&format!("border-{}", id.0), cx, |p| {
-                if let Some(clip) = p.clip_mut(id) {
-                    clip.look.border_color = to_color(c);
-                }
-            });
+            this.change_clip_open(id, "border", cx, |clip| clip.look.border_color = to_color(c));
         });
         let frame = self
             .section("ve-sec-frame", tr(v::Frame), cx)
