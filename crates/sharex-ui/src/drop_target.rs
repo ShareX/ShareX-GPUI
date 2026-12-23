@@ -55,6 +55,7 @@ pub fn accept_own_drag(accept: bool) {
 }
 
 /// [`accept_own_drag`], for the platform's drop target.
+#[cfg(windows)]
 pub(crate) fn own_drag_accepted() -> bool {
     ACCEPT_OWN_DRAG.get()
 }
