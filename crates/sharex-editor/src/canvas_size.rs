@@ -120,7 +120,7 @@ impl EditorView {
         let saved = state.saved_zoom;
         // Keep the new top-left corner where it is on screen.
         let corner = self.placement.to_window(state.rect.top_left());
-        self.end_canvas_size(window, cx);
+        self.end_canvas_size(cx);
         if (left, top, right, bottom) == (0, 0, 0, 0) {
             return;
         }
@@ -134,14 +134,14 @@ impl EditorView {
     }
 
     /// Closes the tool without changing the canvas (`CancelCanvasResize`).
-    pub(crate) fn cancel_canvas_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn cancel_canvas_size(&mut self, cx: &mut Context<Self>) {
         if self.canvas_resize.is_some() {
-            self.end_canvas_size(window, cx);
+            self.end_canvas_size(cx);
         }
     }
 
     /// Removes the frame and the room around the image, keeping the image where it is, and puts back the zoom.
-    fn end_canvas_size(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn end_canvas_size(&mut self, cx: &mut Context<Self>) {
         self.close_canvas_fill_picker(cx);
         let Some(state) = self.canvas_resize.take() else { return };
         self.scroll.x -= self.room.0;
@@ -198,7 +198,7 @@ impl EditorView {
     /// starts dragging its edges, a double click elsewhere applies.
     pub(crate) fn canvas_size_mouse_down(&mut self, e: &gpui::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match e.button {
-            gpui::MouseButton::Right => self.cancel_canvas_size(window, cx),
+            gpui::MouseButton::Right => self.cancel_canvas_size(cx),
             gpui::MouseButton::Left => {
                 self.close_canvas_fill_picker(cx);
                 let edges = self.canvas_size_edges_at(e.position);
@@ -353,7 +353,7 @@ impl EditorView {
                 .child(div().min_w(px(96.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(size_text))
                 .child(color_button)
                 .child(button("canvas-apply", tr(s::EditorView_CanvasSizeApply), p.background_popup).on_click(cx.listener(|this, _, window, cx| this.confirm_canvas_size(window, cx))))
-                .child(button("canvas-cancel", tr(s::EditorView_CanvasSizeCancel), p.control_background).on_click(cx.listener(|this, _, window, cx| this.cancel_canvas_size(window, cx))))
+                .child(button("canvas-cancel", tr(s::EditorView_CanvasSizeCancel), p.control_background).on_click(cx.listener(|this, _, _, cx| this.cancel_canvas_size(cx))))
                 .into_any_element(),
         )
     }

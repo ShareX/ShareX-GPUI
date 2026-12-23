@@ -860,7 +860,7 @@ impl EditorView {
         over.is_some()
     }
 
-    fn on_scroll(&mut self, e: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
         let (dx, dy) = match e.delta {
             ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
             ScrollDelta::Lines(l) => (l.x * 48.0, l.y * 48.0),
@@ -923,7 +923,7 @@ impl EditorView {
             }
             match e.keystroke.key.as_str() {
                 "enter" => return self.confirm_canvas_size(window, cx),
-                "escape" => return self.cancel_canvas_size(window, cx),
+                "escape" => return self.cancel_canvas_size(cx),
                 _ => {}
             }
         }
@@ -1538,7 +1538,7 @@ impl EditorView {
         // The effect panel and the canvas size tool are open on the old image. Closing the tool restores the zoom, so
         // it goes before the new image sets its own.
         self.effects.session = None;
-        self.cancel_canvas_size(window, cx);
+        self.cancel_canvas_size(cx);
         let options = self.editor.options.clone();
         let tool = self.editor.tool;
         self.editor = Editor::new(image, options);
@@ -1926,7 +1926,7 @@ impl ToolbarHost for EditorView {
         }
         // The image changed from somewhere else (undo, a new image): the canvas size tool closes.
         if changes.image && self.canvas_resize.is_some() {
-            self.cancel_canvas_size(window, cx);
+            self.cancel_canvas_size(cx);
         }
         if changes.any() {
             self.layer_dirty = true;
@@ -2011,7 +2011,7 @@ impl ToolbarHost for EditorView {
     fn activate_tool(&mut self, tool: EditorTool, window: &mut Window, cx: &mut Context<Self>) {
         self.popup = None;
         // Choosing a tool closes the canvas size tool (`CancelCanvasResize` on `ActiveTool`).
-        self.cancel_canvas_size(window, cx);
+        self.cancel_canvas_size(cx);
         if tool == EditorTool::Image {
             let changes = self.editor.select(None);
             self.apply(changes, window, cx);
@@ -2165,7 +2165,7 @@ impl Render for EditorView {
                 let hb = hitbox.clone();
                 window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                     if phase == DispatchPhase::Bubble && hb.is_hovered(window) {
-                        v.update(cx, |this, cx| this.on_scroll(e, window, cx));
+                        v.update(cx, |this, cx| this.on_scroll(e, cx));
                     }
                 });
             },

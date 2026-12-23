@@ -3,7 +3,7 @@
 
 use crate::view::{EditorView, Modal};
 use gpui::component::input::{Input, InputState};
-use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Subscription, Window};
+use gpui::{div, px, AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Subscription, Window};
 use sharex_annotate::{EditorOptions, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_theme::Palette;
