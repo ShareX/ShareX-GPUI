@@ -30,12 +30,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use sharex_ui::text_undo::SetText as _;
 
-/// `SelectedBrush`: a selected row.
-const ROW_SELECTED: Rgba8 = Rgba8::rgb(0x4B4B4B);
-/// The rows' and the eye column's separators.
-const ROW_LINE: Rgba8 = Rgba8::rgb(0x242424);
+/// The rows' and the eye column's separators, here and in the Channels panel.
+pub(crate) const ROW_LINE: Rgba8 = Rgba8::rgb(0x242424);
 /// `ThumbFrame`: a thumbnail's frame when it isn't the one being edited.
-const THUMB_FRAME: Rgba8 = Rgba8::rgb(0x1A1A1A);
+pub(crate) const THUMB_FRAME: Rgba8 = Rgba8::rgb(0x1A1A1A);
 /// The header's and the footer's separators.
 const EDGE: Rgba8 = Rgba8::rgb(0x282828);
 /// The list's `ScrollViewer`.
@@ -1282,7 +1280,7 @@ fn layer_row(
         .h(px(38.0))
         .scaled_border_b(1.0)
         .border_color(hsla(ROW_LINE))
-        .when(selected, |d| d.bg(hsla(ROW_SELECTED)))
+        .when(selected, |d| d.bg(hsla(c::ROW_SELECTED)))
         // Avalonia centres in the 37 above the line rounding halves to even (a 32 thumbnail 2 down, not 3): centring
         // in 36 gives the same rows.
         .pb(px(1.0))

@@ -4,6 +4,7 @@
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
 use crate::controls;
+use crate::layers_panel::{ROW_LINE, THUMB_FRAME};
 use crate::panel_commands;
 use crate::thumbnails::{fit_in_box, to_image};
 use crate::window::PhotoEditorWindow;
@@ -30,14 +31,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
-/// A selected row.
-const ROW_SELECTED: Rgba8 = Rgba8::rgb(0x4B4B4B);
-/// The rows' and the eye column's separators.
-const ROW_LINE: Rgba8 = Rgba8::rgb(0x242424);
-/// A thumbnail's frame.
-const THUMB_FRAME: Rgba8 = Rgba8::rgb(0x1A1A1A);
-/// The Info panel's dividers.
-const DIVIDER: Rgba8 = Rgba8::rgb(0x474747);
 /// The navigator's view rectangle (`Brushes.Red`).
 const RED: Rgba8 = Rgba8::rgb(0xFF0000);
 
@@ -217,7 +210,7 @@ impl PhotoEditorWindow {
                         .h(px(38.0))
                         .scaled_border_b(1.0)
                         .border_color(hsla(ROW_LINE))
-                        .when(selected, |d| d.bg(hsla(ROW_SELECTED)))
+                        .when(selected, |d| d.bg(hsla(c::ROW_SELECTED)))
                         .pb(px(1.0))
                         .flex()
                         .items_center()
@@ -249,7 +242,7 @@ impl PhotoEditorWindow {
                 );
             }
             if doc.quick_mask {
-                rows.push(div().px(px(6.0)).py(px(4.0)).bg(hsla(ROW_SELECTED)).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(s::ChannelsPanel_QuickMask).to_string()).into_any_element());
+                rows.push(div().px(px(6.0)).py(px(4.0)).bg(hsla(c::ROW_SELECTED)).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(s::ChannelsPanel_QuickMask).to_string()).into_any_element());
             }
             for (n, channel) in doc.channels.iter().enumerate() {
                 let active = doc.active_channel == Some(n);
@@ -276,7 +269,7 @@ impl PhotoEditorWindow {
                         .id(("pe-alpha", n))
                         .px(px(6.0))
                         .py(px(4.0))
-                        .when(active, |d| d.bg(hsla(ROW_SELECTED)))
+                        .when(active, |d| d.bg(hsla(c::ROW_SELECTED)))
                         .flex()
                         .items_center()
                         .gap(px(6.0))
@@ -361,7 +354,7 @@ impl PhotoEditorWindow {
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(doc) = self.active_doc() {
             let row = |id: (&'static str, usize), selected: bool| {
-                div().id(id).px(px(6.0)).py(px(4.0)).whitespace_nowrap().when(selected, |d| d.bg(hsla(ROW_SELECTED)))
+                div().id(id).px(px(6.0)).py(px(4.0)).whitespace_nowrap().when(selected, |d| d.bg(hsla(c::ROW_SELECTED)))
             };
             if doc.work_path.is_some() {
                 let selected = doc.active_path == Some(ActivePath::Work);
@@ -675,7 +668,7 @@ impl PhotoEditorWindow {
                         .items_center()
                         .gap(px(10.0))
                         .child(div().w(px(20.0)).text_color(hsla(c::TEXT_DIM)).child(format!("#{}", n + 1)))
-                        .child(div().size(px(12.0)).scaled_border(1.0).border_color(hsla(DIVIDER)).bg(hsla(Rgba8::rgb(((col.r as u32) << 16) | ((col.g as u32) << 8) | col.b as u32))))
+                        .child(div().size(px(12.0)).scaled_border(1.0).border_color(hsla(c::DIVIDER)).bg(hsla(Rgba8::rgb(((col.r as u32) << 16) | ((col.g as u32) << 8) | col.b as u32))))
                         .child(format!("R: {}   G: {}   B: {}", col.r, col.g, col.b))
                         .into_any_element(),
                 );
@@ -713,7 +706,7 @@ impl PhotoEditorWindow {
                 .child(div().flex_none().w(px(20.0)).pt(px(1.0)).when_some(icon_key, |d, k| d.child(icon(k, 16.0, c::TEXT).opacity(0.8))))
                 .child(div().flex_1().min_w_0().flex().flex_col().children(rows))
         };
-        let line = || div().flex_none().h(px(1.0)).bg(hsla(DIVIDER));
+        let line = || div().flex_none().h(px(1.0)).bg(hsla(c::DIVIDER));
         // A `*,1,*` by `Auto,1,Auto` grid: the vertical line spans the three rows, 4 in from the top and the bottom,
         // and its margins make the middle row 8 high (Avalonia gives a spanning cell's size to the rows it spans),
         // so the horizontal line is an 8px band, as measured on the reference.
@@ -723,7 +716,7 @@ impl PhotoEditorWindow {
             .flex()
             .flex_col()
             .child(div().flex().child(cell(&["R", "G", "B", "A"], Some(icons::EYEDROPPER), true)).child(gap()).child(cell(&["H", "S", "Br", "#"], None, false)))
-            .child(div().flex_none().h(px(8.0)).bg(hsla(DIVIDER)))
+            .child(div().flex_none().h(px(8.0)).bg(hsla(c::DIVIDER)))
             .child(div().flex().child(cell(&["X", "Y"], Some(icons::MOVE), true)).child(gap()).child(cell(&["W", "H2"], Some(icons::RECTANGULAR_MARQUEE), false)))
             .child(
                 div()
@@ -732,7 +725,7 @@ impl PhotoEditorWindow {
                     .my(px(4.0))
                     .flex()
                     .child(div().flex_1().flex_basis(px(0.0)))
-                    .child(div().flex_none().w(px(1.0)).bg(hsla(DIVIDER)))
+                    .child(div().flex_none().w(px(1.0)).bg(hsla(c::DIVIDER)))
                     .child(div().flex_1().flex_basis(px(0.0))),
             );
         let has_samplers = !samplers.is_empty();

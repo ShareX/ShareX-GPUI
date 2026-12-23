@@ -18,6 +18,7 @@ use sharex_photo_editor::layer::Layer;
 use sharex_photo_editor::shape::StrokePosition;
 use sharex_photo_editor::style::LayerStyle;
 use sharex_photo_editor::{blend, LayerBlendMode};
+use sharex_theme::photo_editor::colors as c;
 use sharex_theme::Rgba8;
 use sharex_ui::hsla;
 
@@ -219,12 +220,8 @@ pub(crate) struct LayerStyleView {
     changed: Rc<dyn Fn(&mut App)>,
 }
 
-/// The list's fills: the panel, its outline and the chosen row.
+/// The list's fill.
 const SIDEBAR: Rgba8 = Rgba8::rgb(0x282828);
-const SIDEBAR_BORDER: Rgba8 = Rgba8::rgb(0x1E1E1E);
-const ROW_SELECTED: Rgba8 = Rgba8::rgb(0x4B4B4B);
-/// `TextBlock.header`'s colour.
-const HEADER: Rgba8 = sharex_theme::photo_editor::colors::HEADER_TEXT;
 
 impl Render for LayerStyleView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -254,14 +251,14 @@ impl Render for LayerStyleView {
                 .flex()
                 .items_center()
                 .cursor_pointer()
-                .when(selected, |d| d.bg(hsla(ROW_SELECTED)))
+                .when(selected, |d| d.bg(hsla(c::ROW_SELECTED)))
                 .on_any_mouse_down(cx.listener(move |v, _, _, cx| {
                     v.selected = i;
                     cx.notify();
                 }))
                 .child(label)
         });
-        let sidebar = div().flex_none().w(px(180.0)).py(px(4.0)).bg(hsla(SIDEBAR)).scaled_border(1.0).border_color(hsla(SIDEBAR_BORDER)).flex().flex_col().children(rows);
+        let sidebar = div().flex_none().w(px(180.0)).py(px(4.0)).bg(hsla(SIDEBAR)).scaled_border(1.0).border_color(hsla(c::GUTTER)).flex().flex_col().children(rows);
         let section = &self.sections[self.selected];
         let detail = div()
             .flex_1()
@@ -273,7 +270,7 @@ impl Render for LayerStyleView {
             .flex()
             .flex_col()
             // 13px Segoe UI's line (17.3) rounded up by layout to 18.
-            .child(div().h(px(18.0)).mb(px(10.0)).text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(hsla(HEADER)).child(section.title.clone()))
+            .child(div().h(px(18.0)).mb(px(10.0)).text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(hsla(c::HEADER_TEXT)).child(section.title.clone()))
             .child(section.form.clone());
         div().min_h(px(340.0)).flex().child(sidebar).child(detail)
     }

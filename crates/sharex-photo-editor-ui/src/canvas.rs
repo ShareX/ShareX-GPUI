@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 /// The canvas's background (`Color.FromRgb(0x28, 0x28, 0x28)`).
-pub const PASTEBOARD: Rgba8 = Rgba8::rgb(0x282828);
+pub use sharex_theme::photo_editor::colors::PASTEBOARD;
 /// The document's shadow: black at 90/255, 3px around it.
 const SHADOW: Rgba8 = Rgba8 { r: 0, g: 0, b: 0, a: 90 };
 const CHECKER_LIGHT: Rgba8 = Rgba8::rgb(0xFFFFFF);
