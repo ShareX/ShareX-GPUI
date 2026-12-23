@@ -65,22 +65,12 @@ fn image_signature(image: &image::RgbaImage) -> u64 {
 
 /// A straight RGBA image as a premultiplied pixmap (`ImageOps.Convert`).
 pub(crate) fn to_pixmap(image: &image::RgbaImage) -> Option<Pixmap> {
-    let mut pixmap = Pixmap::new(image.width(), image.height())?;
-    for (dst, src) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
-        let [r, g, b, a] = src.0;
-        *dst = sharex_photo_editor::tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
-    }
-    Some(pixmap)
+    sharex_render::effects::pixmap_from_rgba(image.width(), image.height(), image.as_raw())
 }
 
 /// A premultiplied pixmap as a straight RGBA image.
 pub(crate) fn to_image(pixmap: &Pixmap) -> image::RgbaImage {
-    let mut data = Vec::with_capacity(pixmap.data().len());
-    for p in pixmap.pixels() {
-        let c = p.demultiply();
-        data.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
-    }
-    image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), data).expect("the pixmap's size")
+    image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), sharex_render::effects::rgba_from_pixmap(pixmap)).expect("the pixmap's size")
 }
 
 /// `CopyLayers`: the selected layers, bottom to top, without the background or a layer inside a selected group,
