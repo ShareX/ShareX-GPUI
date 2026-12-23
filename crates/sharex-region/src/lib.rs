@@ -1667,8 +1667,7 @@ impl Render for RegionCapture {
             }
         }
 
-        let show_toolbar = monitor_index == self.toolbar_monitor() && self.color_pick.is_none() && !self.toolbar_hidden && self.options.enable_annotations;
-        let toolbar = show_toolbar.then(|| {
+        let toolbar = monitor_has_toolbar(self, window).then(|| {
             let leading = self.toolbar_leading(&p, cx);
             let main = toolbar::main_toolbar(self, Some(leading), false, window, cx);
             let options = if self.region_tool { None } else { toolbar::options_toolbar(self, window, cx) };
@@ -2295,6 +2294,7 @@ pub fn mask_regions(image: &RgbaImage, bounds: PixelRect, regions: &[PixelRect])
     paint::apply_region_mask(image, &shapes, (bounds.x as f64, bounds.y as f64))
 }
 
+/// Whether the toolbar is shown in this window.
 fn monitor_has_toolbar(this: &RegionCapture, window: &Window) -> bool {
     this.slot(window).is_some_and(|s| s.monitor == this.toolbar_monitor()) && this.color_pick.is_none() && !this.toolbar_hidden && this.options.enable_annotations
 }
