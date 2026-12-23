@@ -243,7 +243,12 @@ impl TransformTool {
         };
         if self.source.is_empty() || self.source.width() < 1.0 || self.source.height() < 1.0 {
             host.show_message(tr(s::TransformTools_CannotTransformEmpty).into());
-            self.cancel(host);
+            // Only floating pixels have to go back; without them nothing was changed.
+            if self.floating_base.is_some() {
+                self.cancel(host);
+            } else {
+                self.end(host);
+            }
             return false;
         }
         self.quad = match &mut original.content {
