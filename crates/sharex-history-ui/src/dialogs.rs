@@ -217,7 +217,10 @@ impl HistoryView {
 
     fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Modal::Edit { id, fields, tags, .. }) = self.modal.take() else { return };
-        let Some(mut item) = self.item_by_id(id).cloned() else { return };
+        let Some(mut item) = self.item_by_id(id).cloned() else {
+            // Gone from the history meanwhile (reloaded with F5): the dialog still closes.
+            return self.close_modal(window, cx);
+        };
         let v: Vec<String> = fields.iter().map(|f| f.read(cx).value().to_string()).collect();
         item.file_name = v[0].clone();
         item.file_path = v[1].clone();
