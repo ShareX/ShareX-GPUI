@@ -376,6 +376,16 @@ impl Renderer {
         Some(processed)
     }
 
+    /// Fills the shape of the effect annotation `a`, drawn through `transform`, with the pixels of `area` as `make`
+    /// processes them ([`Self::region`]).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_region(&mut self, target: &mut Pixmap, source: &Arc<Pixmap>, a: &Annotation, view: View, transform: Transform, area: IntRect, ellipse: bool, make: impl FnOnce(&Pixmap) -> Pixmap) {
+        let Some(region) = self.region(a, source, area, make) else { return };
+        let Some(path) = region_path(a.rect(), ellipse) else { return };
+        let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
+        fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
+    }
+
     /// Draws `annotations` onto `target` through `view`. `source` is the document image the effects read.
     pub fn draw<'a>(
         &mut self,
@@ -485,33 +495,19 @@ impl Renderer {
                 let sigma = amount.max(0.0);
                 let reach = blur_reach(sigma) as f32;
                 let area = rotated_bounds(rect, a.rotation).inflate(reach, reach).round_out();
-                if let Some(region) = self.region(a, source, area, |p| gaussian_blur(p, sigma))
-                    && let Some(path) = region_path(rect, *ellipse)
-                {
-                    let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                    fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                }
+                self.draw_region(target, source, a, view, transform, area, *ellipse, |p| gaussian_blur(p, sigma));
             }
             Kind::Pixelate { amount, ellipse } => {
                 let amount = *amount;
                 // The cells sit on the image's grid, not the shape's, so they are the ones the whole-image copy shows
                 // while the shape is dragged, and stay put when it is moved.
                 let area = pixelate_bounds(rotated_bounds(rect, a.rotation).round_out(), amount);
-                if let Some(region) = self.region(a, source, area, |p| pixelate(p, amount))
-                    && let Some(path) = region_path(rect, *ellipse)
-                {
-                    let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                    fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                }
+                self.draw_region(target, source, a, view, transform, area, *ellipse, |p| pixelate(p, amount));
             }
             Kind::Highlight => {
                 let fill = a.fill_color;
-                if let Some(region) = self.region(a, source, rotated_bounds(rect, a.rotation).round_out(), |p| highlight(p, fill))
-                    && let Some(path) = region_path(rect, false)
-                {
-                    let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                    fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                }
+                let area = rotated_bounds(rect, a.rotation).round_out();
+                self.draw_region(target, source, a, view, transform, area, false, |p| highlight(p, fill));
             }
             Kind::Magnify { zoom, ellipse, border_style } => {
                 let zoom = zoom.max(1.0);
