@@ -411,9 +411,7 @@ impl PhotoEditorWindow {
         if entry.task {
             self.task_result = Some(entry.flattened());
         }
-        for image in entry.display.take_all().into_iter().chain(entry.thumbs.take_all()).chain(entry.panel_thumbs.take_all()) {
-            let _ = window.drop_image(image);
-        }
+        entry.drop_images(window);
         if let Some((_, _, image)) = self.zoomed.take_if(|(k, _, _)| k.doc == entry.id) {
             let _ = window.drop_image(image);
         }
@@ -786,9 +784,7 @@ impl PhotoEditorWindow {
             self.task_result = Some(entry.flattened());
         }
         for entry in &mut self.docs {
-            for image in entry.display.take_all().into_iter().chain(entry.thumbs.take_all()).chain(entry.panel_thumbs.take_all()) {
-                let _ = window.drop_image(image);
-            }
+            entry.drop_images(window);
         }
         self.docs.clear();
         self.active = None;
