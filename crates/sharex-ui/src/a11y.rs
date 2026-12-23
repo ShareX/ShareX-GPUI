@@ -433,6 +433,7 @@ pub(crate) fn take_watermark(state: gpui::EntityId) -> Option<SharedString> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
 
     #[test]
     fn a_rows_help_text_reaches_only_the_controls_built_inside_it() {
@@ -445,8 +446,6 @@ mod tests {
         assert_eq!(inside, (Some("outer".into()), Some("inner".into())));
         assert_eq!(read(), None);
     }
-
-    use super::*;
 
     #[test]
     fn an_option_reports_its_name_place_selection_and_focus() {
