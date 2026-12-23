@@ -49,22 +49,6 @@ impl Kind {
     }
 }
 
-/// What a press outside an open popup does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Outside {
-    /// The popup closes.
-    pub closes: bool,
-    /// The press goes on to what is under the pointer once the popup is gone.
-    pub passes: bool,
-}
-
-/// What a press of `button` outside an open popup of `kind` does: a press of any button closes it
-/// (`PointerPressed` is raised for each of them), and only a `ContextMenu` lets it through.
-pub fn press_outside(kind: Kind, button: MouseButton) -> Outside {
-    let _ = button;
-    Outside { closes: true, passes: kind.passes_press() }
-}
-
 /// Whether a popup closes for its window's activation going from `was` to `now`: when the window is deactivated
 /// (`WindowDeactivated`). A popup opened in a window that isn't active stays until that window has been active.
 pub fn closes_on_activation(was: bool, now: bool) -> bool {
@@ -108,14 +92,12 @@ fn cover(kind: Kind, on_close: impl Fn(&mut Window, &mut App) + 'static) -> gpui
             if PASSING.get() {
                 return;
             }
-            let outside = press_outside(kind, e.button);
-            if outside.closes {
-                on_close(window, cx);
-                // The popup's own button gets no click from this press (it never sees it), or a whole new one when the
-                // press goes on, which should act; either way nothing is left to skip.
-                forget();
-            }
-            if outside.passes {
+            // A press of any button closes it (`PointerPressed` is raised for each of them).
+            on_close(window, cx);
+            // The popup's own button gets no click from this press (it never sees it), or a whole new one when the press
+            // goes on, which should act; either way nothing is left to skip.
+            forget();
+            if kind.passes_press() {
                 pass_on(e.clone(), window, cx);
             }
         })
@@ -560,21 +542,6 @@ mod tests {
     fn only_a_context_menu_lets_the_press_through() {
         assert!(Kind::ContextMenu.passes_press());
         assert!(!Kind::Popup.passes_press());
-    }
-
-    #[test]
-    fn a_press_of_any_button_closes_every_popup() {
-        let buttons = [
-            MouseButton::Left,
-            MouseButton::Right,
-            MouseButton::Middle,
-            MouseButton::Navigate(gpui::NavigationDirection::Back),
-            MouseButton::Navigate(gpui::NavigationDirection::Forward),
-        ];
-        for button in buttons {
-            assert_eq!(press_outside(Kind::ContextMenu, button), Outside { closes: true, passes: true }, "{button:?}");
-            assert_eq!(press_outside(Kind::Popup, button), Outside { closes: true, passes: false }, "{button:?}");
-        }
     }
 
     #[test]
