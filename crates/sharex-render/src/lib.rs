@@ -66,17 +66,42 @@ pub struct Renderer {
     emoji: HashMap<EmojiKey, Arc<Pixmap>>,
     /// The annotation being drawn, moved or resized: its effect is drawn from a whole-image copy.
     interacting: Option<Uuid>,
-    /// Whole-image effect copies for dragging (`CreateInteractionCacheBitmap`), newest last.
-    interaction: Vec<(EffectKey, Arc<Pixmap>)>,
+    /// Whole-image effect copies for dragging (`CreateInteractionCacheBitmap`).
+    interaction: Recent<EffectKey, Pixmap, INTERACTION_COPIES>,
     /// Drawing for an export (`flatten`): every fill in one piece. On screen, large image fills run in bands on the
     /// render thread pool, which can put a scaled image a level apart in a few pixels.
     exact: bool,
-    /// Text laid out as glyph outlines, newest last, so text that is only moved, recolored or scrolled is not laid out
-    /// again.
-    outlines: Vec<(OutlineKey, Arc<text::TextOutline>)>,
-    /// Strokes made into paths to fill, newest last, by the path, the stroke and the transform's scale and rotation, so
+    /// Text laid out as glyph outlines, so text that is only moved, recolored or scrolled is not laid out again.
+    outlines: Recent<OutlineKey, text::TextOutline, OUTLINES>,
+    /// Strokes made into paths to fill, by the path, the stroke and the transform's scale and rotation, so
     /// a shape or text drawn again while the view scrolls isn't stroked again.
-    strokes: Vec<(StrokeKey, Arc<StrokeOutline>)>,
+    strokes: Recent<StrokeKey, StrokeOutline, STROKES>,
+}
+
+/// The values made last, at most `N`, the one used last at the end.
+struct Recent<K, V, const N: usize>(Vec<(K, Arc<V>)>);
+
+impl<K, V, const N: usize> Default for Recent<K, V, N> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<K, V, const N: usize> Recent<K, V, N> {
+    /// The value whose key `is` picks, which becomes the one used last.
+    fn find(&mut self, is: impl Fn(&K) -> bool) -> Option<Arc<V>> {
+        let i = self.0.iter().position(|(k, _)| is(k))?;
+        self.0[i..].rotate_left(1);
+        self.0.last().map(|(_, v)| v.clone())
+    }
+
+    /// Keeps `value`, in the place of the one unused for the longest when there are `N`.
+    fn add(&mut self, key: K, value: Arc<V>) {
+        if self.0.len() >= N {
+            self.0.remove(0);
+        }
+        self.0.push((key, value));
+    }
 }
 
 /// What a [`StrokeOutline`] depends on: the path, the stroke and the transform's `[sx, kx, ky, sy]`.
@@ -222,7 +247,7 @@ impl Renderer {
         self.source = Some((key, pixmap.clone()));
         self.blurred.clear();
         self.regions.clear();
-        self.interaction.clear();
+        self.interaction.0.clear();
         pixmap
     }
 
@@ -259,34 +284,22 @@ impl Renderer {
             italic: style.italic,
             align,
         };
-        if let Some(i) = self.outlines.iter().position(|(k, _)| *k == key) {
-            let entry = self.outlines.remove(i);
-            let outline = entry.1.clone();
-            self.outlines.push(entry);
+        if let Some(outline) = self.outlines.find(|k| *k == key) {
             return outline;
         }
         let outline = Arc::new(text::engine().lock().unwrap_or_else(|e| e.into_inner()).outline(&text_spec(text, style), max_width, align));
-        if self.outlines.len() >= OUTLINES {
-            self.outlines.remove(0);
-        }
-        self.outlines.push((key, outline.clone()));
+        self.outlines.add(key, outline.clone());
         outline
     }
 
     /// The stroke of `path` drawn through `transform`, from the cache when it was made before.
     fn stroke_outline(&mut self, path: &Path, stroke: &tiny_skia::Stroke, transform: Transform) -> Arc<StrokeOutline> {
         let linear = [transform.sx, transform.kx, transform.ky, transform.sy].map(f32::to_bits);
-        if let Some(i) = self.strokes.iter().position(|(k, _)| k.linear == linear && k.stroke == *stroke && k.path == *path) {
-            let entry = self.strokes.remove(i);
-            let outline = entry.1.clone();
-            self.strokes.push(entry);
+        if let Some(outline) = self.strokes.find(|k| k.linear == linear && k.stroke == *stroke && k.path == *path) {
             return outline;
         }
         let outline = Arc::new(StrokeOutline::new(path, stroke, transform));
-        if self.strokes.len() >= STROKES {
-            self.strokes.remove(0);
-        }
-        self.strokes.push((StrokeKey { path: path.clone(), stroke: stroke.clone(), linear }, outline.clone()));
+        self.strokes.add(StrokeKey { path: path.clone(), stroke: stroke.clone(), linear }, outline.clone());
         outline
     }
 
@@ -298,7 +311,7 @@ impl Renderer {
 
     /// Whether the whole-image copy for `key` is cached, so dragging that effect draws from it without making it.
     pub fn has_effect_copy(&self, key: EffectKey) -> bool {
-        self.interaction.iter().any(|(k, _)| *k == key)
+        self.interaction.0.iter().any(|(k, _)| *k == key)
     }
 
     /// The whole image blurred for a spotlight's `blur` (x100), if it was drawn at rest already.
@@ -312,29 +325,19 @@ impl Renderer {
         if !self.source.as_ref().is_some_and(|(_, p)| Arc::ptr_eq(p, source)) || self.has_effect_copy(key) {
             return;
         }
-        if self.interaction.len() >= INTERACTION_COPIES {
-            self.interaction.remove(0);
-        }
-        self.interaction.push((key, copy));
+        self.interaction.add(key, copy);
     }
 
     fn effect_copy_of(&mut self, source: &Arc<Pixmap>, key: EffectKey) -> Arc<Pixmap> {
-        let source = source.clone();
-        if let Some(i) = self.interaction.iter().position(|(k, _)| *k == key) {
-            let entry = self.interaction.remove(i);
-            let copy = entry.1.clone();
-            self.interaction.push(entry);
+        if let Some(copy) = self.interaction.find(|k| *k == key) {
             return copy;
         }
         let blurred = match key {
-            EffectKey::SpotlightOutside { blur, .. } if blur > 0 => Some(self.blurred(&source, blur as f32 / 100.0)),
+            EffectKey::SpotlightOutside { blur, .. } if blur > 0 => Some(self.blurred(source, blur as f32 / 100.0)),
             _ => None,
         };
-        let copy = Arc::new(effect_copy(&source, key, blurred.as_deref()));
-        if self.interaction.len() >= INTERACTION_COPIES {
-            self.interaction.remove(0);
-        }
-        self.interaction.push((key, copy.clone()));
+        let copy = Arc::new(effect_copy(source, key, blurred.as_deref()));
+        self.interaction.add(key, copy.clone());
         copy
     }
 
