@@ -2195,25 +2195,6 @@ mod tests {
         }
     }
 
-    /// Replaces `range` (clamped to valid UTF-8 boundaries in `text`) with `token`,
-    /// returning the updated text and the new caret byte offset after the inserted token.
-    fn insert_token_in_text(text: &str, range: std::ops::Range<usize>, token: &str) -> (String, usize) {
-        let clamp = |idx: usize| -> usize {
-            let mut i = idx.min(text.len());
-            while i > 0 && !text.is_char_boundary(i) {
-                i -= 1;
-            }
-            i
-        };
-        let start = clamp(range.start.min(range.end));
-        let end = clamp(range.start.max(range.end)).max(start);
-        let mut out = String::with_capacity(text.len() - (end - start) + token.len());
-        out.push_str(&text[..start]);
-        out.push_str(token);
-        out.push_str(&text[end..]);
-        (out, start + token.len())
-    }
-
     #[test]
     fn request_and_response_token_lists_match_legacy() {
         let input: Vec<&str> = syntax_tokens(SyntaxTokenSet::Input).iter().map(|t| t.token).collect();
@@ -2284,26 +2265,6 @@ mod tests {
 
         let ids: std::collections::HashSet<SharedString> = input_targets.iter().chain(output_targets.iter()).map(|t| t.button_id()).collect();
         assert_eq!(ids.len(), input_targets.len() + output_targets.len());
-    }
-
-    #[test]
-    fn insert_token_in_text_inserts_replaces_and_clamps() {
-        // Insert at start, middle, and end.
-        assert_eq!(insert_token_in_text("https://example.com/", 0..0, "{input}"), ("{input}https://example.com/".to_string(), 7));
-        assert_eq!(insert_token_in_text("https://example.com/?q=", 23..23, "{input}"), ("https://example.com/?q={input}".to_string(), 30));
-        assert_eq!(insert_token_in_text("https:///path", 8..8, "{json:host}"), ("https://{json:host}/path".to_string(), 19));
-
-        // Replace selected range and reversed selection range (a backwards drag can produce
-        // end < start; the helper is expected to normalise it).
-        assert_eq!(insert_token_in_text("https://example.com/OLD/img", 20..23, "{json:id}"), ("https://example.com/{json:id}/img".to_string(), 29));
-        let reversed_start = 23;
-        let reversed_end = 20;
-        assert_eq!(insert_token_in_text("https://example.com/OLD/img", reversed_start..reversed_end, "{json:id}"), ("https://example.com/{json:id}/img".to_string(), 29));
-
-        // Clamp out-of-bounds and mid-UTF-8 byte offsets safely.
-        assert_eq!(insert_token_in_text("abc", 10..20, "{response}"), ("abc{response}".to_string(), 13));
-        assert_eq!(insert_token_in_text("aéb", 2..3, "{xml:url}"), ("a{xml:url}b".to_string(), 10));
-        assert_eq!(insert_token_in_text("aéb", 2..2, "{xml:url}"), ("a{xml:url}éb".to_string(), 10));
     }
 }
 
