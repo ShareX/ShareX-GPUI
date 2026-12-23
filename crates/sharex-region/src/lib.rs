@@ -1888,13 +1888,11 @@ impl RegionCapture {
     /// The toolbar's metrics: compact, and scaled so its buttons are the custom button size tall.
     fn capture_toolbar_metrics(&self) -> ToolbarMetrics {
         let compact = self.options.compact_toolbar;
-        let base = if compact { 28.0 } else { 40.0 };
-        let scale = if self.options.use_custom_toolbar_button_size {
-            self.options.toolbar_button_size.clamp(TOOLBAR_BUTTON_SIZE_MIN, TOOLBAR_BUTTON_SIZE_MAX) as f32 / base
-        } else {
-            1.0
-        };
-        ToolbarMetrics { compact, scale, all_corners: compact }
+        let mut metrics = ToolbarMetrics { compact, scale: 1.0, all_corners: compact };
+        if self.options.use_custom_toolbar_button_size {
+            metrics.scale = self.options.toolbar_button_size.clamp(TOOLBAR_BUTTON_SIZE_MIN, TOOLBAR_BUTTON_SIZE_MAX) as f32 / metrics.button();
+        }
+        metrics
     }
 
     /// The main toolbar's size in logical pixels, from its items (the options row is centred under it).
@@ -1970,13 +1968,7 @@ impl RegionCapture {
             return;
         }
         cx.stop_propagation();
-        let current = if self.options.use_custom_toolbar_button_size {
-            self.options.toolbar_button_size as i32
-        } else if self.options.compact_toolbar {
-            28
-        } else {
-            40
-        };
+        let current = self.capture_toolbar_metrics().button().round() as i32;
         let size = (current + if dy > 0.0 { TOOLBAR_BUTTON_SIZE_STEP } else { -TOOLBAR_BUTTON_SIZE_STEP }).clamp(TOOLBAR_BUTTON_SIZE_MIN as i32, TOOLBAR_BUTTON_SIZE_MAX as i32);
         self.options.use_custom_toolbar_button_size = true;
         self.options.toolbar_button_size = size as u32;
