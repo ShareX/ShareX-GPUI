@@ -171,7 +171,26 @@ fn list(t: Target, state: &Entity<WatchFoldersState>, window: &mut Window, cx: &
     let p = Theme::get(cx).palette.clone();
     let hover = hsla(p.control_background_hover);
     let scroll = sharex_ui::focus::keyed_scroll("task-watch-folders-list", window, cx);
-    let mut list = sharex_ui::a11y::list_box(div().id("task-watch-folders-list"), items.len())
+    // One tab stop: Up, Down, Home and End move the selection.
+    let focus = sharex_ui::focus::list_focus("task-watch-folders-list", window, cx);
+    let ring = sharex_ui::focus::keyboard_focused(&focus, window, cx);
+    let current = sharex_ui::focus::keyboard_item(selected, items.len());
+    let select: Rc<dyn Fn(usize, &mut Window, &mut App)> = Rc::new({
+        let (state, scroll) = (state.clone(), scroll.clone());
+        move |index, _, cx| {
+            scroll.scroll_to_item(index);
+            state.update(cx, |s, cx| {
+                s.selected = Some(index);
+                cx.notify();
+            });
+            cx.refresh_windows();
+        }
+    });
+    let list = sharex_ui::a11y::list_box(div().id("task-watch-folders-list"), items.len());
+    let mut list = sharex_ui::focus::list_keys(list, &focus, items.len(), current, sharex_ui::focus::ListKind::Vertical, {
+        let select = select.clone();
+        move |index, window, cx| select(index, window, cx)
+    })
         .min_h(px(230.0))
         .max_h(px(320.0))
         .overflow_y_scroll()
@@ -186,9 +205,9 @@ fn list(t: Target, state: &Entity<WatchFoldersState>, window: &mut Window, cx: &
     for (index, folder) in items.iter().enumerate() {
         let is_selected = selected == Some(index);
         let text = title(folder);
-        let select_state = state.clone();
+        let (select, focus) = (select.clone(), focus.clone());
         list = list.child(
-            sharex_ui::a11y::OptionA11y::new(text.clone(), index, is_selected, false)
+            sharex_ui::a11y::OptionA11y::new(text.clone(), index, is_selected, focus.is_focused(window) && current == Some(index))
                 .apply(div().id(("task-watch-folder", index)))
                 .mx(px(2.0))
                 .my(px(1.0))
@@ -203,13 +222,12 @@ fn list(t: Target, state: &Entity<WatchFoldersState>, window: &mut Window, cx: &
                 .when(is_selected, |d| d.bg(accent_gradient(&p)))
                 .when(!is_selected, |d| d.hover(move |s| s.bg(hover)))
                 .child(text)
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                    select_state.update(cx, |s, cx| {
-                        s.selected = Some(index);
-                        cx.notify();
-                    });
-                    cx.refresh_windows();
-                }),
+                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                    sharex_ui::focus::list_clicked(&focus, index, current, window, cx);
+                    select(index, window, cx);
+                })
+                .relative()
+                .when(ring && current == Some(index), |d| d.child(sharex_ui::combo::focus_ring(&p))),
         );
     }
     let list = list.vertical_scroll_bar_inside_border(&scroll, 1.0, cx);

@@ -1181,7 +1181,40 @@ impl Pages {
             let p = Theme::get(cx).palette.clone();
             let hover = hsla(p.control_background_hover);
 
-            let mut list = sharex_ui::a11y::list_box(div().id("uploader-filters-list"), filters.len())
+            // One tab stop: Up, Down, Home and End move the selection.
+            let focus = sharex_ui::focus::list_focus("uploader-filters-list", window, cx);
+            let ring = sharex_ui::focus::keyboard_focused(&focus, window, cx);
+            let current = sharex_ui::focus::keyboard_item(selected, filters.len());
+            let select: Rc<dyn Fn(usize, &mut Window, &mut App)> = Rc::new({
+                let (editor, scroll) = (editor_list.clone(), scroll.clone());
+                move |idx, window, cx| {
+                    if !t.overrides("UseDefaultUploadSettings", cx) {
+                        return;
+                    }
+                    let filters = t.shown(cx).upload().uploader_filters;
+                    let Some(filter) = filters.get(idx).cloned() else { return };
+                    scroll.scroll_to_item(idx);
+                    let ext_text = filter.get_extensions();
+                    let input_opt = editor.update(cx, |ed, cx| {
+                        ed.selected_row = Some(idx);
+                        if let Some(svc_idx) = uploader_service_index(&ed.services, &filter.uploader) {
+                            ed.selected_service_idx = svc_idx;
+                        }
+                        ed.extensions_text = ext_text.clone();
+                        cx.notify();
+                        ed.extensions_input.clone()
+                    });
+                    if let Some(input) = input_opt {
+                        input.set_text(ext_text, window, cx);
+                    }
+                    cx.refresh_windows();
+                }
+            });
+            let list = sharex_ui::a11y::list_box(div().id("uploader-filters-list"), filters.len());
+            let mut list = sharex_ui::focus::list_keys(list, &focus, filters.len(), current, sharex_ui::focus::ListKind::Vertical, {
+                let select = select.clone();
+                move |idx, window, cx| select(idx, window, cx)
+            })
                 .min_h(px(180.0))
                 .max_h(px(260.0))
                 .overflow_y_scroll()
@@ -1199,8 +1232,8 @@ impl Pages {
             for (idx, filter) in filters.iter().enumerate() {
                 let is_selected = selected == Some(idx);
                 let title = filter_title(filter);
-                let editor = editor_list.clone();
-                let a11y = sharex_ui::a11y::OptionA11y::new(title.clone(), idx, is_selected, false);
+                let (select, focus) = (select.clone(), focus.clone());
+                let a11y = sharex_ui::a11y::OptionA11y::new(title.clone(), idx, is_selected, focus.is_focused(window) && current == Some(idx));
                 list = list.child(
                     a11y.apply(div().id(("uploader-filter-row", idx)))
                         .px(px(10.0))
@@ -1217,25 +1250,13 @@ impl Pages {
                         .when(!is_selected && enabled, |d| d.hover(move |s| s.bg(hover)))
                         .when(enabled, |d| {
                             d.cursor_pointer().on_click(move |_, window, cx| {
-                                let filters = t.shown(cx).upload().uploader_filters;
-                                let Some(filter) = filters.get(idx).cloned() else { return };
-                                let ext_text = filter.get_extensions();
-                                let input_opt = editor.update(cx, |ed, cx| {
-                                    ed.selected_row = Some(idx);
-                                    if let Some(svc_idx) = uploader_service_index(&ed.services, &filter.uploader) {
-                                        ed.selected_service_idx = svc_idx;
-                                    }
-                                    ed.extensions_text = ext_text.clone();
-                                    cx.notify();
-                                    ed.extensions_input.clone()
-                                });
-                                if let Some(input) = input_opt {
-                                    input.set_text(ext_text, window, cx);
-                                }
-                                cx.refresh_windows();
+                                sharex_ui::focus::list_clicked(&focus, idx, current, window, cx);
+                                select(idx, window, cx);
                             })
                         })
-                        .child(title),
+                        .child(title)
+                        .relative()
+                        .when(ring && current == Some(idx), |d| d.child(sharex_ui::combo::focus_ring(&p))),
                 );
             }
 
