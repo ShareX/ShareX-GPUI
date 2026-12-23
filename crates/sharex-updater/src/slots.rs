@@ -27,6 +27,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The name of the state file inside the slot root.
 pub const STATE_FILE: &str = "slots.json";
+/// How the names of the folders of an update that is being put in place start: the one it is unpacked into
+/// ([`crate::extract::create_staging_dir`]) and the slot it replaces.
+const LEFTOVER_FOLDERS: [&str; 2] = [".staging-", ".old-"];
 /// How many times a version may be tried before it goes on the skiplist.
 pub const MAX_ATTEMPTS: u32 = 2;
 
@@ -438,6 +441,26 @@ impl SlotStore {
         sys::remove_dir_all(&path)?;
         Ok(true)
     }
+
+    /// Takes away what an update that was cut short (a crash, a computer turned off) left in the root: the folder it
+    /// was unpacked into, the slot it replaced and a state that was not renamed yet.
+    ///
+    /// Like [`Self::collect_slot`] this is done at the next start, by the launcher that no ShareX runs beside.
+    pub fn collect_leftovers(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.root) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let path = entry.path();
+            // The type of the entry itself: a link is not a folder here, and is left alone.
+            let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if is_dir && LEFTOVER_FOLDERS.iter().any(|prefix| name.starts_with(prefix)) {
+                let _ = sys::remove_dir_all(&path);
+            } else if name.starts_with(&format!(".{STATE_FILE}.new-")) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
 }
 
 /// The name of the temporary file of a write of the state.
@@ -742,6 +765,24 @@ mod tests {
         assert!(!store.slot_dir(Slot::A).exists());
         // A slot that is not there is not an error.
         assert!(!store.collect_slot(Slot::A).expect("the slot is not there"));
+    }
+
+    #[test]
+    fn what_an_update_cut_short_left_is_taken_away() {
+        let store = root("leftovers");
+        slot_with_program(&store, Slot::A, b"the program");
+        store.save(&SlotState::default()).expect("the state is written");
+        let staging = crate::extract::create_staging_dir(store.root()).expect("the staging folder is made");
+        std::fs::write(staging.join("sharex"), b"half").expect("a file is unpacked");
+        std::fs::create_dir(store.root().join(".old-1-2")).expect("the old slot is there");
+        let state = store.root().join(temp_state_name());
+        std::fs::write(&state, b"{").expect("a state is half written");
+        std::fs::write(store.root().join("notes.txt"), b"mine").expect("another file is there");
+
+        store.collect_leftovers();
+        assert!(!staging.exists() && !store.root().join(".old-1-2").exists() && !state.exists());
+        assert!(store.executable_of(Slot::A).exists() && store.root().join(STATE_FILE).exists());
+        assert!(store.root().join("notes.txt").exists());
     }
 
     #[cfg(unix)]

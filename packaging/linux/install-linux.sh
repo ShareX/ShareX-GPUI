@@ -138,7 +138,7 @@ remove_slots() {
       /*/sharex/updater|/*/lib/sharex/app) ;;
       *) echo "Refusing to clear the unexpected slot folder '$root'" >&2; exit 1 ;;
     esac
-    rm -rf "$root/slot_a" "$root/slot_b" "$root"/.old-*
+    rm -rf "$root/slot_a" "$root/slot_b" "$root"/.old-* "$root"/.staging-*
     rm -f "$root/slots.json" "$root/running.lock" "$root/running.slot" "$root/restart.lock"
     [ "$root" = "$app_dir" ] || rmdir "$root" 2>/dev/null || true
   done
