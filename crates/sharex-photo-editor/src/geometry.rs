@@ -138,7 +138,7 @@ impl Rect {
     }
 
     /// The bounds of `points`; the empty rectangle for none.
-    fn around(points: impl IntoIterator<Item = Point>) -> Rect {
+    pub(crate) fn around(points: impl IntoIterator<Item = Point>) -> Rect {
         points.into_iter().map(|p| Rect::new(p.x, p.y, p.x, p.y)).reduce(Rect::union).unwrap_or(Rect::EMPTY)
     }
 

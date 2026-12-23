@@ -29,11 +29,15 @@ pub struct SkPath {
     needs_move: bool,
 }
 
+/// `SkScalarSinSnapToZero` and `SkScalarCosSnapToZero`: a value within 1/4096 of zero becomes zero.
+fn snap(v: f32) -> f32 {
+    if v.abs() <= 1.0 / 4096.0 { 0.0 } else { v }
+}
+
 /// `SkMatrix::setRotate(degrees)`: float sine and cosine, each snapped to zero within 1/4096 (SkiaSharp's
 /// `CreateRotationDegrees`, `Matrix::rotation_degrees`, works in doubles and doesn't snap).
 fn sk_rotation(degrees: f32) -> Matrix {
     let radians = degrees * (std::f32::consts::PI / 180.0);
-    let snap = |v: f32| if v.abs() <= 1.0 / 4096.0 { 0.0 } else { v };
     let (sin, cos) = (snap(radians.sin()), snap(radians.cos()));
     Matrix::new([cos, -sin, 0.0, sin, cos, 0.0, 0.0, 0.0, 1.0])
 }
@@ -97,14 +101,9 @@ impl SkPath {
         self.last = p;
     }
 
-    /// `close`: only after a segment; a second close is dropped.
+    /// `close`: after a segment or a lone move; a second close is dropped.
     pub fn close(&mut self) {
-        if let Some(last) = self.verbs.last()
-            && !matches!(last, Verb::Close | Verb::Move(_))
-        {
-            self.verbs.push(Verb::Close);
-        } else if matches!(self.verbs.last(), Some(Verb::Move(_))) {
-            // Skia keeps a close after a lone move too.
+        if self.verbs.last().is_some_and(|last| *last != Verb::Close) {
             self.verbs.push(Verb::Close);
         }
         self.needs_move = true;
@@ -119,7 +118,7 @@ impl SkPath {
         self.last = p;
     }
 
-    /// The rectangle's corners from `start` (0 top-left, clockwise), as `SkPath_RectPointIterator` gives them.
+    /// The rectangle's corners clockwise from the top-left, as `SkPath_RectPointIterator` gives them.
     fn rect_points(r: Rect) -> [Point; 4] {
         [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)]
     }
@@ -257,8 +256,7 @@ impl SkPath {
                 Verb::Close => {}
             }
         }
-        let Some(&first) = pts.first() else { return Rect::EMPTY };
-        pts.iter().fold(Rect::new(first.x, first.y, first.x, first.y), |r, p| Rect::new(r.left.min(p.x), r.top.min(p.y), r.right.max(p.x), r.bottom.max(p.y)))
+        Rect::around(pts)
     }
 
     /// `arcTo(rx, ry, angle, largeArc, sweep, x, y)`, SVG's elliptical arc, as Skia splits it into conics.
@@ -324,8 +322,6 @@ impl SkPath {
             && is_integer(ry)
             && is_integer(end.x)
             && is_integer(end.y);
-        // `SkScalarSinSnapToZero` / `CosSnapToZero`: values within 1/4096 of zero become zero.
-        let snap = |v: f32| if v.abs() <= 1.0 / 4096.0 { 0.0 } else { v };
         for _ in 0..segments {
             let end_theta = start_theta + theta_width;
             let (sin_end, cos_end) = (snap(end_theta.sin()), snap(end_theta.cos()));
