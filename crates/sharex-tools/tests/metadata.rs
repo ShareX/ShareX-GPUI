@@ -348,6 +348,28 @@ fn avi_info_is_read_and_stripped_in_place() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A SubIFD pointer may have the type IFD (13), 32 bits like a LONG.
+#[test]
+fn a_sub_ifd_pointer_of_the_ifd_type_is_followed() {
+    let dir = temp_dir("sub-ifd");
+    let make = tiff_with_make("Canon");
+    // The SubIFD is at 70000, past what 16 bits hold.
+    let mut d = b"II*\0".to_vec();
+    d.extend(8u32.to_le_bytes());
+    d.extend(1u16.to_le_bytes());
+    d.extend(0x014Au16.to_le_bytes());
+    d.extend(13u16.to_le_bytes());
+    d.extend(1u32.to_le_bytes());
+    d.extend(70000u32.to_le_bytes());
+    d.resize(70000, 0);
+    d.extend(&make[8..18]);
+    d.extend((70000u32 + 18).to_le_bytes());
+    d.extend(&make[22..]);
+    let entries = read(&write(&dir, "a.tif", &d));
+    assert_eq!(value(&entries, "SubIFD 1", "Make"), Some("Canon"), "{entries:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn mp4_user_data_is_read_and_stripped_in_place() {
     let dir = temp_dir("mp4");
