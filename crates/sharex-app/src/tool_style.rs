@@ -1,7 +1,7 @@
 //! The styles the tool windows share: their panels, section headings and path lines.
 
-use gpui::{div, px, FontWeight, IntoElement, ParentElement, SharedString, Styled};
-use sharex_theme::Palette;
+use gpui::{div, px, AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
+use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::hsla;
 
@@ -52,4 +52,55 @@ pub(crate) fn header_icon_tile(key: &'static str, p: &Palette) -> gpui::Div {
         .items_center()
         .justify_center()
         .child(sharex_ui::icon(key, 20.0, p.accent_icon))
+}
+
+/// The box of the flyout that the button `key` opens.
+pub(crate) fn flyout_box(key: &str, content: impl IntoElement, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(SharedString::from(format!("{key}-popup")))
+        .occlude()
+        .bg(hsla(p.control_background))
+        .scaled_border(1.0)
+        .border_color(hsla(p.border))
+        .rounded(px(4.0))
+        .p(px(8.0))
+        .child(content)
+}
+
+/// The flyout of the 32px button `key`, under it and kept on screen as Avalonia's flyout moves to stay on screen. Goes
+/// into a `relative` box around the button.
+pub(crate) fn flyout(key: &str, content: impl IntoElement, p: &Palette) -> AnyElement {
+    div()
+        .absolute()
+        .top(px(36.0))
+        .left_0()
+        .child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(flyout_box(key, content, p))).with_priority(3))
+        .into_any_element()
+}
+
+/// Avalonia's `ColorPicker` button: 64x32 in Fluent's `SystemControlBackgroundBaseLowBrush`, the color in a 2px inset on
+/// the left and a chevron on the right (measured on the reference), with its `picker` in a [`flyout`] while it is open.
+pub(crate) fn color_picker_button(
+    key: &'static str,
+    name: &'static str,
+    color: Rgba8,
+    picker: Option<impl IntoElement>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    p: &Palette,
+) -> gpui::Div {
+    let base_low = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+    // A `Button` named after the row's label (D034).
+    let button = sharex_ui::a11y::button(div().id(key), name)
+        .w(px(64.0))
+        .h(px(32.0))
+        .p(px(2.0))
+        .rounded(px(4.0))
+        .bg(hsla(base_low))
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .child(div().w(px(29.0)).h_full().rounded_l(px(2.0)).bg(hsla(color)))
+        .child(div().flex_1().flex().justify_center().child(sharex_ui::icon(sharex_icons::app::CHEVRON_DOWN, 12.0, p.text)))
+        .on_click(on_click);
+    div().relative().child(sharex_ui::focus::tab_stop(button, true, p)).children(picker.map(|picker| flyout(key, picker, p)))
 }

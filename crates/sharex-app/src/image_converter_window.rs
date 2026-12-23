@@ -9,7 +9,7 @@ use crate::image_list::{drop_hint, image_list_box, list_toolbar, ImageList, Imag
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
-use crate::tool_style::{path_text, section_heading, tool_panel};
+use crate::tool_style::{color_picker_button, path_text, section_heading, tool_panel};
 use crate::image_resizer_window::{cut_label, image_bounds, paint_checkerboard, row_label};
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
@@ -611,39 +611,11 @@ impl ImageConverterWindow {
         }
     }
 
-    /// Avalonia's `ColorPicker` button: 64x32 in Fluent's `SystemControlBackgroundBaseLowBrush`, the color in a 2px
-    /// inset on the left and a chevron on the right, as on the Image resizer.
     fn color_button(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let base_low = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
         let [r, g, b, _] = self.options.background_color.0;
-        let mut color = div().relative().child(
-            // A `Button` named after the row's label (D034).
-            sharex_ui::a11y::button(div().id(BACKGROUND_KEY), tr(s::ImageConverterWindow_BackgroundColor))
-                .w(px(64.0))
-                .h(px(32.0))
-                .p(px(2.0))
-                .rounded(px(4.0))
-                .bg(hsla(base_low))
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .child(div().w(px(29.0)).h_full().rounded_l(px(2.0)).bg(hsla(Rgba8 { r, g, b, a: 255 })))
-                .child(div().flex_1().flex().justify_center().child(icon(i::CHEVRON_DOWN, 12.0, p.text)))
-                .on_click(cx.listener(|this, e, window, cx| this.toggle_picker(e, window, cx)))
-                .map(|d| sharex_ui::focus::tab_stop(d, true, p)),
-        );
-        if let Some((picker, _)) = &self.picker {
-            // Kept on screen, as Avalonia's flyout moves to stay on screen.
-            color = color.child(
-                div().absolute().top(px(36.0)).left_0().child(
-                    sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
-                        div().id("convert-background-popup").occlude().bg(hsla(p.control_background)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone()),
-                    ))
-                    .with_priority(3),
-                ),
-            );
-        }
-        color
+        let picker = self.picker.as_ref().map(|(picker, _)| picker.clone());
+        let on_click = cx.listener(|this, e, window, cx| this.toggle_picker(e, window, cx));
+        color_picker_button(BACKGROUND_KEY, tr(s::ImageConverterWindow_BackgroundColor), Rgba8 { r, g, b, a: 255 }, picker, on_click, p)
     }
 
     fn options_column(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

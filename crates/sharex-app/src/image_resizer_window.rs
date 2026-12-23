@@ -6,7 +6,7 @@
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
-use crate::tool_style::{path_text, section_heading, tool_panel};
+use crate::tool_style::{color_picker_button, path_text, section_heading, tool_panel};
 use crate::image_list::{drop_hint, image_list_box, list_toolbar, ImageList, ImageListWindow};
 use crate::image_thumbnailer_window::stepped_dimension;
 use gpui::component::input::{Input, InputEvent, InputState};
@@ -592,36 +592,10 @@ impl ImageResizerWindow {
                 tr(s::ImageThumbnailerWindow_JPEG_quality),
                 div().flex_1().flex().items_center().gap(px(10.0)).child(div().flex_1().child(quality)).child(div().min_w(px(40.0)).child(format!("{}%", self.quality))).into_any_element(),
             ));
-            // Avalonia's `ColorPicker` button: 64x32 in Fluent's `SystemControlBackgroundBaseLowBrush`, the color in a
-            // 2px inset on the left and a chevron on the right (measured on the reference).
-            let base_low = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
-            let mut color = div().relative().child(
-                // A `Button` named after the row's label (D034).
-                sharex_ui::a11y::button(div().id("resize-background"), tr(s::PinToScreenOptionsWindow_Background_color))
-                    .w(px(64.0))
-                    .h(px(32.0))
-                    .p(px(2.0))
-                    .rounded(px(4.0))
-                    .bg(hsla(base_low))
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .child(div().w(px(29.0)).h_full().rounded_l(px(2.0)).bg(hsla(self.background)))
-                    .child(div().flex_1().flex().justify_center().child(icon(i::CHEVRON_DOWN, 12.0, p.text)))
-                    .on_click(cx.listener(|this, e, window, cx| this.toggle_picker(e, window, cx)))
-                    .map(|d| sharex_ui::focus::tab_stop(d, true, p)),
-            );
-            if let Some((picker, _)) = &self.picker {
-                color = color.child(
-                    sharex_ui::dismiss::popup(
-                        div().absolute().top(px(36.0)).left_0().child(
-                            div().id("resize-background-popup").occlude().bg(hsla(p.control_background)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone()),
-                        ),
-                    )
-                    .with_priority(3),
-                );
-            }
-            output = output.child(row(110.0, tr(s::PinToScreenOptionsWindow_Background_color), color.into_any_element()));
+            let label = tr(s::PinToScreenOptionsWindow_Background_color);
+            let picker = self.picker.as_ref().map(|(picker, _)| picker.clone());
+            let color = color_picker_button("resize-background", label, self.background, picker, cx.listener(|this, e, window, cx| this.toggle_picker(e, window, cx)), p);
+            output = output.child(row(110.0, label, color.into_any_element()));
         }
         output = output
             // Hidden rows keep the Grid's `RowSpacing`: two more 10px gaps without the JPEG rows.

@@ -486,7 +486,7 @@ impl MonitorTestWindow {
                 div().absolute().top(px(44.0)).left_0().child(
                     sharex_ui::dismiss::popup_closed_by(
                         gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
-                            div().id(SharedString::from(format!("{}-popup", target.id()))).occlude().bg(hsla(p.control_background)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone()),
+                            crate::tool_style::flyout_box(target.id(), picker.clone(), p),
                         ),
                         move |_, cx| {
                             let _ = view.update(cx, |this, cx| this.close_popups(cx));

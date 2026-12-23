@@ -8,7 +8,7 @@
 use crate::image_list::{drop_hint, image_list_box, list_toolbar, ImageList, ImageListWindow};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
-use crate::tool_style::{path_text, section_heading, tool_panel};
+use crate::tool_style::{color_picker_button, path_text, section_heading, tool_panel};
 use crate::image_converter_window::{preview_size_text, slider_value};
 use crate::image_resizer_window::{cut_label, image_bounds, paint_checkerboard, row_label};
 use gpui::component::input::{Input, InputEvent, InputState};
@@ -677,49 +677,9 @@ impl ImageWatermarkWindow {
             .child(div().min_w(px(40.0)).flex_none().child(text))
     }
 
-    /// Avalonia's `ColorPicker` button: 64x32 in Fluent's `SystemControlBackgroundBaseLowBrush`, the colour in a 2px
-    /// inset on the left and a chevron on the right, as on the Image resizer.
     fn color_button(&self, which: Picker, name: &'static str, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let base_low = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
-        let color_value = self.picker_color(which);
-        let mut color = div().relative().child(
-            // A `Button` named after the row's label (D034).
-            sharex_ui::a11y::button(div().id(which.key()), name)
-                .w(px(64.0))
-                .h(px(32.0))
-                .p(px(2.0))
-                .rounded(px(4.0))
-                .bg(hsla(base_low))
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .child(div().w(px(29.0)).h_full().rounded_l(px(2.0)).bg(hsla(color_value)))
-                .child(div().flex_1().flex().justify_center().child(icon(i::CHEVRON_DOWN, 16.0, p.text)))
-                .on_click(cx.listener(move |this, e, window, cx| this.toggle_picker(which, e, window, cx)))
-                .map(|d| sharex_ui::focus::tab_stop(d, true, p)),
-        );
-        if let Some((open, picker, _)) = &self.picker
-            && *open == which
-        {
-            // Kept on screen, as Avalonia's flyout moves to stay on screen.
-            color = color.child(
-                div().absolute().top(px(36.0)).left_0().child(
-                    sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
-                        div()
-                            .id(SharedString::from(format!("{}-popup", which.key())))
-                            .occlude()
-                            .bg(hsla(p.control_background))
-                            .scaled_border(1.0)
-                            .border_color(hsla(p.border))
-                            .rounded(px(4.0))
-                            .p(px(8.0))
-                            .child(picker.clone()),
-                    ))
-                    .with_priority(3),
-                ),
-            );
-        }
-        color
+        let picker = self.picker.as_ref().filter(|(open, _, _)| *open == which).map(|(_, picker, _)| picker.clone());
+        color_picker_button(which.key(), name, self.picker_color(which), picker, cx.listener(move |this, e, window, cx| this.toggle_picker(which, e, window, cx)), p)
     }
 
     /// The middle column: the Watermark panel, the Output panel and the message, in a `ScrollViewer`.
