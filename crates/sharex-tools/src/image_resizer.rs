@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use image::codecs::png::PngEncoder;
 use image::{Rgba, RgbaImage};
 use std::fs;
-use std::io::{BufWriter, Cursor, Write};
+use std::io::{Cursor, Write};
 use std::ops::DerefMut;
 use std::path::{Path, PathBuf};
 
@@ -295,14 +295,9 @@ pub fn save(
     jpeg_quality: u8,
     background_color: Rgba<u8>,
 ) -> Result<()> {
+    let bytes = encode_to_vec(image, format, jpeg_quality, background_color)?;
     create_parent_folder(file_path)?;
-    let file = fs::File::create(file_path)
-        .with_context(|| format!("failed to create {}", file_path.display()))?;
-    let mut writer = BufWriter::new(file);
-    encode(image, &mut writer, format, jpeg_quality, background_color)?;
-    writer
-        .flush()
-        .with_context(|| format!("failed to write {}", file_path.display()))
+    fs::write(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
 }
 
 /// `ImageResizerService.CreatePreview`: the encoded preview of one image, its size capped by
