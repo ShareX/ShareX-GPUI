@@ -355,6 +355,13 @@ fn frames_due(relative_ns: i64, fps: u32) -> u64 {
     (relative_ns.max(0) as u128 * u128::from(fps) / 1_000_000_000) as u64 + 1
 }
 
+/// Writes `pcm` as s16le, through `bytes`.
+fn write_pcm(pipe: &mut File, pcm: &[i16], bytes: &mut Vec<u8>) -> std::io::Result<()> {
+    bytes.clear();
+    bytes.extend(pcm.iter().flat_map(|sample| sample.to_le_bytes()));
+    pipe.write_all(bytes)
+}
+
 impl Mp4EncoderSession {
     fn start(
         options: &RecordingOptions,
@@ -432,7 +439,7 @@ impl Mp4EncoderSession {
                     .spawn(move || {
                         const CHUNK_FRAMES: usize = 960; // 20 ms at 48 kHz
                         let mut pcm = vec![0i16; CHUNK_FRAMES * AudioMixer::CHANNELS];
-                        let mut bytes = vec![0u8; pcm.len() * 2];
+                        let mut bytes = Vec::with_capacity(pcm.len() * 2);
                         let mut read_cursor: i64 = 0;
 
                         while !stop.load(Ordering::Acquire) {
@@ -444,10 +451,7 @@ impl Mp4EncoderSession {
                             if safe_frames - read_cursor >= CHUNK_FRAMES as i64 {
                                 mixer.read(read_cursor, &mut pcm);
                                 read_cursor += CHUNK_FRAMES as i64;
-                                for (dst, &s) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(pcm.iter()) {
-                                    *dst = s.to_le_bytes();
-                                }
-                                if pipe_writer.write_all(&bytes).is_err() {
+                                if write_pcm(&mut pipe_writer, &pcm, &mut bytes).is_err() {
                                     break;
                                 }
                             } else {
@@ -458,18 +462,10 @@ impl Mp4EncoderSession {
                         let final_frames = AudioMixer::ns_to_frames(clock.elapsed_ns());
                         while read_cursor < final_frames {
                             let rem = ((final_frames - read_cursor) as usize).min(CHUNK_FRAMES);
-                            let slice_len = rem * AudioMixer::CHANNELS;
-                            mixer.read(read_cursor, &mut pcm[..slice_len]);
+                            let pcm = &mut pcm[..rem * AudioMixer::CHANNELS];
+                            mixer.read(read_cursor, pcm);
                             read_cursor += rem as i64;
-                            for (dst, &s) in bytes[..slice_len * 2]
-                                .as_chunks_mut::<2>()
-                                .0
-                                .iter_mut()
-                                .zip(pcm[..slice_len].iter())
-                            {
-                                *dst = s.to_le_bytes();
-                            }
-                            if pipe_writer.write_all(&bytes[..slice_len * 2]).is_err() {
+                            if write_pcm(&mut pipe_writer, pcm, &mut bytes).is_err() {
                                 break;
                             }
                         }
