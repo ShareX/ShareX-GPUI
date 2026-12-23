@@ -208,8 +208,10 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
         sharex_ui::text_menu::set_flyout_look(window, cx, true, crate::menu_bar::text_box_flyout_look);
         // Cmd+W is its own Close (Ctrl+W, D161), which closes the document rather than the window (#1531).
         sharex_ui::close_shortcut::leave_to_window(window, cx);
-        let settings_panels = settings.panels.clone();
-        let (settings_foreground, settings_background) = (settings.foreground.clone(), settings.background.clone());
+        let color = |hex: &str, default| sharex_photo_editor::color::Color::parse_hex(hex).unwrap_or(default);
+        let foreground = color(&settings.foreground, sharex_photo_editor::color::Color::BLACK);
+        let background = color(&settings.background, sharex_photo_editor::color::Color::WHITE);
+        let dock = crate::dock_view::DockState::new(crate::dock::from_settings(&settings.panels));
         // `Settings.Swatches.AddRange(DefaultSwatches)` when the window opens with none.
         let mut settings = settings;
         if settings.swatches.is_empty() {
@@ -245,7 +247,7 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             menu_keys: crate::menu_keys::MenuBarKeyboard::new(crate::commands::MENU_HEADERS.len(), cx),
             spring_return: None,
             clipboard_request: 0,
-            dock: crate::dock_view::DockState::new(crate::dock::from_settings(&settings_panels)),
+            dock,
             layers: crate::layers_panel::LayersPanel::new(window, cx),
             side: Default::default(),
             colors: crate::color_panels::ColorPanels::new(window, cx),
@@ -258,8 +260,8 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             last_filter: None,
             text_editing: None,
             brush_presets: sharex_photo_editor::resources::BrushPreset::defaults(),
-            foreground: sharex_photo_editor::color::Color::parse_hex(&settings_foreground).unwrap_or(sharex_photo_editor::color::Color::BLACK),
-            background: sharex_photo_editor::color::Color::parse_hex(&settings_background).unwrap_or(sharex_photo_editor::color::Color::WHITE),
+            foreground,
+            background,
             outline: None,
             ants: Default::default(),
             pending_selection: None,
