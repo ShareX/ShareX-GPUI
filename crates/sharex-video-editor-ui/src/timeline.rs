@@ -4,6 +4,7 @@ use crate::controls::{tool_button, vsep};
 use crate::layout::{self, Hit, View, HEADER_WIDTH, OVERVIEW_HEIGHT, RULER_HEIGHT};
 use crate::shelf::DraggedMedia;
 use crate::window::VideoEditorWindow;
+use gpui::component::scroll::ScrollbarHandle;
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, Hsla, InteractiveElement,
     IntoElement, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, ScrollEvent, SharedString, Styled, TextRun, Window,
@@ -12,6 +13,7 @@ use sharex_icons::{app as i, video_editor as vi};
 use sharex_l10n::{helpers as h, image_editor as im, main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
+use sharex_ui::scroll_bar::{self, ScrollBarExt as _};
 use sharex_ui::slider::Slider;
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::{hsla, Theme};
@@ -53,11 +55,42 @@ struct Hover {
     picture: bool,
 }
 
+/// The tracks as their scroll bar sees them.
+#[derive(Clone, Default)]
+pub(crate) struct TracksScroll {
+    /// The tracks, with the room kept beside them for a bar that always stays expanded.
+    place: Rc<Cell<Bounds<Pixels>>>,
+    content_height: Rc<Cell<f32>>,
+    /// The view's `scroll_y` as last drawn.
+    top: Rc<Cell<f32>>,
+    /// Where the bar was moved since. The wheel changes the view itself, so the bar doesn't take its steps for its own.
+    asked: Rc<Cell<Option<f32>>>,
+}
+
+impl ScrollbarHandle for TracksScroll {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.place.get()
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        point(px(0.0), px(-self.asked.get().unwrap_or(self.top.get())))
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.asked.set(Some(-f32::from(offset.y)));
+    }
+
+    fn content_size(&self) -> gpui::Size<Pixels> {
+        size(self.place.get().size.width, px(self.content_height.get()))
+    }
+}
+
 pub struct Timeline {
     pub view: View,
     pub snapping: bool,
     /// Where the tracks were last drawn.
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub(crate) scroll: TracksScroll,
     /// Shows all of the project as soon as the width is known.
     pub fit_next: bool,
     drag: Option<Drag>,
@@ -74,7 +107,7 @@ pub struct Timeline {
 
 impl Default for Timeline {
     fn default() -> Self {
-        Self { view: View::default(), snapping: true, bounds: Default::default(), fit_next: true, drag: None, hover: None, inside: false, pointer: None, caught: None, overview: Default::default() }
+        Self { view: View::default(), snapping: true, bounds: Default::default(), scroll: Default::default(), fit_next: true, drag: None, hover: None, inside: false, pointer: None, caught: None, overview: Default::default() }
     }
 }
 
@@ -310,9 +343,12 @@ impl VideoEditorWindow {
     fn timeline_wheel(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
         let (dx, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
         let (x, _) = self.on_tracks(e.position);
+        // Over the tracks' heads and the scroll bar the wheel goes through the tracks.
+        let place = self.timeline.scroll.place.get();
+        let on_bar = self.timeline.scroll.content_height.get() > f32::from(place.size.height) && e.position.x >= place.right() - px(scroll_bar::SIZE);
         if sharex_ui::keys::ctrl_held(&e.modifiers) {
-            self.timeline.view.zoom_at(1.25f64.powf(dy), x);
-        } else if e.modifiers.shift {
+            self.timeline.view.zoom_at(1.25f64.powf(dy), x.max(0.0));
+        } else if e.modifiers.shift || x < 0.0 || on_bar {
             self.timeline.view.scroll_y -= dy as f32 * 60.0;
         } else {
             self.timeline.view.scroll -= (dx + dy) * 90.0;
@@ -381,7 +417,13 @@ impl VideoEditorWindow {
             self.timeline.view.follow(self.player.position(), width);
         }
         let content = layout::content_height(self.project());
+        let scroll = self.timeline.scroll.clone();
+        if let Some(top) = scroll.asked.take() {
+            self.timeline.view.scroll_y = top;
+        }
         self.timeline.view.clamp(duration, (width, height), content);
+        scroll.top.set(self.timeline.view.scroll_y);
+        scroll.content_height.set(content);
         let view = self.timeline.view;
         let project = self.project().clone();
         let mut heads = Vec::new();
@@ -405,6 +447,7 @@ impl VideoEditorWindow {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.timeline_wheel(e, cx)))
                     .child(
                         div()
                             .flex_none()
@@ -426,7 +469,7 @@ impl VideoEditorWindow {
                             .overflow_hidden()
                             .child(self.tracks_surface(p, cx))
                             .on_drop(cx.listener(|this, d: &DraggedMedia, window, cx| this.drop_media(d, window.mouse_position(), cx)))
-                            .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.timeline_wheel(e, cx))),
+                            .vertical_scroll_bar(&scroll, cx),
                     ),
             )
             .child(self.overview(p, cx))
@@ -560,16 +603,22 @@ impl VideoEditorWindow {
     fn tracks_surface(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let entity = cx.entity().downgrade();
         let bounds_cell = self.timeline.bounds.clone();
+        let scroll_place = self.timeline.scroll.place.clone();
+        let bar_room = px(scroll_bar::reserved_width(&self.timeline.scroll, cx));
+        let resized = entity.clone();
         let p = p.clone();
         canvas(
-            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |bounds: Bounds<Pixels>, hitbox, window, cx| {
+            // The scroll bar is laid out after this, and goes by the places set here.
+            move |bounds: Bounds<Pixels>, window, _| {
                 let tracks = Bounds::new(point(bounds.origin.x, bounds.origin.y + px(RULER_HEIGHT)), size(bounds.size.width, (bounds.size.height - px(RULER_HEIGHT)).max(px(0.0))));
+                scroll_place.set(Bounds::new(tracks.origin, size(tracks.size.width + bar_room, tracks.size.height)));
                 if bounds_cell.replace(tracks).size != tracks.size {
                     // The view was laid out for another size.
-                    let entity = entity.clone();
-                    window.on_next_frame(move |_, cx| drop(entity.update(cx, |_, cx| cx.notify())));
+                    window.on_next_frame(move |_, cx| drop(resized.update(cx, |_, cx| cx.notify())));
                 }
+                (window.insert_hitbox(bounds, HitboxBehavior::Normal), tracks)
+            },
+            move |bounds: Bounds<Pixels>, (hitbox, tracks), window, cx| {
                 let _ = entity.update(cx, |this, cx| {
                     window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| this.paint_surface(bounds, tracks, &p, window, cx));
                     let mouse = window.mouse_position();
