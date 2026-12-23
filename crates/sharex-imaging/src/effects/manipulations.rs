@@ -552,15 +552,24 @@ fn load_map(path: &str) -> Option<RgbaImage> {
 }
 
 
+/// The point the effect's `center_x_percentage` and `center_y_percentage` name.
+fn center_of(s: &Src, v: &Values) -> (f32, f32) {
+    (percentage_to(s.w as u32, v.f32("center_x_percentage")), percentage_to(s.h as u32, v.f32("center_y_percentage")))
+}
+
+/// The effect's `radius_percentage` of the image's shorter side, at least a pixel.
+fn radius_of(s: &Src, v: &Values) -> f32 {
+    (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0)
+}
+
 fn fisheye_lens(source: &RgbaImage, v: &Values) -> RgbaImage {
     let strength = v.f32("strength").clamp(0.0, 100.0) / 100.0;
     if strength <= 0.0 {
         return source.clone();
     }
     let s = Src::new(source);
-    let radius = (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0);
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let radius = radius_of(&s, v);
+    let (cx, cy) = center_of(&s, v);
     let exponent = 1.0 + strength * 2.4;
     par_rows(s.w, s.h, |y, row| {
         for (x, p) in row.iter_mut().enumerate() {
@@ -637,8 +646,7 @@ fn kaleidoscope(source: &RgbaImage, v: &Values) -> RgbaImage {
     let zoom = v.f32("zoom").clamp(20.0, 300.0) / 100.0;
     let rotation = v.f32("rotation").to_radians();
     let s = Src::new(source);
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let (cx, cy) = center_of(&s, v);
     let segment_angle = (PI * 2.0) / segments as f32;
     par_rows(s.w, s.h, |y, row| {
         for (x, p) in row.iter_mut().enumerate() {
@@ -663,12 +671,11 @@ fn liquify_push_smudge(source: &RgbaImage, v: &Values) -> RgbaImage {
         return source.clone();
     }
     let s = Src::new(source);
-    let radius = (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0);
+    let radius = radius_of(&s, v);
     let smudge = v.f32("smudge").clamp(0.0, 100.0) / 100.0;
     let samples = 1 + round_half_even(smudge * 5.0) as i32;
     let (dir_y, dir_x) = v.f32("angle").to_radians().sin_cos();
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let (cx, cy) = center_of(&s, v);
     par_rows(s.w, s.h, |y, row| {
         for (x, p) in row.iter_mut().enumerate() {
             let dx = x as f32 - cx;
@@ -850,9 +857,8 @@ fn homography(src: &[(f64, f64); 4], dst: &[(f64, f64); 4]) -> Option<[f64; 9]> 
 fn pinch_bulge(source: &RgbaImage, v: &Values) -> RgbaImage {
     let s = Src::new(source);
     let (right, bottom) = (s.w as i64 - 1, s.h as i64 - 1);
-    let radius = (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0);
-    let cx = v.f32("center_x_percentage").clamp(0.0, 100.0) / 100.0 * right as f32;
-    let cy = v.f32("center_y_percentage").clamp(0.0, 100.0) / 100.0 * bottom as f32;
+    let radius = radius_of(&s, v);
+    let (cx, cy) = center_of(&s, v);
     let strength = v.f32("strength").clamp(-100.0, 100.0) / 100.0;
     if strength.abs() < 0.0001 {
         return source.clone();
@@ -881,8 +887,7 @@ fn polar_warp(source: &RgbaImage, v: &Values) -> RgbaImage {
     let to_polar = v.choice("mode") == 0;
     let radius_scale = v.f32("radius_scale").clamp(20.0, 200.0) / 100.0;
     let rotation = v.f32("rotation").to_radians();
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let (cx, cy) = center_of(&s, v);
     let max_radius = ((s.w as f32 - 1.0).min(s.h as f32 - 1.0) * 0.5) * radius_scale;
     if max_radius <= 0.5 {
         return source.clone();
@@ -919,8 +924,7 @@ fn ripple_refraction(source: &RgbaImage, v: &Values) -> RgbaImage {
     let wavelength = v.f32("wavelength").clamp(4.0, 400.0);
     let phase = v.f32("phase").to_radians();
     let refraction = v.f32("refraction").clamp(0.0, 100.0) / 100.0;
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let (cx, cy) = center_of(&s, v);
     let wave_scale = (PI * 2.0) / wavelength;
     par_rows(s.w, s.h, |y, row| {
         for (x, p) in row.iter_mut().enumerate() {
@@ -1042,9 +1046,8 @@ fn tile_shuffle(source: &RgbaImage, columns: i32, rows: i32, seed: i32, gap: f32
 fn twirl(source: &RgbaImage, v: &Values) -> RgbaImage {
     let s = Src::new(source);
     let (right, bottom) = (s.w as i64 - 1, s.h as i64 - 1);
-    let radius = (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0);
-    let cx = v.f32("center_x_percentage").clamp(0.0, 100.0) / 100.0 * right as f32;
-    let cy = v.f32("center_y_percentage").clamp(0.0, 100.0) / 100.0 * bottom as f32;
+    let radius = radius_of(&s, v);
+    let (cx, cy) = center_of(&s, v);
     let angle = v.f32("angle") * PI / 180.0;
     if angle.abs() < 0.0001 {
         return source.clone();
