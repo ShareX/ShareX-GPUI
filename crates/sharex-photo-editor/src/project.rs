@@ -159,10 +159,10 @@ pub fn write_to<W: Write + Seek>(doc: &PhotoDocument, writer: W) -> Result<(), P
     let document = Json::Obj(d);
     // `System.Text.Json` refuses to write these, so C# fails to save such a document.
     if document.has_non_finite() {
-        return Err(invalid("The document holds a number that is not finite (NaN or infinity)."));
+        return Err(invalid(sharex_l10n::tr(s::ProjectSerializer_NumberNotFinite)));
     }
     if document.depth() > json::MAX_DEPTH {
-        return Err(invalid("The document's layers are nested too deeply to save."));
+        return Err(invalid(sharex_l10n::tr(s::ProjectSerializer_NestedTooDeeply)));
     }
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(6));
     w.zip.start_file("document.json", options).map_err(zip_error)?;
