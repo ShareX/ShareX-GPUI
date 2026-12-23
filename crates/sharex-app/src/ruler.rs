@@ -172,10 +172,10 @@ impl RulerOverlay {
         if !self.windows.focus.is_focused(window) {
             window.focus(&self.windows.focus, cx);
         }
-        if let Some(p) = self.to_screen(window, e.position) {
-            if self.ruler.pointer_moved(p) || self.status.is_some() {
-                cx.notify();
-            }
+        if let Some(p) = self.to_screen(window, e.position)
+            && (self.ruler.pointer_moved(p) || self.status.is_some())
+        {
+            cx.notify();
         }
     }
 

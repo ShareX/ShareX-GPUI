@@ -576,10 +576,10 @@ impl HistoryView {
     /// The item the actions for a single item use: the focused row when it is selected, otherwise the first
     /// selected item.
     pub(crate) fn primary_item(&self) -> Option<&HistoryItem> {
-        if let Some(item) = self.cursor.and_then(|c| self.filtered.get(c)).map(|&i| &self.items[i]) {
-            if self.selection.contains(&item.id) {
-                return Some(item);
-            }
+        if let Some(item) = self.cursor.and_then(|c| self.filtered.get(c)).map(|&i| &self.items[i])
+            && self.selection.contains(&item.id)
+        {
+            return Some(item);
         }
         self.selected_items().into_iter().next()
     }

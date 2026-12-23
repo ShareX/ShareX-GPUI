@@ -649,15 +649,15 @@ impl TextFont {
     fn decorations(&self, width: f32) -> Option<Path> {
         let mut pb = PathBuilder::new();
         let s = self.size;
-        if self.underline {
-            if let Some(r) = Rect::from_xywh(0.0, UNDERLINE_POSITION * s, width, UNDERLINE_THICKNESS * s) {
-                pb.push_rect(r);
-            }
+        if self.underline
+            && let Some(r) = Rect::from_xywh(0.0, UNDERLINE_POSITION * s, width, UNDERLINE_THICKNESS * s)
+        {
+            pb.push_rect(r);
         }
-        if self.strikeout {
-            if let Some(r) = Rect::from_xywh(0.0, STRIKEOUT_POSITION * s, width, STRIKEOUT_THICKNESS * s) {
-                pb.push_rect(r);
-            }
+        if self.strikeout
+            && let Some(r) = Rect::from_xywh(0.0, STRIKEOUT_POSITION * s, width, STRIKEOUT_THICKNESS * s)
+        {
+            pb.push_rect(r);
         }
         pb.finish()
     }

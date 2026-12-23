@@ -563,10 +563,10 @@ impl Annotation {
         let neutral = self.curve().is_some_and(|c| c.activated) && !self.has_curve();
         self.start = start;
         self.end = end;
-        if let Some(c) = self.curve_mut() {
-            if neutral || !c.activated {
-                c.point = start.midpoint(end);
-            }
+        if let Some(c) = self.curve_mut()
+            && (neutral || !c.activated)
+        {
+            c.point = start.midpoint(end);
         }
     }
 }

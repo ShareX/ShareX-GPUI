@@ -173,11 +173,11 @@ fn fill_mask(source: Option<Source>, rule: FillRule, inverse: bool, anti_alias: 
         }
         let done = origin.0 >= src.2 - MAX_DIM && origin.1 >= src.3 - MAX_DIM;
         let (tw, th) = ((wi - origin.0).min(MAX_DIM), (hi - origin.1).min(MAX_DIM));
-        if tw > 0 && th > 0 {
-            if let Some((moved, facts)) = source.at(-origin.0 as f32, -origin.1 as f32) {
-                let tile = draw_tile(&moved, facts, rule, inverse, anti_alias, tw as i32, th as i32, (0, 0, tw as i32, th as i32));
-                copy_tile(&mut out, w, &tile, origin.0 as usize, origin.1 as usize);
-            }
+        if tw > 0 && th > 0
+            && let Some((moved, facts)) = source.at(-origin.0 as f32, -origin.1 as f32)
+        {
+            let tile = draw_tile(&moved, facts, rule, inverse, anti_alias, tw as i32, th as i32, (0, 0, tw as i32, th as i32));
+            copy_tile(&mut out, w, &tile, origin.0 as usize, origin.1 as usize);
         }
         if done {
             break;

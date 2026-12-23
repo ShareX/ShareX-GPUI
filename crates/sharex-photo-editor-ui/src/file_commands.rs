@@ -114,10 +114,10 @@ impl PhotoEditorWindow {
     fn save_pick(&mut self, id: u64, save_as: bool, layered: bool, then: Then, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.doc_index(id) else { return then(self, false, window, cx) };
         let doc = &self.docs[i].doc;
-        if !save_as {
-            if let Some(path) = doc.file_path.clone() {
-                return self.save_quality(id, path, then, window, cx);
-            }
+        if !save_as
+            && let Some(path) = doc.file_path.clone()
+        {
+            return self.save_quality(id, path, then, window, cx);
         }
         let stem = doc.file_path.as_deref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file_stem(&doc.title));
         let name = format!("{stem}{}", if layered { sharex_photo_editor::project::PROJECT_EXTENSION } else { ".png" });
@@ -318,10 +318,10 @@ impl PhotoEditorWindow {
                         id,
                         false,
                         Box::new(move |v, saved, window, cx| {
-                            if saved {
-                                if let Some(i) = v.doc_index(id) {
-                                    v.close_view(i, window, cx);
-                                }
+                            if saved
+                                && let Some(i) = v.doc_index(id)
+                            {
+                                v.close_view(i, window, cx);
                             }
                             then(v, saved, window, cx)
                         }),

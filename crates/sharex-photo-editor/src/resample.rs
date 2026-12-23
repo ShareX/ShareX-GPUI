@@ -769,12 +769,12 @@ fn legacy_bilerp(dst: &mut Dst, src: Src, inv: &Matrix, cov: &Coverage) {
 /// `just_trans_general`: an inverse whose scale is this close to 1 is treated as a move.
 fn just_trans_general(inv: &Matrix) -> Matrix {
     let mut m = *inv;
-    if m.values[0] != 1.0 || m.values[4] != 1.0 {
-        if let Some(f) = m.try_invert() {
-            let tol = 1.0 / 32768.0;
-            if (f.values[0] - 1.0).abs() <= tol && (f.values[4] - 1.0).abs() <= tol {
-                m = Matrix::translation(-f.values[2], -f.values[5]);
-            }
+    if (m.values[0] != 1.0 || m.values[4] != 1.0)
+        && let Some(f) = m.try_invert()
+    {
+        let tol = 1.0 / 32768.0;
+        if (f.values[0] - 1.0).abs() <= tol && (f.values[4] - 1.0).abs() <= tol {
+            m = Matrix::translation(-f.values[2], -f.values[5]);
         }
     }
     m

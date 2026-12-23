@@ -327,10 +327,11 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
     // `CopyImage(Image, Info.FileName)`: right away, unless the alternative copy needs the file name for its HTML,
     // which is known once the image is encoded (C# names the image `.bmp` until then).
     let copy_with_name = jobs.contains(AfterCaptureTasks::CopyImageToClipboard) && sharex_core::clipboard::uses_alternative_copy_image();
-    if jobs.contains(AfterCaptureTasks::CopyImageToClipboard) && !copy_with_name {
-        if let Err(e) = copy_image(&image) {
-            log::error!("copying the image failed: {e:#}");
-        }
+    if jobs.contains(AfterCaptureTasks::CopyImageToClipboard)
+        && !copy_with_name
+        && let Err(e) = copy_image(&image)
+    {
+        log::error!("copying the image failed: {e:#}");
     }
 
     // `TaskHelpers.PinToScreen(Image.Copy(), TaskSettings)`: the task's Pin to screen options, placed by `Placement`.
@@ -1057,10 +1058,10 @@ fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
         None => {
             // The legacy deletes the saved file even when nothing is uploaded; it is kept here, and said so
             // (issue #135).
-            if jobs.contains(AfterCaptureTasks::DeleteFile) {
-                if let Some(path) = &item.file_path {
-                    log::info!("File kept, nothing was uploaded: {}", path.display());
-                }
+            if jobs.contains(AfterCaptureTasks::DeleteFile)
+                && let Some(path) = &item.file_path
+            {
+                log::info!("File kept, nothing was uploaded: {}", path.display());
             }
             add_to_history(&item, "Image", "", &metadata, cx);
             notify_capture_done(&item, &task, cx);

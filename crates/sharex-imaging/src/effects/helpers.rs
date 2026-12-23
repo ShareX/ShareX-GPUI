@@ -676,12 +676,12 @@ pub fn expand_environment_with(text: &str, lookup: impl Fn(&str) -> Option<Strin
     while last < text.len() {
         let from = last + text[last..].chars().next().map_or(1, char::len_utf8);
         let Some(pos) = text[from..].find('%').map(|p| p + from) else { break };
-        if text.as_bytes()[last] == b'%' {
-            if let Some(value) = lookup(&text[last + 1..pos]) {
-                result.push_str(&value);
-                last = pos + 1;
-                continue;
-            }
+        if text.as_bytes()[last] == b'%'
+            && let Some(value) = lookup(&text[last + 1..pos])
+        {
+            result.push_str(&value);
+            last = pos + 1;
+            continue;
         }
         result.push_str(&text[last..pos]);
         last = pos;

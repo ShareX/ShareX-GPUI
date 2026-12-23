@@ -125,11 +125,11 @@ impl TransparentSelection {
     }
 
     fn on_mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selecting {
-            if let Some(p) = self.to_screen(window, e.position) {
-                self.end = p;
-                cx.notify();
-            }
+        if self.selecting
+            && let Some(p) = self.to_screen(window, e.position)
+        {
+            self.end = p;
+            cx.notify();
         }
     }
 

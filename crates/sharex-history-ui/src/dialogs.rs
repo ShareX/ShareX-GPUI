@@ -288,18 +288,18 @@ impl HistoryView {
         );
         let handle = self.window_handle;
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
-                if let Some(path) = paths.into_iter().next() {
-                    let _ = cx.update(|cx| {
-                        handle.update(cx, |_, window, cx| {
-                            let _ = this.update(cx, |this, cx| {
-                                if let Some(Modal::Import { folder, .. }) = &this.modal {
-                                    folder.set_text(path.to_string_lossy().into_owned(), window, cx);
-                                }
-                            });
-                        })
-                    });
-                }
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = cx.update(|cx| {
+                    handle.update(cx, |_, window, cx| {
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some(Modal::Import { folder, .. }) = &this.modal {
+                                folder.set_text(path.to_string_lossy().into_owned(), window, cx);
+                            }
+                        });
+                    })
+                });
             }
         })
         .detach();

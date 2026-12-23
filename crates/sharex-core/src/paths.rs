@@ -109,13 +109,13 @@ fn expand_with(
             break;
         };
         let name = &after_open[..close];
-        if !name.is_empty() {
-            if let Some(value) = folder(name).or_else(|| env(name)) {
-                out.push_str(&value);
-                // Continue after the closing `%`; the appended value is never rescanned.
-                rest = &after_open[close + 1..];
-                continue;
-            }
+        if !name.is_empty()
+            && let Some(value) = folder(name).or_else(|| env(name))
+        {
+            out.push_str(&value);
+            // Continue after the closing `%`; the appended value is never rescanned.
+            rest = &after_open[close + 1..];
+            continue;
         }
         // Not a resolvable token: this `%` is literal; the next `%` may open a real one.
         out.push('%');

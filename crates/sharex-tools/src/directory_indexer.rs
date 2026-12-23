@@ -1131,10 +1131,10 @@ fn get_file_name(path: &str) -> &str {
     }
     let windows = std::env::consts::OS == "windows";
     let mut separator = path.rfind('/');
-    if windows {
-        if let Some(backslash) = path.rfind('\\') {
-            separator = Some(separator.map_or(backslash, |slash| slash.max(backslash)));
-        }
+    if windows
+        && let Some(backslash) = path.rfind('\\')
+    {
+        separator = Some(separator.map_or(backslash, |slash| slash.max(backslash)));
     }
     match separator {
         None => path,

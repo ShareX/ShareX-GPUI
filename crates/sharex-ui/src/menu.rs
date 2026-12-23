@@ -409,21 +409,21 @@ impl RenderOnce for Menu {
         // it through, a `MenuFlyout` doesn't.
         let placed = gpui::anchored().snap_to_window_with_margin(px(4.0)).child(panel);
         let mut root = div().child(crate::dismiss::beyond(gpui::deferred(placed)).with_priority(PANEL_PRIORITY + self.depth));
-        if self.depth == 0 {
-            if let Some(dismiss) = self.on_dismiss.clone() {
-                let kind = match self.style {
-                    MenuStyle::Context => crate::dismiss::Kind::ContextMenu,
-                    MenuStyle::Flyout => crate::dismiss::Kind::Popup,
-                };
-                let layer = crate::dismiss::window_layer(
-                    SharedString::from(format!("{:?}-dismiss", self.id)),
-                    kind,
-                    DISMISS_PRIORITY,
-                    window.viewport_size(),
-                    move |w, cx| dismiss(w, cx),
-                );
-                root = root.child(layer);
-            }
+        if self.depth == 0
+            && let Some(dismiss) = self.on_dismiss.clone()
+        {
+            let kind = match self.style {
+                MenuStyle::Context => crate::dismiss::Kind::ContextMenu,
+                MenuStyle::Flyout => crate::dismiss::Kind::Popup,
+            };
+            let layer = crate::dismiss::window_layer(
+                SharedString::from(format!("{:?}-dismiss", self.id)),
+                kind,
+                DISMISS_PRIORITY,
+                window.viewport_size(),
+                move |w, cx| dismiss(w, cx),
+            );
+            root = root.child(layer);
         }
         root
     }

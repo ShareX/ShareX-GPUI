@@ -176,13 +176,13 @@ fn browse_personal_folder(cx: &mut App) {
 fn browse_folder(title: impl Into<gpui::SharedString>, set: fn(String, &mut App), cx: &mut App) {
     let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(title), cx);
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await {
-            if let Some(folder) = paths.into_iter().next() {
-                cx.update(|cx| {
-                    set(folder.display().to_string(), cx);
-                    cx.refresh_windows();
-                });
-            }
+        if let Ok(Ok(Some(paths))) = receiver.await
+            && let Some(folder) = paths.into_iter().next()
+        {
+            cx.update(|cx| {
+                set(folder.display().to_string(), cx);
+                cx.refresh_windows();
+            });
         }
     })
     .detach();
@@ -771,10 +771,10 @@ pub fn refresh_integration(cx: &mut App) {
 
 /// Opens the Application settings window; settings are saved when it closes.
 pub fn open(cx: &mut App) {
-    if let Some(handle) = cx.default_global::<OpenWindow>().0 {
-        if handle.update(cx, |_, window, _| window.activate_window()).is_ok() {
-            return;
-        }
+    if let Some(handle) = cx.default_global::<OpenWindow>().0
+        && handle.update(cx, |_, window, _| window.activate_window()).is_ok()
+    {
+        return;
     }
     let Some(opening) = sharex_ui::single_window::begin("application settings", cx) else { return };
     integration::refresh(cx);

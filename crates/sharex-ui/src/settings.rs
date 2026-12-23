@@ -1372,10 +1372,10 @@ impl SettingsView {
                         }))
                     });
                 let mut wrapper = div().relative().flex().when(label.is_none(), |w| w.w_full()).child(button);
-                if let Some((open, flyout)) = &self.open_menu {
-                    if *open == key {
-                        wrapper = wrapper.child(Hanging::below(40.0, Align::Left).gap(2.0).place(flyout.clone(), |placed| popup(placed).with_priority(2)));
-                    }
+                if let Some((open, flyout)) = &self.open_menu
+                    && *open == key
+                {
+                    wrapper = wrapper.child(Hanging::below(40.0, Align::Left).gap(2.0).place(flyout.clone(), |placed| popup(placed).with_priority(2)));
                 }
                 labeled(label, wrapper.into_any_element(), false)
             }

@@ -3459,10 +3459,10 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
             let t_len = (0.15 + h3 * 0.65) * primary * 0.5;
             let t_end = (along + t_len).min(primary - 1.0);
             let (x1, y1, x2, y2) = if horizontal { (rx + along, ry + across, rx + t_end, ry + across) } else { (rx + across, ry + along, rx + across, ry + t_end) };
-            if glow {
-                if let Some(path) = line(x1, y1, x2, y2) {
-                    canvas_blurred_stroke(&mut canvas, &path, &glow_stroke, trace_w * 1.5, glow_color);
-                }
+            if glow
+                && let Some(path) = line(x1, y1, x2, y2)
+            {
+                canvas_blurred_stroke(&mut canvas, &path, &glow_stroke, trace_w * 1.5, glow_color);
             }
             canvas.stroke_path(&sk_line(x1, y1, x2, y2), &trace_stroke, trace, true);
             circle(&mut canvas, x1, y1, pad_r, trace);

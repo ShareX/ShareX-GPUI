@@ -728,12 +728,12 @@ impl Editor {
         self.cancel_interaction();
 
         if self.tool == EditorTool::Crop {
-            if let Some(r) = self.pending_crop {
-                if r.contains(p) {
-                    // Inside the pending crop: moves it (`Crop_Move`).
-                    self.interaction = Interaction::CropDrag { handle: CropHandle::Move, start: p, original: r };
-                    return PressResult::Cropping;
-                }
+            if let Some(r) = self.pending_crop
+                && r.contains(p)
+            {
+                // Inside the pending crop: moves it (`Crop_Move`).
+                self.interaction = Interaction::CropDrag { handle: CropHandle::Move, start: p, original: r };
+                return PressResult::Cropping;
             }
             self.pending_crop = None;
         }
@@ -1425,15 +1425,15 @@ impl Editor {
     /// text removes a text annotation; a speech balloon stays without text. Returns the changes.
     pub fn finish_text_edit(&mut self, text: &str, natural_size: impl Fn(&Annotation) -> (f32, f32)) -> Changes {
         let Some((id, before)) = self.text_edit.take() else { return Changes::NONE };
-        if let Some(a) = self.document.find_mut(id) {
-            if let Kind::SpeechBalloon { text: t, .. } = &mut a.kind {
-                *t = text.to_string();
-                if before.annotations.iter().find(|b| b.id == id) != Some(&*a) {
-                    self.push_undo(before);
-                }
-                self.selected = Some(id);
-                return Changes::SELECTION;
+        if let Some(a) = self.document.find_mut(id)
+            && let Kind::SpeechBalloon { text: t, .. } = &mut a.kind
+        {
+            *t = text.to_string();
+            if before.annotations.iter().find(|b| b.id == id) != Some(&*a) {
+                self.push_undo(before);
             }
+            self.selected = Some(id);
+            return Changes::SELECTION;
         }
         if text.trim().is_empty() {
             self.document.annotations.retain(|a| a.id != id);

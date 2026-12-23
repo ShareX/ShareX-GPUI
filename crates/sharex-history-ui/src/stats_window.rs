@@ -466,10 +466,10 @@ impl Global for OpenStats {}
 /// Share button does with the picture of the page; without it the button is hidden.
 pub fn open_stats_window(db_path: PathBuf, share: Option<ShareImage>, cx: &mut App) {
     cx.default_global::<OpenStats>();
-    if let Some(handle) = cx.global::<OpenStats>().0 {
-        if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
-            return;
-        }
+    if let Some(handle) = cx.global::<OpenStats>().0
+        && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
+    {
+        return;
     }
     let Some(opening) = sharex_ui::single_window::begin("statistics", cx) else { return };
     let bounds = sharex_ui::window_place::centered(None, gpui::size(px(1060.0), px(900.0)), cx);

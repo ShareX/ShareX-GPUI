@@ -138,15 +138,16 @@ pub fn layout(width: u32, height: u32, insets: (u32, u32, u32, u32), s: &Setting
     let vh = (height as f32 - (it + ib) as f32).max(0.0);
     // Extra room on two sides to reach the ratio, measured on the viewport and the margin (not the padding).
     let (mut extra_x, mut extra_y) = (0.0, 0.0);
-    if let Some(target) = s.ratio.filter(|r| *r > 0.0) {
-        if vw > 0.0 && vh > 0.0 {
-            let (tw, th) = (vw + s.margin * 2.0, vh + s.margin * 2.0);
-            let current = tw / th;
-            if current > target + 0.0001 {
-                extra_y = ((tw / target) - th).max(0.0) / 2.0;
-            } else if current + 0.0001 < target {
-                extra_x = ((th * target) - tw).max(0.0) / 2.0;
-            }
+    if let Some(target) = s.ratio.filter(|r| *r > 0.0)
+        && vw > 0.0
+        && vh > 0.0
+    {
+        let (tw, th) = (vw + s.margin * 2.0, vh + s.margin * 2.0);
+        let current = tw / th;
+        if current > target + 0.0001 {
+            extra_y = ((tw / target) - th).max(0.0) / 2.0;
+        } else if current + 0.0001 < target {
+            extra_x = ((th * target) - tw).max(0.0) / 2.0;
         }
     }
     let (mx, my) = (s.margin + extra_x, s.margin + extra_y);
@@ -284,10 +285,10 @@ fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, picture: Optio
         let (cols, rows) = (w.div_ceil(15), h.div_ceil(15));
         for cy in cell(seen[0].y, rows, false)..cell(seen[1].y, rows, true) {
             for cx in cell(seen[0].x, cols, false)..cell(seen[1].x, cols, true) {
-                if (cx + cy) % 2 == 0 {
-                    if let Some(r) = tiny_skia::Rect::from_xywh(cx as f32 * 15.0, cy as f32 * 15.0, 15.0, 15.0) {
-                        pixmap.fill_rect(r, &paint, t, None);
-                    }
+                if (cx + cy) % 2 == 0
+                    && let Some(r) = tiny_skia::Rect::from_xywh(cx as f32 * 15.0, cy as f32 * 15.0, 15.0, 15.0)
+                {
+                    pixmap.fill_rect(r, &paint, t, None);
                 }
             }
         }

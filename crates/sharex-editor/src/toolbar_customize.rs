@@ -150,10 +150,10 @@ impl CustomizeModel {
         if index >= slots.len() {
             return;
         }
-        if let Slot::Item(id) = &slots[index] {
-            if self.item(id).is_some_and(|i| !i.visibility_editable) {
-                return;
-            }
+        if let Slot::Item(id) = &slots[index]
+            && self.item(id).is_some_and(|i| !i.visibility_editable)
+        {
+            return;
         }
         slots.remove(index);
         self.apply(slots);
@@ -161,10 +161,10 @@ impl CustomizeModel {
 
     /// Sets the width of the spacer before the item `id` (0 to 96).
     pub fn set_spacer_width(&mut self, id: &str, width: i32) {
-        if let Some(item) = self.item_mut(id) {
-            if item.begin_group {
-                item.spacer_width = width.clamp(0, MAX_SPACER_WIDTH);
-            }
+        if let Some(item) = self.item_mut(id)
+            && item.begin_group
+        {
+            item.spacer_width = width.clamp(0, MAX_SPACER_WIDTH);
         }
     }
 

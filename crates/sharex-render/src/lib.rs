@@ -235,10 +235,10 @@ impl Renderer {
     /// The source image as a premultiplied pixmap, cached while the image is unchanged.
     pub fn source(&mut self, image: &Arc<RgbaImage>) -> Arc<Pixmap> {
         let key = ImageKey::of(image);
-        if let Some((k, p)) = &self.source {
-            if *k == key {
-                return p.clone();
-            }
+        if let Some((k, p)) = &self.source
+            && *k == key
+        {
+            return p.clone();
         }
         let pixmap = Arc::new(
             pixmap_from_rgba(image.width().max(1), image.height().max(1), image.as_raw())
@@ -467,15 +467,15 @@ impl Renderer {
         let transform = view.transform.pre_concat(rotation);
 
         // While dragged, an effect fills its shape from a whole-image copy (`UpdateEffectFromInteractionCache`).
-        if self.interacting == Some(a.id) {
-            if let Some(key) = EffectKey::of(a) {
-                let ellipse = matches!(a.kind, Kind::Blur { ellipse: true, .. } | Kind::Pixelate { ellipse: true, .. });
-                let copy = self.effect_copy_of(source, key);
-                if let Some(path) = region_path(rect, ellipse) {
-                    fill_image(target, &path, transform, &copy, FilterQuality::Nearest, view.transform, self.exact);
-                }
-                return;
+        if self.interacting == Some(a.id)
+            && let Some(key) = EffectKey::of(a)
+        {
+            let ellipse = matches!(a.kind, Kind::Blur { ellipse: true, .. } | Kind::Pixelate { ellipse: true, .. });
+            let copy = self.effect_copy_of(source, key);
+            if let Some(path) = region_path(rect, ellipse) {
+                fill_image(target, &path, transform, &copy, FilterQuality::Nearest, view.transform, self.exact);
             }
+            return;
         }
 
         match &a.kind {
@@ -485,11 +485,11 @@ impl Renderer {
                 let sigma = amount.max(0.0);
                 let reach = blur_reach(sigma) as f32;
                 let area = rotated_bounds(rect, a.rotation).inflate(reach, reach).round_out();
-                if let Some(region) = self.region(a, source, area, |p| gaussian_blur(p, sigma)) {
-                    if let Some(path) = region_path(rect, *ellipse) {
-                        let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                        fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                    }
+                if let Some(region) = self.region(a, source, area, |p| gaussian_blur(p, sigma))
+                    && let Some(path) = region_path(rect, *ellipse)
+                {
+                    let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
+                    fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
                 }
             }
             Kind::Pixelate { amount, ellipse } => {
@@ -497,20 +497,20 @@ impl Renderer {
                 // The cells sit on the image's grid, not the shape's, so they are the ones the whole-image copy shows
                 // while the shape is dragged, and stay put when it is moved.
                 let area = pixelate_bounds(rotated_bounds(rect, a.rotation).round_out(), amount);
-                if let Some(region) = self.region(a, source, area, |p| pixelate(p, amount)) {
-                    if let Some(path) = region_path(rect, *ellipse) {
-                        let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                        fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                    }
+                if let Some(region) = self.region(a, source, area, |p| pixelate(p, amount))
+                    && let Some(path) = region_path(rect, *ellipse)
+                {
+                    let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
+                    fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
                 }
             }
             Kind::Highlight => {
                 let fill = a.fill_color;
-                if let Some(region) = self.region(a, source, rotated_bounds(rect, a.rotation).round_out(), |p| highlight(p, fill)) {
-                    if let Some(path) = region_path(rect, false) {
-                        let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                        fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                    }
+                if let Some(region) = self.region(a, source, rotated_bounds(rect, a.rotation).round_out(), |p| highlight(p, fill))
+                    && let Some(path) = region_path(rect, false)
+                {
+                    let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
+                    fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
                 }
             }
             Kind::Magnify { zoom, ellipse, border_style } => {

@@ -377,12 +377,12 @@ impl ToolbarCustomizationDialog {
                 }
             }
             ("left" | "right", true, false) => {
-                if let Selected::Item(id) = self.selected.clone() {
-                    if let Some(i) = self.slot_index(&id) {
-                        let to = if k.key == "left" { i.saturating_sub(1) } else { i + 2 };
-                        self.model.place_item(&id, to);
-                        cx.notify();
-                    }
+                if let Selected::Item(id) = self.selected.clone()
+                    && let Some(i) = self.slot_index(&id)
+                {
+                    let to = if k.key == "left" { i.saturating_sub(1) } else { i + 2 };
+                    self.model.place_item(&id, to);
+                    cx.notify();
                 }
             }
             ("left" | "right", false, true) => {

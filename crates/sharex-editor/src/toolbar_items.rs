@@ -224,10 +224,10 @@ impl ToolbarLayout {
 
         let mut items: Vec<LayoutItem> = Vec::new();
         for option in options {
-            if let Some(d) = definitions.iter().find(|d| d.id().eq_ignore_ascii_case(&option.id)) {
-                if !items.iter().any(|i| i.id.eq_ignore_ascii_case(&option.id)) {
-                    items.push(d.create(Some(option)));
-                }
+            if let Some(d) = definitions.iter().find(|d| d.id().eq_ignore_ascii_case(&option.id))
+                && !items.iter().any(|i| i.id.eq_ignore_ascii_case(&option.id))
+            {
+                items.push(d.create(Some(option)));
             }
         }
         for (i, d) in definitions.iter().enumerate() {

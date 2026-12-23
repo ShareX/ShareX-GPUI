@@ -112,10 +112,10 @@ unsafe extern "system" fn enum_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
             }
         }
     }
-    if let Some(client) = client_rect(hwnd) {
-        if !same_as_window(&client, &bounds) {
-            state.out.push(WindowInfo { title: title.clone(), app_name: String::new(), pid: window_pid, bounds: client, handle: hwnd as u64, kind: WindowKind::ClientArea });
-        }
+    if let Some(client) = client_rect(hwnd)
+        && !same_as_window(&client, &bounds)
+    {
+        state.out.push(WindowInfo { title: title.clone(), app_name: String::new(), pid: window_pid, bounds: client, handle: hwnd as u64, kind: WindowKind::ClientArea });
     }
     state.out.push(WindowInfo { title, app_name: String::new(), pid: window_pid, bounds, handle: hwnd as u64, kind: WindowKind::Window });
     1

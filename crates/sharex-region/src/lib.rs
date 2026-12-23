@@ -1113,11 +1113,11 @@ impl RegionCapture {
         if let Some(pick) = self.color_pick {
             if k.key == "escape" {
                 self.end_color_pick(pick, None, window, cx);
-            } else if k.key == "enter" {
-                if let Some(c) = self.cursor {
-                    let color = self.pixel_color(self.pixel(c));
-                    self.end_color_pick(pick, Some(color), window, cx);
-                }
+            } else if k.key == "enter"
+                && let Some(c) = self.cursor
+            {
+                let color = self.pixel_color(self.pixel(c));
+                self.end_color_pick(pick, Some(color), window, cx);
             }
             return;
         }
@@ -1801,33 +1801,33 @@ impl RegionCapture {
         let mut w: f32 = 0.0;
         let mut h: f32 = 0.0;
         let show_magnifier = self.magnifier_shown() || self.color_pick.is_some();
-        if show_magnifier {
-            if let Some(c) = cursor.map(|c| self.pixel(c)) {
-                let id = window.window_handle().window_id();
-                let rendered = self.slots.get_mut(&id).and_then(|slot| {
-                    slot.magnifier.render(&self.editor.document.image, c, &self.options, p.accent_start, s, &mut slot.stale)
-                });
-                if let Some((image, sz)) = rendered {
-                    w = f32::from(sz.width);
-                    h += f32::from(sz.height);
-                    col = col.child(
-                        canvas(|_, _, _| (), move |bounds, _, window, _| {
-                            let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
-                        })
-                        .w(sz.width)
-                        .h(sz.height),
-                    );
-                }
+        if show_magnifier
+            && let Some(c) = cursor.map(|c| self.pixel(c))
+        {
+            let id = window.window_handle().window_id();
+            let rendered = self.slots.get_mut(&id).and_then(|slot| {
+                slot.magnifier.render(&self.editor.document.image, c, &self.options, p.accent_start, s, &mut slot.stale)
+            });
+            if let Some((image, sz)) = rendered {
+                w = f32::from(sz.width);
+                h += f32::from(sz.height);
+                col = col.child(
+                    canvas(|_, _, _| (), move |bounds, _, window, _| {
+                        let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
+                    })
+                    .w(sz.width)
+                    .h(sz.height),
+                );
             }
         }
-        if self.options.show_info || self.color_pick.is_some() {
-            if let Some(c) = cursor {
-                let text = self.pointer_info_text(c);
-                let lines = text.lines().count().max(1) as f32;
-                w = w.max(estimated_text_width(&text) + 16.0);
-                h += if show_magnifier { 10.0 } else { 0.0 } + 8.0 + 18.0 * lines;
-                col = col.child(info_panel(text, true, p));
-            }
+        if (self.options.show_info || self.color_pick.is_some())
+            && let Some(c) = cursor
+        {
+            let text = self.pointer_info_text(c);
+            let lines = text.lines().count().max(1) as f32;
+            w = w.max(estimated_text_width(&text) + 16.0);
+            h += if show_magnifier { 10.0 } else { 0.0 } + 8.0 + 18.0 * lines;
+            col = col.child(info_panel(text, true, p));
         }
         (col.into_any_element(), (w, h))
     }
@@ -1930,11 +1930,11 @@ impl RegionCapture {
     /// `UpdateToolbarPosition`: the saved position when it is on a monitor, else the top centre of the monitor at
     /// `desktop`.
     fn update_toolbar_position(&mut self, desktop: (i32, i32)) {
-        if let Some(saved) = self.options.toolbar_position {
-            if self.monitor_at(saved).is_some() {
-                self.toolbar_anchor = (saved.0 as f64, saved.1 as f64);
-                return;
-            }
+        if let Some(saved) = self.options.toolbar_position
+            && self.monitor_at(saved).is_some()
+        {
+            self.toolbar_anchor = (saved.0 as f64, saved.1 as f64);
+            return;
         }
         if let Some(i) = self.monitor_at(desktop) {
             let b = self.monitors[i].bounds;
@@ -2085,10 +2085,10 @@ fn start_with(
         editor.insert_image(image, sharex_annotate::Point::new((x - origin.0) as f32, (y - origin.1) as f32), EditorTool::Image, None);
         editor.select(None);
     }
-    if options.active_monitor_mode {
-        if let Some(bounds) = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)) {
-            sharex_capture::clip_cursor(Some(bounds));
-        }
+    if options.active_monitor_mode
+        && let Some(bounds) = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b))
+    {
+        sharex_capture::clip_cursor(Some(bounds));
     }
 
     let toolbar_layout = region_toolbar_layout(&options.toolbar_items, options.enable_annotations);

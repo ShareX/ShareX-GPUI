@@ -626,14 +626,14 @@ impl EditorView {
                     }
                 }
                 let p = self.placement.to_image(e.position);
-                if self.editor.tool == EditorTool::Crop && e.click_count == 2 {
-                    if let Some(r) = self.editor.pending_crop {
-                        if r.contains(p) {
-                            let changes = self.editor.confirm_crop();
-                            self.apply(changes, window, cx);
-                            return;
-                        }
-                    }
+                if self.editor.tool == EditorTool::Crop
+                    && e.click_count == 2
+                    && let Some(r) = self.editor.pending_crop
+                    && r.contains(p)
+                {
+                    let changes = self.editor.confirm_crop();
+                    self.apply(changes, window, cx);
+                    return;
                 }
                 // A handle of the pending crop resizes it.
                 if let Some(h) = crop_handle_at(&self.editor.crop_handles(), e.position, self.placement) {
@@ -1519,10 +1519,10 @@ impl EditorView {
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = annotation_canvas::pick_image(tr(s::EditorView_OpenImage), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
-                if let Some(path) = paths.into_iter().next() {
-                    let _ = this.update_in(cx, |v, window, cx| v.open_file(path, window, cx));
-                }
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update_in(cx, |v, window, cx| v.open_file(path, window, cx));
             }
         })
         .detach();

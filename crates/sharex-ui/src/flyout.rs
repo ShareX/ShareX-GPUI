@@ -821,10 +821,10 @@ impl FlyoutMenu {
                 previous
             });
             let focused = window.focused(cx);
-            if focused.is_none() || focused.as_ref() == Some(&ours) {
-                if let Some(previous) = previous.and_then(|p| p.upgrade()) {
-                    window.focus(&previous, cx);
-                }
+            if (focused.is_none() || focused.as_ref() == Some(&ours))
+                && let Some(previous) = previous.and_then(|p| p.upgrade())
+            {
+                window.focus(&previous, cx);
             }
         }));
         self.focus = Some(handle);

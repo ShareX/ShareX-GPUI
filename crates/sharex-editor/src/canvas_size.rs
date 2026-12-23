@@ -223,11 +223,11 @@ impl EditorView {
         let Some(state) = self.canvas_resize.as_ref() else { return false };
         let Some((edges, start, start_rect)) = state.drag else {
             let hover = self.canvas_size_edges_at(e.position);
-            if let Some(state) = self.canvas_resize.as_mut() {
-                if state.hover != hover {
-                    state.hover = hover;
-                    cx.notify();
-                }
+            if let Some(state) = self.canvas_resize.as_mut()
+                && state.hover != hover
+            {
+                state.hover = hover;
+                cx.notify();
             }
             return true;
         };

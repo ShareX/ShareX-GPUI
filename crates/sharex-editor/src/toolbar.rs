@@ -551,11 +551,11 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
             .child(icon(tools::item_for_tool(tool).icon, m.s(if m.compact { 16.0 } else { 24.0 }), p.accent_icon)),
     );
 
-    if vis.strength {
-        if let Some((value, max)) = o.strength_for(tool) {
-            let value = selected.and_then(effect_strength).unwrap_or(value);
-            row = row.child(strength_slider("strength", value, 1.0, max, tr(s::AnnotationToolbar_Effectstrength), &p, cx, set_effect_strength::<H>));
-        }
+    if vis.strength
+        && let Some((value, max)) = o.strength_for(tool)
+    {
+        let value = selected.and_then(effect_strength).unwrap_or(value);
+        row = row.child(strength_slider("strength", value, 1.0, max, tr(s::AnnotationToolbar_Effectstrength), &p, cx, set_effect_strength::<H>));
     }
 
     if vis.border_color {
@@ -703,12 +703,12 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                             e.options.cursor_type = t;
                             let image = e.cursor_image(t);
                             let changes = e.modify_selected(|a| {
-                                if a.tool == EditorTool::Cursor {
-                                    if let (Kind::Image { image: current, .. }, Some(new)) = (&mut a.kind, image.clone()) {
-                                        let (w, h) = (new.width() as f32, new.height() as f32);
-                                        *current = sharex_annotate::SharedImage::new(new);
-                                        a.end = sharex_annotate::Point::new(a.start.x + w, a.start.y + h);
-                                    }
+                                if a.tool == EditorTool::Cursor
+                                    && let (Kind::Image { image: current, .. }, Some(new)) = (&mut a.kind, image.clone())
+                                {
+                                    let (w, h) = (new.width() as f32, new.height() as f32);
+                                    *current = sharex_annotate::SharedImage::new(new);
+                                    a.end = sharex_annotate::Point::new(a.start.x + w, a.start.y + h);
                                 }
                             });
                             host.set_popup(None, cx);
@@ -998,10 +998,10 @@ fn shown_annotation(editor: &Editor) -> Option<&sharex_annotate::Annotation> {
 
 /// The tool whose options show: the selected annotation's when the Select tool is active.
 pub fn effective_tool(editor: &Editor) -> EditorTool {
-    if editor.tool == EditorTool::Select {
-        if let Some(a) = editor.selected() {
-            return a.tool;
-        }
+    if editor.tool == EditorTool::Select
+        && let Some(a) = editor.selected()
+    {
+        return a.tool;
     }
     editor.tool
 }

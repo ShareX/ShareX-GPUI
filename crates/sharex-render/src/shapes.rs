@@ -121,10 +121,10 @@ pub fn outline(a: &Annotation) -> Option<(Vec<Figure>, Pen)> {
         Kind::Freehand { points, border_style, arrow_head } => {
             let mut figures = Vec::new();
             figures.push(Figure { path: smoothed_path(points)?, filled: false });
-            if *arrow_head {
-                if let Some(head) = freehand_head(points, w) {
-                    figures.push(head);
-                }
+            if *arrow_head
+                && let Some(head) = freehand_head(points, w)
+            {
+                figures.push(head);
             }
             let pen = Pen::new(w, cap_for(*border_style), LineJoin::Round, *border_style);
             Some((figures, pen))
@@ -268,17 +268,16 @@ fn arrow_figures(a: &Annotation, style: ArrowStyle, head: f32) -> Vec<Figure> {
     match style {
         ArrowStyle::Classic | ArrowStyle::Double => {
             shaft(&mut figures);
-            if style == ArrowStyle::Double {
-                if let Some(cap) = cap_points(start, Point::ZERO - tangent_at_start(a), head) {
-                    if let Some(path) = cap_figure(start, &cap) {
-                        figures.push(Figure { path, filled: true });
-                    }
-                }
+            if style == ArrowStyle::Double
+                && let Some(cap) = cap_points(start, Point::ZERO - tangent_at_start(a), head)
+                && let Some(path) = cap_figure(start, &cap)
+            {
+                figures.push(Figure { path, filled: true });
             }
-            if let Some(cap) = cap_points(end, tangent_at_end(a), head) {
-                if let Some(path) = cap_figure(end, &cap) {
-                    figures.push(Figure { path, filled: true });
-                }
+            if let Some(cap) = cap_points(end, tangent_at_end(a), head)
+                && let Some(path) = cap_figure(end, &cap)
+            {
+                figures.push(Figure { path, filled: true });
             }
         }
         ArrowStyle::Basic => {

@@ -32,13 +32,13 @@ pub fn pomf(job: &Job, config: &UploadersConfig, data: UploadData, file_name: &s
         result.errors.push(invalid_config(sharex_core::destinations::FILE_DESTINATIONS.describe("Pomf")));
         return result;
     };
-    if send_file(job, &mut result, &upload_url, &[], "files[]", file_name, data, Vec::new()) {
-        if let Some(response) = json(&result.response) {
-            let success = response.get("success").and_then(Value::as_bool).unwrap_or(false);
-            if let Some(url) = response.get("files").and_then(|f| f.get(0)).and_then(|f| str_at(f, "url")).filter(|_| success) {
-                let result_url = config.pomf_uploader.result_url.clone().unwrap_or_default();
-                result.url = if !url::has_prefix(url) && !result_url.is_empty() { url::combine(&url::fix_prefix(&result_url), url) } else { url.to_string() };
-            }
+    if send_file(job, &mut result, &upload_url, &[], "files[]", file_name, data, Vec::new())
+        && let Some(response) = json(&result.response)
+    {
+        let success = response.get("success").and_then(Value::as_bool).unwrap_or(false);
+        if let Some(url) = response.get("files").and_then(|f| f.get(0)).and_then(|f| str_at(f, "url")).filter(|_| success) {
+            let result_url = config.pomf_uploader.result_url.clone().unwrap_or_default();
+            result.url = if !url::has_prefix(url) && !result_url.is_empty() { url::combine(&url::fix_prefix(&result_url), url) } else { url.to_string() };
         }
     }
     result
@@ -484,10 +484,10 @@ pub fn shorten(job: &Job, config: &UploadersConfig, kind: &str, long_url: &str, 
         "FirebaseDynamicLinks" => return crate::shorteners::firebase_shorten(job, config, long_url),
         "ISGD" | "VGD" => {
             let api = if kind == "ISGD" { "http://is.gd/create.php" } else { "http://v.gd/create.php" };
-            if let Some(text) = get(&mut result, api, vec![a("format", "simple"), a("url", long_url)]) {
-                if !text.to_lowercase().starts_with("error:") {
-                    result.shortened_url = text.trim().to_string();
-                }
+            if let Some(text) = get(&mut result, api, vec![a("format", "simple"), a("url", long_url)])
+                && !text.to_lowercase().starts_with("error:")
+            {
+                result.shortened_url = text.trim().to_string();
             }
         }
         "TINYURL" => {
@@ -505,18 +505,19 @@ pub fn shorten(job: &Job, config: &UploadersConfig, kind: &str, long_url: &str, 
             }
         }
         "VURL" => {
-            if let Some(text) = get(&mut result, "http://vurl.com/api.php", vec![a("url", long_url)]) {
-                if !text.is_empty() && text != "Invalid URL" {
-                    result.shortened_url = text;
-                }
+            if let Some(text) = get(&mut result, "http://vurl.com/api.php", vec![a("url", long_url)])
+                && !text.is_empty()
+                && text != "Invalid URL"
+            {
+                result.shortened_url = text;
             }
         }
         "TwoGP" | "QRnet" => {
             let api = if kind == "TwoGP" { "http://2.gp/api/short" } else { "http://qr.net/api/short" };
-            if let Some(text) = get(&mut result, api, vec![a("longurl", long_url)]) {
-                if let Some(u) = json(&text).as_ref().and_then(|v| str_at(v, "url").map(str::to_string)) {
-                    result.shortened_url = u;
-                }
+            if let Some(text) = get(&mut result, api, vec![a("longurl", long_url)])
+                && let Some(u) = json(&text).as_ref().and_then(|v| str_at(v, "url").map(str::to_string))
+            {
+                result.shortened_url = u;
             }
         }
         "YOURLS" => {

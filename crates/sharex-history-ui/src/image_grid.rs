@@ -389,11 +389,11 @@ impl HistoryView {
     fn load_next_batch(&mut self, cx: &mut Context<Self>) {
         let batch = self.image_settings().max_item_count;
         let total = self.filtered.len();
-        if let Some(grid) = self.grid.as_mut() {
-            if grid.loaded_count < total {
-                grid.loaded_count = if batch <= 0 { total } else { (grid.loaded_count + batch as usize).min(total) };
-                cx.notify();
-            }
+        if let Some(grid) = self.grid.as_mut()
+            && grid.loaded_count < total
+        {
+            grid.loaded_count = if batch <= 0 { total } else { (grid.loaded_count + batch as usize).min(total) };
+            cx.notify();
         }
     }
 

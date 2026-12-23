@@ -200,12 +200,11 @@ fn open(kind: Kind, task: TaskSettings, show_dont_show_again: bool, done: Option
 
 /// [`open`], with `ask`: the text a Text dialog starts with and who takes it back.
 fn open_asking(kind: Kind, task: TaskSettings, show_dont_show_again: bool, done: Option<crate::jobs::JobDone>, ask: Option<(String, TextAnswer)>, cx: &mut App) {
-    if kind == Kind::Clipboard {
-        if let Some(handle) = cx.default_global::<ClipboardWindow>().0 {
-            if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
-                return;
-            }
-        }
+    if kind == Kind::Clipboard
+        && let Some(handle) = cx.default_global::<ClipboardWindow>().0
+        && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
+    {
+        return;
     }
     // The content viewer exists once: a request while it is opening brings it forward once it is open.
     let opening = if kind == Kind::Clipboard {

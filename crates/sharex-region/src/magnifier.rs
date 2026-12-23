@@ -66,10 +66,10 @@ impl Magnifier {
             accent: accent.to_array(),
         };
         let key = Key { center, layers: layer_key, image: sharex_render::ImageKey::of(image) };
-        if let Some((k, img, sz)) = &self.cache {
-            if *k == key {
-                return Some((img.clone(), *sz));
-            }
+        if let Some((k, img, sz)) = &self.cache
+            && *k == key
+        {
+            return Some((img.clone(), *sz));
         }
         if self.layers.as_ref().is_none_or(|(k, _)| *k != layer_key) {
             let layers = Layers::new(options.magnifier_size as f32, count, options.use_square_magnifier, accent, scale)?;

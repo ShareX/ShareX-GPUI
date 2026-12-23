@@ -351,18 +351,18 @@ fn load_candidates<T: Default>(
     let mut candidates = vec![path.to_path_buf(), with_suffix(path, ".temp")];
     if let (Some(folder), Some(name)) = (backup_folder, path.file_name()) {
         candidates.push(folder.join(name));
-        if let (Some(stem), Some(ext)) = (path.file_stem().map(|s| s.to_string_lossy().into_owned()), path.extension().map(|e| e.to_string_lossy().into_owned())) {
-            if let Ok(entries) = std::fs::read_dir(folder) {
-                // `GetFiles(backupFolder, name + "-*")`, kept to the weekly backups' own names: the prefix alone also
-                // took another file's backups (`UploadersConfig-mypc.json`, which sorts after every date) and a
-                // `.temp` cut short.
-                let mut weekly: Vec<PathBuf> = entries
-                    .filter_map(|e| e.ok().map(|e| e.path()))
-                    .filter(|p| p.file_name().is_some_and(|n| is_weekly_backup(&n.to_string_lossy(), &stem, &ext)))
-                    .collect();
-                weekly.sort();
-                candidates.extend(weekly.pop());
-            }
+        if let (Some(stem), Some(ext)) = (path.file_stem().map(|s| s.to_string_lossy().into_owned()), path.extension().map(|e| e.to_string_lossy().into_owned()))
+            && let Ok(entries) = std::fs::read_dir(folder)
+        {
+            // `GetFiles(backupFolder, name + "-*")`, kept to the weekly backups' own names: the prefix alone also
+            // took another file's backups (`UploadersConfig-mypc.json`, which sorts after every date) and a
+            // `.temp` cut short.
+            let mut weekly: Vec<PathBuf> = entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.file_name().is_some_and(|n| is_weekly_backup(&n.to_string_lossy(), &stem, &ext)))
+                .collect();
+            weekly.sort();
+            candidates.extend(weekly.pop());
         }
     }
     for (i, candidate) in candidates.into_iter().enumerate() {
