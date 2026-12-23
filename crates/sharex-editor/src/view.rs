@@ -310,13 +310,19 @@ impl Placement {
     }
 }
 
+/// An editor of `image` that measures and draws texts and cursors as the view does.
+fn new_editor(image: image::RgbaImage, options: EditorOptions) -> Editor {
+    let mut editor = Editor::new(image, options);
+    editor.set_text_measure(Box::new(EngineMeasure));
+    editor.set_cursor_images(Box::new(crate::cursors::cursor_image));
+    editor
+}
+
 impl EditorView {
     pub fn new(image: image::RgbaImage, options: EditorOptions, config: EditorConfig, cx: &mut Context<Self>) -> Self {
         let toolbar_layout = ToolbarLayout::editor(&options.toolbar_items).with_emoji_easter_egg();
         let top_toolbar = crate::top_toolbar::TopToolbar::new(options.top_toolbar_offset_x, options.top_toolbar_offset_y);
-        let mut editor = Editor::new(image, options);
-        editor.set_text_measure(Box::new(EngineMeasure));
-        editor.set_cursor_images(Box::new(crate::cursors::cursor_image));
+        let mut editor = new_editor(image, options);
         // Where the wallpaper lookup is slow (Linux), start it now so it is ready when picked (`MainViewModel`).
         sharex_capture::prewarm_desktop_wallpaper();
         let zoom_to_fit_pending = editor.options.zoom_to_fit_on_open;
@@ -1541,14 +1547,12 @@ impl EditorView {
         self.cancel_canvas_size(cx);
         let options = self.editor.options.clone();
         let tool = self.editor.tool;
-        self.editor = Editor::new(image, options);
+        self.editor = new_editor(image, options);
         self.loads += 1;
         self.saved_edits = self.editor.edit_count();
         if let Some(p) = &path {
             self.remember_recent(p);
         }
-        self.editor.set_text_measure(Box::new(EngineMeasure));
-        self.editor.set_cursor_images(Box::new(crate::cursors::cursor_image));
         self.editor.set_tool(tool);
         self.file_path = path;
         self.zoom = 1.0;
