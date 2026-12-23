@@ -72,11 +72,18 @@ pub struct ImageList {
 }
 
 impl ImageList {
+    /// Adds the files that exist, in order, and leaves the selection as it is (the Image thumbnailer's `AddFiles`).
+    /// Returns the added files.
+    pub fn append(&mut self, files: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+        let added: Vec<PathBuf> = files.into_iter().filter(|f| f.is_file()).collect();
+        self.images.extend(added.iter().cloned());
+        added
+    }
+
     /// `AddFiles`: adds the files that exist, and selects the first image when none is selected. Returns the added
     /// files.
     pub fn add(&mut self, files: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
-        let added: Vec<PathBuf> = files.into_iter().filter(|f| f.is_file()).collect();
-        self.images.extend(added.iter().cloned());
+        let added = self.append(files);
         if self.primary.is_none() && !self.images.is_empty() {
             self.select_only(0);
         }
@@ -180,8 +187,8 @@ impl ImageList {
                 self.primary = Some(anchor);
             }
         } else if toggle {
-            // As in the Image thumbnailer's list: selecting a row makes it the anchor; deselecting another leaves the
-            // anchor, and deselecting the anchor or the active row itself moves it to a row still selected.
+            // Avalonia's `SelectionModel`: selecting a row makes it the anchor; deselecting another leaves the anchor,
+            // and deselecting the anchor or the active row itself moves it to a row still selected.
             if !self.selected.remove(&index) {
                 self.selected.insert(index);
                 self.anchor = Some(index);
@@ -1196,6 +1203,47 @@ mod tests {
     }
 
     #[test]
+    fn shift_clicks_extend_from_the_row_last_selected() {
+        let (_, files) = temp_files(&["c.png", "d.png", "e.png", "f.png"]);
+        let mut list = ImageList::default();
+        list.append(files.clone());
+        // Shift with no earlier click selects just the row.
+        list.click(1, false, true);
+        assert_eq!(list.selected, BTreeSet::from([1]));
+        list.click(2, false, false);
+        assert_eq!(list.selected, BTreeSet::from([2]));
+        list.click(0, true, false);
+        assert_eq!(list.selected, BTreeSet::from([0, 2]));
+        list.click(2, true, false);
+        assert_eq!(list.selected, BTreeSet::from([0]));
+        // Shift selects the range from the anchor: the last row selected (0), not the row just deselected.
+        list.click(3, false, true);
+        assert_eq!(list.selected, BTreeSet::from([0, 1, 2, 3]));
+        list.click(2, false, false);
+        list.click(3, false, true);
+        assert_eq!(list.selected, BTreeSet::from([2, 3]));
+        list.click(0, false, true);
+        assert_eq!(list.selected, BTreeSet::from([0, 1, 2]));
+        // Ctrl+Shift adds the range from the last clicked row to what is selected.
+        list.click(0, false, false);
+        list.click(2, true, true);
+        assert_eq!(list.selected, BTreeSet::from([0, 1, 2]));
+        list.click(3, false, false);
+        list.click(1, true, false);
+        list.click(0, true, true);
+        assert_eq!(list.selected, BTreeSet::from([0, 1, 3]));
+        // A Ctrl click that deselects a row leaves the anchor where the last selected row put it (3).
+        list.click(1, false, false);
+        list.click(3, true, false);
+        list.click(1, true, false);
+        list.click(2, true, true);
+        assert_eq!(list.selected, BTreeSet::from([2, 3]));
+        // A row past the end is ignored.
+        list.click(9, false, false);
+        assert_eq!(list.selected, BTreeSet::from([2, 3]));
+    }
+
+    #[test]
     fn removing_drops_the_selected_rows_and_selects_the_first() {
         let (_, files) = temp_files(&["g.png", "h.png", "i.png"]);
         let mut list = ImageList::default();
@@ -1387,6 +1435,56 @@ mod tests {
         list.click(3, true, false);
         list.move_selection(1, false);
         assert_eq!((list.selected.clone(), list.primary, list.active_row()), (BTreeSet::from([4]), Some(4), Some(4)));
+    }
+
+    #[test]
+    fn keyboard_select_all_and_ctrl_deselect_keep_anchor_and_active_consistent() {
+        let (_, files) = temp_files(&["a1.png", "a2.png", "a3.png", "a4.png", "a5.png"]);
+        let mut list = ImageList::default();
+        list.append(files.clone());
+        // Ctrl+A with nothing ever selected sets anchor and active to 0, so Down moves to 1 (not last row).
+        list.select_all();
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(0)));
+        list.move_selection(1, false);
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([1]), Some(1)));
+        // Ctrl+A with nothing ever selected followed by Shift+Down selects {0, 1}.
+        let mut list = ImageList::default();
+        list.append(files.clone());
+        list.select_all();
+        list.move_selection(1, true);
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1]), Some(1)));
+        // Click 1, Ctrl+click 3, Ctrl+click 3 off -> selected {1}, active 1, anchor 1.
+        // Ctrl+A keeps active and anchor on 1: Down goes to 2, Shift+Down selects {1, 2}.
+        list.click(1, false, false);
+        list.click(3, true, false);
+        list.click(3, true, false);
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([1]), Some(1)));
+        list.select_all();
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(1)));
+        list.move_selection(1, false);
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([2]), Some(2)));
+        list.click(1, false, false);
+        list.click(3, true, false);
+        list.click(3, true, false);
+        list.select_all();
+        list.move_selection(1, true);
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([1, 2]), Some(2)));
+        // Ctrl+A when both anchor and active are valid and non-zero keeps both.
+        list.click(1, false, false);
+        list.click(3, false, true);
+        list.select_all();
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(3)));
+        list.move_selection(1, true);
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([1, 2, 3, 4]), Some(4)));
+        // Deselecting the last selected row clears anchor and active; Ctrl+A resets both to 0.
+        list.click(3, false, false);
+        list.click(3, true, false);
+        assert!(list.selected.is_empty());
+        assert_eq!(list.active_row(), None);
+        list.select_all();
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(0)));
+        list.move_selection(1, true);
+        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1]), Some(1)));
     }
 
     #[test]

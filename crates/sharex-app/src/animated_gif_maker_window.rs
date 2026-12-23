@@ -3,17 +3,15 @@
 //! arrows), the frame delay and loop options in the middle, the GIF playing on the right, and Create GIF below. The GIF
 //! itself is `sharex_tools::animated_gif_maker`.
 //!
-//! The image list is the Image thumbnailer's (`image_thumbnailer_window::ThumbnailList`), with this view model's own
-//! rules: the first image is selected once there is one, Remove selects the first image again, and the arrows move
-//! the selected image. The preview is rebuilt off the UI thread a moment after the images change, and plays with the
+//! The image list is the Image resizer's (`image_resizer_window::ImageList`): the first image is selected once there is
+//! one, and Remove selects the first image again. The arrows move the selected image. The preview is rebuilt off the UI thread a moment after the images change, and plays with the
 //! frame delay, as many times as the loop options say.
 
 use sharex_core::files::file_stem;
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::{path_text, section_heading, tool_panel};
-use crate::image_resizer_window::{cut_label, drop_hint, image_count_text, ListKey};
-use crate::image_thumbnailer_window::ThumbnailList;
+use crate::image_resizer_window::{cut_label, drop_hint, image_count_text, ImageList, ListKey};
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     canvas, div, prelude::FluentBuilder, px, relative, size, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity,
@@ -92,7 +90,7 @@ struct Preview {
 }
 
 pub struct AnimatedGifMakerWindow {
-    list: ThumbnailList,
+    list: ImageList,
     delay: u32,
     loop_animation: bool,
     repeat_count: u32,
@@ -124,7 +122,7 @@ impl AnimatedGifMakerWindow {
             cx.subscribe_in(&repeat_input, window, |this: &mut Self, input, e: &InputEvent, window, cx| this.count_event(false, input, e, window, cx)),
         ];
         Self {
-            list: ThumbnailList::default(),
+            list: ImageList::default(),
             delay: DEFAULT_DELAY,
             loop_animation: true,
             repeat_count: 0,
@@ -202,10 +200,7 @@ impl AnimatedGifMakerWindow {
 
     /// `AddFiles`: the files that exist; the first image is selected when nothing is.
     fn add_files(&mut self, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        let added = self.list.add(files);
-        if !added.is_empty() && self.list.active_row().is_none() && !self.list.images.is_empty() {
-            self.list.click(0, false, false);
-        }
+        self.list.add(files);
         self.images_changed(window, cx);
     }
 
@@ -222,9 +217,6 @@ impl AnimatedGifMakerWindow {
     /// `Remove`: the selected images go, and the first one left is selected.
     fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.list.remove_selected();
-        if !self.list.images.is_empty() {
-            self.list.click(0, false, false);
-        }
         self.images_changed(window, cx);
     }
 
