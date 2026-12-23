@@ -72,7 +72,7 @@ pub fn blur_reach(sigma: f32) -> u32 {
 pub fn blur_clamped_padded(src: &RgbaImage, sigma: f32, padding: u32) -> RgbaImage {
     let padded = pad_clamp(src, padding);
     let blurred = blur(&padded, sigma, sigma);
-    crop_rect(&blurred, padding, padding, src.width(), src.height())
+    crop_rect(&blurred, padding as i32, padding as i32, src.width(), src.height())
 }
 
 /// `AnalogEffectHelper.CreateBlurredClamp(source, radius)`.
@@ -100,10 +100,11 @@ pub fn pad_clamp(src: &RgbaImage, padding: u32) -> RgbaImage {
 }
 
 /// The `w` x `h` part of `src` at (`x`, `y`), transparent where it is outside `src`.
-pub fn crop_rect(src: &RgbaImage, x: u32, y: u32, w: u32, h: u32) -> RgbaImage {
-    RgbaImage::from_fn(w.max(1), h.max(1), |cx, cy| {
-        let (sx, sy) = (x + cx, y + cy);
-        if sx < src.width() && sy < src.height() { *src.get_pixel(sx, sy) } else { image::Rgba([0, 0, 0, 0]) }
+pub fn crop_rect(src: &RgbaImage, x: i32, y: i32, w: u32, h: u32) -> RgbaImage {
+    RgbaImage::from_fn(w, h, |cx, cy| {
+        let (sx, sy) = (x + cx as i32, y + cy as i32);
+        let inside = sx >= 0 && sy >= 0 && (sx as u32) < src.width() && (sy as u32) < src.height();
+        if inside { *src.get_pixel(sx as u32, sy as u32) } else { image::Rgba(TRANSPARENT) }
     })
 }
 

@@ -7270,7 +7270,7 @@ fn outline(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (source.width() + expand * 2, source.height() + expand * 2);
     let mut canvas = Pixmap::new(w, h).expect("non-empty size");
     // SKImageFilter.CreateDilate draws the dilated source, which reaches past the bitmap: dilate on the padded image.
-    let padded = crop_rect_signed(source, -(expand as i32), -(expand as i32), w, h);
+    let padded = crop_rect(source, -(expand as i32), -(expand as i32), w, h);
     let tinted = map_pixels(&dilate(&padded, expand, expand), |c| blend_color_filter_px(c, color, Blend::SrcIn));
     draw_layer(&mut canvas, &to_pixmap(&tinted), 0, 0, Blend::SrcOver, 1.0);
     if padding > 0 {
@@ -8423,7 +8423,7 @@ fn shadow(source: &RgbaImage, v: &Values) -> RgbaImage {
     // The blur reaches past the image: blur it on a canvas grown by the blur's reach, then tint it (SrcIn).
     let sigma = size as f32 / 2.0;
     let reach = blur_reach(sigma) as i32 + 1;
-    let padded = crop_rect_signed(source, -reach, -reach, (sw + reach * 2) as u32, (sh + reach * 2) as u32);
+    let padded = crop_rect(source, -reach, -reach, (sw + reach * 2) as u32, (sh + reach * 2) as u32);
     let blurred = if sigma > 0.0 { blur(&padded, sigma, sigma) } else { padded };
     let tinted = map_pixels(&blurred, |p| blend_color_filter_px(p, shadow_color, Blend::SrcIn));
     draw_layer(&mut canvas, &to_pixmap(&tinted), shadow_x - reach, shadow_y - reach, Blend::SrcOver, 1.0);
@@ -10713,18 +10713,6 @@ fn stroke_frame(canvas: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, width: f32,
 fn draw_pixmap_transformed_mut(canvas: &mut tiny_skia::PixmapMut, src: &Pixmap, x: f32, y: f32, transform: Transform) {
     let paint = tiny_skia::PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
     canvas.draw_pixmap(0, 0, src.as_ref(), &paint, transform.pre_translate(x, y), None);
-}
-
-/// The `w` x `h` window of `src` whose top-left is at (`x`, `y`) in `src`, transparent outside.
-fn crop_rect_signed(src: &RgbaImage, x: i32, y: i32, w: u32, h: u32) -> RgbaImage {
-    RgbaImage::from_fn(w, h, |cx, cy| {
-        let (sx, sy) = (x + cx as i32, y + cy as i32);
-        if sx >= 0 && sy >= 0 && (sx as u32) < src.width() && (sy as u32) < src.height() {
-            *src.get_pixel(sx as u32, sy as u32)
-        } else {
-            image::Rgba(TRANSPARENT)
-        }
-    })
 }
 
     /// The source pixel as C# reads it from `SKBitmap.Pixels`: no color under zero alpha.
