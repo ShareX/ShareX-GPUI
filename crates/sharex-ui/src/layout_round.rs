@@ -208,13 +208,14 @@ impl Measured {
     /// The gaps before children 1 to `count - 1`, [`stack`]'s for the sizes measured last frame; `spacing` itself until
     /// every child has been measured.
     pub fn gaps(&self, count: usize, spacing: f32, scale: f32) -> Vec<f32> {
+        self.known(count).map_or_else(|| vec![spacing; count.saturating_sub(1)], |sizes| stack(&sizes, spacing, scale).0)
+    }
+
+    /// The sizes of children 0 to `count - 1`, once every one of them has been measured.
+    fn known(&self, count: usize) -> Option<Vec<f32>> {
         // Sizes of children past `count` are stale: a later frame with more children measures them again.
         self.0.borrow_mut().truncate(count);
-        let sizes = self.0.borrow();
-        match sizes.get(..count) {
-            Some(sizes) if sizes.iter().all(|s| *s >= 0.0) => stack(sizes, spacing, scale).0,
-            _ => vec![spacing; count.saturating_sub(1)],
-        }
+        self.0.borrow().get(..count).filter(|sizes| sizes.iter().all(|s| *s >= 0.0)).map(<[f32]>::to_vec)
     }
 
     /// The rows of a `Grid` of `Auto` rows with `spacing` for the sizes measured last frame: each row's track (its
@@ -226,10 +227,7 @@ impl Measured {
     /// (#1087). `None` until every row has been measured.
     #[allow(clippy::type_complexity)]
     fn grid_rows(&self, count: usize, spacing: f32, scale: f32) -> Option<(Vec<f32>, Vec<f32>, Vec<f32>, f32)> {
-        // Sizes of children past `count` are stale: a later frame with more children measures them again.
-        self.0.borrow_mut().truncate(count);
-        let sizes = self.0.borrow();
-        let sizes = sizes.get(..count).filter(|s| s.iter().all(|s| *s >= 0.0))?.to_vec();
+        let sizes = self.known(count)?;
         let (_, extent) = stack(&sizes, spacing, scale);
         let spacings = count.saturating_sub(1) as f32 * spacing;
         let tracks = grid_tracks(&sizes, extent - spacings, scale);
@@ -293,12 +291,7 @@ impl Measured {
     pub fn row(&self, children: Vec<gpui::AnyElement>, spacing: f32, scale: f32) -> Vec<gpui::AnyElement> {
         use gpui::{IntoElement, ParentElement, Styled};
         let count = children.len();
-        // Sizes of children past `count` are stale: a later frame with more children measures them again.
-        self.0.borrow_mut().truncate(count);
-        let gaps = match self.0.borrow().get(..count) {
-            Some(sizes) if sizes.iter().all(|s| *s >= 0.0) => grid_columns(sizes, spacing, scale).0,
-            _ => vec![spacing; count.saturating_sub(1)],
-        };
+        let gaps = self.known(count).map_or_else(|| vec![spacing; count.saturating_sub(1)], |sizes| grid_columns(&sizes, spacing, scale).0);
         children
             .into_iter()
             .enumerate()
@@ -333,12 +326,8 @@ impl Measured {
         gpui::canvas(
             move |bounds, window, _| {
                 let size = f32::from(if horizontal { bounds.size.width } else { bounds.size.height });
-                let mut sizes = store.0.borrow_mut();
-                if sizes.len() <= index {
-                    sizes.resize(index + 1, -1.0);
-                }
-                if (sizes[index] - size).abs() > 1e-3 {
-                    sizes[index] = size;
+                if store.size(index).is_none_or(|known| (known - size).abs() > 1e-3) {
+                    store.set(index, size);
                     if window.scale_factor() != 1.0 {
                         window.on_next_frame(|window, _| window.refresh());
                     }
