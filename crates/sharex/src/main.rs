@@ -604,7 +604,13 @@ fn sharex_frames(backtrace: &str) -> String {
     if out.is_empty() { "    (none)".to_string() } else { out.join("\n") }
 }
 
-/// Logs to the console (`RUST_LOG`, information and up by default) and to the debug log (`DebugHelper`), which the
+/// The log filter without a `RUST_LOG`: information and up, but only warnings and errors from the Linux desktop crates.
+/// zbus logs a span at info for every D-Bus call it serves (tray icon, accessibility tree, a keyring ping every 30
+/// seconds), which was nine lines in ten of the debug log; libwayshot logs its steps on every capture. `tracing` gives
+/// a span without fields the target `tracing::span` in place of its crate. `RUST_LOG=info` shows them all again.
+const DEFAULT_LOG_FILTER: &str = "info,zbus=warn,libwayshot_xcap=warn,tracing::span=warn";
+
+/// Logs to the console (`RUST_LOG`, [`DEFAULT_LOG_FILTER`] by default) and to the debug log (`DebugHelper`), which the
 /// Debug log window shows and the app writes to its log file.
 fn init_logger() {
     struct Logger(env_logger::Logger);
@@ -638,7 +644,7 @@ fn init_logger() {
             self.0.flush();
         }
     }
-    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
+    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(DEFAULT_LOG_FILTER));
     // suppaftp logs every control line at trace, `PASS <password>` included: its logs never go below info, whatever
     // RUST_LOG says.
     builder.filter_module("suppaftp", log::LevelFilter::Info);
@@ -700,6 +706,19 @@ fn attach_parent_console() {}
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_default_filter_drops_desktop_library_chatter_only() {
+        use log::{Level, Log as _};
+        let logger = env_logger::Builder::new().parse_filters(super::DEFAULT_LOG_FILTER).build();
+        let enabled = |target: &str, level| logger.enabled(&log::Metadata::builder().target(target).level(level).build());
+        for target in ["zbus::object_server", "zbus::connection::handshake::client", "libwayshot_xcap::screencopy", "tracing::span"] {
+            assert!(!enabled(target, Level::Info), "{target}");
+            assert!(enabled(target, Level::Warn), "{target}");
+        }
+        assert!(enabled("sharex_app::jobs", Level::Info));
+        assert!(enabled("gpui::window", Level::Info));
+    }
 
     #[test]
     fn a_crash_report_start_is_found_with_its_files_and_setup_options() {
