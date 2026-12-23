@@ -12,6 +12,12 @@ pub const LINE_ENDING: &str = "\r\n";
 const IP_SUCCESS: u32 = 0;
 const IP_REQ_TIMED_OUT: u32 = 11010;
 
+/// `text` in UTF-16 with a NUL after it, as the system's functions read strings.
+pub(super) fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    text.as_ref().encode_wide().chain(std::iter::once(0)).collect()
+}
+
 /// Pings `host` once and returns the round trip in milliseconds.
 pub fn ping(host: Ipv4Addr, timeout: Duration) -> Result<f64, PingError> {
     let data = [0x61u8; 32];
@@ -53,13 +59,12 @@ pub fn ping(host: Ipv4Addr, timeout: Duration) -> Result<f64, PingError> {
 /// The Metadata stripper's `File.SetCreationTimeUtc` and `File.SetAttributes` after it replaced a file: the original's
 /// creation time and attributes (read-only, hidden, system, archive) go back on the rewritten file.
 pub fn restore_file_times_and_attributes(path: &std::path::Path, created: Option<std::time::SystemTime>, meta: &std::fs::Metadata) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::{FileTimesExt, MetadataExt};
     if let Some(c) = created {
         let f = std::fs::File::options().write(true).open(path)?;
         f.set_times(std::fs::FileTimes::new().set_created(c))?;
     }
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide = wide(path);
     // SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the call.
     if unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), meta.file_attributes()) } == 0 {
         return Err(std::io::Error::last_os_error());
@@ -71,9 +76,7 @@ pub fn restore_file_times_and_attributes(path: &std::path::Path, created: Option
 /// security descriptor, attributes and creation time. When it fails, the temporary file is copied over the original
 /// and deleted, as legacy's `catch (IOException)` does.
 pub fn replace_file(replacement: &std::path::Path, replaced: &std::path::Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{ReplaceFileW, REPLACEFILE_IGNORE_MERGE_ERRORS};
-    let wide = |p: &std::path::Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let (replaced_w, replacement_w) = (wide(replaced), wide(replacement));
     // SAFETY: both paths are NUL-terminated UTF-16 strings that outlive the call; the other pointers may be null.
     let ok = unsafe {

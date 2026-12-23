@@ -4,6 +4,7 @@
 use super::input_buffer::InputBuffer;
 use super::RawButtonEvent;
 use crate::mouse_highlighter::{Button, Rect};
+use crate::sys::windows::wide;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
@@ -145,10 +146,6 @@ impl Drop for MouseInput {
 
 const CLASS_NAME: &str = "ShareX.MouseHighlighterOverlay";
 static CLASS_REGISTERED: AtomicU32 = AtomicU32::new(0);
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 /// Never takes a click or the activation (`HTTRANSPARENT`, `MA_NOACTIVATE`).
 unsafe extern "system" fn overlay_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

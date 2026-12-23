@@ -94,7 +94,7 @@ mod windows {
         }
 
         fn search_window(&self, title: &str) -> Handle {
-            let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+            let wide = crate::sys::windows::wide(title);
             let found = unsafe { FindWindowW(std::ptr::null(), wide.as_ptr()) };
             if !found.is_null() {
                 return found as Handle;
