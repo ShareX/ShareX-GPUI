@@ -414,12 +414,6 @@ fn sharing_menu() -> Vec<Node> {
     URL_SHARING_SERVICES.names().map(|n| item(Command::Share(n), URL_SHARING_SERVICES.describe(n), i::SHARE)).collect()
 }
 
-/// `ExternalProgram.CheckExtension`: no extensions match every path; otherwise the path ends in one of them, split at
-/// any character that is not a letter or digit.
-pub(super) fn check_extension(path: &str, extensions: &str) -> bool {
-    sharex_core::external_program::check_extension(path, extensions)
-}
-
 /// `HasExternalActions` and `BuildExternalActionsMenu`: the default task settings' actions with a name that take this
 /// existing file, by their index, named `action.Name.Truncate(50, "...")`.
 fn external_actions(path: Option<&Path>, programs: Option<&[ExternalProgram]>) -> Vec<(usize, String)> {
@@ -429,7 +423,7 @@ fn external_actions(path: Option<&Path>, programs: Option<&[ExternalProgram]>) -
         .unwrap_or_default()
         .iter()
         .enumerate()
-        .filter(|(_, p)| !p.name.is_empty() && check_extension(&path, &p.extensions))
+        .filter(|(_, p)| !p.name.is_empty() && p.check_extension(&path))
         .map(|(index, p)| (index, truncate_with_ending(&p.name, 50, "...")))
         .collect()
 }
@@ -1568,11 +1562,6 @@ mod tests {
 
     #[test]
     fn external_program_extensions() {
-        assert!(check_extension("C:/a/b.png", ""));
-        assert!(check_extension("C:/a/b.PNG", "png jpg"));
-        assert!(check_extension("C:/a/b.jpg", ".png,.jpg"));
-        assert!(!check_extension("C:/a/b.gif", "png;jpg"));
-        assert!(!check_extension(" ", ""));
         let programs = [ExternalProgram::new("", ""), ExternalProgram { extensions: "png".into(), ..ExternalProgram::new("Optimize", "") }];
         let dir = sharex_test_support::temp_dir("task-menu");
         let png = dir.join("a.png");
