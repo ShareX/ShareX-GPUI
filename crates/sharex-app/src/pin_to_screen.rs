@@ -731,7 +731,7 @@ pub fn pin_image(image: RgbaImage, task: &TaskSettings, cx: &mut App) {
 pub fn pin_file(path: &Path, task: &TaskSettings, cx: &mut App) {
     let (path, task) = (path.to_path_buf(), task.clone());
     let file = path.clone();
-    let loading = cx.background_executor().spawn(async move { sharex_imaging::load_image(&file) });
+    let loading = sharex_ui::large_stack::spawn_fallible("pin-load", move || sharex_imaging::load_image(&file));
     cx.spawn(async move |cx| {
         let loaded = loading.await;
         cx.update(|cx| match loaded {
@@ -885,11 +885,10 @@ impl StartupWindow {
         let handle = window.window_handle();
         choose_image_file(cx, move |path, cx| {
             // Read off the UI thread; the window stays busy until then.
-            let loading = cx.background_executor().spawn(async move {
-                match path {
-                    None => Err(tr(t::PinToScreenStartupViewModel_No_image_selected).to_string()),
-                    Some(path) => sharex_imaging::load_image(&path)
-                        .map_err(|e| tr(t::PinToScreenStartupViewModel_Unable_load_image).replace("{0}", &format!("{e:#}"))),
+            let loading = sharex_ui::large_stack::spawn_fallible("pin-load", move || match path {
+                None => Err(tr(t::PinToScreenStartupViewModel_No_image_selected).to_string()),
+                Some(path) => {
+                    sharex_imaging::load_image(&path).map_err(|e| tr(t::PinToScreenStartupViewModel_Unable_load_image).replace("{0}", &format!("{e:#}")))
                 }
             });
             cx.spawn(async move |cx| {

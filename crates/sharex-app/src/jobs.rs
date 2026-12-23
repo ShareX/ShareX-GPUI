@@ -903,7 +903,7 @@ fn annotate_image_from_file_with_options(path: &std::path::Path, task: Option<Ta
 fn open_editor_on_file(path: &std::path::Path, task: Option<TaskSettings>, options: sharex_annotate::EditorOptions, background: bool, cx: &mut App) {
     let path = path.to_path_buf();
     let file = path.clone();
-    let loading = cx.background_executor().spawn(async move { sharex_imaging::load_image(&file) });
+    let loading = sharex_ui::large_stack::spawn_fallible("image-editor-load", move || sharex_imaging::load_image(&file));
     cx.spawn(async move |cx| {
         let loaded = loading.await;
         cx.update(|cx| match loaded {
@@ -1139,7 +1139,7 @@ pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
                 };
                 // Encoded and written off the UI thread, as Save as does: a 4K JPEG takes about 290 ms to encode
                 // (measured, dev profile).
-                let work = cx.background_executor().spawn(async move { save_image_creating_folder(&image, &path).map(|()| path) });
+                let work = sharex_ui::large_stack::spawn_fallible("image-editor-save", move || save_image_creating_folder(&image, &path).map(|()| path));
                 cx.spawn(async move |cx| {
                     let saved = work.await.map_err(|e| log::error!("saving the image failed: {e:#}")).ok();
                     cx.update(|cx| done(saved, cx));
@@ -1195,7 +1195,7 @@ fn editor_save_image_dialog(image: image::RgbaImage, path: std::path::PathBuf, d
         // Encoded and written off the UI thread: a 4K JPEG takes about 290 ms to encode (measured, dev profile).
         let saved = match chosen {
             Some(path) => {
-                let work = cx.background_executor().spawn(async move { save_image_creating_folder(&image, &path).map(|()| path) });
+                let work = sharex_ui::large_stack::spawn_fallible("image-editor-save", move || save_image_creating_folder(&image, &path).map(|()| path));
                 work.await.map_err(|e| log::error!("saving the image failed: {e:#}")).ok()
             }
             None => None,

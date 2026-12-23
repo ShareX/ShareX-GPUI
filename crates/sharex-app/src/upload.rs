@@ -407,7 +407,7 @@ fn before_upload(item_id: u64, payload: Payload, job: TaskJob, task: TaskSetting
     let (file_name, image) = AppState::get(cx).tasks.iter().find(|t| t.id == item_id).map(|t| (t.file_name.clone(), t.image.clone())).unwrap_or_default();
     // `Info.Metadata.Image`, else the task's image file (`LoadImage(FilePath)`), read off the UI thread.
     let file = file_path.clone().filter(|p| image.is_none() && sharex_core::files::is_image_file(p));
-    let loading = file.map(|path| cx.background_executor().spawn(async move { sharex_imaging::load_image(&path).ok().map(Arc::new) }));
+    let loading = file.map(|path| sharex_ui::large_stack::spawn_opt("before-upload-load", move || sharex_imaging::load_image(&path).ok().map(Arc::new)));
     cx.spawn(async move |cx| {
         let image = match loading {
             Some(loading) => loading.await,
