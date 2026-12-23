@@ -6,7 +6,11 @@ use super::helpers::*;
 use super::skia::*;
 use super::{effect, params, EffectCategory::*, EffectDefinition, Param, Values};
 use image::RgbaImage;
-use tiny_skia::{FillRule, IntSize, LineCap, LineJoin, Path, PathBuilder, Pixmap, Rect, Stroke, Transform};
+use sharex_render::sk_canvas::{BlendMode as SkBlend, Canvas};
+use sharex_render::sk_path::SkPath;
+use sharex_render::sk_shader::{Shader as SkShader, TileMode};
+use std::f32::consts::PI;
+use tiny_skia::{FillRule, FilterQuality, IntSize, LineCap, LineJoin, Path, PathBuilder, Pixmap, Rect, Stroke, Transform};
 
 pub(super) fn definitions() -> Vec<EffectDefinition> {
     vec![
@@ -413,11 +417,11 @@ fn border(source: &RgbaImage, v: &Values) -> RgbaImage {
         pb.close();
         pb.finish()
     } else {
-        tiny_skia::Rect::from_ltrb(half.min(right), half.min(bottom), half.max(right), half.max(bottom)).map(PathBuilder::from_rect)
+        Rect::from_ltrb(half.min(right), half.min(bottom), half.max(right), half.max(bottom)).map(PathBuilder::from_rect)
     };
     if let Some(path) = path {
-        let stroke = tiny_skia::Stroke { width: s, dash: intervals.and_then(|i| tiny_skia::StrokeDash::new(i, 0.0)), ..Default::default() };
-        canvas.stroke_path(&path, &paint(v.color("color")), &stroke, tiny_skia::Transform::identity(), None);
+        let stroke = Stroke { width: s, dash: intervals.and_then(|i| tiny_skia::StrokeDash::new(i, 0.0)), ..Default::default() };
+        canvas.stroke_path(&path, &paint(v.color("color")), &stroke, Transform::identity(), None);
     }
     from_pixmap(&canvas)
 }
@@ -475,7 +479,7 @@ fn candy_cane_border(source: &RgbaImage, v: &Values) -> RgbaImage {
             }
         }
         let phase = (along + cross * fbw) / sw;
-        let mut t = ((phase * std::f32::consts::PI * 2.0).sin() + 1.0) * 0.5;
+        let mut t = ((phase * PI * 2.0).sin() + 1.0) * 0.5;
         t = if t < 0.5 { smooth_step(0.15, 0.45, t) } else { 1.0 - smooth_step(0.55, 0.85, 1.0 - t) };
         let mut r = lerp(f(ca[0]), f(cb[0]), t);
         let mut g = lerp(f(ca[1]), f(cb[1]), t);
@@ -642,7 +646,7 @@ fn fake_hair_seeded(s: &RgbaImage, v: &Values, mut rng: i32) -> RgbaImage {
     for _ in 0..count {
         let start_x = next_float(&mut rng) * w;
         let start_y = next_float(&mut rng) * h;
-        let base_angle = next_float(&mut rng) * std::f32::consts::PI * 2.0;
+        let base_angle = next_float(&mut rng) * PI * 2.0;
         let variation = (next_float(&mut rng) - 0.5) * 0.3;
         let vary = |c: u8| to_byte(c as f32 + c as f32 * variation);
         let (hr, hg, hb) = (vary(hair[0]), vary(hair[1]), vary(hair[2]));
@@ -685,15 +689,15 @@ fn gradient_overlay(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let (w, h) = (source.width() as f32, source.height() as f32);
     let (cx, cy) = (w / 2.0, h / 2.0);
-    let rad = v.int("angle") as f32 * std::f32::consts::PI / 180.0;
+    let rad = v.int("angle") as f32 * PI / 180.0;
     let diagonal = diagonal_of(source) / 2.0;
     let start = (cx - rad.cos() * diagonal, cy - rad.sin() * diagonal);
     let end = (cx + rad.cos() * diagonal, cy + rad.sin() * diagonal);
     let fade = |c: Px| with_alpha(c, (c[3] as f32 * alpha) as u8);
     let colors = [fade(v.color("color1")), fade(v.color("color2"))];
     let mut canvas = canvas_from_image(source);
-    if let Some(shader) = sharex_render::sk_shader::Shader::linear(start, end, &colors, Some(&[0.0, 1.0]), sharex_render::sk_shader::TileMode::Clamp) {
-        canvas.fill_rect_shader(0.0, 0.0, w, h, &shader, sharex_render::sk_canvas::BlendMode::Overlay, false);
+    if let Some(shader) = SkShader::linear(start, end, &colors, Some(&[0.0, 1.0]), TileMode::Clamp) {
+        canvas.fill_rect_shader(0.0, 0.0, w, h, &shader, SkBlend::Overlay, false);
     }
     from_canvas(&canvas)
 }
@@ -942,7 +946,7 @@ fn draw_particle(canvas: &mut Pixmap, particle: &Pixmap, o: &ParticleOptions, re
             draw_image_rect(&mut sized, particle, RectI::new(0, 0, width, height), CATMULL_ROM, alpha, Blend::Src);
             let (mx, my) = (rect.left as f32 + rect.width() as f32 / 2.0, rect.top as f32 + rect.height() as f32 / 2.0);
             let ts = Transform::from_rotate_at(angle as f32, mx, my).pre_translate(rect.left as f32, rect.top as f32);
-            let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+            let paint = tiny_skia::PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
             canvas.draw_pixmap(0, 0, sized.as_ref(), &paint, ts, None);
         }
         _ => draw_image_rect(canvas, particle, rect, CATMULL_ROM, alpha, Blend::SrcOver),
@@ -1044,7 +1048,7 @@ fn draw_snowflake(canvas: &mut Pixmap, cx: f32, cy: f32, size: f32, alpha: f32, 
     let line_color = [240, 248, 255, a];
     let half_size = size / 2.0;
     for b in 0..6 {
-        let angle = b as f32 * 60.0 * std::f32::consts::PI / 180.0;
+        let angle = b as f32 * 60.0 * PI / 180.0;
         let (sin, cos) = angle.sin_cos();
         let (ex, ey) = (cx + cos * half_size, cy + sin * half_size);
         draw_line_px(canvas, (cx, cy), (ex, ey), line_color, &line, ts);
@@ -1052,7 +1056,7 @@ fn draw_snowflake(canvas: &mut Pixmap, cx: f32, cy: f32, size: f32, alpha: f32, 
             let branch_len = half_size * 0.35;
             let (mid_x, mid_y) = (cx + cos * half_size * 0.55, cy + sin * half_size * 0.55);
             for side in [-1.0f32, 1.0] {
-                let side_angle = angle + side * std::f32::consts::PI / 3.0;
+                let side_angle = angle + side * PI / 3.0;
                 let (bex, bey) = (mid_x + side_angle.cos() * branch_len, mid_y + side_angle.sin() * branch_len);
                 draw_line_px(canvas, (mid_x, mid_y), (bex, bey), line_color, &line, ts);
             }
@@ -1209,11 +1213,11 @@ fn text_watermark(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     // Premultiplied, as before, so the text can be blitted onto it (`canvas_pixmap`).
     let pixmap = to_pixmap(source);
-    let mut canvas = sharex_render::sk_canvas::Canvas::from_pixels(pixmap.width(), pixmap.height(), pixmap.data().as_chunks::<4>().0.to_vec());
+    let mut canvas = Canvas::from_pixels(pixmap.width(), pixmap.height(), pixmap.data().as_chunks::<4>().0.to_vec());
     let radius = (v.int("corner_radius").max(0) as f32).min(rect.width().min(rect.height()) as f32 / 2.0);
     let (l, t, r, b) = (rect.left as f32, rect.top as f32, rect.right as f32, rect.bottom as f32);
     // `canvas.DrawRoundRect(rect, radius, radius, paint)`: a rectangle when there is no radius (`SkCanvas::drawRRect`).
-    let mut box_path = sharex_render::sk_path::SkPath::new();
+    let mut box_path = SkPath::new();
     box_path.add_round_rect(l, t, r, b, radius, radius);
     let background = v.color("background_color");
     if v.bool("draw_background") && background[3] > 0 {
@@ -1235,7 +1239,7 @@ fn text_watermark(source: &RgbaImage, v: &Values) -> RgbaImage {
     let text_x = (rect.left + padding_left) as f32;
     let text_y = (rect.top + padding_top) as f32 + baseline_offset;
     let spec = font.spec();
-    let draw_lines = |canvas: &mut sharex_render::sk_canvas::Canvas, x: f32, y: f32, color: Px| {
+    let draw_lines = |canvas: &mut Canvas, x: f32, y: f32, color: Px| {
         let mut target = canvas_pixmap(canvas);
         if text_backend().is_some() {
             // `canvas.DrawText(line, x, baselineY + i * lineHeight, font, paint)`, empty lines skipped.
@@ -1501,7 +1505,7 @@ fn draw_line_px(canvas: &mut Pixmap, from: (f32, f32), to: (f32, f32), color: Px
 /// `SKPath.AddRoundRect(rect, rx, ry)` (and `SKCanvas.DrawRoundRect`): radii scaled down to fit as `SKRRect` does,
 /// a plain rectangle when either radius is zero. Corners are cubic quarter-ellipses (Skia uses conics; the two
 /// differ by under 0.03% of the radius).
-fn round_rect_path(rect: Rect, rx: f32, ry: f32) -> Option<tiny_skia::Path> {
+fn round_rect_path(rect: Rect, rx: f32, ry: f32) -> Option<Path> {
     let (w, h) = (rect.width(), rect.height());
     let (mut rx, mut ry) = (rx.max(0.0), ry.max(0.0));
     if w < rx + rx || h < ry + ry {
