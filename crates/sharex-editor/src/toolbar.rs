@@ -111,6 +111,19 @@ fn metrics() -> ToolbarMetrics {
     METRICS.with(|m| m.get())
 }
 
+/// A toolbar's drop-down button.
+trait ToolbarDropdown {
+    /// Sizes it for the toolbar being built; `min_width` is its width in the normal toolbar.
+    fn toolbar_size(self, min_width: f32) -> Self;
+}
+
+impl ToolbarDropdown for DropdownButton {
+    fn toolbar_size(self, min_width: f32) -> Self {
+        let m = metrics();
+        self.height(m.button()).min_width(m.min_width(min_width)).compact(m.compact)
+    }
+}
+
 /// The color picker of an open color popup, kept by the host while the popup is open.
 pub struct OpenColorPicker {
     pub which: Popup,
@@ -606,7 +619,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                     .whitespace_nowrap()
                     .child(family),
             )
-            .height(metrics().button()).min_width(metrics().min_width(180.0)).compact(metrics().compact)
+            .toolbar_size(180.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Fontfamily))
             .on_click(cx.listener(move |host: &mut H, _, window, cx| {
@@ -627,7 +640,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         let icon_key = alignment_icon(align);
         let mut wrapper = div().relative().child(
             DropdownButton::new("text-align", div().mr(px(8.0)).child(icon(icon_key, 18.0, p.text)))
-                .height(metrics().button()).min_width(metrics().min_width(58.0)).compact(metrics().compact)
+                .toolbar_size(58.0)
                 .open(popup == Some(Popup::TextAlignment))
                 .tooltip(tr(s::AnnotationToolbar_Horizontalalignment))
                 .on_click(cx.listener(toggle_popup::<H>(Popup::TextAlignment))),
@@ -674,7 +687,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                 "cursor-type",
                 div().flex().items_center().child(div().text_size(px(12.0)).text_color(hsla(p.text_secondary)).mr(px(6.0)).child(crate::cursors::display_name(current))).child(div().mx(px(8.0)).child(preview(current))),
             )
-            .height(metrics().button()).min_width(metrics().min_width(90.0)).compact(metrics().compact)
+            .toolbar_size(90.0)
             .open(popup == Some(Popup::CursorType))
             .tooltip(tr(s::AnnotationToolbar_Cursortype))
             .on_click(cx.listener(toggle_popup::<H>(Popup::CursorType))),
@@ -725,7 +738,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         let open = popup == Some(Popup::FontSize);
         let mut wrapper = div().relative().child(
             DropdownButton::new("font-size", div().text_size(px(12.0)).text_color(hsla(p.text_secondary)).mr(px(6.0)).child(format!("{size} pt")))
-                .height(metrics().button()).min_width(metrics().min_width(70.0)).compact(metrics().compact)
+                .toolbar_size(70.0)
                 .open(open)
                 .tooltip(tr(s::AnnotationToolbar_Fontsize))
                 .on_click(cx.listener(move |host: &mut H, _, window, cx| {
@@ -764,7 +777,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         let current = o.step_type;
         let mut wrapper = div().relative().child(
             DropdownButton::new("step-type", div().mr(px(8.0)).text_size(px(12.0)).text_color(hsla(p.text)).child(current.preview_text()))
-                .height(metrics().button()).min_width(metrics().min_width(90.0)).compact(metrics().compact)
+                .toolbar_size(90.0)
                 .open(popup == Some(Popup::StepType))
                 .tooltip(tr(s::AnnotationToolbar_Steptype))
                 .on_click(cx.listener(toggle_popup::<H>(Popup::StepType))),
@@ -799,7 +812,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                 "step-start",
                 div().flex().gap(px(4.0)).mr(px(8.0)).text_size(px(12.0)).child(div().text_color(hsla(p.text)).child(current.to_string())).child(div().text_color(hsla(p.text_secondary)).child("...")),
             )
-            .height(metrics().button()).min_width(metrics().min_width(60.0)).compact(metrics().compact)
+            .toolbar_size(60.0)
             .open(popup == Some(Popup::StepStart))
             .tooltip(tr(s::AnnotationToolbar_Startingnumber))
             .on_click(cx.listener(toggle_popup::<H>(Popup::StepStart))),
@@ -1107,7 +1120,7 @@ fn color_dropdown<H: ToolbarHost>(
     let open = popup == Some(which);
     let mut wrapper = div().relative().child(
         DropdownButton::new(id, div().mr(px(6.0)).child(swatch))
-            .height(metrics().button()).min_width(metrics().min_width(60.0)).compact(metrics().compact)
+            .toolbar_size(60.0)
             .open(open)
             .tooltip(tip)
             .on_click(cx.listener(move |host: &mut H, _, window, cx| {
@@ -1135,7 +1148,7 @@ fn width_dropdown<H: ToolbarHost>(width: i32, open: bool, viewport: Viewport, p:
     };
     let mut wrapper = div().relative().child(
         DropdownButton::new("width", div().mr(px(6.0)).child(dot(width, p.text_secondary)))
-            .height(metrics().button()).min_width(metrics().min_width(60.0)).compact(metrics().compact)
+            .toolbar_size(60.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Thickness))
             .on_click(cx.listener(toggle_popup::<H>(Popup::Width))),
@@ -1232,7 +1245,7 @@ fn border_style_dropdown<H: ToolbarHost>(style: BorderStyle, open: bool, viewpor
         .child(div().mx(px(8.0)).child(vector(dash_svg(style, p.text_secondary), 36.0, 14.0)));
     let mut wrapper = div().relative().child(
         DropdownButton::new("border-style", content)
-            .height(metrics().button()).min_width(metrics().min_width(92.0)).compact(metrics().compact)
+            .toolbar_size(92.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Borderstyle))
             .on_click(cx.listener(toggle_popup::<H>(Popup::BorderStyle))),
@@ -1286,7 +1299,7 @@ fn corner_svg(radius: i32, color: Rgba8) -> String {
 fn corner_radius_dropdown<H: ToolbarHost>(radius: i32, open: bool, viewport: Viewport, p: &sharex_theme::Palette, cx: &mut Context<H>) -> impl IntoElement {
     let mut wrapper = div().relative().child(
         DropdownButton::new("corner-radius", div().mr(px(6.0)).child(vector(corner_svg(radius, p.text_secondary), 24.0, 24.0)))
-            .height(metrics().button()).min_width(metrics().min_width(60.0)).compact(metrics().compact)
+            .toolbar_size(60.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Cornerradius))
             .on_click(cx.listener(toggle_popup::<H>(Popup::CornerRadius))),
@@ -1341,7 +1354,7 @@ fn arrow_style_dropdown<H: ToolbarHost>(style: ArrowStyle, open: bool, viewport:
                 .child(div().text_size(px(12.0)).text_color(hsla(p.text_secondary)).mr(px(6.0)).child(arrow_style_name(style)))
                 .child(div().mx(px(8.0)).child(vector(arrow_svg(style, p.text_secondary), 36.0, 14.0))),
         )
-            .height(metrics().button()).min_width(metrics().min_width(80.0)).compact(metrics().compact)
+            .toolbar_size(80.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Arrowstyle))
             .on_click(cx.listener(toggle_popup::<H>(Popup::ArrowStyle))),
