@@ -737,7 +737,11 @@ pub fn pin_file(path: &Path, task: &TaskSettings, cx: &mut App) {
         let loaded = loading.await;
         cx.update(|cx| match loaded {
             Ok(image) => pin_image(image, &task, cx),
-            Err(e) => log::error!("cannot pin {}: {e:#}", path.display()),
+            Err(e) => {
+                log::error!("cannot pin {}: {e:#}", path.display());
+                let text = tr(t::PinToScreenStartupViewModel_Unable_load_image).replace("{0}", &format!("{e:#}"));
+                crate::message_box::show_over_active(crate::message_box::MessageBox::error(text), |_, _, _| {}, cx);
+            }
         });
     })
     .detach();
