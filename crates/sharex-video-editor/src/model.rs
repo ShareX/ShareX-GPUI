@@ -667,11 +667,12 @@ impl Project {
         self.tracks.iter().all(|t| t.clips.is_empty())
     }
 
-    /// Whether every track is in order, every clip has its media, and no two things have the same number.
+    /// Whether every track is in order, every clip has its media, no two things have the same number, and no time runs over.
     pub fn is_valid(&self) -> bool {
         let mut used = HashSet::new();
         let mut ids = self.media.iter().map(|m| m.id).chain(self.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id).chain([t.id])));
         ids.all(|id| used.insert(id))
+            && self.media.iter().all(|m| (Time::ZERO..=Time::MAX).contains(&m.duration))
             && self.tracks.iter().all(Track::is_valid)
             && self.tracks.iter().flat_map(|t| &t.clips).all(|c| c.media().is_none_or(|m| self.media_item(m).is_some()))
     }
