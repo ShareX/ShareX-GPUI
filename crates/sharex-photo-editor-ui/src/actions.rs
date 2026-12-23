@@ -291,9 +291,7 @@ impl PhotoEditorWindow {
         let run = sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, window, cx)));
         if let Err(panic) = run {
             let reason = sharex_panic::message(panic.as_ref());
-            let text = crate::commands::get(id).map(|c| c.text.replace("...", "")).unwrap_or_else(|| id.to_string());
-            let message = tr(s::PhotoEditorWindow_CouldNotComplete).replacen("{0}", &text, 1).replacen("{1}", &reason, 1);
-            self.show_message(message, window, cx);
+            self.show_message(crate::doc_commands::could_not_complete_because(id, &reason), window, cx);
         }
     }
 

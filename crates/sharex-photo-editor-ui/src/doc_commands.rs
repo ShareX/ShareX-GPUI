@@ -230,7 +230,12 @@ pub(crate) fn alloc_failed() -> &'static str {
 
 /// `EditorCommands_CouldNotActionReason` for a bitmap that can't be made, as a whole-document edit reports it.
 pub(crate) fn could_not(action: &str) -> String {
-    tr(s::EditorCommands_CouldNotActionReason).replacen("{0}", action, 1).replacen("{1}", alloc_failed(), 1)
+    could_not_because(action, alloc_failed())
+}
+
+/// `EditorCommands_CouldNotActionReason` for `reason`.
+fn could_not_because(action: &str, reason: &str) -> String {
+    sharex_photo_editor::string_format(tr(s::EditorCommands_CouldNotActionReason), &[action, reason])
 }
 
 /// `PhotoEditorWindow_CouldNotComplete` for a bitmap that can't be made, as `Execute` reports a command that throws.
@@ -240,7 +245,7 @@ pub(crate) fn could_not_complete(id: &str) -> String {
 
 /// The text of a command that failed for `reason` (`PhotoEditorWindow_CouldNotComplete`).
 pub(crate) fn could_not_complete_because(id: &str, reason: &str) -> String {
-    let text = crate::commands::get(id).map(|c| c.text.replace("...", "")).unwrap_or_default();
+    let text = crate::commands::get(id).map_or_else(|| id.to_string(), |c| c.text.replace("...", ""));
     sharex_photo_editor::string_format(tr(s::PhotoEditorWindow_CouldNotComplete), &[&text, reason])
 }
 
@@ -647,8 +652,7 @@ impl PhotoEditorWindow {
             EditResult::Done(after) => *after,
             EditResult::Nothing => return,
             EditResult::Failed(reason) => {
-                let message = tr(s::EditorCommands_CouldNotActionReason).replacen("{0}", action, 1).replacen("{1}", &reason, 1);
-                return self.show_message(message, window, cx);
+                return self.show_message(could_not_because(action, &reason), window, cx);
             }
         };
         let Some(entry) = self.active_entry().filter(|e| e.id == doc_id) else { return };
