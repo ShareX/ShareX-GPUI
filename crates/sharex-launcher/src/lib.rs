@@ -64,7 +64,7 @@ pub struct Launch {
 ///
 /// In a debug build the environment wins, so that the tests may point it at a folder of their own. A release build
 /// does not read it: the slots of a release are where the launcher puts them, and a variable that something else
-/// set must not send the launcher to a folder of programs it never wrote. On Linux an install under ~.local~ keeps
+/// set must not send the launcher to a folder of programs it never wrote. On Linux an install under `~/.local` keeps
 /// the slots in the data folder of the user, so that the launcher may be replaced without the slots. Everywhere
 /// else the slots are next to the launcher.
 pub fn slot_root(launcher: &Path) -> PathBuf {
