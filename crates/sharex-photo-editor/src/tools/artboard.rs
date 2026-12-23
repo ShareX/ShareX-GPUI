@@ -45,6 +45,8 @@ pub struct ArtboardTool {
     start: Point,
     current: Point,
     creating: bool,
+    /// Shift at the last move, for the preview.
+    shift: bool,
     moving: Option<LayerId>,
     applied: Point,
     pub background_color: Color,
@@ -58,6 +60,7 @@ impl Default for ArtboardTool {
             start: Point::default(),
             current: Point::default(),
             creating: false,
+            shift: false,
             moving: None,
             applied: Point::default(),
             background_color: Color::WHITE,
@@ -160,6 +163,7 @@ impl Tool for ArtboardTool {
             host.refresh_panels();
             return;
         }
+        self.shift = input.shift();
         self.creating = true;
     }
 
@@ -179,6 +183,7 @@ impl Tool for ArtboardTool {
             return;
         }
         self.current = input.doc;
+        self.shift = input.shift();
         host.invalidate_overlay();
     }
 
@@ -208,7 +213,7 @@ impl Tool for ArtboardTool {
 
     fn draw_overlay(&self, _host: &dyn EditorHost, overlay: &mut Overlay) {
         if self.creating {
-            overlay.rect(drag_rect(self.start, self.current, false, false), OverlayPen::Accent);
+            overlay.rect(drag_rect(self.start, self.current, self.shift, false), OverlayPen::Accent);
         }
     }
 

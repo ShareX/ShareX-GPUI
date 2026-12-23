@@ -19,6 +19,8 @@ pub struct FrameTool {
     current: Point,
     dragging: bool,
     pub ellipse: bool,
+    /// Shift and Alt at the last move, for the preview.
+    modifiers: (bool, bool),
 }
 
 fn frame_count(host: &dyn EditorHost) -> usize {
@@ -42,6 +44,7 @@ impl Tool for FrameTool {
         }
         self.start = input.doc;
         self.current = input.doc;
+        self.modifiers = (input.shift(), input.alt());
         self.dragging = true;
     }
 
@@ -50,6 +53,7 @@ impl Tool for FrameTool {
             return;
         }
         self.current = input.doc;
+        self.modifiers = (input.shift(), input.alt());
         host.invalidate_overlay();
     }
 
@@ -104,7 +108,8 @@ impl Tool for FrameTool {
         if !self.dragging {
             return;
         }
-        let rect = drag_rect(self.start, self.current, false, false);
+        let (shift, alt) = self.modifiers;
+        let rect = drag_rect(self.start, self.current, shift, alt);
         if self.ellipse {
             overlay.ellipse(rect, OverlayPen::Accent);
         } else {
