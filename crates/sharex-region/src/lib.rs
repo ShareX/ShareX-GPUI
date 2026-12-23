@@ -1645,7 +1645,7 @@ impl Render for RegionCapture {
             hud = hud.child(div().absolute().left(px(x)).top(px(y)).child(magnifier.0));
         }
         if let Some((text, below, above)) = self.selection_label(window) {
-            let w_est = 7.0 * text.lines().map(str::len).max().unwrap_or(0) as f32 + 16.0;
+            let w_est = estimated_text_width(&text) + 16.0;
             let h = 8.0 + 18.0 * text.lines().count().max(1) as f32;
             let mut y = f32::from(below.y) + 8.0;
             if y + h > f32::from(monitor_size.height) {
@@ -1736,6 +1736,13 @@ fn frame_cursor(this: &RegionCapture, window: &Window) -> Option<Point<Pixels>> 
     Some(point(px((x - m.x) as f32 / s), px((y - m.y) as f32 / s)))
 }
 
+/// About how wide [`info_panel`] draws the longest line of `text`, for placing the panel before it is laid out. By
+/// character, not by byte: a Cyrillic letter has two bytes, a CJK character three and twice the width.
+fn estimated_text_width(text: &str) -> f32 {
+    let width = |line: &str| line.chars().map(|c| if c >= '\u{1100}' { 12.0 } else { 7.0 }).sum::<f32>();
+    text.lines().map(width).fold(0.0, f32::max)
+}
+
 /// `Border` of the pointer and selection labels: Background.Main, 1px border, radius 5, padding 7,4, 12px SemiBold.
 /// The pointer label's lines are centred (`TextAlignment="Center"`); the selection label's start at the left.
 fn info_panel(text: String, centered: bool, p: &sharex_theme::Palette) -> impl IntoElement {
@@ -1821,8 +1828,7 @@ impl RegionCapture {
             if let Some(c) = cursor {
                 let text = self.pointer_info_text(c);
                 let lines = text.lines().count().max(1) as f32;
-                let longest = text.lines().map(str::len).max().unwrap_or(0) as f32;
-                w = w.max(7.0 * longest + 16.0);
+                w = w.max(estimated_text_width(&text) + 16.0);
                 h += if show_magnifier { 10.0 } else { 0.0 } + 8.0 + 18.0 * lines;
                 col = col.child(info_panel(text, true, p));
             }
