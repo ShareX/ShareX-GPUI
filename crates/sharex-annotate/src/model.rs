@@ -418,12 +418,17 @@ impl Annotation {
         }
     }
 
-    /// The quadratic control point that makes the curve pass through the anchor.
-    pub fn quadratic_control(&self) -> Point {
-        let anchor = match self.curve() {
+    /// The point a segment's curve passes through: where its middle handle was dragged, else the midpoint.
+    pub fn curve_anchor(&self) -> Point {
+        match self.curve() {
             Some(c) if c.activated => c.point,
             _ => self.start.midpoint(self.end),
-        };
+        }
+    }
+
+    /// The quadratic control point that makes the curve pass through the anchor.
+    pub fn quadratic_control(&self) -> Point {
+        let anchor = self.curve_anchor();
         Point::new(2.0 * anchor.x - 0.5 * (self.start.x + self.end.x), 2.0 * anchor.y - 0.5 * (self.start.y + self.end.y))
     }
 

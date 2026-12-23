@@ -398,11 +398,7 @@ impl Editor {
                 out.push((Handle::SegmentStart, a.start));
                 out.push((Handle::SegmentEnd, a.end));
                 if a.curve().is_some() {
-                    let anchor = match a.curve() {
-                        Some(c) if c.activated => c.point,
-                        _ => a.start.midpoint(a.end),
-                    };
-                    out.push((Handle::SegmentCenter, anchor));
+                    out.push((Handle::SegmentCenter, a.curve_anchor()));
                 }
             }
             Kind::Freehand { .. } => {}
