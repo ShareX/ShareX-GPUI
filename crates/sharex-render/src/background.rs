@@ -8,11 +8,11 @@
 
 use crate::effects::{gaussian_blur, par_bands, pixmap_from_image, radius_to_sigma};
 use crate::shapes::{rounded_rect, skia_rect};
-use crate::{color, solid};
+use crate::{color, mask_rows, solid};
 use image::RgbaImage;
 use sharex_annotate::{Rect, Rgba8};
 use std::sync::Arc;
-use tiny_skia::{FillRule, FilterQuality, GradientStop, IntSize, LinearGradient, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapPaint, PixmapRef, SpreadMode, Transform};
+use tiny_skia::{FillRule, FilterQuality, GradientStop, LinearGradient, Paint, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapPaint, PixmapRef, SpreadMode, Transform};
 
 /// How far the shadow falls (`CanvasShadowOffsetY`).
 const SHADOW_OFFSET_Y: f32 = 10.0;
@@ -482,12 +482,12 @@ pub fn compose(image: &RgbaImage, source: &RgbaImage, s: &Settings) -> RgbaImage
         let paint = PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
         if x.fract() == 0.0 && y.fract() == 0.0 {
             // At a whole-pixel offset, every band samples the same image pixels one draw would.
-            let (w, h) = (under.width(), under.height());
+            let h = under.height();
             in_bands(&mut under, |band, top, rows| {
                 let part;
                 let mask = match &clip {
                     Some(m) if rows < h => {
-                        part = Mask::from_vec(m.data()[(top * w) as usize..][..(rows * w) as usize].to_vec(), IntSize::from_wh(w, rows).unwrap());
+                        part = mask_rows(m, top, rows);
                         part.as_ref()
                     }
                     whole => whole.as_ref(),

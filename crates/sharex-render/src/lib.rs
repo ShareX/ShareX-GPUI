@@ -453,13 +453,7 @@ impl Renderer {
         let darken = solid(Rgba8::BLACK.with_alpha(darken));
         effects::par_bands(target.data_mut(), w as usize * 4, h as usize, (w * h) as usize, |first, rows| {
             let rows_in_band = (rows.len() / (w as usize * 4)) as u32;
-            let lit = &mask.data()[first * w as usize..][..(rows_in_band * w) as usize];
-            let (Some(mut band), Some(mask)) = (
-                tiny_skia::PixmapMut::from_bytes(rows, w, rows_in_band),
-                tiny_skia::IntSize::from_wh(w, rows_in_band).and_then(|size| Mask::from_vec(lit.to_vec(), size)),
-            ) else {
-                return;
-            };
+            let (Some(mut band), Some(mask)) = (tiny_skia::PixmapMut::from_bytes(rows, w, rows_in_band), mask_rows(&mask, first as u32, rows_in_band)) else { return };
             let shift = Transform::from_translate(0.0, -(first as f32));
             if let Some(blurred) = &blurred {
                 band.fill_path(&outside, &pattern(blurred, view.transform), FillRule::Winding, shift, Some(&mask));
@@ -1158,15 +1152,15 @@ fn fill_pattern_in_bands(target: &mut Pixmap, path: &Path, image: &Pixmap, quali
     effects::par_bands(rows, w as usize * 4, (y1 - y0) as usize, pixels, |first, rows| {
         let n = (rows.len() / (w as usize * 4)) as u32;
         let top = y0 as usize + first;
-        let covered = &mask.data()[top * w as usize..][..(n * w) as usize];
-        let (Some(mut band), Some(mask)) = (
-            tiny_skia::PixmapMut::from_bytes(rows, w, n),
-            tiny_skia::IntSize::from_wh(w, n).and_then(|size| Mask::from_vec(covered.to_vec(), size)),
-        ) else {
-            return;
-        };
+        let (Some(mut band), Some(mask)) = (tiny_skia::PixmapMut::from_bytes(rows, w, n), mask_rows(&mask, top as u32, n)) else { return };
         band.fill_path(&area, &paint(), FillRule::Winding, Transform::from_translate(0.0, -(top as f32)), Some(&mask));
     });
+}
+
+/// `rows` rows of `mask` from row `first`.
+pub(crate) fn mask_rows(mask: &Mask, first: u32, rows: u32) -> Option<Mask> {
+    let w = mask.width();
+    Mask::from_vec(mask.data()[(first * w) as usize..][..(rows * w) as usize].to_vec(), tiny_skia::IntSize::from_wh(w, rows)?)
 }
 
 /// tiny-skia applies a fill's transform to its shader too, so a pattern that should land at `device` (its transform
