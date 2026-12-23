@@ -786,6 +786,7 @@ photo_editor:
   FillDialog_ContentsColon: "Contents:"
   FillDialog_FillColor: "Fill Color"
   FillDialog_HalfGray: "50% Gray"
+  FillDialog_HistorySizeMismatch: "Could not fill with the history state because it does not have the same canvas size."
   FillDialog_OpacityPercentColon: "Opacity (%):"
   FillDialog_PatternColon: "Pattern:"
   FillDialog_PreserveTransparency: "Preserve Transparency"

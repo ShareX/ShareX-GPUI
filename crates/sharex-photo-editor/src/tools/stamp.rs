@@ -414,25 +414,20 @@ impl BrushKind for SpotHealingKind {
     fn busy_finished(&mut self, base: &mut BrushBase, host: &mut dyn EditorHost, result: BusyResult) {
         let Some(pending) = self.pending.take() else { return };
         let Ok(result) = result.downcast::<Result<Pixmap, inpainting::FillError>>() else { return };
-        // A failed fill (no source pixels) is reported as C#'s window reports the exception, and the tool goes on
-        // with the pixels restored.
+        // A failed fill (no source pixels) is reported as C#'s window reports the exception. The pixels are back as they
+        // were, so there is no step to undo, though C# records one.
         let filled = match *result {
-            Ok(filled) => Some(filled),
-            Err(e) => {
-                report_failure(host, &pending.message, e.message());
-                None
-            }
+            Ok(filled) => filled,
+            Err(e) => return report_failure(host, &pending.message, e.message()),
         };
         let saved = base.target.replace(pending.target);
-        if let Some(filled) = filled {
-            base.with_target(host, |t| {
-                if let StrokeTarget::Color(p) = t
-                    && (p.width(), p.height()) == (filled.width(), filled.height())
-                {
-                    p.data_mut().copy_from_slice(filled.data());
-                }
-            });
-        }
+        base.with_target(host, |t| {
+            if let StrokeTarget::Color(p) = t
+                && (p.width(), p.height()) == (filled.width(), filled.height())
+            {
+                p.data_mut().copy_from_slice(filled.data());
+            }
+        });
         base.apply_target(host);
         base.target = saved;
         push_history(host, &self.history_name());
@@ -467,5 +462,29 @@ impl BrushKind for SpotHealingKind {
             ("alllayers", OptionValue::Bool(v)) => self.sample_all_layers = *v,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::super::{ToolId, ToolManager};
+
+    #[test]
+    fn a_fill_without_source_pixels_records_no_step() {
+        let mut image = tiny_skia::Pixmap::new(12, 12).unwrap();
+        image.fill(tiny_skia::Color::BLACK);
+        let mut host = TestHost::new(image.clone());
+        let mut tools = ToolManager::new(&host);
+        tools.select(&mut host, ToolId::SpotHealingBrush);
+        // The 25 pixel brush covers the whole layer.
+        tools.pointer_down(&mut host, &at(6.0, 6.0));
+        tools.pointer_up(&mut host, &at(6.0, 6.0));
+        let (tool, result) = host.busy.take().expect("the fill ran");
+        tools.busy_finished(&mut host, tool, result);
+        assert_eq!(host.messages.len(), 1, "it says why");
+        assert_eq!(host.doc.history().entries().len(), 1);
+        let layer = host.doc.active_layer.unwrap();
+        assert!(host.doc.raster_mut(layer).unwrap().surface.pixmap().data() == image.data(), "the pixels are back");
     }
 }

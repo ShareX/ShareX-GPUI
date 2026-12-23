@@ -1379,13 +1379,9 @@ mod tests {
 
     /// Path.GetFullPath on Unix: absolute, "." and ".." resolved lexically, trailing separator
     /// kept, no filesystem access.
+    #[cfg(unix)]
     #[test]
     fn full_path_matches_dotnet_on_unix() {
-        if std::env::consts::OS == "windows" {
-            // The Windows branch leans on std::path::absolute instead; these .NET shapes are
-            // the Unix algorithm's.
-            return;
-        }
         assert_eq!(get_full_path("/tmp/foo"), "/tmp/foo");
         assert_eq!(get_full_path("/tmp/foo/"), "/tmp/foo/");
         assert_eq!(get_full_path("/tmp/./x/../y"), "/tmp/y");
@@ -1960,8 +1956,6 @@ mod tests {
         let output = index(&root.to_string_lossy(), &settings).unwrap();
         assert!(output.contains("|___a&b.txt [10 B]"));
         assert!(output.contains("|___é.txt [1 B]"));
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The escapers over the characters that cannot appear in a file name on every platform.
@@ -2029,13 +2023,9 @@ mod tests {
     /// A symlinked folder pointing back at a folder being scanned is listed but not descended
     /// into, where legacy would recurse until the stack overflows. A symlink to any other
     /// folder is still followed, like legacy.
+    #[cfg(unix)]
     #[test]
     fn symlink_loop_is_listed_but_not_descended() {
-        if std::env::consts::OS == "windows" {
-            // The fixture is built with ln, Unix tooling; the guard itself runs the same code
-            // on every platform.
-            return;
-        }
         let base = test_dir("symlink-loop");
         let root = make_dir(&base, "looproot");
         write_file(&root, "a.txt", 5);
@@ -2253,13 +2243,9 @@ mod tests {
 
     /// A folder the process may not read is an empty node in the tree, not an error, like
     /// legacy's catch (UnauthorizedAccessException).
+    #[cfg(unix)]
     #[test]
     fn unreadable_folder_is_empty_not_an_error() {
-        if std::env::consts::OS == "windows" {
-            // The chmod path below is Unix tooling; the branch it exercises (read_dir's
-            // permission error) is the Unix behavior.
-            return;
-        }
         let base = test_dir("locked");
         let root = make_dir(&base, "root");
         write_file(&root, "open.txt", 3);

@@ -197,23 +197,30 @@ impl PhotoEditorWindow {
         cx.notify();
     }
 
-    /// `CommitAsync`: the final result under the busy layer, then the history step.
+    /// `CommitAsync`: the final result under the busy layer, then the history step. A filter that fails puts the original
+    /// pixels back and is reported, with no step.
     pub(crate) fn commit_preview(&mut self, filter: Filter, history: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.preview_session.as_mut() else { return };
         session.debounce += 1;
         session.version += 1;
         let (backup, region, doc_id) = (session.backup.clone(), session.region, session.doc);
         let _ = self.begin_busy(&format!("{history}..."), window, cx);
-        let task = sharex_ui::large_stack::spawn_opt("photo-editor-filter-apply", move || Some(compute(&backup, region, &filter)));
+        let task = sharex_ui::large_stack::spawn("photo-editor-filter-apply", move || compute(&backup, region, &filter));
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |v, cx| {
+            let _ = this.update_in(cx, |v, window, cx| {
                 v.end_busy(cx);
                 if let Some(session) = v.preview_session.as_mut() {
                     session.finished = true;
                 }
-                if let Some(result) = result {
-                    v.write_back(&result);
+                match result {
+                    Ok(result) => v.write_back(&result),
+                    Err(e) => {
+                        v.restore_preview(cx);
+                        v.preview_session = None;
+                        let text = sharex_photo_editor::string_format(sharex_l10n::tr(sharex_l10n::photo_editor::PhotoEditorWindow_OperationFailed), &[&history, &e.to_string()]);
+                        return v.show_message(text, window, cx);
+                    }
                 }
                 v.preview_session = None;
                 // `Commit(historyName)`: on the document the session began on.

@@ -213,7 +213,6 @@ mod tests {
         assert!(!folder.join(FILE_NAME).exists());
         assert_eq!(state_in(&folder, &sharex), StartupState::Disabled);
         set_in(&folder, &sharex, false).unwrap();
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -226,7 +225,6 @@ mod tests {
         assert_eq!(state_in(&folder, &current), StartupState::Enabled, "enabling replaces it");
         set_in(&folder, &target("/old/sharex"), false).unwrap();
         assert!(!folder.join(FILE_NAME).exists(), "disabling deletes it whatever it starts");
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -243,6 +241,5 @@ mod tests {
             std::fs::write(folder.join(FILE_NAME), format!("{}{extra}", entry(&sharex.path))).unwrap();
             assert_eq!(state_in(&folder, &sharex), state, "{extra:?}");
         }
-        let _ = std::fs::remove_dir_all(&folder);
     }
 }

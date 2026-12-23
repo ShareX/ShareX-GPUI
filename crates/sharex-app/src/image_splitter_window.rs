@@ -413,9 +413,6 @@ mod tests {
         state.output_folder = other.to_string_lossy().into_owned();
         state.set_image_file(&file);
         assert_eq!(state.output_folder, other.to_string_lossy());
-
-        std::fs::remove_dir_all(dir).unwrap();
-        std::fs::remove_dir_all(other).unwrap();
     }
 
     #[test]
@@ -436,7 +433,6 @@ mod tests {
         state.output_folder = dir.to_string_lossy().into_owned();
         state.image_file = dir.join("gone.png").to_string_lossy().into_owned();
         assert!(!state.can_split(), "the image must exist");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

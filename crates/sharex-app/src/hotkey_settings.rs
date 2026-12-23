@@ -1175,6 +1175,7 @@ fn close_shortcut_use(capturing: Option<usize>, close_key_held: bool) -> CloseSh
 #[cfg(test)]
 mod tests {
     use super::{close_shortcut_use, hotkey_column_width, row_a11y, row_fill, toolbar_required_width, CloseShortcutUse};
+    use sharex_theme::Rgba8;
 
     #[test]
     fn a_hotkey_moves_round_the_ends() {
@@ -1204,7 +1205,6 @@ mod tests {
         assert_eq!(close_shortcut_use(None, true), CloseShortcutUse::Repeat);
         assert_eq!(close_shortcut_use(None, false), CloseShortcutUse::Close);
     }
-    use sharex_theme::Rgba8;
 
     #[test]
     fn the_window_is_as_wide_as_the_toolbar_as_the_reference_measures_it() {

@@ -69,7 +69,6 @@ fn an_unknown_file_has_only_the_file_groups() {
     assert_eq!(value(&entries, "File", "File Size"), Some("14 B"));
     assert!(entries.iter().all(|e| e.group == "File" || e.group == "File System"));
     assert!(!metadata::can_strip(&path));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -81,7 +80,6 @@ fn a_missing_file_is_reported_as_not_found() {
     assert!(!metadata::can_strip(&path));
     // A folder is not a file either.
     assert_eq!(metadata::read(&dir), Err(MetadataError::FileNotFound));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// `BuildMetadataText`: a `# Group` line, the entries indented by four spaces as `Tag: Value`, a blank line between
@@ -158,7 +156,6 @@ fn stripping_a_jpeg_or_png_removes_its_metadata() {
     // No temporary file is left behind.
     let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(names.len(), 2, "{names:?}");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// A 1 x 1 GIF with two comments, the first one empty (`21 FE 00`), before the image.
@@ -188,7 +185,6 @@ fn stripping_a_gif_removes_its_comments_even_an_empty_one() {
     let bytes = std::fs::read(&path).unwrap();
     assert!(!bytes.windows(2).any(|w| w == [0x21, 0xFE]), "no comment extension is left");
     assert_eq!(image::open(&path).unwrap().to_rgba8().dimensions(), (1, 1));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -203,7 +199,6 @@ fn bmp_and_tiff_cannot_be_stripped() {
     let tiff = write(&dir, "a.tif", &tiff_with_make("Canon"));
     assert_eq!(value(&read(&tiff), "File", "File Type"), Some("TIFF"));
     assert!(!metadata::can_strip(&tiff));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // ------------------------------------------------------------------ containers, built byte by byte
@@ -312,7 +307,6 @@ fn webp_exif_is_read_and_stripped_in_place() {
     assert_eq!(value(&after, "EXIF", "Make"), None);
     assert_eq!(value(&after, "WebP", "Image Size"), Some("16 x 8"));
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len, "the EXIF chunk becomes padding of the same size");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// The in-place strippers open the file as `FileShare.None` does: while another handle holds it locked, the strip
@@ -329,7 +323,6 @@ fn a_file_held_elsewhere_is_not_stripped_in_place() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     metadata::strip(&path).unwrap();
     assert_eq!(value(&read(&path), "EXIF", "Make"), None);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -345,7 +338,6 @@ fn avi_info_is_read_and_stripped_in_place() {
     metadata::strip(&path).unwrap();
     assert_eq!(value(&read(&path), "AVI Info", "Title"), None);
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// A SubIFD pointer may have the type IFD (13), 32 bits like a LONG.
@@ -367,7 +359,6 @@ fn a_sub_ifd_pointer_of_the_ifd_type_is_followed() {
     d.extend(&make[22..]);
     let entries = read(&write(&dir, "a.tif", &d));
     assert_eq!(value(&entries, "SubIFD 1", "Make"), Some("Canon"), "{entries:?}");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -380,7 +371,6 @@ fn a_long_avis_duration_does_not_wrap() {
     let hdrl = [b"hdrl".to_vec(), riff_chunk(b"avih", &avih)].concat();
     let entries = read(&write(&dir, "a.avi", &riff(b"AVI ", &[riff_chunk(b"LIST", &hdrl)])));
     assert_eq!(value(&entries, "AVI", "Duration"), Some("2:00:00.000"));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -400,7 +390,6 @@ fn mp4_user_data_is_read_and_stripped_in_place() {
     assert_eq!(value(&after, "QuickTime Metadata", "Title"), None);
     assert_eq!(value(&after, "ISO Base Media", "Major Brand"), Some("isom"));
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// HEIF and AVIF are ISO base media too, but only the video extensions can be stripped (`IsIsoVideoPath`).
@@ -412,7 +401,6 @@ fn iso_still_images_are_read_but_not_stripped() {
     assert_eq!(value(&entries, "File", "File Type"), Some("HEIF"));
     assert_eq!(value(&entries, "File", "MIME Type"), Some("image/heif"));
     assert!(!metadata::can_strip(&path));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -428,7 +416,6 @@ fn a_heif_images_size_is_read() {
     d.extend(iso_box(b"meta", &meta));
     let entries = read(&write(&dir, "a.heic", &d));
     assert_eq!(value(&entries, "Image Properties", "Image Size"), Some("4032 x 3024"));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// What a camera's `.mov` holds: `moov/meta` with a `keys` list and the `ilst` its values are numbered in.
@@ -448,7 +435,6 @@ fn quicktime_keys_are_read_with_and_without_a_version() {
         let entries = read(&write(&dir, "a.mov", &d));
         assert_eq!(value(&entries, "Metadata", "com.apple.quicktime.make"), Some("Camera"));
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -467,7 +453,6 @@ fn matroska_info_is_read_and_stripped_in_place() {
     assert_eq!(value(&after, "Matroska Info", "Title"), None);
     assert_eq!(value(&after, "EBML", "Document Type"), Some("webm"));
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -483,7 +468,6 @@ fn asf_content_description_is_read_and_stripped_in_place() {
     metadata::strip(&path).unwrap();
     assert_eq!(value(&read(&path), "ASF Metadata", "Title"), None);
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// Cut-off and corrupt files read what they can and never panic.
@@ -506,5 +490,4 @@ fn truncated_files_do_not_panic() {
             let _ = metadata::read(&path);
         }
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }

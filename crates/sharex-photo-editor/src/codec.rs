@@ -553,7 +553,7 @@ mod tests {
 
     /// A 1 x 1 uncompressed RGBA TIFF whose `ExtraSamples` is `extra` (1 associated, 2 unassociated alpha).
     fn tiff(pixel: [u8; 4], extra: u16) -> Vec<u8> {
-        let mut out = b"II* ".to_vec();
+        let mut out = b"II*\0".to_vec();
         out.extend_from_slice(&8u32.to_le_bytes());
         let tags: [(u16, u16, u32, u32); 10] = [
             (256, 3, 1, 1),

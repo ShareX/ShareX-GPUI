@@ -10955,6 +10955,7 @@ mod tests {
     use super::*;
     use crate::effects::test_util::run;
     use crate::effects::Value;
+    use image::{Rgba, RgbaImage};
 
     /// The effects that add a border, a frame, a shadow or a reflection around the image: they make it bigger.
     const GROWS: &[&str] = &["art_deco_border", "brick_wall_border", "celtic_knot_border", "chain_link_border", "chrome_metallic_border", "circuit_board_border", "crimson_border", "film_strip_frame", "frost_ice_border", "glow", "golden_border", "gradient_fade_border", "lava_molten_border", "macos_window", "marble_border", "minecraft_grass", "mosaic_tile_border", "neon_glow_border", "ornate_scroll_border", "outline", "polaroid_frame", "rainbow_border", "reflection", "rope_border", "shadow", "slice", "stained_glass_border", "starfield_border", "watercolor_border", "windows11_window", "wooden_frame", "zigzag_border"];
@@ -10973,7 +10974,6 @@ mod tests {
             }
         }
     }
-    use image::{Rgba, RgbaImage};
 
     #[test]
     fn character_set_drops_duplicates_and_pads_one_glyph() {
@@ -11079,7 +11079,6 @@ mod tests {
         let src = RgbaImage::from_pixel(9, 9, image::Rgba([100, 120, 140, 77]));
         assert!(d.apply(&src, &d.defaults()).pixels().all(|p| p[3] == 77));
     }
-
 
     fn sample(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, y| {

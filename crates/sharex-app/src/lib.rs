@@ -1222,6 +1222,9 @@ pub fn apply_theme(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharex_core::input_key::InputKey;
+    use sharex_core::settings::HotkeySettings;
+    use crate::test_support::temp_dir;
 
     #[test]
     fn exit_during_a_recording_asks_whether_to_abort_it() {
@@ -1231,9 +1234,6 @@ mod tests {
 Do you want to abort the active screen recording?");
         assert_eq!((mb.caption.as_str(), mb.buttons, mb.icon), ("ShareX", message_box::Buttons::YesNo, message_box::Icon::Warning));
     }
-    use sharex_core::input_key::InputKey;
-    use sharex_core::settings::HotkeySettings;
-    use crate::test_support::temp_dir;
 
     fn sandbox_state(dir: &Path) -> AppState {
         AppState::load(AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true })
@@ -1254,7 +1254,6 @@ Do you want to abort the active screen recording?");
         // A folder is not a file (`File.Exists`).
         let folder = dir.to_string_lossy().into_owned();
         assert_eq!(cli_hotkey_file(Some(&folder), resolve_cli_file_path), CliHotkeyFile::Missing(missing_file_text(&folder)));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The uploads of the positional arguments, as `use_command_line_args` runs them.
@@ -1319,8 +1318,6 @@ Do you want to abort the active screen recording?");
         ]);
         assert!(double_dash.silent);
         assert_eq!(uploads(&double_dash), vec![CliUpload::Path(file)]);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1371,8 +1368,6 @@ Do you want to abort the active screen recording?");
         let with_missing = StartOptions::parse(vec!["-FileUpload".into(), missing_text.clone()]);
         assert_eq!(parameters(&with_missing, "FileUpload"), [missing_text.clone()]);
         assert_eq!(cli_hotkey_file(Some(&missing_text), resolve_cli_file_path), CliHotkeyFile::Missing(missing_file_text(&missing_text)));
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1419,8 +1414,6 @@ Do you want to abort the active screen recording?");
         let wf = find_cli_workflow("Snap & S3", &state).expect("workflow should match");
         assert_eq!(wf.job, HotkeyType::RectangleRegion);
         assert_eq!(wf.image_destination, "AmazonS3");
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1558,8 +1551,6 @@ Do you want to abort the active screen recording?");
         for name in ["input.json", "sharex-native-messaging-.json", "sharex-native-messaging-1-0.json", "sharex-native-messaging-1-xyz-0.json", "sharex-native-messaging-1-0-0-0.json", "sharex-native-messaging-1-0-0.json.json", "sharex-native-messaging-1-0-0.txt"] {
             assert!(!is_host_message_file(&host_file(&temp, name), &temp), "{name}");
         }
-        let _ = std::fs::remove_dir_all(&temp);
-        let _ = std::fs::remove_dir_all(&other);
     }
 
     #[test]
@@ -1689,7 +1680,6 @@ Do you want to abort the active screen recording?");
 
         let shown = main_window::SHOWN_WITH_TOKEN.with_borrow(Clone::clone);
         assert_eq!(shown, vec![Some("xdg-token_1".to_string()), None, Some("xdg-token_2".to_string())]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1710,6 +1700,5 @@ Do you want to abort the active screen recording?");
         });
 
         assert_eq!(opened_titles.borrow().as_slice(), &["ShareX - Photo editor"]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

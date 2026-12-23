@@ -422,11 +422,10 @@ mod tests {
     use sharex_core::AppPaths;
     use sharex_uploaders::oauth::secrets::MemorySecretStore;
     use sharex_uploaders::DestinationInstance;
+    use crate::test_support::temp_dir;
 
     // `AppState::load` builds the platform secret store but never touches it; every call here that can use secrets is
     // given a `MemorySecretStore`, so no test reads or writes the real OS store.
-
-    use crate::test_support::temp_dir;
 
     fn state(dir: &Path, sandbox: bool) -> AppState {
         AppState::load(AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox })
@@ -513,7 +512,6 @@ mod tests {
         assert!(!current.config.show_tray);
         assert_eq!(std::fs::read_to_string(dir.join("ApplicationConfig.json")).unwrap(), before);
         assert!(!dir.join("Backup").exists());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -534,7 +532,6 @@ mod tests {
         // The window closing saves the imported settings: the backup folder keeps the old ones.
         current.save();
         assert!(std::fs::read_to_string(backup.join("ApplicationConfig.json")).unwrap().contains("\"ShowTray\":false"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A backup 22.5 exported holds Json.NET's `null`s: a GitHub token without a refresh token, an empty folder
@@ -563,7 +560,6 @@ mod tests {
         assert_eq!(current.hotkeys.hotkeys.len(), 1);
         let token = current.uploaders.gist_oauth2_info.as_ref().and_then(|i| i.token.as_ref()).unwrap();
         assert_eq!(token.access_token, "gho_x");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -578,7 +574,6 @@ mod tests {
         assert_eq!(current.config.task_view_mode, sharex_core::TaskViewMode::ListView);
         assert_eq!(serde_json::to_value(&current.config).unwrap()["LegacyOnlyField"]["Nested"], serde_json::json!([1, "two", null]));
         assert!(!dir.join("History.db").exists());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -594,7 +589,6 @@ mod tests {
         assert!(!current.config.show_tray);
         assert!(!dir.join("ApplicationConfig.json").exists() && !dir.join("Backup").exists() && !dir.join("FileTypeRoutes.json").exists());
         assert_eq!(store.len(), 0, "the sandbox stores no credentials");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -621,7 +615,6 @@ mod tests {
         // The instance the entry belongs to keeps working with it; nothing was written to the store.
         assert_eq!(routes.instances.iter().find(|i| i.id == "victim").unwrap().secret_ref.as_deref(), Some(victim_key.as_str()));
         assert_eq!(store.len(), 1);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -636,7 +629,6 @@ mod tests {
         assert_eq!(store.len(), 1);
         assert!(store.get(&instance_secret_key("AmazonS3", "x1")).unwrap().unwrap().contains("inline-secret"));
         assert!(!std::fs::read_to_string(dir.join("FileTypeRoutes.json")).unwrap().contains("inline-secret"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -654,7 +646,6 @@ mod tests {
         assert!(current.config.show_tray, "nothing was applied");
         assert!(!dir.join("ApplicationConfig.json").exists(), "the staged settings file is gone");
         assert_eq!(std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".import")).count(), 0);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -685,7 +676,6 @@ mod tests {
         assert!(!dir.join("HotkeysConfig.json").exists(), "a file that did not exist is removed again");
         assert_eq!(current.routes.snapshot().instances.len(), 1, "the destinations are back");
         assert!(!current.config.show_tray, "the running settings did not change");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -708,7 +698,6 @@ mod tests {
         let again = state(&dir, false);
         assert!(!again.config.show_tray);
         assert_eq!(again.routes.path(), dir.join("FileTypeRoutes.json"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Every link ShareX opens runs `BrowserPath`, so a backup cannot set it (#1283).
@@ -726,7 +715,6 @@ mod tests {
         let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("ApplicationConfig.json")).unwrap()).unwrap();
         assert_eq!(saved["BrowserPath"], "/opt/own/browser");
         assert_eq!(state(&dir, false).config.browser_path.as_deref(), Some("/opt/own/browser"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -748,7 +736,6 @@ mod tests {
         assert!(std::fs::read_to_string(outcome.backup.unwrap().join("HotkeysConfig.json")).unwrap().contains("Old"));
         assert_eq!(current.routes.path(), own.join("FileTypeRoutes.json"));
         assert!(own.join("FileTypeRoutes.json").is_file());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -786,7 +773,6 @@ mod tests {
         // A fresh start sees the reset settings and the same destinations.
         let again = state(&dir, false);
         assert!(again.config.show_tray && again.routes.snapshot().instances.len() == 2);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -802,7 +788,6 @@ mod tests {
         // A fresh start reads the shared file, which no longer holds the old settings; the machine's own stays.
         assert!(!std::fs::read_to_string(dir.join("UploadersConfig.json")).unwrap().contains("Large_Thumbnail"));
         assert!(std::fs::read_to_string(dir.join(&machine)).unwrap().contains("Large_Thumbnail"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -825,7 +810,6 @@ mod tests {
         let backup = outcome.backup.unwrap();
         assert!(!backup.join("FileTypeRoutes.json").exists());
         assert!(outcome.default_account_instances.is_empty());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -838,7 +822,6 @@ mod tests {
         assert!(reset(&mut current).is_err());
         assert!(std::fs::read_to_string(dir.join("ApplicationConfig.json")).unwrap().contains("\"ShowTray\":false"));
         assert!(!current.config.show_tray);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -849,7 +832,6 @@ mod tests {
         reset(&mut current).unwrap();
         assert!(current.config.show_tray);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -873,7 +855,6 @@ mod tests {
         // As C# ShareX writes `UploadersConfig.json` (SC-01); the sealed instances' secrets are not in any file.
         assert!(text("UploadersConfig.json").contains("legacy-secret"));
         assert!(!text("FileTypeRoutes.json").contains("legacy-secret"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -894,6 +875,5 @@ mod tests {
         // No stray copy next to the archive.
         assert_eq!(std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".history")).count(), 0);
         drop(history);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

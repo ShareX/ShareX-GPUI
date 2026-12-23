@@ -1203,9 +1203,9 @@ mod tests {
         let malformed_ntlm: &[&[u8]] = &[
             b"",
             b"short",
-            b"NOTNTLM\0                       ",
+            b"NOTNTLM\0\x02\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
             // Wrong message type (1 instead of 2)
-            b"NTLMSSP\0                       ",
+            b"NTLMSSP\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
             // Out-of-bounds TargetInfo
             &[
                 b'N', b'T', b'L', b'M', b'S', b'S', b'P', 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

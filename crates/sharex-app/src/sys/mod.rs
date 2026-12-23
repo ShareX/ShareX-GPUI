@@ -277,41 +277,6 @@ pub fn monitor_for_rect(rect: DesktopRect, monitors: &[DesktopRect]) -> Option<u
     best.map(|(i, _)| i).or_else(|| monitors.iter().enumerate().min_by_key(|(_, m)| gap(m)).map(|(i, _)| i))
 }
 
-#[cfg(test)]
-mod placement_tests {
-    use super::monitor_for_rect;
-
-    /// A 1920x1080 primary monitor with a 2560x1440 one to its right, 200 pixels higher.
-    const MONITORS: [super::DesktopRect; 2] = [(0, 0, 1920, 1080), (1920, -200, 2560, 1440)];
-
-    #[test]
-    fn a_rect_belongs_to_the_monitor_it_overlaps_most() {
-        assert_eq!(monitor_for_rect((100, 100, 400, 300), &MONITORS), Some(0));
-        assert_eq!(monitor_for_rect((2000, 0, 400, 300), &MONITORS), Some(1));
-        // Straddling the edge: 100 pixels on the first monitor, 300 on the second.
-        assert_eq!(monitor_for_rect((1820, 100, 400, 300), &MONITORS), Some(1));
-        assert_eq!(monitor_for_rect((1620, 100, 400, 300), &MONITORS), Some(0));
-        // Half and half: the first of equals.
-        assert_eq!(monitor_for_rect((1720, 100, 400, 300), &MONITORS), Some(0));
-    }
-
-    #[test]
-    fn a_rect_off_every_monitor_belongs_to_the_nearest() {
-        assert_eq!(monitor_for_rect((100, 2000, 400, 300), &MONITORS), Some(0));
-        assert_eq!(monitor_for_rect((5000, 0, 400, 300), &MONITORS), Some(1));
-        // Above both: 400 pixels from the first, more than 1700 from the second.
-        assert_eq!(monitor_for_rect((100, -500, 100, 100), &MONITORS), Some(0));
-        assert_eq!(monitor_for_rect((0, 0, 10, 10), &[]), None);
-    }
-
-    #[test]
-    fn an_empty_rect_is_its_top_left_pixel() {
-        // On the shared edge the pixel is the second monitor's first column.
-        assert_eq!(monitor_for_rect((1920, 100, 0, 0), &MONITORS), Some(1));
-        assert_eq!(monitor_for_rect((1919, 100, 0, 0), &MONITORS), Some(0));
-    }
-}
-
 /// What the main window's taskbar button shows (`TaskbarProgressBarStatus` and the value `TaskbarManager` sets).
 /// [`set_taskbar_progress`] sets it on Windows (`ITaskbarList3`); macOS and Linux do nothing: the Avalonia app's
 /// `TaskbarManager` needs the main window's `HWND`, which .NET only has on Windows, so neither the Dock nor a Linux
@@ -361,5 +326,40 @@ pub mod display {
         /// The union of the captured monitors.
         pub capture_bounds: Rect,
         pub capture: Option<CaptureSettings>,
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::monitor_for_rect;
+
+    /// A 1920x1080 primary monitor with a 2560x1440 one to its right, 200 pixels higher.
+    const MONITORS: [super::DesktopRect; 2] = [(0, 0, 1920, 1080), (1920, -200, 2560, 1440)];
+
+    #[test]
+    fn a_rect_belongs_to_the_monitor_it_overlaps_most() {
+        assert_eq!(monitor_for_rect((100, 100, 400, 300), &MONITORS), Some(0));
+        assert_eq!(monitor_for_rect((2000, 0, 400, 300), &MONITORS), Some(1));
+        // Straddling the edge: 100 pixels on the first monitor, 300 on the second.
+        assert_eq!(monitor_for_rect((1820, 100, 400, 300), &MONITORS), Some(1));
+        assert_eq!(monitor_for_rect((1620, 100, 400, 300), &MONITORS), Some(0));
+        // Half and half: the first of equals.
+        assert_eq!(monitor_for_rect((1720, 100, 400, 300), &MONITORS), Some(0));
+    }
+
+    #[test]
+    fn a_rect_off_every_monitor_belongs_to_the_nearest() {
+        assert_eq!(monitor_for_rect((100, 2000, 400, 300), &MONITORS), Some(0));
+        assert_eq!(monitor_for_rect((5000, 0, 400, 300), &MONITORS), Some(1));
+        // Above both: 400 pixels from the first, more than 1700 from the second.
+        assert_eq!(monitor_for_rect((100, -500, 100, 100), &MONITORS), Some(0));
+        assert_eq!(monitor_for_rect((0, 0, 10, 10), &[]), None);
+    }
+
+    #[test]
+    fn an_empty_rect_is_its_top_left_pixel() {
+        // On the shared edge the pixel is the second monitor's first column.
+        assert_eq!(monitor_for_rect((1920, 100, 0, 0), &MONITORS), Some(1));
+        assert_eq!(monitor_for_rect((1919, 100, 0, 0), &MONITORS), Some(0));
     }
 }

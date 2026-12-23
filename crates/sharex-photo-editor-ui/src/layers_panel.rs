@@ -1329,6 +1329,11 @@ pub(crate) fn decimal_key(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use sharex_photo_editor::geometry::PointI;
+    use sharex_photo_editor::surface::Surface;
+    use sharex_photo_editor::commands::MaskMode;
+
     #[test]
     fn a_box_value_compares_as_a_decimal() {
         use super::decimal_key as key;
@@ -1493,11 +1498,6 @@ mod tests {
             assert_eq!(whole_number(key), text, "{key}");
         }
     }
-
-    use super::*;
-    use sharex_photo_editor::geometry::PointI;
-    use sharex_photo_editor::surface::Surface;
-    use sharex_photo_editor::commands::MaskMode;
 
     fn doc_with(names: &[&str]) -> (PhotoDocument, Vec<LayerId>) {
         let mut doc = PhotoDocument::new(10, 10);

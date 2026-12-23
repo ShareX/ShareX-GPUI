@@ -662,7 +662,6 @@ mod tests {
         std::fs::create_dir_all(blocked.join("child")).unwrap();
         assert!(write_archive(&blocked, &[(APPLICATION_CONFIG_NAME, b"{}")]).is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "only out and blocked");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -684,7 +683,6 @@ mod tests {
         assert!(backup_files(&backup, "Before-import", &[&missing]).unwrap().is_none());
         // The name never looks like a weekly backup (`<stem>-...`), which `settings::load` falls back to.
         assert!(!folder.file_name().unwrap().to_string_lossy().starts_with("ApplicationConfig-"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -702,7 +700,6 @@ mod tests {
         let result = stage_files(&[(dir.join("c.json"), "c".into()), (dir.join("d.json"), "d".into())]);
         assert!(result.is_err());
         assert!(!dir.join("c.json.import").exists());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -722,7 +719,6 @@ mod tests {
         assert!(failed.is_empty(), "{failed:?}");
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "old a");
         assert!(!b.exists());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -733,7 +729,6 @@ mod tests {
         let failed = restore_files(Some(&folder), &[dir.join("x.json")]);
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, dir.join("x.json"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -1433,7 +1433,6 @@ mod strip_metadata_tests {
         assert!(!has_png_chunk(&file, b"tEXt"));
         assert_eq!(png_text(&file, "Comment"), None);
         assert!(image::open(&file).is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A WebP (stripped in place) with a VP8X header and an EXIF chunk of `exif_len` bytes.
@@ -1487,7 +1486,6 @@ mod strip_metadata_tests {
         drop(first);
         rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the second strip starts once the first is done");
         waiter.join().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1512,7 +1510,6 @@ mod strip_metadata_tests {
         }
         assert!(!has_riff_chunk(&file, b"EXIF"));
         assert!(has_riff_chunk(&file, b"JUNK"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1527,7 +1524,6 @@ mod strip_metadata_tests {
         std::fs::write(&text, "hello").unwrap();
         let unsupported = strip_failure(&text).expect("a text file cannot be stripped");
         assert!(unsupported.text.contains("not supported"), "{}", unsupported.text);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

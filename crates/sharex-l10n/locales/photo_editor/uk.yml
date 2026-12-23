@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Вміст:"
   FillDialog_FillColor: "Колір заливки"
   FillDialog_HalfGray: "50% сірого"
+  FillDialog_HistorySizeMismatch: "Не вдалося виконати заливку станом історії, оскільки розмір полотна в ньому відрізняється."
   FillDialog_OpacityPercentColon: "Непрозорість (%):"
   FillDialog_PatternColon: "Візерунок:"
   FillDialog_PreserveTransparency: "Зберегти прозорість"

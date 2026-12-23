@@ -269,8 +269,7 @@ mod tests {
 
     #[test]
     fn a_file_is_moved_and_a_failed_move_leaves_nothing_behind() {
-        let dir = std::env::temp_dir().join(format!("sharex-watch-move-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = sharex_test_support::temp_dir("watch-move");
         let (from, to, other) = (dir.join("from.txt"), dir.join("to.txt"), dir.join("other.txt"));
         std::fs::write(&from, "text").unwrap();
         move_file(&from, &to).unwrap();
@@ -278,6 +277,5 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "text");
         assert!(move_file(&from, &other).is_err());
         assert!(!other.exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

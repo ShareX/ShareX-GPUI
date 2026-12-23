@@ -180,6 +180,11 @@ impl PlaysVideo for VideoPlayerWindow {
         &self.focus
     }
 
+    /// With one video, there is nothing to see when it can't be read.
+    fn failure(&self) -> Option<String> {
+        self.viewer.player.error().or_else(|| self.viewer.player.unseen())
+    }
+
     fn before_moving(&mut self, _: &mut Context<Self>) {
         self.last_used = Instant::now();
     }

@@ -26,7 +26,7 @@ fn text_set_from_code_goes_through_set_text() {
             continue;
         }
         let source = std::fs::read_to_string(&file).unwrap();
-        let code = source.split("#[cfg(test)]").next().unwrap();
+        let code = &common::without_tests(&source);
         for (number, line) in code.lines().enumerate() {
             if !line.trim_start().starts_with("//") && sets_a_box(line) {
                 found.push(format!("{rel}:{}: {}", number + 1, line.trim()));

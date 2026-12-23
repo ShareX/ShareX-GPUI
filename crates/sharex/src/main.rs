@@ -706,6 +706,8 @@ fn attach_parent_console() {}
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use log::Level;
 
     #[test]
     fn the_default_filter_drops_desktop_library_chatter_only() {
@@ -762,9 +764,6 @@ mod tests {
         // A file named like the option is not the option.
         assert_eq!(take_restart_after(args(&["restart-after", "5"])).1, None);
     }
-
-    use super::guard_record;
-    use log::Level;
 
     const BUSY: &str = "dispatching input for window WindowId(1v1): RefCell already borrowed: attempted mutable App borrow at \
         gpui-pre-0.3.15\\src\\window.rs:2298:22; existing mutable borrow group began at gpui-pre-0.3.15\\src\\app\\async_context.rs:178:28";
@@ -864,8 +863,6 @@ mod tests {
             Some("Ignoring a wl_output with version < 4.")
         );
     }
-
-    use super::*;
 
     fn s(args: &[&str]) -> Vec<String> {
         args.iter().map(|a| (*a).to_string()).collect()

@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Tartalom:"
   FillDialog_FillColor: "Kitöltőszín"
   FillDialog_HalfGray: "50%-os szürke"
+  FillDialog_HistorySizeMismatch: "Az előzményállapottal nem lehet kitölteni, mert a vászonmérete eltér."
   FillDialog_OpacityPercentColon: "Átlátszatlanság (%):"
   FillDialog_PatternColon: "Minta:"
   FillDialog_PreserveTransparency: "Átlátszóság megőrzése"

@@ -1652,6 +1652,8 @@ fn split_lines(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effects::test_util::run;
+    use crate::effects::Value;
 
     #[test]
     fn an_image_file_is_read_by_its_content() {
@@ -1661,9 +1663,6 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!(size, Some((8, 6)));
     }
-
-    use crate::effects::test_util::run;
-    use crate::effects::Value;
 
     /// The effects that add a border, a frame, a shadow or a reflection around the image: they make it bigger.
     const GROWS: &[&str] = &["border", "candy_cane_border"];

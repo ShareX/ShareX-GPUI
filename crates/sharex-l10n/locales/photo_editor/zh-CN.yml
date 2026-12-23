@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "内容："
   FillDialog_FillColor: "填充颜色"
   FillDialog_HalfGray: "50% 灰色"
+  FillDialog_HistorySizeMismatch: "无法使用历史记录状态填充，因为其画布大小不同。"
   FillDialog_OpacityPercentColon: "不透明度 (%)："
   FillDialog_PatternColon: "图案："
   FillDialog_PreserveTransparency: "保留透明区域"

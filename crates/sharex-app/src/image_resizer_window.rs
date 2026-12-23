@@ -1147,14 +1147,13 @@ impl Render for ImageResizerWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::temp_files;
 
     #[test]
     fn background_picker_has_no_alpha_and_no_eyedropper() {
         // #1069: the C# `ColorPicker` is `IsAlphaEnabled="False" IsAlphaVisible="False"`.
         assert!(!BACKGROUND_PICKER.has_alpha() && !BACKGROUND_PICKER.has_eyedropper());
     }
-
-    use crate::test_support::temp_files;
 
     #[test]
     fn adding_keeps_existing_files_and_selects_the_first() {
@@ -1171,12 +1170,11 @@ mod tests {
         list.add(vec![files[0].clone()]);
         assert_eq!(list.primary, Some(1));
         assert_eq!(list.images.len(), 3);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn clicks_select_toggle_and_extend() {
-        let (dir, files) = temp_files(&["c.png", "d.png", "e.png", "f.png"]);
+        let (_, files) = temp_files(&["c.png", "d.png", "e.png", "f.png"]);
         let mut list = ImageList::default();
         list.add(files.clone());
         list.click(2, false, false);
@@ -1195,12 +1193,11 @@ mod tests {
         // A row past the end is ignored.
         list.click(9, false, false);
         assert_eq!(list.selected.len(), 4);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn removing_drops_the_selected_rows_and_selects_the_first() {
-        let (dir, files) = temp_files(&["g.png", "h.png", "i.png"]);
+        let (_, files) = temp_files(&["g.png", "h.png", "i.png"]);
         let mut list = ImageList::default();
         assert!(!list.can_remove());
         list.add(files.clone());
@@ -1215,7 +1212,6 @@ mod tests {
         assert_eq!(list.primary, None);
         assert!(!list.can_remove());
         assert_eq!(list.preview_file(), None);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1250,7 +1246,7 @@ mod tests {
 
     #[test]
     fn keyboard_moves_and_clamps_at_both_ends() {
-        let (dir, files) = temp_files(&["k1.png", "k2.png", "k3.png", "k4.png"]);
+        let (_, files) = temp_files(&["k1.png", "k2.png", "k3.png", "k4.png"]);
         let mut list = ImageList::default();
         list.add(files.clone());
         assert_eq!((list.selected.clone(), list.primary), (BTreeSet::from([0]), Some(0)));
@@ -1282,12 +1278,11 @@ mod tests {
         assert_eq!(list.primary, None);
         list.move_selection(-1, false);
         assert_eq!((list.selected.clone(), list.primary), (BTreeSet::from([3]), Some(3)));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn keyboard_shift_extends_and_shrinks_from_anchor() {
-        let (dir, files) = temp_files(&["s1.png", "s2.png", "s3.png", "s4.png", "s5.png"]);
+        let (_, files) = temp_files(&["s1.png", "s2.png", "s3.png", "s4.png", "s5.png"]);
         let mut list = ImageList::default();
         list.add(files.clone());
         list.click(2, false, false);
@@ -1316,12 +1311,11 @@ mod tests {
         // Plain Down collapses selection to the row after primary (1 -> 2) and updates the anchor.
         list.move_selection(1, false);
         assert_eq!((list.selected.clone(), list.primary), (BTreeSet::from([2]), Some(2)));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn keyboard_home_end_and_select_all() {
-        let (dir, files) = temp_files(&["e1.png", "e2.png", "e3.png", "e4.png", "e5.png"]);
+        let (_, files) = temp_files(&["e1.png", "e2.png", "e3.png", "e4.png", "e5.png"]);
         let mut list = ImageList::default();
         list.add(files.clone());
         list.click(2, false, false);
@@ -1351,7 +1345,6 @@ mod tests {
         list.select_all();
         assert_eq!(list.selected, BTreeSet::from([0, 1, 2, 3, 4]));
         assert_eq!(list.primary, Some(0));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1374,7 +1367,7 @@ mod tests {
 
     #[test]
     fn keyboard_cursor_follows_shift_and_ctrl_clicks() {
-        let (dir, files) = temp_files(&["c1.png", "c2.png", "c3.png", "c4.png", "c5.png"]);
+        let (_, files) = temp_files(&["c1.png", "c2.png", "c3.png", "c4.png", "c5.png"]);
         let mut list = ImageList::default();
         list.add(files.clone());
         // Click 1, Shift+click 3 leaves primary at 1, but keyboard cursor moves to 3.
@@ -1394,12 +1387,11 @@ mod tests {
         list.click(3, true, false);
         list.move_selection(1, false);
         assert_eq!((list.selected.clone(), list.primary, list.active_row()), (BTreeSet::from([4]), Some(4), Some(4)));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn keyboard_select_all_preserves_valid_cursor_and_resets_stale_anchor() {
-        let (dir, files) = temp_files(&["a1.png", "a2.png", "a3.png", "a4.png", "a5.png"]);
+        let (_, files) = temp_files(&["a1.png", "a2.png", "a3.png", "a4.png", "a5.png"]);
         let mut list = ImageList::default();
         list.add(files.clone());
         // Click 1, Ctrl+click 3, Ctrl+click 3 off -> selected {1}, primary 1, active 1, stale anchor 3.
@@ -1442,7 +1434,6 @@ mod tests {
         assert_eq!((list.selected.clone(), list.primary, list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(1), Some(3)));
         list.move_selection(1, true);
         assert_eq!((list.selected.clone(), list.primary, list.active_row()), (BTreeSet::from([1, 2, 3, 4]), Some(4), Some(4)));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

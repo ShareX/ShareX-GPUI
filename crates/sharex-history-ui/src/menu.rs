@@ -395,6 +395,7 @@ mod tests {
     use crate::{FileAction, HistoryServices};
     use std::path::PathBuf;
     use std::rc::Rc;
+    use Handoff::*;
 
     fn noop() -> Option<FileAction> {
         Some(Rc::new(|_, _| {}))
@@ -440,8 +441,6 @@ mod tests {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
-
-    use Handoff::*;
 
     #[test]
     fn history_window_shows_each_handoff_for_the_files_it_takes() {

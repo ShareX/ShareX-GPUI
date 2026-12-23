@@ -97,8 +97,6 @@ mod tests {
         // Missing in both still points at Contents/Resources/Models for a bundle.
         std::fs::remove_dir_all(&macos_models).unwrap();
         assert_eq!(macos_models_folder(Some(&exe)), resources_models);
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -118,8 +116,6 @@ mod tests {
         let other = Path::new("foo").join("MacOS").join("sharex");
         assert_eq!(macos_models_folder(Some(&other)), Path::new("foo").join("MacOS").join("Models"));
         assert_eq!(macos_models_folder(None), Path::new(".").join("Models"));
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -139,8 +135,6 @@ mod tests {
 
         let expected = std::fs::canonicalize(&resources_models).unwrap();
         assert_eq!(macos_models_folder(Some(&link)), expected);
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1140,8 +1140,6 @@ mod tests {
 
         // The save dialog guarantees an existing folder, so none is created here.
         assert!(save_icon(&icon, &folder.join("missing/logo.ico")).is_err());
-
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -1157,7 +1155,5 @@ mod tests {
         std::fs::write(&broken, b"not an image").unwrap();
         assert!(load_image(&broken).is_none());
         assert!(load_image(&folder.join("missing.png")).is_none());
-
-        let _ = std::fs::remove_dir_all(&folder);
     }
 }

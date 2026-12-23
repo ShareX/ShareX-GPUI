@@ -1072,7 +1072,6 @@ mod tests {
         assert!(!can_index(true, &folder));
         assert!(!can_index(false, ""));
         assert!(!can_index(false, &dir.join("missing").to_string_lossy()));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1110,7 +1109,6 @@ mod tests {
         assert!(e.to_string().contains("report.html"));
         assert_eq!(std::fs::read(dir.join("report.html")).unwrap(), b"again");
         assert!(!dir.join("report").exists());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1129,7 +1127,6 @@ mod tests {
         assert_eq!(dropped_folder(&[file.clone(), sub.clone()]), Some(sub.as_path()));
         assert_eq!(dropped_folder(&[file]), None);
         assert_eq!(dropped_folder(&[]), None);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

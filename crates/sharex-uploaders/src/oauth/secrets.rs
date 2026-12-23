@@ -504,7 +504,6 @@ mod tests {
         let corrupt_store = PlatformSecretStore::new("ShareX-Test", &corrupt_path);
         let del_err = corrupt_store.set_with_os("k1", "new-secret", |_, _, _| Ok(()), |_, _| Ok(())).unwrap_err();
         assert!(matches!(del_err, SecretError::Corrupted(_)), "unexpected error: {del_err:?}");
-
     }
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -572,7 +571,6 @@ mod tests {
         assert_eq!(store.get("b").unwrap().as_deref(), Some(long.as_str()));
         assert_eq!(store.get("c").unwrap().as_deref(), Some("third-fake-secret"));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp file is left");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -593,7 +591,6 @@ mod tests {
         let store = FileSecretStore::default_at(dir.join("Secrets.dat"));
         store.set("k", "fake-secret").unwrap();
         assert_eq!(version(&dir.join("Secrets.dat")), FILE_MAGIC_USER);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -617,7 +614,6 @@ mod tests {
         assert!(matches!(other.migrate(), Err(SecretError::Corrupted(_))));
         assert!(other.set("b", "other").is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -639,6 +635,5 @@ mod tests {
             })
             .unwrap();
         assert!(deleted.get());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

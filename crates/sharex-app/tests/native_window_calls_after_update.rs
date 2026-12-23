@@ -36,6 +36,23 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The code of a file with its test modules blank, each line where it was. `#[cfg(test)]` on a single item, or on a
+/// module in a file of its own, leaves the code as it is, and so does code after a test module.
+fn without_tests(source: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(source.len()), source);
+    while let Some(at) = rest.find("#[cfg(test)]") {
+        let after = at + "#[cfg(test)]".len();
+        let item = rest[after..].trim_start();
+        let inline = item.starts_with("mod ") && item.find(['{', ';']).is_some_and(|i| item[i..].starts_with('{'));
+        // rustfmt ends the module with a brace at the start of a line.
+        let end = if inline { rest[after..].find("\n}").map_or(rest.len(), |i| after + i + 2) } else { after };
+        out.push_str(&rest[..at]);
+        out.extend(rest[at..end].chars().filter(|&c| c == '\n' || c == '\r'));
+        rest = &rest[end..];
+    }
+    out + rest
+}
+
 /// The name of the function the text at `at` is in: the last `fn ` before it.
 fn enclosing_fn(code: &str, at: usize) -> &str {
     let Some(start) = code[..at].rfind("fn ").map(|i| i + 3) else { return "" };
@@ -57,7 +74,8 @@ fn native_show_move_and_activate_calls_wait_for_the_app_update() {
     for file in files {
         let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
         let source = std::fs::read_to_string(&file).unwrap();
-        let code = source.split("#[cfg(test)]").next().unwrap();
+        let code = without_tests(&source);
+        let code = code.as_str();
         for call in CALLS {
             for (at, _) in code.match_indices(call) {
                 // Part of a longer name (`IsWindowVisible(` never matches; `MyShowWindow(` would).

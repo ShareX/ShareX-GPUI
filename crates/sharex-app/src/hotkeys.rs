@@ -645,6 +645,10 @@ pub fn shutdown(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use sharex_core::input_key::InputKey;
+    use sharex_core::HotkeyType;
+
     #[test]
     fn the_failed_hotkeys_warning_names_one_or_many() {
         let one = super::failed_hotkeys_text(&["[Print Screen] Capture entire screen".into()]);
@@ -677,10 +681,6 @@ mod tests {
         assert!(!super::registers(HotkeyType::RectangleRegion, true));
         assert!(super::registers(HotkeyType::DisableHotkeys, true));
     }
-
-    use super::*;
-    use sharex_core::input_key::InputKey;
-    use sharex_core::HotkeyType;
 
     /// On macOS a Print Screen hotkey registers on F13, where a PC keyboard's Print Screen arrives (D158, #1497).
     #[test]

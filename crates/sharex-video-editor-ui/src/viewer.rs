@@ -51,7 +51,7 @@ pub fn stage<V: PlaysVideo>(this: &V, surface: impl IntoElement, begin: (&'stati
 /// `begin` says how to begin, with a button for it.
 pub fn picture<V: PlaysVideo>(this: &V, surface: impl IntoElement, begin: (&'static str, Option<AnyElement>)) -> Div {
     let empty = this.project().is_empty();
-    let error = this.viewer().player.error();
+    let error = this.failure();
     div()
         .flex_1()
         .min_h_0()

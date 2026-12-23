@@ -58,7 +58,8 @@ pub struct MoveTool {
     start: Point,
     applied: Point,
     moving: bool,
-    guide_index: i32,
+    /// The guide being dragged.
+    guide: Option<usize>,
     floating: Option<LayerId>,
     floating_source: Option<LayerId>,
     selection_at_start: Option<Mask>,
@@ -87,17 +88,16 @@ impl MoveTool {
         }
     }
 
-    /// `HitGuide`: the top guide within 4 screen pixels, or -1.
-    fn hit_guide(&self, host: &dyn EditorHost, p: Point) -> i32 {
-        let (Some(doc), Some(view)) = (host.document(), host.view()) else { return -1 };
+    /// `HitGuide`: the top guide within 4 screen pixels.
+    fn hit_guide(&self, host: &dyn EditorHost, p: Point) -> Option<usize> {
+        let (doc, view) = (host.document()?, host.view()?);
         if !host.settings().show_guides {
-            return -1;
+            return None;
         }
         let tolerance = 4.0 / view.zoom as f32;
         doc.guides
             .iter()
             .rposition(|g| ((if g.horizontal { p.y } else { p.x }) - g.position).abs() <= tolerance)
-            .map_or(-1, |i| i as i32)
     }
 
     /// `PickLayer`: the top visible layer with content under a document pixel, as the Layers panel lists them.
@@ -158,7 +158,8 @@ impl MoveTool {
             return;
         }
         self.moving = false;
-        if self.guide_index < 0 && self.stale(host) {
+        let guide = self.guide.take();
+        if guide.is_none() && self.stale(host) {
             // The layers (and any floating pixels) it moved are no longer the document's; C# still records the step.
             (self.floating, self.floating_source, self.selection_at_start) = (None, None, None);
             self.layers.clear();
@@ -168,17 +169,12 @@ impl MoveTool {
             return;
         }
         let doc = host.document_mut().unwrap();
-        if self.guide_index >= 0 {
-            let i = self.guide_index as usize;
-            let Some(&g) = doc.guides.get(i) else {
-                self.guide_index = -1;
-                return;
-            };
+        if let Some(i) = guide {
+            let Some(&g) = doc.guides.get(i) else { return };
             let outside = g.position < 0.0 || g.position > (if g.horizontal { doc.height() } else { doc.width() }) as f32;
             if outside {
                 doc.guides.remove(i);
             }
-            self.guide_index = -1;
             push_history(host, tr(if outside { s::TransformTools_DeleteGuide } else { s::TransformTools_MoveGuide }));
             host.invalidate_overlay();
             return;
@@ -231,7 +227,7 @@ impl Tool for MoveTool {
         if host.document().is_none() || !input.left_button {
             return false;
         }
-        if self.hit_guide(host, input.doc) >= 0 && !host.settings().lock_guides {
+        if self.hit_guide(host, input.doc).is_some() && !host.settings().lock_guides {
             return false;
         }
         let bounds = self.control_bounds(host);
@@ -246,8 +242,8 @@ impl Tool for MoveTool {
         }
         let settings = host.settings();
         // A locked guide is not there for the tool: the press moves the layers under it.
-        self.guide_index = if settings.lock_guides { -1 } else { self.hit_guide(host, input.doc) };
-        if self.guide_index >= 0 {
+        self.guide = if settings.lock_guides { None } else { self.hit_guide(host, input.doc) };
+        if self.guide.is_some() {
             self.moving = true;
             return;
         }
@@ -317,10 +313,10 @@ impl Tool for MoveTool {
             return;
         }
         let Some(doc) = host.document_mut() else { return };
-        if self.guide_index >= 0 {
+        if let Some(i) = self.guide {
             // An undo may have taken the guide away (C# throws here).
-            let Some(g) = doc.guides.get_mut(self.guide_index as usize) else {
-                self.guide_index = -1;
+            let Some(g) = doc.guides.get_mut(i) else {
+                self.guide = None;
                 self.moving = false;
                 return;
             };
@@ -483,4 +479,46 @@ impl Tool for MoveTool {
         host.set_settings(settings);
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::super::{Key, Modifiers, ToolManager};
+    use crate::geometry::RectI;
+    use crate::imaging::mask_ops;
+
+    fn image() -> tiny_skia::Pixmap {
+        let mut image = tiny_skia::Pixmap::new(16, 16).unwrap();
+        image.fill(tiny_skia::Color::BLACK);
+        image
+    }
+
+    #[test]
+    fn a_nudge_before_any_press_drops_the_selected_pixels_back() {
+        let mut host = TestHost::new(image());
+        host.doc.guides.push(crate::items::Guide { horizontal: true, position: 3.0 });
+        let layer = host.doc.active_layer.unwrap();
+        host.doc.set_selection(Some(mask_ops::from_rect(RectI::new(0, 0, 4, 4), 16, 16)));
+        let mut tools = ToolManager::new(&host);
+        assert!(tools.key_down(&mut host, Key::Right, Modifiers::default()));
+        assert_eq!(host.doc.all_layers().len(), 1, "no floating layer stays");
+        assert_eq!(host.doc.active_layer, Some(layer));
+        assert_eq!(host.doc.selection_bounds(), RectI::new(1, 0, 5, 4));
+        let pixels = host.doc.raster_mut(layer).unwrap().surface.pixmap();
+        assert_eq!([0, 1, 4].map(|x| pixels.pixel(x, 0).unwrap().alpha()), [0, 255, 255], "moved a pixel to the right");
+    }
+
+    #[test]
+    fn a_guide_is_dragged_and_off_the_canvas_removed() {
+        let mut host = TestHost::new(image());
+        host.doc.guides.push(crate::items::Guide { horizontal: true, position: 8.0 });
+        let mut tools = ToolManager::new(&host);
+        for (from, to, left) in [(8.0, 12.0, vec![12.0]), (12.0, -3.0, vec![])] {
+            tools.pointer_down(&mut host, &at(5.0, from));
+            tools.pointer_move(&mut host, &at(5.0, to));
+            tools.pointer_up(&mut host, &at(5.0, to));
+            assert_eq!(host.doc.guides.iter().map(|g| g.position).collect::<Vec<_>>(), left);
+        }
+    }
 }

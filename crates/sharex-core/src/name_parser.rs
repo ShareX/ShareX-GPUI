@@ -1219,6 +1219,7 @@ fn hostname() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone as _;
 
     #[test]
     fn system_zones_sort_by_offset_then_display_name() {
@@ -1242,7 +1243,6 @@ mod tests {
         // A Windows id still resolves for the file names.
         assert_eq!(TimeZone::parse("Tokyo Standard Time").iana_id(), Some("Asia/Tokyo"));
     }
-    use chrono::TimeZone as _;
     #[test]
     fn date_and_random() {
         let now = Local::now();

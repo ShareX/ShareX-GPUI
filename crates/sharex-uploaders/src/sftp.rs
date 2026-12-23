@@ -407,6 +407,5 @@ mod tests {
         assert_eq!(check_host_key(&path, &host_id("example.com", 2222), "ssh-ed25519", "SHA256:bbb").unwrap(), HostKeyCheck::New);
         // The file never held a password: only host, algorithm and fingerprint.
         assert_eq!(std::fs::read_to_string(&path).unwrap().lines().next().unwrap(), "[example.com]:22 ssh-ed25519 SHA256:aaa");
-        let _ = std::fs::remove_file(path);
     }
 }

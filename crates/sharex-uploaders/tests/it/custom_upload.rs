@@ -279,7 +279,7 @@ fn pushbullet_url_sharing_sends_basic_auth_link_push() {
     assert!(invalid.is_error());
     assert!(invalid.errors_text().contains("Destination settings"));
 
-    // Email sharing waits for UP-22 (#72).
+    // Email with no account set up fails without sending.
     let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
     let email = sharex_uploaders::share_url(&Job::default(), &UploadersConfig::default(), "Email", "https://example.com/x", &interaction);
     assert!(email.is_error());

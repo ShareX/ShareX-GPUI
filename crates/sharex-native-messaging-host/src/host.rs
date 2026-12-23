@@ -212,7 +212,6 @@ mod tests {
         assert_eq!(file.parent(), Some(dir.as_path()));
         assert!(file.extension().is_some_and(|e| e == "json"), "{}", file.display());
         assert_eq!(std::fs::read(&file).unwrap(), [b"\xEF\xBB\xBF".as_slice(), message.as_bytes()].concat());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -223,7 +222,6 @@ mod tests {
         assert_eq!(outcome, Outcome::Empty);
         assert!(output.is_empty());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -233,7 +231,6 @@ mod tests {
         assert!(handle(&mut Cursor::new(vec![9, 0, 0, 0, b'x']), &mut output, &dir, |_| panic!("started")).is_err());
         assert!(output.is_empty());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -242,7 +239,6 @@ mod tests {
         let outcome = handle(&mut Cursor::new(framed(b"{}")), &mut Vec::new(), &dir, |_| false).unwrap();
         assert_eq!(outcome, Outcome::NotStarted);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -260,7 +256,6 @@ mod tests {
         let e = handle(&mut Cursor::new(framed(b"{}")), &mut Closed, &dir, |_| panic!("started")).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::BrokenPipe);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -270,7 +265,6 @@ mod tests {
         let b = write_temp_file(&dir, "b").unwrap();
         assert_ne!(a, b);
         assert_eq!(std::fs::read(&a).unwrap(), b"\xEF\xBB\xBFa");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -292,8 +286,6 @@ mod tests {
         let launcher = dir.join(format!("sharex-launcher{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&launcher, b"").expect("the launcher is written");
         assert_eq!(sharex_path(&host), launcher);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The manifests the Integration page registers: the C# app's, naming this host.

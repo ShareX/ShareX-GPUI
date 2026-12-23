@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "תוכן:"
   FillDialog_FillColor: "צבע מילוי"
   FillDialog_HalfGray: "אפור 50%"
+  FillDialog_HistorySizeMismatch: "לא ניתן היה למלא במצב ההיסטוריה כי אין לו אותו גודל בד."
   FillDialog_OpacityPercentColon: "אטימות (%):"
   FillDialog_PatternColon: "דוגמה:"
   FillDialog_PreserveTransparency: "שמור על שקיפות"

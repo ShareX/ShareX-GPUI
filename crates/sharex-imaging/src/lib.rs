@@ -211,12 +211,11 @@ mod tests {
 
     #[test]
     fn an_image_the_format_cannot_hold_leaves_the_file_that_was_there() {
-        let path = std::env::temp_dir().join(format!("sharex-save-image-{}.ico", std::process::id()));
+        let path = sharex_test_support::temp_path("save-image.ico");
         save_image(&RgbaImage::new(32, 32), &path).unwrap();
         let before = std::fs::read(&path).unwrap();
         assert!(save_image(&RgbaImage::new(300, 300), &path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

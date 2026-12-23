@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Содержимое:"
   FillDialog_FillColor: "Цвет заливки"
   FillDialog_HalfGray: "50% серого"
+  FillDialog_HistorySizeMismatch: "Не удалось выполнить заливку состоянием истории, так как размер холста в нём отличается."
   FillDialog_OpacityPercentColon: "Непрозрачность (%):"
   FillDialog_PatternColon: "Узор:"
   FillDialog_PreserveTransparency: "Сохранить прозрачность"

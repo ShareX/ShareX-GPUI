@@ -56,6 +56,15 @@ pub(crate) fn fill_contents(choice: usize, foreground: Color, background: Color)
     }
 }
 
+/// Why the document can't be filled from its history source: none is set (it can go with an old state), or it is from
+/// before the canvas changed size, so its pixels lie elsewhere. C# does nothing for the first and fills with the shifted
+/// pixels for the second.
+fn history_fill_problem(doc: &PhotoDocument) -> Option<&'static str> {
+    let Some(source) = doc.history().source() else { return Some(tr(s::HistoryBrushTools_SetSourceFirst)) };
+    let same_size = (source.state().width(), source.state().height()) == (doc.width(), doc.height());
+    (!same_size).then(|| tr(s::FillDialog_HistorySizeMismatch))
+}
+
 /// Stroke's Location choices in the dialog's order (Inside, Center, Outside).
 pub(crate) const STROKE_POSITIONS: [StrokePosition; 3] = [StrokePosition::Inside, StrokePosition::Center, StrokePosition::Outside];
 
@@ -199,12 +208,16 @@ impl PhotoEditorWindow {
             Ok(layer) => layer,
             Err(message) => return self.show_message(message, window, cx),
         };
+        if what == FillContents::History
+            && let Some(message) = history_fill_problem(doc)
+        {
+            return self.show_message(message.to_string(), window, cx);
+        }
         let source: Box<dyn Fn(i32, i32) -> u32> = match what {
             FillContents::Pattern => {
                 let Some(pattern) = pattern else { return };
                 Box::new(move |x, y| pattern.sample(x, y))
             }
-            // No history source: nothing happens.
             FillContents::History => match sharex_photo_editor::tools::history_sampler(doc, Some(layer)) {
                 Some(sampler) => sampler,
                 None => return,
@@ -260,25 +273,18 @@ impl PhotoEditorWindow {
                 // The window took no input meanwhile (the busy layer over it); a document that went has nowhere to
                 // take the result.
                 let Some(i) = v.doc_index(id) else { return };
-                match outcome {
-                    Ok((pixels, Ok(()))) => {
-                        if let Some(raster) = raster_of(&mut v.docs[i].doc, layer) {
-                            raster.surface = sharex_photo_editor::surface::Surface::from_pixmap(pixels);
-                        }
-                    }
-                    // `RunBusyAsync` reports it; the command goes on to its commit all the same.
-                    Ok((_, Err(msg))) => {
+                let pixels = match outcome.map_err(|e| e.to_string()).and_then(|(pixels, filled)| filled.map(|()| pixels)) {
+                    Ok(pixels) => pixels,
+                    // `RunBusyAsync` reports it. Nothing was filled, so there is no step to undo, though C# records one.
+                    Err(reason) => {
                         let busy = tr(s::EditorCommands_ContentAwareFillEllipsis);
-                        let text = tr(s::PhotoEditorWindow_OperationFailed).replacen("{0}", busy.trim_end_matches('.'), 1).replacen("{1}", &msg, 1);
-                        v.show_message(text, window, cx);
+                        return v.show_message(format(tr(s::PhotoEditorWindow_OperationFailed), &[busy.trim_end_matches('.'), &reason]), window, cx);
                     }
-                    Err(e) => {
-                        let busy = tr(s::EditorCommands_ContentAwareFillEllipsis);
-                        let text = tr(s::PhotoEditorWindow_OperationFailed).replacen("{0}", busy.trim_end_matches('.'), 1).replacen("{1}", &e.to_string(), 1);
-                        v.show_message(text, window, cx);
-                    }
-                }
+                };
                 let doc = &mut v.docs[i].doc;
+                if let Some(raster) = raster_of(doc, layer) {
+                    raster.surface = sharex_photo_editor::surface::Surface::from_pixmap(pixels);
+                }
                 doc.invalidate(None);
                 doc.commit(tr(s::EditorCommands_ContentAwareFill));
             });
@@ -490,6 +496,19 @@ mod tests {
         assert_eq!(fill_contents(7, fg, bg), FillContents::Color(Color::rgb(128, 128, 128)));
         assert_eq!(fill_contents(8, fg, bg), FillContents::Color(Color::WHITE));
         assert_eq!(STROKE_POSITIONS[1], StrokePosition::Center);
+    }
+
+    #[test]
+    fn a_fill_from_history_needs_a_source_of_the_canvas_size() {
+        let mut doc = PhotoDocument::with_options(8, 6, 72.0, true, None);
+        doc.init_history("Open");
+        let first = doc.history().current().unwrap().id();
+        doc.history_mut().set_source(None);
+        assert_eq!(history_fill_problem(&doc), Some(tr(s::HistoryBrushTools_SetSourceFirst)));
+        doc.history_mut().set_source(Some(first));
+        assert_eq!(history_fill_problem(&doc), None);
+        sharex_photo_editor::transforms::crop(&mut doc, sharex_photo_editor::geometry::RectI::new(2, 2, 6, 6), true, Color::WHITE);
+        assert_eq!(history_fill_problem(&doc), Some(tr(s::FillDialog_HistorySizeMismatch)));
     }
 
     #[test]

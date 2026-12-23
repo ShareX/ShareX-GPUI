@@ -281,19 +281,17 @@ impl ContentAwareMoveTool {
             tool: ToolId::ContentAwareMove,
             message: tr(s::RetouchTools_ContentAwareMoveEllipsis).into(),
             work: Box::new(move |progress| {
-                let mut filled = Ok(());
                 if !extend {
                     // Fill where the content came from, keeping the destination out of the texture source.
                     let hole = mask_ops::morph(&original_mask, 2.0);
                     let dest = moved_mask.clone();
                     let keep = move |x: i32, y: i32| dest.get(x, y) == 0;
-                    filled = inpainting::fill(&mut bitmap, &hole, patch, Some(&keep), Some(progress));
+                    if let Err(e) = inpainting::fill(&mut bitmap, &hole, patch, Some(&keep), Some(progress)) {
+                        return Box::new(Err::<Pixmap, _>(e)) as BusyResult;
+                    }
                 }
-                // C#'s failed fill throws past the blend; the window reports it and goes on.
-                if filled.is_ok() {
-                    retouch::poisson_blend(&mut bitmap, &moved, &moved_mask, None);
-                }
-                Box::new((bitmap, filled.err())) as BusyResult
+                retouch::poisson_blend(&mut bitmap, &moved, &moved_mask, None);
+                Box::new(Ok::<_, inpainting::FillError>(bitmap)) as BusyResult
             }),
         });
     }
@@ -322,11 +320,13 @@ impl Tool for ContentAwareMoveTool {
     }
     fn busy_finished(&mut self, host: &mut dyn EditorHost, result: BusyResult) {
         let Some(pending) = self.pending.take() else { return };
-        let Ok(result) = result.downcast::<(Pixmap, Option<inpainting::FillError>)>() else { return };
-        let (bitmap, error) = *result;
-        if let Some(e) = error {
-            report_failure(host, tr(s::RetouchTools_ContentAwareMoveEllipsis), e.message());
-        }
+        let Ok(result) = result.downcast::<Result<Pixmap, inpainting::FillError>>() else { return };
+        // A failed fill (no source pixels) moved nothing: the selection stays, and there is no step to undo. C# goes on
+        // to move the selection and record one.
+        let bitmap = match *result {
+            Ok(bitmap) => bitmap,
+            Err(e) => return report_failure(host, tr(s::RetouchTools_ContentAwareMoveEllipsis), e.message()),
+        };
         if let Some((pixels, _)) = layer_pixels(host, pending.layer)
             && (pixels.width(), pixels.height()) == (bitmap.width(), bitmap.height())
         {
@@ -469,5 +469,32 @@ impl Tool for RedEyeTool {
             ("darken", OptionValue::Number(v)) => self.darken = v as f32,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::super::{ToolId, ToolManager};
+    use crate::geometry::RectI;
+    use crate::imaging::mask_ops;
+
+    #[test]
+    fn a_move_without_source_pixels_changes_nothing() {
+        let mut image = tiny_skia::Pixmap::new(12, 12).unwrap();
+        image.fill(tiny_skia::Color::BLACK);
+        let mut host = TestHost::new(image);
+        let all = RectI::new(0, 0, 12, 12);
+        host.doc.set_selection(Some(mask_ops::from_rect(all, 12, 12)));
+        let mut tools = ToolManager::new(&host);
+        tools.select(&mut host, ToolId::ContentAwareMove);
+        tools.pointer_down(&mut host, &at(4.0, 4.0));
+        tools.pointer_move(&mut host, &at(9.0, 4.0));
+        tools.pointer_up(&mut host, &at(9.0, 4.0));
+        let (tool, result) = host.busy.take().expect("the move ran");
+        tools.busy_finished(&mut host, tool, result);
+        assert_eq!(host.messages.len(), 1, "it says why");
+        assert_eq!(host.doc.history().entries().len(), 1);
+        assert_eq!(host.doc.selection_bounds(), all);
     }
 }

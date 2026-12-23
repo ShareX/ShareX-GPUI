@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Isi:"
   FillDialog_FillColor: "Warna isian"
   FillDialog_HalfGray: "Abu-abu 50%"
+  FillDialog_HistorySizeMismatch: "Tidak dapat mengisi dengan status riwayat karena tidak memiliki ukuran kanvas yang sama."
   FillDialog_OpacityPercentColon: "Opasitas (%):"
   FillDialog_PatternColon: "Pola:"
   FillDialog_PreserveTransparency: "Pertahankan transparansi"

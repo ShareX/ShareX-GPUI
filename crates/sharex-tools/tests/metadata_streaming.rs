@@ -228,7 +228,6 @@ fn a_large_jpeg_is_read_and_stripped_without_loading_the_scan() {
     strip_bounded(&path).unwrap();
     assert!(std::fs::read(&path).unwrap() == stripped);
     assert_eq!(files_in(&dir), 1, "no temporary file is left");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // ------------------------------------------------------------------ PNG
@@ -318,7 +317,6 @@ fn a_large_png_is_read_and_stripped_without_loading_its_image_data() {
     strip_bounded(&path).unwrap();
     assert!(std::fs::read(&path).unwrap() == stripped);
     assert_eq!(files_in(&dir), 1, "no temporary file is left");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // ------------------------------------------------------------------ GIF
@@ -403,7 +401,6 @@ fn a_large_gif_is_read_and_stripped_a_sub_block_at_a_time() {
     strip_bounded(&path).unwrap();
     assert!(std::fs::read(&path).unwrap() == stripped);
     assert_eq!(files_in(&dir), 1, "no temporary file is left");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // ------------------------------------------------------------------ BMP and ICO
@@ -451,7 +448,6 @@ fn a_large_bmp_is_read_from_its_header_alone() {
     assert_eq!(value(&entries, "BMP", "Compression"), Some("Uncompressed"));
     assert_eq!(value(&entries, "BMP", "Image Data Offset"), Some("1078"));
     assert!(!metadata::can_strip(&path));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -469,7 +465,6 @@ fn a_large_icon_or_cursor_is_read_from_its_directory_alone() {
     let cur = write(&dir, "a.cur", &ico(2, 128));
     let cur_entries = read_bounded(&cur);
     assert_eq!(value(&cur_entries, "ICO", "Resource Type"), Some("Cursor"));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // ------------------------------------------------------------------ WebP
@@ -524,8 +519,6 @@ fn a_large_webp_is_read_and_stripped_without_loading_its_image_data() {
     let lossy_entries = read_bounded(&lossy);
     assert_eq!(value(&lossy_entries, "WebP", "Image Size"), Some("32 x 24"));
     assert_eq!(value(&lossy_entries, "WebP", "Compression"), Some("Lossy VP8"));
-
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // ------------------------------------------------------------------ lying lengths and cut-off files
@@ -629,8 +622,6 @@ fn oversized_lengths_stop_the_walk_without_a_large_allocation() {
     core.extend([0u8; 36]);
     let core_path = write(&dir, "core.bmp", &core);
     assert_eq!(value(&read_bounded(&core_path), "BMP", "DIB Header"), Some("BITMAPCOREHEADER"));
-
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// Every cut of each format reads without a panic, and a strip either fails leaving the file as it was or succeeds,
@@ -656,5 +647,4 @@ fn every_cut_reads_and_strips_without_a_panic() {
         }
         std::fs::remove_file(path).unwrap();
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }

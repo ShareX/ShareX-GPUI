@@ -249,8 +249,9 @@ staple() {
 
 notarize() {
   local id status timeout_s="${MACOS_NOTARY_TIMEOUT:-3600}" deadline=$((SECONDS + ${MACOS_NOTARY_TIMEOUT:-3600}))
-  id="$(notarytool submit "$1" --timeout "$(( timeout_s / 60 > 0 ? timeout_s / 60 : 1 ))m" --output-format plist 2>/dev/null | plutil -extract id raw - 2>/dev/null)" || id=""
+  id="$(notarytool submit "$1" --timeout "$(( timeout_s / 60 > 0 ? timeout_s / 60 : 1 ))m" --output-format plist 2>"$staging/notary-error.txt" | plutil -extract id raw - 2>/dev/null)" || id=""
   if [ -z "$id" ]; then
+    cat "$staging/notary-error.txt" >&2
     echo "::warning::Could not submit $(basename "$1") for notarization; the build is signed but not stapled"
     return 2
   fi

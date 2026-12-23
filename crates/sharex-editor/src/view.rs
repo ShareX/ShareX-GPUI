@@ -3097,12 +3097,7 @@ mod tests {
     const RED: [u8; 4] = [255, 0, 0, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];
 
-    fn press_key(cx: &mut VisualTestContext, view: &Entity<EditorView>, key: &'static str) {
-        let event = KeyDownEvent { keystroke: gpui::Keystroke::parse(key).unwrap(), is_held: false, prefer_character_input: false };
-        view.update_in(cx, |v, window, cx| v.on_key_down(&event, window, cx));
-    }
-
-    fn key(cx: &mut VisualTestContext, view: &Entity<EditorView>, key: &'static str, is_held: bool) {
+    fn press_key(cx: &mut VisualTestContext, view: &Entity<EditorView>, key: &'static str, is_held: bool) {
         let event = KeyDownEvent { keystroke: gpui::Keystroke::parse(key).unwrap(), is_held, prefer_character_input: false };
         view.update_in(cx, |v, window, cx| v.on_key_down(&event, window, cx));
     }
@@ -3130,27 +3125,27 @@ mod tests {
         });
         open_prompt(cx);
         // Other keys don't answer it, and don't reach the editor behind it: Ctrl+Z doesn't undo the rectangle.
-        key(cx, &view, "ctrl-y", false);
-        key(cx, &view, "ctrl-z", false);
-        key(cx, &view, "x", false);
+        press_key(cx, &view, "ctrl-y", false);
+        press_key(cx, &view, "ctrl-z", false);
+        press_key(cx, &view, "x", false);
         assert_eq!(saves.get(), 0);
         assert!(view.update(cx, |v, _| matches!(v.modal, Some(Modal::ConfirmExit)) && v.editor.document.annotations.len() == 1));
         // Escape keeps editing.
-        key(cx, &view, "escape", false);
+        press_key(cx, &view, "escape", false);
         assert!(view.update(cx, |v, _| v.modal.is_none() && !v.close_confirmed));
 
         open_prompt(cx);
-        key(cx, &view, "shift-y", false);
-        key(cx, &view, "y", true);
-        key(cx, &view, "y", true);
+        press_key(cx, &view, "shift-y", false);
+        press_key(cx, &view, "y", true);
+        press_key(cx, &view, "y", true);
         assert_eq!(saves.get(), 1);
         assert!(view.update(cx, |v, _| v.modal.is_none() && !v.close_confirmed));
 
         // A repeat that arrives while the prompt is open answers nothing either.
         open_prompt(cx);
-        key(cx, &view, "n", true);
+        press_key(cx, &view, "n", true);
         assert!(view.update(cx, |v, _| matches!(v.modal, Some(Modal::ConfirmExit))));
-        key(cx, &view, "n", false);
+        press_key(cx, &view, "n", false);
         assert_eq!(saves.get(), 1);
         assert!(view.update(cx, |v, _| v.modal.is_none() && v.close_confirmed));
     }
@@ -3182,11 +3177,11 @@ mod tests {
             ("pageup", [blue, red], RED),
             ("pagedown", [red, blue], BLUE),
         ] {
-            press_key(cx, &view, key);
+            press_key(cx, &view, key, false);
             assert_eq!(order(cx, &view), expected_order, "{key}");
             assert_eq!(overlap_color(cx, &view), expected_color, "{key}");
         }
-        press_key(cx, &view, "home");
+        press_key(cx, &view, "home", false);
         view.update_in(cx, |v, window, cx| {
             let changes = v.editor.select(None);
             v.apply(changes, window, cx);
@@ -3202,7 +3197,7 @@ mod tests {
         let (red, blue) = red_under_blue(cx, &view);
         click(cx, &view, 120.0, 100.0);
         assert_eq!(view.update(cx, |v, _| v.editor.selected_id()), Some(blue));
-        press_key(cx, &view, "end");
+        press_key(cx, &view, "end", false);
         assert_eq!(overlap_color(cx, &view), RED);
         click(cx, &view, 350.0, 280.0);
         assert_eq!(view.update(cx, |v, _| v.editor.selected_id()), None);
@@ -3231,11 +3226,11 @@ mod tests {
         let drawn = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.layers.below_bytes().unwrap());
         let (first_on_top, second_on_top) = (drawn(cx), ids.clone());
         view.update(cx, |v, _| v.editor.select(Some(ids[1])));
-        press_key(cx, &view, "end");
+        press_key(cx, &view, "end", false);
         draw_frame(cx);
         assert_eq!(order(cx, &view), vec![ids[1], ids[0]]);
         assert_ne!(drawn(cx), first_on_top, "the step that was under is on top");
-        press_key(cx, &view, "home");
+        press_key(cx, &view, "home", false);
         draw_frame(cx);
         assert_eq!(order(cx, &view), second_on_top);
         assert_eq!(drawn(cx), first_on_top);

@@ -401,6 +401,7 @@ fn create_parent(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     #[test]
     fn a_long_chart_keeps_its_peaks_and_failures() {
@@ -414,7 +415,6 @@ mod tests {
         assert!(shown.windows(2).all(|w| w[0].timestamp < w[1].timestamp));
         assert_eq!(thinned(&all[..100]).len(), 100);
     }
-    use chrono::TimeZone;
 
     fn at(seconds: i64) -> DateTime<Local> {
         Local.with_ymd_and_hms(2026, 11, 23, 9, 0, 0).unwrap() + TimeDelta::seconds(seconds)

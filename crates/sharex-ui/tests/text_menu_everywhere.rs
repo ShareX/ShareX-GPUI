@@ -50,7 +50,7 @@ fn every_text_box_has_the_text_box_flyout() {
         let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
         let source = std::fs::read_to_string(&file).unwrap();
         // Unit tests build inputs without windows to draw a menu in.
-        let code = source.split("#[cfg(test)]").next().unwrap();
+        let code = &common::without_tests(&source);
         for ctor in CONSTRUCTORS {
             for (at, _) in code.match_indices(ctor) {
                 if !starts_a_name(code, at) || wrapped(code, at) {

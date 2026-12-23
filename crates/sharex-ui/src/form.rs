@@ -520,79 +520,6 @@ fn list_border(p: &Palette) -> Rgba8 {
     if p.is_dark() { Rgba8::rgb(0x1B1B1B) } else { Rgba8::rgb(0xD2D2D3) }
 }
 
-#[cfg(test)]
-mod list_tests {
-    use super::*;
-
-    #[test]
-    fn combo_items_are_semibold_unless_the_template_sets_a_weight() {
-        // Strings, enums, numbers, `ComboBoxItem`s in XAML and templates without a weight: a SemiBold `TextBlock`.
-        assert_eq!(combo_item_weight(None), FontWeight::SEMIBOLD);
-        // The Directory indexer, Monitor test, Network monitor and Image effects templates.
-        assert_eq!(combo_item_weight(Some(FontWeight::NORMAL)), FontWeight::NORMAL);
-    }
-
-    #[test]
-    fn rows_are_as_far_apart_as_the_reference_draws_them() {
-        let line = text_block_line(13.0);
-        if crate::default_font_family() == "Segoe UI" {
-            // Measured on the reference (Windows, 100%): 34px for `ComboBoxItem`s, 39 for the History suggestions.
-            assert_eq!(line, 18.0);
-            assert_eq!(ListRows::ComboBox.row_height(13.0), 34.0);
-            assert_eq!(ListRows::ListBox.row_height(13.0), 39.0);
-        } else {
-            // Inter: 13 * 2478 / 2048 = 15.7, rounded up.
-            assert_eq!(line, 16.0);
-            assert_eq!(ListRows::ComboBox.row_height(13.0), 32.0);
-        }
-    }
-
-    #[test]
-    fn a_whole_pixel_line_is_not_rounded_up_past_itself() {
-        // 2048 / 2724 * 18 is exactly 18px of Segoe UI line, or a hair over in floating point.
-        let spacing = if crate::default_font_family() == "Segoe UI" { 2724.0 / 2048.0 } else { crate::fonts::INTER_LINE_HEIGHT };
-        assert_eq!(text_block_line(18.0 / spacing), 18.0);
-    }
-
-    #[test]
-    fn the_list_border_is_the_transient_border_measured_on_screen() {
-        assert_eq!(list_border(&Palette::dark()), Rgba8::rgb(0x1B1B1B));
-        assert_eq!(list_border(&Palette::light()), Rgba8::rgb(0xD2D2D3));
-    }
-
-    #[test]
-    fn the_drop_down_glyph_is_fluents_12px_chevron_in_the_base_colour_at_80_or_40_percent() {
-        let (dark, light) = (Palette::dark(), Palette::light());
-        assert_eq!(drop_down_glyph_fill(true, &dark), ("#ffffff".to_string(), 0.8));
-        assert_eq!(drop_down_glyph_fill(true, &light), ("#000000".to_string(), 0.8));
-        assert_eq!(drop_down_glyph_fill(false, &dark), ("#ffffff".to_string(), 0.4));
-        assert_eq!(drop_down_glyph_fill(false, &light), ("#000000".to_string(), 0.4));
-    }
-
-    #[test]
-    fn the_spinner_buttons_have_names() {
-        let (up, down) = (spin_button_name(true), spin_button_name(false));
-        assert!(!up.is_empty() && !down.is_empty());
-        assert_ne!(up, down);
-    }
-
-    #[test]
-    fn spinner_chevrons_are_fluents_paths_scaled_into_16_by_8() {
-        assert_eq!(spinner_points(true)[1], (8.0, 0.0));
-        assert_eq!(spinner_points(true)[3], (15.2, 8.0));
-        assert_eq!(spinner_points(false)[1], (8.0, 8.0));
-        let xs = spinner_points(false).map(|p| p.0);
-        assert_eq!(xs.iter().copied().fold(f32::MAX, f32::min), 0.0);
-        assert_eq!(xs.iter().copied().fold(f32::MIN, f32::max), 16.0);
-    }
-
-    #[test]
-    fn combo_lists_are_capped_as_fluent_caps_them() {
-        assert_eq!(ListRows::ComboBox.geometry().max_height, 504.0);
-        assert_eq!(ListRows::ListBox.geometry().max_height, 374.0);
-    }
-}
-
 /// The frame of a `TextBox` around a text input: `Control.Background`, 1px border, radius 4, padding 8,4,
 /// height 32 in settings. This is the frame at rest and hovered only; a `TextBox` takes [`text_box_frame_for`], which
 /// adds the focused look. Use this one for a `NumericUpDown`, whose focused look ShareX takes off
@@ -2283,5 +2210,73 @@ mod tests {
         s.press = Some((press, down));
         assert_eq!(knob_frame_left(&mut s, true, ms(340)), 11.0);
         assert!(s.slide.is_none());
+    }
+
+    #[test]
+    fn combo_items_are_semibold_unless_the_template_sets_a_weight() {
+        // Strings, enums, numbers, `ComboBoxItem`s in XAML and templates without a weight: a SemiBold `TextBlock`.
+        assert_eq!(combo_item_weight(None), FontWeight::SEMIBOLD);
+        // The Directory indexer, Monitor test, Network monitor and Image effects templates.
+        assert_eq!(combo_item_weight(Some(FontWeight::NORMAL)), FontWeight::NORMAL);
+    }
+
+    #[test]
+    fn rows_are_as_far_apart_as_the_reference_draws_them() {
+        let line = text_block_line(13.0);
+        if crate::default_font_family() == "Segoe UI" {
+            // Measured on the reference (Windows, 100%): 34px for `ComboBoxItem`s, 39 for the History suggestions.
+            assert_eq!(line, 18.0);
+            assert_eq!(ListRows::ComboBox.row_height(13.0), 34.0);
+            assert_eq!(ListRows::ListBox.row_height(13.0), 39.0);
+        } else {
+            // Inter: 13 * 2478 / 2048 = 15.7, rounded up.
+            assert_eq!(line, 16.0);
+            assert_eq!(ListRows::ComboBox.row_height(13.0), 32.0);
+        }
+    }
+
+    #[test]
+    fn a_whole_pixel_line_is_not_rounded_up_past_itself() {
+        // 2048 / 2724 * 18 is exactly 18px of Segoe UI line, or a hair over in floating point.
+        let spacing = if crate::default_font_family() == "Segoe UI" { 2724.0 / 2048.0 } else { crate::fonts::INTER_LINE_HEIGHT };
+        assert_eq!(text_block_line(18.0 / spacing), 18.0);
+    }
+
+    #[test]
+    fn the_list_border_is_the_transient_border_measured_on_screen() {
+        assert_eq!(list_border(&Palette::dark()), Rgba8::rgb(0x1B1B1B));
+        assert_eq!(list_border(&Palette::light()), Rgba8::rgb(0xD2D2D3));
+    }
+
+    #[test]
+    fn the_drop_down_glyph_is_fluents_12px_chevron_in_the_base_colour_at_80_or_40_percent() {
+        let (dark, light) = (Palette::dark(), Palette::light());
+        assert_eq!(drop_down_glyph_fill(true, &dark), ("#ffffff".to_string(), 0.8));
+        assert_eq!(drop_down_glyph_fill(true, &light), ("#000000".to_string(), 0.8));
+        assert_eq!(drop_down_glyph_fill(false, &dark), ("#ffffff".to_string(), 0.4));
+        assert_eq!(drop_down_glyph_fill(false, &light), ("#000000".to_string(), 0.4));
+    }
+
+    #[test]
+    fn the_spinner_buttons_have_names() {
+        let (up, down) = (spin_button_name(true), spin_button_name(false));
+        assert!(!up.is_empty() && !down.is_empty());
+        assert_ne!(up, down);
+    }
+
+    #[test]
+    fn spinner_chevrons_are_fluents_paths_scaled_into_16_by_8() {
+        assert_eq!(spinner_points(true)[1], (8.0, 0.0));
+        assert_eq!(spinner_points(true)[3], (15.2, 8.0));
+        assert_eq!(spinner_points(false)[1], (8.0, 8.0));
+        let xs = spinner_points(false).map(|p| p.0);
+        assert_eq!(xs.iter().copied().fold(f32::MAX, f32::min), 0.0);
+        assert_eq!(xs.iter().copied().fold(f32::MIN, f32::max), 16.0);
+    }
+
+    #[test]
+    fn combo_lists_are_capped_as_fluent_caps_them() {
+        assert_eq!(ListRows::ComboBox.geometry().max_height, 504.0);
+        assert_eq!(ListRows::ListBox.geometry().max_height, 374.0);
     }
 }

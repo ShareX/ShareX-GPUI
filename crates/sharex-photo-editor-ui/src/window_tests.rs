@@ -124,3 +124,52 @@ fn dropped_images_are_placed_in_the_open_document_or_opened(cx: &mut gpui::TestA
     drop_files(cx, to, &files);
     assert_eq!(state(cx), [2]);
 }
+
+#[gpui::test]
+fn a_filter_that_crashes_as_it_is_applied_changes_nothing(cx: &mut gpui::TestAppContext) {
+    let (window, mut cx) = editor(cx);
+    let cx = &mut cx;
+    let steps = |cx: &mut VisualTestContext| read(window, cx, |v| v.docs[0].doc.history().entries().len());
+    // The filter runs on a thread of its own: wait for its result.
+    let settle = |cx: &mut VisualTestContext| {
+        let started = std::time::Instant::now();
+        while read(window, cx, |v| v.tools.busy) && started.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            cx.run_until_parked();
+        }
+        assert!(!read(window, cx, |v| v.tools.busy || v.preview_session.is_some()));
+    };
+    let apply = |cx: &mut VisualTestContext, filter: crate::preview_session::Filter| {
+        window.update(cx, |v, window, cx| {
+            let layer = v.docs[0].doc.active_layer.unwrap();
+            assert!(v.begin_preview(layer, 0, window, cx));
+            v.commit_preview(filter, "Filter".into(), window, cx);
+        }).unwrap();
+    };
+
+    apply(cx, std::sync::Arc::new(|p: &tiny_skia::Pixmap| p.clone()));
+    settle(cx);
+    assert_eq!(steps(cx), 2);
+    apply(cx, std::sync::Arc::new(|_: &tiny_skia::Pixmap| panic!("a filter's bug")));
+    settle(cx);
+    assert_eq!(steps(cx), 2, "no step for it");
+    assert!(cx.update(|window, cx| crate::dialogs::blocks(window.window_handle(), cx)), "a message says so");
+}
+
+#[gpui::test]
+fn alt_let_go_under_a_dialog_gives_the_painting_tool_back(cx: &mut gpui::TestAppContext) {
+    use sharex_photo_editor::tools::ToolId;
+    let (window, mut cx) = editor(cx);
+    let cx = &mut cx;
+    window.update(cx, |v, window, cx| v.select_tool(ToolId::Brush, window, cx)).unwrap();
+    cx.simulate_modifiers_change(Modifiers::alt());
+    assert_eq!(read(window, cx, |v| v.active_tool()), ToolId::Eyedropper);
+    window.update(cx, |v, window, cx| v.show_message("open".into(), window, cx)).unwrap();
+    cx.run_until_parked();
+    window.update(cx, |_, window, cx| assert!(PhotoEditorWindow::dialog_open(window, cx))).unwrap();
+    cx.simulate_modifiers_change(Modifiers::none());
+    // The window draws again when it is active again.
+    window.update(cx, |_, window, _| window.refresh()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(read(window, cx, |v| v.active_tool()), ToolId::Brush);
+}

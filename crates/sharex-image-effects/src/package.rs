@@ -165,7 +165,6 @@ mod tests {
         assert_eq!(std::fs::read(out.join("Frame").join("logo.png")).unwrap(), b"png");
         assert_eq!(std::fs::read(out.join("Frame").join("sub").join("bg.jpg")).unwrap(), b"jpg");
         assert!(!out.join("Frame").join("notes.txt").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -184,7 +183,6 @@ mod tests {
         let out = dir.join("out");
         assert_eq!(extract(&file, &out).unwrap().as_deref(), Some("{}"));
         assert!(!dir.join("escape.png").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -203,7 +201,6 @@ mod tests {
         // Each entry fits, the three together don't.
         assert!(extract_within(&file, &dir.join("out"), 1000).is_err());
         assert!(extract_within(&file, &dir.join("out2"), 1200).is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -223,6 +220,5 @@ mod tests {
         sanitize_imported(&mut preset, &effects);
         assert!(!preset.effects[0].text("ImageLocation").is_empty());
         assert_eq!(preset.effects[1].text("ImageFilePath"), "");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

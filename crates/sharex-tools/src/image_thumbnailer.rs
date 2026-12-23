@@ -136,10 +136,7 @@ pub fn save_jpeg(image: &RgbaImage, file_path: &Path, quality: u8) -> Result<()>
 }
 
 /// The output path for one image (`GenerateThumbnails`): the folder joined with the filled-in template,
-/// with the extension forced to `jpg`, as `Path.Combine` followed by `Path.ChangeExtension` always does
-/// here. Only the part after the last dot of the built name goes, so a template of `$filename_th` and a
-/// source called `my.photo.png` writes `my.jpg`; a name whose only dot is its first character is replaced
-/// whole, exactly as the legacy tool does. A path that is not UTF-8 keeps its closest readable form.
+/// with `jpg` in place of the template's extension. A dotted source name keeps its dots.
 pub fn build_output_path(
     output_folder: &Path,
     file_name_template: &str,
@@ -213,39 +210,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::solid;
+    use crate::test_support::{solid, temp_folder};
     use image::{ColorType, GenericImageView};
 
     const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
     const BLUE: Rgba<u8> = Rgba([0, 0, 255, 255]);
     const TRANSPARENT: Rgba<u8> = Rgba([0, 0, 0, 0]);
-
-    /// A test folder that removes itself when the test that made it finishes, whether it passed or
-    /// panicked, so repeated runs leave nothing behind in the system's temporary directory.
-    struct TempFolder(PathBuf);
-
-    impl TempFolder {
-        fn new(name: &str) -> Self {
-            let path = sharex_test_support::temp_path(format!("tools-image-thumbnailer-{name}"));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("create the test folder");
-            Self(path)
-        }
-
-        fn join(&self, name: &str) -> PathBuf {
-            self.0.join(name)
-        }
-
-        fn as_path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TempFolder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[test]
     fn thumbnail_crop_rect_matches_the_legacy_math() {
@@ -477,17 +447,14 @@ mod tests {
             Some("photo_th.jpg")
         );
 
-        // Path.ChangeExtension semantics: only the part after the last dot goes, so a dotted source name
-        // writes my.jpg from the default template, as legacy does.
+        // A dotted source name keeps its dots, where legacy cuts the finished name at the last one.
         let path = build_output_path(Path::new("out"), "$filename_th", "my.photo");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("my.jpg")
+            Some("my.photo_th.jpg")
         );
 
-        // A source that is only an extension fills the token with an empty stem, so the default template
-        // becomes "_th"; a template that is only a token leaves the folder itself, which the extension
-        // lands on, as Path.Combine and Path.ChangeExtension do in legacy.
+        // A source that is only an extension fills the token with an empty stem.
         let path = build_output_path(Path::new("out"), "$filename_th", "");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
@@ -496,10 +463,8 @@ mod tests {
         let path = build_output_path(Path::new("out"), "$filename", "");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("out.jpg")
+            Some(".jpg")
         );
-        // ChangeExtension cuts at the last dot even when it is the name's first character: a template
-        // that is only an extension is replaced whole, not appended to.
         let path = build_output_path(Path::new("out"), "$filename.png", "");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
@@ -509,7 +474,7 @@ mod tests {
 
     #[test]
     fn can_generate_needs_images_size_folder_and_name() {
-        let folder = TempFolder::new("can-generate");
+        let folder = temp_folder("image-thumbnailer", "can-generate");
         assert!(can_generate(
             true,
             DEFAULT_WIDTH,
@@ -556,7 +521,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_writes_the_pattern_into_the_same_folder() {
-        let folder = TempFolder::new("generate");
+        let folder = temp_folder("image-thumbnailer", "generate");
         let first = folder.join("alpha.png");
         let second = folder.join("beta.png");
         solid(60, 30, RED)
@@ -606,7 +571,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_overwrites_the_same_name_and_lists_both() {
-        let folder = TempFolder::new("overwrite");
+        let folder = temp_folder("image-thumbnailer", "overwrite");
         let png = folder.join("a.png");
         let jpg = folder.join("a.jpg");
         solid(40, 20, RED)
@@ -646,7 +611,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_flattens_transparency_onto_white() {
-        let folder = TempFolder::new("flatten");
+        let folder = temp_folder("image-thumbnailer", "flatten");
         let source = folder.join("blank.png");
         RgbaImage::new(10, 10)
             .save(&source)
@@ -674,7 +639,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_stops_when_the_output_folder_is_missing() {
-        let folder = TempFolder::new("missing-folder");
+        let folder = temp_folder("image-thumbnailer", "missing-folder");
         let source = folder.join("a.png");
         solid(4, 4, RED)
             .save(&source)
@@ -697,7 +662,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_encodes_the_quality_edges() {
-        let folder = TempFolder::new("quality");
+        let folder = temp_folder("image-thumbnailer", "quality");
         let source = folder.join("a.png");
         solid(8, 8, RED)
             .save(&source)
@@ -715,7 +680,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_rejects_sizes_below_one() {
-        let folder = TempFolder::new("zero-size");
+        let folder = temp_folder("image-thumbnailer", "zero-size");
         let source = folder.join("a.png");
         solid(2, 2, RED).save(&source).unwrap();
 
@@ -743,15 +708,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn temp_folders_remove_themselves_when_dropped() {
-        let folder = TempFolder::new("cleanup-check");
-        assert!(folder.as_path().is_dir());
-        let path = folder.as_path().to_path_buf();
-        drop(folder);
-        assert!(!path.exists()); // Gone, not left behind for the next run.
-    }
-
     /// `SKJpegEncoderDownsample.Downsample420`, Skia's default: the first component is sampled 2x2.
     #[test]
     fn jpegs_halve_the_colour_as_skia_does() {
@@ -760,6 +716,5 @@ mod tests {
         let bytes = fs::read(&path).unwrap();
         let frame = bytes.windows(2).position(|marker| marker == [0xFF, 0xC0]).unwrap();
         assert_eq!(bytes[frame + 11], 0x22);
-        fs::remove_file(&path).unwrap();
     }
 }

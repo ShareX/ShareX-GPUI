@@ -220,14 +220,17 @@ impl SliceSelectTool {
         let doc = host.document_mut().unwrap();
         let slice = doc.slices.remove(index);
         let b = slice.bounds;
+        // A slice is a pixel wide and high at least, so a mistyped count can't fill the memory with empty ones.
+        let (rows, cols) = (rows.min(b.height().max(1)), cols.min(b.width().max(1)));
+        let part = |length: i32, i: i32, count: i32| (length as i64 * i as i64 / count as i64) as i32;
         for r in 0..rows {
             for c in 0..cols {
                 doc.slices.push(SliceItem {
                     bounds: RectI::new(
-                        b.left + b.width() * c / cols,
-                        b.top + b.height() * r / rows,
-                        b.left + b.width() * (c + 1) / cols,
-                        b.top + b.height() * (r + 1) / rows,
+                        b.left + part(b.width(), c, cols),
+                        b.top + part(b.height(), r, rows),
+                        b.left + part(b.width(), c + 1, cols),
+                        b.top + part(b.height(), r + 1, rows),
                     ),
                     name: format!("{}_{}_{}", slice.name, r + 1, c + 1),
                     ..SliceItem::default()
@@ -419,4 +422,36 @@ impl Tool for SliceSelectTool {
         }
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::super::{OptionValue, ToolId, ToolManager};
+    use crate::geometry::RectI;
+    use crate::items::SliceItem;
+
+    fn divided(text: &str) -> Vec<RectI> {
+        let mut host = TestHost::new(tiny_skia::Pixmap::new(8, 6).unwrap());
+        host.doc.slices.push(SliceItem { bounds: RectI::new(1, 1, 5, 4), ..SliceItem::default() });
+        let mut tools = ToolManager::new(&host);
+        tools.select(&mut host, ToolId::SliceSelect);
+        tools.pointer_down(&mut host, &at(2.0, 2.0));
+        tools.pointer_up(&mut host, &at(2.0, 2.0));
+        tools.set_option(&mut host, "divide", OptionValue::Click);
+        tools.answer_prompt(&mut host, ToolId::SliceSelect, Some(text.into()));
+        host.doc.slices.iter().map(|s| s.bounds).collect()
+    }
+
+    #[test]
+    fn a_slice_divides_into_equal_parts() {
+        assert_eq!(divided("1x2"), [RectI::new(1, 1, 3, 4), RectI::new(3, 1, 5, 4)]);
+    }
+
+    #[test]
+    fn a_slice_divides_into_its_pixels_at_most() {
+        let slices = divided("2000000000x2000000000");
+        assert_eq!(slices.len(), 12);
+        assert!(slices.iter().all(|b| (b.width(), b.height()) == (1, 1)));
+    }
 }

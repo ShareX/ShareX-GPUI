@@ -86,18 +86,6 @@ fn reply_time(output: &str) -> Option<f64> {
     rest[..end].parse().ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::reply_time;
-
-    #[test]
-    fn reads_the_reply_time() {
-        assert_eq!(reply_time("64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=12.3 ms\n"), Some(12.3));
-        assert_eq!(reply_time("64 bytes from 127.0.0.1: seq=0 ttl=64 time<1 ms"), Some(1.0));
-        assert_eq!(reply_time("PING 1.1.1.1 (1.1.1.1): 56 data bytes"), None);
-    }
-}
-
 /// The Metadata stripper's `File.SetAttributes` after it replaced a file: the original's permissions. A creation time
 /// cannot be set on macOS or Linux through the standard library, and .NET does not set it there either.
 pub fn restore_file_times_and_attributes(path: &std::path::Path, _created: Option<std::time::SystemTime>, meta: &std::fs::Metadata) -> std::io::Result<()> {
@@ -131,4 +119,16 @@ pub fn is_hidden(name: &str, _metadata: &std::fs::Metadata) -> bool {
 /// A command for a console program (FFmpeg); there is no console window to hide here.
 pub fn background_command(program: &std::path::Path) -> std::process::Command {
     std::process::Command::new(program)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reply_time;
+
+    #[test]
+    fn reads_the_reply_time() {
+        assert_eq!(reply_time("64 bytes from 1.1.1.1: icmp_seq=1 ttl=57 time=12.3 ms\n"), Some(12.3));
+        assert_eq!(reply_time("64 bytes from 127.0.0.1: seq=0 ttl=64 time<1 ms"), Some(1.0));
+        assert_eq!(reply_time("PING 1.1.1.1 (1.1.1.1): 56 data bytes"), None);
+    }
 }

@@ -703,12 +703,11 @@ mod tests {
         list.add(vec![files[0].clone()]);
         assert_eq!(list.selected, BTreeSet::from([1]));
         assert_eq!(list.images.len(), 3);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn clicks_select_toggle_and_extend() {
-        let (dir, files) = temp_files(&["c.png", "d.png", "e.png", "f.png"]);
+        let (_, files) = temp_files(&["c.png", "d.png", "e.png", "f.png"]);
         let mut list = ThumbnailList::default();
         list.add(files.clone());
         // Shift with no earlier click selects just the row.
@@ -745,12 +744,11 @@ mod tests {
         // A row past the end is ignored.
         list.click(9, false, false);
         assert_eq!(list.selected, BTreeSet::from([2, 3]));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn removing_drops_the_selected_rows_and_clears_the_selection() {
-        let (dir, files) = temp_files(&["g.png", "h.png", "i.png"]);
+        let (_, files) = temp_files(&["g.png", "h.png", "i.png"]);
         let mut list = ThumbnailList::default();
         list.add(files.clone());
         list.click(0, false, false);
@@ -768,7 +766,6 @@ mod tests {
         list.click(1, false, false);
         list.remove_selected();
         assert_eq!(list.images, vec![files[1].clone()]);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -789,7 +786,7 @@ mod tests {
 
     #[test]
     fn keyboard_moves_and_clamps_at_both_ends() {
-        let (dir, files) = temp_files(&["k1.png", "k2.png", "k3.png", "k4.png"]);
+        let (_, files) = temp_files(&["k1.png", "k2.png", "k3.png", "k4.png"]);
         let mut list = ThumbnailList::default();
         list.add(files.clone());
         // With nothing selected, Down selects the first row.
@@ -818,12 +815,11 @@ mod tests {
         assert!(list.selected.is_empty());
         list.move_selection(-1, false);
         assert_eq!(list.selected, BTreeSet::from([3]));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn keyboard_shift_extends_and_shrinks_from_anchor() {
-        let (dir, files) = temp_files(&["s1.png", "s2.png", "s3.png", "s4.png", "s5.png"]);
+        let (_, files) = temp_files(&["s1.png", "s2.png", "s3.png", "s4.png", "s5.png"]);
         let mut list = ThumbnailList::default();
         list.add(files.clone());
         // Shift+Down with nothing selected starts at row 0 and makes it the anchor.
@@ -856,12 +852,11 @@ mod tests {
         // Plain Down collapses selection to the row after the active row (1 -> 2).
         list.move_selection(1, false);
         assert_eq!(list.selected, BTreeSet::from([2]));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn keyboard_home_end_and_select_all() {
-        let (dir, files) = temp_files(&["e1.png", "e2.png", "e3.png", "e4.png", "e5.png"]);
+        let (_, files) = temp_files(&["e1.png", "e2.png", "e3.png", "e4.png", "e5.png"]);
         let mut list = ThumbnailList::default();
         list.add(files.clone());
         // Home and End with nothing selected.
@@ -881,7 +876,6 @@ mod tests {
         assert_eq!(list.selected, BTreeSet::from([0, 1, 2, 3, 4]));
         list.move_selection(1, true);
         assert_eq!(list.selected, BTreeSet::from([2, 3]));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -903,7 +897,7 @@ mod tests {
 
     #[test]
     fn keyboard_select_all_and_ctrl_deselect_keep_anchor_and_active_consistent() {
-        let (dir, files) = temp_files(&["a1.png", "a2.png", "a3.png", "a4.png", "a5.png"]);
+        let (_, files) = temp_files(&["a1.png", "a2.png", "a3.png", "a4.png", "a5.png"]);
         let mut list = ThumbnailList::default();
         list.add(files.clone());
         // Ctrl+A with nothing ever selected sets anchor and active to 0, so Down moves to 1 (not last row).
@@ -949,6 +943,5 @@ mod tests {
         assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(0)));
         list.move_selection(1, true);
         assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1]), Some(1)));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

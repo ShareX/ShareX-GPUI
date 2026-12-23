@@ -47,10 +47,14 @@ fn files(project: &mut Project) -> impl Iterator<Item = &mut PathBuf> {
     project.media.iter_mut().map(|m| &mut m.path).chain(backdrop)
 }
 
-/// A path below `folder` as it is written: relative, with the slashes every system reads.
+/// A path below `folder` as it is written: relative, with the slashes every system reads. `None` for one that goes back up
+/// (`folder/../a.mp4`), which [`open`] would not take.
 fn relative(path: &Path, folder: &Path) -> Option<PathBuf> {
     let mut written = OsString::new();
     for part in path.strip_prefix(folder).ok()?.components() {
+        if !matches!(part, Component::Normal(_)) {
+            return None;
+        }
         if !written.is_empty() {
             written.push("/");
         }
@@ -117,6 +121,17 @@ mod tests {
         let f = sharex_test_support::temp_path("video-project");
         std::fs::create_dir_all(f.join("media")).unwrap();
         f
+    }
+
+    #[test]
+    fn a_file_named_by_way_of_the_folder_above_reads_back() {
+        let folder = folder();
+        let mut p = Project::default();
+        let path = folder.join("..").join("a.mp4");
+        p.add_media(Media { id: Id(0), path: path.clone(), kind: MediaKind::Video, width: 10, height: 10, duration: Time::from_seconds(3.0), rate: None, has_audio: true, pointer: None });
+        let file = folder.join("project.sxve");
+        save(&p, &file).unwrap();
+        assert_eq!(open(&file).unwrap().media[0].path, path);
     }
 
     #[test]

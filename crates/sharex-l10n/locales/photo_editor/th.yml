@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "เนื้อหา:"
   FillDialog_FillColor: "สีเติม"
   FillDialog_HalfGray: "เทา 50%"
+  FillDialog_HistorySizeMismatch: "ไม่สามารถเติมด้วยสถานะประวัติได้ เนื่องจากมีขนาดผืนผ้าใบไม่เท่ากัน"
   FillDialog_OpacityPercentColon: "ความทึบ (%):"
   FillDialog_PatternColon: "ลวดลาย:"
   FillDialog_PreserveTransparency: "รักษาความโปร่งใส"

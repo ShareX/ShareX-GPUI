@@ -147,7 +147,6 @@ mod tests {
         assert!(create(&dir.join("x.gif"), std::slice::from_ref(&a), 100, true, 0).is_err());
         assert!(create(&dir.join("x.gif"), &[a.clone(), a.clone()], 5, true, 0).is_err());
         assert!(create(&dir.join("x.gif"), &[a.clone(), a], 100, true, 70_000).is_err());
-        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -169,7 +168,6 @@ mod tests {
         }
         // No temporary file is left.
         assert_eq!(fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count(), 0);
-        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -179,6 +177,5 @@ mod tests {
         let out = dir.join("once.gif");
         create(&out, &[&a, &a], 100, false, 0).unwrap();
         assert!(!fs::read(&out).unwrap().windows(11).any(|w| w == b"NETSCAPE2.0"));
-        let _ = fs::remove_dir_all(dir);
     }
 }

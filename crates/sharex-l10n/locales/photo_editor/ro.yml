@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Conținut:"
   FillDialog_FillColor: "Culoare de umplere"
   FillDialog_HalfGray: "Gri 50%"
+  FillDialog_HistorySizeMismatch: "Nu s-a putut umple cu starea din istoric deoarece nu are aceeași dimensiune a pânzei."
   FillDialog_OpacityPercentColon: "Opacitate (%):"
   FillDialog_PatternColon: "Model:"
   FillDialog_PreserveTransparency: "Păstrați transparența"

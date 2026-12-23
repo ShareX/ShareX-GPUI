@@ -330,6 +330,5 @@ mod tests {
         let paths = vec![dir.clone(), dir.join("missing.png"), file.clone()];
         assert_eq!(dropped_file(&paths), Some(file.as_path()));
         assert_eq!(dropped_file(std::slice::from_ref(&dir)), None);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

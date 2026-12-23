@@ -480,7 +480,6 @@ mod tests {
         for dir in ["kio/servicemenus", "nemo/actions", "nautilus/scripts", "Thunar/sendto", "config/caja/scripts"] {
             assert_eq!(std::fs::read_dir(data.join(dir)).unwrap().count(), 0, "{dir}");
         }
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -492,7 +491,6 @@ mod tests {
         for d in ["kio", "nemo", "nautilus", "Thunar", "config", "applications"] {
             assert!(!data.join(d).exists(), "{d}");
         }
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -537,7 +535,6 @@ mod tests {
         let err = set(&homes(&data), &exe(), &labels(), Action::Upload, true, &detect(&data, &["thunar", "caja"])).unwrap_err();
         assert!(err.contains("Thunar or Caja"), "{err}");
         assert!(!data.join("Thunar/sendto").exists() && !data.join("config").exists());
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -552,7 +549,6 @@ mod tests {
         set(&homes(&data), &exe(), &labels(), Action::EditImage, false, &d).unwrap();
         assert!(!is_on(&homes(&data), &exe(), Action::EditImage));
         assert_eq!(std::fs::read_dir(data.join("kio/servicemenus")).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -567,7 +563,6 @@ mod tests {
         set(&homes(&data), &exe(), &labels(), Action::Upload, true, &d).unwrap();
         assert!(data.join("nemo/actions/sharex-upload.nemo_action").is_file());
         assert!(!data.join("kio/servicemenus").exists() && !data.join("nautilus/scripts").exists());
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -584,7 +579,6 @@ mod tests {
         set(&homes(&data), &exe(), &labels(), Action::Upload, false, &d).unwrap();
         assert!(!data.join("nemo/actions/sharex-upload.nemo_action").exists());
         assert!(foreign.is_file());
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[cfg(unix)]
@@ -604,7 +598,6 @@ mod tests {
         set(&homes(&data), &exe(), &labels(), Action::Upload, false, &d).unwrap();
         assert!(std::fs::symlink_metadata(&real).unwrap().file_type().is_symlink(), "the link is not removed");
         assert_eq!(std::fs::read_to_string(&other).unwrap(), before);
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -616,7 +609,6 @@ mod tests {
         set(&homes(&data), &exe(), &labels(), Action::Upload, true, &d).unwrap();
         let names: Vec<_> = std::fs::read_dir(data.join("nemo/actions")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names, vec!["sharex-upload.nemo_action".to_string()]);
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -628,7 +620,6 @@ mod tests {
         assert!(err.contains("Nemo") && err.contains("percent"), "{err}");
         assert!(!data.join("nemo/actions").exists());
         assert!(data.join("kio/servicemenus/sharex-upload.desktop").is_file());
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
@@ -643,13 +634,11 @@ mod tests {
         assert!(!is_on(&homes(&data), Path::new("/old/sharex"), Action::Upload));
         let scripts: Vec<_> = std::fs::read_dir(data.join("nautilus/scripts")).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(scripts, vec![std::ffi::OsString::from("Mit ShareX hochladen")]);
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
     fn a_path_with_a_newline_is_refused() {
         let data = temp("newline");
         assert!(set(&homes(&data), Path::new("/a\nb"), &labels(), Action::Upload, true, &Detect::default()).is_err());
-        let _ = std::fs::remove_dir_all(&data);
     }
 }

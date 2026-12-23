@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "İçerik:"
   FillDialog_FillColor: "Dolgu rengi"
   FillDialog_HalfGray: "%50 gri"
+  FillDialog_HistorySizeMismatch: "Geçmiş durumu aynı tuval boyutuna sahip olmadığından geçmiş durumuyla doldurulamadı."
   FillDialog_OpacityPercentColon: "Opaklık (%):"
   FillDialog_PatternColon: "Desen:"
   FillDialog_PreserveTransparency: "Saydamlığı koru"

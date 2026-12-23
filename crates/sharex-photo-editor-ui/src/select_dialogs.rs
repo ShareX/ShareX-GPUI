@@ -388,7 +388,8 @@ impl PhotoEditorWindow {
 
     /// `NewGuideAsync`: an orientation and a position, then the guide, with guides shown, recorded as "New Guide".
     pub(crate) fn new_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(handle), Some(_)) = (PhotoEditorWindow::handle(window), self.active_doc_id()) else { return };
+        let (Some(handle), Some(doc)) = (PhotoEditorWindow::handle(window), self.active_doc()) else { return };
+        let far = crate::image_dialogs::largest_side(doc.width().max(doc.height()));
         let (orientation, position) = (cell(0usize), cell(0.0));
         let values = (orientation.clone(), position.clone());
         dialogs::show(
@@ -398,7 +399,7 @@ impl PhotoEditorWindow {
                 let (orientation, position) = values;
                 FormView::build(window, cx, move |form, window, cx| {
                     form.combo(tr(s::EditorCommands_OrientationColon), vec![tr(s::EditorCommands_Horizontal).into(), tr(s::EditorCommands_Vertical).into()], orientation);
-                    form.decimal(tr(s::EditorCommands_PositionPxColon), -30000.0, 30000.0, position, 1.0, "0", window, cx);
+                    form.decimal(tr(s::EditorCommands_PositionPxColon), -far, far, position, 1.0, "0", window, cx);
                 })
                 .into()
             },

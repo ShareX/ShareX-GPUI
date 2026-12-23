@@ -74,8 +74,6 @@ pub struct PhotoEditorWindow {
     pub(crate) last_filter: Option<crate::filter_commands::LastFilter>,
     /// `BrushPresets`: the built-in presets and the ones New Brush Preset added.
     pub(crate) brush_presets: Vec<sharex_photo_editor::resources::BrushPreset>,
-    /// The changed documents were asked about and closed: the window closes now (`_closingConfirmed`).
-    closing_confirmed: bool,
     /// The traced edges of the selection last drawn, by its mask (`_outlineSource`, `_outline`).
     outline: Option<(sharex_photo_editor::surface::Mask, canvas::SelectionEdges)>,
     /// The drawn ants overlay, kept across frames.
@@ -246,7 +244,6 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             menu_recent: Vec::new(),
             menu_keys: crate::menu_keys::MenuBarKeyboard::new(crate::commands::MENU_HEADERS.len(), cx),
             spring_return: None,
-            closing_confirmed: false,
             clipboard_request: 0,
             dock: crate::dock_view::DockState::new(crate::dock::from_settings(&settings_panels)),
             layers: crate::layers_panel::LayersPanel::new(window, cx),
@@ -751,12 +748,13 @@ impl PhotoEditorWindow {
         // A text being typed belongs to its document before the document is asked about or handed back.
         self.end_text_editing_now(true, window, cx);
         self.flush_property_change();
-        // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed.
-        if !self.closing_confirmed && self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
+        // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed. None
+        // is left then, so there is no `_closingConfirmed` to keep: were that close refused, it would let the next one
+        // drop changes without asking.
+        if self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
             self.close_all(
                 Box::new(|v, closed, window, cx| {
                     if closed {
-                        v.closing_confirmed = true;
                         v.close(window, cx);
                     }
                 }),
@@ -1645,6 +1643,13 @@ impl Render for PhotoEditorWindow {
         // Its key-up went to the window that is active now.
         if !window.is_window_active() {
             self.space_held = false;
+        }
+        // Alt was let go where this window didn't hear it (in a dialog a gesture with Alt opened, or another window):
+        // the painting tool comes back now.
+        if self.spring_return.is_some() && !window.modifiers().alt {
+            cx.defer_in(window, |v, window, cx| {
+                v.alt_spring_up(window, cx);
+            });
         }
         // A tool change resets the options bar's controls first (its popups and boxes go with the old tool), before
         // the bars and the dock make the new tool's.

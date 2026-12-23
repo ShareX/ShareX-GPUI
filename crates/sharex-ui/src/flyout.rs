@@ -2116,6 +2116,8 @@ pub(crate) fn submenu_chevron(p: &Palette, state: ChevronState, hover_group: Opt
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_menu_is_as_wide_as_its_rounded_text_and_padding() {
         use crate::layout_round::round_up;
@@ -2127,8 +2129,6 @@ mod tests {
         // Unkerned (150.276) it was a pixel wider at 100%.
         assert!((menu_width(round_up(150.276, 1.0), (6.0, 6.0), 116.0, 1.0) - 279.0).abs() < 1e-3);
     }
-
-    use super::*;
 
     /// A window that shows `menu` at `at` until it closes, drawn past the window over the window-wide dismiss layer, the
     /// way the main window's menus are.

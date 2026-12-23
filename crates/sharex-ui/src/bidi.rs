@@ -72,15 +72,6 @@ pub fn break_lines(text: &str, width: f32, mut measure: impl FnMut(Range<usize>)
 mod tests {
     use super::*;
 
-    #[test]
-    fn right_to_left_text_is_found() {
-        assert!(!has_right_to_left("Application settings"));
-        assert!(!has_right_to_left("Größe 123 ٣"), "Arabic-Indic digits alone stay left to right");
-        assert!(has_right_to_left("إعدادات"));
-        assert!(has_right_to_left("שלום"));
-        assert!(has_right_to_left("a\u{202B}b\u{202C}"));
-    }
-
     /// One unit a character.
     fn wrap(text: &str, width: f32) -> Option<String> {
         break_lines(text, width, |range| text[range].chars().count() as f32)

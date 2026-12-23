@@ -4,8 +4,8 @@
 //! Port of `ImageConverterService` and the batch, naming and state rules of `ImageConverterViewModel`,
 //! without the window: the load with EXIF orientation, the encoder for every format (`PNG`, `JPEG`,
 //! `WebP`, `GIF`, `BMP`) with the quality, bit-depth, filter and subsampling options, the preview capped
-//! by [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), the [`FILE_NAME_TOKEN`](crate::image_resizer::FILE_NAME_TOKEN) output name with `Path.ChangeExtension`
-//! semantics, the same-folder default of `AddFiles`, `CanConvert`'s checks, and the `ConvertImages`
+//! by [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), the [`FILE_NAME_TOKEN`](crate::image_resizer::FILE_NAME_TOKEN) output name with the
+//! format's extension, the same-folder default of `AddFiles`, `CanConvert`'s checks, and the `ConvertImages`
 //! batch rules: missing and undecodable files are skipped, the first encode or write error stops the
 //! run, and an existing output is overwritten, never given a unique name.
 //!
@@ -505,11 +505,8 @@ pub fn source_stem(file_path: &Path) -> String {
     crate::image_resizer::source_stem(file_path)
 }
 
-/// The output path for one image (`ConvertImages`): the folder joined with the filled-in template,
-/// with the extension forced to the format's, as `Path.Combine` followed by `Path.ChangeExtension`.
-/// Only the part after the last dot of the built name goes, so a template of `$filename_converted`
-/// and a source called `my.photo.png` writes `my.png`; a name whose only dot is its first character
-/// (`.png`) is replaced whole, exactly as the legacy tool does.
+/// The output path for one image (`ConvertImages`): the folder joined with the filled-in template, with
+/// the format's extension in place of the template's. A dotted source name keeps its dots.
 pub fn build_output_path(
     output_folder: &Path,
     file_name_template: &str,
@@ -2340,8 +2337,7 @@ mod tests {
             Some("photo.gif")
         );
 
-        // Path.ChangeExtension semantics: only the part after the last dot goes, so a dotted source
-        // name writes my.png from the default template, as legacy does.
+        // A dotted source name keeps its dots, where legacy cuts the finished name at the last one.
         let path = build_output_path(
             Path::new("out"),
             DEFAULT_OUTPUT_FILE_NAME,
@@ -2350,12 +2346,10 @@ mod tests {
         );
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("my.png")
+            Some("my.photo_converted.png")
         );
 
-        // A source that is only an extension (the .gitignore case) fills the token with an empty
-        // stem; an empty name leaves the folder itself, and the extension lands on it, as
-        // Path.Combine and Path.ChangeExtension do in legacy.
+        // A source that is only an extension (the .gitignore case) fills the token with an empty stem.
         let path = build_output_path(
             Path::new("out"),
             DEFAULT_OUTPUT_FILE_NAME,
@@ -2374,11 +2368,10 @@ mod tests {
         );
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("out.bmp")
+            Some(".bmp")
         );
 
-        // ChangeExtension cuts at the last dot even when it is the name's first character: a hidden
-        // source name or a template that is only an extension is replaced whole, not appended to.
+        // A template that is only an extension is replaced whole.
         let path = build_output_path(
             Path::new("out"),
             "$filename.png",

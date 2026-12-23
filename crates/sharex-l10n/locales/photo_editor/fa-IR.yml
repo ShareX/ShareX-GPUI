@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "محتوا:"
   FillDialog_FillColor: "رنگ پرکردن"
   FillDialog_HalfGray: "خاکستری ۵۰٪"
+  FillDialog_HistorySizeMismatch: "پر کردن با وضعیت تاریخچه ممکن نشد، زیرا اندازه بوم یکسانی ندارد."
   FillDialog_OpacityPercentColon: "کدری (%):"
   FillDialog_PatternColon: "الگو:"
   FillDialog_PreserveTransparency: "حفظ شفافیت"

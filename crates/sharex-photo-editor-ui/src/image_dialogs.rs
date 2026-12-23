@@ -147,6 +147,12 @@ pub(crate) fn growth(relative: bool, value: f64, size: i32) -> i32 {
     if if relative { value < 0.0 } else { value < size as f64 } { -1 } else { 1 }
 }
 
+/// The most a size box takes for a side that is `size` pixels now: 30000, or the side itself when it is longer (a long
+/// scrolling capture), which C#'s boxes cut to 30000 as the dialog opens.
+pub(crate) fn largest_side(size: i32) -> f64 {
+    (size as f64).max(30000.0)
+}
+
 /// The new canvas size from the boxes: their whole parts, added to the current size when relative, at least 1.
 pub(crate) fn canvas_result(w: f64, h: f64, relative: bool, width: i32, height: i32) -> (i32, i32) {
     let (mut nw, mut nh) = (w as i32, h as i32);
@@ -234,9 +240,19 @@ pub(crate) fn strip_invalid_file_name_chars(name: &str) -> String {
         .collect()
 }
 
-/// A slice's file name without its extension: its name cleaned, or `slice_01` and on when it has none.
-pub(crate) fn slice_file_name(name: &str, index: usize) -> String {
-    if name.trim().is_empty() { format!("slice_{index:02}") } else { strip_invalid_file_name_chars(name) }
+/// A slice's file name without its extension: its name cleaned, or `slice_01` and on when that leaves nothing. A name
+/// another slice of this export has (ignoring case, as file systems do) takes a number after it, where C# writes the
+/// one file over the other. `used` holds the names given so far.
+pub(crate) fn slice_file_name(name: &str, index: usize, used: &mut std::collections::HashSet<String>) -> String {
+    let clean = strip_invalid_file_name_chars(name);
+    let base = if clean.trim().is_empty() { format!("slice_{index:02}") } else { clean };
+    let mut unique = base.clone();
+    let mut n = 2;
+    while !used.insert(unique.to_lowercase()) {
+        unique = format!("{base}_{n}");
+        n += 1;
+    }
+    unique
 }
 
 /// A row across the form with dimmed text (`TextBlock { Opacity = 0.8 }`).
@@ -378,8 +394,8 @@ impl PhotoEditorWindow {
                 let (w_value, h_value, percent, resolution, constrain, resample) = form;
                 FormView::build(window, cx, move |form, window, cx| {
                     current_size(form, width, height);
-                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, 30000.0, w_value, 1.0, "0", window, cx);
-                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, 30000.0, h_value, 1.0, "0", window, cx);
+                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, largest_side(width), w_value, 1.0, "0", window, cx);
+                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, largest_side(height), h_value, 1.0, "0", window, cx);
                     let p = form.decimal(tr(s::ImageSizeDialog_PercentColon), 1.0, 10000.0, percent, 1.0, "0.##", window, cx);
                     form.check(tr(s::ImageSizeDialog_ConstrainProportions), constrain.clone());
                     form.decimal(tr(s::NewDocumentDialog_ResolutionColon), 1.0, 10000.0, resolution, 1.0, "0", window, cx);
@@ -481,8 +497,8 @@ impl PhotoEditorWindow {
                 let (w_value, h_value, relative, anchor, extension) = form;
                 FormView::build(window, cx, move |form, window, cx| {
                     current_size(form, width, height);
-                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, 30000.0, w_value.clone(), 1.0, "0", window, cx);
-                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, 30000.0, h_value.clone(), 1.0, "0", window, cx);
+                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, largest_side(width), w_value.clone(), 1.0, "0", window, cx);
+                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, largest_side(height), h_value.clone(), 1.0, "0", window, cx);
                     let r = form.check(tr(s::CanvasSizeDialog_Relative), relative.clone());
                     {
                         let relative = relative.clone();
@@ -499,8 +515,8 @@ impl PhotoEditorWindow {
                     form.on_change(r, move |form, window, cx| {
                         let rel = relative.get();
                         let min = if rel { -30000.0 } else { 1.0 };
-                        form.set_range(w, min, 30000.0, window, cx);
-                        form.set_range(h, min, 30000.0, window, cx);
+                        form.set_range(w, min, largest_side(width), window, cx);
+                        form.set_range(h, min, largest_side(height), window, cx);
                         form.set_decimal(w, if rel { 0.0 } else { width as f64 }, window, cx);
                         form.set_decimal(h, if rel { 0.0 } else { height as f64 }, window, cx);
                     });
@@ -634,8 +650,8 @@ impl PhotoEditorWindow {
                     // `v => jpegQuality = (int)v`: a typed fraction is cut off.
                     let jq = form.slider_truncating(tr(s::EditorCommands_QualityColon), 1, 100, jpeg.clone(), window, cx);
                     let wq = form.slider_truncating(tr(s::EditorCommands_QualityColon), 1, 100, webp.clone(), window, cx);
-                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, 30000.0, w_value, 1.0, "0", window, cx);
-                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, 30000.0, h_value, 1.0, "0", window, cx);
+                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, largest_side(width), w_value, 1.0, "0", window, cx);
+                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, largest_side(height), h_value, 1.0, "0", window, cx);
                     // `UpdateOptions`: Lossless for WebP, a quality for the lossy encodings only.
                     let update = Rc::new(move |form: &mut FormView, cx: &mut Context<FormView>| {
                         let choice = ExportChoice { format: format_index.get(), jpeg_quality: 0, webp_quality: 0, lossless: lossless.get() };
@@ -728,6 +744,7 @@ impl PhotoEditorWindow {
             let doc = &v.docs[i].doc;
             let flat = compositor::flatten(doc);
             let mut index = 1;
+            let mut names = std::collections::HashSet::new();
             let mut result = Ok(());
             for slice in &doc.slices {
                 let bounds = sharex_photo_editor::geometry::RectI::intersection(slice.bounds, doc.bounds());
@@ -735,7 +752,7 @@ impl PhotoEditorWindow {
                     continue;
                 }
                 let part = sharex_photo_editor::surface::crop(&flat, bounds);
-                let path = folder.join(format!("{}.png", slice_file_name(&slice.name, index)));
+                let path = folder.join(format!("{}.png", slice_file_name(&slice.name, index, &mut names)));
                 if let Err(e) = image_io::save_bitmap(&part, &path, 90, false) {
                     result = Err(e.to_string());
                     break;
@@ -897,6 +914,8 @@ mod tests {
         assert_eq!(proportional(5.0, 3, 2), 8.0);
         assert_eq!(proportional(7.0, 3, 2), 10.0);
         assert_eq!(proportional(1.0, 1, 30000), 1.0);
+        // A side past the boxes' usual limit stays as it is.
+        assert_eq!((largest_side(1080), largest_side(45000)), (30000.0, 45000.0));
         // 1 of 4000 is 0.025%, which `decimal` rounds to 0.02; 1 of 32 is 3.125%, to 3.12.
         assert_eq!(percent_of(1.0, 4000), 0.02);
         assert_eq!(percent_of(1.0, 32), 3.12);
@@ -969,8 +988,9 @@ mod tests {
         let windows = std::path::MAIN_SEPARATOR == '\\';
         assert_eq!(strip_invalid_file_name_chars("a/b"), "ab");
         assert_eq!(strip_invalid_file_name_chars("a:b*c"), if windows { "abc" } else { "a:b*c" });
-        assert_eq!(slice_file_name("  ", 3), "slice_03");
-        assert_eq!(slice_file_name("Header", 3), "Header");
+        let mut used = std::collections::HashSet::new();
+        let names = ["  ", "Header", "header", "Header_2", "Header", "/", "slice_03"].map(|name| slice_file_name(name, 3, &mut used));
+        assert_eq!(names, ["slice_03", "Header", "header_2", "Header_2_2", "Header_3", "slice_03_2", "slice_03_3"]);
     }
 
 }

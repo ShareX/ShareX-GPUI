@@ -676,12 +676,11 @@ fn tag_count_text(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::temp_dir;
 
     fn value(group: &str, tag: &str, value: &str) -> MetadataValue {
         MetadataValue { group: group.into(), tag: tag.into(), value: value.into() }
     }
-
-    use crate::test_support::temp_dir;
 
     fn loaded(values: Vec<MetadataValue>) -> MetadataState {
         let mut state = MetadataState::new(None);
@@ -732,7 +731,6 @@ mod tests {
         assert_eq!(state.window_title(), "ShareX - Metadata - photo.jpg");
         state.busy = true;
         assert!(!state.open_file(&file), "nothing opens while busy");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -819,6 +817,5 @@ mod tests {
 
         std::fs::remove_file(&file).unwrap();
         assert!(!state.can_strip(), "a file that is gone cannot be stripped");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

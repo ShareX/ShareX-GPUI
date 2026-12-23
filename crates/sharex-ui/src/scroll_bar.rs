@@ -1456,6 +1456,8 @@ fn anchor_inset(padding: f32, border: f32, scale: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn the_anchor_makes_a_padded_bordered_viewer_measure_its_real_height_at_any_scale() {
         // In device pixels, as GPUI lays it out: border, padding, `rows` rows of `row` px, padding, border. GPUI's
@@ -1473,8 +1475,6 @@ mod tests {
             }
         }
     }
-
-    use super::*;
 
     #[test]
     fn no_bar_when_the_content_fits() {

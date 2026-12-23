@@ -137,7 +137,8 @@ mod tests {
 
     #[test]
     fn a_quarter_turn_moves_points_like_the_pixels() {
-        // A pixel at (x, y) of a W x H image lands at (H - 1 - x', ...); its corner point (x, y) at (H - y, x).
+        // A quarter turn clockwise takes the pixel (x, y) of a W x H image to (H - 1 - y, x), and the point (x, y) to
+        // (H - y, x).
         let t = ImageTransform::turn(90.0, (100, 50), (50, 100));
         assert!(approx(t.map(Point::new(0.0, 0.0)), Point::new(50.0, 0.0)));
         assert!(approx(t.map(Point::new(100.0, 50.0)), Point::new(0.0, 100.0)));

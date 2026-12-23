@@ -84,7 +84,7 @@ fn every_no_wrap_text_area_is_clipped_at_its_padding() {
     for file in files {
         let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
         let source = std::fs::read_to_string(&file).unwrap();
-        let code = source.split("#[cfg(test)]").next().unwrap();
+        let code = &common::without_tests(&source);
         let states = no_wrap_states(code);
         if states.is_empty() {
             continue;

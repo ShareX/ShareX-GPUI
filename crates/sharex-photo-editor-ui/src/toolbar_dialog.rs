@@ -26,20 +26,11 @@ pub(crate) struct ToolbarEdit {
 }
 
 impl ToolbarEdit {
-    /// `Act`: an action on the selected tool, then the emptied groups gone. A selection that no longer points at a
-    /// tool (Own Group on the last group's only tool) is dropped: C#'s next action throws there, which its handler
-    /// shows as an error and the app survives; here nothing happens.
+    /// `Act`: an action on the selected tool, then the emptied groups gone.
     fn act(&mut self, action: impl FnOnce(&mut Self, usize, usize)) {
         let Some((g, i)) = self.selected else { return };
-        if self.groups.get(g).is_none_or(|group| i >= group.len()) {
-            self.selected = None;
-            return;
-        }
         action(self, g, i);
         self.groups.retain(|x| !x.is_empty());
-        if self.selected.is_some_and(|(g, i)| self.groups.get(g).is_none_or(|group| i >= group.len())) {
-            self.selected = None;
-        }
     }
 
     /// Move Group Up.
@@ -72,9 +63,13 @@ impl ToolbarEdit {
         });
     }
 
-    /// Own Group: the tool out of its group, into a group of its own after it.
+    /// Own Group: the tool out of its group, into a group of its own after it. A tool alone in its group has one already
+    /// and stays selected; C# selects the next group's first tool then, which the next action would move or hide.
     pub fn own_group(&mut self) {
         self.act(|e, g, i| {
+            if e.groups[g].len() == 1 {
+                return;
+            }
             let id = e.groups[g].remove(i);
             e.groups.insert(g + 1, vec![id]);
             e.selected = Some((g + 1, 0));
@@ -290,13 +285,9 @@ mod tests {
         assert_eq!((e.hidden.clone(), e.groups.last().cloned()), (vec![], Some(vec![Crop])));
         e.defaults(edit().groups);
         assert_eq!(e, edit());
-        // Own Group on the last group's only tool leaves no selection to act on; the next action does nothing.
+        // Own Group on a tool alone in its group changes nothing, and the tool stays the selected one.
         e.selected = Some((2, 0));
         e.own_group();
-        assert_eq!((e.groups.len(), e.selected), (3, None));
-        e.hide();
-        e.group_up();
-        e.merge_up();
-        assert_eq!(e.groups, edit().groups);
+        assert_eq!((e.groups.clone(), e.selected), (edit().groups, Some((2, 0))));
     }
 }

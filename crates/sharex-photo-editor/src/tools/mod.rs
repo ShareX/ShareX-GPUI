@@ -25,6 +25,8 @@ mod sampling;
 mod selection;
 mod shape;
 mod slice;
+#[cfg(test)]
+pub(crate) mod test_host;
 mod type_tool;
 pub mod view;
 

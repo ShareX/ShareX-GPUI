@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "内容:"
   FillDialog_FillColor: "塗りつぶしの色"
   FillDialog_HalfGray: "50% グレー"
+  FillDialog_HistorySizeMismatch: "ヒストリー状態のカンバスサイズが異なるため、ヒストリー状態で塗りつぶせませんでした。"
   FillDialog_OpacityPercentColon: "不透明度 (%):"
   FillDialog_PatternColon: "パターン:"
   FillDialog_PreserveTransparency: "透明部分の保持"

@@ -344,7 +344,6 @@ mod tests {
         // A folder and a missing file.
         assert!(!clipboard_file_is_readable(&dir));
         assert!(!clipboard_file_is_readable(&dir.join("missing.png")));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

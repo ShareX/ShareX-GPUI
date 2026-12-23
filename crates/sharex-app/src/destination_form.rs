@@ -616,6 +616,7 @@ fn resource_name(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_label_is_looked_up_in_the_uploaders_catalog() {
@@ -630,7 +631,6 @@ mod tests {
         );
         assert_eq!(format_label("AccessKeyID"), localized.unwrap());
     }
-    use serde_json::json;
 
     #[test]
     fn format_label_splits_names_like_the_legacy_page_builder() {

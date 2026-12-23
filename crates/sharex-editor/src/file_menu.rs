@@ -292,58 +292,6 @@ impl EditorView {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The New image dialog closed with Escape while its width box had the focus: the editor's shortcuts still work.
-    #[gpui::test]
-    fn the_editor_takes_the_keys_back_from_a_closed_dialog(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            gpui::component::init(cx);
-            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
-        });
-        let (view, cx) = cx.add_window_view(|_, cx| EditorView::new(image::RgbaImage::new(40, 30), EditorOptions::default(), Default::default(), cx));
-        cx.update(|window, cx| crate::take_focus(&view, window, cx));
-        cx.run_until_parked();
-        view.update_in(cx, |v, window, cx| {
-            v.open_new_image_dialog(window, cx);
-            let width = v.new_image_state().map(|n| n.width.clone()).expect("the dialog is open");
-            width.update(cx, |s, cx| s.focus(window, cx));
-        });
-        cx.run_until_parked();
-        cx.simulate_keystrokes("escape");
-        cx.run_until_parked();
-        assert!(view.read_with(cx, |v, _| v.modal.is_none() && !v.toolbars_hidden));
-        cx.simulate_keystrokes("ctrl-h");
-        assert!(view.read_with(cx, |v, _| v.toolbars_hidden));
-    }
-
-    #[test]
-    fn recent_files_go_first_without_duplicates() {
-        let mut o = EditorOptions { max_recent_image_files: 3, ..Default::default() };
-        for p in ["a", "b", "c", "b", "d"] {
-            add_recent_file(&mut o, p);
-        }
-        assert_eq!(o.recent_image_files, vec!["d", "b", "c"]);
-        add_recent_file(&mut o, "");
-        assert_eq!(o.recent_image_files.len(), 3);
-        // A hand-edited negative maximum keeps no files.
-        o.max_recent_image_files = -1;
-        add_recent_file(&mut o, "e");
-        assert!(o.recent_image_files.is_empty());
-    }
-
-    #[test]
-    fn sizes_are_whole_pixels_in_range() {
-        assert_eq!(parse_size(" 1920 "), Some(1920));
-        assert_eq!(parse_size("0"), Some(1));
-        assert_eq!(parse_size("99999"), Some(10000));
-        assert_eq!(parse_size("12.6"), Some(13));
-        assert_eq!(parse_size("abc"), None);
-    }
-}
-
 /// The task actions the editor hands to its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HostAction {
@@ -421,5 +369,57 @@ impl EditorView {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The New image dialog closed with Escape while its width box had the focus: the editor's shortcuts still work.
+    #[gpui::test]
+    fn the_editor_takes_the_keys_back_from_a_closed_dialog(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui::component::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+        });
+        let (view, cx) = cx.add_window_view(|_, cx| EditorView::new(image::RgbaImage::new(40, 30), EditorOptions::default(), Default::default(), cx));
+        cx.update(|window, cx| crate::take_focus(&view, window, cx));
+        cx.run_until_parked();
+        view.update_in(cx, |v, window, cx| {
+            v.open_new_image_dialog(window, cx);
+            let width = v.new_image_state().map(|n| n.width.clone()).expect("the dialog is open");
+            width.update(cx, |s, cx| s.focus(window, cx));
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, _| v.modal.is_none() && !v.toolbars_hidden));
+        cx.simulate_keystrokes("ctrl-h");
+        assert!(view.read_with(cx, |v, _| v.toolbars_hidden));
+    }
+
+    #[test]
+    fn recent_files_go_first_without_duplicates() {
+        let mut o = EditorOptions { max_recent_image_files: 3, ..Default::default() };
+        for p in ["a", "b", "c", "b", "d"] {
+            add_recent_file(&mut o, p);
+        }
+        assert_eq!(o.recent_image_files, vec!["d", "b", "c"]);
+        add_recent_file(&mut o, "");
+        assert_eq!(o.recent_image_files.len(), 3);
+        // A hand-edited negative maximum keeps no files.
+        o.max_recent_image_files = -1;
+        add_recent_file(&mut o, "e");
+        assert!(o.recent_image_files.is_empty());
+    }
+
+    #[test]
+    fn sizes_are_whole_pixels_in_range() {
+        assert_eq!(parse_size(" 1920 "), Some(1920));
+        assert_eq!(parse_size("0"), Some(1));
+        assert_eq!(parse_size("99999"), Some(10000));
+        assert_eq!(parse_size("12.6"), Some(13));
+        assert_eq!(parse_size("abc"), None);
     }
 }

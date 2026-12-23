@@ -1253,6 +1253,10 @@ pub fn finish_history_writes() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+    use crate::test_support::temp_dir;
 
     fn noisy(w: u32, h: u32) -> image::RgbaImage {
         let mut seed = 7u32;
@@ -1380,11 +1384,6 @@ mod tests {
         // Still nothing created inside `personal_folder`.
         assert!(!personal.exists(), "sandbox capture must leave personal_folder untouched");
     }
-    use std::cell::{Cell, RefCell};
-    use std::pin::pin;
-    use std::task::{Context, Poll, Waker};
-
-    use crate::test_support::temp_dir;
 
     fn poll<F: Future>(f: std::pin::Pin<&mut F>) -> Poll<F::Output> {
         f.poll(&mut Context::from_waker(Waker::noop()))
@@ -1460,7 +1459,6 @@ mod tests {
             assert_eq!(dimensions(task), Some((1000, 281)), "task {}", task.id);
             assert!(weak.upgrade().is_none(), "task {} still holds the full image", task.id);
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1480,7 +1478,6 @@ mod tests {
         // Even if the file is later deleted externally before any thumbnail was drawn, the scaled copy remains.
         std::fs::remove_file(&saved).unwrap();
         assert_eq!(dimensions(&tasks[0]), Some((400, 112)));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1567,7 +1564,6 @@ mod tests {
         tx.try_send(Some(picked.clone())).unwrap();
         assert_eq!(poll(save.as_mut()), Poll::Ready(Some(picked.clone())));
         assert_eq!(std::fs::read(&picked).unwrap(), b"image");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1621,7 +1617,6 @@ mod tests {
         ));
         assert_eq!(poll(save), Poll::Ready(Some(dir.join("ok.png"))));
         assert_eq!(*reported.borrow(), vec![blocker.join("bad.png")]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn item(file_path: Option<PathBuf>) -> TaskItem {
