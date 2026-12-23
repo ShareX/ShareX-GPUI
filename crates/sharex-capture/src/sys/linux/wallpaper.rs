@@ -463,12 +463,16 @@ impl Probe {
     }
 }
 
+/// [`preferred_providers`] of the desktop running now.
+fn session_providers() -> Vec<Provider> {
+    let env = |k: &str| std::env::var(k).ok();
+    preferred_providers(detect_desktop(env("XDG_CURRENT_DESKTOP").as_deref(), env("KDE_FULL_SESSION").as_deref(), env("DESKTOP_SESSION").as_deref()))
+}
+
 /// The desktop wallpaper, from the first provider that has one (`TryGetDesktopWallpaper`).
 pub(crate) fn lookup() -> Option<DesktopWallpaper> {
-    let env = |k: &str| std::env::var(k).ok();
-    let desktop = detect_desktop(env("XDG_CURRENT_DESKTOP").as_deref(), env("KDE_FULL_SESSION").as_deref(), env("DESKTOP_SESSION").as_deref());
     let mut probe = Probe::default();
-    for provider in preferred_providers(desktop) {
+    for provider in session_providers() {
         if !probe.available(provider) {
             continue;
         }
@@ -485,10 +489,8 @@ pub(crate) fn lookup() -> Option<DesktopWallpaper> {
 pub(crate) fn supported() -> bool {
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
     *SUPPORTED.get_or_init(|| {
-        let env = |k: &str| std::env::var(k).ok();
-        let desktop = detect_desktop(env("XDG_CURRENT_DESKTOP").as_deref(), env("KDE_FULL_SESSION").as_deref(), env("DESKTOP_SESSION").as_deref());
         let mut probe = Probe::default();
-        preferred_providers(desktop).into_iter().any(|p| probe.available(p))
+        session_providers().into_iter().any(|p| probe.available(p))
     })
 }
 
