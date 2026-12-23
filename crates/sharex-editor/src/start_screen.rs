@@ -143,10 +143,8 @@ impl EditorView {
 
     /// A recent file: opens it, or says it is gone and drops it (`OnLoadRecentFileRequested`).
     fn start_open_recent(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if !path.exists() {
-            let text = path.to_string_lossy().into_owned();
-            self.editor.options.recent_image_files.retain(|p| *p != text);
-            self.start_status(tr(s::EditorView_FileNoLongerExistsFormat).replace("{0}", &text), cx);
+        if let Some(gone) = self.drop_missing_recent(&path) {
+            self.start_status(gone, cx);
             return;
         }
         if let Some(s) = self.start_screen_mut() {

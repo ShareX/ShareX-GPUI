@@ -77,13 +77,21 @@ impl EditorView {
 
     /// File > Open recent: opens the file, or drops it from the list when it is gone (`OnLoadRecentFileRequested`).
     pub(crate) fn open_recent(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if !path.exists() {
-            let text = path.to_string_lossy().into_owned();
-            self.editor.options.recent_image_files.retain(|p| *p != text);
-            self.notify(None, &tr(s::EditorView_FileNoLongerExistsFormat).replace("{0}", &text), cx);
-            return;
+        match self.drop_missing_recent(&path) {
+            Some(gone) => self.notify(None, &gone, cx),
+            None => self.open_file(path, window, cx),
         }
-        self.open_file(path, window, cx);
+    }
+
+    /// Takes a recent file that is gone off the list. Returns the message that says so, or `None` when the file is
+    /// there.
+    pub(crate) fn drop_missing_recent(&mut self, path: &Path) -> Option<String> {
+        if path.exists() {
+            return None;
+        }
+        let text = path.to_string_lossy();
+        self.editor.options.recent_image_files.retain(|p| *p != text);
+        Some(tr(s::EditorView_FileNoLongerExistsFormat).replace("{0}", &text))
     }
 
     /// Opens the image file `path`, decoded off the UI thread. The start screen closes once it is read; a file that
