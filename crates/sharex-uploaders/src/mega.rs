@@ -458,7 +458,7 @@ fn prepare_legacy_password_key(password_bytes: &[u8]) -> [u8; 16] {
     }
     for _ in 0..65_536 {
         for rk in &round_keys_list {
-            password_key = crypto::aes128_encrypt_block_expanded(rk, &password_key);
+            password_key = crypto::aes_encrypt_block(rk, &password_key);
         }
     }
     password_key
@@ -471,7 +471,7 @@ fn create_legacy_user_hash(email_lower: &str, password_key: &[u8; 16]) -> String
     }
     let rk = crypto::aes128_expand(password_key);
     for _ in 0..16_384 {
-        hash = crypto::aes128_encrypt_block_expanded(&rk, &hash);
+        hash = crypto::aes_encrypt_block(&rk, &hash);
     }
     let mut out = [0u8; 8];
     out[0..4].copy_from_slice(&hash[0..4]);
@@ -650,12 +650,12 @@ impl MegaFileCipher {
             counter_block[0..8].copy_from_slice(&self.iv);
             counter_block[8..16].copy_from_slice(&self.counter.to_be_bytes());
             self.counter += 1;
-            let key_stream = crypto::aes128_encrypt_block_expanded(&self.round_keys, &counter_block);
+            let key_stream = crypto::aes_encrypt_block(&self.round_keys, &counter_block);
 
             for i in 0..16 {
                 chunk_mac[i] ^= plain_block[i];
             }
-            chunk_mac = crypto::aes128_encrypt_block_expanded(&self.round_keys, &chunk_mac);
+            chunk_mac = crypto::aes_encrypt_block(&self.round_keys, &chunk_mac);
 
             for i in 0..block_len {
                 data[offset + i] = plain_block[i] ^ key_stream[i];
@@ -666,7 +666,7 @@ impl MegaFileCipher {
         for i in 0..16 {
             self.file_mac[i] ^= chunk_mac[i];
         }
-        self.file_mac = crypto::aes128_encrypt_block_expanded(&self.round_keys, &self.file_mac);
+        self.file_mac = crypto::aes_encrypt_block(&self.round_keys, &self.file_mac);
 
         for i in 0..4 {
             self.meta_mac[i] = self.file_mac[i] ^ self.file_mac[i + 4];
