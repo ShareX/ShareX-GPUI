@@ -205,8 +205,12 @@ fn tempo_filters(speed: f64) -> String {
 /// The samples a clip's edge takes to come in or go, so a cut in the middle of a sound doesn't click.
 const DECLICK: i64 = RATE as i64 / 400;
 
-/// How loud a clip is at its sample `n` of `length`, with its fades.
+/// How loud a clip is at its sample `n` of `length`, with its fades. Past its end, while the next clip mixes with it, one
+/// that faded out stays silent.
 fn envelope(clip: &Clip, n: i64, length: i64, soft_start: bool, soft_end: bool) -> f32 {
+    if n >= length {
+        return if clip.sound.fade_out > Time::ZERO { 0.0 } else { 1.0 };
+    }
     let ramp = |n: i64, over: i64| if over > 0 && n < over { (n as f32 + 0.5) / over as f32 } else { 1.0 };
     let edge = |fade: Time, soft: bool| sample_at(fade).max(if soft { DECLICK } else { 0 });
     // A fade by the sine sounds even.
@@ -355,7 +359,7 @@ impl Mixer {
         let volume = clip.sound.volume.min(crate::model::MAX_VOLUME) as f32;
         for (i, (out, sample)) in out.as_chunks_mut::<2>().0.iter_mut().zip(self.scratch.as_chunks::<2>().0).enumerate() {
             let n = at + i as i64;
-            let gain = volume * if n < length { envelope(clip, n, length, soft_start, soft_end) } else { 1.0 } * crossfade(n, length, entry, tail);
+            let gain = volume * envelope(clip, n, length, soft_start, soft_end) * crossfade(n, length, entry, tail);
             out[0] += sample[0] * gain;
             out[1] += sample[1] * gain;
         }
@@ -440,6 +444,16 @@ mod tests {
         let main = p.main_track().unwrap();
         p.tracks.iter_mut().find(|t| t.id == main).unwrap().muted = true;
         assert!(starts(&mix(&p, 1024)).is_empty());
+    }
+
+    #[test]
+    fn what_faded_out_stays_silent_under_the_next_clip() {
+        let mut clip = Clip::new(Id(1), Time::from_seconds(1.0), crate::model::Content::Text(Default::default()));
+        let length = i64::from(RATE);
+        assert_eq!(envelope(&clip, length + 10, length, true, false), 1.0, "it goes on until the next one is in");
+        clip.sound.fade_out = Time::from_seconds(0.5);
+        assert!(envelope(&clip, length - 1, length, true, false) < 0.001);
+        assert_eq!(envelope(&clip, length + 10, length, true, false), 0.0);
     }
 
     #[test]
