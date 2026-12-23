@@ -879,12 +879,11 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                         EditorTool::Spotlight => e.options.spotlight_ellipse = !on,
                         _ => {}
                     }
-                    let mut changes = e.modify_selected(|a| match &mut a.kind {
+                    let changes = e.modify_selected(|a| match &mut a.kind {
                         Kind::Magnify { ellipse, .. } | Kind::Spotlight { ellipse, .. } => *ellipse = !on,
                         _ => {}
                     });
-                    changes |= Changes::SELECTION;
-                    host.apply(changes, window, cx);
+                    host.apply(changes | Changes::SELECTION, window, cx);
                 })),
         );
     }
@@ -902,13 +901,12 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                 .on_click(cx.listener(move |host: &mut H, _, window, cx| {
                     let e = host.editor_mut();
                     e.options.arrow_rounded_corners = !on;
-                    let mut changes = e.modify_selected(|a| {
+                    let changes = e.modify_selected(|a| {
                         if let Kind::Arrow { rounded_corners, .. } = &mut a.kind {
                             *rounded_corners = !on;
                         }
                     });
-                    changes |= Changes::SELECTION;
-                    host.apply(changes, window, cx);
+                    host.apply(changes | Changes::SELECTION, window, cx);
                 })),
         );
     }
@@ -943,12 +941,11 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                     } else {
                         e.options.step_tail = !on;
                     }
-                    let mut changes = e.modify_selected(|a| match &mut a.kind {
+                    let changes = e.modify_selected(|a| match &mut a.kind {
                         Kind::Step { tail_enabled, .. } | Kind::SpeechBalloon { tail_enabled, .. } => *tail_enabled = !on,
                         _ => {}
                     });
-                    changes |= Changes::SELECTION;
-                    host.apply(changes, window, cx);
+                    host.apply(changes | Changes::SELECTION, window, cx);
                 })),
         );
     }
@@ -963,9 +960,8 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                     let e = host.editor_mut();
                     e.options.shadow = !on;
                     let settings = e.options.shadow_settings();
-                    let mut changes = e.modify_selected(|a| a.shadow = (!on).then_some(settings));
-                    changes |= Changes::SELECTION;
-                    host.apply(changes, window, cx);
+                    let changes = e.modify_selected(|a| a.shadow = (!on).then_some(settings));
+                    host.apply(changes | Changes::SELECTION, window, cx);
                 }))
                 .on_right_click(move |_, cx| {
                     // While the options are open, the dismiss layer under them takes the press instead.
@@ -1167,10 +1163,9 @@ fn width_dropdown<H: ToolbarHost>(width: i32, open: bool, viewport: Viewport, p:
                         let tool = effective_tool(host.editor());
                         let e = host.editor_mut();
                         e.options.set_thickness_for(tool, w);
-                        let mut changes = e.modify_selected(|a| a.stroke_width = w as f32);
-                        changes |= Changes::SELECTION;
+                        let changes = e.modify_selected(|a| a.stroke_width = w as f32);
                         host.set_popup(None, cx);
-                        host.apply(changes, window, cx);
+                        host.apply(changes | Changes::SELECTION, window, cx);
                     })),
             );
         }
@@ -1262,7 +1257,7 @@ fn border_style_dropdown<H: ToolbarHost>(style: BorderStyle, open: bool, viewpor
                         let tool = effective_tool(host.editor());
                         let e = host.editor_mut();
                         e.options.set_border_style_for(tool, option);
-                        let mut changes = e.modify_selected(|a| match &mut a.kind {
+                        let changes = e.modify_selected(|a| match &mut a.kind {
                             Kind::Rectangle { border_style, .. }
                             | Kind::Ellipse { border_style }
                             | Kind::Line { border_style, .. }
@@ -1270,9 +1265,8 @@ fn border_style_dropdown<H: ToolbarHost>(style: BorderStyle, open: bool, viewpor
                             | Kind::Magnify { border_style, .. } => *border_style = option,
                             _ => {}
                         });
-                        changes |= Changes::SELECTION;
                         host.set_popup(None, cx);
-                        host.apply(changes, window, cx);
+                        host.apply(changes | Changes::SELECTION, window, cx);
                     })),
             );
         }
@@ -1317,14 +1311,13 @@ fn corner_radius_dropdown<H: ToolbarHost>(radius: i32, open: bool, viewport: Vie
                     .on_click(cx.listener(move |host: &mut H, _, window, cx| {
                         let e = host.editor_mut();
                         e.options.corner_radius = r;
-                        let mut changes = e.modify_selected(|a| {
+                        let changes = e.modify_selected(|a| {
                             if let Kind::Rectangle { corner_radius, .. } | Kind::SpeechBalloon { corner_radius, .. } = &mut a.kind {
                                 *corner_radius = r as f32;
                             }
                         });
-                        changes |= Changes::SELECTION;
                         host.set_popup(None, cx);
-                        host.apply(changes, window, cx);
+                        host.apply(changes | Changes::SELECTION, window, cx);
                     })),
             );
         }
@@ -1371,7 +1364,7 @@ fn arrow_style_dropdown<H: ToolbarHost>(style: ArrowStyle, open: bool, viewport:
                     .on_click(cx.listener(move |host: &mut H, _, window, cx| {
                         let e = host.editor_mut();
                         e.options.arrow_style = option;
-                        let mut changes = e.modify_selected(|a| {
+                        let changes = e.modify_selected(|a| {
                             if let Kind::Arrow { style, curve, .. } = &mut a.kind {
                                 *style = option;
                                 if option == ArrowStyle::Modern {
@@ -1379,9 +1372,8 @@ fn arrow_style_dropdown<H: ToolbarHost>(style: ArrowStyle, open: bool, viewport:
                                 }
                             }
                         });
-                        changes |= Changes::SELECTION;
                         host.set_popup(None, cx);
-                        host.apply(changes, window, cx);
+                        host.apply(changes | Changes::SELECTION, window, cx);
                     })),
             );
         }
