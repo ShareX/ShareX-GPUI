@@ -179,6 +179,9 @@ fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, listed: Option
                     log::error!("cannot read {}: {e}", path.display());
                     state.tasks.remove(at);
                     crate::main_window::refresh(cx);
+                    // `LoadFileStream`: `e.ShowError()`.
+                    let text = format!("{}\n\n{e}", path.display());
+                    crate::message_box::show_over_active(crate::message_box::MessageBox::error(text), |_, _, _| {}, cx);
                     // Its slot is free: the next queued upload starts, and `-AutoClose` exits once nothing is left.
                     crate::tasks::task_completed(cx);
                 }
