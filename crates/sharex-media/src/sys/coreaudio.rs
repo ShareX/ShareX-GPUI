@@ -180,7 +180,7 @@ unsafe impl Send for Output {}
 impl Output {
     /// A stream on the default output device, or `None` when the system has none to play on. `buffer` is how much
     /// sound the queue holds ahead, in seconds: it is also how late the sound is.
-    pub(crate) fn open(rate: u32, channels: u8, buffer: f64, _stream_name: &str) -> Option<Output> {
+    pub(crate) fn open(rate: u32, channels: u8, buffer: f64) -> Option<Output> {
         let channels = usize::from(channels.max(1));
         let bytes_per_frame = (channels * 4) as u32;
         let format = AudioStreamBasicDescription {
@@ -321,7 +321,7 @@ mod tests {
     fn an_output_takes_silence_and_plays_it_out() {
         // A machine without a sound device (a build server) has nothing to play on, or a queue that opens but can't
         // start.
-        let Some(mut out) = Output::open(48_000, 2, 0.1, "Test") else {
+        let Some(mut out) = Output::open(48_000, 2, 0.1) else {
             eprintln!("skipped: no output device to play on");
             return;
         };

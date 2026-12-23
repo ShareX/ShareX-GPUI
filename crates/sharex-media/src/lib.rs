@@ -12,7 +12,7 @@ impl AudioOutput {
     /// A stream of interleaved 32-bit float samples, or `None` when there is nothing to play on. `buffer` is how much it
     /// holds ahead, in seconds. Use it on the thread that opens it.
     pub fn open(rate: u32, channels: u8, buffer: f64) -> Option<Self> {
-        sys::audio::Output::open(rate, channels, buffer, "ShareX").map(Self)
+        sys::audio::Output::open(rate, channels, buffer).map(Self)
     }
 
     /// Plays `samples`, blocking while the stream is full. False when the stream broke: open another.

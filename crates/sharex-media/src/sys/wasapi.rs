@@ -32,7 +32,7 @@ unsafe impl Send for Output {}
 impl Output {
     /// A stream on the default output device, or `None` when there is none to play on. `buffer` is how much sound the
     /// stream holds ahead, in seconds: it is also how late the sound is.
-    pub(crate) fn open(rate: u32, channels: u8, buffer: f64, _stream_name: &str) -> Option<Output> {
+    pub(crate) fn open(rate: u32, channels: u8, buffer: f64) -> Option<Output> {
         Self::try_open(rate, channels, buffer).inspect_err(|e| log::info!("no sound output: {e}")).ok()
     }
 
