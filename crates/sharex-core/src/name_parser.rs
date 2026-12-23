@@ -548,18 +548,7 @@ fn build_per_year_rules(
 
         if trs.is_empty() {
             let mid_ts = utc_midnight(year, 7, 1);
-            let off = utc_offset_secs(tz, mid_ts);
-            if off != base_secs {
-                rules.push(AdjustmentRule {
-                    date_start: format_date_midnight(jan1),
-                    date_end: format_date_midnight(dec31),
-                    daylight_delta: "00:00:00".into(),
-                    daylight_transition_start: no_transition(),
-                    daylight_transition_end: no_transition(),
-                    base_utc_offset_delta: format_time_span_secs(off - base_secs),
-                    no_daylight_transitions: true,
-                });
-            }
+            push_constant_rule(&mut rules, jan1, dec31, utc_offset_secs(tz, mid_ts), base_secs);
             continue;
         }
 
@@ -612,6 +601,7 @@ fn build_per_year_rules(
     rules
 }
 
+/// Emits the rule of a time without transitions, when its offset is not the zone's base.
 fn push_constant_rule(
     rules: &mut Vec<AdjustmentRule>,
     date_start: chrono::NaiveDate,
