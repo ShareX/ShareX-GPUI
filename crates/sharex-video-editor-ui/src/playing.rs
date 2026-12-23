@@ -157,7 +157,7 @@ impl VideoPlayerWindow {
             .flex_col()
             .bg(hsla(c::CHROME))
             .child(div().debug_selector(|| "vp-seek".into()).flex_none().px(px(10.0)).pt(px(6.0)).when(!any, |d| d.opacity(0.35)).child(bar))
-            .child(viewer::transport(self, Some(fullscreen.into_any_element()), cx))
+            .child(viewer::transport(self, Some(div().ml(px(8.0)).child(fullscreen).into_any_element()), cx))
     }
 }
 
