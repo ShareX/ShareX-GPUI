@@ -673,9 +673,6 @@ impl Editor {
         let bounds = rect.round_out();
         let image_rect = crate::geometry::IntRect { x: 0, y: 0, width: self.document.width(), height: self.document.height() };
         let Some(r) = bounds.intersect(&image_rect) else { return Changes::NONE };
-        if r.width < 1 || r.height < 1 {
-            return Changes::NONE;
-        }
         let before = self.snapshot();
         let cropped = image::imageops::crop_imm(&*self.document.image, r.x as u32, r.y as u32, r.width, r.height).to_image();
         self.document.image = Arc::new(cropped);
@@ -1272,9 +1269,6 @@ fn apply_handle(a: &mut Annotation, original: &Annotation, handle: Handle, origi
             };
             a.start = new_rect.top_left();
             a.end = new_rect.bottom_right();
-            if let Kind::Step { .. } = a.kind {
-                a.start = original.start + delta;
-            }
             if balloon {
                 a.kind = original.kind.clone();
                 a.resize_balloon_tail(r);
