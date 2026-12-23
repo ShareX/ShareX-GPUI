@@ -1116,13 +1116,18 @@ fn init_screen_color_picker(cx: &mut App) {
 /// replacing any temporary list used while the start screen was open.
 fn bind_recent_colors(cx: &mut App) {
     use sharex_ui::color_picker::RecentColors;
-    let colors = AppState::get(cx).config.recent_colors.iter().map(|c| c.0).collect();
-    cx.set_global(RecentColors(colors));
+    load_recent_colors(cx);
     cx.observe_global::<RecentColors>(|cx| {
         let colors = cx.global::<RecentColors>().0.iter().map(|c| sharex_core::drawing::DColor(*c)).collect();
         AppState::get_mut(cx).config.recent_colors = colors;
     })
     .detach();
+}
+
+/// Gives the color pickers the recent colors in the settings.
+pub(crate) fn load_recent_colors(cx: &mut App) {
+    let colors = AppState::get(cx).config.recent_colors.iter().map(|c| c.0).collect();
+    cx.set_global(sharex_ui::color_picker::RecentColors(colors));
 }
 
 /// `HelpersOptions.BrowserPath = settings.BrowserPath` (`ApplicationSettingsRuntime.ApplyCore`): links open in the
