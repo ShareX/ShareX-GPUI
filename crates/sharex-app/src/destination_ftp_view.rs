@@ -546,18 +546,22 @@ pub(crate) fn render<V: 'static>(
         .collect();
     hidden.extend(form.unsupported().iter().cloned());
     if !hidden.is_empty() {
-        page = page.child(
-            div()
-                .text_size(px(12.0))
-                .font_weight(FontWeight::NORMAL)
-                .text_color(hsla(p.text_secondary))
-                .child(tr(m::DestinationSettingsFtp_NotShown).replace("{0}", &hidden.join(", "))),
-        );
+        page = page.child(not_shown_note(&hidden, p));
     }
     page
 }
 
-fn card(title: &str, p: &Palette) -> gpui::Div {
+/// The note naming the members only the JSON view edits.
+pub(crate) fn not_shown_note(hidden: &[String], p: &Palette) -> gpui::Div {
+    div()
+        .text_size(px(12.0))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(hsla(p.text_secondary))
+        .child(tr(m::DestinationSettingsFtp_NotShown).replace("{0}", &hidden.join(", ")))
+}
+
+/// A card of the FTP and S3 pages under its title.
+pub(crate) fn card(title: impl Into<SharedString>, p: &Palette) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -573,7 +577,7 @@ fn card(title: &str, p: &Palette) -> gpui::Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(hsla(p.text))
                 .mb(px(4.0))
-                .child(SharedString::from(title.to_string())),
+                .child(title.into()),
         )
 }
 
@@ -664,7 +668,7 @@ fn render_row<V: 'static>(
                 enabled,
                 open,
                 pick,
-                hooks,
+                hooks.set_open,
                 p,
                 window,
                 cx,
@@ -693,26 +697,25 @@ pub(crate) fn text_editor(state: &Entity<InputState>, name: &str, enabled: bool,
     )
 }
 
-/// A combo box whose list the window opens and closes through the hooks, named `name` (the row's label) for screen
+/// A combo box whose list the window opens and closes through `set_open`, named `name` (the row's label) for screen
 /// readers (D034).
 #[allow(clippy::too_many_arguments)]
-fn combo_control<V: 'static>(
+pub(crate) fn combo_control<V: 'static, C: Copy + PartialEq + 'static>(
     id: String,
     name: &str,
-    which: FtpCombo,
+    which: C,
     items: Vec<SharedString>,
     selected: Option<usize>,
     enabled: bool,
-    open: Option<FtpCombo>,
+    open: Option<C>,
     pick: combo::OnSelect,
-    hooks: FtpHooks<V>,
+    set_open: fn(&mut V, C, bool, &mut Context<V>),
     p: &Palette,
     window: &mut Window,
     cx: &mut Context<V>,
 ) -> gpui::Div {
     let is_open = enabled && open == Some(which);
     let entity = cx.entity().downgrade();
-    let set_open = hooks.set_open;
     let select: combo::OnSelect = {
         let entity = entity.clone();
         Rc::new(move |index, window, cx| {

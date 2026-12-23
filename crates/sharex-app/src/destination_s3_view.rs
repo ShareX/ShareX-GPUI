@@ -11,7 +11,7 @@
 
 use sharex_ui::border::ScaledBorder;
 use crate::destination_form::{FieldKind, FormField, RawInput, format_label, raw_input_of};
-use crate::destination_ftp_view::{check_of, labeled, state_of, text_editor, text_of};
+use crate::destination_ftp_view::{card, check_of, combo_control, labeled, not_shown_note, state_of, text_editor, text_of};
 use crate::destination_settings_form_view::{RowControl, SettingsForm};
 use gpui::component::input::{Input, InputState};
 use gpui::{
@@ -425,23 +425,7 @@ pub(crate) fn render<V: 'static>(
         (settings_title, SETTINGS_CARD),
         (advanced_title, ADVANCED_CARD),
     ] {
-        let mut card = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .p(px(12.0))
-            .rounded(px(6.0))
-            .scaled_border(1.0)
-            .border_color(hsla(p.border))
-            .bg(hsla(p.background_main))
-            .child(
-                div()
-                    .text_size(px(15.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(hsla(p.text))
-                    .mb(px(4.0))
-                    .child(title),
-            );
+        let mut card = card(title, p);
         for spec in specs {
             card = card.child(render_row(
                 form, spec, p, id_prefix, open, hooks, window, cx,
@@ -457,16 +441,7 @@ pub(crate) fn render<V: 'static>(
         .collect();
     hidden.extend(form.unsupported().iter().cloned());
     if !hidden.is_empty() {
-        page = page.child(
-            div()
-                .text_size(px(12.0))
-                .font_weight(FontWeight::NORMAL)
-                .text_color(hsla(p.text_secondary))
-                .child(
-                    sharex_l10n::tr(sharex_l10n::main::DestinationSettingsFtp_NotShown)
-                        .replace("{0}", &hidden.join(", ")),
-                ),
-        );
+        page = page.child(not_shown_note(&hidden, p));
     }
     page
 }
@@ -549,9 +524,10 @@ fn render_row<V: 'static>(
                 S3Combo::Endpoints,
                 endpoint_names(),
                 selected,
+                true,
                 open,
                 pick,
-                hooks,
+                hooks.set_open,
                 p,
                 window,
                 cx,
@@ -581,9 +557,10 @@ fn render_row<V: 'static>(
                 storage_class_labels(),
                 // Legacy `EnumCombo` shows the first entry when the value matches none.
                 Some(selected.unwrap_or(0)),
+                true,
                 open,
                 pick,
-                hooks,
+                hooks.set_open,
                 p,
                 window,
                 cx,
@@ -678,63 +655,6 @@ fn number_editor(
                     .child(spin("down", false, -1)),
             ),
     )
-}
-
-/// A combo box (`ComboBox.form-control`) whose list the window opens and closes through the hooks, named `name` (the
-/// row's label) for screen readers (D034).
-#[allow(clippy::too_many_arguments)]
-fn combo_control<V: 'static>(
-    id: String,
-    name: &str,
-    which: S3Combo,
-    items: Vec<SharedString>,
-    selected: Option<usize>,
-    open: Option<S3Combo>,
-    pick: combo::OnSelect,
-    hooks: S3Hooks<V>,
-    p: &Palette,
-    window: &mut Window,
-    cx: &mut Context<V>,
-) -> gpui::Div {
-    let is_open = open == Some(which);
-    let entity = cx.entity().downgrade();
-    let set_open = hooks.set_open;
-    let select: combo::OnSelect = {
-        let entity = entity.clone();
-        Rc::new(move |index, window, cx| {
-            pick(index, window, cx);
-            let _ = entity.update(cx, |this, cx| set_open(this, which, false, cx));
-        })
-    };
-    let open_cb = by_value(cx, move |this: &mut V, open: bool, _, cx| {
-        set_open(this, which, open, cx)
-    });
-    let keys = ComboKeys::new(is_open, items.clone(), selected, open_cb, {
-        let select = select.clone();
-        move |i, w, cx| select(i, w, cx)
-    });
-    let text = selected
-        .and_then(|i| items.get(i).cloned())
-        .unwrap_or_default();
-    let trigger = sharex_ui::a11y::name(combo_box(SharedString::from(id.clone()), text, 0.0, true, is_open, p), name.to_string())
-        .w_full()
-        .on_click(cx.listener(move |this, _, _, cx| set_open(this, which, !is_open, cx)));
-    let (trigger, list_keys) =
-        combo::attach(SharedString::from(id.clone()), trigger, keys, p, window, cx);
-    let mut control = div().relative().flex_1().min_w_0().child(trigger);
-    if is_open {
-        let list = combo_list(
-            SharedString::from(format!("{id}-list")),
-            items,
-            selected.unwrap_or(usize::MAX),
-            250.0,
-            list_keys,
-            p,
-            move |i, w, cx| select(i, w, cx),
-        );
-        control = sharex_ui::combo::with_drop_down(control, list, 3);
-    }
-    control
 }
 
 /// The settings member names of [`AmazonS3Settings`], as JSON writes them (for the layout test).
