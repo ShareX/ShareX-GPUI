@@ -1,8 +1,9 @@
 //! The styles the tool windows share: their panels, section headings and path lines.
 
-use gpui::{div, px, AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
+use gpui::{div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::hsla;
 
 /// `Border.tool-panel` without its padding: the panel background, a 1px border and radius 4.
@@ -67,15 +68,9 @@ pub(crate) fn flyout_box(key: &str, content: impl IntoElement, p: &Palette) -> g
         .child(content)
 }
 
-/// The flyout of the 32px button `key`, under it and kept on screen as Avalonia's flyout moves to stay on screen. Goes
-/// into a `relative` box around the button.
-pub(crate) fn flyout(key: &str, content: impl IntoElement, p: &Palette) -> AnyElement {
-    div()
-        .absolute()
-        .top(px(36.0))
-        .left_0()
-        .child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(flyout_box(key, content, p))).with_priority(3))
-        .into_any_element()
+/// The flyout of the button `key`, `button_height` high, under it. Goes into a `relative` box around the button.
+pub(crate) fn flyout(key: &str, button_height: f32, content: impl IntoElement, p: &Palette) -> gpui::Div {
+    Hanging::below(button_height, Align::Left).place(flyout_box(key, content, p), |placed| popup(placed).with_priority(3))
 }
 
 /// Avalonia's `ColorPicker` button: 64x32 in Fluent's `SystemControlBackgroundBaseLowBrush`, the color in a 2px inset on
@@ -102,5 +97,5 @@ pub(crate) fn color_picker_button(
         .child(div().w(px(29.0)).h_full().rounded_l(px(2.0)).bg(hsla(color)))
         .child(div().flex_1().flex().justify_center().child(sharex_ui::icon(sharex_icons::app::CHEVRON_DOWN, 12.0, p.text)))
         .on_click(on_click);
-    div().relative().child(sharex_ui::focus::tab_stop(button, true, p)).children(picker.map(|picker| flyout(key, picker, p)))
+    div().relative().child(sharex_ui::focus::tab_stop(button, true, p)).children(picker.map(|picker| flyout(key, 32.0, picker, p)))
 }

@@ -239,8 +239,7 @@ impl Render for EmojiPicker {
         let mut group_combo = div().relative().w(px(GROUP_WIDTH)).child(sharex_ui::combo::keyboard(trigger, &nav, keys, &p, window, cx));
         if self.group_open {
             let list = sharex_ui::form::combo_list("emoji-group-list", groups, self.group, GROUP_WIDTH, nav.read(cx).list(), &p, move |i, w, cx| select(i, w, cx));
-            group_combo =
-                group_combo.child(div().absolute().top(px(34.0)).left_0().child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(list)).with_priority(3)));
+            group_combo = sharex_ui::combo::with_drop_down(group_combo, list, 3);
         }
 
         let placeholder = tr(s::EmojiPickerDialogView_SearchEmojisCount).replace("{0}", &self.group_count.to_string());

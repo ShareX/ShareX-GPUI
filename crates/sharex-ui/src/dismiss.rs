@@ -186,6 +186,62 @@ pub fn popup_closed_by(content: impl IntoElement, close: impl Fn(&mut Window, &m
     beyond(gpui::deferred(OutsideWindow { child: content.into_any_element(), close: Some(Rc::new(close)) }))
 }
 
+/// Where a popup hangs from its button: a little under or over it, lined up with its left edge, its centre or its right
+/// edge. As Avalonia places a popup, it goes to the button's other side when it only fits there, and moves as far as it
+/// has to be on the screen (in the window, where a popup can't be drawn past it).
+#[derive(Clone, Copy, Debug)]
+pub struct Hanging {
+    button_height: f32,
+    gap: f32,
+    above: bool,
+    align: Align,
+}
+
+/// The part of its button a [`Hanging`] popup is lined up with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+impl Hanging {
+    /// 4px under a button `button_height` high.
+    pub fn below(button_height: f32, align: Align) -> Self {
+        Self { button_height, gap: 4.0, above: false, align }
+    }
+
+    /// 4px over a button `button_height` high.
+    pub fn above(button_height: f32, align: Align) -> Self {
+        Self { above: true, ..Self::below(button_height, align) }
+    }
+
+    pub fn gap(self, gap: f32) -> Self {
+        Self { gap, ..self }
+    }
+
+    /// The popup's place, a child of the `relative` element whose top is the button: `popup` makes the popup
+    /// ([`popup`], [`popup_closed_by`]) of the placed content.
+    pub fn place(self, content: impl IntoElement, popup: impl FnOnce(gpui::Anchored) -> gpui::Deferred) -> gpui::Div {
+        use gpui::Anchor::{BottomCenter, BottomLeft, BottomRight, TopCenter, TopLeft, TopRight};
+        let (left, top, bottom) = match self.align {
+            Align::Left => (0.0, TopLeft, BottomLeft),
+            Align::Center => (0.5, TopCenter, BottomCenter),
+            Align::Right => (1.0, TopRight, BottomRight),
+        };
+        let (corner, anchor, gap) = if self.above { (top, bottom, -self.gap) } else { (bottom, top, self.gap) };
+        let button = gpui::Bounds::new(Point::default(), gpui::size(gpui::px(0.0), gpui::px(self.button_height)));
+        let placed = gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Local)
+            .attach(button, corner)
+            .anchor(anchor)
+            .offset(gpui::point(gpui::px(0.0), gpui::px(gap)))
+            .snap_to_window_with_margin(gpui::px(4.0))
+            .child(content);
+        div().absolute().top_0().left(gpui::relative(left)).child(popup(placed))
+    }
+}
+
 type Close = Rc<dyn Fn(&mut Window, &mut App)>;
 
 thread_local! {
@@ -416,6 +472,46 @@ pub fn notify_window_mouse_down(window: gpui::AnyWindowHandle, cx: &mut App) {
 mod tests {
     use super::*;
     use gpui::{point, px};
+
+    /// A 40px high and 60px wide button at `at` with a 200 x 300 popup hanging from it.
+    struct HangingHost {
+        at: (f32, f32),
+        hanging: Hanging,
+    }
+
+    impl gpui::Render for HangingHost {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let content = div().w(px(200.0)).h(px(300.0)).debug_selector(|| "hanging".into());
+            let button = div().w(px(60.0)).h(px(40.0));
+            div().size_full().child(
+                div().absolute().left(px(self.at.0)).top(px(self.at.1)).child(div().relative().child(button).child(self.hanging.place(content, popup))),
+            )
+        }
+    }
+
+    /// Where the popup goes with the button at `at` in an 800 x 600 window.
+    fn hung(at: (f32, f32), hanging: Hanging, cx: &mut gpui::TestAppContext) -> (f32, f32) {
+        let window = cx.open_window(gpui::size(px(800.0), px(600.0)), move |_, _| HangingHost { at, hanging });
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        let bounds = cx.debug_bounds("hanging").expect("the popup is drawn");
+        assert_eq!(bounds.size, gpui::size(px(200.0), px(300.0)));
+        (bounds.origin.x.into(), bounds.origin.y.into())
+    }
+
+    #[gpui::test]
+    fn a_hanging_popup_stays_on_the_screen(cx: &mut gpui::TestAppContext) {
+        // Lined up with the button's left, centre and right.
+        assert_eq!(hung((300.0, 100.0), Hanging::below(40.0, Align::Left), cx), (300.0, 144.0));
+        assert_eq!(hung((300.0, 100.0), Hanging::below(40.0, Align::Center), cx), (230.0, 144.0));
+        assert_eq!(hung((300.0, 100.0), Hanging::below(40.0, Align::Right).gap(8.0), cx), (160.0, 148.0));
+        assert_eq!(hung((300.0, 400.0), Hanging::above(40.0, Align::Left), cx), (300.0, 96.0));
+        // On the button's other side where it only fits there.
+        assert_eq!(hung((300.0, 400.0), Hanging::below(40.0, Align::Left), cx), (300.0, 96.0));
+        assert_eq!(hung((300.0, 100.0), Hanging::above(40.0, Align::Left), cx), (300.0, 144.0));
+        // Moved in from the right edge.
+        assert_eq!(hung((700.0, 100.0), Hanging::below(40.0, Align::Left), cx), (596.0, 144.0));
+    }
 
     #[test]
     fn only_the_same_press_on_the_same_popup_counts() {

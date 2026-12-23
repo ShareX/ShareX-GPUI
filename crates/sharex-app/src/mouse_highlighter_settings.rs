@@ -291,7 +291,7 @@ impl MouseHighlighterSettings {
                     });
                 },
             ));
-            el = el.child(crate::tool_style::flyout(target.key(), open.picker.clone(), p));
+            el = el.child(crate::tool_style::flyout(target.key(), 40.0, open.picker.clone(), p));
         }
         el.into_any_element()
     }

@@ -226,7 +226,7 @@ impl BorderlessWindow {
                 this.list_open = false;
                 cx.notify();
             }))
-            .w_full()
+            .min_w_full()
             .max_h(px(200.0))
             .overflow_y_scroll()
             .py(px(4.0))
@@ -284,11 +284,12 @@ impl BorderlessWindow {
                 cx.notify();
             }));
         let (trigger, list_keys) = combo::attach("borderless-window-list", trigger, keys, p, window, cx);
-        let mut el = div().relative().flex_1().min_w_0().flex().child(trigger);
+        // The drop-down is as wide as its widest row, at least the box's width, centred under it (`PlacementMode.Bottom`).
+        let mut el = div().relative().min_w_0().flex().child(trigger);
         if self.list_open {
-            el = el.child(div().absolute().top(px(42.0)).left_0().w(px(360.0)).child(sharex_ui::dismiss::popup(self.window_list(p, list_keys, cx)).with_priority(3)));
+            el = combo::with_drop_down(el, self.window_list(p, list_keys, cx), 3);
         }
-        el
+        div().flex_1().min_w_0().flex().child(el)
     }
 
     /// A `*,Auto` row of text and a `ToggleSwitch` without its On and Off text, which keeps its 12px content margin.

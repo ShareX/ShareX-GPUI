@@ -17,6 +17,7 @@ use sharex_annotate::crop::CropHandle;
 use sharex_annotate::{Changes, Editor, EditorOptions, EditorTool, Handle, PressResult, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_render::{EngineMeasure, Renderer, View};
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::controls::{v_separator, DropdownButton, IconButton};
 use sharex_ui::menu::MenuEntry;
 use sharex_ui::{hsla, icon, Theme};
@@ -1849,30 +1850,14 @@ impl EditorView {
                     cx.notify();
                 });
             }));
-            zoom = zoom.child(sharex_ui::dismiss::popup(
-                div()
-                    .absolute()
-                    .bottom(px(44.0))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                    div()
-                        .id("zoom-popup")
-                        .occlude()
-                        .bg(hsla(p.control_background))
-                        .border_1()
-                        .border_color(hsla(p.border))
-                        .rounded(px(4.0))
-                        .p(px(8.0))
-                        .child(list),
-                    )
-                    // `popup-surface zoom-upward`: fades in while it rises 8px over 0.18 s.
-                    .with_animation("zoom-popup-open", gpui::Animation::new(std::time::Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), |d, t| {
-                        d.bottom(px(36.0 + 8.0 * t)).opacity(t)
-                    }),
-            ));
+            let content = div()
+                .relative()
+                .child(div().id("zoom-popup").occlude().bg(hsla(p.control_background)).border_1().border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(list))
+                // `popup-surface zoom-upward`: fades in while it rises 8px over 0.18 s.
+                .with_animation("zoom-popup-open", gpui::Animation::new(std::time::Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), |d, t| {
+                    d.top(px(8.0 - 8.0 * t)).opacity(t)
+                });
+            zoom = zoom.child(Hanging::above(40.0, Align::Center).place(content, popup));
         }
 
         // The background and border are a layer under the buttons, not the row's own: GPUI paints a border over the

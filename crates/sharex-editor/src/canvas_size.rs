@@ -11,6 +11,7 @@ use gpui::{
 use sharex_annotate::canvas_resize::{self, Edges};
 use sharex_annotate::{Changes, Rect, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::hsla;
 
@@ -310,26 +311,18 @@ impl EditorView {
                 .on_click(cx.listener(move |this: &mut EditorView, _, window, cx| this.toggle_canvas_fill_picker(fill_color, window, cx))),
         );
         let color_button = match picker_open {
-            Some(picker) => color_button.child(
-                sharex_ui::dismiss::popup(
-                    div()
-                        .absolute()
-                        .bottom(px(40.0))
-                        .left_0()
-                        .child(
-                            div()
-                                .id("canvas-fill-popup")
-                                .occlude()
-                                .bg(hsla(p.control_background))
-                                .border_1()
-                                .border_color(hsla(p.border))
-                                .rounded(px(4.0))
-                                .p(px(8.0))
-                                .child(picker),
-                        ),
-                )
-                .with_priority(2),
-            ),
+            Some(picker) => {
+                let content = div()
+                    .id("canvas-fill-popup")
+                    .occlude()
+                    .bg(hsla(p.control_background))
+                    .border_1()
+                    .border_color(hsla(p.border))
+                    .rounded(px(4.0))
+                    .p(px(8.0))
+                    .child(picker);
+                color_button.child(Hanging::above(32.0, Align::Left).gap(8.0).place(content, |placed| popup(placed).with_priority(2)))
+            }
             None => color_button,
         };
         Some(

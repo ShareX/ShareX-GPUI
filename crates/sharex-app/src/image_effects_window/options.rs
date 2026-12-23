@@ -344,7 +344,7 @@ impl ImageEffectsWindow {
             && open.row == row
             && open.stop.is_none()
         {
-            el = el.child(flyout(&key, open.picker.clone(), p));
+            el = el.child(flyout(&key, 40.0, open.picker.clone(), p));
         }
         el
     }
@@ -512,7 +512,7 @@ impl ImageEffectsWindow {
                 && open.row == row
                 && open.stop == Some(index)
             {
-                color = color.child(flyout(&key, open.picker.clone(), p));
+                color = color.child(flyout(&key, 40.0, open.picker.clone(), p));
             }
             let location = edit.locations.get(index).cloned();
             list = list.child(
@@ -706,7 +706,7 @@ impl ImageEffectsWindow {
                         .on_click(cx.listener(move |this, e, window, cx| this.toggle_gradient(row, e, window, cx))),
                 );
                 if self.gradient.as_ref().is_some_and(|g| g.row == row) {
-                    el = el.child(flyout(&key, self.gradient_panel(row, p, window, cx), p));
+                    el = el.child(flyout(&key, 40.0, self.gradient_panel(row, p, window, cx), p));
                 }
                 el.into_any_element()
             }

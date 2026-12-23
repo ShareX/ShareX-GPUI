@@ -487,16 +487,7 @@ impl InspectWindow {
         // as wide as its widest row, at least the box's width, centred under it (`PlacementMode.Bottom`).
         let mut list = div().relative().flex_none().child(trigger);
         if self.list_open {
-            list = list.child(
-                div()
-                    .absolute()
-                    .top(px(42.0))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(sharex_ui::dismiss::popup(self.window_list(p, list_keys, cx)).with_priority(3)),
-            );
+            list = combo::with_drop_down(list, self.window_list(p, list_keys, cx), 3);
         }
         panel(p)
             .p(px(12.0))

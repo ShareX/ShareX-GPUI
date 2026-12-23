@@ -12,6 +12,7 @@ use sharex_annotate::Rgba8;
 use sharex_l10n::{image_editor as s, tr};
 use sharex_render::background::{self, Fill, Layout, Settings, GRADIENT_PRESETS};
 use sharex_theme::Palette;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::hsla;
 use sharex_ui::scroll_bar::ScrollBarExt as _;
@@ -619,17 +620,13 @@ impl EditorView {
         let mut mode_combo = div().relative().mb(px(12.0)).child(sharex_ui::combo::keyboard(trigger, &nav, keys, p, window, cx));
         if self.background.mode_open {
             let list = sharex_ui::form::combo_list("bg-mode-list", labels, mode, 250.0, nav.read(cx).list(), p, move |i, w, cx| select(i, w, cx));
-            mode_combo = mode_combo.child(div().absolute().top(px(34.0)).left_0().child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(list)).with_priority(3)));
+            mode_combo = sharex_ui::combo::with_drop_down(mode_combo, list, 3);
         }
 
         let picker_for = |t: ColorTarget| self.background.picker.as_ref().filter(|(pt, ..)| *pt == t).map(|(_, e, _)| e.clone());
-        let popup = |picker: Entity<ColorPicker>| {
-            sharex_ui::dismiss::popup(
-                div().absolute().top(px(44.0)).left_0().child(
-                    div().id("bg-color-popup").occlude().bg(hsla(p.background_panel)).border_1().border_color(hsla(p.border)).rounded(px(8.0)).p(px(4.0)).child(picker),
-                ),
-            )
-            .with_priority(2)
+        let picker_popup = |picker: Entity<ColorPicker>| {
+            let content = div().id("bg-color-popup").occlude().bg(hsla(p.background_panel)).border_1().border_color(hsla(p.border)).rounded(px(8.0)).p(px(4.0)).child(picker);
+            Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2))
         };
         let half_hover = |d: gpui::Stateful<gpui::Div>| {
             d.border_1().border_color(gpui::transparent_black()).hover(|s| s.bg(hsla(Rgba8::argb(0x66FFFFFF))).border_color(hsla(Rgba8::argb(0xCCFFFFFF)))).cursor_pointer()
@@ -661,7 +658,7 @@ impl EditorView {
                             ),
                     );
                 if let Some(picker) = picker_for(ColorTarget::Gradient1).or_else(|| picker_for(ColorTarget::Gradient2)) {
-                    preview = preview.child(popup(picker));
+                    preview = preview.child(picker_popup(picker));
                 }
                 // `UniformGrid Columns="4"`: 62.5px cells, each a 46 x 36 swatch in the middle.
                 let mut presets = div().w(px(250.0)).flex().flex_wrap();
@@ -704,7 +701,7 @@ impl EditorView {
                     .on_click(cx.listener(|this, _, w, cx| this.open_background_picker(ColorTarget::Color, w, cx))),
                 );
                 if let Some(picker) = picker_for(ColorTarget::Color) {
-                    preview = preview.child(popup(picker));
+                    preview = preview.child(picker_popup(picker));
                 }
                 preview.into_any_element()
             }

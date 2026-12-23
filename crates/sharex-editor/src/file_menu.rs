@@ -7,6 +7,7 @@ use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Ent
 use sharex_annotate::{EditorOptions, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_theme::Palette;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::hsla;
 use std::path::{Path, PathBuf};
@@ -204,14 +205,8 @@ impl EditorView {
             color_button = color_button.opacity(0.5);
         }
         if let Some((picker, _)) = &n.picker {
-            color_button = color_button.child(
-                sharex_ui::dismiss::popup(
-                    div().absolute().top(px(44.0)).left_0().child(
-                        div().id("new-image-color-popup").occlude().bg(hsla(p.control_background)).border_1().border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone()),
-                    ),
-                )
-                .with_priority(2),
-            );
+            let content = div().id("new-image-color-popup").occlude().bg(hsla(p.control_background)).border_1().border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone());
+            color_button = color_button.child(Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2)));
         }
         let dialog = div()
             .id("new-image")

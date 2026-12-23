@@ -20,6 +20,7 @@ use sharex_l10n::{tools as s, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_tools::monitor_test::{self as mt, GradientDirection, ImageKey, Mode, MonitorTest, MotionDirection, Pattern};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
+use sharex_ui::dismiss::{popup_closed_by, Align, Hanging};
 
 /// The picker of a color: a `ColorView` in a `Button.Flyout` (`MonitorTestWindow.axaml:136`, `:182`, `:196`), which has
 /// no eyedropper. The gradient colors keep their alpha. `RgbColor`'s setter drops it, so the RGB picker has no alpha
@@ -481,20 +482,13 @@ impl MonitorTestWindow {
         {
             // The light dismiss below is this window's own, so a press the window cannot see closes the picker here.
             let view = cx.entity().downgrade();
-            el = el.child(
-                // `Placement="Bottom"`, kept on screen as a flyout is (as in the Image converter).
-                div().absolute().top(px(44.0)).left_0().child(
-                    sharex_ui::dismiss::popup_closed_by(
-                        gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
-                            crate::tool_style::flyout_box(target.id(), picker.clone(), p),
-                        ),
-                        move |_, cx| {
-                            let _ = view.update(cx, |this, cx| this.close_popups(cx));
-                        },
-                    )
-                    .with_priority(3),
-                ),
-            );
+            // `Placement="Bottom"`.
+            el = el.child(Hanging::below(40.0, Align::Left).place(crate::tool_style::flyout_box(target.id(), picker.clone(), p), |placed| {
+                popup_closed_by(placed, move |_, cx| {
+                    let _ = view.update(cx, |this, cx| this.close_popups(cx));
+                })
+                .with_priority(3)
+            }));
         }
         el.into_any_element()
     }
