@@ -43,7 +43,7 @@ impl Queue {
     }
 
     /// The next event, or `None` once the target is gone and every event was handled.
-    async fn next(&self) -> Option<DropEvent> {
+    pub(super) async fn next(&self) -> Option<DropEvent> {
         std::future::poll_fn(|cx| {
             if let Some(e) = self.events.borrow_mut().pop_front() {
                 return Poll::Ready(Some(e));
