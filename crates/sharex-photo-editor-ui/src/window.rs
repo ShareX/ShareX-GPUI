@@ -618,7 +618,12 @@ impl PhotoEditorWindow {
 
     /// `IsTextInput`: a text or number box has the keys, or a combo list is open.
     fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.layers.blend_open() || self.options_typing(window, cx) || self.properties_typing(window, cx)
+        self.typing_in_box(window, cx) || self.layers.blend_open()
+    }
+
+    /// [`Self::typing`] but for the blend list.
+    fn typing_in_box(&self, window: &Window, cx: &App) -> bool {
+        self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.options_typing(window, cx) || self.properties_typing(window, cx)
     }
 
     pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) {
@@ -1424,7 +1429,7 @@ impl PhotoEditorWindow {
         }
         // `IsBusy`: while slow work runs, a key goes nowhere unless it is typed in a text or number box (`IsTextInput`
         // comes first, and there an access key still opens its menu, as in the reference).
-        let typing = self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.options_typing(window, cx) || self.properties_typing(window, cx);
+        let typing = self.typing_in_box(window, cx);
         if self.tools.busy && !typing {
             self.menu_keys.keys.window_took_key();
             cx.stop_propagation();
