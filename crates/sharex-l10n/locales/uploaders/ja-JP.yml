@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "ブラウザーでの認証が完了するまでお待ちください..."
   OAuthListener_Authorization_completed_successfully: "認証が完了しました。"
   OAuthListener_Authorization_did_not_succeed: "認証に失敗しました。"
+  OAuthListener_You_can_close_this_tab: "このタブは閉じてかまいません。"
   OAuthManager_Consumer_credentials_are_empty: "コンシューマー キー、シークレット、または秘密キーが空です。"
   OAuthManager_Unsupported_signature_method: "サポートされていない署名方式"
   OAuthPaste_Code_too_long: "このテキストはサインイン コードとしては長すぎます。"

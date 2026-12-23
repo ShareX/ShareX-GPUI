@@ -480,6 +480,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Waiting for authorization in your browser to complete..."
   OAuthListener_Authorization_completed_successfully: "Authorization completed successfully."
   OAuthListener_Authorization_did_not_succeed: "Authorization did not succeed."
+  OAuthListener_You_can_close_this_tab: "You can close this tab."
   OAuthManager_Consumer_credentials_are_empty: "The consumer key, consumer secret, or consumer private key is empty."
   OAuthManager_Unsupported_signature_method: "Unsupported signature method"
   # Sign-in: what was pasted as the code the provider showed is refused.

@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "در انتظار تکمیل مجوز در مرورگر شما..."
   OAuthListener_Authorization_completed_successfully: "صدور مجوز با موفقیت انجام شد."
   OAuthListener_Authorization_did_not_succeed: "صدور مجوز موفق نبود."
+  OAuthListener_You_can_close_this_tab: "می‌توانید این زبانه را ببندید."
   OAuthManager_Consumer_credentials_are_empty: "کلید، رمز یا کلید خصوصی مصرف‌کننده خالی است."
   OAuthManager_Unsupported_signature_method: "روش امضای پشتیبانی‌نشده"
   OAuthPaste_Code_too_long: "این متن برای اینکه کد ورود باشد بیش از حد طولانی است."

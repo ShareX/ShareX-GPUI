@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "正在等待浏览器中的授权完成..."
   OAuthListener_Authorization_completed_successfully: "授权成功完成。"
   OAuthListener_Authorization_did_not_succeed: "授权未成功。"
+  OAuthListener_You_can_close_this_tab: "您可以關閉此分頁。"
   OAuthManager_Consumer_credentials_are_empty: "使用方金鑰、使用方密碼或使用方私钥是空的。"
   OAuthManager_Unsupported_signature_method: "不支援的簽章方法"
   OAuthPaste_Code_too_long: "此文字太長，不可能是登入代碼。"

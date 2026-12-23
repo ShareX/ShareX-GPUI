@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Väntar på att auktoriseringen ska slutföras i webbläsaren..."
   OAuthListener_Authorization_completed_successfully: "Auktoriseringen slutfördes."
   OAuthListener_Authorization_did_not_succeed: "Auktoriseringen misslyckades."
+  OAuthListener_You_can_close_this_tab: "Du kan stänga den här fliken."
   OAuthManager_Consumer_credentials_are_empty: "Konsumentnyckeln, konsumenthemligheten eller konsumentens privata nyckel är tom."
   OAuthManager_Unsupported_signature_method: "Signaturmetoden stöds inte"
   OAuthPaste_Code_too_long: "Texten är för lång för att vara en inloggningskod."

@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "ממתין להשלמת ההרשאה בדפדפן שלך..."
   OAuthListener_Authorization_completed_successfully: "ההרשאה הושלמה בהצלחה."
   OAuthListener_Authorization_did_not_succeed: "ההרשאה לא הצליחה."
+  OAuthListener_You_can_close_this_tab: "ניתן לסגור כרטיסייה זו."
   OAuthManager_Consumer_credentials_are_empty: "מפתח הצרכן, סוד הצרכן או המפתח הפרטי שלו ריקים."
   OAuthManager_Unsupported_signature_method: "שיטת חתימה שאינה נתמכת"
   OAuthPaste_Code_too_long: "הטקסט ארוך מכדי להיות קוד התחברות."

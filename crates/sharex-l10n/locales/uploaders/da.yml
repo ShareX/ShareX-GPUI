@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Venter på, at godkendelsen fuldføres i browseren..."
   OAuthListener_Authorization_completed_successfully: "Godkendelsen blev fuldført."
   OAuthListener_Authorization_did_not_succeed: "Godkendelsen mislykkedes."
+  OAuthListener_You_can_close_this_tab: "Du kan lukke denne fane."
   OAuthManager_Consumer_credentials_are_empty: "Forbrugernøglen, forbrugerhemmeligheden eller forbrugerens private nøgle er tom."
   OAuthManager_Unsupported_signature_method: "Signaturmetoden understøttes ikke"
   OAuthPaste_Code_too_long: "Teksten er for lang til at være en logonkode."

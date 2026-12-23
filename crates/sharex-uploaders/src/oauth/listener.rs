@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const CALLBACK_PAGE_HTML: &str = r#"<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 
 <head>
     <meta charset="utf-8">
@@ -49,7 +49,7 @@ const CALLBACK_PAGE_HTML: &str = r#"<!DOCTYPE html>
     <div class="container">
         <h1>ShareX</h1>
         <p>{0}</p>
-        <p>You can close this tab.</p>
+        <p>{1}</p>
     </div>
 </body>
 
@@ -336,13 +336,21 @@ fn respond(stream: &mut TcpStream, status: u16, page: Option<&str>) {
         431 => "Request Header Fields Too Large",
         _ => "Error",
     };
-    let body = page.map(|text| CALLBACK_PAGE_HTML.replace("{0}", &escape_html(text))).unwrap_or_default();
+    let body = page.map(|text| callback_page(text)).unwrap_or_default();
     let response = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
+}
+
+/// The page the browser shows once the sign-in ended, with `text` saying how, in ShareX's language.
+fn callback_page(text: &str) -> String {
+    CALLBACK_PAGE_HTML
+        .replace("{lang}", sharex_l10n::language())
+        .replace("{0}", &escape_html(text))
+        .replace("{1}", &escape_html(tr(s::OAuthListener_You_can_close_this_tab)))
 }
 
 /// Runs a complete browser-based OAuth 2.0 loopback authorization flow (`OAuthListener.ConnectAsync`):

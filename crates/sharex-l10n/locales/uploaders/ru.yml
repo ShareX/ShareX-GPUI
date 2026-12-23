@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Ожидание завершения авторизации в браузере..."
   OAuthListener_Authorization_completed_successfully: "Авторизация успешно завершена."
   OAuthListener_Authorization_did_not_succeed: "Авторизация не выполнена."
+  OAuthListener_You_can_close_this_tab: "Вы можете закрыть эту вкладку."
   OAuthManager_Consumer_credentials_are_empty: "Ключ, секрет или закрытый ключ потребителя пуст."
   OAuthManager_Unsupported_signature_method: "Неподдерживаемый метод подписи"
   OAuthPaste_Code_too_long: "Этот текст слишком длинный для кода входа."

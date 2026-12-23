@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Wachten totdat de autorisatie in uw browser is voltooid..."
   OAuthListener_Authorization_completed_successfully: "Autorisatie is voltooid."
   OAuthListener_Authorization_did_not_succeed: "Autorisatie is mislukt."
+  OAuthListener_You_can_close_this_tab: "U kunt dit tabblad sluiten."
   OAuthManager_Consumer_credentials_are_empty: "De consumersleutel, het consumergeheim of de persoonlijke consumersleutel is leeg."
   OAuthManager_Unsupported_signature_method: "Niet-ondersteunde ondertekeningsmethode"
   OAuthPaste_Code_too_long: "Die tekst is te lang om een aanmeldcode te zijn."
