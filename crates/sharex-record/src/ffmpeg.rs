@@ -335,21 +335,20 @@ pub fn parse_dshow_devices(output: &str) -> (Vec<String>, Vec<String>) {
         if name.is_empty() {
             continue;
         }
+        // What the device gives, in brackets: `(video)`, `(audio)`, `(audio, video)` for one that gives both, or `(none)`.
+        // An older FFmpeg lists the devices under a heading instead.
         let suffix = rest[end_quote + 1..].trim();
-        let target_audio = if suffix.eq_ignore_ascii_case("(video)") {
-            false
-        } else if suffix.eq_ignore_ascii_case("(audio)") {
-            true
-        } else if suffix.is_empty() {
-            is_audio
-        } else {
-            continue;
+        let gives = |kind: &str, listed: bool| {
+            if suffix.is_empty() {
+                return listed;
+            }
+            suffix.trim_matches(['(', ')']).split(',').any(|k| k.trim().eq_ignore_ascii_case(kind))
         };
-
-        if target_audio {
-            audio.push(name.to_string());
-        } else {
+        if gives("video", !is_audio) {
             video.push(name.to_string());
+        }
+        if gives("audio", is_audio) {
+            audio.push(name.to_string());
         }
     }
 
@@ -3212,14 +3211,16 @@ mod tests {
 [dshow @ 000001] "Integrated Webcam" (video)
 [dshow @ 000001]   Alternative name "@device_pnp_..."
 [dshow @ 000001] "Microphone (USB)" (audio)
+[dshow @ 000001] "Capture Card" (audio, video)
+[dshow @ 000001] "Broken Device" (none)
 [dshow @ 000001] DirectShow video devices
 [dshow @ 000001]  "screen-capture-recorder"
 [dshow @ 000001] DirectShow audio devices
 [dshow @ 000001]  "virtual-audio-capturer"
 "#;
         let (v, a) = parse_dshow_devices(dshow);
-        assert_eq!(v, vec!["Integrated Webcam", "screen-capture-recorder"]);
-        assert_eq!(a, vec!["Microphone (USB)", "virtual-audio-capturer"]);
+        assert_eq!(v, vec!["Integrated Webcam", "Capture Card", "screen-capture-recorder"]);
+        assert_eq!(a, vec!["Microphone (USB)", "Capture Card", "virtual-audio-capturer"]);
 
         let avf = r#"
 [AVFoundation indev @ 0x1] AVFoundation video devices:
