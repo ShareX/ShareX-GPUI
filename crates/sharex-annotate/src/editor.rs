@@ -799,9 +799,14 @@ impl Editor {
     /// Pointer moved with the left button down.
     pub fn drag(&mut self, p: Point, mods: Modifiers) -> Changes {
         let image_rect = self.document.image_rect();
-        match self.interaction.clone() {
-            Interaction::Idle | Interaction::PlacingText => Changes::NONE,
+        // Taken out and put back rather than cloned: the snapshot in it holds every annotation.
+        match std::mem::replace(&mut self.interaction, Interaction::Idle) {
+            still @ (Interaction::Idle | Interaction::PlacingText) => {
+                self.interaction = still;
+                Changes::NONE
+            }
             Interaction::CropDrag { handle, start, original } => {
+                self.interaction = Interaction::CropDrag { handle, start, original };
                 self.pending_crop = Some(crate::crop::resize_bounds(handle, start, p, original, image_rect.width(), image_rect.height()));
                 Changes::CONTENT
             }
