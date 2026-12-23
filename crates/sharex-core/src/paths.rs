@@ -563,8 +563,8 @@ fn personal_path_config_file_in(
 
 /// `PersonalPathManager.ReadConfig`: the file's text, trimmed, or empty when there is no file.
 pub fn read_personal_path_config(file: &Path) -> String {
-    std::fs::read_to_string(file)
-        .map(|s| crate::settings::strip_bom(&s).trim().to_string())
+    crate::files::read_text(file)
+        .map(|s| s.trim().to_string())
         .unwrap_or_default()
 }
 
@@ -1764,6 +1764,10 @@ mod tests {
         // A file written without a byte order mark, with spaces around the path, reads the same.
         std::fs::write(&file, " %USERPROFILE%\\ShareX \n").unwrap();
         assert_eq!(read_personal_path_config(&file), "%USERPROFILE%\\ShareX");
+        // One edited by hand and saved as "Unicode" (UTF-16) too.
+        let utf16: Vec<u8> = "\u{FEFF}D:\\ShareX\r\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        std::fs::write(&file, utf16).unwrap();
+        assert_eq!(read_personal_path_config(&file), "D:\\ShareX");
     }
 
     #[test]
