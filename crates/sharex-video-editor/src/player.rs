@@ -49,21 +49,35 @@ struct State {
     retry: bool,
     /// A zoom left out while paused, as it is being set.
     bypass: Option<Id>,
+    /// The only part that is played, for a trim.
+    range: Option<(Time, Time)>,
     quit: bool,
 }
 
 impl State {
     fn now(&self) -> Time {
         match self.clock.filter(|_| self.playing) {
-            Some((time, at)) => (time + Time::from_seconds(at.elapsed().as_secs_f64())).clamp(self.position, self.project.duration().max(self.position)),
+            Some((time, at)) => (time + Time::from_seconds(at.elapsed().as_secs_f64())).clamp(self.position, self.end().max(self.position)),
             None => self.position,
         }
     }
 
-    /// The time of the picture shown with the playhead at `time`: at the very end, the last one.
+    /// Where playback stops.
+    fn end(&self) -> Time {
+        let end = self.project.duration();
+        self.range.map_or(end, |(_, to)| to.min(end))
+    }
+
+    /// Whether playback can be at `time`.
+    fn plays_at(&self, time: Time) -> bool {
+        self.range.is_none_or(|(from, to)| from <= time && time < to)
+    }
+
+    /// The time of the picture shown with the playhead at `time`: at the very end, the last one, also of a part.
     fn picture_time(&self, time: Time) -> Time {
-        let (rate, end) = (self.project.canvas.rate, self.project.duration());
-        rate.time_of(rate.frame_at(time.min(end - Time(1)).max(Time::ZERO)))
+        let rate = self.project.canvas.rate;
+        let last = if self.range.is_some_and(|(_, to)| to == time) { time } else { self.project.duration() };
+        rate.time_of(rate.frame_at(time.min(last - Time(1)).max(Time::ZERO)))
     }
 
     /// What the picture shown while paused must be drawn from, as in `drawn`.
@@ -122,6 +136,7 @@ impl Player {
             error: None,
             retry: false,
             bypass: None,
+            range: None,
             quit: false,
         };
         let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), notify: Box::new(notify) });
@@ -180,15 +195,38 @@ impl Player {
         });
     }
 
-    /// Plays on from the playhead, or from the start when it is at the end.
+    /// Plays only what is from the first time up to the second, or everything again with `None`. The playhead can still be
+    /// anywhere.
+    pub fn set_range(&self, range: Option<(Time, Time)>) {
+        // The window says it every time it draws.
+        if self.shared.lock().range == range {
+            return;
+        }
+        self.change(|s| {
+            let now = s.now();
+            s.range = range;
+            if s.playing {
+                // What was drawn ahead can be past the new end.
+                s.frames.clear();
+                s.stale += 1;
+                s.position = now;
+                if !s.plays_at(now) {
+                    s.position = s.picture_time(now);
+                    s.stop();
+                }
+            }
+        });
+    }
+
+    /// Plays on from the playhead, or from the start when it is at the end or outside of the part that is played.
     pub fn play(&self) {
         self.change(|s| {
-            let end = s.project.duration();
+            let end = s.end();
             if s.playing || end <= Time::ZERO {
                 return;
             }
-            if s.picture_time(s.position) >= s.picture_time(end) {
-                s.position = Time::ZERO;
+            if s.picture_time(s.position) >= s.picture_time(end) || !s.plays_at(s.position) {
+                s.position = s.range.map_or(Time::ZERO, |(from, _)| from);
             }
             s.playing = true;
             s.clock = None;
@@ -210,11 +248,12 @@ impl Player {
         if self.is_playing() { self.pause() } else { self.play() }
     }
 
-    /// Moves the playhead; playback goes on from there.
+    /// Moves the playhead; playback goes on from there, unless that is outside of the part that is played.
     pub fn seek(&self, time: Time) {
         self.change(|s| {
             let time = s.project.canvas.rate.snap(time).clamp(Time::ZERO, s.project.duration().max(Time::ZERO));
             if s.playing || s.position != time {
+                s.playing &= s.plays_at(time);
                 s.position = time;
                 s.clock = None;
                 s.epoch += 1;
@@ -318,7 +357,7 @@ fn draw_pictures(shared: &Shared) {
             return;
         }
         let rate = state.project.canvas.rate;
-        let end = state.project.duration();
+        let end = state.end();
         let time = if state.playing {
             if (next.0, next.1) != (state.epoch, state.stale) {
                 next = (state.epoch, state.stale, state.picture_time(state.now()));

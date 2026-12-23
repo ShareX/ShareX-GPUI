@@ -1,6 +1,6 @@
 //! The Video editor's core, without any window: the [`model`] of a project, its [`edit`]s and [`history`], reading media
 //! ([`probe`], [`source`]), the [`scene`] at a moment, the [`compositor`] that draws it and the [`mixer`] of its sound, the [`player`], the
-//! [`export`] and the project [`file`].
+//! [`export`] and the project [`file`]. The Video trimmer plays a video as a project too, and keeps a [`trim::Span`] of it.
 
 pub mod compositor;
 mod drawing;
@@ -18,6 +18,7 @@ pub mod probe;
 pub mod scene;
 pub mod source;
 pub mod time;
+pub mod trim;
 
 /// The font families of this computer that text can be written in.
 pub fn font_families() -> &'static [String] {

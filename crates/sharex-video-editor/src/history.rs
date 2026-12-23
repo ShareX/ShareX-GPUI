@@ -1,4 +1,4 @@
-//! Undo and redo: whole copies of the project, which is small.
+//! Undo and redo: whole copies of what is edited, which is small: a project, or the part of a video that is kept.
 
 use crate::model::Project;
 use std::sync::Arc;
@@ -6,53 +6,71 @@ use std::sync::Arc;
 /// How many steps back are kept.
 const STEPS: usize = 300;
 
-/// The project with the ones before and after it.
+/// Something whose changes can be undone.
+pub trait Edited: Clone + PartialEq {
+    /// Whether nothing in it contradicts itself: no edit may break that.
+    fn is_valid(&self) -> bool;
+}
+
+impl Edited for Project {
+    fn is_valid(&self) -> bool {
+        self.is_valid()
+    }
+}
+
+/// The project, or what else is edited, with the ones before and after it.
 #[derive(Clone, Debug)]
-pub struct History {
-    past: Vec<Arc<Project>>,
-    present: Arc<Project>,
-    future: Vec<Arc<Project>>,
-    open: Option<Open>,
-    /// The project as it was last saved.
-    saved: Arc<Project>,
+pub struct History<T = Project> {
+    past: Vec<Arc<T>>,
+    present: Arc<T>,
+    future: Vec<Arc<T>>,
+    open: Option<Open<T>>,
+    /// It as it was last saved.
+    saved: Arc<T>,
 }
 
 /// A change going on (a drag, a slider), whose steps are one step to undo.
 #[derive(Clone, Debug)]
-struct Open {
+struct Open<T> {
     name: String,
     /// What could be redone before it, for a drag that comes back to where it began.
-    future: Vec<Arc<Project>>,
+    future: Vec<Arc<T>>,
 }
 
 impl History {
-    /// `project` as a file has it.
-    pub fn new(project: Project) -> Self {
-        let present = Arc::new(project);
+    pub fn project(&self) -> &Arc<Project> {
+        &self.present
+    }
+}
+
+impl<T: Edited> History<T> {
+    /// `present` as a file has it.
+    pub fn new(present: T) -> Self {
+        let present = Arc::new(present);
         Self { past: Vec::new(), saved: present.clone(), present, future: Vec::new(), open: None }
     }
 
-    pub fn project(&self) -> &Arc<Project> {
+    pub fn present(&self) -> &Arc<T> {
         &self.present
     }
 
     /// Makes `change` a step of its own. Gives what the change gives.
-    pub fn edit<R>(&mut self, change: impl FnOnce(&mut Project) -> R) -> R {
+    pub fn edit<R>(&mut self, change: impl FnOnce(&mut T) -> R) -> R {
         self.apply(None, change)
     }
 
     /// Makes `change` part of the step called `name`, which goes on until [`Self::close`] or another change.
-    pub fn edit_open<R>(&mut self, name: &str, change: impl FnOnce(&mut Project) -> R) -> R {
+    pub fn edit_open<R>(&mut self, name: &str, change: impl FnOnce(&mut T) -> R) -> R {
         self.apply(Some(name), change)
     }
 
-    fn apply<R>(&mut self, name: Option<&str>, change: impl FnOnce(&mut Project) -> R) -> R {
+    fn apply<R>(&mut self, name: Option<&str>, change: impl FnOnce(&mut T) -> R) -> R {
         if !self.is_open(name) {
             self.close();
         }
         let mut next = (*self.present).clone();
         let result = change(&mut next);
-        debug_assert!(next.is_valid(), "an edit broke the project");
+        debug_assert!(next.is_valid(), "an edit broke what it changed");
         if next != *self.present {
             let old = std::mem::replace(&mut self.present, Arc::new(next));
             if self.open.is_none() {
@@ -72,8 +90,8 @@ impl History {
         name.is_some() && self.open.as_ref().map(|o| o.name.as_str()) == name
     }
 
-    /// The project before the change `name`, for a drag that starts again from there at every move.
-    pub fn before_open(&self, name: &str) -> &Arc<Project> {
+    /// What there was before the change `name`, for a drag that starts again from there at every move.
+    pub fn before_open(&self, name: &str) -> &Arc<T> {
         if self.is_open(Some(name)) { self.past.last().unwrap_or(&self.present) } else { &self.present }
     }
 

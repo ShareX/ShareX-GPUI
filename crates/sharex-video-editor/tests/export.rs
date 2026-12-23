@@ -404,3 +404,72 @@ fn a_stream_cut_in_the_middle_begins_with_its_first_picture() {
         assert_eq!(source.picture_at(seconds(early)).unwrap().time, first.time, "{early}");
     }
 }
+
+#[test]
+fn the_player_keeps_to_the_part_that_is_kept() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("range");
+    let source = folder.file("a.mp4");
+    Video::default().write(&source);
+    let (p, _) = project(&[&source]);
+    let rate = FrameRate::FPS_30;
+    let player = Player::new(Arc::new(p), || {});
+    player.set_size((160, 90));
+    let shows = |n: i64| {
+        wait(&format!("picture {n}"), || player.take_picture().filter(|i| near(pixel(i, 0.5, 0.5), [grey(n); 3], 3)));
+    };
+    let (from, to) = (rate.time_of(15), rate.time_of(30));
+    player.set_range(Some((from, to)));
+    // Everything can still be looked at.
+    player.seek(rate.time_of(50));
+    shows(50);
+    // It plays from the start of the part, to its end, where its last picture stays.
+    player.play();
+    assert_eq!(player.position(), from);
+    let mut furthest = Time::ZERO;
+    wait("playing", || {
+        furthest = furthest.max(player.position());
+        let _ = player.take_picture();
+        (!player.is_playing()).then_some(())
+    });
+    assert_eq!((player.position(), furthest), (to, to));
+    // Again from the end, and out of the part it stops.
+    player.play();
+    assert_eq!(player.position(), from);
+    player.seek(rate.time_of(5));
+    assert!(!player.is_playing());
+    shows(5);
+    player.play();
+    wait("a start", || (player.position() > from + rate.frame()).then_some(()));
+    // The part shrinks past the playhead.
+    player.set_range(Some((from, from + rate.frame())));
+    assert!(!player.is_playing());
+    // At its end the last picture that stays is shown, and elsewhere the one that is there.
+    player.set_range(Some((from, to)));
+    player.seek(to);
+    shows(29);
+    player.seek(to + rate.frame());
+    shows(31);
+    player.seek(to);
+    shows(29);
+    player.set_range(None);
+    player.seek(rate.time_of(3));
+    shows(3);
+    player.seek(to);
+    shows(30);
+}
+
+#[test]
+fn a_file_can_begin_before_its_pictures() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("lead-in");
+    let source = folder.file("a.mkv");
+    Video { format: "matroska", ..Default::default() }.write(&source);
+    let lead = sharex_video_editor::probe::lead_in(&source).unwrap().seconds();
+    // The sound's encoder begins a little early.
+    assert!((0.0..0.05).contains(&lead), "{lead}");
+}
