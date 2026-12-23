@@ -21,7 +21,7 @@ use sharex_photo_editor::imaging::{color_math, image_ops};
 use sharex_photo_editor::items::ChannelView;
 use sharex_photo_editor::resample::ResampleMethod;
 use sharex_photo_editor::tools::dotnet_fixed;
-use sharex_photo_editor::transforms;
+use sharex_photo_editor::{string_format, transforms};
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::Rgba8;
 use sharex_ui::scroll_bar::ScrollBarExt as _;
@@ -670,12 +670,16 @@ impl PhotoEditorWindow {
                         .into_any_element(),
                 );
             }
-            doc_text = tr(s::EditorCommands_InfoDocumentSummary)
-                .replace("{0}", &doc.width().to_string())
-                .replace("{1}", &doc.height().to_string())
-                .replace("{2}", &dotnet_fixed(doc.resolution, 0))
-                .replace("{3}", &doc.all_layers().len().to_string())
-                .replace("{4}", &doc.history().entries().len().to_string());
+            doc_text = string_format(
+                tr(s::EditorCommands_InfoDocumentSummary),
+                &[
+                    &doc.width().to_string(),
+                    &doc.height().to_string(),
+                    &dotnet_fixed(doc.resolution, 0),
+                    &doc.all_layers().len().to_string(),
+                    &doc.history().entries().len().to_string(),
+                ],
+            );
         }
         let cell = |keys: &[&'static str], icon_key: Option<&'static str>, left: bool| {
             let rows = keys.iter().map(|k| {
