@@ -655,7 +655,7 @@ impl PhotoEditorWindow {
                 request(
                     Box::new(move |image, cx| {
                         let _ = handle.update(cx, |v, window, cx| {
-                            crate::sys::show(window);
+                            window.activate_window();
                             if let Some(image) = image {
                                 v.open_image(image, Some(tr(s::EditorCommands_Screenshot).to_string()), window, cx);
                             }

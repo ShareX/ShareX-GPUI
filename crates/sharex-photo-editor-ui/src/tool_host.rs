@@ -987,7 +987,6 @@ impl PhotoEditorWindow {
         let _ = (window, cx);
         // Built without the side effects of an event: nothing to apply.
         let ((items, outline), _) = self.run_tools(self.active, |m, h| {
-            m.prepare_overlay(h);
             let items = m.draw_overlay(h);
             let outline = m.active().brush_outline_size(&*h) as f64;
             (items, outline)
