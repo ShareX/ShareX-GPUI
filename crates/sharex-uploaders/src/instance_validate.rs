@@ -1,7 +1,7 @@
 //! Pre-flight checks of destination instances (R008 §3.3): an upload to an instance whose settings are missing or
 //! invalid must stop before any bytes are sent, name the instance, and offer a picker.
 
-use crate::config::{AccountType, UploadersConfig};
+use crate::config::{AccountType, ImgFishSettings, UploadersConfig};
 use crate::instance_secrets::try_apply_instance_to_config_with_secrets;
 use crate::oauth::secrets::SecretStore;
 use crate::routes::{FileTypeRouteTable, RouteTarget};
@@ -58,7 +58,7 @@ pub fn validate_uploader_config(uploader: &str, config: &UploadersConfig) -> Res
         "MediaFire" => !blank(&c.media_fire_username) && !blank(&c.media_fire_password),
         "SendSpace" => c.send_space_account_type == AccountType::Anonymous || (!blank(&c.send_space_username) && !blank(&c.send_space_password)),
         // Legacy `ImgFish.CheckConfig` only checks the file ID length; the API key is optional.
-        "ImgFish" => (8..=32).contains(&c.img_fish_settings.file_id_length),
+        "ImgFish" => (ImgFishSettings::MIN_FILE_ID_LENGTH..=ImgFishSettings::MAX_FILE_ID_LENGTH).contains(&c.img_fish_settings.file_id_length),
         "Streamable" => !blank(&c.streamable_username) && !blank(&c.streamable_password),
         "Sul" => !blank(&c.sul_api_key),
         "Lithiio" => !blank(&c.lithiio_settings.user_api_key),
