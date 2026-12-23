@@ -1683,7 +1683,6 @@ struct CanvasFrame {
 
 impl CanvasFrame {
     fn paint(&self, pl: Placement, hitbox: &Hitbox, window: &mut Window) {
-        let p = &self.palette;
         let (iw, ih) = self.image_size;
         let image_bounds = Bounds::new(pl.origin, size(px(iw * pl.zoom), px(ih * pl.zoom)));
         let clip = pl.host;
@@ -1698,29 +1697,7 @@ impl CanvasFrame {
         let image_clip = frame.as_ref().map_or(clip, |(_, vp)| vp.intersect(&clip));
         window.with_content_mask(Some(gpui::ContentMask { bounds: image_clip }), |window| {
             if frame.is_none() {
-            // Checkered background (30px tiles of 15px squares, scaled with the zoom) and its 1px border.
-            let visible = image_bounds.intersect(&clip);
-            window.paint_quad(fill(image_bounds, hsla(p.checker_base)));
-            let cell = 15.0 * pl.zoom;
-            if cell >= 1.0 {
-                let x0 = ((f32::from(visible.origin.x - image_bounds.origin.x)) / cell).floor() as i32;
-                let y0 = ((f32::from(visible.origin.y - image_bounds.origin.y)) / cell).floor() as i32;
-                let x1 = ((f32::from(visible.origin.x + visible.size.width - image_bounds.origin.x)) / cell).ceil() as i32;
-                let y1 = ((f32::from(visible.origin.y + visible.size.height - image_bounds.origin.y)) / cell).ceil() as i32;
-                for y in y0.max(0)..y1 {
-                    for x in x0.max(0)..x1 {
-                        if (x + y) % 2 == 0 {
-                            let b = Bounds::new(
-                                point(image_bounds.origin.x + px(x as f32 * cell), image_bounds.origin.y + px(y as f32 * cell)),
-                                size(px(cell), px(cell)),
-                            )
-                            .intersect(&image_bounds);
-                            window.paint_quad(fill(b, hsla(p.checker_alt)));
-                        }
-                    }
-                }
-            }
-            window.paint_quad(gpui::quad(image_bounds, Corners::default(), gpui::transparent_black(), Edges::all(px(1.0)), hsla(p.border), BorderStyle::Solid));
+                self.paint_checker(image_bounds, clip, pl.zoom, window);
             }
 
             // The image.
@@ -1772,6 +1749,33 @@ impl CanvasFrame {
         }
 
         window.set_cursor_style(self.cursor, hitbox);
+    }
+
+    /// The checkered background (30px tiles of 15px squares, scaled with the zoom) and its 1px border.
+    fn paint_checker(&self, image_bounds: Bounds<Pixels>, clip: Bounds<Pixels>, zoom: f32, window: &mut Window) {
+        let p = &self.palette;
+        let visible = image_bounds.intersect(&clip);
+        window.paint_quad(fill(image_bounds, hsla(p.checker_base)));
+        let cell = 15.0 * zoom;
+        if cell >= 1.0 {
+            let x0 = ((f32::from(visible.origin.x - image_bounds.origin.x)) / cell).floor() as i32;
+            let y0 = ((f32::from(visible.origin.y - image_bounds.origin.y)) / cell).floor() as i32;
+            let x1 = ((f32::from(visible.origin.x + visible.size.width - image_bounds.origin.x)) / cell).ceil() as i32;
+            let y1 = ((f32::from(visible.origin.y + visible.size.height - image_bounds.origin.y)) / cell).ceil() as i32;
+            for y in y0.max(0)..y1 {
+                for x in x0.max(0)..x1 {
+                    if (x + y) % 2 == 0 {
+                        let b = Bounds::new(
+                            point(image_bounds.origin.x + px(x as f32 * cell), image_bounds.origin.y + px(y as f32 * cell)),
+                            size(px(cell), px(cell)),
+                        )
+                        .intersect(&image_bounds);
+                        window.paint_quad(fill(b, hsla(p.checker_alt)));
+                    }
+                }
+            }
+        }
+        window.paint_quad(gpui::quad(image_bounds, Corners::default(), gpui::transparent_black(), Edges::all(px(1.0)), hsla(p.border), BorderStyle::Solid));
     }
 
     /// Fluent's overlay scroll bars, thicker to be easier to press: a 6px `#858585` thumb, 2px from the edge, on a track
