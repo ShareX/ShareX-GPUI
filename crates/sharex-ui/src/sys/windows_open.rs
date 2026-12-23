@@ -4,17 +4,15 @@
 //! dropped or its owner goes away, as GPUI's does.
 
 use crate::open_dialog::{OpenOptions, OpenReceiver};
-use super::windows_save::Apartment;
+use super::windows_save::{folder_item, path_of, set_file_types, Apartment};
 use std::cell::RefCell;
 use std::path::PathBuf;
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::core::HSTRING;
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
-use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
-use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, IShellItem, FILEOPENDIALOGOPTIONS, FOS_ALLOWMULTISELECT,
+    FileOpenDialog, IFileOpenDialog, FILEOPENDIALOGOPTIONS, FOS_ALLOWMULTISELECT,
     FOS_DONTADDTORECENT, FOS_FORCEFILESYSTEM, FOS_NOTESTFILECREATE, FOS_NOVALIDATE, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
-    SIGDN_FILESYSPATH,
 };
 
 type Sender = futures_channel::oneshot::Sender<anyhow::Result<Option<Vec<PathBuf>>>>;
@@ -134,17 +132,9 @@ fn show(options: &OpenOptions, owner: isize) -> anyhow::Result<Option<Vec<PathBu
     }
     let types = options.dialog_types();
     if !types.is_empty() {
-        // The strings stay alive until `SetFileTypes` has copied them.
-        let names: Vec<HSTRING> = types.iter().map(|t| HSTRING::from(t.name.as_str())).collect();
-        let patterns: Vec<HSTRING> = types.iter().map(|t| HSTRING::from(t.pattern())).collect();
-        let specs: Vec<COMDLG_FILTERSPEC> =
-            names.iter().zip(&patterns).map(|(n, p)| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(p.as_ptr()) }).collect();
-        unsafe {
-            dialog.SetFileTypes(&specs)?;
-            dialog.SetFileTypeIndex(1)?;
-        }
+        set_file_types(&dialog, &types, 0)?;
     }
-    if let Some(item) = options.existing_start_folder().and_then(super::windows_save::folder_item) {
+    if let Some(item) = options.existing_start_folder().and_then(folder_item) {
         unsafe {
             let _ = dialog.SetFolder(&item);
             let _ = dialog.SetDefaultFolder(&item);
@@ -183,14 +173,7 @@ fn results(dialog: &IFileOpenDialog, multiple: bool) -> anyhow::Result<Option<Ve
     Ok((!paths.is_empty()).then_some(paths))
 }
 
-fn path_of(item: &IShellItem) -> anyhow::Result<PathBuf> {
-    unsafe {
-        let text: PWSTR = item.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let path = text.to_string();
-        CoTaskMemFree(Some(text.0 as _));
-        Ok(PathBuf::from(path?))
-    }
-}
+
 
 #[cfg(test)]
 mod tests {
