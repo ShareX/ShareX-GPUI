@@ -23,14 +23,19 @@ use std::collections::HashSet;
 /// Legacy looks the name up in the UploadersLib `Localization.Strings` catalog (the `uploaders` catalog here) and
 /// falls back to the formatted label the same way.
 pub fn format_label(raw: &str) -> String {
-    let formatted = split_word_boundaries(&split_acronym_from_word(&raw.replace('_', " ")))
-        .trim()
-        .to_string();
-    let name = format!("DestinationSettings_Field_{}", resource_name(&formatted));
-    match sharex_l10n::tr_name(sharex_l10n::uploaders::CATALOG, &name) {
-        Some(label) => label.to_string(),
-        None => formatted,
-    }
+    let formatted = split_words(raw);
+    catalog_label(&formatted).map_or(formatted, str::to_string)
+}
+
+/// The member name with spaces between its words.
+fn split_words(raw: &str) -> String {
+    split_word_boundaries(&split_acronym_from_word(&raw.replace('_', " "))).trim().to_string()
+}
+
+/// The `DestinationSettings_Field_*` string of a formatted label, in the current language.
+fn catalog_label(formatted: &str) -> Option<&'static str> {
+    let name = format!("DestinationSettings_Field_{}", resource_name(formatted));
+    sharex_l10n::tr_name(sharex_l10n::uploaders::CATALOG, &name)
 }
 
 /// Whether a settings member is a credential and must be edited in a password box (`IsSecret`, by name; the
@@ -630,6 +635,30 @@ mod tests {
             "the legacy field label is not in the uploaders catalog"
         );
         assert_eq!(format_label("AccessKeyID"), localized.unwrap());
+    }
+
+    /// A label without a string of its own would show in English in every language.
+    #[test]
+    fn every_label_of_the_destination_pages_has_a_string() {
+        use destination_pages::{CATEGORIES, account_editors, is_authentication, page_members, page_skips, unprefixed};
+        let mut names: Vec<&str> = Vec::new();
+        for def in CATEGORIES.iter().flat_map(|c| c.pages) {
+            for member in page_members(def).filter(|m| !is_authentication(m) && !page_skips(def.id, m.name)) {
+                names.push(unprefixed(member.name, def.prefixes));
+                match member.kind {
+                    Kind::Object(children) => names.extend(children.iter().filter(|c| !is_authentication(c)).map(|c| c.name)),
+                    Kind::List(accounts) => names.extend(account_editors(accounts, 0).iter().map(|e| e.member.name)),
+                    _ => {}
+                }
+            }
+        }
+        #[cfg(feature = "routes-ui")]
+        names.extend(crate::destination_ftp_view::CARDS.iter().flat_map(|(_, rows)| rows.iter().map(|r| r.label)));
+        #[cfg(feature = "routes-ui")]
+        names.extend(crate::destination_s3_view::SETTINGS_CARD.iter().chain(crate::destination_s3_view::ADVANCED_CARD).map(|r| r.label));
+        let missing: std::collections::BTreeSet<String> =
+            names.into_iter().filter(|n| !n.is_empty()).map(split_words).filter(|label| catalog_label(label).is_none()).collect();
+        assert!(missing.is_empty(), "no DestinationSettings_Field_* string: {missing:?}");
     }
 
     #[test]

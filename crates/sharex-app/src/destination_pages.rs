@@ -857,7 +857,7 @@ pub fn is_secret(member: &Member) -> bool {
 
 /// The properties a page leaves to its own controls (`ShouldSkipMember`). `ImgFishSettings` renders its `APIKey`
 /// password box and `FileIDLength` integer editor (range `8..=32`) directly, matching C# `BuildImgFishCard`.
-fn page_skips(page: &str, name: &str) -> bool {
+pub(crate) fn page_skips(page: &str, name: &str) -> bool {
     match page {
         "imgur" => matches!(name, "ImgurSelectedAlbum" | "ImgurAlbumList"),
         "pushbullet" => name == "PushbulletSettings",
@@ -892,7 +892,7 @@ pub fn top_level_label(name: &str, prefixes: &[&str]) -> String {
 }
 
 /// The property's name without the longest of the page's prefixes it starts with (ignoring case).
-fn unprefixed<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
+pub(crate) fn unprefixed<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
     let prefix = prefixes
         .iter()
         .filter(|p| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p))

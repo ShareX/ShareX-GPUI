@@ -166,7 +166,7 @@ pub(crate) const FTP_CARD: &[RowSpec] = &[
     row(RowKind::Text, "HttpHomePath"),
     row(RowKind::Check, "HttpHomePathAutoAddSubFolderPath"),
     row(RowKind::Check, "HttpHomePathNoExtension"),
-    RowSpec { kind: RowKind::Preview, key: "", label: "PreviewHttpPath", applies: Applies::Always },
+    RowSpec { kind: RowKind::Preview, key: "", label: "URLPreview", applies: Applies::Always },
 ];
 
 /// The "FTPS" card.
@@ -993,7 +993,7 @@ mod tests {
         assert_eq!(format_label("IsActive"), "Is Active");
         assert_eq!(format_label("SubFolderPath"), "Sub Folder Path");
         assert_eq!(format_label("FTPSEncryption"), "FTPS Encryption");
-        assert_eq!(format_label("PreviewHttpPath"), "Preview Http Path");
+        assert_eq!(format_label("URLPreview"), "URL Preview");
     }
 
     // ---- Test connection ----
