@@ -72,6 +72,85 @@ pub fn find_unit_quad_roots(a: f32, b: f32, c: f32, roots: &mut [f32; 2]) -> usi
     n
 }
 
+/// [`find_unit_quad_roots`] as a list.
+pub(crate) fn unit_quad_roots(a: f32, b: f32, c: f32) -> Vec<f32> {
+    let mut roots = [0.0; 2];
+    let n = find_unit_quad_roots(a, b, c, &mut roots);
+    roots[..n].to_vec()
+}
+
+/// `SkTPin(x, lo, hi)`: `std::max(lo, std::min(x, hi))` as C++ orders them.
+fn pin(x: f32, lo: f32, hi: f32) -> f32 {
+    let x = if hi < x { hi } else { x };
+    if lo < x { x } else { lo }
+}
+
+/// `solve_cubic_poly`: the roots of `coeff[0] t³ + ... + coeff[3]`, pinned to [0, 1], sorted and without repeats.
+fn solve_cubic_poly(coeff: [f32; 4]) -> Vec<f32> {
+    if coeff[0].abs() <= 1.0 / 4096.0 {
+        return unit_quad_roots(coeff[1], coeff[2], coeff[3]);
+    }
+    let inva = 1.0 / coeff[0];
+    let a = coeff[1] * inva;
+    let b = coeff[2] * inva;
+    let c = coeff[3] * inva;
+    let q = (a * a - b * 3.0) / 9.0;
+    let r = (2.0 * a * a * a - 9.0 * a * b + 27.0 * c) / 54.0;
+    let q3 = q * q * q;
+    let r2_minus_q3 = r * r - q3;
+    let adiv3 = a / 3.0;
+    // `SK_ScalarPI`, 3.14159265f.
+    const PI: f32 = std::f32::consts::PI;
+    if r2_minus_q3 < 0.0 {
+        let theta = pin(r / q3.sqrt(), -1.0, 1.0).acos();
+        let neg2_root_q = -2.0 * q.sqrt();
+        let mut t = [
+            pin(neg2_root_q * (theta / 3.0).cos() - adiv3, 0.0, 1.0),
+            pin(neg2_root_q * ((theta + 2.0 * PI) / 3.0).cos() - adiv3, 0.0, 1.0),
+            pin(neg2_root_q * ((theta - 2.0 * PI) / 3.0).cos() - adiv3, 0.0, 1.0),
+        ];
+        // `bubble_sort` and `collaps_duplicates`.
+        for i in (1..3).rev() {
+            for j in (1..=i).rev() {
+                if t[j] < t[j - 1] {
+                    t.swap(j, j - 1);
+                }
+            }
+        }
+        let mut out = t.to_vec();
+        out.dedup_by(|b, a| a == b);
+        out
+    } else {
+        let mut a_ = r.abs() + r2_minus_q3.sqrt();
+        a_ = a_.powf(0.3333333);
+        if r > 0.0 {
+            a_ = -a_;
+        }
+        if a_ != 0.0 {
+            a_ += q / a_;
+        }
+        vec![pin(a_ - adiv3, 0.0, 1.0)]
+    }
+}
+
+/// `formulate_F1DotF2` for one coordinate.
+fn f1_dot_f2(p0: f32, p1: f32, p2: f32, p3: f32) -> [f32; 4] {
+    let a = p1 - p0;
+    let b = p2 - 2.0 * p1 + p0;
+    let c = p3 + 3.0 * (p1 - p2) - p0;
+    [c * c, 3.0 * b * c, 2.0 * b * b + c * a, a * b]
+}
+
+/// `SkFindCubicMaxCurvature`.
+pub(crate) fn find_cubic_max_curvature(src: &[Point; 4]) -> Vec<f32> {
+    let mut cx = f1_dot_f2(src[0].x, src[1].x, src[2].x, src[3].x);
+    let cy = f1_dot_f2(src[0].y, src[1].y, src[2].y, src[3].y);
+    for i in 0..4 {
+        cx[i] += cy[i];
+    }
+    solve_cubic_poly(cx)
+}
+
 fn interp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -191,11 +270,8 @@ pub fn chop_cubic_at_many(src: &[Point; 4], t: &[f32]) -> Vec<Point> {
         dst.copy_from_slice(src);
         return dst;
     }
-    // `SkTPin` and `skvx::pin`: `max(lo, min(x, hi))` as C++ orders them.
-    let pin = |v: f32| {
-        let v = if 1.0 < v { 1.0 } else { v };
-        if 0.0 < v { v } else { 0.0 }
-    };
+    // `skvx::pin`.
+    let pin = |v: f32| pin(v, 0.0, 1.0);
     let mut cur = *src;
     let mut at = 0;
     let mut i = 0;
