@@ -37,7 +37,6 @@ pub struct UndoStack {
     states: VecDeque<Snapshot>,
     /// The snapshot the box is at (`_currentNode`), an index into `states`.
     current: Option<usize>,
-    limit: usize,
     /// `_selectedTextChangesMadeSinceLastUndoSnapshot`.
     typed_since_snapshot: u32,
     /// `_hasDoneSnapshotOnce`.
@@ -55,7 +54,7 @@ impl Default for UndoStack {
 impl UndoStack {
     /// A box that has never had its text set: nothing to undo.
     pub fn new() -> Self {
-        UndoStack { states: VecDeque::new(), current: None, limit: UNDO_LIMIT, typed_since_snapshot: 0, snapshotted_once: false, snapshot_after_change: false }
+        UndoStack { states: VecDeque::new(), current: None, typed_since_snapshot: 0, snapshotted_once: false, snapshot_after_change: false }
     }
 
     /// A box created with `now` as its text, which counts as text set from code.
@@ -186,7 +185,7 @@ impl UndoStack {
         }
         self.discard_redo();
         self.states.push_back(now.clone());
-        if self.states.len() > self.limit {
+        if self.states.len() > UNDO_LIMIT {
             self.states.pop_front();
         }
         self.current = Some(self.states.len() - 1);
@@ -214,7 +213,7 @@ pub fn infer(before: &str, after: &str) -> Inferred {
     let prefix = before.chars().zip(after.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum::<usize>();
     let (b, a) = (&before[prefix..], &after[prefix..]);
     let suffix = b.chars().rev().zip(a.chars().rev()).take_while(|(x, y)| x == y).map(|(x, _)| x.len_utf8()).sum::<usize>();
-    let inserted = &a[..a.len() - suffix.min(a.len()).min(b.len())];
+    let inserted = &a[..a.len() - suffix];
     match inserted.chars().count() {
         0 => Inferred::Cut,
         1 if inserted != " " => Inferred::Typed,
