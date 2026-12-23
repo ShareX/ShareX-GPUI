@@ -255,7 +255,7 @@ pub(crate) fn could_not_complete_because(id: &str, reason: &str) -> String {
 }
 
 /// `string.Format` with one argument.
-fn format1(template: &str, arg: &str) -> String {
+pub(crate) fn format1(template: &str, arg: &str) -> String {
     sharex_photo_editor::string_format(template, &[arg])
 }
 

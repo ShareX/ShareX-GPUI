@@ -16,13 +16,12 @@ use sharex_photo_editor::shape::ShapeContent;
 use sharex_photo_editor::surface::Mask;
 use sharex_photo_editor::vector::{NamedPath, VectorPath};
 
-fn committed(doc: &mut PhotoDocument, name: sharex_l10n::Key) -> CommandOutcome {
+use crate::doc_commands::format1;
+
+/// `Commit(name)`: the history step `name`.
+pub(crate) fn committed(doc: &mut PhotoDocument, name: sharex_l10n::Key) -> CommandOutcome {
     doc.commit(tr(name));
     CommandOutcome::Committed(name)
-}
-
-fn format1(template: &str, arg: &str) -> String {
-    sharex_photo_editor::string_format(template, &[arg])
 }
 
 /// `NewChannel`: an empty alpha channel "Alpha {n}", active and shown.
