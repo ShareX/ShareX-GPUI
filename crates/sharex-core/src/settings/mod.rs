@@ -59,31 +59,31 @@ pub fn load_with_reported<T: Default>(
 /// of arrays are not listed: removing one would move the items after it, and settings point at list items by their
 /// position (`FTPSelectedImage`, `SelectedCustomUploaderImage`, the task overrides).
 pub fn null_members(value: &serde_json::Value) -> Vec<Vec<NullStep>> {
-    fn walk(value: &serde_json::Value, path: &mut Vec<NullStep>, out: &mut Vec<Vec<NullStep>>) {
+    paths_to(value, &|step, v| v.is_null() && matches!(step, NullStep::Key(_)))
+}
+
+/// The paths of the object members and array items in `value`, at any depth, that `wanted` takes.
+fn paths_to(value: &serde_json::Value, wanted: &dyn Fn(&NullStep, &serde_json::Value) -> bool) -> Vec<Vec<NullStep>> {
+    type Paths = Vec<Vec<NullStep>>;
+    fn visit(step: NullStep, value: &serde_json::Value, wanted: &dyn Fn(&NullStep, &serde_json::Value) -> bool, path: &mut Vec<NullStep>, out: &mut Paths) {
+        let found = wanted(&step, value);
+        path.push(step);
+        if found {
+            out.push(path.clone());
+        } else {
+            walk(value, wanted, path, out);
+        }
+        path.pop();
+    }
+    fn walk(value: &serde_json::Value, wanted: &dyn Fn(&NullStep, &serde_json::Value) -> bool, path: &mut Vec<NullStep>, out: &mut Paths) {
         match value {
-            serde_json::Value::Object(map) => {
-                for (k, v) in map {
-                    path.push(NullStep::Key(k.clone()));
-                    if v.is_null() {
-                        out.push(path.clone());
-                    } else {
-                        walk(v, path, out);
-                    }
-                    path.pop();
-                }
-            }
-            serde_json::Value::Array(items) => {
-                for (i, v) in items.iter().enumerate() {
-                    path.push(NullStep::Index(i));
-                    walk(v, path, out);
-                    path.pop();
-                }
-            }
+            serde_json::Value::Object(map) => map.iter().for_each(|(k, v)| visit(NullStep::Key(k.clone()), v, wanted, path, out)),
+            serde_json::Value::Array(items) => items.iter().enumerate().for_each(|(i, v)| visit(NullStep::Index(i), v, wanted, path, out)),
             _ => {}
         }
     }
     let mut out = Vec::new();
-    walk(value, &mut Vec::new(), &mut out);
+    walk(value, wanted, &mut Vec::new(), &mut out);
     out
 }
 
@@ -96,29 +96,7 @@ pub enum NullStep {
 
 /// The paths of every text value in `value` that is one of `names`, at any depth: object members and array items.
 fn text_values(value: &serde_json::Value, names: &[String]) -> Vec<Vec<NullStep>> {
-    fn walk(value: &serde_json::Value, names: &[String], path: &mut Vec<NullStep>, out: &mut Vec<Vec<NullStep>>) {
-        match value {
-            serde_json::Value::String(s) if names.contains(s) => out.push(path.clone()),
-            serde_json::Value::Object(map) => {
-                for (k, v) in map {
-                    path.push(NullStep::Key(k.clone()));
-                    walk(v, names, path, out);
-                    path.pop();
-                }
-            }
-            serde_json::Value::Array(items) => {
-                for (i, v) in items.iter().enumerate() {
-                    path.push(NullStep::Index(i));
-                    walk(v, names, path, out);
-                    path.pop();
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    walk(value, names, &mut Vec::new(), &mut out);
-    out
+    paths_to(value, &|_, v| matches!(v, serde_json::Value::String(s) if names.contains(s)))
 }
 
 /// `value` without the members at `paths` (each a [`null_members`] or [`text_values`] path of `value`). An array item
