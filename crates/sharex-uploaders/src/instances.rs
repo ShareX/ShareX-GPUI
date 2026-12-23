@@ -23,7 +23,7 @@ use crate::UploaderService;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sharex_core::settings::{ApplicationConfig, HotkeysConfig, TaskRouteOverride, TaskSettings};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Premade file type categories (ShareX#8868 §2, R008 §3.2). Non-overlapping; `OtherFiles` always sorts last.
@@ -553,6 +553,11 @@ pub fn snapshot_settings_from_config(uploader: &str, config: &UploadersConfig) -
     value
 }
 
+/// `settings` as an instance keeps them.
+fn settings_value(settings: &impl Serialize) -> Value {
+    serde_json::to_value(settings).unwrap_or_else(|_| Value::Object(Map::new()))
+}
+
 fn snapshot_core(uploader: &str, config: &UploadersConfig) -> Value {
     match uploader {
         "OneDrive" => serde_json::json!({
@@ -570,15 +575,9 @@ fn snapshot_core(uploader: &str, config: &UploadersConfig) -> Value {
             "YouTubeUseShortenedLink": config.youtube_use_shortened_link,
             "YouTubeShowDialog": config.youtube_show_dialog,
         }),
-        _ => snapshot_legacy(uploader, config),
-    }
-}
-
-fn snapshot_legacy(uploader: &str, config: &UploadersConfig) -> Value {
-    match uploader {
-        "AmazonS3" => serde_json::to_value(&config.amazon_s3_settings).unwrap_or(Value::Object(Map::new())),
-        "Lambda" => serde_json::to_value(&config.lambda_settings).unwrap_or(Value::Object(Map::new())),
-        "Pomf" => serde_json::to_value(&config.pomf_uploader).unwrap_or(Value::Object(Map::new())),
+        "AmazonS3" => settings_value(&config.amazon_s3_settings),
+        "Lambda" => settings_value(&config.lambda_settings),
+        "Pomf" => settings_value(&config.pomf_uploader),
         "BackblazeB2" => serde_json::json!({
             "B2ApplicationKeyId": config.b2_application_key_id,
             "B2ApplicationKey": config.b2_application_key,
@@ -656,8 +655,8 @@ fn snapshot_legacy(uploader: &str, config: &UploadersConfig) -> Value {
             "ImgurUploadSelectedAlbum": config.imgur_upload_selected_album,
             "ImgurSelectedAlbum": config.imgur_selected_album,
         }),
-        "ImageShack" => serde_json::to_value(&config.image_shack_settings).unwrap_or(Value::Object(Map::new())),
-        "Flickr" => serde_json::to_value(&config.flickr_settings).unwrap_or(Value::Object(Map::new())),
+        "ImageShack" => settings_value(&config.image_shack_settings),
+        "Flickr" => settings_value(&config.flickr_settings),
         "Chevereto" => serde_json::json!({
             "CheveretoUploader": config.chevereto_uploader,
             "CheveretoDirectURL": config.chevereto_direct_url,
@@ -675,7 +674,7 @@ fn snapshot_legacy(uploader: &str, config: &UploadersConfig) -> Value {
             "HastebinSyntaxHighlighting": config.hastebin_syntax_highlighting,
             "HastebinUseFileExtension": config.hastebin_use_file_extension,
         }),
-        "Pastebin" => serde_json::to_value(&config.pastebin_settings).unwrap_or(Value::Object(Map::new())),
+        "Pastebin" => settings_value(&config.pastebin_settings),
         "Paste_ee" => serde_json::json!({
             "Paste_eeUserKey": config.paste_ee_user_key,
             "Paste_eeEncryptPaste": config.paste_ee_encrypt_paste,
@@ -691,7 +690,7 @@ fn snapshot_legacy(uploader: &str, config: &UploadersConfig) -> Value {
         "Pastie" => serde_json::json!({
             "PastieIsPublic": config.pastie_is_public,
         }),
-        "PrivateBin" => serde_json::to_value(&config.private_bin_settings).unwrap_or(Value::Object(Map::new())),
+        "PrivateBin" => settings_value(&config.private_bin_settings),
         "Puush" => serde_json::json!({
             "PuushAPIKey": config.puush_api_key,
         }),
@@ -712,7 +711,7 @@ fn snapshot_legacy(uploader: &str, config: &UploadersConfig) -> Value {
             "SendSpaceUsername": config.send_space_username,
             "SendSpacePassword": config.send_space_password,
         }),
-        "ImgFish" => serde_json::to_value(&config.img_fish_settings).unwrap_or(Value::Object(Map::new())),
+        "ImgFish" => settings_value(&config.img_fish_settings),
         "Streamable" => serde_json::json!({
             "StreamableUsername": config.streamable_username,
             "StreamablePassword": config.streamable_password,
@@ -723,9 +722,9 @@ fn snapshot_legacy(uploader: &str, config: &UploadersConfig) -> Value {
         }),
         // The account a new FTP instance starts from: the one chosen for files, else a new account.
         "FTP" => crate::remote::instance_settings(&crate::remote::selected_account(config).cloned().unwrap_or_default()),
-        "Lithiio" => serde_json::to_value(&config.lithiio_settings).unwrap_or(Value::Object(Map::new())),
-        "Plik" => serde_json::to_value(&config.plik_settings).unwrap_or(Value::Object(Map::new())),
-        "Pushbullet" => serde_json::to_value(&config.pushbullet_settings).unwrap_or(Value::Object(Map::new())),
+        "Lithiio" => settings_value(&config.lithiio_settings),
+        "Plik" => settings_value(&config.plik_settings),
+        "Pushbullet" => settings_value(&config.pushbullet_settings),
         "Email" => serde_json::json!({
             "EmailSmtpServer": config.email_smtp_server,
             "EmailSmtpPort": config.email_smtp_port,
@@ -1092,32 +1091,21 @@ pub fn migrate_from_legacy_with_secrets(
         uploaders
     };
 
-    // Helper: get or create a default instance for a built-in uploader.
-    let ensure_builtin = |table: &mut FileTypeRouteTable, report: &mut MigrationReport, uploader_id: &str| -> String {
-        if let Some(existing) = table
-            .instances
-            .iter()
-            .find(|i| i.uploader.eq_ignore_ascii_case(uploader_id))
-        {
-            return existing.id.clone();
-        }
-        let display = UploaderService::from_identifier(uploader_id)
-            .map(|s| s.service_name().to_string())
-            .unwrap_or_else(|| uploader_id.to_string());
-        let (settings, extra) = snapshot_with_secrets_from_config(uploader_id, uploaders);
-        let accepts = max_accepts_for_uploader(uploader_id, &settings);
-        let name = unique_instance_name(&table.instances, &display);
-        let mut inst = DestinationInstance {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: name.clone(),
-            uploader: uploader_id.to_string(),
-            settings,
-            accepts,
-            secret_ref: None,
-        };
+    // Helper: add an instance with a name of its own, its credentials moved into the store. Returns its id.
+    let add_instance = |table: &mut FileTypeRouteTable,
+                        report: &mut MigrationReport,
+                        base_name: &str,
+                        uploader: &str,
+                        settings: Value,
+                        extra: Option<&BTreeMap<String, String>>|
+     -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = unique_instance_name(&table.instances, base_name);
+        let accepts = max_accepts_for_uploader(uploader, &settings);
+        let mut inst = DestinationInstance { id: id.clone(), name: name.clone(), uploader: uploader.to_string(), settings, accepts, secret_ref: None };
         match secrets {
             Some(store) => {
-                if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, Some(&extra)) {
+                if let Err(e) = seal_instance(store, &mut inst, extra) {
                     // Never leave a credential in the instance when it could not be stored.
                     crate::instance_secrets::strip_secrets(&mut inst.settings);
                     report.unmapped.push(format!("Credentials of '{name}' could not be stored securely: {e}"));
@@ -1125,81 +1113,37 @@ pub fn migrate_from_legacy_with_secrets(
             }
             None => crate::instance_secrets::strip_secrets(&mut inst.settings),
         }
-        let id = inst.id.clone();
         table.instances.push(inst);
-        report.created_instances.push(format!("{name} [{uploader_id}] ({id})"));
+        report.created_instances.push(format!("{name} [{uploader}] ({id})"));
         id
+    };
+
+    // Helper: get or create a default instance for a built-in uploader.
+    let ensure_builtin = |table: &mut FileTypeRouteTable, report: &mut MigrationReport, uploader_id: &str| -> String {
+        if let Some(existing) = table.instances.iter().find(|i| i.uploader.eq_ignore_ascii_case(uploader_id)) {
+            return existing.id.clone();
+        }
+        let display = UploaderService::from_identifier(uploader_id).map_or(uploader_id, |s| s.service_name());
+        let (settings, extra) = snapshot_with_secrets_from_config(uploader_id, uploaders);
+        add_instance(table, report, display, uploader_id, settings, Some(&extra))
+    };
+    let name_or = |name: &str, unnamed: &str, idx: usize| match name.trim() {
+        "" => format!("{unnamed} {}", idx + 1),
+        name => name.to_string(),
     };
 
     // 1. Create an instance per custom uploader (preserving exact index mapping during migration).
     let mut custom_ids: Vec<String> = Vec::with_capacity(uploaders.custom_uploaders_list.len());
     for (idx, item) in uploaders.custom_uploaders_list.iter().enumerate() {
-        let base_name = if !item.name.trim().is_empty() {
-            item.name.trim().to_string()
-        } else {
-            format!("Custom uploader {}", idx + 1)
-        };
-        let name = unique_instance_name(&table.instances, &base_name);
-        let settings = serde_json::to_value(item).unwrap_or(Value::Object(Map::new()));
-        let accepts = max_accepts_for_uploader("CustomUploader", &settings);
-        let mut inst = DestinationInstance {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: name.clone(),
-            uploader: "CustomUploader".into(),
-            settings,
-            accepts,
-            secret_ref: None,
-        };
-        match secrets {
-            Some(store) => {
-                if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, None) {
-                    // Never leave a credential in the instance when it could not be stored.
-                    crate::instance_secrets::strip_secrets(&mut inst.settings);
-                    report.unmapped.push(format!("Credentials of '{name}' could not be stored securely: {e}"));
-                }
-            }
-            None => crate::instance_secrets::strip_secrets(&mut inst.settings),
-        }
-        let id = inst.id.clone();
-        table.instances.push(inst);
-        report.created_instances.push(format!("{name} [CustomUploader] ({id})"));
-        custom_ids.push(id);
+        let name = name_or(&item.name, "Custom uploader", idx);
+        custom_ids.push(add_instance(&mut table, &mut report, &name, "CustomUploader", settings_value(item), None));
     }
 
     // 2. Create an instance per Shared Folder (LocalhostAccount).
     let mut localhost_ids: Vec<String> = Vec::with_capacity(uploaders.localhost_account_list.len());
     for (idx, acct) in uploaders.localhost_account_list.iter().enumerate() {
-        let base_name = acct
-            .name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("Shared folder {}", idx + 1));
-        let name = unique_instance_name(&table.instances, &base_name);
-        let settings = serde_json::to_value(acct).unwrap_or(Value::Object(Map::new()));
-        let mut inst = DestinationInstance {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: name.clone(),
-            uploader: "SharedFolder".into(),
-            settings,
-            accepts: PremadeFileType::ALL.to_vec(),
-            secret_ref: None,
-        };
-        match secrets {
-            Some(store) => {
-                if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, None) {
-                    // Never leave a credential in the instance when it could not be stored.
-                    crate::instance_secrets::strip_secrets(&mut inst.settings);
-                    report.unmapped.push(format!("Credentials of '{name}' could not be stored securely: {e}"));
-                }
-            }
-            None => crate::instance_secrets::strip_secrets(&mut inst.settings),
-        }
-        let id = inst.id.clone();
-        table.instances.push(inst);
-        report.created_instances.push(format!("{name} [SharedFolder] ({id})"));
-        localhost_ids.push(id);
+        let name = name_or(acct.name.as_deref().unwrap_or_default(), "Shared folder", idx);
+        localhost_ids.push(add_instance(&mut table, &mut report, &name, "SharedFolder", settings_value(acct), None));
     }
 
     // 2b. One instance per FTP, FTPS or SFTP account (`FTPAccountList`, which stays untouched in `UploadersConfig.json`).
@@ -1208,32 +1152,8 @@ pub fn migrate_from_legacy_with_secrets(
     // element with an identity fingerprint (`instance_secrets`), like the legacy list.
     let mut ftp_ids: Vec<String> = Vec::with_capacity(uploaders.ftp_account_list.len());
     for (idx, acct) in uploaders.ftp_account_list.iter().enumerate() {
-        let base_name = Some(acct.name().trim()).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| format!("FTP account {}", idx + 1));
-        let name = unique_instance_name(&table.instances, &base_name);
-        let settings = crate::remote::instance_settings(acct);
-        let mut inst = DestinationInstance {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: name.clone(),
-            uploader: "FTP".into(),
-            settings,
-            // Legacy FTP takes any file.
-            accepts: PremadeFileType::ALL.to_vec(),
-            secret_ref: None,
-        };
-        match secrets {
-            Some(store) => {
-                if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, None) {
-                    // Never leave a credential in the instance when it could not be stored.
-                    crate::instance_secrets::strip_secrets(&mut inst.settings);
-                    report.unmapped.push(format!("Credentials of '{name}' could not be stored securely: {e}"));
-                }
-            }
-            None => crate::instance_secrets::strip_secrets(&mut inst.settings),
-        }
-        let id = inst.id.clone();
-        table.instances.push(inst);
-        report.created_instances.push(format!("{name} [FTP] ({id})"));
-        ftp_ids.push(id);
+        let name = name_or(acct.name(), "FTP account", idx);
+        ftp_ids.push(add_instance(&mut table, &mut report, &name, "FTP", crate::remote::instance_settings(acct), None));
     }
 
     // 3. Always seed the default built-in instances that have non-empty configs so they appear in Instances.
@@ -1339,52 +1259,23 @@ pub fn migrate_from_legacy_with_secrets(
                                context: &str,
                                fallback_other_id: Option<&str>|
      -> String {
-        match dest_name {
-            "CustomImageUploader" | "CustomTextUploader" | "CustomFileUploader" => {
-                if let Ok(idx) = usize::try_from(custom_idx)
-                    && let Some(id) = custom_ids.get(idx)
-                {
-                    return id.clone();
-                }
-                report.unmapped.push(format!(
-                    "{context}: custom uploader index {custom_idx} is out of range ({} configured); routed to Other files.",
-                    custom_ids.len()
-                ));
-                fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
-            }
-            "SharedFolder" => {
-                if let Ok(idx) = usize::try_from(localhost_idx)
-                    && let Some(id) = localhost_ids.get(idx)
-                {
-                    return id.clone();
-                }
-                report.unmapped.push(format!(
-                    "{context}: Shared folder index {localhost_idx} is out of range ({} configured); routed to Other files.",
-                    localhost_ids.len()
-                ));
-                fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
-            }
-            "FTP" => {
-                if let Ok(idx) = usize::try_from(ftp_idx)
-                    && let Some(id) = ftp_ids.get(idx)
-                {
-                    return id.clone();
-                }
-                report.unmapped.push(format!(
-                    "{context}: FTP account index {ftp_idx} is out of range ({} configured); routed to Other files.",
-                    ftp_ids.len()
-                ));
-                fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
-            }
-            other => {
-                if let Some(svc) = UploaderService::from_identifier(other) {
-                    ensure_builtin(table, report, svc.identifier())
-                } else {
-                    report.unmapped.push(format!("{context}: unknown destination '{other}'; routed to Other files."));
-                    fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
-                }
-            }
-        }
+        let picked = |kind: &str, ids: &[String], index: i32| match usize::try_from(index).ok().and_then(|i| ids.get(i)) {
+            Some(id) => Ok(id.clone()),
+            None => Err(format!("{kind} index {index} is out of range ({} configured)", ids.len())),
+        };
+        let found = match dest_name {
+            "CustomImageUploader" | "CustomTextUploader" | "CustomFileUploader" => picked("custom uploader", &custom_ids, custom_idx),
+            "SharedFolder" => picked("Shared folder", &localhost_ids, localhost_idx),
+            "FTP" => picked("FTP account", &ftp_ids, ftp_idx),
+            other => match UploaderService::from_identifier(other) {
+                Some(svc) => Ok(ensure_builtin(table, report, svc.identifier())),
+                None => Err(format!("unknown destination '{other}'")),
+            },
+        };
+        found.unwrap_or_else(|problem| {
+            report.unmapped.push(format!("{context}: {problem}; routed to Other files."));
+            fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
+        })
     };
 
     // 4. Default routes from DefaultTaskSettings (OtherFiles first so fallback always exists).
