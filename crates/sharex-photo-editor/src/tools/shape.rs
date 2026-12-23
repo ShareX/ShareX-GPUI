@@ -258,20 +258,7 @@ fn add_rounded(path: &mut SkPath, pts: &[Point], radius: f32) {
 fn path_to_sk(path: &VectorPath) -> SkPath {
     let mut sk = SkPath::new();
     for sub in &path.sub_paths {
-        let Some(first) = sub.anchors.first() else { continue };
-        sk.move_to(first.point);
-        for i in 0..sub.segment_count() {
-            let (_, c0, c1, p1) = sub.segment(i);
-            let (a, b) = (sub.anchors[i], sub.anchors[(i + 1) % sub.anchors.len()]);
-            if !a.has_out() && !b.has_in() {
-                sk.line_to(p1);
-            } else {
-                sk.cubic_to(c0, c1, p1);
-            }
-        }
-        if sub.closed {
-            sk.close();
-        }
+        sk.add_sub_path(sub);
     }
     sk
 }

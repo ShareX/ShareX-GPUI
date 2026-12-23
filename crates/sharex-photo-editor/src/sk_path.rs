@@ -3,7 +3,7 @@
 //! anchors `VectorPath.FromSKPath` makes from them match C#'s.
 
 use crate::geometry::{Matrix, Point, Rect};
-use crate::vector::{FillType, PathMaker, VectorPath};
+use crate::vector::{FillType, PathMaker, SubPath, VectorPath};
 
 /// One of Skia's path verbs with its points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -216,6 +216,23 @@ impl SkPath {
                 Verb::Cubic(a, b, p) => self.cubic_to(a, b, p),
                 Verb::Close => self.close(),
             }
+        }
+    }
+
+    /// Adds a sub-path as `VectorPath.ToSKPath` writes it: a line where neither end has a handle.
+    pub fn add_sub_path(&mut self, sub: &SubPath) {
+        let Some(first) = sub.anchors.first() else { return };
+        self.move_to(first.point);
+        for i in 0..sub.segment_count() {
+            let (_, c0, c1, p1) = sub.segment(i);
+            if sub.is_line(i) {
+                self.line_to(p1);
+            } else {
+                self.cubic_to(c0, c1, p1);
+            }
+        }
+        if sub.closed {
+            self.close();
         }
     }
 

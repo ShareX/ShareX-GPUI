@@ -576,8 +576,7 @@ impl<'a> Overlay<'a> {
             let mut segments = Vec::new();
             for i in 0..sub.segment_count() {
                 let (_, c0, c1, p1) = sub.segment(i);
-                let (a, b) = (sub.anchors[i], sub.anchors[(i + 1) % sub.anchors.len()]);
-                segments.push(if !a.has_out() && !b.has_in() {
+                segments.push(if sub.is_line(i) {
                     ScreenSegment::Line(self.to_screen(p1))
                 } else {
                     ScreenSegment::Cubic(self.to_screen(c0), self.to_screen(c1), self.to_screen(p1))

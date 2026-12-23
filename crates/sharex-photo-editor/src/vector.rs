@@ -159,6 +159,11 @@ impl SubPath {
         }
     }
 
+    /// Whether a segment is straight: neither of its ends has a handle on its side.
+    pub fn is_line(&self, index: usize) -> bool {
+        !self.anchors[index].has_out() && !self.anchors[(index + 1) % self.anchors.len()].has_in()
+    }
+
     /// The bezier of a segment: start, its out handle, the next anchor's in handle, the next anchor (`GetSegment`).
     pub fn segment(&self, index: usize) -> (Point, Point, Point, Point) {
         let a = self.anchors[index];
@@ -280,9 +285,7 @@ impl VectorPath {
             pb.move_to(first.point.x, first.point.y);
             for i in 0..sub.segment_count() {
                 let (_, c0, c1, p1) = sub.segment(i);
-                let a = sub.anchors[i];
-                let b = sub.anchors[(i + 1) % sub.anchors.len()];
-                if !a.has_out() && !b.has_in() {
+                if sub.is_line(i) {
                     pb.line_to(p1.x, p1.y);
                 } else {
                     pb.cubic_to(c0.x, c0.y, c1.x, c1.y, p1.x, p1.y);

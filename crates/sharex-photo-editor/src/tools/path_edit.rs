@@ -12,6 +12,7 @@ use super::{EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, 
 use crate::document::PhotoDocument;
 use crate::geometry::Point;
 use crate::layer::{LayerContent, LayerId};
+use crate::sk_path::{SkPath, Verb};
 use crate::vector::{FillType, PathAnchor, PathMaker, SubPath, VectorPath};
 
 /// `DirectSelectionTool.MovePart`: moves an anchor (part 0) or one of its handles (1 in, 2 out), keeping a smooth
@@ -197,30 +198,16 @@ pub enum PathOp {
     Xor,
 }
 
-/// A sub-path as `VectorPath.ToSKPath` writes it (a line where neither end has a handle), then closed with a straight
-/// edge: linesweeper takes closed contours only, and Skia's PathOps fills an open one as closed with a line.
+/// One sub-path for linesweeper.
 fn to_bez(sub: &SubPath) -> kurbo::BezPath {
-    let mut path = kurbo::BezPath::new();
-    let p = |p: Point| kurbo::Point::new(p.x as f64, p.y as f64);
-    let Some(first) = sub.anchors.first() else { return path };
-    path.move_to(p(first.point));
-    for i in 0..sub.segment_count() {
-        let (_, c0, c1, p1) = sub.segment(i);
-        let (a, b) = (sub.anchors[i], sub.anchors[(i + 1) % sub.anchors.len()]);
-        if !a.has_out() && !b.has_in() {
-            path.line_to(p(p1));
-        } else {
-            path.curve_to(p(c0), p(c1), p(p1));
-        }
-    }
-    path.close_path();
-    path
+    let mut path = SkPath::new();
+    path.add_sub_path(sub);
+    sk_to_bez(&path)
 }
 
 /// A Skia path for linesweeper: conics as the cubic `FromSKPath` makes of them, and every contour closed (PathOps
 /// fills an open one as closed).
-pub(crate) fn sk_to_bez(path: &crate::sk_path::SkPath) -> kurbo::BezPath {
-    use crate::sk_path::Verb;
+pub(crate) fn sk_to_bez(path: &SkPath) -> kurbo::BezPath {
     let mut out = kurbo::BezPath::new();
     let p = |p: Point| kurbo::Point::new(p.x as f64, p.y as f64);
     let (mut last, mut open) = (Point::default(), false);
