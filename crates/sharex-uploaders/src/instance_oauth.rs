@@ -209,17 +209,20 @@ pub fn authorize_instance(
         Err(OAuthListenerError::Cancelled) => return Err(tr(s::SignIn_Cancelled).into()),
         Err(OAuthListenerError::Timeout) => return Err(tr(s::SignIn_Timed_out).into()),
         Err(OAuthListenerError::AuthorizationFailed(m)) => {
-            let detail = if errors.is_empty() { crate::oauth::listener::sanitize_provider_text(&m) } else { oauth_error_detail(&errors) };
-            return Err(tr(s::SignIn_Failed).replace("{0}", &detail));
+            return Err(if errors.is_empty() {
+                tr(s::SignIn_Failed).replace("{0}", &crate::oauth::listener::sanitize_provider_text(&m))
+            } else {
+                token_request_error(&errors)
+            });
         }
         Err(e) => return Err(tr(s::SignIn_Failed).replace("{0}", &e.to_string())),
     }
     finish_signed_in(job, &mut errors, info, account_key, config)
 }
 
-/// A short, safe reason for a failed token request. `errors` holds the full HTTP report (request address, headers
+/// The message of a failed token request, with a short, safe reason. `errors` holds the full HTTP report (request address, headers
 /// and body), which must not reach the status line, so only the OAuth `"error"` value is taken from it.
-fn oauth_error_detail(errors: &[String]) -> String {
+fn token_request_error(errors: &[String]) -> String {
     let text = errors.join("\n");
     let code = text
         .split_once("\"error\"")
@@ -228,8 +231,8 @@ fn oauth_error_detail(errors: &[String]) -> String {
         .map(|rest| rest.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ')).take(60).collect::<String>())
         .filter(|c| !c.is_empty());
     match code {
-        Some(c) => format!("the provider answered \"{c}\""),
-        None => "the provider did not accept the code".into(),
+        Some(c) => tr(s::SignIn_Failed).replace("{0}", &c),
+        None => tr(s::SignIn_Not_accepted).into(),
     }
 }
 
@@ -352,8 +355,7 @@ pub fn complete_pasted_code_at(job: &Job, pending: &PendingCode, code: &str, img
         oauth2::exchange_code(job, &mut errors, &mut info, &pending.config, &code, pending.redirect_uri.as_deref())
     };
     if !ok {
-        let detail = oauth_error_detail(&errors);
-        return Err(tr(s::SignIn_Failed).replace("{0}", &detail));
+        return Err(token_request_error(&errors));
     }
     finish_signed_in(job, &mut errors, info, pending.account_key, &pending.config)
 }
