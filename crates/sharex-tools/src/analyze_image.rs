@@ -79,30 +79,63 @@ fn base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// The image as the provider sends it: OpenAI (both APIs) a `data:image/jpeg` URI of the decoded image as a JPEG of
-/// quality 90; Gemini and OpenRouter the base64 of the file as it is on disk (`ImageFileToBase64`, called a PNG
-/// whatever it holds), or of a captured region encoded as a PNG.
-pub fn encoded_image(provider: Provider, source: &Source) -> anyhow::Result<String> {
+/// An image as it goes into a request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EncodedImage {
+    pub mime: &'static str,
+    pub base64: String,
+}
+
+impl EncodedImage {
+    fn new(mime: &'static str, bytes: &[u8]) -> Self {
+        Self { mime, base64: base64(bytes) }
+    }
+
+    fn data_uri(&self) -> String {
+        format!("data:{};base64,{}", self.mime, self.base64)
+    }
+}
+
+/// The type of a file that every provider reads as it is: they compare it with what the request says and refuse an image
+/// called something else.
+fn sent_as_is(bytes: &[u8]) -> Option<&'static str> {
+    match image::guess_format(bytes).ok()? {
+        image::ImageFormat::Png => Some("image/png"),
+        image::ImageFormat::Jpeg => Some("image/jpeg"),
+        image::ImageFormat::WebP => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// The image as the provider takes it: OpenAI (both APIs) the decoded image as a JPEG of quality 90; Gemini and
+/// OpenRouter the file as it is on disk (`ImageFileToBase64`), or a PNG of a captured region or of a file in a format
+/// they don't read. C# calls every file a PNG.
+pub fn encoded_image(provider: Provider, source: &Source) -> anyhow::Result<EncodedImage> {
+    let png = |image: &RgbaImage| anyhow::Ok(EncodedImage::new("image/png", &sharex_imaging::encode(image, image::ImageFormat::Png, 100)?));
     match provider {
         Provider::OpenAI | Provider::OpenAILegacy => {
             let bytes = match source {
                 Source::File(path) => jpeg(&sharex_imaging::load_image(path)?)?,
                 Source::Image(image) => jpeg(image)?,
             };
-            Ok(format!("data:image/jpeg;base64,{}", base64(&bytes)))
+            Ok(EncodedImage::new("image/jpeg", &bytes))
         }
-        Provider::Gemini | Provider::OpenRouter => {
-            let bytes = match source {
-                Source::File(path) => std::fs::read(path)?,
-                Source::Image(image) => sharex_imaging::encode(image, image::ImageFormat::Png, 100)?,
-            };
-            Ok(base64(&bytes))
-        }
+        Provider::Gemini | Provider::OpenRouter => match source {
+            Source::File(path) => {
+                let bytes = std::fs::read(path)?;
+                match sent_as_is(&bytes) {
+                    Some(mime) => Ok(EncodedImage::new(mime, &bytes)),
+                    None => png(&sharex_imaging::load_image(path)?),
+                }
+            }
+            Source::Image(image) => png(image),
+        },
     }
 }
 
 fn bearer(key: &str) -> (String, String) {
-    ("Authorization".to_string(), format!("Bearer {key}"))
+    // Pasted with a space or a line end around it, as `models_request` also takes it.
+    ("Authorization".to_string(), format!("Bearer {}", key.trim()))
 }
 
 /// The provider's endpoint for `path` under the custom base URL or `https://api.openai.com`, unless the custom URL
@@ -113,11 +146,11 @@ fn openai_url(custom_url: &str, path: &str) -> String {
 }
 
 /// `IAIProvider.AnalyzeImage`: the request that asks about `image` (from [`encoded_image`]) with `prompt`, an empty
-/// prompt asking the default question (`default_prompt`, "What is in this image?") for OpenAI.
-pub fn analyze_request(provider: Provider, s: &Settings, prompt: &str, default_prompt: &str, image: &str) -> Request {
+/// prompt asking the default question (`default_prompt`, "What is in this image?").
+pub fn analyze_request(provider: Provider, s: &Settings, prompt: &str, default_prompt: &str, image: &EncodedImage) -> Request {
+    let input = if prompt.is_empty() { default_prompt } else { prompt };
     match provider {
         Provider::OpenAI => {
-            let input = if prompt.is_empty() { default_prompt } else { prompt };
             // gpt-5.x models take "none" where gpt-5 took "minimal"; no effort is "minimal", no verbosity "medium".
             let mut effort = if s.openai_reasoning_effort.is_empty() { "minimal" } else { s.openai_reasoning_effort.as_str() };
             let verbosity = if s.openai_verbosity.is_empty() { "medium" } else { s.openai_verbosity.as_str() };
@@ -129,7 +162,7 @@ pub fn analyze_request(provider: Provider, s: &Settings, prompt: &str, default_p
                 "reasoning": { "effort": effort },
                 "input": [{ "role": "user", "content": [
                     { "type": "input_text", "text": input },
-                    { "type": "input_image", "image_url": image },
+                    { "type": "input_image", "image_url": image.data_uri() },
                 ]}],
                 "text": { "verbosity": verbosity },
                 "store": false,
@@ -137,12 +170,11 @@ pub fn analyze_request(provider: Provider, s: &Settings, prompt: &str, default_p
             Request { url: openai_url(&s.openai_custom_url, "/v1/responses"), headers: vec![bearer(&s.openai_api_key)], body: Some(body.to_string()) }
         }
         Provider::OpenAILegacy => {
-            let input = if prompt.is_empty() { default_prompt } else { prompt };
             let body = json!({
                 "model": s.openai_model,
                 "messages": [{ "role": "user", "content": [
                     { "type": "text", "text": input },
-                    { "type": "image_url", "image_url": { "url": image } },
+                    { "type": "image_url", "image_url": { "url": image.data_uri() } },
                 ]}],
             });
             Request { url: openai_url(&s.openai_custom_url, "/v1/chat/completions"), headers: vec![bearer(&s.openai_api_key)], body: Some(body.to_string()) }
@@ -150,12 +182,12 @@ pub fn analyze_request(provider: Provider, s: &Settings, prompt: &str, default_p
         Provider::Gemini => {
             let body = json!({
                 "contents": [{ "parts": [
-                    { "text": prompt },
-                    { "inline_data": { "mime_type": "image/png", "data": image } },
+                    { "text": input },
+                    { "inline_data": { "mime_type": image.mime, "data": image.base64 } },
                 ]}],
             });
             Request {
-                url: format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}", s.gemini_model, s.gemini_api_key),
+                url: format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}", s.gemini_model, crate::ocr::url_encode(s.gemini_api_key.trim())),
                 headers: Vec::new(),
                 body: Some(body.to_string()),
             }
@@ -164,8 +196,8 @@ pub fn analyze_request(provider: Provider, s: &Settings, prompt: &str, default_p
             let body = json!({
                 "model": s.openrouter_model,
                 "messages": [{ "role": "user", "content": [
-                    { "type": "text", "text": prompt },
-                    { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{image}") } },
+                    { "type": "text", "text": input },
+                    { "type": "image_url", "image_url": { "url": image.data_uri() } },
                 ]}],
                 "max_tokens": 1024,
             });
@@ -265,7 +297,7 @@ pub fn models_request(s: &Settings) -> Result<Request, MissingKey> {
                 return Err(MissingKey::OpenAI);
             }
             let base = if s.openai_custom_url.trim().is_empty() { "https://api.openai.com" } else { s.openai_custom_url.as_str() };
-            Ok(Request { url: combine_url(base, "v1/models"), headers: vec![bearer(s.openai_api_key.trim())], body: None })
+            Ok(Request { url: combine_url(base, "v1/models"), headers: vec![bearer(&s.openai_api_key)], body: None })
         }
         Some(Provider::Gemini) => {
             if s.gemini_api_key.trim().is_empty() {
@@ -278,7 +310,7 @@ pub fn models_request(s: &Settings) -> Result<Request, MissingKey> {
             if s.openrouter_api_key.trim().is_empty() {
                 return Err(MissingKey::OpenRouter);
             }
-            Ok(Request { url: "https://openrouter.ai/api/v1/models".into(), headers: vec![bearer(s.openrouter_api_key.trim())], body: None })
+            Ok(Request { url: "https://openrouter.ai/api/v1/models".into(), headers: vec![bearer(&s.openrouter_api_key)], body: None })
         }
         None => Err(MissingKey::Provider),
     }
@@ -381,9 +413,13 @@ mod tests {
         assert_eq!(openai_url("http://localhost:1234/", "/v1/chat/completions"), "http://localhost:1234/v1/chat/completions");
     }
 
+    fn encoded(mime: &'static str, base64: &str) -> EncodedImage {
+        EncodedImage { mime, base64: base64.into() }
+    }
+
     #[test]
     fn the_openai_request_is_the_responses_api_with_effort_and_verbosity() {
-        let r = analyze_request(Provider::OpenAI, &settings(Provider::OpenAI), "", "What is in this image?", "data:image/jpeg;base64,AA");
+        let r = analyze_request(Provider::OpenAI, &settings(Provider::OpenAI), "", "What is in this image?", &encoded("image/jpeg", "AA"));
         assert_eq!(r.url, "https://api.openai.com/v1/responses");
         assert_eq!(r.headers, vec![("Authorization".to_string(), "Bearer sk-1".to_string())]);
         let v: Value = serde_json::from_str(r.body.as_deref().unwrap()).unwrap();
@@ -396,32 +432,38 @@ mod tests {
         // gpt-5.x: minimal becomes none.
         let mut s = settings(Provider::OpenAI);
         s.openai_model = "GPT-5.2".into();
-        let v: Value = serde_json::from_str(analyze_request(Provider::OpenAI, &s, "hi", "", "x").body.as_deref().unwrap()).unwrap();
+        let image = encoded("image/jpeg", "x");
+        let v: Value = serde_json::from_str(analyze_request(Provider::OpenAI, &s, "hi", "", &image).body.as_deref().unwrap()).unwrap();
         assert_eq!(v["reasoning"]["effort"], "none");
         s.openai_reasoning_effort = String::new();
         s.openai_verbosity = String::new();
-        let v: Value = serde_json::from_str(analyze_request(Provider::OpenAI, &s, "hi", "", "x").body.as_deref().unwrap()).unwrap();
+        let v: Value = serde_json::from_str(analyze_request(Provider::OpenAI, &s, "hi", "", &image).body.as_deref().unwrap()).unwrap();
         assert_eq!((v["reasoning"]["effort"].as_str(), v["text"]["verbosity"].as_str()), (Some("none"), Some("medium")));
         s.openai_reasoning_effort = "high".into();
-        let v: Value = serde_json::from_str(analyze_request(Provider::OpenAI, &s, "hi", "", "x").body.as_deref().unwrap()).unwrap();
+        // A key pasted with a line end is the key without it.
+        s.openai_api_key = "sk-1\n".into();
+        let r = analyze_request(Provider::OpenAI, &s, "hi", "", &image);
+        assert_eq!(r.headers[0].1, "Bearer sk-1");
+        let v: Value = serde_json::from_str(r.body.as_deref().unwrap()).unwrap();
         assert_eq!(v["reasoning"]["effort"], "high");
     }
 
     #[test]
     fn the_other_providers_requests() {
-        let legacy = analyze_request(Provider::OpenAILegacy, &settings(Provider::OpenAILegacy), "Describe", "", "data:x");
+        let legacy = analyze_request(Provider::OpenAILegacy, &settings(Provider::OpenAILegacy), "Describe", "", &encoded("image/jpeg", "QUJD"));
         assert_eq!(legacy.url, "https://api.openai.com/v1/chat/completions");
         let v: Value = serde_json::from_str(legacy.body.as_deref().unwrap()).unwrap();
-        assert_eq!(v["messages"][0]["content"][1]["image_url"]["url"], "data:x");
+        assert_eq!(v["messages"][0]["content"][1]["image_url"]["url"], "data:image/jpeg;base64,QUJD");
         assert!(v.get("max_tokens").is_none());
 
-        let gemini = analyze_request(Provider::Gemini, &settings(Provider::Gemini), "Describe", "", "QUJD");
-        assert_eq!(gemini.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=g k");
+        let gemini = analyze_request(Provider::Gemini, &settings(Provider::Gemini), "", "What?", &encoded("image/webp", "QUJD"));
+        assert_eq!(gemini.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=g%20k");
         assert!(gemini.headers.is_empty());
         let v: Value = serde_json::from_str(gemini.body.as_deref().unwrap()).unwrap();
-        assert_eq!(v["contents"][0]["parts"][1]["inline_data"], json!({ "mime_type": "image/png", "data": "QUJD" }));
+        assert_eq!(v["contents"][0]["parts"][1]["inline_data"], json!({ "mime_type": "image/webp", "data": "QUJD" }));
+        assert_eq!(v["contents"][0]["parts"][0]["text"], "What?", "an empty prompt asks the default question");
 
-        let router = analyze_request(Provider::OpenRouter, &settings(Provider::OpenRouter), "Describe", "", "QUJD");
+        let router = analyze_request(Provider::OpenRouter, &settings(Provider::OpenRouter), "Describe", "", &encoded("image/png", "QUJD"));
         let v: Value = serde_json::from_str(router.body.as_deref().unwrap()).unwrap();
         assert_eq!(v["max_tokens"], 1024);
         assert_eq!(v["messages"][0]["content"][1]["image_url"]["url"], "data:image/png;base64,QUJD");
@@ -467,14 +509,23 @@ mod tests {
     #[test]
     fn images_are_encoded_as_each_provider_sends_them() {
         let image = RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 0]));
-        let uri = encoded_image(Provider::OpenAI, &Source::Image(&image)).unwrap();
-        let data = uri.strip_prefix("data:image/jpeg;base64,").unwrap();
-        let jpeg = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+        let decode = |e: &EncodedImage| base64::engine::general_purpose::STANDARD.decode(&e.base64).unwrap();
+        let sent = encoded_image(Provider::OpenAI, &Source::Image(&image)).unwrap();
+        assert_eq!(sent.mime, "image/jpeg");
+        let jpeg = decode(&sent);
         // Transparent pixels come out black, as Skia's JPEG encoder ignores the alpha.
         let decoded = image::load_from_memory(&jpeg).unwrap().to_rgb8();
         assert!(decoded.get_pixel(1, 1).0.iter().all(|&c| c < 8));
-        let png = base64::engine::general_purpose::STANDARD.decode(encoded_image(Provider::Gemini, &Source::Image(&image)).unwrap()).unwrap();
-        assert_eq!(&png[1..4], b"PNG");
+        let sent = encoded_image(Provider::Gemini, &Source::Image(&image)).unwrap();
+        assert_eq!((sent.mime, &decode(&sent)[1..4]), ("image/png", &b"PNG"[..]));
+        // A file goes as it is under its own type, or as a PNG when the provider doesn't read it.
+        let file = sharex_test_support::temp_path("analyze.png");
+        std::fs::write(&file, &jpeg).unwrap();
+        let sent = encoded_image(Provider::OpenRouter, &Source::File(&file)).unwrap();
+        assert_eq!((sent.mime, decode(&sent)), ("image/jpeg", jpeg));
+        std::fs::write(&file, sharex_imaging::encode(&image, image::ImageFormat::Bmp, 100).unwrap()).unwrap();
+        let sent = encoded_image(Provider::Gemini, &Source::File(&file)).unwrap();
+        assert_eq!((sent.mime, &decode(&sent)[1..4]), ("image/png", &b"PNG"[..]));
         assert_eq!(crlf("a\nb\r\nc\rd"), "a\r\nb\r\nc\r\nd");
     }
 }

@@ -118,6 +118,7 @@ pub fn launch(root: &Path, launcher: &Path, arguments: &[String]) -> Result<Laun
         let leftover = state.active.other();
         let _ = store.collect_slot(leftover);
     }
+    store.collect_leftovers();
 
     // The payload that waits is tried. When it has failed twice, it goes on the skiplist and the old slot runs.
     let plan = store.begin_boot(&mut state)?;

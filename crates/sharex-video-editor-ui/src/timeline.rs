@@ -321,6 +321,11 @@ pub fn text(text: impl Into<SharedString>, at: Point<Pixels>, height: f32, size_
     let _ = line.paint(at, px(height), gpui::TextAlign::Left, None, window, cx);
 }
 
+/// `1.6s`, with this many `decimals`.
+pub fn seconds_text(seconds: f64, decimals: usize) -> String {
+    tr(v::SecondsShort).replace("{0}", &format!("{seconds:.decimals$}"))
+}
+
 /// How long a cut is: `0.27s`, `1.6s`, and from a minute on `01:05.20`.
 fn cut_label(length: Time) -> String {
     let seconds = length.seconds();
@@ -328,8 +333,7 @@ fn cut_label(length: Time) -> String {
         return format_time(length);
     }
     // Single frames count in a short one.
-    let number = if seconds < 1.0 { format!("{seconds:.2}") } else { format!("{seconds:.1}") };
-    tr(v::SecondsShort).replace("{0}", &number)
+    seconds_text(seconds, if seconds < 1.0 { 2 } else { 1 })
 }
 
 /// A clip's place in two: what stays of it, and the `cut` pixels that go at `edge`.

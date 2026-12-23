@@ -628,7 +628,7 @@ impl DirectoryIndexerWindow {
             return;
         }
         if let Some(folder) = dropped_folder(paths.paths()) {
-            self.set_folder(&folder);
+            self.set_folder(folder);
             cx.notify();
         }
     }

@@ -5,6 +5,7 @@ use crate::controls::{check_row, row, slider, tool_button, vsep};
 use crate::inspector::{percent, to_rgba8, whole, COMBO_WIDTH, FILL};
 use crate::stage::LEAST_ZOOM;
 use crate::host::PlaysVideo as _;
+use crate::timeline::seconds_text;
 use crate::window::VideoEditorWindow;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
 use gpui::component::Sizable as _;
@@ -325,7 +326,7 @@ impl VideoEditorWindow {
         self.section("ve-sec-zoom", tr(v::Zoom), cx)
             .child(div().pb(px(4.0)).text_color(hsla(c::TEXT_DIM)).child(tr(v::ZoomHint)))
             .child(self.clip_slider(id, slider("ve-zoom", tr(t::ImageWatermarkWindow_Scale), zoom.amount, (LEAST_ZOOM, ZOOMS.1), 0.05, 1.8, format!("{:.2}×", zoom.amount)), cx, edit(|z, v| z.amount = v)))
-            .child(self.clip_slider(id, slider("ve-zoom-ease", tr(v::EaseLength), zoom.ease.seconds(), (0.0, 3.0), 0.05, 0.7, format!("{:.2} s", zoom.ease.seconds())), cx, edit(|z, v| z.ease = Time::from_seconds(v))))
+            .child(self.clip_slider(id, slider("ve-zoom-ease", tr(v::EaseLength), zoom.ease.seconds(), (0.0, 3.0), 0.05, 0.7, seconds_text(zoom.ease.seconds(), 2)), cx, edit(|z, v| z.ease = Time::from_seconds(v))))
             .when(pointer, |d| {
                 d.child(check_row("ve-zoom-follow", tr(v::FollowCursor), zoom.follow, true, p, cx.listener(move |this, _, _, cx| {
                     this.change_clip(id, cx, |c| {
@@ -428,7 +429,7 @@ impl VideoEditorWindow {
                 section = section.child(row(tr(v::TransitionFrom), side));
             }
             let seconds = now.length.seconds();
-            section = section.child(self.clip_slider(id, slider(length_id, tr(v::Duration), seconds, (0.1, 3.0), 0.05, 0.5, format!("{seconds:.2} s")), cx, move |c, v| {
+            section = section.child(self.clip_slider(id, slider(length_id, tr(v::Duration), seconds, (0.1, 3.0), 0.05, 0.5, seconds_text(seconds, 2)), cx, move |c, v| {
                 if let Some(t) = if entry { &mut c.entry } else { &mut c.exit } {
                     t.length = Time::from_seconds(v);
                 }

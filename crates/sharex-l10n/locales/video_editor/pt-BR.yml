@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "Editar vídeo..."
   EvenLoudness: "Nivelar o volume"
   ExportFailed: "A exportação falhou: {0}"
+  ExportUsesFile: "O projeto usa este arquivo. Salve o vídeo com outro nome de arquivo ou em outra pasta."
   ExportVideo: "Exportar vídeo"
   Exported: "Salvo em {0}"
   Exporting: "Exportando... {0}%"

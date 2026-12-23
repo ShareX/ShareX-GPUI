@@ -1836,25 +1836,25 @@ impl RunningFfmpeg {
             if let Some(err) = stderr {
                 let mut reader = BufReader::new(err);
                 let mut buf = [0u8; 4096];
-                let mut pending = String::new();
+                // Bytes until the line is whole: a read can end in the middle of a character.
+                let mut pending: Vec<u8> = Vec::new();
+                let mut take = |line: &[u8]| {
+                    let line = String::from_utf8_lossy(line);
+                    if !line.trim().is_empty() {
+                        on_line(line.trim());
+                    }
+                };
                 while let Ok(n) = reader.read(&mut buf) {
                     if n == 0 {
                         break;
                     }
-                    let chunk = String::from_utf8_lossy(&buf[..n]);
-                    pending.push_str(&chunk);
-                    while let Some(pos) = pending.find(['\r', '\n']) {
-                        let line = pending[..pos].trim().to_string();
+                    pending.extend_from_slice(&buf[..n]);
+                    while let Some(pos) = pending.iter().position(|&b| b == b'\r' || b == b'\n') {
+                        take(&pending[..pos]);
                         pending.drain(..=pos);
-                        if !line.is_empty() {
-                            on_line(&line);
-                        }
                     }
                 }
-                let tail = pending.trim().to_string();
-                if !tail.is_empty() {
-                    on_line(&tail);
-                }
+                take(&pending);
             }
             ProcessSummary::new(parser.video_frames, Vec::from(log_tail).join("\n"))
         });

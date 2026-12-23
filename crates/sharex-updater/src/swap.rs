@@ -164,7 +164,23 @@ pub fn prepare_windows_installer(
 
     let path = updates_dir.join(installer_file_name(&manifest.version, &artifact.arch)?);
     write_file_atomically(&path, exe_bytes, sys::DATA_FILE)?;
+    remove_other_installers(updates_dir, &path);
     Ok(path)
+}
+
+/// Deletes the installers of earlier releases from the updates folder, which would otherwise keep one of about a
+/// hundred megabytes for every update. One that can't be deleted (it is running) goes with the next update.
+fn remove_other_installers(updates_dir: &Path, keep: &Path) {
+    let Ok(entries) = std::fs::read_dir(updates_dir) else { return };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        let is_installer = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("ShareX-") && name.contains("-windows-") && name.ends_with("-setup.exe"));
+        if is_installer && path != keep {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 /// `ShareX-<version>-windows-<arch>-setup.exe`, from the parsed version (which drops build metadata) and an architecture of
@@ -440,8 +456,14 @@ mod tests {
             artifacts: Vec::new(),
         };
 
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let (earlier, other) = (folder.join("ShareX-0.2.0-windows-x64-setup.exe"), folder.join("notes.txt"));
+        std::fs::write(&earlier, b"an earlier installer").expect("an earlier installer is there");
+        std::fs::write(&other, b"something else").expect("another file is there");
+
         let path = prepare_windows_installer(&folder, &manifest, &artifact, installer)
             .expect("the installer is written");
+        assert!(!earlier.exists() && other.exists(), "only the earlier installer goes");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
             Some("ShareX-0.3.0-windows-x64-setup.exe")

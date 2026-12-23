@@ -4,9 +4,9 @@
 Usage: affected-packages.py <base-commit> <head-commit>
 
 Prints `--workspace` when a change can reach every package (the root Cargo.toml or Cargo.lock, the toolchain or cargo
-config, or the CI files). Other files outside a package are ignored, except those a package's tests read. Otherwise prints `-p <name>` for each package
-that changed plus every workspace package that depends on one of them, directly or not (normal, dev and build
-dependencies). Prints nothing when no package changed.
+config, or the CI files). Other files outside a package are ignored, except those another package builds in or tests.
+Otherwise prints `-p <name>` for each package that changed plus every workspace package that depends on one of them,
+directly or not (normal, dev and build dependencies). Prints nothing when no package changed.
 """
 
 import json
@@ -27,8 +27,11 @@ GLOBAL_FILES = {
     "crates/profile_dirs.rs",
 }
 GLOBAL_DIRS = (".cargo/",)
-# Files outside a package that a package's tests read.
-READ_BY = {"scripts/api-keys-env.ps1": "sharex-uploaders"}
+# Files, or folders ending in `/`, that a package reads outside its own folder (`include_str!`).
+READ_BY = {
+    "scripts/api-keys-env.ps1": "sharex-uploaders",
+    "crates/sharex-native-messaging-host/assets/": "sharex-app",
+}
 
 
 def run(*args: str) -> str:
@@ -51,9 +54,8 @@ def main() -> int:
         if path in GLOBAL_FILES or path.startswith(GLOBAL_DIRS):
             print("--workspace")
             return 0
-        owner = READ_BY.get(path) or next((name for d, name in dirs.items() if path.startswith(d + "/")), None)
-        if owner is not None:
-            touched.add(owner)
+        touched.update(name for d, name in dirs.items() if path.startswith(d + "/"))
+        touched.update(name for read, name in READ_BY.items() if path == read or (read.endswith("/") and path.startswith(read)))
 
     # Reverse dependencies among workspace packages (path dependencies only, which is how the workspace links).
     dependants: dict[str, set[str]] = {p["name"]: set() for p in packages}

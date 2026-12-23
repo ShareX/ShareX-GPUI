@@ -19,7 +19,7 @@ pub const CALLBACK_URL: &str = "https://getsharex.com/callback/";
 /// The size of each upload session request: Microsoft Graph takes ranges that are a multiple of 320 KiB and under 60 MiB
 /// (C# sends 64 MiB, which is neither).
 pub const MAX_SEGMENT_SIZE: usize = 180 * 320 * 1024;
-const _: () = assert!(MAX_SEGMENT_SIZE % (320 * 1024) == 0 && MAX_SEGMENT_SIZE < 60 * 1024 * 1024);
+const _: () = assert!(MAX_SEGMENT_SIZE.is_multiple_of(320 * 1024) && MAX_SEGMENT_SIZE < 60 * 1024 * 1024);
 
 /// `OneDriveLinkType` (`OneDrive.cs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

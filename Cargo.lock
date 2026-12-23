@@ -8443,7 +8443,6 @@ name = "sharex-photo-editor-ui"
 version = "0.4.1"
 dependencies = [
  "anyhow",
- "arboard",
  "chrono",
  "gpui-kit",
  "image",

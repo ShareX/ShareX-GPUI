@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "Videoyu düzenle..."
   EvenLoudness: "Ses düzeyini dengele"
   ExportFailed: "Dışa aktarma başarısız oldu: {0}"
+  ExportUsesFile: "Proje bu dosyayı kullanıyor. Videoyu farklı bir dosya adıyla veya başka bir klasöre kaydedin."
   ExportVideo: "Videoyu dışa aktar"
   Exported: "{0} konumuna kaydedildi"
   Exporting: "Dışa aktarılıyor... %{0}"

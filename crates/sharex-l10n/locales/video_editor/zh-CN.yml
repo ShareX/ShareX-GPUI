@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "编辑视频..."
   EvenLoudness: "均衡响度"
   ExportFailed: "导出失败：{0}"
+  ExportUsesFile: "项目正在使用此文件。请使用其他文件名保存视频或保存到其他文件夹。"
   ExportVideo: "导出视频"
   Exported: "已保存到 {0}"
   Exporting: "正在导出... {0}%"

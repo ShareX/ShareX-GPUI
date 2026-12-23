@@ -487,14 +487,17 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
     let first = sample_at(start);
     let mut written = 0;
     let mut block = vec![0.0; BLOCK * 2];
-    if output.is_none() {
+    // Without an output the clock runs alone, from here unless the sound set it already.
+    let run_alone = || {
         let mut state = shared.lock();
         // Looking for an output takes a while: a jump meanwhile starts a clock of its own.
-        if state.epoch == epoch {
+        if state.epoch == epoch && state.clock.is_none() {
             state.clock = Some((start, Instant::now()));
             shared.changed.notify_all();
         }
-        return;
+    };
+    if output.is_none() {
+        return run_alone();
     }
     loop {
         let state = shared.lock();
@@ -510,7 +513,7 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
             // The device went away. Another may have taken its place; if not, the clock runs on alone.
             output = AudioOutput::open(RATE, 2, BUFFER);
             if output.is_none() {
-                return;
+                return run_alone();
             }
             continue;
         };

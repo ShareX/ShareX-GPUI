@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "Rediger video..."
   EvenLoudness: "Udjævn lydstyrken"
   ExportFailed: "Eksporten mislykkedes: {0}"
+  ExportUsesFile: "Projektet bruger denne fil. Gem videoen med et andet filnavn eller i en anden mappe."
   ExportVideo: "Eksportér video"
   Exported: "Gemt i {0}"
   Exporting: "Eksporterer... {0}%"

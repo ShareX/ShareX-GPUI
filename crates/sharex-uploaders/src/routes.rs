@@ -605,7 +605,7 @@ impl FileTypeRouteTable {
         let name = match new_name.map(str::trim).filter(|n| !n.is_empty()) {
             Some(explicit) => {
                 if self.instances.iter().any(|i| i.name.eq_ignore_ascii_case(explicit)) {
-                    return Err(tr(s::Route_Instance_exists).replace("{0}", &explicit));
+                    return Err(tr(s::Route_Instance_exists).replace("{0}", explicit));
                 }
                 explicit.to_string()
             }

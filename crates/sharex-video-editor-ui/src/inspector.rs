@@ -3,6 +3,7 @@
 use crate::controls::{check_row, panel_strip, row, slide, slider, tool_button, Section, Slide};
 use crate::stage::{FARTHEST, SCALES};
 use crate::host::PlaysVideo as _;
+use crate::timeline::seconds_text;
 use crate::window::{OpenPicker, VideoEditorWindow};
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_icons::image_effect as fx_icons;
@@ -172,7 +173,7 @@ impl VideoEditorWindow {
         if media.is_some_and(|m| m.has_audio) {
             let s = clip.sound;
             let longest = clip.length.seconds().min(10.0);
-            let fade = |id: &'static str, label: &'static str, value: Time| slider(id, label, value.seconds(), (0.0, longest), 0.1, 0.0, format!("{:.1} s", value.seconds()));
+            let fade = |id: &'static str, label: &'static str, value: Time| slider(id, label, value.seconds(), (0.0, longest), 0.1, 0.0, seconds_text(value.seconds(), 1));
             let muted = s.muted;
             cards.push(
                 self.section("ve-sec-sound", tr(sc::FFmpegOptionsWindow_Audio), cx)

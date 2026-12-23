@@ -265,6 +265,9 @@ fn only_the_caret_moved(stitched: &RgbaImage, current: &RgbaImage) -> bool {
     held >= min_held
 }
 
+/// How many captures in a row may fail before the scrolling ends.
+const MOST_FAILED_CAPTURES: u32 = 5;
+
 /// `ScrollingCaptureManager.StartCapture`: activates the window, waits, optionally scrolls to the top, then captures,
 /// scrolls and stitches until the view stays still after a recheck, a frame cannot be stitched or `stop` is set.
 /// `on_frame` hears the result so far after each frame. Returns how it ended and the result.
@@ -283,6 +286,7 @@ pub fn run(
     // other methods scroll the view on every step and are left as in C#.
     let mut stitched: Option<Rc<RgbaImage>> = None;
     let skip_caret_frames = options.scroll_method == ScrollMethod::DownArrow;
+    let mut failed_captures = 0;
 
     target.activate();
     sleep_unless_stopped(options.start_delay, stop);
@@ -294,6 +298,11 @@ pub fn run(
 
     while !stop.load(Ordering::Relaxed) {
         let last = target.capture().map(Rc::new);
+        // A screen that can't be read any more never looks still: without this the window would be scrolled for ever.
+        failed_captures = if last.is_some() { 0 } else { failed_captures + 1 };
+        if failed_captures == MOST_FAILED_CAPTURES {
+            break;
+        }
 
         if let (Some(last), Some(previous)) = (&last, &previous)
             && images_equal(last, previous)
@@ -801,6 +810,25 @@ mod tests {
         let image = result.unwrap();
         assert_eq!(image.height(), 1000);
         assert!(image == target.0.page);
+    }
+
+    #[test]
+    fn run_ends_when_the_screen_can_not_be_read() {
+        struct Blind(u32);
+        impl ScrollTarget for Blind {
+            fn activate(&mut self) {}
+            fn scroll_to_top(&mut self) {}
+            fn scroll(&mut self, _: ScrollMethod, _: u32) {
+                self.0 += 1;
+            }
+            fn capture(&mut self) -> Option<RgbaImage> {
+                None
+            }
+        }
+        let mut target = Blind(0);
+        let options = ScrollingOptions { start_delay: Duration::ZERO, scroll_delay: Duration::ZERO, ..Default::default() };
+        let (status, result) = run(&mut target, &options, &AtomicBool::new(false), |_| {});
+        assert_eq!((status, result, target.0), (ScrollingStatus::Failed, None, MOST_FAILED_CAPTURES - 1));
     }
 
     #[test]

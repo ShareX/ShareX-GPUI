@@ -431,7 +431,10 @@ impl VideoEditorWindow {
                     cx.notify();
                     then(this, window, cx);
                 }
-                Err(e) => this.show_error(format!("{e:#}"), window, cx),
+                Err(e) => {
+                    let text = tr(ph::EditorCommands_CouldNotSaveFile).replace("{0}", &file_name(&path)).replace("{1}", &format!("{e:#}"));
+                    this.show_error(text, window, cx);
+                }
             }
         };
         if let Some(path) = self.path.clone().filter(|_| !elsewhere) {
@@ -660,6 +663,10 @@ pub(crate) fn place_media(p: &mut Project, media: Id, at: Option<(Id, Time)>) ->
     p.insert(track, clip, Time::MAX).map(|_| id)
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
 /// Why a file could not be opened, for the user.
 pub(crate) fn describe_failure(path: &Path, e: &anyhow::Error) -> String {
     let missing = e.chain().any(|c| c.downcast_ref::<sharex_ffmpeg::Error>().is_some_and(sharex_ffmpeg::Error::is_missing_library));
@@ -669,8 +676,7 @@ pub(crate) fn describe_failure(path: &Path, e: &anyhow::Error) -> String {
     if e.is::<file::Newer>() {
         return tr(v::NewerProject).to_owned();
     }
-    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-    tr(v::CannotOpen).replace("{0}", &name).replace("{1}", &format!("{e:#}"))
+    tr(v::CannotOpen).replace("{0}", &file_name(path)).replace("{1}", &format!("{e:#}"))
 }
 
 impl Render for VideoEditorWindow {

@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "비디오 편집..."
   EvenLoudness: "음량 고르게"
   ExportFailed: "내보내기 실패: {0}"
+  ExportUsesFile: "프로젝트에서 이 파일을 사용하고 있습니다. 동영상을 다른 파일 이름이나 다른 폴더에 저장하세요."
   ExportVideo: "비디오 내보내기"
   Exported: "{0}에 저장됨"
   Exporting: "내보내는 중... {0}%"

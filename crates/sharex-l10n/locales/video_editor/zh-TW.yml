@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "編輯影片..."
   EvenLoudness: "平衡響度"
   ExportFailed: "匯出失敗：{0}"
+  ExportUsesFile: "專案正在使用此檔案。請使用其他檔案名稱儲存影片，或儲存至其他資料夾。"
   ExportVideo: "匯出影片"
   Exported: "已儲存至 {0}"
   Exporting: "正在匯出... {0}%"

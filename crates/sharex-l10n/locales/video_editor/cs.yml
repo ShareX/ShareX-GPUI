@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "Upravit video..."
   EvenLoudness: "Vyrovnat hlasitost"
   ExportFailed: "Export se nezdařil: {0}"
+  ExportUsesFile: "Projekt tento soubor používá. Uložte video pod jiným názvem souboru nebo do jiné složky."
   ExportVideo: "Exportovat video"
   Exported: "Uloženo do {0}"
   Exporting: "Exportování... {0}%"

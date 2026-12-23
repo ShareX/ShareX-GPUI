@@ -150,7 +150,7 @@ impl NetworkMonitorWindow {
             }
             let Ok(interval) = this.update(cx, |this, cx| {
                 this.apply(&result, cx);
-                INTERVALS[this.interval].1
+                INTERVALS[this.interval]
             }) else {
                 return;
             };
@@ -336,7 +336,7 @@ impl NetworkMonitorWindow {
         };
         let targets: Vec<SharedString> =
             TARGETS.iter().map(|t| SharedString::from(t.name.unwrap_or_else(|| tr(t::NetworkMonitorViewModel_Automatic_recommended)))).collect();
-        let intervals: Vec<SharedString> = INTERVALS.iter().map(|(name, _)| SharedString::from(*name)).collect();
+        let intervals: Vec<SharedString> = INTERVALS.iter().map(|i| SharedString::from(tr(sharex_l10n::video_editor::SecondsShort).replace("{0}", &i.as_secs().to_string()))).collect();
         let running = self.monitoring.is_some();
         let (button_icon, button_label) =
             if running { (i::PAUSE, tr(t::NetworkMonitorWindow_Pause)) } else { (i::PLAY, tr(t::NetworkMonitorWindow_Start)) };
