@@ -857,7 +857,7 @@ impl BrushKind for MixerKind {
     fn options(&self, base: &BrushBase, host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
             base.brush_picker(),
-            ToolOption::ColorButton { id: "load", tooltip: tr(s::BrushTools_LoadColorTip).into(), value: host.foreground(), allow_none: false, none: false },
+            ToolOption::color("load", s::BrushTools_LoadColorTip, host.foreground()),
             percent("wet", s::BrushTools_WetColon, self.wet, None),
             percent("loadamount", s::BrushTools_LoadColon, self.load, None),
             percent("mix", s::BrushTools_MixColon, self.mix, None),

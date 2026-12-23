@@ -136,7 +136,7 @@ impl Tool for NoteTool {
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
             ToolOption::Text { id: "author", label: Some(tr(s::AnnotationTools_AuthorColon).into()), value: self.author.clone(), width: 140.0 },
-            ToolOption::ColorButton { id: "color", tooltip: tr(s::AnnotationTools_NoteColorTip).into(), value: self.color, allow_none: false, none: false },
+            ToolOption::color("color", s::AnnotationTools_NoteColorTip, self.color),
             ToolOption::button("clear", tr(s::AnnotationTools_ClearAll)),
         ]
     }
@@ -240,7 +240,7 @@ impl Tool for CountTool {
                 tooltip: None,
             },
             ToolOption::Button { id: "add", text: "+".into(), tooltip: Some(tr(s::AnnotationTools_NewCountGroupTip).into()) },
-            ToolOption::ColorButton { id: "color", tooltip: tr(s::AnnotationTools_GroupColorTip).into(), value: group.color, allow_none: false, none: false },
+            ToolOption::color("color", s::AnnotationTools_GroupColorTip, group.color),
             ToolOption::number("marker", tr(s::AnnotationTools_MarkerSizeColon).into(), 1.0, 10.0, group.marker_size as f64, "0", Some("px".into())),
             ToolOption::number("label", tr(s::AnnotationTools_LabelSizeColon).into(), 8.0, 72.0, group.label_size as f64, "0", Some("pt".into())),
             ToolOption::button("clear", tr(s::EditorCommands_Clear)),

@@ -272,7 +272,7 @@ impl Tool for TypeTool {
             icon("alignright", "photo-editor/text-align-right", s::TypeTools_RightAlignTip, current.alignment == TextAlignment::Right),
         ];
         if !self.mask {
-            options.push(ToolOption::ColorButton { id: "color", tooltip: tr(s::TypeTools_TextColorTip).into(), value: current.color, allow_none: false, none: false });
+            options.push(ToolOption::color("color", s::TypeTools_TextColorTip, current.color));
         }
         options.extend([
             ToolOption::Separator,

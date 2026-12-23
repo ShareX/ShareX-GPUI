@@ -731,6 +731,11 @@ impl ToolOption {
         ToolOption::Check { id, text: sharex_l10n::tr(key).into(), value, tooltip: None }
     }
 
+    /// A color button that always has a color.
+    pub fn color(id: &'static str, tooltip: sharex_l10n::Key, value: Color) -> ToolOption {
+        ToolOption::ColorButton { id, tooltip: sharex_l10n::tr(tooltip).into(), value, allow_none: false, none: false }
+    }
+
     pub fn button(id: &'static str, text: impl Into<String>) -> ToolOption {
         ToolOption::Button { id, text: text.into(), tooltip: None }
     }
