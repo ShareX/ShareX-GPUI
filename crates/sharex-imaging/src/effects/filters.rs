@@ -3084,11 +3084,7 @@ fn celtic_knot_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mut canvas = Canvas::new(nw as u32, nh as u32);
     let b = border as f32;
     let (fw, fh, fsh) = (nw as f32, nh as f32, sh as f32);
-    let rect = |x: f32, y: f32, w: f32, h: f32| {
-        let mut p = SkPath::new();
-        p.add_rect(x, y, x + w, y + h, 0);
-        p
-    };
+    let rect = |x: f32, y: f32, w: f32, h: f32| sk_rect(x, y, x + w, y + h);
     for (x, y, w, h) in [(0.0, 0.0, fw, b), (0.0, fh - b, fw, b), (0.0, b, b, fsh), (fw - b, b, b, fsh)] {
         canvas.fill_path(&rect(x, y, w, h), FillRule::Winding, bg, false);
     }
@@ -3165,8 +3161,7 @@ fn chain_link_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     ];
     for (bx, by, bw, bh) in bands {
         canvas.save();
-        let mut band = SkPath::new();
-        band.add_rect(bx, by, bx + bw, by + bh, 0);
+        let band = sk_rect(bx, by, bx + bw, by + bh);
         canvas.clip_path(&band, FillRule::Winding);
         let (start_x, start_y) = (bx - cell * 2.0, by - cell * 2.0);
         let (end_x, end_y) = (bx + bw + cell * 2.0, by + bh + cell * 2.0);
@@ -3415,8 +3410,7 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let b = border as f32;
     let (fw, fh, fsh) = (nw as f32, nh as f32, sh as f32);
     for (x, y, w, h) in [(0.0, 0.0, fw, b), (0.0, fh - b, fw, b), (0.0, b, b, fsh), (fw - b, b, b, fsh)] {
-        let mut r = SkPath::new();
-        r.add_rect(x, y, x + w, y + h, 0);
+        let r = sk_rect(x, y, x + w, y + h);
         canvas.fill_path(&r, FillRule::Winding, board, false);
     }
     let trace_w = (b * 0.045).max(1.5);
@@ -3438,8 +3432,7 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     };
     for (rx, ry, rw, rh, horizontal, seed) in bands {
         canvas.save();
-        let mut band = SkPath::new();
-        band.add_rect(rx, ry, rx + rw, ry + rh, 0);
+        let band = sk_rect(rx, ry, rx + rw, ry + rh);
         canvas.clip_path(&band, FillRule::Winding);
         let primary = if horizontal { rw } else { rh };
         let cross_len = if horizontal { rh } else { rw };
@@ -3822,6 +3815,13 @@ fn crimson_border(s: &RgbaImage, v: &Values) -> RgbaImage {
         canvas_stroke_rect(&mut canvas, 0.5, 0.5, nwf - 1.0, nhf - 1.0, 1.5, dark);
     }
     from_canvas(&canvas)
+}
+
+/// The path of the rectangle `l`, `t`, `r`, `b` (`SKPath.AddRect`).
+fn sk_rect(l: f32, t: f32, r: f32, b: f32) -> SkPath {
+    let mut path = SkPath::new();
+    path.add_rect(l, t, r, b, 0);
+    path
 }
 
 /// The path of `DrawLine(x0, y0, x1, y1)`.
@@ -6182,8 +6182,7 @@ fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     canvas.save();
     canvas.clip_path(&window, FillRule::Winding);
     let (bar, bar_border) = if dark { ([56, 55, 57, 255], [45, 44, 46, 255]) } else { ([232, 232, 232, 255], [208, 208, 208, 255]) };
-    let mut r = SkPath::new();
-    r.add_rect(wx, wy, wx + wwf, wy + TITLE_BAR as f32, 0);
+    let r = sk_rect(wx, wy, wx + wwf, wy + TITLE_BAR as f32);
     canvas.fill_path(&r, FillRule::Winding, bar, true);
     let line_y = wy + TITLE_BAR as f32;
     let line = sk_line(wx, line_y, wx + wwf, line_y);
@@ -6888,8 +6887,7 @@ fn neon_glow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         let (r, b) = (nw as f32 - offset, nh as f32 - offset);
         match sigma {
             Some(sigma) if sigma > 0.0 => {
-                let mut path = SkPath::new();
-                path.add_rect(offset, offset, r, b, 0);
+                let path = sk_rect(offset, offset, r, b);
                 canvas_blurred_sk_stroke(canvas, &path, &Stroke { width, ..Default::default() }, sigma, color);
             }
             _ => canvas.frame_rect(offset, offset, r, b, width, color),
@@ -7138,11 +7136,7 @@ fn ornate_scroll_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
     let mut canvas = Canvas::new(new_w as u32, new_h as u32);
     let (w, h, b) = (new_w as f32, new_h as f32, border as f32);
-    let rect = |x: f32, y: f32, rw: f32, rh: f32| {
-        let mut p = SkPath::new();
-        p.add_rect(x, y, x + rw, y + rh, 0);
-        p
-    };
+    let rect = |x: f32, y: f32, rw: f32, rh: f32| sk_rect(x, y, x + rw, y + rh);
     if v.bool("shadow") {
         canvas_blurred_rect(&mut canvas, b + 3.0, b + 4.0, b + 3.0 + sw as f32, b + 4.0 + sh as f32, b * 0.18, [0, 0, 0, 40]);
     }
@@ -8791,8 +8785,7 @@ fn stained_glass_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     for (rx, ry, rw, rh, horizontal, seed) in sides {
         let (rx, ry, rw, rh) = (rx as f32, ry as f32, rw as f32, rh as f32);
         // `ClipRect` of whole pixels: a rectangle clip.
-        let mut clip = SkPath::new();
-        clip.add_rect(rx, ry, rx + rw, ry + rh, 0);
+        let clip = sk_rect(rx, ry, rx + rw, ry + rh);
         canvas.save();
         canvas.clip_path(&clip, FillRule::Winding);
         draw_glass_panels(&mut canvas, rx, ry, rw, rh, horizontal, panel_w, lead_t, brightness, seed, glow);
@@ -9039,8 +9032,7 @@ fn stripe_overlay(source: &RgbaImage, v: &Values) -> RgbaImage {
     let start_y = -diagonal / 2.0 + h / 2.0;
     for i in 0..count {
         let x = start_x + (i * period) as f32;
-        let mut r = SkPath::new();
-        r.add_rect(x, start_y, x + stripe as f32, start_y + diagonal * 2.0, 0);
+        let r = sk_rect(x, start_y, x + stripe as f32, start_y + diagonal * 2.0);
         canvas.fill_path(&r.transformed(transform), FillRule::Winding, c, true);
     }
     from_canvas(&canvas)
@@ -10022,11 +10014,7 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     if shadow > 0 {
         draw_window_shadow(&mut canvas, &window, corner, (wx, wy, wwf, whf), shadow as f32 / 2.5, 40);
     }
-    let rect = |x: f32, y: f32, w: f32, h: f32| {
-        let mut p = SkPath::new();
-        p.add_rect(x, y, x + w, y + h, 0);
-        p
-    };
+    let rect = |x: f32, y: f32, w: f32, h: f32| sk_rect(x, y, x + w, y + h);
     let hair = |cap: LineCap| Stroke { width: 1.0, line_cap: cap, ..Default::default() };
     canvas.save();
     canvas.clip_path(&window, FillRule::Winding);
@@ -10447,8 +10435,7 @@ fn canvas_blurred_fill(canvas: &mut Canvas, path: &SkPath, sigma: f32, color: Px
 /// takes it, else the general one.
 fn canvas_blurred_rect(canvas: &mut Canvas, l: f32, t: f32, r: f32, b: f32, sigma: f32, color: Px) {
     if !canvas.fill_rect_blurred(l, t, r, b, sigma, color) {
-        let mut p = SkPath::new();
-        p.add_rect(l, t, r, b, 0);
+        let p = sk_rect(l, t, r, b);
         canvas_blurred_fill(canvas, &p, sigma, color);
     }
 }
