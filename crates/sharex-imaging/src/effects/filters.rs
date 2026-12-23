@@ -2176,12 +2176,12 @@ fn anamorphic_lens_flare(source: &RgbaImage, v: &Values) -> RgbaImage {
                 let t = i as f32 / steps.max(1) as f32;
                 let offset = t * max_offset;
                 let sample = s.bilinear(x as f32 + offset, y as f32);
-                let lum = luminance(sample) / 255.0;
+                let lum = luminance01(sample);
                 let bright = clamp01((lum - threshold) / bright_div);
                 flare += bright * weights[k];
             }
             let gx = ((w as f32 - 1.0) - x as f32) + ((x as f32 - center_x) * (0.40 + (ghosting * 0.85)));
-            let gl = luminance(s.bilinear(gx, y as f32)) / 255.0;
+            let gl = luminance01(s.bilinear(gx, y as f32));
             let mut ghost = clamp01((gl - (threshold * 0.82)) / ghost_div);
             ghost *= intensity * ghosting * 0.55 * profile;
             let fs = flare * intensity * 0.12 * profile;
@@ -2842,7 +2842,7 @@ fn bloom(source: &RgbaImage, v: &Values) -> RgbaImage {
     let high = (threshold + half_knee).clamp(0.0, 1.0);
     let bright = map_pixels(source, |c| {
         let c = skia_px(c);
-        let lum = luminance(c) / 255.0;
+        let lum = luminance01(c);
         let mask = if soft_knee > 0.0 { smooth_step(low, high, lum) } else if lum >= threshold { 1.0 } else { 0.0 };
         if mask <= 0.0 {
             return TRANSPARENT;
@@ -2879,7 +2879,7 @@ fn blueprint_drawing(source: &RgbaImage, v: &Values, seed: i32) -> RgbaImage {
     let center_y = bottom as f32 * 0.5;
     let inv_spacing = 1.0 / (10.0 + ((1.0 - detail) * 20.0));
     let px = skia_pixels(source);
-    let lum: Vec<f32> = px.iter().map(|&c| luminance(c) / 255.0).collect();
+    let lum: Vec<f32> = px.iter().map(|&c| luminance01(c)).collect();
     let fr = (right as f32).max(1.0);
     let fb = (bottom as f32).max(1.0);
     par_rows(w, h, |y, row| {
@@ -3728,7 +3728,7 @@ fn color_halftone(source: &RgbaImage, v: &Values) -> RgbaImage {
                 1.0 - sc[0] as f32 / 255.0,
                 1.0 - sc[1] as f32 / 255.0,
                 1.0 - sc[2] as f32 / 255.0,
-                1.0 - (0.2126 * sc[0] as f32 + 0.7152 * sc[1] as f32 + 0.0722 * sc[2] as f32) / 255.0,
+                1.0 - luminance01(sc),
             ];
             for (r, value) in radii[j * gw + i].iter_mut().zip(values) {
                 let dot = size as f32 * 0.5 * value;
@@ -3776,7 +3776,7 @@ fn color_splash(source: &RgbaImage, v: &Values) -> RgbaImage {
         if diff <= tol && sat > 5.0 {
             c
         } else {
-            let gray = (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) as u8;
+            let gray = luminance(c) as u8;
             [gray, gray, gray, c[3]]
         }
     })
@@ -3875,7 +3875,7 @@ fn crosshatch(s: &RgbaImage, v: &Values) -> RgbaImage {
             let c = src[y * w + x];
             let xi = x as i32;
             let xf = x as f32;
-            let lum = luminance(c) / 255.0;
+            let lum = luminance01(c);
             let lum = ((lum - 0.5) * contrast + 0.5).clamp(0.0, 1.0);
             let dark = 1.0 - lum;
             let mut active = 0;
@@ -4120,7 +4120,7 @@ fn cyanotype(s: &RgbaImage, v: &Values) -> RgbaImage {
         for (x, out) in row.iter_mut().enumerate() {
             let (xi, xf) = (x as i32, x as f32);
             let c = px[y * w + x];
-            let lum = apply_contrast(luminance(c) / 255.0, contrast);
+            let lum = apply_contrast(luminance01(c), contrast);
             let ink = 1.0 - lum;
             let tone = if ink < 0.36 { lerp_color(PAPER, MID, ink / 0.36) } else { lerp_color(MID, DEEP, (ink - 0.36) / 0.64) };
             let paper_noise = (fractal_noise(xf * 0.022, yf * 0.022, 4, 2.1, 0.55, SEED) - 0.5) * paper_texture;
@@ -4473,7 +4473,7 @@ fn double_exposure(s: &RgbaImage, v: &Values) -> RgbaImage {
             let c = px[y * w + x];
             let g = ghost.bilinear((x as i32 - ox) as f32, (y as i32 - oy) as f32);
             let (sr, sg, sb) = (c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0);
-            let gl = luminance(g) / 255.0;
+            let gl = luminance01(g);
             let gr = apply_contrast(lerp(g[0] as f32 / 255.0, gl * (1.12 + bias * 0.48), 0.68), contrast);
             let gg = apply_contrast(lerp(g[1] as f32 / 255.0, gl * 0.95, 0.78), contrast);
             let gb = apply_contrast(lerp(g[2] as f32 / 255.0, gl * 0.82, 0.84), contrast);
@@ -4672,10 +4672,10 @@ fn etched_glass(s: &RgbaImage, v: &Values) -> RgbaImage {
             let taps = [c, px[y * w + left], px[y * w + right], px[top * w + x], px[bottom * w + x]];
             let avg = |i: usize| to_byte(taps.iter().map(|t| t[i] as f32).fold(0.0, |a, b| a + b) / 5.0);
             let blurred = [avg(0), avg(1), avg(2)];
-            let lum = luminance(refracted) / 255.0;
+            let lum = luminance01(refracted);
             // SampleEdge.
             let (left1, right1) = (x.saturating_sub(1), (x + 1).min(w - 1));
-            let l = |p: Px| luminance(p) / 255.0;
+            let l = |p: Px| luminance01(p);
             let edge = clamp01(
                 ((l(px[y * w + right1]) - l(px[y * w + left1])).abs() + (l(px[bottom1 * w + x]) - l(px[top1 * w + x])).abs()) * 1.25,
             );
@@ -5944,7 +5944,7 @@ fn lens_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
         .map(|c| {
             let mut weight = 1.0f32;
             if use_boost {
-                let lum = (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0;
+                let lum = luminance01(*c);
                 if lum > threshold {
                     weight += (lum - threshold) * threshold_inv * boost;
                 }
@@ -6035,7 +6035,7 @@ fn liquid_glass(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (s.w, s.h);
     let freq_x = 0.072 / flow_scale;
     let freq_y = 0.061 / flow_scale;
-    let lum = |c: Px| luminance(skia_px(c)) / 255.0;
+    let lum = |c: Px| luminance01(skia_px(c));
     par_rows(w, h, |y, row| {
         let (yi, yf) = (y as i32, y as f32);
         let y_top = y.saturating_sub(1);
@@ -6111,7 +6111,7 @@ fn liquid_mercury(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (s.w, s.h);
     let inv_w = 1.0 / 1.max(w as i32 - 1) as f32;
     let inv_h = 1.0 / 1.max(h as i32 - 1) as f32;
-    let lum = |c: Px| luminance(skia_px(c)) / 255.0;
+    let lum = |c: Px| luminance01(skia_px(c));
     par_rows(w, h, |y, row| {
         let vv = y as f32 * inv_h;
         for (x, out) in row.iter_mut().enumerate() {
@@ -6180,7 +6180,7 @@ fn luminance_contour_lines(source: &RgbaImage, v: &Values) -> RgbaImage {
     let levels_f = levels as f32;
     map_pixels(source, |c| {
         let src = skia_px(c);
-        let lum = clamp01(luminance(src) / 255.0 + bias);
+        let lum = clamp01(luminance01(src) + bias);
         let scaled = lum * levels_f;
         let q = scaled.floor();
         let frac = scaled - q;
@@ -6457,7 +6457,7 @@ fn average_luminance(s: &Src, x0: usize, y0: usize, x1: usize, y1: usize) -> (f3
     for y in y0..y1 {
         for x in x0..x1 {
             let c = skia_px(s.at(x, y));
-            sum_lum += luminance(c) / 255.0;
+            sum_lum += luminance01(c);
             sum_alpha += c[3] as f32;
             count += 1;
         }
@@ -7000,7 +7000,7 @@ fn night_vision(source: &RgbaImage, v: &Values) -> RgbaImage {
     let cx = (w as i32 - 1) as f32 * 0.5;
     let cy = (h as i32 - 1) as f32 * 0.5;
     let max_dist = (cx * cx + cy * cy).sqrt().max(1.0);
-    let lum = |c: Px| luminance(skia_px(c)) / 255.0;
+    let lum = |c: Px| luminance01(skia_px(c));
     par_rows(w, h, |y, row| {
         let yf = y as f32;
         let scan = 1.0 - scanlines * 0.16 * (0.5 + 0.5 * (yf * PI).sin());
@@ -7089,7 +7089,7 @@ fn oil_slick_interference(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let s = Src::new(source);
     let (w, h) = (s.w, s.h);
-    let lum = |c: Px| luminance(skia_px(c)) / 255.0;
+    let lum = |c: Px| luminance01(skia_px(c));
     par_rows(w, h, |y, row| {
         for (x, out) in row.iter_mut().enumerate() {
             let src = skia_px(s.at(x, y));
@@ -7329,7 +7329,7 @@ fn paper_stencil_mask(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sr, sg, sb) = (stencil[0] as f32 / 255.0, stencil[1] as f32 / 255.0, stencil[2] as f32 / 255.0);
     let invert = v.bool("invert_mask");
     per_pixel(source, |x, y, src| {
-        let lum01 = (0.2126 * src[0] as f32 + 0.7152 * src[1] as f32 + 0.0722 * src[2] as f32) / 255.0;
+        let lum01 = luminance01(src);
         let jitter = (hash01(x as i32, y as i32, SEED ^ 0xCAFE) * 2.0 - 1.0) * 0.003;
         let t0 = threshold01 - feather_range + jitter;
         let t1 = threshold01 + feather_range + jitter;
@@ -7355,7 +7355,7 @@ fn pencil_sketch(source: &RgbaImage, v: &Values) -> RgbaImage {
     let darkness = v.f32("pencil_darkness").clamp(0.0, 100.0) / 100.0;
     let paper = v.f32("paper_brightness").clamp(40.0, 130.0) / 100.0;
     let src = skia_pixels(source);
-    let gray: Vec<f32> = src.iter().map(|c| (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0).collect();
+    let gray: Vec<f32> = src.iter().map(|&c| luminance01(c)).collect();
     let inverse: Vec<f32> = gray.iter().map(|g| 1.0 - g).collect();
     let blurred_inverse = box_blur_clamped(&inverse, w, h, blur_radius);
     let edges = sobel(&gray, w, h);
@@ -7561,7 +7561,7 @@ fn pixel_sorting(source: &RgbaImage, v: &Values) -> RgbaImage {
     let probability = v.f32("sort_probability").clamp(0.0, 100.0) / 100.0;
     let hue = v.choice("metric") == 1;
     let horizontal = v.choice("direction") == 0;
-    let metric = move |c: Px| if hue { pixel_hue(c) } else { (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0 };
+    let metric = move |c: Px| if hue { pixel_hue(c) } else { luminance01(c) };
     let px = skia_pixels(source);
     // Rows (or columns) are sorted independently, so each is a line of its own: sort the lines in parallel.
     let (lines, len) = if horizontal { (h, w) } else { (w, h) };
@@ -8270,7 +8270,7 @@ fn riso_print(source: &RgbaImage, v: &Values) -> RgbaImage {
     };
     per_pixel(source, |x, y, src| {
         let (x, y) = (x as i32, y as i32);
-        let lum01 = (0.2126 * src[0] as f32 + 0.7152 * src[1] as f32 + 0.0722 * src[2] as f32) / (255.0 * 1.0);
+        let lum01 = luminance01(src);
         let coverage = clamp01(1.0 - lum01);
         let dot_a = dot_mask(x, y, coverage, 0xA11);
         let x_b = round_half_even(x as f32 + misreg_px) as i32;
@@ -8371,7 +8371,7 @@ fn rust_corrosion(source: &RgbaImage, v: &Values) -> RgbaImage {
             let (mut r, mut g, mut b) = (src[0] as f32, src[1] as f32, src[2] as f32);
             let (l, rt) = (x.saturating_sub(1), (x + 1).min(w - 1));
             let (t, bt) = (y.saturating_sub(1), (y + 1).min(h - 1));
-            let lum = |c: Px| luminance(c) / 255.0;
+            let lum = |c: Px| luminance01(c);
             let edge = clamp01(((lum(px[y * w + rt]) - lum(px[y * w + l])).abs() + (lum(px[bt * w + x]) - lum(px[t * w + x])).abs()) * 1.1);
             let xf = x as f32;
             let warp_scale = 3.5 + corrosion * 12.0;
@@ -9181,7 +9181,7 @@ fn thermal_vision(source: &RgbaImage, v: &Values) -> RgbaImage {
     let invert = v.bool("invert");
     map_pixels(source, |c| {
         let src = skia_px(c);
-        let mut lum = luminance(src) / 255.0;
+        let mut lum = luminance01(src);
         lum = ((lum - 0.5) * contrast + 0.5).clamp(0.0, 1.0);
         if invert {
             lum = 1.0 - lum;
@@ -10078,7 +10078,7 @@ fn wind_streaks(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
         for x in 0..w {
             let c = skia_px(src[x as usize]);
-            let lum = 0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32;
+            let lum = luminance(c);
             if lum < threshold as f32 {
                 continue;
             }
@@ -10369,12 +10369,12 @@ fn x_ray_scan(source: &RgbaImage, v: &Values) -> RgbaImage {
     let noise = v.f32("noise").clamp(0.0, 100.0) / 100.0;
     let s = Src::new(source);
     let (w, h) = (s.w, s.h);
-    let lum = |x: usize, y: usize| luminance(px_at(&s, x, y)) / 255.0;
+    let lum = |x: usize, y: usize| luminance01(px_at(&s, x, y));
     par_rows(w, h, |y, row| {
         let scan = 1.0 - scanlines * 0.16 * (0.5 + 0.5 * (y as f32 * PI).sin());
         for (x, out) in row.iter_mut().enumerate() {
             let src = px_at(&s, x, y);
-            let l = luminance(src) / 255.0;
+            let l = luminance01(src);
             let left = lum(x.saturating_sub(1), y);
             let right = lum((x + 1).min(w - 1), y);
             let top = lum(x, y.saturating_sub(1));

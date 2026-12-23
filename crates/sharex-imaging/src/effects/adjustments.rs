@@ -238,7 +238,7 @@ pub(super) fn definitions() -> Vec<EffectDefinition> {
             params![],
             |s, _| {
                 pixel_op(s, |c| {
-                    let lum = 0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32;
+                    let lum = luminance(c);
                     if lum > 127.0 { [255, 255, 255, 255] } else { [0, 0, 0, 255] }
                 })
             },
@@ -372,7 +372,7 @@ pub(super) fn definitions() -> Vec<EffectDefinition> {
                 }
                 let (ss, hs) = (shadows / 100.0, highlights / 100.0);
                 pixel_op(s, move |c| {
-                    let luma = (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0;
+                    let luma = luminance01(c);
                     let shadow_weight = (1.0 - luma) * (1.0 - luma);
                     let highlight_weight = luma * luma;
                     let delta = (ss * shadow_weight - hs * highlight_weight) * 255.0;
@@ -908,7 +908,7 @@ fn duotone_gradient_map(s: &RgbaImage, v: &Values) -> RgbaImage {
     let lerp_color = |a: Px, b: Px, t: f32| -> [u8; 3] { std::array::from_fn(|i| to_byte(lerp(a[i] as f32, b[i] as f32, t))) };
     map_pixels(s, move |c| {
         let c = skia_px(c);
-        let mut lum = (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0;
+        let mut lum = luminance01(c);
         lum = ((lum - 0.5) * contrast + 0.5).clamp(0.0, 1.0);
         lum = lum.powf(1.0 / gamma);
         let t = lum.clamp(0.0, 1.0);
