@@ -782,7 +782,12 @@ fn toggle_mega_expand(ui: &Entity<DestinationUiState>, node_id: u64, expand: boo
             ui_ref.update(cx, |ui, cx| {
                 match result {
                     Ok(Ok(folders)) => ui.mega_tree.apply_loaded(node_id, folders),
-                    Ok(Err(_)) | Err(_) => ui.mega_tree.apply_error(node_id),
+                    Ok(Err(e)) => {
+                        log::warn!("reading a MEGA folder failed: {}", sharex_uploaders::http::log_line(&format!("{e:#}")));
+                        ui.mega_tree.apply_error(node_id);
+                    }
+                    // The thread's own error is in the log already.
+                    Err(_) => ui.mega_tree.apply_error(node_id),
                 }
                 cx.notify();
             });

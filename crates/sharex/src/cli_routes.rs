@@ -178,16 +178,16 @@ fn run_instance(args: &[String], uploaders: &UploadersConfig, store: &RouteStore
                 return 1;
             }
             let target = &args[1];
-            let mut replacement: Option<String> = None;
-            let mut i = 2;
-            while i < args.len() {
-                if args[i] == "--replace-with" && i + 1 < args.len() {
-                    replacement = Some(args[i + 1].clone());
-                    i += 2;
-                } else {
-                    i += 1;
+            // Nothing is removed when it is not clear what was asked: `remove My FTP`, without the quotes, would remove
+            // the instance named `My`.
+            let replacement = match &args[2..] {
+                [] => None,
+                [option, other] if option == "--replace-with" => Some(other.clone()),
+                _ => {
+                    eprintln!("Usage: sharex instance remove <instance> [--replace-with <other>]");
+                    return 1;
                 }
-            }
+            };
             match store.update(|t| t.remove_instance(target, replacement.as_deref(), Some(secrets))) {
                 Ok(()) => {
                     println!("Removed instance '{target}'.");

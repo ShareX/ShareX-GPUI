@@ -1257,6 +1257,7 @@ pub fn migrate_from_legacy_with_secrets(
         "GoogleDrive",
         "GoogleCloudStorage",
         "AmazonS3",
+        "Lambda",
         "BackblazeB2",
         "AzureStorage",
         "OwnCloud",
@@ -1274,7 +1275,7 @@ pub fn migrate_from_legacy_with_secrets(
         "Pushbullet",
         "Localhostr",
         "Pomf",
-        "Uguu",
+        "Email",
     ] {
         let has_config = match uploader_id {
             "Imgur" | "Dropbox" => true,
@@ -1301,6 +1302,7 @@ pub fn migrate_from_legacy_with_secrets(
             "GoogleDrive" => uploaders.google_drive_oauth2_info.is_some(),
             "GoogleCloudStorage" => uploaders.google_cloud_storage_oauth2_info.is_some() || !uploaders.google_cloud_storage_bucket.is_empty(),
             "AmazonS3" => uploaders.amazon_s3_settings.bucket.as_deref().is_some_and(|b| !b.is_empty()),
+            "Lambda" => !uploaders.lambda_settings.user_api_key.is_empty(),
             "BackblazeB2" => !uploaders.b2_application_key_id.is_empty(),
             "AzureStorage" => !uploaders.azure_storage_account_name.is_empty(),
             "OwnCloud" => !uploaders.own_cloud_host.is_empty(),
@@ -1318,6 +1320,7 @@ pub fn migrate_from_legacy_with_secrets(
             "Pushbullet" => !uploaders.pushbullet_settings.user_api_key.is_empty(),
             "Localhostr" => !uploaders.localhostr_email.is_empty() && !uploaders.localhostr_password.is_empty(),
             "Pomf" => uploaders.pomf_uploader.upload_url.as_deref().is_some_and(|u| !u.is_empty()),
+            "Email" => crate::email::check_config(uploaders),
             "Gist" => uploaders.gist_oauth2_info.is_some(),
             _ => false,
         };

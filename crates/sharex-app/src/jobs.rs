@@ -921,7 +921,11 @@ fn open_editor_on_file(path: &std::path::Path, task: Option<TaskSettings>, optio
                     log_editor_open_error(opening, cx);
                 });
             }
-            Err(e) => log::error!("{e:#}"),
+            Err(e) => {
+                log::error!("{e:#}");
+                let text = tr(sharex_l10n::image_editor::EditorView_FailedToLoadImageFileFormat).replace("{0}", &format!("{e:#}"));
+                crate::message_box::show_over_active(crate::message_box::MessageBox::error(text), |_, _, _| {}, cx);
+            }
         });
     })
     .detach();

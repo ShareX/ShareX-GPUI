@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Menunggu otorisasi di browser Anda selesai..."
   OAuthListener_Authorization_completed_successfully: "Otorisasi berhasil diselesaikan."
   OAuthListener_Authorization_did_not_succeed: "Otorisasi tidak berhasil."
+  OAuthListener_You_can_close_this_tab: "Anda dapat menutup tab ini."
   OAuthManager_Consumer_credentials_are_empty: "Kunci, rahasia, atau kunci privat konsumen kosong."
   OAuthManager_Unsupported_signature_method: "Metode tanda tangan tidak didukung"
   OAuthPaste_Code_too_long: "Teks itu terlalu panjang untuk menjadi kode masuk."

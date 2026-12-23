@@ -165,7 +165,7 @@ fn avi_header(s: &[u8], c: &mut Collector) {
     let frames = le32(s, 16);
     c.add_opt("AVI", "Frame Rate", (us > 0).then(|| format!("{} fps", fmt(1_000_000.0 / us as f64, "0.###"))));
     c.add("AVI", "Frame Count", frames);
-    c.add_opt("AVI", "Duration", (us > 0).then(|| format_duration(frames.wrapping_mul(us) as f64 / 1_000_000.0)));
+    c.add_opt("AVI", "Duration", (us > 0).then(|| format_duration(f64::from(frames) * f64::from(us) / 1_000_000.0)));
     c.add_opt("AVI", "Maximum Data Rate", (max_bytes > 0).then(|| format!("{} Mbps", fmt(max_bytes as f64 * 8.0 / 1_000_000.0, "0.###"))));
     c.add("AVI", "Stream Count", le32(s, 24));
     c.add_size("AVI", le32(s, 32) as i32 as i64, le32(s, 36) as i32 as i64);

@@ -88,18 +88,11 @@ impl DColor {
                 _ => None,
             };
         }
-        let named = match t.to_ascii_lowercase().as_str() {
-            "transparent" => Rgba8::TRANSPARENT,
-            "black" => Rgba8::BLACK,
-            "white" => Rgba8::WHITE,
-            "red" => Rgba8::rgb(0xFF0000),
-            "lime" => Rgba8::rgb(0x00FF00),
-            "blue" => Rgba8::rgb(0x0000FF),
-            "yellow" => Rgba8::rgb(0xFFFF00),
-            "cornflowerblue" => Rgba8::rgb(0x6495ED),
-            _ => return Rgba8::from_known_name(t).or_else(|| system_color(t)).or_else(|| Rgba8::parse(t)).map(DColor),
-        };
-        Some(DColor(named))
+        // `from_known_name` gives .NET's transparent white; a setting has always read as transparent black.
+        if t.eq_ignore_ascii_case("transparent") {
+            return Some(DColor(Rgba8::TRANSPARENT));
+        }
+        Rgba8::from_known_name(t).or_else(|| system_color(t)).or_else(|| Rgba8::parse(t)).map(DColor)
     }
 }
 

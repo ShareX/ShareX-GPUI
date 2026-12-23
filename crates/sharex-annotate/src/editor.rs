@@ -793,19 +793,6 @@ impl Editor {
     pub fn press_handle(&mut self, handle: Handle, p: Point) {
         let Some(a) = self.selected().cloned() else { return };
         let before = self.snapshot();
-        if handle == Handle::SegmentCenter {
-            if let Some(id) = self.selected {
-                if let Some(a) = self.document.find_mut(id) {
-                    let mid = a.start.midpoint(a.end);
-                    if let Some(c) = a.curve_mut() {
-                        if !c.activated {
-                            c.point = mid;
-                            c.activated = true;
-                        }
-                    }
-                }
-            }
-        }
         self.interaction = Interaction::Handle { id: a.id, handle, origin: p, free: p, original: a, before };
     }
 
@@ -2170,6 +2157,24 @@ mod tests {
         // Undo brings the steps back and numbering goes on after them.
         e.undo();
         assert_eq!(e.next_step_number, 5);
+    }
+
+    #[test]
+    fn a_click_on_a_curve_handle_is_not_an_edit() {
+        let mut e = editor();
+        e.set_tool(EditorTool::Line);
+        e.press(Point::new(10.0, 10.0), Modifiers::default());
+        e.drag(Point::new(90.0, 10.0), Modifiers::default());
+        e.release(Point::new(90.0, 10.0), Modifiers::default());
+        let (center, edits) = (Point::new(50.0, 10.0), e.edit_count());
+        e.press_handle(Handle::SegmentCenter, center);
+        e.release(center, Modifiers::default());
+        assert_eq!(e.edit_count(), edits);
+        e.press_handle(Handle::SegmentCenter, center);
+        e.drag(Point::new(50.0, 40.0), Modifiers::default());
+        e.release(Point::new(50.0, 40.0), Modifiers::default());
+        assert!(e.document.annotations[0].has_curve());
+        assert_eq!(e.edit_count(), edits + 1);
     }
 
     #[test]

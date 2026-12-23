@@ -692,10 +692,8 @@ fn match_tokens(op: Op, left: &Value, right: &Value) -> Result<bool> {
     }
     Ok(match op {
         Op::Exists => true,
-        Op::Equals => equals(left, right, false),
-        Op::NotEquals => !equals(left, right, false),
-        Op::StrictEquals => equals(left, right, true),
-        Op::StrictNotEquals => !equals(left, right, true),
+        Op::Equals | Op::StrictEquals => equals(left, right),
+        Op::NotEquals | Op::StrictNotEquals => !equals(left, right),
         Op::RegexEquals => regex_equals(left, right)?,
         Op::LessThan => compare(left, right)?.is_lt(),
         Op::LessThanOrEquals => compare(left, right)?.is_le(),
@@ -723,10 +721,10 @@ fn kind(v: &Value) -> Kind {
     }
 }
 
-/// `EqualsWithStringCoercion` (and `EqualsWithStrictMatch` when `strict`). Strings never equal numbers here; the
+/// `EqualsWithStringCoercion` and `EqualsWithStrictMatch`, which are the same here. Strings never equal numbers here; the
 /// coercion in Newtonsoft is for dates, GUIDs and URIs. Newtonsoft reads ISO date strings as dates; this parser keeps
 /// them as the strings they are.
-fn equals(a: &Value, b: &Value, _strict: bool) -> bool {
+fn equals(a: &Value, b: &Value) -> bool {
     let (ka, kb) = (kind(a), kind(b));
     let numeric = |k| matches!(k, Kind::Integer | Kind::Float);
     if ka == kb || (numeric(ka) && numeric(kb)) {

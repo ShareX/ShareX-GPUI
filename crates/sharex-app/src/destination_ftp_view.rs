@@ -491,7 +491,6 @@ impl<V> Clone for FtpHooks<V> {
 }
 impl<V> Copy for FtpHooks<V> {}
 
-/// The label column of a row.
 /// The width of a row's label column, shared with the S3 page.
 pub(crate) const LABEL_WIDTH: f32 = 210.0;
 

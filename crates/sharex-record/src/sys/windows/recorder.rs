@@ -523,9 +523,15 @@ fn run_worker(
                 break;
             }
             if let Some(err) = audio.as_ref().and_then(|a| a.failure()) {
-                bail!(
-                    "Windows audio capture failed (the endpoint may have changed or been disconnected): {err}"
-                );
+                let message =
+                    format!("Windows audio capture failed (the endpoint may have changed or been disconnected): {err}");
+                if written == 0 {
+                    bail!(message);
+                }
+                // A microphone or headset that was unplugged: what is recorded is kept.
+                log::warn!("the recording ended early: {message}");
+                callbacks.emit_diagnostic(format!("Recording ended early: {message}"));
+                break;
             }
 
             if shared.clock.is_paused() {

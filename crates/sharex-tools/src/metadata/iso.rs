@@ -79,7 +79,7 @@ pub(super) fn read(path: &std::path::Path, c: &mut Collector) -> std::io::Result
                 "moov" => movie(&payload, c, &mut track),
                 _ => {
                     meta(&payload, c);
-                    spatial_extents(&payload, c, 0);
+                    spatial_extents(meta_children(&payload), c, 0);
                 }
             }
         }
@@ -431,11 +431,14 @@ fn user_data(d: &[u8], c: &mut Collector, group: &str) {
     }
 }
 
+/// The boxes in a `meta` box, after its version and flags. QuickTime's own `meta` has neither: its first box, the
+/// handler, starts at once.
+fn meta_children(d: &[u8]) -> &[u8] {
+    if d.get(4..8) == Some(b"hdlr") { d } else { d.get(4..).unwrap_or_default() }
+}
+
 fn meta(d: &[u8], c: &mut Collector) {
-    if d.len() < 4 {
-        return;
-    }
-    let children = &d[4..];
+    let children = meta_children(d);
     let mut keys = Vec::new();
     let mut ilst = None;
     for b in boxes(children) {

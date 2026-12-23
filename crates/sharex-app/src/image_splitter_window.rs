@@ -176,8 +176,8 @@ impl ImageSplitterWindow {
         .detach();
     }
 
-    /// `SplitImageAsync`: splits off the UI thread, then opens the folder of the first piece. A failure is only
-    /// logged, as legacy's `ToolsDiagnostics.ReportWarning` does.
+    /// `SplitImageAsync`: splits off the UI thread, then opens the folder of the first piece. A failure is
+    /// logged, as legacy's `ToolsDiagnostics.ReportWarning` does, and shown.
     fn split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_split() {
             return;
@@ -189,7 +189,7 @@ impl ImageSplitterWindow {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = sharex_ui::large_stack::spawn_fallible("image-splitter", move || splitter::split_image_file(&file, rows, columns, &folder)).await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match result {
                     Ok(files) => {
@@ -197,7 +197,10 @@ impl ImageSplitterWindow {
                             sharex_core::shell::show_in_explorer(first);
                         }
                     }
-                    Err(e) => log::warn!("failed to split image: {e:#}"),
+                    Err(e) => {
+                        log::warn!("failed to split image: {e:#}");
+                        crate::message_box::show(crate::message_box::MessageBox::error(format!("{e:#}")), Some(window), |_, _, _| {}, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -372,6 +375,7 @@ impl Render for ImageSplitterWindow {
                     )
                     .child(dialog::size_to_content()),
             )
+            .children(crate::message_box::owner_blocker(window.window_handle(), cx))
     }
 }
 

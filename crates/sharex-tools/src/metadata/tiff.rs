@@ -180,8 +180,8 @@ impl Parser<'_> {
         Some(match ty {
             1 | 6 | 7 => Raw::Bytes(self.data[o..o + bytes as usize].to_vec()),
             2 => Raw::Text(decode_text(&self.data[o..o + bytes as usize])),
-            3 | 13 => Raw::Unsigned((0..n).map(|i| self.u16(o + i * 2) as u64).collect()),
-            4 => Raw::Unsigned((0..n).map(|i| self.u32(o + i * 4) as u64).collect()),
+            3 => Raw::Unsigned((0..n).map(|i| self.u16(o + i * 2) as u64).collect()),
+            4 | 13 => Raw::Unsigned((0..n).map(|i| self.u32(o + i * 4) as u64).collect()),
             5 => Raw::Doubles(
                 (0..n)
                     .map(|i| {

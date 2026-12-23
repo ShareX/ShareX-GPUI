@@ -66,11 +66,21 @@ pub fn combine_files(files: Vec<PathBuf>, orientation: ImageCombinerOrientation,
     let options = combine_options(&options);
     let job = sharex_ui::large_stack::spawn_opt("image-combiner", move || combiner::combine_files(&files, &options));
     cx.spawn(async move |cx| {
-        if let Some(image) = job.await {
-            cx.update(|cx| crate::tasks::run_capture_task(image, Default::default(), task, cx));
-        }
+        let image = job.await;
+        cx.update(|cx| finish_combine(image, task, cx));
     })
     .detach();
+}
+
+/// Runs the combined image's task, or says that there was nothing to combine.
+fn finish_combine(image: Option<image::RgbaImage>, task: TaskSettings, cx: &mut App) {
+    match image {
+        Some(image) => crate::tasks::run_capture_task(image, Default::default(), task, cx),
+        None => {
+            log::warn!("combining images gave no image");
+            crate::message_box::show_over_active(crate::message_box::MessageBox::error(tr(s::ImageCombinerViewModel_Too_few_images)), |_, _, _| {}, cx);
+        }
+    }
 }
 
 /// The options as `sharex_tools` takes them, with the alignment clamped and negative numbers as 0.
@@ -353,10 +363,7 @@ impl ImageCombinerWindow {
         cx.spawn(async move |this, cx| {
             let image = sharex_ui::large_stack::spawn_opt("image-combiner", move || combiner::combine_files(&files, &options)).await;
             // Also when the window was closed meanwhile.
-            cx.update(|cx| match image {
-                Some(image) => crate::tasks::run_capture_task(image, Default::default(), task, cx),
-                None => log::warn!("combining images gave no image"),
-            });
+            cx.update(|cx| finish_combine(image, task, cx));
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 cx.notify();
@@ -705,6 +712,7 @@ impl Render for ImageCombinerWindow {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.add_files(paths.paths().to_vec(), window, cx);
             }))
+            .children(crate::message_box::owner_blocker(window.window_handle(), cx))
     }
 }
 

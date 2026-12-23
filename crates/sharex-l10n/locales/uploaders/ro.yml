@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "Se așteaptă finalizarea autorizării în browser..."
   OAuthListener_Authorization_completed_successfully: "Autorizarea s-a finalizat cu succes."
   OAuthListener_Authorization_did_not_succeed: "Autorizarea nu a reușit."
+  OAuthListener_You_can_close_this_tab: "Puteți închide această filă."
   OAuthManager_Consumer_credentials_are_empty: "Cheia, secretul sau cheia privată a consumatorului este goală."
   OAuthManager_Unsupported_signature_method: "Metodă de semnare neacceptată"
   OAuthPaste_Code_too_long: "Textul este prea lung pentru a fi un cod de conectare."

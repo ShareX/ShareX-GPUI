@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "بانتظار اكتمال التفويض في متصفحك..."
   OAuthListener_Authorization_completed_successfully: "اكتمل التفويض بنجاح."
   OAuthListener_Authorization_did_not_succeed: "لم ينجح التفويض."
+  OAuthListener_You_can_close_this_tab: "يمكنك إغلاق علامة التبويب هذه."
   OAuthManager_Consumer_credentials_are_empty: "مفتاح المستهلك أو سره أو مفتاحه الخاص فارغ."
   OAuthManager_Unsupported_signature_method: "طريقة توقيع غير مدعومة"
   OAuthPaste_Code_too_long: "هذا النص أطول من أن يكون رمز تسجيل دخول."

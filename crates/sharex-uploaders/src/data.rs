@@ -47,6 +47,16 @@ impl UploadData {
         }
     }
 
+    /// Whether the data is read from the file at `path`, which must then not be written before the data was read.
+    pub(crate) fn is_file_at(&self, path: &Path) -> bool {
+        match &self.0 {
+            Source::Bytes(_) => false,
+            Source::File { path: source, .. } => {
+                std::fs::canonicalize(source).is_ok_and(|source| std::fs::canonicalize(path).is_ok_and(|path| path == source))
+            }
+        }
+    }
+
     /// A reader of all the data.
     pub fn reader(&self) -> io::Result<Box<dyn Read + Send>> {
         self.range_reader(0, self.len())

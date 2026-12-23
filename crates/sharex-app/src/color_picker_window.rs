@@ -425,7 +425,7 @@ impl ColorPickerWindow {
         cx.notify();
     }
 
-    fn open_copy_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_copy_menu(&mut self, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         let close = view.clone();
         let labels = [
@@ -460,7 +460,6 @@ impl ColorPickerWindow {
                 },
             )
         });
-        let _ = window;
         self.copy_menu = Some(menu);
         cx.notify();
     }
@@ -495,7 +494,7 @@ impl ColorPickerWindow {
         let entity = cx.entity();
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |bounds: Bounds<Pixels>, hitbox: Hitbox, window, cx| {
+            move |bounds: Bounds<Pixels>, hitbox: Hitbox, window, _| {
                 let o = bounds.origin;
                 let ((bx, bw), (sx, sw)) = model::regions(f64::from(AREA_WIDTH));
                 let h = AREA_HEIGHT;
@@ -576,7 +575,6 @@ impl ColorPickerWindow {
                         }
                     });
                 });
-                let _ = cx;
             },
         )
         .w(px(AREA_WIDTH))
@@ -859,11 +857,11 @@ impl Render for ColorPickerWindow {
                 .child(button_icon(i::COPY, 16.0, false, true, &p))
                 .child(div().font_weight(FontWeight::NORMAL).child(tr(h::ColorPickerWindow_Copy)))
                 .child(icon(i::CHEVRON_DOWN, 11.0, p.text_secondary))
-                .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
                     if sharex_ui::dismiss::just_closed("color-picker-copy-menu", e) {
                         return;
                     }
-                    this.open_copy_menu(window, cx);
+                    this.open_copy_menu(cx);
                 })),
         );
         if let Some(menu) = &self.copy_menu {

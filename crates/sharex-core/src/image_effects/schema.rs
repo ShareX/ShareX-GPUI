@@ -1,4 +1,6 @@
-// Generated from the C# classes of legacy/ShareX.ImageEffectsLib. Edit it by hand only to follow a change there.
+// Generated from the C# classes of legacy/ShareX.ImageEffectsLib. Edit it by hand only to follow a change there. The
+// image paths are `File` and `Folder` here, with a Browse... button: the C# classes lost the `Editor` attributes that ask
+// for one.
 
 use super::schema_types::*;
 
@@ -20,7 +22,7 @@ pub static EFFECTS: &[EffectDef] = &[
         group: EffectGroup::Drawings,
         null_name: false,
         props: &[
-            PropDef { name: "ImageFilePath", label: "Image file path", description: "", kind: PropKind::Text, default: "\"\"" },
+            PropDef { name: "ImageFilePath", label: "Image file path", description: "", kind: PropKind::File, default: "\"\"" },
             PropDef { name: "Center", label: "Center", description: "", kind: PropKind::Bool, default: "true" },
             PropDef { name: "Tile", label: "Tile", description: "", kind: PropKind::Bool, default: "false" },
         ],
@@ -56,7 +58,7 @@ pub static EFFECTS: &[EffectDef] = &[
         group: EffectGroup::Drawings,
         null_name: false,
         props: &[
-            PropDef { name: "ImageLocation", label: "Image location", description: "", kind: PropKind::Text, default: "\"\"" },
+            PropDef { name: "ImageLocation", label: "Image location", description: "", kind: PropKind::File, default: "\"\"" },
             PropDef { name: "Placement", label: "Placement", description: "", kind: PropKind::Enum { resource: "ContentAlignment", flags: false, values: &[EnumValue { name: "TopLeft", value: 1, label: "Top left" }, EnumValue { name: "TopCenter", value: 2, label: "Top center" }, EnumValue { name: "TopRight", value: 4, label: "Top right" }, EnumValue { name: "MiddleLeft", value: 16, label: "Middle left" }, EnumValue { name: "MiddleCenter", value: 32, label: "Middle center" }, EnumValue { name: "MiddleRight", value: 64, label: "Middle right" }, EnumValue { name: "BottomLeft", value: 256, label: "Bottom left" }, EnumValue { name: "BottomCenter", value: 512, label: "Bottom center" }, EnumValue { name: "BottomRight", value: 1024, label: "Bottom right" }] }, default: "\"TopLeft\"" },
             PropDef { name: "Offset", label: "Offset", description: "", kind: PropKind::Point, default: "\"0, 0\"" },
             PropDef { name: "SizeMode", label: "Size mode", description: "How the image watermark should be rescaled, if at all.", kind: PropKind::Enum { resource: "DrawImageSizeMode", flags: false, values: &[EnumValue { name: "DontResize", value: 0, label: "Don't resize" }, EnumValue { name: "AbsoluteSize", value: 1, label: "Absolute size" }, EnumValue { name: "PercentageOfWatermark", value: 2, label: "Percentage of watermark" }, EnumValue { name: "PercentageOfCanvas", value: 3, label: "Percentage of canvas" }] }, default: "\"DontResize\"" },
@@ -75,7 +77,7 @@ pub static EFFECTS: &[EffectDef] = &[
         group: EffectGroup::Drawings,
         null_name: false,
         props: &[
-            PropDef { name: "ImageFolder", label: "Image folder", description: "", kind: PropKind::Text, default: "\"\"" },
+            PropDef { name: "ImageFolder", label: "Image folder", description: "", kind: PropKind::Folder, default: "\"\"" },
             PropDef { name: "ImageCount", label: "Image count", description: "", kind: PropKind::Int { min: Some(1.0), max: Some(1000.0) }, default: "1" },
             PropDef { name: "Background", label: "Background", description: "", kind: PropKind::Bool, default: "false" },
             PropDef { name: "RandomSize", label: "Random size", description: "", kind: PropKind::Bool, default: "false" },

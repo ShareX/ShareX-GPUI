@@ -348,6 +348,41 @@ fn avi_info_is_read_and_stripped_in_place() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A SubIFD pointer may have the type IFD (13), 32 bits like a LONG.
+#[test]
+fn a_sub_ifd_pointer_of_the_ifd_type_is_followed() {
+    let dir = temp_dir("sub-ifd");
+    let make = tiff_with_make("Canon");
+    // The SubIFD is at 70000, past what 16 bits hold.
+    let mut d = b"II*\0".to_vec();
+    d.extend(8u32.to_le_bytes());
+    d.extend(1u16.to_le_bytes());
+    d.extend(0x014Au16.to_le_bytes());
+    d.extend(13u16.to_le_bytes());
+    d.extend(1u32.to_le_bytes());
+    d.extend(70000u32.to_le_bytes());
+    d.resize(70000, 0);
+    d.extend(&make[8..18]);
+    d.extend((70000u32 + 18).to_le_bytes());
+    d.extend(&make[22..]);
+    let entries = read(&write(&dir, "a.tif", &d));
+    assert_eq!(value(&entries, "SubIFD 1", "Make"), Some("Canon"), "{entries:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_long_avis_duration_does_not_wrap() {
+    let dir = temp_dir("avi-duration");
+    let mut avih = vec![0u8; 56];
+    avih[..4].copy_from_slice(&40_000u32.to_le_bytes());
+    // Two hours at 25 frames a second: more microseconds than 32 bits hold.
+    avih[16..20].copy_from_slice(&180_000u32.to_le_bytes());
+    let hdrl = [b"hdrl".to_vec(), riff_chunk(b"avih", &avih)].concat();
+    let entries = read(&write(&dir, "a.avi", &riff(b"AVI ", &[riff_chunk(b"LIST", &hdrl)])));
+    assert_eq!(value(&entries, "AVI", "Duration"), Some("2:00:00.000"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn mp4_user_data_is_read_and_stripped_in_place() {
     let dir = temp_dir("mp4");
@@ -377,6 +412,42 @@ fn iso_still_images_are_read_but_not_stripped() {
     assert_eq!(value(&entries, "File", "File Type"), Some("HEIF"));
     assert_eq!(value(&entries, "File", "MIME Type"), Some("image/heif"));
     assert!(!metadata::can_strip(&path));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_heif_images_size_is_read() {
+    let dir = temp_dir("heif-size");
+    let mut ispe = vec![0; 4];
+    ispe.extend(4032u32.to_be_bytes());
+    ispe.extend(3024u32.to_be_bytes());
+    let mut meta = vec![0; 4];
+    meta.extend(iso_box(b"hdlr", &[0; 24]));
+    meta.extend(iso_box(b"iprp", &iso_box(b"ipco", &iso_box(b"ispe", &ispe))));
+    let mut d = iso_box(b"ftyp", b"heic\0\0\0\0heicmif1");
+    d.extend(iso_box(b"meta", &meta));
+    let entries = read(&write(&dir, "a.heic", &d));
+    assert_eq!(value(&entries, "Image Properties", "Image Size"), Some("4032 x 3024"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What a camera's `.mov` holds: `moov/meta` with a `keys` list and the `ilst` its values are numbered in.
+#[test]
+fn quicktime_keys_are_read_with_and_without_a_version() {
+    let dir = temp_dir("mov-keys");
+    let mut keys = vec![0, 0, 0, 0, 0, 0, 0, 1];
+    keys.extend(iso_box(b"mdta", b"com.apple.quicktime.make"));
+    let mut data = vec![0, 0, 0, 1, 0, 0, 0, 0];
+    data.extend(b"Camera");
+    let item = iso_box(&1u32.to_be_bytes(), &iso_box(b"data", &data));
+    let boxes = [iso_box(b"hdlr", &[0; 24]), iso_box(b"keys", &keys), iso_box(b"ilst", &item)].concat();
+    for version in [&[][..], &[0; 4]] {
+        let meta = [version, &boxes[..]].concat();
+        let mut d = iso_box(b"ftyp", b"qt  \0\0\0\0qt  ");
+        d.extend(iso_box(b"moov", &iso_box(b"meta", &meta)));
+        let entries = read(&write(&dir, "a.mov", &d));
+        assert_eq!(value(&entries, "Metadata", "com.apple.quicktime.make"), Some("Camera"));
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

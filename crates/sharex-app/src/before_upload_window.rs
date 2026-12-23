@@ -138,12 +138,12 @@ impl DestinationOption {
 }
 
 /// The custom uploader a custom destination of `list` uses (`Custom*Selected`).
-fn custom_selected(list: List, config: &UploadersConfig) -> Option<i32> {
+fn custom_selected(list: List, config: &UploadersConfig) -> i32 {
     match list {
-        List::Image => Some(config.custom_image_uploader_selected),
-        List::Text => Some(config.custom_text_uploader_selected),
-        List::File => Some(config.custom_file_uploader_selected),
-        List::UrlShortener => Some(config.custom_url_shortener_selected),
+        List::Image => config.custom_image_uploader_selected,
+        List::Text => config.custom_text_uploader_selected,
+        List::File => config.custom_file_uploader_selected,
+        List::UrlShortener => config.custom_url_shortener_selected,
     }
 }
 
@@ -156,8 +156,7 @@ fn is_custom(name: &str) -> bool {
 fn is_valid(list: List, name: &str, config: &UploadersConfig) -> bool {
     let not_empty = |s: &str| !s.is_empty();
     if is_custom(name) {
-        let index = custom_selected(list, config).unwrap_or(-1);
-        return usize::try_from(index).is_ok_and(|i| i < config.custom_uploaders_list.len());
+        return usize::try_from(custom_selected(list, config)).is_ok_and(|i| i < config.custom_uploaders_list.len());
     }
     match list {
         List::UrlShortener => match name {
@@ -176,7 +175,7 @@ fn is_valid(list: List, name: &str, config: &UploadersConfig) -> bool {
 /// overrides it (`BetweenOrDefault`); none while nothing is selected or the index is out of the list.
 fn custom_index(list: List, task: &TaskSettings, config: &UploadersConfig) -> Option<usize> {
     let count = config.custom_uploaders_list.len() as i32;
-    let mut index = custom_selected(list, config).unwrap_or(-1);
+    let mut index = custom_selected(list, config);
     if index < 0 {
         return None;
     }

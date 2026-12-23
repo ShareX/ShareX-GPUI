@@ -450,6 +450,7 @@ uploaders:
   OAuthListenerWindow_Waiting_for_authorization_in_your_browser_to_complete: "ब्राउज़र में प्राधिकरण पूरा होने की प्रतीक्षा की जा रही है..."
   OAuthListener_Authorization_completed_successfully: "प्राधिकरण सफलतापूर्वक पूरा हुआ।"
   OAuthListener_Authorization_did_not_succeed: "प्राधिकरण सफल नहीं हुआ।"
+  OAuthListener_You_can_close_this_tab: "आप यह टैब बंद कर सकते हैं।"
   OAuthManager_Consumer_credentials_are_empty: "उपभोक्ता कुंजी, उपभोक्ता गोपनीय कुंजी या उपभोक्ता निजी कुंजी खाली है।"
   OAuthManager_Unsupported_signature_method: "असमर्थित हस्ताक्षर विधि"
   OAuthPaste_Code_too_long: "यह पाठ साइन-इन कोड होने के लिए बहुत लंबा है।"

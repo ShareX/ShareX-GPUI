@@ -7,9 +7,10 @@
 //! whole exchange. A request may also carry `"activation_token"`, the xdg-activation token the second launch got from the
 //! compositor (`XDG_ACTIVATION_TOKEN`, Wayland, #1427), so the running instance can bring its window forward with it. The
 //! field is optional in both directions (an old client sends none, an old server ignores it), and the server takes only a
-//! plausible one ([`is_valid_activation_token`]); anything else is dropped, never refused and never logged. The channel is private to the user (socket 0600 in a 0700 directory, a pipe with a DACL for the user's
-//! SID) and named after the user, the app ([`APP_ID`]) and the personal folder, so a portable install and a normal install
-//! run side by side, and so do two ShareX apps that share a personal folder.
+//! plausible one ([`is_valid_activation_token`]); anything else is dropped, never refused and never logged. The channel is
+//! private to the user (socket 0600 in a 0700 directory, a pipe with a DACL for the user's SID) and named after the user,
+//! the app ([`APP_ID`]) and the personal folder, so a portable install and a normal install run side by side, and so do two
+//! ShareX apps that share a personal folder.
 
 pub mod sys;
 

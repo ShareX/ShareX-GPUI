@@ -441,6 +441,10 @@ pub fn shared_folder(job: &Job, account: Option<&LocalhostAccount>, data: &Uploa
         return result;
     }
     let written = path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| {
+        // The file is in the shared folder already: writing it onto itself would empty it.
+        if data.is_file_at(&path) {
+            return Ok(true);
+        }
         let mut reader = data.reader()?;
         let mut file = std::fs::File::create(&path)?;
         let copied = copy_reporting(job, data.len(), &mut reader, &mut file);
@@ -725,6 +729,13 @@ mod tests {
         let result = shared_folder(&job, Some(&account), &data, "whole.bin");
         assert!(result.is_success, "{:?}", result.errors);
         assert_eq!(last.load(std::sync::atomic::Ordering::Relaxed), 200_000);
+        assert_eq!(std::fs::read(account.local_path("whole.bin").unwrap()).unwrap().len(), 200_000);
+
+        // A file that is in the folder already is shared where it is, and keeps its contents.
+        let there = UploadData::from_file(account.local_path("whole.bin").unwrap()).unwrap();
+        let result = shared_folder(&job, Some(&account), &there, "whole.bin");
+        assert!(result.is_success, "{:?}", result.errors);
+        assert!(!result.url.is_empty());
         assert_eq!(std::fs::read(account.local_path("whole.bin").unwrap()).unwrap().len(), 200_000);
 
         // Stopped by the first report: nothing of the file stays.
