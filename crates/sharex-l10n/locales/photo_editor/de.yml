@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Inhalt:"
   FillDialog_FillColor: "Füllfarbe"
   FillDialog_HalfGray: "50 % Grau"
+  FillDialog_HistorySizeMismatch: "Mit dem Protokollzustand kann nicht gefüllt werden, weil er nicht dieselbe Arbeitsflächengröße hat."
   FillDialog_OpacityPercentColon: "Deckkraft (%):"
   FillDialog_PatternColon: "Muster:"
   FillDialog_PreserveTransparency: "Transparente Bereiche schützen"

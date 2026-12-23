@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Indhold:"
   FillDialog_FillColor: "Udfyldningsfarve"
   FillDialog_HalfGray: "50 % grå"
+  FillDialog_HistorySizeMismatch: "Der kan ikke udfyldes med historiktilstanden, fordi den ikke har samme lærredsstørrelse."
   FillDialog_OpacityPercentColon: "Uigennemsigtighed (%):"
   FillDialog_PatternColon: "Mønster:"
   FillDialog_PreserveTransparency: "Bevar gennemsigtighed"

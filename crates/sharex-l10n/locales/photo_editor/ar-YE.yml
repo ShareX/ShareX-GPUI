@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "المحتويات:"
   FillDialog_FillColor: "لون التعبئة"
   FillDialog_HalfGray: "رمادي 50%"
+  FillDialog_HistorySizeMismatch: "تعذّر التعبئة بحالة السجل لأن ليس لها حجم اللوحة نفسه."
   FillDialog_OpacityPercentColon: "العتامة (%):"
   FillDialog_PatternColon: "النقش:"
   FillDialog_PreserveTransparency: "الحفاظ على الشفافية"

@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Contenido:"
   FillDialog_FillColor: "Color de relleno"
   FillDialog_HalfGray: "Gris al 50 %"
+  FillDialog_HistorySizeMismatch: "No se pudo rellenar con el estado de historia porque no tiene el mismo tamaño de lienzo."
   FillDialog_OpacityPercentColon: "Opacidad (%):"
   FillDialog_PatternColon: "Motivo:"
   FillDialog_PreserveTransparency: "Conservar transparencia"

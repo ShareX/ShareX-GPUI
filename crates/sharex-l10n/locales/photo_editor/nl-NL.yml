@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Inhoud:"
   FillDialog_FillColor: "Vulkleur"
   FillDialog_HalfGray: "50% grijs"
+  FillDialog_HistorySizeMismatch: "Kan niet vullen met de historiestaat, omdat deze niet dezelfde canvasgrootte heeft."
   FillDialog_OpacityPercentColon: "Dekking (%):"
   FillDialog_PatternColon: "Patroon:"
   FillDialog_PreserveTransparency: "Transparantie behouden"

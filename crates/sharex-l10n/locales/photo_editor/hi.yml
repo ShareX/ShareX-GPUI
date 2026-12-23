@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "सामग्री:"
   FillDialog_FillColor: "भराव रंग"
   FillDialog_HalfGray: "50% धूसर"
+  FillDialog_HistorySizeMismatch: "इतिहास स्थिति से भरा नहीं जा सका क्योंकि उसका कैनवास आकार समान नहीं है।"
   FillDialog_OpacityPercentColon: "अपारदर्शिता (%):"
   FillDialog_PatternColon: "पैटर्न:"
   FillDialog_PreserveTransparency: "पारदर्शिता सुरक्षित रखें"

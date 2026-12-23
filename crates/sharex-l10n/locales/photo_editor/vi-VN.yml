@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Nội dung:"
   FillDialog_FillColor: "Màu tô"
   FillDialog_HalfGray: "Xám 50%"
+  FillDialog_HistorySizeMismatch: "Không thể tô bằng trạng thái lịch sử vì trạng thái đó không có cùng kích thước vùng vẽ."
   FillDialog_OpacityPercentColon: "Độ mờ đục (%):"
   FillDialog_PatternColon: "Mẫu tô:"
   FillDialog_PreserveTransparency: "Giữ nguyên độ trong suốt"

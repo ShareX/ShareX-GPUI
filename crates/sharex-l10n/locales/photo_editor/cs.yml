@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Obsah:"
   FillDialog_FillColor: "Barva výplně"
   FillDialog_HalfGray: "50% šedá"
+  FillDialog_HistorySizeMismatch: "Stavem historie nelze vyplnit, protože nemá stejnou velikost plátna."
   FillDialog_OpacityPercentColon: "Krytí (%):"
   FillDialog_PatternColon: "Vzorek:"
   FillDialog_PreserveTransparency: "Zachovat průhlednost"

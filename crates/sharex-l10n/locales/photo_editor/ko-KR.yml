@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "내용:"
   FillDialog_FillColor: "칠 색상"
   FillDialog_HalfGray: "50% 회색"
+  FillDialog_HistorySizeMismatch: "작업 내역 상태의 캔버스 크기가 다르기 때문에 작업 내역 상태로 채울 수 없습니다."
   FillDialog_OpacityPercentColon: "불투명도(%):"
   FillDialog_PatternColon: "패턴:"
   FillDialog_PreserveTransparency: "투명도 유지"

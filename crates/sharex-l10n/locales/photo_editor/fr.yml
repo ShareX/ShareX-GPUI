@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Contenu :"
   FillDialog_FillColor: "Couleur de remplissage"
   FillDialog_HalfGray: "Gris 50 %"
+  FillDialog_HistorySizeMismatch: "Impossible de remplir avec l’état d’historique, car il n’a pas la même taille de zone de travail."
   FillDialog_OpacityPercentColon: "Opacité (%) :"
   FillDialog_PatternColon: "Motif :"
   FillDialog_PreserveTransparency: "Préserver la transparence"

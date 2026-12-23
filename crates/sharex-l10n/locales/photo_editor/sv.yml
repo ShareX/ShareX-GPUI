@@ -785,6 +785,7 @@ photo_editor:
   FillDialog_ContentsColon: "Innehåll:"
   FillDialog_FillColor: "Fyllningsfärg"
   FillDialog_HalfGray: "50 % grå"
+  FillDialog_HistorySizeMismatch: "Det går inte att fylla med historikläget eftersom det inte har samma storlek på arbetsytan."
   FillDialog_OpacityPercentColon: "Opacitet (%):"
   FillDialog_PatternColon: "Mönster:"
   FillDialog_PreserveTransparency: "Bevara genomskinlighet"

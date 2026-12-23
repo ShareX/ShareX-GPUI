@@ -56,6 +56,15 @@ pub(crate) fn fill_contents(choice: usize, foreground: Color, background: Color)
     }
 }
 
+/// Why the document can't be filled from its history source: none is set (it can go with an old state), or it is from
+/// before the canvas changed size, so its pixels lie elsewhere. C# does nothing for the first and fills with the shifted
+/// pixels for the second.
+fn history_fill_problem(doc: &PhotoDocument) -> Option<&'static str> {
+    let Some(source) = doc.history().source() else { return Some(tr(s::HistoryBrushTools_SetSourceFirst)) };
+    let same_size = (source.state().width(), source.state().height()) == (doc.width(), doc.height());
+    (!same_size).then(|| tr(s::FillDialog_HistorySizeMismatch))
+}
+
 /// Stroke's Location choices in the dialog's order (Inside, Center, Outside).
 pub(crate) const STROKE_POSITIONS: [StrokePosition; 3] = [StrokePosition::Inside, StrokePosition::Center, StrokePosition::Outside];
 
@@ -199,12 +208,16 @@ impl PhotoEditorWindow {
             Ok(layer) => layer,
             Err(message) => return self.show_message(message, window, cx),
         };
+        if what == FillContents::History
+            && let Some(message) = history_fill_problem(doc)
+        {
+            return self.show_message(message.to_string(), window, cx);
+        }
         let source: Box<dyn Fn(i32, i32) -> u32> = match what {
             FillContents::Pattern => {
                 let Some(pattern) = pattern else { return };
                 Box::new(move |x, y| pattern.sample(x, y))
             }
-            // No history source: nothing happens.
             FillContents::History => match sharex_photo_editor::tools::history_sampler(doc, Some(layer)) {
                 Some(sampler) => sampler,
                 None => return,
@@ -483,6 +496,19 @@ mod tests {
         assert_eq!(fill_contents(7, fg, bg), FillContents::Color(Color::rgb(128, 128, 128)));
         assert_eq!(fill_contents(8, fg, bg), FillContents::Color(Color::WHITE));
         assert_eq!(STROKE_POSITIONS[1], StrokePosition::Center);
+    }
+
+    #[test]
+    fn a_fill_from_history_needs_a_source_of_the_canvas_size() {
+        let mut doc = PhotoDocument::with_options(8, 6, 72.0, true, None);
+        doc.init_history("Open");
+        let first = doc.history().current().unwrap().id();
+        doc.history_mut().set_source(None);
+        assert_eq!(history_fill_problem(&doc), Some(tr(s::HistoryBrushTools_SetSourceFirst)));
+        doc.history_mut().set_source(Some(first));
+        assert_eq!(history_fill_problem(&doc), None);
+        sharex_photo_editor::transforms::crop(&mut doc, sharex_photo_editor::geometry::RectI::new(2, 2, 6, 6), true, Color::WHITE);
+        assert_eq!(history_fill_problem(&doc), Some(tr(s::FillDialog_HistorySizeMismatch)));
     }
 
     #[test]
