@@ -73,6 +73,16 @@ pub fn modifiers(m: &gpui::Modifiers) -> Modifiers {
     Modifiers { shift: m.shift, control: m.control || m.platform, alt: m.alt }
 }
 
+/// A box around `r` turned by `rotation` around its center: `r` itself unturned, else the square that holds it at any
+/// angle.
+pub(crate) fn turned_bounds(r: Rect, rotation: f32) -> Rect {
+    if rotation == 0.0 {
+        return r;
+    }
+    let (c, d) = (r.center(), (r.width().powi(2) + r.height().powi(2)).sqrt() / 2.0);
+    Rect::new(c.x - d, c.y - d, c.x + d, c.y + d)
+}
+
 /// The image area the annotations can paint: each shape with its step or balloon tail, room for strokes and
 /// shadows, and the circle around a rotated shape. A spotlight darkens the whole image outside it, so with one the
 /// area is the whole image.
@@ -91,14 +101,7 @@ pub fn layer_area(editor: &Editor, annotations: &[&Annotation]) -> Option<Rect> 
                 _ => a.stroke_width * 3.0,
             };
             let pad = stroke + a.shadow.map_or(0.0, |s| s.blur_radius * 3.0 + s.offset_x.abs().max(s.offset_y.abs())) + 4.0;
-            let r = b.inflate(pad, pad);
-            let mut r = if a.rotation != 0.0 {
-                let d = (r.width().powi(2) + r.height().powi(2)).sqrt() / 2.0;
-                let c = r.center();
-                Rect::new(c.x - d, c.y - d, c.x + d, c.y + d)
-            } else {
-                r
-            };
+            let mut r = turned_bounds(b.inflate(pad, pad), a.rotation);
             // Tails reach outside the shape.
             let tail = match &a.kind {
                 Kind::Step { tail: Some(t), tail_enabled: true, .. } => Some(*t),

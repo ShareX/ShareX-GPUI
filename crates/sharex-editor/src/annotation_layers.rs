@@ -20,7 +20,7 @@
 //! At rest, a scroll that moves the view by whole device pixels moves the layer instead of drawing every annotation
 //! again, when the layer holds all of them (none cut by the target's edge).
 
-use crate::annotation_canvas::{layer_device_area, render_annotations, render_annotations_in};
+use crate::annotation_canvas::{layer_device_area, render_annotations, render_annotations_in, turned_bounds};
 use crate::surface::{self, Layer, PixelRect, TILE};
 use gpui::{point, px, size, Bounds, Corners, Pixels, Point, RenderImage, Window};
 use sharex_annotate::{Annotation, Editor, Kind, Point as ImagePoint, Rect};
@@ -353,7 +353,7 @@ fn gpu_plan(editor: &Editor, id: Uuid) -> Option<Plan> {
         for s in editor.document.annotations.iter().filter(|a| is_spotlight(a)) {
             let Kind::Spotlight { ellipse, .. } = s.kind else { continue };
             if ellipse || s.rotation != 0.0 {
-                patches.push(spotlight_box(s));
+                patches.push(turned_bounds(s.rect(), s.rotation));
             } else {
                 holes.push(s.rect());
             }
@@ -365,16 +365,6 @@ fn gpu_plan(editor: &Editor, id: Uuid) -> Option<Plan> {
         return None;
     }
     Some(Plan::Effect { key: EffectKey::of(a)?, clip: a.rect() })
-}
-
-/// The image pixel box a spotlight lights: its rectangle, or the circle around it when rotated.
-fn spotlight_box(s: &Annotation) -> Rect {
-    let r = s.rect();
-    if s.rotation == 0.0 {
-        return r;
-    }
-    let (c, d) = (r.center(), (r.width().powi(2) + r.height().powi(2)).sqrt() / 2.0);
-    Rect::new(c.x - d, c.y - d, c.x + d, c.y + d)
 }
 
 /// The whole target pixels `[left, top, right, bottom]` of image pixel box `r`, a pixel wider for antialiasing and cut
@@ -515,7 +505,7 @@ impl AnnotationLayers {
     /// spotlights drawn by the CPU in that box.
     fn patch(renderer: &mut Renderer, editor: &Editor, spots: &[&Annotation], area: Rect, target: &LayerTarget, old: &mut Vec<(PatchKey, SpotlightPatch)>) -> Option<(PatchKey, SpotlightPatch)> {
         let [x0, y0, x1, y1] = target_box(area, target)?;
-        let reaches = |s: &Annotation| target_box(spotlight_box(s), target).is_some_and(|[a0, b0, a1, b1]| a0 < x1 && x0 < a1 && b0 < y1 && y0 < b1);
+        let reaches = |s: &Annotation| target_box(turned_bounds(s.rect(), s.rotation), target).is_some_and(|[a0, b0, a1, b1]| a0 < x1 && x0 < a1 && b0 < y1 && y0 < b1);
         let key = PatchKey {
             area: [x0, y0, x1, y1],
             transform: transform_key(target),
