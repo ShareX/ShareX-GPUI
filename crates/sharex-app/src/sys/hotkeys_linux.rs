@@ -570,13 +570,14 @@ impl HyprIpc {
                     return;
                 };
                 let mut reader = BufReader::new(stream);
-                let mut line = String::new();
+                // Bytes, not text: a window title in an event need not be UTF-8.
+                let mut line = Vec::new();
                 while !stopped.load(Ordering::Relaxed) {
                     line.clear();
-                    match reader.read_line(&mut line) {
+                    match reader.read_until(b'\n', &mut line) {
                         Ok(0) | Err(_) => break,
                         Ok(_) => {
-                            if line.starts_with("configreloaded>>") {
+                            if line.starts_with(b"configreloaded>>") {
                                 let _ = tx.try_send(());
                             }
                         }

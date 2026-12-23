@@ -172,15 +172,16 @@ fn run_worker(cmd_socket: &Path, event_socket: &Path, stopped: &AtomicBool) {
         reconnecting = true;
         let _ = stream.set_read_timeout(Some(EVENT_READ_TIMEOUT));
         let mut reader = BufReader::new(stream);
-        let mut line = String::new();
+        // Bytes, not text: a window title in an event need not be UTF-8, and a read that times out keeps what it got.
+        let mut line = Vec::new();
         let mut saw_event = false;
         while !stopped.load(Ordering::Acquire) {
-            match reader.read_line(&mut line) {
+            match reader.read_until(b'\n', &mut line) {
                 Ok(0) => break,
                 Ok(_) => {
                     saw_event = true;
                     backoff = INITIAL_RETRY_BACKOFF;
-                    if line.starts_with("configreloaded>>") && !stopped.load(Ordering::Acquire) {
+                    if line.starts_with(b"configreloaded>>") && !stopped.load(Ordering::Acquire) {
                         apply_layer_rule(cmd_socket);
                     }
                     line.clear();
