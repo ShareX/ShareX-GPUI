@@ -1361,14 +1361,14 @@ Do you want to abort the active screen recording?");
 
         let existing_text = existing.to_string_lossy().into_owned();
         let with_file = StartOptions::parse(vec!["-FileUpload".into(), existing_text.clone(), "-ImageEditor".into(), existing_text.clone()]);
-        assert_eq!(parameters(&with_file, "FileUpload"), [existing_text.clone()]);
-        assert_eq!(parameters(&with_file, "ImageEditor"), [existing_text.clone()]);
+        assert_eq!(parameters(&with_file, "FileUpload"), [existing_text.as_str()]);
+        assert_eq!(parameters(&with_file, "ImageEditor"), [existing_text.as_str()]);
         assert!(uploads(&with_file).is_empty());
         assert_eq!(cli_hotkey_file(Some(&existing_text), resolve_cli_file_path), CliHotkeyFile::Found(existing.clone()));
 
         let missing_text = missing.to_string_lossy().into_owned();
         let with_missing = StartOptions::parse(vec!["-FileUpload".into(), missing_text.clone()]);
-        assert_eq!(parameters(&with_missing, "FileUpload"), [missing_text.clone()]);
+        assert_eq!(parameters(&with_missing, "FileUpload"), [missing_text.as_str()]);
         assert_eq!(cli_hotkey_file(Some(&missing_text), resolve_cli_file_path), CliHotkeyFile::Missing(missing_file_text(&missing_text)));
     }
 
@@ -1604,7 +1604,7 @@ Do you want to abort the active screen recording?");
     fn silent_startup_opens_the_photo_editor_without_main_window() {
         // `-PixelEditor` opens nothing: the Rust app has no Pixel editor.
         for (flag, expected_title) in [("-PhotoEditor", Some("ShareX - Photo editor")), ("-PixelEditor", None)] {
-            let dir = temp_dir(&format!("silent-startup-{}", flag.trim_start_matches('-')));
+            let dir = temp_dir(format!("silent-startup-{}", flag.trim_start_matches('-')));
             let state = sandbox_state(&dir);
             let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();
             let options = StartOptions::parse(vec!["-silent".into(), flag.into()]);
@@ -1628,7 +1628,7 @@ Do you want to abort the active screen recording?");
     #[test]
     fn the_startup_editor_opens_before_a_borrowed_platform_callback() {
         for flushed in [false, true] {
-            let dir = temp_dir(&format!("borrowed-callback-{flushed}"));
+            let dir = temp_dir(format!("borrowed-callback-{flushed}"));
             let state = sandbox_state(&dir);
             let (platform, opened_titles, borrowed) = crate::sys::test_platform::SilentStartupPlatform::with_borrowed_callback();
             let application = gpui::Application::with_platform(platform);

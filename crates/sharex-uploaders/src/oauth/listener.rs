@@ -337,7 +337,7 @@ fn respond(stream: &mut TcpStream, status: u16, page: Option<&str>) {
         431 => "Request Header Fields Too Large",
         _ => "Error",
     };
-    let body = page.map(|text| callback_page(text)).unwrap_or_default();
+    let body = page.map(callback_page).unwrap_or_default();
     let response = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n{body}",
         body.len()

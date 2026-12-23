@@ -448,7 +448,6 @@ fn is_not_a_plain_file(mode: u32) -> bool {
 ///
 /// The folder is inside the slot root and not in `/tmp`: the rename that puts the payload in place has to be on the
 /// same file system to be atomic, and a folder that everybody may write into is not a place to put a payload.
-
 pub fn create_staging_dir(root: &Path) -> Result<PathBuf> {
     let path = root.join(format!(".staging-{}", sys::unique_suffix()));
     sys::create_dir_with_mode(&path, sys::SLOT_DIR)?;
