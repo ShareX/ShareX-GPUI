@@ -145,7 +145,7 @@ pub fn render_annotations_in(renderer: &mut Renderer, editor: &Editor, annotatio
 }
 
 /// Asks for an image file (`PickImageBitmapAsync`) and hands the loaded image and its path to `picked`. Nothing happens
-/// when the dialog is cancelled or the file cannot be read.
+/// when the dialog is cancelled; a file that cannot be read goes to [`ToolbarHost::image_unreadable`].
 pub fn pick_image_file<H: ToolbarHost>(
     window: &mut Window,
     cx: &mut Context<H>,
@@ -164,7 +164,10 @@ pub fn pick_image_file<H: ToolbarHost>(
             Ok(image) => {
                 let _ = this.update_in(cx, |host, window, cx| picked(host, image, path.to_string_lossy().into_owned(), window, cx));
             }
-            Err(e) => log::warn!("cannot open {}: {e:#}", path.display()),
+            Err(e) => {
+                log::warn!("cannot open {}: {e:#}", path.display());
+                let _ = this.update(cx, |host, cx| host.image_unreadable(&path, cx));
+            }
         }
     })
     .detach();

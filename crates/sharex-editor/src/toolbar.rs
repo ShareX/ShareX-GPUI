@@ -144,6 +144,9 @@ pub trait ToolbarHost: 'static + Sized {
     }
     /// Reacts to editor changes (redraw, history, ...).
     fn apply(&mut self, changes: Changes, window: &mut Window, cx: &mut Context<Self>);
+    /// The image file `path` picked for the canvas could not be read (already logged). Region capture has nowhere to
+    /// show it: a box can open behind its overlay.
+    fn image_unreadable(&mut self, _path: &std::path::Path, _cx: &mut Context<Self>) {}
     fn popup(&self) -> Option<Popup>;
     fn set_popup(&mut self, popup: Option<Popup>, cx: &mut Context<Self>);
     /// File menu entries, when the host has a File menu.

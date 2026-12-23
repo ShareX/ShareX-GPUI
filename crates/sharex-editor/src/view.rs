@@ -1892,6 +1892,10 @@ impl ToolbarHost for EditorView {
         &mut self.editor
     }
 
+    fn image_unreadable(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        self.notify(None, &tr(s::EditorView_FailedToLoadImageFileFormat).replace("{0}", &path.display().to_string()), cx);
+    }
+
     fn apply(&mut self, changes: Changes, window: &mut Window, cx: &mut Context<Self>) {
         // `OnActiveToolChanged` -> `RememberAnnotationToolIfEligible`: a tool change comes through here.
         if self.editor.tool != self.window_state.tool {
