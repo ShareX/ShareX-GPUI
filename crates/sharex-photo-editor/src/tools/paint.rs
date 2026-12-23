@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
-use tiny_skia::{LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{LineCap, PathBuilder, Pixmap, Stroke, Transform};
 
 use super::brush::{BrushBase, BrushKind, Painting, airbrush_button, percent};
 use super::{EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption};
@@ -18,6 +18,7 @@ use crate::imaging::brush_engine::{BackgroundEraser, Blur, BrushStroke, DabInfo,
 use crate::imaging::{color_math, image_ops};
 use crate::layer::LayerId;
 use crate::resources::BrushPreset;
+use crate::shape::paint;
 
 /// Whether the History source can be painted from: it is set and has the document's size (not from before a crop). Says
 /// so otherwise.
@@ -229,9 +230,7 @@ impl BrushKind for BackgroundEraserKind {
             && layer.is_raster()
             && layer.is_background
         {
-            layer.is_background = false;
-            layer.lock_transparency = false;
-            layer.lock_position = false;
+            layer.set_background(false);
             layer.name = tr(s::LayerNames_Layer0).into();
             host.refresh_panels();
         }
@@ -299,18 +298,6 @@ impl BrushKind for BackgroundEraserKind {
     }
 }
 
-macro_rules! toning_kind {
-    ($kind:ident, $tool:ident, $id:expr, $name:expr, $hint:expr) => {
-        pub type $tool = Painting<$kind>;
-
-        impl $kind {
-            fn ids() -> (ToolId, sharex_l10n::Key, sharex_l10n::Key) {
-                ($id, $name, $hint)
-            }
-        }
-    };
-}
-
 /// The Blur tool (`BlurTool`).
 pub struct BlurKind {
     pub strength: f32,
@@ -322,17 +309,17 @@ impl Default for BlurKind {
     }
 }
 
-toning_kind!(BlurKind, BlurTool, ToolId::Blur, s::ToningTools_BlurTool, s::ToningTools_BlurHint);
+pub type BlurTool = Painting<BlurKind>;
 
 impl BrushKind for BlurKind {
     fn id(&self) -> ToolId {
-        Self::ids().0
+        ToolId::Blur
     }
     fn name(&self) -> &'static str {
-        tr(Self::ids().1)
+        tr(s::ToningTools_BlurTool)
     }
     fn hint(&self) -> &'static str {
-        tr(Self::ids().2)
+        tr(s::ToningTools_BlurHint)
     }
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Direct
@@ -365,17 +352,17 @@ impl Default for SharpenKind {
     }
 }
 
-toning_kind!(SharpenKind, SharpenTool, ToolId::Sharpen, s::ToningTools_SharpenTool, s::ToningTools_SharpenHint);
+pub type SharpenTool = Painting<SharpenKind>;
 
 impl BrushKind for SharpenKind {
     fn id(&self) -> ToolId {
-        Self::ids().0
+        ToolId::Sharpen
     }
     fn name(&self) -> &'static str {
-        tr(Self::ids().1)
+        tr(s::ToningTools_SharpenTool)
     }
     fn hint(&self) -> &'static str {
-        tr(Self::ids().2)
+        tr(s::ToningTools_SharpenHint)
     }
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Direct
@@ -414,7 +401,7 @@ impl Default for SmudgeKind {
     }
 }
 
-toning_kind!(SmudgeKind, SmudgeTool, ToolId::Smudge, s::ToningTools_SmudgeTool, s::ToningTools_SmudgeHint);
+pub type SmudgeTool = Painting<SmudgeKind>;
 
 impl SmudgeTool {
     pub fn smudge() -> Self {
@@ -425,13 +412,13 @@ impl SmudgeTool {
 
 impl BrushKind for SmudgeKind {
     fn id(&self) -> ToolId {
-        Self::ids().0
+        ToolId::Smudge
     }
     fn name(&self) -> &'static str {
-        tr(Self::ids().1)
+        tr(s::ToningTools_SmudgeTool)
     }
     fn hint(&self) -> &'static str {
-        tr(Self::ids().2)
+        tr(s::ToningTools_SmudgeHint)
     }
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Direct
@@ -712,10 +699,7 @@ impl DabProcessor for ArtDabs {
                 b.line_to(x, y);
             }
             if let Some(path) = b.finish() {
-                let mut paint = Paint::default();
-                paint.set_color_rgba8(color.r, color.g, color.b, color.a);
-                paint.anti_alias = true;
-                pixels.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                pixels.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
             }
         }
     }
