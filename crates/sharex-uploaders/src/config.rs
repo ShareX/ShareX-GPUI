@@ -1,6 +1,6 @@
 //! `UploadersConfig.json`: the uploader settings. Settings of uploaders this port does not have yet are kept in
-#![allow(non_camel_case_types)]
 //! `other` so saving does not drop them.
+#![allow(non_camel_case_types)]
 
 use crate::custom::CustomUploaderItem;
 use crate::oauth::{OAuth2Info, OAuthInfo, OAuthUserInfo};
