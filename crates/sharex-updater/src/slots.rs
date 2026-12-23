@@ -524,10 +524,6 @@ mod tests {
         Digest::from_bytes(sha2::Sha256::digest(bytes).into())
     }
 
-    /// Takes a link to a folder away.
-    ///
-    /// On Windows a link to a folder is taken away with `remove_dir` and not with `remove_file`: a link that is left
-    /// behind makes the next run of the test fail with "AlreadyExists".
     /// Whether the link was made. `false` when Windows doesn't let this user make links, which takes an
     /// administrator or Developer Mode (`ERROR_PRIVILEGE_NOT_HELD`): the test is then skipped, and says so.
     fn link_made(result: std::io::Result<()>) -> bool {
@@ -542,6 +538,10 @@ mod tests {
         }
     }
 
+    /// Takes a link to a folder away.
+    ///
+    /// On Windows a link to a folder is taken away with `remove_dir` and not with `remove_file`: a link that is left
+    /// behind makes the next run of the test fail with "AlreadyExists".
     fn remove_directory_link(path: &Path) {
         #[cfg(windows)]
         let _ = std::fs::remove_dir(path);
