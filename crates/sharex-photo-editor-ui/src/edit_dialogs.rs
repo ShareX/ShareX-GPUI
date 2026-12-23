@@ -275,7 +275,7 @@ impl PhotoEditorWindow {
                     // `RunBusyAsync` reports it. Nothing was filled, so there is no step to undo, though C# records one.
                     Err(reason) => {
                         let busy = tr(s::EditorCommands_ContentAwareFillEllipsis);
-                        return v.show_message(format(tr(s::PhotoEditorWindow_OperationFailed), &[busy.trim_end_matches('.'), &reason]), window, cx);
+                        return v.show_message(crate::doc_commands::operation_failed(busy, &reason), window, cx);
                     }
                 };
                 let doc = &mut v.docs[i].doc;

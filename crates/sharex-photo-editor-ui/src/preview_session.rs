@@ -214,8 +214,7 @@ impl PhotoEditorWindow {
                     Err(e) => {
                         v.restore_preview(cx);
                         v.preview_session = None;
-                        let text = sharex_photo_editor::string_format(sharex_l10n::tr(sharex_l10n::photo_editor::PhotoEditorWindow_OperationFailed), &[&history, &e.to_string()]);
-                        return v.show_message(text, window, cx);
+                        return v.show_message(crate::doc_commands::operation_failed(&history, &e.to_string()), window, cx);
                     }
                 }
                 v.preview_session = None;

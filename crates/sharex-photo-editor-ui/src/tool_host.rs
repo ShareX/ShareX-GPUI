@@ -795,10 +795,7 @@ impl PhotoEditorWindow {
                 let result = match outcome {
                     Ok(result) => result,
                     Err(e) => {
-                        let text = sharex_l10n::tr(sharex_l10n::photo_editor::PhotoEditorWindow_OperationFailed)
-                            .replacen("{0}", message.trim_end_matches('.'), 1)
-                            .replacen("{1}", &e.to_string(), 1);
-                        v.show_message(text, window, cx);
+                        v.show_message(crate::doc_commands::operation_failed(&message, &e.to_string()), window, cx);
                         cx.notify();
                         return;
                     }

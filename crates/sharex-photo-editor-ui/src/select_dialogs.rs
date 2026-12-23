@@ -272,10 +272,7 @@ impl PhotoEditorWindow {
                                         finish_selection(doc, result, tr(name));
                                     }
                                 }
-                                Err(e) => {
-                                    let text = tr(s::PhotoEditorWindow_OperationFailed).replacen("{0}", tr(name), 1).replacen("{1}", &e.to_string(), 1);
-                                    v.show_message(text, window, cx);
-                                }
+                                Err(e) => v.show_message(crate::doc_commands::operation_failed(tr(name), &e.to_string()), window, cx),
                             }
                             cx.notify();
                         });

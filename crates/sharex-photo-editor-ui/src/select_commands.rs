@@ -97,10 +97,7 @@ impl PhotoEditorWindow {
                 let mask = match outcome {
                     Ok(mask) => mask,
                     Err(e) => {
-                        let busy = tr(s::EditorCommands_SelectingSubject);
-                        let text = tr(s::PhotoEditorWindow_OperationFailed).replacen("{0}", busy.trim_end_matches('.'), 1).replacen("{1}", &e.to_string(), 1);
-                        v.show_message(text, window, cx);
-                        return;
+                        return v.show_message(crate::doc_commands::operation_failed(tr(s::EditorCommands_SelectingSubject), &e.to_string()), window, cx);
                     }
                 };
                 // The document it was worked out for, if it is still open.

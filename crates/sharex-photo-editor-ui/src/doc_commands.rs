@@ -233,6 +233,11 @@ pub(crate) fn could_not(action: &str) -> String {
     could_not_because(action, alloc_failed())
 }
 
+/// `RunBusyAsync`'s report that the work named `action` failed (a busy text's dots left out).
+pub(crate) fn operation_failed(action: &str, reason: &str) -> String {
+    sharex_photo_editor::string_format(tr(s::PhotoEditorWindow_OperationFailed), &[action.trim_end_matches('.'), reason])
+}
+
 /// `EditorCommands_CouldNotActionReason` for `reason`.
 fn could_not_because(action: &str, reason: &str) -> String {
     sharex_photo_editor::string_format(tr(s::EditorCommands_CouldNotActionReason), &[action, reason])
