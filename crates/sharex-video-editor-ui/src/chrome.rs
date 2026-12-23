@@ -202,7 +202,7 @@ impl VideoEditorWindow {
     }
 
     /// Whether something over the editor has the keyboard: a question or the export.
-    fn is_covered(&self, window: &Window, cx: &App) -> bool {
+    pub(crate) fn is_covered(&self, window: &Window, cx: &App) -> bool {
         self.export.is_some() || message_box::blocks(window.window_handle(), cx)
     }
 

@@ -944,7 +944,11 @@ impl Render for VideoEditorWindow {
                 .absolute()
                 .size_0(),
             )
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| this.open_files(paths.paths().to_vec(), w, cx)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| {
+                if !this.is_covered(w, cx) {
+                    this.open_files(paths.paths().to_vec(), w, cx);
+                }
+            }))
             // The keys go to the editor again after a press on a button.
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
                 if this.export.is_none() && this.menu.is_none() && this.main_menu.open.is_none() && this.open_combo.is_none() && this.picker.is_none() {
