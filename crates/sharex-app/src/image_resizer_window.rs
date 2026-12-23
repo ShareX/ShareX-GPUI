@@ -4,17 +4,17 @@
 //!
 //! Clicking the preview opens it in the image viewer (`OnPreviewPointerPressed`, TL-28).
 
-use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::{color_picker_button, path_text, section_heading, tool_panel};
 use crate::image_list::{drop_hint, image_list_box, list_toolbar, ImageList, ImageListWindow};
+use crate::tool_preview::{self, ToolPreview, ToolPreviewWindow};
 use crate::image_thumbnailer_window::stepped_dimension;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
-    canvas, div, fill, point, prelude::FluentBuilder, px, relative, size, App, AppContext,
-    Bounds, ClickEvent, Context, Corners, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, RenderImage, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    div, fill, point, prelude::FluentBuilder, px, relative, size, App, AppContext,
+    Bounds, ClickEvent, Context, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use sharex_icons::app as i;
 use sharex_l10n::{tools as s, tr};
@@ -27,10 +27,8 @@ use sharex_ui::text_undo::SetText as _;
 /// (`ImageResizerWindow.axaml:152`).
 pub(crate) const BACKGROUND_PICKER: ColorPickerKind = ColorPickerKind::ColorPickerOpaque;
 use sharex_ui::combo::{self, ComboKeys};
-use sharex_ui::{dialog, fields, flyout::dismiss_layer, form::combo_list, hsla, icon, slider::Slider, Theme};
+use sharex_ui::{dialog, fields, flyout::dismiss_layer, form::combo_list, hsla, slider::Slider, Theme};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
 
 /// `ToolsIntegration.ShowImageResizerWindow`: opens a new window, with `files` already added (`AddFiles`).
 pub fn show(files: Vec<PathBuf>, cx: &mut App) {
@@ -80,9 +78,6 @@ pub fn image_bounds(x: f32, y: f32, width: f32, height: f32, image_width: f32, i
     (x + left, y + top, (right - left).max(1.0), (bottom - top).max(1.0))
 }
 
-/// The preview's texture and size, and the decoded preview for the image viewer.
-type Preview = (Arc<RenderImage>, u32, u32, Arc<image::RgbaImage>);
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Combo {
     Mode,
@@ -103,16 +98,25 @@ pub struct ImageResizerWindow {
     file_name_input: Entity<InputState>,
     open_combo: Option<Combo>,
     picker: Option<(Entity<ColorPicker>, Subscription)>,
-    preview: Option<Preview>,
-    preview_loading: bool,
-    preview_version: u64,
-    preview_task: Option<Task<()>>,
+    preview: ToolPreview,
     busy: bool,
     message: String,
     focus: FocusHandle,
     list_focus: FocusHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+impl ToolPreviewWindow for ImageResizerWindow {
+    const PREVIEW_IDS: (&'static str, &'static str) = ("resize-preview-loading", "resize-preview-viewer");
+
+    fn preview(&self) -> &ToolPreview {
+        &self.preview
+    }
+
+    fn preview_mut(&mut self) -> &mut ToolPreview {
+        &mut self.preview
+    }
 }
 
 impl ImageListWindow for ImageResizerWindow {
@@ -167,10 +171,7 @@ impl ImageResizerWindow {
             file_name_input,
             open_combo: None,
             picker: None,
-            preview: None,
-            preview_loading: false,
-            preview_version: 0,
-            preview_task: None,
+            preview: ToolPreview::default(),
             busy: false,
             message: String::new(),
             focus: cx.focus_handle(),
@@ -251,53 +252,12 @@ impl ImageResizerWindow {
         cx.notify();
     }
 
-    fn set_preview(&mut self, preview: Option<Preview>, window: &mut Window) {
-        if let Some((old, _, _, _)) = std::mem::replace(&mut self.preview, preview) {
-            let _ = window.drop_image(old);
-        }
-    }
-
-    /// `QueuePreviewRefresh`: after 100ms without another change, resizes the selected image to a preview of at most
-    /// 1600 pixels in the chosen format, off the UI thread. A newer refresh replaces the pending one.
+    /// Shows the selected image resized to at most 1600 pixels in the chosen format.
     fn refresh_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.preview_version += 1;
-        let version = self.preview_version;
-        let Some(file) = self.list.preview_file().filter(|f| f.is_file()).map(Path::to_path_buf) else {
-            self.preview_task = None;
-            self.set_preview(None, window);
-            self.preview_loading = false;
-            return;
-        };
-        self.preview_loading = true;
         let (width, height, mode, format, quality) = (self.width, self.height, self.mode, self.format, self.quality);
         let background = image::Rgba([self.background.r, self.background.g, self.background.b, 255]);
-        self.preview_task = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(100)).await;
-            let result = sharex_ui::large_stack::spawn_fallible("image-resizer-preview", move || {
-                let bytes = resizer::create_preview(&file, width, height, mode, format, quality, background)?;
-                if bytes.is_empty() {
-                    return Ok(None);
-                }
-                let image = image::load_from_memory(&bytes)?.into_rgba8();
-                let (w, h) = image.dimensions();
-                anyhow::Ok(Some((sharex_editor::surface::render_image(&image, 0, 0, w, h), w, h, Arc::new(image))))
-            })
-            .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.preview_version != version {
-                    return;
-                }
-                match result {
-                    Ok(preview) => this.set_preview(preview, window),
-                    Err(e) => {
-                        this.set_preview(None, window);
-                        log::warn!("failed to create the resize preview: {e:#}");
-                    }
-                }
-                this.preview_loading = false;
-                cx.notify();
-            });
-        }));
+        let make = move |file: &Path| Ok((resizer::create_preview(file, width, height, mode, format, quality, background)?, String::new()));
+        tool_preview::refresh(self, make, window, cx);
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -483,72 +443,6 @@ impl ImageResizerWindow {
         )
     }
 
-    fn preview_panel(&self, p: &Palette) -> impl IntoElement {
-        let path = self.list.preview_file().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut body = div().flex_1().min_h_0().relative();
-        if self.preview_loading {
-            // `ProgressBar IsIndeterminate="True" Height="4"` over the top of the preview.
-            body = body.child(sharex_ui::progress::busy_bar("resize-preview-loading", p).absolute().top_0().left_0().right_0());
-        }
-        if let Some((image, w, h, source)) = self.preview.clone() {
-            let (w, h) = (w as f32, h as f32);
-            // `OnPreviewPointerPressed`: the preview in the image viewer, named after the previewed file (`Cursor="Hand"`).
-            let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned());
-            body = body.child(
-                div()
-                    .id("resize-preview-viewer")
-                    .absolute()
-                    .top(px(12.0))
-                    .left(px(12.0))
-                    .right(px(12.0))
-                    .bottom(px(12.0))
-                    .cursor_pointer()
-                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| crate::image_viewer::show_image(source.clone(), name.clone(), cx)),
-            );
-            body = body.child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
-                        let (x, y, bw, bh) = image_bounds(f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), w, h);
-                        let target = Bounds::new(point(px(x), px(y)), size(px(bw), px(bh)));
-                        paint_checkerboard(target, bounds.origin, window);
-                        let _ = window.paint_image(target, target, Corners::default(), image, 0, false);
-                    },
-                )
-                .absolute()
-                .top(px(12.0))
-                .left(px(12.0))
-                .right(px(12.0))
-                .bottom(px(12.0)),
-            );
-        }
-        if self.list.images.is_empty() {
-            body = body.child(div().absolute().inset_0().flex().items_center().justify_center().child(icon(i::IMAGE, 54.0, p.text_secondary)));
-        }
-        div().flex_1().min_w_0().min_h_0().child(
-            tool_panel(p)
-                .p_0()
-                .size_full()
-                .overflow_hidden()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .bg(hsla(p.background_toolbar))
-                        .scaled_border_b(1.0)
-                        .border_color(hsla(p.border))
-                        .px(px(12.0))
-                        // Padding 12,10 around a TextBlock line that Avalonia's layout rounding takes up to 18px.
-                        .h(px(39.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(path_text(path, p).flex_1())
-                        .child(div().text_color(hsla(p.text_secondary)).child(format!("{} × {}", self.width, self.height))),
-                )
-                .child(body),
-        )
-    }
 
     fn options(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let row = |label_width: f32, label: &'static str, control: gpui::AnyElement| {
@@ -692,7 +586,7 @@ impl Render for ImageResizerWindow {
                     .gap(px(12.0))
                     .child(self.image_list(&p, window, cx))
                     .child(self.options(&p, window, cx))
-                    .child(self.preview_panel(&p)),
+                    .child(tool_preview::panel(self, format!("{} × {}", self.width, self.height), &p)),
             )
             .child(
                 div().flex().justify_end().child(

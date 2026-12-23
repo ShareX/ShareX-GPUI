@@ -99,6 +99,7 @@ pub mod settings_transfer;
 pub(crate) mod startup;
 mod startup_log;
 pub use startup_log::process_started;
+mod tool_preview;
 mod tool_style;
 #[cfg(test)]
 mod test_support;

@@ -6,16 +6,16 @@
 //! Clicking the preview opens it in the image viewer (`OnPreviewPointerPressed`, TL-28).
 
 use crate::image_list::{drop_hint, image_list_box, list_toolbar, ImageList, ImageListWindow};
-use sharex_ui::border::ScaledBorder;
+use crate::tool_preview::{self, ToolPreview, ToolPreviewWindow};
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
 use crate::tool_style::{color_picker_button, path_text, section_heading, tool_panel};
-use crate::image_resizer_window::{cut_label, image_bounds, paint_checkerboard, row_label};
+use crate::image_resizer_window::{cut_label, row_label};
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
-    canvas, div, point, prelude::FluentBuilder, px, relative, size, AnyElement, App, AppContext, Bounds,
-    ClickEvent, Context, Corners, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Render, RenderImage, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    div, prelude::FluentBuilder, px, relative, size, AnyElement, App, AppContext,
+    ClickEvent, Context, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use sharex_core::text::enum_description;
 use sharex_icons::app as i;
@@ -36,10 +36,8 @@ fn text_line() -> f32 {
 use crate::image_resizer_window::BACKGROUND_PICKER;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::scroll_bar::ScrollBarExt;
-use sharex_ui::{dialog, fields, flyout::dismiss_layer, form, form::combo_list, hsla, icon, slider::Slider, Theme};
+use sharex_ui::{dialog, fields, flyout::dismiss_layer, form, form::combo_list, hsla, slider::Slider, Theme};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
 
 /// `ToolsIntegration.ShowImageConverterWindow`: opens a new window, with `files` already added (`AddFiles`).
 pub fn show(files: Vec<PathBuf>, cx: &mut App) {
@@ -96,15 +94,6 @@ pub fn preview_size_text(width: u32, height: u32) -> String {
 /// A slider's value as the whole number the view model passes on (`Slider Minimum="0" Maximum="100"`).
 pub fn slider_value(value: f32) -> u8 {
     value.round().clamp(0.0, 100.0) as u8
-}
-
-/// The preview: the image, its size in pixels, and `PreviewSizeText`.
-struct Preview {
-    image: Arc<RenderImage>,
-    /// The decoded preview, for the image viewer.
-    source: Arc<image::RgbaImage>,
-    width: u32,
-    height: u32,
 }
 
 /// The combo boxes of the window.
@@ -214,17 +203,25 @@ pub struct ImageConverterWindow {
     picker: Option<(Entity<ColorPicker>, Subscription)>,
     /// The Output panel's rows, for the Grid's `RowSpacing="10"` (#1087).
     output_rows: sharex_ui::layout_round::Measured,
-    preview: Option<Preview>,
-    preview_size: String,
-    preview_loading: bool,
-    preview_version: u64,
-    preview_task: Option<Task<()>>,
+    preview: ToolPreview,
     busy: bool,
     message: String,
     focus: FocusHandle,
     list_focus: FocusHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+impl ToolPreviewWindow for ImageConverterWindow {
+    const PREVIEW_IDS: (&'static str, &'static str) = ("convert-preview-loading", "convert-preview-viewer");
+
+    fn preview(&self) -> &ToolPreview {
+        &self.preview
+    }
+
+    fn preview_mut(&mut self) -> &mut ToolPreview {
+        &mut self.preview
+    }
 }
 
 impl ImageListWindow for ImageConverterWindow {
@@ -267,11 +264,7 @@ impl ImageConverterWindow {
             open_combo: None,
             picker: None,
             output_rows: Default::default(),
-            preview: None,
-            preview_size: String::new(),
-            preview_loading: false,
-            preview_version: 0,
-            preview_task: None,
+            preview: ToolPreview::default(),
             busy: false,
             message: String::new(),
             focus: cx.focus_handle(),
@@ -316,60 +309,14 @@ impl ImageConverterWindow {
         }
     }
 
-    fn set_preview(&mut self, preview: Option<Preview>, window: &mut Window) {
-        if let Some(old) = std::mem::replace(&mut self.preview, preview) {
-            let _ = window.drop_image(old.image);
-        }
-    }
-
-    /// `QueuePreviewRefresh`: after 100ms without another change, encodes the selected image, capped at 1600 pixels,
-    /// in the chosen format and options, off the UI thread, and shows the decoded result. A newer refresh replaces the
-    /// pending one; a failure clears the preview and its size.
+    /// Shows the selected image, capped at 1600 pixels, in the chosen format and options.
     fn refresh_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.preview_version += 1;
-        let version = self.preview_version;
-        let Some(file) = self.list.preview_file().filter(|f| f.is_file()).map(Path::to_path_buf) else {
-            self.preview_task = None;
-            self.set_preview(None, window);
-            self.preview_size.clear();
-            self.preview_loading = false;
-            return;
-        };
-        self.preview_loading = true;
         let options = self.options;
-        self.preview_task = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(100)).await;
-            let result = sharex_ui::large_stack::spawn_fallible("image-converter-preview", move || {
-                let preview = converter::create_preview(&file, &options)?;
-                let size = preview_size_text(preview.width, preview.height);
-                if preview.data.is_empty() {
-                    return anyhow::Ok((None, size));
-                }
-                let image = image::load_from_memory(&preview.data)?.into_rgba8();
-                let (w, h) = image.dimensions();
-                let render = sharex_editor::surface::render_image(&image, 0, 0, w, h);
-                Ok((Some(Preview { image: render, source: Arc::new(image), width: w, height: h }), size))
-            })
-            .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.preview_version != version {
-                    return;
-                }
-                match result {
-                    Ok((preview, size)) => {
-                        this.set_preview(preview, window);
-                        this.preview_size = size;
-                    }
-                    Err(e) => {
-                        this.set_preview(None, window);
-                        this.preview_size.clear();
-                        log::warn!("failed to create the conversion preview: {e:#}");
-                    }
-                }
-                this.preview_loading = false;
-                cx.notify();
-            });
-        }));
+        let make = move |file: &Path| {
+            let preview = converter::create_preview(file, &options)?;
+            Ok((preview.data, preview_size_text(preview.width, preview.height)))
+        };
+        tool_preview::refresh(self, make, window, cx);
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -691,73 +638,6 @@ impl ImageConverterWindow {
         )
     }
 
-    fn preview_panel(&self, p: &Palette) -> impl IntoElement {
-        let path = self.list.preview_file().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut body = div().flex_1().min_h_0().relative();
-        if self.preview_loading {
-            // `ProgressBar IsIndeterminate="True" Height="4"` over the top of the preview.
-            body = body.child(sharex_ui::progress::busy_bar("convert-preview-loading", p).absolute().top_0().left_0().right_0());
-        }
-        if let Some(preview) = &self.preview {
-            let (image, w, h) = (preview.image.clone(), preview.width as f32, preview.height as f32);
-            let source = preview.source.clone();
-            // `OnPreviewPointerPressed`: the preview in the image viewer, named after the previewed file (`Cursor="Hand"`).
-            let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned());
-            body = body.child(
-                div()
-                    .id("convert-preview-viewer")
-                    .absolute()
-                    .top(px(12.0))
-                    .left(px(12.0))
-                    .right(px(12.0))
-                    .bottom(px(12.0))
-                    .cursor_pointer()
-                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| crate::image_viewer::show_image(source.clone(), name.clone(), cx)),
-            );
-            body = body.child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
-                        let (x, y, bw, bh) = image_bounds(f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), w, h);
-                        let target = Bounds::new(point(px(x), px(y)), size(px(bw), px(bh)));
-                        paint_checkerboard(target, bounds.origin, window);
-                        let _ = window.paint_image(target, target, Corners::default(), image, 0, false);
-                    },
-                )
-                .absolute()
-                .top(px(12.0))
-                .left(px(12.0))
-                .right(px(12.0))
-                .bottom(px(12.0)),
-            );
-        }
-        if self.list.images.is_empty() {
-            body = body.child(div().absolute().inset_0().flex().items_center().justify_center().child(icon(i::IMAGE, 54.0, p.text_secondary)));
-        }
-        div().flex_1().min_w_0().min_h_0().child(
-            tool_panel(p)
-                .p_0()
-                .size_full()
-                .overflow_hidden()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .bg(hsla(p.background_toolbar))
-                        .scaled_border_b(1.0)
-                        .border_color(hsla(p.border))
-                        .px(px(12.0))
-                        // Padding 12,10 around a TextBlock line that Avalonia's layout rounding takes up to 18px.
-                        .h(px(39.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(path_text(path, p).flex_1())
-                        .child(div().text_color(hsla(p.text_secondary)).child(self.preview_size.clone())),
-                )
-                .child(body),
-        )
-    }
 }
 
 impl Render for ImageConverterWindow {
@@ -793,7 +673,7 @@ impl Render for ImageConverterWindow {
                     .gap(px(12.0))
                     .child(self.image_list(&p, window, cx))
                     .child(self.options_column(&p, window, cx))
-                    .child(self.preview_panel(&p)),
+                    .child(tool_preview::panel(self, self.preview.size_text.clone(), &p)),
             )
             .child(
                 div().flex().justify_end().child(
