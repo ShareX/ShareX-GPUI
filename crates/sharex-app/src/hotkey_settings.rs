@@ -998,11 +998,7 @@ impl Render for HotkeySettingsWindow {
             .when_some(self.show_snippet.then_some(wayland_snippet).flatten(), |d, ctx| {
                 let snippet = crate::hotkey_snippets::build_snippet(&hotkeys, &ctx.compositor);
                 let snippet_for_copy = snippet.clone();
-                let compositor_label = match &ctx.compositor {
-                    sharex_session::Compositor::Unknown => "Wayland",
-                    other => other.name(),
-                };
-                let title = tr(m::HotkeySettingsWindow_CompositorHotkeySnippetFor).replace("{0}", compositor_label);
+                let title = tr(m::HotkeySettingsWindow_CompositorHotkeySnippetFor).replace("{0}", crate::hotkey_snippets::compositor_label(&ctx.compositor));
                 let snippet_scroll = sharex_ui::focus::keyed_scroll("hotkey-snippet", window, cx);
                 let e_copy = cx.entity();
                 let e_close = cx.entity();
