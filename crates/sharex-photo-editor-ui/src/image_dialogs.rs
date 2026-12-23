@@ -709,10 +709,7 @@ impl PhotoEditorWindow {
             let doc = &v.docs[i].doc;
             let flat = compositor::flatten(doc);
             let output = if (w, h) != (doc.width(), doc.height()) { transforms::resize_image_pixels(&flat, w, h, ResampleMethod::Bicubic) } else { flat };
-            match image_io::save_bitmap(&output, &path, choice.quality().clamp(1, 100) as u8, choice.writes_lossless()) {
-                Ok(()) => v.set_status(Some(format(tr(s::EditorCommands_ExportedPath), &[&path.to_string_lossy()])), cx),
-                Err(e) => v.show_message(format(tr(s::EditorCommands_CouldNotExport), &[&e.to_string()]), window, cx),
-            }
+            v.export_bitmap(&output, &path, choice.quality().clamp(1, 100) as u8, choice.writes_lossless(), window, cx);
         });
     }
 
