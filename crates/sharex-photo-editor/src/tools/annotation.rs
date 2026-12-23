@@ -5,7 +5,7 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::sampling::hit_point;
-use super::{EditorHost, OptionValue, TextPrompt, Tool, ToolCursor, ToolId, ToolInput, ToolOption, format1, push_history};
+use super::{EditorHost, OptionValue, TextPrompt, Tool, ToolCursor, ToolId, ToolInput, ToolOption, format1, push_history, zoom};
 use crate::color::Color;
 use crate::document::PhotoDocument;
 use crate::geometry::Point;
@@ -41,7 +41,7 @@ impl NoteTool {
     /// The last note whose 18 screen unit square holds `p` (`Hit`).
     fn hit(host: &dyn EditorHost, p: Point) -> Option<usize> {
         let doc = host.document()?;
-        let size = 18.0 / host.view().map_or(1.0, |v| v.zoom) as f32;
+        let size = 18.0 / zoom(host) as f32;
         doc.notes.iter().rposition(|n| {
             let d = Point::new(p.x - n.position.x, p.y - n.position.y);
             d.x >= 0.0 && d.y >= 0.0 && d.x <= size && d.y <= size

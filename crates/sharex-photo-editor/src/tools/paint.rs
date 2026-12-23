@@ -8,7 +8,7 @@ use sharex_l10n::tr;
 use tiny_skia::{LineCap, PathBuilder, Pixmap, Stroke, Transform};
 
 use super::brush::{BrushBase, BrushKind, Painting, airbrush_button, percent};
-use super::{EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption};
+use super::{EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption, zoom};
 use crate::blend::LayerBlendMode;
 use crate::color::Color;
 use crate::document::PhotoDocument;
@@ -73,10 +73,6 @@ impl EraserTool {
         let base = BrushBase { tip: BrushPreset { hardness: 1.0, spacing: 0.1, ..BrushPreset::default() }, smoothing: 0.0, ..BrushBase::default() };
         Painting::with_base(base, EraserKind::default())
     }
-}
-
-fn zoom(host: &dyn EditorHost) -> f64 {
-    host.view().map_or(1.0, |v| v.zoom)
 }
 
 impl BrushKind for EraserKind {

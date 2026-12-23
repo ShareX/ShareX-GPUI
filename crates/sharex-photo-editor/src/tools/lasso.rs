@@ -5,7 +5,7 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::selection::{SelectionBase, poly, select_and_mask_button};
-use super::{EditorCommand, EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, base_key_down, constrain_45};
+use super::{EditorCommand, EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, base_key_down, constrain_45, zoom};
 use crate::geometry::{Point, PointI};
 use crate::imaging::SelectionMode;
 use crate::imaging::retouch::LiveWire;
@@ -144,8 +144,7 @@ impl Tool for PolygonalLassoTool {
             self.mode = self.base.resolve_mode(input);
             self.points.push(p);
         } else {
-            let zoom = host.view().map_or(1.0, |v| v.zoom);
-            if input.click_count >= 2 || (self.points.len() > 2 && (Point::distance(p, self.points[0]) as f64 * zoom) < 8.0) {
+            if input.click_count >= 2 || (self.points.len() > 2 && (Point::distance(p, self.points[0]) as f64 * zoom(host)) < 8.0) {
                 self.commit(host);
                 return;
             }
@@ -297,8 +296,7 @@ impl Tool for MagneticLassoTool {
             return;
         }
         self.add_anchor(host, p);
-        let zoom = host.view().map_or(1.0, |v| v.zoom);
-        if self.anchors.len() > 2 && (Point::distance(input.doc, self.committed[0]) as f64 * zoom) < 8.0 {
+        if self.anchors.len() > 2 && (Point::distance(input.doc, self.committed[0]) as f64 * zoom(host)) < 8.0 {
             self.commit(host);
         }
     }

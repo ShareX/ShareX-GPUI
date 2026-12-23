@@ -830,6 +830,11 @@ impl dyn Tool {
     }
 }
 
+/// The view's zoom, 1 without a view.
+pub(crate) fn zoom(host: &dyn EditorHost) -> f64 {
+    host.view().map_or(1.0, |v| v.zoom)
+}
+
 /// How far an arrow key moves what a tool holds: a document pixel, or ten with Shift.
 pub(crate) fn arrow_step(key: Key, modifiers: Modifiers) -> Option<Point> {
     let step = if modifiers.shift { 10.0 } else { 1.0 };

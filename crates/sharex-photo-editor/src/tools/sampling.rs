@@ -5,7 +5,7 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::view::ScreenPoint;
-use super::{EditorHost, OptionValue, Overlay, OverlayItem, Tool, ToolCursor, ToolId, ToolInput, ToolOption, format1, push_history};
+use super::{EditorHost, OptionValue, Overlay, OverlayItem, Tool, ToolCursor, ToolId, ToolInput, ToolOption, format1, push_history, zoom};
 use crate::color::Color;
 use crate::geometry::{Point, PointI};
 use crate::imaging::{color_math, image_ops};
@@ -203,7 +203,7 @@ fn pixel_centre(p: Point) -> Point {
 
 /// The first point within 8 screen units of `p` (`Hit`).
 pub(crate) fn hit_point<'a>(host: &dyn EditorHost, points: impl Iterator<Item = &'a Point>, p: Point) -> Option<usize> {
-    let zoom = host.view().map_or(1.0, |v| v.zoom);
+    let zoom = zoom(host);
     points.into_iter().position(|q| (Point::distance(*q, p) as f64 * zoom) < 8.0)
 }
 
