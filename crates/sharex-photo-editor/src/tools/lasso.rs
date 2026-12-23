@@ -341,9 +341,11 @@ impl Tool for MagneticLassoTool {
         }
         let Some(wire) = &self.wire else { return };
         let closing = wire.find_path(*self.anchors.last().unwrap(), self.anchors[0], 24);
-        let mut points = self.committed.clone();
+        let mut points = std::mem::take(&mut self.committed);
         points.extend(closing.iter().map(|&p| centre(p)));
         self.active = false;
+        // Two numbers a pixel, 66 MB for a 4K document.
+        self.wire = None;
         self.live.clear();
         host.invalidate_overlay();
         if points.len() < 3 {
@@ -355,6 +357,7 @@ impl Tool for MagneticLassoTool {
 
     fn cancel(&mut self, host: &mut dyn EditorHost) {
         self.active = false;
+        self.wire = None;
         self.committed.clear();
         self.live.clear();
         host.invalidate_overlay();
