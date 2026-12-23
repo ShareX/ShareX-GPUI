@@ -460,7 +460,7 @@ impl Strike {
             return None;
         }
         let _lock = dw_lock();
-        unsafe { outline_of(&self.face, |sink| self.face.GetGlyphRunOutline(self.render_size, &glyph, None, None, 1, false, false, sink)) }
+        unsafe { outline_of(|sink| self.face.GetGlyphRunOutline(self.render_size, &glyph, None, None, 1, false, false, sink)) }
     }
 
     /// A colour glyph's COLR layers as Skia draws them (`getColorGlyphRun` and `drawColorImage`): DirectWrite's
@@ -505,7 +505,7 @@ impl Strike {
                 let indices = std::slice::from_raw_parts(r.glyphIndices, count as usize);
                 let advances = (!r.glyphAdvances.is_null()).then_some(r.glyphAdvances);
                 let offsets = (!r.glyphOffsets.is_null()).then_some(r.glyphOffsets);
-                let outline = outline_of(face, |sink| {
+                let outline = outline_of(|sink| {
                     face.GetGlyphRunOutline(r.fontEmSize, indices.as_ptr(), advances, offsets, count, r.isSideways.as_bool(), r.bidiLevel % 2 != 0, sink)
                 })?;
                 let color = match current.paletteIndex {
@@ -520,7 +520,7 @@ impl Strike {
 }
 
 /// An outline through Skia's geometry sink, from `draw` handed the sink.
-unsafe fn outline_of(_face: &IDWriteFontFace, draw: impl FnOnce(&ID2D1SimplifiedGeometrySink) -> windows::core::Result<()>) -> Option<(Vec<OutlineVerb>, bool)> {
+unsafe fn outline_of(draw: impl FnOnce(&ID2D1SimplifiedGeometrySink) -> windows::core::Result<()>) -> Option<(Vec<OutlineVerb>, bool)> {
     let sink: ID2D1SimplifiedGeometrySink = GeometrySink::default().into();
     draw(&sink).ok()?;
     let sink = unsafe { AsImpl::<GeometrySink>::as_impl(&sink) };
