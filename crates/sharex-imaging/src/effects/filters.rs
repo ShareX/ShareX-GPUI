@@ -6878,7 +6878,7 @@ fn nebula_starfield(source: &RgbaImage, v: &Values) -> RgbaImage {
     let cy = hash01(SEED, 2, SEED ^ 47) * (h - 1) as f32;
     let max_dist = ((w - 1) as f32 * (w - 1) as f32 + (h - 1) as f32 * (h - 1) as f32).sqrt().max(1.0);
     let base_hue = (hue_shift + 180.0) * (1.0 / 360.0);
-    let (neb_r, neb_g, neb_b) = nebula_hsv_to_rgb(base_hue, 0.85, 1.0);
+    let (neb_r, neb_g, neb_b) = hsv_to_rgb(base_hue - base_hue.floor(), 0.85, 1.0);
     let cell = (round_half_even(10.0 - star_size * 6.0) as i32).clamp(3, 16);
     let threshold = 1.0 - star_density;
     let radius_base = 0.18 + 0.55 * star_size;
@@ -6940,27 +6940,6 @@ fn nebula_starfield(source: &RgbaImage, v: &Values) -> RgbaImage {
             *out = rgb01(mix(src[0], neb_r), mix(src[1], neb_g), mix(src[2], neb_b), src[3]);
         }
     })
-}
-
-fn nebula_hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
-    let h = h - h.floor();
-    if s <= 0.0001 {
-        return (v, v, v);
-    }
-    let scaled = h * 6.0;
-    let sector = scaled.floor() as i32;
-    let frac = scaled - sector as f32;
-    let p = v * (1.0 - s);
-    let q = v * (1.0 - s * frac);
-    let t = v * (1.0 - s * (1.0 - frac));
-    match sector {
-        0 => (v, t, p),
-        1 => (q, v, p),
-        2 => (p, v, t),
-        3 => (p, q, v),
-        4 => (t, p, v),
-        _ => (v, p, q),
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -10798,7 +10777,7 @@ fn rgb01(r: f32, g: f32, b: f32, a: u8) -> Px {
     [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), a]
 }
 
-/// `HolographicFoilShimmerImageEffect.HsvToRgb`.
+/// `HolographicFoilShimmerImageEffect.HsvToRgb`, which the nebula effect has a copy of.
 fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
     if s <= 0.0001 {
         return (v, v, v);
