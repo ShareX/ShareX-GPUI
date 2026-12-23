@@ -110,7 +110,7 @@ pub fn export(project: &Project, settings: &ExportSettings, path: &Path, cancel:
     if project.duration() <= Time::ZERO {
         bail!("the project is empty");
     }
-    if project.media.iter().any(|m| same_file(&m.path, path)) {
+    if project.media.iter().map(|m| m.path.as_path()).chain(backdrop_file(project)).any(|used| same_file(used, path)) {
         bail!("the project uses this file");
     }
     if let Some(missing) = used_files(project).find(|f| !f.is_file()) {
@@ -137,8 +137,11 @@ fn used_files(project: &Project) -> impl Iterator<Item = &Path> {
         (seen || heard).then_some(media)
     };
     let clips = project.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (t, c))).filter_map(used);
-    let backdrop = if let Backdrop::Image { path } = &project.canvas.backdrop { Some(path.as_path()) } else { None };
-    clips.map(|m| m.path.as_path()).chain(backdrop)
+    clips.map(|m| m.path.as_path()).chain(backdrop_file(project))
+}
+
+fn backdrop_file(project: &Project) -> Option<&Path> {
+    if let Backdrop::Image { path } = &project.canvas.backdrop { Some(path) } else { None }
 }
 
 /// A file that can't be read ends the export: a video that silently lacks a part is found out too late.
@@ -429,5 +432,18 @@ mod tests {
         assert_eq!(used_files(&p).count(), 1);
         p.clip_mut(id).unwrap().sound.volume = 0.0;
         assert_eq!(used_files(&p).count(), 0);
+    }
+
+    #[test]
+    fn the_backdrop_is_not_written_over() {
+        let path = sharex_test_support::temp_path("backdrop.gif");
+        std::fs::write(&path, b"a picture").unwrap();
+        let mut p = Project::default();
+        p.canvas.backdrop = Backdrop::Image { path: path.clone() };
+        p.add_content(crate::model::Content::Shape(Default::default()), Time::ZERO);
+        let settings = ExportSettings { format: Format::Gif, ..Default::default() };
+        let refused = export(&p, &settings, &path, &AtomicBool::new(false), |_| {});
+        assert_eq!(refused.unwrap_err().to_string(), "the project uses this file");
+        assert_eq!(std::fs::read(&path).unwrap(), b"a picture");
     }
 }
