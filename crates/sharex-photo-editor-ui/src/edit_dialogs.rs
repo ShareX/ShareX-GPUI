@@ -162,7 +162,7 @@ impl PhotoEditorWindow {
                         s::FillDialog_HalfGray,
                         s::NewDocumentDialog_White,
                     ];
-                    form.combo(tr(s::FillDialog_ContentsColon), choices.iter().map(|k| tr(*k).into()).collect(), contents);
+                    form.choices(tr(s::FillDialog_ContentsColon), &choices, contents);
                     form.combo(tr(s::FillDialog_PatternColon), patterns.iter().map(|p| p.name.clone().into()).collect(), pattern);
                     form.combo(tr(s::EditorCommands_ModeColon), modes.iter().map(|m| m.name().into()).collect(), mode);
                     // `v => result.Opacity = (float)v / 100`: a typed fraction counts.
@@ -309,7 +309,7 @@ impl PhotoEditorWindow {
                     let title: SharedString = tr(s::EditorCommands_StrokeColor).into();
                     form.row(tr(s::EditorCommands_ColorColon), move |_, _, cx| div().flex().child(color_button("pe-stroke-color", color.clone(), title.clone(), handle, None, cx)).into_any_element());
                     let locations = [s::EditorCommands_Inside, s::EditorCommands_Center, s::EditorCommands_Outside];
-                    form.combo(tr(s::EditorCommands_LocationColon), locations.iter().map(|k| tr(*k).into()).collect(), position);
+                    form.choices(tr(s::EditorCommands_LocationColon), &locations, position);
                     form.slider_decimal(tr(s::EditorCommands_OpacityColon), 1.0, 100.0, opacity, 1.0, "0", window, cx);
                 })
                 .into()

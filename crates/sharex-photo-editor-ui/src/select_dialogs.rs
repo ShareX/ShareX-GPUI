@@ -351,7 +351,7 @@ impl PhotoEditorWindow {
                         s::EditorCommands_Blues,
                         s::EditorCommands_SkinTones,
                     ];
-                    form.combo(tr(s::EditorCommands_SelectColon), choices.iter().map(|k| tr(*k).into()).collect(), choice);
+                    form.choices(tr(s::EditorCommands_SelectColon), &choices, choice);
                     form.slider_decimal(tr(s::EditorCommands_FuzzinessColon), 1.0, 200.0, fuzziness, 1.0, "0", window, cx);
                     // `TextBlock { FontSize = 11, TextWrapping = Wrap }` across the form.
                     let tip = tr(s::EditorCommands_ColorRangeTip);

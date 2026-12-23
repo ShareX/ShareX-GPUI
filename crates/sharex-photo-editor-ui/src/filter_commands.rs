@@ -292,9 +292,8 @@ impl PhotoEditorWindow {
                 let label = format!("{}:", p.label());
                 match p.options {
                     Some(options) => {
-                        let items = options.iter().map(|k| tr(*k).into()).collect();
                         let chosen = Rc::new(Cell::new(value(&for_form.borrow(), p.key).max(0.0) as usize));
-                        let row = form.combo(label, items, chosen.clone());
+                        let row = form.choices(label, options, chosen.clone());
                         let (values, preview) = (for_form.clone(), for_preview.clone());
                         form.on_change(row, move |_, _, cx| {
                             set_value(&mut values.borrow_mut(), p.key, chosen.get() as f32);

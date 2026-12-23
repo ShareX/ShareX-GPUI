@@ -340,7 +340,7 @@ impl PhotoEditorWindow {
                     let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, 30000.0, height, 1.0, "0", window, cx);
                     let r = form.decimal(tr(s::NewDocumentDialog_ResolutionColon), 1.0, 10000.0, resolution, 1.0, "0", window, cx);
                     let fills = [s::NewDocumentDialog_White, s::NewDocumentDialog_Black, s::ColorPanel_BackgroundColor, s::NewDocumentDialog_Transparent];
-                    form.combo(tr(s::PropertiesPanel_BackgroundColon), fills.iter().map(|k| tr(*k).into()).collect(), fill);
+                    form.choices(tr(s::PropertiesPanel_BackgroundColon), &fills, fill);
                     form.on_change(preset_row, move |form, window, cx| {
                         let Some(&(pw, ph)) = sizes.get(preset.get()) else { return };
                         form.set_decimal(w, pw as f64, window, cx);
@@ -505,7 +505,7 @@ impl PhotoEditorWindow {
                         });
                     }
                     let extensions = [s::LayerNames_Background, s::CanvasSizeDialog_Foreground, s::NewDocumentDialog_White, s::NewDocumentDialog_Black, s::CanvasSizeDialog_Gray, s::NewDocumentDialog_Transparent];
-                    form.combo(tr(s::CanvasSizeDialog_ExtensionColorColon), extensions.iter().map(|k| tr(*k).into()).collect(), extension);
+                    form.choices(tr(s::CanvasSizeDialog_ExtensionColorColon), &extensions, extension);
                     // Relative: the boxes take changes from -30000, starting at 0; else sizes from 1, starting at the
                     // current one.
                     form.on_change(r, move |form, window, cx| {
@@ -593,7 +593,7 @@ impl PhotoEditorWindow {
             move |window, cx| {
                 FormView::build(window, cx, move |form, _, _| {
                     let modes = [s::EditorCommands_TransparentPixels, s::EditorCommands_TopLeftPixelColor, s::EditorCommands_BottomRightPixelColor];
-                    form.combo(tr(s::EditorCommands_BasedOnColon), modes.iter().map(|k| tr(*k).into()).collect(), for_form);
+                    form.choices(tr(s::EditorCommands_BasedOnColon), &modes, for_form);
                 })
                 .into()
             },

@@ -16,6 +16,7 @@ use gpui::{
     AnyElement, App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString,
     Styled, Subscription, Window, div, px,
 };
+use sharex_l10n::{Key, tr};
 use sharex_theme::photo_editor::colors as c;
 use sharex_ui::hsla;
 
@@ -258,6 +259,11 @@ impl FormView {
     pub fn combo(&mut self, label: impl Into<SharedString>, items: Vec<SharedString>, selected: Rc<Cell<usize>>) -> usize {
         selected.set(selected.get().min(items.len().saturating_sub(1)));
         self.push(Some(label.into()), Control::Combo(Combo { items, selected, min_width: 160.0, width: Rc::new(Cell::new(0.0)) }))
+    }
+
+    /// [`combo`](Self::combo) with these texts.
+    pub fn choices(&mut self, label: impl Into<SharedString>, texts: &[Key], selected: Rc<Cell<usize>>) -> usize {
+        self.combo(label, texts.iter().map(|text| tr(*text).into()).collect(), selected)
     }
 
     /// `AddRow(label, new TextBox())` in the Photo editor's dialogs: the theme's box, 22 high (`MinHeight`), which
