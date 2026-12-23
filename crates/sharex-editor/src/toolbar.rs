@@ -9,7 +9,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
 };
 use sharex_annotate::{
-    ArrowStyle, BorderStyle, Changes, CursorType, Editor, EditorTool, Kind, Rgba8, StepType, TextAlignment, ToolOptionVisibility,
+    ArrowStyle, BorderStyle, Changes, CursorType, Editor, EditorTool, Kind, Rgba8, StepType, TextAlignment, TextStyle, ToolOptionVisibility,
 };
 use sharex_l10n::{image_editor as s, tr};
 use sharex_ui::dismiss::{popup, Align, Hanging};
@@ -307,14 +307,14 @@ impl FontPickerView {
     }
 }
 
-/// Sets the font size of the tool and of the selected text.
-fn set_font_size<H: ToolbarHost>(host: &mut H, size: f32, window: &mut Window, cx: &mut Context<H>) {
+/// Changes the text style of the tool and of the selected text, closing the popup it was picked in.
+fn change_text_style<H: ToolbarHost>(host: &mut H, change: impl Fn(&mut TextStyle), window: &mut Window, cx: &mut Context<H>) {
     let tool = effective_tool(host.editor());
     let e = host.editor_mut();
-    e.options.update_text_style_for(tool, |s| s.font_size = size);
+    e.options.update_text_style_for(tool, &change);
     let changes = e.modify_selected(|a| {
         if let Some(style) = a.text_style_mut() {
-            style.font_size = size;
+            change(style);
         }
     });
     host.set_popup(None, cx);
@@ -324,7 +324,7 @@ fn set_font_size<H: ToolbarHost>(host: &mut H, size: f32, window: &mut Window, c
 fn open_font_size_picker<H: ToolbarHost>(host: &mut H, size: f32, window: &mut Window, cx: &mut Context<H>) {
     let picker = cx.new(|cx| FontSizePicker::new(size, window, cx));
     let subscription = cx.subscribe_in(&picker, window, move |host: &mut H, _, e: &FontSizeEvent, window, cx| match e {
-        FontSizeEvent::Selected(size) => set_font_size(host, *size, window, cx),
+        FontSizeEvent::Selected(size) => change_text_style(host, |s| s.font_size = *size, window, cx),
         FontSizeEvent::Close => host.set_popup(None, cx),
     });
     *host.font_picker_mut() = Some(OpenFontPicker { picker: FontPickerView::Size(picker), _subscription: subscription });
@@ -335,18 +335,7 @@ fn open_font_picker<H: ToolbarHost>(host: &mut H, family: String, window: &mut W
     let picker = cx.new(|cx| FontFamilyPicker::new(family, window, cx));
     let subscription = cx.subscribe_in(&picker, window, move |host: &mut H, _, e: &FontPickerEvent, window, cx| {
         match e {
-            FontPickerEvent::Selected(family) => {
-                let tool = effective_tool(host.editor());
-                let editor = host.editor_mut();
-                editor.options.update_text_style_for(tool, |s| s.font_family = family.clone());
-                let changes = editor.modify_selected(|a| {
-                    if let Some(style) = a.text_style_mut() {
-                        style.font_family = family.clone();
-                    }
-                });
-                host.set_popup(None, cx);
-                host.apply(changes | Changes::SELECTION, window, cx);
-            }
+            FontPickerEvent::Selected(family) => change_text_style(host, |s| s.font_family = family.clone(), window, cx),
             FontPickerEvent::Close => host.set_popup(None, cx),
         }
     });
@@ -643,18 +632,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                     picker_row(("align-option", i), 132.0, option == align, &p)
                         .child(div().mr(px(8.0)).child(icon(alignment_icon(option), 16.0, p.text)))
                         .child(div().text_size(px(14.0)).text_color(hsla(p.text)).child(alignment_name(option)))
-                        .on_click(cx.listener(move |host: &mut H, _, window, cx| {
-                            let tool = effective_tool(host.editor());
-                            host.editor_mut().options.update_text_style_for(tool, |s| s.alignment = option);
-                            let mut changes = host.editor_mut().modify_selected(|a| {
-                                if let Some(style) = a.text_style_mut() {
-                                    style.alignment = option;
-                                }
-                            });
-                            changes |= Changes::SELECTION;
-                            host.set_popup(None, cx);
-                            host.apply(changes, window, cx);
-                        })),
+                        .on_click(cx.listener(move |host: &mut H, _, window, cx| change_text_style(host, |s| s.alignment = option, window, cx))),
                 );
             }
             wrapper = wrapper.child(popup_panel(list, viewport, &p, cx));
@@ -761,18 +739,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
             metrics().icon_button(IconButton::new("text-bold", sharex_icons::app::BOLD))
                 .active(bold)
                 .tooltip(tr(s::AnnotationToolbar_Togglebold))
-                .on_click(cx.listener(move |host: &mut H, _, window, cx| {
-                    let tool = effective_tool(host.editor());
-                    let e = host.editor_mut();
-                    e.options.update_text_style_for(tool, |s| s.bold = !bold);
-                    let mut changes = e.modify_selected(|a| {
-                        if let Some(style) = a.text_style_mut() {
-                            style.bold = !bold;
-                        }
-                    });
-                    changes |= Changes::SELECTION;
-                    host.apply(changes, window, cx);
-                })),
+                .on_click(cx.listener(move |host: &mut H, _, window, cx| change_text_style(host, |s| s.bold = !bold, window, cx))),
         );
     }
     if vis.text_style && tool != EditorTool::Step {
@@ -781,18 +748,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
             metrics().icon_button(IconButton::new("text-italic", sharex_icons::app::ITALIC))
                 .active(italic)
                 .tooltip(tr(s::AnnotationToolbar_Toggleitalic))
-                .on_click(cx.listener(move |host: &mut H, _, window, cx| {
-                    let tool = effective_tool(host.editor());
-                    let e = host.editor_mut();
-                    e.options.update_text_style_for(tool, |s| s.italic = !italic);
-                    let mut changes = e.modify_selected(|a| {
-                        if let Some(style) = a.text_style_mut() {
-                            style.italic = !italic;
-                        }
-                    });
-                    changes |= Changes::SELECTION;
-                    host.apply(changes, window, cx);
-                })),
+                .on_click(cx.listener(move |host: &mut H, _, window, cx| change_text_style(host, |s| s.italic = !italic, window, cx))),
         );
     }
     if vis.step_type {
