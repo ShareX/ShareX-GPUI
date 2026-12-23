@@ -7,6 +7,7 @@
 
 use sharex_imaging::effects::skia::{blur_pixmap, blur_reach};
 
+pub use crate::ruler::Rect;
 pub use crate::sys::mouse_highlighter::{MouseInput, Overlay, RawButtonEvent, AVAILABLE, INPUT_CAPACITY};
 use tiny_skia::{Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
@@ -139,40 +140,9 @@ pub struct Highlight {
     pub crosshairs: bool,
 }
 
-/// A rectangle in desktop pixels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rect {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-}
-
-impl Rect {
-    pub const fn new(x: i32, y: i32, width: i32, height: i32) -> Self {
-        Self { x, y, width, height }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.width <= 0 || self.height <= 0
-    }
-
-    fn intersect(&self, o: &Rect) -> Rect {
-        let (x, y) = (self.x.max(o.x), self.y.max(o.y));
-        let (r, b) = ((self.x + self.width).min(o.x + o.width), (self.y + self.height).min(o.y + o.height));
-        if r <= x || b <= y { Rect::new(0, 0, 0, 0) } else { Rect::new(x, y, r - x, b - y) }
-    }
-
-    fn union(&self, o: &Rect) -> Rect {
-        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
-        let (r, b) = ((self.x + self.width).max(o.x + o.width), (self.y + self.height).max(o.y + o.height));
-        Rect::new(x, y, r - x, b - y)
-    }
-
-    /// `Around`: the square of side `2 * radius + 1` centred on a pixel.
-    fn around(center: (i32, i32), radius: i32) -> Rect {
-        Rect::new(center.0 - radius, center.1 - radius, radius * 2 + 1, radius * 2 + 1)
-    }
+/// `Around`: the square of side `2 * radius + 1` centred on a pixel.
+fn around(center: (i32, i32), radius: i32) -> Rect {
+    Rect::new(center.0 - radius, center.1 - radius, radius * 2 + 1, radius * 2 + 1)
 }
 
 /// `SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3)` of a ripple's glow.
@@ -295,16 +265,16 @@ impl Highlighter {
     /// `GetEffectBounds`: what has to be drawn on the monitor at `screen`, `None` when nothing.
     pub fn effect_bounds(&self, screen: Rect) -> Option<Rect> {
         let o = &self.options;
-        let mut bounds = Rect::new(0, 0, 0, 0);
+        let mut bounds = Rect::default();
         if o.mode == Mode::Circle && o.always_color[3] > 0 {
-            bounds = Rect::around(self.cursor, o.radius + 2).intersect(&screen);
+            bounds = around(self.cursor, o.radius + 2).intersect(&screen);
         }
         for h in &self.highlights {
             if o.color(h.button)[3] == 0 {
                 continue;
             }
             let radius = if o.mode == Mode::Ripple { o.ripple_size / 2 + 12 } else { o.radius + 2 };
-            let effect = Rect::around(h.position, radius).intersect(&screen);
+            let effect = around(h.position, radius).intersect(&screen);
             if !effect.is_empty() {
                 bounds = if bounds.is_empty() { effect } else { bounds.union(&effect) };
             }

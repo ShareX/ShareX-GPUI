@@ -44,6 +44,18 @@ impl Rect {
         Self { x: self.x + dx, y: self.y + dy, ..self }
     }
 
+    /// `Rectangle.Intersect`: the shared part, empty when there is none.
+    pub fn intersect(&self, o: &Rect) -> Rect {
+        let (left, top) = (self.x.max(o.x), self.y.max(o.y));
+        let (right, bottom) = (self.right().min(o.right()), self.bottom().min(o.bottom()));
+        if right <= left || bottom <= top { Rect::default() } else { Rect::from_ltrb(left, top, right, bottom) }
+    }
+
+    /// `Rectangle.Union`: the smallest rectangle around both.
+    pub fn union(&self, o: &Rect) -> Rect {
+        Rect::from_ltrb(self.x.min(o.x), self.y.min(o.y), self.right().max(o.right()), self.bottom().max(o.bottom()))
+    }
+
     /// `CreateRectangle`: both corner pixels included.
     pub fn spanning(a: Point, b: Point) -> Self {
         Self { x: a.x.min(b.x), y: a.y.min(b.y), width: (b.x - a.x).abs() + 1, height: (b.y - a.y).abs() + 1 }
