@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "내 드라이브"
+  Http_Invalid_header_value: "{0} 헤더 값에 헤더에 사용할 수 없는 문자가 있습니다. 키 또는 토큰에 숨겨진 문자나 특수 문자가 있는지 확인하세요."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "사용자 정의 이미지 업로더"
   ImageDestination_FileUploader: "파일 업로더"

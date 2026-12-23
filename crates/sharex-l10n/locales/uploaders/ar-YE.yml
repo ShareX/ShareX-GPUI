@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "قرصي"
+  Http_Invalid_header_value: "تحتوي قيمة الترويسة {0} على حرف لا يمكن للترويسة أن تحمله. تحقق من عدم وجود أحرف مخفية أو خاصة في المفتاح أو الرمز المميز."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "رافع صور مخصص"
   ImageDestination_FileUploader: "رافعو الملفات"

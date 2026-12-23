@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Mijn schijf"
+  Http_Invalid_header_value: "De waarde van de header {0} bevat een teken dat niet in een header kan staan. Controleer de sleutel of het token op verborgen of speciale tekens."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Aangepaste afbeeldingsuploader"
   ImageDestination_FileUploader: "Bestandsuploader"

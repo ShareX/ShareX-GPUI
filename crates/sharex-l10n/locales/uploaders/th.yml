@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "ไดรฟ์ของฉัน"
+  Http_Invalid_header_value: "ค่าของส่วนหัว {0} มีอักขระที่ส่วนหัวไม่รองรับ โปรดตรวจสอบว่าคีย์หรือโทเค็นมีอักขระที่ซ่อนอยู่หรืออักขระพิเศษหรือไม่"
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "ตัวอัปโหลดรูปภาพกำหนดเอง"
   ImageDestination_FileUploader: "ตัวอัปโหลดไฟล์"

@@ -1070,6 +1070,10 @@ fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)],
         // An earlier request's failure is not this one's.
         relay.take_failure();
     }
+    // ureq refuses such a header too, but its error has the whole value, a password or key, and errors are logged.
+    if let Some((name, _)) = headers.iter().find(|(_, v)| !v.bytes().all(|b| b == b'\t' || (0x20..0x7F).contains(&b))) {
+        anyhow::bail!(tr(s::Http_Invalid_header_value).replace("{0}", name));
+    }
     let mut request = client.agent.request(method.as_str(), url);
     let mut cookie_header = None;
     for (k, v) in headers {

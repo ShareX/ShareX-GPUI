@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Drive-ul meu"
+  Http_Invalid_header_value: "Valoarea antetului {0} conține un caracter pe care un antet nu îl poate conține. Verificați dacă cheia sau tokenul are caractere ascunse sau speciale."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Destinație de imagini personalizată"
   ImageDestination_FileUploader: "Destinație de fișiere"

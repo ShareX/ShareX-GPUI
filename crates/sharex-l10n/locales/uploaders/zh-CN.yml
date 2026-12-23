@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "我的云端硬盘"
+  Http_Invalid_header_value: "{0} 标头的值包含标头不允许的字符。请检查密钥或令牌中是否有隐藏字符或特殊字符。"
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "自定义图像上传"
   ImageDestination_FileUploader: "文件上传"

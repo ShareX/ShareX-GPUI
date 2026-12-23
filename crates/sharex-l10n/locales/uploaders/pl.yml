@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Mój dysk"
+  Http_Invalid_header_value: "Wartość nagłówka {0} zawiera znak, którego nagłówek nie może zawierać. Sprawdź, czy klucz lub token nie zawiera ukrytych lub specjalnych znaków."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Własny serwis obrazów"
   ImageDestination_FileUploader: "Serwis plików"

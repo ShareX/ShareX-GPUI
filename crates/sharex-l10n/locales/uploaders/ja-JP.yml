@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "マイドライブ"
+  Http_Invalid_header_value: "{0} ヘッダーの値に、ヘッダーで使用できない文字が含まれています。キーまたはトークンに隠し文字や特殊文字がないか確認してください。"
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "独自の画像アップローダー"
   ImageDestination_FileUploader: "ファイル アップローダー"

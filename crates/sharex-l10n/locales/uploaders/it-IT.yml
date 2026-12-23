@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Il mio Drive"
+  Http_Invalid_header_value: "Il valore dell'intestazione {0} contiene un carattere non ammesso in un'intestazione. Controlla che la chiave o il token non contenga caratteri nascosti o speciali."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Servizio Caricamento Immagini Personalizzato"
   ImageDestination_FileUploader: "Servizio Caricamento File"

@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Mein Laufwerk"
+  Http_Invalid_header_value: "Der Wert des Headers {0} enthält ein Zeichen, das in einem Header nicht zulässig ist. Prüfen Sie den Schlüssel oder das Token auf versteckte oder besondere Zeichen."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Eigener Bilduploader"
   ImageDestination_FileUploader: "Dateiuploader"

@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Drive saya"
+  Http_Invalid_header_value: "Nilai header {0} memiliki karakter yang tidak dapat dimuat header. Periksa apakah kunci atau token berisi karakter tersembunyi atau khusus."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Pengunggah gambar khusus"
   ImageDestination_FileUploader: "Pengunggah file"

@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Ổ đĩa của tôi"
+  Http_Invalid_header_value: "Giá trị của tiêu đề {0} có ký tự mà tiêu đề không thể chứa. Hãy kiểm tra xem khóa hoặc token có ký tự ẩn hay ký tự đặc biệt không."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Dịch vụ tải lên ảnh tùy chọn"
   ImageDestination_FileUploader: "Dịch vụ tải lên tệp"

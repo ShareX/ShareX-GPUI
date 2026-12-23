@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Min enhed"
+  Http_Invalid_header_value: "Værdien af headeren {0} har et tegn, som en header ikke kan indeholde. Kontrollér nøglen eller tokenet for skjulte eller særlige tegn."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Brugerdefineret billeduploadere"
   ImageDestination_FileUploader: "Filuploadere"

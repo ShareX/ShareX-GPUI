@@ -367,6 +367,8 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "My drive"
+  # An upload refused before sending. {0} is the name of the request header, such as Authorization.
+  Http_Invalid_header_value: "The value of the {0} header has a character that a header can't hold. Check the key or token for hidden or special characters."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Custom image uploader"
   ImageDestination_FileUploader: "File uploader"

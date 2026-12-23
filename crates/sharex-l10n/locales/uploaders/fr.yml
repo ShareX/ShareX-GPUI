@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Mon drive"
+  Http_Invalid_header_value: "La valeur de l’en-tête {0} contient un caractère qu’un en-tête ne peut pas contenir. Vérifiez que la clé ou le jeton ne contient pas de caractères cachés ou spéciaux."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Service de mise en ligne d'images personnalisé"
   ImageDestination_FileUploader: "Service de mise en ligne de fichiers"

@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "मेरी ड्राइव"
+  Http_Invalid_header_value: "{0} हेडर के मान में ऐसा वर्ण है जो हेडर में नहीं हो सकता। कुंजी या टोकन में छिपे या विशेष वर्णों की जाँच करें।"
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "अनुकूलित छवि अपलोडर"
   ImageDestination_FileUploader: "फ़ाइल अपलोडर"

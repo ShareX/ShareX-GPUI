@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Min enhet"
+  Http_Invalid_header_value: "Värdet för huvudet {0} har ett tecken som ett huvud inte kan innehålla. Kontrollera om nyckeln eller token har dolda tecken eller specialtecken."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Anpassad bilduppladdare"
   ImageDestination_FileUploader: "Filuppladdare"

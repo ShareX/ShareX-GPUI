@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "הדרייב שלי"
+  Http_Invalid_header_value: "הערך של הכותרת {0} מכיל תו שכותרת אינה יכולה להכיל. יש לבדוק אם יש במפתח או באסימון תווים מוסתרים או מיוחדים."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "שירות העלאת תמונות מותאמת אישית"
   ImageDestination_FileUploader: "שירות העלאת קבצים"

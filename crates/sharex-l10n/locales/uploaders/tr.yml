@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Drive'ım"
+  Http_Invalid_header_value: "{0} üst bilgisinin değerinde, üst bilgide bulunamayacak bir karakter var. Anahtarda veya belirteçte gizli ya da özel karakter olup olmadığını denetleyin."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Özel resim yükleyici"
   ImageDestination_FileUploader: "Dosya yükleyici"

@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "درایو من"
+  Http_Invalid_header_value: "مقدار سرآیند {0} نویسه‌ای دارد که در سرآیند مجاز نیست. کلید یا توکن را برای نویسه‌های پنهان یا ویژه بررسی کنید."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "آپلود کننده عکس سفارشی"
   ImageDestination_FileUploader: "آپلود کننده فایل"

@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Můj disk"
+  Http_Invalid_header_value: "Hodnota hlavičky {0} obsahuje znak, který hlavička nemůže obsahovat. Zkontrolujte, zda klíč nebo token neobsahuje skryté nebo zvláštní znaky."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Vlastní nahrávání obrázků"
   ImageDestination_FileUploader: "Nahrávání souborů"

@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Saját meghajtó"
+  Http_Invalid_header_value: "A(z) {0} fejléc értéke olyan karaktert tartalmaz, amely fejlécben nem szerepelhet. Ellenőrizze, hogy a kulcsban vagy tokenben nincsenek-e rejtett vagy különleges karakterek."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Egyéni kép feltöltő"
   ImageDestination_FileUploader: "Fájl feltöltő"

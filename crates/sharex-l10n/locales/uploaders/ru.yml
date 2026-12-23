@@ -350,6 +350,7 @@ uploaders:
   FileDestination_Uguu: "Uguu"
   FileDestination_YouTube: "YouTube"
   GoogleDrive_My_drive: "Мой диск"
+  Http_Invalid_header_value: "Значение заголовка {0} содержит символ, недопустимый в заголовке. Проверьте, нет ли в ключе или токене скрытых или специальных символов."
   ImageDestination_Chevereto: "Chevereto"
   ImageDestination_CustomImageUploader: "Пользовательский сервис загрузки картинок"
   ImageDestination_FileUploader: "Файловый сервис"
