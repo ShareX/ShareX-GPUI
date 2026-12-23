@@ -1175,31 +1175,24 @@ fn width_dropdown<H: ToolbarHost>(width: i32, open: bool, viewport: Viewport, p:
 }
 
 /// `Button.picker-button`: transparent, `Control.Background.Disabled` while hovered, accent when active.
-fn picker_button(id: impl Into<gpui::ElementId>, w: f32, h: f32, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
+fn picker_option(id: impl Into<gpui::ElementId>, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
     let hover = hsla(p.control_background_disabled);
     div()
         .id(id)
-        .w(px(w))
-        .h(px(h))
         .rounded(px(4.0))
         .when(active, |d| d.bg(sharex_ui::accent_gradient(p)))
         .when(!active, move |d| d.hover(move |s| s.bg(hover)))
 }
 
-/// A row of a list picker (`Button.picker-button` with `MinWidth`, `Height="32"`, `Padding="8,0"`): rows stretch to the
+/// A [`picker_option`] of a fixed size.
+fn picker_button(id: impl Into<gpui::ElementId>, w: f32, h: f32, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
+    picker_option(id, active, p).w(px(w)).h(px(h))
+}
+
+/// A row of a list picker ([`picker_option`] with `MinWidth`, `Height="32"`, `Padding="8,0"`): rows stretch to the
 /// widest one.
 fn picker_row(id: impl Into<gpui::ElementId>, min_width: f32, active: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
-    let hover = hsla(p.control_background_disabled);
-    div()
-        .id(id)
-        .min_w(px(min_width))
-        .h(px(32.0))
-        .px(px(8.0))
-        .flex()
-        .items_center()
-        .rounded(px(4.0))
-        .when(active, |d| d.bg(sharex_ui::accent_gradient(p)))
-        .when(!active, move |d| d.hover(move |s| s.bg(hover)))
+    picker_option(id, active, p).min_w(px(min_width)).h(px(32.0)).px(px(8.0)).flex().items_center()
 }
 
 /// The arrow style preview (`ArrowStylePreviewGeometryConverter`): a 36 x 14 arrow from (2, 7) to (34, 7), stroked
