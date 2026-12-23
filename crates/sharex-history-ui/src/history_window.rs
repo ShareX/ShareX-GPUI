@@ -1138,7 +1138,7 @@ pub(crate) fn preview_source(item: &HistoryItem) -> Option<PreviewSource> {
 }
 
 /// Tells the user what could not be done, the first few of many.
-fn show_errors(errors: &[String], cx: &mut gpui::App) {
+pub(crate) fn show_errors(errors: &[String], cx: &mut gpui::App) {
     use sharex_ui::message_box::{Buttons, Icon, MessageBox};
     if errors.is_empty() {
         return;
