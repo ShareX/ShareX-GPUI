@@ -1162,9 +1162,13 @@ impl EditorView {
 
     /// "Image opened." and the file path (`ShowOpenImageNotification`), after Open and Open recent.
     pub(crate) fn notify_opened(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
-        let line = tr(s::MainViewModel_FilePathFormat).replace("{0}", &path.display().to_string());
-        self.notify(Some(sharex_icons::app::FOLDER_OPEN), &format!("{}
-{line}", tr(s::MainViewModel_ImageOpened)), cx);
+        self.notify_path(sharex_icons::app::FOLDER_OPEN, tr(s::MainViewModel_ImageOpened), path, cx);
+    }
+
+    /// A toast with the file's path under `headline`.
+    fn notify_path(&mut self, icon: &'static str, headline: &str, path: &std::path::Path, cx: &mut Context<Self>) {
+        let path = tr(s::MainViewModel_FilePathFormat).replace("{0}", &path.display().to_string());
+        self.notify(Some(icon), &format!("{headline}\n{path}"), cx);
     }
 
     pub(crate) fn notify_size(&mut self, icon: &'static str, headline: &str, cx: &mut Context<Self>) {
@@ -1449,9 +1453,7 @@ impl EditorView {
     /// `ShowSaveNotification`: "Image saved to file" and the path, unless the editor closes after the action.
     fn saved_notification(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         if !self.editor.options.auto_close_editor_on_task {
-            let line = tr(s::MainViewModel_FilePathFormat).replace("{0}", &path.display().to_string());
-            self.notify(Some(sharex_icons::app::SAVE), &format!("{}
-{line}", tr(s::MainViewModel_ImageSavedToFile)), cx);
+            self.notify_path(sharex_icons::app::SAVE, tr(s::MainViewModel_ImageSavedToFile), path, cx);
         }
     }
 
