@@ -5,9 +5,8 @@
 
 use super::{StartupState, StartupTarget, SILENT_ARGUMENT};
 use crate::sys::shell;
+use crate::sys::windows::wide;
 use std::path::{Path, PathBuf};
-use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::UI::Shell::{FOLDERID_Startup, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
 /// The shortcut's file name (`GetShortcutPath(Environment.SpecialFolder.Startup, "ShareX")`), which is also its value
 /// name under `StartupApproved\StartupFolder`.
@@ -17,12 +16,7 @@ const STARTUP_APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\E
 
 /// `Environment.GetFolderPath(Environment.SpecialFolder.Startup)`.
 pub fn folder() -> std::io::Result<PathBuf> {
-    unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_Startup, KF_FLAG_DEFAULT, None).map_err(std::io::Error::other)?;
-        let text = path.to_string();
-        CoTaskMemFree(Some(path.0 as *const _));
-        text.map(PathBuf::from).map_err(std::io::Error::other)
-    }
+    crate::sys::windows::known_folder(&windows::Win32::UI::Shell::FOLDERID_Startup)
 }
 
 /// Whether a shortcut to `program` starts `target`, comparing the long forms of both ([`shell::long_path`]).
@@ -34,8 +28,7 @@ fn starts(target: &StartupTarget, program: &Path) -> bool {
 /// The shortcut's `StartupApproved\StartupFolder` value, when Windows has written one.
 pub fn startup_approved() -> Option<Vec<u8>> {
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
-    let key: Vec<u16> = STARTUP_APPROVED_KEY.encode_utf16().chain([0]).collect();
-    let value: Vec<u16> = FILE_NAME.encode_utf16().chain([0]).collect();
+    let (key, value) = (wide(STARTUP_APPROVED_KEY), wide(FILE_NAME));
     let mut data = vec![0u8; 256];
     let mut size = data.len() as u32;
     let status = unsafe {

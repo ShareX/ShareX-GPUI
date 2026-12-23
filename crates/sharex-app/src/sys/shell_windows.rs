@@ -6,10 +6,10 @@ use super::windows::{from_wide, wide};
 use crate::integration::Registry;
 use std::path::{Path, PathBuf};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ,
 };
 use windows::Win32::UI::Shell::{
-    FOLDERID_SendTo, IShellLinkW, SHChangeNotify, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED, SHCNF_FLUSH,
+    FOLDERID_SendTo, IShellLinkW, SHChangeNotify, ShellLink, SHCNE_ASSOCCHANGED, SHCNF_FLUSH,
 };
 use windows::core::{Interface, HSTRING, PCWSTR};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR};
@@ -114,12 +114,7 @@ pub fn notify_associations_changed() {
 
 /// The Send To folder (`Environment.SpecialFolder.SendTo`).
 pub fn send_to_folder() -> Option<PathBuf> {
-    unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_SendTo, KF_FLAG_DEFAULT, None).ok()?;
-        let result = path.to_string().ok().map(PathBuf::from);
-        CoTaskMemFree(Some(path.0 as *const _));
-        result.filter(|p| !p.as_os_str().is_empty())
-    }
+    super::windows::known_folder(&FOLDERID_SendTo).ok().filter(|p| !p.as_os_str().is_empty())
 }
 
 /// Runs `f` with COM initialized on this thread. GPUI has already initialized it on its UI thread, which only adds a

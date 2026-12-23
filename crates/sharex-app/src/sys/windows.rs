@@ -21,6 +21,31 @@ pub(super) fn from_wide(buffer: &[u16]) -> String {
     let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
     String::from_utf16_lossy(&buffer[..end])
 }
+
+/// A `REG_DWORD` value, `None` when it is missing or of another type.
+pub(super) fn registry_dword(root: windows_sys::Win32::System::Registry::HKEY, key: &str, value: &str) -> Option<u32> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, RRF_RT_REG_DWORD};
+    let (key, value) = (wide(key), wide(value));
+    let mut data = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    let result = unsafe {
+        RegGetValueW(root, key.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut data as *mut u32).cast(), &mut size)
+    };
+    (result == 0).then_some(data)
+}
+
+/// The path of one of the user's known folders (`Environment.GetFolderPath`).
+pub(super) fn known_folder(id: &windows::core::GUID) -> std::io::Result<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    // SAFETY: the returned string is read before it is freed, once, as the call asks.
+    unsafe {
+        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).map_err(std::io::Error::other)?;
+        let text = path.to_string();
+        windows::Win32::System::Com::CoTaskMemFree(Some(path.0 as *const _));
+        text.map(Into::into).map_err(std::io::Error::other)
+    }
+}
+
 /// The user's UI language (`CultureInfo.CurrentUICulture`): the name of the user's display language, `en` when there
 /// is none. Not the regional format (`GetUserDefaultLocaleName`), which gave a German UI to English Windows with German
 /// formats.
@@ -413,14 +438,9 @@ pub fn wheel_lines_per_notch() -> f32 {
 /// Whether the taskbar is light (`SystemUsesLightTheme`), which makes the tray's icons black (`TrayIconImage`
 /// reads the same value; a missing value counts as light, as there).
 pub fn light_taskbar() -> Option<bool> {
-    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
-    let (key, value) = (wide(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"), wide("SystemUsesLightTheme"));
-    let mut data = 0u32;
-    let mut size = size_of::<u32>() as u32;
-    let result = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut data as *mut u32).cast(), &mut size)
-    };
-    Some(result != 0 || data != 0)
+    use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+    let value = registry_dword(HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme");
+    Some(value != Some(0))
 }
 
 /// Keeps `window` out of screen captures and recordings (`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`), as the C#
