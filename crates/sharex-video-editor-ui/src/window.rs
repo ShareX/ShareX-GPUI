@@ -1155,6 +1155,50 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_tracks_scroll_up_and_down(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let place = view.update(cx, |v, _| v.timeline.bounds.get());
+        let (over, heads, bar) = (place.center(), point(place.left() - px(60.0), place.center().y), point(place.right() - px(3.0), place.center().y));
+        let wheel = |at: Point<Pixels>, modifiers: Modifiers, cx: &mut VisualTestContext| {
+            let delta = gpui::ScrollDelta::Pixels(point(px(0.0), px(-60.0)));
+            cx.simulate_event(gpui::ScrollEvent { position: at, delta, modifiers, ..Default::default() });
+            draw(cx);
+            view.update(cx, |v, _| (v.timeline.view.scroll > 0.0, v.timeline.view.scroll_y))
+        };
+        assert_eq!(wheel(heads, Modifiers::none(), cx), (false, 0.0), "one track fits");
+        view.update(cx, |v, cx| {
+            v.edit(cx, |p| for _ in 0..8 { p.add_track(sharex_video_editor::model::TrackKind::Visual); });
+        });
+        draw(cx);
+        assert_eq!(wheel(heads, Modifiers::none(), cx), (false, 30.0));
+        assert_eq!(wheel(bar, Modifiers::none(), cx), (false, 60.0));
+        assert_eq!(wheel(over, Modifiers::shift(), cx), (false, 90.0));
+        // A notch of a mouse's wheel, which scroll bars take for their viewers.
+        cx.simulate_event(gpui::ScrollEvent { position: over, delta: gpui::ScrollDelta::Lines(point(-3.0, 0.0)), modifiers: Modifiers::shift(), ..Default::default() });
+        draw(cx);
+        let (along, down) = view.update(cx, |v, _| (v.timeline.view.scroll, v.timeline.view.scroll_y));
+        assert!(along == 0.0 && down > 90.0, "{along} {down}");
+        assert_eq!(wheel(over, Modifiers::none(), cx), (true, down), "over the clips it goes along the timeline");
+        // The thumb, from the top, as far down as it goes.
+        for always in [false, true] {
+            cx.update(|_, cx| cx.global_mut::<Theme>().always_expand_scroll_bars = always);
+            view.update(cx, |v, cx| {
+                v.timeline.view.scroll_y = 0.0;
+                v.selection.clear();
+                cx.notify();
+            });
+            draw(cx);
+            draw(cx);
+            let before = view.update(cx, |v, _| v.player.position());
+            let thumb = point(place.right() - px(3.0), place.top() + px(22.0));
+            drag(cx, thumb, thumb + point(px(0.0), px(400.0)));
+            let (top, end, after) = view.update(cx, |v, _| (v.timeline.view.scroll_y, layout::content_height(v.project()) - f32::from(place.size.height), v.player.position()));
+            assert!((top - end).abs() < 0.5, "always {always}: {top} {end}");
+            assert_eq!(before, after, "nothing under the bar was pressed");
+        }
+    }
+
+    #[gpui::test]
     fn the_properties_scroll_by_their_bar(cx: &mut gpui::TestAppContext) {
         let (view, [a, _], cx) = editor(cx);
         view.update(cx, |v, cx| {
