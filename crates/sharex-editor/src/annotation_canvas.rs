@@ -288,13 +288,8 @@ impl HoverOutline {
             return Some(HoverOutline::Ellipse(Bounds::from_corners(to(r.top_left()), to(r.bottom_right()))));
         }
         let c = r.center();
-        let (sin, cos) = a.rotation.to_radians().sin_cos();
-        let rotate = |p: sharex_annotate::Point| {
-            let (dx, dy) = (p.x - c.x, p.y - c.y);
-            to(sharex_annotate::Point::new(c.x + dx * cos - dy * sin, c.y + dx * sin + dy * cos))
-        };
         let corners = [r.top_left(), sharex_annotate::Point::new(r.right, r.top), r.bottom_right(), sharex_annotate::Point::new(r.left, r.bottom)];
-        Some(HoverOutline::Polygon(corners.into_iter().map(rotate).collect()))
+        Some(HoverOutline::Polygon(corners.into_iter().map(|p| to(p.rotate_around(c, a.rotation))).collect()))
     }
 
     /// A 1px line in 3px black and white dashes (a white line under black 3/3 dashes).

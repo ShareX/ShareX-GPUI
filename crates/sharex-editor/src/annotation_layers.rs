@@ -210,14 +210,19 @@ struct StaticKey {
     size: (u32, u32),
 }
 
-fn static_key(editor: &Editor, id: Uuid, target: &LayerTarget) -> StaticKey {
+/// The whole view transform, to compare.
+fn transform_key(target: &LayerTarget) -> [u32; 6] {
     let t = target.view.transform;
+    [t.sx, t.kx, t.ky, t.sy, t.tx, t.ty].map(f32::to_bits)
+}
+
+fn static_key(editor: &Editor, id: Uuid, target: &LayerTarget) -> StaticKey {
     StaticKey {
         id,
         edits: editor.edit_count(),
         image: ImageKey::of(&editor.document.image),
         editing: editor.editing_text(),
-        transform: [t.sx, t.kx, t.ky, t.sy, t.tx, t.ty].map(f32::to_bits),
+        transform: transform_key(target),
         size: (target.width, target.height),
     }
 }
@@ -514,10 +519,9 @@ impl AnnotationLayers {
     fn patch(renderer: &mut Renderer, editor: &Editor, spots: &[&Annotation], area: Rect, target: &LayerTarget, old: &mut Vec<(PatchKey, SpotlightPatch)>) -> Option<(PatchKey, SpotlightPatch)> {
         let [x0, y0, x1, y1] = target_box(area, target)?;
         let reaches = |s: &Annotation| target_box(spotlight_box(s), target).is_some_and(|[a0, b0, a1, b1]| a0 < x1 && x0 < a1 && b0 < y1 && y0 < b1);
-        let t = target.view.transform;
         let key = PatchKey {
             area: [x0, y0, x1, y1],
-            transform: [t.sx, t.kx, t.ky, t.sy, t.tx, t.ty].map(f32::to_bits),
+            transform: transform_key(target),
             image: ImageKey::of(&editor.document.image),
             spots: spots.iter().filter(|s| reaches(s)).map(|s| (*s).clone()).collect(),
         };
