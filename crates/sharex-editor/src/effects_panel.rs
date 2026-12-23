@@ -513,15 +513,17 @@ impl EditorView {
 
     fn browse_effect_file(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.as_ref() else { return };
-        let label = session.def.params[index].label;
+        let (label, id) = (session.def.params[index].label, session.id);
         let title = tr(sharex_l10n::image_effects::ImageEffectOptionsPanel_Select_property).replace("{0}", label);
         let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().title(title), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = receiver.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
             let _ = this.update_in(cx, |v, window, cx| {
+                // The effect it was picked for: another may be open by now, with another box at `index`.
+                let Some(session) = v.effects.session.as_ref().filter(|s| s.id == id) else { return };
                 let text = path.to_string_lossy().into_owned();
-                if let Some(Some((state, _))) = v.effects.session.as_ref().and_then(|s| s.inputs.get(index)) {
+                if let Some(Some((state, _))) = session.inputs.get(index) {
                     let state = state.clone();
                     state.set_text(text.clone(), window, cx);
                 }
