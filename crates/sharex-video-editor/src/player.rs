@@ -449,8 +449,12 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
     let mut written = 0;
     let mut block = vec![0.0; BLOCK * 2];
     if output.is_none() {
-        shared.lock().clock = Some((start, Instant::now()));
-        shared.changed.notify_all();
+        let mut state = shared.lock();
+        // Looking for an output takes a while: a jump meanwhile starts a clock of its own.
+        if state.epoch == epoch {
+            state.clock = Some((start, Instant::now()));
+            shared.changed.notify_all();
+        }
         return;
     }
     loop {
