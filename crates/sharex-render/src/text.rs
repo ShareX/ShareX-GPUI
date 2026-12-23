@@ -4,7 +4,7 @@
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Stretch, Style, SwashCache, SwashContent, Weight};
 use sharex_annotate::Rgba8;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use tiny_skia::{Pixmap, PremultipliedColorU8};
 
 /// Line height relative to the font size; Segoe UI's natural line spacing (ascent + descent + gap).
@@ -40,8 +40,8 @@ pub struct TextEngine {
 static ENGINE: OnceLock<Mutex<TextEngine>> = OnceLock::new();
 
 /// The shared text engine. Loading system fonts takes a moment, so it starts on first use.
-pub fn engine() -> &'static Mutex<TextEngine> {
-    ENGINE.get_or_init(|| {
+pub fn engine() -> MutexGuard<'static, TextEngine> {
+    let engine = ENGINE.get_or_init(|| {
         Mutex::new(TextEngine {
             fonts: FontSystem::new(),
             cache: SwashCache::new(),
@@ -49,13 +49,14 @@ pub fn engine() -> &'static Mutex<TextEngine> {
             resolved: HashMap::new(),
             measured: HashMap::new(),
         })
-    })
+    });
+    engine.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A copy of the system font database the shared engine loaded, so another crate (the Photo editor's text layers) can
 /// look fonts up without scanning and parsing every font file a second time (#701). The faces keep their ids.
 pub fn font_database() -> cosmic_text::fontdb::Database {
-    engine().lock().unwrap_or_else(|e| e.into_inner()).fonts.db().clone()
+    engine().fonts.db().clone()
 }
 
 /// Text to lay out.
@@ -482,7 +483,7 @@ impl TextEngine {
 pub fn font_families() -> &'static [String] {
     static FAMILIES: OnceLock<Vec<String>> = OnceLock::new();
     FAMILIES.get_or_init(|| {
-        let engine = engine().lock().unwrap_or_else(|e| e.into_inner());
+        let engine = engine();
         let mut names: Vec<String> = engine
             .fonts
             .db()
@@ -510,7 +511,7 @@ pub fn family_draws_own_name(family: &str) -> bool {
     if let Some(&known) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(family) {
         return known;
     }
-    let mut engine = engine().lock().unwrap_or_else(|e| e.into_inner());
+    let mut engine = engine();
     let id = engine
         .fonts
         .db()
@@ -621,7 +622,7 @@ mod tests {
     #[test]
     fn missing_family_shapes_and_draws_proportionally_in_engine() {
         assert!(!family_draws_own_name("Missing Test Font Family"));
-        let mut engine = engine().lock().unwrap_or_else(|e| e.into_inner());
+        let mut engine = engine();
         let has_proportional = engine
             .fonts
             .db()

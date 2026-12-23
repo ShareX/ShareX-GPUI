@@ -685,11 +685,8 @@ fn label_width(label: SharedString, font: &gpui::Font, size: Pixels, window: &mu
     let gpui_width = f32::from(window.text_system().shape_line(label.clone(), size, &[run], None).width);
     let bold = font.weight >= gpui::FontWeight::SEMIBOLD;
     let spec = sharex_render::text::TextSpec { text: &label, family: &font.family, size: f32::from(size), bold, italic: false };
-    let shaped = sharex_render::text::engine().lock().ok().map(|mut e| e.measure(&spec).0);
-    match shaped {
-        Some(w) if (w - gpui_width).abs() <= 1.5 => w,
-        _ => gpui_width,
-    }
+    let shaped = sharex_render::text::engine().measure(&spec).0;
+    if (shaped - gpui_width).abs() <= 1.5 { shaped } else { gpui_width }
 }
 
 /// `NumericUpDown` in the editor's theme: the field, 22 high, `width` wide, the text 5 in, without a spinner.

@@ -28,7 +28,7 @@ pub fn text_image(text: &str, size: f32, color: Rgba8, rotated: bool, scale: f32
 
 fn draw(text: &str, size: f32, color: Rgba8, rotated: bool, scale: f32) -> Option<TextImage> {
     let spec = sharex_render::text::TextSpec { text, family: "Segoe UI", size, bold: false, italic: false };
-    let mut engine = sharex_render::text::engine().lock().ok()?;
+    let mut engine = sharex_render::text::engine();
     let (w, h) = engine.measure(&spec);
     let (pw, ph) = (((w * scale).ceil() as u32).max(1), ((h * scale).ceil() as u32).max(1));
     let mut pixmap = tiny_skia::Pixmap::new(pw, ph)?;

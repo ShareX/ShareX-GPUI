@@ -66,7 +66,7 @@ pub(crate) fn progress_icon(percentage: i32, (w, h): (u32, u32), fill: (u8, u8, 
     // Arial 10pt, its ink centered, at most 99 so it fits.
     let label = percentage.min(99).to_string();
     let spec = sharex_render::text::TextSpec { text: &label, family: "Arial", size: 10.0 * 96.0 / 72.0, bold: false, italic: false };
-    let outline = sharex_render::text::engine().lock().unwrap_or_else(|e| e.into_inner()).outline(&spec, None, sharex_render::text::LineAlign::Left);
+    let outline = sharex_render::text::engine().outline(&spec, None, sharex_render::text::LineAlign::Left);
     if let Some(path) = outline.path {
         let bounds = path.bounds();
         let x = ((w as f32 - bounds.width()) / 2.0 - bounds.left()).round();

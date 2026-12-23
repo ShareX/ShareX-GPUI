@@ -86,7 +86,7 @@ fn draw_trimmed(glyph: &str, font_size: f32) -> Option<Pixmap> {
         return Some(drawn);
     }
     let spec = TextSpec { text: glyph, family: emoji_family(), size: font_size, bold: false, italic: false };
-    let mut engine = engine().lock().unwrap_or_else(|e| e.into_inner());
+    let mut engine = engine();
     let (tw, th) = engine.measure(&spec);
     // Room around the layout box for glyphs that overhang it.
     let margin = (font_size * 0.5).ceil();

@@ -573,7 +573,7 @@ pub struct TextPath {
 /// The outlines of `text` in `family` (empty: the default sans serif) at `size` pixels.
 pub fn text_path(text: &str, family: &str, size: f32, bold: bool, italic: bool) -> TextPath {
     let spec = sharex_render::text::TextSpec { text, family, size: size.max(1.0), bold, italic };
-    let mut engine = sharex_render::text::engine().lock().unwrap_or_else(|e| e.into_inner());
+    let mut engine = sharex_render::text::engine();
     let outline = engine.outline(&spec, None, sharex_render::text::LineAlign::Left);
     TextPath { path: outline.path, width: outline.width, height: outline.height, baseline: outline.baseline }
 }
@@ -581,7 +581,7 @@ pub fn text_path(text: &str, family: &str, size: f32, bold: bool, italic: bool) 
 /// `SKFont.MeasureText`: the advance width of `text`.
 pub fn measure_text(text: &str, family: &str, size: f32, bold: bool, italic: bool) -> f32 {
     let spec = sharex_render::text::TextSpec { text, family, size: size.max(1.0), bold, italic };
-    let mut engine = sharex_render::text::engine().lock().unwrap_or_else(|e| e.into_inner());
+    let mut engine = sharex_render::text::engine();
     engine.measure(&spec).0
 }
 
