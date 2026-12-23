@@ -1187,6 +1187,7 @@ fn install_update(path: &Path, sha256: &Digest, cx: &mut App) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Cursor, Read, Write};
 
     fn release_page_url(tag: &str) -> String {
         release_page_url_for(REPOSITORY, tag)
@@ -1195,7 +1196,6 @@ mod tests {
     fn parse_releases(json: &str) -> Option<Vec<Release>> {
         parse_releases_for(REPOSITORY, json)
     }
-    use std::io::{Cursor, Read, Write};
 
     #[test]
     fn only_the_first_hourly_update_window_takes_the_focus() {

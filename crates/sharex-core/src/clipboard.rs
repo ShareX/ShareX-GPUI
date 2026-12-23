@@ -210,6 +210,7 @@ pub fn read_image_by_mime() -> Option<image::RgbaImage> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
 
     fn image() -> image::RgbaImage {
         // Opaque red, half-transparent green, transparent, on one row of 3 (9 bytes padded to 12 in 24 bpp).
@@ -263,8 +264,6 @@ mod tests {
         assert_eq!(image_html(None, true), None);
         assert_eq!(image_html(Some(""), true), None);
     }
-
-    use super::*;
 
     #[test]
     fn the_image_mime_is_png_then_jpeg_then_webp() {

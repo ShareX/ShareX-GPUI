@@ -99,6 +99,8 @@ fn unique<'a>(extensions: impl Iterator<Item = &'a String>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     /// A made-up type's extension is left to the panel, which shows it after the name (#1524); a declared type's stays.
     #[test]
     fn the_panel_adds_a_made_up_types_extension_itself() {
@@ -118,8 +120,6 @@ mod tests {
         assert_eq!(panel_name("shot.jfif", &jpeg, true), "shot.jfif");
         assert_eq!(panel_name("shot.jpg", &jpeg, true), "shot");
     }
-
-    use super::*;
 
     #[test]
     fn only_an_existing_folder_is_handed_to_the_dialog() {

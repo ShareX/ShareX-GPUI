@@ -1214,6 +1214,7 @@ pub fn stop(ids: &[u64], cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     /// The After upload window depends only on its own setting: not on the toast being on, nor on a full screen
     /// application suppressing it (C# nests the window inside the toast's condition). Runs the
@@ -1720,8 +1721,6 @@ mod tests {
         assert!(!file.exists());
         assert_eq!(item.file_path.as_deref(), Some(file.as_path()));
     }
-
-    use serde_json::Value;
 
     #[test]
     fn an_upload_that_expected_a_url_and_got_none_fails() {

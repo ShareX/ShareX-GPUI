@@ -65,6 +65,7 @@ fn trash(path: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use crate::test_support::temp_dir;
 
     /// Records what it was asked to trash and fails or succeeds as told. It never touches a file.
     struct FakeTrash {
@@ -78,8 +79,6 @@ mod tests {
             if self.fail { Err(io::Error::other("gio trash: not available")) } else { Ok(()) }
         }
     }
-
-    use crate::test_support::temp_dir;
 
     fn fake(fail: bool) -> FakeTrash {
         FakeTrash { seen: RefCell::new(Vec::new()), fail }

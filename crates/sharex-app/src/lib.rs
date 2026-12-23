@@ -1222,6 +1222,9 @@ pub fn apply_theme(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharex_core::input_key::InputKey;
+    use sharex_core::settings::HotkeySettings;
+    use crate::test_support::temp_dir;
 
     #[test]
     fn exit_during_a_recording_asks_whether_to_abort_it() {
@@ -1231,9 +1234,6 @@ mod tests {
 Do you want to abort the active screen recording?");
         assert_eq!((mb.caption.as_str(), mb.buttons, mb.icon), ("ShareX", message_box::Buttons::YesNo, message_box::Icon::Warning));
     }
-    use sharex_core::input_key::InputKey;
-    use sharex_core::settings::HotkeySettings;
-    use crate::test_support::temp_dir;
 
     fn sandbox_state(dir: &Path) -> AppState {
         AppState::load(AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox: true })

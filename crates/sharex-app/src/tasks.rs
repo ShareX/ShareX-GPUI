@@ -1253,6 +1253,10 @@ pub fn finish_history_writes() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+    use crate::test_support::temp_dir;
 
     fn noisy(w: u32, h: u32) -> image::RgbaImage {
         let mut seed = 7u32;
@@ -1380,11 +1384,6 @@ mod tests {
         // Still nothing created inside `personal_folder`.
         assert!(!personal.exists(), "sandbox capture must leave personal_folder untouched");
     }
-    use std::cell::{Cell, RefCell};
-    use std::pin::pin;
-    use std::task::{Context, Poll, Waker};
-
-    use crate::test_support::temp_dir;
 
     fn poll<F: Future>(f: std::pin::Pin<&mut F>) -> Poll<F::Output> {
         f.poll(&mut Context::from_waker(Waker::noop()))

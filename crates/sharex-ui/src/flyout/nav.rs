@@ -495,6 +495,7 @@ impl Nav {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Key::*;
 
     const ITEM: Row = Row::Item { enabled: true, submenu: false };
     const SUB: Row = Row::Item { enabled: true, submenu: true };
@@ -535,8 +536,6 @@ mod tests {
     fn shown(nav: &Nav) -> Vec<Option<usize>> {
         (0..nav.levels.len()).map(|d| nav.selected(d)).collect()
     }
-
-    use Key::*;
 
     #[test]
     fn a_screen_reader_expands_and_collapses_a_submenu() {

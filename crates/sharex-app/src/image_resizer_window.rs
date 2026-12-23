@@ -1147,14 +1147,13 @@ impl Render for ImageResizerWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::temp_files;
 
     #[test]
     fn background_picker_has_no_alpha_and_no_eyedropper() {
         // #1069: the C# `ColorPicker` is `IsAlphaEnabled="False" IsAlphaVisible="False"`.
         assert!(!BACKGROUND_PICKER.has_alpha() && !BACKGROUND_PICKER.has_eyedropper());
     }
-
-    use crate::test_support::temp_files;
 
     #[test]
     fn adding_keeps_existing_files_and_selects_the_first() {

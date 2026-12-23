@@ -422,11 +422,10 @@ mod tests {
     use sharex_core::AppPaths;
     use sharex_uploaders::oauth::secrets::MemorySecretStore;
     use sharex_uploaders::DestinationInstance;
+    use crate::test_support::temp_dir;
 
     // `AppState::load` builds the platform secret store but never touches it; every call here that can use secrets is
     // given a `MemorySecretStore`, so no test reads or writes the real OS store.
-
-    use crate::test_support::temp_dir;
 
     fn state(dir: &Path, sandbox: bool) -> AppState {
         AppState::load(AppPaths { personal_folder: dir.to_path_buf(), portable: false, sandbox })

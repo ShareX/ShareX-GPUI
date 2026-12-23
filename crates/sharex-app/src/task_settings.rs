@@ -2655,6 +2655,7 @@ fn open_region_toolbar_editor(t: Target, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone as _;
 
     fn some_hotkey() -> HotkeyId {
         sharex_core::settings::HotkeySettings::default().id().unwrap()
@@ -2715,7 +2716,6 @@ mod tests {
             )]
         );
     }
-    use chrono::TimeZone as _;
 
     #[test]
     fn the_toast_monitor_list_names_each_other_monitor_and_keeps_a_disconnected_one() {
