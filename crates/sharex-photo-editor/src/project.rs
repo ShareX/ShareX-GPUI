@@ -572,10 +572,10 @@ pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectErro
         return Err(invalid("The project file is damaged."));
     }
     let mut r = Reader { zip, size: (0, 0) };
-    if r.int(&dto, "Version", 0)? > FORMAT_VERSION {
+    if int(&dto, "Version", 0)? > FORMAT_VERSION {
         return Err(ProjectError::NewerVersion);
     }
-    let (width, height) = (r.int(&dto, "Width", 0)?, r.int(&dto, "Height", 0)?);
+    let (width, height) = (int(&dto, "Width", 0)?, int(&dto, "Height", 0)?);
     // A size no image could have (the decoders' limit) fails here, before every document-sized pixmap: allocating
     // one would abort the app.
     if width > i32::MAX / 4 || (width.max(1) as u64).saturating_mul(height.max(1) as u64).saturating_mul(4) > crate::codec::MAX_DECODE_BYTES {
@@ -589,7 +589,7 @@ pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectErro
         let layer = r.layer(layer)?;
         doc.add_to_group(root, layer, None);
     }
-    let active = r.int(&dto, "ActiveLayerIndex", 0)?;
+    let active = int(&dto, "ActiveLayerIndex", 0)?;
     let all: Vec<_> = doc.all_layers().iter().map(|l| l.id()).collect();
     doc.active_layer = if active >= 0 && (active as usize) < all.len() { Some(all[active as usize]) } else { all.last().copied() };
     if let Some(name) = text_value(&dto, "Selection")? {
@@ -614,7 +614,7 @@ pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectErro
         });
     }
     for c in objects(&dto, "Counts")? {
-        doc.counts.push(CountItem { position: point_value(c, "Position")?.unwrap_or_default(), group: r.int(c, "Group", 0)? });
+        doc.counts.push(CountItem { position: point_value(c, "Position")?.unwrap_or_default(), group: int(c, "Group", 0)? });
     }
     let groups = objects(&dto, "CountGroups")?;
     if !groups.is_empty() {
@@ -657,13 +657,6 @@ struct Reader<R: Read + Seek> {
 }
 
 impl<R: Read + Seek> Reader<R> {
-    fn int(&self, o: &Json, key: &str, default: i32) -> Result<i32, ProjectError> {
-        match o.get(key) {
-            None => Ok(default),
-            Some(v) => v.as_i32().ok_or_else(|| invalid(format!("{key} is not a whole number"))),
-        }
-    }
-
     /// `ReadPng`: a PNG from the archive, premultiplied as `SKBitmap.Decode` does.
     fn png(&mut self, name: &str) -> Result<Pixmap, ProjectError> {
         let entry = self.zip.by_name(name).map_err(|_| invalid(format!("The project file is missing {name}.")))?;
@@ -790,7 +783,7 @@ impl<R: Read + Seek> Reader<R> {
             LayerKind::Raster => {
                 let file = text_value(d, "Pixels")?.ok_or_else(|| invalid("Layer pixels are missing."))?;
                 let pixels = self.png(&file)?;
-                Layer::raster(name, Surface::from_pixmap(pixels), PointI::new(self.int(d, "OffsetX", 0)?, self.int(d, "OffsetY", 0)?))
+                Layer::raster(name, Surface::from_pixmap(pixels), PointI::new(int(d, "OffsetX", 0)?, int(d, "OffsetY", 0)?))
             }
         };
         layer.visible = boolean(d, "Visible", true)?;
@@ -802,7 +795,7 @@ impl<R: Read + Seek> Reader<R> {
         layer.lock_pixels = boolean(d, "LockPixels", false)?;
         layer.lock_position = boolean(d, "LockPosition", false)?;
         layer.lock_all = boolean(d, "LockAll", false)?;
-        layer.link_id = self.int(d, "LinkId", 0)?;
+        layer.link_id = int(d, "LinkId", 0)?;
         layer.is_background = boolean(d, "Background", false)?;
         layer.mask_enabled = boolean(d, "MaskEnabled", true)?;
         layer.style = d.value("Style").map(style_value).transpose()?;
@@ -853,6 +846,13 @@ fn color_member(o: &Json, key: &str, default: Color) -> Result<Color, ProjectErr
         Some(Json::Null) => Ok(Color::BLACK),
         Some(Json::Str(s)) => Ok(parse_color(s)),
         Some(_) => Err(invalid(format!("{key} is not a colour"))),
+    }
+}
+
+fn int(o: &Json, key: &str, default: i32) -> Result<i32, ProjectError> {
+    match o.get(key) {
+        None => Ok(default),
+        Some(v) => v.as_i32().ok_or_else(|| invalid(format!("{key} is not a whole number"))),
     }
 }
 
@@ -1077,10 +1077,7 @@ fn adjustment_value(o: &Json) -> Result<AdjustmentSettings, ProjectError> {
             };
             Some(ColorLut {
                 name: text_value(l, "Name")?.unwrap_or_default(),
-                size: match l.get("Size") {
-                    None => 0,
-                    Some(v) => v.as_i32().ok_or_else(|| invalid("Lut.Size is not a whole number"))?,
-                },
+                size: int(l, "Size", 0)?,
                 data,
                 domain_min: three("DomainMin", d.domain_min)?,
                 domain_max: three("DomainMax", d.domain_max)?,
@@ -1120,10 +1117,7 @@ fn recipe_value(o: &Json) -> Result<SmartFilterRecipe, ProjectError> {
         kind: text_value(o, "Kind")?.unwrap_or_default(),
         id: text_value(o, "Id")?.unwrap_or_default(),
         values: o.value("Values").map(|v| values_value(v, "Values")).transpose()?,
-        seed: match o.get("Seed") {
-            None => 0,
-            Some(v) => v.as_i32().ok_or_else(|| invalid("Seed is not a whole number"))?,
-        },
+        seed: int(o, "Seed", 0)?,
         foreground: color_member(o, "Foreground", d.foreground)?,
         background: color_member(o, "Background", d.background)?,
         adjustment: o.value("Adjustment").map(adjustment_value).transpose()?,
