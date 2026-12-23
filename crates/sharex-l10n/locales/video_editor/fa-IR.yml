@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "برجسته کردن کلیک‌ها"
   ImportMedia: "وارد کردن رسانه..."
   KeepClipsTogether: "کنار هم نگه داشتن کلیپ‌ها"
-  LibrariesMissing: "کتابخانه‌های FFmpeg که ویرایشگر ویدیو نیاز دارد بارگیری نشدند. برای بازیابی آن‌ها ShareX را دوباره نصب کنید. {0}"
+  LibrariesMissing: "کتابخانه‌های FFmpeg که ShareX نیاز دارد بارگیری نشدند. برای بازیابی آن‌ها ShareX را دوباره نصب کنید. {0}"
   LockTrack: "قفل کردن"
   Media: "رسانه"
   MediaFiles: "فایل‌های رسانه‌ای"

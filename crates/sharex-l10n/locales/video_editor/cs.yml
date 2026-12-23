@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Zvýraznit kliknutí"
   ImportMedia: "Importovat média..."
   KeepClipsTogether: "Držet klipy pohromadě"
-  LibrariesMissing: "Knihovny FFmpeg, které editor videa potřebuje, nelze načíst. Obnovíte je přeinstalováním ShareX. {0}"
+  LibrariesMissing: "Knihovny FFmpeg, které ShareX potřebuje, nelze načíst. Obnovíte je přeinstalováním ShareX. {0}"
   LockTrack: "Zamknout"
   Media: "Média"
   MediaFiles: "Soubory médií"

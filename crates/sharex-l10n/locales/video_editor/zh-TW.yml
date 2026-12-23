@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "醒目提示點擊"
   ImportMedia: "匯入媒體..."
   KeepClipsTogether: "讓片段保持相連"
-  LibrariesMissing: "無法載入影片編輯器所需的 FFmpeg 程式庫。請重新安裝 ShareX 以還原。{0}"
+  LibrariesMissing: "無法載入 ShareX 所需的 FFmpeg 程式庫。請重新安裝 ShareX 以還原。{0}"
   LockTrack: "鎖定"
   Media: "媒體"
   MediaFiles: "媒體檔案"

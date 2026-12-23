@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Kattintások kiemelése"
   ImportMedia: "Média importálása..."
   KeepClipsTogether: "Klipek egyben tartása"
-  LibrariesMissing: "A videószerkesztőhöz szükséges FFmpeg-könyvtárakat nem sikerült betölteni. Telepítse újra a ShareX-et a helyreállításukhoz. {0}"
+  LibrariesMissing: "A ShareX számára szükséges FFmpeg-könyvtárakat nem sikerült betölteni. Telepítse újra a ShareX-et a helyreállításukhoz. {0}"
   LockTrack: "Zárolás"
   Media: "Média"
   MediaFiles: "Médiafájlok"

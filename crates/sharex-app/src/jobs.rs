@@ -155,7 +155,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         // `OpenAnimatedGifTrimmer(filePath, safeTaskSettings)`.
         HotkeyType::AnimatedGifTrimmer => crate::animated_gif_trimmer_window::show(file_path.clone(), task, cx),
         // `OpenVideoTrimmer(safeTaskSettings, filePath)`.
-        HotkeyType::VideoTrimmer => crate::video_trimmer_window::show(file_path.clone(), task, cx),
+        HotkeyType::VideoTrimmer => crate::video_trimmer::open(file_path.clone(), Some(task), cx),
         HotkeyType::VideoEditor => crate::video_editor::open(file_path.clone().into_iter().collect(), Some(task), cx),
         HotkeyType::ImageWatermark => crate::image_watermark_window::show(cx),
         // `OpenImageEffects(filePath)`, or the file dialog first.

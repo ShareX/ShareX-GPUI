@@ -58,16 +58,18 @@ pub fn suggested_name(input: &Path, precise: bool) -> String {
     format!("{stem}-trimmed{}", output_extension(input, precise))
 }
 
-/// `BuildTrimArguments`.
-pub fn build_args(input: &Path, output: &Path, start: f64, end: f64, precise: bool) -> Vec<String> {
+/// `BuildTrimArguments`. Without an `end` everything after `start` stays.
+pub fn build_args(input: &Path, output: &Path, start: f64, end: Option<f64>, precise: bool) -> Vec<String> {
     let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-v", "error"].map(String::from).to_vec();
     args.extend(crate::FFMPEG_LOCAL_INPUT.map(String::from));
     args.push("-ss".into());
     args.push(timestamp(start));
     args.push("-i".into());
     args.push(input.to_string_lossy().into_owned());
-    args.push("-t".into());
-    args.push(timestamp(end - start));
+    if let Some(end) = end {
+        args.push("-t".into());
+        args.push(timestamp(end - start));
+    }
     args.extend(["-map", "0:V:0", "-map", "0:a?", "-map_chapters", "-1"].map(String::from));
     if precise {
         args.extend(
@@ -168,7 +170,8 @@ impl Drop for Temporary {
 }
 
 /// `TrimAsync`: cuts `start..end` of `input` into `output` with FFmpeg, reporting the percentage, until it ends or
-/// `cancel` is set (FFmpeg is killed then, as `process.Kill`).
+/// `cancel` is set (FFmpeg is killed then, as `process.Kill`). An `end` at the video's leaves no length for FFmpeg to stop
+/// at: its sound can go on a little after the last picture.
 #[allow(clippy::too_many_arguments)]
 pub fn trim(
     ffmpeg: &Path,
@@ -185,7 +188,7 @@ pub fn trim(
     let extension = output_extension(input, precise);
     let temporary = Temporary(temporary_path(output, &extension));
     let failed = |e: anyhow::Error| TrimError::Failed(format!("{e:#}"));
-    let ended = run(ffmpeg, &build_args(input, &temporary.0, start, end, precise), end - start, &cancel, &mut progress).map_err(failed)?;
+    let ended = run(ffmpeg, &build_args(input, &temporary.0, start, (end < duration).then_some(end), precise), end - start, &cancel, &mut progress).map_err(failed)?;
     if cancel.load(Ordering::Relaxed) {
         return Ok(Outcome::Cancelled);
     }
@@ -313,19 +316,21 @@ mod tests {
 
     #[test]
     fn arguments_match_the_service() {
-        let args = build_args(Path::new("in.mp4"), Path::new("out.mp4"), 1.5, 4.0, false);
+        let args = build_args(Path::new("in.mp4"), Path::new("out.mp4"), 1.5, Some(4.0), false);
         assert_eq!(
             args.join(" "),
             "-hide_banner -nostdin -v error -protocol_whitelist file,pipe -ss 1.5 -i in.mp4 -t 2.5 -map 0:V:0 -map 0:a? -map_chapters -1 -map 0:s? -c copy \
              -avoid_negative_ts make_zero -progress pipe:1 -nostats -n out.mp4"
         );
-        let args = build_args(Path::new("in.mkv"), Path::new("out.mp4"), 0.0, 2.0, true);
+        let args = build_args(Path::new("in.mkv"), Path::new("out.mp4"), 0.0, Some(2.0), true);
         assert_eq!(
             args.join(" "),
             "-hide_banner -nostdin -v error -protocol_whitelist file,pipe -ss 0 -i in.mkv -t 2 -map 0:V:0 -map 0:a? -map_chapters -1 -c:v libx264 -preset fast \
              -crf 18 -vf pad=ceil(iw/2)*2:ceil(ih/2)*2 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart -progress pipe:1 \
              -nostats -n out.mp4"
         );
+        let args = build_args(Path::new("in.mp4"), Path::new("out.mp4"), 1.5, None, false);
+        assert!(!args.contains(&"-t".to_owned()), "{args:?}");
     }
 
     #[test]

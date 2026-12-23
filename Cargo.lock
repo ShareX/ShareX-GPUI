@@ -8709,6 +8709,7 @@ dependencies = [
  "sharex-photo-editor-ui",
  "sharex-test-support",
  "sharex-theme",
+ "sharex-tools",
  "sharex-ui",
  "sharex-video-editor",
 ]

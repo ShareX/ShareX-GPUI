@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "क्लिक हाइलाइट करें"
   ImportMedia: "मीडिया आयात करें..."
   KeepClipsTogether: "क्लिप साथ रखें"
-  LibrariesMissing: "वीडियो संपादक के लिए ज़रूरी FFmpeg लाइब्रेरी लोड नहीं हो सकीं। उन्हें वापस लाने के लिए ShareX फिर से इंस्टॉल करें। {0}"
+  LibrariesMissing: "ShareX के लिए ज़रूरी FFmpeg लाइब्रेरी लोड नहीं हो सकीं। उन्हें वापस लाने के लिए ShareX फिर से इंस्टॉल करें। {0}"
   LockTrack: "लॉक करें"
   Media: "मीडिया"
   MediaFiles: "मीडिया फ़ाइलें"

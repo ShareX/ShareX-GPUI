@@ -24,10 +24,12 @@ mod shelf;
 mod stage;
 mod timeline;
 mod tracks;
+mod trimmer;
 mod viewer;
 mod window;
 
 pub use exporting::ExportServices;
+pub use trimmer::{show as show_trimmer, VideoTrimmerServices, VideoTrimmerWindow};
 pub use window::{show, VideoEditorWindow};
 
 use gpui::App;

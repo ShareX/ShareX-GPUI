@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Wyróżnij kliknięcia"
   ImportMedia: "Importuj multimedia..."
   KeepClipsTogether: "Trzymaj klipy razem"
-  LibrariesMissing: "Nie można załadować bibliotek FFmpeg wymaganych przez edytor wideo. Zainstaluj ponownie ShareX, aby je przywrócić. {0}"
+  LibrariesMissing: "Nie można załadować bibliotek FFmpeg wymaganych przez ShareX. Zainstaluj ponownie ShareX, aby je przywrócić. {0}"
   LockTrack: "Zablokuj"
   Media: "Multimedia"
   MediaFiles: "Pliki multimedialne"

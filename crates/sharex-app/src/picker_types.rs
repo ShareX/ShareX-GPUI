@@ -7,9 +7,9 @@ use sharex_ui::open_dialog::{all_files, type_and_all};
 use sharex_ui::save_dialog::FileType;
 use std::path::{Path, PathBuf};
 
-/// What the video trimmer and the video player's Open lists (`VideoTrimmer_VideoFiles`), then "All files"
+/// What the video player's Open lists (`VideoTrimmer_VideoFiles`), then "All files"
 /// (`VideoTrimmer_AllFiles`, `*`).
-pub(crate) fn trimmer_video_types() -> Vec<FileType> {
+pub(crate) fn video_player_types() -> Vec<FileType> {
     vec![
         FileType::new(tr(t::VideoTrimmer_VideoFiles), &["mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv", "ts", "mts", "m2ts"]),
         FileType::all(tr(t::VideoTrimmer_AllFiles)),
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn the_trimmers_list_their_videos_then_all_files() {
-        let types = trimmer_video_types();
+        let types = video_player_types();
         assert_eq!(types.len(), 2);
         assert_eq!(pattern(&types, 0), "*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.wmv;*.ts;*.mts;*.m2ts");
         assert_eq!(pattern(&types, 1), "*.*");

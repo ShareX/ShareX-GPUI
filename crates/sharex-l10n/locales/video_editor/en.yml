@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Highlight clicks"
   ImportMedia: "Import media..."
   KeepClipsTogether: "Keep clips together"
-  LibrariesMissing: "The FFmpeg libraries that the video editor needs could not be loaded. Reinstall ShareX to restore them. {0}"
+  LibrariesMissing: "The FFmpeg libraries that ShareX needs could not be loaded. Reinstall ShareX to restore them. {0}"
   LockTrack: "Lock"
   Media: "Media"
   MediaFiles: "Media files"

@@ -11,7 +11,6 @@ use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::{section_heading, tool_panel};
 use crate::trimmer_timeline::{self, Cell, Drag, TimelineHost, TimelineModel};
 use crate::video_thumbnailer_window::row_label;
-use crate::video_trimmer_window::VideoTrimmerWindow;
 use sharex_ui::tooltip::TooltipExt as _;
 
 use gpui::component::input::{Input, InputEvent, InputState};
@@ -58,6 +57,15 @@ pub fn show(file: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
         })
     });
     sharex_ui::open_detached(opened, "Animated GIF trimmer", cx);
+}
+
+/// A 40-wide button with an icon (`Width="40"` and an `IconPresenter`).
+fn icon_button(id: &'static str, key: &'static str, tip: &'static str, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    sharex_ui::a11y::name(dialog::button_for(id, ButtonContent::TextBlock, enabled, p), tip)
+        .w(px(40.0))
+        .flex_none()
+        .child(button_icon(key, 13.0, false, enabled, p))
+        .button_tip_if_enabled(enabled, tip)
 }
 
 /// The words for a trimmer error, localized when it is one of the trimmer's own.
@@ -909,7 +917,6 @@ impl Render for GifTrimmerWindow {
         let has_gif = self.has_gif();
         let can_edit = self.can_edit();
         let can_browse = self.can_browse();
-        let icon_button = VideoTrimmerWindow::icon_button;
 
         // The GIF and Open GIF.
         let path_text = self.input.as_ref().map_or_else(|| tr(t::AnimatedGifTrimmer_ChooseGif).to_owned(), |p| p.display().to_string());

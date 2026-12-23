@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Tıklamaları vurgula"
   ImportMedia: "Medya içe aktar..."
   KeepClipsTogether: "Klipleri bitişik tut"
-  LibrariesMissing: "Video düzenleyicinin ihtiyaç duyduğu FFmpeg kitaplıkları yüklenemedi. Geri yüklemek için ShareX'i yeniden kurun. {0}"
+  LibrariesMissing: "ShareX'in ihtiyaç duyduğu FFmpeg kitaplıkları yüklenemedi. Geri yüklemek için ShareX'i yeniden kurun. {0}"
   LockTrack: "Kilitle"
   Media: "Medya"
   MediaFiles: "Medya dosyaları"

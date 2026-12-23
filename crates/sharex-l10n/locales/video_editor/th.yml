@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "เน้นการคลิก"
   ImportMedia: "นำเข้าสื่อ..."
   KeepClipsTogether: "ให้คลิปอยู่ติดกัน"
-  LibrariesMissing: "ไม่สามารถโหลดไลบรารี FFmpeg ที่โปรแกรมแก้ไขวิดีโอต้องใช้ ติดตั้ง ShareX ใหม่เพื่อกู้คืน {0}"
+  LibrariesMissing: "ไม่สามารถโหลดไลบรารี FFmpeg ที่ ShareX ต้องใช้ ติดตั้ง ShareX ใหม่เพื่อกู้คืน {0}"
   LockTrack: "ล็อก"
   Media: "สื่อ"
   MediaFiles: "ไฟล์สื่อ"
