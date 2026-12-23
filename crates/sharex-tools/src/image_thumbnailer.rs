@@ -210,39 +210,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::solid;
+    use crate::test_support::{solid, temp_folder};
     use image::{ColorType, GenericImageView};
 
     const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
     const BLUE: Rgba<u8> = Rgba([0, 0, 255, 255]);
     const TRANSPARENT: Rgba<u8> = Rgba([0, 0, 0, 0]);
-
-    /// A test folder that removes itself when the test that made it finishes, whether it passed or
-    /// panicked, so repeated runs leave nothing behind in the system's temporary directory.
-    struct TempFolder(PathBuf);
-
-    impl TempFolder {
-        fn new(name: &str) -> Self {
-            let path = sharex_test_support::temp_path(format!("tools-image-thumbnailer-{name}"));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("create the test folder");
-            Self(path)
-        }
-
-        fn join(&self, name: &str) -> PathBuf {
-            self.0.join(name)
-        }
-
-        fn as_path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TempFolder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[test]
     fn thumbnail_crop_rect_matches_the_legacy_math() {
@@ -501,7 +474,7 @@ mod tests {
 
     #[test]
     fn can_generate_needs_images_size_folder_and_name() {
-        let folder = TempFolder::new("can-generate");
+        let folder = temp_folder("image-thumbnailer", "can-generate");
         assert!(can_generate(
             true,
             DEFAULT_WIDTH,
@@ -548,7 +521,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_writes_the_pattern_into_the_same_folder() {
-        let folder = TempFolder::new("generate");
+        let folder = temp_folder("image-thumbnailer", "generate");
         let first = folder.join("alpha.png");
         let second = folder.join("beta.png");
         solid(60, 30, RED)
@@ -598,7 +571,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_overwrites_the_same_name_and_lists_both() {
-        let folder = TempFolder::new("overwrite");
+        let folder = temp_folder("image-thumbnailer", "overwrite");
         let png = folder.join("a.png");
         let jpg = folder.join("a.jpg");
         solid(40, 20, RED)
@@ -638,7 +611,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_flattens_transparency_onto_white() {
-        let folder = TempFolder::new("flatten");
+        let folder = temp_folder("image-thumbnailer", "flatten");
         let source = folder.join("blank.png");
         RgbaImage::new(10, 10)
             .save(&source)
@@ -666,7 +639,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_stops_when_the_output_folder_is_missing() {
-        let folder = TempFolder::new("missing-folder");
+        let folder = temp_folder("image-thumbnailer", "missing-folder");
         let source = folder.join("a.png");
         solid(4, 4, RED)
             .save(&source)
@@ -689,7 +662,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_encodes_the_quality_edges() {
-        let folder = TempFolder::new("quality");
+        let folder = temp_folder("image-thumbnailer", "quality");
         let source = folder.join("a.png");
         solid(8, 8, RED)
             .save(&source)
@@ -707,7 +680,7 @@ mod tests {
 
     #[test]
     fn generate_thumbnails_rejects_sizes_below_one() {
-        let folder = TempFolder::new("zero-size");
+        let folder = temp_folder("image-thumbnailer", "zero-size");
         let source = folder.join("a.png");
         solid(2, 2, RED).save(&source).unwrap();
 
@@ -733,15 +706,6 @@ mod tests {
             )
             .is_err()
         );
-    }
-
-    #[test]
-    fn temp_folders_remove_themselves_when_dropped() {
-        let folder = TempFolder::new("cleanup-check");
-        assert!(folder.as_path().is_dir());
-        let path = folder.as_path().to_path_buf();
-        drop(folder);
-        assert!(!path.exists()); // Gone, not left behind for the next run.
     }
 
     /// `SKJpegEncoderDownsample.Downsample420`, Skia's default: the first component is sampled 2x2.
