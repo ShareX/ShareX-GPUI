@@ -294,8 +294,7 @@ impl HistoryView {
                         handle.update(cx, |_, window, cx| {
                             let _ = this.update(cx, |this, cx| {
                                 if let Some(Modal::Import { folder, .. }) = &this.modal {
-                                    let folder = folder.clone();
-                                    this.set_input(&folder, &path.to_string_lossy(), window, cx);
+                                    folder.set_text(path.to_string_lossy().into_owned(), window, cx);
                                 }
                             });
                         })
@@ -727,10 +726,9 @@ fn number_box(id: &'static str, name: &'static str, state: &Entity<InputState>, 
     sharex_ui::text_undo::number_box(state, cx);
     let spin = |delta: i32| {
         let state = state.clone();
-        move |this: &mut HistoryView, _: &gpui::ClickEvent, window: &mut Window, cx: &mut Context<HistoryView>| {
+        move |_: &mut HistoryView, _: &gpui::ClickEvent, window: &mut Window, cx: &mut Context<HistoryView>| {
             let v = state.read(cx).value().trim().parse::<i32>().unwrap_or(min);
-            let v = (v + delta).clamp(min, max).to_string();
-            this.set_input(&state, &v, window, cx);
+            state.set_text((v + delta).clamp(min, max).to_string(), window, cx);
         }
     };
     // A button stops at its end of the range (`SetValidSpinDirection`); with no number in the box both step.

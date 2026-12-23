@@ -814,8 +814,7 @@ impl HistoryView {
         if self.search.read(cx).value() == text {
             return;
         }
-        let search = self.search.clone();
-        self.set_input(&search, text, window, cx);
+        self.search.set_text(text.to_string(), window, cx);
         if self.settings.remember_search_text {
             self.settings.search_text = text.to_string();
         }
@@ -893,17 +892,13 @@ impl HistoryView {
         self.close_search(cx);
     }
 
-    pub(crate) fn set_input(&mut self, state: &Entity<InputState>, value: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let value = value.to_string();
-        state.set_text(value, window, cx);
-    }
+
 
     pub(crate) fn reset_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.suppress_filter = true;
-        let (filename, url, host) = (self.adv.filename.clone(), self.adv.url.clone(), self.adv.host.clone());
-        self.set_input(&filename, "", window, cx);
-        self.set_input(&url, "", window, cx);
-        self.set_input(&host, "", window, cx);
+        for input in [&self.adv.filename, &self.adv.url, &self.adv.host] {
+            input.set_text("", window, cx);
+        }
         let today = Local::now().date_naive();
         self.adv.filter_type = false;
         self.adv.kind = None;
@@ -1542,8 +1537,7 @@ impl HistoryView {
             // Selecting an item puts its text in the box and filters, and leaves the list as it is.
             let select = by_value(cx, move |this: &mut Self, i: usize, window, cx| {
                 if let Some(v) = hosts.get(i) {
-                    let host = this.adv.host.clone();
-                    this.set_input(&host, v, window, cx);
+                    this.adv.host.set_text(v.clone(), window, cx);
                     this.schedule_filter(cx);
                     cx.notify();
                 }
@@ -1708,10 +1702,7 @@ impl HistoryView {
     fn pick_from_list(&mut self, popup: Popup, v: &str, window: &mut Window, cx: &mut Context<Self>) {
         match popup {
             Popup::Type => self.adv.kind = Some(v.to_string()),
-            _ => {
-                let host = self.adv.host.clone();
-                self.set_input(&host, v, window, cx);
-            }
+            _ => self.adv.host.set_text(v.to_string(), window, cx),
         }
         self.popup = None;
         self.schedule_filter(cx);
