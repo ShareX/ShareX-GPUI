@@ -25,8 +25,7 @@ fn upload_history_file(path: &std::path::Path, cx: &mut App) {
 }
 
 /// The actions `TaskHelpers.OpenHistory` gives both windows. The windows hide an action that is not given.
-fn services(cx: &App) -> HistoryServices {
-    let proxy = crate::upload::job_proxy(&AppState::get(cx).config);
+fn services() -> HistoryServices {
     HistoryServices {
         // `UploadManager.UploadFile(filePath)`: a file upload task with the default task settings; the window stays
         // as it is until it is refreshed.
@@ -52,7 +51,11 @@ fn services(cx: &App) -> HistoryServices {
         })),
         // `ImageViewerWindowIntegration.ShowImage(filePaths, selectedIndex, owner)`.
         show_images: Some(Rc::new(crate::image_viewer::show_files)),
-        download_image: Some(Arc::new(move |url, cancel| download_preview_image(proxy.clone(), url, cancel))),
+        // The proxy settings as they are when a preview is asked for: the window may stay open while they change.
+        download_image: Some(Rc::new(|cx| {
+            let proxy = crate::upload::job_proxy(&AppState::get(cx).config);
+            Arc::new(move |url, cancel| download_preview_image(proxy.clone(), url, cancel))
+        })),
     }
 }
 
@@ -69,7 +72,7 @@ pub fn open_history(cx: &mut App) {
         return;
     };
     let settings = state.config.history_settings.clone();
-    let services = services(cx);
+    let services = services();
     let result = sharex_history_ui::open_history_window(db, settings, services, |s, cx| AppState::get_mut(cx).config.history_settings = s, cx);
     sharex_ui::when_open(result, cx, |opened, _| {
         if let Err(e) = opened {
@@ -85,7 +88,7 @@ pub fn open_image_history(cx: &mut App) {
         return;
     };
     let settings = state.config.image_history_settings.clone();
-    let services = services(cx);
+    let services = services();
     let result = sharex_history_ui::open_image_history_window(db, settings, services, |s, cx| AppState::get_mut(cx).config.image_history_settings = s, cx);
     sharex_ui::when_open(result, cx, |opened, _| {
         if let Err(e) = opened {

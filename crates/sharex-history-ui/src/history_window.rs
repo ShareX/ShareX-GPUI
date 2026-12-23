@@ -649,7 +649,7 @@ impl HistoryView {
         let task = match preview_source(&item) {
             Some(PreviewSource::LocalFile(path)) => sharex_ui::large_stack::spawn_fallible("history-preview-file", move || load_preview(&path)),
             Some(PreviewSource::RemoteUrl(url)) => {
-                let Some(download) = self.services.download_image.clone() else { return };
+                let Some(download) = self.services.download_image.as_ref().map(|make| make(cx)) else { return };
                 let (guard, cancel) = StopOnDrop::new();
                 self.preview.cancel = Some(guard);
                 sharex_ui::large_stack::spawn_fallible("history-preview-url", move || {
