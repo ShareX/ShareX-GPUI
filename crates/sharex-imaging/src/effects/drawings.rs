@@ -335,9 +335,6 @@ fn draw_background(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 /// Loads an image file (`SKBitmap.Decode`), premultiplied; `None` when it is missing or cannot be read.
 fn load(path: &str) -> Option<Pixmap> {
-    if path.trim().is_empty() || !std::path::Path::new(path).is_file() {
-        return None;
-    }
     decode(path).map(|image| to_pixmap(&image))
 }
 
@@ -750,11 +747,7 @@ fn draw_image(source: &RgbaImage, v: &Values) -> RgbaImage {
     if opacity < 1 || (size_mode != 0 && size_w <= 0 && size_h <= 0) {
         return source.clone();
     }
-    let path = expand_variables(v.text("image_location"));
-    if path.trim().is_empty() || !std::path::Path::new(&path).is_file() {
-        return source.clone();
-    }
-    let Some(decoded) = decode(&path) else {
+    let Some(decoded) = decode(&expand_variables(v.text("image_location"))) else {
         return source.clone();
     };
     let watermark = rotate_flip(&decoded, v.choice("rotate_flip"));
