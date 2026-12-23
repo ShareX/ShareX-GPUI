@@ -277,12 +277,7 @@ pub struct ColorPicker {
     original: Rgba8,
     hex: Entity<InputState>,
     drag: Option<Drag>,
-    /// Hides the alpha bar and the eyedropper ([`ColorPicker::rgb_only`]).
-    rgb_only: bool,
-    /// Hides the eyedropper only ([`ColorPicker::without_eyedropper`]).
-    no_eyedropper: bool,
-    /// Regular palette tooltips ([`ColorPicker::in_button_flyout`]).
-    in_button_flyout: bool,
+    kind: ColorPickerKind,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -300,45 +295,17 @@ impl ColorPicker {
             InputEvent::Blur | InputEvent::PressEnter { .. } => this.sync_hex(window, cx),
             _ => {}
         });
-        Self { hsv: Hsv::from_rgb(color), alpha: color.a, original: color, hex, drag: None, rgb_only: false, no_eyedropper: false, in_button_flyout: false, _subscriptions: vec![sub] }
+        Self { hsv: Hsv::from_rgb(color), alpha: color.a, original: color, hex, drag: None, kind: ColorPickerKind::Panel, _subscriptions: vec![sub] }
     }
 
-    /// Opens the picker as the C# control `kind` does ([`ColorPickerKind`]).
-    pub fn kind(self, kind: ColorPickerKind) -> Self {
-        let mut picker = self;
+    /// Opens the picker as the C# control `kind` does ([`ColorPickerKind`]). Without an alpha bar every colour it reports
+    /// is opaque: a translucent hex is taken at full opacity, and the transparent and translucent swatches are left out.
+    pub fn kind(mut self, kind: ColorPickerKind) -> Self {
+        self.kind = kind;
         if !kind.has_alpha() {
-            picker = picker.rgb_only();
+            self.alpha = 255;
+            self.original = self.original.with_alpha(255);
         }
-        if !kind.has_eyedropper() {
-            picker = picker.without_eyedropper();
-        }
-        if kind.in_button_flyout() {
-            picker = picker.in_button_flyout();
-        }
-        picker
-    }
-
-    /// Avalonia's `ColorPicker` with `IsAlphaEnabled="False"`, as the tool windows use it: no alpha bar and no
-    /// eyedropper (that control has none). Every colour it reports is opaque: a translucent hex is taken at full
-    /// opacity, and the transparent and translucent swatches are left out. It hides the alpha and the eyedropper
-    /// together; [`ColorPicker::without_eyedropper`] hides the eyedropper alone.
-    pub fn rgb_only(mut self) -> Self {
-        self.rgb_only = true;
-        self.alpha = 255;
-        self.original = self.original.with_alpha(255);
-        self
-    }
-
-    /// Avalonia's `ColorView` with its alpha: the alpha bar stays, and there is no eyedropper (that control has none).
-    pub fn without_eyedropper(mut self) -> Self {
-        self.no_eyedropper = true;
-        self
-    }
-
-    /// The C# window opens this picker's `ColorView` from a `Button.Flyout` (Monitor test, Pin to screen options,
-    /// Image effects, Mouse highlighter), so the palette's tooltips are Regular instead of SemiBold.
-    pub fn in_button_flyout(mut self) -> Self {
-        self.in_button_flyout = true;
         self
     }
 
@@ -366,7 +333,7 @@ impl ColorPicker {
         let hsv = Hsv::from_rgb(color);
         // Gray and black have no hue or saturation of their own: keep the slider positions instead of jumping.
         self.hsv = Hsv { h: if hsv.s == 0.0 || hsv.v == 0.0 { self.hsv.h } else { hsv.h }, s: if hsv.v == 0.0 { self.hsv.s } else { hsv.s }, v: hsv.v };
-        self.alpha = if self.rgb_only { 255 } else { color.a };
+        self.alpha = if self.kind.has_alpha() { color.a } else { 255 };
         if update_hex {
             self.sync_hex(window, cx);
         }
@@ -521,7 +488,7 @@ impl Render for ColorPicker {
 
         // A palette colour is an item of C#'s `ColorView`, named and weighted as its host has it ([`palette_tip`],
         // [`palette_tip_on`]); a recent one is a `Button` with the colour's hex (Regular).
-        let palette_on = palette_tip_on(self.in_button_flyout);
+        let palette_on = palette_tip_on(self.kind.in_button_flyout());
         let swatch = |id: SharedString, c: Rgba8, selected: bool, tip: Option<SharedString>, on: crate::tooltip::TipOn| {
             let swatch = div()
                 .id(id)
@@ -546,7 +513,7 @@ impl Render for ColorPicker {
         let empty = || div().size(px(SWATCH)).flex_none().rounded(px(4.0)).scaled_border(1.0).border_color(hsla(p.border)).opacity(0.6);
         let mut grid = div().flex().flex_wrap().w(px(WIDTH)).gap(px(4.0));
         for (i, c) in palette().into_iter().enumerate() {
-            grid = if self.rgb_only && c.a < 255 {
+            grid = if !self.kind.has_alpha() && c.a < 255 {
                 // The transparent swatch keeps its place in the grid, empty.
                 grid.child(empty())
             } else {
@@ -555,7 +522,7 @@ impl Render for ColorPicker {
         }
 
         let mut recent = recent_colors(cx);
-        if self.rgb_only {
+        if !self.kind.has_alpha() {
             recent.retain(|c| c.a == 255);
         }
         let mut recent_row = div().flex().flex_row().gap(px(4.0)).items_center();
@@ -597,8 +564,8 @@ impl Render for ColorPicker {
             .gap(px(10.0))
             .child(self.surface(Drag::Area, AREA_HEIGHT, cx))
             .child(self.surface(Drag::Hue, BAR_HEIGHT, cx))
-            .when(!self.rgb_only, |d| d.child(self.surface(Drag::Alpha, BAR_HEIGHT, cx)))
-            .child(div().flex().flex_row().gap(px(6.0)).items_center().child(preview).child(hex).when(!self.rgb_only && !self.no_eyedropper, |d| d.child(eyedropper)))
+            .when(self.kind.has_alpha(), |d| d.child(self.surface(Drag::Alpha, BAR_HEIGHT, cx)))
+            .child(div().flex().flex_row().gap(px(6.0)).items_center().child(preview).child(hex).when(self.kind.has_eyedropper(), |d| d.child(eyedropper)))
             .child(grid)
             .child(div().h(px(1.0)).bg(hsla(p.separator)))
             .child(recent_row)
