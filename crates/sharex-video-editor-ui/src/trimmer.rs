@@ -448,7 +448,7 @@ impl VideoTrimmerWindow {
     // The window's parts.
 
     fn title_bar(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let open = sharex_ui::focus::tab_stop(controls::button("vt-open", tr(t::VideoTrimmer_Open), None), true, p).flex_none().on_click(cx.listener(|this, _, w, cx| this.browse(w, cx)));
+        let open = sharex_ui::focus::tab_stop(controls::button("vt-open", tr(t::VideoTrimmer_Open), None), true, p).flex_none().ml(px(8.0)).on_click(cx.listener(|this, _, w, cx| this.browse(w, cx)));
         let ready = self.can_export();
         let export = accent_button("vt-export", tr(ph::EditorCommands_Export), ready, p)
             .mr(px(8.0))
