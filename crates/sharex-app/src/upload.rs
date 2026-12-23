@@ -229,7 +229,7 @@ type QueuedStart = Box<dyn FnOnce(&mut App)>;
 
 impl gpui::Global for UploadQueue {}
 
-/// Whether a task (queued, preparing, working or stopping) counts against `UploadLimit` (`WorkerTask.IsWorking`).
+/// Whether a task (preparing, working or stopping, not queued) counts against `UploadLimit` (`WorkerTask.IsWorking`).
 fn is_working(status: TaskStatus) -> bool {
     matches!(status, TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
 }
