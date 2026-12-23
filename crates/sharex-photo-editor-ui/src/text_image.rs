@@ -34,17 +34,14 @@ fn draw(text: &str, size: f32, color: Rgba8, rotated: bool, scale: f32) -> Optio
     let mut pixmap = tiny_skia::Pixmap::new(pw, ph)?;
     engine.draw(&mut pixmap, &spec, color, 0.0, 0.0, scale);
     drop(engine);
-    // Straight BGRA for GPUI, turned a quarter to the left when rotated.
-    let (ow, oh) = if rotated { (ph, pw) } else { (pw, ph) };
-    let mut out = vec![0u8; (ow * oh * 4) as usize];
-    for y in 0..ph {
-        for x in 0..pw {
-            let c = pixmap.pixel(x, y)?.demultiply();
-            let (tx, ty) = if rotated { (y, pw - 1 - x) } else { (x, y) };
-            let i = (ty as usize * ow as usize + tx as usize) * 4;
-            out[i..i + 4].copy_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
+    if rotated {
+        // A quarter to the left.
+        let mut turned = tiny_skia::Pixmap::new(ph, pw)?;
+        for (i, pixel) in pixmap.pixels().iter().enumerate() {
+            let (x, y) = (i % pw as usize, i / pw as usize);
+            turned.pixels_mut()[(pw as usize - 1 - x) * ph as usize + y] = *pixel;
         }
+        pixmap = turned;
     }
-    let buffer = image::RgbaImage::from_raw(ow, oh, out)?;
-    Some((Arc::new(RenderImage::new([image::Frame::new(buffer)])), ow, oh))
+    Some((crate::thumbnails::to_image(&pixmap), pixmap.width(), pixmap.height()))
 }
