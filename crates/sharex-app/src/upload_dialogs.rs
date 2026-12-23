@@ -53,7 +53,8 @@ struct UploadDialog {
     url: Option<Entity<InputState>>,
     /// The text to upload, or the clipboard text preview.
     text: Option<Entity<TextareaState>>,
-    clipboard: ClipboardContent,
+    /// What the clipboard holds, once it is read.
+    clipboard: Option<ClipboardContent>,
     /// The header's line about the clipboard content, worked out once: counting a long text on every render is slow.
     clipboard_summary: SharedString,
     show_dont_show_again: bool,
@@ -182,19 +183,14 @@ fn clipboard_text() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok().filter(|t| !t.is_empty())
 }
 
-fn read_clipboard() -> ClipboardContent {
-    let Ok(mut clipboard) = arboard::Clipboard::new() else { return ClipboardContent::Empty };
-    if let Ok(data) = clipboard.get_image() {
-        if let Some(image) = image::RgbaImage::from_raw(data.width as u32, data.height as u32, data.bytes.into_owned()) {
-            return ClipboardContent::Image(PreviewImage::new(Arc::new(image)));
-        }
-    }
-    if let Some(text) = clipboard_text() {
-        return ClipboardContent::Text(text);
-    }
-    match clipboard.get().file_list() {
-        Ok(files) if !files.is_empty() => ClipboardContent::Files(files),
-        _ => ClipboardContent::Empty,
+/// The clipboard's content for the content viewer.
+async fn read_clipboard() -> ClipboardContent {
+    use crate::upload_jobs::ClipboardContent as Read;
+    match crate::upload_jobs::read_clipboard().await {
+        Some(Read::Image(image)) => ClipboardContent::Image(PreviewImage::new(Arc::new(image))),
+        Some(Read::Text(text)) => ClipboardContent::Text(text),
+        Some(Read::Files(files)) => ClipboardContent::Files(files),
+        None => ClipboardContent::Empty,
     }
 }
 
@@ -266,7 +262,6 @@ impl UploadDialog {
         let mut subs = Vec::new();
         let mut url = None;
         let mut text = None;
-        let mut clipboard = ClipboardContent::Empty;
         match kind {
             Kind::ShortenUrl | Kind::UploadUrl => {
                 // `URLHelpers.IsValidURL` decides whether the clipboard text is taken.
@@ -310,13 +305,21 @@ impl UploadDialog {
                 });
                 text = Some(state);
             }
-            Kind::Clipboard => {
-                clipboard = read_clipboard();
-                if let ClipboardContent::Text(t) = &clipboard {
-                    let value = t.clone();
-                    text = Some(cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(false).default_value(value))));
-                }
-            }
+            // `LoadClipboardContent`: shown once it is read.
+            Kind::Clipboard => cx
+                .spawn_in(window, async move |this, cx| {
+                    let content = read_clipboard().await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if let ClipboardContent::Text(t) = &content {
+                            let value = t.clone();
+                            this.text = Some(cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(false).default_value(value))));
+                        }
+                        this.clipboard_summary = Self::clipboard_summary(&content).into();
+                        this.clipboard = Some(content);
+                        cx.notify();
+                    });
+                })
+                .detach(),
         }
         if kind == Kind::Clipboard {
             // However the window closes: forget it, and apply "Don't show this window again".
@@ -334,8 +337,7 @@ impl UploadDialog {
         if kind == Kind::Clipboard {
             window.focus(&focus, cx);
         }
-        let clipboard_summary = Self::clipboard_summary(&clipboard).into();
-        Self { kind, task, url, text, clipboard, clipboard_summary, show_dont_show_again, dont_show_again: false, focus, _subs: subs, _done: None, answer: None }
+        Self { kind, task, url, text, clipboard: None, clipboard_summary: SharedString::default(), show_dont_show_again, dont_show_again: false, focus, _subs: subs, _done: None, answer: None }
     }
 
     fn url_value(&self, cx: &App) -> String {
@@ -346,7 +348,7 @@ impl UploadDialog {
         match self.kind {
             Kind::ShortenUrl | Kind::UploadUrl => url_is_submittable(&self.url_value(cx)),
             Kind::Text => true,
-            Kind::Clipboard => !matches!(self.clipboard, ClipboardContent::Empty),
+            Kind::Clipboard => self.clipboard.as_ref().is_some_and(|c| !matches!(c, ClipboardContent::Empty)),
         }
     }
 
@@ -370,7 +372,7 @@ impl UploadDialog {
                     cx.defer(move |cx| run_submission(sub, task, cx));
                 }
             }
-            Kind::Clipboard => match std::mem::replace(&mut self.clipboard, ClipboardContent::Empty) {
+            Kind::Clipboard => match self.clipboard.take().unwrap_or(ClipboardContent::Empty) {
                 ClipboardContent::Image(image) => cx.defer(move |cx| crate::upload_jobs::process_image_upload(Arc::unwrap_or_clone(image.into_source()), task, cx)),
                 ClipboardContent::Text(text) => cx.defer(move |cx| crate::upload_jobs::process_text_upload(text, task, cx)),
                 ClipboardContent::Files(files) => cx.defer(move |cx| crate::upload_jobs::upload_files(files, task, cx)),
@@ -517,10 +519,12 @@ impl UploadDialog {
     fn clipboard_card(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let files_scroll = sharex_ui::focus::keyed_scroll("clipboard-files", window, cx);
         match &self.clipboard {
+            // Being read.
+            None => card(p).flex_1().min_h_0().into_any_element(),
             // `OnImagePreviewPressed`; the image's size is in the heading, so no badge.
-            ClipboardContent::Image(image) => card(p).flex_1().min_h_0().child(image_preview("clipboard-image", image, p).size_badge(false)).into_any_element(),
-            ClipboardContent::Text(_) => self.text_card(true, p, cx),
-            ClipboardContent::Files(files) => card(p)
+            Some(ClipboardContent::Image(image)) => card(p).flex_1().min_h_0().child(image_preview("clipboard-image", image, p).size_badge(false)).into_any_element(),
+            Some(ClipboardContent::Text(_)) => self.text_card(true, p, cx),
+            Some(ClipboardContent::Files(files)) => card(p)
                 .flex_1()
                 .min_h_0()
                 .child(
@@ -535,7 +539,7 @@ impl UploadDialog {
                         .vertical_scroll_bar(&files_scroll, cx),
                 )
                 .into_any_element(),
-            ClipboardContent::Empty => card(p)
+            Some(ClipboardContent::Empty) => card(p)
                 .flex_1()
                 .min_h_0()
                 .flex()
