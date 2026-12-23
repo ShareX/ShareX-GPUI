@@ -260,25 +260,18 @@ impl PhotoEditorWindow {
                 // The window took no input meanwhile (the busy layer over it); a document that went has nowhere to
                 // take the result.
                 let Some(i) = v.doc_index(id) else { return };
-                match outcome {
-                    Ok((pixels, Ok(()))) => {
-                        if let Some(raster) = raster_of(&mut v.docs[i].doc, layer) {
-                            raster.surface = sharex_photo_editor::surface::Surface::from_pixmap(pixels);
-                        }
-                    }
-                    // `RunBusyAsync` reports it; the command goes on to its commit all the same.
-                    Ok((_, Err(msg))) => {
+                let pixels = match outcome.map_err(|e| e.to_string()).and_then(|(pixels, filled)| filled.map(|()| pixels)) {
+                    Ok(pixels) => pixels,
+                    // `RunBusyAsync` reports it. Nothing was filled, so there is no step to undo, though C# records one.
+                    Err(reason) => {
                         let busy = tr(s::EditorCommands_ContentAwareFillEllipsis);
-                        let text = tr(s::PhotoEditorWindow_OperationFailed).replacen("{0}", busy.trim_end_matches('.'), 1).replacen("{1}", &msg, 1);
-                        v.show_message(text, window, cx);
+                        return v.show_message(format(tr(s::PhotoEditorWindow_OperationFailed), &[busy.trim_end_matches('.'), &reason]), window, cx);
                     }
-                    Err(e) => {
-                        let busy = tr(s::EditorCommands_ContentAwareFillEllipsis);
-                        let text = tr(s::PhotoEditorWindow_OperationFailed).replacen("{0}", busy.trim_end_matches('.'), 1).replacen("{1}", &e.to_string(), 1);
-                        v.show_message(text, window, cx);
-                    }
-                }
+                };
                 let doc = &mut v.docs[i].doc;
+                if let Some(raster) = raster_of(doc, layer) {
+                    raster.surface = sharex_photo_editor::surface::Surface::from_pixmap(pixels);
+                }
                 doc.invalidate(None);
                 doc.commit(tr(s::EditorCommands_ContentAwareFill));
             });
