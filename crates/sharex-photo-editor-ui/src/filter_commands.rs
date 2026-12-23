@@ -13,7 +13,8 @@ use sharex_l10n::{photo_editor as s, tr};
 use sharex_photo_editor::imaging::filters::{self, FilterContext, FilterDefinition, FilterValues};
 use sharex_photo_editor::imaging::library_effects::{self, EffectDefinition, LibraryType, ParamKind, Value, Values};
 use sharex_photo_editor::imaging::smart_filters;
-use sharex_photo_editor::layer::LayerContent;
+use sharex_photo_editor::kinds::SmartFilter;
+use sharex_photo_editor::layer::{LayerContent, LayerId};
 
 use crate::form::FormView;
 use crate::window::PhotoEditorWindow;
@@ -205,107 +206,39 @@ pub(crate) fn preview_check(form: &mut FormView, editor: gpui::WindowHandle<Phot
     });
 }
 
+/// What a filter runs on.
+#[derive(Clone, Copy)]
+enum FilterTarget {
+    /// A smart object of the document with this id.
+    Smart(u64, LayerId),
+    /// A pixel layer of the active document.
+    Raster(LayerId),
+}
+
+/// A filter or a library effect to run with values `V`.
+struct Run<V, L> {
+    name: String,
+    /// The dialog's width.
+    width: f32,
+    defaults: V,
+    has_parameters: bool,
+    make: Rc<dyn Fn(&V) -> crate::preview_session::Filter>,
+    /// The smart filter, given how many the object has.
+    smart: Rc<dyn Fn(&V, usize) -> SmartFilter>,
+    /// What Last Filter runs.
+    last: L,
+}
+
 impl PhotoEditorWindow {
     /// `FilterTarget`: the active smart object, else the active layer if its pixels can be edited (else C#'s message).
-    fn filter_target(&self) -> Result<(u64, Option<sharex_photo_editor::layer::LayerId>, Option<sharex_photo_editor::layer::LayerId>), String> {
+    fn filter_target(&self) -> Result<FilterTarget, String> {
         // `EditableRaster` with no document: no active layer.
         let Some(i) = self.active else { return Err(tr(s::EditorCommands_CannotActionNoActiveLayer).replacen("{0}", tr(s::EditorCommands_ActionRunFilter), 1)) };
         let doc = &self.docs[i].doc;
         if let Some(layer) = doc.active().filter(|l| matches!(l.content, LayerContent::SmartObject(_))) {
-            return Ok((self.docs[i].id, Some(layer.id()), None));
+            return Ok(FilterTarget::Smart(self.docs[i].id, layer.id()));
         }
-        crate::doc_commands::editable_raster(doc, tr(s::EditorCommands_ActionRunFilter)).map(|layer| (self.docs[i].id, None, Some(layer)))
-    }
-
-    /// `RunLibraryEffectAsync`: the effect's dialog made from its parameters (in a scroll viewer at most 560 high, 520
-    /// wide, no Preview check) with the live preview; on a smart object a smart filter. `preset` runs it again with
-    /// those values and no dialog (Last Filter).
-    pub(crate) fn run_library_effect(&mut self, ty: &'static LibraryType, preset: Option<Values>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-        let Some(definition) = ty.definition() else { return };
-        let (doc_id, smart, raster) = match self.filter_target() {
-            Ok(target) => target,
-            Err(message) => return self.show_message(message, window, cx),
-        };
-        let has_preset = preset.is_some();
-        let values = Rc::new(RefCell::new(preset.unwrap_or_else(|| definition.defaults())));
-        let name = definition.name.to_string();
-        if !has_preset && !definition.params.is_empty() {
-            if let Some(layer) = raster
-                && !self.begin_preview(layer, 96, window, cx)
-            {
-                return;
-            }
-            let session = raster.is_some();
-            let preview: Rc<dyn Fn(&mut App)> = {
-                let values = values.clone();
-                Rc::new(move |cx| {
-                    if !session {
-                        return;
-                    }
-                    let filter = make_library(ty, &values.borrow());
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, move |v, window, cx| v.preview(filter, window, cx));
-                    });
-                })
-            };
-            let (for_form, for_preview, for_close) = (values.clone(), preview.clone(), values);
-            crate::dialogs::show(
-                handle.into(),
-                name.clone(),
-                move |window, cx| {
-                    FormView::build(window, cx, move |form, window, cx| {
-                        let (values, changed) = (for_form.clone(), for_preview.clone());
-                        let inner = FormView::build(window, cx, move |inner, window, cx| parameter_rows(inner, values, changed, handle, window, cx));
-                        let scroll = gpui::ScrollHandle::new();
-                        form.full(move |_, _, cx| {
-                            let content = div().id("pe-lib-scroll").flex_1().max_h(px(560.0)).overflow_y_scroll().track_scroll(&scroll).child(inner.clone());
-                            sharex_ui::scroll_bar::ScrollBarExt::vertical_scroll_bar(div().relative().flex_1().flex().child(content), &scroll, cx).into_any_element()
-                        });
-                    })
-                    .into()
-                },
-                520.0,
-                None,
-                move |ok, cx| {
-                    let _ = handle.update(cx, |v, window, cx| {
-                        if !ok {
-                            if session {
-                                v.cancel_preview(cx);
-                            }
-                            return;
-                        }
-                        let values = for_close.borrow().clone();
-                        if session {
-                            v.commit_preview(make_library(ty, &values), name.clone(), window, cx);
-                        } else if let Some(layer) = smart {
-                            v.add_library_smart_filter(doc_id, layer, ty, &name, &values, cx);
-                        }
-                        v.last_filter = Some(LastFilter::Library(ty, values));
-                    });
-                },
-                cx,
-            );
-            preview(cx);
-            return;
-        }
-        let values = values.borrow().clone();
-        if let Some(layer) = smart {
-            self.add_library_smart_filter(doc_id, layer, ty, &name, &values, cx);
-        } else if let Some(layer) = raster {
-            if !self.begin_preview(layer, 96, window, cx) {
-                return;
-            }
-            self.commit_preview(make_library(ty, &values), name, window, cx);
-        }
-        self.last_filter = Some(LastFilter::Library(ty, values));
-    }
-
-    /// `AddSmartFilter(w, smart, SmartFilterFactory.CreateLibrary(...))`.
-    fn add_library_smart_filter(&mut self, doc_id: u64, layer: sharex_photo_editor::layer::LayerId, ty: &'static LibraryType, name: &str, values: &Values, cx: &mut Context<Self>) {
-        let Some(entry) = self.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-        crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| library_effects::create_library(ty, name, values, count));
-        cx.notify();
+        crate::doc_commands::editable_raster(doc, tr(s::EditorCommands_ActionRunFilter)).map(FilterTarget::Raster)
     }
 
     /// Image > Adjustments > Shadows/Highlights... (`LibraryEffectAsync(w, "ShadowsHighlights")`).
@@ -316,117 +249,150 @@ impl PhotoEditorWindow {
         }
     }
 
+    /// `RunLibraryEffectAsync`: the effect's dialog made from its parameters (in a scroll viewer at most 560 high, 520
+    /// wide, no Preview check). `preset` runs it again with those values and no dialog (Last Filter).
+    pub(crate) fn run_library_effect(&mut self, ty: &'static LibraryType, preset: Option<Values>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(handle) = PhotoEditorWindow::handle(window) else { return };
+        let Some(definition) = ty.definition() else { return };
+        let run = Run {
+            name: definition.name.to_string(),
+            width: 520.0,
+            defaults: definition.defaults(),
+            has_parameters: !definition.params.is_empty(),
+            make: Rc::new(move |values| make_library(ty, values)),
+            smart: Rc::new(move |values, count| library_effects::create_library(ty, definition.name, values, count)),
+            last: move |values| LastFilter::Library(ty, values),
+        };
+        let rows = move |form: &mut FormView, values: Rc<RefCell<Values>>, changed: Rc<dyn Fn(&mut App)>, window: &mut Window, cx: &mut Context<FormView>| {
+            let inner = FormView::build(window, cx, move |inner, window, cx| parameter_rows(inner, values, changed, handle, window, cx));
+            let scroll = gpui::ScrollHandle::new();
+            form.full(move |_, _, cx| {
+                let content = div().id("pe-lib-scroll").flex_1().max_h(px(560.0)).overflow_y_scroll().track_scroll(&scroll).child(inner.clone());
+                sharex_ui::scroll_bar::ScrollBarExt::vertical_scroll_bar(div().relative().flex_1().flex().child(content), &scroll, cx).into_any_element()
+            });
+        };
+        self.run_with(run, preset, rows, window, cx);
+    }
+
     /// `RunFilterAsync`: `preset` runs it again with those values and no dialog (Last Filter).
     pub(crate) fn run_filter(&mut self, filter: &'static FilterDefinition, preset: Option<FilterValues>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-        let (doc_id, smart, raster) = match self.filter_target() {
+        let context = FilterContext { foreground: self.foreground, background: self.background, seed: tick_count() };
+        let run = Run {
+            name: filter.display_name().to_string(),
+            width: 480.0,
+            defaults: filter.defaults(),
+            has_parameters: !filter.parameters.is_empty(),
+            make: Rc::new(move |values| make(filter, values, context)),
+            smart: Rc::new(move |values, count| smart_filters::create_filter(filter, values, &context, count)),
+            last: move |values| LastFilter::Filter(filter, values),
+        };
+        let rows = move |form: &mut FormView, for_form: Rc<RefCell<FilterValues>>, for_preview: Rc<dyn Fn(&mut App)>, window: &mut Window, cx: &mut Context<FormView>| {
+            for p in filter.parameters {
+                let label = format!("{}:", p.label());
+                match p.options {
+                    Some(options) => {
+                        let items = options.iter().map(|k| tr(*k).into()).collect();
+                        let chosen = Rc::new(Cell::new(value(&for_form.borrow(), p.key).max(0.0) as usize));
+                        let row = form.combo(label, items, chosen.clone());
+                        let (values, preview) = (for_form.clone(), for_preview.clone());
+                        form.on_change(row, move |_, _, cx| {
+                            set_value(&mut values.borrow_mut(), p.key, chosen.get() as f32);
+                            preview(cx);
+                        });
+                    }
+                    None => {
+                        let cell = Rc::new(Cell::new(value(&for_form.borrow(), p.key) as f64));
+                        let row = form.slider_decimal(label, p.minimum as f64, p.maximum as f64, cell.clone(), p.step as f64, number_format(p.step), window, cx);
+                        let (values, preview) = (for_form.clone(), for_preview.clone());
+                        form.on_change(row, move |_, _, cx| {
+                            set_value(&mut values.borrow_mut(), p.key, cell.get() as f32);
+                            preview(cx);
+                        });
+                    }
+                }
+            }
+            // `AddFull(form, preview)`: the Preview check in the form.
+            preview_check(form, handle, for_preview);
+        };
+        self.run_with(run, preset, rows, window, cx);
+    }
+
+    /// Runs a filter on the active pixel layer, or adds it to the active smart object as a smart filter: with `preset`
+    /// at once, else after its dialog, whose `rows` change the values, with a live preview on a pixel layer.
+    fn run_with<V: Clone + 'static>(
+        &mut self,
+        run: Run<V, impl Fn(V) -> LastFilter + 'static>,
+        preset: Option<V>,
+        rows: impl FnOnce(&mut FormView, Rc<RefCell<V>>, Rc<dyn Fn(&mut App)>, &mut Window, &mut Context<FormView>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(handle) = PhotoEditorWindow::handle(window) else { return };
+        let target = match self.filter_target() {
             Ok(target) => target,
             Err(message) => return self.show_message(message, window, cx),
         };
-        let has_preset = preset.is_some();
-        let values = Rc::new(RefCell::new(preset.unwrap_or_else(|| filter.defaults())));
-        let context = FilterContext { foreground: self.foreground, background: self.background, seed: tick_count() };
-        let name = filter.display_name().to_string();
-        if !has_preset && !filter.parameters.is_empty() {
-            // `new PreviewSession(w, raster, 96)` on a pixel layer; a smart object's dialog has no preview.
-            if let Some(layer) = raster
-                && !self.begin_preview(layer, 96, window, cx)
-            {
-                return;
-            }
-            let session = raster.is_some();
-            // `session?.Preview(Make())`, after the event: the dialog's form may be the one handling it.
-            let preview: Rc<dyn Fn(&mut App)> = {
-                let values = values.clone();
-                Rc::new(move |cx| {
-                    if !session {
-                        return;
-                    }
-                    let filter = make(filter, &values.borrow(), context);
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, move |v, window, cx| v.preview(filter, window, cx));
-                    });
-                })
-            };
-            let (for_form, for_preview) = (values.clone(), preview.clone());
-            let for_close = values;
-            crate::dialogs::show(
-                handle.into(),
-                name.clone(),
-                move |window, cx| {
-                    FormView::build(window, cx, move |form, window, cx| {
-                        for p in filter.parameters {
-                            let label = format!("{}:", p.label());
-                            match p.options {
-                                Some(options) => {
-                                    let items = options.iter().map(|k| tr(*k).into()).collect();
-                                    let chosen = Rc::new(Cell::new(value(&for_form.borrow(), p.key).max(0.0) as usize));
-                                    let row = form.combo(label, items, chosen.clone());
-                                    let (values, preview) = (for_form.clone(), for_preview.clone());
-                                    form.on_change(row, move |_, _, cx| {
-                                        set_value(&mut values.borrow_mut(), p.key, chosen.get() as f32);
-                                        preview(cx);
-                                    });
-                                }
-                                None => {
-                                    let cell = Rc::new(Cell::new(value(&for_form.borrow(), p.key) as f64));
-                                    let row = form.slider_decimal(label, p.minimum as f64, p.maximum as f64, cell.clone(), p.step as f64, number_format(p.step), window, cx);
-                                    let (values, preview) = (for_form.clone(), for_preview.clone());
-                                    form.on_change(row, move |_, _, cx| {
-                                        set_value(&mut values.borrow_mut(), p.key, cell.get() as f32);
-                                        preview(cx);
-                                    });
-                                }
-                            }
-                        }
-                        // `AddFull(form, preview)`: the Preview check in the form.
-                        preview_check(form, handle, for_preview.clone());
-                    })
-                    .into()
-                },
-                480.0,
-                None,
-                move |ok, cx| {
-                    let _ = handle.update(cx, |v, window, cx| {
-                        if !ok {
-                            if session {
-                                v.cancel_preview(cx);
-                            }
-                            return;
-                        }
-                        let values = for_close.borrow().clone();
-                        if session {
-                            v.commit_preview(make(filter, &values, context), name, window, cx);
-                        } else if let Some(layer) = smart {
-                            v.add_smart_filter(doc_id, layer, filter, &values, context, cx);
-                        }
-                        v.last_filter = Some(LastFilter::Filter(filter, values));
-                    });
-                },
-                cx,
-            );
-            // `session?.Preview(Make())`.
-            preview(cx);
+        // `new PreviewSession(w, raster, 96)` on a pixel layer; a smart object's dialog has no preview.
+        let session = matches!(target, FilterTarget::Raster(_));
+        if let FilterTarget::Raster(layer) = target
+            && !self.begin_preview(layer, 96, window, cx)
+        {
             return;
         }
-        let values = values.borrow().clone();
-        if let Some(layer) = smart {
-            self.add_smart_filter(doc_id, layer, filter, &values, context, cx);
-        } else if let Some(layer) = raster {
-            // `new PreviewSession(w, raster, 96).CommitAsync(Make(), name)`.
-            if !self.begin_preview(layer, 96, window, cx) {
-                return;
-            }
-            self.commit_preview(make(filter, &values, context), name, window, cx);
+        if preset.is_some() || !run.has_parameters {
+            return self.finish_run(run, target, preset, window, cx);
         }
-        self.last_filter = Some(LastFilter::Filter(filter, values));
+        let values = Rc::new(RefCell::new(run.defaults.clone()));
+        // `session?.Preview(Make())`, after the event: the dialog's form may be the one handling it.
+        let preview: Rc<dyn Fn(&mut App)> = {
+            let (values, make) = (values.clone(), run.make.clone());
+            Rc::new(move |cx| {
+                if !session {
+                    return;
+                }
+                let filter = make(&values.borrow());
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, move |v, window, cx| v.preview(filter, window, cx));
+                });
+            })
+        };
+        let (for_form, for_preview) = (values.clone(), preview.clone());
+        crate::dialogs::show(
+            handle.into(),
+            run.name.clone(),
+            move |window, cx| FormView::build(window, cx, move |form, window, cx| rows(form, for_form, for_preview, window, cx)).into(),
+            run.width,
+            None,
+            move |ok, cx| {
+                let _ = handle.update(cx, |v, window, cx| {
+                    if ok {
+                        let values = values.borrow().clone();
+                        v.finish_run(run, target, Some(values), window, cx);
+                    } else if session {
+                        v.cancel_preview(cx);
+                    }
+                });
+            },
+            cx,
+        );
+        preview(cx);
     }
 
-    /// `AddSmartFilter`: the filter on smart object `layer` of document `doc_id`, recorded there.
-    fn add_smart_filter(&mut self, doc_id: u64, layer: sharex_photo_editor::layer::LayerId, filter: &'static FilterDefinition, values: &FilterValues, context: FilterContext, cx: &mut Context<Self>) {
-        let Some(entry) = self.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-        crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| smart_filters::create_filter(filter, values, &context, count));
-        cx.notify();
+    /// Runs the filter with `values` (else its defaults) on `target`, whose preview session is open on a pixel layer, and
+    /// keeps it for Last Filter.
+    fn finish_run<V: Clone>(&mut self, run: Run<V, impl Fn(V) -> LastFilter>, target: FilterTarget, values: Option<V>, window: &mut Window, cx: &mut Context<Self>) {
+        let values = values.unwrap_or(run.defaults);
+        match target {
+            FilterTarget::Raster(_) => self.commit_preview((run.make)(&values), run.name, window, cx),
+            FilterTarget::Smart(doc_id, layer) => {
+                if let Some(entry) = self.docs.iter_mut().find(|e| e.id == doc_id) {
+                    crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| (run.smart)(&values, count));
+                    cx.notify();
+                }
+            }
+        }
+        self.last_filter = Some((run.last)(values));
     }
 
     /// Filter > Last Filter (`RepeatLastFilter`).
