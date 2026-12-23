@@ -718,6 +718,7 @@ impl ImageEffectsWindow {
                     .child(text_box(&editor.inputs[0], name))
                     .child(
                         sharex_ui::a11y::name(dialog::button(SharedString::from(format!("effects-browse-{row}")), p), tr(s::ImageEffectOptionsPanel_Browse))
+                            .flex_none()
                             .child(tr(s::ImageEffectOptionsPanel_Browse))
                             .on_click(cx.listener(move |this, _, window, cx| this.browse(row, folder, window, cx))),
                     )
@@ -732,14 +733,20 @@ impl ImageEffectsWindow {
     fn browse(&mut self, row: usize, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.editors.get(row).map(|e| fx::prop_label(e.prop)).unwrap_or_default();
         let title = tr(s::ImageEffectOptionsPanel_Select_property).replace("{0}", name);
-        let options = if folder { sharex_ui::open_dialog::OpenOptions::folder() } else { sharex_ui::open_dialog::OpenOptions::file() };
+        // The box it was pressed for: another effect may be selected while the picker is open.
+        let Some(state) = self.editors.get(row).and_then(|e| e.inputs.first()).cloned() else { return };
+        let options = if folder {
+            sharex_ui::open_dialog::OpenOptions::folder()
+        } else {
+            sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types())
+        };
         let receiver = sharex_ui::open_dialog::prompt_for_paths(options.title(title), cx);
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await
                 && let Some(path) = paths.into_iter().next()
             {
                 let _ = this.update_in(cx, |this, window, cx| {
-                    if let Some(state) = this.editors.get(row).and_then(|e| e.inputs.first()).cloned() {
+                    if this.editors.get(row).and_then(|e| e.inputs.first()) == Some(&state) {
                         // `set_value` sends no change event: apply it as the C# `TextChanged` does.
                         state.set_text(path.to_string_lossy().into_owned(), window, cx);
                         this.input_changed(row, window, cx);
