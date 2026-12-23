@@ -1,7 +1,8 @@
 //! Pixel helpers shared by the effects (`ProceduralEffectHelper`, `DistortionEffectHelper`).
 
 use image::{Rgba, RgbaImage};
-use tiny_skia::{Pixmap, PremultipliedColorU8};
+use sharex_render::sk_canvas::Canvas;
+use tiny_skia::{ColorU8, Pixmap, PixmapMut, PixmapPaint, PremultipliedColorU8, Rect, Transform};
 
 pub type Px = [u8; 4];
 
@@ -225,7 +226,7 @@ pub fn to_pixmap(image: &RgbaImage) -> Pixmap {
     let mut pixmap = Pixmap::new(image.width().max(1), image.height().max(1)).expect("non-empty size");
     for (dst, src) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
         let Rgba([r, g, b, a]) = *src;
-        *dst = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
+        *dst = ColorU8::from_rgba(r, g, b, a).premultiply();
     }
     pixmap
 }
@@ -299,43 +300,43 @@ pub fn from_pixmap(pixmap: &Pixmap) -> RgbaImage {
 
 /// A transparent canvas for an effect's result (`new SKBitmap(w, h, source.ColorType, source.AlphaType)`): over
 /// unpremultiplied pixels when the effect runs on an unpremultiplied bitmap ([`straight_store`]).
-pub fn new_canvas(width: u32, height: u32) -> sharex_render::sk_canvas::Canvas {
+pub fn new_canvas(width: u32, height: u32) -> Canvas {
     if straight_store() {
-        sharex_render::sk_canvas::Canvas::new_unpremul(width, height)
+        Canvas::new_unpremul(width, height)
     } else {
-        sharex_render::sk_canvas::Canvas::new(width, height)
+        Canvas::new(width, height)
     }
 }
 
 /// A canvas over a copy of `image` (`source.Copy()` drawn on with an `SKCanvas`): premultiplied as Skia rounds it, or
 /// straight when the effect runs on an unpremultiplied bitmap ([`straight_store`]).
-pub fn canvas_from_image(image: &RgbaImage) -> sharex_render::sk_canvas::Canvas {
+pub fn canvas_from_image(image: &RgbaImage) -> Canvas {
     let (w, h) = (image.width(), image.height());
     if straight_store() {
-        let mut canvas = sharex_render::sk_canvas::Canvas::new_unpremul(w, h);
+        let mut canvas = Canvas::new_unpremul(w, h);
         canvas.pixels_mut().copy_from_slice(&skia_pixels(image));
         return canvas;
     }
     let px = image
         .pixels()
         .map(|p| {
-            let c = tiny_skia::ColorU8::from_rgba(p.0[0], p.0[1], p.0[2], p.0[3]).premultiply();
+            let c = ColorU8::from_rgba(p.0[0], p.0[1], p.0[2], p.0[3]).premultiply();
             [c.red(), c.green(), c.blue(), c.alpha()]
         })
         .collect();
-    sharex_render::sk_canvas::Canvas::from_pixels(w, h, px)
+    Canvas::from_pixels(w, h, px)
 }
 
 /// A tiny-skia view of a premultiplied canvas's pixels, to draw what the canvas does not (images, shaders, blurred
 /// layers) in between its own draws.
-pub fn canvas_pixmap(canvas: &mut sharex_render::sk_canvas::Canvas) -> tiny_skia::PixmapMut<'_> {
+pub fn canvas_pixmap(canvas: &mut Canvas) -> PixmapMut<'_> {
     assert!(!canvas.is_unpremul(), "tiny-skia draws premultiplied pixels");
     let (w, h) = (canvas.width(), canvas.height());
-    tiny_skia::PixmapMut::from_bytes(canvas.pixels_mut().as_flattened_mut(), w, h).expect("non-empty size")
+    PixmapMut::from_bytes(canvas.pixels_mut().as_flattened_mut(), w, h).expect("non-empty size")
 }
 
 /// A straight-alpha copy of a canvas's pixels.
-pub fn from_canvas(canvas: &sharex_render::sk_canvas::Canvas) -> RgbaImage {
+pub fn from_canvas(canvas: &Canvas) -> RgbaImage {
     if canvas.is_unpremul() {
         return from_pixels(canvas.width(), canvas.height(), canvas.pixels().to_vec());
     }
@@ -362,14 +363,14 @@ pub fn filled_pixmap(w: u32, h: u32, color: Px) -> Pixmap {
 }
 
 /// Draws `src` with `transform` and bilinear filtering, source over.
-pub fn draw(target: &mut Pixmap, src: &Pixmap, transform: tiny_skia::Transform) {
-    let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+pub fn draw(target: &mut Pixmap, src: &Pixmap, transform: Transform) {
+    let paint = PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
     target.draw_pixmap(0, 0, src.as_ref(), &paint, transform, None);
 }
 
 /// Draws the `src_rect` part of `src` stretched over `dst_rect`, source over (`DrawBitmap(src, srcRect, dstRect)`
 /// without a paint): SkiaSharp 3 samples it with `SKSamplingOptions.Default`, the nearest pixel, whatever the scale.
-pub fn draw_rect(target: &mut Pixmap, src: &Pixmap, src_rect: tiny_skia::Rect, dst_rect: tiny_skia::Rect) {
+pub fn draw_rect(target: &mut Pixmap, src: &Pixmap, src_rect: Rect, dst_rect: Rect) {
     if src_rect.width() <= 0.0 || src_rect.height() <= 0.0 {
         return;
     }
