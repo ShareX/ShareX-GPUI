@@ -230,22 +230,22 @@ pub(crate) use linux::wayland_monitors;
 
 /// [`linux::spawn_window_list`]; the other systems list windows through [`crate::windows`] only.
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn spawn_window_list() -> Option<NoWindowList> {
+pub(crate) fn spawn_window_list() -> Option<WindowList> {
     None
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(crate) enum NoWindowList {}
+pub(crate) enum WindowList {}
 
 #[cfg(not(target_os = "linux"))]
-impl NoWindowList {
+impl WindowList {
     pub(crate) fn collect(self, _monitors: &[crate::MonitorInfo]) -> Option<Vec<crate::WindowInfo>> {
         match self {}
     }
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::spawn_window_list;
+pub(crate) use linux::{spawn_window_list, WindowList};
 
 /// [`linux::compositor_active_window`]; the other systems ask the system or xcap in [`crate::active_window`].
 #[cfg(target_os = "macos")]

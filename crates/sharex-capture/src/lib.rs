@@ -258,6 +258,24 @@ fn close_monitor_gaps(infos: &mut [MonitorInfo]) {
     }
 }
 
+/// [`close_monitor_gaps`] on Linux; the other systems place their monitors exactly.
+fn close_linux_monitor_gaps(infos: &mut [MonitorInfo]) {
+    if cfg!(target_os = "linux") {
+        close_monitor_gaps(infos);
+    }
+}
+
+/// Gives each monitor its captured image's size where they differ by a rounding only ([`should_adopt_captured_size`]),
+/// and closes the gaps that leaves.
+fn adopt_captured_sizes(infos: &mut [MonitorInfo], shots: &[RgbaImage]) {
+    for (info, shot) in infos.iter_mut().zip(shots) {
+        if should_adopt_captured_size(std::env::consts::OS, (info.bounds.width, info.bounds.height), shot.dimensions(), info.scale_factor) {
+            (info.bounds.width, info.bounds.height) = shot.dimensions();
+        }
+    }
+    close_linux_monitor_gaps(infos);
+}
+
 /// The monitors' friendly names (`Screen.DisplayName`, "DELL U2720Q") by their device names (`MonitorInfo::name`,
 /// `\\.\DISPLAY2`), where the system gives them (Windows); empty elsewhere.
 pub fn monitor_display_names() -> Vec<(String, String)> {
@@ -314,9 +332,7 @@ fn list_monitors() -> Result<Listed> {
             let mut infos = sys::wayland_monitors().with_context(|| format!("listing monitors: xcap failed ({why}), and so did the Wayland outputs"))?;
             // The same geometry rules as xcap's list.
             sys::correct_monitors(&mut infos);
-            if std::env::consts::OS == "linux" {
-                close_monitor_gaps(&mut infos);
-            }
+            close_linux_monitor_gaps(&mut infos);
             Ok(Listed { xcap: None, infos })
         }
         MonitorSource::XcapError => Err(xcap.err().unwrap_or_else(|| anyhow::anyhow!("listing monitors"))),
@@ -343,9 +359,7 @@ fn monitor_infos(list: &[xcap::Monitor]) -> Result<Vec<MonitorInfo>> {
         out.push(MonitorInfo { id: m.id().unwrap_or(0), name: m.name().unwrap_or_default(), primary: m.is_primary().unwrap_or(false), bounds, scale_factor: scale, logical });
     }
     sys::correct_monitors(&mut out);
-    if std::env::consts::OS == "linux" {
-        close_monitor_gaps(&mut out);
-    }
+    close_linux_monitor_gaps(&mut out);
     Ok(out)
 }
 
@@ -512,6 +526,12 @@ fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -
     profile::mark("capture: start");
     // Hyprland lists its own windows (xcap sees none of the native Wayland ones); elsewhere they are listed first.
     let compositor_windows = if list_windows { sys::spawn_window_list() } else { None };
+    // The windows listed before the grab, else the compositor's, else listed now.
+    let window_list = |early: Option<Vec<WindowInfo>>, compositor: Option<sys::WindowList>, infos: &[MonitorInfo]| match early {
+        Some(early) => early,
+        None if list_windows => compositor.and_then(|l| l.collect(infos)).unwrap_or_else(windows),
+        None => Vec::new(),
+    };
     if let Some(desktop) = sys::try_direct_wayland_desktop(include_cursor, want_bgra) {
         let mut infos = desktop.monitors;
         let shots = desktop.images;
@@ -519,18 +539,10 @@ fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -
         let raw_pointer = desktop.raw_pointer;
         let early = (list_windows && compositor_windows.is_none()).then(windows);
         profile::mark("capture: monitors grabbed (direct)");
-        for (info, shot) in infos.iter_mut().zip(&shots) {
-            if should_adopt_captured_size(std::env::consts::OS, (info.bounds.width, info.bounds.height), shot.dimensions(), info.scale_factor) {
-                info.bounds.width = shot.width();
-                info.bounds.height = shot.height();
-            }
-        }
-        if std::env::consts::OS == "linux" {
-            close_monitor_gaps(&mut infos);
-        }
+        adopt_captured_sizes(&mut infos, &shots);
         let pointer = sys::wayland_pointer_to_desktop(raw_pointer, &logical, &infos);
         let bounds = infos.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)).context("no monitors")?;
-        let windows = if list_windows { early.unwrap_or_else(|| compositor_windows.and_then(|l| l.collect(&infos)).unwrap_or_else(windows)) } else { Vec::new() };
+        let windows = window_list(early, compositor_windows, &infos);
         let captured_dims = (shots.len() == 1).then(|| shots[0].dimensions());
         let image = compose(bounds, &infos, shots);
         let bgra = retain_matching_bgra(desktop.bgra, captured_dims, image.dimensions());
@@ -559,17 +571,9 @@ fn capture_all_impl(include_cursor: bool, want_bgra: bool, list_windows: bool) -
             (direct.images, direct.pointer)
         }
     };
-    for (info, shot) in infos.iter_mut().zip(&shots) {
-        if should_adopt_captured_size(std::env::consts::OS, (info.bounds.width, info.bounds.height), shot.dimensions(), info.scale_factor) {
-            info.bounds.width = shot.width();
-            info.bounds.height = shot.height();
-        }
-    }
-    if std::env::consts::OS == "linux" {
-        close_monitor_gaps(&mut infos);
-    }
+    adopt_captured_sizes(&mut infos, &shots);
     let bounds = infos.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)).context("no monitors")?;
-    let windows = if list_windows { early.unwrap_or_else(|| compositor_windows.and_then(|l| l.collect(&infos)).unwrap_or_else(windows)) } else { Vec::new() };
+    let windows = window_list(early, compositor_windows, &infos);
     let image = compose(bounds, &infos, shots);
     profile::mark("capture: composed");
     Ok(Screenshot { image, bgra: None, origin: (bounds.x, bounds.y), monitors: infos, windows, pointer })
