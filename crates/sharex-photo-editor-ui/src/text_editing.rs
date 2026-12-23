@@ -415,8 +415,7 @@ impl PhotoEditorWindow {
             self.text_editing = Some(editor);
         }
         if let Some(i) = self.active {
-            let bounds = self.docs[i].doc.bounds();
-            self.docs[i].display.mark_dirty(None, bounds);
+            self.docs[i].redraw();
         }
         cx.notify();
     }
@@ -429,8 +428,7 @@ impl PhotoEditorWindow {
             window.focus(&self.focus, cx);
         }
         if let Some(i) = self.active {
-            let bounds = self.docs[i].doc.bounds();
-            self.docs[i].display.mark_dirty(None, bounds);
+            self.docs[i].redraw();
         }
         cx.notify();
     }

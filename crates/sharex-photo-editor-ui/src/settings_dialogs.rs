@@ -118,8 +118,7 @@ impl PhotoEditorWindow {
                     v.save_settings(window, cx);
                     // `InvalidateCanvas`: the grid, the checkerboard and the guides as set.
                     for entry in &mut v.docs {
-                        let bounds = entry.doc.bounds();
-                        entry.display.mark_dirty(None, bounds);
+                        entry.redraw();
                     }
                     cx.notify();
                 });

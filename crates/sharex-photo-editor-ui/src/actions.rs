@@ -324,10 +324,8 @@ impl PhotoEditorWindow {
         }
         if let Some(c) = channel(id) {
             if let Some(i) = self.active {
-                let entry = &mut self.docs[i];
-                entry.doc.channel_view = c;
-                let bounds = entry.doc.bounds();
-                entry.display.mark_dirty(None, bounds);
+                self.docs[i].doc.channel_view = c;
+                self.docs[i].redraw();
                 // `SetChannelView` ends with `RefreshPanels`.
                 self.panels_refreshed(crate::text_editing::Refresh::All);
             }
@@ -566,9 +564,7 @@ impl PhotoEditorWindow {
             }
         });
         if let Some(i) = self.active {
-            let entry = &mut self.docs[i];
-            let bounds = entry.doc.bounds();
-            entry.display.mark_dirty(None, bounds);
+            self.docs[i].redraw();
         }
         cx.notify();
     }

@@ -60,6 +60,11 @@ impl DocumentEntry {
         changes.structure || changes.pixels.is_some()
     }
 
+    /// Marks the whole document as changed on screen (`InvalidateCanvas`).
+    pub fn redraw(&mut self) {
+        self.display.mark_dirty(None, self.doc.bounds());
+    }
+
     /// `Update(true)`: composites what is dirty into the display's tiles.
     pub fn update_display(&mut self) -> Option<RectI> {
         let options = DisplayOptions::of(&self.doc, true);
