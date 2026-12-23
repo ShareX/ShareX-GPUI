@@ -417,6 +417,21 @@ pub fn avfoundation_screen_device(monitor_index: usize) -> String {
     format!("Capture screen {monitor_index}")
 }
 
+/// How the video device of a listing `entry` (`0: FaceTime HD Camera`) is asked for: by its name, which tells a screen from
+/// a camera and stays when another camera is plugged in, or by its number when the name has a `:`, which ends a name for
+/// FFmpeg.
+fn avfoundation_video_value(entry: &str) -> String {
+    let (index, name) = entry.split_once(": ").unwrap_or((entry, ""));
+    let by_name = !name.is_empty() && !name.contains(':');
+    (if by_name { name } else { index }).trim().to_string()
+}
+
+/// Whether a chosen AVFoundation video device is a camera, whose picture has nothing to do with the area on the screen. One
+/// chosen by its number, as earlier versions saved them, may be a screen.
+fn is_avfoundation_camera(device: &str) -> bool {
+    !device.starts_with("Capture screen ") && device.parse::<u32>().is_err()
+}
+
 /// Runs an FFmpeg device listing and returns its stdout and stderr together (FFmpeg prints the list on stderr).
 fn run_device_listing(ffmpeg_path: &Path, args: &[&str]) -> Result<String> {
     log::info!("{}", cli_log_line(ffmpeg_path, args));
@@ -445,13 +460,11 @@ pub fn list_ffmpeg_devices(ffmpeg_path: &Path, platform: CapturePlatform) -> Res
         CapturePlatform::MacOs => {
             let combined = run_device_listing(ffmpeg_path, &["-f", "avfoundation", "-list_devices", "true", "-i", ""])?;
             let (video, audio) = parse_avfoundation_devices(&combined);
-            let device = |entry: String| {
-                let idx = entry.split(':').next().unwrap_or("0").trim().to_string();
-                FfmpegCaptureDevice::new(format!("avfoundation:{idx}"), format!("avfoundation ({entry})"))
-            };
+            let device = |value: &str, entry: &str| FfmpegCaptureDevice::new(format!("avfoundation:{value}"), format!("avfoundation ({entry})"));
+            let index = |entry: &str| entry.split(':').next().unwrap_or("0").trim().to_string();
             Ok(FfmpegDevices {
-                video_devices: video.into_iter().map(device).collect(),
-                audio_devices: audio.into_iter().map(device).collect(),
+                video_devices: video.iter().map(|entry| device(&avfoundation_video_value(entry), entry)).collect(),
+                audio_devices: audio.iter().map(|entry| device(&index(entry), entry)).collect(),
             })
         }
         CapturePlatform::LinuxX11 | CapturePlatform::LinuxWayland => {
@@ -1138,7 +1151,7 @@ pub fn build_ffmpeg_args(
                     ]);
                     if let Some((index, part)) = screen {
                         avfoundation_crop = Some(screen_crop(ordered_screens(&options.screens)[index], part));
-                    } else if is_custom_template || (area.width > 0 && area.height > 0) {
+                    } else if !chosen.is_some_and(is_avfoundation_camera) && (is_custom_template || (area.width > 0 && area.height > 0)) {
                         avfoundation_crop = Some(format!("crop={w_str}:{h_str}:{x_str}:{y_str}"));
                     }
                 }
@@ -2922,6 +2935,15 @@ mod tests {
         mac.ffmpeg.video_source = "avfoundation:2".into();
         let picked = build_ffmpeg_args(&mac, false).unwrap();
         assert!(picked.iter().any(|a| a == "2:1"), "{picked:?}");
+        assert!(picked.iter().any(|a| a.starts_with("crop=")), "{picked:?}");
+        // A camera's whole picture is recorded: the area is a part of the screen, and may be larger than the picture.
+        mac.ffmpeg.video_source = "avfoundation:FaceTime HD Camera".into();
+        let camera = build_ffmpeg_args(&mac, false).unwrap();
+        assert!(camera.iter().any(|a| a == "FaceTime HD Camera:1"), "{camera:?}");
+        assert!(!camera.iter().any(|a| a.starts_with("crop=")), "{camera:?}");
+        mac.ffmpeg.video_source = "avfoundation:Capture screen 1".into();
+        let screen = build_ffmpeg_args(&mac, false).unwrap();
+        assert!(screen.iter().any(|a| a == "Capture screen 1:1") && screen.iter().any(|a| a.starts_with("crop=")), "{screen:?}");
         // Another screen goes by its own name, never by a bare index that a camera holds.
         mac.ffmpeg.video_source = "gdigrab".into();
         mac.ffmpeg.audio_source = FFmpegOptions::DEVICE_NONE.into();
@@ -3232,6 +3254,8 @@ mod tests {
         let (av_v, av_a) = parse_avfoundation_devices(avf);
         assert_eq!(av_v, vec!["0: FaceTime HD Camera", "1: Capture screen 0"]);
         assert_eq!(av_a, vec!["0: MacBook Pro Microphone"]);
+        assert_eq!(av_v.iter().map(|e| avfoundation_video_value(e)).collect::<Vec<_>>(), ["FaceTime HD Camera", "Capture screen 0"]);
+        assert_eq!(avfoundation_video_value("2: Camera: front"), "2");
     }
 
     #[test]
