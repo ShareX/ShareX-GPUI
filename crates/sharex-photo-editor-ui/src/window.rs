@@ -373,6 +373,7 @@ impl PhotoEditorWindow {
     pub(crate) fn activate(&mut self, index: usize, cx: &mut Context<Self>) {
         // `if (IsTextEditing) EndTextEditing(true)`, first.
         self.finish_text_editing(true, cx);
+        self.flush_property_change();
         if self.active == Some(index) || index >= self.docs.len() {
             return;
         }
@@ -749,6 +750,7 @@ impl PhotoEditorWindow {
         }
         // A text being typed belongs to its document before the document is asked about or handed back.
         self.end_text_editing_now(true, window, cx);
+        self.flush_property_change();
         // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed.
         if !self.closing_confirmed && self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
             self.close_all(

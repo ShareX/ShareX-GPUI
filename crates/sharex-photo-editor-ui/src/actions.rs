@@ -313,6 +313,7 @@ impl PhotoEditorWindow {
 
     /// The command itself (`command.Execute(this)`).
     fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_property_change();
         if let Some((get, set)) = toggle(id) {
             let on = get(&self.settings);
             set(&mut self.settings, !on);

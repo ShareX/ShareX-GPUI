@@ -97,7 +97,7 @@ pub(crate) struct PropertiesPanel {
     /// The text layer's content box and its change subscription, made for the layer shown.
     text_area: Option<(gpui::Entity<gpui::component::input::TextareaState>, gpui::Subscription)>,
     /// `_pendingHistory`, recorded once no change came for [`SETTLE_MS`].
-    pending: Option<String>,
+    pending: Option<(u64, String)>,
     generation: u64,
     drawn: bool,
 }
@@ -188,33 +188,39 @@ impl PhotoEditorWindow {
         if let Some(i) = self.active {
             self.docs[i].doc.invalidate(None);
         }
-        self.properties.pending = Some(history.to_string());
+        self.properties.pending = self.active_doc_id().map(|id| (id, history.to_string()));
         self.properties.generation += 1;
         let generation = self.properties.generation;
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(SETTLE_MS)).await;
             let _ = this.update(cx, |v, cx| {
-                if v.properties.generation != generation {
-                    return;
+                if v.properties.generation == generation {
+                    v.flush_property_change();
+                    cx.notify();
                 }
-                // `Doc.History.Push`: on the document active then, and `RefreshPanelsExcept(this)`: the panel's own
-                // editor stays as it is.
-                if let (Some(name), Some(i)) = (v.properties.pending.take(), v.active) {
-                    // Only a Match Color editor made for this document and up to date with it is kept: one waiting
-                    // to be made again (a selection changed while the panel was hidden) still is.
-                    let current = v.properties.adjustment_revision.is_some()
-                        && v.properties.shown_for.is_some_and(|(id, _, _)| id == v.docs[i].id)
-                        && v.properties.adjustment_revision == Some(match_key(&v.docs[i].doc));
-                    v.docs[i].doc.commit(&name);
-                    if current {
-                        v.properties.adjustment_revision = Some(match_key(&v.docs[i].doc));
-                    }
-                }
-                cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    /// `Doc.History.Push` for a change still settling, on the document it was made in, and `RefreshPanelsExcept(this)`:
+    /// the panel's own editor stays as it is. Also called before anything that needs the change recorded: a command, a
+    /// history step, another document, closing.
+    pub(crate) fn flush_property_change(&mut self) {
+        let Some((id, name)) = self.properties.pending.take() else { return };
+        // The timer finds nothing left to do.
+        self.properties.generation += 1;
+        let Some(i) = self.doc_index(id) else { return };
+        // Only a Match Color editor made for this document and up to date with it is kept: one waiting to be made again
+        // (a selection changed while the panel was hidden) still is.
+        let current = self.properties.adjustment_revision.is_some()
+            && self.properties.shown_for.is_some_and(|(shown, _, _)| shown == id)
+            && self.properties.adjustment_revision == Some(match_key(&self.docs[i].doc));
+        self.docs[i].doc.commit(&name);
+        if current {
+            self.properties.adjustment_revision = Some(match_key(&self.docs[i].doc));
+        }
     }
 
     /// `Editor.Commit(name)` after `change` on the active layer.

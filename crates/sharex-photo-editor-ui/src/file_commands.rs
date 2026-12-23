@@ -280,6 +280,7 @@ impl PhotoEditorWindow {
         if self.tools.busy {
             return then(self, false, window, cx);
         }
+        self.flush_property_change();
         // A text being typed changes the document only once it is done.
         if self.active == Some(index) {
             self.end_text_editing_now(true, window, cx);
