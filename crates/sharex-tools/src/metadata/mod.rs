@@ -75,19 +75,9 @@ impl MetadataFormat {
 
 /// `MetadataFormatDetector.Detect`: from the first 32 bytes (and `.mov`).
 pub fn detect(path: impl AsRef<Path>) -> std::io::Result<MetadataFormat> {
-    use std::io::Read;
     let path = path.as_ref();
-    let mut f = std::fs::File::open(path)?;
-    let mut buf = [0u8; 32];
-    let mut n = 0;
-    while n < 32 {
-        let r = f.read(&mut buf[n..])?;
-        if r == 0 {
-            break;
-        }
-        n += r;
-    }
-    Ok(detect_bytes(&buf[..n], path))
+    let start = read_at(&mut std::fs::File::open(path)?, 0, 32)?;
+    Ok(detect_bytes(&start, path))
 }
 
 fn detect_bytes(d: &[u8], path: &Path) -> MetadataFormat {
