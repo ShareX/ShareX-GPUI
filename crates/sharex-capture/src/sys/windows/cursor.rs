@@ -4,7 +4,7 @@
 use image::RgbaImage;
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetObjectW, SelectObject, BITMAP, BITMAPINFO,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetObjectW, SelectObject, BITMAP, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -132,6 +132,8 @@ unsafe fn draw(icon: HICON, w: i32, h: i32, background: impl Fn(i32, i32) -> [u8
             }
         }
         DrawIconEx(dc, 0, 0, icon, w, h, 0, std::ptr::null_mut(), DI_NORMAL);
+        // GDI may still hold the drawing back; the pixels are only complete once it has been carried out.
+        GdiFlush();
         let out = pixels.chunks_exact(4).map(|p| [p[2], p[1], p[0]]).collect();
         SelectObject(dc, old);
         DeleteObject(dib as _);
