@@ -778,8 +778,6 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     .detach();
     // `MainForm` answers `WM_QUERYENDSESSION` for `ENDSESSION_CLOSEAPP` with `RegisterApplicationRestart("-silent")`.
     sys::register_restart_after_update_or_reboot();
-    // A window the system closes is removed the way GPUI closes one itself (#1039).
-
     // The personal folder errors come before any other window (`PersonalPathManager.Initialize`). Then the start
     // screen, and ShareX starts when it closes (`Program.cs`).
     message_box::show_startup_errors(
