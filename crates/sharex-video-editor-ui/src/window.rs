@@ -319,12 +319,10 @@ impl VideoEditorWindow {
 
     pub(crate) fn split(&mut self, cx: &mut Context<Self>) {
         let time = self.player.position();
-        let selected = self.selection.clone();
-        let project = self.project();
-        // The selected clips under the playhead, or else everything there.
-        let only: Vec<Id> = selected.iter().copied().filter(|&id| project.clip(id).is_some_and(|c| c.contains(time))).collect();
+        // The selected clips that the playhead is inside of, or else everything there.
+        let only = if self.selection.is_empty() { Vec::new() } else { self.project().clips_across(time, &self.selection) };
         let made = self.edit(cx, |p| p.split(time, &only));
-        if !only.is_empty() && !made.is_empty() {
+        if !only.is_empty() {
             self.selection = made;
         }
     }
@@ -1091,6 +1089,20 @@ mod tests {
         cx.simulate_keystrokes("right right shift-right");
         let position = view.update(cx, |v, _| v.player.position());
         assert!((position.seconds() - (1.5 + 2.0 / 30.0)).abs() < 1e-6, "{position:?}");
+    }
+
+    #[gpui::test]
+    fn a_split_leaves_a_selected_clip_that_only_begins_there(cx: &mut gpui::TestAppContext) {
+        let (view, [_, b], cx) = editor(cx);
+        view.update(cx, |v, cx| {
+            v.edit(cx, |p| p.add_content(sharex_video_editor::model::Content::Text(Default::default()), seconds(3.0)));
+            v.selection = vec![b];
+            v.seek(seconds(4.0), cx);
+            assert!(v.can_split());
+            v.split(cx);
+        });
+        assert_eq!(spans(&view, cx), [vec![(3.0, 1.0), (4.0, 2.0)], vec![(0.0, 4.0), (4.0, 4.0)]], "the text is cut");
+        assert_eq!(view.update(cx, |v, _| v.selection.clone()), [b]);
     }
 
     #[gpui::test]
