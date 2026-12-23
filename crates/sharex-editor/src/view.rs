@@ -1481,7 +1481,7 @@ impl EditorView {
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        let receiver = annotation_canvas::pick_image(tr(s::EditorView_OpenImage), cx);
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
                 if let Some(path) = paths.into_iter().next() {

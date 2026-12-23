@@ -9,7 +9,7 @@ use crate::surface::{self, PixelRect};
 use crate::toolbar::ToolbarHost;
 use sharex_render::{Renderer, View};
 use std::sync::Arc;
-use gpui::{Context, SharedString};
+use gpui::Context;
 use sharex_l10n::{image_editor as s, tr};
 use sharex_ui::hsla;
 pub use uuid::Uuid;
@@ -146,17 +146,12 @@ pub fn render_annotations_in(renderer: &mut Renderer, editor: &Editor, annotatio
 
 /// Asks for an image file (`PickImageBitmapAsync`) and hands the loaded image and its path to `picked`. Nothing happens
 /// when the dialog is cancelled or the file cannot be read.
-pub fn pick_image_file<H: 'static>(
+pub fn pick_image_file<H: ToolbarHost>(
     window: &mut Window,
     cx: &mut Context<H>,
     picked: impl FnOnce(&mut H, image::RgbaImage, String, &mut Window, &mut Context<H>) + 'static,
 ) {
-    let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: Some(SharedString::from(tr(s::EditorView_SelectImage).to_string())),
-    });
+    let receiver = pick_image(tr(s::EditorView_SelectImage), cx);
     cx.spawn_in(window, async move |this, cx| {
         let Ok(Ok(Some(paths))) = receiver.await else { return };
         let Some(path) = paths.into_iter().next() else { return };
@@ -175,9 +170,15 @@ pub fn pick_image_file<H: 'static>(
     .detach();
 }
 
+/// The system's file picker for one image (`FilePickerFileTypes.ImageAll`), titled `title`.
+pub(crate) fn pick_image(title: &'static str, cx: &gpui::App) -> sharex_ui::open_dialog::OpenReceiver {
+    use sharex_ui::open_dialog::{image_all_types, prompt_for_paths, OpenOptions};
+    prompt_for_paths(OpenOptions::file().file_types(image_all_types()).title(title), cx)
+}
+
 /// Picks an image file for the image annotation `id` and puts it in place of its image
 /// (`ShowImagePickerForReplacement`).
-pub fn replace_image_from_file<H: ToolbarHost + 'static>(id: Uuid, window: &mut Window, cx: &mut Context<H>) {
+pub fn replace_image_from_file<H: ToolbarHost>(id: Uuid, window: &mut Window, cx: &mut Context<H>) {
     pick_image_file(window, cx, move |host: &mut H, image, path, window, cx| {
         let changes = host.editor_mut().replace_annotation_image(id, image, Some(path));
         host.apply(changes, window, cx);

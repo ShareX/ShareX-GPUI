@@ -467,12 +467,7 @@ impl EditorView {
     }
 
     fn browse_background_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(SharedString::from(tr(s::EditorView_BrowsebackgroundimageEllipsis).to_string())),
-        });
+        let receiver = crate::annotation_canvas::pick_image(tr(s::EditorView_SelectBackgroundImage), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = receiver.await else { return };
             let Some(path) = paths.into_iter().next() else { return };

@@ -514,7 +514,8 @@ impl EditorView {
     fn browse_effect_file(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.as_ref() else { return };
         let label = session.def.params[index].label;
-        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr(sharex_l10n::image_effects::ImageEffectOptionsPanel_Select_property).replace("{0}", label).into()) });
+        let title = tr(sharex_l10n::image_effects::ImageEffectOptionsPanel_Select_property).replace("{0}", label);
+        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().title(title), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = receiver.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
