@@ -184,6 +184,7 @@ impl PhotoEditorWindow {
                 return;
             }
             let system = sharex_core::clipboard_read::read_image().await;
+            Self::until_free(&this, cx).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if COPIES.get() == copy && is_current(request, this.clipboard_request, &target, &this.active_doc_id()) {
                     this.paste_image(system, in_place, into, window, cx);
@@ -191,6 +192,13 @@ impl PhotoEditorWindow {
             });
         })
         .detach();
+    }
+
+    /// Waits until no dialog is open over the editor and no slow work runs, which would overwrite an edit made meanwhile.
+    pub(crate) async fn until_free(this: &gpui::WeakEntity<Self>, cx: &mut gpui::AsyncWindowContext) {
+        while this.update_in(cx, |v, window, cx| Self::dialog_open(window, cx) || v.tools.busy).unwrap_or(false) {
+            cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+        }
     }
 
     /// [`paste`](Self::paste) once the system clipboard's image (if any) is read.

@@ -627,6 +627,7 @@ impl PhotoEditorWindow {
         let request = self.clipboard_request;
         cx.spawn_in(window, async move |this, cx| {
             let image = sharex_core::clipboard_read::read_image().await;
+            Self::until_free(&this, cx).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if !sharex_core::clipboard_read::is_current(request, this.clipboard_request, &(), &()) {
                     return;
