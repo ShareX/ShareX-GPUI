@@ -24,10 +24,6 @@ pub fn type_settings() -> TextContent {
     SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-pub fn set_type_settings(settings: TextContent) {
-    *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = settings;
-}
-
 /// The font style combo's items: their text and (bold, italic).
 const STYLES: [(Key, bool, bool); 4] =
     [(s::TypeTools_Regular, false, false), (s::PropertiesPanel_Bold, true, false), (s::PropertiesPanel_Italic, false, true), (s::TypeTools_BoldItalic, true, true)];

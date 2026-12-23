@@ -11,24 +11,6 @@ use crate::imaging::{SelectionMode, mask_ops};
 use crate::surface::Mask;
 use crate::vector::FillType;
 
-/// The selection mode buttons' icons and tooltips, in their order (`OptionsBuilder.SelectionMode`).
-pub const SELECTION_MODES: [(SelectionMode, &str); 4] = [
-    (SelectionMode::Replace, "photo-editor/selection-new"),
-    (SelectionMode::Add, "photo-editor/selection-add"),
-    (SelectionMode::Subtract, "photo-editor/selection-subtract"),
-    (SelectionMode::Intersect, "photo-editor/selection-intersect"),
-];
-
-/// The tooltip of a selection mode button.
-pub fn selection_mode_tip(mode: SelectionMode) -> &'static str {
-    tr(match mode {
-        SelectionMode::Replace => s::OptionsBuilder_NewSelectionTip,
-        SelectionMode::Add => s::OptionsBuilder_AddToSelectionTip,
-        SelectionMode::Subtract => s::OptionsBuilder_SubtractFromSelectionTip,
-        SelectionMode::Intersect => s::OptionsBuilder_IntersectWithSelectionTip,
-    })
-}
-
 /// A polygon path (`SKPath.AddPoly`, closed).
 pub(crate) fn poly(points: &[Point]) -> Option<Path> {
     let mut b = PathBuilder::new();

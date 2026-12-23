@@ -51,7 +51,7 @@ pub use frame::FrameTool;
 pub use auto_selection::{MagicWandTool, ObjectSelectionTool, QuickSelectionTool, SelectionBrushTool};
 pub use lasso::{LassoTool, MagneticLassoTool, PolygonalLassoTool};
 pub use shape::{CUSTOM_SHAPES, CustomShape, PathCombine, custom_shape_count, custom_shape_name, custom_shape_path, define_custom_shape, ShapeKind, ShapeSettings, ShapeTool, ShapeToolMode, set_shape_settings, shape_settings};
-pub use selection::{MarqueeStyle, MarqueeTool, SELECTION_MODES, SelectionBase, SingleLineMarqueeTool, selection_mode_tip};
+pub use selection::{MarqueeStyle, MarqueeTool, SelectionBase, SingleLineMarqueeTool};
 pub use manager::{ToolGroup, ToolManager, default_layout, shortcut};
 pub use move_tool::MoveTool;
 pub use transform::{TransformMode, TransformTool};
@@ -62,7 +62,7 @@ pub use pen::{CurvaturePenTool, FreeformPenTool, PenTool};
 pub use ruler::RulerTool;
 pub use sampling::{ColorSamplerTool, EyedropperTool};
 pub use slice::{SliceSelectTool, SliceTool};
-pub use type_tool::{TextEditing, TypeTool, finish_mask_editing, is_type_mask_tool, set_type_settings, type_settings};
+pub use type_tool::{TextEditing, TypeTool, finish_mask_editing, is_type_mask_tool, type_settings};
 pub use view::{DocumentView, ScreenPoint};
 
 use crate::blend::LayerBlendMode;
@@ -237,7 +237,6 @@ pub struct ToolInput {
     pub screen: ScreenPoint,
     pub pressure: f32,
     pub left_button: bool,
-    pub right_button: bool,
     pub is_pressed: bool,
     pub modifiers: Modifiers,
     pub click_count: i32,
@@ -250,7 +249,6 @@ impl Default for ToolInput {
             screen: ScreenPoint::default(),
             pressure: 1.0,
             left_button: false,
-            right_button: false,
             is_pressed: false,
             modifiers: Modifiers::default(),
             click_count: 1,
