@@ -231,15 +231,6 @@ impl Tooltip {
     }
 }
 
-/// Where Avalonia puts a tooltip of `size` with `Placement="Right"` for a control at `anchor` (x, y, width, height):
-/// its left edge on the control's right edge and its middle on the control's, moved down by the `VerticalOffset`
-/// that still applies, [`POINTER_OFFSET`]. Measured on the C# Photo editor's Lasso tool (a 32x29 button): the
-/// 299x44 tooltip at the button's right edge, its top 2px above the button's middle.
-#[cfg(test)]
-fn right_placement(anchor: (f32, f32, f32, f32), size: (f32, f32)) -> (f32, f32) {
-    (anchor.0 + anchor.2, anchor.1 + anchor.3 / 2.0 - size.1 / 2.0 + POINTER_OFFSET)
-}
-
 /// How far [`right_of`]'s box starts right of GPUI's tooltip origin (the pointer plus its 1px gap), and how far down
 /// its middle is, for a control at `anchor` and the pointer at `pointer`, so that it lands at `right_placement`. A
 /// middle at a half pixel (an odd-height control) is taken a half pixel up, as Avalonia's popup drops the fraction of
@@ -526,6 +517,14 @@ fn attach<E: StatefulInteractiveElement>(mut element: E, text: SharedString, loo
 mod tests {
     use super::*;
     use gpui::{point, InteractiveElement as _, Modifiers, MouseButton};
+
+    /// Where Avalonia puts a tooltip of `size` with `Placement="Right"` for a control at `anchor` (x, y, width, height):
+    /// its left edge on the control's right edge and its middle on the control's, moved down by the `VerticalOffset`
+    /// that still applies, [`POINTER_OFFSET`]. Measured on the C# Photo editor's Lasso tool (a 32x29 button): the
+    /// 299x44 tooltip at the button's right edge, its top 2px above the button's middle.
+    fn right_placement(anchor: (f32, f32, f32, f32), size: (f32, f32)) -> (f32, f32) {
+        (anchor.0 + anchor.2, anchor.1 + anchor.3 / 2.0 - size.1 / 2.0 + POINTER_OFFSET)
+    }
 
     thread_local! {
         /// Each tooltip [`attach`]'s builder made: `true` opened, `false` shut by a press.
