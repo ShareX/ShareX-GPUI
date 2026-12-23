@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "يسار"
   ImageCombinerViewModel_One_image: "{0} صورة"
   ImageCombinerViewModel_Right: "يمين"
+  ImageCombinerViewModel_Too_few_images: "لا يمكن دمج الصور لأنه تعذّر تحميل صورتين على الأقل منها."
   ImageCombinerViewModel_Top: "أعلى"
   ImageCombinerWindow_Add: "إضافة..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "أضف صورتين على الأقل للمعاينة"

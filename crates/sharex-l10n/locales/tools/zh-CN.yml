@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "左对齐"
   ImageCombinerViewModel_One_image: "{0} 张图像"
   ImageCombinerViewModel_Right: "右对齐"
+  ImageCombinerViewModel_Too_few_images: "无法合并图像，因为能够加载的图像少于两张。"
   ImageCombinerViewModel_Top: "顶部"
   ImageCombinerWindow_Add: "添加..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "至少添加两张图像以预览"

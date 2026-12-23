@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "Izquierda"
   ImageCombinerViewModel_One_image: "{0} imagen"
   ImageCombinerViewModel_Right: "Derecha"
+  ImageCombinerViewModel_Too_few_images: "No se pueden combinar las imágenes porque se pudieron cargar menos de dos."
   ImageCombinerViewModel_Top: "Superior"
   ImageCombinerWindow_Add: "Agregar..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "Agregue al menos dos imágenes para obtener una vista previa"

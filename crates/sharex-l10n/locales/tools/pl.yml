@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "Do lewej"
   ImageCombinerViewModel_One_image: "{0} obraz"
   ImageCombinerViewModel_Right: "Do prawej"
+  ImageCombinerViewModel_Too_few_images: "Nie można połączyć obrazów, ponieważ udało się wczytać mniej niż dwa z nich."
   ImageCombinerViewModel_Top: "Góra"
   ImageCombinerWindow_Add: "Dodaj..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "Dodaj co najmniej dwa obrazy do podglądu"

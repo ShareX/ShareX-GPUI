@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "Trái"
   ImageCombinerViewModel_One_image: "{0} hình ảnh"
   ImageCombinerViewModel_Right: "Phải"
+  ImageCombinerViewModel_Too_few_images: "Không thể kết hợp các hình ảnh vì tải được ít hơn hai hình."
   ImageCombinerViewModel_Top: "Trên"
   ImageCombinerWindow_Add: "Thêm..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "Thêm ít nhất hai hình ảnh để xem trước"

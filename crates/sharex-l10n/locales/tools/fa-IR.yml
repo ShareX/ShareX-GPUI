@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "چپ"
   ImageCombinerViewModel_One_image: "{0} تصویر"
   ImageCombinerViewModel_Right: "راست"
+  ImageCombinerViewModel_Too_few_images: "تصاویر را نمی‌توان ترکیب کرد، چون کمتر از دو تصویر بارگذاری شد."
   ImageCombinerViewModel_Top: "بالا"
   ImageCombinerWindow_Add: "افزودن..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "برای پیش‌نمایش حداقل دو تصویر اضافه کنید"

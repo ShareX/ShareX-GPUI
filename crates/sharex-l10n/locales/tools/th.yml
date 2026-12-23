@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "ซ้าย"
   ImageCombinerViewModel_One_image: "{0} รูปภาพ"
   ImageCombinerViewModel_Right: "ขวา"
+  ImageCombinerViewModel_Too_few_images: "ไม่สามารถรวมภาพได้ เนื่องจากโหลดภาพได้น้อยกว่าสองภาพ"
   ImageCombinerViewModel_Top: "ด้านบน"
   ImageCombinerWindow_Add: "เพิ่ม..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "เพิ่มรูปภาพอย่างน้อยสองรูปเพื่อแสดงตัวอย่าง"

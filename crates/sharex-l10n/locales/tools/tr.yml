@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "Sol"
   ImageCombinerViewModel_One_image: "{0} görüntü"
   ImageCombinerViewModel_Right: "Sağ"
+  ImageCombinerViewModel_Too_few_images: "İkiden az görüntü yüklenebildiği için görüntüler birleştirilemiyor."
   ImageCombinerViewModel_Top: "Üst"
   ImageCombinerWindow_Add: "Ekle..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "Önizlemek için en az iki görüntü ekleyin"

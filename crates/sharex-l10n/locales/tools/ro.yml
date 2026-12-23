@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "Stânga"
   ImageCombinerViewModel_One_image: "{0} imagine"
   ImageCombinerViewModel_Right: "Dreapta"
+  ImageCombinerViewModel_Too_few_images: "Imaginile nu pot fi combinate, deoarece au putut fi încărcate mai puțin de două dintre ele."
   ImageCombinerViewModel_Top: "Sus"
   ImageCombinerWindow_Add: "Adaugă..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "Adăugați cel puțin două imagini pentru previzualizare"

@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "靠左"
   ImageCombinerViewModel_One_image: "{0} 張影像"
   ImageCombinerViewModel_Right: "靠右"
+  ImageCombinerViewModel_Too_few_images: "無法合併圖片，因為能夠載入的圖片少於兩張。"
   ImageCombinerViewModel_Top: "上方"
   ImageCombinerWindow_Add: "新增..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "至少新增两張影像以預覽"

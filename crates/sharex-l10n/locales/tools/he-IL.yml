@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "שמאל"
   ImageCombinerViewModel_One_image: "{0} תמונה"
   ImageCombinerViewModel_Right: "ימין"
+  ImageCombinerViewModel_Too_few_images: "לא ניתן לשלב את התמונות כי פחות משתיים מהן נטענו."
   ImageCombinerViewModel_Top: "למעלה"
   ImageCombinerWindow_Add: "הוספה..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "הוסף לפחות שתי תמונות לתצוגה מקדימה"

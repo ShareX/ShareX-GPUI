@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "Balra"
   ImageCombinerViewModel_One_image: "{0} kép"
   ImageCombinerViewModel_Right: "Jobbra"
+  ImageCombinerViewModel_Too_few_images: "A képek nem egyesíthetők, mert kettőnél kevesebbet sikerült betölteni közülük."
   ImageCombinerViewModel_Top: "Felső"
   ImageCombinerWindow_Add: "Hozzáadás..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "Adjon hozzá legalább két képet az előnézethez"

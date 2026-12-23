@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "Vänster"
   ImageCombinerViewModel_One_image: "{0} bild"
   ImageCombinerViewModel_Right: "Höger"
+  ImageCombinerViewModel_Too_few_images: "Bilderna kan inte kombineras eftersom färre än två av dem kunde läsas in."
   ImageCombinerViewModel_Top: "Överst"
   ImageCombinerWindow_Add: "Lägg till..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "Lägg till minst två bilder för att förhandsgranska"

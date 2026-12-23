@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "Слева"
   ImageCombinerViewModel_One_image: "{0} изображение"
   ImageCombinerViewModel_Right: "Справа"
+  ImageCombinerViewModel_Too_few_images: "Не удаётся объединить изображения: удалось загрузить меньше двух из них."
   ImageCombinerViewModel_Top: "Вверху"
   ImageCombinerWindow_Add: "Добавить..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "Добавьте не менее двух изображений для просмотра"

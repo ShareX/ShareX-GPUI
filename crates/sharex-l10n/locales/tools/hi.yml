@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "बायाँ"
   ImageCombinerViewModel_One_image: "{0} छवि"
   ImageCombinerViewModel_Right: "दायाँ"
+  ImageCombinerViewModel_Too_few_images: "छवियों को जोड़ा नहीं जा सकता क्योंकि उनमें से दो से कम लोड हो सकीं।"
   ImageCombinerViewModel_Top: "ऊपर"
   ImageCombinerWindow_Add: "जोड़ें..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "पूर्वावलोकन के लिए कम से कम दो छवियाँ जोड़ें"

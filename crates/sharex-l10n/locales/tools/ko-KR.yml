@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "왼쪽"
   ImageCombinerViewModel_One_image: "이미지 {0}개"
   ImageCombinerViewModel_Right: "오른쪽"
+  ImageCombinerViewModel_Too_few_images: "불러올 수 있는 이미지가 두 개 미만이어서 이미지를 결합할 수 없습니다."
   ImageCombinerViewModel_Top: "위쪽"
   ImageCombinerWindow_Add: "추가..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "미리 볼 이미지를 두 개 이상 추가하세요"

@@ -232,6 +232,7 @@ tools:
   ImageCombinerViewModel_Left: "左"
   ImageCombinerViewModel_One_image: "{0} 枚の画像"
   ImageCombinerViewModel_Right: "右"
+  ImageCombinerViewModel_Too_few_images: "読み込めた画像が 2 枚未満のため、画像を結合できません。"
   ImageCombinerViewModel_Top: "上"
   ImageCombinerWindow_Add: "追加..."
   ImageCombinerWindow_Add_at_least_two_images_to_preview: "プレビューする画像を 2 枚以上追加してください"
