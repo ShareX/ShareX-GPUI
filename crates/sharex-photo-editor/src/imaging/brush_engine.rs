@@ -329,7 +329,7 @@ impl BrushStroke {
 
     fn accumulate(&mut self, target: &mut StrokeTarget, rect: RectI, alpha: &[f32]) {
         let tw = self.width;
-        let (sr, sg, sb, sa) = (self.color.r as f32 / 255.0, self.color.g as f32 / 255.0, self.color.b as f32 / 255.0, self.color.a as f32 / 255.0);
+        let [sr, sg, sb, sa] = self.color.to_f32();
         let coverage = self.coverage.as_mut().expect("accumulate mode");
         match target {
             StrokeTarget::Mask(mask) => {
@@ -700,7 +700,8 @@ impl DabProcessor for ColorReplace {
             self.sample = Some(pixel(p, cx, cy));
         }
         let sample = self.sample.unwrap();
-        let (th, ts, tl) = cm::rgb_to_hsl(self.color.r as f32 / 255.0, self.color.g as f32 / 255.0, self.color.b as f32 / 255.0);
+        let [r, g, b, _] = self.color.to_f32();
+        let (th, ts, tl) = cm::rgb_to_hsl(r, g, b);
         for y in rect.top..rect.bottom {
             for x in rect.left..rect.right {
                 let mut t = alpha[((y - rect.top) * rect.width() + x - rect.left) as usize];
@@ -832,10 +833,11 @@ pub struct Mixer {
 
 impl Mixer {
     pub fn new(load: Color, wet: f32, load_amount: f32, mix: f32, sample_all: bool) -> Self {
+        let [r, g, b, _] = load.to_f32();
         Self {
-            r: load.r as f32 / 255.0,
-            g: load.g as f32 / 255.0,
-            b: load.b as f32 / 255.0,
+            r,
+            g,
+            b,
             wet,
             load: load_amount,
             mix,

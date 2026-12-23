@@ -691,7 +691,7 @@ pub fn clouds(source: &Pixmap, foreground: Color, background: Color, seed: i32, 
             let c = Color::lerp(foreground, background, n);
             if difference {
                 let (r, g, b, a) = cm::unpack(*p);
-                let (cr, cg, cb) = (c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0);
+                let [cr, cg, cb, _] = c.to_f32();
                 // `Math.Max(a, 1)`: the alpha is at most 1, so this is 1.
                 *p = cm::pack_unpremul((r - cr).abs(), (g - cg).abs(), (b - cb).abs(), max_nan(a, 1.0));
             } else {

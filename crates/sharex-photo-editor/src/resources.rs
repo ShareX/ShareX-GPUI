@@ -443,16 +443,15 @@ pub(crate) fn fill_dithered(target: &mut Pixmap, rect: Rect, offset: Transform, 
 /// The unpremultiplied color at `t` with clamped ends, as Skia interpolates gradient stops: `t` falls in the last
 /// interval starting at or before it, so at stops sharing a position the later one wins.
 fn gradient_at(colors: &[Color], positions: &[f32], t: f32) -> [f32; 4] {
-    let f = |c: Color| [c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0, c.a as f32 / 255.0];
     if t < positions[0] {
-        return f(colors[0]);
+        return colors[0].to_f32();
     }
     let i = positions.iter().rposition(|&p| p <= t).unwrap_or(0);
     if i + 1 >= colors.len() {
-        return f(colors[colors.len() - 1]);
+        return colors[colors.len() - 1].to_f32();
     }
     let k = (t - positions[i]) / (positions[i + 1] - positions[i]);
-    let (a, b) = (f(colors[i]), f(colors[i + 1]));
+    let (a, b) = (colors[i].to_f32(), colors[i + 1].to_f32());
     std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k)
 }
 

@@ -189,8 +189,8 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
                 s.get("magentas", 80.0),
             ];
             let tint = s.get("tint", 0.0) > 0.0;
-            let tc = s.color;
-            let (th, ts, _) = cm::rgb_to_hsl(tc.r as f32 / 255.0, tc.g as f32 / 255.0, tc.b as f32 / 255.0);
+            let [tr, tg, tb, _] = s.color.to_f32();
+            let (th, ts, _) = cm::rgb_to_hsl(tr, tg, tb);
             Box::new(move |r, g, b| {
                 let (h, sat, _) = cm::rgb_to_hsl(r, g, b);
                 let min = min_nan(r, min_nan(g, b));
@@ -210,10 +210,9 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
             })
         }
         K::PhotoFilter => {
-            let c = s.color;
             let density = s.get("density", 25.0) / 100.0;
             let preserve = s.get("preserve", 1.0) > 0.0;
-            let (cr, cg, cb) = (c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0);
+            let [cr, cg, cb, _] = s.color.to_f32();
             Box::new(move |r, g, b| {
                 let l = cm::luminance(r, g, b);
                 let f = |v: f32, c: f32| v + (v * c * 2.0 - v) * density * 0.5 + (c - v) * density * 0.25;
@@ -258,10 +257,10 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
         K::GradientMap => {
             let default = GradientDefinition::two_color(Color::BLACK, Color::WHITE, FOREGROUND_TO_BACKGROUND);
             let gradient = s.gradient.as_ref().unwrap_or(&default);
-            let lut: Vec<Color> = (0..256).map(|i| gradient.sample(i as f32 / 255.0)).collect();
+            let lut: Vec<[f32; 4]> = (0..256).map(|i| gradient.sample(i as f32 / 255.0).to_f32()).collect();
             Box::new(move |r, g, b| {
                 let c = lut[((cm::luminance(r, g, b) * 255.0) as i32).clamp(0, 255) as usize];
-                (c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0)
+                (c[0], c[1], c[2])
             })
         }
         K::SelectiveColor => {
