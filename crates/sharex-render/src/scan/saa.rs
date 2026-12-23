@@ -887,7 +887,7 @@ fn sk_fill_path(path: &Path, rule: FillRule, inverse: bool, convex: bool, ir: In
                 );
             }
         }
-            return;
+        return;
     }
     let mut e = Vec::with_capacity(count + 2);
     e.push(Edge { first_y: i32::MIN + 1, x: MIN_S32, ..Edge::default() });
