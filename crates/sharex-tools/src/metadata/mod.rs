@@ -288,14 +288,18 @@ pub(crate) fn format_duration(seconds: f64) -> String {
 pub(crate) fn utf8_or_latin1(b: &[u8]) -> String {
     match std::str::from_utf8(b) {
         Ok(s) => s.to_string(),
-        Err(_) => b.iter().map(|&c| c as char).collect(),
+        Err(_) => latin1(b),
     }
 }
 
 /// `DecodeText`: trailing NULs dropped, UTF-8 or Latin-1.
 pub(crate) fn decode_text(b: &[u8]) -> String {
-    let end = b.iter().rposition(|&c| c != 0).map(|i| i + 1).unwrap_or(0);
-    utf8_or_latin1(&b[..end])
+    utf8_or_latin1(trim_nuls(b))
+}
+
+/// `b` without the NULs at its end.
+pub(crate) fn trim_nuls(b: &[u8]) -> &[u8] {
+    &b[..b.iter().rposition(|&c| c != 0).map_or(0, |i| i + 1)]
 }
 
 pub(crate) fn latin1(b: &[u8]) -> String {

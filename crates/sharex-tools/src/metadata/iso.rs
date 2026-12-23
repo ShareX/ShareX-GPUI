@@ -2,7 +2,7 @@
 
 use std::io::Read;
 
-use super::{Collector, V, be16, be32, be64, fmt, format_duration, latin1, n0, utf16, utf8_or_latin1};
+use super::{Collector, V, be16, be32, be64, decode_text, fmt, format_duration, latin1, n0, trim_nuls, utf16, utf8_or_latin1};
 
 const MAXIMUM_BOX: u64 = 128 * 1024 * 1024;
 
@@ -310,9 +310,7 @@ fn handler_box(d: &[u8], c: &mut Collector, g: &str) -> String {
         },
     );
     if d.len() > 24 {
-        let mut name = &d[24..];
-        let end = name.iter().rposition(|&b| b != 0).map(|i| i + 1).unwrap_or(0);
-        name = &name[..end];
+        let mut name = trim_nuls(&d[24..]);
         if !name.is_empty() {
             if name[0] as usize == name.len() - 1 {
                 name = &name[1..];
@@ -426,8 +424,7 @@ fn user_data(d: &[u8], c: &mut Collector, group: &str) {
                 p = &p[4..4 + len];
             }
         }
-        let end = p.iter().rposition(|&x| x != 0).map(|i| i + 1).unwrap_or(0);
-        c.add(group, name, utf8_or_latin1(&p[..end]));
+        c.add(group, name, decode_text(p));
     }
 }
 
@@ -541,10 +538,7 @@ fn add_item(name: &str, d: &[u8], c: &mut Collector) {
         14 => format!("PNG image ({} bytes)", n0(v.len() as u64)),
         21 => signed().to_string(),
         22 => unsigned().to_string(),
-        _ if mostly_text(v) => {
-            let end = v.iter().rposition(|&x| x != 0).map(|i| i + 1).unwrap_or(0);
-            utf8_or_latin1(&v[..end])
-        }
+        _ if mostly_text(v) => decode_text(v),
         _ => format!("{} bytes", n0(v.len() as u64)),
     };
     c.add("Metadata", name, text);
