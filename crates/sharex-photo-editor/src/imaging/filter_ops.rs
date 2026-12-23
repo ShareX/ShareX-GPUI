@@ -16,7 +16,7 @@ use sharex_imaging::effects::skia::DotNetRandom;
 use crate::imaging::{image_ops, par_chunks_mut, par_map, store_columns};
 use crate::resample::{self, Sampling};
 use crate::skia::{self, SkBlend};
-use crate::surface::new_pixmap;
+use crate::surface::{fill_pixmap, new_pixmap};
 
 /// A pixmap's pixels as C# `uint`s, row by row.
 pub(crate) struct Px {
@@ -165,9 +165,7 @@ pub fn average(source: &Pixmap) -> Pixmap {
     // `Erase(ColorMath.ToColor(avg))`: the straight colour, premultiplied again as Skia's erase does.
     let fill = cm::to_color(avg).premultiplied();
     let mut result = new_pixmap(src.width, src.height);
-    for px in result.data_mut().chunks_exact_mut(4) {
-        color::store(px, fill);
-    }
+    fill_pixmap(&mut result, fill);
     result
 }
 
@@ -637,9 +635,7 @@ pub fn pointillize(source: &Pixmap, size: i32, background: Color, seed: i32) -> 
     let (width, height) = (source.width() as i32, source.height() as i32);
     let mut result = new_pixmap(width, height);
     let fill = background.premultiplied();
-    for px in result.data_mut().chunks_exact_mut(4) {
-        color::store(px, fill);
-    }
+    fill_pixmap(&mut result, fill);
     let mut random = DotNetRandom::new(seed);
     let count = width * height / (size * size / 2).max(1);
     for _ in 0..count {
