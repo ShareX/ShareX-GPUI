@@ -144,7 +144,7 @@ fn every_wrapping_text_area_wraps_at_its_room() {
     for file in files {
         let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
         let source = std::fs::read_to_string(&file).unwrap();
-        let code = source.split("#[cfg(test)]").next().unwrap();
+        let code = common::without_tests(&source);
         for (name, line) in wrapping_states(code) {
             if ALLOWED.iter().any(|(f, n, _)| *f == rel && *n == name) {
                 continue;

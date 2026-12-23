@@ -36,6 +36,18 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The code before a file's test module: `#[cfg(test)]` on a single item, or on a module in a file of its own, doesn't
+/// end the code.
+fn without_tests(source: &str) -> &str {
+    for (at, attr) in source.match_indices("#[cfg(test)]") {
+        let item = source[at + attr.len()..].trim_start();
+        if item.starts_with("mod ") && item.find(['{', ';']).is_some_and(|i| item[i..].starts_with('{')) {
+            return &source[..at];
+        }
+    }
+    source
+}
+
 /// The name of the function the text at `at` is in: the last `fn ` before it.
 fn enclosing_fn(code: &str, at: usize) -> &str {
     let Some(start) = code[..at].rfind("fn ").map(|i| i + 3) else { return "" };
@@ -57,7 +69,7 @@ fn native_show_move_and_activate_calls_wait_for_the_app_update() {
     for file in files {
         let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
         let source = std::fs::read_to_string(&file).unwrap();
-        let code = source.split("#[cfg(test)]").next().unwrap();
+        let code = without_tests(&source);
         for call in CALLS {
             for (at, _) in code.match_indices(call) {
                 // Part of a longer name (`IsWindowVisible(` never matches; `MyShowWindow(` would).

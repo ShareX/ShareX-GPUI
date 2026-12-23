@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::rust_files;
+use common::{rust_files, without_tests};
 use std::path::Path;
 
 /// Crates left as they are, each with why.
@@ -60,7 +60,7 @@ fn text_is_shaped_with_the_kerned_features_everywhere() {
         let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
         let source = std::fs::read_to_string(&file).unwrap();
         // Unit tests measure with made-up advances and need no window.
-        let code = source.split("#[cfg(test)]").next().unwrap();
+        let code = without_tests(&source);
         for (number, line) in code.lines().enumerate() {
             if line.trim_start().starts_with("//") {
                 continue;

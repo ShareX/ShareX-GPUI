@@ -7,7 +7,7 @@
 
 mod common;
 
-use common::rust_files;
+use common::{rust_files, without_tests};
 use std::path::Path;
 
 /// The crates scanned, under `crates/`.
@@ -118,16 +118,6 @@ fn viewers(code: &str) -> Vec<Viewer> {
     out
 }
 
-/// The code before a file's test module (`#[cfg(test)]` on a `mod`; one on a single item doesn't end the code).
-fn without_tests(source: &str) -> &str {
-    for (at, attr) in source.match_indices("#[cfg(test)]") {
-        if source[at + attr.len()..].trim_start().starts_with("mod ") {
-            return &source[..at];
-        }
-    }
-    source
-}
-
 /// Which viewer each step call in `code` belongs to (an index into `viewers`): the one whose handle was read from it;
 /// or else one of its name whose statement it is in, before the viewer's `overflow_*` call
 /// (`.track_scroll(&h).wheel_step(&h).overflow_y_scroll()`); or else the nearest viewer before it that tracks a handle of
@@ -204,7 +194,8 @@ fn finds_a_viewers_handle_and_id() {
     assert_eq!(stepped_handles(code), ["list_scroll", "scroll", "pages"]);
     assert_eq!(last_name("&keys.scroll"), "scroll");
     assert_eq!(last_name("self.rows.clone()"), "rows");
-    assert_eq!(without_tests("a\n#[cfg(test)]\nfn f() {}\nb\n#[cfg(test)]\nmod tests {}"), "a\n#[cfg(test)]\nfn f() {}\nb\n");
+    let code = "a\n#[cfg(test)]\nfn f() {}\nb\n#[cfg(test)]\nmod window_tests;\nc\n";
+    assert_eq!(without_tests(&format!("{code}#[cfg(test)]\nmod tests {{}}")), code);
 }
 
 #[test]

@@ -18,6 +18,18 @@ pub fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The code before a file's test module: `#[cfg(test)]` on a single item, or on a module in a file of its own, doesn't
+/// end the code.
+pub fn without_tests(source: &str) -> &str {
+    for (at, attr) in source.match_indices("#[cfg(test)]") {
+        let item = source[at + attr.len()..].trim_start();
+        if item.starts_with("mod ") && item.find(['{', ';']).is_some_and(|i| item[i..].starts_with('{')) {
+            return &source[..at];
+        }
+    }
+    source
+}
+
 /// The `crates` folder holding this crate and its siblings.
 pub fn crates_dir() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
