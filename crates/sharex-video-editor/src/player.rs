@@ -39,6 +39,8 @@ struct State {
     /// The time heard at an instant, once the sound of this epoch runs.
     clock: Option<(Time, Instant)>,
     frames: VecDeque<(Time, Image)>,
+    /// What was drawn last while paused: the epoch, the state of `stale` and the time.
+    drawn: Option<(u64, u64, Time)>,
     volume: f32,
     /// The files whose pictures could not be read, and those whose sound could not, with the reasons.
     broken: HashMap<PathBuf, String>,
@@ -62,6 +64,11 @@ impl State {
     fn picture_time(&self, time: Time) -> Time {
         let (rate, end) = (self.project.canvas.rate, self.project.duration());
         rate.time_of(rate.frame_at(time.min(end - Time(1)).max(Time::ZERO)))
+    }
+
+    /// What the picture shown while paused must be drawn from, as in `drawn`.
+    fn paused_picture(&self) -> (u64, u64, Time) {
+        (self.epoch, self.stale, self.picture_time(self.peek.unwrap_or(self.position)))
     }
 
     fn stop(&mut self) {
@@ -108,6 +115,7 @@ impl Player {
             ready: u64::MAX,
             clock: None,
             frames: VecDeque::new(),
+            drawn: None,
             volume: 1.0,
             broken: HashMap::new(),
             silent: HashMap::new(),
@@ -140,10 +148,12 @@ impl Player {
             let now = s.now();
             s.project = project;
             s.stale += 1;
-            s.frames.clear();
             if s.playing {
+                s.frames.clear();
                 s.position = now;
             } else {
+                // A picture not taken yet stays until the next is drawn: a drag changes the project more often than the window
+                // draws, which would never get one.
                 s.position = s.position.min(s.project.duration().max(Time::ZERO));
             }
         });
@@ -251,6 +261,22 @@ impl Player {
         newest
     }
 
+    /// [`Self::take_picture`], but while nothing plays it waits up to `most` for the picture of the last change, so the
+    /// window can show it together with what it draws itself.
+    pub fn take_picture_within(&self, most: Duration) -> Option<Image> {
+        let until = Instant::now() + most;
+        let mut s = self.shared.lock();
+        while !s.playing && s.size.0 > 0 && s.size.1 > 0 && s.drawn != Some(s.paused_picture()) {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            s = self.shared.wait(s, left);
+        }
+        drop(s);
+        self.take_picture()
+    }
+
     /// The media files that could not be read, with the reasons.
     pub fn broken(&self) -> HashMap<PathBuf, String> {
         let s = self.shared.lock();
@@ -282,8 +308,7 @@ impl Drop for Player {
 
 fn draw_pictures(shared: &Shared) {
     let mut compositor = None;
-    // What was drawn last while paused, and the next picture while playing.
-    let mut drawn = None;
+    // The next picture while playing.
     let mut next = (u64::MAX, u64::MAX, Time::ZERO);
     // A lost graphics device was replaced for the picture being drawn.
     let mut replaced = false;
@@ -322,12 +347,12 @@ fn draw_pictures(shared: &Shared) {
             }
             next.2
         } else {
-            let time = state.picture_time(state.peek.unwrap_or(state.position));
-            if drawn == Some((state.epoch, state.stale, time)) || state.size.0 == 0 || state.size.1 == 0 {
+            let wanted = state.paused_picture();
+            if state.drawn == Some(wanted) || state.size.0 == 0 || state.size.1 == 0 {
                 state = shared.wait(state, Duration::from_secs(60));
                 continue;
             }
-            time
+            wanted.2
         };
         if state.size.0 == 0 || state.size.1 == 0 {
             state = shared.wait(state, Duration::from_millis(100));
@@ -376,12 +401,12 @@ fn draw_pictures(shared: &Shared) {
                     state.frames.clear();
                     state.frames.push_back((time, image));
                 }
-                drawn = (!state.playing).then_some((asked.0, asked.1, time));
+                state.drawn = (!state.playing).then_some((asked.0, asked.1, time));
             }
             Err(e) => {
                 log::error!("the preview can't be drawn: {e:#}");
                 state.error = Some(format!("{e:#}"));
-                drawn = Some((asked.0, asked.1, time));
+                state.drawn = Some((asked.0, asked.1, time));
                 if state.playing {
                     state.position = time;
                     state.stop();

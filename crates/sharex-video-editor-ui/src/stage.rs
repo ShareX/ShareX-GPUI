@@ -286,6 +286,11 @@ impl VideoEditorWindow {
         });
     }
 
+    /// Whether something is dragged on the stage.
+    pub(crate) fn is_stage_dragged(&self) -> bool {
+        self.stage.drag.is_some()
+    }
+
     fn stage_up(&mut self, cx: &mut Context<Self>) {
         if self.stage.drag.take().is_some() {
             self.stage.guides = (None, None);
