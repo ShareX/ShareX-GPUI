@@ -999,17 +999,12 @@ impl Render for GifTrimmerWindow {
         let progress = if !working {
             div().h(px(0.0))
         } else {
-            let bar = div().h(px(4.0)).w_full().rounded(px(2.0)).bg(hsla(track)).overflow_hidden().relative();
-            if self.loading {
-                use gpui::{relative, Animation, AnimationExt};
-                bar.child(div().absolute().top_0().h_full().w(relative(0.4)).bg(sharex_ui::accent_gradient(&p)).with_animation(
-                    "gtr-loading",
-                    Animation::new(Duration::from_millis(1500)).repeat(),
-                    |d, t| d.left(relative(-0.4 + 1.4 * t)),
-                ))
+            let bar = if self.loading {
+                sharex_ui::progress::busy_bar("gtr-loading", &p)
             } else {
-                bar.child(div().h_full().w(gpui::relative((self.progress / 100.0).clamp(0.0, 1.0) as f32)).bg(sharex_ui::accent_gradient(&p)))
-            }
+                div().h(px(4.0)).overflow_hidden().relative().child(div().h_full().w(gpui::relative((self.progress / 100.0).clamp(0.0, 1.0) as f32)).bg(sharex_ui::accent_gradient(&p)))
+            };
+            bar.w_full().rounded(px(2.0)).bg(hsla(track))
         };
 
         // Start, end, the selection's length and Reset.

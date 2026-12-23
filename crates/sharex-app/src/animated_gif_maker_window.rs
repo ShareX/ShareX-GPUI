@@ -591,7 +591,7 @@ impl AnimatedGifMakerWindow {
                     .relative()
                     .child(body)
                     // The indeterminate bar while the frames are made.
-                    .when(self.preview_loading, |d| d.child(div().absolute().top_0().left_0().right_0().h(px(4.0)).bg(hsla(p.accent_start)))),
+                    .when(self.preview_loading, |d| d.child(sharex_ui::progress::busy_bar("gif-maker-preview-loading", p).absolute().top_0().left_0().right_0())),
             )
     }
 }

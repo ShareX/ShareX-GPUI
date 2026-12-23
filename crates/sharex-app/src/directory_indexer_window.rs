@@ -22,7 +22,7 @@ use crate::state::AppState;
 use gpui::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui::component::Sizable as _;
 use gpui::{
-    div, prelude::FluentBuilder, px, relative, size, Animation, AnimationExt, App, AppContext, ClickEvent,
+    div, prelude::FluentBuilder, px, relative, size, App, AppContext, ClickEvent,
     Context, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     SharedString, StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds,
     WindowOptions,
@@ -37,7 +37,6 @@ use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::{dialog, fields, flyout::dismiss_layer, form, hsla, icon, Theme};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use sharex_ui::text_undo::SetText as _;
 
 /// The key of the indexer settings in `TaskSettingsTools` (`ToolsSettings.IndexerSettings`).
@@ -854,15 +853,7 @@ impl DirectoryIndexerWindow {
                 )
                 .child(
                     // `ProgressBar Height="4" IsIndeterminate="True"`, kept in the layout only while busy.
-                    div().when(self.busy, |d| {
-                        d.h(px(4.0)).relative().overflow_hidden().child(
-                            div().absolute().top_0().h_full().w(relative(0.4)).bg(sharex_ui::accent_gradient(p)).with_animation(
-                                "indexer-busy",
-                                Animation::new(Duration::from_millis(1500)).repeat(),
-                                |d, t| d.left(relative(-0.4 + 1.4 * t)),
-                            ),
-                        )
-                    }),
+                    div().when(self.busy, |d| d.child(sharex_ui::progress::busy_bar("indexer-busy", p))),
                 )
                 .child(body),
         )

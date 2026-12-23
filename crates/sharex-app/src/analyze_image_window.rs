@@ -10,7 +10,7 @@ use crate::tool_style::{section_heading, tool_panel};
 use crate::state::AppState;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
 use gpui::{
-    div, point, prelude::FluentBuilder, px, relative, size, Animation, AnimationExt, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity,
+    div, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity,
     ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render, RenderImage,
     SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
 };
@@ -621,17 +621,6 @@ fn text_width(text: &str, weight: FontWeight, window: &Window, cx: &App) -> f32 
     sharex_ui::fields::text_width(text, Theme::get(cx).font_family, weight, 13.0, window)
 }
 
-/// `ProgressBar Height="4" IsIndeterminate="True"`.
-fn busy_bar(p: &Palette) -> impl IntoElement {
-    div().h(px(4.0)).flex_none().relative().overflow_hidden().child(
-        div().absolute().top_0().h_full().w(relative(0.4)).bg(sharex_ui::accent_gradient(p)).with_animation(
-            "analyze-image-busy",
-            Animation::new(Duration::from_millis(1500)).repeat(),
-            |d, t| d.left(relative(-0.4 + 1.4 * t)),
-        ),
-    )
-}
-
 impl Render for AnalyzeImageWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
@@ -730,7 +719,7 @@ impl Render for AnalyzeImageWindow {
             .flex()
             .flex_col()
             .child(result_header)
-            .when(self.busy || self.loading, |d| d.child(busy_bar(&p)))
+            .when(self.busy || self.loading, |d| d.child(sharex_ui::progress::busy_bar("analyze-image-busy", &p)))
             .child(result_area)
             .child(footer);
         div()

@@ -13,7 +13,7 @@ use crate::tool_style::{path_text, section_heading, tool_panel};
 use crate::image_resizer_window::{cut_label, drop_hint, image_bounds, image_count_text, paint_checkerboard, row_label, ImageList};
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
-    canvas, div, point, prelude::FluentBuilder, px, relative, size, Animation, AnimationExt, AnyElement, App, AppContext, Bounds,
+    canvas, div, point, prelude::FluentBuilder, px, relative, size, AnyElement, App, AppContext, Bounds,
     ClickEvent, Context, Corners, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, Pixels, Render, RenderImage, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
@@ -820,15 +820,7 @@ impl ImageConverterWindow {
         let mut body = div().flex_1().min_h_0().relative();
         if self.preview_loading {
             // `ProgressBar IsIndeterminate="True" Height="4"` over the top of the preview.
-            body = body.child(
-                div().absolute().top_0().left_0().right_0().h(px(4.0)).overflow_hidden().child(
-                    div().absolute().top_0().h_full().w(relative(0.4)).bg(sharex_ui::accent_gradient(p)).with_animation(
-                        "convert-preview-loading",
-                        Animation::new(Duration::from_millis(1500)).repeat(),
-                        |d, t| d.left(relative(-0.4 + 1.4 * t)),
-                    ),
-                ),
-            );
+            body = body.child(sharex_ui::progress::busy_bar("convert-preview-loading", p).absolute().top_0().left_0().right_0());
         }
         if let Some(preview) = &self.preview {
             let (image, w, h) = (preview.image.clone(), preview.width as f32, preview.height as f32);
