@@ -6,6 +6,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window,
 };
 use sharex_l10n::{image_editor as s, tr};
+use sharex_ui::dialog::footer_button;
 use sharex_ui::menu::{Menu, MenuEntry, MenuStyle};
 use sharex_ui::{hsla, icon, Theme};
 use sharex_theme::Rgba8;
@@ -270,23 +271,6 @@ impl EditorView {
     /// message, and Yes, No and Cancel on the right. Yes saves and closes, No closes, Cancel or a click outside keeps
     /// editing.
     fn confirm_exit_dialog(&self, p: &sharex_theme::Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let hover = hsla(p.control_background_hover);
-        let button = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .h(px(40.0))
-                .px(px(20.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(hsla(p.border))
-                .bg(hsla(p.control_background))
-                .hover(move |s| s.bg(hover))
-                .cursor_pointer()
-                .child(label)
-        };
         let dialog = div()
             .id("confirm-exit")
             .w(px(400.0))
@@ -317,9 +301,9 @@ impl EditorView {
                     .flex()
                     .justify_end()
                     .gap(px(5.0))
-                    .child(button("confirm-yes", tr(s::ConfirmationDialogView_Yes)).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::Yes, window, cx))))
-                    .child(button("confirm-no", tr(s::ConfirmationDialogView_No)).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::No, window, cx))))
-                    .child(button("confirm-cancel", tr(s::ConfirmationDialogView_Cancel)).on_click(cx.listener(|this, _, _, cx| {
+                    .child(footer_button("confirm-yes", tr(s::ConfirmationDialogView_Yes), p).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::Yes, window, cx))))
+                    .child(footer_button("confirm-no", tr(s::ConfirmationDialogView_No), p).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::No, window, cx))))
+                    .child(footer_button("confirm-cancel", tr(s::ConfirmationDialogView_Cancel), p).on_click(cx.listener(|this, _, _, cx| {
                         this.modal = None;
                         cx.notify();
                     }))),

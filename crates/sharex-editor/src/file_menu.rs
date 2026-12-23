@@ -9,6 +9,7 @@ use sharex_l10n::{image_editor as s, tr};
 use sharex_theme::Palette;
 use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
+use sharex_ui::dialog::footer_button;
 use sharex_ui::hsla;
 use std::path::{Path, PathBuf};
 
@@ -155,23 +156,6 @@ impl EditorView {
     /// color), OK and Cancel.
     pub(crate) fn new_image_dialog(&self, p: &Palette, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(Modal::NewImage(n)) = &self.modal else { return None };
-        let hover = hsla(p.control_background_hover);
-        let button = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .h(px(40.0))
-                .px(px(20.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(hsla(p.border))
-                .bg(hsla(p.control_background))
-                .hover(move |s| s.bg(hover))
-                .cursor_pointer()
-                .child(label)
-        };
         let size_row = |label: sharex_l10n::Key, state: &Entity<InputState>| {
             div()
                 .flex()
@@ -281,8 +265,8 @@ impl EditorView {
                     .flex()
                     .justify_end()
                     .gap(px(5.0))
-                    .child(button("new-image-ok", tr(s::NewImageDialogView_OK)).on_click(cx.listener(|this, _, window, cx| this.create_new_image(window, cx))))
-                    .child(button("new-image-cancel", tr(s::NewImageDialogView_Cancel)).on_click(cx.listener(|this, _, _, cx| {
+                    .child(footer_button("new-image-ok", tr(s::NewImageDialogView_OK), p).on_click(cx.listener(|this, _, window, cx| this.create_new_image(window, cx))))
+                    .child(footer_button("new-image-cancel", tr(s::NewImageDialogView_Cancel), p).on_click(cx.listener(|this, _, _, cx| {
                         this.modal = None;
                         cx.notify();
                     }))),
