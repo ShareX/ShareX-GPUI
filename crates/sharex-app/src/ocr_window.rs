@@ -577,7 +577,11 @@ impl OcrWindow {
                 Ok(image) => {
                     let _ = this.update_in(cx, |this, window, cx| this.replace_source(image, window, cx));
                 }
-                Err(e) => log::warn!("OCR: loading the image failed: {e:#}"),
+                Err(e) => {
+                    log::warn!("OCR: loading the image failed: {e:#}");
+                    let text = tr(sharex_l10n::image_editor::EditorView_FailedToLoadImageFileFormat).replace("{0}", &e.to_string());
+                    let _ = cx.update(|_, cx| crate::message_box::show_over_active(crate::message_box::MessageBox::error(text), |_, _, _| {}, cx));
+                }
             }
         })
         .detach();
