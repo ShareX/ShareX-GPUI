@@ -173,7 +173,7 @@ impl Default for GifQuality {
 pub enum PngBitDepth {
     /// Legacy's unreachable-from-the-window value: write the pixels as they come, alpha and all.
     Default,
-    /// A 24-bit PNG unless the image is opaque, in which case alpha is simply dropped.
+    /// A 32-bit PNG, or a 24-bit one when the image is opaque and has no alpha to lose.
     Automatic,
     /// Always a 32-bit PNG, keeping the alpha channel.
     Bit32,
@@ -685,7 +685,7 @@ fn encode_bmp<W: Write>(image: &RgbaImage, depth: BmpBitDepth, writer: &mut W) -
     let compression: u32 = if alpha { 3 } else { 0 }; // BI_BITFIELDS for the alpha form.
     writer.write_all(&compression.to_le_bytes())?;
     writer.write_all(&(pixel_size as u32).to_le_bytes())?;
-    writer.write_all(&3780u32.to_le_bytes())?; // 72 DPI, legacy's 3780 pixels per metre.
+    writer.write_all(&3780u32.to_le_bytes())?; // 96 DPI, legacy's 3780 pixels per metre.
     writer.write_all(&3780u32.to_le_bytes())?;
     writer.write_all(&[0; 8])?; // Colours used and important.
     if alpha {
