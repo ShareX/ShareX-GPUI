@@ -204,35 +204,21 @@ fn curve_control(settings: Rc<RefCell<AdjustmentSettings>>, channel: Rc<Cell<usi
             let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
             // The bars `Bounds.Width / 256 + 0.5` wide, in 80-alpha grey.
             paint_histogram(&histogram, b, |bar| bar + 0.5, sharex_theme::Rgba8 { r: 200, g: 200, b: 200, a: 80 }, window);
-            // The grid: quarters across and down, and the diagonal. Each quarter line is a 1px pen, antialiased as Skia
-            // draws it: every device pixel it touches gets the share of the pen over it (two at 0.5 at 100%, two at
-            // 0.75 at 150%), painted as device-pixel quads so GPUI's snapping doesn't widen it.
-            let grid = hsla(sharex_theme::Rgba8 { r: 255, g: 255, b: 255, a: 60 });
+            // The grid: quarters across and down, and the diagonal.
+            let grid = sharex_theme::Rgba8 { r: 255, g: 255, b: 255, a: 60 };
             let scale = window.scale_factor();
-            let device = |v: gpui::Pixels| (f32::from(v) * scale).round();
-            let (left, top) = (device(b.origin.x), device(b.origin.y));
-            let (right, bottom) = (device(b.origin.x + b.size.width), device(b.origin.y + b.size.height));
-            let shade = |coverage: f32| {
-                let mut c = grid;
-                c.a *= coverage;
-                c
-            };
-            for i in 1..4 {
-                let quarter = i as f32 / 4.0;
-                for (col, coverage) in pen_coverage(left + w * scale * quarter, scale) {
-                    let bounds = gpui::Bounds::from_corners(gpui::point(px(col as f32 / scale), px(top / scale)), gpui::point(px((col + 1) as f32 / scale), px(bottom / scale)));
-                    window.paint_quad(gpui::fill(bounds, shade(coverage)));
-                }
-                for (row, coverage) in pen_coverage(top + h * scale * quarter, scale) {
-                    let bounds = gpui::Bounds::from_corners(gpui::point(px(left / scale), px(row as f32 / scale)), gpui::point(px(right / scale), px((row + 1) as f32 / scale)));
-                    window.paint_quad(gpui::fill(bounds, shade(coverage)));
-                }
+            let whole = |v: gpui::Pixels| (f32::from(v) * scale).round() / scale;
+            let (left, top) = (whole(b.origin.x), whole(b.origin.y));
+            let (right, bottom) = (whole(b.origin.x + b.size.width), whole(b.origin.y + b.size.height));
+            for quarter in [0.25, 0.5, 0.75] {
+                sharex_ui::hairline::line(window, true, left + w * quarter, top, bottom - top, grid);
+                sharex_ui::hairline::line(window, false, top + h * quarter, left, right - left, grid);
             }
             let mut diagonal = gpui::PathBuilder::stroke(px(1.0));
             diagonal.move_to(gpui::point(b.origin.x, b.origin.y + b.size.height));
             diagonal.line_to(gpui::point(b.origin.x + b.size.width, b.origin.y));
             if let Ok(path) = diagonal.build() {
-                window.paint_path(path, grid);
+                window.paint_path(path, hsla(grid));
             }
             let mut s = settings.borrow_mut();
             let ch = channel.get();
@@ -372,22 +358,6 @@ struct HistogramCell {
     from: f32,
     to: f32,
     alpha: f32,
-}
-
-/// The device pixels (columns or rows) a 1px pen centred on `center` (device px) covers at `scale`, with the share of
-/// each it covers: Skia antialiases the pen, `scale` device px wide, over every pixel it touches.
-fn pen_coverage(center: f32, scale: f32) -> Vec<(i32, f32)> {
-    let (from, to) = (center - scale / 2.0, center + scale / 2.0);
-    let mut out = Vec::new();
-    let mut pixel = from.floor();
-    while pixel < to {
-        let covered = to.min(pixel + 1.0) - from.max(pixel);
-        if covered > 1e-3 {
-            out.push((pixel as i32, covered));
-        }
-        pixel += 1.0;
-    }
-    out
 }
 
 /// A histogram's bars in `bounds`, as [`histogram_cells`] works them out, in `color`.
@@ -1551,17 +1521,6 @@ impl PhotoEditorWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_grid_line_covers_the_device_pixels_beside_its_edge_as_skia_draws_it() {
-        // Measured on the C# Curves dialog: the quarter lines are two columns at #383838, #404040 and #464646 at 100%,
-        // 125% and 150%, that is 60-alpha white over #1E1E1E at a half, about 0.64 and 0.75.
-        assert_eq!(pen_coverage(64.0, 1.0), vec![(63, 0.5), (64, 0.5)]);
-        assert_eq!(pen_coverage(80.0, 1.25), vec![(79, 0.625), (80, 0.625)]);
-        assert_eq!(pen_coverage(96.0, 1.5), vec![(95, 0.75), (96, 0.75)]);
-        // Off a pixel edge it reaches a third pixel.
-        assert_eq!(pen_coverage(96.5, 1.5), vec![(95, 0.25), (96, 1.0), (97, 0.25)]);
-    }
 
     #[test]
     fn histogram_bars_are_antialiased_as_skia_fills_them() {

@@ -54,6 +54,15 @@ mod tests {
     use super::coverage;
 
     #[test]
+    fn a_grid_line_covers_the_device_pixels_beside_its_edge_as_skia_draws_it() {
+        // Measured on the C# Curves dialog: the quarter lines are two columns at #383838, #404040 and #464646 at 100%,
+        // 125% and 150%, that is 60-alpha white over #1E1E1E at a half, about 0.64 and 0.75.
+        assert_eq!(coverage(64.0, 1.0), vec![(63.0, 0.5), (64.0, 0.5)]);
+        assert_eq!(coverage(64.0, 1.25), vec![(79.0, 0.625), (80.0, 0.625)]);
+        assert_eq!(coverage(64.0, 1.5), vec![(95.0, 0.75), (96.0, 0.75)]);
+    }
+
+    #[test]
     fn a_line_covers_the_device_pixels_under_it() {
         // On a pixel centre at 100%: one whole pixel.
         assert_eq!(coverage(10.5, 1.0), vec![(10.0, 1.0)]);
