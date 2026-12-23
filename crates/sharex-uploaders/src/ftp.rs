@@ -556,7 +556,6 @@ mod tests {
         a.host = None;
         assert!(!a.is_valid());
         a.host = Some("example.com".into());
-        a.port = 22;
         a.protocol = FtpProtocol::SFTP;
         a.port = 22;
         assert!(!a.is_valid());

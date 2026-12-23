@@ -2176,7 +2176,7 @@ mod tests {
         config.ftp_selected_file = 2;
         assert_eq!(refusal(&config, "FTP"), None);
 
-        let (saved, refreshed) = saved_and_refreshed_with(&config, &fake_protect).unwrap();
+        let (saved, _) = saved_and_refreshed_with(&config, &fake_protect).unwrap();
         assert_eq!(saved.ftp_account_list[1].password.as_deref(), Some("$DPAPIEncrypted$AQAA"));
         assert_eq!(fake_unprotect(saved.ftp_account_list[0].password.as_deref().unwrap()).as_deref(), Some("$DPAPIEncrypted$user-entered"));
         assert_eq!(fake_unprotect(saved.ftp_account_list[2].password.as_deref().unwrap()).as_deref(), Some("$DPAPIEncrypted$user-entered"));
@@ -2190,7 +2190,6 @@ mod tests {
         assert_eq!(reloaded.ftp_account_list[2].password.as_deref(), Some("$DPAPIEncrypted$user-entered"));
         reloaded.ftp_selected_file = 2;
         assert_eq!(refusal(&reloaded, "FTP"), None);
-        let _ = refreshed;
     }
 
     #[test]
