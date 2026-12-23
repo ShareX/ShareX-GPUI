@@ -113,17 +113,11 @@ pub mod metrics {
 
 /// The palette the shared controls use inside the editor: the theme file points the `ShareX.*` text, background,
 /// border, control and separator brushes at its own colors, and the window forces the Dark variant. The accent fills
-/// (`ShareX.Brush.Accent` and the Fluent accent keys) don't depend on the theme, so they stay the app's; the accent
+/// (`ShareX.Brush.Accent` and the Fluent accent keys) come from the accent alone, so they are the app's; the accent
 /// text and border colors drawn on the backgrounds are the Dark theme's (`GetSurfaceAccentResources(_darkPalette)`).
 pub fn palette(app: &Palette) -> Palette {
     use colors::*;
     let mut p = Palette::with_kind_and_accent(ThemeKind::Dark, app.accent);
-    p.accent_start = app.accent_start;
-    p.accent_end = app.accent_end;
-    p.accent_foreground = app.accent_foreground;
-    p.accent_icon = app.accent_icon;
-    p.accent_light1 = app.accent_light1;
-    p.accent_dark1 = app.accent_dark1;
     p.text = TEXT;
     p.text_secondary = TEXT;
     p.background_main = CHROME;
