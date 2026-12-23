@@ -1639,12 +1639,13 @@ mod tests {
 
     #[test]
     fn a_server_that_never_answers_fails_within_the_timeout_and_frees_the_thread() {
-        // Accepts and holds the connection without a byte back.
+        // Accepts and holds the connection without a byte back, until the check is over.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
+        let (release, released) = std::sync::mpsc::channel::<()>();
         let holder = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            std::thread::sleep(Duration::from_secs(3));
+            let _ = released.recv();
             drop(stream);
         });
         let (done, finished) = std::sync::mpsc::channel();
@@ -1658,6 +1659,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_millis(2000), "{:?}", started.elapsed());
         // The worker thread itself ends, not only the answer.
         worker.join().unwrap();
+        drop(release);
         holder.join().unwrap();
     }
 
