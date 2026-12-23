@@ -5,10 +5,11 @@
 //! as DMA-BUF linear mapping fallback, honors `include_cursor` (`EMBEDDED`/`HIDDEN`), supports
 //! window streams and monitor region cropping, and handles live `resume(Some(new_region))`.
 
-use crate::sys::linux::pixel::{FrameFormat, blit_scaled_to_bgra, convert_and_crop_to_bgra};
+use crate::sys::linux::StreamReady;
+use crate::sys::linux::pixel::{FrameFormat, blit_scaled_to_bgra, convert_and_crop_to_bgra, fill_opaque_black};
 use crate::sys::linux::wayland_screencopy::output_place;
 use crate::{PixelRect, RecordingTarget};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use ashpd::desktop::PersistMode;
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use pipewire::context::ContextRc;
@@ -174,32 +175,33 @@ impl PortalScreenCastCapturer {
         let pw_thread = thread::Builder::new()
             .name("sharex-pw-video".into())
             .spawn(move || {
-                run_pipewire_video_loop(pw_fd, node_id, fps, shared_pw, pw_quit_rx, pw_ready_tx);
+                let ready = StreamReady::new(pw_ready_tx);
+                if let Err(err) = run_pipewire_video_loop(pw_fd, node_id, fps, shared_pw, pw_quit_rx, &ready) {
+                    ready.answer(Err(err));
+                }
             })
             .context("spawning PipeWire video capture thread")?;
 
+        // From here on its `Drop` ends the threads, also when the stream doesn't start.
+        let mut capturer = Self {
+            shared,
+            place: PixelRect::default(),
+            stream_size: info.size,
+            is_window_stream,
+            pw_quit: Some(pw_quit),
+            pw_thread: Some(pw_thread),
+            portal_stop: Some(portal_stop_tx),
+            portal_thread: Some(portal_thread),
+        };
         match pw_ready_rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => {
-                let _ = pw_quit.send(());
-                let _ = pw_thread.join();
-                let _ = portal_stop_tx.send(());
-                let _ = portal_thread.join();
-                return Err(err);
-            }
-            Err(_) => {
-                let _ = pw_quit.send(());
-                let _ = pw_thread.join();
-                let _ = portal_stop_tx.send(());
-                let _ = portal_thread.join();
-                bail!("Timed out waiting for PipeWire ScreenCast video stream to negotiate.");
-            }
+            Ok(started) => started?,
+            Err(_) => bail!("Timed out waiting for PipeWire ScreenCast video stream to negotiate."),
         }
 
         // Wait briefly for the first video frame so initial dimensions are accurate even if the
         // portal omitted stream.size().
-        let mut resolved_size = info.size;
-        if resolved_size.0 == 0 || resolved_size.1 == 0 {
+        if info.size.0 == 0 || info.size.1 == 0 {
+            let shared = &capturer.shared;
             let guard = shared.latest.lock().unwrap();
             let (guard, _) = shared
                 .cond
@@ -208,25 +210,15 @@ impl PortalScreenCastCapturer {
                 })
                 .unwrap();
             if let Some(frame) = guard.as_ref() {
-                resolved_size = (frame.width, frame.height);
+                capturer.stream_size = (frame.width, frame.height);
             }
         }
 
-        let place = (!is_window_stream)
+        capturer.place = (!is_window_stream)
             .then(|| output_place(info.position))
             .flatten()
-            .unwrap_or_else(|| PixelRect::new(info.position.0, info.position.1, resolved_size.0, resolved_size.1));
-
-        Ok(Self {
-            shared,
-            place,
-            stream_size: resolved_size,
-            is_window_stream,
-            pw_quit: Some(pw_quit),
-            pw_thread: Some(pw_thread),
-            portal_stop: Some(portal_stop_tx),
-            portal_thread: Some(portal_thread),
-        })
+            .unwrap_or_else(|| PixelRect::new(info.position.0, info.position.1, capturer.stream_size.0, capturer.stream_size.1));
+        Ok(capturer)
     }
 
     /// Whether the PipeWire stream has ended, for example because sharing was stopped.
@@ -279,7 +271,7 @@ impl PortalScreenCastCapturer {
         };
         // An output below the largest scale has fewer pixels than its place on the desktop.
         if !self.is_window_stream && (frame.width, frame.height) != (self.place.width, self.place.height) && !self.place.is_empty() {
-            dst_bgra.fill(0);
+            fill_opaque_black(dst_bgra);
             blit_scaled_to_bgra(
                 &frame.data,
                 frame.width,
@@ -379,32 +371,14 @@ fn run_pipewire_video_loop(
     fps: u32,
     shared: Arc<SharedPortalFrame>,
     quit_rx: pipewire::channel::Receiver<()>,
-    ready_tx: mpsc::Sender<Result<()>>,
-) {
+    ready: &StreamReady,
+) -> Result<()> {
     pipewire::init();
-    let ready_tx = Arc::new(Mutex::new(Some(ready_tx)));
-    let send_ready = |res: Result<()>| {
-        if let Ok(mut guard) = ready_tx.lock()
-            && let Some(tx) = guard.take()
-        {
-            let _ = tx.send(res);
-        }
-    };
+    let main_loop = MainLoopRc::new(None).context("Failed to initialize PipeWire MainLoop")?;
+    let context = ContextRc::new(&main_loop, None).context("Failed to initialize PipeWire Context")?;
+    let core = context.connect_fd_rc(pw_fd, None).context("Failed to connect PipeWire remote fd")?;
 
-    let Ok(main_loop) = MainLoopRc::new(None) else {
-        send_ready(Err(anyhow::anyhow!("Failed to initialize PipeWire MainLoop")));
-        return;
-    };
-    let Ok(context) = ContextRc::new(&main_loop, None) else {
-        send_ready(Err(anyhow::anyhow!("Failed to initialize PipeWire Context")));
-        return;
-    };
-    let Ok(core) = context.connect_fd_rc(pw_fd, None) else {
-        send_ready(Err(anyhow::anyhow!("Failed to connect PipeWire remote fd")));
-        return;
-    };
-
-    let Ok(stream) = StreamRc::new(
+    let stream = StreamRc::new(
         core,
         "ShareX Screen Recorder",
         properties! {
@@ -412,36 +386,24 @@ fn run_pipewire_video_loop(
             *MEDIA_CATEGORY => "Capture",
             *MEDIA_ROLE => "Screen",
         },
-    ) else {
-        send_ready(Err(anyhow::anyhow!("Failed to create PipeWire video stream")));
-        return;
-    };
+    )
+    .context("Failed to create PipeWire video stream")?;
 
     let shared_state = Arc::clone(&shared);
     let shared_proc = Arc::clone(&shared);
-    let ready_state = Arc::clone(&ready_tx);
+    let ready = ready.clone();
     let loop_err = main_loop.clone();
 
-    let listener_res = stream
+    let _listener = stream
         .add_local_listener_with_user_data(PwVideoUserData {
             format: VideoInfoRaw::default(),
         })
         .state_changed(move |_, _, _old, new| match new {
-            StreamState::Streaming => {
-                if let Ok(mut guard) = ready_state.lock()
-                    && let Some(tx) = guard.take()
-                {
-                    let _ = tx.send(Ok(()));
-                }
-            }
+            StreamState::Streaming => ready.answer(Ok(())),
             StreamState::Error(msg) => {
                 shared_state.disconnected.store(true, Ordering::Release);
                 shared_state.cond.notify_all();
-                if let Ok(mut guard) = ready_state.lock()
-                    && let Some(tx) = guard.take()
-                {
-                    let _ = tx.send(Err(anyhow::anyhow!("PipeWire video stream error: {msg}")));
-                }
+                ready.answer(Err(anyhow!("PipeWire video stream error: {msg}")));
                 loop_err.quit();
             }
             StreamState::Unconnected => {
@@ -520,16 +482,7 @@ fn run_pipewire_video_loop(
             };
 
             let copied: Option<Vec<u8>> = if let Some(slice) = data0.data() {
-                let end = if chunk_size > 0 {
-                    offset.saturating_add(chunk_size).min(slice.len())
-                } else {
-                    slice.len()
-                };
-                if offset < end {
-                    Some(slice[offset..end].to_vec())
-                } else {
-                    None
-                }
+                chunk_bytes(slice, offset, chunk_size)
             } else if data_type == DataType::DmaBuf {
                 // Linear DMA-BUF mmap fallback when compositor delivers a DMA-BUF without MAP_BUFFERS.
                 let raw = data0.as_raw();
@@ -548,16 +501,7 @@ fn run_pipewire_video_loop(
                     };
                     if ptr != libc::MAP_FAILED {
                         let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), map_len) };
-                        let end = if chunk_size > 0 {
-                            offset.saturating_add(chunk_size).min(bytes.len())
-                        } else {
-                            bytes.len()
-                        };
-                        let out = if offset < end {
-                            Some(bytes[offset..end].to_vec())
-                        } else {
-                            None
-                        };
+                        let out = chunk_bytes(bytes, offset, chunk_size);
                         unsafe {
                             libc::munmap(ptr, map_len);
                         }
@@ -585,12 +529,8 @@ fn run_pipewire_video_loop(
                 shared_proc.cond.notify_all();
             }
         })
-        .register();
-
-    let Ok(_listener) = listener_res else {
-        send_ready(Err(anyhow::anyhow!("Failed to register PipeWire video stream listener")));
-        return;
-    };
+        .register()
+        .context("Failed to register PipeWire video stream listener")?;
 
     let obj = pod::object!(
         SpaTypes::ObjectParamFormat,
@@ -646,28 +586,20 @@ fn run_pipewire_video_loop(
         ),
     );
 
-    let Ok((values, _)) =
-        PodSerializer::serialize(Cursor::new(Vec::new()), &pod::Value::Object(obj))
-    else {
-        send_ready(Err(anyhow::anyhow!("Failed to serialize PipeWire video format pod")));
-        return;
-    };
+    let (values, _) = PodSerializer::serialize(Cursor::new(Vec::new()), &pod::Value::Object(obj))
+        .map_err(|_| anyhow!("Failed to serialize PipeWire video format pod"))?;
     let values = values.into_inner();
-    let Some(pod) = Pod::from_bytes(&values) else {
-        send_ready(Err(anyhow::anyhow!("Invalid PipeWire video format pod")));
-        return;
-    };
+    let pod = Pod::from_bytes(&values).context("Invalid PipeWire video format pod")?;
 
     let mut params = [pod];
-    if let Err(err) = stream.connect(
-        Direction::Input,
-        Some(node_id),
-        StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS,
-        &mut params,
-    ) {
-        send_ready(Err(anyhow::anyhow!("PipeWire video stream connect failed: {err}")));
-        return;
-    }
+    stream
+        .connect(
+            Direction::Input,
+            Some(node_id),
+            StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS,
+            &mut params,
+        )
+        .context("PipeWire video stream connect failed")?;
 
     let loop_quit = main_loop.clone();
     let _quit_watch = quit_rx.attach(main_loop.loop_(), move |_| {
@@ -679,11 +611,27 @@ fn run_pipewire_video_loop(
     shared.disconnected.store(true, Ordering::Release);
     shared.cond.notify_all();
     let _ = stream.disconnect();
+    Ok(())
+}
+
+/// A copy of what a PipeWire chunk of `size` bytes (all there are when it says none) at `offset` holds of `bytes`.
+fn chunk_bytes(bytes: &[u8], offset: usize, size: usize) -> Option<Vec<u8>> {
+    let end = if size > 0 { offset.saturating_add(size).min(bytes.len()) } else { bytes.len() };
+    (offset < end).then(|| bytes[offset..end].to_vec())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chunk_is_read_within_its_buffer() {
+        let bytes = [1, 2, 3, 4];
+        assert_eq!(chunk_bytes(&bytes, 1, 2), Some(vec![2, 3]));
+        assert_eq!(chunk_bytes(&bytes, 1, 9), Some(vec![2, 3, 4]));
+        assert_eq!(chunk_bytes(&bytes, 2, 0), Some(vec![3, 4]));
+        assert_eq!(chunk_bytes(&bytes, 4, 0), None);
+    }
 
     #[test]
     fn chooses_portal_cursor_mode_respecting_available_flags() {
