@@ -822,3 +822,30 @@ fn write_audio_until(
     };
     mixer.drain_until(block, first_frame, until_ns, partial, |pcm, at| writer.write_audio(pcm, at))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The second one used to crash in a process with no other COM apartment.
+    #[test]
+    #[ignore = "records a corner of the screen: needs a desktop and a graphics card"]
+    fn records_twice_in_one_process() {
+        for name in ["first.mp4", "second.gif"] {
+            let path = sharex_test_support::temp_dir("record-twice").join(name);
+            let options = RecordingOptions {
+                output_path: path.clone(),
+                target: RecordingTarget::Region(PixelRect::new(0, 0, 320, 240)),
+                capture_system_audio: false,
+                duration: Duration::from_secs(1),
+                ..Default::default()
+            };
+            let mut recorder = WindowsRecorder::new(options, RecorderCallbacks::default()).unwrap();
+            recorder.prepare().unwrap();
+            recorder.start().unwrap();
+            let result = recorder.wait().unwrap();
+            assert!(result.video_frames > 0, "{result:?}");
+            assert!(std::fs::metadata(&path).unwrap().len() > 0);
+        }
+    }
+}

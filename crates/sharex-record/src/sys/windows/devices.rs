@@ -19,8 +19,8 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize, STGM_READ,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoIncrementMTAUsage, CoInitializeEx,
+    CoTaskMemFree, CoUninitialize, STGM_READ,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
@@ -46,6 +46,15 @@ pub(crate) struct ComGuard {
 
 impl ComGuard {
     pub(crate) fn init_mta(allow_existing_apartment: bool) -> Result<Self> {
+        // Kept for as long as the process runs: when the last apartment of a process goes, COM unloads the libraries of the
+        // Windows Runtime classes, whose factories `windows-rs` keeps, and the next recording would call into nothing. The
+        // app's window thread has an apartment of its own, but nothing here says that there is one.
+        static MTA: OnceLock<()> = OnceLock::new();
+        MTA.get_or_init(|| {
+            if let Err(err) = unsafe { CoIncrementMTAUsage() } {
+                log::debug!("CoIncrementMTAUsage failed: {err}");
+            }
+        });
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if hr.is_ok() {
             Ok(Self { should_uninit: true })
