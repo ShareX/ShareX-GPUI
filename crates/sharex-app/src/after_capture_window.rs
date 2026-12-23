@@ -418,7 +418,6 @@ pub fn show(
 /// `ScreenRecordManager` can always release their active recording lock.
 pub fn show_file(
     file_path: std::path::PathBuf,
-    _metadata: TaskMetadata,
     task: TaskSettings,
     completed: impl FnOnce(Option<(TaskSettings, String)>, &mut App) + 'static,
     cx: &mut App,

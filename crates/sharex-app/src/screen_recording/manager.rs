@@ -1276,7 +1276,6 @@ fn finish_after_quick_task_menu(
     {
         crate::after_capture_window::show_file(
             path.clone(),
-            metadata.clone(),
             task,
             move |result, cx| {
                 cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
