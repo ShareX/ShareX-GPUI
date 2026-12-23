@@ -7,6 +7,7 @@ use crate::geometry::{Point, Rect};
 use crate::model::*;
 use crate::options::EditorOptions;
 use image::RgbaImage;
+use sharex_theme::Rgba8;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -1100,8 +1101,6 @@ impl Editor {
     }
 }
 
-use sharex_theme::Rgba8;
-
 fn supports_rotation(a: &Annotation) -> bool {
     matches!(
         a.kind,
@@ -1380,7 +1379,7 @@ impl Editor {
         if !matches!(self.document.find(id).map(|a| &a.kind), Some(Kind::Text { .. } | Kind::SpeechBalloon { .. })) {
             return Changes::NONE;
         }
-        self.finish_pending();
+        self.cancel_interaction();
         let before = self.snapshot();
         self.start_text_edit(id, before);
         Changes::SELECTION
@@ -1395,10 +1394,6 @@ impl Editor {
         }
         self.selected = Some(id);
         self.text_edit = Some((id, before));
-    }
-
-    fn finish_pending(&mut self) {
-        self.cancel_interaction();
     }
 
     /// The body size that fits a speech balloon's text (`MeasureTextFitSize`).

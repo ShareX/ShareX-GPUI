@@ -264,7 +264,7 @@ impl Editor {
             .filter_map(|id| self.document.find(*id))
             .filter_map(|a| self.auto_expand_bounds(a))
             .filter(|b| b.left.is_finite() && b.top.is_finite() && b.right.is_finite() && b.bottom.is_finite())
-            .reduce(|u, b| Rect::new(u.left.min(b.left), u.top.min(b.top), u.right.max(b.right), u.bottom.max(b.bottom)));
+            .reduce(|u, b| u.union(&b));
         let Some(u) = union else { return (Changes::NONE, 0, 0) };
         let (w, h) = (self.document.width() as f32, self.document.height() as f32);
         let m = Self::AUTO_EXPAND_MARGIN;
