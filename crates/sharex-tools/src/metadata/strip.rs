@@ -14,7 +14,7 @@ use super::stream::Source;
 use super::asf;
 use super::iso;
 use super::matroska;
-use super::{MetadataError, MetadataFormat, ascii, detect, extension, file_name};
+use super::{MetadataError, MetadataFormat, ascii, be16, be32, detect, extension, file_name, le32, le64};
 
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
@@ -153,7 +153,7 @@ fn rewrite_jpeg(src: &mut Source, out: &mut dyn Out) -> io::Result<bool> {
         }
         let mut len_bytes = [0u8; 2];
         src.read_exact(&mut len_bytes)?;
-        let len = u16::from_be_bytes(len_bytes) as i64 - 2;
+        let len = be16(&len_bytes, 0) as i64 - 2;
         if len < 0 || len as u64 > src.remaining() {
             return Err(invalid("Invalid JPEG segment length."));
         }
@@ -192,7 +192,7 @@ fn rewrite_png(src: &mut Source, out: &mut dyn Out) -> io::Result<bool> {
     while src.remaining() >= 12 {
         let mut header = [0u8; 8];
         src.read_exact(&mut header)?;
-        let size = u32::from_be_bytes(header[..4].try_into().unwrap()) as u64;
+        let size = be32(&header, 0) as u64;
         let ty = ascii(&header[4..8]);
         // The data and its four-byte CRC.
         if size + 4 > src.remaining() {
@@ -334,7 +334,7 @@ fn strip_webp(path: &std::path::Path) -> io::Result<()> {
     while len.saturating_sub(pos) >= 8 {
         let h = read8(&mut f, pos)?;
         let ty = ascii(&h[..4]);
-        let size = u32::from_le_bytes(h[4..8].try_into().unwrap()) as u64;
+        let size = le32(&h, 4) as u64;
         let padded = size + (size & 1);
         let Some(end) = (pos + 8).checked_add(padded).filter(|&end| end <= len) else {
             return Err(invalid("Invalid WebP chunk length."));
@@ -376,7 +376,7 @@ fn avi_info_ranges(f: &mut File, start: u64, end: u64, ranges: &mut Vec<(u64, u6
     while pos + 8 <= end {
         let h = read8(f, pos)?;
         let ty = ascii(&h[..4]);
-        let size = u32::from_le_bytes(h[4..8].try_into().unwrap()) as u64;
+        let size = le32(&h, 4) as u64;
         let chunk_end = pos + 8 + size;
         let next = chunk_end + (size & 1);
         if chunk_end > end {
@@ -516,8 +516,8 @@ fn strip_asf(path: &std::path::Path) -> io::Result<()> {
     if head[..16] != asf::HEADER {
         return Ok(());
     }
-    let header_end = super::le64(&head, 16).min(len);
-    let count = u32::from_le_bytes(head[24..28].try_into().unwrap());
+    let header_end = le64(&head, 16).min(len);
+    let count = le32(&head, 24);
     let mut ranges = Vec::new();
     let mut pos = 30u64;
     let mut i = 0;
@@ -525,7 +525,7 @@ fn strip_asf(path: &std::path::Path) -> io::Result<()> {
         let mut h = [0u8; 24];
         f.seek(SeekFrom::Start(pos))?;
         f.read_exact(&mut h)?;
-        let size = super::le64(&h, 16);
+        let size = le64(&h, 16);
         if size < 24 || size > i64::MAX as u64 || pos + size > header_end {
             break;
         }
@@ -543,7 +543,7 @@ fn strip_asf(path: &std::path::Path) -> io::Result<()> {
                 let mut eh = [0u8; 24];
                 f.seek(SeekFrom::Start(p))?;
                 f.read_exact(&mut eh)?;
-                let es = super::le64(&eh, 16);
+                let es = le64(&eh, 16);
                 if es < 24 || es > i64::MAX as u64 || p + es > end {
                     break;
                 }
