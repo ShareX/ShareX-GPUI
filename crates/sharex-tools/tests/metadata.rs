@@ -371,6 +371,19 @@ fn a_sub_ifd_pointer_of_the_ifd_type_is_followed() {
 }
 
 #[test]
+fn a_long_avis_duration_does_not_wrap() {
+    let dir = temp_dir("avi-duration");
+    let mut avih = vec![0u8; 56];
+    avih[..4].copy_from_slice(&40_000u32.to_le_bytes());
+    // Two hours at 25 frames a second: more microseconds than 32 bits hold.
+    avih[16..20].copy_from_slice(&180_000u32.to_le_bytes());
+    let hdrl = [b"hdrl".to_vec(), riff_chunk(b"avih", &avih)].concat();
+    let entries = read(&write(&dir, "a.avi", &riff(b"AVI ", &[riff_chunk(b"LIST", &hdrl)])));
+    assert_eq!(value(&entries, "AVI", "Duration"), Some("2:00:00.000"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn mp4_user_data_is_read_and_stripped_in_place() {
     let dir = temp_dir("mp4");
     let path = write(&dir, "a.mp4", &mp4_with_title("Holiday"));
