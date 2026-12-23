@@ -160,6 +160,7 @@ mod tests {
             number("start", "9223372036854775807"),
             number("length", "9223372036854775807"),
             number("length", "-1"),
+            number("duration", "-9223372036854775808"),
             text.replace("\"id\": 3", "\"id\": 2"),
             text.replace("\"kind\": \"visual\"", "\"kind\": \"sound\""),
             text.replace("\"media\": 2", "\"media\": 2, \"speed\": 0.0"),

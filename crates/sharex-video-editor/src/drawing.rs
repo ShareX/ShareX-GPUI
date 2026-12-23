@@ -1,9 +1,11 @@
 //! Text and shapes as pictures, drawn by the image editor's own renderer, so they look as they do there.
 
 use crate::model::{Align, Color, Content, Shape, ShapeKind, Text};
-use crate::scene::{shape_room, LAYOUT_HEIGHT};
+use crate::scene::{shape_margin, shape_room, LAYOUT_HEIGHT};
 use sharex_annotate::{Annotation, ArrowStyle, BorderStyle, Curve, Document, EditorTool, Kind, Point, Rgba8, Shadow, TextAlignment, TextStyle};
 use sharex_render::{Renderer, View};
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The room between text and the edge of its box, in font sizes.
@@ -39,8 +41,26 @@ fn room(t: &Text) -> f32 {
     if t.background.is_some() { size * BOX_ROOM } else if t.shadow { size * 0.12 } else { 0.0 }
 }
 
+thread_local! {
+    /// Texts measured lately, with their sizes: the same ones are asked for by every picture, click and move of the pointer.
+    static MEASURED: RefCell<VecDeque<(Text, (f32, f32))>> = const { RefCell::new(VecDeque::new()) };
+}
+
 /// A text's size in layout pixels, with its box.
 pub(crate) fn text_size(t: &Text) -> (f32, f32) {
+    const KEPT: usize = 32;
+    MEASURED.with_borrow_mut(|measured| {
+        if let Some((_, size)) = measured.iter().find(|(known, _)| known == t) {
+            return *size;
+        }
+        let size = measure(t);
+        measured.truncate(KEPT - 1);
+        measured.push_front((t.clone(), size));
+        size
+    })
+}
+
+fn measure(t: &Text) -> (f32, f32) {
     // Empty text keeps a place to click.
     let text = if t.text.trim().is_empty() { " " } else { &t.text };
     let (w, h) = sharex_render::text_natural_size(text, &style(t), outline(t));
@@ -85,7 +105,7 @@ fn text_drawing(t: &Text) -> Vec<Annotation> {
 
 fn shape_drawing(s: &Shape, (w, h): (f32, f32)) -> Vec<Annotation> {
     let stroke = (s.stroke * LAYOUT_HEIGHT) as f32;
-    let half = if s.kind.is_line() { stroke / 2.0 } else { 0.0 } + if s.shadow { (0.015 * LAYOUT_HEIGHT) as f32 } else { 0.0 };
+    let half = (shape_margin(s) * LAYOUT_HEIGHT) as f32;
     let (tool, kind) = match s.kind {
         ShapeKind::Rectangle => (EditorTool::Rectangle, Kind::Rectangle { corner_radius: (s.radius * LAYOUT_HEIGHT) as f32, border_style: BorderStyle::Solid }),
         ShapeKind::Ellipse => (EditorTool::Ellipse, Kind::Ellipse { border_style: BorderStyle::Solid }),
@@ -171,6 +191,11 @@ mod tests {
         assert!(text_size(&text("")).0 >= 16.0);
         let boxed = Text { background: Some(Color::BLACK), ..text("One") };
         assert!(text_size(&boxed).0 > w);
+        // Measured before, also among more than are kept.
+        let many: Vec<_> = (0..80).map(|n| text(&"x".repeat(n))).collect();
+        for t in many.iter().chain(&many) {
+            assert_eq!(text_size(t), measure(t));
+        }
     }
 
     #[test]

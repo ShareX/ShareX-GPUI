@@ -17,7 +17,7 @@ const KEPT: usize = 300;
 
 /// Times are milliseconds of the recording; places are parts of its width and height, outside 0 to 1 when the pointer was
 /// outside the picture.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PointerTrack {
     /// Whether the recording shows the pointer itself.
     #[serde(default)]
@@ -26,6 +26,14 @@ pub struct PointerTrack {
     pub moves: Vec<(u32, f32, f32)>,
     #[serde(default)]
     pub clicks: Vec<(u32, f32, f32)>,
+}
+
+/// Copies of a project share the pointers of its recordings, and history compares them at every edit: thousands of places
+/// are not gone through for what is the same one.
+impl PartialEq for PointerTrack {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other) || (self.drawn, &self.moves, &self.clicks) == (other.drawn, &other.moves, &other.clicks)
+    }
 }
 
 fn millis(time: Time) -> f64 {

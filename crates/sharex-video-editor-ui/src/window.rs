@@ -69,12 +69,14 @@ pub struct VideoEditorWindow {
     /// The project's file, once it has one.
     pub(crate) path: Option<PathBuf>,
     pub(crate) selection: Vec<Id>,
-    /// The picture on the stage and its size.
-    pub(crate) picture: Option<(Arc<RenderImage>, (u32, u32))>,
+    /// The picture on the stage.
+    pub(crate) picture: Option<Arc<RenderImage>>,
     pub(crate) stage: crate::stage::Stage,
     pub(crate) timeline: Timeline,
     pub(crate) open_combo: Option<&'static str>,
     pub(crate) picker: Option<OpenPicker>,
+    /// The selection the properties were last drawn for.
+    shown: Vec<Id>,
     pub(crate) text_box: Option<crate::properties::TextBox>,
     /// The context menu.
     pub(crate) menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
@@ -185,6 +187,7 @@ impl VideoEditorWindow {
             timeline: Timeline::default(),
             open_combo: None,
             picker: None,
+            shown: Vec::new(),
             text_box: None,
             menu: None,
             main_menu: MainMenu::new(cx),
@@ -243,7 +246,9 @@ impl VideoEditorWindow {
     /// one back asks again.
     fn sync_previews(&mut self, project: &Project, cx: &mut Context<Self>) {
         let used: HashSet<&PathBuf> = project.media.iter().map(|m| &m.path).collect();
-        self.asked.retain(|path| used.contains(path));
+        for path in self.asked.extract_if(|path| !used.contains(path)) {
+            self.previews.forget(&path);
+        }
         self.levels.retain(|path, _| used.contains(path));
         for (_, strip) in self.strips.extract_if(|path, _| !used.contains(path)) {
             for (image, _) in strip.pictures.into_iter().flatten() {
@@ -317,12 +322,10 @@ impl VideoEditorWindow {
 
     pub(crate) fn split(&mut self, cx: &mut Context<Self>) {
         let time = self.player.position();
-        let selected = self.selection.clone();
-        let project = self.project();
-        // The selected clips under the playhead, or else everything there.
-        let only: Vec<Id> = selected.iter().copied().filter(|&id| project.clip(id).is_some_and(|c| c.contains(time))).collect();
+        // The selected clips that the playhead is inside of, or else everything there.
+        let only = if self.selection.is_empty() { Vec::new() } else { self.project().clips_across(time, &self.selection) };
         let made = self.edit(cx, |p| p.split(time, &only));
-        if !only.is_empty() && !made.is_empty() {
+        if !only.is_empty() {
             self.selection = made;
         }
     }
@@ -625,7 +628,7 @@ impl VideoEditorWindow {
         .detach();
     }
 
-    /// The project's name: its file's, or its first clip's file's.
+    /// The project's name: its file's, or its first media file's.
     pub(crate) fn name(&self) -> String {
         let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
         let first = || self.project().media.first().and_then(|m| stem(&m.path));
@@ -804,12 +807,24 @@ impl VideoEditorWindow {
         {
             // The pixels are BGRA already, which is what `RenderImage` takes.
             let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
-            if let Some((old, _)) = self.picture.replace((image, (picture.width, picture.height))) {
+            if let Some(old) = self.picture.replace(image) {
                 let _ = window.drop_image(old);
             }
         }
         if self.player.is_playing() {
             window.request_animation_frame();
+        }
+    }
+
+    /// Closes the list and the colour picker of properties that are not shown any more: they would come back with those of
+    /// another clip, and still change the one before.
+    fn sync_lists(&mut self) {
+        if self.shown != self.selection {
+            self.shown.clone_from(&self.selection);
+            self.open_combo = None;
+            if self.picker.take().is_some() {
+                self.history.close();
+            }
         }
     }
 
@@ -870,6 +885,7 @@ impl Render for VideoEditorWindow {
         sharex_ui::border::set_scale(window);
         self.poll(window);
         self.sync_text_box(window, cx);
+        self.sync_lists();
         self.player.set_bypass(self.bypassed());
         self.track_leaving(sharex_ui::pointer_left_window(window), cx);
         self.player.peek(self.peeked());
@@ -928,7 +944,11 @@ impl Render for VideoEditorWindow {
                 .absolute()
                 .size_0(),
             )
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| this.open_files(paths.paths().to_vec(), w, cx)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| {
+                if !this.is_covered(w, cx) {
+                    this.open_files(paths.paths().to_vec(), w, cx);
+                }
+            }))
             // The keys go to the editor again after a press on a button.
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
                 if this.export.is_none() && this.menu.is_none() && this.main_menu.open.is_none() && this.open_combo.is_none() && this.picker.is_none() {
@@ -1092,6 +1112,20 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_split_leaves_a_selected_clip_that_only_begins_there(cx: &mut gpui::TestAppContext) {
+        let (view, [_, b], cx) = editor(cx);
+        view.update(cx, |v, cx| {
+            v.edit(cx, |p| p.add_content(sharex_video_editor::model::Content::Text(Default::default()), seconds(3.0)));
+            v.selection = vec![b];
+            v.seek(seconds(4.0), cx);
+            assert!(v.can_split());
+            v.split(cx);
+        });
+        assert_eq!(spans(&view, cx), [vec![(3.0, 1.0), (4.0, 2.0)], vec![(0.0, 4.0), (4.0, 4.0)]], "the text is cut");
+        assert_eq!(view.update(cx, |v, _| v.selection.clone()), [b]);
+    }
+
+    #[gpui::test]
     fn the_import_dialog_starts_where_it_was_last_used(cx: &mut gpui::TestAppContext) {
         use std::cell::RefCell;
         let (view, _, cx) = editor(cx);
@@ -1158,6 +1192,35 @@ mod tests {
         draw(cx);
         assert_ne!(view.update(cx, |v, _| v.project().canvas.clone()), before);
         assert_eq!(view.update(cx, |v, _| v.open_combo), None);
+    }
+
+    #[gpui::test]
+    fn a_picker_closes_with_the_properties_it_is_in(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        let [first, second] = view.update(cx, |v, cx| {
+            v.edit(cx, |p| [0.0, 4.0].map(|t| p.add_content(sharex_video_editor::model::Content::Shape(Default::default()), seconds(t))))
+        });
+        view.update(cx, |v, cx| {
+            v.selection = vec![first];
+            cx.notify();
+        });
+        draw(cx);
+        cx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                let picker = cx.new(|cx| ColorPicker::new(sharex_theme::Rgba8::rgb(0xFFFFFF), window, cx));
+                let _subscription = cx.subscribe(&picker, |_, _, _, _| {});
+                v.picker = Some(OpenPicker { id: "ve-fill-color", picker, _subscription });
+                v.open_combo = Some("ve-shape");
+            })
+        });
+        draw(cx);
+        assert!(view.update(cx, |v, _| v.picker.is_some() && v.open_combo.is_some()));
+        view.update(cx, |v, cx| {
+            v.selection = vec![second];
+            cx.notify();
+        });
+        draw(cx);
+        assert!(view.update(cx, |v, _| v.picker.is_none() && v.open_combo.is_none()));
     }
 
     #[gpui::test]
@@ -1501,6 +1564,9 @@ mod tests {
         let area = view.update(cx, |v, _| v.stage.area.get());
         assert!(area.size.width > px(400.0));
         let place = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.project().clip(a).unwrap().placement);
+        // A click with a hand that isn't quite still only selects.
+        drag(cx, area.center() + point(px(60.0), px(60.0)), area.center() + point(px(62.0), px(61.0)));
+        assert_eq!((place(cx), view.update(cx, |v, _| v.selection.clone())), (Default::default(), vec![a]));
         drag(cx, area.center(), area.center() + point(area.size.width * 0.25, px(3.0)));
         let p = place(cx);
         assert!((p.x - 0.25).abs() < 0.01 && p.y == 0.0, "{p:?}: near the middle it catches");
@@ -1580,8 +1646,10 @@ mod tests {
         draw(cx);
         let area = view.update(cx, |v, _| v.stage.area.get());
         let half = area.size.height * 0.35 * 0.5;
-        // Its picture is a little longer than the arrow, for its head.
-        let tip = area.center() + point(half + area.size.height * 0.045, px(0.0));
+        // It is longer than its width, for its head: by four times its line. The handle is right on its tip.
+        let tip = area.center() + point(half + area.size.height * 0.024, px(0.0));
+        let held = view.update(cx, |v, _| v.staged_ends().unwrap());
+        assert!((held.1 - f64::from(area.size.width / 2.0 + half + area.size.height * 0.024)).abs() < 0.5, "{held:?}");
         drag(cx, tip, area.center() + point(px(0.0), area.size.height * 0.4));
         let placement = view.update(cx, |v, _| v.project().clip(arrow).unwrap().placement);
         assert!((placement.rotation - 60.0).abs() < 8.0 && placement.y > 0.15 && placement.x < -0.02, "{placement:?}");

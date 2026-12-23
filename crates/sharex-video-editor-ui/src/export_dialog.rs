@@ -77,8 +77,10 @@ impl VideoEditorWindow {
         // Not the name of a file the project reads.
         let taken = |name: &str| self.project().media.iter().any(|m| m.path == folder.join(name));
         let mut name = format!("{}.{extension}", self.name());
-        if taken(&name) {
-            name = format!("{} (2).{extension}", self.name());
+        let mut number = 2;
+        while taken(&name) {
+            name = format!("{} ({number}).{extension}", self.name());
+            number += 1;
         }
         let types = [sharex_ui::save_dialog::FileType::new(tr(t::VideoTrimmer_VideoFiles), &[extension])];
         let receiver = sharex_ui::save_dialog::prompt_for_new_path(&folder, Some(&name), &types, cx);
@@ -91,6 +93,10 @@ impl VideoEditorWindow {
     }
 
     fn run_export(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        // Asked for twice before the first place was chosen: one at a time.
+        if matches!(self.export, Some(ExportDialog::Running { .. })) {
+            return;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.export = Some(ExportDialog::Running { cancel: cancel.clone(), progress: 0.0, since: Instant::now() });
         cx.notify();

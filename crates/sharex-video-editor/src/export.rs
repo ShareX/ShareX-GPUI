@@ -133,7 +133,7 @@ fn used_files(project: &Project) -> impl Iterator<Item = &Path> {
     let used = |(track, clip): (&Track, &Clip)| {
         let media = project.media_of(clip)?;
         let seen = track.kind == TrackKind::Visual && !track.hidden;
-        let heard = !track.muted && !clip.sound.muted && media.has_audio;
+        let heard = !track.muted && !clip.sound.muted && clip.sound.volume > 0.0 && media.has_audio;
         (seen || heard).then_some(media)
     };
     let clips = project.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (t, c))).filter_map(used);
@@ -418,10 +418,16 @@ mod tests {
         let mut p = Project::default();
         let media = p.add_media(Media { id: Id(0), path: "gone.png".into(), kind: MediaKind::Image, width: 16, height: 9, duration: Time::ZERO, rate: None, has_audio: false, pointer: None });
         let clip = p.new_clip(media).unwrap();
+        let id = clip.id;
         let track = p.main_track().unwrap();
         p.insert(track, clip, Time::ZERO).unwrap();
         assert_eq!(used_files(&p).count(), 1);
         p.tracks.iter_mut().find(|t| t.id == track).unwrap().hidden = true;
+        assert_eq!(used_files(&p).count(), 0);
+        // Nor does sound turned all the way down.
+        p.media[0].has_audio = true;
+        assert_eq!(used_files(&p).count(), 1);
+        p.clip_mut(id).unwrap().sound.volume = 0.0;
         assert_eq!(used_files(&p).count(), 0);
     }
 }

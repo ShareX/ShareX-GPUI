@@ -241,6 +241,11 @@ impl Project {
         self.find(clip).is_some_and(|(t, _)| !self.tracks[t].locked)
     }
 
+    /// A clip to change, when its track isn't locked.
+    pub fn clip_mut_unlocked(&mut self, clip: Id) -> Option<&mut Clip> {
+        if self.is_editable(clip) { self.clip_mut(clip) } else { None }
+    }
+
     /// Cuts the clips at `time`: those of `only`, or of every unlocked track when it is empty. Gives the new right halves.
     pub fn split(&mut self, time: Time, only: &[Id]) -> Vec<Id> {
         let time = self.canvas.rate.snap(time);
@@ -931,7 +936,7 @@ mod tests {
                     12 => drop(p.set_speed(clip, [0.1, 0.37, 1.0, 1.7, 5.3, 16.0][random(6)])),
                     13 => drop(p.detach_sound(clip)),
                     14 => drop(p.add_content(Content::Text(Default::default()), time)),
-                    15 => drop(p.set_packed(track, random(2) == 0)),
+                    15 => p.set_packed(track, random(2) == 0),
                     16 => {
                         p.canvas.rate = [FrameRate::FPS_30, FrameRate::FPS_60, FrameRate::new(24, 1).unwrap(), FrameRate::new(30000, 1001).unwrap()][random(4)];
                     }

@@ -343,6 +343,13 @@ pub struct Shape {
     pub shadow: bool,
 }
 
+impl Shape {
+    /// A shape as it is when it is added.
+    pub fn new(kind: ShapeKind) -> Self {
+        if kind.is_line() { Self { kind, width: 0.35, stroke: 0.012, ..Default::default() } } else { Self { kind, ..Default::default() } }
+    }
+}
+
 impl Default for Shape {
     fn default() -> Self {
         Self { kind: ShapeKind::Rectangle, width: 0.5, height: 0.28, stroke: 0.009, stroke_color: Color([239, 68, 68, 255]), fill: Color([0, 0, 0, 0]), radius: 0.0, shadow: true }
@@ -376,6 +383,16 @@ pub struct Region {
     pub feather: f64,
     /// How round its corners are: at 1 it is an ellipse.
     pub round: f64,
+}
+
+impl Region {
+    /// A region as it is when it is added.
+    pub fn new(kind: RegionKind) -> Self {
+        match kind {
+            RegionKind::Spotlight => Self { kind, round: 0.2, feather: 0.1, ..Default::default() },
+            _ => Self { kind, ..Default::default() },
+        }
+    }
 }
 
 impl Default for Region {
@@ -667,11 +684,12 @@ impl Project {
         self.tracks.iter().all(|t| t.clips.is_empty())
     }
 
-    /// Whether every track is in order, every clip has its media, and no two things have the same number.
+    /// Whether every track is in order, every clip has its media, no two things have the same number, and no time runs over.
     pub fn is_valid(&self) -> bool {
         let mut used = HashSet::new();
         let mut ids = self.media.iter().map(|m| m.id).chain(self.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id).chain([t.id])));
         ids.all(|id| used.insert(id))
+            && self.media.iter().all(|m| (Time::ZERO..=Time::MAX).contains(&m.duration))
             && self.tracks.iter().all(Track::is_valid)
             && self.tracks.iter().flat_map(|t| &t.clips).all(|c| c.media().is_none_or(|m| self.media_item(m).is_some()))
     }

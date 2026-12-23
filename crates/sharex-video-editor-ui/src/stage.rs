@@ -1,6 +1,7 @@
 //! The stage: the project's picture, with handles on the selected clip, and the transport under it.
 
 use crate::controls::tool_button;
+use crate::layout;
 use crate::window::{play_tip, VideoEditorWindow};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, IntoElement, MouseButton,
@@ -11,7 +12,7 @@ use sharex_l10n::{tools as t, tr, video_editor as v};
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::{hsla, icon, slider::Slider};
-use sharex_video_editor::model::{Clip, Content, Id, Placement, ZOOMS};
+use sharex_video_editor::model::{Clip, Content, Id, Placement, Region, Shape, ZOOMS};
 use sharex_video_editor::scene;
 use sharex_video_editor::time::{format_time, Time};
 use std::cell::Cell;
@@ -29,6 +30,8 @@ const CATCH: f64 = 7.0;
 pub const SCALES: (f64, f64) = (0.05, 8.0);
 /// How far a picture's middle can be from the canvas's, in canvas widths and heights.
 pub const FARTHEST: f64 = 2.0;
+/// The least width and height of a shape or region, in canvas heights.
+const SHORTEST: f64 = 0.02;
 /// The least a zoom that does anything moves in.
 pub const LEAST_ZOOM: f64 = 1.05;
 
@@ -51,6 +54,8 @@ struct StageDrag {
     /// Where it began, in pixels of the picture, and the clip's place then.
     from: (f64, f64),
     before: Staged,
+    /// Whether it has gone far enough to be more than a click.
+    moving: bool,
 }
 
 #[derive(Default)]
@@ -82,8 +87,10 @@ struct Staged {
     handles: Handles,
     placement: Placement,
     center: (f64, f64),
-    /// With the room its picture has around a shape.
+    /// A shape's own, without the room its picture has around it.
     size: (f64, f64),
+    /// The pixels of what is as large as the canvas's height at scale 1.
+    unit: f64,
     rotation: f64,
     /// How much larger a zoom shows it.
     view: f64,
@@ -177,7 +184,7 @@ impl VideoEditorWindow {
             let keep = |v: f64| v.clamp(0.5 / scale, 1.0 - 0.5 / scale);
             let (x, y) = scene::zoom_center(p, t, zoom, time);
             let center = (keep(x) * area.0, keep(y) * area.1);
-            return Some(Staged { clip: id, handles: Handles::Frame, placement: clip.placement, center, size: (area.0 / scale, area.1 / scale), rotation: 0.0, view: 1.0 });
+            return Some(Staged { clip: id, handles: Handles::Frame, placement: clip.placement, center, size: (area.0 / scale, area.1 / scale), unit: area.1, rotation: 0.0, view: 1.0 });
         }
         let item = scene::items(p, time, area, None).into_iter().find(|i| i.clip.id == id)?;
         let handles = match &clip.content {
@@ -185,13 +192,17 @@ impl VideoEditorWindow {
             Content::Shape(_) | Content::Region(_) => Handles::Box,
             _ => Handles::Picture,
         };
-        Some(Staged { clip: id, handles, placement: clip.placement, center: item.center, size: item.size, rotation: item.rotation, view: item.view })
+        // The handles are on the shape itself: a line is held by its ends, not beside them.
+        let around = if let Content::Shape(s) = &clip.content { scene::shape_margin(s) * 2.0 * item.unit } else { 0.0 };
+        let size = ((item.size.0 - around).max(0.0), (item.size.1 - around).max(0.0));
+        Some(Staged { clip: id, handles, placement: clip.placement, center: item.center, size, unit: item.unit, rotation: item.rotation, view: item.view })
     }
 
     fn stage_down(&mut self, at: (f64, f64), area: (f64, f64), window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus.clone(), cx);
         let near = |p: (f64, f64)| (p.0 - at.0).hypot(p.1 - at.1) <= f64::from(REACH);
-        if let Some(before) = self.staged(area) {
+        // The handles aren't shown while the project plays.
+        if let Some(before) = self.staged(area).filter(|_| !self.player.is_playing()) {
             let o = outline(&before, area);
             let grip = if o.turn.is_some_and(near) {
                 Some(Grip::Turn)
@@ -204,7 +215,7 @@ impl VideoEditorWindow {
             let inside = |c: &(f64, f64)| (at.0 - c.0).abs() <= before.size.0 / 2.0 && (at.1 - c.1).abs() <= before.size.1 / 2.0;
             let grip = grip.or_else(|| (before.handles == Handles::Frame && inside(&before.center)).then_some(Grip::Move));
             if let Some(grip) = grip {
-                self.stage.drag = Some(StageDrag { clip: before.clip, grip, from: at, before });
+                self.stage.drag = Some(StageDrag { clip: before.clip, grip, from: at, before, moving: false });
                 return;
             }
         }
@@ -212,13 +223,18 @@ impl VideoEditorWindow {
         let found = scene::hit_test(self.project(), self.shown_time(), (at.0 / area.0, at.1 / area.1), bypass);
         self.selection = found.into_iter().collect();
         if let Some(before) = self.staged(area) {
-            self.stage.drag = Some(StageDrag { clip: before.clip, grip: Grip::Move, from: at, before });
+            self.stage.drag = Some(StageDrag { clip: before.clip, grip: Grip::Move, from: at, before, moving: false });
         }
         cx.notify();
     }
 
     fn stage_drag(&mut self, at: (f64, f64), area: (f64, f64), cx: &mut Context<Self>) {
-        let Some(StageDrag { clip, grip, from, before }) = self.stage.drag else { return };
+        let Some(drag) = &mut self.stage.drag else { return };
+        drag.moving |= !layout::is_click(at.0 - drag.from.0, at.1 - drag.from.1);
+        let StageDrag { clip, grip, from, before, moving } = *drag;
+        if !moving {
+            return;
+        }
         let b = before.placement;
         // Pixels of the picture to canvas widths and heights, as a zoom shows them.
         let (across, down) = (area.0 * before.view, area.1 * before.view);
@@ -267,29 +283,25 @@ impl VideoEditorWindow {
                 let (dx, dy) = (at.0 - opposite.0, at.1 - opposite.1);
                 let (w, h) = ((dx * cos + dy * sin).abs(), (dy * cos - dx * sin).abs());
                 let (x, y) = around(((at.0 + opposite.0) / 2.0, (at.1 + opposite.1) / 2.0));
-                let unit = down * b.scale;
+                let unit = before.unit;
                 Box::new(move |c| {
                     (c.placement.x, c.placement.y) = (x, y);
                     match &mut c.content {
-                        Content::Shape(s) => {
-                            let room = scene::shape_room(s);
-                            (s.width, s.height) = ((w / unit - room).max(0.02), (h / unit - room).max(0.02));
-                        }
-                        Content::Region(r) => (r.width, r.height) = ((w / unit).max(0.02), (h / unit).max(0.02)),
+                        Content::Shape(Shape { width, height, .. }) | Content::Region(Region { width, height, .. }) => (*width, *height) = ((w / unit).max(SHORTEST), (h / unit).max(SHORTEST)),
                         _ => {}
                     }
                 })
             }
             (Grip::End { other, tip }, _) => {
-                const SHORTEST: f64 = 0.02;
                 let Some(Content::Shape(shape)) = self.project().clip(clip).map(|c| &c.content) else { return };
-                let (room, unit) = (scene::shape_room(shape), down * b.scale);
-                let (middle, length, rotation) = stretched(other, at, tip, (SHORTEST + room) * unit);
+                // An arrow is longer than its width says, for its head.
+                let (head, unit) = (scene::shape_room(shape) - scene::shape_margin(shape) * 2.0, before.unit);
+                let (middle, length, rotation) = stretched(other, at, tip, (SHORTEST + head) * unit);
                 let (x, y) = around(middle);
                 Box::new(move |c| {
                     (c.placement.x, c.placement.y, c.placement.rotation) = (x, y, rotation);
                     if let Content::Shape(s) = &mut c.content {
-                        s.width = (length / unit - room).max(SHORTEST);
+                        s.width = (length / unit - head).max(SHORTEST);
                     }
                 })
             }
@@ -299,6 +311,14 @@ impl VideoEditorWindow {
                 change(c);
             }
         });
+    }
+
+    /// How far from the left of the picture the ends of the selected line are.
+    #[cfg(test)]
+    pub(crate) fn staged_ends(&self) -> Option<(f64, f64)> {
+        let size = self.stage.area.get().size;
+        let area = (f64::from(size.width), f64::from(size.height));
+        outline(&self.staged(area)?, area).ends.map(|[a, z]| (a.0, z.0))
     }
 
     /// Whether something is dragged on the stage.
@@ -346,7 +366,7 @@ impl VideoEditorWindow {
                     let _ = view.update(cx, |this, _| this.player.set_size((pixels.0 as u32, pixels.1 as u32)));
                 }
                 window.paint_quad(gpui::fill(whole, gpui::black()));
-                if let Some((image, _)) = &picture {
+                if let Some(image) = &picture {
                     let _ = window.paint_image(whole, whole, Corners::default(), image.clone(), 0, false);
                 }
                 let to = |(x, y): (f64, f64)| point(whole.origin.x + px(x as f32), whole.origin.y + px(y as f32));
@@ -562,7 +582,7 @@ mod tests {
                 let (sin, cos) = (f64::from(n) / 2.0).to_radians().sin_cos();
                 let at = (other.0 + cos * reach, other.1 + sin * reach);
                 let (center, length, rotation) = stretched(other, at, tip, 20.0);
-                let s = Staged { clip: Id(1), handles: Handles::Line, placement: Placement::default(), center, size: (length, 10.0), rotation, view: 1.0 };
+                let s = Staged { clip: Id(1), handles: Handles::Line, placement: Placement::default(), center, size: (length, 10.0), unit: 1.0, rotation, view: 1.0 };
                 let ends = outline(&s, (640.0, 360.0)).ends.unwrap();
                 let (stays, follows) = if tip { (ends[0], ends[1]) } else { (ends[1], ends[0]) };
                 assert!((stays.0 - other.0).hypot(stays.1 - other.1) < 1e-9, "{n}: {stays:?}");
@@ -577,7 +597,7 @@ mod tests {
     fn the_turning_handle_stays_on_the_picture() {
         let area = (640.0, 360.0);
         let turn = |size: (f64, f64), center: (f64, f64), rotation: f64| {
-            let s = Staged { clip: Id(1), handles: Handles::Picture, placement: Placement::default(), center, size, rotation, view: 1.0 };
+            let s = Staged { clip: Id(1), handles: Handles::Picture, placement: Placement::default(), center, size, unit: 1.0, rotation, view: 1.0 };
             outline(&s, area).turn.unwrap()
         };
         let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
@@ -591,7 +611,7 @@ mod tests {
 
     #[test]
     fn the_outline_turns_with_the_clip() {
-        let s = Staged { clip: Id(1), handles: Handles::Picture, placement: Placement::default(), center: (200.0, 100.0), size: (200.0, 100.0), rotation: 90.0, view: 1.0 };
+        let s = Staged { clip: Id(1), handles: Handles::Picture, placement: Placement::default(), center: (200.0, 100.0), size: (200.0, 100.0), unit: 1.0, rotation: 90.0, view: 1.0 };
         let o = outline(&s, (400.0, 300.0));
         // 200 x 100 around (200, 100), a quarter turn: 100 x 200.
         assert!((o.corners[0].0 - 250.0).abs() < 1e-9 && o.corners[0].1.abs() < 1e-9);
