@@ -2086,18 +2086,12 @@ fn add_noise(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let src = skia_pixels(source);
     let (w, h) = (source.width() as usize, source.height() as usize);
-    let seed = 1337u32.wrapping_mul(747_796_405);
     let clamp = |v: i32| v.clamp(0, 255) as u8;
     par_rows(w, h, |y, row| {
         for (x, d) in row.iter_mut().enumerate() {
             let i = y * w + x;
             let c = src[i];
-            let mut hh = noise_hash(i as u32 ^ seed);
-            let nr = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-            hh = noise_hash(hh ^ 0x9E37_79B9);
-            let ng = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-            hh = noise_hash(hh ^ 0x85EB_CA6B);
-            let nb = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
+            let [nr, ng, nb] = channel_noise(i, amplitude);
             *d = [clamp(c[0] as i32 + nr), clamp(c[1] as i32 + ng), clamp(c[2] as i32 + nb), c[3]];
         }
     })
@@ -3924,7 +3918,6 @@ fn crt(source: &RgbaImage, v: &Values) -> RgbaImage {
     let inv_cx = if cx > 0.0 { 1.0 / cx } else { 1.0 };
     let inv_cy = if cy > 0.0 { 1.0 / cy } else { 1.0 };
     let px = skia_pixels(source);
-    let seed = 1337u32.wrapping_mul(747_796_405);
     let clamp = |v: i32| v.clamp(0, 255) as u8;
     par_rows(w, h, |y, row| {
         let base = y * w;
@@ -3948,15 +3941,7 @@ fn crt(source: &RgbaImage, v: &Values) -> RgbaImage {
                 vf = 1.0 - (vignette * (t * t * (3.0 - (2.0 * t))));
             }
             let brightness = line_factor * vf;
-            let (mut nr, mut ng, mut nb) = (0, 0, 0);
-            if amplitude > 0 {
-                let mut hh = noise_hash(idx as u32 ^ seed);
-                nr = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-                hh = noise_hash(hh ^ 0x9E37_79B9);
-                ng = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-                hh = noise_hash(hh ^ 0x85EB_CA6B);
-                nb = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-            }
+            let [nr, ng, nb] = channel_noise(idx, amplitude);
             let r = round_half_even(sr[0] as f32 * mr * brightness) as i32 + nr;
             let g = round_half_even(sg[1] as f32 * mg * brightness) as i32 + ng;
             let b = round_half_even(sb[2] as f32 * mb * brightness) as i32 + nb;
@@ -10538,6 +10523,14 @@ fn canvas_frame_rect_aliased(canvas: &mut Canvas, l: f32, t: f32, r: f32, b: f32
 /// A [`Src`] over a pixel vector.
 fn src_of(px: &[Px], w: usize, h: usize) -> Src<'_> {
     Src { px, w, h }
+}
+
+/// The red, green and blue noise the Add noise and CRT effects add to pixel `index`: -`amplitude` to `amplitude` each.
+fn channel_noise(index: usize, amplitude: i32) -> [i32; 3] {
+    let red = noise_hash(index as u32 ^ 1337u32.wrapping_mul(747_796_405));
+    let green = noise_hash(red ^ 0x9E37_79B9);
+    let blue = noise_hash(green ^ 0x85EB_CA6B);
+    [red, green, blue].map(|hash| ((hash & 0xFF) as i32 - 128) * amplitude / 128)
 }
 
 fn noise_hash(mut x: u32) -> u32 {
