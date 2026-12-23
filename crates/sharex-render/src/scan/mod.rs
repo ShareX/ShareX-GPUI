@@ -159,8 +159,6 @@ fn fill_mask(source: Option<Source>, rule: FillRule, inverse: bool, anti_alias: 
     if !tiled {
         // Untiled: the whole device is the clip, but nothing is drawn past MAX_DIM, so the tile need not be larger.
         let (tw, th) = (wi.min(MAX_DIM + 1) as i32, hi.min(MAX_DIM + 1) as i32);
-        let tw = if wi > MAX_DIM { tw } else { wi as i32 };
-        let th = if hi > MAX_DIM { th } else { hi as i32 };
         let clip = (0, 0, wi.min(i32::MAX as i64) as i32, hi.min(i32::MAX as i64) as i32);
         let tile = draw_tile(&path, facts, rule, inverse, anti_alias, tw, th, clip);
         copy_tile(&mut out, w, &tile, 0, 0);
