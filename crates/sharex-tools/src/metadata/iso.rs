@@ -431,9 +431,10 @@ fn user_data(d: &[u8], c: &mut Collector, group: &str) {
     }
 }
 
-/// The boxes in a `meta` box, after its version and flags.
+/// The boxes in a `meta` box, after its version and flags. QuickTime's own `meta` has neither: its first box, the
+/// handler, starts at once.
 fn meta_children(d: &[u8]) -> &[u8] {
-    d.get(4..).unwrap_or_default()
+    if d.get(4..8) == Some(b"hdlr") { d } else { d.get(4..).unwrap_or_default() }
 }
 
 fn meta(d: &[u8], c: &mut Collector) {

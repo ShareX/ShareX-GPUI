@@ -396,6 +396,26 @@ fn a_heif_images_size_is_read() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// What a camera's `.mov` holds: `moov/meta` with a `keys` list and the `ilst` its values are numbered in.
+#[test]
+fn quicktime_keys_are_read_with_and_without_a_version() {
+    let dir = temp_dir("mov-keys");
+    let mut keys = vec![0, 0, 0, 0, 0, 0, 0, 1];
+    keys.extend(iso_box(b"mdta", b"com.apple.quicktime.make"));
+    let mut data = vec![0, 0, 0, 1, 0, 0, 0, 0];
+    data.extend(b"Camera");
+    let item = iso_box(&1u32.to_be_bytes(), &iso_box(b"data", &data));
+    let boxes = [iso_box(b"hdlr", &[0; 24]), iso_box(b"keys", &keys), iso_box(b"ilst", &item)].concat();
+    for version in [&[][..], &[0; 4]] {
+        let meta = [version, &boxes[..]].concat();
+        let mut d = iso_box(b"ftyp", b"qt  \0\0\0\0qt  ");
+        d.extend(iso_box(b"moov", &iso_box(b"meta", &meta)));
+        let entries = read(&write(&dir, "a.mov", &d));
+        assert_eq!(value(&entries, "Metadata", "com.apple.quicktime.make"), Some("Camera"));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn matroska_info_is_read_and_stripped_in_place() {
     let dir = temp_dir("webm");
