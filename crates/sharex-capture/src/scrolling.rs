@@ -420,6 +420,7 @@ impl ScrollTarget for ScreenTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::Rgba;
 
     /// `current` stitched under a copy of `result`.
     fn combined(s: &mut Stitcher, result: Option<&RgbaImage>, current: &RgbaImage) -> Option<RgbaImage> {
@@ -428,7 +429,6 @@ mod tests {
         assert!(done || out.as_ref() == result, "a frame that cannot be stitched leaves the result as it was");
         done.then_some(out).flatten()
     }
-    use image::Rgba;
 
     /// A page of distinct rows: row `y` has a colour from `y` with a pattern across it, so every row differs.
     fn page(width: u32, height: u32) -> RgbaImage {
