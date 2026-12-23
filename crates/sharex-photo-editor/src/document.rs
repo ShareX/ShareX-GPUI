@@ -360,6 +360,14 @@ impl PhotoDocument {
         targets.iter().copied().filter(|&l| !targets.iter().any(|&o| o != l && self.is_descendant(l, o))).collect()
     }
 
+    /// Makes `id` the active layer and the only selected one, so that the next command doesn't also act on the layer
+    /// selected before.
+    pub fn select_only(&mut self, id: LayerId) {
+        self.active_layer = Some(id);
+        self.selected_layer_ids.clear();
+        self.selected_layer_ids.insert(id);
+    }
+
     /// Inserts a layer above `above`, or above the active layer, in the same group; into the active group when it
     /// is expanded and empty. The new layer becomes the only selected one (`AddLayer`).
     pub fn add_layer(&mut self, layer: Layer, above: Option<LayerId>) {
@@ -376,9 +384,7 @@ impl PhotoDocument {
         };
         let id = layer.id();
         self.add_to_group(parent, layer, Some(index));
-        self.active_layer = Some(id);
-        self.selected_layer_ids.clear();
-        self.selected_layer_ids.insert(id);
+        self.select_only(id);
         self.editing_mask = false;
         self.notify_structure_changed();
     }

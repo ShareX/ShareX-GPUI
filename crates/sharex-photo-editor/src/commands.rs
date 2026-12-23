@@ -172,9 +172,7 @@ impl PhotoDocument {
         for id in sorted {
             self.move_to_group(id, group_id, None);
         }
-        self.active_layer = Some(group_id);
-        self.selected_layer_ids.clear();
-        self.selected_layer_ids.insert(group_id);
+        self.select_only(group_id);
         self.committed(s::EditorCommands_GroupLayers)
     }
 
@@ -190,7 +188,10 @@ impl PhotoDocument {
             index += 1;
         }
         self.detach(group);
-        self.active_layer = self.children_of(parent).get(index.saturating_sub(1)).map(|l| l.id());
+        match self.children_of(parent).get(index.saturating_sub(1)).map(|l| l.id()) {
+            Some(id) => self.select_only(id),
+            None => self.active_layer = None,
+        }
         self.committed(s::EditorCommands_UngroupLayers)
     }
 
@@ -353,7 +354,12 @@ impl PhotoDocument {
             // The panel lists layers top down, so "above" is a higher index.
             self.add_to_group(parent, moving, Some(if position == DropPosition::Above { index + 1 } else { index }));
         }
-        self.active_layer = Some(layer);
+        // A layer moved with others selected keeps them selected.
+        if self.selected_layer_ids.contains(&layer) {
+            self.active_layer = Some(layer);
+        } else {
+            self.select_only(layer);
+        }
         self.committed(s::EditorCommands_MoveLayer)
     }
 
@@ -464,7 +470,7 @@ impl PhotoDocument {
         }
         let merged_id = merged.id();
         self.add_to_group(root, merged, Some(index));
-        self.active_layer = Some(merged_id);
+        self.select_only(merged_id);
         self.committed(s::EditorCommands_MergeVisible)
     }
 
@@ -474,7 +480,7 @@ impl PhotoDocument {
         let layer = Layer::raster(name, Surface::from_pixmap(compositor::flatten(self)), PointI::default());
         let id = layer.id();
         self.root_children_mut().push(layer);
-        self.active_layer = Some(id);
+        self.select_only(id);
         self.committed(s::EditorCommands_StampVisible)
     }
 
@@ -512,7 +518,7 @@ impl PhotoDocument {
         self.remove_layer(id);
         let root = self.root.id();
         self.add_to_group(root, layer, Some(0));
-        self.active_layer = Some(new_id);
+        self.select_only(new_id);
         self.committed(s::EditorCommands_BackgroundFromLayer)
     }
 

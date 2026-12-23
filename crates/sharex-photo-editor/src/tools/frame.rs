@@ -69,7 +69,7 @@ impl Tool for FrameTool {
                 .map(|l| l.id())
                 .next_back();
             if let Some(id) = hit {
-                doc.active_layer = Some(id);
+                doc.select_only(id);
                 host.refresh_panels();
             }
             return;

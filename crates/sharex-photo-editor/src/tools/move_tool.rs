@@ -252,9 +252,7 @@ impl Tool for MoveTool {
                         picked = parent;
                     }
                 }
-                doc.active_layer = Some(picked);
-                doc.selected_layer_ids.clear();
-                doc.selected_layer_ids.insert(picked);
+                doc.select_only(picked);
                 host.refresh_panels();
             }
         }

@@ -191,7 +191,7 @@ impl Tool for TypeTool {
                 .find(|l| matches!(&l.content, LayerContent::Text(t) if doc.is_effectively_visible(l.id()) && t.content_bounds().contains(input.doc)))
                 .map(|l| l.id());
             if let Some(hit) = hit {
-                host.document_mut().unwrap().active_layer = Some(hit);
+                host.document_mut().unwrap().select_only(hit);
                 host.refresh_panels();
                 host.begin_text_editing(hit, false);
                 return;

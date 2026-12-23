@@ -114,7 +114,7 @@ impl ArtboardTool {
         if let Some(id) = take_in {
             doc.move_to_group(id, artboard_id, None);
         }
-        doc.active_layer = Some(artboard_id);
+        doc.select_only(artboard_id);
         doc.notify_structure_changed();
         // Grow the canvas if the artboard extends beyond it.
         let all = transforms::content_bounds(doc);
@@ -156,7 +156,7 @@ impl Tool for ArtboardTool {
         self.current = input.doc;
         self.applied = Point::default();
         if let Some(id) = self.moving {
-            host.document_mut().unwrap().active_layer = Some(id);
+            host.document_mut().unwrap().select_only(id);
             host.refresh_panels();
             return;
         }
