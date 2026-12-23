@@ -1340,25 +1340,6 @@ mod tests {
         assert_eq!(result.errors.len(), 2);
     }
 
-    /// Only the legacy selection (`FTPSelected*`) that an unmigrated built-in FTP destination reads; which instance a
-    /// migrated hotkey uploads to is decided by its route overrides (see the migration tests), not here.
-    #[test]
-    fn config_for_applies_a_task_ftp_override_to_the_legacy_selection() {
-        let config = UploadersConfig { ftp_account_list: vec![Default::default(), Default::default(), Default::default()], ftp_selected_image: 2, ..Default::default() };
-        let mut task = TaskSettings::default();
-        // Not overriding: the legacy choices stay.
-        assert_eq!(config_for(&task, &config).ftp_selected_image, 2);
-        task.override_ftp = true;
-        task.ftp_index = 1;
-        let c = config_for(&task, &config);
-        assert_eq!((c.ftp_selected_image, c.ftp_selected_text, c.ftp_selected_file), (1, 1, 1));
-        task.ftp_index = 7;
-        let c = config_for(&task, &config);
-        assert_eq!((c.ftp_selected_image, c.ftp_selected_text, c.ftp_selected_file), (0, 0, 0));
-        // No accounts: nothing to select.
-        assert_eq!(config_for(&task, &UploadersConfig::default()).ftp_selected_image, 0);
-    }
-
     /// #1761: `WorkerTask.CreateTaskReferenceHelper` hands the task's `AdvancedSettings.TextFormat` to the text uploaders.
     #[test]
     fn config_for_hands_over_the_task_text_format() {
@@ -1418,6 +1399,8 @@ mod tests {
         }
     }
 
+    /// Only the legacy selection (`FTPSelected*`) that an unmigrated built-in FTP destination reads; which instance a
+    /// migrated hotkey uploads to is decided by its route overrides (see the migration tests), not here.
     #[test]
     fn config_for_applies_ftp_override_with_zero_fallback_across_all_fields() {
         let config = UploadersConfig {
