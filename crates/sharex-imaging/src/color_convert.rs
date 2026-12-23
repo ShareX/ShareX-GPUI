@@ -178,7 +178,7 @@ pub fn from_decimal(dec: i32) -> [u8; 4] {
 pub fn from_hex(text: &str, format: ColorFormat) -> Option<[u8; 4]> {
     let hex = text.strip_prefix('#').or_else(|| text.get(..2).filter(|p| p.eq_ignore_ascii_case("0x")).map(|_| &text[2..])).unwrap_or(text);
     let len = if format == ColorFormat::Rgb { 6 } else { 8 };
-    if hex.len() != len || !hex.is_ascii() {
+    if hex.len() != len || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let part = |i: usize| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok();
@@ -288,6 +288,7 @@ mod tests {
         assert_eq!(from_hex("0x12345678", ColorFormat::Rgba), Some(c));
         assert_eq!(from_hex("12345", ColorFormat::Rgb), None);
         assert_eq!(from_hex("12345G", ColorFormat::Rgb), None);
+        assert_eq!(from_hex("+1+2+3", ColorFormat::Rgb), None);
     }
 
     #[test]
