@@ -2902,8 +2902,7 @@ mod tests {
     #[test]
     fn advanced_settings_cover_every_property_with_its_editor() {
         // Every path is a property of `TaskSettingsAdvanced` that the settings read back with the right type.
-        let task = TaskSettings::default();
-        let mut task = task;
+        let mut task = TaskSettings::default();
         task.ensure_section("AdvancedSettings", &TaskSettings::default());
         for setting in ADVANCED_SETTINGS {
             let value = task.get_path(setting.path);

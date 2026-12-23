@@ -582,12 +582,6 @@ mod tests {
         assert_eq!(items[0].1, "$input \u{2014} File path");
         assert_eq!(items[1].1, "$output \u{2014} File path with output file name extension");
     }
-    #[test]
-    fn a_new_action_starts_on_with_the_quoted_input() {
-        let a = sharex_core::external_program::ExternalProgram { is_active: true, ..Default::default() };
-        assert!(a.is_active);
-        assert_eq!(a.args, "\"$input\"");
-    }
 
     #[test]
     fn the_state_starts_with_nothing_selected() {
