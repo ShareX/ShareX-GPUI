@@ -59,6 +59,18 @@ pub const SLOT_ROOT_ENV: &str = "SHAREX_SLOT_ROOT";
 /// The name of the environment variable that holds the slot that is running.
 pub const ACTIVE_SLOT_ENV: &str = "SHAREX_ACTIVE_SLOT";
 
+/// Text for the end of a file or folder name that nothing else has.
+///
+/// The number of the process alone is not enough: what a killed process leaves behind would meet the next process that
+/// the system hands the same number to. The time and a counter are in it as well.
+pub(crate) fn unique_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos()).unwrap_or_default();
+    format!("{}-{stamp}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed))
+}
+
 /// Creates a folder with the given mode.
 pub fn create_dir_with_mode(path: &Path, mode: u32) -> Result<()> {
     match std::fs::create_dir(path) {

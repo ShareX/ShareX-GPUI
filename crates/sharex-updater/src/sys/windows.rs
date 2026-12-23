@@ -89,7 +89,7 @@ pub fn is_writable_dir(path: &Path) -> Result<bool> {
         return Ok(false);
     }
     for _ in 0..4 {
-        let probe = path.join(probe_name());
+        let probe = path.join(format!(".sharex-updater-probe-{}", crate::sys::unique_suffix()));
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
             Ok(file) => {
                 drop(file);
@@ -101,21 +101,6 @@ pub fn is_writable_dir(path: &Path) -> Result<bool> {
         }
     }
     Ok(false)
-}
-
-/// A name for the probe of a folder that no other file has.
-///
-/// The process, the time and a counter make the name. It does not have to be secret, only new.
-fn probe_name() -> String {
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or(0);
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!(".sharex-updater-probe-{}-{nanos:x}-{count}", std::process::id())
 }
 
 /// The rights that let somebody change a folder or what is in it: write and add files and folders, change the

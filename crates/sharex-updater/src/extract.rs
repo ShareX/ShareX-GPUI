@@ -22,7 +22,6 @@ use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The most files an archive may hold.
 pub const MAX_FILES: usize = 4096;
@@ -449,17 +448,9 @@ fn is_not_a_plain_file(mode: u32) -> bool {
 ///
 /// The folder is inside the slot root and not in `/tmp`: the rename that puts the payload in place has to be on the
 /// same file system to be atomic, and a folder that everybody may write into is not a place to put a payload.
-///
-/// The name holds the number of the process, the time and a counter, so that two folders of one process, and two
-/// folders of two processes that run at the same time, never share a name.
+
 pub fn create_staging_dir(root: &Path) -> Result<PathBuf> {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_nanos())
-        .unwrap_or_default();
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path = root.join(format!(".staging-{}-{stamp}-{count}", std::process::id()));
+    let path = root.join(format!(".staging-{}", sys::unique_suffix()));
     sys::create_dir_with_mode(&path, sys::SLOT_DIR)?;
     Ok(path)
 }
