@@ -8796,21 +8796,11 @@ fn spin_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 const SEED: i32 = 1337;
 
-fn sg_hash(x: u32) -> u32 {
-    let mut x = x;
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7FEB_352D);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846C_A68B);
-    x ^= x >> 16;
-    x
-}
-
 fn sg_hash01(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = x as u32;
     h = h.wrapping_mul(374_761_393).wrapping_add(y.wrapping_mul(668_265_263) as u32);
     h ^= seed;
-    h = sg_hash(h);
+    h = noise_hash(h);
     (h & 0xFF_FFFF) as f32 / 16_777_215.0
 }
 
