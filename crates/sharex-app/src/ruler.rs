@@ -15,7 +15,7 @@ use gpui::{
     WindowBackgroundAppearance, WindowHandle, WindowId,
 };
 use sharex_capture::MonitorInfo;
-use sharex_region::overlay::{displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, monitors_in_gpui_units, overlay_bounds, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, session_is_wayland, OverlayStyle};
+use sharex_region::overlay::{displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, monitors_in_gpui_units, overlay_bounds, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, on_wayland, OverlayStyle};
 use sharex_l10n::{tools as t, tr};
 use sharex_theme::accent::{self, contrast_ratio};
 use sharex_theme::Rgba8;
@@ -485,7 +485,7 @@ fn try_open(cx: &mut App) -> anyhow::Result<()> {
     monitors_in_gpui_units(&mut monitors, cx);
     let pointer = sharex_capture::cursor_position();
     let focused = pointer.and_then(|(x, y)| monitors.iter().position(|m| m.bounds.contains(x, y))).unwrap_or(0);
-    let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+    let wayland = on_wayland();
     let mut style = overlay_style(std::env::consts::OS, wayland);
     let x_screens = displays_are_x_screens(std::env::consts::OS, wayland);
     let state = cx.new(|cx| {

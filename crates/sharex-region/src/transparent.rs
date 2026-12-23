@@ -277,7 +277,7 @@ pub fn select_transparent_region(screen: PixelRect, lock_cursor: bool, cx: &mut 
     // output at 0,0 and an output at a fractional scale at another size.
     let displays = cx.displays();
     let matched = crate::overlay::match_monitors(&monitors, &displays);
-    let wayland = crate::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+    let wayland = crate::overlay::on_wayland();
     let x_screens = crate::overlay::displays_are_x_screens(std::env::consts::OS, wayland);
     let mut style = overlay_style(std::env::consts::OS, wayland);
     // Each window: its monitor, the bounds of a window and of a layer surface (the output's logical size), its display.

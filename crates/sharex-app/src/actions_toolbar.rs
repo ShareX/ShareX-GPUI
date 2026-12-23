@@ -757,8 +757,7 @@ impl ActionsToolbarWindow {
             }
             cx.default_global::<OpenToolbar>().tooltip = None;
         }
-        let wayland = cfg!(target_os = "linux")
-            && sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+        let wayland = cfg!(target_os = "linux") && sharex_region::overlay::on_wayland();
         let kind = if wayland && physical.is_none() {
             let bar_height = f32::from(window.viewport_size().height);
             WindowKind::AnchoredPopup(tooltip_popup(window.window_handle(), anchor_x, anchor_w, bar_height))
@@ -1053,16 +1052,13 @@ impl Render for ActionsToolbarWindow {
                     )
                     .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.defer(close))
                     // On Wayland, `xdg_popup.grab` requires an active press serial, so open on right-press (#1434).
-                    .when(
-                        cfg!(target_os = "linux")
-                            && sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref()),
-                        |d| d.on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, window, cx| this.open_menu(e.position, window, cx))),
-                    )
-                    .when(
-                        !(cfg!(target_os = "linux")
-                            && sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref())),
-                        |d| d.on_mouse_up(MouseButton::Right, cx.listener(|this, e: &gpui::MouseUpEvent, window, cx| this.open_menu(e.position, window, cx))),
-                    )
+                    .map(|d| {
+                        if cfg!(target_os = "linux") && sharex_region::overlay::on_wayland() {
+                            d.on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, window, cx| this.open_menu(e.position, window, cx)))
+                        } else {
+                            d.on_mouse_up(MouseButton::Right, cx.listener(|this, e: &MouseUpEvent, window, cx| this.open_menu(e.position, window, cx)))
+                        }
+                    })
             });
 
         let icon_size = device_up(ICON, scale) / scale;

@@ -13,7 +13,7 @@ pub mod selection;
 mod transparent;
 
 pub use transparent::select_transparent_region;
-pub use overlay::{displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, overlay_bounds, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, session_is_wayland, OverlayStyle};
+pub use overlay::{displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, overlay_bounds, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, on_wayland, OverlayStyle};
 
 use gpui::{
     canvas, div, point, px, size, AnyWindowHandle, App, AppContext, Bounds, Context, Corners, CursorStyle,
@@ -2167,7 +2167,7 @@ fn start_with(
 
     let displays = cx.displays();
     let matched = match_monitors(&monitors, &displays);
-    let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+    let wayland = on_wayland();
     let mut style = overlay_style(std::env::consts::OS, wayland);
     let x_screens = displays_are_x_screens(std::env::consts::OS, wayland);
     // Each overlay: its monitor, the bounds of a window and of a layer surface, its display and whether it is the one

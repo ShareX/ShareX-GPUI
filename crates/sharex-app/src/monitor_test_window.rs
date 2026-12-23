@@ -15,7 +15,7 @@ use gpui::{
 };
 use sharex_capture::MonitorInfo;
 use sharex_icons::app as i;
-use sharex_region::overlay::{layer_shell_unsupported, overlay_style, overlay_window_options, session_is_wayland, OverlayStyle};
+use sharex_region::overlay::{layer_shell_unsupported, overlay_style, overlay_window_options, on_wayland, OverlayStyle};
 use sharex_l10n::{tools as s, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_tools::monitor_test::{self as mt, GradientDirection, ImageKey, Mode, MonitorTest, MotionDirection, Pattern};
@@ -72,7 +72,7 @@ pub fn show(cx: &mut App) {
         }
         None => cx.primary_display(),
     };
-    let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+    let wayland = on_wayland();
     // On X11 the display is the whole X screen; the window still takes the monitor's own rect (#1432).
     let x_screens = sharex_region::overlay::displays_are_x_screens(std::env::consts::OS, wayland);
     let bounds = match (&display, monitor) {

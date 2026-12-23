@@ -105,7 +105,7 @@ fn match_rest(monitors: &[(f32, f32, f32, f32)], displays: &[(f32, f32, f32, f32
 }
 
 /// Whether GPUI's displays are X screens rather than monitors: its X11 backend (GPUI's Linux backend without
-/// `WAYLAND_DISPLAY`, see [`session_is_wayland`]) has one display per X screen, at 0,0 with the whole screen's size
+/// `WAYLAND_DISPLAY`, see [`on_wayland`]) has one display per X screen, at 0,0 with the whole screen's size
 /// (gpui-pre-linux `linux/x11/display.rs`).
 pub fn displays_are_x_screens(os: &str, wayland: bool) -> bool {
     matches!(os, "linux" | "freebsd") && !wayland
@@ -145,7 +145,7 @@ static GPUI_X11_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 /// GPUI's scale on its X11 backend ([`displays_are_x_screens`]), the X screen's width over that of GPUI's display,
 /// remembered for [`gpui_monitors`]. `None` on Windows, macOS and Wayland.
 fn measure_gpui_x11_scale(cx: &gpui::App) -> Option<f32> {
-    let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+    let wayland = on_wayland();
     if !displays_are_x_screens(std::env::consts::OS, wayland) {
         return None;
     }
@@ -229,7 +229,12 @@ pub fn overlay_style(os: &str, wayland: bool) -> OverlayStyle {
 /// Whether GPUI will open its windows on Wayland: its Linux backend picks Wayland when `WAYLAND_DISPLAY` is set and
 /// not empty, else X11 (`DISPLAY`), and ignores `XDG_SESSION_TYPE`. A layer-shell kind on the X11 backend is not
 /// refused but opens a framed window, so this has to agree with GPUI exactly.
-pub fn session_is_wayland(wayland_display: Option<&str>) -> bool {
+pub fn on_wayland() -> bool {
+    session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref())
+}
+
+/// [`on_wayland`] for this value of `WAYLAND_DISPLAY`.
+fn session_is_wayland(wayland_display: Option<&str>) -> bool {
     wayland_display.is_some_and(|d| !d.is_empty())
 }
 

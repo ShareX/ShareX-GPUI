@@ -219,7 +219,7 @@ fn passes_closing_press(os: &str, wayland: bool) -> bool {
 }
 
 fn wayland_session() -> bool {
-    sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref())
+    sharex_region::overlay::on_wayland()
 }
 
 /// The panels in device pixels, each one's edges out to the pixels it touches.
