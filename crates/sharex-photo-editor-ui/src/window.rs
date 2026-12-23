@@ -1643,6 +1643,10 @@ impl Render for PhotoEditorWindow {
             self.sync_tool_document(window, cx);
         }
         self.update_active(window);
+        // Its key-up went to the window that is active now.
+        if !window.is_window_active() {
+            self.space_held = false;
+        }
         // A tool change resets the options bar's controls first (its popups and boxes go with the old tool), before
         // the bars and the dock make the new tool's.
         let tool = self.active_tool();
