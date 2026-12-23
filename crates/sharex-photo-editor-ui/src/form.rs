@@ -1,7 +1,6 @@
 //! `DialogBuilder`'s form kit (`UI/Dialogs/DialogBuilder.cs`: `Form`, `AddRow`, `AddFull`, `Number`, `SliderNumber`,
-//! `Combo`), for the editor's dialogs: a view of labelled rows, made in
-//! the dialog's window (the body [`crate::dialogs::show`] asks for), whose values the caller reads from the cells it
-//! passed in once the dialog closes.
+//! `Combo`), for the editor's dialogs: a view of labelled rows, made in the dialog's window (the body
+//! [`crate::dialogs::show`] asks for), whose values the caller reads from the cells it passed in once the dialog closes.
 //!
 //! A row's control is a number box (`NumericUpDown`), a slider with its number box, a check box, a combo box, a text box,
 //! or any element. Changes run the row's listeners and the form's (`ValueChanged`, `Form.Changed`), which may set other
@@ -89,8 +88,7 @@ enum Control {
     /// A check box, with its focus handle once drawn (a tab stop).
     Check { label: SharedString, value: Rc<Cell<bool>>, focus: Option<gpui::FocusHandle> },
     Combo(Combo),
-    /// A text box at least `height` high (`MinHeight`), else as high as its line, padding and border.
-    Text { input: Entity<InputState>, height: f32, _subscription: Subscription },
+    Text { input: Entity<InputState>, _subscription: Subscription },
     Element(Build),
 }
 
@@ -185,7 +183,7 @@ impl FormView {
         })
     }
 
-    fn number_state(&mut self, value: &NumberValue, min: f64, max: f64, window: &mut Window, cx: &mut Context<FormView>) -> (Entity<InputState>, Subscription) {
+    fn number(&mut self, value: NumberValue, (min, max): (f64, f64), increment: f64, width: f32, window: &mut Window, cx: &mut Context<FormView>) -> Number {
         value.set(value.get().clamp(min, max));
         let input = cx.new(|cx| InputState::new(window, cx).default_value(value.text()));
         let index = self.rows.len();
@@ -210,7 +208,13 @@ impl FormView {
             }
             _ => {}
         });
-        (input, subscription)
+        Number { input, value, min, max, increment, width, _subscription: subscription }
+    }
+
+    /// A slider row on `number`.
+    fn slider(&mut self, label: SharedString, number: Number, cx: &mut Context<FormView>) -> usize {
+        let focus = cx.focus_handle().tab_stop(true);
+        self.push(Some(label), Control::Slider { number, slider: Default::default(), focus })
     }
 
     /// `AddRow(label, DialogBuilder.Number(min, max, value, increment, format))`: the editor's number box, 90 wide
@@ -218,9 +222,8 @@ impl FormView {
     /// `"0.##"`, `"0.00"`). Returns the row.
     #[allow(clippy::too_many_arguments)]
     pub fn decimal(&mut self, label: impl Into<SharedString>, min: f64, max: f64, value: Rc<Cell<f64>>, increment: f64, format: &'static str, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        let value = NumberValue::Decimal(value, format);
-        let (input, subscription) = self.number_state(&value, min, max, window, cx);
-        self.push(Some(label.into()), Control::Number(Number { input, value, min, max, increment, width: 90.0, _subscription: subscription }))
+        let number = self.number(NumberValue::Decimal(value, format), (min, max), increment, 90.0, window, cx);
+        self.push(Some(label.into()), Control::Number(number))
     }
 
     /// `AddRow(label, SliderNumber(min, max, value))`: a slider (at least 100, 6 in) and a 58 wide number box, 8 apart,
@@ -228,12 +231,8 @@ impl FormView {
     /// (Export As's qualities, New Guide Layout's columns and rows): typed fractions are cut off.
     #[allow(clippy::too_many_arguments)]
     pub fn slider_truncating(&mut self, label: impl Into<SharedString>, min: i32, max: i32, value: Rc<Cell<i32>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        let value = NumberValue::Whole(value);
-        let (min, max) = (min as f64, max as f64);
-        let (input, subscription) = self.number_state(&value, min, max, window, cx);
-        let number = Number { input, value, min, max, increment: 1.0, width: 58.0, _subscription: subscription };
-        let focus = cx.focus_handle().tab_stop(true);
-        self.push(Some(label.into()), Control::Slider { number, slider: Default::default(), focus })
+        let number = self.number(NumberValue::Whole(value), (min as f64, max as f64), 1.0, 58.0, window, cx);
+        self.slider(label.into(), number, cx)
     }
 
     /// `AddRow(label, DialogBuilder.SliderNumber(min, max, value, changed, step, format))` whose value is the box's
@@ -241,11 +240,8 @@ impl FormView {
     /// or to the nearest `step` below 1), the box shows the .NET `format` and takes typed fractions as they are.
     #[allow(clippy::too_many_arguments)]
     pub fn slider_decimal(&mut self, label: impl Into<SharedString>, min: f64, max: f64, value: Rc<Cell<f64>>, step: f64, format: &'static str, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        let value = NumberValue::Decimal(value, format);
-        let (input, subscription) = self.number_state(&value, min, max, window, cx);
-        let number = Number { input, value, min, max, increment: step, width: 58.0, _subscription: subscription };
-        let focus = cx.focus_handle().tab_stop(true);
-        self.push(Some(label.into()), Control::Slider { number, slider: Default::default(), focus })
+        let number = self.number(NumberValue::Decimal(value, format), (min, max), step, 58.0, window, cx);
+        self.slider(label.into(), number, cx)
     }
 
     /// Number row `row`'s box takes the keyboard when the form first shows (`AttachedToVisualTree += box.Focus()`).
@@ -269,10 +265,6 @@ impl FormView {
     /// `AddRow(label, new TextBox())` in the Photo editor's dialogs: the theme's box, 22 high (`MinHeight`), which
     /// doesn't take the keyboard when the dialog opens.
     pub fn text_field(&mut self, label: impl Into<SharedString>, value: Rc<RefCell<String>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
-        self.text_box(label, value, 22.0, window, cx)
-    }
-
-    fn text_box(&mut self, label: impl Into<SharedString>, value: Rc<RefCell<String>>, height: f32, window: &mut Window, cx: &mut Context<FormView>) -> usize {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(value.borrow().clone()));
         let index = self.rows.len();
         let subscription = cx.subscribe_in(&input, window, move |form: &mut FormView, input, e: &InputEvent, window, cx| {
@@ -281,7 +273,7 @@ impl FormView {
                 form.changed_row(index, window, cx);
             }
         });
-        self.push(Some(label.into()), Control::Text { input, height, _subscription: subscription })
+        self.push(Some(label.into()), Control::Text { input, _subscription: subscription })
     }
 
     /// `AddRow(label, control)` with an element of the caller's.
@@ -638,15 +630,15 @@ impl FormView {
                     })
                     .into_any_element()
             }
-            Control::Text { input, height, .. } => {
-                // Fluent's `TextBox`: 20 high as the prompt draws it (or the theme's 22), a 1px outline, a 2px accent
-                // one with the keyboard; at 125% and 150% its border, padding and line each rounded.
+            Control::Text { input, .. } => {
+                // Fluent's `TextBox`: at least the theme's 22 high (`MinHeight`), a 1px outline, a 2px accent one with
+                // the keyboard; at 125% and 150% its border, padding and line each rounded.
                 let focused = input.read(cx).focus_handle(cx).is_focused(window);
                 let accent = crate::controls::accent_border(cx);
                 let line_height = sharex_ui::Theme::get(cx).line_height;
                 div()
                     .w_full()
-                    .h(px(controls::text_box_height(*height, 12.0, line_height, window.scale_factor())))
+                    .h(px(controls::text_box_height(22.0, 12.0, line_height, window.scale_factor())))
                     .rounded(px(2.0))
                     .bg(hsla(c::FIELD))
                     .text_color(hsla(c::TEXT))
