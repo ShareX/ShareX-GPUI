@@ -272,8 +272,8 @@ impl Render for EmojiPicker {
                     .mx(px(12.0))
                     .mt(px(8.0))
                     .mb(px(12.0))
-                    // The tiles' `ItemsControl` is a `List` for screen readers.
-                    // The grid's `ScrollViewer`: vertical bar `Auto`, a wheel notch 50px.
+                    // The tiles' `ItemsControl` (a `List` for screen readers) in its `ScrollViewer`: vertical bar `Auto`, a
+                    // wheel notch 50px.
                     .when(!empty, |d| {
                         d.child(sharex_ui::a11y::list(div().id("emoji-grid")).size_full().pb(px(8.0)).relative().child(grid).child(sharex_ui::scroll_bar::vertical(&self.scroll)))
                     })

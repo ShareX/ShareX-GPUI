@@ -702,8 +702,8 @@ impl EditorView {
     }
 
     /// The effect panel on the right (`SchemaDrivenEffectDialog` in the right sidebar), opening and closing with its
-    /// transition. Closing, it is empty: the C# editor clears its
-    /// content (`EffectsPanelContent = null`) as the sidebar closes.
+    /// transition. Closing, it is empty: the C# editor clears its content (`EffectsPanelContent = null`) as the sidebar
+    /// closes.
     pub(crate) fn effect_panel(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.anim.effect_panel.visible() {
             return None;
