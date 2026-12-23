@@ -837,12 +837,12 @@ pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSett
         if item.file_path.as_deref() != Some(path.as_path()) {
             take_file(&mut item, path.clone());
         }
-        item.status = TaskStatus::Completed;
-        list_task(&item, cx);
         // Disable upload is `upload::start`'s check (`IsUploadAllowed`), which also shows the message.
         if !task.after_capture_job.contains(AfterCaptureTasks::UploadImageToHost) {
             return finish_file_job(item, &metadata, &task, cx);
         }
+        // Still working, with the file the actions left, until the upload takes it over.
+        list_task(&item, cx);
         // A recording can be gigabytes: it is read as it is sent, not loaded here. Its size is read off the UI thread.
         let source = path.clone();
         let reading = cx.background_executor().spawn(async move { sharex_uploaders::UploadData::from_file(source) });
@@ -869,7 +869,9 @@ pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSett
 }
 
 /// The end of a file job that uploads nothing: the history, the notification and the TaskCompleted sound.
-fn finish_file_job(item: TaskItem, metadata: &TaskMetadata, task: &TaskSettings, cx: &mut App) {
+fn finish_file_job(mut item: TaskItem, metadata: &TaskMetadata, task: &TaskSettings, cx: &mut App) {
+    item.status = TaskStatus::Completed;
+    list_task(&item, cx);
     add_to_history(&item, history_kind(item.data_kind), "", metadata, cx);
     notify_capture_done(&item, task, cx);
     crate::main_window::refresh(cx);
