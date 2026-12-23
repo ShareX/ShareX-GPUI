@@ -6,7 +6,7 @@ use crate::tasks;
 use gpui::App;
 use sharex_capture::{PixelRect, Screenshot};
 use sharex_core::enums::{ScreenRecordOutput as Output, ScreenRecordStartMethod as Start};
-use sharex_core::settings::TaskSettings;
+use sharex_core::settings::{ApplicationConfig, TaskSettings};
 use sharex_core::task_helpers::TaskMetadata;
 use sharex_core::HotkeyType;
 use sharex_l10n::{main as m, tr};
@@ -288,25 +288,48 @@ pub enum CaptureKind {
     LastRegion,
 }
 
+/// Takes the screenshot delay of a capture with `task`. `ScreenshotDelayJustOnce` resets the default delay with it, only
+/// when this task's delay is that one (`UseDefaultCaptureSettings`); a hotkey with its own capture settings keeps both.
+/// A delay too long for a `Duration` (an edited settings file) waits not at all, as the recording delays do, rather
+/// than panicking.
+fn take_screenshot_delay(task: &TaskSettings, config: &mut ApplicationConfig) -> Option<Duration> {
+    let delay = task.capture().screenshot_delay;
+    if delay <= 0.0 {
+        return None;
+    }
+    if task.use_default_capture_settings && config.screenshot_delay_just_once {
+        config.default_task_settings.capture_settings.get_or_insert_with(Default::default).screenshot_delay = 0.0;
+    }
+    Duration::try_from_secs_f64(delay).ok().filter(|d| !d.is_zero())
+}
+
+/// The desktop icons hidden for a capture; they show again once this is dropped.
+struct HiddenDesktopIcons;
+
+impl HiddenDesktopIcons {
+    /// `CaptureAutoHideDesktopIcons`: hides the icons when they are visible, unless a full screen application is in
+    /// front. `None` when they were left as they are.
+    fn hide() -> Option<Self> {
+        (!sharex_tools::inspect_window::is_active_window_fullscreen() && sharex_capture::desktop_icons_visible() && sharex_capture::set_desktop_icons_visible(false))
+            .then_some(Self)
+    }
+}
+
+impl Drop for HiddenDesktopIcons {
+    fn drop(&mut self) {
+        sharex_capture::set_desktop_icons_visible(true);
+    }
+}
+
 /// `CaptureBase.Capture`: waits for the screenshot delay, captures and runs the after capture tasks. With `auto_hide`
 /// (`autoHideForm`, a capture started from the main window's Capture menu) the main window is hidden first; hotkeys
 /// and the tray menu leave it as it is.
 pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut App) {
-    let capture_settings = task.capture();
-    let delay = capture_settings.screenshot_delay.max(0.0);
-    {
-        // `ScreenshotDelayJustOnce` resets the default delay only when this task's delay is that one
-        // (`UseDefaultCaptureSettings`); a hotkey with its own capture settings keeps both.
-        let state = AppState::get_mut(cx);
-        if task.use_default_capture_settings && state.config.screenshot_delay_just_once && delay > 0.0 {
-            state.config.default_task_settings.capture_settings.get_or_insert_with(Default::default).screenshot_delay = 0.0;
-        }
-    }
+    let delay = take_screenshot_delay(&task, &mut AppState::get_mut(cx).config);
     let auto_hide_notification = task.general().toast_window_auto_hide;
-    let auto_hide_icons = capture_settings.capture_auto_hide_desktop_icons;
-    let delay_dur = Duration::try_from_secs_f64(delay).ok().filter(|d| !d.is_zero());
+    let auto_hide_icons = task.capture().capture_auto_hide_desktop_icons;
     if !auto_hide
-        && delay_dur.is_none()
+        && delay.is_none()
         && !auto_hide_icons
         && !matches!(kind, CaptureKind::Window(_))
         && crate::tray_menu::time_to_leave(cx).is_none()
@@ -338,9 +361,7 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
         // Hidden from the task, not here: a menu item runs inside the main window's click, where the window cannot
         // be updated, so hiding it here did nothing.
         let hide = auto_hide && crate::main_window::hide_for_capture_after_frame(cx).await;
-        // A delay too long for a `Duration` (an edited settings file) waits not at all, as the recording delays do,
-        // rather than panicking.
-        if let Some(delay) = delay_dur {
+        if let Some(delay) = delay {
             cx.background_executor().timer(delay).await;
         }
         // `CaptureInternalAsync`: after the delay the notification closes, so one shown meanwhile is not captured,
@@ -348,12 +369,8 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
         if auto_hide_notification && cx.update(crate::notification::close_active) && !hide {
             cx.background_executor().timer(NOTIFICATION_GONE).await;
         }
-        // `CaptureAutoHideDesktopIcons`: hidden unless a full screen application is in front, and shown again after.
-        let icons_hidden = auto_hide_icons
-            && !sharex_tools::inspect_window::is_active_window_fullscreen()
-            && sharex_capture::desktop_icons_visible()
-            && sharex_capture::set_desktop_icons_visible(false);
-        if hide || icons_hidden {
+        let hidden_icons = auto_hide_icons.then(HiddenDesktopIcons::hide).flatten();
+        if hide || hidden_icons.is_some() {
             cx.background_executor().timer(Duration::from_millis(250)).await;
         }
         // `CaptureWindow.Execute`: a minimized window is restored and given 250 ms, an inactive one activated and
@@ -390,9 +407,7 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
             }
         });
         // The screen has been read by now (a region capture works on the screenshot it took as it opened).
-        if icons_hidden {
-            sharex_capture::set_desktop_icons_visible(true);
-        }
+        drop(hidden_icons);
     })
     .detach();
 }
@@ -955,26 +970,36 @@ fn draw_cursor(screenshot: &mut Screenshot) {
 
 /// `CaptureRegionTransparent`: a rectangle drawn over the live desktop, captured once the selection is gone.
 fn transparent_region(task: TaskSettings, cx: &mut App) {
-    transparent_region_in(task, false, cx);
+    transparent_region_from_menu(task, false, cx);
 }
 
 /// `new CaptureRegionTransparent().Capture(autoHide)` from the main window's Capture menu: with `hide` the main window
-/// is hidden first (250 ms, as `CaptureBase` waits) and shown again once the region is captured or cancelled.
+/// is hidden first and shown again once the region is captured or cancelled. As for every capture (`CaptureBase`), the
+/// selection starts after the screenshot delay, with the desktop icons hidden if the task says so, and 250 ms let them
+/// and the main window disappear from the screen.
 pub fn transparent_region_from_menu(task: TaskSettings, hide: bool, cx: &mut App) {
-    if !hide {
-        return transparent_region_in(task, false, cx);
+    let delay = take_screenshot_delay(&task, &mut AppState::get_mut(cx).config);
+    let auto_hide_icons = task.capture().capture_auto_hide_desktop_icons;
+    if !hide && delay.is_none() && !auto_hide_icons {
+        return transparent_region_in(task, false, None, cx);
     }
     cx.spawn(async move |cx| {
-        let hidden = crate::main_window::hide_for_capture_after_frame(cx).await;
-        if hidden {
+        let hidden = hide && crate::main_window::hide_for_capture_after_frame(cx).await;
+        if let Some(delay) = delay {
+            cx.background_executor().timer(delay).await;
+        }
+        let hidden_icons = auto_hide_icons.then(HiddenDesktopIcons::hide).flatten();
+        if hidden || hidden_icons.is_some() {
             cx.background_executor().timer(Duration::from_millis(250)).await;
         }
-        cx.update(|cx| transparent_region_in(task, hidden, cx));
+        cx.update(|cx| transparent_region_in(task, hidden, hidden_icons, cx));
     })
     .detach();
 }
 
-fn transparent_region_in(task: TaskSettings, restore_main_window: bool, cx: &mut App) {
+/// The selection and the capture. With `restore_main_window` the main window is shown again at the end, and
+/// `hidden_icons` with the capture or its cancelling.
+fn transparent_region_in(task: TaskSettings, restore_main_window: bool, hidden_icons: Option<HiddenDesktopIcons>, cx: &mut App) {
     let auto_hide_notification = task.general().toast_window_auto_hide;
     if auto_hide_notification {
         crate::notification::close_active(cx);
@@ -1026,6 +1051,7 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, cx: &mut
                     }
                     s
                 });
+                drop(hidden_icons);
                 if auto_hide_notification {
                     crate::notification::release(cx);
                 }
@@ -1486,6 +1512,41 @@ mod strip_metadata_tests {
         std::fs::write(&text, "hello").unwrap();
         let unsupported = strip_failure(&text).expect("a text file cannot be stripped");
         assert!(unsupported.text.contains("not supported"), "{}", unsupported.text);
+    }
+}
+
+#[cfg(test)]
+mod delay_tests {
+    use super::*;
+
+    fn config(delay: f64, just_once: bool) -> ApplicationConfig {
+        let mut config = ApplicationConfig { screenshot_delay_just_once: just_once, ..Default::default() };
+        config.default_task_settings.capture_settings.get_or_insert_with(Default::default).screenshot_delay = delay;
+        config
+    }
+
+    #[test]
+    fn the_delay_is_taken_and_reset_only_when_it_is_the_default_one_used_once() {
+        let mut kept = config(1.5, false);
+        let task = kept.default_task_settings.clone();
+        assert_eq!(take_screenshot_delay(&task, &mut kept), Some(Duration::from_millis(1500)));
+        assert_eq!(kept.default_task_settings.capture().screenshot_delay, 1.5);
+
+        let mut once = config(1.5, true);
+        let own = TaskSettings { use_default_capture_settings: false, ..task.clone() };
+        assert!(take_screenshot_delay(&own, &mut once).is_some());
+        assert_eq!(once.default_task_settings.capture().screenshot_delay, 1.5);
+        assert!(take_screenshot_delay(&task, &mut once).is_some());
+        assert_eq!(once.default_task_settings.capture().screenshot_delay, 0.0);
+    }
+
+    #[test]
+    fn no_delay_and_one_too_long_wait_not_at_all() {
+        for delay in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e300] {
+            let mut config = config(delay, false);
+            let task = config.default_task_settings.clone();
+            assert_eq!(take_screenshot_delay(&task, &mut config), None, "{delay}");
+        }
     }
 }
 
