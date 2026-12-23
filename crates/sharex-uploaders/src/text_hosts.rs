@@ -1,7 +1,7 @@
 //! Built-in text uploaders (`ShareX.UploadersLib/TextUploaders`): Pastebin, Paste2, Slexy, Paste.ee,
 //! uPaste, OneTimeSecret, Pastie, and PrivateBin.
 
-use crate::config::{PastebinExpiration, PastebinPrivacy, PastebinSettings, PrivateBinSettings, UploadersConfig};
+use crate::config::{PastebinExpiration, PastebinPrivacy, PastebinSettings, PrivateBinSettings, UploadersConfig, de_null_default};
 use crate::crypto;
 use crate::http::{self, Body, Job, Method, Multipart};
 use crate::result::UploadResult;
@@ -258,6 +258,7 @@ pub fn slexy_upload_at(job: &Job, text: &str, settings: &SlexySettings, endpoint
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 struct PasteEeResponse {
+    #[serde(deserialize_with = "de_null_default")]
     link: String,
 }
 
@@ -321,6 +322,7 @@ pub fn paste_ee_upload_at(job: &Job, config: &UploadersConfig, text: &str, endpo
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 struct UpastePaste {
+    #[serde(deserialize_with = "de_null_default")]
     link: String,
 }
 
@@ -328,7 +330,9 @@ struct UpastePaste {
 #[serde(default)]
 struct UpasteResponse {
     paste: Option<UpastePaste>,
+    #[serde(deserialize_with = "de_null_default")]
     error: String,
+    #[serde(deserialize_with = "de_null_default")]
     status: String,
 }
 
@@ -376,7 +380,9 @@ pub fn upaste_upload_at(job: &Job, config: &UploadersConfig, text: &str, endpoin
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 struct OneTimeSecretResponse {
+    #[serde(deserialize_with = "de_null_default")]
     secret_key: String,
+    #[serde(deserialize_with = "de_null_default")]
     message: String,
 }
 
@@ -455,10 +461,13 @@ const PRIVATE_BIN_ITERATIONS: u32 = 100_000;
 #[serde(default)]
 struct PrivateBinResponse {
     status: i32,
+    #[serde(deserialize_with = "de_null_default")]
     id: String,
+    #[serde(deserialize_with = "de_null_default")]
     url: String,
-    #[serde(rename = "deletetoken")]
+    #[serde(rename = "deletetoken", deserialize_with = "de_null_default")]
     delete_token: String,
+    #[serde(deserialize_with = "de_null_default")]
     message: String,
 }
 

@@ -321,9 +321,9 @@ fn task_text_format_is_not_a_saved_setting() {
 fn paste_ee_upaste_and_onetimesecret_work_and_handle_errors() {
     let (base, reqs) = serve_responses(vec![
         ("201 Created", vec![], r#"{"id":"abc","link":"https://paste.ee/p/abc"}"#.into()),
-        ("200 OK", vec![], r#"{"status":"success","paste":{"link":"https://upaste.me/xyz"}}"#.into()),
+        ("200 OK", vec![], r#"{"status":"success","error":null,"paste":{"link":"https://upaste.me/xyz"}}"#.into()),
         ("200 OK", vec![], r#"{"status":"error","error":"Invalid token"}"#.into()),
-        ("200 OK", vec![], r#"{"secret_key":"sec777"}"#.into()),
+        ("200 OK", vec![], r#"{"secret_key":"sec777","message":null}"#.into()),
     ]);
 
     let job = Job::default();
