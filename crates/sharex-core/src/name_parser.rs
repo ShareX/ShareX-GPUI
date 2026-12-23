@@ -29,17 +29,17 @@ const ANIMALS: &str = include_str!("../assets/animals.txt");
 /// `Emoji.Emojis`, one per line: the smileys, animals and nature, food and drink, travel and places, and objects lists.
 const EMOJI_LIST: &str = include_str!("../assets/emojis.txt");
 
-fn emojis() -> &'static [String] {
-    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    LIST.get_or_init(|| EMOJI_LIST.lines().filter(|l| !l.is_empty()).map(str::to_string).collect())
-}
-
 /// The non-empty, trimmed lines of `text`.
 fn non_empty_lines(text: &str) -> Vec<&str> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).collect()
 }
 
-/// The adjectives and the animals, split once instead of on every `%radjective` and `%ranimal`.
+/// The emojis, the adjectives and the animals, split once instead of on every `%remoji`, `%radjective` and `%ranimal`.
+fn emojis() -> &'static [&'static str] {
+    static LIST: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| non_empty_lines(EMOJI_LIST))
+}
+
 fn adjectives() -> &'static [&'static str] {
     static LIST: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     LIST.get_or_init(|| non_empty_lines(ADJECTIVES))
@@ -1174,14 +1174,7 @@ impl NameParser {
             ("%ra", &|| random_char(ALPHANUMERIC).to_string()),
             ("%rx", &|| random_char(HEXADECIMAL_LOWER).to_string()),
             ("%rX", &|| random_char(HEXADECIMAL).to_string()),
-            ("%remoji", &|| {
-                let list = emojis();
-                if list.is_empty() {
-                    String::new()
-                } else {
-                    list[fastrand::usize(..list.len())].clone()
-                }
-            }),
+            ("%remoji", &|| random_item(emojis()).to_string()),
         ];
         for (entry, generate) in repeats {
             for (t, v) in entries_with_values(&s, entry) {
