@@ -387,7 +387,7 @@ fn border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let outside = v.choice("type") == 0;
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let grow = if outside { size as i64 * 2 } else { 0 };
-    super::helpers::check_size(sw as i64 + grow, sh as i64 + grow);
+    check_size(sw as i64 + grow, sh as i64 + grow);
     let (nw, nh) = if outside { (sw + size * 2, sh + size * 2) } else { (sw, sh) };
     let mut canvas = Pixmap::new(nw as u32, nh as u32).expect("non-empty size");
     let offset = if outside { size } else { 0 };
@@ -807,7 +807,7 @@ fn draw_line(source: &RgbaImage, v: &Values) -> RgbaImage {
     if thickness <= 0.0 || color[3] == 0 {
         return source.clone();
     }
-    let mut out = canvas(source);
+    let mut out = to_pixmap(source);
     let from = (v.int("start_x") as f32, v.int("start_y") as f32);
     let to = (v.int("end_x") as f32, v.int("end_y") as f32);
     draw_line_px(&mut out, from, to, color, &stroke(thickness, LineCap::Round, LineJoin::Round), Transform::identity());
@@ -895,7 +895,7 @@ fn draw_particle(canvas: &mut Pixmap, particle: &Pixmap, o: &ParticleOptions, re
     let (pw, ph) = (particle.width() as i32, particle.height() as i32);
     let (width, height) = match o.random_size {
         Some((min, max)) => {
-            let size = next_int(random, min.min(max), min.max(max));
+            let size = next_int(random, min, max);
             if pw > ph {
                 (size, round_half_even_f64(size as f64 * (ph as f64 / pw as f64)) as i32)
             } else if pw < ph {
@@ -920,8 +920,8 @@ fn draw_particle(canvas: &mut Pixmap, particle: &Pixmap, o: &ParticleOptions, re
         if attempts > 1000 {
             return;
         }
-        let x = next_int(random, min_x.min(max_x), min_x.max(max_x));
-        let y = next_int(random, min_y.min(max_y), min_y.max(max_y));
+        let x = next_int(random, min_x, max_x);
+        let y = next_int(random, min_y, max_y);
         let rect = RectI::new(x, y, x + width, y + height);
         match o.no_overlap {
             Some(offset) if rects.iter().any(|r| r.intersects(&rect.inflate(offset))) => continue,
@@ -931,13 +931,13 @@ fn draw_particle(canvas: &mut Pixmap, particle: &Pixmap, o: &ParticleOptions, re
     rects.push(rect);
     let alpha = match o.random_opacity {
         Some((min, max)) => {
-            let opacity = next_int(random, min.min(max), min.max(max)).clamp(0, 100);
+            let opacity = next_int(random, min, max).clamp(0, 100);
             round_half_even(opacity as f32 / 100.0 * 255.0) as i32
         }
         None => 255,
     };
     let alpha = alpha.clamp(0, 255) as u8;
-    let angle = o.random_angle.map(|(min, max)| next_int(random, min.min(max), min.max(max)));
+    let angle = o.random_angle.map(|(min, max)| next_int(random, min, max));
     match angle {
         Some(angle) if angle % 360 != 0 => {
             // Rotated: the particle is resampled to its size, then drawn rotated about its center with bilinear
@@ -996,7 +996,7 @@ fn draw_shape(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
         _ => Some(PathBuilder::from_rect(rect)),
     };
-    let mut out = canvas(source);
+    let mut out = to_pixmap(source);
     if let Some(path) = path {
         out.fill_path(&path, &solid(color, true), FillRule::Winding, Transform::identity(), None);
     }
@@ -1466,11 +1466,6 @@ impl RectI {
     pub fn inflate(&self, amount: i32) -> RectI {
         RectI::new(self.left - amount, self.top - amount, self.right + amount, self.bottom + amount)
     }
-}
-
-/// The source as a canvas to draw on (`source.Copy()` and `new SKCanvas(result)`).
-fn canvas(source: &RgbaImage) -> Pixmap {
-    to_pixmap(source)
 }
 
 /// A stroke of `width` with `cap` and `join` (Skia's defaults: butt caps, miter joins with a limit of 4).
