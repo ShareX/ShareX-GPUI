@@ -566,6 +566,28 @@ pub fn diagonal_of(image: &RgbaImage) -> f32 {
     (w.wrapping_mul(w).wrapping_add(h.wrapping_mul(h)) as f32).sqrt()
 }
 
+/// The Sobel gradient magnitude of each value divided by `divisor`, edges clamped, in 0..1 (`PencilSketchImageEffect`
+/// and `RemoveBackgroundImageEffect`).
+pub fn sobel(gray: &[f32], w: usize, h: usize, divisor: f32) -> Vec<f32> {
+    let mut edges = vec![0f32; gray.len()];
+    for y in 0..h {
+        let y0 = y.saturating_sub(1);
+        let y2 = (y + 1).min(h - 1);
+        for x in 0..w {
+            let x0 = x.saturating_sub(1);
+            let x2 = (x + 1).min(w - 1);
+            let g = |xx: usize, yy: usize| gray[yy * w + xx];
+            let (tl, tc, tr) = (g(x0, y0), g(x, y0), g(x2, y0));
+            let (ml, mr) = (g(x0, y), g(x2, y));
+            let (bl, bc, br) = (g(x0, y2), g(x, y2), g(x2, y2));
+            let gx = (-tl + tr) + (-2.0 * ml + 2.0 * mr) + (-bl + br);
+            let gy = (-tl - 2.0 * tc - tr) + (bl + 2.0 * bc + br);
+            edges[y * w + x] = ((gx * gx + gy * gy).sqrt() / divisor).clamp(0.0, 1.0);
+        }
+    }
+    edges
+}
+
 /// `ProceduralEffectHelper.Hash01`.
 pub fn hash01(x: i32, y: i32, seed: i32) -> f32 {
     let mut h: u32 = 2_166_136_261;

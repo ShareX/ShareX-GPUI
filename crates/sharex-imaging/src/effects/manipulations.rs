@@ -1214,7 +1214,7 @@ fn remove_background(source: &RgbaImage, v: &Values) -> RgbaImage {
     let background_scale = affinity_scale(&border_samples, &background_prototypes, 0.045);
     let foreground_scale = if foreground_prototypes.is_empty() { 0.08 } else { affinity_scale(&foreground_samples, &foreground_prototypes, 0.055) };
 
-    let edge_magnitude = edge_magnitude(&luma, pw, ph);
+    let edge_magnitude = sobel(&luma, pw, ph, 1.35);
     let mut likelihood = vec![0f32; count];
     let mut penalty = vec![0f32; count];
     for y in 0..ph {
@@ -1339,24 +1339,6 @@ fn affinity_scale(samples: &[Feature], prototypes: &[Feature], fallback: f32) ->
     }
     let average = sum / samples.len() as f32;
     fallback.max(average * 2.8 + fallback * 0.4)
-}
-
-fn edge_magnitude(luma: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut edges = vec![0f32; luma.len()];
-    for y in 0..h {
-        let (y0, y2) = (y.saturating_sub(1), (y + 1).min(h - 1));
-        for x in 0..w {
-            let (x0, x2) = (x.saturating_sub(1), (x + 1).min(w - 1));
-            let l = |xx: usize, yy: usize| luma[yy * w + xx];
-            let (tl, tc, tr) = (l(x0, y0), l(x, y0), l(x2, y0));
-            let (ml, mr) = (l(x0, y), l(x2, y));
-            let (bl, bc, br) = (l(x0, y2), l(x, y2), l(x2, y2));
-            let gx = (-tl + tr) + (-2.0 * ml + 2.0 * mr) + (-bl + br);
-            let gy = (-tl - 2.0 * tc - tr) + (bl + 2.0 * bc + br);
-            edges[y * w + x] = ((gx * gx + gy * gy).sqrt() / 1.35).clamp(0.0, 1.0);
-        }
-    }
-    edges
 }
 
 fn flood_background(alpha: &[u8], likelihood: &[f32], edge: &[f32], penalty: &[f32], w: usize, h: usize, sensitivity: f32) -> Vec<bool> {

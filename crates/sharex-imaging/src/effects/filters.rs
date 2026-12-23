@@ -7345,7 +7345,7 @@ fn pencil_sketch(source: &RgbaImage, v: &Values) -> RgbaImage {
     let gray: Vec<f32> = src.iter().map(|&c| luminance01(c)).collect();
     let inverse: Vec<f32> = gray.iter().map(|g| 1.0 - g).collect();
     let blurred_inverse = box_blur_clamped(&inverse, w, h, blur_radius);
-    let edges = sobel(&gray, w, h);
+    let edges = sobel(&gray, w, h, 4.0);
     par_rows(w, h, |y, row| {
         for (x, d) in row.iter_mut().enumerate() {
             let i = y * w + x;
@@ -7428,27 +7428,6 @@ fn box_blur_clamped(source: &[f32], w: usize, h: usize, radius: usize) -> Vec<f3
         }
     }
     vertical
-}
-
-/// `PencilSketchImageEffect.Sobel`: the gradient magnitude / 4, edges clamped, in 0..1.
-fn sobel(gray: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut edges = vec![0f32; gray.len()];
-    for y in 0..h {
-        let y0 = y.saturating_sub(1);
-        let y2 = (y + 1).min(h - 1);
-        for x in 0..w {
-            let x0 = x.saturating_sub(1);
-            let x2 = (x + 1).min(w - 1);
-            let g = |xx: usize, yy: usize| gray[yy * w + xx];
-            let (tl, tc, tr) = (g(x0, y0), g(x, y0), g(x2, y0));
-            let (ml, mr) = (g(x0, y), g(x2, y));
-            let (bl, bc, br) = (g(x0, y2), g(x, y2), g(x2, y2));
-            let gx = (-tl + tr) + (-2.0 * ml + 2.0 * mr) + (-bl + br);
-            let gy = (-tl - 2.0 * tc - tr) + (bl + 2.0 * bc + br);
-            edges[y * w + x] = ((gx * gx + gy * gy).sqrt() / 4.0).clamp(0.0, 1.0);
-        }
-    }
-    edges
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
