@@ -1,6 +1,7 @@
 //! The media shelf: the project's files, to put on the timeline.
 
 use crate::controls::{palette, panel_strip, tool_button};
+use crate::host::VideoWindow as _;
 use crate::window::VideoEditorWindow;
 use gpui::{
     div, img, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, MouseButton, ObjectFit, ParentElement, Render, SharedString,
@@ -46,7 +47,7 @@ pub fn kind_icon(kind: MediaKind) -> &'static str {
 impl VideoEditorWindow {
     pub(crate) fn render_shelf(&self, width: f32, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let media = &self.project().media;
-        let broken = self.player.broken();
+        let broken = self.viewer.player.broken();
         let mut rows = Vec::new();
         for m in media {
             rows.push(self.media_row(m, broken.contains_key(&m.path), p, cx));
@@ -93,7 +94,7 @@ impl VideoEditorWindow {
     fn media_row(&self, m: &Media, broken: bool, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let id = m.id;
         let name = SharedString::from(m.name());
-        let picture = self.strips.get(&m.path).and_then(|s| s.at(Time::ZERO)).map(|(image, _)| image.clone());
+        let picture = self.previews.strips.get(&m.path).and_then(|s| s.at(Time::ZERO)).map(|(image, _)| image.clone());
         let details = match m.kind {
             MediaKind::Image => format!("{} × {}", m.width, m.height),
             _ => format_time(m.duration),

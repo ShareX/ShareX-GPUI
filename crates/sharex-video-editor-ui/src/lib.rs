@@ -1,22 +1,33 @@
-//! The Video editor window, on the `sharex-video-editor` core.
+//! The windows of the Video editor and the Video trimmer, on the `sharex-video-editor` core.
 //!
-//! The window has the Photo editor's look ([`chrome`], [`controls`]): the title bar with the menus, the media shelf on the
-//! left ([`shelf`]) and a rail with the tools beside it, the stage with the picture and its transport in the middle
-//! ([`stage`]), the properties of what is selected on the right ([`inspector`], [`properties`]), the tracks below
-//! ([`timeline`]) and the status bar. Every change goes through [`window::VideoEditorWindow::edit`], which undo, the player
-//! and the redraw follow from.
+//! Both are made of the same parts: a project that plays and its timeline ([`host`], [`timeline`]), the picture with the
+//! transport under it ([`viewer`]), the small pictures and sound levels ([`media`]), the export ([`exporting`]) and the
+//! frame around them ([`frame`], [`controls`]), in the Photo editor's look.
+//!
+//! The editor ([`window`]) adds its menus and panels ([`chrome`]): the media shelf on the left ([`shelf`]) and a rail with
+//! the tools beside it, the handles on the picture ([`stage`]), the properties of what is selected on the right
+//! ([`inspector`], [`properties`]) and the tracks below ([`tracks`]). Every change goes through
+//! [`window::VideoEditorWindow::edit`], which undo, the player and the redraw follow from. The trimmer ([`trimmer`]) has one
+//! video, and changes only the part of it that is kept.
 
 mod chrome;
 mod controls;
 mod export_dialog;
+mod exporting;
+mod frame;
+mod host;
 mod inspector;
 mod layout;
+mod media;
 mod properties;
 mod shelf;
 mod stage;
 mod timeline;
+mod tracks;
+mod viewer;
 mod window;
 
+pub use exporting::ExportServices;
 pub use window::{show, VideoEditorWindow};
 
 use gpui::App;
@@ -35,10 +46,8 @@ pub struct VideoEditorServices {
     pub import_folder: Option<Rc<dyn Fn(&App) -> Option<PathBuf>>>,
     /// Remembers that folder.
     pub save_import_folder: Option<ImportFolder>,
-    /// Uploads an exported file.
-    pub upload_file: Option<Rc<dyn Fn(PathBuf, &mut App)>>,
-    /// Runs when an export is done (the sound ShareX plays).
-    pub on_exported: Option<Rc<dyn Fn(&mut App)>>,
+    /// What is done with an exported file.
+    pub export: ExportServices,
     /// Where the recorder keeps the mouse pointer of its videos ([`sharex_video_editor::pointer`]).
     pub pointer_folder: Option<PathBuf>,
     /// ShareX's icon at a size in pixels, for the title bar.
