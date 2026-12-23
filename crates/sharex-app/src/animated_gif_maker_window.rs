@@ -3,7 +3,7 @@
 //! arrows), the frame delay and loop options in the middle, the GIF playing on the right, and Create GIF below. The GIF
 //! itself is `sharex_tools::animated_gif_maker`.
 //!
-//! The image list is the Image resizer's (`image_resizer_window::ImageList`): the first image is selected once there is
+//! The image list is the Image resizer's (`image_list::ImageList`): the first image is selected once there is
 //! one, and Remove selects the first image again. The arrows move the selected image. The preview is rebuilt off the UI thread a moment after the images change, and plays with the
 //! frame delay, as many times as the loop options say.
 
@@ -11,21 +11,21 @@ use sharex_core::files::file_stem;
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::{path_text, section_heading, tool_panel};
-use crate::image_resizer_window::{cut_label, drop_hint, image_count_text, ImageList, ListKey};
+use crate::image_list::{add_button, drop_hint, icon_button, image_count_text, image_list_box, ImageList, ImageListWindow};
+use crate::image_resizer_window::cut_label;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     canvas, div, prelude::FluentBuilder, px, relative, size, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity,
-    ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render,
+    ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
     RenderImage, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window,
     WindowBounds, WindowOptions,
 };
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tools as s, tr};
-use sharex_theme::{Palette, Rgba8};
+use sharex_theme::Palette;
 use sharex_tools::animated_gif_maker as maker;
 use sharex_ui::controls::{button_frame, button_icon, button_text, ButtonContent};
-use sharex_ui::scroll_bar::ScrollBarExt;
-use sharex_ui::{combo, dialog, fields, hsla, icon, Theme};
+use sharex_ui::{dialog, fields, hsla, icon, Theme};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -109,6 +109,23 @@ pub struct AnimatedGifMakerWindow {
     list_scroll: ScrollHandle,
     _player: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
+}
+
+impl ImageListWindow for AnimatedGifMakerWindow {
+    const IDS: (&'static str, &'static str) = ("gif-images", "gif-image");
+    const ICON: (f32, f32) = (12.0, 10.0);
+
+    fn list(&self) -> &ImageList {
+        &self.list
+    }
+
+    fn list_mut(&mut self) -> &mut ImageList {
+        &mut self.list
+    }
+
+    fn list_handles(&self) -> (&FocusHandle, &ScrollHandle) {
+        (&self.list_focus, &self.list_scroll)
+    }
 }
 
 impl AnimatedGifMakerWindow {
@@ -229,23 +246,6 @@ impl AnimatedGifMakerWindow {
         self.list.click(target, false, false);
         self.list_scroll.scroll_to_item(target);
         self.images_changed(window, cx);
-    }
-
-    fn on_list_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(key) = ListKey::of(e, cx) else { return };
-        let before = self.list.active_row();
-        key.apply(&mut self.list);
-        cx.notify();
-        if key.moves() {
-            if let Some(row) = self.list.active_row() {
-                self.list_scroll.scroll_to_item(row);
-            }
-            // `ListBox` moves the focus to the next item with the arrow keys, without the focus adorner (`Focus()`).
-            if self.list.active_row() != before {
-                sharex_ui::focus::moved_without_adorner(window, cx);
-            }
-        }
-        cx.stop_propagation();
     }
 
     /// Shows `preview`, freeing the old frames' textures, as the other tool windows free theirs.
@@ -404,57 +404,10 @@ impl AnimatedGifMakerWindow {
     }
 
     fn image_list(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hover = hsla(p.control_background_hover);
-        let focused = sharex_ui::focus::keyboard_focused(&self.list_focus, window, cx);
-        let mut rows = sharex_ui::a11y::list_box(div().id("gif-images"), self.list.images.len())
-            .map(|d| sharex_ui::focus::list_area(d, &self.list_focus))
-            .track_scroll(&self.list_scroll)
-            .on_key_down(cx.listener(Self::on_list_key_down))
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col();
         let active = self.list.active_row();
-        for (index, path) in self.list.images.iter().enumerate() {
-            let selected = self.list.selected.contains(&index);
-            let fg = if selected { p.accent_foreground } else { p.text };
-            let name = path.to_string_lossy().into_owned();
-            rows = rows.child(
-                sharex_ui::a11y::OptionA11y::new(name.clone(), index, selected, active == Some(index))
-                    .apply(div().id(("gif-image", index))).map(sharex_ui::focus::list_item)
-                    .relative()
-                    .flex_none()
-                    .pl(px(16.0))
-                    .pr(px(16.0))
-                    .pt(px(12.0))
-                    .pb(px(16.0))
-                    .rounded(px(4.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .when(selected, |d| d.bg(sharex_ui::accent_gradient(p)))
-                    .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                    .child(icon(i::IMAGE, 12.0, if selected { p.accent_foreground } else { p.text_secondary }))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(hsla(fg)).child(name))
-                    .when(focused && active == Some(index), |d| d.child(combo::focus_ring(p)))
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                        // Another item takes the focus from the pointer, without the focus rectangle.
-                        if this.list.active_row() != Some(index) {
-                            sharex_ui::focus::moved_without_adorner(window, cx);
-                        }
-                        window.focus(&this.list_focus, cx);
-                        let m = e.modifiers();
-                        this.list.click(index, m.secondary(cx), m.shift);
-                        cx.notify();
-                    })),
-            );
-        }
-        let can_remove = self.list.can_remove();
         let can_up = active.is_some_and(|i| i > 0);
         let can_down = active.is_some_and(|i| i + 1 < self.list.images.len());
-        let icon_button = |id: &'static str, name: &'static str, glyph: &'static str, enabled: bool| {
-            sharex_ui::a11y::name(button_frame(id, p, false, !enabled), name).min_h(px(40.0)).px(px(10.0)).flex().items_center().child(sharex_ui::fields::icon_only(40.0, 13.0, |size| button_icon(glyph, size, false, enabled, p)))
-        };
+        let hint = drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p);
         tool_panel(p)
             .w(px(360.0))
             .flex_none()
@@ -466,39 +419,13 @@ impl AnimatedGifMakerWindow {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(
-                        sharex_ui::a11y::name(dialog::button_for("gif-add", ButtonContent::TextBlock, true, p), tr(s::ImageThumbnailerWindow_Add))
-                            .child(sharex_ui::fields::icon_label(8.0, |size| button_icon(i::PLUS, size, false, true, p), sharex_ui::fields::button_text_block(tr(s::ImageThumbnailerWindow_Add), cx)))
-                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                    )
-                    .child(icon_button("gif-remove", tr(m::AccessibleName_Remove), i::TRASH, can_remove).when(can_remove, |d| d.on_click(cx.listener(|this, _, window, cx| this.remove(window, cx)))))
-                    .child(icon_button("gif-up", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_up), i::ARROW_UP, can_up).when(can_up, |d| d.on_click(cx.listener(|this, _, window, cx| this.move_selected(true, window, cx)))))
-                    .child(icon_button("gif-down", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_down), i::ARROW_DOWN, can_down).when(can_down, |d| d.on_click(cx.listener(|this, _, window, cx| this.move_selected(false, window, cx)))))
+                    .child(add_button("gif-add", tr(s::ImageThumbnailerWindow_Add), Self::add, p, cx))
+                    .child(icon_button("gif-remove", tr(m::AccessibleName_Remove), i::TRASH, self.list.can_remove(), Self::remove, p, cx))
+                    .child(icon_button("gif-up", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_up), i::ARROW_UP, can_up, |this: &mut Self, window, cx| this.move_selected(true, window, cx), p, cx))
+                    .child(icon_button("gif-down", tr(sharex_l10n::image_effects::ImageEffectsWindow_Move_down), i::ARROW_DOWN, can_down, |this: &mut Self, window, cx| this.move_selected(false, window, cx), p, cx))
                     .child(div().flex_1().flex().justify_end().text_color(hsla(p.text_secondary)).child(image_count_text(self.list.images.len()))),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .bg(hsla(if p.is_dark() { Rgba8::rgb(0x2B2B2B) } else { Rgba8::rgb(0xF2F2F2) }))
-                    .child(rows.vertical_scroll_bar(&self.list_scroll, cx))
-                    .when(self.list.images.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .justify_center()
-                                .gap(px(8.0))
-                                .child(icon(i::DRAG_DROP_UPLOAD, 42.0, p.text_secondary))
-                                .child(drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p)),
-                        )
-                    })
-                    .when(focused && active.is_none(), |d| d.child(combo::focus_ring(p))),
-            )
+            .child(image_list_box(self, hint, p, window, cx))
     }
 
     fn options(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {

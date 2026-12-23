@@ -55,6 +55,7 @@ pub mod background_remover_window;
 pub mod comparison_slider;
 pub mod image_comparer_window;
 pub mod image_converter_window;
+pub mod image_list;
 pub mod image_preview;
 pub mod image_resizer_window;
 pub mod image_splitter_window;

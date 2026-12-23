@@ -5,22 +5,21 @@
 //!
 //! Clicking the preview opens it in the image viewer (`OnPreviewPointerPressed`, TL-28).
 
-use crate::image_resizer_window::ListKey;
+use crate::image_list::{drop_hint, image_list_box, list_toolbar, ImageList, ImageListWindow};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
 use crate::tool_style::{path_text, section_heading, tool_panel};
-use crate::image_resizer_window::{cut_label, drop_hint, image_bounds, image_count_text, paint_checkerboard, row_label, ImageList};
+use crate::image_resizer_window::{cut_label, image_bounds, paint_checkerboard, row_label};
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, relative, size, AnyElement, App, AppContext, Bounds,
-    ClickEvent, Context, Corners, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Pixels, Render, RenderImage, ScrollHandle, SharedString,
+    ClickEvent, Context, Corners, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Render, RenderImage, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use sharex_core::text::enum_description;
 use sharex_icons::app as i;
-use sharex_l10n::{main as m, tools as s, tr};
+use sharex_l10n::{tools as s, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_tools::image_converter::{
     self as converter, BmpBitDepth, ConvertOptions, GifQuality, ImageConverterOutputFormat as Format, JpegSubsampling,
@@ -226,6 +225,26 @@ pub struct ImageConverterWindow {
     list_focus: FocusHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+impl ImageListWindow for ImageConverterWindow {
+    const IDS: (&'static str, &'static str) = ("convert-images", "convert-image");
+
+    fn list(&self) -> &ImageList {
+        &self.list
+    }
+
+    fn list_mut(&mut self) -> &mut ImageList {
+        &mut self.list
+    }
+
+    fn list_handles(&self) -> (&FocusHandle, &ScrollHandle) {
+        (&self.list_focus, &self.list_scroll)
+    }
+
+    fn preview_file_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_preview(window, cx);
+    }
 }
 
 impl ImageConverterWindow {
@@ -686,132 +705,17 @@ impl ImageConverterWindow {
         )
     }
 
-    /// Applies a selection change to the image list, refreshing the preview when its file changed.
-    fn update_selection(&mut self, change: impl FnOnce(&mut ImageList), window: &mut Window, cx: &mut Context<Self>) {
-        let before = self.list.preview_file().map(Path::to_path_buf);
-        change(&mut self.list);
-        if self.list.preview_file().map(Path::to_path_buf) != before {
-            self.refresh_preview(window, cx);
-        }
-        cx.notify();
-    }
-
-    fn on_list_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(key) = ListKey::of(e, cx) else { return };
-        let before = self.list.active_row();
-        self.update_selection(|list| key.apply(list), window, cx);
-        if key.moves() {
-            if let Some(row) = self.list.active_row() {
-                self.list_scroll.scroll_to_item(row);
-            }
-            // `ListBox` moves the focus to the next item with the arrow keys, without the focus adorner (`Focus()`).
-            if self.list.active_row() != before {
-                sharex_ui::focus::moved_without_adorner(window, cx);
-            }
-        }
-        cx.stop_propagation();
-    }
-
+    /// The left column: Add, Remove, the count and the `ListBox` of images.
     fn image_list(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hover = hsla(p.control_background_hover);
-        let focused = sharex_ui::focus::keyboard_focused(&self.list_focus, window, cx);
-        let active = self.list.active_row();
-        // A `ListBox` of the files for screen readers, each named after its path as the C# `ListBoxItem`s are.
-        let mut rows = sharex_ui::a11y::list_box(div().id("convert-images"), self.list.images.len())
-            .map(|d| sharex_ui::focus::list_area(d, &self.list_focus))
-            .track_scroll(&self.list_scroll)
-            .on_key_down(cx.listener(Self::on_list_key_down))
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col();
-        for (index, path) in self.list.images.iter().enumerate() {
-            let selected = self.list.selected.contains(&index);
-            let fg = if selected { p.accent_foreground } else { p.text };
-            let name = path.to_string_lossy().into_owned();
-            rows = rows.child(
-                // `ListBoxItem` (padding 12,9,12,12) with the template's `Margin="4,3"`: the image icon and the path.
-                sharex_ui::a11y::OptionA11y::new(name.clone(), index, selected, active == Some(index))
-                    .apply(div().id(("convert-image", index))).map(sharex_ui::focus::list_item)
-                    .relative()
-                    .flex_none()
-                    .pl(px(16.0))
-                    .pr(px(16.0))
-                    .pt(px(12.0))
-                    .pb(px(16.0))
-                    .rounded(px(4.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .when(selected, |d| d.bg(sharex_ui::accent_gradient(p)))
-                    .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                    .child(icon(i::IMAGE, 12.0, if selected { p.accent_foreground } else { p.text_secondary }))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(hsla(fg)).child(name))
-                    .when(focused && active == Some(index), |d| d.child(combo::focus_ring(p)))
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                        // Another item takes the focus from the pointer, without the focus rectangle.
-                        if this.list.active_row() != Some(index) {
-                            sharex_ui::focus::moved_without_adorner(window, cx);
-                        }
-                        window.focus(&this.list_focus, cx);
-                        let m = e.modifiers();
-                        let (toggle, range) = (m.secondary(cx), m.shift);
-                        this.update_selection(|list| list.click(index, toggle, range), window, cx);
-                    })),
-            );
-        }
-        let can_remove = self.list.can_remove();
+        let hint = drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p);
         div().w(px(360.0)).flex_none().min_h_0().child(
             tool_panel(p)
                 .size_full()
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            sharex_ui::a11y::name(dialog::button_for("convert-add", sharex_ui::controls::ButtonContent::TextBlock, true, p), tr(s::ImageThumbnailerWindow_Add))
-                                .child(sharex_ui::fields::icon_label(8.0, |size| sharex_ui::controls::button_icon(i::PLUS, size, false, true, p), sharex_ui::fields::button_text_block(tr(s::ImageThumbnailerWindow_Add), cx)))
-                                .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                        )
-                        .child(
-                            sharex_ui::a11y::name(sharex_ui::controls::button_frame("convert-remove", p, false, !can_remove), tr(m::AccessibleName_Remove))
-                                .min_h(px(40.0))
-                                .px(px(10.0))
-                                .flex()
-                                .items_center()
-                                .child(sharex_ui::fields::icon_only(40.0, 13.0, |size| sharex_ui::controls::button_icon(i::TRASH, size, false, can_remove, p)))
-                                .when(can_remove, |d| d.on_click(cx.listener(|this, _, window, cx| this.remove(window, cx)))),
-                        )
-                        .child(div().flex_1().flex().justify_end().text_color(hsla(p.text_secondary)).child(image_count_text(self.list.images.len()))),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .relative()
-                        // Fluent's `ListBox` background, `SystemChromeMediumLowColor`.
-                        .bg(hsla(if p.is_dark() { Rgba8::rgb(0x2B2B2B) } else { Rgba8::rgb(0xF2F2F2) }))
-                        .child(rows.vertical_scroll_bar(&self.list_scroll, cx))
-                        .when(self.list.images.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap(px(8.0))
-                                    .child(icon(i::DRAG_DROP_UPLOAD, 42.0, p.text_secondary))
-                                    .child(drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p)),
-                            )
-                        })
-                        .when(focused && active.is_none(), |d| d.child(combo::focus_ring(p))),
-                ),
+                .child(list_toolbar(self, ("convert-add", "convert-remove"), Self::add, Self::remove, p, cx))
+                .child(image_list_box(self, hint, p, window, cx)),
         )
     }
 
