@@ -37,6 +37,8 @@ pub struct EdrHeadroom {
 /// One display in capture pixels, with the headroom `NSScreen` reported for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplayCandidate {
+    /// Its `CGDirectDisplayID`.
+    pub id: u32,
     pub bounds: PixelRect,
     pub headroom: EdrHeadroom,
 }
@@ -47,9 +49,7 @@ pub fn is_edr_display(headroom: EdrHeadroom) -> bool {
 }
 
 /// Local-display HDR is already relative to SDR white, so ShareX's scale is 1.
-pub fn local_sdr_white_scale() -> f32 {
-    1.0
-}
+const LOCAL_SDR_WHITE_SCALE: f32 = 1.0;
 
 /// Peak nits for ShareX's curve. Headroom is a multiple of the 80-nit SDR white the curve uses.
 /// The current headroom wins when the panel is limiting brightness; otherwise the potential.
@@ -112,7 +112,7 @@ pub fn tone_map_rgba_half(
     }
     Some(hdr::convert_to_srgb(
         &frame,
-        local_sdr_white_scale(),
+        LOCAL_SDR_WHITE_SCALE,
         peak_nits_from_headroom(headroom),
     ))
 }
@@ -191,7 +191,6 @@ mod tests {
             hdr::DEFAULT_HDR_PEAK_NITS
         );
         assert_eq!(peak_nits_from_headroom(head(4.0, f32::NAN)), 320.0);
-        assert_eq!(local_sdr_white_scale(), 1.0);
     }
 
     #[test]
@@ -209,6 +208,7 @@ mod tests {
     #[test]
     fn sdr_and_missed_displays_are_left_out() {
         let edr = DisplayCandidate {
+            id: 1,
             bounds: PixelRect {
                 x: 0,
                 y: 0,
@@ -218,6 +218,7 @@ mod tests {
             headroom: head(4.0, 2.0),
         };
         let sdr = DisplayCandidate {
+            id: 2,
             bounds: PixelRect {
                 x: 100,
                 y: 0,
@@ -227,6 +228,7 @@ mod tests {
             headroom: head(1.0, 1.0),
         };
         let other = DisplayCandidate {
+            id: 3,
             bounds: PixelRect {
                 x: 500,
                 y: 500,
