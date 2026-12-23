@@ -1505,7 +1505,6 @@ impl PhotoEditorWindow {
         if !self.begin_preview(layer, 0, window, cx) {
             return;
         }
-        let preview_on = Rc::new(Cell::new(true));
         let changed: Changed = {
             let settings = settings.clone();
             Rc::new(move |cx| {
@@ -1517,7 +1516,7 @@ impl PhotoEditorWindow {
                 });
             })
         };
-        let (for_form, for_changed, for_preview) = (settings.clone(), changed.clone(), preview_on);
+        let (for_form, for_changed) = (settings.clone(), changed.clone());
         crate::dialogs::show(
             handle.into(),
             name.clone(),
@@ -1526,17 +1525,7 @@ impl PhotoEditorWindow {
                     build(form, for_form, for_changed.clone(), Some(histograms), host, window, cx);
                     // `StackPanelWith(editor, preview)`: the Preview check 10 under the editor (and the room it leaves).
                     form.panel_gap_before_next(10.0 + trailing_gap(kind));
-                    let row = form.check(tr(s::EditorCommands_Preview), for_preview.clone());
-                    let (on, changed) = (for_preview.clone(), for_changed.clone());
-                    form.on_change(row, move |_, _, cx| {
-                        let enabled = on.get();
-                        let _ = handle.update(cx, |v, _, _| {
-                            if let Some(session) = v.preview_session.as_mut() {
-                                session.preview_enabled = enabled;
-                            }
-                        });
-                        changed(cx);
-                    });
+                    crate::filter_commands::preview_check(form, handle, for_changed.clone());
                 })
                 .into()
             },
