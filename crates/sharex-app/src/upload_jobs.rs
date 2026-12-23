@@ -318,6 +318,7 @@ pub fn upload_files(files: Vec<PathBuf>, task: TaskSettings, cx: &mut App) {
     }
     dispatch_files(files, task, cx);
 }
+
 /// The upload pickers' start folder (`UploadManager.UploadFile`, `UploadFolder`): `FileUploadDefaultDirectory` when it
 /// exists, else the desktop folder when it exists.
 fn upload_start_folder(configured: &str, desktop: Option<PathBuf>) -> Option<PathBuf> {

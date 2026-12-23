@@ -236,6 +236,7 @@ fn only_the_caret_moved(stitched: &RgbaImage, current: &RgbaImage) -> bool {
     if stitched.dimensions() != current.dimensions() || current.width() == 0 {
         return false;
     }
+
     /// The pixels a caret's row may change, with room for a wider caret than TextEdit's 5 at 2x.
     const CARET_ROW_PIXELS: usize = 12;
     let width = current.width() as usize;

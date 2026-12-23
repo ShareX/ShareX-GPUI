@@ -113,6 +113,7 @@ pub trait BrushKind: Any {
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Accumulate
     }
+
     /// Whether the tool paints on masks: the quick mask, layer masks and channels.
     fn supports_mask_targets(&self) -> bool {
         true
@@ -120,6 +121,7 @@ pub trait BrushKind: Any {
     fn show_flow(&self) -> bool {
         true
     }
+
     /// The history entry's name: the tool's name without " Tool".
     fn history_name(&self) -> String {
         self.name().replace(" Tool", "")
@@ -133,6 +135,7 @@ pub trait BrushKind: Any {
         base.apply_target(host);
         push_history(host, &self.history_name());
     }
+
     /// How far past the brush a dab paints.
     fn dab_reach(&self, _base: &BrushBase) -> f32 {
         0.0
@@ -140,6 +143,7 @@ pub trait BrushKind: Any {
     fn brush_outline_size(&self, base: &BrushBase, _host: &dyn EditorHost) -> f32 {
         base.size
     }
+
     /// After the brush base has finished a release (`SourceBrushToolBase.PointerUp`).
     fn after_pointer_up(&mut self, _base: &mut BrushBase, _host: &mut dyn EditorHost) {}
     /// The result of a busy job the kind started.

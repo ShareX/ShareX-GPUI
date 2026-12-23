@@ -80,6 +80,7 @@ impl DropTarget {
         assert_eq!(std::thread::current().id(), self.0.thread, "IDropTarget accessed off the UI STA thread");
         &self.0
     }
+
     /// The copy effect for a drag the window takes, if the source allows it.
     fn effect(&self, allowed: DROPEFFECT) -> DROPEFFECT {
         if self.inner().supported.get() && allowed.0 & DROPEFFECT_COPY.0 != 0 { DROPEFFECT_COPY } else { DROPEFFECT_NONE }

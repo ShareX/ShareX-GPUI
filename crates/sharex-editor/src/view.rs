@@ -2275,6 +2275,7 @@ impl EditorView {
             self.apply(changes, window, cx);
         }
     }
+
     /// Ends text editing with the text box's text (`TextAnnotation.SetCreatedText`).
     pub(crate) fn commit_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::text_box::commit_text_box(self, window, cx);

@@ -143,6 +143,7 @@ pub trait ToolbarHost: 'static + Sized {
             });
         });
     }
+
     /// Reacts to editor changes (redraw, history, ...).
     fn apply(&mut self, changes: Changes, window: &mut Window, cx: &mut Context<Self>);
     /// The image file `path` picked for the canvas could not be read (already logged). Region capture has nowhere to
@@ -154,11 +155,13 @@ pub trait ToolbarHost: 'static + Sized {
     fn file_menu(&self, _cx: &mut Context<Self>) -> Vec<MenuEntry> {
         Vec::new()
     }
+
     /// The favorite image effects menu of the Image effects button (`CreateFavoriteMenuItems`); empty when there are
     /// none, and then a right click does nothing.
     fn favorite_effects_menu(&self, _cx: &mut Context<Self>) -> Vec<MenuEntry> {
         Vec::new()
     }
+
     /// A host-specific action for toolbar items that are not tools (canvas size, background, effects).
     fn toolbar_action(&mut self, _item: ToolbarItem, _window: &mut Window, _cx: &mut Context<Self>) {}
     /// A host item (`HostToolbarItemRequested`), such as Region Capture's region shapes.
@@ -169,14 +172,17 @@ pub trait ToolbarHost: 'static + Sized {
     fn toolbar_metrics(&self) -> ToolbarMetrics {
         ToolbarMetrics::default()
     }
+
     /// Whether a tool button shows as active.
     fn is_tool_active(&self, tool: EditorTool) -> bool {
         self.editor().tool == tool
     }
+
     /// Whether a toolbar item shows as active (`UpdateToolbarActiveStates`).
     fn is_item_active(&self, kind: ItemKind) -> bool {
         kind.tool().is_some_and(|t| self.is_tool_active(t))
     }
+
     /// Uses a toolbar item, from its button or its hotkey (`ExecuteToolbarItem`).
     fn execute_item(&mut self, kind: ItemKind, window: &mut Window, cx: &mut Context<Self>) {
         match kind {
@@ -189,6 +195,7 @@ pub trait ToolbarHost: 'static + Sized {
             ItemKind::Host(id) => self.activate_host_item(id, window, cx),
         }
     }
+
     /// Uses the toolbar item with this hotkey, if there is one (`TrySelectToolForToolbarHotkey`).
     fn try_toolbar_hotkey(&mut self, keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let kind = self.toolbar_layout().item_for_keystroke_on(&keystroke.key, &keystroke.modifiers, cfg!(target_os = "macos")).map(|i| i.kind);
@@ -200,6 +207,7 @@ pub trait ToolbarHost: 'static + Sized {
             None => false,
         }
     }
+
     /// Activates a tool from its toolbar button or hotkey.
     fn activate_tool(&mut self, tool: EditorTool, window: &mut Window, cx: &mut Context<Self>) {
         let changes = self.editor_mut().set_tool(tool);
