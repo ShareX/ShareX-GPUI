@@ -1584,7 +1584,10 @@ impl crate::menu_keys::MenuBarHost for PhotoEditorWindow {
     fn show_menu(&mut self, index: usize, first: bool, window: &mut Window, cx: &mut Context<Self>) {
         // A tab menu of the dock goes as a main menu opens (the access keys reach the window past it).
         self.dock.menu = None;
-        self.menu_recent = self.settings.recent_files.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()).take(15).collect();
+        // File, the only menu with recent files.
+        if index == 0 {
+            self.menu_recent = self.settings.recent_files.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()).take(15).collect();
+        }
         let view = cx.entity();
         let first = if first { crate::menu_bar::first_enabled(index, self, &view.downgrade(), window.window_handle()) } else { None };
         let menu = crate::menu_bar::open(index, first, &view, window, cx);
