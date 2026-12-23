@@ -582,6 +582,7 @@ impl PhotoDocument {
         smart.opacity = layer.opacity;
         smart.blend_mode = if layer.blend_mode == LayerBlendMode::PassThrough { LayerBlendMode::Normal } else { layer.blend_mode };
         smart.mask = layer.mask.clone();
+        smart.mask_enabled = layer.mask_enabled;
         smart.visible = layer.visible;
         smart.is_clipped = layer.is_clipped;
         let id = layer.id();
