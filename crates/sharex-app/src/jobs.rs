@@ -447,8 +447,8 @@ pub(crate) fn capture_screen(task: &TaskSettings) -> anyhow::Result<Screenshot> 
     Ok(screenshot)
 }
 
-fn capture_screen_for_region(task: &TaskSettings) -> anyhow::Result<Screenshot> {
-    let mut screenshot = sharex_capture::capture_all_for_region(task.capture().show_cursor)?;
+fn capture_screen_for_region(task: &TaskSettings, show_cursor: bool) -> anyhow::Result<Screenshot> {
+    let mut screenshot = sharex_capture::capture_all_for_region(show_cursor)?;
     if task.capture().hdr_screenshot_color_correction {
         screenshot.correct_hdr();
     }
@@ -549,7 +549,7 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
         task.after_capture_job.set(sharex_core::AfterCaptureTasks::AddImageEffects, false);
     }
     let interactive = opens_overlay(&kind, cx);
-    let mut screenshot = match if interactive { capture_screen_for_region(&task) } else { capture_screen(&task) } {
+    let mut screenshot = match if interactive { capture_screen_for_region(&task, task.capture().show_cursor) } else { capture_screen(&task) } {
         Ok(s) => s,
         Err(e) => {
             log::error!("capture failed: {e:#}");
@@ -1228,14 +1228,14 @@ pub fn select_region(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::Rg
 }
 
 fn select_region_now(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::RgbaImage, (i32, i32))>, &mut App)>, cx: &mut App) {
-    let screenshot = match capture_screen(task) {
+    // `RegionCaptureTasks.CaptureAsync`: no annotation tools, and no cursor in a picture that is read or pinned.
+    let screenshot = match capture_screen_for_region(task, false) {
         Ok(s) => s,
         Err(e) => {
             log::error!("capture failed: {e:#}");
             return done(None, cx);
         }
     };
-    // `RegionCaptureTasks.CaptureAsync`: no annotation tools, and no cursor in a picture that is read or pinned.
     let mut options = region_options(&task.capture().region_capture_options);
     options.enable_annotations = false;
     let screenshot = restrict_to_active_monitor(screenshot, &options);
