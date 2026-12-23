@@ -344,10 +344,7 @@ pub fn source_stem(file_path: &Path) -> String {
 }
 
 /// The output path for one image (`ResizeImages`): the folder joined with the filled-in template, with the
-/// extension forced to the format's, as `Path.Combine` followed by `Path.ChangeExtension`. Only the part
-/// after the last dot of the built name goes, so a template of `$filename_resized` and a source called
-/// `my.photo.png` writes `my.png`; a name whose only dot is its first character (`.png`) is replaced whole,
-/// exactly as the legacy tool does. A path that is not UTF-8 keeps its closest readable form.
+/// format's extension; see [`output_path`].
 pub fn build_output_path(
     output_folder: &Path,
     file_name_template: &str,
@@ -357,46 +354,17 @@ pub fn build_output_path(
     output_path(output_folder, file_name_template, source_name, format.extension())
 }
 
-/// The folder joined with the filled-in template, the extension forced to `extension`: `Path.Combine` followed
-/// by `Path.ChangeExtension`, as the resizer, converter and thumbnailer build their output paths.
+/// The folder joined with the filled-in template and `extension`, which replaces the template's own, as the resizer,
+/// converter, thumbnailer and watermark tool build their output paths.
+///
+/// Legacy cuts the finished name at its last dot (`Path.ChangeExtension`), so `my.photo.png` and `my.other.png` both
+/// become `my.png` and overwrite each other, or an image called that beside them. Here a source name keeps its dots.
 pub(crate) fn output_path(output_folder: &Path, file_name_template: &str, source_name: &str, extension: &str) -> PathBuf {
-    let name = output_file_name(file_name_template, source_name);
-    // Path.Combine: an empty second part leaves the folder itself.
-    let combined = if name.is_empty() {
-        output_folder.to_path_buf()
-    } else {
-        output_folder.join(name)
+    let template = match file_name_template.rfind(|c: char| c == '.' || std::path::is_separator(c)) {
+        Some(at) if file_name_template[at..].starts_with('.') && !file_name_template[at..].contains(FILE_NAME_TOKEN) => &file_name_template[..at],
+        _ => file_name_template,
     };
-    change_extension(&combined, extension)
-}
-
-/// `Path.ChangeExtension`: cut the path at the last dot of its final component, even when that dot is the
-/// component's first or last character, then append the extension with its dot. A final component without
-/// a dot gains the extension; the backwards scan stops at the first separator, so a folder's own dots are
-/// never touched; an empty path stays empty, as the C# helper's early return.
-pub(crate) fn change_extension(path: &Path, extension: &str) -> PathBuf {
-    let text = path.to_string_lossy();
-    if text.is_empty() {
-        return PathBuf::new();
-    }
-
-    let mut cut = text.len();
-    for (index, character) in text.char_indices().rev() {
-        if std::path::is_separator(character) {
-            break;
-        }
-        if character == '.' {
-            cut = index;
-            break;
-        }
-    }
-
-    let mut changed = text[..cut].to_string();
-    if !extension.starts_with('.') {
-        changed.push('.');
-    }
-    changed.push_str(extension);
-    PathBuf::from(changed)
+    output_folder.join(format!("{}.{extension}", output_file_name(template, source_name)))
 }
 
 /// The output folder rule of `AddFiles`: when the folder is still empty it becomes the folder of the first
@@ -1060,8 +1028,7 @@ mod tests {
             Some("photo.png")
         );
 
-        // Path.ChangeExtension semantics: only the part after the last dot goes, so a dotted source name
-        // writes my.png from the default template, as legacy does.
+        // A dotted source name keeps its dots, where legacy cuts the finished name at the last one.
         let path = build_output_path(
             Path::new("out"),
             "$filename_resized",
@@ -1070,12 +1037,10 @@ mod tests {
         );
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("my.png")
+            Some("my.photo_resized.png")
         );
 
-        // A source that is only an extension (the .gitignore case) fills the token with an empty stem,
-        // so the default template becomes "_resized"; an empty name leaves the folder itself, and the
-        // extension lands on it, as Path.Combine and Path.ChangeExtension do in legacy.
+        // A source that is only an extension (the .gitignore case) fills the token with an empty stem.
         let path = build_output_path(
             Path::new("out"),
             "$filename_resized",
@@ -1094,11 +1059,10 @@ mod tests {
         );
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("out.jpg")
+            Some(".jpg")
         );
 
-        // ChangeExtension cuts at the last dot even when it is the name's first character: a hidden
-        // source name or a template that is only an extension is replaced whole, not appended to.
+        // A template that is only an extension is replaced whole.
         let path = build_output_path(
             Path::new("out"),
             "$filename.png",
@@ -1119,6 +1083,15 @@ mod tests {
             path.file_name().and_then(|name| name.to_str()),
             Some(".png")
         );
+    }
+
+    #[test]
+    fn only_the_templates_own_extension_is_replaced() {
+        let name = |template: &str| output_path(Path::new("out"), template, "my.photo", "jpg");
+        assert_eq!(name("$filename.png"), Path::new("out").join("my.photo.jpg"));
+        assert_eq!(name("v1.$filename"), Path::new("out").join("v1.my.photo.jpg"));
+        assert_eq!(name("v1.2/$filename"), Path::new("out").join("v1.2/my.photo.jpg"));
+        assert_eq!(name("small"), Path::new("out").join("small.jpg"));
     }
 
     #[test]

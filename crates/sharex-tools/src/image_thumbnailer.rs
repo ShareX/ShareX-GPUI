@@ -136,10 +136,7 @@ pub fn save_jpeg(image: &RgbaImage, file_path: &Path, quality: u8) -> Result<()>
 }
 
 /// The output path for one image (`GenerateThumbnails`): the folder joined with the filled-in template,
-/// with the extension forced to `jpg`, as `Path.Combine` followed by `Path.ChangeExtension` always does
-/// here. Only the part after the last dot of the built name goes, so a template of `$filename_th` and a
-/// source called `my.photo.png` writes `my.jpg`; a name whose only dot is its first character is replaced
-/// whole, exactly as the legacy tool does. A path that is not UTF-8 keeps its closest readable form.
+/// with `jpg` in place of the template's extension. A dotted source name keeps its dots.
 pub fn build_output_path(
     output_folder: &Path,
     file_name_template: &str,
@@ -477,17 +474,14 @@ mod tests {
             Some("photo_th.jpg")
         );
 
-        // Path.ChangeExtension semantics: only the part after the last dot goes, so a dotted source name
-        // writes my.jpg from the default template, as legacy does.
+        // A dotted source name keeps its dots, where legacy cuts the finished name at the last one.
         let path = build_output_path(Path::new("out"), "$filename_th", "my.photo");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("my.jpg")
+            Some("my.photo_th.jpg")
         );
 
-        // A source that is only an extension fills the token with an empty stem, so the default template
-        // becomes "_th"; a template that is only a token leaves the folder itself, which the extension
-        // lands on, as Path.Combine and Path.ChangeExtension do in legacy.
+        // A source that is only an extension fills the token with an empty stem.
         let path = build_output_path(Path::new("out"), "$filename_th", "");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
@@ -496,10 +490,8 @@ mod tests {
         let path = build_output_path(Path::new("out"), "$filename", "");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
-            Some("out.jpg")
+            Some(".jpg")
         );
-        // ChangeExtension cuts at the last dot even when it is the name's first character: a template
-        // that is only an extension is replaced whole, not appended to.
         let path = build_output_path(Path::new("out"), "$filename.png", "");
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
