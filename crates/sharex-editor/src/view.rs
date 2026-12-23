@@ -566,6 +566,7 @@ impl EditorView {
         match e.button {
             MouseButton::Middle => {
                 self.panning = Some((e.position, self.scroll));
+                cx.notify();
             }
             MouseButton::Right => {
                 let changes = if self.editor.is_interacting() {
@@ -669,6 +670,11 @@ impl EditorView {
         if self.scroll_bar_mouse_move(e, cx) {
             return;
         }
+        // Released where the editor didn't see it (outside the window): the pan ends.
+        if self.panning.is_some() && e.pressed_button.is_none() {
+            self.panning = None;
+            cx.notify();
+        }
         if self.panning.is_none() && self.canvas_size_mouse_move(e, cx) {
             return;
         }
@@ -730,6 +736,7 @@ impl EditorView {
         }
         if e.button == MouseButton::Middle {
             self.panning = None;
+            cx.notify();
             return;
         }
         if e.button == MouseButton::Left && self.pointer_down {
@@ -2818,6 +2825,32 @@ mod tests {
             assert_eq!(v.editor.document.annotations.len(), 1);
             assert!(Arc::ptr_eq(&v.editor.document.image, &original), "undo brought the preview back");
         });
+    }
+
+    /// The closed hand shows from the press of the middle button to its release, seen or not (`StopPanning`).
+    #[gpui::test]
+    fn a_pan_ends_with_its_button(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        let cursor = |cx: &mut VisualTestContext| {
+            draw_frame(cx);
+            view.update(cx, |v, cx| v.canvas_frame(Theme::get(cx).palette.clone()).cursor)
+        };
+        let at = point(px(200.0), px(200.0));
+        let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+        let _drawn = cx.update(|_, cx| {
+            let drawn = drawn.clone();
+            cx.observe(&view, move |_, _| drawn.set(drawn.get() + 1))
+        });
+        cx.simulate_mouse_down(at, MouseButton::Middle, Default::default());
+        assert_eq!(cursor(cx), CursorStyle::ClosedHand);
+        let before = drawn.get();
+        cx.simulate_mouse_up(at, MouseButton::Middle, Default::default());
+        assert!(drawn.get() > before, "the release asks for a frame with the usual cursor");
+        assert_ne!(cursor(cx), CursorStyle::ClosedHand);
+
+        cx.simulate_mouse_down(at, MouseButton::Middle, Default::default());
+        cx.simulate_mouse_move(at + point(px(5.0), px(0.0)), None, Default::default());
+        assert!(view.read_with(cx, |v, _| v.panning.is_none()), "a move without the button ends the pan");
     }
 
     /// An image opened while the last one is still being saved doesn't take that one's file, which the next save would
