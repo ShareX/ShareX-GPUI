@@ -511,7 +511,10 @@ impl StatsView {
                         this.stats = Some(Rc::new(stats));
                         this.error = None;
                     }
-                    Err(e) => this.error = Some(e.to_string()),
+                    Err(e) => {
+                        log::error!("loading the statistics failed: {e:#}");
+                        this.error = Some(format!("{e:#}"));
+                    }
                 }
                 cx.notify();
             });
