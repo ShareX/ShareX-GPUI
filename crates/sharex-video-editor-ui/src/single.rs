@@ -73,6 +73,11 @@ pub(crate) trait OneVideo: PlaysVideo + 'static {
         true
     }
 
+    /// The picture was pressed, for the `clicks`th time in a row.
+    fn picture_pressed(&mut self, _clicks: usize, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_play(cx);
+    }
+
     /// The files the dialog offers.
     fn extensions(&self) -> Vec<&'static str> {
         probe::VIDEO_EXTENSIONS.to_vec()
@@ -174,7 +179,7 @@ pub(crate) trait OneVideo: PlaysVideo + 'static {
         frame::title_bar(self.title_icon(), open.into_any_element(), self.name(), action, Self::close, window, cx)
     }
 
-    /// The picture, which a press plays or pauses, and how to begin in place of none.
+    /// The picture, which can be pressed ([`Self::picture_pressed`]), and how to begin in place of none.
     fn surface(&self, p: &Palette, cx: &mut Context<Self>) -> (AnyElement, (&'static str, Option<AnyElement>)) {
         let canvas_size = &self.opened().project.canvas;
         let shape = (f64::from(canvas_size.width), f64::from(canvas_size.height));
@@ -192,7 +197,7 @@ pub(crate) trait OneVideo: PlaysVideo + 'static {
                     if phase == DispatchPhase::Bubble && e.button == MouseButton::Left && hitbox.is_hovered(window) {
                         let _ = view.update(cx, |this, cx| {
                             window.focus(&this.focus().clone(), cx);
-                            this.toggle_play(cx);
+                            this.picture_pressed(e.click_count, window, cx);
                         });
                     }
                 });

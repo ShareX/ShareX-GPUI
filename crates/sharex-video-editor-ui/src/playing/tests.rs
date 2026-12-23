@@ -117,3 +117,25 @@ fn the_controls_hide_over_a_video_that_plays(cx: &mut TestAppContext) {
         assert!(v.shows_controls());
     });
 }
+
+#[gpui::test]
+fn a_double_click_fills_the_screen(cx: &mut TestAppContext) {
+    let (view, cx) = player(cx);
+    let double = |cx: &mut VisualTestContext| {
+        let position = gpui::point(px(500.0), px(300.0));
+        for click_count in [1, 2] {
+            cx.simulate_event(gpui::MouseDownEvent { position, button: MouseButton::Left, click_count, ..Default::default() });
+            cx.simulate_event(gpui::MouseUpEvent { position, button: MouseButton::Left, click_count, ..Default::default() });
+        }
+        draw(cx);
+        cx.update(|window, _| window.is_fullscreen())
+    };
+    // One that rests at its end stays there, which a click plays from the start.
+    cx.simulate_keystrokes("end");
+    assert!(double(cx));
+    assert_eq!(state(&view, cx), (seconds(20.0), false));
+    // One that plays goes on.
+    view.update(cx, |v, _| v.viewer.player.play());
+    assert!(!double(cx));
+    assert!(state(&view, cx).1);
+}

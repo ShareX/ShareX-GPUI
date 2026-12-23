@@ -42,6 +42,8 @@ pub struct VideoPlayerWindow {
     last_used: Instant,
     pointer: Option<Point<Pixels>>,
     over_controls: bool,
+    /// Whether the video played before the picture was last pressed, and where it was: a double click changes neither.
+    pressed: (bool, Time),
     focus: FocusHandle,
 }
 
@@ -68,7 +70,7 @@ impl VideoPlayerWindow {
             cx.notify();
         })
         .detach();
-        Self { services, video, viewer, seeking: None, last_used: Instant::now(), pointer: None, over_controls: false, focus }
+        Self { services, video, viewer, seeking: None, last_used: Instant::now(), pointer: None, over_controls: false, pressed: (false, Time::ZERO), focus }
     }
 
     /// The bar is moved to `time`. Playback waits until it is let go.
@@ -198,6 +200,24 @@ impl OneVideo for VideoPlayerWindow {
 
     fn opened_mut(&mut self) -> &mut Opened {
         &mut self.video
+    }
+
+    /// A click plays or pauses, a double click goes to fullscreen or back.
+    fn picture_pressed(&mut self, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let player = &self.viewer.player;
+        if !clicks.is_multiple_of(2) {
+            self.pressed = (player.is_playing(), player.position());
+            return self.toggle_play(cx);
+        }
+        // What the first click did is taken back.
+        let (played, at) = self.pressed;
+        if played {
+            player.play();
+        } else {
+            player.pause();
+            self.seek(at, cx);
+        }
+        window.toggle_fullscreen();
     }
 
     fn video_opened(&mut self, _: &mut Context<Self>) {
