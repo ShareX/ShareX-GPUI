@@ -60,7 +60,7 @@ fn text_is_shaped_with_the_kerned_features_everywhere() {
         let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
         let source = std::fs::read_to_string(&file).unwrap();
         // Unit tests measure with made-up advances and need no window.
-        let code = without_tests(&source);
+        let code = &without_tests(&source);
         for (number, line) in code.lines().enumerate() {
             if line.trim_start().starts_with("//") {
                 continue;

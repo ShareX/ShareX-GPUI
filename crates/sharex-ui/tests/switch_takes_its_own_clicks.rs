@@ -24,7 +24,7 @@ fn every_switch_comes_from_the_form_builders() {
             continue;
         }
         let source = std::fs::read_to_string(&file).unwrap();
-        let code = common::without_tests(&source);
+        let code = &common::without_tests(&source);
         for (number, line) in code.lines().enumerate() {
             if line.trim_start().starts_with("//") {
                 continue;

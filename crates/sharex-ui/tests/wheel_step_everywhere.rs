@@ -194,8 +194,8 @@ fn finds_a_viewers_handle_and_id() {
     assert_eq!(stepped_handles(code), ["list_scroll", "scroll", "pages"]);
     assert_eq!(last_name("&keys.scroll"), "scroll");
     assert_eq!(last_name("self.rows.clone()"), "rows");
-    let code = "a\n#[cfg(test)]\nfn f() {}\nb\n#[cfg(test)]\nmod window_tests;\nc\n";
-    assert_eq!(without_tests(&format!("{code}#[cfg(test)]\nmod tests {{}}")), code);
+    let code = "a\n#[cfg(test)]\nmod tests {\n    fn f() {}\n}\nb\n#[cfg(test)]\nmod window_tests;\n#[cfg(test)]\nfn g() {}\n";
+    assert_eq!(without_tests(code), "a\n\n\n\n\nb\n\nmod window_tests;\n\nfn g() {}\n");
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn every_scroll_viewer_moves_50px_a_notch() {
         for file in files {
             let rel = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
             let source = std::fs::read_to_string(&file).unwrap();
-            let (n, p) = problems(&rel, without_tests(&source), ALLOWED);
+            let (n, p) = problems(&rel, &without_tests(&source), ALLOWED);
             checked += n;
             found.extend(p);
             seen.push(rel);
