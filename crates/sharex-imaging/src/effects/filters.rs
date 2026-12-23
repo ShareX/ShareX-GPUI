@@ -6209,12 +6209,7 @@ fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mut window = SkPath::new();
     window.add_round_rect(wx, wy, wx + wwf, wy + whf, corner, corner);
     if shadow > 0 {
-        // A round rectangle without radii is drawn as a rectangle (`SkCanvas::onDrawRRect`).
-        if corner > 0.0 {
-            canvas_blurred_fill(&mut canvas, &window, shadow as f32 / 2.0, [0, 0, 0, 60]);
-        } else {
-            canvas_blurred_rect(&mut canvas, wx, wy, wx + wwf, wy + whf, shadow as f32 / 2.0, [0, 0, 0, 60]);
-        }
+        draw_window_shadow(&mut canvas, &window, corner, (wx, wy, wwf, whf), shadow as f32 / 2.0, 60);
     }
     let hair = Stroke { width: 1.0, ..Default::default() };
     canvas.save();
@@ -6255,12 +6250,7 @@ fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     canvas.draw_image(wx as i32, wy as i32 + TITLE_BAR, source.width(), &skia_pixels(source), straight_store());
     canvas.restore();
     let border = if dark { [70, 70, 70, 180] } else { [180, 180, 180, 180] };
-    if corner > 0.0 {
-        canvas.stroke_path(&window, &hair, border, true);
-    } else {
-        // A round rectangle without radii is drawn as a rectangle (`SkDraw::drawRRect`).
-        canvas_stroke_rect(&mut canvas, wx, wy, wwf, whf, 1.0, border);
-    }
+    draw_window_outline(&mut canvas, &window, corner, (wx, wy, wwf, whf), border);
     from_canvas(&canvas)
 }
 
@@ -10068,12 +10058,7 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mut window = SkPath::new();
     window.add_round_rect(wx, wy, wx + wwf, wy + whf, corner, corner);
     if shadow > 0 {
-        // A round rectangle without radii is drawn as a rectangle (`SkCanvas::onDrawRRect`).
-        if corner > 0.0 {
-            canvas_blurred_fill(&mut canvas, &window, shadow as f32 / 2.5, [0, 0, 0, 40]);
-        } else {
-            canvas_blurred_rect(&mut canvas, wx, wy, wx + wwf, wy + whf, shadow as f32 / 2.5, [0, 0, 0, 40]);
-        }
+        draw_window_shadow(&mut canvas, &window, corner, (wx, wy, wwf, whf), shadow as f32 / 2.5, 40);
     }
     let rect = |x: f32, y: f32, w: f32, h: f32| {
         let mut p = SkPath::new();
@@ -10124,12 +10109,7 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     canvas.draw_image(wx as i32, (wy + tbh) as i32, source.width(), &skia_pixels(source), straight_store());
     canvas.restore();
     let window_border: Px = if dark { [60, 60, 60, 160] } else { [200, 200, 200, 160] };
-    if corner > 0.0 {
-        canvas.stroke_path(&window, &hair(LineCap::Butt), window_border, true);
-    } else {
-        // A round rectangle without radii is drawn as a rectangle (`SkDraw::drawRRect`).
-        canvas_stroke_rect(&mut canvas, wx, wy, wwf, whf, 1.0, window_border);
-    }
+    draw_window_outline(&mut canvas, &window, corner, (wx, wy, wwf, whf), window_border);
     if !dark {
         // The mica-like highlight along the top, inside the window's outline.
         if let Some(shader) = SkShader::linear((wx, wy), (wx, wy + 2.0), &[[255, 255, 255, 80], [255, 255, 255, 0]], None, TileMode::Clamp) {
@@ -10471,6 +10451,26 @@ fn par_bands(w: usize, h: usize, band: usize, f: impl Fn(usize, &mut [Px]) + Syn
     });
     drop(chunks);
     from_pixels(w as u32, h as u32, out)
+}
+
+/// The black shadow of a window frame: its rounded rectangle `window` (`rect` as x, y, width and height) blurred. One
+/// without radii is drawn as a rectangle (`SkCanvas::onDrawRRect`).
+fn draw_window_shadow(canvas: &mut Canvas, window: &SkPath, corner: f32, (x, y, w, h): (f32, f32, f32, f32), sigma: f32, alpha: u8) {
+    if corner > 0.0 {
+        canvas_blurred_fill(canvas, window, sigma, [0, 0, 0, alpha]);
+    } else {
+        canvas_blurred_rect(canvas, x, y, x + w, y + h, sigma, [0, 0, 0, alpha]);
+    }
+}
+
+/// The 1 px outline of a window frame, given as [`draw_window_shadow`] takes it. One without radii is drawn as a
+/// rectangle (`SkDraw::drawRRect`).
+fn draw_window_outline(canvas: &mut Canvas, window: &SkPath, corner: f32, (x, y, w, h): (f32, f32, f32, f32), color: Px) {
+    if corner > 0.0 {
+        canvas.stroke_path(window, &Stroke { width: 1.0, ..Default::default() }, color, true);
+    } else {
+        canvas_stroke_rect(canvas, x, y, w, h, 1.0, color);
+    }
 }
 
 fn round_stroke(width: f32) -> Stroke {
