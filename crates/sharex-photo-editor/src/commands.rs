@@ -303,9 +303,7 @@ impl PhotoDocument {
         let id = replacement.id();
         self.detach(old);
         self.add_to_group(parent, replacement, Some(index));
-        self.active_layer = Some(id);
-        self.selected_layer_ids.clear();
-        self.selected_layer_ids.insert(id);
+        self.select_only(id);
     }
 
     /// Layer > Arrange: moves the active layer by `delta` within its group, never below the background
@@ -529,9 +527,7 @@ impl PhotoDocument {
         }
         let index = self.active_layer.and_then(|a| list.iter().position(|&l| l == a)).map_or(-1, |i| i as i32);
         let next = list[(index + delta).clamp(0, list.len() as i32 - 1) as usize];
-        self.active_layer = Some(next);
-        self.selected_layer_ids.clear();
-        self.selected_layer_ids.insert(next);
+        self.select_only(next);
         self.editing_mask = false;
         self.notify_structure_changed();
     }
