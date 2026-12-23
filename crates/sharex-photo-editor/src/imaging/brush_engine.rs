@@ -15,7 +15,7 @@ use crate::imaging::color_math::{self as cm, clamp, max_nan};
 use sharex_imaging::effects::skia::DotNetRandom;
 use crate::imaging::filter_ops::skia_unpremultiply;
 use crate::resources::{BrushPreset, BrushTipShape};
-use crate::surface::{Mask, MaskData};
+use crate::surface::{Mask, MaskData, pixel, set_pixel};
 
 /// What a stroke paints (`StrokeMode`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -425,19 +425,6 @@ impl BrushStroke {
     }
 }
 
-/// A pixmap's pixel as `0xAARRGGBB`.
-#[inline]
-fn get(p: &Pixmap, x: i32, y: i32) -> u32 {
-    let i = (y as usize * p.width() as usize + x as usize) * 4;
-    color::load(&p.data()[i..i + 4])
-}
-
-#[inline]
-fn put(p: &mut Pixmap, x: i32, y: i32, v: u32) {
-    let i = (y as usize * p.width() as usize + x as usize) * 4;
-    color::store(&mut p.data_mut()[i..i + 4], v);
-}
-
 /// Blur (`DabProcessors.Blur`): each pixel blended towards its 3 x 3 average.
 pub struct Blur(pub f32);
 
@@ -450,7 +437,7 @@ impl DabProcessor for Blur {
                 let (mut a, mut r, mut g, mut b) = (0i64, 0i64, 0i64, 0i64);
                 for dy in -1..=1 {
                     for dx in -1..=1 {
-                        let q = get(p, (x + dx).clamp(0, w - 1), (y + dy).clamp(0, h - 1));
+                        let q = pixel(p, (x + dx).clamp(0, w - 1), (y + dy).clamp(0, h - 1));
                         a += (q >> 24) as i64;
                         r += ((q >> 16) & 0xFF) as i64;
                         g += ((q >> 8) & 0xFF) as i64;
@@ -467,11 +454,11 @@ impl DabProcessor for Blur {
                 if t <= 0.0 {
                     continue;
                 }
-                let current = get(p, x, y);
+                let current = pixel(p, x, y);
                 if s.lock_transparency {
                     t *= (current >> 24) as f32 / 255.0;
                 }
-                put(p, x, y, cm::lerp_premul(current, copy[i], t));
+                set_pixel(p, x, y, cm::lerp_premul(current, copy[i], t));
             }
         }
     }
@@ -492,7 +479,7 @@ impl DabProcessor for Sharpen {
             for x in rect.left..rect.right {
                 let i = ((y - rect.top) * rect.width() + x - rect.left) as usize;
                 let t = alpha[i] * self.strength;
-                let c = get(p, x, y);
+                let c = pixel(p, x, y);
                 if t <= 0.0 || c >> 24 == 0 {
                     result[i] = c;
                     continue;
@@ -500,7 +487,7 @@ impl DabProcessor for Sharpen {
                 let (mut ar, mut ag, mut ab) = (0f32, 0f32, 0f32);
                 for dy in -1..=1 {
                     for dx in -1..=1 {
-                        let (nr, ng, nb, _) = cm::unpack(get(p, (x + dx).clamp(0, w - 1), (y + dy).clamp(0, h - 1)));
+                        let (nr, ng, nb, _) = cm::unpack(pixel(p, (x + dx).clamp(0, w - 1), (y + dy).clamp(0, h - 1)));
                         ar += nr;
                         ag += ng;
                         ab += nb;
@@ -516,7 +503,7 @@ impl DabProcessor for Sharpen {
         }
         for y in rect.top..rect.bottom {
             for x in rect.left..rect.right {
-                put(p, x, y, result[((y - rect.top) * rect.width() + x - rect.left) as usize]);
+                set_pixel(p, x, y, result[((y - rect.top) * rect.width() + x - rect.left) as usize]);
             }
         }
     }
@@ -552,7 +539,7 @@ impl DabProcessor for Smudge {
                     carry[(y * size + x) as usize] = if self.finger_color.is_some() {
                         init
                     } else if inside {
-                        get(p, sx, sy)
+                        pixel(p, sx, sy)
                     } else {
                         0
                     };
@@ -573,14 +560,14 @@ impl DabProcessor for Smudge {
                 if t <= 0.0 {
                     continue;
                 }
-                let current = get(p, x, y);
+                let current = pixel(p, x, y);
                 let carried = carry[(cy * cs + cx) as usize];
                 let mut mixed = cm::lerp_premul(current, carried, t);
                 if s.lock_transparency {
                     let (r, g, b, _) = cm::unpack(mixed);
                     mixed = cm::pack_unpremul(r, g, b, (current >> 24) as f32 / 255.0);
                 }
-                put(p, x, y, mixed);
+                set_pixel(p, x, y, mixed);
                 // The finger picks up some of the new colour.
                 carry[(cy * cs + cx) as usize] = cm::lerp_premul(carried, mixed, 1.0 - self.strength);
             }
@@ -613,7 +600,7 @@ impl DabProcessor for DodgeBurn {
                 if t <= 0.0 {
                     continue;
                 }
-                let c = get(p, x, y);
+                let c = pixel(p, x, y);
                 if c >> 24 == 0 {
                     continue;
                 }
@@ -641,7 +628,7 @@ impl DabProcessor for DodgeBurn {
                     let (_, os, _) = cm::rgb_to_hsl(or, og, ob);
                     (r, g, b) = cm::hsl_to_rgb(nh, os, nl);
                 }
-                put(p, x, y, cm::pack_unpremul(r, g, b, a));
+                set_pixel(p, x, y, cm::pack_unpremul(r, g, b, a));
             }
         }
     }
@@ -662,7 +649,7 @@ impl DabProcessor for Sponge {
                 if t <= 0.0 {
                     continue;
                 }
-                let c = get(p, x, y);
+                let c = pixel(p, x, y);
                 if c >> 24 == 0 {
                     continue;
                 }
@@ -673,7 +660,7 @@ impl DabProcessor for Sponge {
                 }
                 sat = if self.saturate { sat + (1.0 - sat) * t } else { sat * (1.0 - t) };
                 let (r, g, b) = cm::hsl_to_rgb(h, sat, l);
-                put(p, x, y, cm::pack_unpremul(r, g, b, a));
+                set_pixel(p, x, y, cm::pack_unpremul(r, g, b, a));
             }
         }
     }
@@ -710,7 +697,7 @@ impl DabProcessor for ColorReplace {
         let cx = (center.x as i32).clamp(0, s.width - 1);
         let cy = (center.y as i32).clamp(0, s.height - 1);
         if self.sample.is_none() || self.sample_continuous {
-            self.sample = Some(get(p, cx, cy));
+            self.sample = Some(pixel(p, cx, cy));
         }
         let sample = self.sample.unwrap();
         let (th, ts, tl) = cm::rgb_to_hsl(self.color.r as f32 / 255.0, self.color.g as f32 / 255.0, self.color.b as f32 / 255.0);
@@ -720,7 +707,7 @@ impl DabProcessor for ColorReplace {
                 if t <= 0.0 {
                     continue;
                 }
-                let c = get(p, x, y);
+                let c = pixel(p, x, y);
                 let d = cm::distance(c, sample);
                 if d > self.tolerance {
                     continue;
@@ -738,7 +725,7 @@ impl DabProcessor for ColorReplace {
                     }
                 }
                 let (nr, ng, nb) = cm::hsl_to_rgb(h, sat, l);
-                put(p, x, y, cm::pack_unpremul(r + (nr - r) * t, g + (ng - g) * t, b + (nb - b) * t, a));
+                set_pixel(p, x, y, cm::pack_unpremul(r + (nr - r) * t, g + (ng - g) * t, b + (nb - b) * t, a));
             }
         }
     }
@@ -769,7 +756,7 @@ impl DabProcessor for BackgroundEraser {
         if let Some(fixed) = self.fixed_sample {
             self.sample = Some(cm::from_color(fixed));
         } else if self.sample.is_none() || self.continuous {
-            self.sample = Some(get(p, cx, cy));
+            self.sample = Some(pixel(p, cx, cy));
         }
         let sample = self.sample.unwrap();
         if sample >> 24 == 0 {
@@ -779,7 +766,7 @@ impl DabProcessor for BackgroundEraser {
         let w = rect.width();
         let tolerance = self.tolerance;
         let similar = |p: &Pixmap, x: i32, y: i32| {
-            let c = get(p, x, y);
+            let c = pixel(p, x, y);
             if c >> 24 == 0 {
                 return false;
             }
@@ -822,8 +809,8 @@ impl DabProcessor for BackgroundEraser {
                 let i = ((y - rect.top) * w + x - rect.left) as usize;
                 if erase[i] {
                     let keep = ((1.0 - clamp(alpha[i], 0.0, 1.0)) * 255.0) as i32;
-                    let v = cm::scale_pixel(get(p, x, y), keep);
-                    put(p, x, y, v);
+                    let v = cm::scale_pixel(pixel(p, x, y), keep);
+                    set_pixel(p, x, y, v);
                 }
             }
         }
@@ -868,7 +855,7 @@ impl DabProcessor for Mixer {
                 if t <= 0.0 {
                     continue;
                 }
-                let (r, g, b, a) = cm::unpack(get(p, x, y));
+                let (r, g, b, a) = cm::unpack(pixel(p, x, y));
                 let wv = t * a;
                 cr += r * wv;
                 cg += g * wv;
@@ -893,8 +880,8 @@ impl DabProcessor for Mixer {
                 if t <= 0.0 {
                     continue;
                 }
-                let v = blend::composite_pixel(get(p, x, y), self.r, self.g, self.b, t * s.opacity, LayerBlendMode::Normal, s.lock_transparency);
-                put(p, x, y, v);
+                let v = blend::composite_pixel(pixel(p, x, y), self.r, self.g, self.b, t * s.opacity, LayerBlendMode::Normal, s.lock_transparency);
+                set_pixel(p, x, y, v);
             }
         }
     }

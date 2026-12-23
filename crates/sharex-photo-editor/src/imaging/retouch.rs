@@ -9,19 +9,7 @@ use crate::geometry::{Point, PointI, Rect, RectI};
 use crate::imaging::color_math::{self as cm, clamp, max_nan};
 use sharex_imaging::effects::skia::DotNetRandom;
 use crate::imaging::{filter_ops, mask_ops, par_chunks_mut};
-use crate::surface::Mask;
-
-#[inline]
-fn pixel(p: &Pixmap, x: i32, y: i32) -> u32 {
-    let i = (y as usize * p.width() as usize + x as usize) * 4;
-    color::load(&p.data()[i..i + 4])
-}
-
-#[inline]
-fn set_pixel(p: &mut Pixmap, x: i32, y: i32, v: u32) {
-    let i = (y as usize * p.width() as usize + x as usize) * 4;
-    color::store(&mut p.data_mut()[i..i + 4], v);
-}
+use crate::surface::{Mask, pixel, set_pixel};
 
 /// `PoissonBlend.Blend`: blends `source` into `target` inside the mask, so that the source's texture is kept while
 /// its colour and lighting meet the target along the mask's edge. `target`, `source` and `mask` are the same size;

@@ -94,11 +94,7 @@ impl Surface {
 
     /// The pixel at a position as `0xAARRGGBB`, or transparent outside.
     pub fn get(&self, x: i32, y: i32) -> u32 {
-        if x < 0 || y < 0 || x >= self.width() || y >= self.height() {
-            return 0;
-        }
-        let i = (y as usize * self.0.width() as usize + x as usize) * 4;
-        color::load(&self.0.data()[i..i + 4])
+        if x < 0 || y < 0 || x >= self.width() || y >= self.height() { 0 } else { pixel(&self.0, x, y) }
     }
 
     /// Bounds of the pixels with non-zero alpha, or empty (`GetOpaqueBounds`).
@@ -288,6 +284,20 @@ impl Mask {
             .collect();
         Mask::from_data(pixmap.width() as i32, pixmap.height() as i32, data)
     }
+}
+
+/// A pixmap's pixel as `0xAARRGGBB`.
+#[inline]
+pub(crate) fn pixel(p: &Pixmap, x: i32, y: i32) -> u32 {
+    let i = (y as usize * p.width() as usize + x as usize) * 4;
+    color::load(&p.data()[i..i + 4])
+}
+
+/// Writes a `0xAARRGGBB` pixel into a pixmap.
+#[inline]
+pub(crate) fn set_pixel(p: &mut Pixmap, x: i32, y: i32, v: u32) {
+    let i = (y as usize * p.width() as usize + x as usize) * 4;
+    color::store(&mut p.data_mut()[i..i + 4], v);
 }
 
 /// A transparent pixmap of at least 1 x 1 (`ImageOps.CreateBitmap` and `Erase(Transparent)`).

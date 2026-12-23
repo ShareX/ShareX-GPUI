@@ -3,11 +3,10 @@
 
 use tiny_skia::Pixmap;
 
-use crate::color;
 use crate::geometry::RectI;
 use crate::imaging::color_math as cm;
 use sharex_imaging::effects::skia::DotNetRandom;
-use crate::surface::Mask;
+use crate::surface::{Mask, pixel, set_pixel};
 
 /// Why a fill could not run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,17 +137,10 @@ pub fn fill(
             let coverage = mask.get(bx, by) as f32 / 255.0;
             let filled = pack_premul(&level.img, i);
             let v = if coverage >= 1.0 { filled } else { cm::lerp_premul(pixel(bitmap, bx, by), filled, coverage) };
-            let at = (by as usize * bw as usize + bx as usize) * 4;
-            color::store(&mut bitmap.data_mut()[at..at + 4], v);
+            set_pixel(bitmap, bx, by, v);
         }
     }
     Ok(())
-}
-
-#[inline]
-fn pixel(p: &Pixmap, x: i32, y: i32) -> u32 {
-    let i = (y as usize * p.width() as usize + x as usize) * 4;
-    color::load(&p.data()[i..i + 4])
 }
 
 fn pack_premul(img: &[f32], i: usize) -> u32 {

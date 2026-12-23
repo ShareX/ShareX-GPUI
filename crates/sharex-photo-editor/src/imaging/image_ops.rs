@@ -12,7 +12,7 @@ pub use crate::transforms::{quad_to_rect, rect_to_quad, resize_image_pixels as r
 use crate::color::{self, Color, scale_pixel};
 use crate::geometry::{Matrix, Point, PointI, RectI};
 use crate::resample::{self, ResampleMethod};
-use crate::surface::{Mask, new_pixmap};
+use crate::surface::{Mask, new_pixmap, pixel};
 
 /// `ImageOps.CreateBitmap`: a transparent pixmap of at least 1 x 1.
 pub fn create_bitmap(width: i32, height: i32) -> Pixmap {
@@ -57,11 +57,7 @@ pub fn extract_masked(source: &Pixmap, source_offset: PointI, mask: &Mask, rect:
 
 /// `ImageOps.GetPixel`: the premultiplied pixel at a position, transparent outside.
 pub fn get_pixel(pixmap: &Pixmap, x: i32, y: i32) -> u32 {
-    if x < 0 || y < 0 || x >= pixmap.width() as i32 || y >= pixmap.height() as i32 {
-        return 0;
-    }
-    let i = (y as usize * pixmap.width() as usize + x as usize) * 4;
-    color::load(&pixmap.data()[i..i + 4])
+    if x < 0 || y < 0 || x >= pixmap.width() as i32 || y >= pixmap.height() as i32 { 0 } else { pixel(pixmap, x, y) }
 }
 
 /// `ImageOps.SampleAverage`: the average of a `size` x `size` square around a point (the premultiplied average,
