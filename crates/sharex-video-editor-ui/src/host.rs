@@ -101,6 +101,11 @@ pub(crate) trait PlaysVideo: Render + Sized {
         (Time::ZERO, self.project().duration())
     }
 
+    /// Why the stage has no picture to show, if so.
+    fn failure(&self) -> Option<String> {
+        self.viewer().player.error()
+    }
+
     /// The playhead is about to move, or to play.
     fn before_moving(&mut self, _: &mut Context<Self>) {}
 

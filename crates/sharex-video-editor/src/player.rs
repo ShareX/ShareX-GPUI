@@ -322,6 +322,11 @@ impl Player {
         s.silent.iter().chain(&s.broken).map(|(path, reason)| (path.clone(), reason.clone())).collect()
     }
 
+    /// Why the pictures of one of the files can't be drawn, if so.
+    pub fn unseen(&self) -> Option<String> {
+        self.shared.lock().broken.values().next().cloned()
+    }
+
     /// Why nothing can be drawn at all, if so.
     pub fn error(&self) -> Option<String> {
         self.shared.lock().error.clone()

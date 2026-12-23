@@ -299,10 +299,12 @@ fn the_player_shows_what_is_asked_for() {
     let player = Player::new(Arc::new(p.clone()), || {});
     player.set_size((160, 90));
     wait("the missing file", || player.broken().contains_key(&late).then_some(()));
+    assert!(player.unseen().is_some());
     std::fs::copy(&source, &late).unwrap();
     player.retry();
     wait("the file", || player.take_picture().filter(|i| near(pixel(i, 0.5, 0.5), [grey(0); 3], 3)));
     assert!(player.broken().is_empty());
+    assert_eq!(player.unseen(), None);
     // Sound that can't be read is told too, once it is played.
     let sound = folder.file("sound.mp3");
     std::fs::write(&sound, "no sound").unwrap();

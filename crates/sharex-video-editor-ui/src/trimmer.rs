@@ -429,6 +429,11 @@ impl PlaysVideo for VideoTrimmerWindow {
         (self.span().start(), self.span().end())
     }
 
+    /// With one video, there is nothing to see when it can't be read.
+    fn failure(&self) -> Option<String> {
+        self.viewer.player.error().or_else(|| self.viewer.player.unseen())
+    }
+
     fn before_moving(&mut self, cx: &mut Context<Self>) {
         self.end_hover(cx);
     }
