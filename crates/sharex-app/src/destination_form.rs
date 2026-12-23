@@ -87,8 +87,16 @@ pub struct FormField {
     pub kind: FieldKind,
     /// The member's current value.
     pub value: serde_json::Value,
-    /// A tooltip description when the member has one; always `None` until descriptions are ported.
+    /// A tooltip description when the member has one.
     pub description: Option<String>,
+}
+
+impl FormField {
+    fn new(key: &str, label: String, kind: FieldKind, value: &serde_json::Value, description: Option<sharex_l10n::Key>) -> Self {
+        // A null member is shown as an empty text box.
+        let value = if value.is_null() { serde_json::Value::String(String::new()) } else { value.clone() };
+        Self { key: key.to_string(), label, kind, value, description: description.map(|key| sharex_l10n::tr(key).to_string()) }
+    }
 }
 
 /// Whether a `null` member is a struct-valued setting the form has no editor for (`*UserInfo`,
@@ -156,18 +164,7 @@ pub fn form_fields(settings: &serde_json::Value, order: &[&str]) -> (Vec<FormFie
             continue;
         }
         match field_kind(key, value) {
-            Some(kind) => fields.push(FormField {
-                key: key.to_string(),
-                label: format_label(key),
-                kind,
-                // A null member is shown as an empty text box.
-                value: if value.is_null() {
-                    serde_json::Value::String(String::new())
-                } else {
-                    value.clone()
-                },
-                description: None,
-            }),
+            Some(kind) => fields.push(FormField::new(key, format_label(key), kind, value, None)),
             None => unsupported.push(key.to_string()),
         }
     }
@@ -231,17 +228,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                     };
                     let dotted = format!("{}.{}", member.name, child.name);
                     match member_field_kind(child, child_val) {
-                        Some(kind) => fields.push(FormField {
-                            key: dotted,
-                            label: format_label(child.name),
-                            kind,
-                            value: if child_val.is_null() {
-                                serde_json::Value::String(String::new())
-                            } else {
-                                child_val.clone()
-                            },
-                            description: child.description.map(|key| sharex_l10n::tr(key).to_string()),
-                        }),
+                        Some(kind) => fields.push(FormField::new(&dotted, format_label(child.name), kind, child_val, child.description)),
                         None => unsupported.push(dotted),
                     }
                 }
@@ -251,17 +238,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                     }
                     let dotted = format!("{}.{ck}", member.name);
                     match field_kind(ck, cv) {
-                        Some(kind) => fields.push(FormField {
-                            key: dotted,
-                            label: format_label(ck),
-                            kind,
-                            value: if cv.is_null() {
-                                serde_json::Value::String(String::new())
-                            } else {
-                                cv.clone()
-                            },
-                            description: None,
-                        }),
+                        Some(kind) => fields.push(FormField::new(&dotted, format_label(ck), kind, cv, None)),
                         None => unsupported.push(dotted),
                     }
                 }
@@ -273,17 +250,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                     } else {
                         destination_pages::top_level_label(member.name, prefixes)
                     };
-                    fields.push(FormField {
-                        key: member.name.to_string(),
-                        label,
-                        kind,
-                        value: if value.is_null() {
-                            serde_json::Value::String(String::new())
-                        } else {
-                            value.clone()
-                        },
-                        description: member.description.map(|key| sharex_l10n::tr(key).to_string()),
-                    });
+                    fields.push(FormField::new(member.name, label, kind, value, member.description));
                 }
                 None => unsupported.push(member.name.to_string()),
             },
@@ -299,17 +266,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
             continue;
         }
         match field_kind(key, value) {
-            Some(kind) => fields.push(FormField {
-                key: key.to_string(),
-                label: format_label(key),
-                kind,
-                value: if value.is_null() {
-                    serde_json::Value::String(String::new())
-                } else {
-                    value.clone()
-                },
-                description: None,
-            }),
+            Some(kind) => fields.push(FormField::new(key, format_label(key), kind, value, None)),
             None => unsupported.push(key.to_string()),
         }
     }
