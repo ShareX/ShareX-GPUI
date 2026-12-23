@@ -377,6 +377,12 @@ fn target_box(r: Rect, target: &LayerTarget) -> Option<[u32; 4]> {
     (x1 > x0 && y1 > y0).then(|| [x0, y0, x1, y1].map(|v| v as u32))
 }
 
+/// Whether the target holds the whole of what `annotations` draw.
+fn all_inside(editor: &Editor, annotations: &[&Annotation], target: &LayerTarget) -> bool {
+    layer_device_area(editor, annotations, target.view)
+        .is_some_and(|[x0, y0, x1, y1]| x0 >= 0.0 && y0 >= 0.0 && x1 <= target.width as f32 && y1 <= target.height as f32)
+}
+
 impl AnnotationLayers {
     /// Redraws the layers for the editor's current state. Images that are no longer painted go to `stale`.
     pub fn update(&mut self, renderer: &mut Renderer, editor: &Editor, textures: &mut EffectTextures, target: &LayerTarget, stale: &mut Vec<Arc<RenderImage>>) {
@@ -430,9 +436,7 @@ impl AnnotationLayers {
             self.below = render(renderer, Part::All);
             self.rest_source = self.below.as_ref().and_then(|layer| {
                 let all: Vec<&Annotation> = editor.document.annotations.iter().collect();
-                let [x0, y0, x1, y1] = layer_device_area(editor, &all, target.view)?;
-                let inside = x0 >= 0.0 && y0 >= 0.0 && x1 <= target.width as f32 && y1 <= target.height as f32;
-                inside.then(|| RestSource {
+                all_inside(editor, &all, target).then(|| RestSource {
                     annotations: editor.document.annotations.clone(),
                     image: ImageKey::of(&editor.document.image),
                     editing: editor.editing_text(),
@@ -493,9 +497,7 @@ impl AnnotationLayers {
                 self.active_source = self.active.as_ref().and_then(|layer| {
                     let a = editor.document.find(id)?;
                     // A layer cut by the target edge would show the cut when moved.
-                    let [x0, y0, x1, y1] = layer_device_area(editor, &[a], target.view)?;
-                    let inside = x0 >= 0.0 && y0 >= 0.0 && x1 <= target.width as f32 && y1 <= target.height as f32;
-                    (inside && movable(a) && editor.drawing_id().is_none()).then(|| ActiveSource { annotation: a.clone(), key, bounds: layer.bounds })
+                    (all_inside(editor, &[a], target) && movable(a) && editor.drawing_id().is_none()).then(|| ActiveSource { annotation: a.clone(), key, bounds: layer.bounds })
                 });
             }
         }
