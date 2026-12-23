@@ -321,7 +321,6 @@ pub mod fonts {
         }
         cx.set_global(Loaded);
     }
-
 }
 
 /// `ShareX.FontFamily.Default`: `Segoe UI, Inter`.

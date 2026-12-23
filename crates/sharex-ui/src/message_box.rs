@@ -259,8 +259,7 @@ type OnClosed = Box<dyn FnOnce(DialogResult, bool, &mut App)>;
 /// What `FileHelpers.OpenFile` and `OpenFolderWithFile` show for a file that is gone: "File does not exist:" and the
 /// path, an information box captioned "ShareX".
 pub fn file_not_exist_box(path: &std::path::Path) -> MessageBox {
-    let text = format!("{}
-{}", sharex_l10n::tr(sharex_l10n::helpers::Helpers_OpenFile_File_not_exist_), path.display());
+    let text = format!("{}\n{}", sharex_l10n::tr(sharex_l10n::helpers::Helpers_OpenFile_File_not_exist_), path.display());
     MessageBox::new(text, "ShareX", Buttons::Ok).icon(Icon::Information)
 }
 
