@@ -695,9 +695,12 @@ fn line_field(state: &Entity<InputState>, name: impl Into<SharedString>, placeho
 }
 
 /// The multi-line `TextBox` of the Email message and the YouTube description, filling its row.
-fn text_area_field(state: &Entity<TextareaState>, name: &'static str, p: &Palette, cx: &App) -> gpui::Div {
+fn text_area_field(area: &Entity<TextareaState>, name: &'static str, p: &Palette, cx: &App) -> gpui::Div {
     let hover = hsla(p.control_background_hover);
-    let text = Textarea::new(state).appearance(false).aria_label(name).with_size(gpui::component::Size::Size(px(16.0))).line_height(px(multi_line_height())).h_full();
+    let text = sharex_ui::text_menu::textarea(
+        Textarea::new(area).appearance(false).aria_label(name).with_size(gpui::component::Size::Size(px(16.0))).line_height(px(multi_line_height())).h_full(),
+        area,
+    );
     content_text(div())
         .flex_1()
         .min_h_0()
@@ -708,12 +711,12 @@ fn text_area_field(state: &Entity<TextareaState>, name: &'static str, p: &Palett
         .bg(hsla(p.control_background))
         .hover(move |s| s.bg(hover))
         .child(sharex_ui::text_menu::frame(true))
-        .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(state, cx), true, p))
+        .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(area, cx), true, p))
         // `Padding="9"`, less the textarea's own editor padding of 8,2 at its 16 size (14px text).
         .px(px(1.0))
         .py(px(7.0))
         .font_weight(FontWeight::NORMAL)
-        .child(sharex_ui::text_area::wrap_room(state, sharex_ui::text_menu::textarea(text, state), cx))
+        .child(sharex_ui::text_area::wrap_room(area, text, cx))
 }
 
 impl Render for UploadDialog {
