@@ -1150,7 +1150,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn seeded_random_matches_dotnet() {
         // new Random(42).Next() x 3 and Next(100) in .NET.

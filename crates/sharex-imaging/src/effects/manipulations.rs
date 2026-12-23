@@ -551,7 +551,6 @@ fn load_map(path: &str) -> Option<RgbaImage> {
     crate::load_image(std::path::Path::new(&path)).ok().filter(|m| m.width() > 0 && m.height() > 0)
 }
 
-
 /// The point the effect's `center_x_percentage` and `center_y_percentage` name.
 fn center_of(s: &Src, v: &Values) -> (f32, f32) {
     (percentage_to(s.w as u32, v.f32("center_x_percentage")), percentage_to(s.h as u32, v.f32("center_y_percentage")))

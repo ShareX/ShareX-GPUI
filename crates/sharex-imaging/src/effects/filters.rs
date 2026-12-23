@@ -2317,8 +2317,6 @@ fn art_deco_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     from_canvas(&canvas)
 }
 
-
-
 // ---------------------------------------------------------------------------------------------------------------------
 // ASCII art
 
@@ -6170,7 +6168,6 @@ fn luminance_contour_lines(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // macOS
 
-
 /// `MacOSWindowImageEffect.Apply`: the image in a window frame with a title bar, on a canvas grown by the padding
 /// and the shadow.
 fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
@@ -10014,9 +10011,6 @@ fn wind_streaks(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Windows 11
 
-
-
-
 const TITLE_BAR_HEIGHT: i32 = 32;
 
 const BUTTON_WIDTH: f32 = 46.0;
@@ -10103,7 +10097,6 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     from_canvas(&canvas)
 }
-
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Woodcut Print
@@ -10410,7 +10403,6 @@ fn zoom_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Shared by several of these effects
 
-
 /// Builds a `w` x `h` image in bands of `band` rows, the bands split over the CPU cores: `f(y0, rows)` fills the
 /// rows from `y0` on (`rows.len() / w` of them). For effects that prepare something per band.
 fn par_bands(w: usize, h: usize, band: usize, f: impl Fn(usize, &mut [Px]) + Sync) -> RgbaImage {
@@ -10678,8 +10670,6 @@ fn bilinear_skia(s: &Src, x: f32, y: f32) -> Px {
         to_byte(lerp(top, bot, ty))
     })
 }
-
-
 
 /// `SKCanvas.DrawRect` stroked with an antialiased `width` line of `color` and miter joins: Skia draws it as the
 /// frame between the rectangle grown and shrunk by half the width (`SkScan::AntiFrameRect`), filled here the same way
