@@ -588,6 +588,11 @@ pub fn status(index: usize, info: &HotkeyInfo, job: sharex_core::HotkeyType, cx:
 
 /// Unregisters every hotkey (while a hotkey is being recorded).
 pub fn unregister_all(cx: &mut App) {
+    release(cx, |handle| handle.unregister_all());
+}
+
+/// Gives every hotkey back; `portal` tells the desktop portal's worker how.
+fn release(cx: &mut App, portal: impl FnOnce(&PortalHandle)) {
     if !cx.has_global::<Hotkeys>() {
         return;
     }
@@ -602,7 +607,7 @@ pub fn unregister_all(cx: &mut App) {
         BackendState::Portal { handle, by_id, registered } => {
             by_id.clear();
             registered.clear();
-            handle.unregister_all();
+            portal(handle);
         }
         BackendState::TriggerOnly => {}
     }
@@ -623,24 +628,7 @@ pub fn wayland_snippet_context(cx: &App) -> Option<crate::hotkey_snippets::Wayla
 
 /// Releases all global hotkeys and compositor bindings cleanly before exiting.
 pub fn shutdown(cx: &mut App) {
-    if !cx.has_global::<Hotkeys>() {
-        return;
-    }
-    let state = cx.global_mut::<Hotkeys>();
-    match &mut state.backend {
-        BackendState::GlobalHotkey { manager, registered, active, .. } => {
-            for hotkey in std::mem::take(active) {
-                let _ = manager.unregister(hotkey);
-            }
-            registered.clear();
-        }
-        BackendState::Portal { handle, by_id, registered } => {
-            by_id.clear();
-            registered.clear();
-            handle.shutdown();
-        }
-        BackendState::TriggerOnly => {}
-    }
+    release(cx, |handle| handle.shutdown());
 }
 
 #[cfg(test)]
