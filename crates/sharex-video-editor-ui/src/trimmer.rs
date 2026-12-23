@@ -657,7 +657,7 @@ impl Render for VideoTrimmerWindow {
                 }
             }))
             .child(title_bar)
-            .child(div().flex_1().min_h_0().mt(px(2.0)).flex().child(stage))
+            .child(stage)
             .child(
                 div()
                     .flex_none()
