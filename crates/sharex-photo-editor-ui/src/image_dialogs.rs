@@ -147,6 +147,12 @@ pub(crate) fn growth(relative: bool, value: f64, size: i32) -> i32 {
     if if relative { value < 0.0 } else { value < size as f64 } { -1 } else { 1 }
 }
 
+/// The most a size box takes for a side that is `size` pixels now: 30000, or the side itself when it is longer (a long
+/// scrolling capture), which C#'s boxes cut to 30000 as the dialog opens.
+pub(crate) fn largest_side(size: i32) -> f64 {
+    (size as f64).max(30000.0)
+}
+
 /// The new canvas size from the boxes: their whole parts, added to the current size when relative, at least 1.
 pub(crate) fn canvas_result(w: f64, h: f64, relative: bool, width: i32, height: i32) -> (i32, i32) {
     let (mut nw, mut nh) = (w as i32, h as i32);
@@ -378,8 +384,8 @@ impl PhotoEditorWindow {
                 let (w_value, h_value, percent, resolution, constrain, resample) = form;
                 FormView::build(window, cx, move |form, window, cx| {
                     current_size(form, width, height);
-                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, 30000.0, w_value, 1.0, "0", window, cx);
-                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, 30000.0, h_value, 1.0, "0", window, cx);
+                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, largest_side(width), w_value, 1.0, "0", window, cx);
+                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, largest_side(height), h_value, 1.0, "0", window, cx);
                     let p = form.decimal(tr(s::ImageSizeDialog_PercentColon), 1.0, 10000.0, percent, 1.0, "0.##", window, cx);
                     form.check(tr(s::ImageSizeDialog_ConstrainProportions), constrain.clone());
                     form.decimal(tr(s::NewDocumentDialog_ResolutionColon), 1.0, 10000.0, resolution, 1.0, "0", window, cx);
@@ -481,8 +487,8 @@ impl PhotoEditorWindow {
                 let (w_value, h_value, relative, anchor, extension) = form;
                 FormView::build(window, cx, move |form, window, cx| {
                     current_size(form, width, height);
-                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, 30000.0, w_value.clone(), 1.0, "0", window, cx);
-                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, 30000.0, h_value.clone(), 1.0, "0", window, cx);
+                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, largest_side(width), w_value.clone(), 1.0, "0", window, cx);
+                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, largest_side(height), h_value.clone(), 1.0, "0", window, cx);
                     let r = form.check(tr(s::CanvasSizeDialog_Relative), relative.clone());
                     {
                         let relative = relative.clone();
@@ -499,8 +505,8 @@ impl PhotoEditorWindow {
                     form.on_change(r, move |form, window, cx| {
                         let rel = relative.get();
                         let min = if rel { -30000.0 } else { 1.0 };
-                        form.set_range(w, min, 30000.0, window, cx);
-                        form.set_range(h, min, 30000.0, window, cx);
+                        form.set_range(w, min, largest_side(width), window, cx);
+                        form.set_range(h, min, largest_side(height), window, cx);
                         form.set_decimal(w, if rel { 0.0 } else { width as f64 }, window, cx);
                         form.set_decimal(h, if rel { 0.0 } else { height as f64 }, window, cx);
                     });
@@ -634,8 +640,8 @@ impl PhotoEditorWindow {
                     // `v => jpegQuality = (int)v`: a typed fraction is cut off.
                     let jq = form.slider_truncating(tr(s::EditorCommands_QualityColon), 1, 100, jpeg.clone(), window, cx);
                     let wq = form.slider_truncating(tr(s::EditorCommands_QualityColon), 1, 100, webp.clone(), window, cx);
-                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, 30000.0, w_value, 1.0, "0", window, cx);
-                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, 30000.0, h_value, 1.0, "0", window, cx);
+                    let w = form.decimal(tr(s::EditorCommands_WidthPxColon), 1.0, largest_side(width), w_value, 1.0, "0", window, cx);
+                    let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, largest_side(height), h_value, 1.0, "0", window, cx);
                     // `UpdateOptions`: Lossless for WebP, a quality for the lossy encodings only.
                     let update = Rc::new(move |form: &mut FormView, cx: &mut Context<FormView>| {
                         let choice = ExportChoice { format: format_index.get(), jpeg_quality: 0, webp_quality: 0, lossless: lossless.get() };
@@ -897,6 +903,8 @@ mod tests {
         assert_eq!(proportional(5.0, 3, 2), 8.0);
         assert_eq!(proportional(7.0, 3, 2), 10.0);
         assert_eq!(proportional(1.0, 1, 30000), 1.0);
+        // A side past the boxes' usual limit stays as it is.
+        assert_eq!((largest_side(1080), largest_side(45000)), (30000.0, 45000.0));
         // 1 of 4000 is 0.025%, which `decimal` rounds to 0.02; 1 of 32 is 3.125%, to 3.12.
         assert_eq!(percent_of(1.0, 4000), 0.02);
         assert_eq!(percent_of(1.0, 32), 3.12);
