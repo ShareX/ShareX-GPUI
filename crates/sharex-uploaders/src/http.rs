@@ -539,19 +539,23 @@ fn no_proxy_list_bypasses(list: &str, host: &str, port: Option<u16>) -> bool {
         if entry.is_empty() {
             return false;
         }
-        // A bracketed IPv6 entry keeps whatever port or range follows the brackets.
-        let entry = match entry.strip_prefix('[') {
+        // An entry may name one port of its host. An IPv6 address, which has colons of its own, names it after its
+        // brackets, as it does a range.
+        let is_port = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit());
+        let (entry, entry_port) = match entry.strip_prefix('[') {
             Some(inner) => match inner.split_once(']') {
-                Some((address, rest)) => format!("{address}{rest}"),
-                None => inner.to_string(),
+                Some((address, rest)) => match rest.strip_prefix(':').filter(|p| is_port(p)) {
+                    Some(p) => (address.to_string(), p.parse::<u16>().ok()),
+                    None => (format!("{address}{rest}"), None),
+                },
+                None => (inner.to_string(), None),
             },
-            None => entry.to_string(),
+            None => match entry.split_once(':').filter(|(_, p)| is_port(p)) {
+                Some((e, p)) => (e.to_string(), p.parse::<u16>().ok()),
+                None => (entry.to_string(), None),
+            },
         };
-        // An entry may name one port of its host.
-        let (entry, entry_port) = match entry.rsplit_once(':') {
-            Some((e, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (e, p.parse::<u16>().ok()),
-            _ => (entry.as_str(), None),
-        };
+        let entry = entry.as_str();
         if entry_port.is_some() && entry_port != port {
             return false;
         }
