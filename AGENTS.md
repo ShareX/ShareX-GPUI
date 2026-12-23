@@ -15,6 +15,8 @@
   in footers (`Fixes: #123`, `Refs: #123`), not in the header.
 - After committing, push the task branch, open a pull request against `rust` in `ShareX/ShareX-GPUI` (not the
   `upstream` remote), and merge it yourself with a merge commit (no squash or rebase).
+- CI tests pull requests on Linux and Windows only. Add the `ci:full` label to a pull request that changes macOS code,
+  so it is tested on macOS too; otherwise a macOS-only failure shows up in the nightly run.
 - Once the pull request is merged, delete its branch both on GitHub and locally, so no merged branches are left
   behind.
 - Never force-push to any branch (including `--force-with-lease`).

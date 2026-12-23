@@ -1,9 +1,10 @@
 name: CI
 
-# Tests the Rust workspace on Linux, Windows and macOS.
+# Tests the Rust workspace.
 #
-# Pull requests and pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py).
-# The nightly run, a run by hand and a pull request labelled `ci:full` test the whole workspace.
+# Pull requests and pushes to rust test only the packages their change can reach (.github/scripts/affected-packages.py),
+# on Linux and Windows. The nightly run, a run by hand and a pull request labelled `ci:full` test the whole workspace,
+# on macOS too: label a pull request that changes macOS code.
 on:
   push:
     branches: [rust]
@@ -72,7 +73,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        # Pushes and ordinary pull requests skip macOS: GitHub often has no Mac runner free, and the job then waits 15
+        # minutes and fails the run. The nightly run, a run by hand and a pull request labelled `ci:full` include it.
+        os: >-
+          ${{ fromJSON((github.event_name == 'push' ||
+          (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci:full')))
+          && '["ubuntu-24.04", "windows-latest"]'
+          || '["ubuntu-24.04", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
