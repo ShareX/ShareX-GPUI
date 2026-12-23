@@ -10,9 +10,9 @@ use gpui::{App, Window};
 use windows_sys::Win32::Foundation::HWND;
 
 #[cfg(windows)]
-fn hwnd(window: &Window) -> Option<HWND> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+pub(super) fn hwnd(window: &(impl raw_window_handle::HasWindowHandle + ?Sized)) -> Option<HWND> {
+    use raw_window_handle::RawWindowHandle;
+    match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get() as HWND),
         _ => None,
     }

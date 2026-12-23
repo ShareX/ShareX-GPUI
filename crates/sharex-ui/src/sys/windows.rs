@@ -38,14 +38,15 @@ use gpui::{
     SystemNotificationResponse, Task, ThermalState, WindowAppearance, WindowButtonLayout, WindowParams,
     WindowingRequest,
 };
-use raw_window_handle::RawWindowHandle;
 use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use super::native::hwnd as hwnd_of;
+use windows_sys::core::w;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -161,12 +162,17 @@ fn cursor_for(shown: Shown, hwnd: usize) -> Option<HCURSOR> {
     }
 }
 
+/// The DPI of `hwnd`, 96 when Windows doesn't say.
+fn window_dpi(hwnd: HWND) -> u32 {
+    match unsafe { GetDpiForWindow(hwnd) } {
+        0 => 96,
+        dpi => dpi,
+    }
+}
+
 /// ShareX's cursor `kind` at `hwnd`'s DPI, made once per DPI; `None` when it could not be made.
 fn sharex_cursor(kind: CustomCursor, hwnd: usize) -> Option<HCURSOR> {
-    let dpi = match unsafe { GetDpiForWindow(hwnd as HWND) } {
-        0 => 96,
-        d => d,
-    };
+    let dpi = window_dpi(hwnd as HWND);
     STATE.with_borrow_mut(|s| {
         *s.cursors
             .entry((kind, dpi))
@@ -292,21 +298,15 @@ fn set_dark_frame(hwnd: HWND, dark: bool) -> bool {
 /// update: the theme changes inside one, where GPUI's window procedure can't be entered (#1039). 0 if it could not be
 /// registered.
 fn frame_message() -> u32 {
-    static MESSAGE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *MESSAGE.get_or_init(|| {
-        let name: Vec<u16> = "ShareX.FrameAppearance".encode_utf16().chain([0]).collect();
-        unsafe { RegisterWindowMessageW(name.as_ptr()) }
-    })
+    static MESSAGE: OnceLock<u32> = OnceLock::new();
+    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("ShareX.FrameAppearance")) })
 }
 
 /// The message that gives an open window ShareX's icon again ([`set_icons`]), posted so that it runs outside GPUI's
 /// update, as [`frame_message`] is. 0 if it could not be registered.
 fn icon_message() -> u32 {
-    static MESSAGE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *MESSAGE.get_or_init(|| {
-        let name: Vec<u16> = "ShareX.WindowIcon".encode_utf16().chain([0]).collect();
-        unsafe { RegisterWindowMessageW(name.as_ptr()) }
-    })
+    static MESSAGE: OnceLock<u32> = OnceLock::new();
+    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("ShareX.WindowIcon")) })
 }
 
 /// ShareX's icon at `size` pixels, made once per size and change of the icon; `None` while the app gave none.
@@ -323,10 +323,7 @@ fn window_icon(size: u32) -> Option<HICON> {
 /// Gives `hwnd` ShareX's icon at its DPI (`Window.Icon`): the small one for its frame's title bar, the big one for
 /// the taskbar and Alt+Tab. Nothing while the app gave none, so the window keeps the executable's icon.
 fn set_icons(hwnd: HWND) {
-    let dpi = match unsafe { GetDpiForWindow(hwnd) } {
-        0 => 96,
-        d => d,
-    };
+    let dpi = window_dpi(hwnd);
     for (which, metric) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
         let size = unsafe { GetSystemMetricsForDpi(metric, dpi) }.max(16) as u32;
         if let Some(icon) = window_icon(size) {
@@ -469,13 +466,11 @@ unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
                 s.subclassed.remove(&(hwnd as usize));
                 s.top_border.remove(&(hwnd as usize));
                 s.iconed.remove(&(hwnd as usize));
-            });
-            unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID) };
-            STATE.with_borrow_mut(|s| {
                 if s.hwnd == hwnd as usize {
                     s.hwnd = 0;
                 }
             });
+            unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID) };
         }
         _ => {}
     }
@@ -492,42 +487,24 @@ fn hides_caption_tip(hit: u32) -> bool {
 /// The minimum size of an open window: the next `WM_GETMINMAXINFO` (a resize or a move) uses it. Windows opened through
 /// [`application`] are subclassed.
 pub fn set_min_size(window: &gpui::Window, width: f32, height: f32) -> bool {
-    use raw_window_handle::HasWindowHandle;
-    let Ok(handle) = HasWindowHandle::window_handle(window) else { return false };
-    let RawWindowHandle::Win32(h) = handle.as_raw() else { return false };
-    let hwnd = h.hwnd.get() as usize;
-    STATE.with_borrow_mut(|s| {
-        if s.subclassed.contains(&hwnd) {
-            s.min_sizes.insert(hwnd, (width, height));
-            true
-        } else {
-            false
-        }
-    })
+    with_subclassed(window, |s, hwnd| s.min_sizes.insert(hwnd, (width, height)))
 }
 
 /// The maximum size of an open window, as [`set_min_size`] sets its minimum.
 pub fn set_max_size(window: &gpui::Window, width: f32, height: f32) -> bool {
-    use raw_window_handle::HasWindowHandle;
-    let Ok(handle) = HasWindowHandle::window_handle(window) else { return false };
-    let RawWindowHandle::Win32(h) = handle.as_raw() else { return false };
-    let hwnd = h.hwnd.get() as usize;
-    STATE.with_borrow_mut(|s| {
-        if s.subclassed.contains(&hwnd) {
-            s.max_sizes.insert(hwnd, (width, height));
-            true
-        } else {
-            false
-        }
-    })
+    with_subclassed(window, |s, hwnd| s.max_sizes.insert(hwnd, (width, height)))
 }
 
-fn hwnd_of(window: &dyn PlatformWindow) -> Option<HWND> {
-    let handle = window.window_handle().ok()?;
-    match handle.as_raw() {
-        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as HWND),
-        _ => None,
-    }
+/// Notes something about `window` when it is one of the subclassed windows; whether it is.
+fn with_subclassed<R>(window: &gpui::Window, note: impl FnOnce(&mut State, usize) -> R) -> bool {
+    let Some(hwnd) = hwnd_of(window) else { return false };
+    STATE.with_borrow_mut(|s| {
+        let subclassed = s.subclassed.contains(&(hwnd as usize));
+        if subclassed {
+            note(s, hwnd as usize);
+        }
+        subclassed
+    })
 }
 
 fn subclass(window: &dyn PlatformWindow) {
