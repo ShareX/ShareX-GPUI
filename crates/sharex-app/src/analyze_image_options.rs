@@ -631,4 +631,16 @@ mod tests {
             assert!(!display(p.name()).is_empty());
         }
     }
+
+    #[test]
+    fn the_default_models_are_among_the_suggested_ones() {
+        let o = sharex_core::settings::task::AIOptions::default();
+        for (provider, model) in [
+            (ai::Provider::OpenAI, &o.openai_model),
+            (ai::Provider::Gemini, &o.gemini_model),
+            (ai::Provider::OpenRouter, &o.openrouter_model),
+        ] {
+            assert!(ai::suggested_models(provider, "").contains(model), "{model}");
+        }
+    }
 }

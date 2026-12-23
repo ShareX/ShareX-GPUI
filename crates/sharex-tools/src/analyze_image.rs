@@ -362,12 +362,13 @@ pub fn api_key_page(provider: Provider) -> &'static str {
     }
 }
 
-/// The models the options window offers before any are loaded, the saved one added when it isn't among them.
+/// The models the options window offers before any are loaded, the saved one added when it isn't among them. All read
+/// images, and the defaults of `AIOptions` are among them. Current as of December 2026.
 pub fn suggested_models(provider: Provider, current: &str) -> Vec<String> {
     let base: &[&str] = match provider {
-        Provider::OpenAI | Provider::OpenAILegacy => &["gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano"],
-        Provider::Gemini => &["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"],
-        Provider::OpenRouter => &["openai/gpt-4o", "anthropic/claude-3.5-sonnet", "google/gemini-pro-1.5"],
+        Provider::OpenAI | Provider::OpenAILegacy => &["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
+        Provider::Gemini => &["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
+        Provider::OpenRouter => &["openai/gpt-6.2-sol", "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6", "google/gemini-4-neon", "google/gemini-3.8-flash"],
     };
     let mut models: Vec<String> = base.iter().map(|m| m.to_string()).collect();
     if !current.trim().is_empty() && !models.iter().any(|m| m == current) {
@@ -535,7 +536,7 @@ mod tests {
         assert_eq!(connection_failure(401, "Unauthorized", ""), "Unauthorized");
         assert_eq!(connection_failure(500, "", &"x".repeat(250)), format!("500: {}...", "x".repeat(200)));
         assert_eq!(suggested_models(Provider::Gemini, "gemini-1.5-flash-latest").last().unwrap(), "gemini-1.5-flash-latest");
-        assert_eq!(suggested_models(Provider::OpenAI, "gpt-5-mini").len(), 5);
+        assert_eq!(suggested_models(Provider::OpenAI, "gpt-6.1-terra").len(), 4);
     }
 
     #[test]

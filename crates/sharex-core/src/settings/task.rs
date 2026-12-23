@@ -1410,14 +1410,15 @@ impl Default for AIOptions {
         Self {
             provider: AIProvider::OpenAI,
             openai_api_key: String::new(),
-            openai_model: "gpt-5-mini".into(),
+            // C#'s defaults (gpt-5-mini, gemini-1.5-flash-latest, google/gemini-flash-1.5) have been shut down.
+            openai_model: "gpt-6.1-terra".into(),
             openai_custom_url: String::new(),
             openai_reasoning_effort: "minimal".into(),
             openai_verbosity: "medium".into(),
             gemini_api_key: String::new(),
-            gemini_model: "gemini-1.5-flash-latest".into(),
+            gemini_model: "gemini-3.8-flash".into(),
             openrouter_api_key: String::new(),
-            openrouter_model: "google/gemini-flash-1.5".into(),
+            openrouter_model: "google/gemini-3.8-flash".into(),
             // `Localization.Strings.AIOptions_What_is_in_this_image`.
             input: sharex_l10n::tr(sharex_l10n::tools::AIOptions_What_is_in_this_image).to_string(),
             auto_start_region: true,
@@ -2338,7 +2339,7 @@ mod image_capture_tools_tests {
             ..AIOptions::default()
         };
         let dbg = format!("{opts:?}");
-        assert!(dbg.contains("gpt-5-mini"));
+        assert!(dbg.contains("gpt-6.1-terra"));
         for secret in ["sk-openai-secret", "AIza-gemini-secret", "sk-or-secret"] {
             assert!(!dbg.contains(secret), "leaked {secret} in {dbg}");
         }
