@@ -5,6 +5,7 @@
 use super::helpers::*;
 use super::skia::*;
 use super::{effect, params, EffectCategory::*, EffectDefinition, Param, Values};
+use crate::color::{find_ignore_case, replace_ignore_case};
 use image::RgbaImage;
 use sharex_render::sk_canvas::{BlendMode as SkBlend, Canvas};
 use sharex_render::sk_path::SkPath;
@@ -1362,28 +1363,6 @@ fn expand_tokens(text: &str, image_size: (i32, i32), now: DateTime, unix_seconds
         expanded = replace_ignore_case(&expanded, token, value);
     }
     expanded
-}
-
-/// The byte index of the first `needle` (ASCII) in `haystack` at or after `from`, ignoring ASCII case.
-fn find_ignore_case(haystack: &str, needle: &str, from: usize) -> Option<usize> {
-    let (h, n) = (haystack.as_bytes(), needle.as_bytes());
-    if n.is_empty() || h.len() < n.len() {
-        return None;
-    }
-    (from..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
-}
-
-/// `string.Replace(token, value, StringComparison.OrdinalIgnoreCase)` for an ASCII token.
-fn replace_ignore_case(text: &str, token: &str, value: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut last = 0;
-    while let Some(i) = find_ignore_case(text, token, last) {
-        out.push_str(&text[last..i]);
-        out.push_str(value);
-        last = i + token.len();
-    }
-    out.push_str(&text[last..]);
-    out
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
