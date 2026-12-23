@@ -2135,11 +2135,6 @@ fn anaglyph_3d(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Anamorphic lens flare
 
-fn screen_overlay(source: f32, overlay: f32) -> f32 {
-    let overlay = overlay.max(0.0).min(1.0);
-    1.0 - ((1.0 - source) * (1.0 - overlay))
-}
-
 fn anamorphic_lens_flare(source: &RgbaImage, v: &Values) -> RgbaImage {
     let intensity = v.f32("intensity").clamp(0.0, 100.0) / 100.0;
     let threshold = v.f32("threshold").clamp(0.0, 100.0) / 100.0;
@@ -2192,9 +2187,9 @@ fn anamorphic_lens_flare(source: &RgbaImage, v: &Values) -> RgbaImage {
             let og = (fs * warm_g) + (ghost * ghost_g);
             let ob = (fs * warm_b) + (ghost * ghost_b);
             *d = [
-                to_byte(screen_overlay(sr, or) * 255.0),
-                to_byte(screen_overlay(sg, og) * 255.0),
-                to_byte(screen_overlay(sb, ob) * 255.0),
+                to_byte(screen(sr, or) * 255.0),
+                to_byte(screen(sg, og) * 255.0),
+                to_byte(screen(sb, ob) * 255.0),
                 c[3],
             ];
         }
@@ -7105,7 +7100,6 @@ fn oil_slick_interference(source: &RgbaImage, v: &Values) -> RgbaImage {
     let s = Src::new(source);
     let (w, h) = (s.w, s.h);
     let lum = |c: Px| luminance(skia_px(c)) / 255.0;
-    let screen = |src: f32, overlay: f32| 1.0 - (1.0 - src) * (1.0 - clamp01(overlay));
     par_rows(w, h, |y, row| {
         for (x, out) in row.iter_mut().enumerate() {
             let src = skia_px(s.at(x, y));
@@ -7823,7 +7817,6 @@ fn plasma_energy_arcs(source: &RgbaImage, v: &Values) -> RgbaImage {
     let line_width = 0.020 + (1.0 - thickness) * 0.10;
     let density_freq = 16.0 + arc_density * 18.0;
     let turbulence_freq = 2.0 + turbulence * 6.0;
-    let screen = |s: f32, o: f32| 1.0 - (1.0 - s) * (1.0 - clamp01(o));
     par_rows(w, h, |y, row| {
         let vv = y as f32 * inv_height;
         for (x, d) in row.iter_mut().enumerate() {
