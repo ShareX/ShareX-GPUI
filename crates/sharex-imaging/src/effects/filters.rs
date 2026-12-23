@@ -10617,21 +10617,7 @@ fn nearest(i: usize, dst_len: u32, src_len: u32) -> usize {
 
 /// `ProceduralEffectHelper.BilinearSample` over the pixels as `SKBitmap.Pixels` gives them (no color under zero alpha).
 fn bilinear_skia(s: &Src, x: f32, y: f32) -> Px {
-    let right = (s.w - 1) as f32;
-    let bottom = (s.h - 1) as f32;
-    let x = x.clamp(0.0, right);
-    let y = y.clamp(0.0, bottom);
-    let x0 = x.floor() as usize;
-    let y0 = y.floor() as usize;
-    let x1 = if x0 < s.w - 1 { x0 + 1 } else { s.w - 1 };
-    let y1 = if y0 < s.h - 1 { y0 + 1 } else { s.h - 1 };
-    let (tx, ty) = (x - x0 as f32, y - y0 as f32);
-    let (c00, c10, c01, c11) = (skia_px(s.at(x0, y0)), skia_px(s.at(x1, y0)), skia_px(s.at(x0, y1)), skia_px(s.at(x1, y1)));
-    std::array::from_fn(|i| {
-        let top = lerp(c00[i] as f32, c10[i] as f32, tx);
-        let bot = lerp(c01[i] as f32, c11[i] as f32, tx);
-        to_byte(lerp(top, bot, ty))
-    })
+    s.bilinear_of(x, y, skia_px)
 }
 
 /// `SKCanvas.DrawRect` stroked with an antialiased `width` line of `color` and miter joins: Skia draws it as the
