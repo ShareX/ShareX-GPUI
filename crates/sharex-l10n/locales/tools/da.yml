@@ -707,7 +707,6 @@ tools:
   VideoTrimmer_Duration: "Varighed:"
   VideoTrimmer_EmptyOutput: "FFmpeg oprettede ikke en outputvideo."
   VideoTrimmer_End: "Slut:"
-  VideoTrimmer_Hint: "Træk i enderne for at trimme. I og O sætter start og slut ved afspilningshovedet, Space afspiller."
   VideoTrimmer_InvalidVideo: "Vælg en video med en kendt, endelig varighed."
   VideoTrimmer_Lossless: "Tabsfri"
   VideoTrimmer_Open: "Åbn video..."

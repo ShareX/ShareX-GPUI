@@ -707,7 +707,6 @@ tools:
   VideoTrimmer_Duration: "재생 시간:"
   VideoTrimmer_EmptyOutput: "FFmpeg가 출력 동영상을 생성하지 않았습니다."
   VideoTrimmer_End: "끝:"
-  VideoTrimmer_Hint: "양쪽 끝을 끌어 자릅니다. I와 O는 시작과 끝을 재생 헤드로 설정, Space는 재생입니다."
   VideoTrimmer_InvalidVideo: "재생 시간이 알려진 유효한 동영상을 선택하세요."
   VideoTrimmer_Lossless: "무손실"
   VideoTrimmer_Open: "동영상 열기..."

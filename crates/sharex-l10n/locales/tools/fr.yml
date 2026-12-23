@@ -707,7 +707,6 @@ tools:
   VideoTrimmer_Duration: "Durée :"
   VideoTrimmer_EmptyOutput: "FFmpeg n’a produit aucune vidéo de sortie."
   VideoTrimmer_End: "Fin :"
-  VideoTrimmer_Hint: "Faites glisser les bords pour couper. I et O placent le début et la fin sur la tête de lecture, Space lance la lecture."
   VideoTrimmer_InvalidVideo: "Sélectionnez une vidéo dont la durée est connue et finie."
   VideoTrimmer_Lossless: "Sans perte"
   VideoTrimmer_Open: "Ouvrir une vidéo..."

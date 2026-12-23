@@ -707,7 +707,6 @@ tools:
   VideoTrimmer_Duration: "Süre:"
   VideoTrimmer_EmptyOutput: "FFmpeg bir çıktı videosu oluşturmadı."
   VideoTrimmer_End: "Bitiş:"
-  VideoTrimmer_Hint: "Kırpmak için uçlardan sürükleyin. I ve O başlangıcı ve bitişi oynatma çizgisine ayarlar, Space oynatır."
   VideoTrimmer_InvalidVideo: "Süresi bilinen ve sonlu bir video seçin."
   VideoTrimmer_Lossless: "Kayıpsız"
   VideoTrimmer_Open: "Video aç..."

@@ -393,7 +393,7 @@ impl VideoEditorWindow {
     /// The picture's size and rate, the project's length and what the mouse and the keys do.
     pub(crate) fn status_bar(&self) -> impl IntoElement + use<> {
         let canvas = &self.project().canvas;
-        frame::status_bar(
+        status_bar(
             vec![
                 format!("{} × {}", canvas.width, canvas.height),
                 format!("{}: {}", tr(v::FrameRate), rate_text(canvas.rate)),
@@ -457,6 +457,24 @@ impl VideoEditorWindow {
         }
         cx.notify();
     }
+}
+
+/// Facts, the first of them brighter, then what the mouse and the keys do.
+fn status_bar(facts: Vec<String>, hint: &str) -> impl IntoElement + use<> {
+    let facts = facts.into_iter().enumerate().map(|(n, fact)| div().flex_none().whitespace_nowrap().when(n == 0, |d| d.text_color(hsla(c::TEXT))).child(fact).into_any_element());
+    div()
+        .flex_none()
+        .mt(px(m::STATUS_MARGIN_TOP))
+        .h(px(m::STATUS_HEIGHT))
+        .px(px(8.0))
+        .bg(hsla(c::CHROME))
+        .flex()
+        .items_center()
+        .gap(px(20.0))
+        .text_size(px(m::SMALL_FONT_SIZE))
+        .text_color(hsla(c::TEXT_DIM))
+        .children(facts.collect::<Vec<AnyElement>>())
+        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(sharex_ui::keys::shortcut_text(hint).into_owned()))
 }
 
 #[cfg(test)]

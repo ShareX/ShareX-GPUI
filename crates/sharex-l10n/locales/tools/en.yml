@@ -710,7 +710,6 @@ tools:
   VideoTrimmer_Duration: "Duration:"
   VideoTrimmer_EmptyOutput: "FFmpeg did not produce an output video."
   VideoTrimmer_End: "End:"
-  VideoTrimmer_Hint: "Drag the ends to trim. I and O set the start and the end to the playhead, Space plays."
   VideoTrimmer_InvalidVideo: "Select a video with a known, finite duration."
   VideoTrimmer_Lossless: "Lossless"
   VideoTrimmer_Open: "Open video..."
