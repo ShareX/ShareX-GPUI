@@ -1128,10 +1128,10 @@ impl MainWindow {
             }
             CopyItem::ImageDimensions => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    match image::image_dimensions(path(t)) {
+                    match sharex_imaging::image_size(&path(t)) {
                         Ok((w, h)) if w > 0 && h > 0 => log_err(sharex_core::clipboard::copy_text(&format!("{w} x {h}"))),
                         Ok(_) => {}
-                        Err(e) => log::warn!("cannot read the size of {}: {e}", path(t).display()),
+                        Err(e) => log::warn!("cannot read the size of {}: {e:#}", path(t).display()),
                     }
                 }
                 return;
