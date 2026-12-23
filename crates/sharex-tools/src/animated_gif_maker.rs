@@ -36,13 +36,7 @@ fn validate(files: &[impl AsRef<Path>]) -> Result<()> {
 
 /// `GetPreviewSize`: the size scaled down so its longer side is at most [`MAX_PREVIEW_DIMENSION`].
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
-    let largest = width.max(height);
-    if largest <= MAX_PREVIEW_DIMENSION {
-        return (width, height);
-    }
-    let scale = f64::from(MAX_PREVIEW_DIMENSION) / f64::from(largest);
-    // `Math.Round`: halves to even.
-    (((f64::from(width) * scale).round_ties_even() as u32).max(1), ((f64::from(height) * scale).round_ties_even() as u32).max(1))
+    image_resizer::size_within(width, height, MAX_PREVIEW_DIMENSION)
 }
 
 /// A frame fitted to `canvas` (`ImageResizerService.Resize(source, width, height, ImageResizeMode.Fit)`): the frame

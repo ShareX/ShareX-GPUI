@@ -1,6 +1,7 @@
 //! Image comparer (`ShareX.Tools/Tools/ImageComparer`): the pixel comparison of two images (`ImageComparisonService`)
 //! with its difference preview, and the slider's geometry (`ImageComparisonSlider`). The window is in `sharex-app`.
 
+use crate::image_resizer::size_within;
 use image::RgbaImage;
 
 /// `MaxPreviewDimension` and `maxDiffPreviewDimension`: previews are at most this many pixels on their long side.
@@ -34,10 +35,6 @@ fn premultiplied(p: [u8; 4]) -> u32 {
     u32::from_le_bytes([c.red(), c.green(), c.blue(), c.alpha()])
 }
 
-fn div_round_up(value: u64, divisor: u64) -> u64 {
-    value.div_ceil(divisor)
-}
-
 /// `ImageComparisonService.Compare`: the images are laid over each other from the top-left corner on the larger of
 /// both sizes; pixels outside either image never match.
 pub fn compare(image1: &RgbaImage, image2: &RgbaImage, max_preview: u32) -> Comparison {
@@ -48,17 +45,15 @@ pub fn compare(image1: &RgbaImage, image2: &RgbaImage, max_preview: u32) -> Comp
     }
     let common_width = image1.width().min(image2.width());
     let common_height = image1.height().min(image2.height());
-    let scale = (f64::from(max_preview.max(1)) / f64::from(width.max(height))).min(1.0);
-    let preview_width = ((f64::from(width) * scale).round_ties_even() as u32).max(1);
-    let preview_height = ((f64::from(height) * scale).round_ties_even() as u32).max(1);
+    let (preview_width, preview_height) = size_within(width, height, max_preview.max(1));
     let mut diff = RgbaImage::from_pixel(preview_width, preview_height, image::Rgba([0, 0, 0, 255]));
     let white = image::Rgba([255, 255, 255, 255]);
     let preview_x: Vec<u32> = (0..common_width).map(|x| (u64::from(x) * u64::from(preview_width) / u64::from(width)) as u32).collect();
     let first_extra_x = if common_width < width { (u64::from(common_width) * u64::from(preview_width) / u64::from(width)) as u32 } else { preview_width };
     let mut matching = 0u64;
     for py in 0..preview_height {
-        let y_start = div_round_up(u64::from(py) * u64::from(height), u64::from(preview_height)) as u32;
-        let y_end = div_round_up(u64::from(py + 1) * u64::from(height), u64::from(preview_height)) as u32;
+        let y_start = (u64::from(py) * u64::from(height)).div_ceil(u64::from(preview_height)) as u32;
+        let y_end = (u64::from(py + 1) * u64::from(height)).div_ceil(u64::from(preview_height)) as u32;
         if y_end > common_height {
             for x in 0..preview_width {
                 diff.put_pixel(x, py, white);
@@ -83,13 +78,10 @@ pub fn compare(image1: &RgbaImage, image2: &RgbaImage, max_preview: u32) -> Comp
 
 /// `CreatePreviewBitmap`: the image itself when it fits [`MAX_PREVIEW_DIMENSION`], else scaled down to fit (linear).
 pub fn preview(image: &RgbaImage) -> RgbaImage {
-    let largest = image.width().max(image.height());
-    if largest <= MAX_PREVIEW_DIMENSION {
+    let (w, h) = size_within(image.width(), image.height(), MAX_PREVIEW_DIMENSION);
+    if (w, h) == image.dimensions() {
         return image.clone();
     }
-    let scale = f64::from(MAX_PREVIEW_DIMENSION) / f64::from(largest);
-    let w = ((f64::from(image.width()) * scale).round_ties_even() as u32).max(1);
-    let h = ((f64::from(image.height()) * scale).round_ties_even() as u32).max(1);
     image::imageops::resize(image, w, h, image::imageops::FilterType::Triangle)
 }
 

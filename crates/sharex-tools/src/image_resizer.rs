@@ -179,16 +179,19 @@ pub fn fit_destination_rect(
 /// `ImageResizerService.GetPreviewSize`: a requested size capped so its largest dimension is at most
 /// [`MAX_PREVIEW_DIMENSION`], keeping the aspect ratio, with each side at least 1 pixel.
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
+    size_within(width, height, MAX_PREVIEW_DIMENSION)
+}
+
+/// `width` x `height` scaled down so its larger dimension is at most `maximum`, keeping the aspect ratio, each side
+/// rounded with halves to even and at least 1 pixel. A size that fits is returned as it is.
+pub(crate) fn size_within(width: u32, height: u32, maximum: u32) -> (u32, u32) {
     let largest_dimension = width.max(height);
-    if largest_dimension <= MAX_PREVIEW_DIMENSION {
+    if largest_dimension <= maximum {
         return (width, height);
     }
-
-    let scale = f64::from(MAX_PREVIEW_DIMENSION) / f64::from(largest_dimension);
-    (
-        round_to_even(f64::from(width) * scale).max(1) as u32,
-        round_to_even(f64::from(height) * scale).max(1) as u32,
-    )
+    let scale = f64::from(maximum) / f64::from(largest_dimension);
+    let side = |length: u32| round_to_even(f64::from(length) * scale).max(1) as u32;
+    (side(width), side(height))
 }
 
 /// `ImageResizerService.Resize`: scale `source` to `width` x `height` by `mode`.

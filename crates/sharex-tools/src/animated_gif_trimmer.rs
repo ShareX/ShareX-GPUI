@@ -39,7 +39,7 @@
 
 use crate::image_converter::GifQuality;
 use crate::image_converter::gif::quantize;
-use crate::image_resizer::{draw_image, mitchell_kernel, resample};
+use crate::image_resizer::{draw_image, mitchell_kernel, resample, size_within};
 use anyhow::{Context, Result, ensure};
 use image::{ImageFormat, RgbaImage};
 use std::fmt;
@@ -860,12 +860,8 @@ impl GifTrimmerDocument {
             cache.as_ref().expect("composed").canvas.clone()
         };
 
-        let (width, height) = canvas.dimensions();
-        let scale = (f64::from(max_dimension) / f64::from(width.max(height))).min(1.0);
-        // `Math.Round`: halves to even.
-        let scaled_width = ((f64::from(width) * scale).round_ties_even() as u32).max(1);
-        let scaled_height = ((f64::from(height) * scale).round_ties_even() as u32).max(1);
-        if (scaled_width, scaled_height) == (width, height) {
+        let (scaled_width, scaled_height) = size_within(canvas.width(), canvas.height(), max_dimension.max(1));
+        if (scaled_width, scaled_height) == canvas.dimensions() {
             return Ok(Some(canvas));
         }
         Ok(Some(crop_and_resize(
