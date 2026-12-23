@@ -232,6 +232,26 @@ pub fn upload_file_to_kind(job: &Job, config: &UploadersConfig, destination: &st
     }
 }
 
+/// Uploads with an image uploader (`ImageDestination`), not its `FileUploader` entry.
+fn upload_image_to(job: &Job, config: &UploadersConfig, destination: &str, data: UploadData, file_name: &str, interaction: &Arc<dyn Interaction>) -> UploadResult {
+    if let Some(refused) = legacy_secrets::refuse(config, destination) {
+        return refused;
+    }
+    match destination {
+        "Imgur" => services::imgur(job, config, data, file_name),
+        "ImageShack" => image_hosts::imageshack(job, config, data, file_name),
+        "Flickr" => image_hosts::flickr(job, config, data, file_name),
+        "Chevereto" => image_hosts::chevereto(job, config, data, file_name),
+        "Vgyme" => image_hosts::vgyme(job, config, data, file_name),
+        "CustomImageUploader" => {
+            services::custom(job, config, CustomUploaderDestinationType::ImageUploader, config.custom_image_uploader_selected, Some(data), file_name, "", interaction)
+        }
+        // Every image destination the list has is handled above, so `other` is one this version does not have (or no
+        // longer has, as Photobucket): name it as it is, not as the list's first entry.
+        other => not_available(other),
+    }
+}
+
 /// Uploads with a text uploader (`TextDestination`).
 pub fn upload_text_to(
     job: &Job,
@@ -272,23 +292,8 @@ pub fn upload_to_service(
     file_name: &str,
     interaction: &Arc<dyn Interaction>,
 ) -> UploadResult {
-    if let UploaderService::Image(name) = service
-        && let Some(refused) = legacy_secrets::refuse(config, name)
-    {
-        return refused;
-    }
     match service {
-        UploaderService::Image("Imgur") => services::imgur(job, config, data, file_name),
-        UploaderService::Image("ImageShack") => image_hosts::imageshack(job, config, data, file_name),
-        UploaderService::Image("Flickr") => image_hosts::flickr(job, config, data, file_name),
-        UploaderService::Image("Chevereto") => image_hosts::chevereto(job, config, data, file_name),
-        UploaderService::Image("Vgyme") => image_hosts::vgyme(job, config, data, file_name),
-        UploaderService::Image("CustomImageUploader") => {
-            services::custom(job, config, CustomUploaderDestinationType::ImageUploader, config.custom_image_uploader_selected, Some(data), file_name, "", interaction)
-        }
-        // Every image destination the list has is handled above, so `other` is one this version does not have (or no
-        // longer has, as Photobucket): name it as it is, not as the list's first entry.
-        UploaderService::Image(other) => not_available(other),
+        UploaderService::Image(dest) => upload_image_to(job, config, dest, data, file_name, interaction),
         UploaderService::Text(dest) => {
             let text = match data.text_lossy() {
                 Ok(text) => text,
@@ -319,23 +324,12 @@ pub fn upload_with_filters(
 ) -> UploadResult {
     let (mut result, host) = if let Some(service) = match_filter(filters, file_name) {
         (upload_to_service(job, &remote::config_for_kind(config, kind), service, data, file_name, interaction), service.service_name().to_string())
-    } else if let Some(refused) = (kind == DataKind::Image).then(|| legacy_secrets::refuse(config, &destinations.image)).flatten() {
-        // Text and files are refused by `upload_text_to` and `upload_file_to_kind`.
-        (refused, host_name(destinations, kind))
     } else {
         let res = match kind {
-            DataKind::Image => match destinations.image.as_str() {
-                "Imgur" => services::imgur(job, config, data, file_name),
-                "ImageShack" => image_hosts::imageshack(job, config, data, file_name),
-                "Flickr" => image_hosts::flickr(job, config, data, file_name),
-                "Chevereto" => image_hosts::chevereto(job, config, data, file_name),
-                "Vgyme" => image_hosts::vgyme(job, config, data, file_name),
-                "CustomImageUploader" => {
-                    services::custom(job, config, CustomUploaderDestinationType::ImageUploader, config.custom_image_uploader_selected, Some(data), file_name, "", interaction)
-                }
-                "FileUploader" => upload_file_to_kind(job, config, &destinations.image_file, kind, data, file_name, interaction),
-                other => not_available(other),
-            },
+            DataKind::Image if destinations.image == "FileUploader" => {
+                upload_file_to_kind(job, config, &destinations.image_file, kind, data, file_name, interaction)
+            }
+            DataKind::Image => upload_image_to(job, config, &destinations.image, data, file_name, interaction),
             DataKind::Text => {
                 if destinations.text == "FileUploader" {
                     upload_file_to_kind(job, config, &destinations.text_file, kind, data, file_name, interaction)
