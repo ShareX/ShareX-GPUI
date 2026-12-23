@@ -236,10 +236,10 @@ pub(crate) struct BackgroundState {
 impl EditorView {
     /// The Background item: opens or closes the panel (`ToggleSettingsPanelCommand`).
     pub(crate) fn toggle_background_panel(&mut self, cx: &mut Context<Self>) {
+        self.close_background_picker(cx);
         let b = &mut self.background;
         b.open = !b.open;
         b.mode_open = false;
-        b.picker = None;
         // Looked up again when the frame next needs it, so a wallpaper changed meanwhile shows.
         b.wallpaper = None;
         b.version += 1;
@@ -455,11 +455,17 @@ impl EditorView {
         cx.notify();
     }
 
-    fn close_background_picker(&mut self, cx: &mut Context<Self>) {
-        if let Some((_, picker, _)) = self.background.picker.take() {
-            sharex_ui::color_picker::remember_picked(&picker, cx);
-            cx.notify();
-        }
+    /// Closes the panel's color picker. Returns whether it was open.
+    pub(crate) fn close_background_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((_, picker, _)) = self.background.picker.take() else { return false };
+        sharex_ui::color_picker::remember_picked(&picker, cx);
+        cx.notify();
+        true
+    }
+
+    /// Whether the color picker's hex field has the keyboard focus, so typed keys are not hotkeys.
+    pub(crate) fn background_typing(&self, window: &Window, cx: &gpui::App) -> bool {
+        self.background.picker.as_ref().is_some_and(|(_, p, _)| p.read(cx).is_typing(window, cx))
     }
 
     fn browse_background_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -618,6 +624,14 @@ impl EditorView {
         }
 
         let picker_for = |t: ColorTarget| self.background.picker.as_ref().filter(|(pt, ..)| *pt == t).map(|(_, e, _)| e.clone());
+        // A press outside only closes the picker; the layer under it takes the press.
+        let (close, viewport) = (cx.entity().downgrade(), window.viewport_size());
+        let close_layer = move || {
+            let close = close.clone();
+            sharex_ui::dismiss::window_layer("bg-color-dismiss", sharex_ui::dismiss::Kind::Popup, 2, viewport, move |_, cx| {
+                let _ = close.update(cx, |this, cx| this.close_background_picker(cx));
+            })
+        };
         let picker_popup = |picker: Entity<ColorPicker>| {
             let content = div().id("bg-color-popup").occlude().bg(hsla(p.background_panel)).border_1().border_color(hsla(p.border)).rounded(px(8.0)).p(px(4.0)).child(picker);
             Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2))
@@ -652,7 +666,7 @@ impl EditorView {
                             ),
                     );
                 if let Some(picker) = picker_for(ColorTarget::Gradient1).or_else(|| picker_for(ColorTarget::Gradient2)) {
-                    preview = preview.child(picker_popup(picker));
+                    preview = preview.child(close_layer()).child(picker_popup(picker));
                 }
                 // `UniformGrid Columns="4"`: 62.5px cells, each a 46 x 36 swatch in the middle.
                 let mut presets = div().w(px(250.0)).flex().flex_wrap();
@@ -695,7 +709,7 @@ impl EditorView {
                     .on_click(cx.listener(|this, _, w, cx| this.open_background_picker(ColorTarget::Color, w, cx))),
                 );
                 if let Some(picker) = picker_for(ColorTarget::Color) {
-                    preview = preview.child(picker_popup(picker));
+                    preview = preview.child(close_layer()).child(picker_popup(picker));
                 }
                 preview.into_any_element()
             }

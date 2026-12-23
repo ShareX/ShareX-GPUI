@@ -161,7 +161,7 @@ impl EditorView {
     }
 
     /// The open dialog over the editor.
-    pub(crate) fn modal_element(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    pub(crate) fn modal_element(&self, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         use sharex_ui::dialog::{dialog_frame, modal, option_button};
         let p = Theme::get(cx).palette.clone();
         let view = cx.entity();
@@ -178,7 +178,7 @@ impl EditorView {
                 return Some(modal(picker.clone(), &p, close).into_any_element());
             }
             Some(Modal::ConfirmExit) => return Some(self.confirm_exit_dialog(&p, cx)),
-            Some(Modal::NewImage(_)) => return self.new_image_dialog(&p, cx),
+            Some(Modal::NewImage(_)) => return self.new_image_dialog(&p, viewport, cx),
             Some(Modal::StartScreen(_)) => return self.start_screen_dialog(&p, cx),
             None => return None,
         }

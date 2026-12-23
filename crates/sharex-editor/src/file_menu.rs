@@ -62,6 +62,7 @@ impl EditorView {
 
     /// OK: a new image of that size, transparent or filled with the color, replacing the current one.
     pub(crate) fn create_new_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_new_image_picker(cx);
         let Some(Modal::NewImage(n)) = self.modal.take() else { return };
         let w = parse_size(&n.width.read(cx).value()).unwrap_or(800);
         let h = parse_size(&n.height.read(cx).value()).unwrap_or(600);
@@ -120,12 +121,19 @@ impl EditorView {
         add_recent_file(&mut self.editor.options, &path.to_string_lossy());
     }
 
+    /// Closes the color picker. Returns whether it was open.
+    pub(crate) fn close_new_image_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((picker, _)) = self.new_image_state().and_then(|n| n.picker.take()) else { return false };
+        sharex_ui::color_picker::remember_picked(&picker, cx);
+        cx.notify();
+        true
+    }
+
     fn toggle_new_image_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(n) = self.new_image_state() else { return };
-        if n.picker.take().is_some() {
-            cx.notify();
+        if self.close_new_image_picker(cx) {
             return;
         }
+        let Some(n) = self.new_image_state() else { return };
         let color = n.color;
         let picker = cx.new(|cx| ColorPicker::new(color, window, cx));
         let sub = cx.subscribe_in(&picker, window, |this: &mut EditorView, _, e: &ColorPickerEvent, _, cx| {
@@ -145,7 +153,7 @@ impl EditorView {
 
     /// `NewImageDialogView`: 340px; width and height (1 to 10000 pixels), the background (transparent or a solid
     /// color), OK and Cancel.
-    pub(crate) fn new_image_dialog(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn new_image_dialog(&self, p: &Palette, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(Modal::NewImage(n)) = &self.modal else { return None };
         let hover = hsla(p.control_background_hover);
         let button = |id: &'static str, label: &'static str| {
@@ -205,6 +213,11 @@ impl EditorView {
             color_button = color_button.opacity(0.5);
         }
         if let Some((picker, _)) = &n.picker {
+            // A press outside only closes the picker; the layer under it takes the press.
+            let close = cx.entity().downgrade();
+            color_button = color_button.child(sharex_ui::dismiss::window_layer("new-image-color-dismiss", sharex_ui::dismiss::Kind::Popup, 2, viewport, move |_, cx| {
+                let _ = close.update(cx, |this, cx| this.close_new_image_picker(cx));
+            }));
             let content = div().id("new-image-color-popup").occlude().bg(hsla(p.control_background)).border_1().border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone());
             color_button = color_button.child(Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2)));
         }

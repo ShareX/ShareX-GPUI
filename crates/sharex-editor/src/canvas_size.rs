@@ -142,6 +142,7 @@ impl EditorView {
 
     /// Removes the frame and the room around the image, keeping the image where it is, and puts back the zoom.
     fn end_canvas_size(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.close_canvas_fill_picker(cx);
         let Some(state) = self.canvas_resize.take() else { return };
         self.scroll.x -= self.room.0;
         self.scroll.y -= self.room.1;
@@ -199,6 +200,7 @@ impl EditorView {
         match e.button {
             gpui::MouseButton::Right => self.cancel_canvas_size(window, cx),
             gpui::MouseButton::Left => {
+                self.close_canvas_fill_picker(cx);
                 let edges = self.canvas_size_edges_at(e.position);
                 if edges.is_none() {
                     if e.click_count == 2 {
@@ -208,7 +210,6 @@ impl EditorView {
                 }
                 let start = self.placement.to_image(e.position);
                 if let Some(state) = self.canvas_resize.as_mut() {
-                    state.fill_picker = None;
                     state.drag = Some((edges, start, state.rect));
                 }
                 cx.notify();
@@ -264,7 +265,7 @@ impl EditorView {
     /// The panel under the frame (`CreateCanvasResizePanel`, `PlaceCanvasResizePanel`): the new size, the fill
     /// color, Apply and Cancel, on the toolbar background. It goes 14px below the frame, above it when there is no
     /// room, else at the bottom of the view, kept 8px inside the view.
-    pub(crate) fn canvas_size_panel(&self, p: &sharex_theme::Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn canvas_size_panel(&self, p: &sharex_theme::Palette, viewport: gpui::Size<Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.canvas_resize.as_ref()?;
         let frame = self.canvas_frame_bounds()?;
         // Panel size: 32px buttons in a 6px padded row, about 330px wide.
@@ -310,8 +311,14 @@ impl EditorView {
                 .tooltip(tr(s::EditorView_CanvasSizeFillColor))
                 .on_click(cx.listener(move |this: &mut EditorView, _, window, cx| this.toggle_canvas_fill_picker(fill_color, window, cx))),
         );
+        // A press outside only closes the picker; the layer under it takes the press.
+        let close = cx.entity().downgrade();
+        let close_layer = sharex_ui::dismiss::window_layer("canvas-fill-dismiss", sharex_ui::dismiss::Kind::Popup, 2, viewport, move |_, cx| {
+            let _ = close.update(cx, |this, cx| this.close_canvas_fill_picker(cx));
+        });
         let color_button = match picker_open {
             Some(picker) => {
+                let color_button = color_button.child(close_layer);
                 let content = div()
                     .id("canvas-fill-popup")
                     .occlude()
@@ -356,14 +363,20 @@ impl EditorView {
         self.canvas_resize.as_ref().and_then(|s| s.fill_picker.as_ref()).is_some_and(|(p, _)| p.read(cx).is_typing(window, cx))
     }
 
+    /// Closes the fill color picker. Returns whether it was open.
+    pub(crate) fn close_canvas_fill_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((picker, _)) = self.canvas_resize.as_mut().and_then(|s| s.fill_picker.take()) else { return false };
+        sharex_ui::color_picker::remember_picked(&picker, cx);
+        cx.notify();
+        true
+    }
+
     /// Opens or closes the fill color picker; a new color applies at once and is kept in the options.
     fn toggle_canvas_fill_picker(&mut self, color: Rgba8, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(state) = self.canvas_resize.as_mut() else { return };
-        if let Some((picker, _)) = state.fill_picker.take() {
-            sharex_ui::color_picker::remember_picked(&picker, cx);
-            cx.notify();
+        if self.close_canvas_fill_picker(cx) {
             return;
         }
+        let Some(state) = self.canvas_resize.as_mut() else { return };
         let picker = cx.new(|cx| ColorPicker::new(color, window, cx));
         let sub = cx.subscribe_in(&picker, window, |this: &mut EditorView, _, e: &ColorPickerEvent, _, cx| {
             if let ColorPickerEvent::Changed(c) = *e {

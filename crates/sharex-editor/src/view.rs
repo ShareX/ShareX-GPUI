@@ -912,6 +912,10 @@ impl EditorView {
             if self.canvas_fill_typing(window, cx) && e.keystroke.key != "escape" {
                 return;
             }
+            // Escape closes the color picker first.
+            if e.keystroke.key == "escape" && self.close_canvas_fill_picker(cx) {
+                return;
+            }
             match e.keystroke.key.as_str() {
                 "enter" => return self.confirm_canvas_size(window, cx),
                 "escape" => return self.cancel_canvas_size(window, cx),
@@ -920,6 +924,14 @@ impl EditorView {
         }
         // Keys typed into the color picker's hex field are not hotkeys; Escape still closes the popup.
         if toolbar::is_typing_color(self, window, cx) && e.keystroke.key != "escape" {
+            return;
+        }
+        // The Background panel's color picker: keys typed into its hex field are not hotkeys; Escape closes it.
+        if e.keystroke.key == "escape" {
+            if self.modal.is_none() && self.close_background_picker(cx) {
+                return;
+            }
+        } else if self.background_typing(window, cx) {
             return;
         }
         // The start screen: keys go to its URL box; Enter loads the URL, Escape closes the screen.
@@ -938,6 +950,7 @@ impl EditorView {
         if matches!(self.modal, Some(Modal::NewImage(_))) {
             match e.keystroke.key.as_str() {
                 "enter" => self.create_new_image(window, cx),
+                "escape" if self.close_new_image_picker(cx) => {}
                 "escape" => {
                     self.modal = None;
                     cx.notify();
@@ -2193,7 +2206,7 @@ impl Render for EditorView {
             .bg(hsla(p.background_main))
             .child(canvas_el)
             .children(self.crop_chrome(&p, cx))
-            .children(self.canvas_size_panel(&p, cx))
+            .children(self.canvas_size_panel(&p, viewport, cx))
             .children(self.background_panel(&p, window, cx))
             .children(self.effect_panel(&p, window, cx))
             .children({
@@ -2241,7 +2254,7 @@ impl Render for EditorView {
             .children(self.effect_browser(&p, window, cx))
             .children(self.notification_element(&p, window.scale_factor(), cx))
             .children(self.context_menu_element(cx))
-            .children(self.modal_element(cx))
+            .children(self.modal_element(viewport, cx))
     }
 }
 
