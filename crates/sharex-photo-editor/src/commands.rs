@@ -443,9 +443,7 @@ impl PhotoDocument {
         merged.opacity = below.opacity;
         merged.visible = below.visible;
         merged.is_clipped = clipped;
-        merged.is_background = below.is_background;
-        merged.lock_position = below.is_background;
-        merged.lock_transparency = below.is_background;
+        merged.set_background(below.is_background);
         self.detach(top);
         self.replace_layer(below.id(), merged);
         self.committed(s::EditorCommands_MergeDown)
@@ -459,9 +457,7 @@ impl PhotoDocument {
         }
         let name = visible.iter().find(|l| l.is_background).map_or_else(|| tr(s::EditorCommands_Merged).to_string(), |l| l.name.clone());
         let mut merged = self.merge_layers(&visible, &name);
-        merged.is_background = visible.iter().any(|l| l.is_background);
-        merged.lock_position = merged.is_background;
-        merged.lock_transparency = merged.is_background;
+        merged.set_background(visible.iter().any(|l| l.is_background));
         let ids: Vec<LayerId> = visible.iter().map(|l| l.id()).collect();
         let root = self.root.id();
         let index = self.location(ids[0]).map_or(0, |(_, i)| i);
@@ -488,9 +484,7 @@ impl PhotoDocument {
     pub fn flatten_image(&mut self) -> CommandOutcome {
         let flat = crate::image_io::flatten_onto(&compositor::flatten(self), Color::WHITE);
         let mut background = Layer::raster(tr(s::LayerNames_Background), Surface::from_pixmap(flat), PointI::default());
-        background.is_background = true;
-        background.lock_position = true;
-        background.lock_transparency = true;
+        background.set_background(true);
         let mut root = Layer::group("Root");
         root.blend_mode = LayerBlendMode::Normal;
         root.as_group_mut().expect("group").children.push(background);
@@ -511,9 +505,7 @@ impl PhotoDocument {
         }
         let rendered = compositor::render_layer(self, self.find_layer(id).expect("layer"), true);
         let mut layer = Layer::raster(tr(s::LayerNames_Background), Surface::from_pixmap(crate::image_io::flatten_onto(&rendered, background)), PointI::default());
-        layer.is_background = true;
-        layer.lock_position = true;
-        layer.lock_transparency = true;
+        layer.set_background(true);
         let new_id = layer.id();
         self.remove_layer(id);
         let root = self.root.id();

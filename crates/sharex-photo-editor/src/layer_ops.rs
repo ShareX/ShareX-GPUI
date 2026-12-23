@@ -459,9 +459,7 @@ pub fn unlock_background(layer: &mut Layer) {
     if !layer.is_raster() || !layer.is_background {
         return;
     }
-    layer.is_background = false;
-    layer.lock_transparency = false;
-    layer.lock_position = false;
+    layer.set_background(false);
     if layer.name == sharex_l10n::tr(s::LayerNames_Background) {
         layer.name = sharex_l10n::tr(s::LayerNames_Layer0).to_string();
     }

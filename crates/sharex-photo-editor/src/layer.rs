@@ -313,6 +313,13 @@ impl Layer {
         }
     }
 
+    /// Makes the layer the locked Background layer, or a normal one with its place and transparency unlocked.
+    pub(crate) fn set_background(&mut self, background: bool) {
+        self.is_background = background;
+        self.lock_position = background;
+        self.lock_transparency = background;
+    }
+
     pub fn can_edit_pixels(&self) -> bool {
         !self.lock_all && !self.lock_pixels
     }

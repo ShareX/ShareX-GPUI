@@ -152,9 +152,7 @@ pub fn from_bitmap(pixmap: Pixmap, title: Option<&str>) -> PhotoDocument {
     let opaque = pixmap.data().chunks_exact(4).all(|p| p[3] == 255);
     let name = sharex_l10n::tr(if opaque { s::LayerNames_Background } else { s::LayerNames_Layer0 });
     let mut layer = Layer::raster(name, Surface::from_pixmap(pixmap), PointI::new(0, 0));
-    layer.is_background = opaque;
-    layer.lock_position = opaque;
-    layer.lock_transparency = opaque;
+    layer.set_background(opaque);
     let id = layer.id();
     let root = doc.root().id();
     doc.add_to_group(root, layer, None);
