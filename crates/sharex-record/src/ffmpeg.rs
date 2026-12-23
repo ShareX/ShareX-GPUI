@@ -1795,30 +1795,14 @@ impl RunningFfmpeg {
         let mut stop_sent = false;
         let mut stop_deadline: Option<Instant> = None;
 
-        if send_stop {
-            self.send_graceful_stop();
-            stop_sent = true;
-            stop_deadline = limit.map(|limit| Instant::now() + limit);
-        }
-
         let status = loop {
             if let Some(status) = self.child.try_wait()? {
                 break status;
             }
             if abort_flag.is_some_and(|f| f.load(Ordering::Acquire)) {
-                let _ = self.child.kill();
-                let status = self.child.wait()?;
-                let _ = self.stdin.lock().unwrap().take();
-                if let Some(handle) = self.reader_handle.take() {
-                    let _ = handle.join();
-                }
-                if let Some(feeder) = self.feeder.take() {
-                    let _ = feeder.join();
-                }
-                let _ = status;
                 bail!("Recording aborted.");
             }
-            if !stop_sent && stop_flag.is_some_and(|f| f.load(Ordering::Acquire)) {
+            if !stop_sent && (send_stop || stop_flag.is_some_and(|f| f.load(Ordering::Acquire))) {
                 self.send_graceful_stop();
                 stop_sent = true;
                 stop_deadline = limit.map(|limit| Instant::now() + limit);
@@ -1866,6 +1850,21 @@ impl RunningFfmpeg {
         }
 
         Ok(summary)
+    }
+}
+
+impl Drop for RunningFfmpeg {
+    /// Kills an FFmpeg that [`Self::finish`] did not see to its end, and waits for its threads.
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = self.stdin.lock().unwrap().take();
+        if let Some(handle) = self.reader_handle.take() {
+            let _ = handle.join();
+        }
+        if let Some(feeder) = self.feeder.take() {
+            let _ = feeder.join();
+        }
     }
 }
 
@@ -2161,23 +2160,13 @@ impl FfmpegRecorder {
         )?;
         if rawvideo && let Some(source) = &self.frame_source {
             let stdin = self.active_stdin.lock().unwrap().take();
-            let fed = stdin.context("FFmpeg has no input pipe.").and_then(|stdin| {
-                FrameFeeder::spawn(
-                    source.clone(),
-                    stdin,
-                    capture_size_rect(&self.ffmpeg, self.capture_rect()),
-                    self.options.frames_per_second,
-                    self.stop_requested.clone(),
-                )
-            });
-            match fed {
-                Ok(feeder) => running.feeder = Some(feeder),
-                Err(err) => {
-                    let _ = running.child.kill();
-                    let _ = running.child.wait();
-                    return Err(err);
-                }
-            }
+            running.feeder = Some(FrameFeeder::spawn(
+                source.clone(),
+                stdin.context("FFmpeg has no input pipe.")?,
+                capture_size_rect(&self.ffmpeg, self.capture_rect()),
+                self.options.frames_per_second,
+                self.stop_requested.clone(),
+            )?);
         }
         self.active_process = Some((running, seg_path));
         Ok(())
@@ -2198,16 +2187,7 @@ impl FfmpegRecorder {
 
 impl Drop for FfmpegRecorder {
     fn drop(&mut self) {
-        if let Some((mut proc, _)) = self.active_process.take() {
-            let _ = proc.child.kill();
-            let _ = proc.child.wait();
-            if let Some(handle) = proc.reader_handle.take() {
-                let _ = handle.join();
-            }
-            if let Some(feeder) = proc.feeder.take() {
-                let _ = feeder.join();
-            }
-        }
+        self.active_process = None;
         if !self.finished {
             self.cleanup_temp_files(self.abort_requested.load(Ordering::Acquire));
         }
