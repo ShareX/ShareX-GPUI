@@ -248,15 +248,16 @@ impl std::fmt::Display for AnswerError {
     }
 }
 
-fn text_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
-    let mut v = v;
-    for key in path {
-        v = match key.parse::<usize>() {
-            Ok(i) => v.get(i)?,
-            Err(_) => v.get(*key)?,
-        };
+/// The member `key` of an object, or the item with that number of an array.
+fn child<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    match key.parse::<usize>() {
+        Ok(i) => v.get(i),
+        Err(_) => v.get(key),
     }
-    v.as_str()
+}
+
+fn text_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
+    path.iter().try_fold(v, |v, key| child(v, key))?.as_str()
 }
 
 /// C#'s `dynamic` walk to a text: a missing object or item on the way fails, a null text is empty.
@@ -264,12 +265,7 @@ fn present_text(v: &Value, path: &[&str]) -> Result<String, AnswerError> {
     let (last, parents) = path.split_last().ok_or(AnswerError::Invalid)?;
     let mut node = v;
     for key in parents {
-        node = match key.parse::<usize>() {
-            Ok(i) => node.get(i),
-            Err(_) => node.get(*key),
-        }
-        .filter(|n| !n.is_null())
-        .ok_or(AnswerError::Invalid)?;
+        node = child(node, key).filter(|n| !n.is_null()).ok_or(AnswerError::Invalid)?;
     }
     match node.get(*last) {
         Some(Value::String(s)) => Ok(s.clone()),
@@ -290,8 +286,8 @@ pub fn parse_answer(provider: Provider, status: u16, reason: &str, body: &str) -
     let v: Value = serde_json::from_str(body).map_err(|_| AnswerError::Invalid)?;
     match provider {
         Provider::OpenAI => {
-            let outputs = v.get("output").and_then(Value::as_array).cloned().unwrap_or_default();
-            Ok(outputs.iter().filter_map(|o| text_at(o, &["content", "0", "text"])).find(|t| !t.is_empty()).unwrap_or_default().to_string())
+            let outputs = v.get("output").and_then(Value::as_array);
+            Ok(outputs.into_iter().flatten().filter_map(|o| text_at(o, &["content", "0", "text"])).find(|t| !t.is_empty()).unwrap_or_default().to_string())
         }
         Provider::OpenAILegacy => Ok(text_at(&v, &["choices", "0", "message", "content"]).unwrap_or_default().to_string()),
         Provider::Gemini => present_text(&v, &["candidates", "0", "content", "parts", "0", "text"]),
