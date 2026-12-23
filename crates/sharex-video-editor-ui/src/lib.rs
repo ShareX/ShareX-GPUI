@@ -20,6 +20,7 @@ mod host;
 mod inspector;
 mod layout;
 mod media;
+mod playing;
 mod properties;
 mod shelf;
 mod single;
@@ -31,6 +32,7 @@ mod viewer;
 mod window;
 
 pub use exporting::ExportServices;
+pub use playing::{show as show_player, VideoPlayerServices, VideoPlayerWindow};
 pub use trimmer::{show as show_trimmer, VideoTrimmerServices, VideoTrimmerWindow};
 pub use window::{show, VideoEditorWindow};
 

@@ -481,7 +481,7 @@ fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
                 ToolEntry { action: Rc::new(job(HotkeyType::AnimatedGifTrimmer)), ..t!(MainMenuBuilder_AnimatedGifTrimmer, i::SCISSORS_FRAME) },
                 ToolEntry { action: Rc::new(job(HotkeyType::VideoConverter)), ..t!(MainMenuBuilder_VideoConverter, i::VIDEO_CONVERTER) },
                 ToolEntry { action: Rc::new(job(HotkeyType::VideoEditor)), ..new_badge(t!(MainMenuBuilder_VideoEditor, i::FILM)) },
-                ToolEntry { action: Rc::new(|cx| crate::video_player_window::show(None, cx)), ..t!(MainMenuBuilder_VideoPlayer, i::CIRCLE_PLAY) },
+                ToolEntry { action: Rc::new(|cx| crate::video_player::open(None, cx)), ..t!(MainMenuBuilder_VideoPlayer, i::CIRCLE_PLAY) },
                 ToolEntry { action: Rc::new(job(HotkeyType::VideoThumbnailer)), ..t!(MainMenuBuilder_VideoThumbnailer, i::CLAPPERBOARD) },
                 ToolEntry { action: Rc::new(job(HotkeyType::VideoTrimmer)), ..t!(MainMenuBuilder_VideoTrimmer, i::SCISSORS) },
             ],
