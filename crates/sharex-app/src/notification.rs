@@ -1051,19 +1051,12 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
 /// (Yes with "Don't remind me again" turns it off).
 fn delete_file(path: std::path::PathBuf, cx: &mut App) {
     let delete = move |cx: &mut App| {
-        if !path.is_file() {
-            return;
-        }
-        match crate::sys::recycle::send_to_recycle_bin(&path) {
-            Ok(()) => log::info!("File sent to the trash: {}", path.display()),
-            Err(e) => {
-                log::warn!("{} was not deleted: {e}", path.display());
-                // Windows shows the shell's own dialog.
-                if !cfg!(windows) {
-                    crate::message_box::show_over_active(crate::main_window::task_menu::delete_failed_message(&[path]), |_, _, _| {}, cx);
-                }
+        crate::main_window::task_menu::recycle_files(vec![path], cx, |failed, cx| {
+            // Windows shows the shell's own dialog.
+            if !cfg!(windows) && !failed.is_empty() {
+                crate::message_box::show_over_active(crate::main_window::task_menu::delete_failed_message(&failed), |_, _, _| {}, cx);
             }
-        }
+        });
     };
     if !AppState::get(cx).config.show_file_delete_confirmation {
         delete(cx);
