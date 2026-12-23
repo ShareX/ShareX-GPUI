@@ -280,20 +280,17 @@ pub fn display_pixel(p: u32, x: i32, y: i32, o: &DisplayOptions) -> u32 {
         let c = (v * 255.0) as u32;
         p = 0xFF00_0000 | (c << 16) | (c << 8) | c;
     }
-    if o.quick_mask.is_some() || o.quick_mask_empty {
-        // Unselected areas are tinted red at 50%.
-        let coverage = o.quick_mask.map_or(1.0, |m| m.get(x, y) as f32 / 255.0);
+    // What a mask leaves out is tinted red at 50%.
+    let tint = |p: u32, coverage: f32| {
         let tint = (1.0 - coverage) * 0.5;
-        if tint > 0.0 {
-            p = blend::composite_pixel(p, 1.0, 0.0, 0.0, tint, LayerBlendMode::Normal, false);
-        }
+        if tint > 0.0 { blend::composite_pixel(p, 1.0, 0.0, 0.0, tint, LayerBlendMode::Normal, false) } else { p }
+    };
+    let coverage = |mask: &Mask| mask.get(x, y) as f32 / 255.0;
+    if o.quick_mask.is_some() || o.quick_mask_empty {
+        p = tint(p, o.quick_mask.map_or(1.0, coverage));
     }
     if let Some(channel) = o.visible_channel {
-        let coverage = channel.get(x, y) as f32 / 255.0;
-        let tint = (1.0 - coverage) * 0.5;
-        if tint > 0.0 {
-            p = blend::composite_pixel(p, 1.0, 0.0, 0.0, tint, LayerBlendMode::Normal, false);
-        }
+        p = tint(p, coverage(channel));
     }
     p
 }
