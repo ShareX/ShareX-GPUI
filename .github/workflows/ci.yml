@@ -148,7 +148,8 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 -m unittest scripts/test-build-release-manifest.py
 
-      # --lib --tests --bins: skip compiling examples, which have no tests.
+      # --tests --bins: skip compiling examples, which have no tests. --tests takes in the libraries; --lib would fail for a
+      # package without one (sharex).
       # --no-fail-fast: run every test binary (and the routes-ui run) even after one fails; the step still fails.
       # --profile ci (Cargo.toml): no optimisation and no debug info. With the dev profile cold runs took 35-43 minutes
       # and a debug build needed about 22 GB, more than the Linux runner has free.
@@ -165,7 +166,7 @@ jobs:
           packages="${ARGS:---workspace}"
           status=0
           # $packages is split on purpose: it holds several arguments.
-          cargo test $packages --lib --tests --bins --locked --profile ci --no-fail-fast || status=$?
+          cargo test $packages --tests --bins --locked --profile ci --no-fail-fast || status=$?
           if [ "$packages" = "--workspace" ] || [[ " $packages " == *" -p sharex-app "* ]]; then
             cargo test -p sharex-app --features routes-ui --lib --locked --profile ci --no-fail-fast || status=$?
           fi
