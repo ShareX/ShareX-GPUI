@@ -415,54 +415,46 @@ impl LayerStyleView {
             cx,
         );
         let c = cells.clone();
-        let stroke = {
-            form(
-                Box::new(move |form, window, cx| {
-                    tracked_slider(form, tr(s::PropertiesPanel_SizeColon), 1.0, 250.0, &c.stroke_size, window, cx);
-                    tracked_combo(form, tr(s::LayerStyleDialog_PositionColon), StrokePosition::ALL.iter().map(|p| position_name(*p).into()).collect(), &c.stroke_position);
-                    tracked_slider(form, tr(s::EditorCommands_OpacityColon), 0.0, 100.0, &c.stroke_opacity, window, cx);
-                    color_row(form, "pe-style-stroke-color", c.stroke_color.clone(), s::EditorCommands_StrokeColor);
-                }),
-                window,
-                cx,
-            )
-        };
+        let stroke = form(
+            Box::new(move |form, window, cx| {
+                tracked_slider(form, tr(s::PropertiesPanel_SizeColon), 1.0, 250.0, &c.stroke_size, window, cx);
+                tracked_combo(form, tr(s::LayerStyleDialog_PositionColon), StrokePosition::ALL.iter().map(|p| position_name(*p).into()).collect(), &c.stroke_position);
+                tracked_slider(form, tr(s::EditorCommands_OpacityColon), 0.0, 100.0, &c.stroke_opacity, window, cx);
+                color_row(form, "pe-style-stroke-color", c.stroke_color.clone(), s::EditorCommands_StrokeColor);
+            }),
+            window,
+            cx,
+        );
         let c = cells.clone();
-        let inner = {
-            form(
-                Box::new(move |form, window, cx| {
-                    color_row(form, "pe-style-inner-color", c.inner_color.clone(), s::LayerStyleDialog_InnerShadowColor);
-                    tracked_slider(form, tr(s::EditorCommands_OpacityColon), 0.0, 100.0, &c.inner_opacity, window, cx);
-                    tracked_slider(form, tr(s::LayerStyleDialog_DistanceColon), 0.0, 300.0, &c.inner_distance, window, cx);
-                    tracked_slider(form, tr(s::PropertiesPanel_SizeColon), 0.0, 250.0, &c.inner_size, window, cx);
-                }),
-                window,
-                cx,
-            )
-        };
+        let inner = form(
+            Box::new(move |form, window, cx| {
+                color_row(form, "pe-style-inner-color", c.inner_color.clone(), s::LayerStyleDialog_InnerShadowColor);
+                tracked_slider(form, tr(s::EditorCommands_OpacityColon), 0.0, 100.0, &c.inner_opacity, window, cx);
+                tracked_slider(form, tr(s::LayerStyleDialog_DistanceColon), 0.0, 300.0, &c.inner_distance, window, cx);
+                tracked_slider(form, tr(s::PropertiesPanel_SizeColon), 0.0, 250.0, &c.inner_size, window, cx);
+            }),
+            window,
+            cx,
+        );
         let c = cells.clone();
-        let overlay = {
-            form(
-                Box::new(move |form, window, cx| {
-                    color_row(form, "pe-style-overlay-color", c.overlay_color.clone(), s::LayerStyleDialog_OverlayColor);
-                    tracked_slider(form, tr(s::EditorCommands_OpacityColon), 0.0, 100.0, &c.overlay_opacity, window, cx);
-                }),
-                window,
-                cx,
-            )
-        };
+        let overlay = form(
+            Box::new(move |form, window, cx| {
+                color_row(form, "pe-style-overlay-color", c.overlay_color.clone(), s::LayerStyleDialog_OverlayColor);
+                tracked_slider(form, tr(s::EditorCommands_OpacityColon), 0.0, 100.0, &c.overlay_opacity, window, cx);
+            }),
+            window,
+            cx,
+        );
         let c = cells.clone();
-        let glow = {
-            form(
-                Box::new(move |form, window, cx| {
-                    color_row(form, "pe-style-glow-color", c.glow_color.clone(), s::LayerStyleDialog_GlowColor);
-                    tracked_slider(form, tr(s::EditorCommands_OpacityColon), 0.0, 100.0, &c.glow_opacity, window, cx);
-                    tracked_slider(form, tr(s::PropertiesPanel_SizeColon), 0.0, 250.0, &c.glow_size, window, cx);
-                }),
-                window,
-                cx,
-            )
-        };
+        let glow = form(
+            Box::new(move |form, window, cx| {
+                color_row(form, "pe-style-glow-color", c.glow_color.clone(), s::LayerStyleDialog_GlowColor);
+                tracked_slider(form, tr(s::EditorCommands_OpacityColon), 0.0, 100.0, &c.glow_opacity, window, cx);
+                tracked_slider(form, tr(s::PropertiesPanel_SizeColon), 0.0, 250.0, &c.glow_size, window, cx);
+            }),
+            window,
+            cx,
+        );
         let c = cells.clone();
         let shadow = form(
             Box::new(move |form, window, cx| {

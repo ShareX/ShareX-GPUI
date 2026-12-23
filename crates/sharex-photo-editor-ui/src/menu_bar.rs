@@ -332,35 +332,32 @@ fn command_as_ctrl(keystroke: &gpui::Keystroke, macos: bool) -> Option<gpui::Key
 /// Whether a keystroke is a gesture exactly as pressed, with no Cmd-as-Ctrl reading: the layout's own keys only.
 pub(crate) fn keystroke_is(g: &commands::Gesture, keystroke: &gpui::Keystroke, cx: &App) -> bool {
     let m = &keystroke.modifiers;
-    let mapper = cx.keyboard_mapper().clone();
-    {
-        if commands::matches(g, &keystroke.key, m.control, m.shift, m.alt, m.platform) {
-            return true;
-        }
-        let key = commands::gpui_key(&g.key);
-        let mut chars = key.chars();
-        let Some(symbol) = (match (chars.next(), chars.next()) {
-            (Some(c), None) if !c.is_alphabetic() => Some(c),
-            _ => None,
-        }) else {
-            return false;
-        };
-        let gesture = gpui::Keystroke {
-            modifiers: gpui::Modifiers { control: g.ctrl, alt: g.alt, shift: g.shift, platform: g.meta, function: false },
-            key,
-            key_char: None,
-        };
-        let mapped = mapper.map_key_equivalent(gesture.clone(), true);
-        let inner = mapped.inner();
-        if inner.key == keystroke.key && inner.modifiers.control == m.control && inner.modifiers.shift == m.shift && inner.modifiers.alt == m.alt && inner.modifiers.platform == m.platform {
-            return true;
-        }
-        // Without a mapper of its own (X11 and Wayland, where the gesture comes back as it went in) the platform still
-        // reports the shifted character without Shift: the US layout's, as the gestures are written. (Other layouts
-        // there need the key code, which GPUI doesn't give.)
-        let unmapped = inner.key == gesture.key && inner.modifiers == gesture.modifiers;
-        unmapped && g.shift && us_shifted(symbol).is_some_and(|c| keystroke.key.chars().eq([c])) && !m.shift && m.control == g.ctrl && m.alt == g.alt && m.platform == g.meta
+    if commands::matches(g, &keystroke.key, m.control, m.shift, m.alt, m.platform) {
+        return true;
     }
+    let key = commands::gpui_key(&g.key);
+    let mut chars = key.chars();
+    let Some(symbol) = (match (chars.next(), chars.next()) {
+        (Some(c), None) if !c.is_alphabetic() => Some(c),
+        _ => None,
+    }) else {
+        return false;
+    };
+    let gesture = gpui::Keystroke {
+        modifiers: gpui::Modifiers { control: g.ctrl, alt: g.alt, shift: g.shift, platform: g.meta, function: false },
+        key,
+        key_char: None,
+    };
+    let mapped = cx.keyboard_mapper().map_key_equivalent(gesture.clone(), true);
+    let inner = mapped.inner();
+    if inner.key == keystroke.key && inner.modifiers.control == m.control && inner.modifiers.shift == m.shift && inner.modifiers.alt == m.alt && inner.modifiers.platform == m.platform {
+        return true;
+    }
+    // Without a mapper of its own (X11 and Wayland, where the gesture comes back as it went in) the platform still
+    // reports the shifted character without Shift: the US layout's, as the gestures are written. (Other layouts
+    // there need the key code, which GPUI doesn't give.)
+    let unmapped = inner.key == gesture.key && inner.modifiers == gesture.modifiers;
+    unmapped && g.shift && us_shifted(symbol).is_some_and(|c| keystroke.key.chars().eq([c])) && !m.shift && m.control == g.ctrl && m.alt == g.alt && m.platform == g.meta
 }
 
 #[cfg(test)]
