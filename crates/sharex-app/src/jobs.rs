@@ -1018,7 +1018,13 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, cx: &mut
     } else {
         all
     };
-    let Some(screen) = screen else { return };
+    let Some(screen) = screen else {
+        log::error!("transparent region capture failed: no monitors");
+        if restore_main_window {
+            crate::main_window::restore_after_capture(true, cx);
+        }
+        return;
+    };
     let result = sharex_region::select_transparent_region(screen, rc.active_monitor_mode, cx, move |rect, cx| {
         let Some(rect) = rect else {
             if restore_main_window {
