@@ -1623,6 +1623,16 @@ fn is_tool_shortcut(k: &gpui::Keystroke, hidden: &[String]) -> bool {
             .any(|t| sharex_photo_editor::tools::shortcut(*t) == Some(letter))
 }
 
+/// Hands the settings of the open editors to the host, as each does when it closes: for an exit, which closes the
+/// windows without asking them.
+pub fn save_open_settings(cx: &mut gpui::App) {
+    for window in cx.windows() {
+        if let Some(handle) = window.downcast::<PhotoEditorWindow>() {
+            let _ = handle.update(cx, |v, window, cx| v.save_settings(window, cx));
+        }
+    }
+}
+
 impl Render for PhotoEditorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);

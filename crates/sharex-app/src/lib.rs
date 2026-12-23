@@ -1022,6 +1022,7 @@ pub fn exit(cx: &mut App) {
 fn close_sequence(cx: &mut App) {
     log::info!("ShareX closing.");
     upload::stop_all(cx);
+    sharex_photo_editor_ui::save_open_settings(cx);
     AppState::get_mut(cx).save();
     tasks::finish_history_writes();
 }
