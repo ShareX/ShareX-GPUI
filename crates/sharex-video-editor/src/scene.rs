@@ -185,10 +185,18 @@ pub fn zoom_center(project: &Project, track: usize, zoom: &Zoom, time: Time) -> 
     zoom.follow.then(|| pointer_below(project, track, time, 1.6)).flatten().unwrap_or((zoom.x, zoom.y))
 }
 
-/// How long clip `index`'s entry really takes.
-pub fn entry_length(track: &Track, index: usize) -> Time {
+/// How long clip `index` really takes to come in, and to go when no clip follows. In a clip too short for both they share
+/// it, so it is in before it goes.
+pub fn transition_lengths(track: &Track, index: usize) -> (Time, Time) {
     let clip = &track.clips[index];
-    clip.entry.map_or(Time::ZERO, |t| t.length.min(clip.length).max(Time::ZERO))
+    let length = |t: &Option<Transition>| t.map_or(Time::ZERO, |t| t.length.min(clip.length).max(Time::ZERO));
+    let (entry, exit) = (length(&clip.entry), if track.after(index).is_none() { length(&clip.exit) } else { Time::ZERO });
+    let both = entry + exit;
+    if both <= clip.length {
+        return (entry, exit);
+    }
+    let entry = entry.scale(clip.length.seconds() / both.seconds());
+    (entry, clip.length - entry)
 }
 
 /// The clips on the canvas at `time`, the lowest first, for a picture of `size` pixels. `bypass` is a zoom to leave out,
@@ -211,22 +219,19 @@ pub fn items<'a>(project: &'a Project, time: Time, size: (f64, f64), bypass: Opt
             continue;
         }
         let at = time - clip.start;
-        let entry = clip.entry.filter(|_| at < entry_length(track, index));
+        let (entry_length, exit_length) = transition_lengths(track, index);
+        let left = clip.end() - time;
         let mut effect = STILL;
-        if let Some(entry) = &entry {
-            let part = at.seconds() / entry_length(track, index).seconds();
+        if let Some(entry) = clip.entry.as_ref().filter(|_| at < entry_length) {
+            let part = at.seconds() / entry_length.seconds();
             effect = coming(entry, part);
             if let Some(before) = track.before(index)
                 && let Some(item) = item(project, t, before, time, size, view, &leaving(entry, part))
             {
                 made.push((t, 0, item));
             }
-        } else if let Some(exit) = clip.exit.filter(|_| track.after(index).is_none()) {
-            let length = exit.length.min(clip.length).seconds().max(1e-6);
-            let left = (clip.end() - time).seconds();
-            if left < length {
-                effect = coming(&exit, left / length);
-            }
+        } else if let Some(exit) = clip.exit.as_ref().filter(|_| left < exit_length) {
+            effect = coming(exit, left.seconds() / exit_length.seconds());
         }
         if let Some(item) = item(project, t, clip, time, size, view, &effect) {
             made.push((t, 1, item));
@@ -326,6 +331,13 @@ mod tests {
         (p.tracks[0].clips[0].exit, p.tracks[0].clips[1].exit) = (fade, fade);
         assert_eq!(items(&p, s(1.5), (200.0, 100.0), None)[0].opacity, 1.0);
         assert!((items(&p, s(3.5), (200.0, 100.0), None)[0].opacity - 0.5).abs() < 1e-6);
+        // Too short for both, it comes in for half of it and goes for the other: never from all there to nearly gone.
+        p.tracks[0].clips.remove(0);
+        let clip = &mut p.tracks[0].clips[0];
+        (clip.start, clip.length, clip.entry) = (Time::ZERO, s(1.0), fade);
+        assert_eq!(transition_lengths(&p.tracks[0], 0), (s(0.5), s(0.5)));
+        let opacity = |t: f64| items(&p, s(t), (200.0, 100.0), None)[0].opacity;
+        assert!(opacity(0.499) > 0.99 && opacity(0.501) > 0.99 && (opacity(0.25) - 0.5).abs() < 1e-6 && (opacity(0.75) - 0.5).abs() < 1e-6);
     }
 
     #[test]

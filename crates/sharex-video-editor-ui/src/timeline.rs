@@ -20,6 +20,7 @@ use sharex_ui::{hsla, Theme};
 use sharex_video_editor::edit::Edge;
 use sharex_video_editor::model::{Clip, Content, Id, MediaKind, Project, Track, TrackKind};
 use sharex_video_editor::previews::LEVELS;
+use sharex_video_editor::scene;
 use sharex_video_editor::time::{format_time, Time};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -806,7 +807,7 @@ impl VideoEditorWindow {
             for (track, (top, height)) in self.project().tracks.iter().zip(layout::rows(self.project())) {
                 let row = Bounds::new(point(tracks.origin.x, tracks.origin.y + px(top - view.scroll_y)), size(tracks.size.width, px(height)));
                 window.paint_quad(gpui::fill(row, hsla(LANE)));
-                for clip in &track.clips {
+                for (index, clip) in track.clips.iter().enumerate() {
                     let (from, to) = (view.x(clip.start), view.x(clip.end()));
                     if to < 0.0 || from > f32::from(tracks.size.width) {
                         continue;
@@ -815,7 +816,7 @@ impl VideoEditorWindow {
                     let place = Bounds::new(point(tracks.origin.x + px(from), row.origin.y), size(px((to - from - 1.0).max(2.0)), px(height)));
                     let cut = self.cut_of(clip.id).map(|(edge, length)| (length, split_place(place, edge, px((length.seconds() * view.zoom) as f32))));
                     let (kept, gone) = cut.map_or((place, None), |(_, (kept, gone))| (kept, Some(gone)));
-                    self.paint_clip(track, clip, place, kept, gone, tracks, p, window, cx);
+                    self.paint_clip(track, index, place, kept, gone, tracks, p, window, cx);
                     label = label.or(cut.map(|(length, (_, gone))| (length, gone)));
                 }
             }
@@ -868,9 +869,10 @@ impl VideoEditorWindow {
         }
     }
 
-    /// A clip at `place`. While a drag cuts some of it off, that is `gone` and the rest `kept`, which is all of it otherwise.
+    /// Clip `index` of `track` at `place`. While a drag cuts some of it off, that is `gone` and the rest `kept`, which is all of it otherwise.
     #[allow(clippy::too_many_arguments)]
-    fn paint_clip(&self, track: &Track, clip: &Clip, place: Bounds<Pixels>, kept: Bounds<Pixels>, gone: Option<Bounds<Pixels>>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
+    fn paint_clip(&self, track: &Track, index: usize, place: Bounds<Pixels>, kept: Bounds<Pixels>, gone: Option<Bounds<Pixels>>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
+        let clip = &track.clips[index];
         let media = self.project().media_of(clip);
         let kind = clip_kind(self.project(), track, clip);
         let selected = self.selection.contains(&clip.id);
@@ -898,9 +900,12 @@ impl VideoEditorWindow {
             }
             // How a clip comes and goes: a wedge as long as it takes.
             let zoom = self.timeline.view.zoom;
-            let wedge = |length: Time| px((length.min(clip.length).seconds() * zoom) as f32);
-            for (length, coming) in [(clip.entry.map(|t| t.length), true), (clip.exit.map(|t| t.length), false)] {
-                let Some(length) = length else { continue };
+            let wedge = |length: Time| px((length.seconds() * zoom) as f32);
+            let (entry, exit) = scene::transition_lengths(track, index);
+            for (length, coming) in [(entry, true), (exit, false)] {
+                if length <= Time::ZERO {
+                    continue;
+                }
                 let (top, bottom) = (place.top(), place.bottom());
                 let (edge, inner) = if coming { (place.left(), place.left() + wedge(length)) } else { (place.right(), place.right() - wedge(length)) };
                 let mut path = gpui::PathBuilder::fill();

@@ -309,7 +309,7 @@ impl Mixer {
                     add_clicks(project, clip, start, out);
                 }
                 // While the next clip comes in, this one goes on under it.
-                let tail = if track.after(i).is_some() { sample_at(crate::scene::entry_length(track, i + 1)) } else { 0 };
+                let tail = if track.after(i).is_some() { sample_at(crate::scene::transition_lengths(track, i + 1).0) } else { 0 };
                 let (from, end_at) = (sample_at(clip.start), sample_at(clip.end()));
                 let to = end_at + tail;
                 if to <= start || from >= end || clip.sound.muted || clip.sound.volume <= 0.0 {
@@ -355,7 +355,7 @@ impl Mixer {
         let soft_start = !before.is_some_and(|b| seamless(b, clip));
         let soft_end = tail == 0 && !track.clips.get(index + 1).is_some_and(|n| seamless(clip, n));
         // The transition it comes in by.
-        let entry = if track.before(index).is_some() { sample_at(crate::scene::entry_length(track, index)) } else { 0 };
+        let entry = if track.before(index).is_some() { sample_at(crate::scene::transition_lengths(track, index).0) } else { 0 };
         let volume = clip.sound.volume.min(crate::model::MAX_VOLUME) as f32;
         for (i, (out, sample)) in out.as_chunks_mut::<2>().0.iter_mut().zip(self.scratch.as_chunks::<2>().0).enumerate() {
             let n = at + i as i64;
