@@ -104,6 +104,29 @@ pub enum Outcome {
     Cancelled,
 }
 
+/// Why an export was refused or stopped, where the window has its own words for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The project uses the file that is to be written.
+    UsedFile,
+    /// A file of the project is gone.
+    Missing(PathBuf),
+    /// A file of the project can't be read, with the reason.
+    Unreadable(PathBuf, String),
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refused::UsedFile => f.write_str("the project uses this file"),
+            Refused::Missing(path) => write!(f, "{} is missing", path.display()),
+            Refused::Unreadable(path, reason) => write!(f, "{} can't be read: {reason}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// Writes `project` to `path`, telling `progress` how much is done (0 to 1). The file appears when it is whole: a cancelled
 /// or failed export leaves nothing, and a file that was there stays.
 pub fn export(project: &Project, settings: &ExportSettings, path: &Path, cancel: &AtomicBool, progress: impl FnMut(f64)) -> Result<Outcome> {
@@ -111,10 +134,10 @@ pub fn export(project: &Project, settings: &ExportSettings, path: &Path, cancel:
         bail!("the project is empty");
     }
     if project.media.iter().map(|m| m.path.as_path()).chain(backdrop_file(project)).any(|used| same_file(used, path)) {
-        bail!("the project uses this file");
+        return Err(Refused::UsedFile.into());
     }
     if let Some(missing) = used_files(project).find(|f| !f.is_file()) {
-        bail!("{} is missing", missing.display());
+        return Err(Refused::Missing(missing.to_path_buf()).into());
     }
     let partial = partial_path(path);
     let result = write(project, settings, &partial, cancel, progress);
@@ -147,7 +170,7 @@ fn backdrop_file(project: &Project) -> Option<&Path> {
 /// A file that can't be read ends the export: a video that silently lacks a part is found out too late.
 fn all_read(broken: &HashMap<PathBuf, String>) -> Result<()> {
     match broken.iter().next() {
-        Some((path, reason)) => bail!("{} can't be read: {reason}", path.display()),
+        Some((path, reason)) => Err(Refused::Unreadable(path.clone(), reason.clone()).into()),
         None => Ok(()),
     }
 }
@@ -443,7 +466,7 @@ mod tests {
         p.add_content(crate::model::Content::Shape(Default::default()), Time::ZERO);
         let settings = ExportSettings { format: Format::Gif, ..Default::default() };
         let refused = export(&p, &settings, &path, &AtomicBool::new(false), |_| {});
-        assert_eq!(refused.unwrap_err().to_string(), "the project uses this file");
+        assert_eq!(refused.unwrap_err().downcast_ref(), Some(&Refused::UsedFile));
         assert_eq!(std::fs::read(&path).unwrap(), b"a picture");
     }
 }

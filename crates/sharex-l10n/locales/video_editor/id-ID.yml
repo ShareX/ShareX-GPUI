@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "Edit video..."
   EvenLoudness: "Ratakan kenyaringan"
   ExportFailed: "Ekspor gagal: {0}"
+  ExportUsesFile: "Proyek menggunakan file ini. Simpan video dengan nama file lain atau di folder lain."
   ExportVideo: "Ekspor video"
   Exported: "Disimpan ke {0}"
   Exporting: "Mengekspor... {0}%"

@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "עריכת וידאו..."
   EvenLoudness: "איזון עוצמת הקול"
   ExportFailed: "הייצוא נכשל: {0}"
+  ExportUsesFile: "הפרויקט משתמש בקובץ הזה. שמור את הווידאו בשם קובץ אחר או בתיקייה אחרת."
   ExportVideo: "ייצוא וידאו"
   Exported: "נשמר אל {0}"
   Exporting: "מייצא... {0}%"

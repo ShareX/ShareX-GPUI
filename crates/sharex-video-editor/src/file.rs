@@ -73,9 +73,10 @@ pub fn save(project: &Project, path: &Path) -> Result<()> {
     let mut name = path.file_name().context("the file has no name")?.to_os_string();
     name.push(".tmp");
     let temp = path.with_file_name(name);
-    std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, path)).with_context(|| format!("{} can't be written", path.display())).inspect_err(|_| {
+    std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, path)).inspect_err(|_| {
         let _ = std::fs::remove_file(&temp);
-    })
+    })?;
+    Ok(())
 }
 
 /// Reads the project at `path`. Its media files may be missing.

@@ -8,7 +8,7 @@ use crate::window::VideoEditorWindow;
 use gpui::{AnyElement, Context, IntoElement, SharedString, Window};
 use sharex_l10n::{main as mn, tools as t, tr, video_editor as v};
 use sharex_theme::Palette;
-use sharex_video_editor::export::{export, ExportSettings, Format, Quality};
+use sharex_video_editor::export::{export, ExportSettings, Format, Quality, Refused};
 use sharex_video_editor::time::FrameRate;
 use std::path::Path;
 
@@ -29,6 +29,16 @@ fn quality_name(q: Quality) -> &'static str {
         Quality::Balanced => v::QualityBalanced,
         Quality::High => v::QualityHigh,
     })
+}
+
+/// The words for an export that went wrong.
+fn export_message(e: &anyhow::Error) -> String {
+    match e.downcast_ref() {
+        Some(Refused::UsedFile) => tr(v::ExportUsesFile).to_owned(),
+        Some(Refused::Missing(path)) => format!("{}\n{}", tr(v::MissingFile), path.display()),
+        Some(Refused::Unreadable(path, reason)) => format!("{}\n{}\n{reason}", tr(v::MissingFile), path.display()),
+        None => format!("{e:#}"),
+    }
 }
 
 impl VideoEditorWindow {
@@ -85,7 +95,7 @@ impl Exports for VideoEditorWindow {
             if let Ok(Ok(Some(path))) = receiver.await {
                 let _ = this.update(cx, |this, cx| {
                     let (project, settings) = (this.project().clone(), this.export_settings.clone());
-                    this.run_export(path, cx, move |path, cancel, progress| export(&project, &settings, path, cancel, progress).map_err(|e| format!("{e:#}")));
+                    this.run_export(path, cx, move |path, cancel, progress| export(&project, &settings, path, cancel, progress).map_err(|e| export_message(&e)));
                 });
             }
         })

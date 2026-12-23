@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "動画を編集..."
   EvenLoudness: "音量をそろえる"
   ExportFailed: "書き出しに失敗しました: {0}"
+  ExportUsesFile: "このファイルはプロジェクトで使用されています。動画を別のファイル名または別のフォルダーに保存してください。"
   ExportVideo: "動画を書き出す"
   Exported: "{0} に保存しました"
   Exporting: "書き出し中... {0}%"

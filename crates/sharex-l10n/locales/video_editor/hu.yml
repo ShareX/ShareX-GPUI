@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "Videó szerkesztése..."
   EvenLoudness: "Hangerő kiegyenlítése"
   ExportFailed: "Az exportálás sikertelen: {0}"
+  ExportUsesFile: "A projekt használja ezt a fájlt. Mentse a videót más fájlnévvel vagy másik mappába."
   ExportVideo: "Videó exportálása"
   Exported: "Mentve ide: {0}"
   Exporting: "Exportálás... {0}%"

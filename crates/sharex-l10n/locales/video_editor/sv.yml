@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "Redigera video..."
   EvenLoudness: "Jämna ut ljudstyrkan"
   ExportFailed: "Exporten misslyckades: {0}"
+  ExportUsesFile: "Projektet använder den här filen. Spara videon med ett annat filnamn eller i en annan mapp."
   ExportVideo: "Exportera video"
   Exported: "Sparad i {0}"
   Exporting: "Exporterar... {0} %"

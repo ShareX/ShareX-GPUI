@@ -15,6 +15,7 @@ video_editor:
   EditVideo: "Chỉnh sửa video..."
   EvenLoudness: "Cân bằng độ to"
   ExportFailed: "Xuất thất bại: {0}"
+  ExportUsesFile: "Dự án đang dùng tệp này. Hãy lưu video bằng tên tệp khác hoặc trong thư mục khác."
   ExportVideo: "Xuất video"
   Exported: "Đã lưu vào {0}"
   Exporting: "Đang xuất... {0}%"
