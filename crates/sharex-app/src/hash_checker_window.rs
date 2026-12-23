@@ -71,8 +71,10 @@ enum Report {
     Progress(f64),
     /// The hash of the first (0) or second (1) file.
     Hash(usize, String),
-    /// Stopped or failed: `Progress = 0` unless a hash just came back empty.
+    /// Stopped: `Progress = 0` unless a hash just came back empty.
     Ended { reset_progress: bool },
+    /// A file that couldn't be read, with the error to show.
+    Failed(String),
     Finished,
 }
 
@@ -178,7 +180,7 @@ impl HashCheckerWindow {
                     Ok(None) => return drop(sender.try_send(Report::Ended { reset_progress: true })),
                     Err(e) => {
                         log::warn!("hashing {} failed: {e:#}", file.display());
-                        return drop(sender.try_send(Report::Ended { reset_progress: true }));
+                        return drop(sender.try_send(Report::Failed(format!("{}\n{e:#}", file.display()))));
                     }
                 }
             }
@@ -218,6 +220,11 @@ impl HashCheckerWindow {
                     self.progress = 0.0;
                 }
                 self.working = false;
+            }
+            Report::Failed(error) => {
+                self.progress = 0.0;
+                self.working = false;
+                crate::message_box::show(crate::message_box::MessageBox::error(error), Some(&mut *window), |_, _, _| {}, cx);
             }
             Report::Finished => {
                 self.progress = 100.0;
@@ -520,6 +527,7 @@ impl Render for HashCheckerWindow {
                     .child(results)
                     .child(dialog::size_to_content()),
             )
+            .children(crate::message_box::owner_blocker(window.window_handle(), cx))
     }
 }
 
