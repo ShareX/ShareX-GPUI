@@ -132,7 +132,6 @@ mod tests {
         let file = folder.join("project.sxve");
         save(&p, &file).unwrap();
         assert_eq!(open(&file).unwrap().media[0].path, path);
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

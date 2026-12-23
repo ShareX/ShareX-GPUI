@@ -127,6 +127,5 @@ mod tests {
         set_in(&folder, &target("/elsewhere/sharex"), false).unwrap();
         assert!(!folder.join(file_name()).exists());
         set_in(&folder, &sharex, false).unwrap();
-        let _ = std::fs::remove_dir_all(&folder);
     }
 }

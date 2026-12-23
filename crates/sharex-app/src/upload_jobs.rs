@@ -877,7 +877,6 @@ mod tests {
         assert!(is_folder_path(&text));
         assert!(!is_folder_path(&format!("{text}-missing")));
         assert!(!is_folder_path(&"a".repeat(261)));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

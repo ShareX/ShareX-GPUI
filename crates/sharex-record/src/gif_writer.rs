@@ -778,8 +778,6 @@ mod tests {
         assert_eq!(frames[0].buffer().get_pixel(0, 0).0, [255, 0, 0, 255]);
         assert_eq!(frames[1].buffer().get_pixel(0, 0).0, [0, 255, 0, 255]);
         assert_eq!(frames[2].buffer().get_pixel(0, 0).0, [0, 0, 255, 255]);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     struct DecodedFrame {
@@ -909,7 +907,6 @@ mod tests {
             assert_eq!((frame.width, frame.height), (14, 12));
             assert!(frame.transparent.is_some(), "unchanged pixels inside the patch are transparent");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -930,7 +927,6 @@ mod tests {
         assert_eq!(decoded[1].transparent, None);
         let size = std::fs::metadata(&output).unwrap().len();
         assert!(size < 4096, "a 4x4 change keeps the file small: {size} bytes");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -951,7 +947,6 @@ mod tests {
                 frame.height
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -967,8 +962,6 @@ mod tests {
         assert!(!output.exists(), "aborted GIF must not leave an output file");
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert!(entries.is_empty(), "aborted GIF must delete its frame cache");
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1014,7 +1007,6 @@ mod tests {
         assert!(!output.exists(), "a cancelled encode removes its partial GIF");
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert!(entries.is_empty(), "a cancelled encode deletes its frame cache: {entries:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1028,7 +1020,6 @@ mod tests {
         }
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert!(entries.is_empty(), "dropping GifWriter must delete temp cache");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1098,8 +1089,6 @@ mod tests {
         assert!(!output.exists());
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert!(entries.is_empty(), "zero-frame failure must delete temp cache");
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1147,8 +1136,6 @@ mod tests {
         assert_eq!(decoded[1].delay_cs, 12);
         assert_eq!(decoded[0].canvas, source_rgb(&a));
         assert_eq!(decoded[1].canvas, source_rgb(&b));
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1204,8 +1191,6 @@ mod tests {
         assert_eq!(decoded[1].canvas, source_rgb(&f1));
         assert_eq!(decoded[2].canvas, source_rgb(&f2));
         assert_eq!(decoded[3].canvas, source_rgb(&f3));
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1250,8 +1235,6 @@ mod tests {
         assert_eq!(decoded_long[2].delay_cs, (70_000 - 10 - u16::MAX as u32) as u16);
         assert_eq!(decoded_long[2].dispose, gif::DisposalMethod::Keep);
         assert_eq!(decoded_long[2].canvas, source_rgb(&b));
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1338,7 +1321,6 @@ mod tests {
         }
         assert_eq!(writer.pool.lock().unwrap().len(), 2);
         drop(writer);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

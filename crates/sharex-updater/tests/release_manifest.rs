@@ -172,6 +172,4 @@ fn the_manifest_of_the_release_workflow_is_read_by_the_updater() {
 
     // There is no installer of another system in this release, and the updater does not guess one.
     assert!(manifest::select_artifact(&checked.manifest, "windows", "aarch64", ArtifactKind::Installer).is_err());
-
-    let _ = fs::remove_dir_all(&directory);
 }

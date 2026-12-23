@@ -359,8 +359,6 @@ mod tests {
         let before = std::fs::read_dir(&output_folder).unwrap().count();
         assert!(split_image_to_files(&image, original, 0, 2, &output_folder).is_err());
         assert_eq!(std::fs::read_dir(&output_folder).unwrap().count(), before);
-
-        let _ = std::fs::remove_dir_all(&output_folder);
     }
 
     #[test]
@@ -394,8 +392,5 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(std::fs::read_dir(&output_folder).unwrap().count(), before);
-
-        let _ = std::fs::remove_dir_all(&output_folder);
-        let _ = std::fs::remove_dir_all(&source_folder);
     }
 }

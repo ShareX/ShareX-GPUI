@@ -351,8 +351,6 @@ mod tests {
 
         let result = hash_file(&path, HashType::Crc32, &mut |_| {}, &|| false);
         assert_eq!(result.unwrap().as_deref(), Some("352441c2"));
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// An empty file hashes to the empty-input digest and still reports completion.
@@ -373,8 +371,6 @@ mod tests {
             Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         );
         assert_eq!(*progress.last().unwrap(), 100.0);
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A file larger than one chunk hashes chunk by chunk to the same digest as its bytes
@@ -412,8 +408,6 @@ mod tests {
 
         assert!(progress.iter().all(|&value| (0.0..=100.0).contains(&value)));
         assert_eq!(*progress.last().unwrap(), 100.0);
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A file that was already cancelled produces no hash, without opening the file.
@@ -454,8 +448,6 @@ mod tests {
         assert_eq!(result.unwrap(), None);
         assert!(!progress.is_empty());
         assert!(progress.iter().all(|&value| value == 0.0));
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A file that cannot be read is an error the window turns into the failure status.
@@ -512,7 +504,5 @@ mod tests {
         assert_eq!(shown, "900150983CD24FB0D6963F7D28E17F72");
         assert!(hashes_match(&shown, " 900150983cd24fb0d6963f7d28e17f72 "));
         assert!(hashes_differ(&shown, "d41d8cd98f00b204e9800998ecf8427e"));
-
-        let _ = std::fs::remove_file(&path);
     }
 }

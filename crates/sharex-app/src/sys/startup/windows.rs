@@ -144,7 +144,6 @@ mod tests {
         })
         .unwrap();
         assert!(starts(&sharex, Path::new(&shell::shortcut_target(&file).unwrap())));
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     /// The CI runners' temp folder is `C:\Users\RUNNER~1\...`; the shell gives the shortcut's target in long form.
@@ -162,7 +161,6 @@ mod tests {
         let sharex = exe(&short);
         set_in(&short, &sharex, true).unwrap();
         assert_eq!(state_in(&short, &sharex, || None), StartupState::Enabled);
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -181,7 +179,6 @@ mod tests {
         set_in(&folder, &other, false).unwrap();
         assert!(!folder.join(FILE_NAME).exists(), "disabling deletes it whatever it points to");
         set_in(&folder, &sharex, false).unwrap();
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -190,6 +187,5 @@ mod tests {
         let missing = StartupTarget { path: folder.join("Missing.exe"), case_insensitive: true };
         set_in(&folder, &missing, true).unwrap();
         assert!(!folder.join(FILE_NAME).exists());
-        let _ = std::fs::remove_dir_all(&folder);
     }
 }

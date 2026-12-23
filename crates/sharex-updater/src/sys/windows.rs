@@ -644,7 +644,6 @@ mod tests {
         assert!(is_writable_dir(&folder).expect("the folder is probed"));
         // The probe takes its file away again.
         assert_eq!(std::fs::read_dir(&folder).expect("the folder is read").count(), 0);
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -652,7 +651,6 @@ mod tests {
         let folder = temp_dir("everyone");
         icacls(&folder, &["/grant", "*S-1-1-0:(OI)(CI)M"]);
         assert!(is_world_writable(&folder).expect("the access list is read"));
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -660,7 +658,6 @@ mod tests {
         let folder = temp_dir("inherit-only");
         icacls(&folder, &["/grant", "*S-1-1-0:(OI)(CI)(IO)M"]);
         assert!(!is_world_writable(&folder).expect("the access list is read"));
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

@@ -1960,8 +1960,6 @@ mod tests {
         let output = index(&root.to_string_lossy(), &settings).unwrap();
         assert!(output.contains("|___a&b.txt [10 B]"));
         assert!(output.contains("|___é.txt [1 B]"));
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The escapers over the characters that cannot appear in a file name on every platform.

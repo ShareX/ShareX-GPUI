@@ -534,7 +534,6 @@ fn apply_writes_table_and_only_changed_hotkeys_and_refuses_in_sandbox() {
     let on_disk = read_hotkeys_strict(&hk_path).unwrap();
     assert!(on_disk.hotkeys[0].task_settings.route_overrides.iter().any(|o| o.file_type == "Premade:Images"));
     assert!(on_disk.hotkeys[1].task_settings.route_overrides.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -552,7 +551,6 @@ fn hotkeys_file_is_not_written_when_no_hotkey_changes() {
     assert_eq!(apply_migration(&store, false, &hk_path, None, &mut hotkeys, &migrated, &secrets).unwrap(), 0);
     assert_eq!(std::fs::read(&hk_path).unwrap(), before);
     assert_eq!(std::fs::metadata(&hk_path).unwrap().modified().unwrap(), mtime);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -583,7 +581,6 @@ fn a_failed_table_write_undoes_hotkeys_table_and_secrets() {
     assert_eq!(secrets_stored(&secrets, &migrated), 0);
     assert!(store.snapshot().instances.is_empty());
     assert!(hotkeys.hotkeys[0].task_settings.route_overrides.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -593,7 +590,6 @@ fn an_unreadable_hotkeys_file_aborts_instead_of_being_replaced() {
     std::fs::write(&path, "{ not json").unwrap();
     assert!(read_hotkeys_strict(&path).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -620,7 +616,6 @@ fn repair_maps_overrides_onto_an_existing_migrated_table() {
     let mut other = imgur_hotkey(false);
     let none = repair_hotkeys_file(false, &hk_path, None, &mut other, &preview, &sharex_uploaders::FileTypeRouteTable::default()).unwrap();
     assert!(none.changed == 0 && !none.unmatched.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

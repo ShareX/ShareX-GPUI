@@ -578,6 +578,5 @@ mod tests {
         std::fs::write(&bad, b"not an image").unwrap();
         assert!(decode(bad).is_none());
         assert!(decode(dir.join("missing.png")).is_none());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

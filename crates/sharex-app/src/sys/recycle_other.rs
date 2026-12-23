@@ -95,7 +95,6 @@ mod tests {
         assert_eq!(*t.seen.borrow(), vec![file.clone()]);
         // The fake moved nothing, so the file is still there: only the trash tool removes it.
         assert!(file.is_file());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -107,7 +106,6 @@ mod tests {
         let err = send_with(&t, &file).unwrap_err();
         assert!(err.to_string().contains("not available"));
         assert!(file.is_file());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

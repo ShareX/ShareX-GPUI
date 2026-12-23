@@ -1483,7 +1483,6 @@ mod tests {
         }
         assert_eq!(*seen_resumes.lock().unwrap(), vec![Some(moved_region)]);
         assert_eq!(progress_seen, vec![0, 25, 50, 75, 100]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1560,7 +1559,6 @@ mod tests {
         assert!(pos("Encoding") < pos("40%"), "{events:?}");
         assert_eq!(events.iter().filter(|e| *e == "Encoding").count(), 1, "{events:?}");
         assert_eq!(events.last().map(String::as_str), Some("Finished"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1592,7 +1590,6 @@ mod tests {
         // No leftover temp recording files.
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert_eq!(entries.len(), 1);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1625,7 +1622,6 @@ mod tests {
         assert!(matches!(outcome, RecordingSessionOutcome::Completed { .. }));
         assert_eq!(launches.load(Ordering::Relaxed), 2);
         assert!(final_path.is_file());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1659,7 +1655,6 @@ mod tests {
         let outcome = session.run(&cmd_rx, |_| {});
         assert!(matches!(outcome, RecordingSessionOutcome::Completed { .. }));
         assert_eq!(targets.lock().unwrap().last(), Some(&RecordingTarget::Region(moved)));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The recorded window closes: the recording ends without a Stop, and is kept.
@@ -1699,7 +1694,6 @@ mod tests {
         });
         assert!(matches!(session.run(&cmd_rx, |_| {}), RecordingSessionOutcome::Completed { .. }));
         assert!(final_path.is_file());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1730,7 +1724,6 @@ mod tests {
         let outcome = session.run(&cmd_rx, |_| {});
         assert!(matches!(outcome, RecordingSessionOutcome::Completed { .. }));
         assert!(final_path.is_file());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1748,7 +1741,6 @@ mod tests {
         assert_eq!(kept, renamed);
         assert_eq!(std::fs::read(dir.join("other.mp4")).unwrap(), b"other");
         assert_eq!(std::fs::read(&renamed).unwrap(), b"data");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1809,7 +1801,6 @@ mod tests {
         .run(&cmd_rx2, |_| {});
         assert_eq!(outcome2, RecordingSessionOutcome::Aborted);
         assert!(!aborted_path.exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1846,7 +1837,6 @@ mod tests {
             events,
             vec!["BeforeStart", "AfterStart", "AfterRecordingStart", "RecordingEnd", "Finished"]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1895,7 +1885,6 @@ mod tests {
                 "Finished",
             ]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1997,7 +1986,6 @@ mod tests {
             .filter(|n| n != "clip.gif")
             .collect();
         assert!(leftovers.is_empty(), "partial output left behind: {leftovers:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2109,7 +2097,6 @@ mod tests {
                 "Finished",
             ]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2242,7 +2229,6 @@ mod tests {
                 "Finished(Failed)",
             ]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2308,7 +2294,6 @@ mod tests {
                 "Finished",
             ]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2410,7 +2395,6 @@ mod tests {
             .filter(|n| n != "clip.gif")
             .collect();
         assert!(leftovers.is_empty(), "temp output left behind: {leftovers:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

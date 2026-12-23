@@ -517,7 +517,6 @@ mod tests {
         // Another window saved as `shot (2).png` while this one was open.
         std::fs::write(dir.join("shot (2).png"), b"x").unwrap();
         assert_eq!(f.resolve(&Answer::UniqueName, Path::exists), Some(dir.join("shot (3).png")));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -537,6 +536,5 @@ mod tests {
         assert_eq!(task_helpers::handle_exists_file(shot.clone(), FileExistAction::Overwrite), ExistingFile::Use(shot.clone()));
         assert_eq!(task_helpers::handle_exists_file(shot.clone(), FileExistAction::UniqueName), ExistingFile::Use(dir.join("shot (2).png")));
         assert_eq!(task_helpers::handle_exists_file(shot.clone(), FileExistAction::Cancel), ExistingFile::Cancel);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

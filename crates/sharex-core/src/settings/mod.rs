@@ -674,7 +674,6 @@ mod tests {
         let (config, _): (ApplicationConfig, _) = load_reported(&path, None);
         assert_eq!(serde_json::to_value(&config).unwrap()["FutureField"], serde_json::Value::Null);
         assert!(serde_json::to_value(&config).unwrap().as_object().unwrap().contains_key("FutureField"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A hotkey whose `ImageSettings` is `null` follows the default image settings. A refused `null` beside it (its
@@ -812,7 +811,6 @@ mod tests {
         let second = preserve_unreadable(&path, &backup).unwrap();
         assert_ne!(kept, second);
         assert!(kept.exists() && second.exists());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -833,7 +831,6 @@ mod tests {
             fallback.show_tray,
             "falls back to the previous version in Backup"
         );
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A Backup folder that cannot be made (here a file is in its place) costs the backups, not the save.
@@ -851,7 +848,6 @@ mod tests {
             assert_eq!(loaded.show_tray, show_tray);
             assert!(!with_suffix(&path, ".temp").exists());
         }
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The file that holds the passwords and tokens is readable by its owner only, and so are its backups.
@@ -898,7 +894,6 @@ mod tests {
             .collect();
         assert_eq!(weekly.len(), 1, "the weekly backup is missing");
         assert_eq!(mode(&weekly[0].path()), 0o600);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
@@ -936,7 +931,6 @@ mod backup_permission_tests {
         assert_eq!(mode(&old), 0o600);
         assert_eq!(mode(&other), 0o644, "another file's backups are tightened when it is saved");
         assert_eq!(mode(&target), 0o644, "links are not followed");
-        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

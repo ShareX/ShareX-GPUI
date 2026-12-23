@@ -97,7 +97,6 @@ mod tests {
         cleanup_folder(&dir, "ShareX-Log-", ".txt", 0);
         assert_eq!(names(&dir), ["Other.txt", "ShareX-Log-old.json"]);
         assert!(cleanup_folder(&dir.join("missing"), "a", ".b", 0).is_empty());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -122,6 +121,5 @@ mod tests {
         assert_eq!(cleanup(&paths, &config).len(), 5);
         assert_eq!(names(&paths.backup_folder()), ["ApplicationConfig-2026-01-W03.json", "ApplicationConfig.json", "UploadersConfig-2026-01-W03.json"]);
         assert_eq!(names(&paths.logs_folder()), ["ShareX-Log-2026-02.txt"]);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

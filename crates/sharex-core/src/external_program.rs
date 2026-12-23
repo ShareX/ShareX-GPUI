@@ -355,7 +355,6 @@ mod tests {
         let missing = ExternalProgram::new("Missing", "Z:\\no\\such.exe");
         assert_eq!(run_all(&[missing], &file), Ok(None));
         assert_eq!(run_all(&[], &dir.join("gone.png")), Ok(None));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

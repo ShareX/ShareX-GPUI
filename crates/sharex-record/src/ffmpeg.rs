@@ -3637,7 +3637,6 @@ esac
             recorder.request_stop();
             recorder.wait().unwrap();
         });
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Waits until the frame thread has written `frames` frames into FFmpeg's pipe, and fails instead of hanging.
@@ -3752,7 +3751,6 @@ esac
         assert!(!std::fs::read(&out_path).unwrap().is_empty());
         let messages = messages.lock().unwrap();
         assert!(messages.iter().any(|m| m.contains("sharing stopped")), "{messages:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The frame thread ends right after the capture fails; pausing or stopping before that would count the error as
@@ -3856,7 +3854,6 @@ esac
         let bytes = std::fs::read(&out_path).unwrap();
         assert!(!bytes.is_empty());
         assert_eq!(bytes.len() % 64, 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Runs `body` on its own thread and fails the test when it takes longer than `limit`, instead of hanging CI.
@@ -3931,8 +3928,6 @@ esac
         assert!(bytes.len() / 64 >= 5, "{} frames", bytes.len() / 64);
         assert_eq!(bytes[0], 1);
         assert_eq!(bytes[bytes.len() - 1], 3);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Records two seconds with the default settings (`VideoSource` = `gdigrab`) in the current X11 or Wayland session,
@@ -3965,7 +3960,6 @@ esac
             .unwrap();
         println!("{:?}: {}", CapturePlatform::current(), String::from_utf8_lossy(&probe.stdout).trim());
         assert!(std::fs::metadata(&out_path).unwrap().len() > 1000);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4003,6 +3997,5 @@ esac
         std::fs::write(&hangs, "#!/bin/sh\nexec sleep 30\n").unwrap();
         assert!(Command::new("chmod").args(["+x", &hangs.to_string_lossy()]).status().unwrap().success());
         assert_eq!(probe_input_thread_queue_size(&hangs, Duration::from_millis(100)), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

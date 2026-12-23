@@ -187,7 +187,6 @@ mod tests {
         assert!(!can_combine(Some(&a), Some(1), Some(&text), 2));
         assert!(!can_combine(Some(&a), Some(1), Some(&dir.join("gone.png")), 2));
         assert!(!can_combine(None, None, Some(&b), 2));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

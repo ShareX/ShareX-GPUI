@@ -526,7 +526,6 @@ mod tests {
         std::fs::write(&path, "-----BEGIN NOTHING-----\n").unwrap();
         let empty = FtpAccount { ftps_certificate_location: Some(path.to_string_lossy().into_owned()), ..Default::default() };
         assert!(tls_config(&empty).unwrap_err().contains("no certificate"));
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]

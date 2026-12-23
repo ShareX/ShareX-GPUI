@@ -66,7 +66,6 @@ mod tests {
         let got = run(Action::EditImage, &cwd, &["-silent.png", "other.png"]);
         assert_eq!(got, vec!["-ImageEditor".to_string(), format!("{c}/-silent.png")]);
         assert!(run(Action::Upload, &cwd, &[]).is_empty());
-        let _ = std::fs::remove_dir_all(&cwd);
     }
 
     #[test]

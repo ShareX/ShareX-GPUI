@@ -760,6 +760,5 @@ mod tests {
         let bytes = fs::read(&path).unwrap();
         let frame = bytes.windows(2).position(|marker| marker == [0xFF, 0xC0]).unwrap();
         assert_eq!(bytes[frame + 11], 0x22);
-        fs::remove_file(&path).unwrap();
     }
 }

@@ -234,7 +234,6 @@ mod tests {
         // An existing target is refused rather than merged into.
         assert!(snapshot(&dir.join("History.db"), &dir.join("copy.db")).is_err());
         drop(h);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -249,7 +248,6 @@ mod tests {
         let stored: String = h.connection.query_row("SELECT DateTime FROM History WHERE Id = ?1;", params![item.id], |r| r.get(0)).unwrap();
         assert_eq!(stored, "not a date");
         drop(h);
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]
@@ -275,7 +273,6 @@ mod tests {
         h.delete(&[item.id]).unwrap();
         assert!(h.load().unwrap().is_empty());
         drop(h);
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]

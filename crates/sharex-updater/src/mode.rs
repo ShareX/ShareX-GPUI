@@ -380,7 +380,6 @@ mod tests {
         };
         let mode = detect(&context);
         assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{mode:?}");
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

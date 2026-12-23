@@ -290,7 +290,6 @@ fn the_first_key_is_remembered_the_same_key_is_trusted_and_a_changed_key_is_refu
     let changed = test_connection(&Job::default(), &account(a.port), &opts(&hosts));
     assert!(!changed.ok && changed.message.contains("has changed"), "{}", changed.message);
     assert!(std::fs::read_to_string(&hosts).unwrap().contains("AAAAAAAA"), "a changed key must not overwrite the remembered one");
-    let _ = std::fs::remove_file(hosts);
 }
 
 #[test]
@@ -308,7 +307,6 @@ fn a_wrong_password_is_refused_and_never_shown() {
     acct.password = Some("not-the-password-1".into());
     let t = test_connection(&Job::default(), &acct, &opts(&hosts));
     assert!(!t.ok && !t.message.contains("not-the-password-1"), "{}", t.message);
-    let _ = std::fs::remove_file(hosts);
 }
 
 #[test]
@@ -326,7 +324,6 @@ fn uploads_a_file_creating_directories_and_builds_the_url() {
     assert_eq!(fs.files.get("up/sub/a.png"), Some(&data));
     assert!(fs.dirs.contains("up") && fs.dirs.contains("up/sub"));
     assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), data.len() as u64);
-    let _ = std::fs::remove_file(hosts);
 }
 
 #[test]
@@ -385,7 +382,6 @@ fn a_key_file_logs_in_ed25519_rsa_and_with_a_passphrase() {
         assert!(!wrong.ok && !wrong.message.contains("wrong-pass-123"), "{}", wrong.message);
         let _ = std::fs::remove_file(&enc);
     }
-    let _ = std::fs::remove_file(hosts);
 }
 
 #[test]
@@ -395,7 +391,6 @@ fn a_file_that_is_not_a_key_says_so_without_echoing_it() {
     std::fs::write(&junk, "this is not a private key, secret-looking-text").unwrap();
     let t = test_connection(&Job::default(), &key_account(1, &junk, None), &opts(&hosts));
     assert!(!t.ok && t.message.contains("key") && !t.message.contains("secret-looking-text"), "{}", t.message);
-    let _ = std::fs::remove_file(junk);
 }
 
 #[test]
@@ -514,7 +509,6 @@ mod remote_storage {
         assert_eq!(p.url(&file("Docs/renamed.bin")).as_deref(), Some("http://files.example.com/Docs/renamed.bin"));
         assert_eq!(p.url(&folder("Docs")), None);
         assert_eq!(p.display_path("Docs/Sub"), format!("sftp://127.0.0.1:{}/Docs/Sub", s.port));
-        let _ = std::fs::remove_file(hosts);
     }
 
     #[test]
@@ -528,7 +522,6 @@ mod remote_storage {
         job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(p.items(&job, ""), Err(RemoteStorageError::Cancelled));
         assert_eq!(s.fs.lock().unwrap().connections, 0);
-        let _ = std::fs::remove_file(hosts);
     }
 
     #[test]

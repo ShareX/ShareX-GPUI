@@ -278,6 +278,5 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "text");
         assert!(move_file(&from, &other).is_err());
         assert!(!other.exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

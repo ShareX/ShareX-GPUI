@@ -318,6 +318,5 @@ mod tests {
         log.write_line(time(), "after");
         assert_eq!(log.file_path(), Some(path.as_path()));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), log.text());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

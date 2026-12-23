@@ -1719,7 +1719,6 @@ mod tests {
         std::fs::write(dir.join(&name), "own").unwrap();
         paths.uploaders_config_file("", true);
         assert_eq!(std::fs::read_to_string(dir.join(&name)).unwrap(), "own");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1736,7 +1735,6 @@ mod tests {
             personal_path_config_file_in(&exe, &documents),
             exe.join("PersonalPath.cfg")
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1766,7 +1764,6 @@ mod tests {
         // A file written without a byte order mark, with spaces around the path, reads the same.
         std::fs::write(&file, " %USERPROFILE%\\ShareX \n").unwrap();
         assert_eq!(read_personal_path_config(&file), "%USERPROFILE%\\ShareX");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1776,7 +1773,6 @@ mod tests {
         assert!(
             write_personal_path_config(&dir.join("file").join("PersonalPath.cfg"), "x").is_err()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1835,7 +1831,6 @@ mod tests {
             personal_folder_preview_in(&exe, &documents, &absolute.to_string_lossy(), false),
             absolute
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1883,7 +1878,6 @@ mod tests {
         assert_eq!(paths.ensure_personal_folder(&default, None), None);
         assert_eq!(paths.personal_folder, dir.join("new").join("ShareX"));
         assert!(paths.personal_folder.is_dir());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A throwaway layout: `app` (the executable's folder), `Documents/ShareX` and `LocalAppData`.

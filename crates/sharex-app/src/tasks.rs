@@ -1460,7 +1460,6 @@ mod tests {
             assert_eq!(dimensions(task), Some((1000, 281)), "task {}", task.id);
             assert!(weak.upgrade().is_none(), "task {} still holds the full image", task.id);
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1480,7 +1479,6 @@ mod tests {
         // Even if the file is later deleted externally before any thumbnail was drawn, the scaled copy remains.
         std::fs::remove_file(&saved).unwrap();
         assert_eq!(dimensions(&tasks[0]), Some((400, 112)));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1567,7 +1565,6 @@ mod tests {
         tx.try_send(Some(picked.clone())).unwrap();
         assert_eq!(poll(save.as_mut()), Poll::Ready(Some(picked.clone())));
         assert_eq!(std::fs::read(&picked).unwrap(), b"image");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1621,7 +1618,6 @@ mod tests {
         ));
         assert_eq!(poll(save), Poll::Ready(Some(dir.join("ok.png"))));
         assert_eq!(*reported.borrow(), vec![blocker.join("bad.png")]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn item(file_path: Option<PathBuf>) -> TaskItem {

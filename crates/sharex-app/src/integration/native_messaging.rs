@@ -347,7 +347,6 @@ mod tests {
         set_in(&home, layout, Browser::Chrome, host, false).unwrap();
         assert!(all.iter().all(|m| !m.exists()) && folders[2].is_dir());
         assert!(!is_registered_in(&home, layout, Browser::Chrome, host));
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -379,7 +378,6 @@ mod tests {
         assert!(is_registered_in(&home, layout, Browser::Firefox, host));
         set_in(&home, layout, Browser::Firefox, host, false).unwrap();
         assert!(!firefox.exists());
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -403,7 +401,6 @@ mod tests {
         set_in(&home, layout, Browser::Chrome, host, false).unwrap();
         assert!(!all[2].exists() && !all[3].exists());
         assert!(!is_partly_registered_in(&home, layout, Browser::Chrome, host));
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -421,7 +418,6 @@ mod tests {
         // Ticking says Firefox wasn't found, removes the manifest first and leaves the box off.
         assert_eq!(set_in(&home, layout, Browser::Firefox, host, true).unwrap_err(), not_installed(Browser::Firefox));
         assert!(!firefox.exists() && !is_partly_registered_in(&home, layout, Browser::Firefox, host));
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -437,7 +433,6 @@ mod tests {
         assert!(!is_registered_in(&home, Layout::Linux, Browser::Firefox, host));
         set_in(&home, Layout::Linux, Browser::Firefox, host, false).unwrap();
         assert!(!manifest.exists());
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -450,7 +445,6 @@ mod tests {
         set_in(&home, Layout::MacOs, Browser::Firefox, host, true).unwrap();
         assert!(support.join("Mozilla/NativeMessagingHosts/ShareX.json").is_file());
         assert!(is_registered_in(&home, Layout::MacOs, Browser::Firefox, host));
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[cfg(unix)]
@@ -468,7 +462,6 @@ mod tests {
         assert!(set_in(&home, Layout::Linux, Browser::Firefox, host, true).is_err());
         set_in(&home, Layout::Linux, Browser::Firefox, host, false).unwrap();
         assert!(std::fs::symlink_metadata(&manifest).is_ok() && real.is_file());
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[cfg(not(windows))]

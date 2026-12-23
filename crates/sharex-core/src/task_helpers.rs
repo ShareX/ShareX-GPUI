@@ -184,7 +184,6 @@ mod tests {
         let max = format!("shot ({}).png", u64::MAX);
         std::fs::write(dir.join(&max), b"x").unwrap();
         assert_eq!(unique_file_path(&dir.join(&max)), dir.join(format!("shot ({}) (2).png", u64::MAX)));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

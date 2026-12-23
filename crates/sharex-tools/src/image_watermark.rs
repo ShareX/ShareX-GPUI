@@ -562,7 +562,6 @@ mod tests {
         assert!(!can_apply(true, &image, &folder.join("mark.png"), &folder, "$filename"));
         solid(4, 4, RED).save(folder.join("mark.png")).unwrap();
         assert!(can_apply(true, &image, &folder.join("mark.png"), &folder, "$filename"));
-        let _ = fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -596,7 +595,6 @@ mod tests {
         assert!(red > 200 && blue < 60, "{:?}", one.get_pixel(5, 5));
         let Rgba([red, _, blue, _]) = *one.get_pixel(50, 30);
         assert!(red < 60 && blue > 200, "{:?}", one.get_pixel(50, 30));
-        let _ = fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -613,6 +611,5 @@ mod tests {
         // A file that does not load gives an empty preview.
         let missing = create_preview(&folder.join("missing.png"), Path::new(""), &options, ImageWatermarkOutputFormat::Png, 90, WHITE).unwrap();
         assert_eq!(missing, ImageWatermarkPreview::default());
-        let _ = fs::remove_dir_all(&folder);
     }
 }

@@ -194,16 +194,15 @@ impl Source {
 mod tests {
     use super::*;
 
-    fn source(name: &str, bytes: &[u8]) -> (std::path::PathBuf, Source) {
+    fn source(name: &str, bytes: &[u8]) -> Source {
         let path = sharex_test_support::temp_path(format!("stream-{name}"));
         std::fs::write(&path, bytes).unwrap();
-        let s = Source::open(&path).unwrap();
-        (path, s)
+        Source::open(&path).unwrap()
     }
 
     #[test]
     fn reads_like_slice_indexing_past_the_end() {
-        let (path, mut s) = source("slice", &[1, 2, 3, 4, 5]);
+        let mut s = source("slice", &[1, 2, 3, 4, 5]);
         assert_eq!(s.byte().unwrap(), Some(1));
         s.skip(1);
         assert_eq!(s.bytes(10).unwrap(), vec![3, 4, 5]);
@@ -217,13 +216,12 @@ mod tests {
         assert!(s.skip_exact(4).is_err());
         assert!(s.skip_exact(3).is_ok());
         assert!(s.byte_exact().is_err());
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn seeks_backwards_and_far_and_copies_in_pieces() {
         let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
-        let (path, mut s) = source("seek", &data);
+        let mut s = source("seek", &data);
         s.seek(250_000);
         assert_eq!(s.byte().unwrap(), Some(data[250_000]));
         s.seek(3);
@@ -236,6 +234,5 @@ mod tests {
         let mut four = [0u8; 4];
         s.read_exact(&mut four).unwrap();
         assert_eq!(four, data[200_100..200_104]);
-        std::fs::remove_file(path).unwrap();
     }
 }
