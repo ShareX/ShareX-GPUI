@@ -1,6 +1,7 @@
 //! `IsoBaseMediaMetadataReader`: MP4/MOV/3GP/HEIF boxes.
 
-use std::io::Read;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 
 use super::{Collector, V, be16, be32, be64, decode_text, fmt, format_duration, latin1, n0, trim_nuls, utf16, utf8_or_latin1};
 
@@ -63,8 +64,7 @@ fn boxes(d: &[u8]) -> Vec<Bx> {
 }
 
 pub(super) fn read(path: &std::path::Path, c: &mut Collector) -> std::io::Result<()> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path)?;
+    let mut f = File::open(path)?;
     let len = f.metadata()?.len();
     let mut track = 0;
     let mut pos = 0u64;
@@ -88,12 +88,10 @@ pub(super) fn read(path: &std::path::Path, c: &mut Collector) -> std::io::Result
     Ok(())
 }
 
-/// `TryReadBoxHeader` on the file: (type, payload offset, payload size, end).
-fn file_box(f: &mut std::fs::File, offset: u64, parent_end: u64) -> std::io::Result<Option<(String, u64, u64, u64)>> {
-    use std::io::{Seek, SeekFrom};
-    f.seek(SeekFrom::Start(offset))?;
-    let mut h = [0u8; 16];
-    if f.read(&mut h[..8])? != 8 {
+/// `TryReadBoxHeader` (and `TryReadIsoBox`) on the file: (type, payload offset, payload size, end).
+pub(super) fn file_box(f: &mut File, offset: u64, parent_end: u64) -> std::io::Result<Option<(String, u64, u64, u64)>> {
+    let h = super::read_at(f, offset, 16)?;
+    if h.len() < 8 {
         return Ok(None);
     }
     let size32 = be32(&h, 0);
@@ -101,7 +99,7 @@ fn file_box(f: &mut std::fs::File, offset: u64, parent_end: u64) -> std::io::Res
     let mut header = 8u64;
     let mut size = size32 as u64;
     if size32 == 1 {
-        if f.read(&mut h[8..16])? != 8 {
+        if h.len() < 16 {
             return Ok(None);
         }
         let ext = be64(&h, 8);

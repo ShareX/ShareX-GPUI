@@ -12,8 +12,9 @@ use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use super::stream::Source;
 
 use super::asf;
+use super::iso;
 use super::matroska;
-use super::{MetadataError, MetadataFormat, ascii, detect, extension, file_name, latin1};
+use super::{MetadataError, MetadataFormat, ascii, detect, extension, file_name};
 
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
@@ -395,67 +396,38 @@ fn avi_info_ranges(f: &mut File, start: u64, end: u64, ranges: &mut Vec<(u64, u6
     Ok(())
 }
 
-/// `TryReadIsoBox`: (type, offset, size, header size).
-fn iso_box(f: &mut File, offset: u64, parent_end: u64) -> io::Result<Option<(String, u64, u64, u64)>> {
-    f.seek(SeekFrom::Start(offset))?;
-    let mut h = [0u8; 16];
-    if f.read(&mut h[..8])? != 8 {
-        return Ok(None);
-    }
-    let size32 = u32::from_be_bytes(h[..4].try_into().unwrap());
-    let ty = latin1(&h[4..8]);
-    let mut header = 8u64;
-    let mut size = size32 as u64;
-    if size32 == 1 {
-        if f.read(&mut h[8..16])? != 8 {
-            return Ok(None);
-        }
-        let ext = u64::from_be_bytes(h[8..16].try_into().unwrap());
-        if ext > i64::MAX as u64 {
-            return Ok(None);
-        }
-        size = ext;
-        header = 16;
-    } else if size32 == 0 {
-        size = parent_end - offset;
-    }
-    if size < header || offset + size > parent_end {
-        return Ok(None);
-    }
-    Ok(Some((ty, offset, size, header)))
-}
-
 fn strip_iso(path: &std::path::Path) -> io::Result<()> {
     let mut f = crate::sys::open_exclusive(path)?;
     let len = f.metadata()?.len();
     let mut ranges = Vec::new();
     let mut pos = 0u64;
     while pos + 8 <= len {
-        let Some((ty, o, size, header)) = iso_box(&mut f, pos, len)? else { break };
+        let Some((ty, payload, _, next)) = iso::file_box(&mut f, pos, len)? else { break };
         if ty == "moov" {
-            iso_ranges(&mut f, o + header, o + size, "moov", &mut ranges)?;
+            iso_ranges(&mut f, payload, next, "moov", &mut ranges)?;
         }
-        pos = o + size;
+        pos = next;
     }
-    for (o, size, header) in ranges {
-        f.seek(SeekFrom::Start(o + 4))?;
+    for (offset, payload, size) in ranges {
+        f.seek(SeekFrom::Start(offset + 4))?;
         f.write_all(b"free")?;
-        f.seek(SeekFrom::Start(o + header))?;
-        write_zeros(&mut f, size - header)?;
+        f.seek(SeekFrom::Start(payload))?;
+        write_zeros(&mut f, size)?;
     }
     f.sync_all()
 }
 
+/// Where the metadata boxes are: the offset of each, of its content, and the size of that.
 fn iso_ranges(f: &mut File, start: u64, end: u64, parent: &str, ranges: &mut Vec<(u64, u64, u64)>) -> io::Result<()> {
     let mut pos = start;
     while pos + 8 <= end {
-        let Some((ty, o, size, header)) = iso_box(f, pos, end)? else { break };
+        let Some((ty, payload, size, next)) = iso::file_box(f, pos, end)? else { break };
         if ty == "udta" || (ty == "meta" && (parent == "moov" || parent == "trak")) {
-            ranges.push((o, size, header));
+            ranges.push((pos, payload, size));
         } else if ty == "moov" || ty == "trak" {
-            iso_ranges(f, o + header, o + size, &ty, ranges)?;
+            iso_ranges(f, payload, next, &ty, ranges)?;
         }
-        pos = o + size;
+        pos = next;
     }
     Ok(())
 }
