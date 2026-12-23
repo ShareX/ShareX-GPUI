@@ -9,7 +9,7 @@
 //! No window and no GPUI here; [`crate::destination_settings`] draws it.
 
 use crate::destination_fields as fields;
-use crate::destination_form::format_label;
+use crate::destination_form::{format_label, is_authentication_key};
 use serde_json::Value;
 use sharex_icons::app as i;
 use sharex_l10n::uploaders as s;
@@ -840,15 +840,18 @@ pub enum Section {
 
 /// `IsAuthenticationMember`.
 pub fn is_authentication(member: &Member) -> bool {
-    let name = member.name.to_ascii_lowercase();
-    name.contains("oauth") || name == "auth_token" || name == "userkey" || matches!(member.kind, Kind::UserInfo)
+    is_authentication_key(member.name) || matches!(member.kind, Kind::UserInfo)
 }
 
 /// `IsSecret`: the box is masked.
 pub fn is_secret(member: &Member) -> bool {
-    let name = member.name.to_ascii_lowercase();
-    member.encrypted
-        || name.contains("password")
+    member.encrypted || names_a_secret(member.name)
+}
+
+/// The name rules of `IsSecret`, ignoring case.
+pub(crate) fn names_a_secret(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("password")
         || name.contains("secret")
         || name.ends_with("token")
         || name.ends_with("apikey")

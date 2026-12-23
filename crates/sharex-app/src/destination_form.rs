@@ -44,15 +44,7 @@ fn catalog_label(formatted: &str) -> Option<&'static str> {
 /// ([`sharex_uploaders::instance_secrets::SECRET_KEYS`], which the secret store seals), ignoring case.
 /// `UserKey` and `Auth_token` are in that list too; the form never shows them ([`is_authentication_key`]).
 pub fn is_secret_key(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    sharex_uploaders::instance_secrets::SECRET_KEYS
-        .iter()
-        .any(|k| k.eq_ignore_ascii_case(name))
-        || lower.contains("password")
-        || lower.contains("secret")
-        || lower.ends_with("token")
-        || lower.ends_with("apikey")
-        || lower.ends_with("accesskey")
+    destination_pages::names_a_secret(name) || sharex_uploaders::instance_secrets::SECRET_KEYS.iter().any(|k| k.eq_ignore_ascii_case(name))
 }
 
 /// Whether a settings member is an authentication field the settings page never shows (`IsAuthenticationMember`'s
@@ -215,7 +207,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
         if !visited.insert(member.name) {
             continue;
         }
-        if destination_pages::is_authentication(member) || is_authentication_key(member.name) {
+        if destination_pages::is_authentication(member) {
             continue;
         }
         let Some(value) = obj.get(member.name) else {
@@ -231,7 +223,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                     if !child_visited.insert(child.name) {
                         continue;
                     }
-                    if destination_pages::is_authentication(child) || is_authentication_key(child.name) {
+                    if destination_pages::is_authentication(child) {
                         continue;
                     }
                     let Some(child_val) = child_obj.get(child.name) else {
