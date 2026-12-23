@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "یک انتقال از قبل باز است."
   RemoteTransfer_Upload_failed: "بارگذاری ناموفق بود: {0}"
   RemoteTransfer_Upload_not_completed: "بارگذاری کامل نشد: {0}"
+  RemoteTransfer_Url_host_invalid: "میزبان نشانی \"{0}\" معتبر نیست. \"{1}\" را بررسی کنید."
   ResponseWindow_Copy_URL: "کپی نشانی"
   ResponseWindow_Copy_deletion_URL: "کپی نشانی حذف"
   ResponseWindow_Copy_response: "کپی پاسخ"

@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "Un transfer este deja deschis."
   RemoteTransfer_Upload_failed: "Încărcarea a eșuat: {0}"
   RemoteTransfer_Upload_not_completed: "Încărcarea nu a putut fi finalizată: {0}"
+  RemoteTransfer_Url_host_invalid: "Gazda adresei URL \"{0}\" nu este validă. Verificați \"{1}\"."
   ResponseWindow_Copy_URL: "Copiază URL-ul"
   ResponseWindow_Copy_deletion_URL: "Copiază URL-ul de ștergere"
   ResponseWindow_Copy_response: "Copiază răspunsul"

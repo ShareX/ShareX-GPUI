@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "Er is al een overdracht geopend."
   RemoteTransfer_Upload_failed: "Het uploaden is mislukt: {0}"
   RemoteTransfer_Upload_not_completed: "Het uploaden kan niet worden voltooid: {0}"
+  RemoteTransfer_Url_host_invalid: "De URL-host \"{0}\" is ongeldig. Controleer \"{1}\"."
   ResponseWindow_Copy_URL: "URL kopiëren"
   ResponseWindow_Copy_deletion_URL: "Verwijderings-URL kopiëren"
   ResponseWindow_Copy_response: "Antwoord kopiëren"

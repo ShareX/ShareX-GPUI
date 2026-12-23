@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "En överföring är redan öppen."
   RemoteTransfer_Upload_failed: "Uppladdningen misslyckades: {0}"
   RemoteTransfer_Upload_not_completed: "Uppladdningen kunde inte slutföras: {0}"
+  RemoteTransfer_Url_host_invalid: "URL-värden \"{0}\" är ogiltig. Kontrollera \"{1}\"."
   ResponseWindow_Copy_URL: "Kopiera URL"
   ResponseWindow_Copy_deletion_URL: "Kopiera raderings-URL"
   ResponseWindow_Copy_response: "Kopiera svar"

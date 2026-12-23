@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "已有一個傳輸處於開啟狀態。"
   RemoteTransfer_Upload_failed: "上傳失敗：{0}"
   RemoteTransfer_Upload_not_completed: "無法完成上傳：{0}"
+  RemoteTransfer_Url_host_invalid: "URL 主機 \"{0}\" 無效。請檢查 \"{1}\"。"
   ResponseWindow_Copy_URL: "複製 URL"
   ResponseWindow_Copy_deletion_URL: "複製删除 URL"
   ResponseWindow_Copy_response: "複製回應"

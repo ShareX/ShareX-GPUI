@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "Transfer sudah terbuka."
   RemoteTransfer_Upload_failed: "Unggahan gagal: {0}"
   RemoteTransfer_Upload_not_completed: "Unggahan tidak dapat diselesaikan: {0}"
+  RemoteTransfer_Url_host_invalid: "Host URL \"{0}\" tidak valid. Periksa \"{1}\"."
   ResponseWindow_Copy_URL: "Salin URL"
   ResponseWindow_Copy_deletion_URL: "Salin URL penghapusan"
   ResponseWindow_Copy_response: "Salin respons"

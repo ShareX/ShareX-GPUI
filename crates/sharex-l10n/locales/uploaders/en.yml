@@ -676,6 +676,7 @@ uploaders:
   RemoteTransfer_Upload_failed: "The upload failed: {0}"
   # SFTP upload error. {0} is the technical reason.
   RemoteTransfer_Upload_not_completed: "The upload could not be completed: {0}"
+  RemoteTransfer_Url_host_invalid: "The URL host \"{0}\" is not valid. Check \"{1}\"."
   ResponseWindow_Copy_URL: "Copy URL"
   ResponseWindow_Copy_deletion_URL: "Copy deletion URL"
   ResponseWindow_Copy_response: "Copy response"

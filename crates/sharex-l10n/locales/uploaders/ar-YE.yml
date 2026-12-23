@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "هناك عملية نقل مفتوحة بالفعل."
   RemoteTransfer_Upload_failed: "فشل الرفع: {0}"
   RemoteTransfer_Upload_not_completed: "تعذّر إكمال الرفع: {0}"
+  RemoteTransfer_Url_host_invalid: "مضيف عنوان URL \"{0}\" غير صالح. تحقق من \"{1}\"."
   ResponseWindow_Copy_URL: "نسخ عنوان URL"
   ResponseWindow_Copy_deletion_URL: "نسخ عنوان URL للحذف"
   ResponseWindow_Copy_response: "نسخ الاستجابة"

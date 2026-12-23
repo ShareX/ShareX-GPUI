@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "Transfer jest już otwarty."
   RemoteTransfer_Upload_failed: "Przesyłanie nie powiodło się: {0}"
   RemoteTransfer_Upload_not_completed: "Nie można ukończyć przesyłania: {0}"
+  RemoteTransfer_Url_host_invalid: "Host adresu URL \"{0}\" jest nieprawidłowy. Sprawdź \"{1}\"."
   ResponseWindow_Copy_URL: "Kopiuj adres URL"
   ResponseWindow_Copy_deletion_URL: "Kopiuj adres URL usuwania"
   ResponseWindow_Copy_response: "Kopiuj odpowiedź"

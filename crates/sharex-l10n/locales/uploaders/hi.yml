@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "एक स्थानांतरण पहले से खुला है।"
   RemoteTransfer_Upload_failed: "अपलोड विफल रहा: {0}"
   RemoteTransfer_Upload_not_completed: "अपलोड पूरा नहीं हो सका: {0}"
+  RemoteTransfer_Url_host_invalid: "URL का होस्ट \"{0}\" मान्य नहीं है। \"{1}\" जाँचें।"
   ResponseWindow_Copy_URL: "URL कॉपी करें"
   ResponseWindow_Copy_deletion_URL: "हटाने का URL कॉपी करें"
   ResponseWindow_Copy_response: "प्रतिक्रिया कॉपी करें"

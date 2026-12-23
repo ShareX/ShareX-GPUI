@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "Már nyitva van egy átvitel."
   RemoteTransfer_Upload_failed: "A feltöltés sikertelen: {0}"
   RemoteTransfer_Upload_not_completed: "A feltöltést nem sikerült befejezni: {0}"
+  RemoteTransfer_Url_host_invalid: "Az URL gazdagépe (\"{0}\") érvénytelen. Ellenőrizze ezt: \"{1}\"."
   ResponseWindow_Copy_URL: "URL másolása"
   ResponseWindow_Copy_deletion_URL: "Törlési URL másolása"
   ResponseWindow_Copy_response: "Válasz másolása"

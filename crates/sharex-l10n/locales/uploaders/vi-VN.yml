@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "Đã có một lần truyền đang mở."
   RemoteTransfer_Upload_failed: "Tải lên thất bại: {0}"
   RemoteTransfer_Upload_not_completed: "Không thể hoàn tất tải lên: {0}"
+  RemoteTransfer_Url_host_invalid: "Máy chủ URL \"{0}\" không hợp lệ. Hãy kiểm tra \"{1}\"."
   ResponseWindow_Copy_URL: "Sao chép URL"
   ResponseWindow_Copy_deletion_URL: "Sao chép URL xóa"
   ResponseWindow_Copy_response: "Sao chép phản hồi"

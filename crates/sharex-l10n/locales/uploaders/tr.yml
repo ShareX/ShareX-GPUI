@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "Bir aktarım zaten açık."
   RemoteTransfer_Upload_failed: "Yükleme başarısız oldu: {0}"
   RemoteTransfer_Upload_not_completed: "Yükleme tamamlanamadı: {0}"
+  RemoteTransfer_Url_host_invalid: "URL ana bilgisayarı \"{0}\" geçerli değil. \"{1}\" alanını kontrol edin."
   ResponseWindow_Copy_URL: "URL'yi kopyala"
   ResponseWindow_Copy_deletion_URL: "Silme URL'sini kopyala"
   ResponseWindow_Copy_response: "Yanıtı kopyala"

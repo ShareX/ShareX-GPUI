@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "전송이 이미 열려 있습니다."
   RemoteTransfer_Upload_failed: "업로드에 실패했습니다: {0}"
   RemoteTransfer_Upload_not_completed: "업로드를 완료할 수 없습니다: {0}"
+  RemoteTransfer_Url_host_invalid: "URL 호스트 \"{0}\"이(가) 올바르지 않습니다. \"{1}\"을(를) 확인하세요."
   ResponseWindow_Copy_URL: "URL 복사"
   ResponseWindow_Copy_deletion_URL: "삭제 URL 복사"
   ResponseWindow_Copy_response: "응답 복사"

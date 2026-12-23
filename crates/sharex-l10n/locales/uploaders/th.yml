@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "มีการถ่ายโอนเปิดอยู่แล้ว"
   RemoteTransfer_Upload_failed: "การอัปโหลดล้มเหลว: {0}"
   RemoteTransfer_Upload_not_completed: "ไม่สามารถอัปโหลดให้เสร็จสมบูรณ์ได้: {0}"
+  RemoteTransfer_Url_host_invalid: "โฮสต์ของ URL \"{0}\" ไม่ถูกต้อง โปรดตรวจสอบ \"{1}\""
   ResponseWindow_Copy_URL: "คัดลอก URL"
   ResponseWindow_Copy_deletion_URL: "คัดลอก URL สำหรับลบ"
   ResponseWindow_Copy_response: "คัดลอกการตอบกลับ"

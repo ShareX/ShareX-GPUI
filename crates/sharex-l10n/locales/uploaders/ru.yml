@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "Передача уже открыта."
   RemoteTransfer_Upload_failed: "Не удалось загрузить: {0}"
   RemoteTransfer_Upload_not_completed: "Не удалось завершить загрузку: {0}"
+  RemoteTransfer_Url_host_invalid: "Узел URL-адреса \"{0}\" недопустим. Проверьте \"{1}\"."
   ResponseWindow_Copy_URL: "Копировать URL"
   ResponseWindow_Copy_deletion_URL: "Копировать URL удаления"
   ResponseWindow_Copy_response: "Копировать ответ"

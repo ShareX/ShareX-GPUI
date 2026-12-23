@@ -586,6 +586,7 @@ uploaders:
   RemoteTransfer_Transfer_open: "転送はすでに開いています。"
   RemoteTransfer_Upload_failed: "アップロードに失敗しました: {0}"
   RemoteTransfer_Upload_not_completed: "アップロードを完了できませんでした: {0}"
+  RemoteTransfer_Url_host_invalid: "URL のホスト \"{0}\" は無効です。\"{1}\" を確認してください。"
   ResponseWindow_Copy_URL: "URL をコピー"
   ResponseWindow_Copy_deletion_URL: "削除 URL をコピー"
   ResponseWindow_Copy_response: "応答をコピー"
