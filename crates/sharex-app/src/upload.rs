@@ -1100,7 +1100,7 @@ fn finish(
         if after.contains(AfterUploadTasks::CopyURLToClipboard) {
             let text = if advanced.clipboard_content_format.is_empty() { url.clone() } else { parse_upload_info(&advanced.clipboard_content_format, &item, &result, elapsed) };
             if !text.is_empty() {
-                let _ = crate::tasks::copy_text(&text);
+                crate::tasks::log_copy_failure(crate::tasks::copy_text(&text));
             }
         }
         if after.contains(AfterUploadTasks::OpenURL) {

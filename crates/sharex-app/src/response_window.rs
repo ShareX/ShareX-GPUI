@@ -571,7 +571,7 @@ impl ResponseWindow {
         if !self.result.shortened_url.is_empty() {
             let url = self.result.shortened_url.clone();
             bar = bar.child(action_button("copy-shortened-url", i::COPY, tr(u::ResponseWindow_Copy_shortened_URL), p).on_click(move |_, _, _| {
-                let _ = crate::tasks::copy_text(&url);
+                crate::tasks::log_copy_failure(crate::tasks::copy_text(&url));
             }));
         }
         if !self.result.url.is_empty() {
@@ -579,7 +579,7 @@ impl ResponseWindow {
             let url_open = self.result.url.clone();
             bar = bar
                 .child(action_button("copy-url", i::COPY, tr(u::ResponseWindow_Copy_URL), p).on_click(move |_, _, _| {
-                    let _ = crate::tasks::copy_text(&url_copy);
+                    crate::tasks::log_copy_failure(crate::tasks::copy_text(&url_copy));
                 }))
                 .child(action_button("open-url", i::EXTERNAL_LINK, tr(u::ResponseWindow_Open_URL), p).on_click(move |_, _, _| {
                     sharex_core::shell::open_url(&url_open);
@@ -588,13 +588,13 @@ impl ResponseWindow {
         if !self.result.thumbnail_url.is_empty() {
             let url = self.result.thumbnail_url.clone();
             bar = bar.child(action_button("copy-thumbnail-url", i::COPY, tr(u::ResponseWindow_Copy_thumbnail_URL), p).on_click(move |_, _, _| {
-                let _ = crate::tasks::copy_text(&url);
+                crate::tasks::log_copy_failure(crate::tasks::copy_text(&url));
             }));
         }
         if !self.result.deletion_url.is_empty() {
             let url = self.result.deletion_url.clone();
             bar = bar.child(action_button("copy-deletion-url", i::COPY, tr(u::ResponseWindow_Copy_deletion_URL), p).on_click(move |_, _, _| {
-                let _ = crate::tasks::copy_text(&url);
+                crate::tasks::log_copy_failure(crate::tasks::copy_text(&url));
             }));
         }
 
@@ -615,7 +615,7 @@ impl ResponseWindow {
             action_button("copy-response-info", i::COPY, tr(u::ResponseWindow_Copy_response_info), p).on_click(move |_, _, cx| {
                 let text = info_entity.read(cx).value().to_string();
                 if !text.is_empty() {
-                    let _ = crate::tasks::copy_text(&text);
+                    crate::tasks::log_copy_failure(crate::tasks::copy_text(&text));
                 }
             }),
         );
@@ -657,7 +657,7 @@ impl ResponseWindow {
                 action_button("copy-response-text", i::COPY, tr(u::ResponseWindow_Copy_response), p).on_click(move |_, _, cx| {
                     let text = text_entity.read(cx).value().to_string();
                     if !text.is_empty() {
-                        let _ = crate::tasks::copy_text(&text);
+                        crate::tasks::log_copy_failure(crate::tasks::copy_text(&text));
                     }
                 }),
             );

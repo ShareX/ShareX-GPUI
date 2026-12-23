@@ -170,6 +170,13 @@ fn image_format(f: ImageFormat) -> image::ImageFormat {
 pub use sharex_core::clipboard::{copy_file, copy_image, copy_text};
 pub use sharex_core::shell::{open_path, show_in_explorer};
 
+/// Writes a copy that failed to the log, for callers with no window of their own to say so in.
+pub(crate) fn log_copy_failure(result: anyhow::Result<()>) {
+    if let Err(e) = result {
+        log::error!("copying to the clipboard failed: {e:#}");
+    }
+}
+
 /// `FileHelpers.OpenFile`: opens the file with its program, or says it does not exist.
 pub fn open_file(path: &Path, cx: &mut App) {
     sharex_ui::message_box::with_existing_file(path, open_path, cx);
@@ -748,11 +755,11 @@ fn after_thumbnail(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, del
 fn file_side_jobs(path: &Path, task: &TaskSettings, is_image: bool, cx: &mut App) {
     let jobs = task.after_capture_job;
     if jobs.contains(AfterCaptureTasks::CopyFileToClipboard) {
-        let _ = copy_file(path);
+        log_copy_failure(copy_file(path));
     } else if jobs.contains(AfterCaptureTasks::CopyFilePathToClipboard) {
-        let _ = copy_text(&path.to_string_lossy());
+        log_copy_failure(copy_text(&path.to_string_lossy()));
     } else if jobs.contains(AfterCaptureTasks::CopyFolderPathToClipboard) {
-        let _ = copy_text(&path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
+        log_copy_failure(copy_text(&path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()));
     }
     if jobs.contains(AfterCaptureTasks::ShowInExplorer) {
         show_in_explorer(path);

@@ -243,7 +243,7 @@ pub fn tray_entry(cx: &App) -> Option<FlyoutEntry> {
                         let (copy, open) = (task.clone(), task.clone());
                         vec![
                             FlyoutEntry::item(tr(m::MainMenuBuilder_Copy), sharex_icons::app::COPY, move |_| {
-                                let _ = crate::tasks::copy_text(copy.text());
+                                crate::tasks::log_copy_failure(crate::tasks::copy_text(copy.text()));
                             }),
                             FlyoutEntry::item(tr(m::MainMenuBuilder_Open), sharex_icons::app::EXTERNAL_LINK, move |cx| open.open(cx)),
                         ]
