@@ -591,13 +591,12 @@ pub fn quick_select(image: &Pixmap, stroke_points: &[Point], brush_radius: f32, 
     let color_at = |i: usize| color_over_white(&image.data()[i * 4..i * 4 + 4]);
     let (w, h) = (image.width() as i32, image.height() as i32);
     let mut result = Mask::new(w, h, 0);
-    let Some(first) = stroke_points.first() else { return result };
+    if stroke_points.is_empty() {
+        return result;
+    }
 
     let max_distance = brush_radius * 4.0 + 10.0;
-    let mut area = Rect::from_xywh(first.x, first.y, 0.0, 0.0);
-    for p in stroke_points {
-        area = Rect::union(area, Rect::from_xywh(p.x, p.y, 0.0, 0.0));
-    }
+    let mut area = Rect::around(stroke_points.iter().copied());
     area.inflate(max_distance, max_distance);
     let mut window = area.round();
     window.intersect(RectI::new(0, 0, w, h));
