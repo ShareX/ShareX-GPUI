@@ -468,12 +468,7 @@ impl Renderer {
 
     fn draw_annotation(&mut self, target: &mut Pixmap, source: &Arc<Pixmap>, a: &Annotation, view: View, step_radius: &dyn Fn(&Annotation) -> f32) {
         let rect = a.rect();
-        let rotation = if a.rotation != 0.0 {
-            let c = rect.center();
-            Transform::from_rotate_at(a.rotation, c.x, c.y)
-        } else {
-            Transform::identity()
-        };
+        let rotation = turn(a.rotation, rect.center());
         let transform = view.transform.pre_concat(rotation);
 
         // While dragged, an effect fills its shape from a whole-image copy (`UpdateEffectFromInteractionCache`).
@@ -574,9 +569,8 @@ impl Renderer {
                 let spec = text::TextSpec { text: &label, family: text::DEFAULT_FAMILY, size: text.font_size * 0.6, bold: text.bold, italic: false };
                 let mut engine = text::engine();
                 let (w, h) = engine.measure(&spec);
-                let top_left = Point::new(a.start.x - w / 2.0, a.start.y - h / 2.0);
-                let p = view.transform.apply(top_left);
-                engine.draw(target, &spec, text.color, p.0, p.1, view.scale);
+                let p = map_point(&view.transform, Point::new(a.start.x - w / 2.0, a.start.y - h / 2.0));
+                engine.draw(target, &spec, text.color, p.x, p.y, view.scale);
             }
             Kind::SpeechBalloon { text, style, corner_radius, tail_enabled, .. } => {
                 use sharex_annotate::balloon::tail_from_center;
@@ -731,16 +725,17 @@ fn draw_stretched(target: &mut Pixmap, pixmap: &Pixmap, rect: Rect, transform: T
         fill_image(target, &path, transform, pixmap, image_filter(&pattern), pattern, exact);
     }
 }
-trait ApplyPoint {
-    fn apply(&self, p: Point) -> (f32, f32);
+
+/// `p` through `t`.
+fn map_point(t: &Transform, p: Point) -> Point {
+    let mut mapped = tiny_skia::Point::from_xy(p.x, p.y);
+    t.map_point(&mut mapped);
+    Point::new(mapped.x, mapped.y)
 }
 
-impl ApplyPoint for Transform {
-    fn apply(&self, p: Point) -> (f32, f32) {
-        let mut pts = [tiny_skia::Point::from_xy(p.x, p.y)];
-        self.map_points(&mut pts);
-        (pts[0].x, pts[0].y)
-    }
+/// A turn by `degrees` about `center`.
+fn turn(degrees: f32, center: Point) -> Transform {
+    if degrees == 0.0 { Transform::identity() } else { Transform::from_rotate_at(degrees, center.x, center.y) }
 }
 
 /// The fill color of figures marked filled: arrows and freehand heads take the stroke color.
@@ -1083,28 +1078,15 @@ pub struct TextCaret {
 }
 
 impl TextCaret {
-    fn rotation(&self) -> Transform {
-        if self.rotation != 0.0 {
-            Transform::from_rotate_at(self.rotation, self.center.x, self.center.y)
-        } else {
-            Transform::identity()
-        }
-    }
-
     /// The image point of layout box point (`x`, `y`).
     pub fn to_image(&self, x: f32, y: f32) -> Point {
-        let mut p = [tiny_skia::Point::from_xy(self.origin.x + x, self.origin.y + y)];
-        self.rotation().map_points(&mut p);
-        Point::new(p[0].x, p[0].y)
+        map_point(&turn(self.rotation, self.center), Point::new(self.origin.x + x, self.origin.y + y))
     }
 
     /// The layout box point of image point `p`.
     pub fn to_layout(&self, p: Point) -> (f32, f32) {
-        let mut q = [tiny_skia::Point::from_xy(p.x, p.y)];
-        if let Some(inverse) = self.rotation().invert() {
-            inverse.map_points(&mut q);
-        }
-        (q[0].x - self.origin.x, q[0].y - self.origin.y)
+        let q = turn(self.rotation, self.center).invert().map_or(p, |inverse| map_point(&inverse, p));
+        (q.x - self.origin.x, q.y - self.origin.y)
     }
 }
 
