@@ -263,7 +263,7 @@ pub fn system_time_zones() -> Option<Vec<SystemTimeZone>> {
 /// `Process.Start` with `UseShellExecute = false` and `CreateNoWindow = hidden`, then `WaitForExit`: runs `program`
 /// with the `arguments` command line and waits for it to end. Windows gets the arguments as they are; elsewhere
 /// they are split as .NET splits them ([`crate::external_program::split_arguments`]).
-pub fn run_program(program: &std::path::Path, arguments: &str, hidden: bool) -> std::io::Result<()> {
+pub fn run_program(program: &Path, arguments: &str, hidden: bool) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         windows::run_program(program, arguments, hidden)
@@ -299,7 +299,7 @@ pub(crate) const MACOS_LABELS: bool = cfg!(target_os = "macos");
 
 /// `FileHelpers.IsFileLocked`: whether another program holds the file open so it can't be opened exclusively
 /// (`FileShare.None`). Elsewhere than Windows nothing locks a file that way, so it never is.
-pub fn is_file_locked(path: &std::path::Path) -> bool {
+pub fn is_file_locked(path: &Path) -> bool {
     #[cfg(windows)]
     {
         windows::is_file_locked(path)
@@ -315,7 +315,7 @@ pub fn is_file_locked(path: &std::path::Path) -> bool {
 /// .NET's `File.Move`. Both paths must be in the same folder. Windows: `MoveFileExW` without
 /// `MOVEFILE_REPLACE_EXISTING`, which also works on FAT32 and exFAT. Elsewhere: a hard link, then `from` is
 /// removed (the old `PersonalPath.cfg` this is for only ever existed on Windows).
-pub fn rename_no_replace(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+pub fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         windows::rename_no_replace(from, to)
