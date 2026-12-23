@@ -129,13 +129,13 @@ fn measure_source(doc: &sharex_photo_editor::document::PhotoDocument, layer: Opt
     let mask = doc.selection().filter(|_| use_selection);
     let weight = |x: i32, y: i32| mask.map_or(1.0, |m| m.get(x, y) as f32 / 255.0);
     let statistics = color_match::measure(&bitmap, mask.map(|_| &weight as adjustments::Weight));
-    let (w, h) = thumbnail_size(bitmap.width() as i32, bitmap.height() as i32);
+    let (w, h) = preview_size(bitmap.width() as i32, bitmap.height() as i32, 128.0);
     (statistics, sharex_photo_editor::transforms::resize_image_pixels(&bitmap, w, h, sharex_photo_editor::resample::ResampleMethod::Bilinear))
 }
 
-/// The source preview's size: scaled to at most 128 on a side, never up, at least 1 (`(int)(width * scale)`).
-fn thumbnail_size(width: i32, height: i32) -> (i32, i32) {
-    let scale = (128.0 / width.max(height) as f32).min(1.0);
+/// A preview's size: scaled to at most `side` on a side, never up, at least 1 (`(int)(width * scale)`).
+fn preview_size(width: i32, height: i32, side: f32) -> (i32, i32) {
+    let scale = (side / width.max(height) as f32).min(1.0);
     (((width as f32 * scale) as i32).max(1), ((height as f32 * scale) as i32).max(1))
 }
 
@@ -1045,12 +1045,6 @@ fn sample_at(source: &tiny_skia::Pixmap, x: f32, y: f32, width: f32, height: f32
     Color::rgb(c.r, c.g, c.b)
 }
 
-/// The Replace Color preview's size: at most 240 on a side, never up, at least 1.
-fn replace_preview_size(width: i32, height: i32) -> (i32, i32) {
-    let scale = (240.0 / width.max(height) as f32).min(1.0);
-    (((width as f32 * scale) as i32).max(1), ((height as f32 * scale) as i32).max(1))
-}
-
 /// A 40 x 18 swatch with a grey outline (`ReplaceColorEditor.Swatch`), rounded up as a desired size is (23 device
 /// pixels high at 125%).
 fn swatch(color: Color) -> gpui::Div {
@@ -1067,7 +1061,7 @@ fn replace_color_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSett
     let show_image = Rc::new(Cell::new(false));
     let (source, live) = (host.source.clone(), host.live);
     let thumbnail = source.as_ref().map(|s| {
-        let (w, h) = replace_preview_size(s.width() as i32, s.height() as i32);
+        let (w, h) = preview_size(s.width() as i32, s.height() as i32, 240.0);
         Rc::new(sharex_photo_editor::transforms::resize_image_pixels(s, w, h, sharex_photo_editor::resample::ResampleMethod::Bilinear))
     });
     // The image the preview shows, made again on every change (`RefreshPreview`).
@@ -1710,16 +1704,16 @@ mod tests {
         let mut wide = tiny_skia::Pixmap::new(480, 1).unwrap();
         wide.pixels_mut()[126] = tiny_skia::PremultipliedColorU8::from_rgba(255, 255, 255, 255).unwrap();
         assert_eq!(sample_at(&wide, 63.0, 0.0, 240.0, 1.0), Color::rgb(255, 255, 255));
-        assert_eq!(replace_preview_size(640, 400), (240, 150));
-        assert_eq!(replace_preview_size(100, 50), (100, 50));
+        assert_eq!(preview_size(640, 400, 240.0), (240, 150));
+        assert_eq!(preview_size(100, 50, 240.0), (100, 50));
     }
 
     #[test]
     fn the_match_color_source_preview_fits_in_128() {
-        assert_eq!(thumbnail_size(640, 480), (128, 96));
-        assert_eq!(thumbnail_size(100, 40), (100, 40));
-        assert_eq!(thumbnail_size(1000, 3), (128, 1));
-        assert_eq!(thumbnail_size(3, 129), (2, 128));
+        assert_eq!(preview_size(640, 480, 128.0), (128, 96));
+        assert_eq!(preview_size(100, 40, 128.0), (100, 40));
+        assert_eq!(preview_size(1000, 3, 128.0), (128, 1));
+        assert_eq!(preview_size(3, 129, 128.0), (2, 128));
         assert_eq!(dialog_kind("image.adjust.MatchColor"), Some(AdjustmentKind::MatchColor));
     }
 
