@@ -298,14 +298,7 @@ impl HoverOutline {
             match self {
                 HoverOutline::Polyline(points) => pb.add_polygon(points, false),
                 HoverOutline::Polygon(points) => pb.add_polygon(points, true),
-                HoverOutline::Ellipse(b) => {
-                    let (rx, ry) = (b.size.width / 2.0, b.size.height / 2.0);
-                    let cy = b.origin.y + ry;
-                    pb.move_to(point(b.origin.x, cy));
-                    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x + b.size.width, cy));
-                    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x, cy));
-                    pb.close();
-                }
+                HoverOutline::Ellipse(b) => add_ellipse(&mut pb, *b),
             }
             pb.build().ok()
         };
@@ -316,6 +309,16 @@ impl HoverOutline {
             window.paint_path(path, hsla(Rgba8::BLACK));
         }
     }
+}
+
+/// Adds the ellipse that fills `b` to a path.
+pub fn add_ellipse(pb: &mut gpui::PathBuilder, b: Bounds<Pixels>) {
+    let (rx, ry) = (b.size.width / 2.0, b.size.height / 2.0);
+    let cy = b.origin.y + ry;
+    pb.move_to(point(b.origin.x, cy));
+    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x + b.size.width, cy));
+    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x, cy));
+    pb.close();
 }
 
 #[cfg(test)]

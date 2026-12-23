@@ -187,7 +187,8 @@ impl Render for TransparentSelection {
                 // Fully transparent pixels let clicks through to the windows below, so keep an invisible alpha of 1.
                 window.paint_quad(fill(bounds, hsla(Rgba8::BLACK.with_alpha(1))));
                 if let Some(sel) = selection {
-                    paint_selection(sel, s, window);
+                    // `SelectionSurface`: a white line with black dashes.
+                    crate::paint::paint_dashed_rect(sel, s, hsla(Rgba8::WHITE), hsla(Rgba8::BLACK), window);
                 }
                 window.set_cursor_style(CursorStyle::Crosshair, &hitbox);
                 let v = entity.clone();
@@ -215,37 +216,6 @@ impl Render for TransparentSelection {
         .inset_0();
         div().id("transparent-selection").track_focus(&self.focus).on_key_down(cx.listener(Self::on_key_down)).size_full().relative().child(surface)
     }
-}
-
-/// `SelectionSurface`: a white line with black dashes, one physical pixel wide, on pixel centers.
-fn paint_selection(b: Bounds<Pixels>, s: f32, window: &mut Window) {
-    let one = px(1.0 / s);
-    let (l, t) = (b.origin.x, b.origin.y);
-    let (r, btm) = (b.origin.x + b.size.width - one, b.origin.y + b.size.height - one);
-    let white = hsla(Rgba8::WHITE);
-    let black = hsla(Rgba8::BLACK);
-    window.paint_quad(fill(Bounds::new(point(l, t), size(b.size.width, one)), white));
-    window.paint_quad(fill(Bounds::new(point(l, btm), size(b.size.width, one)), white));
-    window.paint_quad(fill(Bounds::new(point(l, t), size(one, b.size.height)), white));
-    window.paint_quad(fill(Bounds::new(point(r, t), size(one, b.size.height)), white));
-    let mut dashes = |horizontal: bool, start: Point<Pixels>, length: f32| {
-        let mut d = 0.0;
-        while d < length {
-            let len = 5.0f32.min(length - d);
-            let rect = if horizontal {
-                Bounds::new(point(start.x + px(d / s), start.y), size(px(len / s), one))
-            } else {
-                Bounds::new(point(start.x, start.y + px(d / s)), size(one, px(len / s)))
-            };
-            window.paint_quad(fill(rect, black));
-            d += 10.0;
-        }
-    };
-    let (wd, hd) = (f32::from(b.size.width) * s, f32::from(b.size.height) * s);
-    dashes(true, point(l, t), wd);
-    dashes(true, point(l, btm), wd);
-    dashes(false, point(l, t), hd);
-    dashes(false, point(r, t), hd);
 }
 
 /// Lets the user draw a rectangle over the live desktop within `screen` (desktop pixels) and calls `done` with it, or
