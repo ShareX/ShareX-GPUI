@@ -61,19 +61,15 @@ pub fn create_adjustment(name: &str, settings: &AdjustmentSettings, index: usize
 /// is missing), which a project then leaves out.
 pub fn restore(name: &str, key: &str, enabled: bool, recipe: Option<&SmartFilterRecipe>) -> Option<SmartFilter> {
     let recipe = recipe?;
-    let mut restored = match recipe.kind.as_str() {
-        // The recipe stays as stored; [`apply`] starts its values from the filter's defaults.
-        FILTER_KIND => {
-            filters::find(&recipe.id)?;
-            SmartFilter { name: name.into(), key: key.into(), enabled: true, recipe: Some(recipe.clone()) }
-        }
-        ADJUSTMENT_KIND if recipe.adjustment.is_some() => SmartFilter { name: name.into(), key: key.into(), enabled: true, recipe: Some(recipe.clone()) },
+    let runs = match recipe.kind.as_str() {
+        FILTER_KIND => filters::find(&recipe.id).is_some(),
+        ADJUSTMENT_KIND => recipe.adjustment.is_some(),
         // An Image Editor effect: its type must exist and every stored value must read back.
-        LIBRARY_KIND if library_effects::restorable(recipe) => SmartFilter { name: name.into(), key: key.into(), enabled: true, recipe: Some(recipe.clone()) },
-        _ => return None,
+        LIBRARY_KIND => library_effects::restorable(recipe),
+        _ => false,
     };
-    restored.enabled = enabled;
-    Some(restored)
+    // The recipe stays as stored; [`apply`] starts its values from the filter's defaults.
+    runs.then(|| SmartFilter { name: name.into(), key: key.into(), enabled, recipe: Some(recipe.clone()) })
 }
 
 /// A filter's defaults with the stored values over them (`definition.Defaults` then `values[key] = value`).
