@@ -6,7 +6,8 @@ Usage: affected-packages.py <base-commit> <head-commit>
 Prints `--workspace` when a change can reach every package (the root Cargo.toml or Cargo.lock, the toolchain or cargo
 config, or the CI files). Other files outside a package are ignored, except those another package builds in or tests.
 Otherwise prints `-p <name>` for each package that changed plus every workspace package that depends on one of them,
-directly or not (normal, dev and build dependencies). Prints nothing when no package changed.
+directly or not (normal, dev and build dependencies), and the package whose tests read the source of every crate when a
+source file changed. Prints nothing when no package changed.
 """
 
 import json
@@ -32,6 +33,9 @@ READ_BY = {
     "scripts/api-keys-env.ps1": "sharex-uploaders",
     "crates/sharex-native-messaging-host/assets/": "sharex-app",
 }
+# Its tests hold the source of the other crates to the UI's rules (crates/sharex-ui/tests), also of the crates that
+# depend on it, so they run with a change to any of them.
+SOURCE_GUARDS = "sharex-ui"
 
 
 def run(*args: str) -> str:
@@ -71,6 +75,9 @@ def main() -> int:
             if user not in affected:
                 affected.add(user)
                 queue.append(user)
+
+    if any(path.startswith("crates/") and "/src/" in path and path.endswith(".rs") for path in changed):
+        affected.add(SOURCE_GUARDS)
 
     print(" ".join(f"-p {name}" for name in sorted(affected)))
     return 0
