@@ -888,6 +888,8 @@ fn continue_after_selection(
     if capture.screen_record_show_bar {
         let use_gif_fps = is_gif
             || (!use_native && capture.ffmpeg_options.video_codec == FFmpegVideoCodec::gif);
+        // Listing the devices and opening the bar take a moment, in which another record hotkey must not start over.
+        cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SelectingRegion;
         let opening = setup_bar::open(&task, region, capture_window, use_gif_fps, use_native, cx);
         // GPUI opens the bar asynchronously; its phase starts once it is open.
         sharex_ui::when_open(opening, cx, move |opened, cx| match opened {
