@@ -260,7 +260,7 @@ pub fn pointer_over(event: Pointer, stale: bool) -> Option<bool> {
 
 /// The usable area (without the taskbar) of the monitor under the pointer, in desktop pixels (x, y, width, height)
 /// (`CaptureHelpers.GetActiveScreenWorkingArea`). On X11: the monitor under the pointer cut to the desktop's work area
-/// (`_NET_WORKAREA`, which spans every monitor). `None` where the pointer isn't known (Wayland, macOS).
+/// (`_NET_WORKAREA`, which spans every monitor). `None` where the pointer isn't known (Wayland).
 pub fn active_work_area() -> Option<(i32, i32, i32, i32)> {
     #[cfg(target_os = "windows")]
     {
@@ -280,7 +280,7 @@ pub fn active_work_area() -> Option<(i32, i32, i32, i32)> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        work_area_at(sharex_ui::native::pointer_position()?)
+        work_area_at(sharex_capture::cursor_position().or_else(sharex_ui::native::pointer_position)?)
     }
 }
 

@@ -183,7 +183,7 @@ pub fn pin(image: RgbaImage, location: Option<(i32, i32)>, task: &TaskSettings, 
     let scaling = sharex_region::overlay::gpui_monitors()
         .ok()
         .and_then(|ms| ms.into_iter().find(|m| m.bounds.contains(anchor.0, anchor.1)))
-        .map_or(1.0, |m| m.scale_factor);
+        .map_or(1.0, |m| crate::notification::desktop_scale(&m));
     let view = PinnedImage::new(image, options, save_options, scaling);
     let (w, h) = view.window_size(scaling);
     let (x, y) = match (location, work_area) {
@@ -196,9 +196,10 @@ pub fn pin(image: RgbaImage, location: Option<(i32, i32)>, task: &TaskSettings, 
     };
     // On Windows the window opens on the monitor that holds most of the image: moving it there from another monitor
     // inside `open_window` would abort ShareX (#416).
-    let (bounds, display_id) = crate::sys::window_placement((x, y, w, h), cx).unwrap_or_else(|| {
-        (Bounds::new(point(px(x as f32 / scaling), px(y as f32 / scaling)), size(px(w as f32 / scaling), px(h as f32 / scaling))), None)
-    });
+    let window_size = size(px(w as f32 / scaling), px(h as f32 / scaling));
+    let (bounds, display_id) = crate::sys::window_placement((x, y, w, h), cx)
+        .or_else(|| crate::actions_toolbar::placement((x, y), window_size, cx))
+        .unwrap_or_else(|| (Bounds::new(point(px(x as f32 / scaling), px(y as f32 / scaling)), window_size), None));
     let options = gpui::WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id,
