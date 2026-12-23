@@ -321,15 +321,21 @@ fn raw_png_image(color: png::ColorType, depth: png::BitDepth, w: u32, h: u32, ra
 
 // --- Palette TIFFs ---------------------------------------------------------------------------------------------------
 
+/// The 16-bit and 32-bit values of a TIFF by offset, in the file's byte order, and whether that is little-endian.
+fn tiff_reader(bytes: &[u8]) -> (impl Fn(usize) -> Option<u16> + '_, impl Fn(usize) -> Option<u32> + '_, bool) {
+    let le = bytes.starts_with(b"II");
+    let u16_at = move |i: usize| bytes.get(i..i + 2).map(|b| if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
+    let u32_at = move |i: usize| bytes.get(i..i + 4).map(|b| if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) });
+    (u16_at, u32_at, le)
+}
+
 /// A palette TIFF as GDI+ opens it (`DecodeWithSystemDrawing`): 1-, 2-, 4- or 8-bit indices, at 8 bits with extra
 /// samples too (ignored), through the first `3 << bits` entries of the colour map, each 16-bit entry made 8-bit by
 /// dividing by 257, opaque. GDI+ refuses other palette layouts and a colour map shorter than that. `None` when the file
 /// isn't a palette TIFF. The indices are read by the TIFF decoder as greyscale samples of the same layout.
 fn decode_palette_tiff(bytes: &[u8]) -> Option<Result<Pixmap, String>> {
     const UNSUPPORTED: &str = "this palette TIFF layout is not supported";
-    let le = bytes.starts_with(b"II");
-    let u16_at = |i: usize| bytes.get(i..i + 2).map(|b| if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
-    let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) });
+    let (u16_at, u32_at, le) = tiff_reader(bytes);
     let ifd = u32_at(4)? as usize;
     let count = u16_at(ifd)? as usize;
     let entry = |tag: u16| (0..count).map(|i| ifd + 2 + i * 12).find(|&at| u16_at(at) == Some(tag));
@@ -454,9 +460,7 @@ fn largest_icon_entry(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// Whether a TIFF's first image declares its alpha associated (premultiplied): `ExtraSamples` (tag 338) is 1.
 fn tiff_alpha_is_associated(bytes: &[u8]) -> bool {
-    let le = bytes.starts_with(b"II");
-    let u16_at = |i: usize| bytes.get(i..i + 2).map(|b| if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
-    let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) });
+    let (u16_at, u32_at, _) = tiff_reader(bytes);
     let Some(ifd) = u32_at(4).map(|v| v as usize) else { return false };
     let Some(count) = u16_at(ifd) else { return false };
     (0..count as usize).any(|i| {
