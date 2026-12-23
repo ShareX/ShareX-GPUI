@@ -506,6 +506,17 @@ impl Orientation {
         })
     }
 
+    /// Where the thumb is now on this axis' bar at `bounds`, for a viewer `viewport` big over `content`.
+    fn geometry(self, bounds: Bounds<Pixels>, viewport: gpui::Size<Pixels>, content: gpui::Size<Pixels>, handle: &dyn ScrollbarHandle) -> Option<Geometry> {
+        let along = |s: gpui::Size<Pixels>| {
+            f32::from(match self {
+                Orientation::Vertical => s.height,
+                Orientation::Horizontal => s.width,
+            })
+        };
+        Geometry::new(along(bounds.size), along(viewport), along(content), self.offset(handle))
+    }
+
     fn set_offset(self, handle: &dyn ScrollbarHandle, offset: f32) {
         let o = handle.offset();
         handle.set_offset(match self {
@@ -898,13 +909,7 @@ impl Element for ScrollBar {
         let left_window = crate::sys::pointer_left_window(window);
         for (orientation, bounds) in [(Orientation::Vertical, v_bounds), (Orientation::Horizontal, h_bounds)] {
             let i = orientation.index();
-            let geometry = bounds.and_then(|b| {
-                let (len, viewport, extent) = match orientation {
-                    Orientation::Vertical => (b.size.height, viewport.size.height, content.height),
-                    Orientation::Horizontal => (b.size.width, viewport.size.width, content.width),
-                };
-                Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), orientation.offset(&*self.handle))
-            });
+            let geometry = bounds.and_then(|b| orientation.geometry(b, viewport.size, content, &*self.handle));
             let expansion = state.update(cx, |s, _| {
                 let a = &mut s.axes[i];
                 if a.hovered && left_window {
@@ -1035,13 +1040,7 @@ fn open_menu(state: &Entity<BarState>, i: usize, o: Orientation, handle: Rc<dyn 
 #[allow(clippy::too_many_arguments)]
 fn run_command(state: &WeakEntity<BarState>, i: usize, o: Orientation, handle: &dyn ScrollbarHandle, command: Command, along: f32, view: gpui::EntityId, cx: &mut App) {
     let Some(bounds) = state.upgrade().and_then(|s| s.read(cx).axes[i].frame) else { return };
-    let viewport = handle.viewport_bounds().size;
-    let content = handle.content_size();
-    let (len, viewport, extent) = match o {
-        Orientation::Vertical => (bounds.size.height, viewport.height, content.height),
-        Orientation::Horizontal => (bounds.size.width, viewport.width, content.width),
-    };
-    let Some(g) = Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), o.offset(handle)) else { return };
+    let Some(g) = o.geometry(bounds, handle.viewport_bounds().size, handle.content_size(), handle) else { return };
     if let Some(offset) = g.command(command, along) {
         o.set_offset(handle, offset);
         cx.notify(view);
@@ -1376,17 +1375,10 @@ fn start_repeat(state: &Entity<BarState>, o: Orientation, handle: Rc<dyn Scrollb
                 }
                 let Some(bounds) = a.frame else { return false };
                 // The thumb has moved since the press: read where it is now.
-                let offset = o.offset(&*handle);
-                let viewport = handle.viewport_bounds().size;
-                let content = handle.content_size();
-                let (len, viewport, extent) = match o {
-                    Orientation::Vertical => (bounds.size.height, viewport.height, content.height),
-                    Orientation::Horizontal => (bounds.size.width, viewport.width, content.width),
-                };
-                let Some(g) = Geometry::new(f32::from(len), f32::from(viewport), f32::from(extent), offset) else { return false };
+                let Some(g) = o.geometry(bounds, handle.viewport_bounds().size, handle.content_size(), &*handle) else { return false };
                 let (along, across) = o.along_across(bounds.origin, window.mouse_position());
                 if g.part_at(along, across, 1.0) == Some(part) {
-                    o.set_offset(&*handle, g.step(part, offset));
+                    o.set_offset(&*handle, g.step(part, o.offset(&*handle)));
                     cx.notify(view);
                 }
                 true
