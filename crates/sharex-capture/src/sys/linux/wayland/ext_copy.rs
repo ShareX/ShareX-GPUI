@@ -89,6 +89,8 @@ fn pick_preferred_format(formats: &[wl_shm::Format]) -> Option<wl_shm::Format> {
     PREFERRED_FORMATS.into_iter().find(|f| formats.contains(f))
 }
 
+/// What a frame needs to stand upright. Frames come in the output's own (landscape) orientation; the transform says
+/// how the compositor turns the desktop onto it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rotation {
     None,
@@ -99,8 +101,8 @@ pub(crate) enum Rotation {
     FlipVertical,
 }
 
-/// Maps a `wl_output::Transform` to our upright rotation. `Flipped90` and `Flipped270` return `None` so they fall back
-/// to xcap, matching `wlr_screencopy`.
+/// The rotation for a transform; `None` for the flipped 90 and 270 transforms, where the order of flip and rotation
+/// differs between tools, so those take the xcap path.
 pub(crate) fn rotation_for_transform(transform: wl_output::Transform) -> Option<Rotation> {
     match transform {
         wl_output::Transform::Normal => Some(Rotation::None),
@@ -108,12 +110,14 @@ pub(crate) fn rotation_for_transform(transform: wl_output::Transform) -> Option<
         wl_output::Transform::_180 => Some(Rotation::Clockwise180),
         wl_output::Transform::_270 => Some(Rotation::Clockwise270),
         wl_output::Transform::Flipped => Some(Rotation::FlipHorizontal),
+        // A horizontal flip and 180 degrees, in either order.
         wl_output::Transform::Flipped180 => Some(Rotation::FlipVertical),
         _ => None,
     }
 }
 
-fn is_turned(transform: wl_output::Transform) -> bool {
+/// Whether the transform swaps the output's width and height.
+pub(crate) fn is_turned(transform: wl_output::Transform) -> bool {
     matches!(
         transform,
         wl_output::Transform::_90
