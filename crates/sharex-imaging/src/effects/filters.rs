@@ -7875,12 +7875,6 @@ fn pointillism(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let step = dot_size.max(2);
     let jitter_amount = jitter * step as f32 * 0.6;
-    let boost_saturation = |c: Px| -> Px {
-        let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
-        let gray = (r + g + b) / 3.0;
-        let factor = 1.0 + boost;
-        [to_byte(gray + (r - gray) * factor), to_byte(gray + (g - gray) * factor), to_byte(gray + (b - gray) * factor), c[3]]
-    };
     for gy in (0..h as i32).step_by(step as usize) {
         for gx in (0..w as i32).step_by(step as usize) {
             let (cell_x, cell_y) = (gx / step, gy / step);
@@ -7893,7 +7887,7 @@ fn pointillism(source: &RgbaImage, v: &Values) -> RgbaImage {
             let cy = (gy as f32 + step as f32 * 0.5 + jy).clamp(0.0, h as f32 - 1.0);
             let mut sample = bilinear_skia(&s, cx, cy);
             if boost > 0.0 {
-                sample = boost_saturation(sample);
+                sample = boost_saturation(sample, boost);
             }
             let radius_jitter = 0.6 + hash01(cell_x, cell_y, SEED ^ 509) * 0.9;
             let radius = (dot_size as f32 * 0.36 * radius_jitter).max(1.0);
@@ -8804,24 +8798,6 @@ fn sg_hash01(x: i32, y: i32, seed: u32) -> f32 {
     (h & 0xFF_FFFF) as f32 / 16_777_215.0
 }
 
-fn clamp_int_byte(v: i32) -> u8 {
-    v.clamp(0, 255) as u8
-}
-
-fn boost_saturation(c: Px, amount: f32) -> Px {
-    let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
-    let gray = (r + g + b) / 3.0;
-    let factor = 1.0 + amount;
-    let f = |v: f32| clamp_int_byte(round_half_even(gray + (v - gray) * factor) as i32);
-    [f(r), f(g), f(b), c[3]]
-}
-
-fn lerp_to_black(c: Px, alpha: f32) -> Px {
-    let keep = 1.0 - alpha.clamp(0.0, 1.0);
-    let f = |v: u8| clamp_int_byte(round_half_even(v as f32 * keep) as i32);
-    [f(c[0]), f(c[1]), f(c[2]), c[3]]
-}
-
 fn stained_glass(source: &RgbaImage, v: &Values) -> RgbaImage {
     let tile = v.int("tile_size").clamp(6, 120);
     let irregularity = v.f32("irregularity").clamp(0.0, 100.0) / 100.0;
@@ -8878,7 +8854,7 @@ fn stained_glass(source: &RgbaImage, v: &Values) -> RgbaImage {
             if lead_width > 0.0 && second < f32::MAX {
                 let edge = (second.sqrt() - nearest.sqrt()) * 0.5;
                 if edge < lead_width {
-                    color = lerp_to_black(color, lead_opacity * (1.0 - edge / lead_width));
+                    color = multiply_rgb(color, 1.0 - lead_opacity * (1.0 - edge / lead_width));
                 }
             }
             *out = color;
@@ -9899,10 +9875,7 @@ fn watercolor_kuwahara(source: &RgbaImage, v: &Values) -> RgbaImage {
             let src = px_at(&s, x as usize, y as usize);
             let mut c = [to_byte((rgb[0] as f64 * inv) as f32), to_byte((rgb[1] as f64 * inv) as f32), to_byte((rgb[2] as f64 * inv) as f32), src[3]];
             if saturation > 0.0 {
-                let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
-                let gray = (r + g + b) / 3.0;
-                let f = 1.0 + saturation;
-                c = [to_byte(gray + (r - gray) * f), to_byte(gray + (g - gray) * f), to_byte(gray + (b - gray) * f), c[3]];
+                c = boost_saturation(c, saturation);
             }
             if detail > 0.0 {
                 c = blend(c, src, detail * 0.55);
@@ -10640,6 +10613,14 @@ fn noise_hash(mut x: u32) -> u32 {
     x = x.wrapping_mul(0x846C_A68B);
     x ^= x >> 16;
     x
+}
+
+/// The color with its channels moved away from their average, by `amount` of the distance.
+fn boost_saturation(c: Px, amount: f32) -> Px {
+    let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
+    let gray = (r + g + b) / 3.0;
+    let f = |v: f32| to_byte(gray + (v - gray) * (1.0 + amount));
+    [f(r), f(g), f(b), c[3]]
 }
 
 fn darken(c: Px, factor: f32) -> Px {
