@@ -45,7 +45,7 @@ pub(crate) fn move_part(anchor: &mut PathAnchor, part: i32, position: Point, bre
 }
 
 /// The anchor part a press lands on, in C#'s order: each anchor's in handle, out handle, then the anchor.
-fn hit_part(path: &VectorPath, p: Point, tol: f32, with_point: bool) -> Option<(usize, usize, i32)> {
+pub(crate) fn hit_part(path: &VectorPath, p: Point, tol: f32, with_point: bool) -> Option<(usize, usize, i32)> {
     for (si, sub) in path.sub_paths.iter().enumerate() {
         for (ai, a) in sub.anchors.iter().enumerate() {
             if a.has_in() && Point::distance(a.r#in, p) < tol {
