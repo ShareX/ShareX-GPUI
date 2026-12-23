@@ -83,6 +83,13 @@ fn to_bgra_rows_uninit(rgba: &RgbaImage, x: u32, y: u32, w: u32, out: &mut [Mayb
     }
 }
 
+/// The `tile`-sized pieces of a `width` x `height` image, row by row: `(x, y, width, height)`, smaller at the right and
+/// bottom edges.
+pub(crate) fn tile_rects(width: u32, height: u32, tile: u32) -> impl Iterator<Item = (u32, u32, u32, u32)> {
+    let step = tile.max(1) as usize;
+    (0..height).step_by(step).flat_map(move |y| (0..width).step_by(step).map(move |x| (x, y, tile.min(width - x), tile.min(height - y))))
+}
+
 /// Splits an image into GPU tiles. The conversion to BGRA runs in bands of rows on the render thread pool without
 /// pre-zeroing the tile allocations.
 pub fn tiles(image: &RgbaImage) -> Vec<ImageTile> {
@@ -106,68 +113,45 @@ fn tiles_from_bgra_of(width: u32, height: u32, bgra: Vec<u8>, tile: u32) -> Vec<
         return vec![ImageTile { x: 0, y: 0, width, height, image: bgra_image(width, height, bgra) }];
     }
     let src_stride = (width as usize).checked_mul(4).expect("source stride overflow");
-    let mut out = Vec::new();
-    let mut y = 0;
-    while y < height {
-        let h = tile.min(height - y);
-        let mut x = 0;
-        while x < width {
-            let w = tile.min(width - x);
-            let px_count = (w as usize).checked_mul(h as usize).expect("tile pixel count overflow");
-            let row_len = (w as usize).checked_mul(4).expect("tile row byte count overflow");
-            let len = row_len.checked_mul(h as usize).expect("tile byte count overflow");
-            let mut data = Vec::with_capacity(len);
-            if len > 0 {
-                let spare = &mut data.spare_capacity_mut()[..len];
-                sharex_render::effects::par_bands(spare, row_len, h as usize, px_count, |first, band| {
-                    for (row, dst_row) in (y as usize + first..).zip(band.chunks_exact_mut(row_len)) {
-                        let start = row * src_stride + x as usize * 4;
-                        let src_bytes = &bgra[start..start + row_len];
-                        // SAFETY: `[u8]` and `[MaybeUninit<u8>]` have identical representation for writing.
-                        let src_uninit = unsafe { std::slice::from_raw_parts(src_bytes.as_ptr() as *const MaybeUninit<u8>, row_len) };
-                        dst_row.copy_from_slice(src_uninit);
-                    }
-                });
-                // SAFETY: `par_bands` visited every row of `0..h` and copied every byte.
-                unsafe { data.set_len(len) };
+    let copy_tile = |(x, y, w, h): (u32, u32, u32, u32)| {
+        let px_count = (w as usize).checked_mul(h as usize).expect("tile pixel count overflow");
+        let row_len = (w as usize).checked_mul(4).expect("tile row byte count overflow");
+        let len = row_len.checked_mul(h as usize).expect("tile byte count overflow");
+        let mut data = Vec::with_capacity(len);
+        let spare = &mut data.spare_capacity_mut()[..len];
+        sharex_render::effects::par_bands(spare, row_len, h as usize, px_count, |first, band| {
+            for (row, dst_row) in (y as usize + first..).zip(band.chunks_exact_mut(row_len)) {
+                let start = row * src_stride + x as usize * 4;
+                let src_bytes = &bgra[start..start + row_len];
+                // SAFETY: `[u8]` and `[MaybeUninit<u8>]` have identical representation for writing.
+                let src_uninit = unsafe { std::slice::from_raw_parts(src_bytes.as_ptr() as *const MaybeUninit<u8>, row_len) };
+                dst_row.copy_from_slice(src_uninit);
             }
-            out.push(ImageTile { x, y, width: w, height: h, image: bgra_image(w, h, data) });
-            x += w;
-        }
-        y += h;
-    }
-    out
+        });
+        // SAFETY: `par_bands` visited every row of `0..h` and copied every byte.
+        unsafe { data.set_len(len) };
+        ImageTile { x, y, width: w, height: h, image: bgra_image(w, h, data) }
+    };
+    tile_rects(width, height, tile).map(copy_tile).collect()
 }
 
 fn tiles_of(image: &RgbaImage, tile: u32) -> Vec<ImageTile> {
     if tile == 0 {
         return Vec::new();
     }
-    let mut out = Vec::new();
-    let mut y = 0;
-    while y < image.height() {
-        let h = tile.min(image.height() - y);
-        let mut x = 0;
-        while x < image.width() {
-            let w = tile.min(image.width() - x);
-            let px_count = (w as usize).checked_mul(h as usize).expect("tile pixel count overflow");
-            let (row_len, len) = checked_bgra_rect_len(image.width(), image.height(), x, y, w, h)
-                .expect("tile bounds and byte count overflow");
-            let mut data = Vec::with_capacity(len);
-            if len > 0 {
-                let spare = &mut data.spare_capacity_mut()[..len];
-                sharex_render::effects::par_bands(spare, row_len, h as usize, px_count, |first, band| {
-                    to_bgra_rows_uninit(image, x, y + first as u32, w, band);
-                });
-                // SAFETY: `to_bgra_rows_uninit` writes every byte in every band of `0..len`.
-                unsafe { data.set_len(len) };
-            }
-            out.push(ImageTile { x, y, width: w, height: h, image: bgra_image(w, h, data) });
-            x += w;
-        }
-        y += h;
-    }
-    out
+    let convert_tile = |(x, y, w, h): (u32, u32, u32, u32)| {
+        let px_count = (w as usize).checked_mul(h as usize).expect("tile pixel count overflow");
+        let (row_len, len) = checked_bgra_rect_len(image.width(), image.height(), x, y, w, h).expect("tile bounds and byte count overflow");
+        let mut data = Vec::with_capacity(len);
+        let spare = &mut data.spare_capacity_mut()[..len];
+        sharex_render::effects::par_bands(spare, row_len, h as usize, px_count, |first, band| {
+            to_bgra_rows_uninit(image, x, y + first as u32, w, band);
+        });
+        // SAFETY: `to_bgra_rows_uninit` writes every byte in every band of `0..len`.
+        unsafe { data.set_len(len) };
+        ImageTile { x, y, width: w, height: h, image: bgra_image(w, h, data) }
+    };
+    tile_rects(image.width(), image.height(), tile).map(convert_tile).collect()
 }
 
 /// A premultiplied tiny-skia pixmap to a GPUI image (straight BGRA).

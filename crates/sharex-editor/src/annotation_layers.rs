@@ -72,15 +72,12 @@ struct PendingTexture {
 /// The whole image with the effect applied, and its texture in GPU tiles.
 fn make_texture(source: &tiny_skia::Pixmap, key: EffectKey, blurred: Option<&tiny_skia::Pixmap>) -> (Arc<tiny_skia::Pixmap>, EffectTiles) {
     let copy = sharex_render::effect_copy(source, key, blurred);
-    let mut tiles = Vec::new();
-    let (w, h) = (copy.width(), copy.height());
-    for y in (0..h).step_by(TILE as usize) {
-        for x in (0..w).step_by(TILE as usize) {
-            let r = PixelRect { x, y, width: TILE.min(w - x), height: TILE.min(h - y) };
-            let rect = Rect::from_xywh(x as f32, y as f32, r.width as f32, r.height as f32);
-            tiles.push((rect, surface::pixmap_region_image(&copy, r)));
-        }
-    }
+    let tiles = surface::tile_rects(copy.width(), copy.height(), TILE)
+        .map(|(x, y, width, height)| {
+            let rect = Rect::from_xywh(x as f32, y as f32, width as f32, height as f32);
+            (rect, surface::pixmap_region_image(&copy, PixelRect { x, y, width, height }))
+        })
+        .collect();
     (Arc::new(copy), Arc::new(tiles))
 }
 
