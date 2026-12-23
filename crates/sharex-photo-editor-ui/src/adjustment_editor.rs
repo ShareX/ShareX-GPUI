@@ -13,7 +13,7 @@ use gpui::{AnyElement, App, Context, SharedString, Window, WindowHandle, div, px
 use sharex_l10n::{Key, photo_editor as s, tr};
 use sharex_photo_editor::adjustment::{AdjustmentKind, AdjustmentSettings};
 use sharex_photo_editor::color::Color;
-use sharex_photo_editor::geometry::RectI;
+use sharex_photo_editor::geometry::{Point, RectI};
 use sharex_photo_editor::imaging::{adjustments, color_match};
 use sharex_photo_editor::layer::{LayerContent, LayerId};
 use sharex_photo_editor::resources::{FOREGROUND_TO_BACKGROUND, GradientDefinition};
@@ -149,12 +149,16 @@ pub(crate) fn trailing_gap(kind: AdjustmentKind) -> f32 {
     }
 }
 
+/// The curve that changes nothing: straight from the bottom left to the top right.
+fn identity_curve() -> Vec<Point> {
+    vec![Point::new(0.0, 0.0), Point::new(255.0, 255.0)]
+}
+
 /// `CurveControl`'s points of `channel`, made the identity when they are missing (as its constructor does).
-fn curve_points(settings: &mut AdjustmentSettings, channel: usize) -> &mut Vec<sharex_photo_editor::geometry::Point> {
-    use sharex_photo_editor::geometry::Point;
+fn curve_points(settings: &mut AdjustmentSettings, channel: usize) -> &mut Vec<Point> {
     let curve = &mut settings.curves[channel];
     if curve.as_ref().is_none_or(|c| c.len() < 2) {
-        *curve = Some(vec![Point::new(0.0, 0.0), Point::new(255.0, 255.0)]);
+        *curve = Some(identity_curve());
     }
     curve.as_mut().expect("set above")
 }
@@ -175,7 +179,6 @@ struct CurveState {
 /// `CurveControl`: the curve of `channel` over the histogram in a 256 × 256 box; a press on a point drags it, a press
 /// elsewhere adds one, and a middle point dragged 20 out of the box goes.
 fn curve_control(settings: Rc<RefCell<AdjustmentSettings>>, channel: Rc<Cell<usize>>, histogram: [i32; 256], changed: Changed, state: CurveState) -> AnyElement {
-    use sharex_photo_editor::geometry::Point;
     let CurveState { bounds, drag } = state;
     let to_curve = |b: gpui::Bounds<gpui::Pixels>, p: gpui::Point<gpui::Pixels>| {
         let (x, y) = (f32::from(p.x - b.origin.x), f32::from(p.y - b.origin.y));
@@ -736,8 +739,7 @@ pub(crate) fn build(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
                 div()
                     .flex()
                     .child(crate::controls::button("pe-adjust-reset-channel", tr(s::AdjustmentEditor_ResetChannel), None).on_click(cx.listener(move |_, _, _, cx| {
-                        use sharex_photo_editor::geometry::Point;
-                        settings.borrow_mut().curves[channel.get()] = Some(vec![Point::new(0.0, 0.0), Point::new(255.0, 255.0)]);
+                        settings.borrow_mut().curves[channel.get()] = Some(identity_curve());
                         cx.notify();
                         changed(cx);
                     })))
@@ -1382,8 +1384,7 @@ fn hdr_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings>>, ch
         let (settings, changed) = (for_curve.clone(), changed_curve.clone());
         let curve = curve_control(settings.clone(), Rc::new(Cell::new(0)), histogram, changed.clone(), state.clone());
         let reset = crate::controls::button("pe-hdr-reset-curve", tr(s::HdrToningEditor_ResetCurve), None).on_click(cx.listener(move |_, _, _, cx| {
-            use sharex_photo_editor::geometry::Point;
-            settings.borrow_mut().curves[0] = Some(vec![Point::new(0.0, 0.0), Point::new(255.0, 255.0)]);
+            settings.borrow_mut().curves[0] = Some(identity_curve());
             cx.notify();
             changed(cx);
         }));
