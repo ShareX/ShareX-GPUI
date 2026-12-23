@@ -41,9 +41,20 @@ const DIVIDER: Rgba8 = Rgba8::rgb(0x474747);
 /// The navigator's view rectangle (`Brushes.Red`).
 const RED: Rgba8 = Rgba8::rgb(0xFF0000);
 
-/// The colour channels the Channels panel lists, with their names and gestures.
-const COLOR_CHANNELS: [(ChannelView, &str); 4] =
-    [(ChannelView::Composite, "Ctrl+2"), (ChannelView::Red, "Ctrl+3"), (ChannelView::Green, "Ctrl+4"), (ChannelView::Blue, "Ctrl+5")];
+/// The colour channels the Channels panel lists, with the commands that show them.
+const COLOR_CHANNELS: [(ChannelView, &str); 4] = [
+    (ChannelView::Composite, "view.channel.rgb"),
+    (ChannelView::Red, "view.channel.red"),
+    (ChannelView::Green, "view.channel.green"),
+    (ChannelView::Blue, "view.channel.blue"),
+];
+
+/// The gesture that shows a colour channel, as the View menu shows it. C# always writes the default ones, also once the
+/// user has changed them.
+fn channel_gesture(command: &str, shortcuts: &std::collections::BTreeMap<String, String>) -> String {
+    use crate::commands;
+    commands::get(command).and_then(|c| commands::gesture_of(c, shortcuts)).and_then(commands::first).map(|g| commands::display(&g)).unwrap_or_default()
+}
 
 /// `ChannelThumbnail`: the composite opaque (its premultiplied colours on black), or one colour channel in grey.
 pub fn channel_thumbnail(source: &Pixmap, view: ChannelView) -> Pixmap {
@@ -191,8 +202,9 @@ impl PhotoEditorWindow {
         let thumbs = self.panel_thumbs(window).map(|t| t.0).unwrap_or_default();
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(doc) = self.active_doc() {
-            for (n, (view, gesture)) in COLOR_CHANNELS.iter().enumerate() {
+            for (n, (view, command)) in COLOR_CHANNELS.iter().enumerate() {
                 let view = *view;
+                let gesture = channel_gesture(command, &self.settings.shortcuts);
                 let shown = doc.channel_view == view || doc.channel_view == ChannelView::Composite;
                 // In composite view every colour channel is active.
                 let selected = doc.active_channel.is_none() && shown;
@@ -221,7 +233,7 @@ impl PhotoEditorWindow {
                                 .when_some(thumb, |d, image| d.child(img(ImageSource::Render(image)).size(px(30.0)).object_fit(ObjectFit::Contain))),
                         )
                         .child(div().flex_1().min_w_0().ml(px(8.0)).whitespace_nowrap().overflow_hidden().child(channel_name(view)))
-                        .child(div().flex_none().mr(px(10.0)).text_color(hsla(c::TEXT_DIM)).child(*gesture))
+                        .child(div().flex_none().mr(px(10.0)).text_color(hsla(c::TEXT_DIM)).child(gesture))
                         .on_any_mouse_down(cx.listener(move |v, _, _, cx| {
                             // `SetChannelView`.
                             if let Some(i) = v.active {
@@ -751,6 +763,16 @@ impl PhotoEditorWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_shows_the_gesture_the_user_gave_it() {
+        let mut custom = std::collections::BTreeMap::new();
+        let shown = |custom: &_| COLOR_CHANNELS.map(|(_, command)| channel_gesture(command, custom));
+        assert_eq!(shown(&custom), ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5"]);
+        custom.insert("view.channel.red".to_string(), "Alt+F3".to_string());
+        custom.insert("view.channel.blue".to_string(), String::new());
+        assert_eq!(shown(&custom), ["Ctrl+2", "Alt+F3", "Ctrl+4", ""]);
+    }
 
     #[test]
     fn a_channel_thumbnail_is_the_channel_in_grey_or_the_composite_opaque() {
