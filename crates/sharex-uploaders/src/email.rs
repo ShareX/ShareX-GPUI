@@ -477,7 +477,7 @@ pub fn build_mime_message(message: &EmailMessage<'_>, domain: &str) -> Result<Ve
             let ext_param = if file_name.is_ascii() && !file_name.contains(['"', '\\']) {
                 String::new()
             } else {
-                format!("; filename*=UTF-8''{}", rfc2231_percent_encode(&file_name))
+                format!("; filename*=UTF-8''{}", crate::url::url_encode(&file_name, false))
             };
 
             out.push_str(&format!("--{boundary}\r\n"));
@@ -579,18 +579,6 @@ fn ascii_quoted_filename(name: &str) -> String {
         }
     }
     if out.is_empty() { "attachment.bin".into() } else { out }
-}
-
-fn rfc2231_percent_encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for &b in value.as_bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// Applies RFC 5321 §4.5.2 transparency (dot-stuffing) and appends the `\r\n.\r\n` terminator.

@@ -88,16 +88,8 @@ pub fn release_base_for(host: &str, repo: &str) -> Result<String, String> {
 }
 
 /// A part of a URL, encoded so that nothing but a name is in it.
-pub fn encode_segment(text: &str) -> String {
-    let mut encoded = String::new();
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            encoded.push(b as char);
-        } else {
-            encoded.push_str(&format!("%{b:02X}"));
-        }
-    }
-    encoded
+fn encode_segment(text: &str) -> String {
+    sharex_uploaders::url::url_encode(text, false)
 }
 
 /// Where the files of a release are: the manifest and the artifacts.
@@ -669,26 +661,11 @@ pub fn auto_check(cx: &mut App) {
             // The channel changed: the check runs now, so that the releases of the new channel are looked at at
             // once and not an hour later.
             if now {
-                check_now(cx);
+                timer_tick(cx);
             }
         }
     })
     .detach();
-}
-
-/// A check now, with the rules of the timer: nothing when the person declined an update this run or the update
-/// window is open.
-fn check_now(cx: &mut App) {
-    if cx.global::<AutoUpdate>().declined || update_window_open(cx) {
-        return;
-    }
-    check_in_background(cx, |status, cx| {
-        if let UpdateStatus::Available(release) = status
-            && !cx.global::<AutoUpdate>().declined
-        {
-            open_window(release, Opener::Timer { activate: false }, cx);
-        }
-    });
 }
 
 fn configure_auto_check(cx: &mut App) {
