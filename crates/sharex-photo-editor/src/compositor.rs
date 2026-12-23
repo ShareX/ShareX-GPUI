@@ -11,7 +11,7 @@ use crate::adjustment::AdjustmentSettings;
 use crate::blend::{self, LayerBlendMode};
 use crate::imaging::adjustments;
 use crate::color::{self, round_byte};
-use crate::skia::{self, SkBlend};
+use crate::skia::{SkBlend, draw};
 use crate::document::PhotoDocument;
 use crate::geometry::RectI;
 use crate::layer::{GroupContent, Layer, LayerContent};
@@ -27,6 +27,13 @@ pub struct RenderContext {
     pub full: RectI,
 }
 
+impl RenderContext {
+    /// `area` of the document.
+    fn new(document: &PhotoDocument, area: RectI) -> Self {
+        Self { document_width: document.width(), document_height: document.height(), area, full: document.bounds() }
+    }
+}
+
 /// Renders the document into a document-sized target, touching only `area` (`Compositor.Render`).
 pub fn render(document: &PhotoDocument, target: &mut Pixmap, mut area: RectI) {
     area.intersect(document.bounds());
@@ -35,7 +42,7 @@ pub fn render(document: &PhotoDocument, target: &mut Pixmap, mut area: RectI) {
     if area.width() <= 0 || area.height() <= 0 {
         return;
     }
-    let context = RenderContext { document_width: document.width(), document_height: document.height(), area, full: document.bounds() };
+    let context = RenderContext::new(document, area);
     let mut accumulator = new_pixmap(area.width(), area.height());
     let children: Vec<&Layer> = document.root().children().iter().collect();
     render_children(&children, &mut accumulator, &context);
@@ -55,24 +62,20 @@ pub fn flatten(document: &PhotoDocument) -> Pixmap {
 /// (`Compositor.RenderLayers`).
 pub fn render_layers(document: &PhotoDocument, layers: &[&Layer]) -> Pixmap {
     let mut result = new_pixmap(document.width(), document.height());
-    let context = RenderContext { document_width: document.width(), document_height: document.height(), area: document.bounds(), full: document.bounds() };
+    let context = RenderContext::new(document, document.bounds());
     render_children(layers, &mut result, &context);
     result
 }
 
 /// One layer with its mask, at document size, ignoring the layer's own visibility (`Compositor.RenderLayer`).
 pub fn render_layer(document: &PhotoDocument, layer: &Layer, apply_mask: bool) -> Pixmap {
-    let context = RenderContext { document_width: document.width(), document_height: document.height(), area: document.bounds(), full: document.bounds() };
+    let context = RenderContext::new(document, document.bounds());
     render_layer_content(layer, &context, apply_mask)
 }
 
 /// The paint alpha byte C# draws with: `(byte)Math.Round(alpha * 255)`.
 fn paint_alpha(alpha: f32) -> u8 {
     round_byte(alpha * 255.0)
-}
-
-fn draw(target: &mut Pixmap, source: &Pixmap, x: i32, y: i32, mode: SkBlend, alpha: u8) {
-    skia::draw(target, source, x, y, mode, alpha);
 }
 
 fn render_children(children: &[&Layer], accumulator: &mut Pixmap, context: &RenderContext) {
@@ -130,9 +133,6 @@ fn render_children(children: &[&Layer], accumulator: &mut Pixmap, context: &Rend
 /// are drawn straight onto the accumulator, saving a document-sized bitmap per layer (`TryDrawRasterDirect`).
 fn try_draw_raster_direct(layer: &Layer, accumulator: &mut Pixmap, context: &RenderContext) -> bool {
     if layer.active_style().is_some() || layer.mask.is_some() && layer.mask_enabled {
-        return false;
-    }
-    if layer.blend_mode == LayerBlendMode::Dissolve {
         return false;
     }
     let Some(blend) = layer.blend_mode.to_skia() else { return false };
@@ -263,7 +263,7 @@ fn composite(destination: &mut Pixmap, source: &Pixmap, mode: LayerBlendMode, op
     if opacity <= 0.0 {
         return;
     }
-    match mode.to_skia().filter(|_| mode != LayerBlendMode::Dissolve) {
+    match mode.to_skia() {
         Some(blend) => draw(destination, source, 0, 0, blend, paint_alpha(opacity)),
         None => {
             let full = RectI::new(0, 0, destination.width() as i32, destination.height() as i32);
