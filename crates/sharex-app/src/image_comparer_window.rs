@@ -87,16 +87,16 @@ impl ImageComparerWindow {
             }) else {
                 return;
             };
-            let load = sharex_ui::large_stack::spawn_opt("image-comparer-load", {
+            let load = sharex_ui::large_stack::spawn_fallible("image-comparer-load", {
                 let path = path.clone();
                 move || {
-                    let image = sharex_imaging::load_image(&path).ok()?;
+                    let image = sharex_imaging::load_image(&path)?;
                     let preview = ic::preview(&image);
-                    Some((image, preview))
+                    anyhow::Ok((image, preview))
                 }
             });
             match load.await {
-                Some((image, preview)) => {
+                Ok((image, preview)) => {
                     let _ = this.update(cx, |this, cx| {
                         if this.load_versions[index] != version {
                             return;
@@ -109,7 +109,15 @@ impl ImageComparerWindow {
                         this.update_comparison(cx);
                     });
                 }
-                None => log::warn!("{}", tr(t::ImageComparerViewModel_Image_load_failed)),
+                Err(e) => {
+                    log::warn!("loading an image to compare failed: {e:#}");
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if this.load_versions[index] == version {
+                            let error = format!("{}\n{}", tr(t::ImageComparerViewModel_Image_load_failed), path.display());
+                            crate::message_box::show(crate::message_box::MessageBox::error(error), Some(window), |_, _, _| {}, cx);
+                        }
+                    });
+                }
             }
         })
         .detach();
@@ -250,5 +258,6 @@ impl Render for ImageComparerWindow {
             .gap(px(12.0))
             .child(div().flex().gap(px(12.0)).child(Self::panel(0, self.images[0].as_ref(), &p, cx)).child(Self::panel(1, self.images[1].as_ref(), &p, cx)))
             .child(main)
+            .children(crate::message_box::owner_blocker(window.window_handle(), cx))
     }
 }
