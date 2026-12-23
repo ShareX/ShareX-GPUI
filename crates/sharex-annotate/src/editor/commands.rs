@@ -294,15 +294,15 @@ impl Editor {
         let (w, h) = (image.width() as i64, image.height() as i64);
         let mut out = if vertical { RgbaImage::new((w - cut) as u32, h as u32) } else { RgbaImage::new(w as u32, (h - cut) as u32) };
         if vertical {
-            let left = image::imageops::crop_imm(&*image, 0, 0, start as u32, h as u32).to_image();
-            let right = image::imageops::crop_imm(&*image, end as u32, 0, (w - end) as u32, h as u32).to_image();
-            image::imageops::replace(&mut out, &left, 0, 0);
-            image::imageops::replace(&mut out, &right, start, 0);
+            let left = image::imageops::crop_imm(&*image, 0, 0, start as u32, h as u32);
+            let right = image::imageops::crop_imm(&*image, end as u32, 0, (w - end) as u32, h as u32);
+            image::imageops::replace(&mut out, &*left, 0, 0);
+            image::imageops::replace(&mut out, &*right, start, 0);
         } else {
-            let upper = image::imageops::crop_imm(&*image, 0, 0, w as u32, start as u32).to_image();
-            let lower = image::imageops::crop_imm(&*image, 0, end as u32, w as u32, (h - end) as u32).to_image();
-            image::imageops::replace(&mut out, &upper, 0, 0);
-            image::imageops::replace(&mut out, &lower, 0, start);
+            let upper = image::imageops::crop_imm(&*image, 0, 0, w as u32, start as u32);
+            let lower = image::imageops::crop_imm(&*image, 0, end as u32, w as u32, (h - end) as u32);
+            image::imageops::replace(&mut out, &*upper, 0, 0);
+            image::imageops::replace(&mut out, &*lower, 0, start);
         }
 
         let before = self.snapshot();
