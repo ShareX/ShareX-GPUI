@@ -733,7 +733,7 @@ fn scale(effect: &PresetEffect, src: RgbaImage) -> RgbaImage {
 /// `SkiaImageHelpers.AddSkew`: the image drawn into a parallelogram `x` and `y` pixels wider and taller
 /// (`SkiaDrawing.DrawImage(canvas, bitmap, points)`: the three points' matrix, then `DrawBitmap` with the nearest
 /// pixel).
-fn add_skew(src: &RgbaImage, x: i32, y: i32) -> RgbaImage {
+pub(crate) fn add_skew(src: &RgbaImage, x: i32, y: i32) -> RgbaImage {
     let (w, h) = (src.width() as i32, src.height() as i32);
     // In i64: `w + x.abs()` wraps for a skew near `i32::MAX`, which `.max(1)` would hide.
     crate::check_size(w as i64 + (x as i64).abs(), h as i64 + (y as i64).abs());
