@@ -6,13 +6,12 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::Pixmap;
 
-use super::brush::{BrushBase, BrushKind, Painting};
+use super::brush::{BrushBase, BrushKind, Painting, clock_random};
 use super::{BusyJob, BusyResult, EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption, dotnet_fixed, format_args, push_history, report_failure};
 use crate::blend::LayerBlendMode;
 use crate::color::Color;
 use crate::geometry::{Point, RectI};
 use crate::imaging::brush_engine::{BrushStroke, StrokeTarget};
-use sharex_imaging::effects::skia::DotNetRandom;
 use crate::imaging::{image_ops, inpainting, mask_ops, retouch};
 use crate::resources::BrushPreset;
 use crate::surface::{pixel, set_pixel};
@@ -168,8 +167,7 @@ impl BrushKind for PatternStampKind {
         let origin = if self.aligned { Point::default() } else { input.doc };
         let (ox, oy) = (origin.x as i32, origin.y as i32);
         if self.impressionist {
-            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as i32);
-            let random = std::cell::RefCell::new(DotNetRandom::new(seed));
+            let random = std::cell::RefCell::new(clock_random());
             stroke.source = Some(Box::new(move |x, y| {
                 let mut r = random.borrow_mut();
                 let jx = r.next_range(-3, 4);

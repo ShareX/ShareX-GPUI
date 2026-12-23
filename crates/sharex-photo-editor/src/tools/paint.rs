@@ -7,7 +7,7 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::{LineCap, PathBuilder, Pixmap, Stroke, Transform};
 
-use super::brush::{BrushBase, BrushKind, Painting, airbrush_button, percent};
+use super::brush::{BrushBase, BrushKind, Painting, airbrush_button, clock_random, percent};
 use super::{EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption, zoom};
 use crate::blend::LayerBlendMode;
 use crate::color::Color;
@@ -727,11 +727,10 @@ impl BrushKind for ArtHistoryBrushKind {
     fn configure_stroke(&mut self, base: &BrushBase, host: &mut dyn EditorHost, stroke: &mut BrushStroke, _input: &ToolInput) {
         let Some(doc) = host.document() else { return };
         let Some(sample) = history_sampler(doc, base.target.as_ref().and_then(|t| t.layer)) else { return };
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as i32);
         stroke.spacing_pixels = crate::imaging::color_math::max_nan(4.0, self.area / 3.0);
         stroke.processor = Some(Box::new(ArtDabs {
             sample,
-            random: sharex_imaging::effects::skia::DotNetRandom::new(seed),
+            random: clock_random(),
             area: self.area,
             size: base.size,
             style: self.style,

@@ -5,6 +5,7 @@
 
 use std::any::Any;
 
+use sharex_imaging::effects::skia::DotNetRandom;
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -503,6 +504,11 @@ pub(crate) fn percent(id: &'static str, label: sharex_l10n::Key, value: f32, too
         *t = tooltip.map(|k| tr(k).to_string());
     }
     option
+}
+
+/// .NET's `new Random()`, which gives other numbers every time: seeded from the clock.
+pub(crate) fn clock_random() -> DotNetRandom {
+    DotNetRandom::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as i32))
 }
 
 pub(crate) fn airbrush_button(active: bool) -> ToolOption {
