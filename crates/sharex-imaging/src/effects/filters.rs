@@ -99,7 +99,7 @@ pub(super) fn definitions() -> Vec<EffectDefinition> {
                 Param::toggle("dark_background", "Dark background", true),
                 Param::toggle("use_source_color", "Use source color", true),
             ],
-            apply,
+            ascii_art,
         ),
         effect(
             "bevel",
@@ -2369,7 +2369,7 @@ fn monochrome(dark_background: bool, luminance: f32, alpha: u8) -> Px {
     [v, v, v, alpha]
 }
 
-fn apply(source: &RgbaImage, v: &Values) -> RgbaImage {
+fn ascii_art(source: &RgbaImage, v: &Values) -> RgbaImage {
     let cell = v.int("cell_size").clamp(4, 24);
     let contrast = v.f32("contrast").clamp(50.0, 200.0) / 100.0;
     let charset = normalize_character_set(v.text("character_set"));
@@ -5970,16 +5970,13 @@ fn light_leak(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (source.width() as f32, source.height() as f32);
     let center = match v.choice("position") {
         0 => Point::from_xy(0.0, 0.0),
-        1 => Point::from_xy(w, 0.0),
         2 => Point::from_xy(0.0, h),
         3 => Point::from_xy(w, h),
         4 => Point::from_xy(0.0, h / 2.0),
         5 => Point::from_xy(w, h / 2.0),
         _ => Point::from_xy(w, 0.0),
     };
-    let wi = source.width() as i32;
-    let hi = source.height() as i32;
-    let radius = ((wi * wi + hi * hi) as f32).sqrt() * 0.8;
+    let radius = diagonal_of(source) * 0.8;
     let c = v.color("color");
     let leak = with_alpha(c, (255.0 * alpha) as u8);
     let mut canvas = canvas_from_image(source);
@@ -8257,7 +8254,7 @@ fn rope_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         let (along, across, board_seed) = if top_band {
             (x as f32, y as f32 - center_cross, SEED ^ 0x1A)
         } else if bottom_band {
-            (( new_w - x) as f32, -(((y - (new_h - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x2B)
+            ((new_w - x) as f32, -(((y - (new_h - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x2B)
         } else if left_band {
             ((new_h - y) as f32, x as f32 - center_cross, SEED ^ 0x3C)
         } else {
@@ -10708,11 +10705,11 @@ fn draw_pixmap_transformed_mut(canvas: &mut tiny_skia::PixmapMut, src: &Pixmap, 
     canvas.draw_pixmap(0, 0, src.as_ref(), &paint, transform.pre_translate(x, y), None);
 }
 
-    /// The source pixel as C# reads it from `SKBitmap.Pixels`: no color under zero alpha.
-    #[inline]
-    fn px_at(s: &Src, x: usize, y: usize) -> Px {
-        skia_px(s.at(x, y))
-    }
+/// The source pixel as C# reads it from `SKBitmap.Pixels`: no color under zero alpha.
+#[inline]
+fn px_at(s: &Src, x: usize, y: usize) -> Px {
+    skia_px(s.at(x, y))
+}
 
 const INV_SQRT2: f32 = std::f32::consts::FRAC_1_SQRT_2;
 

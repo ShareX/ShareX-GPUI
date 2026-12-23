@@ -1350,7 +1350,7 @@ fn flood_background(alpha: &[u8], likelihood: &[f32], edge: &[f32], penalty: &[f
     let base_threshold = 0.19 + sensitivity * 0.28;
     let seed_threshold = base_threshold + 0.04;
     let certainty_boost = 0.04 + sensitivity * 0.06;
-    let try_seed =|i: usize, visited: &mut Vec<bool>, queue: &mut std::collections::VecDeque<usize>| {
+    let try_seed = |i: usize, visited: &mut Vec<bool>, queue: &mut std::collections::VecDeque<usize>| {
         if visited[i] {
             return;
         }
