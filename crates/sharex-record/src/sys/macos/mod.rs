@@ -21,7 +21,14 @@ pub use config::{
 };
 
 #[cfg(target_os = "macos")]
-use crate::{AudioDevice, CameraDevice, RecorderBackend, RecorderCallbacks, RecordingOptions};
+pub(crate) use audio::{
+    default_microphone, default_system_audio_device, list_microphones, list_system_audio_devices,
+};
+#[cfg(target_os = "macos")]
+pub(crate) use camera::list_cameras;
+
+#[cfg(target_os = "macos")]
+use crate::{RecorderBackend, RecorderCallbacks, RecordingOptions};
 #[cfg(target_os = "macos")]
 use anyhow::Result;
 
@@ -31,31 +38,6 @@ pub(crate) fn create_native_recorder(
     callbacks: RecorderCallbacks,
 ) -> Result<Box<dyn RecorderBackend>> {
     Ok(Box::new(recorder::MacRecorder::new(options, callbacks)?))
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
-    audio::list_system_audio_devices()
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn list_microphones() -> Result<Vec<AudioDevice>> {
-    audio::list_microphones()
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn default_system_audio_device() -> Result<Option<AudioDevice>> {
-    audio::default_system_audio_device()
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn default_microphone() -> Result<Option<AudioDevice>> {
-    audio::default_microphone()
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn list_cameras() -> Result<Vec<CameraDevice>> {
-    camera::list_cameras()
 }
 
 /// The displays in the order FFmpeg numbers them, on the desktop's pixel grid, and whether each is the main one.

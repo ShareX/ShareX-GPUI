@@ -14,6 +14,11 @@ mod wayland_portal;
 mod wayland_screencopy;
 mod x11_xshm;
 
+pub(crate) use audio::{
+    default_microphone, default_system_audio_device, list_microphones, list_system_audio_devices,
+};
+pub(crate) use camera::list_cameras;
+
 use crate::ffmpeg::RawFrameSource;
 use crate::sys::linux::audio::AudioCaptureStream;
 use crate::sys::linux::camera::V4l2CameraCapture;
@@ -26,8 +31,7 @@ use crate::sys::linux::wayland_screencopy::{
 };
 use crate::sys::linux::x11_xshm::X11XShmCapturer;
 use crate::{
-    AudioDevice, AudioMixer, CameraCaptureInfo, CameraDevice, PixelRect, RecorderBackend,
-    RecorderCallbacks, RecordingClock, RecordingOptions, RecordingResult, RecordingTarget,
+    AudioMixer, CameraCaptureInfo, PixelRect, RecorderBackend, RecorderCallbacks, RecordingClock, RecordingOptions, RecordingResult, RecordingTarget,
     VideoEncoderInfo,
 };
 use anyhow::{Context, Result, bail};
@@ -42,26 +46,6 @@ pub(crate) fn create_native_recorder(
     callbacks: RecorderCallbacks,
 ) -> Result<Box<dyn RecorderBackend>> {
     Ok(Box::new(LinuxNativeRecorder::new(options, callbacks)))
-}
-
-pub(crate) fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
-    audio::list_system_audio_devices()
-}
-
-pub(crate) fn list_microphones() -> Result<Vec<AudioDevice>> {
-    audio::list_microphones()
-}
-
-pub(crate) fn default_system_audio_device() -> Result<Option<AudioDevice>> {
-    audio::default_system_audio_device()
-}
-
-pub(crate) fn default_microphone() -> Result<Option<AudioDevice>> {
-    audio::default_microphone()
-}
-
-pub(crate) fn list_cameras() -> Result<Vec<CameraDevice>> {
-    camera::list_cameras()
 }
 
 /// Resolves the ordered native capture rungs to attempt for the current Linux session.
