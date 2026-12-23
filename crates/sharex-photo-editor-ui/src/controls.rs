@@ -23,9 +23,6 @@ const SLIDER_THUMB: Rgba8 = Rgba8::rgb(0xE6E6E6);
 const SLIDER_THUMB_RING: Rgba8 = Rgba8::rgb(0x262626);
 /// `TextBox:pointerover`'s border.
 const FIELD_BORDER_HOVER: Rgba8 = Rgba8::rgb(0x5C5C5C);
-/// `Button`'s outline, and when hovered.
-const BUTTON_BORDER: Rgba8 = c::BUTTON_BORDER;
-const BUTTON_BORDER_HOVER: Rgba8 = c::BUTTON_BORDER_HOVER;
 /// A combo box's fill when hovered, the check box's outline, and checked: its fill and check.
 const COMBO_HOVER: Rgba8 = Rgba8::rgb(0x2C2C2C);
 const CHECK_BORDER: Rgba8 = Rgba8::rgb(0x8A8A8A);
@@ -269,25 +266,29 @@ pub fn button(id: impl Into<ElementId>, text: impl Into<SharedString>, accent_bo
     button_frame(id, text.clone(), accent_border).child(text)
 }
 
-/// [`button`] without its text, for a button that shows something else (named `name` for screen readers).
-pub fn button_frame(id: impl Into<ElementId>, name: impl Into<SharedString>, accent_border: Option<Rgba8>) -> gpui::Stateful<gpui::Div> {
-    let border = accent_border.unwrap_or(BUTTON_BORDER);
-    sharex_ui::a11y::button(div().id(id), name.into())
+/// The box of a [`button`], enabled or not, in the outline and text colour given.
+fn button_box(id: impl Into<ElementId>, name: SharedString, border: gpui::Hsla, text: gpui::Hsla) -> gpui::Stateful<gpui::Div> {
+    sharex_ui::a11y::button(div().id(id), name)
         .flex_none()
         .min_h(px(24.0))
         .px(px(10.0))
         .py(px(2.0))
         .rounded(px(4.0))
         .scaled_border(1.0)
-        .border_color(hsla(border))
+        .border_color(border)
         .flex()
         .items_center()
         .justify_center()
         .text_size(px(12.0))
-        .text_color(hsla(c::TEXT))
+        .text_color(text)
         .whitespace_nowrap()
+}
+
+/// [`button`] without its text, for a button that shows something else (named `name` for screen readers).
+pub fn button_frame(id: impl Into<ElementId>, name: impl Into<SharedString>, accent_border: Option<Rgba8>) -> gpui::Stateful<gpui::Div> {
+    button_box(id, name.into(), hsla(accent_border.unwrap_or(c::BUTTON_BORDER)), hsla(c::TEXT))
         // The hover outline wins over a primary button's accent one (a style trigger beats the template binding).
-        .hover(|s| s.bg(hsla(c::HOVER)).border_color(hsla(BUTTON_BORDER_HOVER)))
+        .hover(|s| s.bg(hsla(c::HOVER)).border_color(hsla(c::BUTTON_BORDER_HOVER)))
         .active(|s| s.bg(hsla(c::PRESSED)))
 }
 
@@ -295,21 +296,7 @@ pub fn button_frame(id: impl Into<ElementId>, name: impl Into<SharedString>, acc
 /// presenter's 0.4 opacity), no hover or pressed fill, and no clicks.
 pub fn button_disabled(id: impl Into<ElementId>, text: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
     let text = text.into();
-    sharex_ui::a11y::button(div().id(id), text.clone())
-        .flex_none()
-        .min_h(px(24.0))
-        .px(px(10.0))
-        .py(px(2.0))
-        .rounded(px(4.0))
-        .scaled_border(1.0)
-        .border_color(gpui::transparent_black())
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(12.0))
-        .text_color(gpui::rgba(0xFFFF_FF29))
-        .whitespace_nowrap()
-        .child(text)
+    button_box(id, text.clone(), gpui::transparent_black(), gpui::rgba(0xFFFF_FF29).into()).child(text)
 }
 
 /// `Button.icon` sized `width` by `height`: no outline, radius 3, the hover fill and the pressed fill; checked, the
@@ -422,11 +409,17 @@ fn combo(id: impl Into<ElementId>, text: impl Into<SharedString>, min_width: f32
 /// square, Fluent's own size. A checked box's label is white (`CheckBoxForegroundChecked`, measured on the reference:
 /// the options bar's and the dialogs' checked labels are 255, unchecked ones the text colour).
 pub fn check_box(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool, on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static) -> gpui::Stateful<gpui::Div> {
-    let label: SharedString = label.into();
+    check_box_row(id, label.into(), checked, (CHECKED, CHECK_GLYPH), if checked { c::WHITE } else { c::TEXT })
+        .cursor_pointer()
+        .on_click(move |_, window, cx| on_toggle(!checked, window, cx))
+}
+
+/// The box and label of a [`check_box`], enabled or not: the fill and check of a checked box, and the label's colour.
+fn check_box_row(id: impl Into<ElementId>, label: SharedString, checked: bool, (fill, glyph): (Rgba8, Rgba8), text: Rgba8) -> gpui::Stateful<gpui::Div> {
     let boxed = div().flex_none().size(px(20.0)).rounded(px(2.0)).scaled_border(1.0).flex().items_center().justify_center();
     let boxed = if checked {
         // The glyph draws about 12 wide (`CheckGlyph` 12 in a 16 `Viewbox`); the icon set's check has room round it.
-        boxed.bg(hsla(CHECKED)).border_color(hsla(CHECKED)).child(icon(sharex_icons::app::CHECK, 16.0, CHECK_GLYPH))
+        boxed.bg(hsla(fill)).border_color(hsla(fill)).child(icon(sharex_icons::app::CHECK, 16.0, glyph))
     } else {
         boxed.bg(hsla(c::FIELD)).border_color(hsla(CHECK_BORDER))
     };
@@ -438,34 +431,15 @@ pub fn check_box(id: impl Into<ElementId>, label: impl Into<SharedString>, check
         .gap(px(6.0))
         .text_size(px(12.0))
         .font_weight(FontWeight::NORMAL)
-        .text_color(hsla(if checked { c::WHITE } else { c::TEXT }))
-        .cursor_pointer()
+        .text_color(hsla(text))
         .child(boxed)
         .child(div().whitespace_nowrap().child(label))
-        .on_click(move |_, window, cx| on_toggle(!checked, window, cx))
 }
 
 /// A `CheckBox` disabled (`IsEnabled = false`): the same box, the label dimmed (measured on the reference: 132 grey);
 /// checked, Fluent's disabled accent fill. It takes no click.
 pub fn check_box_disabled(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool) -> gpui::Stateful<gpui::Div> {
-    let label: SharedString = label.into();
-    let boxed = div().flex_none().size(px(20.0)).rounded(px(2.0)).scaled_border(1.0).flex().items_center().justify_center();
-    let boxed = if checked {
-        boxed.bg(hsla(CHECKED_DISABLED)).border_color(hsla(CHECKED_DISABLED)).child(icon(sharex_icons::app::CHECK, 16.0, CHECK_GLYPH_DISABLED))
-    } else {
-        boxed.bg(hsla(c::FIELD)).border_color(hsla(CHECK_BORDER))
-    };
-    sharex_ui::a11y::name(sharex_ui::a11y::check_box(div().id(id), "", checked), label.clone())
-        .flex_none()
-        .min_h(px(20.0))
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .text_size(px(12.0))
-        .font_weight(FontWeight::NORMAL)
-        .text_color(hsla(CHECK_TEXT_DISABLED))
-        .child(boxed)
-        .child(div().whitespace_nowrap().child(label))
+    check_box_row(id, label.into(), checked, (CHECKED_DISABLED, CHECK_GLYPH_DISABLED), CHECK_TEXT_DISABLED)
 }
 
 /// A disabled check box's label, and its box when checked (Fluent's disabled accent fill and glyph over the dialog).
