@@ -188,14 +188,8 @@ impl TextEngine {
     pub fn draw(&mut self, pixmap: &mut Pixmap, spec: &TextSpec, color: Rgba8, x: f32, y: f32, scale: f32) {
         let buffer = self.buffer(spec, scale, None);
         let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
-        let runs: Vec<_> = buffer
-            .layout_runs()
-            .flat_map(|run| {
-                let line_y = run.line_y;
-                run.glyphs.iter().map(move |g| (g.physical((x, y), 1.0), line_y)).collect::<Vec<_>>()
-            })
-            .collect();
-        for (glyph, line_y) in runs {
+        let glyphs = buffer.layout_runs().flat_map(|run| run.glyphs.iter().map(move |g| (g.physical((x, y), 1.0), run.line_y)));
+        for (glyph, line_y) in glyphs {
             let drawn_before = self.cache.image_cache.contains_key(&glyph.cache_key);
             let Some(image) = self.cache.get_image(&mut self.fonts, glyph.cache_key).as_ref() else { continue };
             if !drawn_before {
@@ -301,39 +295,38 @@ impl TextEngine {
     pub fn outline(&mut self, spec: &TextSpec, max_width: Option<f32>, align: LineAlign) -> TextOutline {
         use cosmic_text::Command;
         let buffer = self.buffer(spec, 1.0, max_width);
-        let runs: Vec<(f32, f32, Vec<cosmic_text::LayoutGlyph>)> =
-            buffer.layout_runs().map(|r| (r.line_y, r.line_w, r.glyphs.to_vec())).collect();
-        let text_width = runs.iter().map(|r| r.1).fold(0.0f32, f32::max);
+        let runs: Vec<_> = buffer.layout_runs().collect();
+        let text_width = runs.iter().map(|r| r.line_w).fold(0.0f32, f32::max);
         let box_width = max_width.unwrap_or(text_width).max(text_width);
         let mut pb = tiny_skia::PathBuilder::new();
-        for (line_y, line_w, glyphs) in &runs {
-            let dx = align.offset(box_width - line_w);
-            for g in glyphs {
+        for run in &runs {
+            let dx = align.offset(box_width - run.line_w);
+            for g in run.glyphs {
                 let physical = g.physical((0.0, 0.0), 1.0);
                 let Some(commands) = self.cache.get_outline_commands(&mut self.fonts, physical.cache_key) else { continue };
                 let ox = physical.x as f32 + dx;
-                let oy = physical.y as f32 + line_y;
+                let oy = physical.y as f32 + run.line_y;
                 // Outlines are y-up around the baseline.
-                let p = |v: [f32; 2]| (ox + v[0], oy - v[1]);
+                let p = |x: f32, y: f32| (ox + x, oy - y);
                 for c in commands {
                     match *c {
                         Command::MoveTo(v) => {
-                            let (x, y) = p([v.x, v.y]);
+                            let (x, y) = p(v.x, v.y);
                             pb.move_to(x, y);
                         }
                         Command::LineTo(v) => {
-                            let (x, y) = p([v.x, v.y]);
+                            let (x, y) = p(v.x, v.y);
                             pb.line_to(x, y);
                         }
                         Command::QuadTo(c1, v) => {
-                            let (cx, cy) = p([c1.x, c1.y]);
-                            let (x, y) = p([v.x, v.y]);
+                            let (cx, cy) = p(c1.x, c1.y);
+                            let (x, y) = p(v.x, v.y);
                             pb.quad_to(cx, cy, x, y);
                         }
                         Command::CurveTo(c1, c2, v) => {
-                            let (ax, ay) = p([c1.x, c1.y]);
-                            let (bx, by) = p([c2.x, c2.y]);
-                            let (x, y) = p([v.x, v.y]);
+                            let (ax, ay) = p(c1.x, c1.y);
+                            let (bx, by) = p(c2.x, c2.y);
+                            let (x, y) = p(v.x, v.y);
                             pb.cubic_to(ax, ay, bx, by, x, y);
                         }
                         Command::Close => pb.close(),
@@ -342,7 +335,7 @@ impl TextEngine {
             }
         }
         let height = line_count(runs.len()) as f32 * spec.size * LINE_HEIGHT;
-        let baseline = runs.first().map_or(spec.size, |r| r.0);
+        let baseline = runs.first().map_or(spec.size, |r| r.line_y);
         TextOutline { path: pb.finish(), width: text_width, height, baseline }
     }
 }
@@ -444,17 +437,16 @@ impl TextEngine {
             starts.push(offset);
             offset += line.text().len() + line.ending().as_str().len();
         }
-        let runs: Vec<(usize, f32, f32, Vec<cosmic_text::LayoutGlyph>)> =
-            buffer.layout_runs().map(|r| (r.line_i, r.line_top, r.line_w, r.glyphs.to_vec())).collect();
+        let runs: Vec<_> = buffer.layout_runs().collect();
         let line_height = spec.size * LINE_HEIGHT;
-        let text_width = runs.iter().map(|r| r.2).fold(0.0f32, f32::max);
+        let text_width = runs.iter().map(|r| r.line_w).fold(0.0f32, f32::max);
         let box_width = max_width.unwrap_or(text_width).max(text_width);
         let mut lines: Vec<CaretLine> = Vec::with_capacity(runs.len() + 1);
-        for (k, (line_i, top, line_w, glyphs)) in runs.iter().enumerate() {
-            let base = starts.get(*line_i).copied().unwrap_or(0);
-            let x0 = align.offset(box_width - line_w);
-            let mut stops: Vec<(usize, f32)> = Vec::with_capacity(glyphs.len() * 2 + 1);
-            for g in glyphs {
+        for (k, run) in runs.iter().enumerate() {
+            let base = starts.get(run.line_i).copied().unwrap_or(0);
+            let x0 = align.offset(box_width - run.line_w);
+            let mut stops: Vec<(usize, f32)> = Vec::with_capacity(run.glyphs.len() * 2 + 1);
+            for g in run.glyphs {
                 let (left, right) = (x0 + g.x, x0 + g.x + g.w);
                 let (at_start, at_end) = if g.level.is_rtl() { (right, left) } else { (left, right) };
                 stops.push((base + g.start, at_start));
@@ -463,13 +455,13 @@ impl TextEngine {
             stops.sort_by_key(|s| s.0);
             stops.dedup_by_key(|s| s.0);
             // The last part of a buffer line takes the line's whole text, with any trailing spaces.
-            let last_part = runs.get(k + 1).is_none_or(|n| n.0 != *line_i);
+            let last_part = runs.get(k + 1).is_none_or(|n| n.line_i != run.line_i);
             let start = stops.first().map_or(base, |s| s.0);
-            let end = if last_part { base + buffer.lines.get(*line_i).map_or(0, |l| l.text().len()) } else { stops.last().map_or(base, |s| s.0) };
+            let end = if last_part { base + buffer.lines.get(run.line_i).map_or(0, |l| l.text().len()) } else { stops.last().map_or(base, |s| s.0) };
             if stops.is_empty() {
                 stops.push((base, x0));
             }
-            lines.push(CaretLine { top: *top, height: line_height, start, end, stops });
+            lines.push(CaretLine { top: run.line_top, height: line_height, start, end, stops });
         }
         if lines.is_empty() {
             lines.push(CaretLine { top: 0.0, height: line_height, start: offset, end: offset, stops: vec![(offset, align.offset(box_width))] });
