@@ -123,9 +123,7 @@ macro_rules! named_enum {
                     serde_json::Value::String(s) => match Self::from_name(&s) {
                         Some(v) => v,
                         // A number in a string reads as the number does (`StringEnumConverter` allows integers).
-                        None if s.trim().parse::<u64>().is_ok() => {
-                            s.trim().parse::<u64>().ok().and_then(|i| Self::ALL.get(i as usize).copied()).unwrap_or_default()
-                        }
+                        None if let Ok(i) = s.trim().parse::<u64>() => Self::ALL.get(i as usize).copied().unwrap_or_default(),
                         None if $crate::serde_enum::unknown_name(&s) => {
                             return Err($crate::serde_enum::unknown_name_error(&s, stringify!($name)));
                         }
