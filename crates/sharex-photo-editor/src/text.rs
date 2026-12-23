@@ -306,7 +306,7 @@ impl TextContent {
             if utf16_len == 0 {
                 return 0.0;
             }
-            let mut width = if adv.scale != 1.0 { raw * adv.scale } else { raw };
+            let mut width = raw * adv.scale;
             if self.tracking != 0.0 {
                 width += tracking_space * (utf16_len as f32 - 1.0);
             }
@@ -319,7 +319,7 @@ impl TextContent {
                 let mut y = p.y + ascent;
                 for s in utf16_units(paragraph) {
                     let raw: f32 = s.chars().map(|c| adv.get(c)).sum();
-                    let w = if adv.scale != 1.0 { raw * adv.scale } else { raw };
+                    let w = raw * adv.scale;
                     if self.is_paragraph() && y - ascent + line_height > p.y + self.box_size.height && y > p.y + ascent {
                         column_x -= line_height;
                         y = p.y + ascent;
@@ -555,8 +555,7 @@ impl TextContent {
             if !self.vertical && (self.underline || self.strikethrough) && run.width > 0.0 {
                 let thickness = (self.font_size / 15.0).max(1.0);
                 let line = Stroke { width: thickness, line_cap: LineCap::Butt, ..Stroke::default() };
-                let mut line_paint = paint(self.color);
-                line_paint.anti_alias = true;
+                let line_paint = paint(self.color);
                 let mut draw_line = |y: f32| {
                     let mut pb = PathBuilder::new();
                     pb.move_to(run.origin.x, y);
