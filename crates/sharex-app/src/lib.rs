@@ -1624,35 +1624,33 @@ Do you want to abort the active screen recording?");
     /// `-silent -PhotoEditor` at start-up reads the displays to place its window; started through `sharex_ui::launch`,
     /// it does that before the platform's first callback, which on X11 runs with GPUI's client borrowed (#1277).
     #[test]
-    fn startup_editors_open_before_a_borrowed_platform_callback() {
-        for (flag, expected_title) in [("-PhotoEditor", "ShareX - Photo editor")] {
-            for flushed in [false, true] {
-                let dir = temp_dir(&format!("borrowed-callback-{}-{flushed}", flag.trim_start_matches('-')));
-                let state = sandbox_state(&dir);
-                let (platform, opened_titles, borrowed) = crate::sys::test_platform::SilentStartupPlatform::with_borrowed_callback();
-                let application = gpui::Application::with_platform(platform);
-                // Stands for GPUI's window callback, which runs an update and so flushes whatever effects wait.
-                application.on_reopen(sharex_ui::launch::flush_effects);
-                let options = StartOptions::parse(vec!["-silent".into(), flag.into()]);
-                let launch = move |cx: &mut App| {
-                    cx.set_global(state);
-                    apply_language(cx);
-                    let (_tx, rx) = async_channel::bounded(1);
-                    use_command_line_args(&options, cx);
-                    start_forwarded_args_loop(rx, cx);
-                };
-                if flushed {
-                    sharex_ui::launch::run_on(application, launch);
-                    assert_eq!(borrowed.borrow().as_slice(), &[] as &[&str], "{flag}");
-                } else {
-                    // How GPUI runs a launch callback by itself: the editor waits for the borrowed callback, but GPUI
-                    // Fast opens its window from a task, after the callback, never inside it.
-                    application.run(launch);
-                    assert!(!borrowed.borrow().contains(&"open_window"), "{flag}: {:?}", borrowed.borrow());
-                }
-                assert_eq!(opened_titles.borrow().as_slice(), &[expected_title], "{flag}");
-                let _ = std::fs::remove_dir_all(&dir);
+    fn the_startup_editor_opens_before_a_borrowed_platform_callback() {
+        for flushed in [false, true] {
+            let dir = temp_dir(&format!("borrowed-callback-{flushed}"));
+            let state = sandbox_state(&dir);
+            let (platform, opened_titles, borrowed) = crate::sys::test_platform::SilentStartupPlatform::with_borrowed_callback();
+            let application = gpui::Application::with_platform(platform);
+            // Stands for GPUI's window callback, which runs an update and so flushes whatever effects wait.
+            application.on_reopen(sharex_ui::launch::flush_effects);
+            let options = StartOptions::parse(vec!["-silent".into(), "-PhotoEditor".into()]);
+            let launch = move |cx: &mut App| {
+                cx.set_global(state);
+                apply_language(cx);
+                let (_tx, rx) = async_channel::bounded(1);
+                use_command_line_args(&options, cx);
+                start_forwarded_args_loop(rx, cx);
+            };
+            if flushed {
+                sharex_ui::launch::run_on(application, launch);
+                assert_eq!(borrowed.borrow().as_slice(), &[] as &[&str]);
+            } else {
+                // How GPUI runs a launch callback by itself: the editor waits for the borrowed callback, but GPUI
+                // Fast opens its window from a task, after the callback, never inside it.
+                application.run(launch);
+                assert!(!borrowed.borrow().contains(&"open_window"), "{:?}", borrowed.borrow());
             }
+            assert_eq!(opened_titles.borrow().as_slice(), &["ShareX - Photo editor"]);
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
