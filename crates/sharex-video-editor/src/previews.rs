@@ -237,7 +237,9 @@ mod tests {
         let media = crate::probe::probe(&path).unwrap();
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
-        let deliver: Deliver = Arc::new(move |p| drop(tx.lock().unwrap().send(p).is_ok()));
+        let deliver: Deliver = Arc::new(move |p| {
+            let _ = tx.lock().unwrap().send(p);
+        });
         let asked = Asked::default();
         levels(&media, &deliver, &asked).unwrap();
         assert!(rx.try_recv().is_err(), "nobody asks for it");

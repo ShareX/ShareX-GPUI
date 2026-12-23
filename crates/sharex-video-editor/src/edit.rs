@@ -936,7 +936,7 @@ mod tests {
                     12 => drop(p.set_speed(clip, [0.1, 0.37, 1.0, 1.7, 5.3, 16.0][random(6)])),
                     13 => drop(p.detach_sound(clip)),
                     14 => drop(p.add_content(Content::Text(Default::default()), time)),
-                    15 => drop(p.set_packed(track, random(2) == 0)),
+                    15 => p.set_packed(track, random(2) == 0),
                     16 => {
                         p.canvas.rate = [FrameRate::FPS_30, FrameRate::FPS_60, FrameRate::new(24, 1).unwrap(), FrameRate::new(30000, 1001).unwrap()][random(4)];
                     }
