@@ -158,7 +158,15 @@ impl LayersPanel {
 
     /// Whether one of the panel's number boxes has the keyboard (typing there isn't a shortcut).
     pub(crate) fn typing(&self, window: &Window, cx: &gpui::App) -> bool {
-        self.opacity.read(cx).focus_handle(cx).is_focused(window) || self.fill.read(cx).focus_handle(cx).is_focused(window)
+        [Percent::Opacity, Percent::Fill].into_iter().any(|which| self.input(which).read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// Box `which`.
+    fn input(&self, which: Percent) -> &Entity<InputState> {
+        match which {
+            Percent::Opacity => &self.opacity,
+            Percent::Fill => &self.fill,
+        }
     }
 
     /// C# would call `RefreshHeader` (with the panel's `Refresh`, or `SelectLayer`): the header is set again from the
@@ -458,7 +466,7 @@ impl PhotoEditorWindow {
     /// (GPUI blurs only at the next draw, when a canvas press may have started a stroke or picked another layer); the
     /// blur that follows finds nothing left to do.
     fn box_left(&mut self, which: Percent, window: &mut Window, cx: &mut Context<Self>) {
-        let state = if which == Percent::Opacity { self.layers.opacity.clone() } else { self.layers.fill.clone() };
+        let state = self.layers.input(which).clone();
         let text = state.read(cx).value().to_string();
         self.commit_box_text(which, &text, window, cx);
         // The box keeps no typed text now: whatever else the press does (another layer picked) sets the header at the
@@ -501,14 +509,14 @@ impl PhotoEditorWindow {
             if Some(which) == keep {
                 continue;
             }
-            let state = if which == Percent::Opacity { self.layers.opacity.clone() } else { self.layers.fill.clone() };
+            let state = self.layers.input(which).clone();
             state.set_text_if_changed(text, window, cx);
         }
     }
 
     /// Up and Down in a number box: the value by 1 within 0 to 100 (`Increment`).
     fn step_layer_percent(&mut self, which: Percent, up: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let state = if which == Percent::Opacity { self.layers.opacity.clone() } else { self.layers.fill.clone() };
+        let state = self.layers.input(which).clone();
         // `NumericUpDown` doesn't spin while its text isn't a value in its range (`SetValidSpinDirection`); from an empty
         // box, Up goes to its Minimum and Down to its Maximum (`OnIncrement`, `OnDecrement`).
         let text = state.read(cx).value().to_string();
@@ -679,7 +687,7 @@ impl PhotoEditorWindow {
 
     /// A number box (`DialogsNumber`): 42 wide, at least 22 high, padding 5,1; Up and Down step it.
     fn percent_box(&mut self, which: Percent, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let state = if which == Percent::Opacity { self.layers.opacity.clone() } else { self.layers.fill.clone() };
+        let state = self.layers.input(which).clone();
         let focus = state.read(cx).focus_handle(cx);
         sharex_ui::focus::skip_input(&state, !enabled, cx);
         // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
@@ -730,8 +738,7 @@ impl PhotoEditorWindow {
             .capture_key_down(step)
             .on_scroll(cx.listener(move |v, e: &gpui::ScrollEvent, window, cx| {
                 // The wheel spins the box that has the keyboard.
-                let focused = if which == Percent::Opacity { &v.layers.opacity } else { &v.layers.fill };
-                if !focused.read(cx).focus_handle(cx).is_focused(window) {
+                if !v.layers.input(which).read(cx).focus_handle(cx).is_focused(window) {
                     return;
                 }
                 let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
