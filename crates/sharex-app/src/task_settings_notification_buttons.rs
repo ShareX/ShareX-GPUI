@@ -5,7 +5,7 @@
 //! arrows move it. Save stores the list (`GeneralSettings.ToastWindowButtons`); Cancel, Escape or a click beside the
 //! editor drop the changes.
 
-use crate::task_settings::{close_editor, update_editor};
+use crate::task_settings::{close_editor, editor_layer, update_editor};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
 use super::{Pages, Target};
@@ -391,29 +391,21 @@ fn editor_overlay(t: Target, state: &Entity<NotificationButtonsState>, window: &
         .child(footer);
     let dismiss_state = state.clone();
     let size = window.viewport_size();
-    gpui::deferred(
-        gpui::anchored().position_mode(gpui::AnchoredPositionMode::Window).position(point(px(0.0), px(0.0))).child(
-            div()
-                .w(size.width)
-                .h(size.height)
-                .relative()
-                .child(dialog::modal(panel, &p, move |_, cx| close_editor(&dismiss_state, cx)))
-                // A `ContextMenu`: a press outside it closes it and goes on to what is under it.
-                .when_some(add_menu, |d, (at, menu)| {
-                    let close_state = menu_state.clone();
-                    d.child(sharex_ui::dismiss::window_layer(
-                        "notification-buttons-add-dismiss",
-                        sharex_ui::dismiss::Kind::ContextMenu,
-                        6,
-                        size,
-                        move |_, cx| update_editor(&close_state, cx, |e| e.add_menu = None),
-                    ))
-                    .child(sharex_ui::dismiss::popup(gpui::anchored().position(at).snap_to_window_with_margin(px(4.0)).child(menu)).with_priority(6))
-                }),
-        ),
-    )
-    .with_priority(5)
-    .into_any_element()
+    editor_layer(window, |layer| {
+        layer
+            .child(dialog::modal(panel, &p, move |_, cx| close_editor(&dismiss_state, cx)))
+            // A `ContextMenu`: a press outside it closes it and goes on to what is under it.
+            .when_some(add_menu, |d, (at, menu)| {
+                d.child(sharex_ui::dismiss::window_layer(
+                    "notification-buttons-add-dismiss",
+                    sharex_ui::dismiss::Kind::ContextMenu,
+                    6,
+                    size,
+                    move |_, cx| update_editor(&menu_state, cx, |e| e.add_menu = None),
+                ))
+                .child(sharex_ui::dismiss::popup(gpui::anchored().position(at).snap_to_window_with_margin(px(4.0)).child(menu)).with_priority(6))
+            })
+    })
 }
 
 #[cfg(test)]

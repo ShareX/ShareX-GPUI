@@ -2461,7 +2461,7 @@ fn pages(
     pages.push(child(p.thumbnail_page()));
     pages.push(p.capture_page(ui));
     pages.push(child(p.region_page()));
-    pages.push(child(p.screen_recorder_page(ui, cx)));
+    pages.push(child(p.screen_recorder_page(ui)));
     pages.push(child(p.ocr_page()));
     pages.push(p.upload_page(cx));
     pages.push(child(p.file_naming_page(&ui.read(cx).name_previews)));
@@ -2599,6 +2599,15 @@ pub(crate) fn close_editor<S: ListEditorState>(state: &gpui::Entity<S>, cx: &mut
         cx.notify();
     });
     cx.refresh_windows();
+}
+
+/// The layer an open editor is in, over the whole window and drawn after the page: `fill` puts the editor's dialog in it.
+pub(crate) fn editor_layer(window: &Window, fill: impl FnOnce(gpui::Div) -> gpui::Div) -> AnyElement {
+    let size = window.viewport_size();
+    let layer = fill(div().w(size.width).h(size.height).relative());
+    gpui::deferred(gpui::anchored().position_mode(gpui::AnchoredPositionMode::Window).position(gpui::Point::default()).child(layer))
+        .with_priority(5)
+        .into_any_element()
 }
 
 /// Changes the open editor, if any.
