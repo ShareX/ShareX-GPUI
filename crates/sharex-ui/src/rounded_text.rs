@@ -7,6 +7,8 @@
 //! which leaves `kern` out). Either is enough to put a check box 1px off the reference's: "Date range" in Inter
 //! SemiBold 13 is 69.15 unkerned and 68.94 kerned, and the reference's label is 69 wide.
 
+use crate::fonts::kerned;
+use crate::layout_round::round_up as round_layout_up;
 use gpui::{
     px, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, SharedString, ShapedLine,
     Style, TextAlign, Window,
@@ -44,10 +46,6 @@ fn painted_baseline(line_height: f32, ascent: f32, descent: f32) -> f32 {
     (line_height - ascent - descent) / 2.0 + ascent
 }
 
-use crate::layout_round::round_up as round_layout_up;
-
-use crate::fonts::kerned;
-
 /// How far the shaped `text`'s ink goes above and below its baseline (positive up, as the font's own bounds are).
 /// `None` if the text system knows no glyph's bounds.
 fn ink_extent(text: &str, line: &ShapedLine, window: &Window) -> Option<(f32, f32)> {
@@ -73,6 +71,16 @@ fn ink_extent(text: &str, line: &ShapedLine, window: &Window) -> Option<(f32, f3
         }
     }
     extent
+}
+
+/// The rows of its line box, `line_box` high, that the shaped `text` takes the pointer in ([`text_hit_rows`]): all of
+/// them with no glyph bounds (no font, or a text system that can't tell).
+fn ink_rows(text: &str, line: &ShapedLine, line_height: Pixels, line_box: f32, window: &Window) -> (f32, f32) {
+    let baseline = painted_baseline(f32::from(line_height), f32::from(line.ascent), f32::from(line.descent));
+    match ink_extent(text, line, window) {
+        Some((above, below)) => text_hit_rows(line_box, baseline, above, below, window.scale_factor()),
+        None => (0.0, line_box),
+    }
 }
 
 /// `text` shaped in the current text style with kerning, that style's line height as GPUI's text paints it (whole
@@ -117,11 +125,7 @@ fn ink_hit_bounds(text: &SharedString, bounds: Bounds<Pixels>, window: &Window) 
     }
     let scale = window.scale_factor();
     let line_box = f32::from(line_height).min(f32::from(bounds.size.height));
-    let baseline = painted_baseline(f32::from(line_height), f32::from(line.ascent), f32::from(line.descent));
-    let (top, bottom) = match ink_extent(text, &line, window) {
-        Some((above, below)) => text_hit_rows(line_box, baseline, above, below, scale),
-        None => (0.0, line_box),
-    };
+    let (top, bottom) = ink_rows(text, &line, line_height, line_box, window);
     let width = round_layout_up(f32::from(line.width), scale).min(f32::from(bounds.size.width));
     let (top, bottom) = device_rows(f32::from(bounds.origin.y), top, bottom, scale);
     Bounds::new(gpui::point(bounds.origin.x, px(top)), gpui::size(px(width), px(bottom - top)))
@@ -209,8 +213,7 @@ impl RoundedText {
         self
     }
 
-    /// The text shaped in the current text style, that style's line height as GPUI's text paints it (whole logical
-    /// pixels), and the line height as it is (for the layout, which rounds it up to device pixels as Avalonia does).
+    /// The text as [`shape_kerned`] shapes it.
     fn shape(&self, window: &Window) -> (ShapedLine, Pixels, Pixels) {
         shape_kerned(&self.text, window)
     }
@@ -242,13 +245,7 @@ impl Element for RoundedText {
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
         let Some(cell) = &self.hit else { return };
         let (line, line_height, _) = self.shape(window);
-        let line_box = f32::from(bounds.size.height);
-        let baseline = painted_baseline(f32::from(line_height), f32::from(line.ascent), f32::from(line.descent));
-        // With no glyph bounds (no font, or a text system that can't tell), the whole line box takes the pointer.
-        let (top, bottom) = match ink_extent(&self.text, &line, window) {
-            Some((above, below)) => text_hit_rows(line_box, baseline, above, below, window.scale_factor()),
-            None => (0.0, line_box),
-        };
+        let (top, bottom) = ink_rows(&self.text, &line, line_height, f32::from(bounds.size.height), window);
         cell.set(Some(Bounds::new(bounds.origin + gpui::point(px(0.0), px(top)), gpui::size(bounds.size.width, px(bottom - top)))));
     }
 
