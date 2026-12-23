@@ -93,12 +93,10 @@ impl PackagerWindow {
     }
 
     fn browse_assets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(tr(s::ImageEffectPackagerWindow_Select_assets_folder)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().title(tr(s::ImageEffectPackagerWindow_Select_assets_folder)), cx);
         let state = self.assets.clone();
         cx.spawn_in(window, async move |_, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = cx.update(|window, cx| state.set_text(path.to_string_lossy().into_owned(), window, cx));
             }
         })

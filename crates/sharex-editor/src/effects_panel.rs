@@ -515,10 +515,9 @@ impl EditorView {
         let Some(session) = self.effects.session.as_ref() else { return };
         let (label, id) = (session.def.params[index].label, session.id);
         let title = tr(sharex_l10n::image_effects::ImageEffectOptionsPanel_Select_property).replace("{0}", label);
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().title(title), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().title(title), cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
+            let Some(path) = receiver.await else { return };
             let _ = this.update_in(cx, |v, window, cx| {
                 // The effect it was picked for: another may be open by now, with another box at `index`.
                 let Some(session) = v.effects.session.as_ref().filter(|s| s.id == id) else { return };

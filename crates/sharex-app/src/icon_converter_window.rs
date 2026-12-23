@@ -185,7 +185,7 @@ impl IconConverterWindow {
         if self.busy {
             return;
         }
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types()).title(tr(s::IconConverterViewModel_Select_image_dialog)), cx);
+        let receiver = sharex_ui::open_dialog::prompt(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types()).title(tr(s::IconConverterViewModel_Select_image_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| match receiver.await {
             Ok(Ok(Some(paths))) => {
                 if let Some(path) = paths.into_iter().next() {

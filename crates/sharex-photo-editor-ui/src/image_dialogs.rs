@@ -719,12 +719,9 @@ impl PhotoEditorWindow {
     /// A folder picked in the system's dialog titled `title`, then `done` with it.
     fn pick_folder(&mut self, title: Key, window: &mut Window, cx: &mut Context<Self>, done: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static) {
         crate::dialogs::system_dialog_opened();
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(tr(title)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().title(tr(title)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(mut paths))) = receiver.await
-                && !paths.is_empty()
-            {
-                let folder = paths.swap_remove(0);
+            if let Some(folder) = receiver.await {
                 let _ = this.update_in(cx, move |v, window, cx| done(v, folder, window, cx));
             }
         })
@@ -790,11 +787,9 @@ impl PhotoEditorWindow {
     /// One image file picked in the system's dialog titled `title`, then placed (`PlaceFile`).
     fn pick_place(&mut self, title: Key, window: &mut Window, cx: &mut Context<Self>) {
         crate::dialogs::system_dialog_opened();
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(open_file_types()).start_folder_opt(self.services.default_folder.clone()).title(tr(title)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(open_file_types()).start_folder_opt(self.services.default_folder.clone()).title(tr(title)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = this.update_in(cx, move |v, window, cx| v.place_file(&path, window, cx));
             }
         })

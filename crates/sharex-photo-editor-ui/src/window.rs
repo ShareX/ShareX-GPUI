@@ -453,7 +453,7 @@ impl PhotoEditorWindow {
         crate::dialogs::system_dialog_opened();
         let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::image_dialogs::open_file_types()).start_folder_opt(self.services.default_folder.clone()).multiple(true).title(tr(s::EditorCommands_Open)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
+            if let Some(paths) = receiver.await {
                 let _ = this.update_in(cx, |v, window, cx| {
                     for path in paths {
                         v.open_file(&path, window, cx);

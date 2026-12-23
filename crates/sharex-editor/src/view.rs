@@ -1531,9 +1531,7 @@ impl EditorView {
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = annotation_canvas::pick_image(tr(s::EditorView_OpenImage), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = this.update_in(cx, |v, window, cx| v.open_file(path, window, cx));
             }
         })

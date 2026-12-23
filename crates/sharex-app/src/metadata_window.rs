@@ -325,11 +325,9 @@ impl MetadataWindow {
         if !self.state.can_open() {
             return;
         }
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().start_folder_opt(sharex_ui::open_dialog::folder_of(&self.state.file_path)).title(tr(s::MetadataWindow_Open_file_dialog)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().start_folder_opt(sharex_ui::open_dialog::folder_of(&self.state.file_path)).title(tr(s::MetadataWindow_Open_file_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(file) = paths.into_iter().next()
-            {
+            if let Some(file) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| this.open_file(&file, window, cx));
             }
         })

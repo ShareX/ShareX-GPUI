@@ -561,10 +561,9 @@ impl OcrWindow {
         if self.busy {
             return;
         }
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types()).title(tr(t::OCRWindow_Select_image_dialog)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types()).title(tr(t::OCRWindow_Select_image_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
+            let Some(path) = receiver.await else { return };
             let work = sharex_ui::large_stack::spawn_fallible("ocr-load-image", move || sharex_imaging::load_image(&path));
             match work.await {
                 Ok(image) => {

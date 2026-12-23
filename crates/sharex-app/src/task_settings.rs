@@ -1923,11 +1923,9 @@ fn screenshots_folder_enabled(task: &TaskSettings) -> bool {
 /// opens over the settings window, the active window when the button is clicked. A folder picked goes in the box; a
 /// cancelled picker changes nothing.
 fn browse_screenshots_folder(t: Target, cx: &mut App) {
-    let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(tr(m::TaskSettingsWindow_ChooseScreenshotsFolder)), cx);
+    let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().title(tr(m::TaskSettingsWindow_ChooseScreenshotsFolder)), cx);
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await
-            && let Some(path) = paths.into_iter().next()
-        {
+        if let Some(path) = receiver.await {
             cx.update(|cx| {
                 t.update(cx, |task, _| task.screenshots_folder = path.to_string_lossy().into_owned());
                 cx.refresh_windows();
@@ -1939,11 +1937,9 @@ fn browse_screenshots_folder(t: Target, cx: &mut App) {
 
 /// "..." of a custom sound: picks the WAV file (`PickFileAsync(ChooseAudioFile, WaveAudio, "*.wav")`).
 fn browse_sound(t: Target, file_path: &'static str, cx: &mut App) {
-    let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::wave_types()).title(tr(m::TaskSettingsWindow_ChooseAudioFile)), cx);
+    let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::wave_types()).title(tr(m::TaskSettingsWindow_ChooseAudioFile)), cx);
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await
-            && let Some(path) = paths.into_iter().next()
-        {
+        if let Some(path) = receiver.await {
             cx.update(|cx| {
                 t.set(file_path, Value::String(path.to_string_lossy().into_owned()), cx);
                 cx.refresh_windows();

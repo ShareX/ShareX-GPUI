@@ -59,20 +59,14 @@ pub fn show_image(image: Arc<RgbaImage>, name: Option<String>, cx: &mut App) {
 /// with the other images of its folder. C# opens the full screen viewer first with the picker over it; here the picker
 /// comes first, so the viewer (topmost) never covers it, and nothing opens when no file is chosen or it doesn't load.
 pub fn show_picker(cx: &mut App) {
-    use sharex_ui::open_dialog::{image_all_types, prompt_for_paths, OpenOptions};
-    let receiver = prompt_for_paths(OpenOptions::file().file_types(image_all_types()).title(tr(h::ImageViewerWindow_Open_image)), cx);
+    use sharex_ui::open_dialog::{image_all_types, prompt_for_path, OpenOptions};
+    let receiver = prompt_for_path(OpenOptions::file().file_types(image_all_types()).title(tr(h::ImageViewerWindow_Open_image)), cx);
     cx.spawn(async move |cx| {
-        let paths = receiver.await.ok().and_then(|r| r.ok()).flatten();
-        if let Some(path) = picked_file(paths) {
+        if let Some(path) = receiver.await {
             cx.update(|cx| open_with(Start::File(path), true, cx));
         }
     })
     .detach();
-}
-
-/// The file the picker's answer opens: its first path, or none when it was cancelled.
-fn picked_file(paths: Option<Vec<PathBuf>>) -> Option<PathBuf> {
-    paths.and_then(|paths| paths.into_iter().next())
 }
 
 /// What the viewer opens with.
@@ -642,17 +636,5 @@ impl Render for ImageViewer {
             .on_mouse_up(MouseButton::Right, cx.listener(Self::on_mouse_up))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_picker_opens_the_viewer_only_with_a_chosen_file() {
-        assert_eq!(picked_file(None), None);
-        assert_eq!(picked_file(Some(Vec::new())), None);
-        assert_eq!(picked_file(Some(vec!["a.png".into(), "b.png".into()])), Some(PathBuf::from("a.png")));
     }
 }

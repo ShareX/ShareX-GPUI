@@ -156,8 +156,7 @@ pub fn pick_image_file<H: ToolbarHost>(
 ) {
     let receiver = pick_image(tr(s::EditorView_SelectImage), cx);
     cx.spawn_in(window, async move |this, cx| {
-        let Ok(Ok(Some(paths))) = receiver.await else { return };
-        let Some(path) = paths.into_iter().next() else { return };
+        let Some(path) = receiver.await else { return };
         // Decoded off the UI thread.
         let decoded = {
             let path = path.clone();
@@ -177,9 +176,9 @@ pub fn pick_image_file<H: ToolbarHost>(
 }
 
 /// The system's file picker for one image (`FilePickerFileTypes.ImageAll`), titled `title`.
-pub(crate) fn pick_image(title: &'static str, cx: &gpui::App) -> sharex_ui::open_dialog::OpenReceiver {
-    use sharex_ui::open_dialog::{image_all_types, prompt_for_paths, OpenOptions};
-    prompt_for_paths(OpenOptions::file().file_types(image_all_types()).title(title), cx)
+pub(crate) fn pick_image(title: &'static str, cx: &gpui::App) -> impl Future<Output = Option<std::path::PathBuf>> + use<> {
+    use sharex_ui::open_dialog::{image_all_types, prompt_for_path, OpenOptions};
+    prompt_for_path(OpenOptions::file().file_types(image_all_types()).title(title), cx)
 }
 
 /// Picks an image file for the image annotation `id` and puts it in place of its image

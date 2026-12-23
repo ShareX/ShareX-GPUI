@@ -533,10 +533,9 @@ impl GifTrimmerWindow {
         if !self.can_browse() {
             return;
         }
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::gif_trimmer_types()).title(tr(t::AnimatedGifTrimmer_Open)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::gif_trimmer_types()).title(tr(t::AnimatedGifTrimmer_Open)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else { return };
-            if let Some(path) = paths.into_iter().next() {
+            if let Some(path) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| this.load(path, window, cx));
             }
         })

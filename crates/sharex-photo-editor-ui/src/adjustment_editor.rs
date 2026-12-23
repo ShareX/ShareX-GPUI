@@ -753,11 +753,11 @@ pub(crate) fn build(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
                     .child(crate::controls::button("pe-adjust-load-lut", tr(s::ColorLookupEditor_LoadLutEllipsis), None).on_click(cx.listener(move |_, _, window, cx| {
                         crate::dialogs::system_dialog_opened();
-                        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(lut_types()).title(tr(s::ColorLookupEditor_LoadLut)), cx);
+                        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(lut_types()).title(tr(s::ColorLookupEditor_LoadLut)), cx);
                         let owner = window.window_handle();
                         let (settings, changed, name) = (settings.clone(), changed.clone(), name.clone());
                         cx.spawn_in(window, async move |this, cx| {
-                            let Some(path) = receiver.await.ok().and_then(|r| r.ok()).flatten().and_then(|p| p.into_iter().next()) else { return };
+                            let Some(path) = receiver.await else { return };
                             let loaded = sharex_ui::large_stack::spawn_fallible("photo-editor-load-lut", move || {
                                 sharex_photo_editor::adjustment::ColorLut::load(&path).map_err(|e| e.to_string())
                             })

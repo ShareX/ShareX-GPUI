@@ -471,8 +471,7 @@ impl EditorView {
     fn browse_background_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = crate::annotation_canvas::pick_image(tr(s::EditorView_SelectBackgroundImage), cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
+            let Some(path) = receiver.await else { return };
             // Decoded off the UI thread; a file that can't be read leaves the background as it is.
             let decoded = {
                 let path = path.clone();
