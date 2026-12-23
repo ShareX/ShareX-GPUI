@@ -7,6 +7,15 @@ use crate::time::Time;
 /// The canvas height that text and shapes are laid out for, in pixels; they are then drawn at any size.
 pub(crate) const LAYOUT_HEIGHT: f64 = 1080.0;
 
+/// The room for a shape's shadow on each side.
+const SHADOW_ROOM: f64 = 0.015;
+
+/// How far inside its picture a shape begins: the room for its shadow, and for the round end of a line.
+pub fn shape_margin(s: &Shape) -> f64 {
+    let end = if s.kind.is_line() { s.stroke / 2.0 } else { 0.0 };
+    end + if s.shadow { SHADOW_ROOM } else { 0.0 }
+}
+
 /// How much larger a shape's picture is than the shape: room for a line's ends, an arrow's head and the shadow. A box's own
 /// line is drawn inside it.
 pub fn shape_room(s: &Shape) -> f64 {
@@ -16,7 +25,7 @@ pub fn shape_room(s: &Shape) -> f64 {
         // Its head is wider than its line.
         ShapeKind::Arrow => 5.0,
     };
-    s.stroke * line + if s.shadow { 0.03 } else { 0.0 }
+    s.stroke * line + if s.shadow { SHADOW_ROOM * 2.0 } else { 0.0 }
 }
 
 /// A clip's size at scale 1, in canvas heights.
@@ -113,6 +122,8 @@ pub struct Item<'a> {
     pub reveal: Option<Reveal>,
     /// How much larger a zoom shows it.
     pub view: f64,
+    /// The output pixels of what is as large as the canvas's height at scale 1.
+    pub unit: f64,
 }
 
 /// What a transition does to a clip when it is `part` done.
@@ -257,6 +268,7 @@ fn item<'a>(project: &Project, track: usize, clip: &'a Clip, time: Time, size: (
         opacity: (p.opacity * effect.opacity).clamp(0.0, 1.0),
         reveal: effect.reveal,
         view: view.scale,
+        unit: scale * size.1,
     })
 }
 

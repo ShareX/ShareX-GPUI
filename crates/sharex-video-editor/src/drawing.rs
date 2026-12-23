@@ -1,7 +1,7 @@
 //! Text and shapes as pictures, drawn by the image editor's own renderer, so they look as they do there.
 
 use crate::model::{Align, Color, Content, Shape, ShapeKind, Text};
-use crate::scene::{shape_room, LAYOUT_HEIGHT};
+use crate::scene::{shape_margin, shape_room, LAYOUT_HEIGHT};
 use sharex_annotate::{Annotation, ArrowStyle, BorderStyle, Curve, Document, EditorTool, Kind, Point, Rgba8, Shadow, TextAlignment, TextStyle};
 use sharex_render::{Renderer, View};
 use std::cell::RefCell;
@@ -105,7 +105,7 @@ fn text_drawing(t: &Text) -> Vec<Annotation> {
 
 fn shape_drawing(s: &Shape, (w, h): (f32, f32)) -> Vec<Annotation> {
     let stroke = (s.stroke * LAYOUT_HEIGHT) as f32;
-    let half = if s.kind.is_line() { stroke / 2.0 } else { 0.0 } + if s.shadow { (0.015 * LAYOUT_HEIGHT) as f32 } else { 0.0 };
+    let half = (shape_margin(s) * LAYOUT_HEIGHT) as f32;
     let (tool, kind) = match s.kind {
         ShapeKind::Rectangle => (EditorTool::Rectangle, Kind::Rectangle { corner_radius: (s.radius * LAYOUT_HEIGHT) as f32, border_style: BorderStyle::Solid }),
         ShapeKind::Ellipse => (EditorTool::Ellipse, Kind::Ellipse { border_style: BorderStyle::Solid }),

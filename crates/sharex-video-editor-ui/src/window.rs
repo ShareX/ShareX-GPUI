@@ -1580,8 +1580,10 @@ mod tests {
         draw(cx);
         let area = view.update(cx, |v, _| v.stage.area.get());
         let half = area.size.height * 0.35 * 0.5;
-        // Its picture is a little longer than the arrow, for its head.
-        let tip = area.center() + point(half + area.size.height * 0.045, px(0.0));
+        // It is longer than its width, for its head: by four times its line. The handle is right on its tip.
+        let tip = area.center() + point(half + area.size.height * 0.024, px(0.0));
+        let held = view.update(cx, |v, _| v.staged_ends().unwrap());
+        assert!((held.1 - f64::from(area.size.width / 2.0 + half + area.size.height * 0.024)).abs() < 0.5, "{held:?}");
         drag(cx, tip, area.center() + point(px(0.0), area.size.height * 0.4));
         let placement = view.update(cx, |v, _| v.project().clip(arrow).unwrap().placement);
         assert!((placement.rotation - 60.0).abs() < 8.0 && placement.y > 0.15 && placement.x < -0.02, "{placement:?}");
