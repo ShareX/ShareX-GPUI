@@ -757,7 +757,7 @@ fn start_recording(
             let screenshot = match crate::jobs::capture_screen(&task) {
                 Ok(s) => s,
                 Err(e) => {
-                    log::error!("capture for region selection failed: {e:#}");
+                    crate::jobs::capture_failed(&e, &task, cx);
                     cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
                     return;
                 }
@@ -805,7 +805,7 @@ fn start_recording(
                 },
             );
             if let Err(e) = res {
-                log::error!("region selection failed: {e:#}");
+                crate::jobs::capture_failed(&e, &task, cx);
                 cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
             }
         }
