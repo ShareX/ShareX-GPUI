@@ -225,8 +225,7 @@ pub fn blur_alpha_in_place(buf: &mut [u8], w: usize, h: usize, sigma: f32, tmp: 
 
 /// The rounded average `(sum + div / 2) / div` of a window of `div` bytes in 16-bit lanes, as the high half of a
 /// multiply and a shift, which SSE2 and NEON do eight lanes at a time in the vertical pass, where they can't look up
-/// a table. With
-/// `n = sum + div / 2` and `m = ceil(2^(16 + s) / div)`, `n * m >> (16 + s)` is `n / div` whenever
+/// a table. With `n = sum + div / 2` and `m = ceil(2^(16 + s) / div)`, `n * m >> (16 + s)` is `n / div` whenever
 /// `n * (m * div - 2^(16 + s)) < 2^(16 + s)`; `new` finds a shift for which that holds for every sum the window can
 /// hold (up to `255 * div`). Every window up to 201 bytes has one (a blur of about 170 pixels); for some wider ones,
 /// and all over 257 bytes, whose sums don't fit 16 bits, it gives `None` and the passes look the average up instead.
