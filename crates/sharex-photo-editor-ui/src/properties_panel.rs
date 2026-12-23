@@ -1015,7 +1015,7 @@ impl PhotoEditorWindow {
         items.push(header(tr(s::PropertiesPanel_Artboard)));
         let enabled = !self.tools.busy;
         let mut rows: Vec<(Option<&str>, AnyElement)> = Vec::new();
-        for (id, label, value) in [("pe-prop-art-w", "W:", b.width()), ("pe-prop-art-h", "H:", b.height()), ("pe-prop-art-x", "X:", b.left), ("pe-prop-art-y", "Y:", b.top)] {
+        for (id, label, value) in [("pe-prop-art-w", tr(s::CropTools_WColon), b.width()), ("pe-prop-art-h", tr(s::CropTools_HColon), b.height()), ("pe-prop-art-x", "X:", b.left), ("pe-prop-art-y", "Y:", b.top)] {
             let (_, min, max, step, format) = NUMBERS.iter().find(|(n, ..)| *n == id).copied().expect("an artboard box");
             // `DialogBuilder.Number`: 90 wide, at the left.
             let number = self.number_box(id, min, max, value as f64, format, step, 90.0, enabled, label, window, cx);
