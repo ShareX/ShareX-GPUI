@@ -68,6 +68,11 @@ pub fn round_half_even_f64(v: f64) -> f64 {
     v.round_ties_even()
 }
 
+/// `new SKColor(r, g, b, a)` from 0..1 floats through `ClampToByte(v * 255)`.
+pub fn rgb01(r: f32, g: f32, b: f32, a: u8) -> Px {
+    [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), a]
+}
+
 /// `PercentageToX` / `PercentageToY`: a percentage of the last pixel index.
 pub fn percentage_to(length: u32, percentage: f32) -> f32 {
     percentage.clamp(0.0, 100.0) / 100.0 * length.saturating_sub(1) as f32

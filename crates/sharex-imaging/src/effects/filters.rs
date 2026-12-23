@@ -2123,7 +2123,7 @@ fn anaglyph_3d(source: &RgbaImage, v: &Values) -> RgbaImage {
                 2 => (lerp(f(right[0]), rg, ghost * 0.85), lerp(f(left[1]), lg, ghost), lerp(f(right[2]), rg, ghost * 0.85)),
                 _ => (lerp(f(left[0]), lg, ghost), lerp(f(right[1]), rg, ghost * 0.90), lerp(f(right[2]), rg, ghost)),
             };
-            *d = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), ((left[3] as u32 + right[3] as u32) / 2) as u8];
+            *d = rgb01(r, g, b, ((left[3] as u32 + right[3] as u32) / 2) as u8);
         }
     })
 }
@@ -2969,7 +2969,7 @@ fn brick_wall_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         let r = brick[0] as f32 / 255.0 + red_var + surface - bevel_shade;
         let g = brick[1] as f32 / 255.0 + green_var * 0.5 + surface * 0.4 - bevel_shade;
         let b = brick[2] as f32 / 255.0 - red_var * 0.2 - bevel_shade;
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255]
+        rgb01(r, g, b, 255)
     });
     let mut canvas = to_pixmap(&px);
     draw_bitmap(&mut canvas, source, border, border);
@@ -4007,7 +4007,7 @@ fn crystal_prism(s: &RgbaImage, v: &Values) -> RgbaImage {
             let r = lerp(o[0] as f32 / 255.0, pr, blend_strength);
             let g = lerp(o[1] as f32 / 255.0, pg, blend_strength);
             let b = lerp(o[2] as f32 / 255.0, pb, blend_strength);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), o[3]];
+            *out = rgb01(r, g, b, o[3]);
         }
     })
 }
@@ -4117,7 +4117,7 @@ fn cyanotype(s: &RgbaImage, v: &Values) -> RgbaImage {
             let r = clamp01((tone[0] as f32 / 255.0 + paper_noise * 0.08 + stain_mask * 0.06 + grain_noise) * vm);
             let g = clamp01((tone[1] as f32 / 255.0 + paper_noise * 0.10 + stain_mask * 0.08 + grain_noise) * vm);
             let b = clamp01((tone[2] as f32 / 255.0 + paper_noise * 0.14 + stain_mask * 0.10 + grain_noise) * vm);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, g, b, c[3]);
         }
     })
 }
@@ -4307,7 +4307,7 @@ fn disposable_camera(s: &RgbaImage, v: &Values) -> RgbaImage {
             r = clamp01(r * vm + noise * 1.02);
             g = clamp01(g * vm + noise);
             b = clamp01(b * vm + noise * 0.92);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, g, b, c[3]);
         }
     })
 }
@@ -4466,7 +4466,7 @@ fn double_exposure(s: &RgbaImage, v: &Values) -> RgbaImage {
             let r = lerp(sr, screen(sr, gr), local);
             let gch = lerp(sg, screen(sg, gg), local * 0.92);
             let b = lerp(sb, screen(sb, gb), local * 0.88);
-            *out = [to_byte(r * 255.0), to_byte(gch * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, gch, b, c[3]);
         }
     })
 }
@@ -4671,7 +4671,7 @@ fn etched_glass(s: &RgbaImage, v: &Values) -> RgbaImage {
             r = lerp(r, 1.0, spec * 0.16);
             g = lerp(g, 1.0, spec * 0.18);
             b = lerp(b, 1.0, spec * 0.22);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, g, b, c[3]);
         }
     })
 }
@@ -4798,7 +4798,7 @@ fn frost_ice_border(s: &RgbaImage, v: &Values) -> RgbaImage {
         let mut alpha = lerp(1.0 - transparency, 1.0, thickness);
         alpha *= 0.85 + crystallized * 0.15;
         let alpha = alpha.clamp(0.0, 1.0);
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), to_byte(alpha * 255.0)]
+        rgb01(r, g, b, to_byte(alpha * 255.0))
     });
     let mut pm = to_pixmap(&frame);
     draw_bitmap(&mut pm, s, border, border);
@@ -7277,7 +7277,7 @@ fn paper_stencil_mask(source: &RgbaImage, v: &Values) -> RgbaImage {
         let out_r = lerp((src[0] as f32 / 255.0) * dim_factor, sr, mix);
         let out_g = lerp((src[1] as f32 / 255.0) * dim_factor, sg, mix);
         let out_b = lerp((src[2] as f32 / 255.0) * dim_factor, sb, mix);
-        [to_byte(out_r * 255.0), to_byte(out_g * 255.0), to_byte(out_b * 255.0), src[3]]
+        rgb01(out_r, out_g, out_b, src[3])
     })
 }
 
@@ -7456,7 +7456,7 @@ fn perlin_noise(source: &RgbaImage, v: &Values) -> RgbaImage {
         let r = lerp(src[0] as f32 / 255.0, nr, strength);
         let g = lerp(src[1] as f32 / 255.0, ng, strength);
         let b = lerp(src[2] as f32 / 255.0, nb, strength);
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]]
+        rgb01(r, g, b, src[3])
     })
 }
 
@@ -7746,7 +7746,7 @@ fn plasma_energy_arcs(source: &RgbaImage, v: &Values) -> RgbaImage {
             let out_r = lerp(screen(sr, core_mask * 0.20 + glow_mask * 0.10), 1.0, core_mask * 0.18);
             let out_g = lerp(screen(sg, core_mask * 0.70 + glow_mask * 0.26), 1.0, core_mask * 0.22);
             let out_b = lerp(screen(sb, core_mask * 1.00 + glow_mask * 0.34), 1.0, core_mask * 0.28);
-            *d = [to_byte(out_r * 255.0), to_byte(out_g * 255.0), to_byte(out_b * 255.0), src[3]];
+            *d = rgb01(out_r, out_g, out_b, src[3]);
         }
     })
 }
@@ -8206,7 +8206,7 @@ fn riso_print(source: &RgbaImage, v: &Values) -> RgbaImage {
             g = (g + grain * 0.92).max(0.0);
             bl = (bl + grain * 1.06).max(0.0);
         }
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(bl * 255.0), src[3]]
+        rgb01(r, g, bl, src[3])
     })
 }
 
@@ -8254,7 +8254,7 @@ fn rope_border(source: &RgbaImage, v: &Values) -> RgbaImage {
                 if fiber > 0.0 { (hash01((along * 1.5) as i32, (across * 3.0) as i32, board_seed) * 2.0 - 1.0) * fiber * 0.18 } else { 0.0 };
             let twist_highlight = (along * twist_freq * PI * 2.0).cos() * 0.08;
             let shade = best_shade * 0.35 + twist_highlight + fiber_noise;
-            [to_byte((r_r + shade) * 255.0), to_byte((r_g + shade * 0.8) * 255.0), to_byte((r_b + shade * 0.5) * 255.0), 255]
+            rgb01(r_r + shade, r_g + shade * 0.8, r_b + shade * 0.5, 255)
         } else {
             bg
         }
@@ -8463,7 +8463,7 @@ fn smoke_overlay(source: &RgbaImage, v: &Values) -> RgbaImage {
         let out_r = lerp(sr, 0.82 + smoke * 0.10, alpha);
         let out_g = lerp(sg, 0.84 + smoke * 0.10, alpha);
         let out_b = lerp(sb, 0.86 + smoke * 0.12, alpha);
-        [to_byte(out_r * 255.0), to_byte(out_g * 255.0), to_byte(out_b * 255.0), src[3]]
+        rgb01(out_r, out_g, out_b, src[3])
     })
 }
 
@@ -8627,7 +8627,7 @@ fn soft_diffusion(source: &RgbaImage, v: &Values) -> RgbaImage {
                 g = screen(g, warm_mask * 0.55);
                 bl = lerp(bl, (bl - warm_mask * 0.12).max(0.0), warm_mask);
             }
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(bl * 255.0), src[3]];
+            *out = rgb01(r, g, bl, src[3]);
         }
     })
 }
@@ -8922,7 +8922,7 @@ fn star_filter(source: &RgbaImage, v: &Values) -> RgbaImage {
             let r = screen(src[0] as f32 / 255.0, star * (0.90 + warmth * 0.18));
             let g = screen(src[1] as f32 / 255.0, star * (0.74 + warmth * 0.08));
             let b = screen(src[2] as f32 / 255.0, star * (0.52 - warmth * 0.16));
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]];
+            *out = rgb01(r, g, b, src[3]);
         }
     })
 }
@@ -8962,7 +8962,7 @@ fn starfield_border(source: &RgbaImage, v: &Values) -> RgbaImage {
             g += bright * (0.7 + (1.0 - hue_shift) * 0.3);
             b += bright * 0.9;
         }
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255]
+        rgb01(r, g, b, 255)
     });
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType) { Pixels = ... }`: opaque or transparent pixels, which
     // premultiplying leaves as they are.
@@ -9551,7 +9551,7 @@ fn vintage_print_damage(source: &RgbaImage, v: &Values) -> RgbaImage {
             r *= 1.0 - burn;
             g *= 1.0 - burn;
             b *= 1.0 - burn;
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]];
+            *out = rgb01(r, g, b, src[3]);
         }
     })
 }
@@ -9785,7 +9785,7 @@ fn watercolor_border(source: &RgbaImage, v: &Values) -> RgbaImage {
             let inside = src_x >= 0 && src_x < sw && src_y >= 0 && src_y < sh;
             *out = if wash_alpha >= 0.999 {
                 let shade = paper * 0.12 - 0.06;
-                [to_byte((wr + shade) * 255.0), to_byte((wg + shade) * 255.0), to_byte((wb + shade) * 255.0), 255]
+                rgb01(wr + shade, wg + shade, wb + shade, 255)
             } else if inside {
                 let c = px_at(&s, src_x as usize, src_y as usize);
                 let src_alpha = c[3] as f32 / 255.0 * (1.0 - wash_alpha);
@@ -9793,10 +9793,10 @@ fn watercolor_border(source: &RgbaImage, v: &Values) -> RgbaImage {
                 let r = lerp(c[0] as f32 / 255.0, wr + shade, wash_alpha);
                 let g = lerp(c[1] as f32 / 255.0, wg + shade, wash_alpha);
                 let b = lerp(c[2] as f32 / 255.0, wb + shade, wash_alpha);
-                [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), to_byte((src_alpha + wash_alpha) * 255.0)]
+                rgb01(r, g, b, to_byte((src_alpha + wash_alpha) * 255.0))
             } else {
                 let shade = paper * 0.12 - 0.06;
-                [to_byte((wr + shade) * 255.0), to_byte((wg + shade) * 255.0), to_byte((wb + shade) * 255.0), to_byte(wash_alpha * 255.0)]
+                rgb01(wr + shade, wg + shade, wb + shade, to_byte(wash_alpha * 255.0))
             };
         }
     })
@@ -9945,7 +9945,7 @@ fn wet_plate_collodion(source: &RgbaImage, v: &Values) -> RgbaImage {
             r = clamp01((r - stain * 0.10 + scratch) * vig);
             g = clamp01((g - stain * 0.08 + scratch) * vig);
             b = clamp01((b - stain * 0.06 + scratch) * vig);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]];
+            *out = rgb01(r, g, b, src[3]);
         }
     })
 }
@@ -10252,7 +10252,7 @@ fn x_ray_scan(source: &RgbaImage, v: &Values) -> RgbaImage {
             let r = clamp01((energy * 0.14 + glow_mask * 0.08 + grain * 0.30) * scan);
             let g = clamp01((energy * 0.72 + glow_mask * 0.16 + grain * 0.40) * scan);
             let b = clamp01((energy * 1.00 + glow_mask * 0.26 + grain * 0.48) * scan);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]];
+            *out = rgb01(r, g, b, src[3]);
         }
     })
 }
@@ -10533,11 +10533,6 @@ fn draw_line(pm: &mut Pixmap, x0: f32, y0: f32, x1: f32, y1: f32, stroke: &Strok
     if let Some(path) = pb.finish() {
         pm.stroke_path(&path, paint, stroke, Transform::identity(), None);
     }
-}
-
-/// `new SKColor(r, g, b, a)` from 0..1 floats through `ClampToByte(v * 255)`.
-fn rgb01(r: f32, g: f32, b: f32, a: u8) -> Px {
-    [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), a]
 }
 
 /// `HolographicFoilShimmerImageEffect.HsvToRgb`, which the nebula effect has a copy of.

@@ -634,7 +634,7 @@ fn color_balance(s: &RgbaImage, v: &Values) -> RgbaImage {
         r = (r + r_shift).clamp(0.0, 1.0);
         g = (g + g_shift).clamp(0.0, 1.0);
         b = (b + b_shift).clamp(0.0, 1.0);
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]]
+        rgb01(r, g, b, c[3])
     })
 }
 
@@ -694,7 +694,7 @@ fn split_toning(s: &RgbaImage, v: &Values) -> RgbaImage {
         let r = lerp(r, soft_light(r, tr), strength);
         let g = lerp(g, soft_light(g, tg), strength);
         let b = lerp(b, soft_light(b, tb), strength);
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]]
+        rgb01(r, g, b, c[3])
     })
 }
 
@@ -808,7 +808,7 @@ fn clarity(s: &RgbaImage, v: &Values) -> RgbaImage {
             let r = (sr + (sr - br) * strength).clamp(0.0, 1.0);
             let g = (sg + (sg - bg) * strength).clamp(0.0, 1.0);
             let b = (sb + (sb - bb) * strength).clamp(0.0, 1.0);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, g, b, c[3]);
         }
     })
 }
