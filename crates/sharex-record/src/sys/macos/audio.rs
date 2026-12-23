@@ -33,7 +33,7 @@ use objc2_core_media::{
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use std::ffi::c_void;
-use std::mem::{align_of, size_of};
+use std::mem::{align_of, size_of, size_of_val};
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::Arc;
 
@@ -76,119 +76,63 @@ pub fn default_microphone() -> Result<Option<AudioDevice>> {
         .map(|(id, name)| AudioDevice { id, name }))
 }
 
-fn enumerate_coreaudio_devices(scope: AudioObjectPropertyScope) -> Vec<AudioDevice> {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: kAudioHardwarePropertyDevices,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut data_size: u32 = 0;
-    let status = unsafe {
-        AudioObjectGetPropertyDataSize(
-            kAudioObjectSystemObject as AudioObjectID,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut data_size),
-        )
-    };
-    if status != 0 || data_size < size_of::<AudioObjectID>() as u32 {
-        return Vec::new();
-    }
-
-    let count = (data_size as usize) / size_of::<AudioObjectID>();
-    let mut ids = vec![0 as AudioObjectID; count];
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            kAudioObjectSystemObject as AudioObjectID,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut data_size),
-            NonNull::new(ids.as_mut_ptr() as *mut c_void).unwrap(),
-        )
-    };
-    if status != 0 {
-        return Vec::new();
-    }
-
-    let mut out = Vec::new();
-    for id in ids {
-        if id == 0 || is_device_hidden(id) || !device_has_streams_in_scope(id, scope) {
-            continue;
-        }
-        if let Some(dev) = read_coreaudio_device(id) {
-            out.push(dev);
-        }
-    }
-    out
+fn property_address(selector: u32, scope: AudioObjectPropertyScope) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress { mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain }
 }
 
-fn default_coreaudio_device(
-    selector: u32,
-    scope: AudioObjectPropertyScope,
-) -> Option<AudioDevice> {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut device_id: AudioObjectID = 0;
-    let mut size = size_of::<AudioObjectID>() as u32;
+/// The size in bytes of a property of `object`, or none when it has no such property.
+fn property_size(object: AudioObjectID, address: &AudioObjectPropertyAddress) -> Option<u32> {
+    let mut size: u32 = 0;
     let status = unsafe {
-        AudioObjectGetPropertyData(
-            kAudioObjectSystemObject as AudioObjectID,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut size),
-            NonNull::new(&mut device_id as *mut AudioObjectID as *mut c_void).unwrap(),
-        )
+        AudioObjectGetPropertyDataSize(object, NonNull::from(address), 0, null(), NonNull::from(&mut size))
     };
-    if status != 0 || device_id == 0 || !device_has_streams_in_scope(device_id, scope) {
+    (status == 0).then_some(size)
+}
+
+/// Reads a property of `object` into `values`, whose type has to be the one the property has.
+fn read_property<T: Copy>(object: AudioObjectID, address: &AudioObjectPropertyAddress, values: &mut [T]) -> bool {
+    let mut size = size_of_val(values) as u32;
+    let data = NonNull::from(values).cast::<c_void>();
+    // SAFETY: `data` has room for the `size` bytes the call is told.
+    let status = unsafe {
+        AudioObjectGetPropertyData(object, NonNull::from(address), 0, null(), NonNull::from(&mut size), data)
+    };
+    status == 0
+}
+
+fn enumerate_coreaudio_devices(scope: AudioObjectPropertyScope) -> Vec<AudioDevice> {
+    let system = kAudioObjectSystemObject as AudioObjectID;
+    let address = property_address(kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal);
+    let count = property_size(system, &address).unwrap_or(0) as usize / size_of::<AudioObjectID>();
+    let mut ids = vec![0 as AudioObjectID; count];
+    if count == 0 || !read_property(system, &address, &mut ids) {
+        return Vec::new();
+    }
+    ids.into_iter()
+        .filter(|&id| id != 0 && !is_device_hidden(id) && device_has_streams_in_scope(id, scope))
+        .filter_map(read_coreaudio_device)
+        .collect()
+}
+
+fn default_coreaudio_device(selector: u32, scope: AudioObjectPropertyScope) -> Option<AudioDevice> {
+    let address = property_address(selector, kAudioObjectPropertyScopeGlobal);
+    let mut id = [0 as AudioObjectID];
+    let found = read_property(kAudioObjectSystemObject as AudioObjectID, &address, &mut id);
+    let [id] = id;
+    if !found || id == 0 || !device_has_streams_in_scope(id, scope) {
         return None;
     }
-    read_coreaudio_device(device_id)
+    read_coreaudio_device(id)
 }
 
 fn device_has_streams_in_scope(device_id: AudioObjectID, scope: AudioObjectPropertyScope) -> bool {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: kAudioDevicePropertyStreams,
-        mScope: scope,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut size: u32 = 0;
-    let status = unsafe {
-        AudioObjectGetPropertyDataSize(
-            device_id,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut size),
-        )
-    };
-    status == 0 && size > 0
+    property_size(device_id, &property_address(kAudioDevicePropertyStreams, scope)).is_some_and(|size| size > 0)
 }
 
 fn is_device_hidden(device_id: AudioObjectID) -> bool {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: kAudioDevicePropertyIsHidden,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut hidden: u32 = 0;
-    let mut size = size_of::<u32>() as u32;
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            device_id,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut size),
-            NonNull::new(&mut hidden as *mut u32 as *mut c_void).unwrap(),
-        )
-    };
-    status == 0 && hidden != 0
+    let address = property_address(kAudioDevicePropertyIsHidden, kAudioObjectPropertyScopeGlobal);
+    let mut hidden = [0u32];
+    read_property(device_id, &address, &mut hidden) && hidden != [0]
 }
 
 fn read_coreaudio_device(device_id: AudioObjectID) -> Option<AudioDevice> {
@@ -203,27 +147,11 @@ fn read_coreaudio_device(device_id: AudioObjectID) -> Option<AudioDevice> {
 }
 
 fn read_device_cfstring(device_id: AudioObjectID, selector: u32) -> Option<String> {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut cf_ptr: *const CFString = null();
-    let mut size = size_of::<*const CFString>() as u32;
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            device_id,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut size),
-            NonNull::new(&mut cf_ptr as *mut *const CFString as *mut c_void).unwrap(),
-        )
-    };
-    if status != 0 {
+    let mut string: [*const CFString; 1] = [null()];
+    if !read_property(device_id, &property_address(selector, kAudioObjectPropertyScopeGlobal), &mut string) {
         return None;
     }
-    let nn = NonNull::new(cf_ptr as *mut CFString)?;
+    let nn = NonNull::new(string[0].cast_mut())?;
     // SAFETY: CoreAudio `AudioObjectGetPropertyData` returns a +1 owned `CFStringRef`.
     let retained = unsafe { CFRetained::from_raw(nn) };
     Some(retained.to_string())
