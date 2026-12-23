@@ -399,12 +399,8 @@ impl Strike {
         GlyphImage::Outline
     }
 
-    /// `generateDWMetrics` and `getDWMaskBits` with one glyph run analysis, and the mask as Skia converts it:
-    /// aliased bits to BW, grey levels as they are, ClearType's three values averaged. `None` when the bounds are
-    /// empty.
-    fn mask(&self, glyph: u16, sub_x: f32, sub_y: f32, rendering: DWRITE_RENDERING_MODE, texture: DWRITE_TEXTURE_TYPE) -> Option<GlyphImage> {
-        let x = &self.xform;
-        let xform = DWRITE_MATRIX { m11: x[0], m12: x[1], m21: x[2], m22: x[3], dx: sub_x, dy: sub_y };
+    /// Hands `f` the run of one glyph at the render size, at its origin.
+    fn with_run<R>(&self, glyph: u16, f: impl FnOnce(&DWRITE_GLYPH_RUN) -> R) -> R {
         let advance = 0f32;
         let offset = DWRITE_GLYPH_OFFSET { advanceOffset: 0.0, ascenderOffset: 0.0 };
         let run = DWRITE_GLYPH_RUN {
@@ -417,17 +413,27 @@ impl Strike {
             isSideways: BOOL(0),
             bidiLevel: 0,
         };
-        let analysis = unsafe {
+        let result = f(&run);
+        drop(ManuallyDrop::into_inner(run.fontFace));
+        result
+    }
+
+    /// `generateDWMetrics` and `getDWMaskBits` with one glyph run analysis, and the mask as Skia converts it:
+    /// aliased bits to BW, grey levels as they are, ClearType's three values averaged. `None` when the bounds are
+    /// empty.
+    fn mask(&self, glyph: u16, sub_x: f32, sub_y: f32, rendering: DWRITE_RENDERING_MODE, texture: DWRITE_TEXTURE_TYPE) -> Option<GlyphImage> {
+        let x = &self.xform;
+        let xform = DWRITE_MATRIX { m11: x[0], m12: x[1], m21: x[2], m22: x[3], dx: sub_x, dy: sub_y };
+        let analysis = self.with_run(glyph, |run| unsafe {
             match &self.factory2 {
                 // `IDWriteFactory2::CreateGlyphRunAnalysis` is very bad at aliased glyphs, Skia notes, so it is only
                 // used for grey levels. (Skia also uses it without grid fitting, which this hinting never turns off.)
                 Some(f2) if self.antialias == DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE => {
-                    f2.CreateGlyphRunAnalysis(&run, Some(&xform), rendering, self.measuring, DWRITE_GRID_FIT_MODE_ENABLED, self.antialias, 0.0, 0.0)
+                    f2.CreateGlyphRunAnalysis(run, Some(&xform), rendering, self.measuring, DWRITE_GRID_FIT_MODE_ENABLED, self.antialias, 0.0, 0.0)
                 }
-                _ => self.factory.CreateGlyphRunAnalysis(&run, 1.0, Some(&xform), rendering, self.measuring, 0.0, 0.0),
+                _ => self.factory.CreateGlyphRunAnalysis(run, 1.0, Some(&xform), rendering, self.measuring, 0.0, 0.0),
             }
-        };
-        drop(ManuallyDrop::into_inner(run.fontFace));
+        });
         let analysis = analysis.ok()?;
         let bounds = unsafe { analysis.GetAlphaTextureBounds(texture) }.ok()?;
         if bounds.left >= bounds.right || bounds.top >= bounds.bottom {
@@ -474,21 +480,7 @@ impl Strike {
         let _lock = dw_lock();
         let x = &self.xform;
         let xform = DWRITE_MATRIX { m11: x[0], m12: x[1], m21: x[2], m22: x[3], dx: 0.0, dy: 0.0 };
-        let advance = 0f32;
-        let offset = DWRITE_GLYPH_OFFSET { advanceOffset: 0.0, ascenderOffset: 0.0 };
-        let run = DWRITE_GLYPH_RUN {
-            fontFace: ManuallyDrop::new(Some(self.face.clone())),
-            fontEmSize: self.render_size,
-            glyphCount: 1,
-            glyphIndices: &glyph,
-            glyphAdvances: &advance,
-            glyphOffsets: &offset,
-            isSideways: BOOL(0),
-            bidiLevel: 0,
-        };
-        let layers = unsafe { factory2.TranslateColorGlyphRun(0.0, 0.0, &run, None, self.measuring, Some(&xform), 0) };
-        drop(ManuallyDrop::into_inner(run.fontFace));
-        let layers = layers.ok()?;
+        let layers = self.with_run(glyph, |run| unsafe { factory2.TranslateColorGlyphRun(0.0, 0.0, run, None, self.measuring, Some(&xform), 0) }).ok()?;
         let mut out = Vec::new();
         unsafe {
             // `generateColorMetrics` decides whether the glyph is a colour glyph: a failed `MoveNext` ends the layers,
