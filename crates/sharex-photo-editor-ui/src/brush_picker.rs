@@ -168,7 +168,7 @@ impl PhotoEditorWindow {
             return;
         }
         // The keyboard comes back to the window when the flyout's control it was in goes (the window's
-        // `on_focus_lost`); a close with the window at hand gives it back at once ([`Self::refocus_from_brush_picker`]).
+        // `on_focus_lost`); a close with the window at hand gives it back at once ([`Self::close_brush_picker_in`]).
         self.options.brush.open = false;
         self.options.brush.rows = None;
         self.drop_number_boxes(&[RANGES[SIZE].2, RANGES[HARDNESS].2]);

@@ -18,9 +18,6 @@ use crate::glyphs::PathGlyph;
 /// `SkDrawTiler::kMaxDim`: Skia draws onto larger bitmaps in tiles, which the canvas doesn't.
 pub(crate) const MAX_DIM: u32 = 8191;
 
-/// `SkPathPriv::kW0PlaneDistance`: perspective clips paths in front of this plane.
-
-
 /// Bounding rectangle of all fill paths and sprites clipped to `(0..w, 0..h)`.
 pub(crate) fn glyphs_dirty_bounds(w: u32, h: u32, glyphs: &[PathGlyph]) -> RectI {
     let mut dirty = RectI::EMPTY;
