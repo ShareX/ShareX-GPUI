@@ -86,13 +86,7 @@ pub fn preview(image: &RgbaImage) -> RgbaImage {
 }
 
 /// A rectangle in device independent pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RectF {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
+pub use crate::ruler::layout::RectF;
 
 /// `GetImageBounds`: the larger of both image sizes fitted into `bounds` (`StretchDirection.Both`), centred, its edges
 /// rounded to whole pixels. Both images are drawn into this rectangle.
