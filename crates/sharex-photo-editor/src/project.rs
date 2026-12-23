@@ -98,19 +98,7 @@ fn invalid(message: impl Into<String>) -> ProjectError {
 
 /// Saves a document as a project (`ProjectSerializer.Save`): written to `<path>.tmp` first, then moved over `path`.
 pub fn save(doc: &PhotoDocument, path: &Path) -> Result<(), ProjectError> {
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = std::path::PathBuf::from(temp);
-    let result = (|| {
-        let file = std::fs::File::create(&temp)?;
-        write_to(doc, file)?;
-        std::fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if temp.exists() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result
+    crate::image_io::through_temp(path, |temp| write_to(doc, std::fs::File::create(temp)?))
 }
 
 /// Writes a document as a project archive.
