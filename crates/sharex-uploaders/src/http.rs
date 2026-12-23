@@ -1035,7 +1035,7 @@ pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(Strin
             anyhow::bail!("cancelled");
         }
         let Some(location) = info.header("location") else { break };
-        // curl's rules, which ureq's own loop follows too: 301/302/303 become GET, 307/308 keep
+        // The rules of ureq's own loop: 301/302/303 become GET, 307/308 keep
         // only the methods that carry no body, and the body is dropped either way, never resent.
         let next = match info.status {
             301..=303 => Method::Get,
