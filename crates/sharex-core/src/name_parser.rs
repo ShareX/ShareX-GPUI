@@ -193,18 +193,8 @@ impl TimeZone {
         static ZONES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
         ZONES
             .get_or_init(|| {
-                let jan_ts = chrono::NaiveDate::from_ymd_opt(2026, 1, 1)
-                    .unwrap()
-                    .and_hms_opt(0, 0, 0)
-                    .unwrap()
-                    .and_utc()
-                    .timestamp();
-                let jul_ts = chrono::NaiveDate::from_ymd_opt(2026, 7, 1)
-                    .unwrap()
-                    .and_hms_opt(0, 0, 0)
-                    .unwrap()
-                    .and_utc()
-                    .timestamp();
+                let jan_ts = utc_midnight(2026, 1, 1);
+                let jul_ts = utc_midnight(2026, 7, 1);
                 let mut entries: Vec<(i32, &'static str)> = chrono_tz::TZ_VARIANTS
                     .iter()
                     .map(|tz| {
@@ -397,6 +387,11 @@ fn no_transition() -> TransitionTime {
     }
 }
 
+/// The timestamp of a day's start in UTC.
+fn utc_midnight(year: i32, month: u32, day: u32) -> i64 {
+    chrono::NaiveDate::from_ymd_opt(year, month, day).expect("a real date").and_time(chrono::NaiveTime::MIN).and_utc().timestamp()
+}
+
 fn utc_offset_secs(tz: chrono_tz::Tz, utc_ts: i64) -> i32 {
     use chrono::TimeZone as _;
     let dt = chrono::DateTime::from_timestamp(utc_ts, 0)
@@ -411,18 +406,8 @@ fn discover_transitions(tz: chrono_tz::Tz) -> Vec<TzTransition> {
     if tz == chrono_tz::Tz::UTC {
         return Vec::new();
     }
-    let start_ts = chrono::NaiveDate::from_ymd_opt(RULES_START_YEAR - 1, 12, 30)
-        .unwrap()
-        .and_hms_opt(0, 0, 0)
-        .unwrap()
-        .and_utc()
-        .timestamp();
-    let end_ts = chrono::NaiveDate::from_ymd_opt(RULES_END_YEAR + 1, 1, 3)
-        .unwrap()
-        .and_hms_opt(0, 0, 0)
-        .unwrap()
-        .and_utc()
-        .timestamp();
+    let start_ts = utc_midnight(RULES_START_YEAR - 1, 12, 30);
+    let end_ts = utc_midnight(RULES_END_YEAR + 1, 1, 3);
 
     let mut out = Vec::new();
     let mut t = start_ts;
@@ -562,12 +547,7 @@ fn build_per_year_rules(
         let dec31 = chrono::NaiveDate::from_ymd_opt(year, 12, 31).unwrap();
 
         if trs.is_empty() {
-            let mid_ts = chrono::NaiveDate::from_ymd_opt(year, 7, 1)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
-                .and_utc()
-                .timestamp();
+            let mid_ts = utc_midnight(year, 7, 1);
             let off = utc_offset_secs(tz, mid_ts);
             if off != base_secs {
                 rules.push(AdjustmentRule {
@@ -733,12 +713,7 @@ fn zone_base_and_rules(zone: Resolved) -> (chrono::FixedOffset, Option<Vec<Adjus
     };
     let transitions = discover_transitions(tz);
     if transitions.is_empty() {
-        let mid_ts = chrono::NaiveDate::from_ymd_opt(RULES_START_YEAR, 7, 1)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc()
-            .timestamp();
+        let mid_ts = utc_midnight(RULES_START_YEAR, 7, 1);
         let off = chrono::FixedOffset::east_opt(utc_offset_secs(tz, mid_ts))
             .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
         return (off, None);
