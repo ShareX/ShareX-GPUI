@@ -152,8 +152,9 @@ fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, listed: Option
     let source = path.clone();
     let reading = sharex_ui::large_stack::spawn("file-upload-read", move || {
         let data = UploadData::from_file(&source)?;
-        // Images get a thumbnail in the task list.
-        let image = (kind == DataKind::Image).then(|| thumbnail_image(&source)).flatten();
+        // Images get a thumbnail in the task list. It is read from the file there, except an image under an extension
+        // that isn't an image's.
+        let image = (kind == DataKind::Image && !sharex_core::files::is_image_file(&source)).then(|| thumbnail_image(&source)).flatten();
         Ok::<_, std::io::Error>((data, image))
     });
     cx.spawn(async move |cx| {
