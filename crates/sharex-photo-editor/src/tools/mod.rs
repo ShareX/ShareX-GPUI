@@ -936,13 +936,22 @@ pub fn constrain_45(start: Point, end: Point) -> Point {
     Point::new(start.x + snapped.cos() * length, start.y + snapped.sin() * length)
 }
 
+/// `MathF.Sign`: -1, 0 or 1.
+pub(crate) fn sign(v: f32) -> f32 {
+    if v > 0.0 {
+        1.0
+    } else if v < 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
 /// `ToolBase.DragRect`: the rectangle of a drag, square with Shift and from the centre with Alt.
 pub fn drag_rect(start: Point, end: Point, square: bool, from_center: bool) -> Rect {
     let (mut dx, mut dy) = (end.x - start.x, end.y - start.y);
     if square {
         let size = crate::imaging::color_math::max_nan(dx.abs(), dy.abs());
-        // `MathF.Sign`: -1, 0 or 1.
-        let sign = |v: f32| if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 };
         dx = sign(if dx == 0.0 { 1.0 } else { dx }) * size;
         dy = sign(if dy == 0.0 { 1.0 } else { dy }) * size;
     }

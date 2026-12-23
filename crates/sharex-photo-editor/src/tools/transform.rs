@@ -8,7 +8,7 @@ use sharex_l10n::tr;
 use super::view::ScreenPoint;
 use super::{
     EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, ToolRequest, arrow_step, base_key_down, polygon_contains,
-    push_history,
+    push_history, sign,
 };
 use crate::blend::LayerBlendMode;
 use crate::color;
@@ -88,8 +88,6 @@ fn scale(q: &[Point; 4], handle: i32, pointer: Point, proportional: bool, from_c
         }
     } else if proportional {
         let s = if su.abs() > sv.abs() { su } else { sv };
-        // `MathF.Sign` is 0 for 0.
-        let sign = |x: f32| if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 };
         su = sign(su) * s.abs();
         sv = sign(sv) * s.abs();
     }

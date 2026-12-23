@@ -5,7 +5,7 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::{Path, PathBuilder};
 
-use super::{EditorCommand, EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolId, ToolInput, ToolOption, dotnet_fixed, drag_rect, format_args, push_history};
+use super::{EditorCommand, EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolId, ToolInput, ToolOption, dotnet_fixed, drag_rect, format_args, push_history, sign};
 use crate::geometry::{Point, Rect, RectI};
 use crate::imaging::{SelectionMode, mask_ops};
 use crate::surface::Mask;
@@ -183,17 +183,6 @@ impl MarqueeStyle {
             MarqueeStyle::FixedRatio => s::Enum_MarqueeStyle_FixedRatio,
             MarqueeStyle::FixedSize => s::Enum_MarqueeStyle_FixedSize,
         })
-    }
-}
-
-/// `MathF.Sign`.
-fn sign(v: f32) -> f32 {
-    if v > 0.0 {
-        1.0
-    } else if v < 0.0 {
-        -1.0
-    } else {
-        0.0
     }
 }
 
