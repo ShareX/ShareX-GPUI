@@ -1,12 +1,15 @@
 //! `EditorView`: the image canvas with zoom and scrolling, pointer input for the annotation tools, and the
 //! built-in toolbars of the Image Editor window.
 
+use crate::annotation_canvas::{self, DoubleClick, HoverOutline};
+use crate::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget, LayersFrame};
+use crate::scroll_bars::{Axis, Bar, Part, ScrollPress};
 use crate::surface::{self, ImageTile};
 use crate::toolbar::{self, Popup, ToolbarHost};
-use crate::toolbar_items::ToolbarLayout;
+use crate::toolbar_items::{ItemKind, ToolbarLayout};
+use crate::tools::ToolbarItem;
 use gpui::AnimationExt as _;
 use gpui::AppContext as _;
-
 use gpui::{
     canvas, div, fill, point, prelude::FluentBuilder, px, size, App, BorderStyle, Bounds, Context, Corners,
     CursorStyle, DispatchPhase, Edges, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior, InteractiveElement,
@@ -26,9 +29,6 @@ use std::sync::Arc;
 
 /// `EditorView`'s canvas margin.
 const CANVAS_MARGIN: f32 = 8.0;
-use crate::annotation_canvas::{self, DoubleClick, HoverOutline};
-use crate::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget, LayersFrame};
-use crate::scroll_bars::{Axis, Bar, Part, ScrollPress};
 const ZOOM_LEVELS: [f32; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 /// The zoom range Zoom to Fit keeps to (`MainViewModel.MinZoom`, `MaxZoom`).
 const FIT_MIN_ZOOM: f32 = 0.25;
@@ -632,7 +632,6 @@ impl EditorView {
                         None => {}
                     }
                 }
-                let p = self.placement.to_image(e.position);
                 if self.editor.tool == EditorTool::Crop
                     && e.click_count == 2
                     && let Some(r) = self.editor.pending_crop
@@ -699,21 +698,21 @@ impl EditorView {
         // `UpdateHoverState`: the shape under the pointer gets an outline.
         let hover = self.placement.host.contains(&e.position).then(|| self.placement.to_image(e.position));
         if hover != self.hover_point {
-            let before = self.hovered_outline_id();
+            let before = self.hovered_outline_index();
             let handle_before = self.over_handle();
             let handles = self.editor.crop_handles();
             let crop_before = crop_handle_at(&handles, e.position, self.placement);
             let crop_was = self.hover_point.and_then(|ip| crop_handle_at(&handles, self.placement.to_window(ip), self.placement));
             self.hover_point = hover;
             // The cursor changes over the crop and selection handles.
-            if self.hovered_outline_id() != before || crop_before != crop_was || self.over_handle() != handle_before {
+            if self.hovered_outline_index() != before || crop_before != crop_was || self.over_handle() != handle_before {
                 cx.notify();
             }
         }
     }
 
     /// The index of the annotation with the hover outline (none while the pointer is down or the canvas is resized).
-    fn hovered_outline_id(&self) -> Option<usize> {
+    fn hovered_outline_index(&self) -> Option<usize> {
         if self.pointer_down || self.canvas_resize.is_some() {
             return None;
         }
@@ -722,7 +721,7 @@ impl EditorView {
 
     fn hover_outline(&self) -> Option<HoverOutline> {
         let pl = self.placement;
-        HoverOutline::of(&self.editor, self.hovered_outline_id()?, pl.zoom, |p| pl.to_window(p))
+        HoverOutline::of(&self.editor, self.hovered_outline_index()?, pl.zoom, |p| pl.to_window(p))
     }
 
     fn on_mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1084,7 +1083,6 @@ impl EditorView {
             (false, false, "escape") => {
                 let (handled, changes) = self.editor.escape();
                 if !handled && self.popup.is_none() {
-                    self.popup = None;
                     self.request_close(window, cx);
                     return;
                 }
@@ -1642,7 +1640,7 @@ impl EditorView {
         } else if let Some(h) = over_crop_handle {
             crop_cursor(h)
         } else {
-            annotation_canvas::canvas_cursor(&self.editor, self.over_handle(), self.hovered_outline_id().is_some())
+            annotation_canvas::canvas_cursor(&self.editor, self.over_handle(), self.hovered_outline_index().is_some())
         };
         CanvasFrame {
             canvas_resize: self.canvas_size_paint(&p),
@@ -1984,17 +1982,17 @@ impl ToolbarHost for EditorView {
     }
 
     /// The Canvas size item opens or applies the canvas size tool (`OnCanvasSizeModeRequested`).
-    fn toolbar_action(&mut self, item: crate::tools::ToolbarItem, window: &mut Window, cx: &mut Context<Self>) {
+    fn toolbar_action(&mut self, item: ToolbarItem, window: &mut Window, cx: &mut Context<Self>) {
         match item {
-            crate::tools::ToolbarItem::CanvasSize => {
+            ToolbarItem::CanvasSize => {
                 self.popup = None;
                 self.toggle_canvas_size(window, cx);
             }
-            crate::tools::ToolbarItem::Background => {
+            ToolbarItem::Background => {
                 self.popup = None;
                 self.toggle_background_panel(cx);
             }
-            crate::tools::ToolbarItem::ImageEffects => {
+            ToolbarItem::ImageEffects => {
                 self.popup = None;
                 self.toggle_effects(window, cx);
             }
@@ -2002,11 +2000,11 @@ impl ToolbarHost for EditorView {
         }
     }
 
-    fn is_item_active(&self, kind: crate::toolbar_items::ItemKind) -> bool {
+    fn is_item_active(&self, kind: ItemKind) -> bool {
         match kind {
-            crate::toolbar_items::ItemKind::Builtin(crate::tools::ToolbarItem::CanvasSize) => self.canvas_size_active(),
-            crate::toolbar_items::ItemKind::Builtin(crate::tools::ToolbarItem::Background) => self.background.open,
-            crate::toolbar_items::ItemKind::Builtin(crate::tools::ToolbarItem::ImageEffects) => self.effects.browser_open || self.effect_panel_open(),
+            ItemKind::Builtin(ToolbarItem::CanvasSize) => self.canvas_size_active(),
+            ItemKind::Builtin(ToolbarItem::Background) => self.background.open,
+            ItemKind::Builtin(ToolbarItem::ImageEffects) => self.effects.browser_open || self.effect_panel_open(),
             k => k.tool().is_some_and(|t| self.is_tool_active(t)),
         }
     }
