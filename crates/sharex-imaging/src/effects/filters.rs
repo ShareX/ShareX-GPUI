@@ -9273,10 +9273,7 @@ fn torn_edge(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
         pb.close();
         if let Some(path) = pb.finish() {
-            let src = to_pixmap(source);
-            let shader = Pattern::new(src.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::identity());
-            let paint = Paint { shader, anti_alias: true, ..Default::default() };
-            canvas.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+            fill_with_image(&mut canvas, &path, source);
         }
     }
     from_pixmap(&canvas)
@@ -9884,10 +9881,7 @@ fn wave_edge(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     pb.close();
     if let Some(path) = pb.finish() {
-        let src = to_pixmap(source);
-        let shader = Pattern::new(src.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::identity());
-        let paint = Paint { shader, anti_alias: true, ..Default::default() };
-        canvas.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        fill_with_image(&mut canvas, &path, source);
     }
     from_pixmap(&canvas)
 }
@@ -10523,6 +10517,14 @@ fn pixels(src: &RgbaImage) -> Vec<Px> {
 /// `new SKColor(r, g, b, a)` from float channels cast with `(byte)`: truncated (values are in range).
 fn byte(v: f32) -> u8 {
     v as u8
+}
+
+/// `path` filled, antialiased, with `source` as the shader (`SKShader.CreateBitmap(source, Clamp, Clamp)`).
+fn fill_with_image(canvas: &mut Pixmap, path: &Path, source: &RgbaImage) {
+    let src = to_pixmap(source);
+    let shader = Pattern::new(src.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::identity());
+    let paint = Paint { shader, anti_alias: true, ..Default::default() };
+    canvas.fill_path(path, &paint, FillRule::Winding, Transform::identity(), None);
 }
 
 /// `canvas.DrawLine(x0, y0, x1, y1, paint)` with the paint's stroke.
