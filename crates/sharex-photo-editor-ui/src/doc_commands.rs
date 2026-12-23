@@ -316,7 +316,7 @@ impl PhotoEditorWindow {
             CommandOutcome::Message(key) => self.show_message(tr(key).to_string(), window, cx),
             CommandOutcome::Committed(_) => {
                 if let Some(entry) = self.active_entry() {
-                    redraw_after(&mut entry.doc, outcome);
+                    entry.doc.invalidate(None);
                 }
             }
             CommandOutcome::Nothing => {}
@@ -716,14 +716,6 @@ pub(crate) enum EditResult {
     Failed(String),
 }
 
-/// `Commit`'s `InvalidateCanvas`: a recorded change redraws the whole canvas (the core's commit records the state
-/// only).
-fn redraw_after(doc: &mut PhotoDocument, outcome: CommandOutcome) {
-    if matches!(outcome, CommandOutcome::Committed(_)) {
-        doc.invalidate(None);
-    }
-}
-
 /// `w.Commit(name)` for a command that edits the document here (the canvas is redrawn by [`PhotoEditorWindow`]'s
 /// `outcome`).
 fn commit(doc: &mut PhotoDocument, name: Key) -> CommandOutcome {
@@ -746,16 +738,6 @@ mod tests {
                 assert!(ports(&id), "{id}");
             }
         }
-    }
-
-    #[test]
-    fn a_recorded_layer_change_redraws_the_canvas() {
-        let mut doc = PhotoDocument::new(4, 3);
-        doc.new_layer();
-        let _ = doc.take_changes();
-        let outcome = doc.toggle_hide_layers();
-        redraw_after(&mut doc, outcome);
-        assert!(doc.take_changes().pixels.is_some());
     }
 
     #[test]
