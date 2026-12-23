@@ -6,7 +6,6 @@
 //! or any element. Changes run the row's listeners and the form's (`ValueChanged`, `Form.Changed`), which may set other
 //! rows ([`FormView::set_decimal`]).
 
-use sharex_ui::border::ScaledBorder;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -630,25 +629,8 @@ impl FormView {
                     .into_any_element()
             }
             Control::Text { input, .. } => {
-                // Fluent's `TextBox`: at least the theme's 22 high (`MinHeight`), a 1px outline, a 2px accent one with
-                // the keyboard; at 125% and 150% its border, padding and line each rounded.
-                let focused = input.read(cx).focus_handle(cx).is_focused(window);
-                let accent = crate::controls::accent_border(cx);
-                let line_height = sharex_ui::Theme::get(cx).line_height;
-                div()
-                    .w_full()
-                    .h(px(controls::text_box_height(22.0, 12.0, line_height, window.scale_factor())))
-                    .rounded(px(2.0))
-                    .bg(hsla(c::FIELD))
-                    .text_color(hsla(c::TEXT))
-                    .flex()
-                    .items_center()
-                    .map(|d| if focused { d.scaled_border(2.0).border_color(hsla(accent)).px(px(4.0)) } else { d.scaled_border(1.0).border_color(hsla(c::FIELD_BORDER)).px(px(5.0)) })
-                    .child(sharex_ui::text_menu::input(
-                        gpui::component::Sizable::with_size(sharex_ui::fields::input(input), gpui::component::Size::XSmall).h(px(16.0)),
-                        input,
-                    ))
-                    .into_any_element()
+                // At least the theme's 22 high (`MinHeight`).
+                controls::text_box(input, 22.0, window, cx).into_any_element()
             }
             Control::Element(build) => {
                 let build = build.clone();
