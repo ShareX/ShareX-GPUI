@@ -15,7 +15,7 @@ use gpui::{
 use sharex_icons::app as i;
 use sharex_l10n::{image_editor as im, photo_editor as ph, tr, video_editor as v};
 use sharex_photo_editor_ui::chrome as pe;
-use sharex_photo_editor_ui::menu_keys::{self, KeyTurn, Look, MenuBarHost, MenuBarKeyboard, MenuInUse};
+use sharex_photo_editor_ui::menu_keys::{self, Look, MenuBarHost, MenuBarKeyboard};
 use sharex_theme::photo_editor::{colors as c, metrics as m};
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu, Toggle};
 use sharex_ui::{hsla, message_box};
@@ -223,7 +223,7 @@ impl VideoEditorWindow {
     pub(crate) fn key_first(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.main_menu.keys.keys.key_down();
         let m = &e.keystroke.modifiers;
-        if self.main_menu.open.is_none() || !(m.control || m.platform) || self.is_covered(window, cx) || menu_keys::key_turn(MenuInUse::Main, false, &e.keystroke) != KeyTurn::Window {
+        if self.main_menu.open.is_none() || !(m.control || m.platform) || self.is_covered(window, cx) || menu_keys::main_menu_keeps(&e.keystroke) {
             return;
         }
         if self.shortcut(e, window, cx) {

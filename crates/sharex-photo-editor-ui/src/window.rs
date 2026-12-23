@@ -1475,10 +1475,9 @@ impl PhotoEditorWindow {
     /// window's tunnel handler has the main menu's keys, whether the menu was opened with a click or from the keyboard
     /// (#1216: Ctrl+S saves, Ctrl+Z undoes and a tool's letter selects the tool with the File menu open, and the menu
     /// stays open). What it leaves goes on to the menu. The menu keeps its navigation keys
-    /// ([`crate::menu_keys::key_turn`], #872). A context menu keeps its keys, as C#'s does.
+    /// ([`crate::menu_keys::main_menu_keeps`], #872). A context menu keeps its keys, as C#'s does.
     fn main_menu_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        use crate::menu_keys::{KeyTurn, MenuInUse, key_turn};
-        if self.open_menu.is_none() || key_turn(MenuInUse::Main, false, &e.keystroke) != KeyTurn::Window {
+        if self.open_menu.is_none() || crate::menu_keys::main_menu_keeps(&e.keystroke) {
             return;
         }
         // `run_shortcut` swallows every key while slow work runs (`IsBusy`) or a press is dragged, as the tunnel does.

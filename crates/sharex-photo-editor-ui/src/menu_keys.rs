@@ -162,6 +162,7 @@ impl MenuKeys {
     }
 
     /// Whether the menu bar is in use: entered from the keyboard, or with a menu open.
+    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.in_use
     }
@@ -727,31 +728,7 @@ pub fn menu_hook<H: MenuBarHost>(view: gpui::WeakEntity<H>, handle: gpui::AnyWin
     }
 }
 
-/// Which of the editor's menus is in use, for [`key_turn`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuInUse {
-    /// None: the keys go where the keyboard focus is.
-    None,
-    /// The main menu: open, or a header of the menu bar selected from the keyboard.
-    Main,
-    /// A context menu or another flyout with the keyboard, the main menu not open.
-    Popup,
-}
-
-/// Who hears a key first, in the window's capture phase (`OnKeyDownTunnel`, before the focused element).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyTurn {
-    /// The focused element has the key first; the window's handler hears what it leaves.
-    Later,
-    /// The window's handler (the tools and the commands' shortcuts), then the menu bar and the open menu what it
-    /// leaves.
-    Window,
-    /// Only the menu bar and the open menu: the window's tools and commands don't hear it.
-    Menu,
-}
-
-/// The turn of `keystroke` while `menu` is in use, or while the window's handler comes first without a menu
-/// (`window_first`: a splitter has the keyboard, or a header without a menu open and without its selected look).
+/// Whether an open main menu keeps `keystroke` to itself, so that the window's tools and commands don't hear it.
 ///
 /// The C# editors' main menu sends every key through the window's tunnel handler first, whether it was opened with a
 /// click or with Alt and its access key, and the menu stays open: Ctrl+S saves, Ctrl+Z undoes, a tool's letter
@@ -760,20 +737,10 @@ pub enum KeyTurn {
 /// Page Up, Page Down, Enter, Escape and Space, with Shift too (the menu takes Shift+Down as Down), but not with Ctrl,
 /// Alt or the platform key, which are the window's shortcuts. Tab isn't decided here: it is a focus action, which the
 /// window takes with the main menu open.
-///
-/// A C# context menu keeps its keys from the window (Ctrl+Z and the tools' letters do nothing while one is open, in
-/// both editors), so a popup menu has every key first, and keeps all but the Alt ones ([`sharex_ui::flyout`]). It
-/// comes before `window_first`: a header can keep the keyboard invisibly once its menu closed.
-pub fn key_turn(menu: MenuInUse, window_first: bool, keystroke: &gpui::Keystroke) -> KeyTurn {
+pub fn main_menu_keeps(keystroke: &gpui::Keystroke) -> bool {
     let m = &keystroke.modifiers;
     let navigation = matches!(keystroke.key.as_str(), "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "enter" | "escape" | "space");
-    match menu {
-        MenuInUse::Main if navigation && !(m.control || m.alt || m.platform) => KeyTurn::Menu,
-        MenuInUse::Main => KeyTurn::Window,
-        MenuInUse::Popup => KeyTurn::Later,
-        MenuInUse::None if window_first => KeyTurn::Window,
-        MenuInUse::None => KeyTurn::Later,
-    }
+    navigation && !(m.control || m.alt || m.platform)
 }
 
 #[cfg(test)]
@@ -790,12 +757,11 @@ mod tests {
     fn the_main_menu_gives_the_window_its_shortcuts_and_keeps_its_navigation_keys() {
         // Shortcuts, tool letters and Alt keys: the window first, as C#'s tunnel handler (#1216).
         for key in ["ctrl-s", "ctrl-shift-s", "ctrl-z", "ctrl-y", "ctrl-a", "ctrl-c", "ctrl-x", "ctrl-v", "ctrl-n", "ctrl-o", "b", "v", "shift-m", "alt-left", "ctrl-down", "ctrl-tab", "f12", "delete"] {
-            assert_eq!(key_turn(MenuInUse::Main, false, &k(key)), KeyTurn::Window, "{key}");
+            assert!(!main_menu_keeps(&k(key)), "{key}");
         }
         // Navigation keys, also with Shift: the menu's alone (#872).
         for key in ["up", "down", "left", "right", "home", "end", "pageup", "pagedown", "enter", "escape", "space", "shift-down", "shift-enter"] {
-            assert_eq!(key_turn(MenuInUse::Main, false, &k(key)), KeyTurn::Menu, "{key}");
-            assert_eq!(key_turn(MenuInUse::Main, true, &k(key)), KeyTurn::Menu, "{key}");
+            assert!(main_menu_keeps(&k(key)), "{key}");
         }
     }
 
@@ -803,7 +769,7 @@ mod tests {
     /// routes it: none when the menu keeps the key.
     fn photo_command(key: &'static str) -> Option<&'static str> {
         let k = k(key);
-        if key_turn(MenuInUse::Main, false, &k) != KeyTurn::Window {
+        if main_menu_keeps(&k) {
             return None;
         }
         let m = &k.modifiers;
@@ -820,24 +786,6 @@ mod tests {
         // The menu's own keys run nothing in the window.
         for key in ["down", "enter", "escape", "space"] {
             assert_eq!(photo_command(key), None, "{key}");
-        }
-    }
-
-    #[test]
-    fn a_context_menu_has_every_key_first() {
-        // C#'s context menus keep Ctrl+Z and the tools' letters from the window (#1216).
-        for key in ["ctrl-s", "ctrl-z", "b", "down", "enter", "escape", "alt-f"] {
-            assert_eq!(key_turn(MenuInUse::Popup, false, &k(key)), KeyTurn::Later, "{key}");
-            // Even with a header that kept the keyboard after its menu closed.
-            assert_eq!(key_turn(MenuInUse::Popup, true, &k(key)), KeyTurn::Later, "{key}");
-        }
-    }
-
-    #[test]
-    fn without_a_menu_keys_wait_for_the_focused_element_unless_the_window_comes_first() {
-        for key in ["up", "enter", "ctrl-s", "b", "space"] {
-            assert_eq!(key_turn(MenuInUse::None, false, &k(key)), KeyTurn::Later, "{key}");
-            assert_eq!(key_turn(MenuInUse::None, true, &k(key)), KeyTurn::Window, "{key}");
         }
     }
 
