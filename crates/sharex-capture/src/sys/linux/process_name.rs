@@ -19,15 +19,15 @@ fn name_in(proc_root: &Path, pid: u32) -> String {
     let dir = proc_root.join(pid.to_string());
     let cmdline = std::fs::read(dir.join("cmdline")).unwrap_or_default();
     let args: Vec<String> = cmdline.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
-    let exe = std::fs::read_link(dir.join("exe")).ok().and_then(|p| base(&p.to_string_lossy().replace(" (deleted)", "")));
+    let exe = std::fs::read_link(dir.join("exe")).ok().and_then(|p| base(p.to_string_lossy().trim_end_matches(" (deleted)")));
     let name = exe
         .or_else(|| args.first().and_then(|a| base(a)))
         .or_else(|| std::fs::read_to_string(dir.join("comm")).ok().map(|c| c.trim().to_string()).filter(|c| !c.is_empty()))
         .unwrap_or_default();
-    if matches!(name.as_str(), "bwrap" | "bubblewrap") {
-        if let Some(app) = sandboxed_command(&args) {
-            return app;
-        }
+    if matches!(name.as_str(), "bwrap" | "bubblewrap")
+        && let Some(app) = sandboxed_command(&args)
+    {
+        return app;
     }
     name
 }
