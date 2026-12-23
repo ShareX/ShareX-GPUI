@@ -175,6 +175,30 @@ pub struct AnalyzeImageWindow {
     _subs: Vec<Subscription>,
 }
 
+/// A `Button` holding an icon and a `TextBlock`, as this window and its options have them.
+pub(crate) fn icon_button<V: 'static>(
+    id: &'static str,
+    key: &'static str,
+    label: &'static str,
+    enabled: bool,
+    p: &Palette,
+    f: fn(&mut V, &mut Window, &mut Context<V>),
+    cx: &mut Context<V>,
+) -> gpui::Stateful<gpui::Div> {
+    sharex_ui::a11y::name(button_frame(id, p, false, !enabled), label)
+        .h(px(40.0))
+        .flex_none()
+        .px(px(10.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(hsla(button_text(ButtonContent::TextBlock, enabled, p).rest))
+        .child(button_icon(key, 14.0, false, enabled, p))
+        .child(label)
+        .when(enabled, |d| d.on_click(cx.listener(move |this, _, window, cx| f(this, window, cx))))
+}
+
 impl AnalyzeImageWindow {
     fn new(initial: InitialInput, task: TaskSettings, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let options = stored_options(&task, cx);
@@ -489,23 +513,6 @@ impl AnalyzeImageWindow {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn action_button(&self, id: &'static str, key: &'static str, label: &'static str, enabled: bool, p: &Palette, f: fn(&mut Self, &mut Window, &mut Context<Self>), cx: &mut Context<Self>) -> impl IntoElement {
-        // A `Button` holding an icon and a `TextBlock`.
-        sharex_ui::a11y::name(button_frame(id, p, false, !enabled), label)
-            .h(px(40.0))
-            .flex_none()
-            .px(px(10.0))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .font_weight(FontWeight::NORMAL)
-            .text_color(hsla(button_text(ButtonContent::TextBlock, enabled, p).rest))
-            .child(button_icon(key, 14.0, false, enabled, p))
-            .child(label)
-            .when(enabled, |d| d.on_click(cx.listener(move |this, _, window, cx| f(this, window, cx))))
-    }
-
     fn preset_combo(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let names: Vec<SharedString> = presets().iter().map(|s| SharedString::from(*s)).collect();
         let text = self.preset.and_then(|i| names.get(i).cloned());
@@ -646,8 +653,8 @@ impl Render for AnalyzeImageWindow {
             .mb(px(12.0))
             .flex()
             .gap(px(8.0))
-            .child(self.action_button("analyze-select-region", i::CROP, tr(t::AnalyzeImageWindow_Select_region), idle, &p, |this, w, cx| this.capture_region(true, w, cx), cx))
-            .child(self.action_button("analyze-select-image", i::IMAGE, tr(t::AnalyzeImageWindow_Select_image), idle, &p, |this, w, cx| this.select_image(w, cx), cx));
+            .child(icon_button("analyze-select-region", i::CROP, tr(t::AnalyzeImageWindow_Select_region), idle, &p, |this, w, cx| this.capture_region(true, w, cx), cx))
+            .child(icon_button("analyze-select-image", i::IMAGE, tr(t::AnalyzeImageWindow_Select_image), idle, &p, |this, w, cx| this.select_image(w, cx), cx));
         let image_panel = tool_panel(&p).p_0().flex_1().min_h_0().overflow_hidden().flex().flex_col().child(image_header).child(image_buttons).child(self.preview(&p));
         let prompt_box = fields::text_box_for(&gpui::Focusable::focus_handle(&self.prompt, cx), true, &p)
             .h(px(110.0))
@@ -674,8 +681,8 @@ impl Render for AnalyzeImageWindow {
             .items_center()
             .gap(px(8.0))
             .child(section_heading(tr(t::AnalyzeImageWindow_Result), &p).flex_1())
-            .child(self.action_button("analyze-options", i::SETTINGS, tr(t::AnalyzeImageWindow_Options), idle, &p, |this, w, cx| this.edit_options(w, cx), cx))
-            .child(self.action_button("analyze-copy-all", i::COPY, tr(t::AnalyzeImageWindow_Copy_all), has_result, &p, |this, _, _| this.copy_result(), cx));
+            .child(icon_button("analyze-options", i::SETTINGS, tr(t::AnalyzeImageWindow_Options), idle, &p, |this, w, cx| this.edit_options(w, cx), cx))
+            .child(icon_button("analyze-copy-all", i::COPY, tr(t::AnalyzeImageWindow_Copy_all), has_result, &p, |this, _, _| this.copy_result(), cx));
         let result_box = fields::text_box_for(&gpui::Focusable::focus_handle(&self.result, cx), true, &p)
             .size_full()
             .items_start()
@@ -710,7 +717,7 @@ impl Render for AnalyzeImageWindow {
             .flex()
             .items_center()
             .child(div().flex_1().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(self.elapsed.clone()))
-            .child(self.action_button("analyze-run", i::SPARKLES, tr(t::AnalyzeImageWindow_Analyze_image), self.can_analyze(), &p, |this, w, cx| this.analyze(w, cx), cx));
+            .child(icon_button("analyze-run", i::SPARKLES, tr(t::AnalyzeImageWindow_Analyze_image), self.can_analyze(), &p, |this, w, cx| this.analyze(w, cx), cx));
         let right = tool_panel(&p)
             .p_0()
             .flex_1()
