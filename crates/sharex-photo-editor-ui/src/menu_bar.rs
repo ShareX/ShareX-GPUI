@@ -244,33 +244,15 @@ pub fn open(index: usize, first: Option<usize>, view: &Entity<PhotoEditorWindow>
     })
 }
 
+/// The US layout's digit and punctuation keys, each with its character with Shift.
+pub(crate) const US_SHIFTED: [(&str, &str); 21] = [
+    (";", ":"), ("'", "\""), (",", "<"), (".", ">"), ("/", "?"), ("[", "{"), ("]", "}"), ("\\", "|"), ("=", "+"), ("-", "_"), ("`", "~"),
+    ("1", "!"), ("2", "@"), ("3", "#"), ("4", "$"), ("5", "%"), ("6", "^"), ("7", "&"), ("8", "*"), ("9", "("), ("0", ")"),
+];
+
 /// A US layout key's character with Shift.
-fn us_shifted(c: char) -> Option<char> {
-    let shifted = match c {
-        ';' => ':',
-        '\'' => '"',
-        ',' => '<',
-        '.' => '>',
-        '/' => '?',
-        '[' => '{',
-        ']' => '}',
-        '\\' => '|',
-        '=' => '+',
-        '-' => '_',
-        '`' => '~',
-        '1' => '!',
-        '2' => '@',
-        '3' => '#',
-        '4' => '$',
-        '5' => '%',
-        '6' => '^',
-        '7' => '&',
-        '8' => '*',
-        '9' => '(',
-        '0' => ')',
-        _ => return None,
-    };
-    Some(shifted)
+fn us_shifted(key: &str) -> Option<&'static str> {
+    US_SHIFTED.iter().find(|(k, _)| *k == key).map(|(_, shifted)| *shifted)
 }
 
 /// The header's label without its access key marker.
@@ -337,12 +319,9 @@ pub(crate) fn keystroke_is(g: &commands::Gesture, keystroke: &gpui::Keystroke, c
     }
     let key = commands::gpui_key(&g.key);
     let mut chars = key.chars();
-    let Some(symbol) = (match (chars.next(), chars.next()) {
-        (Some(c), None) if !c.is_alphabetic() => Some(c),
-        _ => None,
-    }) else {
+    if !matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_alphabetic()) {
         return false;
-    };
+    }
     let gesture = gpui::Keystroke {
         modifiers: gpui::Modifiers { control: g.ctrl, alt: g.alt, shift: g.shift, platform: g.meta, function: false },
         key,
@@ -357,7 +336,7 @@ pub(crate) fn keystroke_is(g: &commands::Gesture, keystroke: &gpui::Keystroke, c
     // reports the shifted character without Shift: the US layout's, as the gestures are written. (Other layouts
     // there need the key code, which GPUI doesn't give.)
     let unmapped = inner.key == gesture.key && inner.modifiers == gesture.modifiers;
-    unmapped && g.shift && us_shifted(symbol).is_some_and(|c| keystroke.key.chars().eq([c])) && !m.shift && m.control == g.ctrl && m.alt == g.alt && m.platform == g.meta
+    unmapped && g.shift && us_shifted(&gesture.key) == Some(keystroke.key.as_str()) && !m.shift && m.control == g.ctrl && m.alt == g.alt && m.platform == g.meta
 }
 
 #[cfg(test)]
@@ -439,9 +418,9 @@ mod tests {
 
     #[test]
     fn shifted_symbols_are_the_us_layout_ones() {
-        assert_eq!(us_shifted(';'), Some(':'));
-        assert_eq!(us_shifted('\\'), Some('|'));
-        assert_eq!(us_shifted('0'), Some(')'));
-        assert_eq!(us_shifted('a'), None);
+        assert_eq!(us_shifted(";"), Some(":"));
+        assert_eq!(us_shifted("\\"), Some("|"));
+        assert_eq!(us_shifted("0"), Some(")"));
+        assert_eq!(us_shifted("a"), None);
     }
 }
