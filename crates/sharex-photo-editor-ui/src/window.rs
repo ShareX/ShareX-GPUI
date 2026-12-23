@@ -1193,7 +1193,7 @@ impl PhotoEditorWindow {
 
     /// The canvas with the rulers above and to its left (`canvasGrid`), and the corner between them.
     fn canvas_area(&mut self, rulers: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (overlay, outline) = self.tool_overlay(window, cx);
+        let (overlay, outline) = self.tool_overlay();
         let cursor = self.tool_cursor(outline);
         // `OverlayContext.AccentBrush` is the ShareX accent (`ShareX.Color.Accent.Start`), its labels `AccentTextBrush`.
         let palette = crate::controls::editor_palette(cx);

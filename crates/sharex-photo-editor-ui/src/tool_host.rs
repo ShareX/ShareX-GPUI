@@ -978,13 +978,12 @@ impl PhotoEditorWindow {
     }
 
     /// The tool's overlay this frame (`Tools.Active.DrawOverlay`), and the brush outline's diameter on screen.
-    pub(crate) fn tool_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Vec<OverlayItem>, f64) {
+    pub(crate) fn tool_overlay(&mut self) -> (Vec<OverlayItem>, f64) {
         if self.active.is_none() || self.tools.manager.is_none() {
             return (Vec::new(), 0.0);
         }
-        // `render` synced the tool's document before drawing (a notify while drawing schedules no frame).
-        let _ = (window, cx);
-        // Built without the side effects of an event: nothing to apply.
+        // `render` synced the tool's document before drawing. Built without the side effects of an event: nothing to
+        // apply.
         let ((items, outline), _) = self.run_tools(self.active, |m, h| {
             let items = m.draw_overlay(h);
             let outline = m.active().brush_outline_size(&*h) as f64;
