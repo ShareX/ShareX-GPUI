@@ -36,25 +36,15 @@ pub fn cursor_image() -> Option<(RgbaImage, (i32, i32))> {
     // The image's representation may be any size: drawn over the whole bitmap it is scaled to the desktop's pixels.
     CGContext::draw_image(Some(&context), CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(width as f64, height as f64)), Some(&cg));
     drop(context);
-    unpremultiply(&mut rgba);
+    let mut rgba = RgbaImage::from_raw(width as u32, height as u32, rgba)?;
+    crate::sys::macos_capture::unpremultiply(&mut rgba);
     let hot = cursor.hotSpot();
     let (x, y) = super::pointer::cursor_position_at(max_scale)?;
     let left = x - (hot.x * scale).round() as i32;
     let top = y - (hot.y * scale).round() as i32;
-    Some((RgbaImage::from_raw(width as u32, height as u32, rgba)?, (left, top)))
+    Some((rgba, (left, top)))
 }
 
-/// Premultiplied RGBA to straight RGBA, as the captures are drawn.
-fn unpremultiply(rgba: &mut [u8]) {
-    for px in rgba.as_chunks_mut::<4>().0 {
-        let a = u32::from(px[3]);
-        if a != 0 && a != 255 {
-            for c in &mut px[..3] {
-                *c = crate::sys::unpremultiply_channel(u32::from(*c), a);
-            }
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
