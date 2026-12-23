@@ -156,25 +156,16 @@ pub enum FlyoutEntry {
 
 impl FlyoutEntry {
     pub fn item(label: impl Into<SharedString>, icon: &'static str, action: impl Fn(&mut App) + 'static) -> Self {
-        FlyoutEntry::Item(FlyoutItem {
-            label: label.into(),
-            accent_text: None,
-            icon: if icon.is_empty() { EntryIcon::None } else { EntryIcon::Key(icon) },
-            toggle: Toggle::None,
-            bold_when_checked: false,
-            enabled: true,
-            gesture: None,
-            badge: None,
-            stays_open: false,
-            action: Some(Rc::new(action)),
-            children: None,
-            tooltip: None,
-        })
+        Self::new(label.into(), icon, Some(Rc::new(action)), None)
     }
 
     pub fn parent(label: impl Into<SharedString>, icon: &'static str, children: impl Fn(&App) -> Vec<FlyoutEntry> + 'static) -> Self {
+        Self::new(label.into(), icon, None, Some(SubmenuSource::Menu(Rc::new(children))))
+    }
+
+    fn new(label: SharedString, icon: &'static str, action: Option<Action>, children: Option<SubmenuSource>) -> Self {
         FlyoutEntry::Item(FlyoutItem {
-            label: label.into(),
+            label,
             accent_text: None,
             icon: if icon.is_empty() { EntryIcon::None } else { EntryIcon::Key(icon) },
             toggle: Toggle::None,
@@ -183,8 +174,8 @@ impl FlyoutEntry {
             gesture: None,
             badge: None,
             stays_open: false,
-            action: None,
-            children: Some(SubmenuSource::Menu(Rc::new(children))),
+            action,
+            children,
             tooltip: None,
         })
     }
@@ -315,8 +306,6 @@ pub struct FlyoutMenu {
     id: SharedString,
     /// The standard `ContextMenu` item style (padding 12,8, accent hover) instead of `compact-menu-item`.
     full: bool,
-    /// Leaves out the check mark column when no item of this menu has a check mark (always, for now).
-    trim_toggle: bool,
     /// Where each row was in the window in the last frame, to place submenus.
     row_bounds: Rc<std::cell::RefCell<Vec<Bounds<Pixels>>>>,
     /// Submenus open to the left of this menu first (it is itself a submenu that opened to the left).
@@ -598,17 +587,21 @@ fn highlight(p: &Palette) -> Highlight {
 impl FlyoutMenu {
     pub fn new(id: impl Into<SharedString>, source: impl Fn(&App) -> Vec<FlyoutEntry> + 'static, on_close: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         let source: Builder = Rc::new(source);
+        Self::level(id.into(), Shared::new(source.clone()), source, Rc::new(on_close))
+    }
+
+    /// One level of a menu as [`FlyoutMenu::new`] makes it.
+    fn level(id: SharedString, shared: Rc<RefCell<Shared>>, source: Builder, on_close: CloseAction) -> Self {
         Self {
-            shared: Shared::new(source.clone()),
+            shared,
             depth: 0,
             focus: None,
             _release: None,
             source,
             open_child: None,
-            on_close: Rc::new(on_close),
-            id: id.into(),
+            on_close,
+            id,
             full: false,
-            trim_toggle: true,
             row_bounds: Default::default(),
             prefer_left: false,
             scroll: gpui::ScrollHandle::new(),
@@ -771,34 +764,17 @@ impl FlyoutMenu {
             SubmenuSource::Menu(builder) => {
                 let depth = self.depth + 1;
                 let child = cx.new(|_| FlyoutMenu {
-                    source: builder,
-                    open_child: None,
-                    on_close,
-                    id,
+                    depth,
                     full: self.full,
-                    trim_toggle: self.trim_toggle,
-                    row_bounds: Default::default(),
-                    prefer_left: false,
-                    scroll: gpui::ScrollHandle::new(),
-                    buttons: Default::default(),
-                    press: None,
-                    passive: false,
                     plain_separators: self.plain_separators,
                     menu_flyout: self.menu_flyout,
-                    own_window: false,
                     edge_margin: self.edge_margin,
-                    unfocusable: false,
                     priority: self.priority,
-                    bounds: Default::default(),
                     beyond_window: self.beyond_window,
                     // Its parent's screen until it learns its own, so its first frame goes by the screen too.
                     room: Rc::new(std::cell::Cell::new(self.room.get())),
-                    radius: 0.0,
                     look: self.look.clone(),
-                    depth,
-                    shared: self.shared.clone(),
-                    focus: None,
-                    _release: None,
+                    ..FlyoutMenu::level(id, self.shared.clone(), builder, on_close)
                 });
                 let mut shared = self.shared.borrow_mut();
                 if shared.levels.len() <= depth {
@@ -1089,7 +1065,7 @@ impl FlyoutMenu {
                 self.bounds.get().map(|b| b.size + gpui::size(border, border)).expect("checked")
             }
             Some(look) => measure_look(&(self.source)(cx), look, None, scale, cx),
-            None => measure_menu(&(self.source)(cx), self.style(), self.trim_toggle, scale, cx),
+            None => measure_menu(&(self.source)(cx), self.style(), scale, cx),
         }
     }
 
@@ -1330,11 +1306,10 @@ impl Render for FlyoutMenu {
                     };
                     let hover = hsla(p.control_background_hover);
                     let text = hsla(fg);
-                    let entity = cx.entity();
                     let accent_bg = crate::accent_gradient(&p);
                     let accent_fg = hsla(p.accent_foreground);
                     let a11y = item_a11y(&item, open_row == Some(index), keyboard_item == Some(index));
-                    let mut row = a11y
+                    let row = a11y
                         .apply(div().id(index))
                         .when_some(item.tooltip.as_deref().cloned(), |r, t| r.tip_if_enabled(item.enabled, t))
                         .group(group)
@@ -1352,7 +1327,7 @@ impl Render for FlyoutMenu {
                         .when(item.enabled && full, |d| d.hover(move |s| s.bg(accent_bg).text_color(accent_fg)))
                         // Focus from Tab shows the focus adorner over the item.
                         .when(is_adorned, |d| crate::focus::adorn(d, focus_primary, focus_secondary))
-                        .when((!full && !self.trim_toggle) || any_toggles, |d| {
+                        .when(any_toggles, |d| {
                             let mark: Option<AnyElement> = match item.toggle.mark() {
                                 Mark::None => None,
                                 Mark::Check => Some(icon(sharex_icons::app::CHECK, 16.0, accent).into_any_element()),
@@ -1389,77 +1364,8 @@ impl Render for FlyoutMenu {
                                 submenu_chevron(&p, ChevronState::of(item.enabled, false), full.then(|| group_name.clone()))
                             })))
                         });
-                    if item.enabled {
-                        let depth = self.depth;
-                        row = row.on_hover(cx.listener(move |this: &mut FlyoutMenu, hovered: &bool, _, cx| this.pointer(depth, index, *hovered, cx)));
-                        let action = item.action.clone();
-                        let stays_open = item.stays_open;
-                        let on_close = self.on_close.clone();
-                        let children = item.children.clone();
-                        if children.is_some() {
-                            // UIA's ExpandCollapse on a submenu item, as on the C# app's.
-                            let (open, close) = (entity.clone(), entity.clone());
-                            row = row
-                                .on_a11y_action(gpui::AccessibleAction::Expand, move |_, _, cx| open.update(cx, |this, cx| this.press_submenu(index, cx)))
-                                .on_a11y_action(gpui::AccessibleAction::Collapse, move |_, _, cx| close.update(cx, |this, cx| this.collapse_submenu(index, cx)));
-                        }
-                        row = row.on_click(move |_, window, cx| {
-                            if let Some(a) = &action {
-                                if !stays_open {
-                                    on_close(window, cx);
-                                }
-                                a(cx);
-                                if stays_open {
-                                    entity.update(cx, |_, cx| cx.notify());
-                                }
-                            } else if children.is_some() {
-                                entity.update(cx, |this, cx| this.press_submenu(index, cx));
-                            }
-                        });
-                    }
-                    let bounds_store = self.row_bounds.clone();
-                    let mut wrapper = div()
-                        .relative()
-                        .when(self.menu_flyout, |d| d.mx(sep_x(FLYOUT_ITEM_MARGIN.0)).my(px(FLYOUT_ITEM_MARGIN.1)))
-                        .child(row.a11y_disabled(!item.enabled))
-                        .child(
-                        gpui::canvas(
-                            move |bounds, _, _| {
-                                let mut rows = bounds_store.borrow_mut();
-                                if rows.len() <= index {
-                                    rows.resize(index + 1, Bounds::default());
-                                }
-                                rows[index] = bounds;
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    );
-                    if let Some((open, child)) = &self.open_child {
-                        if *open == index {
-                            // As measured on the reference: the submenu's top edge is level with the item, and it
-                            // overlaps the menu by 11px (it starts 4px before the item's right edge). Without room
-                            // on the right it opens to the left, mirrored.
-                            let left = self.submenu_opens_left(index, child, window, cx);
-                            if let OpenSubmenu::Menu(m) = child {
-                                m.update(cx, |c, _| c.prefer_left = left);
-                            }
-                            let anchor = div().absolute().top_0();
-                            let anchor = if left {
-                                let width = f32::from(child.size(cx).width);
-                                anchor.left(px(SUBMENU_OVERLAP - width))
-                            } else {
-                                anchor.right(px(SUBMENU_OVERLAP))
-                            };
-                            wrapper = wrapper.child(
-                                anchor.child(
-                                    beyond(gpui::deferred(gpui::anchored().snap_to_window_with_margin(px(self.edge_margin)).child(child.view())), self.beyond_window).with_priority(self.priority + self.id.len()),
-                                ),
-                            );
-                        }
-                    }
-                    wrapper.into_any_element()
+                    let wrapper = div().relative().when(self.menu_flyout, |d| d.mx(sep_x(FLYOUT_ITEM_MARGIN.0)).my(px(FLYOUT_ITEM_MARGIN.1)));
+                    self.place_row(wrapper, row, &item, index, window, cx)
                 }
             };
             list = list.child(row);
@@ -1595,7 +1501,7 @@ impl FlyoutMenu {
         let chevron = item.children.is_some().then(|| hover_mark(sharex_icons::app::CHEVRON_RIGHT, l.chevron_size, if r.selected { lit.foreground } else { fg }, hover));
         let accent_bg = crate::accent_gradient(p);
         let a11y = item_a11y(&item, r.open, r.keyboard);
-        let mut row = a11y
+        let row = a11y
             .apply(div().id(index))
             .when_some(item.tooltip.as_deref().cloned(), |r, t| r.tip_if_enabled(item.enabled, t))
             .group(group)
@@ -1634,20 +1540,27 @@ impl FlyoutMenu {
                         .children(chevron.map(|c| div().absolute().top_0().bottom_0().right(px(l.chevron_center - l.chevron_size / 2.0)).flex().items_center().child(c))),
                 )
             });
+        // The item's margins keep the row (and its hover fill) in from the menu's sides.
+        let wrapper = div().relative().mx(px(l.item_margin.0)).my(px(l.item_margin.1));
+        self.place_row(wrapper, row, &item, index, window, cx)
+    }
+
+    /// Puts `row`, item `index` as it looks, in `wrapper` with what every row does: the pointer and a click on it, a
+    /// screen reader's Expand and Collapse, where it is ([`FlyoutMenu::row_bounds`]) and its submenu while that is open.
+    fn place_row(&self, wrapper: gpui::Div, mut row: gpui::Stateful<gpui::Div>, item: &FlyoutItem, index: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let entity = cx.entity();
         if item.enabled {
             let depth = self.depth;
             row = row.on_hover(cx.listener(move |this: &mut FlyoutMenu, hovered: &bool, _, cx| this.pointer(depth, index, *hovered, cx)));
-            let action = item.action.clone();
-            let stays_open = item.stays_open;
-            let on_close = self.on_close.clone();
-            let children = item.children.clone();
-            if children.is_some() {
+            let has_submenu = item.children.is_some();
+            if has_submenu {
+                // UIA's ExpandCollapse on a submenu item, as on the C# app's.
                 let (open, close) = (entity.clone(), entity.clone());
                 row = row
                     .on_a11y_action(gpui::AccessibleAction::Expand, move |_, _, cx| open.update(cx, |this, cx| this.press_submenu(index, cx)))
                     .on_a11y_action(gpui::AccessibleAction::Collapse, move |_, _, cx| close.update(cx, |this, cx| this.collapse_submenu(index, cx)));
             }
+            let (action, stays_open, on_close) = (item.action.clone(), item.stays_open, self.on_close.clone());
             row = row.on_click(move |_, window, cx| {
                 if let Some(a) = &action {
                     if !stays_open {
@@ -1657,15 +1570,14 @@ impl FlyoutMenu {
                     if stays_open {
                         entity.update(cx, |_, cx| cx.notify());
                     }
-                } else if children.is_some() {
+                } else if has_submenu {
                     entity.update(cx, |this, cx| this.press_submenu(index, cx));
                 }
             });
         }
         let bounds_store = self.row_bounds.clone();
-        // The item's margins keep the row (and its hover fill) in from the menu's sides.
         // A disabled item is `IsEnabled = false` to UI Automation too (Cut and Copy of a text box without a selection).
-        let mut wrapper = div().relative().mx(px(l.item_margin.0)).my(px(l.item_margin.1)).child(row.a11y_disabled(!item.enabled)).child(
+        let mut wrapper = wrapper.child(row.a11y_disabled(!item.enabled)).child(
             gpui::canvas(
                 move |bounds, _, _| {
                     let mut rows = bounds_store.borrow_mut();
@@ -1682,13 +1594,16 @@ impl FlyoutMenu {
         if let Some((open, child)) = &self.open_child
             && *open == index
         {
+            // As measured on the reference: the submenu's top edge is level with the item, and it overlaps the menu by
+            // 11px (it starts 4px before the item's right edge). Without room on the right it opens to the left, mirrored.
             let left = self.submenu_opens_left(index, child, window, cx);
             if let OpenSubmenu::Menu(m) = child {
                 m.update(cx, |c, _| c.prefer_left = left);
             }
             let anchor = div().absolute().top_0();
             let anchor = if left { anchor.left(px(SUBMENU_OVERLAP - f32::from(child.size(cx).width))) } else { anchor.right(px(SUBMENU_OVERLAP)) };
-            wrapper = wrapper.child(anchor.child(beyond(gpui::deferred(gpui::anchored().snap_to_window_with_margin(px(self.edge_margin)).child(child.view())), self.beyond_window).with_priority(self.priority + self.id.len())));
+            let submenu = gpui::deferred(gpui::anchored().snap_to_window_with_margin(px(self.edge_margin)).child(child.view()));
+            wrapper = wrapper.child(anchor.child(beyond(submenu, self.beyond_window).with_priority(self.priority + self.id.len())));
         }
         wrapper.into_any_element()
     }
@@ -1940,7 +1855,7 @@ fn gesture_column_width(entries: &[FlyoutEntry], full: bool, window: Option<&Win
 }
 
 /// The size a menu takes, measured with the theme's font: the widest item and the height of all rows.
-fn measure_menu(entries: &[FlyoutEntry], style: Style, trim_toggle: bool, scale: f32, cx: &App) -> gpui::Size<gpui::Pixels> {
+fn measure_menu(entries: &[FlyoutEntry], style: Style, scale: f32, cx: &App) -> gpui::Size<gpui::Pixels> {
     let full = style.full;
     let theme = Theme::get(cx);
     let d = &theme.density;
@@ -1969,7 +1884,7 @@ fn measure_menu(entries: &[FlyoutEntry], style: Style, trim_toggle: bool, scale:
     let content = header + text(gesture_column_width(entries, full, None, cx));
     let padding = if full { 24.0 } else { d.menu_item_padding.left + d.menu_item_padding.right };
     let column = 16.0 + d.menu_icon_margin.right;
-    let toggle = if (!full && !trim_toggle) || any_toggles { column } else { 0.0 };
+    let toggle = if any_toggles { column } else { 0.0 };
     let icon = if has_icons(entries) { column } else { 0.0 };
     let chevron = if any_children { 12.0 + 8.0 } else { 0.0 };
     let presenter = style.padding(d);
