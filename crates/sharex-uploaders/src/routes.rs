@@ -1187,7 +1187,7 @@ pub fn upload_resolved_with_secrets(
             let (instance_cfg, custom_idx) = match crate::instance_secrets::try_apply_instance_to_config_with_secrets(config, inst, secrets) {
                 Ok(applied) => applied,
                 // The pre-flight read the credentials a moment ago; if they cannot be read now, send nothing.
-                Err(e) => return UploadResult::error(format!("{e} Nothing was sent.")),
+                Err(e) => return UploadResult::error(tr(s::LegacySecrets_Nothing_sent).replace("{0}", &e)),
             };
             // `try_apply_instance_to_config_with_secrets` refused a credential still encrypted by legacy ShareX, so
             // nothing below (not even a token refresh) sends one.
