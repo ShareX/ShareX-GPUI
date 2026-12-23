@@ -352,7 +352,7 @@ impl SmartObjectContent {
     /// The source's corners through the transform (`GetCorners`).
     pub fn corners(&self) -> [Point; 4] {
         let (w, h) = (self.source.width() as f32, self.source.height() as f32);
-        [Point::new(0.0, 0.0), Point::new(w, 0.0), Point::new(w, h), Point::new(0.0, h)].map(|p| self.transform.map_point(p))
+        Rect::new(0.0, 0.0, w, h).corners().map(|p| self.transform.map_point(p))
     }
 
     pub fn content_bounds(&self) -> Rect {

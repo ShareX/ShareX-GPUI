@@ -44,10 +44,6 @@ fn rotation(radians: f32, px: f32, py: f32) -> Matrix {
     Matrix::new([cos, -sin, sin * py + one_minus_cos * px, sin, cos, -sin * px + one_minus_cos * py, 0.0, 0.0, 1.0])
 }
 
-fn corners(r: Rect) -> [Point; 4] {
-    [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)]
-}
-
 fn center(q: &[Point; 4]) -> Point {
     Point::new((q[0].x + q[1].x + q[2].x + q[3].x) / 4.0, (q[0].y + q[1].y + q[2].y + q[3].y) / 4.0)
 }
@@ -258,7 +254,7 @@ impl TransformTool {
                 smart.transform = Matrix::IDENTITY;
                 corners
             }
-            _ => corners(self.source),
+            _ => self.source.corners(),
         };
         self.layers_generation = generation;
         self.original = Some(original);
@@ -297,7 +293,7 @@ impl TransformTool {
     /// The quad set from a matrix over the source bounds, as `ApplyImmediate` does before it commits.
     pub(crate) fn set_quad_from(&mut self, matrix_for_bounds: &dyn Fn(Rect) -> Matrix) {
         let m = matrix_for_bounds(self.source);
-        self.quad = corners(self.source).map(|p| m.map_point(p));
+        self.quad = self.source.corners().map(|p| m.map_point(p));
     }
 
     /// `End`: closes the session and asks to go back to the tool it came from.

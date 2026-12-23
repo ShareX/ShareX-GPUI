@@ -137,6 +137,11 @@ impl Rect {
         Rect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom))
     }
 
+    /// The corners clockwise from the top-left.
+    pub(crate) fn corners(&self) -> [Point; 4] {
+        [Point::new(self.left, self.top), Point::new(self.right, self.top), Point::new(self.right, self.bottom), Point::new(self.left, self.bottom)]
+    }
+
     /// The bounds of `points`; the empty rectangle for none.
     pub(crate) fn around(points: impl IntoIterator<Item = Point>) -> Rect {
         points.into_iter().map(|p| Rect::new(p.x, p.y, p.x, p.y)).reduce(Rect::union).unwrap_or(Rect::EMPTY)
@@ -341,7 +346,7 @@ impl Matrix {
     /// front of the horizon (`SkApplyPerspectiveClip::kYes`), so the bounds are those of the visible part (empty
     /// when none is).
     pub fn map_rect(&self, r: Rect) -> Rect {
-        let corners = [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)];
+        let corners = r.corners();
         if self.has_perspective() {
             return Rect::around(self.perspective_clip(&corners).into_iter().map(|p| self.map_point(p)));
         }

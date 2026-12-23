@@ -244,11 +244,6 @@ impl SliceSelectTool {
     }
 }
 
-fn corners(b: RectI) -> [Point; 4] {
-    let (l, t, r, bt) = (b.left as f32, b.top as f32, b.right as f32, b.bottom as f32);
-    [Point::new(l, t), Point::new(r, t), Point::new(r, bt), Point::new(l, bt)]
-}
-
 /// `SKRectI.Standardized`: left above right and top above bottom.
 fn standardized(r: RectI) -> RectI {
     RectI::new(r.left.min(r.right), r.top.min(r.bottom), r.left.max(r.right), r.top.max(r.bottom))
@@ -276,7 +271,7 @@ impl Tool for SliceSelectTool {
         let doc = host.document().unwrap();
         if let Some(i) = self.selected(doc) {
             let b = doc.slices[i].bounds;
-            for (h, c) in corners(b).into_iter().enumerate() {
+            for (h, c) in b.to_rect().corners().into_iter().enumerate() {
                 if (Point::distance(c, input.doc) as f64 * zoom) < 8.0 {
                     self.handle = h as i32;
                     self.drag_start = input.doc;
@@ -371,7 +366,7 @@ impl Tool for SliceSelectTool {
         let b = doc.slices[i].bounds;
         // Avalonia's `Brushes.Orange`.
         overlay.rect(b.to_rect(), OverlayPen::Solid { color: Color::rgb(255, 165, 0), width: 2.0 });
-        for c in corners(b) {
+        for c in b.to_rect().corners() {
             overlay.handle(c, false, 7.0);
         }
     }

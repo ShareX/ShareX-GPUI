@@ -118,14 +118,9 @@ impl SkPath {
         self.last = p;
     }
 
-    /// The rectangle's corners clockwise from the top-left, as `SkPath_RectPointIterator` gives them.
-    fn rect_points(r: Rect) -> [Point; 4] {
-        [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)]
-    }
-
     /// `addRect(rect, kCW, start)`.
     pub fn add_rect(&mut self, r: Rect, start: usize) {
-        let pts = Self::rect_points(r);
+        let pts = r.corners();
         self.move_to(pts[start % 4]);
         for i in 1..4 {
             self.line_to(pts[(start + i) % 4]);
@@ -137,7 +132,7 @@ impl SkPath {
     pub fn add_oval(&mut self, r: Rect, start: usize) {
         let (cx, cy) = (midpoint(r.left, r.right), midpoint(r.top, r.bottom));
         let oval = [Point::new(cx, r.top), Point::new(r.right, cy), Point::new(cx, r.bottom), Point::new(r.left, cy)];
-        let rect = Self::rect_points(r);
+        let rect = r.corners();
         self.move_to(oval[start % 4]);
         for i in 1..=4 {
             self.conic_to(rect[(start + i) % 4], oval[(start + i) % 4], ROOT2_OVER2);
@@ -185,7 +180,7 @@ impl SkPath {
             Point::new(r.left, r.bottom - yr),
             Point::new(r.left, r.top + yr),
         ];
-        let corners = Self::rect_points(r);
+        let corners = r.corners();
         let (mut ri, mut ci) = (6usize, 3usize);
         self.move_to(pts[ri]);
         for _ in 0..4 {

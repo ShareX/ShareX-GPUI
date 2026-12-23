@@ -533,8 +533,7 @@ impl<'a> Overlay<'a> {
     }
 
     pub fn rect(&mut self, r: Rect, pen: OverlayPen) {
-        let corners = [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)];
-        self.polygon(&corners, true, pen);
+        self.polygon(&r.corners(), true, pen);
     }
 
     /// `Ellipse`: 72 straight segments.

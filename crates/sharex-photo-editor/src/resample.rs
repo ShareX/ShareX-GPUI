@@ -1041,7 +1041,7 @@ fn anti_fill_rect(r: Rect, tw: i32, th: i32) -> Option<Coverage> {
 /// `SkPathPriv::PerspectiveClip`), and its bounds.
 fn device_polygon(m: &Matrix, sw: i32, sh: i32) -> (Vec<(f64, f64)>, [f64; 4]) {
     let (w, h) = (sw as f32, sh as f32);
-    let corners = [Point::new(0.0, 0.0), Point::new(w, 0.0), Point::new(w, h), Point::new(0.0, h)];
+    let corners = Rect::new(0.0, 0.0, w, h).corners();
     let mv = &m.values;
     let poly: Vec<(f64, f64)> = if m.has_perspective() {
         m.perspective_clip(&corners)

@@ -297,9 +297,7 @@ impl Tool for CropTool {
         }
         let c = self.corners();
         // Dim the area outside the crop box.
-        let (w, h) = (doc.width() as f32, doc.height() as f32);
-        let canvas = [Point::new(0.0, 0.0), Point::new(w, 0.0), Point::new(w, h), Point::new(0.0, h)];
-        let figures = vec![canvas.iter().map(|&p| overlay.to_screen(p)).collect(), c.iter().map(|&p| overlay.to_screen(p)).collect()];
+        let figures = vec![doc.bounds().to_rect().corners().iter().map(|&p| overlay.to_screen(p)).collect(), c.iter().map(|&p| overlay.to_screen(p)).collect()];
         overlay.items.push(OverlayItem::Area { figures, color: Color::rgba(0, 0, 0, 140) });
         overlay.polygon(&c, true, OverlayPen::White);
         if self.show_thirds {
@@ -440,7 +438,7 @@ impl Tool for PerspectiveCropTool {
         let delta = input.doc - self.drag_start;
         if self.creating {
             let r = drag_rect(self.drag_start, input.doc, input.shift(), false);
-            *quad = [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)];
+            *quad = r.corners();
         } else if (0..4).contains(&self.handle) {
             let i = self.handle as usize;
             quad[i] = self.start_quad[i] + delta;
