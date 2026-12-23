@@ -257,23 +257,27 @@ impl Tool for CountTool {
                 let color = color_math::from_hsv((n * 67 % 360) as f32, 0.8, 0.95, 255);
                 doc.count_groups.push(CountGroup { name: format1(tr(s::AnnotationTools_CountGroupNumber), n + 1), color, ..CountGroup::default() });
                 doc.active_count_group = doc.count_groups.len() as i32 - 1;
+                doc.is_dirty = true;
                 host.refresh_options();
             }
             ("color", OptionValue::Color(Some(c))) => {
                 if let Some(g) = doc.count_groups.get_mut(group_index) {
                     g.color = c;
+                    doc.is_dirty = true;
                 }
                 host.invalidate_overlay();
             }
             ("marker", OptionValue::Number(v)) => {
                 if let Some(g) = doc.count_groups.get_mut(group_index) {
                     g.marker_size = v as f32;
+                    doc.is_dirty = true;
                 }
                 host.invalidate_overlay();
             }
             ("label", OptionValue::Number(v)) => {
                 if let Some(g) = doc.count_groups.get_mut(group_index) {
                     g.label_size = v as f32;
+                    doc.is_dirty = true;
                 }
                 host.invalidate_overlay();
             }

@@ -387,8 +387,12 @@ impl Tool for SliceSelectTool {
     fn set_option(&mut self, host: &mut dyn EditorHost, id: &str, value: OptionValue) {
         let Some(i) = self.selected_in(host) else { return };
         match (id, value) {
-            ("name", OptionValue::Text(v)) => self.edit_selected(host, i, |s| s.name = v),
-            ("url", OptionValue::Text(v)) => self.edit_selected(host, i, |s| s.url = v),
+            (id @ ("name" | "url"), OptionValue::Text(v)) => {
+                self.edit_selected(host, i, |s| if id == "name" { s.name = v } else { s.url = v });
+                if let Some(doc) = host.document_mut() {
+                    doc.is_dirty = true;
+                }
+            }
             ("divide", _) => {
                 self.prompt = Some(SlicePrompt::Divide);
                 host.prompt_text(TextPrompt {
