@@ -329,7 +329,7 @@ impl ImageEffectsWindow {
     /// `#AARRGGBB` when it isn't opaque.
     fn color_button(&self, row: usize, name: &str, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
         let color = self.picked_color(row, None);
-        let hex = if color.a == 255 { format!("#{:02X}{:02X}{:02X}", color.r, color.g, color.b) } else { format!("#{:02X}{:02X}{:02X}{:02X}", color.a, color.r, color.g, color.b) };
+        let hex = sharex_ui::color_picker::format_hex(color);
         let key = picker_key(row, None);
         let button = sharex_ui::a11y::name(dialog::button_for(SharedString::from(key.clone()), sharex_ui::controls::ButtonContent::TextBlock, true, p), name.to_string())
             .flex()
@@ -820,7 +820,7 @@ impl ImageEffectsWindow {
     }
 }
 
-fn picker_key(row: usize, stop: Option<usize>) -> String {
+pub(super) fn picker_key(row: usize, stop: Option<usize>) -> String {
     match stop {
         None => format!("effects-color-{row}"),
         Some(i) => format!("effects-stop-{row}-{i}"),

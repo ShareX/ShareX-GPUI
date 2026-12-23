@@ -4,6 +4,7 @@
 
 use crate::tool_style::{card, card_title};
 use sharex_ui::border::ScaledBorder;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
 use crate::state::AppState;
@@ -1669,11 +1670,7 @@ impl CustomUploaderSettings {
             .flex_none()
             .child(button)
             .when_some(open_menu, |d, menu| {
-                d.child(
-                    div().absolute().top(px(32.0)).right_0().child(
-                        sharex_ui::dismiss::popup(gpui::anchored().anchor(gpui::Anchor::TopRight).snap_to_window_with_margin(px(4.0)).child(menu)).with_priority(3),
-                    ),
-                )
+                d.child(Hanging::below(30.0, Align::Right).gap(2.0).place(menu, |placed| popup(placed).with_priority(3)))
             })
             .into_any_element()
     }
