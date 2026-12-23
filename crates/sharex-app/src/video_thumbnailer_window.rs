@@ -5,7 +5,7 @@
 //! (`VideoThumbnailOptions`), saved as they change. Created thumbnails are uploaded with the task when Upload is on.
 
 use sharex_ui::fonts::TextFont as _;
-use crate::tool_style::{section_heading, tool_panel};
+use crate::tool_style::{action_button, section_heading, text_button, tool_panel};
 use crate::state::AppState;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
@@ -18,12 +18,11 @@ use sharex_core::settings::task::{ThumbnailLocationType, VideoThumbnailOptions};
 use sharex_core::settings::TaskSettings;
 use sharex_icons::app as i;
 use sharex_l10n::{helpers as h, main as m, tools as t, tr};
-use sharex_theme::{Palette, Rgba8};
+use sharex_theme::Palette;
 use sharex_tools::video_thumbnailer::{self as thumbs, Location, Options};
 use sharex_ui::combo::{self, ComboKeys};
-use sharex_ui::controls::{button_icon, button_text, ButtonContent};
 use sharex_ui::form::{combo_list_weighted, switch_row};
-use sharex_ui::{dialog, fields, hsla, Theme};
+use sharex_ui::{fields, hsla, Theme};
 use std::path::PathBuf;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -606,11 +605,6 @@ pub(crate) fn row_label(text: &'static str, width: f32, p: &Palette) -> gpui::Di
     div().w(px(width)).flex_none().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(text)
 }
 
-/// A button whose content is a string (`Content="..."`).
-fn text_button(id: &'static str, label: &'static str, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    sharex_ui::a11y::name(dialog::button_for(id, ButtonContent::Text, enabled, p), label).flex_none().child(label)
-}
-
 impl Render for VideoThumbnailerWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
@@ -774,15 +768,8 @@ impl Render for VideoThumbnailerWindow {
             });
 
         let can_start = self.can_start();
-        let label = tr(t::VideoThumbnailerWindow_Create_thumbnails);
-        let start = sharex_ui::a11y::name(dialog::button_for("vt-start", ButtonContent::TextBlock, can_start, &p), label)
-            .flex_none()
-            .gap(px(8.0))
-            .text_color(hsla(button_text(ButtonContent::TextBlock, can_start, &p).rest))
-            .child(button_icon(i::IMAGES, 13.0, false, can_start, &p))
-            .child(div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(label))
-            .when(can_start, |d| d.on_click(cx.listener(|this, _, _, cx| this.start(cx))));
-        let track = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+        let start = action_button("vt-start", i::IMAGES, tr(t::VideoThumbnailerWindow_Create_thumbnails), can_start, &theme).when(can_start, |d| d.on_click(cx.listener(|this, _, _, cx| this.start(cx))));
+        let track = p.list_medium();
         let fraction = self.progress.0 as f32 / self.progress.1.max(1) as f32;
         let footer = div()
             .flex()

@@ -835,7 +835,7 @@ impl MainWindow {
             // `SystemControlBackgroundBaseLowBrush`, the bar in the accent colour (`SystemControlHighlightAccentBrush`),
             // both with the 3px `ControlCornerRadius`.
             .when_some(progress(&task), |d, fraction| {
-                let track = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+                let track = p.list_medium();
                 d.child(
                     div()
                         .absolute()

@@ -7,6 +7,7 @@
 use sharex_core::files::file_stem;
 use sharex_ui::fonts::TextFont as _;
 use crate::state::AppState;
+use crate::tool_style::{action_button, panel, text_button, tool_panel};
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     div, prelude::FluentBuilder, px, size, App, AppContext, ClickEvent, Context, Entity, ExternalPaths, FocusHandle,
@@ -17,10 +18,10 @@ use sharex_core::settings::task::{ConverterVideoCodecs, VideoConverterOptions};
 use sharex_core::settings::TaskSettings;
 use sharex_icons::app as i;
 use sharex_l10n::{tools as t, tr};
-use sharex_theme::{Palette, Rgba8};
+use sharex_theme::Palette;
 use sharex_tools::video_converter::{self as vc, Codec, Outcome, OutputInfo};
 use sharex_ui::combo::{self, ComboKeys};
-use sharex_ui::controls::{button_icon, button_text, ButtonContent};
+use sharex_ui::controls::{button_icon, ButtonContent};
 use sharex_ui::form::{check_box_with, combo_list};
 use sharex_ui::slider::Slider;
 use sharex_ui::{dialog, fields, hsla, Theme};
@@ -434,10 +435,6 @@ impl VideoConverterWindow {
     }
 }
 
-fn panel(p: &Palette, padding: f32) -> gpui::Div {
-    crate::tool_style::panel(p).p(px(padding))
-}
-
 /// `TextBlock.section-heading` of this window: 15px, the text colour, 10 below.
 fn heading(text: &'static str, p: &Palette) -> gpui::Div {
     div().text_size(px(15.0)).text_color(hsla(p.text)).mb(px(10.0)).child(text)
@@ -446,10 +443,6 @@ fn heading(text: &'static str, p: &Palette) -> gpui::Div {
 /// `TextBlock.field-label`: Normal, secondary, 5 below.
 fn field_label(text: &'static str, p: &Palette) -> gpui::Div {
     div().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).mb(px(5.0)).child(text)
-}
-
-fn text_button(id: &'static str, label: &'static str, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    sharex_ui::a11y::name(dialog::button_for(id, ButtonContent::Text, enabled, p), label).flex_none().child(label)
 }
 
 impl Render for VideoConverterWindow {
@@ -463,7 +456,7 @@ impl Render for VideoConverterWindow {
         let binary = AppState::get(cx).config.binary_units;
 
         let input_text = if o.input_file_path.trim().is_empty() { tr(t::VideoConverterViewModel_No_file_selected).to_owned() } else { o.input_file_path.clone() };
-        let input_panel = panel(&p, 12.0)
+        let input_panel = tool_panel(&p)
             .flex()
             .items_center()
             .gap(px(12.0))
@@ -525,7 +518,8 @@ impl Render for VideoConverterWindow {
                 div().flex().items_center().gap(px(8.0)).child(self.bitrate_box(idle, &p, cx)).child(div().flex_none().font_weight(FontWeight::NORMAL).child(tr(t::VideoConverterWindow_kbps))),
             );
         }
-        let encoding_panel = panel(&p, 16.0)
+        let encoding_panel = panel(&p)
+            .p(px(16.0))
             .w(px(360.0))
             .flex_none()
             .flex()
@@ -546,7 +540,8 @@ impl Render for VideoConverterWindow {
             .flex_none()
             .child(button_icon(i::FOLDER_OPEN, 13.0, false, idle, &p))
             .when(idle, |d| d.on_click(cx.listener(|this, _, w, cx| this.browse_folder(w, cx))));
-        let output_panel = panel(&p, 16.0)
+        let output_panel = panel(&p)
+            .p(px(16.0))
             .flex_1()
             .min_w_0()
             .flex()
@@ -567,7 +562,7 @@ impl Render for VideoConverterWindow {
         let size_text = info.as_ref().map_or("-".to_owned(), |i| crate::main_window::size_string(i.file_size, binary));
         let resolution_text = info.as_ref().and_then(|i| i.resolution).map_or("-".to_owned(), |(w, h)| format!("{w} × {h}"));
         let result_column = |label: &'static str, text: String| div().flex_1().min_w_0().flex().flex_col().child(field_label(label, &p)).child(value(text));
-        let result_panel = panel(&p, 0.0)
+        let result_panel = panel(&p)
             .px(px(16.0))
             .py(px(12.0))
             .flex()
@@ -579,25 +574,11 @@ impl Render for VideoConverterWindow {
             .child(result_column(tr(t::VideoConverterWindow_Resolution), resolution_text));
 
         let action = if idle {
-            let label = tr(t::VideoConverterWindow_Start_encoding);
-            sharex_ui::a11y::name(dialog::button_for("vc-start", ButtonContent::TextBlock, true, &p), label)
-                .flex_none()
-                .gap(px(8.0))
-                .text_color(hsla(button_text(ButtonContent::TextBlock, true, &p).rest))
-                .child(button_icon(i::PLAY, 13.0, false, true, &p))
-                .child(div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(label))
-                .on_click(cx.listener(|this, _, _, cx| this.start(cx)))
+            action_button("vc-start", i::PLAY, tr(t::VideoConverterWindow_Start_encoding), true, &theme).on_click(cx.listener(|this, _, _, cx| this.start(cx)))
         } else {
-            let label = tr(t::VideoConverterWindow_Stop_encoding);
-            sharex_ui::a11y::name(dialog::button_for("vc-stop", ButtonContent::TextBlock, true, &p), label)
-                .flex_none()
-                .gap(px(8.0))
-                .text_color(hsla(button_text(ButtonContent::TextBlock, true, &p).rest))
-                .child(button_icon(i::STOP, 13.0, false, true, &p))
-                .child(div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(label))
-                .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+            action_button("vc-stop", i::STOP, tr(t::VideoConverterWindow_Stop_encoding), true, &theme).on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         };
-        let track = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+        let track = p.list_medium();
         let footer = div()
             .flex()
             .flex_col()

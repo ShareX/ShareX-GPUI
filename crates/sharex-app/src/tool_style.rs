@@ -3,8 +3,11 @@
 use gpui::{div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
+use sharex_ui::controls::{button_icon, button_text, ButtonContent};
+use sharex_ui::dialog::button_for;
 use sharex_ui::dismiss::{popup, Align, Hanging};
-use sharex_ui::hsla;
+use sharex_ui::fonts::TextFont as _;
+use sharex_ui::{hsla, Theme};
 
 /// `Border.tool-panel` without its padding: the panel background, a 1px border and radius 4.
 pub(crate) fn panel(p: &Palette) -> gpui::Div {
@@ -55,6 +58,22 @@ pub(crate) fn header_icon_tile(key: &'static str, p: &Palette) -> gpui::Div {
         .child(sharex_ui::icon(key, 20.0, p.accent_icon))
 }
 
+/// A button whose content is a string (`Button Content="..."`), which keeps its width.
+pub(crate) fn text_button(id: &'static str, label: &'static str, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    sharex_ui::a11y::name(button_for(id, ButtonContent::Text, enabled, p), label).flex_none().child(label)
+}
+
+/// The button that starts or stops a tool's work: its icon and a `TextBlock` in Normal weight, 8 apart.
+pub(crate) fn action_button(id: &'static str, key: &'static str, label: &'static str, enabled: bool, theme: &Theme) -> gpui::Stateful<gpui::Div> {
+    let p = &theme.palette;
+    sharex_ui::a11y::name(button_for(id, ButtonContent::TextBlock, enabled, p), label)
+        .flex_none()
+        .gap(px(8.0))
+        .text_color(hsla(button_text(ButtonContent::TextBlock, enabled, p).rest))
+        .child(button_icon(key, 13.0, false, enabled, p))
+        .child(div().text_font(theme.font_family).font_weight(FontWeight::NORMAL).child(label))
+}
+
 /// The box of the flyout that the button `key` opens.
 pub(crate) fn flyout_box(key: &str, content: impl IntoElement, p: &Palette) -> gpui::Stateful<gpui::Div> {
     div()
@@ -83,7 +102,7 @@ pub(crate) fn color_picker_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     p: &Palette,
 ) -> gpui::Div {
-    let base_low = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+    let base_low = p.list_medium();
     // A `Button` named after the row's label (D034).
     let button = sharex_ui::a11y::button(div().id(key), name)
         .w(px(64.0))

@@ -468,7 +468,7 @@ impl Render for HashCheckerWindow {
                         div()
                             .h(px(6.0))
                             .rounded(px(3.0))
-                            .bg(hsla(if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) }))
+                            .bg(hsla(p.list_medium()))
                             .overflow_hidden()
                             .child(div().h_full().w(gpui::relative(progress)).rounded(px(3.0)).bg(sharex_ui::accent_gradient(&p))),
                     )

@@ -496,7 +496,7 @@ impl MonitorTestWindow {
         // Avalonia's `Slider` without `IsSnapToTickEnabled` moves smoothly, so no step. Fluent's horizontal slider is 50
         // tall (measured on the reference: the rows are 58 apart with `RowSpacing="8"`), with a 2px track in
         // `SliderTrackFill` (`SystemControlForegroundBaseMediumLowBrush`, #7C7C7C over the dark panel).
-        let track = if p.is_dark() { Rgba8::argb(0x66FFFFFF) } else { Rgba8::argb(0x66000000) };
+        let track = sharex_ui::slider::fluent_track(&p);
         let slider = Slider::new(row.id, row.value as f32, row.min as f32, row.max as f32)
             .name(row.label)
             .step(0.0)

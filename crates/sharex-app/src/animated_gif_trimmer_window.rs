@@ -995,7 +995,7 @@ impl Render for GifTrimmerWindow {
         // The progress: indeterminate while loading, the export's percentage while exporting. The grid keeps its row
         // spacing while it is hidden.
         let working = self.loading || self.exporting;
-        let track = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+        let track = p.list_medium();
         let progress = if !working {
             div().h(px(0.0))
         } else {

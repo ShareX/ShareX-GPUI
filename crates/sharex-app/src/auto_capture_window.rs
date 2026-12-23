@@ -600,7 +600,7 @@ impl Render for AutoCaptureWindow {
             }
             (false, _) => (tr(m::AutoCaptureWindow_Ready).to_owned(), 0, if self.stopped { GRAY } else { p.text_secondary }),
         };
-        let track = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+        let track = p.list_medium();
         let footer = div()
             .flex_none()
             .bg(hsla(p.background_panel))
