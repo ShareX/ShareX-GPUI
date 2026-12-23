@@ -237,9 +237,8 @@ impl EditorHost for Host<'_> {
         self.fx.prompts.push(prompt);
     }
 
-    /// `Environment.UserName`.
     fn user_name(&self) -> String {
-        std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
+        sharex_photo_editor::items::user_name()
     }
 
     fn run_command(&mut self, command: EditorCommand) {
