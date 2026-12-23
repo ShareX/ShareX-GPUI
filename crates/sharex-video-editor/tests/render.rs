@@ -3,8 +3,9 @@
 mod support;
 
 use sharex_ffmpeg::{sys, DecodeOptions, Frame};
-use sharex_video_editor::compositor::Compositor;
+use sharex_video_editor::compositor::{Compositor, Image};
 use sharex_video_editor::model::{Backdrop, Clip, Color, Content, Grade, Id, Insets, Look, MediaKind, Placement, Project, Region, RegionKind, Shape, Side, Text, TrackKind, Transition, TransitionKind, Zoom};
+use sharex_video_editor::player::Player;
 use sharex_video_editor::probe::probe;
 use sharex_video_editor::scene::hit_test;
 use sharex_video_editor::source::VideoSource;
@@ -266,6 +267,42 @@ fn regions_change_what_is_below_them() {
     let spot = kind(RegionKind::Spotlight, 1.0);
     assert_eq!((at(&spot, 130.0, 100.0), at(&spot, 270.0, 100.0)), (RED, BLUE));
     assert!(at(&spot, 60.0, 100.0)[0] < 20 && at(&spot, 200.0, 5.0)[0] < 20, "{:?}", at(&spot, 60.0, 100.0));
+}
+
+#[test]
+fn a_drag_shows_every_picture_drawn() {
+    use std::time::Duration;
+    if !available() {
+        return;
+    }
+    let mut p = Project::default();
+    let shape = Shape { width: 0.2, height: 0.2, stroke: 0.0, fill: Color([0, 255, 0, 255]), shadow: false, ..Default::default() };
+    let id = over(&mut p, Content::Shape(shape), Placement::default());
+    let mut moved = |x: f64| {
+        p.clip_mut(id).unwrap().placement.x = x;
+        std::sync::Arc::new(p.clone())
+    };
+    let long = Duration::from_secs(20);
+    let (tx, drawn) = std::sync::mpsc::channel();
+    let player = Player::new(moved(0.0), move || {
+        let _ = tx.send(());
+    });
+    // Without a size there is nothing to wait for.
+    assert!(player.take_picture_within(long).is_none());
+    player.set_size((400, 200));
+    let green_at = |image: Option<Image>, x: f64| near(pixel(&image.expect("a picture"), 0.5 + x, 0.5), [0, 255, 0], 3);
+    assert!(green_at(player.take_picture_within(long), 0.0));
+    drawn.recv_timeout(long).unwrap();
+
+    // The pointer moves on before the window takes the picture of the last move: it shows that one, not nothing.
+    player.set_project(moved(-0.3));
+    drawn.recv_timeout(long).unwrap();
+    player.set_project(moved(0.3));
+    let first = player.take_picture().expect("the picture drawn before the last move");
+    assert!(green_at(Some(first.clone()), -0.3) || green_at(Some(first.clone()), 0.3));
+    // With a wait, it is the last move's.
+    player.set_project(moved(0.1));
+    assert!(green_at(player.take_picture_within(long), 0.1));
 }
 
 #[test]

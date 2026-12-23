@@ -30,6 +30,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
+
+/// How long a frame of the window waits for the picture of what is being dragged. Most take a few milliseconds.
+const DRAG_WAIT: Duration = Duration::from_millis(12);
 
 /// The pictures of a media file, `step` apart.
 pub(crate) struct Strip {
@@ -793,7 +797,9 @@ impl VideoEditorWindow {
 
     /// Takes in what the player drew.
     fn poll(&mut self, window: &mut Window) {
-        if let Some(picture) = self.player.take_picture()
+        // The handles are drawn where the clip is now: during a drag its picture is worth a short wait, so both move as one.
+        let wait = if self.is_stage_dragged() { DRAG_WAIT } else { Duration::ZERO };
+        if let Some(picture) = self.player.take_picture_within(wait)
             && let Some(pixels) = image::RgbaImage::from_raw(picture.width, picture.height, picture.bgra)
         {
             // The pixels are BGRA already, which is what `RenderImage` takes.
