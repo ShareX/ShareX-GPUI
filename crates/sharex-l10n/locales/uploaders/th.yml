@@ -343,6 +343,8 @@ uploaders:
   FTPProtocol_FTP: "FTP"
   FTPProtocol_FTPS: "FTPS (FTP ผ่าน SSL)"
   FTPProtocol_SFTP: "SFTP (SSH FTP)"
+  FTPSEncryption_Explicit: "แบบชัดแจ้ง"
+  FTPSEncryption_Implicit: "แบบโดยนัย"
   FileDestination_AmazonS3: "Amazon S3"
   FileDestination_AzureStorage: "Azure พื้นที่เก็บข้อมูล"
   FileDestination_BackblazeB2: "Backblaze B2"

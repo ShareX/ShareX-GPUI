@@ -637,19 +637,22 @@ mod tests {
         assert_eq!(format_label("AccessKeyID"), localized.unwrap());
     }
 
-    /// A label without a string of its own would show in English in every language.
+    /// A label or a drop-down entry without a string of its own would show in English in every language.
     #[test]
-    fn every_label_of_the_destination_pages_has_a_string() {
+    fn every_label_and_choice_of_the_destination_pages_has_a_string() {
         use destination_pages::{CATEGORIES, account_editors, is_authentication, page_members, page_skips, unprefixed};
         let mut names: Vec<&str> = Vec::new();
+        let mut choices: Vec<&Choices> = Vec::new();
         for def in CATEGORIES.iter().flat_map(|c| c.pages) {
             for member in page_members(def).filter(|m| !is_authentication(m) && !page_skips(def.id, m.name)) {
                 names.push(unprefixed(member.name, def.prefixes));
-                match member.kind {
-                    Kind::Object(children) => names.extend(children.iter().filter(|c| !is_authentication(c)).map(|c| c.name)),
-                    Kind::List(accounts) => names.extend(account_editors(accounts, 0).iter().map(|e| e.member.name)),
-                    _ => {}
-                }
+                let children: Vec<&Member> = match member.kind {
+                    Kind::Object(children) => children.iter().filter(|c| !is_authentication(c)).collect(),
+                    Kind::List(accounts) => account_editors(accounts, 0).iter().map(|e| e.member).collect(),
+                    _ => Vec::new(),
+                };
+                names.extend(children.iter().map(|c| c.name));
+                choices.extend(children.into_iter().chain([member]).filter_map(|m| if let Kind::Choice(c) = m.kind { Some(c) } else { None }));
             }
         }
         #[cfg(feature = "routes-ui")]
@@ -659,6 +662,12 @@ mod tests {
         let missing: std::collections::BTreeSet<String> =
             names.into_iter().filter(|n| !n.is_empty()).map(split_words).filter(|label| catalog_label(label).is_none()).collect();
         assert!(missing.is_empty(), "no DestinationSettings_Field_* string: {missing:?}");
+        for list in choices {
+            for (value, _) in list.values {
+                let name = format!("{}_{value}", list.type_name);
+                assert!(sharex_l10n::tr_name(sharex_l10n::uploaders::CATALOG, &name).is_some(), "no {name} string");
+            }
+        }
     }
 
     #[test]

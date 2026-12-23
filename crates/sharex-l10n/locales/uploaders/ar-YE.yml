@@ -343,6 +343,8 @@ uploaders:
   FTPProtocol_FTP: "FTP"
   FTPProtocol_FTPS: "FTPS ‏(FTP عبر SSL)"
   FTPProtocol_SFTP: "SFTP (SSH FTP)"
+  FTPSEncryption_Explicit: "صريح"
+  FTPSEncryption_Implicit: "ضمني"
   FileDestination_AmazonS3: "Amazon S3"
   FileDestination_AzureStorage: "Azure Storage"
   FileDestination_BackblazeB2: "Backblaze B2"

@@ -343,6 +343,8 @@ uploaders:
   FTPProtocol_FTP: "FTP"
   FTPProtocol_FTPS: "FTPS（基于 SSL 的 FTP）"
   FTPProtocol_SFTP: "SFTP (SSH FTP)"
+  FTPSEncryption_Explicit: "明確"
+  FTPSEncryption_Implicit: "隱含"
   FileDestination_AmazonS3: "Amazon S3"
   FileDestination_AzureStorage: "Azure Storage"
   FileDestination_BackblazeB2: "Backblaze B2"
