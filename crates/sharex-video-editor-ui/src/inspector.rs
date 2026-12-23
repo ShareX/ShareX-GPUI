@@ -398,7 +398,7 @@ impl VideoEditorWindow {
 
     /// The name of the media a clip plays, for lists.
     pub(crate) fn clip_name(&self, clip: &Clip) -> String {
-        crate::properties::content_label(&clip.content).map(|(name, _)| name).or_else(|| self.project().media_of(clip).map(|m| m.name())).unwrap_or_else(|| tr(mn::DestinationRoutesWindow_KindFile).to_owned())
+        crate::properties::content_name(&clip.content).or_else(|| self.project().media_of(clip).map(|m| m.name())).unwrap_or_else(|| tr(mn::DestinationRoutesWindow_KindFile).to_owned())
     }
 }
 

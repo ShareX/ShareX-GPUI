@@ -114,7 +114,7 @@ impl Default for Timeline {
 
 type ClickAction = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut App)>;
 
-/// What a clip is, for its colour and icon.
+/// What a clip is, for its colour.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ClipKind {
     Media(MediaKind),

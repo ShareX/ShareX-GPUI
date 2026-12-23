@@ -366,7 +366,7 @@ impl VideoEditorWindow {
                     let _ = view.update(cx, |this, _| this.player.set_size((pixels.0 as u32, pixels.1 as u32)));
                 }
                 window.paint_quad(gpui::fill(whole, gpui::black()));
-                if let Some((image, _)) = &picture {
+                if let Some(image) = &picture {
                     let _ = window.paint_image(whole, whole, Corners::default(), image.clone(), 0, false);
                 }
                 let to = |(x, y): (f64, f64)| point(whole.origin.x + px(x as f32), whole.origin.y + px(y as f32));

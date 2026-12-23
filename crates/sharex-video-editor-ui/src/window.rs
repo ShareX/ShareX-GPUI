@@ -69,8 +69,8 @@ pub struct VideoEditorWindow {
     /// The project's file, once it has one.
     pub(crate) path: Option<PathBuf>,
     pub(crate) selection: Vec<Id>,
-    /// The picture on the stage and its size.
-    pub(crate) picture: Option<(Arc<RenderImage>, (u32, u32))>,
+    /// The picture on the stage.
+    pub(crate) picture: Option<Arc<RenderImage>>,
     pub(crate) stage: crate::stage::Stage,
     pub(crate) timeline: Timeline,
     pub(crate) open_combo: Option<&'static str>,
@@ -628,7 +628,7 @@ impl VideoEditorWindow {
         .detach();
     }
 
-    /// The project's name: its file's, or its first clip's file's.
+    /// The project's name: its file's, or its first media file's.
     pub(crate) fn name(&self) -> String {
         let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
         let first = || self.project().media.first().and_then(|m| stem(&m.path));
@@ -807,7 +807,7 @@ impl VideoEditorWindow {
         {
             // The pixels are BGRA already, which is what `RenderImage` takes.
             let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
-            if let Some((old, _)) = self.picture.replace((image, (picture.width, picture.height))) {
+            if let Some(old) = self.picture.replace(image) {
                 let _ = window.drop_image(old);
             }
         }

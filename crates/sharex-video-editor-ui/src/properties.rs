@@ -77,17 +77,17 @@ fn side_name(side: Side) -> &'static str {
     })
 }
 
-/// The name and icon of a clip that plays no media.
-pub fn content_label(content: &Content) -> Option<(String, &'static str)> {
+/// The name of a clip that plays no media.
+pub fn content_name(content: &Content) -> Option<String> {
     Some(match content {
         Content::Media(_) => return None,
         Content::Text(text) => {
             let line = text.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            (if line.is_empty() { tr(im::ToolbarCustomizationItemViewModel_Text).to_owned() } else { line }, ie_icons::TEXT)
+            if line.is_empty() { tr(im::ToolbarCustomizationItemViewModel_Text).to_owned() } else { line }
         }
-        Content::Shape(s) => (shape_name(s.kind).to_owned(), shape_icon(s.kind)),
-        Content::Region(r) => (region_name(r.kind).to_owned(), region_icon(r.kind)),
-        Content::Zoom(_) => (tr(v::Zoom).to_owned(), i::ZOOM_IN),
+        Content::Shape(s) => shape_name(s.kind).to_owned(),
+        Content::Region(r) => region_name(r.kind).to_owned(),
+        Content::Zoom(_) => tr(v::Zoom).to_owned(),
     })
 }
 
@@ -108,7 +108,7 @@ fn region_icon(kind: RegionKind) -> &'static str {
     }
 }
 
-/// What the rail offers to add, with its name and icon.
+/// What the rail offers to add, each with its name and icon.
 pub fn addable() -> Vec<(Content, &'static str, &'static str)> {
     let text = Text { text: tr(v::TextPlaceholder).to_owned(), ..Default::default() };
     let shape = |kind| (Content::Shape(Shape::new(kind)), shape_name(kind), shape_icon(kind));
