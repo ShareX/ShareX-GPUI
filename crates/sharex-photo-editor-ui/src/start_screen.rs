@@ -84,8 +84,7 @@ fn decode(path: &Path, width: u32) -> Option<Arc<RenderImage>> {
     }
     let height = ((h as u64 * width as u64 + w as u64 / 2) / w as u64).max(1) as u32;
     let scaled = image::imageops::resize(&image, width, height, image::imageops::FilterType::Triangle);
-    let bgra = scaled.into_raw();
-    Some(sharex_ui::to_render_image(image::RgbaImage::from_raw(width, height, bgra)?))
+    Some(sharex_ui::to_render_image(scaled))
 }
 
 /// The thumbnail of `path`, starting its decode in the background the first time it is asked for.
