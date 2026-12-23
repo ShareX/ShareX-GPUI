@@ -673,6 +673,12 @@ pub fn custom(
     if shortener {
         result.url = input.to_string();
     }
+    // `CustomImageUploader` and `CustomFileUploader`: only these bodies hold a file.
+    let file = kind == CustomUploaderDestinationType::ImageUploader || kind == CustomUploaderDestinationType::FileUploader;
+    if file && !matches!(item.body, crate::custom::CustomUploaderBody::MultipartFormData | crate::custom::CustomUploaderBody::Binary) {
+        result.errors.push(tr(s::CustomUploader_Unsupported_request_format).replace("{0}", item.body.name()));
+        return result;
+    }
     let input = Input { file_name, input };
     if let Some(response) = item.send(job, &input, data, interaction, &mut result) {
         item.parse_response(&mut result, &response, &input, kind == CustomUploaderDestinationType::URLShortener, interaction);

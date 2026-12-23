@@ -1246,7 +1246,15 @@ fn upload_custom_index(
     // An uploader that takes images and text sends an image as an image, as `category_label` and `can_take_extension`
     // route it, and anything else as text.
     let is_image = std::path::Path::new(file_name).extension().and_then(|e| e.to_str()).is_some_and(is_override_image_ext);
-    let kind = if destination_type.contains(CustomUploaderDestinationType::FileUploader) || destination_type.is_empty() {
+    // A body without a place for a file takes the text itself.
+    let takes_file = config
+        .custom_uploaders_list
+        .get(index)
+        .is_none_or(|u| matches!(u.body, crate::custom::CustomUploaderBody::MultipartFormData | crate::custom::CustomUploaderBody::Binary));
+    let takes_text = destination_type.is_empty() || destination_type.contains(CustomUploaderDestinationType::TextUploader);
+    let kind = if !takes_file && takes_text && sharex_core::files::is_text_file(std::path::Path::new(file_name)) {
+        CustomUploaderDestinationType::TextUploader
+    } else if destination_type.contains(CustomUploaderDestinationType::FileUploader) || destination_type.is_empty() {
         CustomUploaderDestinationType::FileUploader
     } else if destination_type.contains(CustomUploaderDestinationType::ImageUploader) && is_image {
         CustomUploaderDestinationType::ImageUploader
