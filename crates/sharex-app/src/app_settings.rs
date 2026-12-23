@@ -101,19 +101,6 @@ pub(crate) fn language_names() -> Vec<SharedString> {
         .collect()
 }
 
-/// `ToSizeString` with decimal (1000) or binary (1024) units.
-fn size_string(bytes: u64, binary: bool) -> String {
-    let base = if binary { 1024.0 } else { 1000.0 };
-    let units = if binary { ["B", "KiB", "MiB", "GiB", "TiB"] } else { ["B", "KB", "MB", "GB", "TB"] };
-    let mut v = bytes as f64;
-    let mut u = 0;
-    while v >= base && u < units.len() - 1 {
-        v /= base;
-        u += 1;
-    }
-    format!("{} {}", v.round(), units[u])
-}
-
 /// Main window > Thumbnail view's Thumbnail size: the width and height boxes on one row (50 to 500, as C#'s
 /// `NumericUpDown`s), and Reset, which puts them back to 200 × 150 (`ResetThumbnailSize`). Each change resizes the
 /// thumbnails live, as C# does.
@@ -546,7 +533,7 @@ pub fn pages(cx: &App) -> Vec<Page> {
                 .suffix(tr(m::ApplicationSettingsWindow_ZeroDisablesTheLimit)),
                 Row::combo(
                     tr(m::ApplicationSettingsWindow_BufferSizeLabel),
-                    (0..14).map(|power| SharedString::from(size_string((1u64 << power) * 1024, binary))).collect(),
+                    (0..14).map(|power| SharedString::from(crate::main_window::size_string_with((1u64 << power) * 1024, binary, 0))).collect(),
                     |cx| AppState::get(cx).config.buffer_size_power.clamp(0, 13) as usize,
                     |i, cx| AppState::get_mut(cx).config.buffer_size_power = i as i32,
                 ),

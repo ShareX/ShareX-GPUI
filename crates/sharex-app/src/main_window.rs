@@ -7,7 +7,7 @@ mod preview;
 mod selection;
 mod task_bar;
 mod task_list;
-pub(crate) use task_list::size_string;
+pub(crate) use task_list::{size_string, size_string_with};
 pub(crate) mod task_menu;
 pub(crate) mod thumbnails;
 
