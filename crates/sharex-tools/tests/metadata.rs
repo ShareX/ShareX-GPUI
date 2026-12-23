@@ -381,6 +381,22 @@ fn iso_still_images_are_read_but_not_stripped() {
 }
 
 #[test]
+fn a_heif_images_size_is_read() {
+    let dir = temp_dir("heif-size");
+    let mut ispe = vec![0; 4];
+    ispe.extend(4032u32.to_be_bytes());
+    ispe.extend(3024u32.to_be_bytes());
+    let mut meta = vec![0; 4];
+    meta.extend(iso_box(b"hdlr", &[0; 24]));
+    meta.extend(iso_box(b"iprp", &iso_box(b"ipco", &iso_box(b"ispe", &ispe))));
+    let mut d = iso_box(b"ftyp", b"heic\0\0\0\0heicmif1");
+    d.extend(iso_box(b"meta", &meta));
+    let entries = read(&write(&dir, "a.heic", &d));
+    assert_eq!(value(&entries, "Image Properties", "Image Size"), Some("4032 x 3024"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn matroska_info_is_read_and_stripped_in_place() {
     let dir = temp_dir("webm");
     let path = write(&dir, "a.webm", &webm_with_title("Holiday"));
