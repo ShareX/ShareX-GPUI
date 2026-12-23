@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{HWND, RPC_E_CHANGED_MODE};
 use windows::Win32::Media::Audio::{
-    DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
+    DEVICE_STATE_ACTIVE, EDataFlow, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
     eCapture, eCommunications, eMultimedia, eRender,
 };
 use windows::Win32::Media::MediaFoundation::{
@@ -150,7 +150,7 @@ pub(crate) fn default_microphone() -> Result<Option<AudioDevice>> {
     default_audio_device(eCapture)
 }
 
-fn create_mm_enumerator() -> Result<IMMDeviceEnumerator> {
+pub(crate) fn create_mm_enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
         .context("creating Windows IMMDeviceEnumerator")
 }
@@ -172,22 +172,14 @@ fn read_audio_device(endpoint: &IMMDevice) -> Result<AudioDevice> {
 fn default_audio_device(flow: EDataFlow) -> Result<Option<AudioDevice>> {
     let _com = ComGuard::init_mta(true)?;
     let enumerator = create_mm_enumerator()?;
-    let primary_role: ERole = if flow == eRender {
-        eMultimedia
-    } else {
-        eCommunications
-    };
-    let endpoint = match unsafe { enumerator.GetDefaultAudioEndpoint(flow, primary_role) } {
-        Ok(ep) => ep,
-        Err(_) if flow == eCapture => {
-            match unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia) } {
-                Ok(ep) => ep,
-                Err(_) => return Ok(None),
-            }
-        }
-        Err(_) => return Ok(None),
-    };
-    Ok(read_audio_device(&endpoint).ok())
+    let endpoint = default_endpoint(&enumerator, flow);
+    Ok(endpoint.ok().and_then(|endpoint| read_audio_device(&endpoint).ok()))
+}
+
+/// The default endpoint: the one for multimedia, and for a microphone the one for communications if there is one.
+pub(crate) fn default_endpoint(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> windows_core::Result<IMMDevice> {
+    let endpoint = |role| unsafe { enumerator.GetDefaultAudioEndpoint(flow, role) };
+    if flow == eCapture { endpoint(eCommunications).or_else(|_| endpoint(eMultimedia)) } else { endpoint(eMultimedia) }
 }
 
 fn list_audio_devices(flow: EDataFlow) -> Result<Vec<AudioDevice>> {
