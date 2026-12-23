@@ -3431,12 +3431,6 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         (0.0, b, b, fsh, false, SEED ^ 0x3C),
         (fw - b, b, b, fsh, false, SEED ^ 0x4D),
     ];
-    let sk_line = |x1: f32, y1: f32, x2: f32, y2: f32| {
-        let mut p = SkPath::new();
-        p.move_to(x1, y1);
-        p.line_to(x2, y2);
-        p
-    };
     let circle = |canvas: &mut Canvas, x: f32, y: f32, r: f32, c: Px| {
         let mut p = SkPath::new();
         p.add_circle(x, y, r);
@@ -3828,6 +3822,14 @@ fn crimson_border(s: &RgbaImage, v: &Values) -> RgbaImage {
         canvas_stroke_rect(&mut canvas, 0.5, 0.5, nwf - 1.0, nhf - 1.0, 1.5, dark);
     }
     from_canvas(&canvas)
+}
+
+/// The path of `DrawLine(x0, y0, x1, y1)`.
+fn sk_line(x0: f32, y0: f32, x1: f32, y1: f32) -> SkPath {
+    let mut path = SkPath::new();
+    path.move_to(x0, y0);
+    path.line_to(x1, y1);
+    path
 }
 
 /// `canvas.DrawRect(x, y, w, h, paint)` with an antialiased paint whose shader is the linear gradient from `p0` to
@@ -4526,12 +4528,6 @@ fn embroidery(s: &RgbaImage, v: &Values) -> RgbaImage {
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType)` cleared to the fabric.
     let mut canvas = new_canvas(w as u32, h as u32);
     canvas.clear(fabric);
-    let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        let mut p = SkPath::new();
-        p.move_to(x0, y0);
-        p.line_to(x1, y1);
-        p
-    };
     let (cols, rows) = (w.div_ceil(size), h.div_ceil(size));
     let stroke_w = (size as f32 * 0.15).max(1.0);
     let stroke = Stroke { width: stroke_w, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
@@ -4556,8 +4552,8 @@ fn embroidery(s: &RgbaImage, v: &Values) -> RgbaImage {
             let margin = size as f32 * 0.1;
             let (sx, sy) = (x0 as f32 + margin, y0 as f32 + margin);
             let (ex, ey) = (x1 as f32 - margin, y1 as f32 - margin);
-            canvas.stroke_path(&line(sx, sy, ex, ey), &stroke, color, true);
-            canvas.stroke_path(&line(sx, ey, ex, sy), &stroke, color, true);
+            canvas.stroke_path(&sk_line(sx, sy, ex, ey), &stroke, color, true);
+            canvas.stroke_path(&sk_line(sx, ey, ex, sy), &stroke, color, true);
         }
     }
     if v.bool("show_grid") {
@@ -4567,11 +4563,11 @@ fn embroidery(s: &RgbaImage, v: &Values) -> RgbaImage {
         let (wf, hf) = (w as f32, h as f32);
         for gx in 0..=cols {
             let x = (gx * size).min(w - 1) as f32;
-            canvas.stroke_path(&line(x, 0.0, x, hf), &thin, grid, false);
+            canvas.stroke_path(&sk_line(x, 0.0, x, hf), &thin, grid, false);
         }
         for gy in 0..=rows {
             let y = (gy * size).min(h - 1) as f32;
-            canvas.stroke_path(&line(0.0, y, wf, y), &thin, grid, false);
+            canvas.stroke_path(&sk_line(0.0, y, wf, y), &thin, grid, false);
         }
     }
     from_canvas(&canvas)
@@ -4614,9 +4610,7 @@ fn engraving(s: &RgbaImage, v: &Values) -> RgbaImage {
                 let width = (1.0 - lum[sy as usize * w + sx as usize]) * max_width;
                 if width > 0.05 {
                     let stroke = Stroke { width, line_cap: LineCap::Round, ..Default::default() };
-                    let mut segment = SkPath::new();
-                    segment.move_to(prev_x, prev_y);
-                    segment.line_to(px, py);
+                    let segment = sk_line(prev_x, prev_y, px, py);
                     canvas.stroke_path(&segment, &stroke, line_color, true);
                 }
             }
@@ -4733,9 +4727,7 @@ fn film_strip_frame(s: &RgbaImage, v: &Values) -> RgbaImage {
             let x = ((seed as u32) % (nw as u32)) as f32 / nwf * nwf;
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let alpha = ((seed as u32) % 100) as f32 / 100.0 * 0.35 + 0.07;
-            let mut p = SkPath::new();
-            p.move_to(x, 0.0);
-            p.line_to(x, nhf);
+            let p = sk_line(x, 0.0, x, nhf);
             canvas.stroke_path(&p, &line, [140, 140, 140, byte(alpha * 255.0)], false);
         }
     }
@@ -4962,9 +4954,7 @@ fn glare(source: &RgbaImage, v: &Values) -> RgbaImage {
             let angle = i as f32 * angle_step * PI / 180.0;
             let (ex, ey) = (cx + angle.cos() * ray_length_px, cy + angle.sin() * ray_length_px);
             if let Some(shader) = SkShader::linear((cx, cy), (ex, ey), &[center, edge], Some(&[0.0, 1.0]), TileMode::Clamp) {
-                let mut ray = SkPath::new();
-                ray.move_to(cx, cy);
-                ray.line_to(ex, ey);
+                let ray = sk_line(cx, cy, ex, ey);
                 canvas.stroke_path_shader(&ray, &stroke, &shader, SkBlend::Screen, true);
             }
         }
@@ -5066,9 +5056,7 @@ fn draw_golden_frame(c: &mut Canvas, width: f32, height: f32, size: f32, bevel: 
     let stroke = Stroke { width: 1.0, ..Default::default() };
     for (color, d) in [(with_alpha(dark, a(120.0)), 0.0), (with_alpha(highlight, a(80.0)), 1.0)] {
         for (x0, y0, x1, y1) in [(0.0, groove + d, width, groove + d), (0.0, height - groove + d, width, height - groove + d), (groove + d, 0.0, groove + d, height), (width - groove + d, 0.0, width - groove + d, height)] {
-            let mut line = SkPath::new();
-            line.move_to(x0, y0);
-            line.line_to(x1, y1);
+            let line = sk_line(x0, y0, x1, y1);
             c.stroke_path(&line, &stroke, color, true);
         }
     }
@@ -6198,9 +6186,7 @@ fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     r.add_rect(wx, wy, wx + wwf, wy + TITLE_BAR as f32, 0);
     canvas.fill_path(&r, FillRule::Winding, bar, true);
     let line_y = wy + TITLE_BAR as f32;
-    let mut line = SkPath::new();
-    line.move_to(wx, line_y);
-    line.line_to(wx + wwf, line_y);
+    let line = sk_line(wx, line_y, wx + wwf, line_y);
     canvas.stroke_path(&line, &hair, bar_border, true);
     let by = wy + TITLE_BAR as f32 / 2.0;
     let bx = wx + BUTTON_LEFT + BUTTON_RADIUS;
@@ -10041,12 +10027,6 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
         p.add_rect(x, y, x + w, y + h, 0);
         p
     };
-    let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        let mut p = SkPath::new();
-        p.move_to(x0, y0);
-        p.line_to(x1, y1);
-        p
-    };
     let hair = |cap: LineCap| Stroke { width: 1.0, line_cap: cap, ..Default::default() };
     canvas.save();
     canvas.clip_path(&window, FillRule::Winding);
@@ -10054,7 +10034,7 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     let tbh = TITLE_BAR_HEIGHT as f32;
     canvas.fill_path(&rect(wx, wy, wwf, tbh), FillRule::Winding, title_color, true);
     let border_color: Px = if dark { [50, 50, 50, 255] } else { [229, 229, 229, 255] };
-    canvas.stroke_path(&line(wx, wy + tbh, wx + wwf, wy + tbh), &hair(LineCap::Butt), border_color, true);
+    canvas.stroke_path(&sk_line(wx, wy + tbh, wx + wwf, wy + tbh), &hair(LineCap::Butt), border_color, true);
     let icon_color: Px = if dark { [200, 200, 200, 255] } else { [90, 90, 90, 255] };
     let right = wx + wwf;
     let buttons: [(f32, Px, Px, u8); 3] = [
@@ -10067,11 +10047,11 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
         let (cx, cy, half) = (x + BUTTON_WIDTH / 2.0, wy + BUTTON_HEIGHT / 2.0, 5.0);
         match kind {
             0 => {
-                canvas.stroke_path(&line(cx - half, cy - half, cx + half, cy + half), &hair(LineCap::Round), WHITE, true);
-                canvas.stroke_path(&line(cx + half, cy - half, cx - half, cy + half), &hair(LineCap::Round), WHITE, true);
+                canvas.stroke_path(&sk_line(cx - half, cy - half, cx + half, cy + half), &hair(LineCap::Round), WHITE, true);
+                canvas.stroke_path(&sk_line(cx + half, cy - half, cx - half, cy + half), &hair(LineCap::Round), WHITE, true);
             }
             1 => canvas_stroke_rect(&mut canvas, cx - half, cy - half, 10.0, 10.0, 1.0, icon),
-            _ => canvas.stroke_path(&line(cx - half, cy, cx + half, cy), &hair(LineCap::Round), icon, true),
+            _ => canvas.stroke_path(&sk_line(cx - half, cy, cx + half, cy), &hair(LineCap::Round), icon, true),
         }
     }
     let title = v.text("title");
