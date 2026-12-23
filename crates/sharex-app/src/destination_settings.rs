@@ -1030,7 +1030,7 @@ fn closing(ui: &Entity<DestinationUiState>, cx: &mut App) -> bool {
 
 /// Opens the Destination settings window, or activates it if it is open.
 pub fn open(cx: &mut App) {
-    if !crate::upload::uploader_settings_enabled(cx) {
+    if !crate::upload::uploader_settings_enabled() {
         return;
     }
     cx.default_global::<OpenWindow>();

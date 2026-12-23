@@ -45,7 +45,7 @@ pub fn rows(presets: &[QuickTaskInfo]) -> Vec<Row> {
 }
 
 /// [`rows`], leaving out upload presets and collapsing any separators they leave stranded when `hide_uploads` is set
-/// ([`crate::upload::upload_menus_hidden`], D149).
+/// ([`crate::upload::uploads_disabled`], D149).
 pub(crate) fn rows_for(presets: &[QuickTaskInfo], hide_uploads: bool) -> Vec<Row> {
     let mut rows = vec![Row::Continue, Row::Separator];
     if !hide_uploads {
@@ -162,7 +162,7 @@ pub fn show(task: TaskSettings, continued: impl FnOnce(TaskSettings, &mut App) +
     let presets = AppState::get(cx).config.quick_task_presets.clone();
     let pending: Pending = Rc::new(RefCell::new(Some((task, Box::new(continued)))));
     let menu = cx.new(|_| {
-        FlyoutMenu::new("quick-task-menu", move |cx| entries(&presets, crate::upload::upload_menus_hidden(cx), &pending), |window, _| {
+        FlyoutMenu::new("quick-task-menu", move |cx| entries(&presets, crate::upload::uploads_disabled(cx), &pending), |window, _| {
             crate::platform::hide_window_now(window);
             window.remove_window();
         })
@@ -445,10 +445,10 @@ mod tests {
                     crate::theme::apply(cx);
                     sharex_l10n::set_language("en");
 
-                    assert!(crate::upload::upload_menus_hidden(cx));
+                    assert!(crate::upload::uploads_disabled(cx));
                     let presets = &AppState::get(cx).config.quick_task_presets;
                     let pending: Pending = Rc::new(RefCell::new(None));
-                    let labels: Vec<String> = entries(presets, crate::upload::upload_menus_hidden(cx), &pending)
+                    let labels: Vec<String> = entries(presets, crate::upload::uploads_disabled(cx), &pending)
                         .into_iter()
                         .filter_map(|e| match e {
                             FlyoutEntry::Item(i) => Some(i.label.to_string()),

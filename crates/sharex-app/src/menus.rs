@@ -63,8 +63,8 @@ pub(crate) fn nav_separator_before(section: &NavSection) -> bool {
 
 /// `BuildNavigation`. Separators go before After capture tasks, Application settings, Screenshots folder and Debug.
 pub fn navigation(cx: &App) -> Vec<NavSection> {
-    let uploads = !crate::upload::upload_menus_hidden(cx);
-    let uploader_settings = crate::upload::uploader_settings_enabled(cx);
+    let uploads = !crate::upload::uploads_disabled(cx);
+    let uploader_settings = crate::upload::uploader_settings_enabled();
     let mut v = vec![
         menu(tr(m::MainMenuBuilder_Capture), i::CAMERA, |cx| capture_menu(cx, true)),
     ];
@@ -532,7 +532,7 @@ pub(crate) fn after_capture_icon(t: AfterCaptureTasks) -> &'static str {
 fn after_capture_menu(cx: &App) -> Vec<FlyoutEntry> {
     let state = AppState::get(cx);
     let value = state.config.default_task_settings.after_capture_job;
-    let uploads = !crate::upload::upload_menus_hidden(cx);
+    let uploads = !crate::upload::uploads_disabled(cx);
     AfterCaptureTasks::ALL
         .iter()
         .filter(|(f, _)| uploads || !(*f == AfterCaptureTasks::ShowBeforeUploadWindow || *f == AfterCaptureTasks::UploadImageToHost))
@@ -774,7 +774,7 @@ fn set_file_destination(kind: DestinationSectionKind, task: &mut TaskSettings, v
 }
 
 fn debug_menu(cx: &App) -> Vec<FlyoutEntry> {
-    let uploads = !crate::upload::upload_menus_hidden(cx);
+    let uploads = !crate::upload::uploads_disabled(cx);
     let mut v = vec![
         FlyoutEntry::item(tr(m::MainMenuBuilder_ShowDebugLog), i::FILE_TEXT, crate::debug_log_window::show),
         FlyoutEntry::item(tr(m::MainMenuBuilder_DisplayDiagnostics), i::MONITOR, crate::display_diagnostics_window::show),
@@ -826,8 +826,8 @@ fn shows_restart_as_admin(os: &str) -> bool {
 /// `BuildTrayMenu`.
 pub fn tray_menu(cx: &App) -> Vec<FlyoutEntry> {
     let state = AppState::get(cx);
-    let uploads = !crate::upload::upload_menus_hidden(cx);
-    let uploader_settings = crate::upload::uploader_settings_enabled(cx);
+    let uploads = !crate::upload::uploads_disabled(cx);
+    let uploader_settings = crate::upload::uploader_settings_enabled();
     let hotkeys_disabled = state.config.disable_hotkeys;
     let mut v = vec![FlyoutEntry::parent(tr(m::MainMenuBuilder_Capture), i::CAMERA, |cx| capture_menu(cx, false))];
     if uploads {

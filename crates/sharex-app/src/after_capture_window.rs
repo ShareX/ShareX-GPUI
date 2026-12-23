@@ -532,9 +532,7 @@ impl AfterCaptureWindow {
         let has_in_memory_image = !file_already_saved && image.is_some();
         let state = AppState::get(cx);
         let (destinations, destination) = destination_options(&task, &state.uploaders);
-        // `SystemOptions.DisableUpload` and the setting.
-        let (system_disabled, setting_disabled) = crate::upload::disable_upload_flags(cx);
-        let can_upload = crate::upload::upload_offered(system_disabled, setting_disabled) && !destinations.is_empty();
+        let can_upload = !crate::upload::uploads_disabled(cx) && !destinations.is_empty();
         let goals = available_goals(has_in_memory_image, can_upload);
         let goal = infer_goal(task.after_capture_job, &goals);
         let preview = image.map(PreviewImage::new);

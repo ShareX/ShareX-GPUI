@@ -208,7 +208,7 @@ pub fn open(cx: &mut App) {
 
 /// Opens the Destination settings window directly on a specific tab (one of the `TAB_*` constants).
 pub fn open_tab(tab: usize, cx: &mut App) {
-    if !crate::upload::uploader_settings_enabled(cx) {
+    if !crate::upload::uploader_settings_enabled() {
         return;
     }
     cx.default_global::<OpenWindow>();

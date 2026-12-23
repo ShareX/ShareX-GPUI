@@ -46,9 +46,8 @@ fn trim_ellipsis(text: &str) -> &str {
 /// `TaskHelpers.OpenRemoteStorageBrowser`: a provider for the Amazon S3 settings when they are valid, and one per
 /// valid FTP account, upload allowed unless uploads are disabled; with none, a box says so.
 pub fn open(cx: &mut App) {
-    // This window uploads without a task, so it checks both flags itself.
-    let (system_disabled, setting_disabled) = crate::upload::disable_upload_flags(cx);
-    let allow_upload = crate::upload::upload_offered(system_disabled, setting_disabled);
+    // This window uploads without a task, so it checks this itself.
+    let allow_upload = !crate::upload::uploads_disabled(cx);
     let state = AppState::get(cx);
     let config = &state.uploaders;
     let options = sharex_uploaders::remote::TransferOptions { known_hosts: state.paths.sftp_known_hosts_file(), ..Default::default() };

@@ -316,7 +316,7 @@ fn closing(_: &mut Window, cx: &mut App) -> bool {
 
 /// Opens the window, or activates it when it is open (`CustomUploaderSettingsIntegration.Show`).
 pub fn open(cx: &mut App) {
-    if !crate::upload::uploader_settings_enabled(cx) {
+    if !crate::upload::uploader_settings_enabled() {
         return;
     }
     cx.default_global::<OpenWindow>();
