@@ -5771,24 +5771,11 @@ fn jpeg_artifact(source: &RgbaImage, v: &Values) -> RgbaImage {
             bx += block;
         }
     };
-    let mut compressed = vec![TRANSPARENT; w * h];
-    let bands = h.div_ceil(block);
-    let threads = if w * h < 65_536 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(bands) };
-    let per_thread = bands.div_ceil(threads.max(1));
-    std::thread::scope(|scope| {
-        for (t, chunk) in compressed.chunks_mut(per_thread * block * w).enumerate() {
-            let band_rows = &band_rows;
-            scope.spawn(move || {
-                for (i, band) in chunk.chunks_mut(block * w).enumerate() {
-                    band_rows((t * per_thread + i) * block, band);
-                }
-            });
-        }
-    });
+    let compressed = par_bands(w, h, block, band_rows);
     if ringing <= 0.0001 {
-        return from_pixels(w as u32, h as u32, compressed);
+        return compressed;
     }
-    let c = &compressed;
+    let c = Src::new(&compressed).px;
     let bs = block as i32;
     par_rows(w, h, |y, row| {
         for (x, out) in row.iter_mut().enumerate() {
@@ -9733,30 +9720,6 @@ fn voronoi_mosaic(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Watercolor / Kuwahara
 
-    /// Builds a `w` x `h` image in bands of `band` rows, the bands split over the CPU cores: `f(y0, rows)` fills the
-    /// rows from `y0` on (`rows.len() / w` of them). For effects that prepare something per band.
-    fn par_bands(w: usize, h: usize, band: usize, f: impl Fn(usize, &mut [Px]) + Sync) -> RgbaImage {
-        let band = band.max(1);
-        let mut out = vec![TRANSPARENT; w * h];
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let chunks: Vec<std::sync::Mutex<Option<(usize, &mut [Px])>>> =
-            out.chunks_mut((band * w).max(1)).enumerate().map(|(i, c)| std::sync::Mutex::new(Some((i * band, c)))).collect();
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(chunks.len().max(1));
-        std::thread::scope(|s| {
-            for _ in 0..threads {
-                s.spawn(|| loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(slot) = chunks.get(i) else { break };
-                    if let Some((y0, rows)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                        f(y0, rows);
-                    }
-                });
-            }
-        });
-        drop(chunks);
-        from_pixels(w as u32, h as u32, out)
-    }
-
 const KUWAHARA_BAND: usize = 32;
 
 struct Integral {
@@ -10506,6 +10469,30 @@ fn zoom_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Shared by several of these effects
 
+
+/// Builds a `w` x `h` image in bands of `band` rows, the bands split over the CPU cores: `f(y0, rows)` fills the
+/// rows from `y0` on (`rows.len() / w` of them). For effects that prepare something per band.
+fn par_bands(w: usize, h: usize, band: usize, f: impl Fn(usize, &mut [Px]) + Sync) -> RgbaImage {
+    let band = band.max(1);
+    let mut out = vec![TRANSPARENT; w * h];
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let chunks: Vec<std::sync::Mutex<Option<(usize, &mut [Px])>>> =
+        out.chunks_mut((band * w).max(1)).enumerate().map(|(i, c)| std::sync::Mutex::new(Some((i * band, c)))).collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(chunks.len().max(1));
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(slot) = chunks.get(i) else { break };
+                if let Some((y0, rows)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    f(y0, rows);
+                }
+            });
+        }
+    });
+    drop(chunks);
+    from_pixels(w as u32, h as u32, out)
+}
 
 fn round_stroke(width: f32) -> Stroke {
     Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() }
