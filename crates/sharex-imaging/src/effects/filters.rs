@@ -5103,7 +5103,7 @@ fn gradient_fade_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     draw_bitmap(&mut canvas, source, border, border);
     if v.bool("glow_edge") {
         let mut layer = Pixmap::new(nw as u32, nh as u32).expect("non-empty size");
-        stroke_frame(&mut layer, border as f32, border as f32, sw as f32, sh as f32, 3.0, with_alpha(inner, 120), Transform::identity());
+        stroke_frame(&mut layer, border as f32, border as f32, sw as f32, sh as f32, 3.0, with_alpha(inner, 120));
         draw_blurred(&mut canvas, &layer, 0, 0, 4.0, Blend::SrcOver, 1.0);
     }
     from_pixmap(&canvas)
@@ -7992,7 +7992,7 @@ fn rainbow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     draw_bitmap(&mut canvas, source, border, border);
     if v.bool("inner_line") {
         let b = border as f32;
-        stroke_frame(&mut canvas, b - 0.75, b - 0.75, sw as f32 + 1.5, sh as f32 + 1.5, 1.5, [255, 255, 255, 120], Transform::identity());
+        stroke_frame(&mut canvas, b - 0.75, b - 0.75, sw as f32 + 1.5, sh as f32 + 1.5, 1.5, [255, 255, 255, 120]);
     }
     from_pixmap(&canvas)
 }
@@ -10673,7 +10673,7 @@ fn bilinear_skia(s: &Src, x: f32, y: f32) -> Px {
 /// `SKCanvas.DrawRect` stroked with an antialiased `width` line of `color` and miter joins: Skia draws it as the
 /// frame between the rectangle grown and shrunk by half the width (`SkScan::AntiFrameRect`), filled here the same way
 /// (tiny-skia's stroker left the outer corner pixels out).
-fn stroke_frame(canvas: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, width: f32, color: Px, transform: Transform) {
+fn stroke_frame(canvas: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, width: f32, color: Px) {
     let r = width / 2.0;
     let mut pb = PathBuilder::new();
     if let Some(outer) = Rect::from_xywh(x - r, y - r, w + width, h + width) {
@@ -10683,7 +10683,7 @@ fn stroke_frame(canvas: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, width: f32,
         pb.push_rect(inner);
     }
     if let Some(path) = pb.finish() {
-        canvas.fill_path(&path, &paint(color), FillRule::EvenOdd, transform, None);
+        canvas.fill_path(&path, &paint(color), FillRule::EvenOdd, Transform::identity(), None);
     }
 }
 
