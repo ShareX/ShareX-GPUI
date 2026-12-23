@@ -968,6 +968,11 @@ pub(crate) mod gif {
             (red * HISTOGRAM_SIDE_LENGTH + green) * HISTOGRAM_SIDE_LENGTH + blue
         }
 
+        /// The opaque palette entry of a `0xRRGGBB` colour.
+        fn opaque(color: u32) -> Rgba<u8> {
+            Rgba([(color >> 16) as u8, (color >> 8) as u8, color as u8, 255])
+        }
+
         /// One tracked flat-run colour: a bounded weighted-frequency sketch entry, where
         /// `count - error` is the number of pixels definitely observed in runs of it.
         struct FlatCandidate {
@@ -1058,9 +1063,7 @@ pub(crate) mod gif {
                         let red = pixel[0];
                         if pixel[3] < ALPHA_THRESHOLD {
                             self.has_transparency = true;
-                            if run_length >= MINIMUM_FLAT_RUN {
-                                self.add_flat_run(run_color, run_length);
-                            }
+                            self.add_flat_run(run_color, run_length);
                             run_color = -1;
                             run_length = 0;
                             continue;
@@ -1072,9 +1075,7 @@ pub(crate) mod gif {
                         if color == run_color {
                             run_length += 1;
                         } else {
-                            if run_length >= MINIMUM_FLAT_RUN {
-                                self.add_flat_run(run_color, run_length);
-                            }
+                            self.add_flat_run(run_color, run_length);
                             run_color = color;
                             run_length = 1;
                         }
@@ -1103,17 +1104,18 @@ pub(crate) mod gif {
                         self.green_moments[index] += i64::from(green);
                         self.blue_moments[index] += i64::from(blue);
                     }
-                    if run_length >= MINIMUM_FLAT_RUN {
-                        self.add_flat_run(run_color, run_length);
-                    }
+                    self.add_flat_run(run_color, run_length);
                 }
                 self.opaque_pixels += opaque_pixels;
             }
 
-            /// `AddFlatRun`: count a run of one colour, at most [`MAXIMUM_FLAT_CANDIDATES`] of them,
+            /// `AddFlatRun`: count a run of one colour when it is long enough ([`MINIMUM_FLAT_RUN`]), at most [`MAXIMUM_FLAT_CANDIDATES`] of them,
             /// evicting the least-observed candidate (refreshing stale priorities as it reaches the
             /// front) when the sketch is full.
             fn add_flat_run(&mut self, color: i32, length: i64) {
+                if length < MINIMUM_FLAT_RUN {
+                    return;
+                }
                 if let Some(&id) = self.flat_colors.get(&(color as u32)) {
                     self.flat_candidates[id].count += length;
                     return;
@@ -1135,14 +1137,7 @@ pub(crate) mod gif {
                             break;
                         }
                         self.flat_heap.pop();
-                        let count = self.flat_candidates[entry.id].count;
-                        let seq = self.next_seq;
-                        self.next_seq += 1;
-                        self.flat_heap.push(std::cmp::Reverse(FlatHeapEntry {
-                            count,
-                            seq,
-                            id: entry.id,
-                        }));
+                        self.queue_flat_candidate(entry.id);
                     }
                     let evicted = self
                         .flat_heap
@@ -1160,11 +1155,14 @@ pub(crate) mod gif {
                     evicted.id
                 };
                 self.flat_colors.insert(color as u32, id);
-                let seq = self.next_seq;
-                self.next_seq += 1;
+                self.queue_flat_candidate(id);
+            }
+
+            /// Queues a candidate for eviction with the count it has now.
+            fn queue_flat_candidate(&mut self, id: usize) {
                 let count = self.flat_candidates[id].count;
-                self.flat_heap
-                    .push(std::cmp::Reverse(FlatHeapEntry { count, seq, id }));
+                self.flat_heap.push(std::cmp::Reverse(FlatHeapEntry { count, seq: self.next_seq, id }));
+                self.next_seq += 1;
             }
 
             /// `CreatePalette`: the exact colours when the image already fits a GIF palette (sorted
@@ -1181,9 +1179,7 @@ pub(crate) mod gif {
                 {
                     return colors
                         .iter()
-                        .map(|&color| {
-                            Rgba([(color >> 16) as u8, (color >> 8) as u8, color as u8, 255])
-                        })
+                        .map(|&color| opaque(color))
                         .collect();
                 }
 
@@ -1224,9 +1220,7 @@ pub(crate) mod gif {
 
                 let flat_palette: Vec<Rgba<u8>> = preserved
                     .iter()
-                    .map(|&(color, _)| {
-                        Rgba([(color >> 16) as u8, (color >> 8) as u8, color as u8, 255])
-                    })
+                    .map(|&(color, _)| opaque(color))
                     .collect();
                 if self.distinct_color_count == 0 {
                     return flat_palette;
@@ -1340,45 +1334,25 @@ pub(crate) mod gif {
                 let mut best_score = f64::NEG_INFINITY;
                 let mut best_axis = None;
                 let mut best_cut = 0;
-                self.evaluate_cuts(
-                    *cube,
-                    Axis::Red,
-                    cube.red_min + 1,
-                    cube.red_max,
-                    total_weight,
-                    total_red,
-                    total_green,
-                    total_blue,
-                    &mut best_score,
-                    &mut best_axis,
-                    &mut best_cut,
-                );
-                self.evaluate_cuts(
-                    *cube,
-                    Axis::Green,
-                    cube.green_min + 1,
-                    cube.green_max,
-                    total_weight,
-                    total_red,
-                    total_green,
-                    total_blue,
-                    &mut best_score,
-                    &mut best_axis,
-                    &mut best_cut,
-                );
-                self.evaluate_cuts(
-                    *cube,
-                    Axis::Blue,
-                    cube.blue_min + 1,
-                    cube.blue_max,
-                    total_weight,
-                    total_red,
-                    total_green,
-                    total_blue,
-                    &mut best_score,
-                    &mut best_axis,
-                    &mut best_cut,
-                );
+                for (axis, minimum, maximum) in [
+                    (Axis::Red, cube.red_min, cube.red_max),
+                    (Axis::Green, cube.green_min, cube.green_max),
+                    (Axis::Blue, cube.blue_min, cube.blue_max),
+                ] {
+                    self.evaluate_cuts(
+                        *cube,
+                        axis,
+                        minimum + 1,
+                        maximum,
+                        total_weight,
+                        total_red,
+                        total_green,
+                        total_blue,
+                        &mut best_score,
+                        &mut best_axis,
+                        &mut best_cut,
+                    );
+                }
 
                 let axis = best_axis?;
                 let cut = best_cut;
