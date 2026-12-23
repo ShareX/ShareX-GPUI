@@ -417,32 +417,54 @@ fn histogram_cells(values: &[i32; 256], width: f32, height: f32, left: f32, bar_
     cells
 }
 
+/// `Slider(label, key, min, max, default, step, format)`: a row for the number `key` of the settings, `changed` after
+/// each change. Returns the row.
+#[allow(clippy::too_many_arguments)]
+fn setting_slider(
+    form: &mut FormView,
+    settings: &Rc<RefCell<AdjustmentSettings>>,
+    label: Key,
+    key: String,
+    (min, max): (f64, f64),
+    default: f64,
+    (step, format): (f64, &'static str),
+    changed: impl Fn(&mut Context<FormView>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<FormView>,
+) -> usize {
+    let cell = Rc::new(Cell::new(settings.borrow().get(&key, default as f32) as f64));
+    let row = form.slider_decimal(tr(label), min, max, cell.clone(), step, format, window, cx);
+    let settings = settings.clone();
+    form.on_change(row, move |_, _, cx| {
+        settings.borrow_mut().set(&key, cell.get() as f32);
+        changed(cx);
+    });
+    row
+}
+
+/// `Check(label, key)`: a row for the switch `key` of the settings, on above 0. Returns the row and what it shows.
+fn setting_check(form: &mut FormView, settings: &Rc<RefCell<AdjustmentSettings>>, label: Key, key: &'static str, changed: &Changed) -> (usize, Rc<Cell<bool>>) {
+    let cell = Rc::new(Cell::new(settings.borrow().get(key, 0.0) > 0.0));
+    let row = form.check(tr(label), cell.clone());
+    let (settings, changed, on) = (settings.clone(), changed.clone(), cell.clone());
+    form.on_change(row, move |_, _, cx| {
+        settings.borrow_mut().set(key, if on.get() { 1.0 } else { 0.0 });
+        changed(cx);
+    });
+    (row, cell)
+}
+
 /// `AdjustmentEditor.Build`: the form for `settings`' kind, `changed` after every change. `histograms` are the image's
 /// (`histogramSource`).
 pub(crate) fn build(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings>>, changed: Changed, histograms: Option<[[i32; 256]; 4]>, host: Host, window: &mut Window, cx: &mut Context<FormView>) {
     let kind = settings.borrow().kind;
     // `Slider(label, key, min, max, default, step, format)`.
     let slider = |form: &mut FormView, label: Key, key: String, min: f64, max: f64, default: f64, step: f64, format: &'static str, window: &mut Window, cx: &mut Context<FormView>| -> usize {
-        let cell = Rc::new(Cell::new(settings.borrow().get(&key, default as f32) as f64));
-        let row = form.slider_decimal(tr(label), min, max, cell.clone(), step, format, window, cx);
-        let (settings, changed) = (settings.clone(), changed.clone());
-        form.on_change(row, move |_, _, cx| {
-            settings.borrow_mut().set(&key, cell.get() as f32);
-            changed(cx);
-        });
-        row
+        let changed = changed.clone();
+        setting_slider(form, &settings, label, key, (min, max), default, (step, format), move |cx| changed(cx), window, cx)
     };
     // `Check(label, key)`.
-    let check = |form: &mut FormView, label: Key, key: &'static str| -> usize {
-        let cell = Rc::new(Cell::new(settings.borrow().get(key, 0.0) > 0.0));
-        let row = form.check(tr(label), cell.clone());
-        let (settings, changed) = (settings.clone(), changed.clone());
-        form.on_change(row, move |_, _, cx| {
-            settings.borrow_mut().set(key, if cell.get() { 1.0 } else { 0.0 });
-            changed(cx);
-        });
-        row
-    };
+    let check = |form: &mut FormView, label: Key, key: &'static str| setting_check(form, &settings, label, key, &changed).0;
     // `ColorRow(label)`: a 40 × 16 swatch button that opens the picker titled with the label.
     let color_row = |form: &mut FormView, label: Key| {
         let cell = Rc::new(Cell::new(settings.borrow().color));
@@ -1055,13 +1077,8 @@ fn replace_color_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSett
         })
     };
     let add_slider = |form: &mut FormView, label: Key, key: &'static str, min: f64, max: f64, default: f64, window: &mut Window, cx: &mut Context<FormView>| {
-        let cell = Rc::new(Cell::new(settings.borrow().get(key, default as f32) as f64));
-        let row = form.slider_decimal(tr(label), min, max, cell.clone(), 1.0, "0", window, cx);
-        let (settings, update) = (settings.clone(), update.clone());
-        form.on_change(row, move |_, _, cx| {
-            settings.borrow_mut().set(key, cell.get() as f32);
-            update(cx);
-        });
+        let update = update.clone();
+        setting_slider(form, &settings, label, key.into(), (min, max), default, (1.0, "0"), move |cx| update(cx), window, cx);
     };
 
     // The buttons and radio buttons are tab stops, in this order: the three eyedroppers, the colour, Selection, Image.
@@ -1278,14 +1295,8 @@ fn expander(open: Rc<Cell<bool>>, header: &'static str, content: AnyElement, cx:
 fn hdr_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings>>, changed: Changed, histogram: [i32; 256], window: &mut Window, cx: &mut Context<FormView>) {
     use sharex_photo_editor::imaging::hdr_toning::{self, PRESETS};
     let add_slider = |form: &mut FormView, label: Key, key: &'static str, min: f64, max: f64, default: f64, step: f64, format: &'static str, window: &mut Window, cx: &mut Context<FormView>| -> usize {
-        let cell = Rc::new(Cell::new(settings.borrow().get(key, default as f32) as f64));
-        let row = form.slider_decimal(tr(label), min, max, cell.clone(), step, format, window, cx);
-        let (settings, changed) = (settings.clone(), changed.clone());
-        form.on_change(row, move |_, _, cx| {
-            settings.borrow_mut().set(key, cell.get() as f32);
-            changed(cx);
-        });
-        row
+        let changed = changed.clone();
+        setting_slider(form, &settings, label, key.into(), (min, max), default, (step, format), move |cx| changed(cx), window, cx)
     };
     // The preset and the method.
     let preset = Rc::new(Cell::new(0usize));
@@ -1310,15 +1321,7 @@ fn hdr_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings>>, ch
     form.section(1);
     let radius = add_slider(form, s::HdrToningEditor_RadiusColon, "radius", 1.0, 500.0, 300.0, 1.0, "0", window, cx);
     let strength = add_slider(form, s::HdrToningEditor_StrengthColon, "strength", 0.1, 4.0, 0.52, 0.01, "0.00", window, cx);
-    let smooth = Rc::new(Cell::new(settings.borrow().get("smoothEdges", 0.0) > 0.0));
-    let smooth_row = form.check(tr(s::HdrToningEditor_SmoothEdges), smooth.clone());
-    {
-        let (settings, changed, smooth) = (settings.clone(), changed.clone(), smooth.clone());
-        form.on_change(smooth_row, move |_, _, cx| {
-            settings.borrow_mut().set("smoothEdges", if smooth.get() { 1.0 } else { 0.0 });
-            changed(cx);
-        });
-    }
+    let (smooth_row, smooth) = setting_check(form, &settings, s::HdrToningEditor_SmoothEdges, "smoothEdges", &changed);
     local.extend([radius, strength, smooth_row]);
     form.section(0);
     local.push(form.full(|_, _, _| header_row(tr(s::HdrToningEditor_ToneAndDetail))));
