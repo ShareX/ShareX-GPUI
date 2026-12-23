@@ -467,7 +467,7 @@ impl PhotoEditorWindow {
             "view.screenMode" => self.cycle_screen_mode(window, cx),
             "view.zoomIn" | "view.zoomOut" => {
                 self.with_view(cx, |v| {
-                    let center = (v.viewport.0 / 2.0, v.viewport.1 / 2.0);
+                    let center = v.centre();
                     v.zoom_step(id == "view.zoomIn", center)
                 });
                 // `Zoom` ends with `RefreshPanels`.
@@ -477,7 +477,7 @@ impl PhotoEditorWindow {
             "view.fill" => self.with_view(cx, |v| v.fill_screen()),
             "view.100" => self.with_view(cx, |v| v.actual_pixels()),
             "view.200" => self.with_view(cx, |v| {
-                let center = (v.viewport.0 / 2.0, v.viewport.1 / 2.0);
+                let center = v.centre();
                 v.zoom_at(2.0, center)
             }),
             "view.resetRotation" => self.with_view(cx, |v| v.rotation = 0.0),

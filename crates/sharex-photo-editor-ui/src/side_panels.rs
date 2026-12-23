@@ -587,7 +587,7 @@ impl PhotoEditorWindow {
                 let _ = view_handle.update(cx, |v, cx| {
                     if let Some(i) = v.active {
                         let view = &mut v.docs[i].view;
-                        let centre = (view.viewport.0 / 2.0, view.viewport.1 / 2.0);
+                        let centre = view.centre();
                         view.zoom_at(2f64.powf(value as f64), centre);
                     }
                     cx.notify();
