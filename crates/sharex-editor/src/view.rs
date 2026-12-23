@@ -224,6 +224,8 @@ pub struct EditorView {
     saved_edits: u64,
     /// The host is saving: another Save waits for it instead of writing the same file at the same time.
     saving: bool,
+    /// How many images were loaded, to tell whether a save that ends later was of the image shown now.
+    loads: u64,
     /// The window may close without asking again.
     close_confirmed: bool,
     /// The text box over a text annotation being edited.
@@ -363,6 +365,7 @@ impl EditorView {
             bg_layout: None,
             saved_edits: 0,
             saving: false,
+            loads: 0,
             close_confirmed: false,
             scroll_hover: None,
             scroll_press: None,
@@ -1321,7 +1324,7 @@ impl EditorView {
             }
             self.saving = true;
             // The edits made while it saves are still unsaved.
-            let edits = self.editor.edit_count();
+            let edits = (self.loads, self.editor.edit_count());
             let this = cx.entity().downgrade();
             let handle = window.window_handle();
             let done = Box::new(move |saved: Option<PathBuf>, cx: &mut App| {
@@ -1333,7 +1336,10 @@ impl EditorView {
                             v.saved_to(path, edits, window, cx);
                         }
                         match close {
-                            true if was_saved => v.close_now(window, cx),
+                            // Another image was opened while this one was saving: it isn't closed with it.
+                            _ if edits.0 != v.loads => {}
+                            // What was edited meanwhile isn't saved: the editor stays open with it.
+                            true if was_saved && !v.is_dirty() => v.close_now(window, cx),
                             true => {}
                             false => v.close_after_task_action(window, cx),
                         }
@@ -1345,7 +1351,7 @@ impl EditorView {
         }
         // `HasHostSaveAsHandler`: the host asks where, in its own save dialog.
         if save_as && let Some(save_as) = self.config.services.save_as.clone() {
-            let edits = self.editor.edit_count();
+            let edits = (self.loads, self.editor.edit_count());
             let this = cx.entity().downgrade();
             let handle = window.window_handle();
             let done = Box::new(move |path: Option<PathBuf>, cx: &mut App| {
@@ -1354,7 +1360,9 @@ impl EditorView {
                         if let Some(path) = path {
                             v.saved_to(path, edits, window, cx);
                         }
-                        v.close_after_task_action(window, cx);
+                        if edits.0 == v.loads {
+                            v.close_after_task_action(window, cx);
+                        }
                     })
                 });
             });
@@ -1406,12 +1414,15 @@ impl EditorView {
         }
     }
 
-    /// The host saved the image, as it was at edit count `edits`, to `path`: it is the editor's file now, with nothing
-    /// left unsaved but later edits (`vm.ImageFilePath = savedPath; vm.IsDirty = false`), and `ShowSaveNotification`
-    /// says where.
-    fn saved_to(&mut self, path: PathBuf, edits: u64, window: &mut Window, cx: &mut Context<Self>) {
-        self.saved_edits = edits;
+    /// The host saved the image, as it was at `loads` and edit count `edits`, to `path`: it is the editor's file now,
+    /// with nothing left unsaved but later edits (`vm.ImageFilePath = savedPath; vm.IsDirty = false`), and
+    /// `ShowSaveNotification` says where. An image opened while the last one was saving keeps its own file.
+    fn saved_to(&mut self, path: PathBuf, (loads, edits): (u64, u64), window: &mut Window, cx: &mut Context<Self>) {
         self.saved_notification(&path, cx);
+        if loads != self.loads {
+            return;
+        }
+        self.saved_edits = edits;
         self.file_path = Some(path);
         window.set_window_title(&self.title());
         cx.notify();
@@ -1513,6 +1524,7 @@ impl EditorView {
         let options = self.editor.options.clone();
         let tool = self.editor.tool;
         self.editor = Editor::new(image, options);
+        self.loads += 1;
         self.saved_edits = self.editor.edit_count();
         if let Some(p) = &path {
             self.remember_recent(p);
@@ -2817,6 +2829,34 @@ mod tests {
             assert_eq!(v.editor.document.annotations.len(), 1);
             assert!(Arc::ptr_eq(&v.editor.document.image, &original), "undo brought the preview back");
         });
+    }
+
+    /// An image opened while the last one is still being saved doesn't take that one's file, which the next save would
+    /// overwrite.
+    #[gpui::test]
+    fn a_save_that_ends_after_another_image_was_opened_leaves_it_alone(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        type Done = Box<dyn FnOnce(Option<PathBuf>, &mut App)>;
+        let done: std::rc::Rc<std::cell::RefCell<Option<Done>>> = Default::default();
+        let save = |done: &std::rc::Rc<std::cell::RefCell<Option<Done>>>| -> SaveRequest {
+            let done = done.clone();
+            std::rc::Rc::new(move |_, _, saved, _| *done.borrow_mut() = Some(saved))
+        };
+        view.update_in(cx, |v, window, cx| {
+            v.config.services.save = Some(save(&done));
+            v.save(false, window, cx);
+            v.load(image::RgbaImage::new(90, 70), Some("second.png".into()), window, cx);
+        });
+        let first = done.borrow_mut().take().expect("the host was asked to save");
+        cx.update(|_, cx| cx.defer(move |cx| first(Some("first.png".into()), cx)));
+        view.update_in(cx, |v, window, cx| {
+            assert_eq!(v.file_path.as_deref(), Some(std::path::Path::new("second.png")));
+            assert!(!v.saving);
+            v.save(false, window, cx);
+        });
+        let second = done.borrow_mut().take().expect("the host was asked to save");
+        cx.update(|_, cx| cx.defer(move |cx| second(Some("saved.png".into()), cx)));
+        assert_eq!(view.read_with(cx, |v, _| v.file_path.clone()), Some("saved.png".into()));
     }
 
     #[gpui::test]
