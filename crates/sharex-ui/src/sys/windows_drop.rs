@@ -395,7 +395,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
         let accepted = self.effect(unsafe { *effect });
         inner.supported.set(false);
         let dropped =
-            if accepted == DROPEFFECT_COPY && !self.own_drag() { data.ok().ok().map(read).filter(DropData::is_supported) } else { None };
+            if accepted == DROPEFFECT_COPY { data.ok().ok().map(read).filter(DropData::is_supported) } else { None };
         unsafe { *effect = if dropped.is_some() { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
         inner.queue.push(match dropped {
             Some(d) => DropEvent::Drop(d),
