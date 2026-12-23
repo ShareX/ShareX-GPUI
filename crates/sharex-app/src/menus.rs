@@ -140,13 +140,16 @@ fn format_delay(v: f64) -> String {
 
 /// `BuildWindowMenu`: the visible windows with their icons; one is restored, activated and captured
 /// (`new CaptureWindow(handle).Capture(!_trayMenu)`).
-fn window_menu(_: &App, hide: bool) -> Vec<FlyoutEntry> {
+fn window_menu(cx: &App, hide: bool) -> Vec<FlyoutEntry> {
+    // The main window's title, to know it in the list where its native handle does not name it (Linux, macOS).
+    let main_title = (!cfg!(windows)).then(|| crate::progress_ui::shown_title(cx));
     let mut items: Vec<FlyoutEntry> = sharex_capture::visible_windows()
         .into_iter()
         .map(|w| {
             // `Truncate(50, "...")`.
             let title: String = if w.title.chars().count() > 50 { w.title.chars().take(50).collect::<String>() + "..." } else { w.title.clone() };
             let handle = w.handle;
+            let is_main = w.pid == std::process::id() && main_title.as_ref() == Some(&w.title);
             let entry = FlyoutEntry::item(title, "", move |cx| {
                 let task = AppState::get(cx).default_task_settings();
                 // `AllowAutoHideForm`: the main window is not hidden when it is the window captured. Picked from its
@@ -154,7 +157,7 @@ fn window_menu(_: &App, hide: bool) -> Vec<FlyoutEntry> {
                 // the click). Its handle is read from a task: the click runs inside the main window's update, where
                 // the window can't be read.
                 cx.spawn(async move |cx| {
-                    let own = hide && cx.update(crate::main_window::native_handle).is_some_and(|h| h as u64 == handle);
+                    let own = hide && (is_main || cx.update(crate::main_window::native_handle).is_some_and(|h| h as u64 == handle));
                     if own {
                         crate::main_window::frame_without_flyout(cx).await;
                     }

@@ -731,6 +731,9 @@ impl RegionCapture {
             return;
         }
 
+        // The pointer may not have moved since the overlay opened, or been elsewhere when the screen was captured (and
+        // Wayland compositors other than Hyprland don't tell where it is): the press selects what is under it now.
+        self.update_hover(p);
         self.press_point = p;
         self.interaction_start = self.selection.clone();
         let node = self.resize_node_at(window, e.position);
@@ -2502,5 +2505,151 @@ mod window_info_tests {
         // Only a client area and a control under the point: nothing names it.
         let only_children = vec![rect("OK", BUTTON, 20, WindowKind::Control), rect("Dialog", CLIENT, 10, WindowKind::ClientArea)];
         assert!(top_level_window_info(None, &only_children, center(BUTTON), BUTTON).is_none());
+    }
+}
+
+#[cfg(test)]
+mod window_click_tests {
+    //! Selecting a window with one click: what is captured is the hovered window, whole.
+    use super::*;
+    use gpui::{TestAppContext, WindowHandle};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    const SCREEN: PixelRect = PixelRect { x: 0, y: 0, width: 1920, height: 1080 };
+    const SHAREX: PixelRect = PixelRect { x: 200, y: 100, width: 800, height: 600 };
+    const BEHIND: PixelRect = PixelRect { x: 100, y: 50, width: 1200, height: 900 };
+
+    /// What a capture ended with: its rectangle, and the title and handle of its window.
+    type Captured = Rc<RefCell<Option<Option<(PixelRect, Option<String>, Option<u64>)>>>>;
+
+    /// Region Capture over one monitor with the ShareX window on top of another, the pointer over it as it opens.
+    fn open(options: RegionOptions, cx: &mut TestAppContext) -> (WindowHandle<RegionCapture>, Captured) {
+        let window = |title: &str, bounds, handle| WindowInfo { title: title.into(), app_name: "app".into(), pid: std::process::id(), bounds, handle, kind: WindowKind::Window };
+        let shot = Screenshot {
+            image: RgbaImage::new(SCREEN.width, SCREEN.height),
+            bgra: None,
+            origin: (0, 0),
+            monitors: vec![MonitorInfo { id: 1, name: "screen".into(), primary: true, bounds: SCREEN, scale_factor: 1.0, logical: (0.0, 0.0, 1920.0, 1080.0) }],
+            windows: vec![window("ShareX", SHAREX, 5), window("Behind", BEHIND, 6)],
+            pointer: Some((600, 400)),
+        };
+        let captured: Captured = Rc::default();
+        let record = captured.clone();
+        cx.update(|cx| {
+            gpui::init(cx);
+            sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            start(shot, options, EditorOptions::default(), cx, move |result, _, _| {
+                *record.borrow_mut() = Some(match result {
+                    RegionResult::Captured { rect, window, window_handle, .. } => Some((rect, window.map(|w| w.title), window_handle)),
+                    RegionResult::Cancelled => None,
+                });
+            })
+            .unwrap();
+        });
+        cx.run_until_parked();
+        let overlay = cx.update(|cx| cx.windows()[0].downcast::<RegionCapture>().unwrap());
+        (overlay, captured)
+    }
+
+    /// `desktop` (a pixel of the screen) as a point of the overlay's window.
+    fn at(s: &RegionCapture, window: &Window, (x, y): (f64, f64)) -> Point<Pixels> {
+        let scale = s.window_image_scale(window);
+        gpui::point(px(x as f32 / scale), px(y as f32 / scale))
+    }
+
+    fn press(overlay: WindowHandle<RegionCapture>, p: PointD, cx: &mut TestAppContext) {
+        overlay
+            .update(cx, |s, window, cx| {
+                let position = at(s, window, p);
+                s.on_mouse_down(&MouseDownEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() }, window, cx);
+            })
+            .unwrap();
+    }
+
+    fn drag(overlay: WindowHandle<RegionCapture>, p: PointD, cx: &mut TestAppContext) {
+        overlay
+            .update(cx, |s, window, cx| {
+                let position = at(s, window, p);
+                s.on_mouse_move(&MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers: Default::default() }, window, cx);
+            })
+            .unwrap();
+    }
+
+    fn release(overlay: WindowHandle<RegionCapture>, p: PointD, cx: &mut TestAppContext) {
+        overlay
+            .update(cx, |s, window, cx| {
+                let position = at(s, window, p);
+                s.on_mouse_up(&MouseUpEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() }, window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn sharex() -> Option<Option<(PixelRect, Option<String>, Option<u64>)>> {
+        Some(Some((SHAREX, Some("ShareX".into()), Some(5))))
+    }
+
+    #[gpui::test]
+    fn the_window_under_the_pointer_is_highlighted_as_the_overlay_opens(cx: &mut TestAppContext) {
+        let (overlay, _) = open(RegionOptions::default(), cx);
+        overlay.update(cx, |s, _, _| assert_eq!((s.hover, s.hover_window.as_ref().map(|w| w.handle)), (RectD::from_pixel(SHAREX), Some(5)))).unwrap();
+    }
+
+    #[gpui::test]
+    fn a_click_captures_the_window(cx: &mut TestAppContext) {
+        let (overlay, captured) = open(RegionOptions::default(), cx);
+        press(overlay, (600.0, 400.0), cx);
+        release(overlay, (600.0, 400.0), cx);
+        assert_eq!(*captured.borrow(), sharex());
+    }
+
+    #[gpui::test]
+    fn a_click_with_a_little_movement_captures_the_window(cx: &mut TestAppContext) {
+        // Within the distance a press may move, and past it but too small for a region.
+        for to in [(602.0, 402.0), (603.0, 403.0), (604.0, 400.0), (600.0, 409.0)] {
+            let (overlay, captured) = open(RegionOptions::default(), cx);
+            press(overlay, (600.0, 400.0), cx);
+            drag(overlay, to, cx);
+            release(overlay, to, cx);
+            assert_eq!(*captured.borrow(), sharex(), "moved to {to:?}");
+        }
+    }
+
+    /// Where the pointer isn't known until it moves (Wayland compositors other than Hyprland), or it moved between the
+    /// screenshot and the overlay, the press is the first to tell where it is.
+    #[gpui::test]
+    fn a_click_before_the_first_movement_captures_the_window_pressed(cx: &mut TestAppContext) {
+        for hover in [RectD::default(), RectD::from_pixel(BEHIND)] {
+            let (overlay, captured) = open(RegionOptions::default(), cx);
+            overlay
+                .update(cx, |s, _, _| {
+                    s.hover = hover;
+                    s.hover_window = None;
+                })
+                .unwrap();
+            press(overlay, (600.0, 400.0), cx);
+            release(overlay, (600.0, 400.0), cx);
+            assert_eq!(*captured.borrow(), sharex());
+        }
+    }
+
+    #[gpui::test]
+    fn a_drag_over_the_window_draws_a_region(cx: &mut TestAppContext) {
+        let (overlay, captured) = open(RegionOptions::default(), cx);
+        press(overlay, (600.0, 400.0), cx);
+        drag(overlay, (699.0, 449.0), cx);
+        release(overlay, (699.0, 449.0), cx);
+        let captured = captured.borrow().clone().flatten().unwrap();
+        assert_eq!((captured.0, captured.2), (PixelRect { x: 600, y: 400, width: 100, height: 50 }, None));
+    }
+
+    #[gpui::test]
+    fn without_window_detection_a_click_captures_nothing(cx: &mut TestAppContext) {
+        let (overlay, captured) = open(RegionOptions { detect_windows: false, ..Default::default() }, cx);
+        press(overlay, (600.0, 400.0), cx);
+        release(overlay, (600.0, 400.0), cx);
+        assert_eq!(*captured.borrow(), None);
+        overlay.update(cx, |s, _, _| assert!(!s.has_valid_selection() && !s.hover.is_valid())).unwrap();
     }
 }

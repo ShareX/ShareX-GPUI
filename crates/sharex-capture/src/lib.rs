@@ -444,12 +444,12 @@ fn xcap_window_rect((x, y, width, height): (i32, i32, u32, u32), scale: f32) -> 
 fn xcap_windows() -> Vec<WindowInfo> {
     let max_scale = xcap_window_scale();
     let Ok(list) = xcap::Window::all() else { return Vec::new() };
-    let own_pid = std::process::id();
     // macOS lists the menu bar, the Dock, Notification Centre and the pointer's window too: only app windows count.
+    // ShareX's own windows count as well, as on Windows: Region Capture's overlay is not open yet when it lists them.
     let app_windows = sys::app_window_ids();
     let mut windows: Vec<WindowInfo> = list.into_iter()
         .filter_map(|w| {
-            if w.is_minimized().unwrap_or(true) || w.pid().ok() == Some(own_pid) {
+            if w.is_minimized().unwrap_or(true) {
                 return None;
             }
             if app_windows.as_ref().is_some_and(|ids| w.id().is_ok_and(|id| !ids.contains(&id))) {
