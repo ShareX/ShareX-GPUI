@@ -640,7 +640,7 @@ fn copy_rect(
 /// `SkiaImageHelpers.LoadImage`: decode a file, applying its EXIF orientation when
 /// `HelpersOptions.RotateImageByExifOrientationData` (on by default) is on. Returns nothing when the file
 /// cannot be decoded, like the null of the legacy code.
-pub(crate) fn load_image(file_path: &Path) -> Option<RgbaImage> {
+pub fn load_image(file_path: &Path) -> Option<RgbaImage> {
     sharex_imaging::load_image(file_path).ok()
 }
 

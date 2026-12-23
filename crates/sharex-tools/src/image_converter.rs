@@ -44,6 +44,9 @@ use std::path::{Path, PathBuf};
 
 use crate::image_resizer::{catmull_rom_kernel, create_parent_folder, loadable_images, resample};
 
+/// Legacy's converter has its own copies of these, which do what the resizer's do.
+pub use crate::image_resizer::{default_output_folder, load_image, preview_size, source_stem};
+
 pub(crate) mod jpeg;
 
 /// The quality `ImageConverterViewModel` starts with.
@@ -390,13 +393,6 @@ impl Default for ConvertOptions {
     }
 }
 
-/// `ImageConverterService.GetPreviewSize`: a size capped so its largest dimension is at most
-/// [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), keeping the aspect ratio, with each side at
-/// least 1 pixel. Halves round to the even side, like C#'s `Math.Round`.
-pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
-    crate::image_resizer::preview_size(width, height)
-}
-
 /// The result of [`create_preview`] (`ImageConverterPreview`): the encoded bytes and the source
 /// image's dimensions, not the preview's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -480,20 +476,6 @@ pub fn can_convert(has_images: bool, output_folder: &Path, output_file_name: &st
     has_images && output_folder.is_dir() && !output_file_name.trim().is_empty()
 }
 
-/// `ImageConverterService.LoadImage`: decode a file, applying its EXIF orientation when
-/// `HelpersOptions.RotateImageByExifOrientationData` (on by default) is on. Returns nothing when the file
-/// cannot be decoded, like the null of the legacy code.
-pub fn load_image(file_path: &Path) -> Option<RgbaImage> {
-    crate::image_resizer::load_image(file_path)
-}
-
-/// `Path.GetFileNameWithoutExtension` for the token: the final component of `file_path`, cut at its
-/// last dot. A name that is only an extension (".gitignore") has an empty stem, and a trailing dot is
-/// dropped ("photo." is "photo"), exactly like the C# helper; a name with no dot is itself.
-pub fn source_stem(file_path: &Path) -> String {
-    crate::image_resizer::source_stem(file_path)
-}
-
 /// The output path for one image (`ConvertImages`): the folder joined with the filled-in template, with
 /// the format's extension in place of the template's. A dotted source name keeps its dots.
 pub fn build_output_path(
@@ -503,12 +485,6 @@ pub fn build_output_path(
     format: ImageConverterOutputFormat,
 ) -> PathBuf {
     crate::image_resizer::output_path(output_folder, file_name_template, source_name, format.extension())
-}
-
-/// The output folder rule of `AddFiles`: when the folder is still empty it becomes the folder of the
-/// first added image, so output lands beside its sources.
-pub fn default_output_folder(first_image: &Path) -> &Path {
-    crate::image_resizer::default_output_folder(first_image)
 }
 
 /// Encodes `image` with `options` into memory: the converter's encoder for the capture pipeline's

@@ -172,7 +172,7 @@ fn blend(d: image::Rgba<u8>, s: image::Rgba<u8>) -> image::Rgba<u8> {
 
 /// `CombineImages(IEnumerable<string>, ...)`: decode each file, skip the ones that fail, and combine the rest.
 pub fn combine_files(files: &[impl AsRef<Path>], options: &CombineOptions) -> Option<RgbaImage> {
-    let images: Vec<RgbaImage> = files.iter().filter_map(|f| crate::image_converter::load_image(f.as_ref())).collect();
+    let images: Vec<RgbaImage> = files.iter().filter_map(|f| crate::image_resizer::load_image(f.as_ref())).collect();
     combine(&images, options)
 }
 
