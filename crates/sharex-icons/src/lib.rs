@@ -44,15 +44,12 @@ pub fn svg_source(key: &str, pack: IconPack, dark_background: bool) -> Option<&'
     let name = key.replace('/', ".");
     let modern = file("modern", &name)?;
 
-    if pack == IconPack::Legacy && !is_modern_only(key) {
-        if let Some(light) = file("legacy", &name) {
-            if dark_background {
-                if let Some(dark) = file("legacy", &format!("{name}-white")) {
-                    return Some(dark);
-                }
-            }
-            return Some(light);
-        }
+    if pack == IconPack::Legacy
+        && !is_modern_only(key)
+        && let Some(light) = file("legacy", &name)
+    {
+        let white = dark_background.then(|| file("legacy", &format!("{name}-white"))).flatten();
+        return Some(white.unwrap_or(light));
     }
 
     Some(modern)
