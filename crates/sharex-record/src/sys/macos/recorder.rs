@@ -11,6 +11,7 @@ use super::config::{
 };
 use super::devices::current_macos_version;
 use super::permission::ensure_capture_access;
+use super::pixels::{PixelReader, PixelWriter};
 use super::sck::{
     CaptureStream, SC_STREAM_OUTPUT_TYPE_AUDIO, SC_STREAM_OUTPUT_TYPE_MICROPHONE,
     SC_STREAM_OUTPUT_TYPE_SCREEN, SendObj, ShareableContent, StreamCallbacks, make_display_content_filter,
@@ -26,12 +27,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use objc2_core_media::CMSampleBuffer;
-use objc2_core_video::{
-    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane,
-    CVPixelBufferGetBytesPerRow, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight,
-    CVPixelBufferGetHeightOfPlane, CVPixelBufferGetPlaneCount, CVPixelBufferGetWidth,
-    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
-};
+use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetWidth};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -134,6 +130,13 @@ struct ActiveStream {
     stream: CaptureStream,
     sink: Arc<StreamSink>,
     last_frame: Option<CapturedPixelBuffer>,
+}
+
+impl ActiveStream {
+    /// Where its part of the region goes in the output.
+    fn destination(&self) -> (u32, u32) {
+        self.crop.map_or((0, 0), |crop| (crop.dest_x, crop.dest_y))
+    }
 }
 
 struct PreparedSession {
@@ -949,76 +952,40 @@ fn emit_video_frame(
 
         // Region moved across multiple displays while encoding in 420v (NV12): stitch planar tiles.
         let out_pb = mp4.allocate_pixel_buffer()?;
-        if unsafe { CVPixelBufferLockBaseAddress(&out_pb, CVPixelBufferLockFlags::empty()) } != 0 {
-            bail!("Failed to lock destination NV12 CVPixelBuffer.");
-        }
         let mut any_tile = false;
-        if CVPixelBufferGetPlaneCount(&out_pb) >= 2 {
-            let dy_base = CVPixelBufferGetBaseAddressOfPlane(&out_pb, 0) as *mut u8;
-            let duv_base = CVPixelBufferGetBaseAddressOfPlane(&out_pb, 1) as *mut u8;
-            let dy_stride = CVPixelBufferGetBytesPerRowOfPlane(&out_pb, 0);
-            let duv_stride = CVPixelBufferGetBytesPerRowOfPlane(&out_pb, 1);
-            let dy_h = CVPixelBufferGetHeightOfPlane(&out_pb, 0);
-            let duv_h = CVPixelBufferGetHeightOfPlane(&out_pb, 1);
-            if !dy_base.is_null() && !duv_base.is_null() {
-                let dst_y = unsafe { std::slice::from_raw_parts_mut(dy_base, dy_stride * dy_h) };
-                let dst_uv = unsafe { std::slice::from_raw_parts_mut(duv_base, duv_stride * duv_h) };
+        {
+            let mut out = PixelWriter::lock(&out_pb).context("Failed to lock destination NV12 CVPixelBuffer.")?;
+            if let Some([(dst_y, dst_y_stride), (dst_uv, dst_uv_stride)]) = out.planes() {
                 dst_y.fill(16);
                 dst_uv.fill(128);
                 for active in &session.streams {
-                    let Some(frame) = active.last_frame.as_ref() else {
+                    let Some(tile) = active.last_frame.as_ref().and_then(|frame| PixelReader::lock(&frame.buffer)) else {
                         continue;
                     };
-                    let (dest_x, dest_y) =
-                        active.crop.map(|c| (c.dest_x, c.dest_y)).unwrap_or((0, 0));
-                    let pb = &frame.buffer;
-                    if unsafe { CVPixelBufferLockBaseAddress(pb, CVPixelBufferLockFlags::ReadOnly) }
-                        != 0
-                    {
+                    let Some([(src_y, src_y_stride), (src_uv, src_uv_stride)]) = tile.planes() else {
                         continue;
-                    }
-                    if CVPixelBufferGetPlaneCount(pb) >= 2 {
-                        let sy_base = CVPixelBufferGetBaseAddressOfPlane(pb, 0) as *const u8;
-                        let suv_base = CVPixelBufferGetBaseAddressOfPlane(pb, 1) as *const u8;
-                        let sy_stride = CVPixelBufferGetBytesPerRowOfPlane(pb, 0);
-                        let suv_stride = CVPixelBufferGetBytesPerRowOfPlane(pb, 1);
-                        let sy_h = CVPixelBufferGetHeightOfPlane(pb, 0);
-                        let suv_h = CVPixelBufferGetHeightOfPlane(pb, 1);
-                        let sw = CVPixelBufferGetWidth(pb) as u32;
-                        let sh = CVPixelBufferGetHeight(pb) as u32;
-                        if !sy_base.is_null() && !suv_base.is_null() {
-                            let src_y = unsafe {
-                                std::slice::from_raw_parts(sy_base, sy_stride * sy_h)
-                            };
-                            let src_uv = unsafe {
-                                std::slice::from_raw_parts(suv_base, suv_stride * suv_h)
-                            };
-                            blit_nv12_tile(
-                                dst_y,
-                                dst_uv,
-                                session.output_width,
-                                session.output_height,
-                                dy_stride,
-                                duv_stride,
-                                src_y,
-                                src_uv,
-                                sw,
-                                sh,
-                                sy_stride,
-                                suv_stride,
-                                dest_x,
-                                dest_y,
-                            );
-                            any_tile = true;
-                        }
-                    }
-                    let _ = unsafe {
-                        CVPixelBufferUnlockBaseAddress(pb, CVPixelBufferLockFlags::ReadOnly)
                     };
+                    let (dest_x, dest_y) = active.destination();
+                    blit_nv12_tile(
+                        dst_y,
+                        dst_uv,
+                        session.output_width,
+                        session.output_height,
+                        dst_y_stride,
+                        dst_uv_stride,
+                        src_y,
+                        src_uv,
+                        tile.width(),
+                        tile.height(),
+                        src_y_stride,
+                        src_uv_stride,
+                        dest_x,
+                        dest_y,
+                    );
+                    any_tile = true;
                 }
             }
         }
-        let _ = unsafe { CVPixelBufferUnlockBaseAddress(&out_pb, CVPixelBufferLockFlags::empty()) };
         if !any_tile {
             return Ok(false);
         }
@@ -1029,35 +996,29 @@ fn emit_video_frame(
     bgra_canvas.fill(0);
     let mut any_tile = false;
     for active in &session.streams {
-        let Some(frame) = active.last_frame.as_ref() else {
+        let Some(tile) = active.last_frame.as_ref().and_then(|frame| PixelReader::lock(&frame.buffer)) else {
             continue;
         };
-        let (dest_x, dest_y) = active.crop.map(|c| (c.dest_x, c.dest_y)).unwrap_or((0, 0));
-        let pb = &frame.buffer;
-        if unsafe { CVPixelBufferLockBaseAddress(pb, CVPixelBufferLockFlags::ReadOnly) } != 0 {
-            continue;
-        }
-        let w = CVPixelBufferGetWidth(pb) as u32;
-        let h = CVPixelBufferGetHeight(pb) as u32;
-        let stride = CVPixelBufferGetBytesPerRow(pb);
-        let base = CVPixelBufferGetBaseAddress(pb) as *const u8;
-        if !base.is_null() && w > 0 && h > 0 && stride >= (w as usize) * 4 {
-            let src = unsafe { std::slice::from_raw_parts(base, stride * (h as usize)) };
+        let (width, height) = (tile.width(), tile.height());
+        let (dest_x, dest_y) = active.destination();
+        if let Some((src, stride)) = tile.image()
+            && !src.is_empty()
+            && stride >= width as usize * 4
+        {
             blit_bgra_tile(
                 bgra_canvas,
                 session.output_width,
                 session.output_height,
                 canvas_stride,
                 src,
-                w,
-                h,
+                width,
+                height,
                 stride,
                 dest_x,
                 dest_y,
             );
             any_tile = true;
         }
-        let _ = unsafe { CVPixelBufferUnlockBaseAddress(pb, CVPixelBufferLockFlags::ReadOnly) };
     }
     if !any_tile {
         return Ok(false);
@@ -1097,27 +1058,16 @@ fn emit_video_frame(
 
     if let Some(mp4) = session.mp4_writer.as_mut() {
         let out_pb = mp4.allocate_pixel_buffer()?;
-        if unsafe { CVPixelBufferLockBaseAddress(&out_pb, CVPixelBufferLockFlags::empty()) } != 0 {
-            bail!("Failed to lock destination CVPixelBuffer for MP4 frame.");
-        }
-        let dst_stride = CVPixelBufferGetBytesPerRow(&out_pb);
-        let dst_base = CVPixelBufferGetBaseAddress(&out_pb) as *mut u8;
-        let row_bytes = (session.output_width as usize) * 4;
-        if !dst_base.is_null() && dst_stride >= row_bytes {
-            let dst_slice = unsafe {
-                std::slice::from_raw_parts_mut(
-                    dst_base,
-                    dst_stride * (session.output_height as usize),
-                )
-            };
-            for row in 0..session.output_height as usize {
-                let s_off = row * canvas_stride;
-                let d_off = row * dst_stride;
-                dst_slice[d_off..d_off + row_bytes]
-                    .copy_from_slice(&bgra_canvas[s_off..s_off + row_bytes]);
+        let row_bytes = session.output_width as usize * 4;
+        let mut out = PixelWriter::lock(&out_pb).context("Failed to lock destination CVPixelBuffer for MP4 frame.")?;
+        if let Some((dst, dst_stride)) = out.image()
+            && dst_stride >= row_bytes
+        {
+            for (dst, src) in dst.chunks_exact_mut(dst_stride).zip(bgra_canvas.chunks_exact(canvas_stride)) {
+                dst[..row_bytes].copy_from_slice(&src[..row_bytes]);
             }
         }
-        let _ = unsafe { CVPixelBufferUnlockBaseAddress(&out_pb, CVPixelBufferLockFlags::empty()) };
+        drop(out);
         return mp4.write_video_pixel_buffer(&out_pb, timestamp_ns);
     }
 

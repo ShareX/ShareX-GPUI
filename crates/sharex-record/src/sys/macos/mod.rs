@@ -12,6 +12,8 @@ mod devices;
 #[cfg(target_os = "macos")]
 mod permission;
 #[cfg(target_os = "macos")]
+mod pixels;
+#[cfg(target_os = "macos")]
 mod recorder;
 #[cfg(target_os = "macos")]
 mod sck;
