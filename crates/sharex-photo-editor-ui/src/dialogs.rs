@@ -653,8 +653,7 @@ impl DialogView {
 pub fn pill_button(id: impl Into<gpui::ElementId>, text: String, primary: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
     let theme = Theme::get(cx);
     let p = sharex_theme::photo_editor::palette(&theme.palette);
-    let base = div()
-        .id(id)
+    let base = sharex_ui::a11y::button(div().id(id), text.clone())
         .min_w(crate::controls::up(80.0))
         .min_h(crate::controls::up(30.0))
         .px(px(16.0))
