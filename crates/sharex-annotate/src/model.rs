@@ -582,38 +582,6 @@ fn ellipse_contains(rect: Rect, p: Point, tolerance: f32) -> bool {
     (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1.0
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn step_formats() {
-        assert_eq!(StepType::UppercaseLetter.format(1), "A");
-        assert_eq!(StepType::UppercaseLetter.format(27), "AA");
-        assert_eq!(StepType::LowercaseRoman.format(14), "xiv");
-        assert_eq!(StepType::Numeric.format(0), "0");
-    }
-
-    #[test]
-    fn rectangle_hit_test() {
-        let mut a = Annotation::new(EditorTool::Rectangle, Kind::Rectangle { corner_radius: 0.0, border_style: BorderStyle::Solid }, Point::new(10.0, 10.0));
-        a.end = Point::new(50.0, 40.0);
-        assert!(a.hit_test(Point::new(30.0, 20.0), 5.0, |_| 0.0));
-        assert!(!a.hit_test(Point::new(60.0, 20.0), 5.0, |_| 0.0));
-    }
-
-    #[test]
-    fn curve_through_anchor() {
-        let mut a = Annotation::new(EditorTool::Line, Kind::Line { border_style: BorderStyle::Solid, curve: Curve::default() }, Point::new(0.0, 0.0));
-        a.end = Point::new(100.0, 0.0);
-        *a.curve_mut().unwrap() = Curve { point: Point::new(50.0, 40.0), activated: true };
-        assert!(a.has_curve());
-        let pts = a.segment_points();
-        // The middle sample lies on the anchor.
-        assert!(pts[12].distance(Point::new(50.0, 40.0)) < 0.01);
-    }
-}
-
 /// How a smart eraser fills its rectangle (`SmartEraserFillMode` and `EdgePixels`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum EraserFill {
@@ -648,6 +616,38 @@ impl EraserFill {
             return EraserFill::StretchVertically((left..=right).map(|x| px(x, top)).collect());
         }
         EraserFill::Solid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_formats() {
+        assert_eq!(StepType::UppercaseLetter.format(1), "A");
+        assert_eq!(StepType::UppercaseLetter.format(27), "AA");
+        assert_eq!(StepType::LowercaseRoman.format(14), "xiv");
+        assert_eq!(StepType::Numeric.format(0), "0");
+    }
+
+    #[test]
+    fn rectangle_hit_test() {
+        let mut a = Annotation::new(EditorTool::Rectangle, Kind::Rectangle { corner_radius: 0.0, border_style: BorderStyle::Solid }, Point::new(10.0, 10.0));
+        a.end = Point::new(50.0, 40.0);
+        assert!(a.hit_test(Point::new(30.0, 20.0), 5.0, |_| 0.0));
+        assert!(!a.hit_test(Point::new(60.0, 20.0), 5.0, |_| 0.0));
+    }
+
+    #[test]
+    fn curve_through_anchor() {
+        let mut a = Annotation::new(EditorTool::Line, Kind::Line { border_style: BorderStyle::Solid, curve: Curve::default() }, Point::new(0.0, 0.0));
+        a.end = Point::new(100.0, 0.0);
+        *a.curve_mut().unwrap() = Curve { point: Point::new(50.0, 40.0), activated: true };
+        assert!(a.has_curve());
+        let pts = a.segment_points();
+        // The middle sample lies on the anchor.
+        assert!(pts[12].distance(Point::new(50.0, 40.0)) < 0.01);
     }
 }
 

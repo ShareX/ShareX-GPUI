@@ -542,6 +542,11 @@ fn key_name(key: &str) -> Option<(&'static str, bool)> {
     })
 }
 
+/// Whether a random `roll` picks the sunglasses emoji icon: one in ten.
+fn sunglasses(roll: u64) -> bool {
+    roll.is_multiple_of(10)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -693,11 +698,6 @@ mod tests {
         // Its secondary hotkey, NumPad8 (the number-row 8 is another key where the platform can tell them apart).
         assert_eq!(layout.item_for_key("numpad8", NONE).and_then(|i| i.kind.tool()), Some(EditorTool::Blur));
     }
-}
-
-/// Whether a random `roll` picks the sunglasses emoji icon: one in ten.
-fn sunglasses(roll: u64) -> bool {
-    roll.is_multiple_of(10)
 }
 
 #[cfg(test)]

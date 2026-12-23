@@ -68,48 +68,6 @@ impl Affine {
     }
 }
 
-#[cfg(test)]
-mod arc_tests {
-    use super::*;
-
-    #[test]
-    fn a_half_circle_arc_is_two_quarter_conics() {
-        let mut p = SkPath::new();
-        p.add_arc(0.0, 0.0, 20.0, 20.0, 180.0, 180.0);
-        assert_eq!(p.verbs.len(), 3);
-        assert_eq!(p.verbs[0], Verb::Move(pt(0.0, 10.0)));
-        let Verb::Conic(c, e, w) = p.verbs[1] else { panic!("a conic") };
-        assert_eq!((c, w), (pt(0.0, 0.0), ROOT2_OVER2));
-        assert!((e.x - 10.0).abs() < 1e-4 && e.y.abs() < 1e-4);
-        let Verb::Conic(_, e, _) = p.verbs[2] else { panic!("a conic") };
-        assert!((e.x - 20.0).abs() < 1e-4 && (e.y - 10.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn a_short_arc_is_one_conic_and_a_full_turn_the_oval() {
-        let mut p = SkPath::new();
-        p.add_arc(0.0, 0.0, 20.0, 20.0, 0.0, 45.0);
-        assert_eq!(p.verbs.len(), 2);
-        let Verb::Conic(_, _, w) = p.verbs[1] else { panic!("a conic") };
-        assert!((w - (22.5f32).to_radians().cos()).abs() < 1e-6);
-        let mut full = SkPath::new();
-        full.add_arc(0.0, 0.0, 20.0, 20.0, 0.0, 360.0);
-        let mut oval = SkPath::new();
-        oval.add_oval(0.0, 0.0, 20.0, 20.0, 1);
-        assert_eq!(full, oval);
-        let mut back = SkPath::new();
-        back.add_arc(0.0, 0.0, 20.0, 20.0, 0.0, -360.0);
-        let mut ccw = SkPath::new();
-        ccw.add_oval_dir(0.0, 0.0, 20.0, 20.0, true, 1);
-        assert_eq!(back, ccw);
-        // An arc after a point lines to its start unless it is already there.
-        let mut p = SkPath::new();
-        p.move_to(5.0, 5.0);
-        p.arc_to(0.0, 0.0, 20.0, 20.0, 0.0, 90.0, false);
-        assert_eq!(p.verbs[1], Verb::Line(pt(20.0, 10.0)));
-    }
-}
-
 /// `SkConic::BuildUnitArc`: the arc from the unit vector `start` to `stop` (counter-clockwise when `ccw`) as up to
 /// five conics, mapped through `user`; none when the vectors coincide.
 pub(crate) fn build_unit_arc(start: Point, stop: Point, ccw: bool, user: &Affine) -> Vec<([Point; 3], f32)> {
@@ -860,6 +818,48 @@ fn subdivide(src: [Point; 3], w: f32, level: u32, out: &mut Vec<Point>) {
     }
     subdivide(d0, nw, level - 1, out);
     subdivide(d1, nw, level - 1, out);
+}
+
+#[cfg(test)]
+mod arc_tests {
+    use super::*;
+
+    #[test]
+    fn a_half_circle_arc_is_two_quarter_conics() {
+        let mut p = SkPath::new();
+        p.add_arc(0.0, 0.0, 20.0, 20.0, 180.0, 180.0);
+        assert_eq!(p.verbs.len(), 3);
+        assert_eq!(p.verbs[0], Verb::Move(pt(0.0, 10.0)));
+        let Verb::Conic(c, e, w) = p.verbs[1] else { panic!("a conic") };
+        assert_eq!((c, w), (pt(0.0, 0.0), ROOT2_OVER2));
+        assert!((e.x - 10.0).abs() < 1e-4 && e.y.abs() < 1e-4);
+        let Verb::Conic(_, e, _) = p.verbs[2] else { panic!("a conic") };
+        assert!((e.x - 20.0).abs() < 1e-4 && (e.y - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_short_arc_is_one_conic_and_a_full_turn_the_oval() {
+        let mut p = SkPath::new();
+        p.add_arc(0.0, 0.0, 20.0, 20.0, 0.0, 45.0);
+        assert_eq!(p.verbs.len(), 2);
+        let Verb::Conic(_, _, w) = p.verbs[1] else { panic!("a conic") };
+        assert!((w - (22.5f32).to_radians().cos()).abs() < 1e-6);
+        let mut full = SkPath::new();
+        full.add_arc(0.0, 0.0, 20.0, 20.0, 0.0, 360.0);
+        let mut oval = SkPath::new();
+        oval.add_oval(0.0, 0.0, 20.0, 20.0, 1);
+        assert_eq!(full, oval);
+        let mut back = SkPath::new();
+        back.add_arc(0.0, 0.0, 20.0, 20.0, 0.0, -360.0);
+        let mut ccw = SkPath::new();
+        ccw.add_oval_dir(0.0, 0.0, 20.0, 20.0, true, 1);
+        assert_eq!(back, ccw);
+        // An arc after a point lines to its start unless it is already there.
+        let mut p = SkPath::new();
+        p.move_to(5.0, 5.0);
+        p.arc_to(0.0, 0.0, 20.0, 20.0, 0.0, 90.0, false);
+        assert_eq!(p.verbs[1], Verb::Line(pt(20.0, 10.0)));
+    }
 }
 
 #[cfg(test)]

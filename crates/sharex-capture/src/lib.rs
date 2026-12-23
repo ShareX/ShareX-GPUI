@@ -688,224 +688,6 @@ pub fn capture_rect_with_cursor(rect: PixelRect, include_cursor: bool) -> Result
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_cursor_keeps_an_opaque_capture_opaque() {
-        let mut image = RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 255]));
-        let mut cursor = RgbaImage::new(3, 1);
-        cursor.put_pixel(0, 0, image::Rgba([0, 0, 0, 255]));
-        cursor.put_pixel(1, 0, image::Rgba([0, 0, 0, 128]));
-        cursor.put_pixel(2, 0, image::Rgba([0, 0, 0, 1]));
-        draw_cursor(&mut image, &cursor, 1, 2);
-        assert_eq!(image.get_pixel(1, 2).0, [0, 0, 0, 255]);
-        assert_eq!(image.get_pixel(2, 2).0, [127, 127, 127, 255]);
-        assert_eq!(image.get_pixel(3, 2).0, [254, 254, 254, 255]);
-        assert!(image.pixels().all(|p| p[3] == 255));
-        // Partly or wholly outside the image: only the pixels inside are drawn, no panic.
-        draw_cursor(&mut image, &cursor, -2, 3);
-        assert_eq!(image.get_pixel(0, 3).0, [254, 254, 254, 255]);
-        assert_eq!(image.get_pixel(1, 3).0, [255, 255, 255, 255]);
-        draw_cursor(&mut image, &cursor, -3, 0);
-        draw_cursor(&mut image, &cursor, 3, 4);
-        assert_eq!(image.get_pixel(0, 0).0, [255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn a_cursor_over_transparent_pixels_is_drawn_as_it_is() {
-        let mut image = RgbaImage::new(2, 1);
-        image.put_pixel(1, 0, image::Rgba([255, 0, 0, 128]));
-        let cursor = RgbaImage::from_pixel(2, 1, image::Rgba([0, 0, 255, 128]));
-        draw_cursor(&mut image, &cursor, 0, 0);
-        assert_eq!(image.get_pixel(0, 0).0, [0, 0, 255, 128]);
-        // Source over a half covered red: alpha 128 + 128 * 127 / 255 = 192, blue weighted 128 against red's 64.
-        let p = image.get_pixel(1, 0).0;
-        assert_eq!(p[3], 192);
-        assert_eq!((p[0], p[2]), (85, 170));
-    }
-
-    /// #1423: xcap's Linux monitor list goes through XCB, so with no X server it fails on a Wayland session that
-    /// works. Where xcap lists, nothing changes; where it can't and a compositor can be reached, the outputs are the
-    /// list; with neither, xcap's own error is the answer.
-    #[test]
-    fn the_monitor_list_comes_from_xcap_unless_it_fails_on_wayland() {
-        assert_eq!(monitor_source(true, false), MonitorSource::Xcap);
-        // Wayland with Xwayland: xcap lists, so the output is the same as before.
-        assert_eq!(monitor_source(true, true), MonitorSource::Xcap);
-        // Wayland without Xwayland.
-        assert_eq!(monitor_source(false, true), MonitorSource::WaylandOutputs);
-        // X11 (or any other system) where xcap fails: the xcap error stands.
-        assert_eq!(monitor_source(false, false), MonitorSource::XcapError);
-    }
-
-    fn noise(width: u32, height: u32, seed: u32) -> RgbaImage {
-        let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
-        RgbaImage::from_fn(width, height, |_, _| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            image::Rgba(state.to_le_bytes())
-        })
-    }
-
-    #[test]
-    fn paste_all_matches_imageops_replace() {
-        let parts = [(noise(40, 30, 1), 0, 0), (noise(25, 50, 2), 30, -10), (noise(17, 9, 3), -5, 25), (noise(8, 8, 4), 100, 100), (noise(64, 3, 5), -12, 71)];
-        let mut expected = noise(53, 77, 9);
-        for (part, x, y) in &parts {
-            image::imageops::replace(&mut expected, part, *x, *y);
-        }
-        let mut canvas = noise(53, 77, 9);
-        let refs: Vec<(&RgbaImage, i64, i64)> = parts.iter().map(|(p, x, y)| (p, *x, *y)).collect();
-        paste_all(&mut canvas, &refs);
-        assert_eq!(canvas, expected);
-    }
-
-    #[test]
-    fn compose_places_and_resizes_monitors() {
-        let infos = [
-            MonitorInfo { id: 0, name: "a".into(), primary: true, bounds: PixelRect { x: -20, y: 0, width: 20, height: 10 }, scale_factor: 1.0, logical: (0.0, 0.0, 0.0, 0.0) },
-            MonitorInfo { id: 0, name: "b".into(), primary: false, bounds: PixelRect { x: 0, y: -4, width: 16, height: 12 }, scale_factor: 1.0, logical: (0.0, 0.0, 0.0, 0.0) },
-        ];
-        let shots = vec![noise(20, 10, 1), noise(8, 6, 2)];
-        let bounds = infos[0].bounds.union(&infos[1].bounds);
-        let mut expected = RgbaImage::new(bounds.width, bounds.height);
-        image::imageops::replace(&mut expected, &shots[0], 0, 4);
-        let resized = image::imageops::resize(&shots[1], 16, 12, image::imageops::FilterType::Triangle);
-        image::imageops::replace(&mut expected, &resized, 20, 0);
-        assert_eq!(compose(bounds, &infos, shots), expected);
-    }
-
-    #[test]
-    fn rect_math() {
-        let a = PixelRect { x: 0, y: 0, width: 100, height: 50 };
-        let b = PixelRect { x: 50, y: 25, width: 100, height: 50 };
-        assert_eq!(a.intersect(&b), Some(PixelRect { x: 50, y: 25, width: 50, height: 25 }));
-        assert_eq!(a.union(&b), PixelRect { x: 0, y: 0, width: 150, height: 75 });
-        assert!(a.contains(99, 49));
-        assert!(!a.contains(100, 0));
-    }
-
-    #[test]
-    fn monitor_geometry_recovers_physical_pixels_on_linux() {
-        // 3840x2160 at 1.25x: xcap returns 3072x1728 logical while capture_image returns 3840x2160 physical.
-        let (bounds, logical) = monitor_geometry("linux", (0, 0, 3072, 1728), 1.25, 1.25);
-        assert_eq!(bounds, PixelRect { x: 0, y: 0, width: 3840, height: 2160 });
-        assert_eq!(logical, (0.0, 0.0, 3072.0, 1728.0));
-
-        // Second monitor to the right: xcap divides both origin and size by scale.
-        let (bounds, logical) = monitor_geometry("linux", (3072, 0, 1536, 864), 1.25, 1.25);
-        assert_eq!(bounds, PixelRect { x: 3840, y: 0, width: 1920, height: 1080 });
-        assert_eq!(logical, (3072.0, 0.0, 1536.0, 864.0));
-
-        // Windows: xcap already reports physical pixels; logical divides by scale.
-        let (bounds, logical) = monitor_geometry("windows", (0, 0, 3840, 2160), 1.25, 1.25);
-        assert_eq!(bounds, PixelRect { x: 0, y: 0, width: 3840, height: 2160 });
-        assert_eq!(logical, (0.0, 0.0, 3072.0, 1728.0));
-
-        // macOS: xcap reports logical points; bounds scale by max_scale across monitors.
-        let (bounds, logical) = monitor_geometry("macos", (1512, 0, 1920, 1080), 1.0, 2.0);
-        assert_eq!(bounds, PixelRect { x: 3024, y: 0, width: 3840, height: 2160 });
-        assert_eq!(logical, (1512.0, 0.0, 1920.0, 1080.0));
-
-        // Degenerate zero/non-finite scale falls back safely to 1.0 instead of dividing by zero.
-        let (bounds, logical) = monitor_geometry("linux", (0, 0, 1920, 1080), 0.0, 0.0);
-        assert_eq!(bounds, PixelRect { x: 0, y: 0, width: 1920, height: 1080 });
-        assert_eq!(logical, (0.0, 0.0, 1920.0, 1080.0));
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    #[test]
-    fn xcap_window_rects_scale_into_desktop_pixels() {
-        // A 1800x1064-point window at (0, 39) on a 2x Mac covers 3600x2128 pixels from (0, 78): read as pixels it was
-        // the screen's top-left quarter, menu bar included.
-        assert_eq!(xcap_window_rect((0, 39, 1800, 1064), 2.0), PixelRect { x: 0, y: 78, width: 3600, height: 2128 });
-        // A window on a monitor left of the main one, at a fractional scale.
-        assert_eq!(xcap_window_rect((-1511, 101, 801, 601), 1.5), PixelRect { x: -2267, y: 152, width: 1202, height: 902 });
-        // Scale 1 (Linux, or a non-Retina Mac) leaves it as it is.
-        assert_eq!(xcap_window_rect((10, 20, 300, 200), 1.0), PixelRect { x: 10, y: 20, width: 300, height: 200 });
-    }
-
-    #[test]
-    fn linux_adopts_captured_dimensions_to_avoid_fractional_truncation_resize() {
-        // 2560 at 1.5x: xcap says 1706, which is 2559 back in pixels.
-        assert!(should_adopt_captured_size("linux", (2559, 1440), (2560, 1440), 1.5));
-        assert!(!should_adopt_captured_size("linux", (2559, 1440), (0, 1440), 1.5));
-        assert!(!should_adopt_captured_size("windows", (2560, 1440), (2560, 1440), 1.0));
-        assert!(!should_adopt_captured_size("macos", (2560, 1440), (2560, 1440), 2.0));
-        // Mixed-scale Wayland: a 1920 x 1080 output at 1.0 reported at 1.25 is 2400 x 1350 in bounds; its real
-        // image is resized, not adopted (#544).
-        assert!(!should_adopt_captured_size("linux", (2400, 1350), (1920, 1080), 1.25));
-    }
-
-    fn monitor(logical: (f32, f32, f32, f32), bounds: PixelRect) -> MonitorInfo {
-        MonitorInfo { id: 0, name: String::new(), primary: false, bounds, scale_factor: 1.5, logical }
-    }
-
-    /// Two 2560 x 1440 monitors side by side at 1.5x: xcap says 1706 wide, so the second starts at round(1706 * 1.5)
-    /// = 2559 while the first is captured 2560 wide (#544).
-    #[test]
-    fn touching_monitors_are_closed_up_by_a_pixel_or_two() {
-        let mut infos = vec![
-            monitor((1706.0, 0.0, 1706.0, 960.0), PixelRect { x: 2559, y: 0, width: 2560, height: 1440 }),
-            monitor((0.0, 0.0, 1706.0, 960.0), PixelRect { x: 0, y: 0, width: 2560, height: 1440 }),
-            // Below the first, a pixel short.
-            monitor((0.0, 960.0, 1706.0, 960.0), PixelRect { x: 0, y: 1439, width: 2560, height: 1440 }),
-            // Far away, not touching: left alone.
-            monitor((5000.0, 0.0, 100.0, 100.0), PixelRect { x: 7500, y: 0, width: 150, height: 150 }),
-        ];
-        close_monitor_gaps(&mut infos);
-        assert_eq!((infos[0].bounds.x, infos[0].bounds.y), (2560, 0));
-        assert_eq!((infos[2].bounds.x, infos[2].bounds.y), (0, 1440));
-        assert_eq!((infos[3].bounds.x, infos[3].bounds.y), (7500, 0));
-        // A real gap of more than two pixels is the layout's, not rounding: kept.
-        let mut apart = vec![
-            monitor((0.0, 0.0, 1706.0, 960.0), PixelRect { x: 0, y: 0, width: 2560, height: 1440 }),
-            monitor((1706.0, 0.0, 1706.0, 960.0), PixelRect { x: 2570, y: 0, width: 2560, height: 1440 }),
-        ];
-        close_monitor_gaps(&mut apart);
-        assert_eq!(apart[1].bounds.x, 2570);
-    }
-
-    #[test]
-    fn monitor_pixels_per_point_handles_x11_rounding_and_mixed_scale() {
-        let m = |width: u32, logical_width: f32, scale_factor: f32| MonitorInfo {
-            id: 0,
-            name: String::new(),
-            primary: false,
-            bounds: PixelRect { x: 0, y: 0, width, height: 100 },
-            scale_factor,
-            logical: (0.0, 0.0, logical_width, 100.0),
-        };
-        // X11 at fractional scales where xcap rounds logical width down.
-        assert_eq!(m(2560, 1706.0, 1.5).pixels_per_point(), 1.5);
-        assert_eq!(m(1366, 1092.0, 1.25).pixels_per_point(), 1.25);
-        // Exact integer/fractional match and macOS Retina.
-        assert_eq!(m(3000, 2000.0, 1.5).pixels_per_point(), 1.5);
-        assert_eq!(m(2880, 1920.0, 1.5).pixels_per_point(), 1.5);
-        // macOS 1x display captured next to a 2x Retina display.
-        assert_eq!(m(3840, 1920.0, 1.0).pixels_per_point(), 2.0);
-        // Mixed-scale Wayland: output at 1.0 scaled to a 2.0 desktop grid.
-        assert_eq!(m(1920, 960.0, 1.0).pixels_per_point(), 2.0);
-        // Non-positive or non-finite logical width and non-finite scale fall back safely.
-        assert_eq!(m(1920, 0.0, 1.5).pixels_per_point(), 1.5);
-        assert_eq!(m(1920, 0.0, 0.0).pixels_per_point(), 0.1);
-        assert_eq!(m(1920, f32::NAN, 1.5).pixels_per_point(), 1.5);
-        assert_eq!(m(1920, f32::INFINITY, 1.5).pixels_per_point(), 1.5);
-        assert_eq!(m(1920, 0.0, f32::INFINITY).pixels_per_point(), 0.1);
-    }
-
-    #[test]
-    fn capture_capability_constants_match_target_platform() {
-        let windows = std::env::consts::OS == "windows";
-        assert_eq!(CAN_HIDE_TASKBAR, windows);
-        assert_eq!(CAN_HIDE_DESKTOP_ICONS, windows);
-        assert_eq!(CAN_CORRECT_HDR, windows || std::env::consts::OS == "macos");
-    }
-}
-
 /// The active (foreground) window and its client area, for `ActiveWindow` captures.
 pub fn active_window() -> Option<(WindowInfo, PixelRect)> {
     #[cfg(target_os = "windows")]
@@ -1471,6 +1253,224 @@ impl Screenshot {
             self.bgra = None;
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cursor_keeps_an_opaque_capture_opaque() {
+        let mut image = RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 255]));
+        let mut cursor = RgbaImage::new(3, 1);
+        cursor.put_pixel(0, 0, image::Rgba([0, 0, 0, 255]));
+        cursor.put_pixel(1, 0, image::Rgba([0, 0, 0, 128]));
+        cursor.put_pixel(2, 0, image::Rgba([0, 0, 0, 1]));
+        draw_cursor(&mut image, &cursor, 1, 2);
+        assert_eq!(image.get_pixel(1, 2).0, [0, 0, 0, 255]);
+        assert_eq!(image.get_pixel(2, 2).0, [127, 127, 127, 255]);
+        assert_eq!(image.get_pixel(3, 2).0, [254, 254, 254, 255]);
+        assert!(image.pixels().all(|p| p[3] == 255));
+        // Partly or wholly outside the image: only the pixels inside are drawn, no panic.
+        draw_cursor(&mut image, &cursor, -2, 3);
+        assert_eq!(image.get_pixel(0, 3).0, [254, 254, 254, 255]);
+        assert_eq!(image.get_pixel(1, 3).0, [255, 255, 255, 255]);
+        draw_cursor(&mut image, &cursor, -3, 0);
+        draw_cursor(&mut image, &cursor, 3, 4);
+        assert_eq!(image.get_pixel(0, 0).0, [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn a_cursor_over_transparent_pixels_is_drawn_as_it_is() {
+        let mut image = RgbaImage::new(2, 1);
+        image.put_pixel(1, 0, image::Rgba([255, 0, 0, 128]));
+        let cursor = RgbaImage::from_pixel(2, 1, image::Rgba([0, 0, 255, 128]));
+        draw_cursor(&mut image, &cursor, 0, 0);
+        assert_eq!(image.get_pixel(0, 0).0, [0, 0, 255, 128]);
+        // Source over a half covered red: alpha 128 + 128 * 127 / 255 = 192, blue weighted 128 against red's 64.
+        let p = image.get_pixel(1, 0).0;
+        assert_eq!(p[3], 192);
+        assert_eq!((p[0], p[2]), (85, 170));
+    }
+
+    /// #1423: xcap's Linux monitor list goes through XCB, so with no X server it fails on a Wayland session that
+    /// works. Where xcap lists, nothing changes; where it can't and a compositor can be reached, the outputs are the
+    /// list; with neither, xcap's own error is the answer.
+    #[test]
+    fn the_monitor_list_comes_from_xcap_unless_it_fails_on_wayland() {
+        assert_eq!(monitor_source(true, false), MonitorSource::Xcap);
+        // Wayland with Xwayland: xcap lists, so the output is the same as before.
+        assert_eq!(monitor_source(true, true), MonitorSource::Xcap);
+        // Wayland without Xwayland.
+        assert_eq!(monitor_source(false, true), MonitorSource::WaylandOutputs);
+        // X11 (or any other system) where xcap fails: the xcap error stands.
+        assert_eq!(monitor_source(false, false), MonitorSource::XcapError);
+    }
+
+    fn noise(width: u32, height: u32, seed: u32) -> RgbaImage {
+        let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
+        RgbaImage::from_fn(width, height, |_, _| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            image::Rgba(state.to_le_bytes())
+        })
+    }
+
+    #[test]
+    fn paste_all_matches_imageops_replace() {
+        let parts = [(noise(40, 30, 1), 0, 0), (noise(25, 50, 2), 30, -10), (noise(17, 9, 3), -5, 25), (noise(8, 8, 4), 100, 100), (noise(64, 3, 5), -12, 71)];
+        let mut expected = noise(53, 77, 9);
+        for (part, x, y) in &parts {
+            image::imageops::replace(&mut expected, part, *x, *y);
+        }
+        let mut canvas = noise(53, 77, 9);
+        let refs: Vec<(&RgbaImage, i64, i64)> = parts.iter().map(|(p, x, y)| (p, *x, *y)).collect();
+        paste_all(&mut canvas, &refs);
+        assert_eq!(canvas, expected);
+    }
+
+    #[test]
+    fn compose_places_and_resizes_monitors() {
+        let infos = [
+            MonitorInfo { id: 0, name: "a".into(), primary: true, bounds: PixelRect { x: -20, y: 0, width: 20, height: 10 }, scale_factor: 1.0, logical: (0.0, 0.0, 0.0, 0.0) },
+            MonitorInfo { id: 0, name: "b".into(), primary: false, bounds: PixelRect { x: 0, y: -4, width: 16, height: 12 }, scale_factor: 1.0, logical: (0.0, 0.0, 0.0, 0.0) },
+        ];
+        let shots = vec![noise(20, 10, 1), noise(8, 6, 2)];
+        let bounds = infos[0].bounds.union(&infos[1].bounds);
+        let mut expected = RgbaImage::new(bounds.width, bounds.height);
+        image::imageops::replace(&mut expected, &shots[0], 0, 4);
+        let resized = image::imageops::resize(&shots[1], 16, 12, image::imageops::FilterType::Triangle);
+        image::imageops::replace(&mut expected, &resized, 20, 0);
+        assert_eq!(compose(bounds, &infos, shots), expected);
+    }
+
+    #[test]
+    fn rect_math() {
+        let a = PixelRect { x: 0, y: 0, width: 100, height: 50 };
+        let b = PixelRect { x: 50, y: 25, width: 100, height: 50 };
+        assert_eq!(a.intersect(&b), Some(PixelRect { x: 50, y: 25, width: 50, height: 25 }));
+        assert_eq!(a.union(&b), PixelRect { x: 0, y: 0, width: 150, height: 75 });
+        assert!(a.contains(99, 49));
+        assert!(!a.contains(100, 0));
+    }
+
+    #[test]
+    fn monitor_geometry_recovers_physical_pixels_on_linux() {
+        // 3840x2160 at 1.25x: xcap returns 3072x1728 logical while capture_image returns 3840x2160 physical.
+        let (bounds, logical) = monitor_geometry("linux", (0, 0, 3072, 1728), 1.25, 1.25);
+        assert_eq!(bounds, PixelRect { x: 0, y: 0, width: 3840, height: 2160 });
+        assert_eq!(logical, (0.0, 0.0, 3072.0, 1728.0));
+
+        // Second monitor to the right: xcap divides both origin and size by scale.
+        let (bounds, logical) = monitor_geometry("linux", (3072, 0, 1536, 864), 1.25, 1.25);
+        assert_eq!(bounds, PixelRect { x: 3840, y: 0, width: 1920, height: 1080 });
+        assert_eq!(logical, (3072.0, 0.0, 1536.0, 864.0));
+
+        // Windows: xcap already reports physical pixels; logical divides by scale.
+        let (bounds, logical) = monitor_geometry("windows", (0, 0, 3840, 2160), 1.25, 1.25);
+        assert_eq!(bounds, PixelRect { x: 0, y: 0, width: 3840, height: 2160 });
+        assert_eq!(logical, (0.0, 0.0, 3072.0, 1728.0));
+
+        // macOS: xcap reports logical points; bounds scale by max_scale across monitors.
+        let (bounds, logical) = monitor_geometry("macos", (1512, 0, 1920, 1080), 1.0, 2.0);
+        assert_eq!(bounds, PixelRect { x: 3024, y: 0, width: 3840, height: 2160 });
+        assert_eq!(logical, (1512.0, 0.0, 1920.0, 1080.0));
+
+        // Degenerate zero/non-finite scale falls back safely to 1.0 instead of dividing by zero.
+        let (bounds, logical) = monitor_geometry("linux", (0, 0, 1920, 1080), 0.0, 0.0);
+        assert_eq!(bounds, PixelRect { x: 0, y: 0, width: 1920, height: 1080 });
+        assert_eq!(logical, (0.0, 0.0, 1920.0, 1080.0));
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn xcap_window_rects_scale_into_desktop_pixels() {
+        // A 1800x1064-point window at (0, 39) on a 2x Mac covers 3600x2128 pixels from (0, 78): read as pixels it was
+        // the screen's top-left quarter, menu bar included.
+        assert_eq!(xcap_window_rect((0, 39, 1800, 1064), 2.0), PixelRect { x: 0, y: 78, width: 3600, height: 2128 });
+        // A window on a monitor left of the main one, at a fractional scale.
+        assert_eq!(xcap_window_rect((-1511, 101, 801, 601), 1.5), PixelRect { x: -2267, y: 152, width: 1202, height: 902 });
+        // Scale 1 (Linux, or a non-Retina Mac) leaves it as it is.
+        assert_eq!(xcap_window_rect((10, 20, 300, 200), 1.0), PixelRect { x: 10, y: 20, width: 300, height: 200 });
+    }
+
+    #[test]
+    fn linux_adopts_captured_dimensions_to_avoid_fractional_truncation_resize() {
+        // 2560 at 1.5x: xcap says 1706, which is 2559 back in pixels.
+        assert!(should_adopt_captured_size("linux", (2559, 1440), (2560, 1440), 1.5));
+        assert!(!should_adopt_captured_size("linux", (2559, 1440), (0, 1440), 1.5));
+        assert!(!should_adopt_captured_size("windows", (2560, 1440), (2560, 1440), 1.0));
+        assert!(!should_adopt_captured_size("macos", (2560, 1440), (2560, 1440), 2.0));
+        // Mixed-scale Wayland: a 1920 x 1080 output at 1.0 reported at 1.25 is 2400 x 1350 in bounds; its real
+        // image is resized, not adopted (#544).
+        assert!(!should_adopt_captured_size("linux", (2400, 1350), (1920, 1080), 1.25));
+    }
+
+    fn monitor(logical: (f32, f32, f32, f32), bounds: PixelRect) -> MonitorInfo {
+        MonitorInfo { id: 0, name: String::new(), primary: false, bounds, scale_factor: 1.5, logical }
+    }
+
+    /// Two 2560 x 1440 monitors side by side at 1.5x: xcap says 1706 wide, so the second starts at round(1706 * 1.5)
+    /// = 2559 while the first is captured 2560 wide (#544).
+    #[test]
+    fn touching_monitors_are_closed_up_by_a_pixel_or_two() {
+        let mut infos = vec![
+            monitor((1706.0, 0.0, 1706.0, 960.0), PixelRect { x: 2559, y: 0, width: 2560, height: 1440 }),
+            monitor((0.0, 0.0, 1706.0, 960.0), PixelRect { x: 0, y: 0, width: 2560, height: 1440 }),
+            // Below the first, a pixel short.
+            monitor((0.0, 960.0, 1706.0, 960.0), PixelRect { x: 0, y: 1439, width: 2560, height: 1440 }),
+            // Far away, not touching: left alone.
+            monitor((5000.0, 0.0, 100.0, 100.0), PixelRect { x: 7500, y: 0, width: 150, height: 150 }),
+        ];
+        close_monitor_gaps(&mut infos);
+        assert_eq!((infos[0].bounds.x, infos[0].bounds.y), (2560, 0));
+        assert_eq!((infos[2].bounds.x, infos[2].bounds.y), (0, 1440));
+        assert_eq!((infos[3].bounds.x, infos[3].bounds.y), (7500, 0));
+        // A real gap of more than two pixels is the layout's, not rounding: kept.
+        let mut apart = vec![
+            monitor((0.0, 0.0, 1706.0, 960.0), PixelRect { x: 0, y: 0, width: 2560, height: 1440 }),
+            monitor((1706.0, 0.0, 1706.0, 960.0), PixelRect { x: 2570, y: 0, width: 2560, height: 1440 }),
+        ];
+        close_monitor_gaps(&mut apart);
+        assert_eq!(apart[1].bounds.x, 2570);
+    }
+
+    #[test]
+    fn monitor_pixels_per_point_handles_x11_rounding_and_mixed_scale() {
+        let m = |width: u32, logical_width: f32, scale_factor: f32| MonitorInfo {
+            id: 0,
+            name: String::new(),
+            primary: false,
+            bounds: PixelRect { x: 0, y: 0, width, height: 100 },
+            scale_factor,
+            logical: (0.0, 0.0, logical_width, 100.0),
+        };
+        // X11 at fractional scales where xcap rounds logical width down.
+        assert_eq!(m(2560, 1706.0, 1.5).pixels_per_point(), 1.5);
+        assert_eq!(m(1366, 1092.0, 1.25).pixels_per_point(), 1.25);
+        // Exact integer/fractional match and macOS Retina.
+        assert_eq!(m(3000, 2000.0, 1.5).pixels_per_point(), 1.5);
+        assert_eq!(m(2880, 1920.0, 1.5).pixels_per_point(), 1.5);
+        // macOS 1x display captured next to a 2x Retina display.
+        assert_eq!(m(3840, 1920.0, 1.0).pixels_per_point(), 2.0);
+        // Mixed-scale Wayland: output at 1.0 scaled to a 2.0 desktop grid.
+        assert_eq!(m(1920, 960.0, 1.0).pixels_per_point(), 2.0);
+        // Non-positive or non-finite logical width and non-finite scale fall back safely.
+        assert_eq!(m(1920, 0.0, 1.5).pixels_per_point(), 1.5);
+        assert_eq!(m(1920, 0.0, 0.0).pixels_per_point(), 0.1);
+        assert_eq!(m(1920, f32::NAN, 1.5).pixels_per_point(), 1.5);
+        assert_eq!(m(1920, f32::INFINITY, 1.5).pixels_per_point(), 1.5);
+        assert_eq!(m(1920, 0.0, f32::INFINITY).pixels_per_point(), 0.1);
+    }
+
+    #[test]
+    fn capture_capability_constants_match_target_platform() {
+        let windows = std::env::consts::OS == "windows";
+        assert_eq!(CAN_HIDE_TASKBAR, windows);
+        assert_eq!(CAN_HIDE_DESKTOP_ICONS, windows);
+        assert_eq!(CAN_CORRECT_HDR, windows || std::env::consts::OS == "macos");
     }
 }
 

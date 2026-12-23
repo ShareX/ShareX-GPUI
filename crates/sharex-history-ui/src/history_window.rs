@@ -2009,6 +2009,13 @@ impl HistoryView {
     }
 }
 
+/// `HistoryManager.GetHistoryItems`'s box when the history file can't be read.
+fn read_error_box(path: &std::path::Path, e: &anyhow::Error) -> sharex_ui::message_box::MessageBox {
+    use sharex_ui::message_box::{Buttons, Icon, MessageBox};
+    let text = format!("{} {}\n\n{e:#}", tr(s::HistoryManager_ErrorOccurredWhileReadingHistoryFile), path.display());
+    MessageBox::new(text, format!("ShareX - {}", tr(s::HistoryManager_Error)), Buttons::Ok).icon(Icon::Error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{item_a11y, load_preview_bytes, preview_source, PreviewSource};
@@ -2141,13 +2148,6 @@ mod tests {
         let local = HistoryItem { file_name: "notes.txt".into(), ..Default::default() };
         assert_eq!(item_a11y(&local, 1, false, false).description, None);
     }
-}
-
-/// `HistoryManager.GetHistoryItems`'s box when the history file can't be read.
-fn read_error_box(path: &std::path::Path, e: &anyhow::Error) -> sharex_ui::message_box::MessageBox {
-    use sharex_ui::message_box::{Buttons, Icon, MessageBox};
-    let text = format!("{} {}\n\n{e:#}", tr(s::HistoryManager_ErrorOccurredWhileReadingHistoryFile), path.display());
-    MessageBox::new(text, format!("ShareX - {}", tr(s::HistoryManager_Error)), Buttons::Ok).icon(Icon::Error)
 }
 
 #[cfg(test)]

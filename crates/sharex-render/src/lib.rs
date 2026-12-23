@@ -995,6 +995,225 @@ fn figures_bounds(figures: &[Figure]) -> Option<tiny_skia::Rect> {
     })
 }
 
+/// `OutlinedTextControl.TextPadding`.
+pub const TEXT_PADDING: f32 = 8.0;
+
+/// The bounds of a text annotation (`TextAnnotation.GetBounds`: at least 10x10).
+pub fn text_bounds(a: &Annotation) -> Rect {
+    let r = a.rect();
+    Rect::new(r.left, r.top, r.right.max(r.left + 10.0), r.bottom.max(r.top + 10.0))
+}
+
+fn line_align(alignment: sharex_annotate::TextAlignment) -> text::LineAlign {
+    match alignment {
+        sharex_annotate::TextAlignment::Left => text::LineAlign::Left,
+        sharex_annotate::TextAlignment::Center => text::LineAlign::Center,
+        sharex_annotate::TextAlignment::Right => text::LineAlign::Right,
+    }
+}
+
+fn text_spec<'a>(text: &'a str, style: &'a sharex_annotate::TextStyle) -> text::TextSpec<'a> {
+    text::TextSpec { text, family: &style.font_family, size: style.font_size, bold: style.bold, italic: style.italic }
+}
+
+impl Renderer {
+    /// The text outline placed in its annotation as `OutlinedTextControl.Render` places it, and the clip rectangle.
+    fn text_layout(&mut self, a: &Annotation, text: &str, style: &sharex_annotate::TextStyle) -> Option<(Path, Rect)> {
+        text_layout_with(a, |max_width| self.outline(text, style, max_width, line_align(style.alignment)))
+    }
+}
+
+fn text_layout_with(a: &Annotation, outline: impl FnOnce(Option<f32>) -> Arc<text::TextOutline>) -> Option<(Path, Rect)> {
+    let outline = outline(text_wrap_width(a));
+    let path = outline.path.clone()?;
+    let origin = text_origin(a, outline.height);
+    let path = path.transform(Transform::from_translate(origin.x, origin.y))?;
+    Some((path, text_bounds(a)))
+}
+
+/// The width a text annotation's text wraps at, inside its padding.
+fn text_wrap_width(a: &Annotation) -> Option<f32> {
+    let max_width = (text_bounds(a).width() - 2.0 * (TEXT_PADDING + a.stroke_width)).max(0.0);
+    (max_width > 0.0).then_some(max_width)
+}
+
+/// Where a text annotation's laid-out text `height` tall goes: centered vertically, kept inside the padding.
+fn text_origin(a: &Annotation, height: f32) -> Point {
+    let bounds = text_bounds(a);
+    let pad = TEXT_PADDING + a.stroke_width;
+    let mut y = pad.max((bounds.height() - height) / 2.0);
+    y = y.min(pad.max(bounds.height() - height - pad));
+    Point::new(bounds.left + pad, bounds.top + y)
+}
+
+/// A speech balloon's body: drawn at least 20 x 20.
+fn balloon_body(a: &Annotation) -> Rect {
+    let rect = a.rect();
+    let min = sharex_annotate::balloon::MIN_BODY_SIZE;
+    Rect::from_xywh(rect.left, rect.top, rect.width().max(min), rect.height().max(min))
+}
+
+/// The width a speech balloon's text wraps at, inside its padding.
+fn balloon_wrap_width(body: Rect) -> Option<f32> {
+    let max_width = (body.width() - 2.0 * sharex_annotate::balloon::TEXT_PADDING).max(0.0);
+    (max_width > 0.0).then_some(max_width)
+}
+
+/// Where a speech balloon's laid-out text `height` tall goes: centered vertically but kept inside the padding (not
+/// clipped).
+fn balloon_text_origin(body: Rect, height: f32) -> Point {
+    let pad = sharex_annotate::balloon::TEXT_PADDING;
+    let mut y = pad.max((body.height() - height) / 2.0);
+    y = y.min(body.height() - height - pad);
+    Point::new(body.left + pad, body.top + y)
+}
+
+/// The text of a text annotation or speech balloon laid out for a caret, placed where it is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextCaret {
+    pub layout: text::CaretLayout,
+    /// The layout box's top-left in image pixels, before the annotation's rotation.
+    pub origin: Point,
+    /// The annotation's rotation in degrees about `center`.
+    pub rotation: f32,
+    pub center: Point,
+    /// The box the text is placed in, before the rotation: a text's bounds, a speech balloon's body.
+    pub frame: Rect,
+    /// The width the text wraps at.
+    pub wrap_width: Option<f32>,
+}
+
+impl TextCaret {
+    fn rotation(&self) -> Transform {
+        if self.rotation != 0.0 {
+            Transform::from_rotate_at(self.rotation, self.center.x, self.center.y)
+        } else {
+            Transform::identity()
+        }
+    }
+
+    /// The image point of layout box point (`x`, `y`).
+    pub fn to_image(&self, x: f32, y: f32) -> Point {
+        let mut p = [tiny_skia::Point::from_xy(self.origin.x + x, self.origin.y + y)];
+        self.rotation().map_points(&mut p);
+        Point::new(p[0].x, p[0].y)
+    }
+
+    /// The layout box point of image point `p`.
+    pub fn to_layout(&self, p: Point) -> (f32, f32) {
+        let mut q = [tiny_skia::Point::from_xy(p.x, p.y)];
+        if let Some(inverse) = self.rotation().invert() {
+            inverse.map_points(&mut q);
+        }
+        (q[0].x - self.origin.x, q[0].y - self.origin.y)
+    }
+}
+
+/// The caret layout of a text annotation's or speech balloon's text, laid out and placed as it is drawn, so a caret and
+/// a selection can be shown over the drawn text while it is typed.
+pub fn text_caret(a: &Annotation) -> Option<TextCaret> {
+    let (text, style, max_width, body) = match &a.kind {
+        Kind::Text { text, style } => (text, style, text_wrap_width(a), None),
+        Kind::SpeechBalloon { text, style, .. } => {
+            let body = balloon_body(a);
+            (text, style, balloon_wrap_width(body), Some(body))
+        }
+        _ => return None,
+    };
+    let layout = text::engine().lock().unwrap_or_else(|e| e.into_inner()).caret_layout(&text_spec(text, style), max_width, line_align(style.alignment));
+    let (origin, frame) = match body {
+        Some(body) => (balloon_text_origin(body, layout.height), body),
+        None => (text_origin(a, layout.height), text_bounds(a)),
+    };
+    Some(TextCaret { layout, origin, rotation: a.rotation, center: a.rect().center(), frame, wrap_width: max_width })
+}
+
+/// The natural size of a text annotation's text box (`OutlinedTextControl.MeasureNaturalSize`).
+pub fn text_natural_size(text: &str, style: &sharex_annotate::TextStyle, stroke_width: f32) -> (f32, f32) {
+    if text.is_empty() {
+        return (0.0, 0.0);
+    }
+    let (w, h) = text::engine().lock().unwrap_or_else(|e| e.into_inner()).measure_wrapped(&text_spec(text, style), None);
+    let pad = TEXT_PADDING * 2.0 + stroke_width * 2.0;
+    (w + pad, h + pad)
+}
+
+fn clip_mask(target: &Pixmap, clip: &Rect, transform: Transform) -> Option<Mask> {
+    let mut mask = Mask::new(target.width(), target.height())?;
+    let r = tiny_skia::Rect::from_ltrb(clip.left, clip.top, clip.right, clip.bottom)?;
+    mask.fill_path(&tiny_skia::PathBuilder::from_rect(r), FillRule::Winding, true, transform);
+    Some(mask)
+}
+
+/// Nearest sampling when an image lands 1:1 on whole device pixels, so it stays sharp; bilinear otherwise (scaled,
+/// rotated or between pixels). tiny-skia's bilinear sampling shifts a 1:1 image by half a pixel and blurs it.
+fn image_filter(t: &Transform) -> FilterQuality {
+    let whole = |v: f32| (v - v.round()).abs() < 1e-3;
+    if (t.sx - 1.0).abs() < 1e-4 && (t.sy - 1.0).abs() < 1e-4 && t.kx.abs() < 1e-6 && t.ky.abs() < 1e-6 && whole(t.tx) && whole(t.ty) {
+        FilterQuality::Nearest
+    } else {
+        FilterQuality::Bilinear
+    }
+}
+
+/// Fills `path` (target pixels) with `image` through the target pixel transform `shader`, in bands of rows on the render
+/// thread pool, each band moved up by its first row. A curve cut at a band's edge would be divided differently and
+/// antialiased tens of levels apart there, so the path's coverage is filled once as a mask over the target, and each
+/// band fills its rows of it. Rounding the pattern's transform per band can still put a zoomed pattern a level apart in
+/// a few pixels (`banded_pattern_fills_are_at_most_a_level_apart`): for the screen, not for exports.
+fn fill_pattern_in_bands(target: &mut Pixmap, path: &Path, image: &Pixmap, quality: FilterQuality, shader: Transform) {
+    let b = path.bounds();
+    let (w, h) = (target.width(), target.height());
+    let y0 = (b.top().floor().max(0.0) as u32).min(h);
+    let y1 = (b.bottom().ceil().max(0.0) as u32).min(h);
+    let pixels = (b.width() * b.height()) as usize;
+    let paint = || Paint { shader: Pattern::new(image.as_ref(), SpreadMode::Pad, quality, 1.0, shader), anti_alias: true, ..Default::default() };
+    if pixels < effects::POOLED_PIXELS {
+        // Too small for the pool: one fill, without a mask.
+        target.fill_path(path, &paint(), FillRule::Winding, Transform::identity(), None);
+        return;
+    }
+    let Some(mut mask) = Mask::new(w, h) else { return };
+    if y1 <= y0 {
+        return;
+    }
+    mask.fill_path(path, FillRule::Winding, true, Transform::identity());
+    let Some(area) = tiny_skia::Rect::from_ltrb(0.0, y0 as f32, w as f32, y1 as f32).map(tiny_skia::PathBuilder::from_rect) else { return };
+    let rows = &mut target.data_mut()[(y0 * w * 4) as usize..(y1 * w * 4) as usize];
+    effects::par_bands(rows, w as usize * 4, (y1 - y0) as usize, pixels, |first, rows| {
+        let n = (rows.len() / (w as usize * 4)) as u32;
+        let top = y0 as usize + first;
+        let covered = &mask.data()[top * w as usize..][..(n * w) as usize];
+        let (Some(mut band), Some(mask)) = (
+            tiny_skia::PixmapMut::from_bytes(rows, w, n),
+            tiny_skia::IntSize::from_wh(w, n).and_then(|size| Mask::from_vec(covered.to_vec(), size)),
+        ) else {
+            return;
+        };
+        band.fill_path(&area, &paint(), FillRule::Winding, Transform::from_translate(0.0, -(top as f32)), Some(&mask));
+    });
+}
+
+/// tiny-skia applies a fill's transform to its shader too, so a pattern that should land at `device` (its transform
+/// to device pixels) is given relative to the path: `path_transform⁻¹ · device`. Without this the view's offset and
+/// zoom were applied twice, which moved images and effect regions whenever the view was not the identity.
+fn local_shader(path_transform: Transform, device: Transform) -> Transform {
+    path_transform.invert().map_or(device, |inverse| inverse.pre_concat(device))
+}
+
+/// The axis-aligned bounds of `rect` turned `degrees` around its center.
+fn rotated_bounds(rect: sharex_annotate::Rect, degrees: f32) -> sharex_annotate::Rect {
+    if degrees == 0.0 {
+        return rect;
+    }
+    let c = rect.center();
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (hw, hh) = (rect.width() / 2.0, rect.height() / 2.0);
+    let ex = (hw * cos).abs() + (hh * sin).abs();
+    let ey = (hw * sin).abs() + (hh * cos).abs();
+    sharex_annotate::Rect::new(c.x - ex, c.y - ey, c.x + ex, c.y + ey)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1478,212 +1697,6 @@ mod tests {
     }
 }
 
-/// `OutlinedTextControl.TextPadding`.
-pub const TEXT_PADDING: f32 = 8.0;
-
-/// The bounds of a text annotation (`TextAnnotation.GetBounds`: at least 10x10).
-pub fn text_bounds(a: &Annotation) -> Rect {
-    let r = a.rect();
-    Rect::new(r.left, r.top, r.right.max(r.left + 10.0), r.bottom.max(r.top + 10.0))
-}
-
-fn line_align(alignment: sharex_annotate::TextAlignment) -> text::LineAlign {
-    match alignment {
-        sharex_annotate::TextAlignment::Left => text::LineAlign::Left,
-        sharex_annotate::TextAlignment::Center => text::LineAlign::Center,
-        sharex_annotate::TextAlignment::Right => text::LineAlign::Right,
-    }
-}
-
-fn text_spec<'a>(text: &'a str, style: &'a sharex_annotate::TextStyle) -> text::TextSpec<'a> {
-    text::TextSpec { text, family: &style.font_family, size: style.font_size, bold: style.bold, italic: style.italic }
-}
-
-impl Renderer {
-    /// The text outline placed in its annotation as `OutlinedTextControl.Render` places it, and the clip rectangle.
-    fn text_layout(&mut self, a: &Annotation, text: &str, style: &sharex_annotate::TextStyle) -> Option<(Path, Rect)> {
-        text_layout_with(a, |max_width| self.outline(text, style, max_width, line_align(style.alignment)))
-    }
-}
-
-fn text_layout_with(a: &Annotation, outline: impl FnOnce(Option<f32>) -> Arc<text::TextOutline>) -> Option<(Path, Rect)> {
-    let outline = outline(text_wrap_width(a));
-    let path = outline.path.clone()?;
-    let origin = text_origin(a, outline.height);
-    let path = path.transform(Transform::from_translate(origin.x, origin.y))?;
-    Some((path, text_bounds(a)))
-}
-
-/// The width a text annotation's text wraps at, inside its padding.
-fn text_wrap_width(a: &Annotation) -> Option<f32> {
-    let max_width = (text_bounds(a).width() - 2.0 * (TEXT_PADDING + a.stroke_width)).max(0.0);
-    (max_width > 0.0).then_some(max_width)
-}
-
-/// Where a text annotation's laid-out text `height` tall goes: centered vertically, kept inside the padding.
-fn text_origin(a: &Annotation, height: f32) -> Point {
-    let bounds = text_bounds(a);
-    let pad = TEXT_PADDING + a.stroke_width;
-    let mut y = pad.max((bounds.height() - height) / 2.0);
-    y = y.min(pad.max(bounds.height() - height - pad));
-    Point::new(bounds.left + pad, bounds.top + y)
-}
-
-/// A speech balloon's body: drawn at least 20 x 20.
-fn balloon_body(a: &Annotation) -> Rect {
-    let rect = a.rect();
-    let min = sharex_annotate::balloon::MIN_BODY_SIZE;
-    Rect::from_xywh(rect.left, rect.top, rect.width().max(min), rect.height().max(min))
-}
-
-/// The width a speech balloon's text wraps at, inside its padding.
-fn balloon_wrap_width(body: Rect) -> Option<f32> {
-    let max_width = (body.width() - 2.0 * sharex_annotate::balloon::TEXT_PADDING).max(0.0);
-    (max_width > 0.0).then_some(max_width)
-}
-
-/// Where a speech balloon's laid-out text `height` tall goes: centered vertically but kept inside the padding (not
-/// clipped).
-fn balloon_text_origin(body: Rect, height: f32) -> Point {
-    let pad = sharex_annotate::balloon::TEXT_PADDING;
-    let mut y = pad.max((body.height() - height) / 2.0);
-    y = y.min(body.height() - height - pad);
-    Point::new(body.left + pad, body.top + y)
-}
-
-/// The text of a text annotation or speech balloon laid out for a caret, placed where it is drawn.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TextCaret {
-    pub layout: text::CaretLayout,
-    /// The layout box's top-left in image pixels, before the annotation's rotation.
-    pub origin: Point,
-    /// The annotation's rotation in degrees about `center`.
-    pub rotation: f32,
-    pub center: Point,
-    /// The box the text is placed in, before the rotation: a text's bounds, a speech balloon's body.
-    pub frame: Rect,
-    /// The width the text wraps at.
-    pub wrap_width: Option<f32>,
-}
-
-impl TextCaret {
-    fn rotation(&self) -> Transform {
-        if self.rotation != 0.0 {
-            Transform::from_rotate_at(self.rotation, self.center.x, self.center.y)
-        } else {
-            Transform::identity()
-        }
-    }
-
-    /// The image point of layout box point (`x`, `y`).
-    pub fn to_image(&self, x: f32, y: f32) -> Point {
-        let mut p = [tiny_skia::Point::from_xy(self.origin.x + x, self.origin.y + y)];
-        self.rotation().map_points(&mut p);
-        Point::new(p[0].x, p[0].y)
-    }
-
-    /// The layout box point of image point `p`.
-    pub fn to_layout(&self, p: Point) -> (f32, f32) {
-        let mut q = [tiny_skia::Point::from_xy(p.x, p.y)];
-        if let Some(inverse) = self.rotation().invert() {
-            inverse.map_points(&mut q);
-        }
-        (q[0].x - self.origin.x, q[0].y - self.origin.y)
-    }
-}
-
-/// The caret layout of a text annotation's or speech balloon's text, laid out and placed as it is drawn, so a caret and
-/// a selection can be shown over the drawn text while it is typed.
-pub fn text_caret(a: &Annotation) -> Option<TextCaret> {
-    let (text, style, max_width, body) = match &a.kind {
-        Kind::Text { text, style } => (text, style, text_wrap_width(a), None),
-        Kind::SpeechBalloon { text, style, .. } => {
-            let body = balloon_body(a);
-            (text, style, balloon_wrap_width(body), Some(body))
-        }
-        _ => return None,
-    };
-    let layout = text::engine().lock().unwrap_or_else(|e| e.into_inner()).caret_layout(&text_spec(text, style), max_width, line_align(style.alignment));
-    let (origin, frame) = match body {
-        Some(body) => (balloon_text_origin(body, layout.height), body),
-        None => (text_origin(a, layout.height), text_bounds(a)),
-    };
-    Some(TextCaret { layout, origin, rotation: a.rotation, center: a.rect().center(), frame, wrap_width: max_width })
-}
-
-/// The natural size of a text annotation's text box (`OutlinedTextControl.MeasureNaturalSize`).
-pub fn text_natural_size(text: &str, style: &sharex_annotate::TextStyle, stroke_width: f32) -> (f32, f32) {
-    if text.is_empty() {
-        return (0.0, 0.0);
-    }
-    let (w, h) = text::engine().lock().unwrap_or_else(|e| e.into_inner()).measure_wrapped(&text_spec(text, style), None);
-    let pad = TEXT_PADDING * 2.0 + stroke_width * 2.0;
-    (w + pad, h + pad)
-}
-
-fn clip_mask(target: &Pixmap, clip: &Rect, transform: Transform) -> Option<Mask> {
-    let mut mask = Mask::new(target.width(), target.height())?;
-    let r = tiny_skia::Rect::from_ltrb(clip.left, clip.top, clip.right, clip.bottom)?;
-    mask.fill_path(&tiny_skia::PathBuilder::from_rect(r), FillRule::Winding, true, transform);
-    Some(mask)
-}
-
-/// Nearest sampling when an image lands 1:1 on whole device pixels, so it stays sharp; bilinear otherwise (scaled,
-/// rotated or between pixels). tiny-skia's bilinear sampling shifts a 1:1 image by half a pixel and blurs it.
-fn image_filter(t: &Transform) -> FilterQuality {
-    let whole = |v: f32| (v - v.round()).abs() < 1e-3;
-    if (t.sx - 1.0).abs() < 1e-4 && (t.sy - 1.0).abs() < 1e-4 && t.kx.abs() < 1e-6 && t.ky.abs() < 1e-6 && whole(t.tx) && whole(t.ty) {
-        FilterQuality::Nearest
-    } else {
-        FilterQuality::Bilinear
-    }
-}
-
-/// Fills `path` (target pixels) with `image` through the target pixel transform `shader`, in bands of rows on the render
-/// thread pool, each band moved up by its first row. A curve cut at a band's edge would be divided differently and
-/// antialiased tens of levels apart there, so the path's coverage is filled once as a mask over the target, and each
-/// band fills its rows of it. Rounding the pattern's transform per band can still put a zoomed pattern a level apart in
-/// a few pixels (`banded_pattern_fills_are_at_most_a_level_apart`): for the screen, not for exports.
-fn fill_pattern_in_bands(target: &mut Pixmap, path: &Path, image: &Pixmap, quality: FilterQuality, shader: Transform) {
-    let b = path.bounds();
-    let (w, h) = (target.width(), target.height());
-    let y0 = (b.top().floor().max(0.0) as u32).min(h);
-    let y1 = (b.bottom().ceil().max(0.0) as u32).min(h);
-    let pixels = (b.width() * b.height()) as usize;
-    let paint = || Paint { shader: Pattern::new(image.as_ref(), SpreadMode::Pad, quality, 1.0, shader), anti_alias: true, ..Default::default() };
-    if pixels < effects::POOLED_PIXELS {
-        // Too small for the pool: one fill, without a mask.
-        target.fill_path(path, &paint(), FillRule::Winding, Transform::identity(), None);
-        return;
-    }
-    let Some(mut mask) = Mask::new(w, h) else { return };
-    if y1 <= y0 {
-        return;
-    }
-    mask.fill_path(path, FillRule::Winding, true, Transform::identity());
-    let Some(area) = tiny_skia::Rect::from_ltrb(0.0, y0 as f32, w as f32, y1 as f32).map(tiny_skia::PathBuilder::from_rect) else { return };
-    let rows = &mut target.data_mut()[(y0 * w * 4) as usize..(y1 * w * 4) as usize];
-    effects::par_bands(rows, w as usize * 4, (y1 - y0) as usize, pixels, |first, rows| {
-        let n = (rows.len() / (w as usize * 4)) as u32;
-        let top = y0 as usize + first;
-        let covered = &mask.data()[top * w as usize..][..(n * w) as usize];
-        let (Some(mut band), Some(mask)) = (
-            tiny_skia::PixmapMut::from_bytes(rows, w, n),
-            tiny_skia::IntSize::from_wh(w, n).and_then(|size| Mask::from_vec(covered.to_vec(), size)),
-        ) else {
-            return;
-        };
-        band.fill_path(&area, &paint(), FillRule::Winding, Transform::from_translate(0.0, -(top as f32)), Some(&mask));
-    });
-}
-
-/// tiny-skia applies a fill's transform to its shader too, so a pattern that should land at `device` (its transform
-/// to device pixels) is given relative to the path: `path_transform⁻¹ · device`. Without this the view's offset and
-/// zoom were applied twice, which moved images and effect regions whenever the view was not the identity.
-fn local_shader(path_transform: Transform, device: Transform) -> Transform {
-    path_transform.invert().map_or(device, |inverse| inverse.pre_concat(device))
-}
-
 #[cfg(test)]
 mod pattern_tests {
     use super::*;
@@ -1701,19 +1714,6 @@ mod pattern_tests {
         let opaque: Vec<(u32, u32)> = (0..400).filter(|i| pm.pixels()[*i as usize].alpha() > 200).map(|i| (i % 20, i / 20)).collect();
         assert_eq!(opaque, vec![(30 + 3 - 26, 40 + 5 - 33)]);
     }
-}
-
-/// The axis-aligned bounds of `rect` turned `degrees` around its center.
-fn rotated_bounds(rect: sharex_annotate::Rect, degrees: f32) -> sharex_annotate::Rect {
-    if degrees == 0.0 {
-        return rect;
-    }
-    let c = rect.center();
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    let (hw, hh) = (rect.width() / 2.0, rect.height() / 2.0);
-    let ex = (hw * cos).abs() + (hh * sin).abs();
-    let ey = (hw * sin).abs() + (hh * cos).abs();
-    sharex_annotate::Rect::new(c.x - ex, c.y - ey, c.x + ex, c.y + ey)
 }
 
 #[cfg(test)]
