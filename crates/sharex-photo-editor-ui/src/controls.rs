@@ -400,6 +400,16 @@ fn combo(id: impl Into<ElementId>, text: impl Into<SharedString>, min_width: f32
         .child(div().flex_none().mr(px(6.0)).child(glyph))
 }
 
+/// The 14 px circle of a `RadioButton`: a black dot on the accent when `checked`, else an outline in `outline`.
+pub fn radio_glyph(checked: bool, outline: Rgba8, cx: &App) -> gpui::Div {
+    let circle = div().flex_none().size(px(14.0)).rounded_full().flex().items_center().justify_center();
+    if checked {
+        circle.bg(hsla(accent_border(cx))).child(div().size(px(6.0)).rounded_full().bg(gpui::black()))
+    } else {
+        circle.scaled_border(1.0).border_color(hsla(outline))
+    }
+}
+
 /// `CheckBox`: a 20px box (radius 2, the field fill and a grey outline; checked, light with a dark check) in a 20 high
 /// row, 6 before the 12px label. The theme's 14px `NormalRectangle` doesn't take in the C# app: captured, the box is 20
 /// square, Fluent's own size. A checked box's label is white (`CheckBoxForegroundChecked`, measured on the reference:

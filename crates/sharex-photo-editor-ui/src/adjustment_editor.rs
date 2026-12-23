@@ -1189,14 +1189,10 @@ fn replace_color_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSett
             let radio = |id: &'static str, label: Key, on: bool, image: bool, cx: &mut Context<FormView>| {
                 let (show_image, refresh) = (show_image.clone(), refresh.clone());
                 let palette = crate::controls::editor_palette(cx);
-                let accent = palette.accent_border;
-                let glyph = div().flex_none().size(px(14.0)).rounded_full().flex().items_center().justify_center().map(|d| {
-                    if on { d.bg(hsla(accent)).child(div().size(px(6.0)).rounded_full().bg(gpui::black())) } else { d.scaled_border(1.0).border_color(hsla(sharex_theme::Rgba8::rgb(0x8A8A8A))) }
-                });
+                let glyph = crate::controls::radio_glyph(on, sharex_theme::Rgba8::rgb(0x8A8A8A), cx);
                 // A radio button 22 high (rounded up: 28 device pixels at 125%), its 14 px circle centred in a 20 px
                 // box 2 before the text (measured).
-                let radio = div()
-                    .id(id)
+                let radio = sharex_ui::a11y::radio_button(div().id(id), tr(label), on)
                     .track_focus(&focus[if image { 5 } else { 4 }])
                     .h(crate::controls::up(22.0))
                     .flex()

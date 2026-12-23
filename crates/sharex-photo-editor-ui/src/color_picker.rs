@@ -10,7 +10,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::component::input::{InputEvent, InputState};
-use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     ParentElement, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, px,
@@ -627,12 +626,8 @@ impl ColorPickerView {
         let focus = self.mode_focus[mode as usize].clone();
         let to_focus = focus.clone();
         let checked = self.picker.borrow().mode == mode;
-        let accent = crate::controls::accent_border(cx);
-        let glyph = div().flex_none().size(px(14.0)).rounded_full().flex().items_center().justify_center().map(|d| {
-            if checked { d.bg(hsla(accent)).child(div().size(px(6.0)).rounded_full().bg(hsla(Rgba8::rgb(0x000000)))) } else { d.scaled_border(1.0).border_color(hsla(c::TEXT_DIM)) }
-        });
-        div()
-            .id(SharedString::from(format!("pe-picker-mode-{mode:?}")))
+        let glyph = controls::radio_glyph(checked, c::TEXT_DIM, cx);
+        sharex_ui::a11y::radio_button(div().id(SharedString::from(format!("pe-picker-mode-{mode:?}"))), label.trim_end_matches(':'), checked)
             .track_focus(&focus)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&to_focus, cx))
             .flex()
