@@ -423,6 +423,24 @@ pub fn show_file(
     completed: impl FnOnce(Option<(TaskSettings, String)>, &mut App) + 'static,
     cx: &mut App,
 ) {
+    let loading = sharex_ui::large_stack::spawn_opt("after-capture-load", {
+        let file = file_path.clone();
+        move || sharex_imaging::load_image(&file).ok().map(Arc::new)
+    });
+    cx.spawn(async move |cx| {
+        let preview = loading.await;
+        cx.update(|cx| open_file(file_path, preview, task, completed, cx));
+    })
+    .detach();
+}
+
+fn open_file(
+    file_path: std::path::PathBuf,
+    preview_image: Option<Arc<image::RgbaImage>>,
+    task: TaskSettings,
+    completed: impl FnOnce(Option<(TaskSettings, String)>, &mut App) + 'static,
+    cx: &mut App,
+) {
     let window_size = size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1));
     let (bounds, display_id) = cursor_screen_placement(window_size, cx).unwrap_or_else(|| (sharex_ui::window_place::centered(None, window_size, cx), None));
     let title = SharedString::from(tr(m::AfterCaptureWindow_Title));
@@ -436,7 +454,6 @@ pub fn show_file(
         ..Default::default()
     };
     let file_name = file_stem(&file_path);
-    let preview_image = sharex_imaging::load_image(&file_path).ok().map(Arc::new);
     let completed = Rc::new(std::cell::RefCell::new(Some(Box::new(completed) as Completed)));
     let on_close = completed.clone();
     let opened = cx.open_window(options, move |window, cx| {
