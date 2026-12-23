@@ -899,26 +899,32 @@ fn annotate_image_from_file_with_options(path: &std::path::Path, task: Option<Ta
 }
 
 /// The editor on an image file, run with `task` (the default task settings without one); `background` opens it with
-/// the Background panel showing (`openBackgroundPanel`).
+/// the Background panel showing (`openBackgroundPanel`). The file is read off the UI thread: a large image takes a while.
 fn open_editor_on_file(path: &std::path::Path, task: Option<TaskSettings>, options: sharex_annotate::EditorOptions, background: bool, cx: &mut App) {
-    match sharex_imaging::load_image(path) {
-        Ok(image) => {
-            let run_with = task.clone().unwrap_or_else(|| AppState::get(cx).config.default_task_settings.clone());
-            let config = sharex_editor::EditorConfig {
-                on_options: Some(editor_options_saver(task)),
-                services: editor_services(&run_with),
-                run_tasks: Some(editor_run_tasks(run_with)),
-                open_background_panel: background,
-                ..Default::default()
-            };
-            let path = path.to_path_buf();
-            crate::photo_editor::on_target_screen(cx, move |screen, cx| {
-                let opening = sharex_editor::open_editor_window(image, Some(path), options, config, screen, cx);
-                log_editor_open_error(opening, cx);
-            });
-        }
-        Err(e) => log::error!("{e:#}"),
-    }
+    let path = path.to_path_buf();
+    let file = path.clone();
+    let loading = cx.background_executor().spawn(async move { sharex_imaging::load_image(&file) });
+    cx.spawn(async move |cx| {
+        let loaded = loading.await;
+        cx.update(|cx| match loaded {
+            Ok(image) => {
+                let run_with = task.clone().unwrap_or_else(|| AppState::get(cx).config.default_task_settings.clone());
+                let config = sharex_editor::EditorConfig {
+                    on_options: Some(editor_options_saver(task)),
+                    services: editor_services(&run_with),
+                    run_tasks: Some(editor_run_tasks(run_with)),
+                    open_background_panel: background,
+                    ..Default::default()
+                };
+                crate::photo_editor::on_target_screen(cx, move |screen, cx| {
+                    let opening = sharex_editor::open_editor_window(image, Some(path), options, config, screen, cx);
+                    log_editor_open_error(opening, cx);
+                });
+            }
+            Err(e) => log::error!("{e:#}"),
+        });
+    })
+    .detach();
 }
 
 /// `TaskHelpers.OpenImageBeautifier`: the image file (or one picked in a file dialog) in the editor with the

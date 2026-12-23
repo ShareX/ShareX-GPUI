@@ -727,12 +727,19 @@ pub fn pin_image(image: RgbaImage, task: &TaskSettings, cx: &mut App) {
     pin(image, None, task, cx);
 }
 
-/// `TaskHelpers.PinToScreen(string filePath)`.
+/// `TaskHelpers.PinToScreen(string filePath)`. The file is read off the UI thread: a large image takes a while.
 pub fn pin_file(path: &Path, task: &TaskSettings, cx: &mut App) {
-    match sharex_imaging::load_image(path) {
-        Ok(image) => pin_image(image, task, cx),
-        Err(e) => log::error!("cannot pin {}: {e:#}", path.display()),
-    }
+    let (path, task) = (path.to_path_buf(), task.clone());
+    let file = path.clone();
+    let loading = cx.background_executor().spawn(async move { sharex_imaging::load_image(&file) });
+    cx.spawn(async move |cx| {
+        let loaded = loading.await;
+        cx.update(|cx| match loaded {
+            Ok(image) => pin_image(image, &task, cx),
+            Err(e) => log::error!("cannot pin {}: {e:#}", path.display()),
+        });
+    })
+    .detach();
 }
 
 /// `TaskHelpers.PinToScreenFromScreen`: the selected region, pinned where it was.
@@ -877,23 +884,30 @@ impl StartupWindow {
         let this = cx.entity().downgrade();
         let handle = window.window_handle();
         choose_image_file(cx, move |path, cx| {
-            let _ = handle.update(cx, |_, window, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.busy = false;
-                    let result = match path {
-                        None => Err(tr(t::PinToScreenStartupViewModel_No_image_selected).to_string()),
-                        Some(path) => sharex_imaging::load_image(&path)
-                            .map_err(|e| tr(t::PinToScreenStartupViewModel_Unable_load_image).replace("{0}", &format!("{e:#}"))),
-                    };
-                    match result {
-                        Ok(image) => this.pin(image, None, window, cx),
-                        Err(message) => {
-                            this.error = Some(message);
-                            cx.notify();
-                        }
-                    }
-                });
+            // Read off the UI thread; the window stays busy until then.
+            let loading = cx.background_executor().spawn(async move {
+                match path {
+                    None => Err(tr(t::PinToScreenStartupViewModel_No_image_selected).to_string()),
+                    Some(path) => sharex_imaging::load_image(&path)
+                        .map_err(|e| tr(t::PinToScreenStartupViewModel_Unable_load_image).replace("{0}", &format!("{e:#}"))),
+                }
             });
+            cx.spawn(async move |cx| {
+                let result = loading.await;
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.busy = false;
+                        match result {
+                            Ok(image) => this.pin(image, None, window, cx),
+                            Err(message) => {
+                                this.error = Some(message);
+                                cx.notify();
+                            }
+                        }
+                    });
+                });
+            })
+            .detach();
         });
     }
 
