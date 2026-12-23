@@ -60,30 +60,19 @@ pub(crate) fn resolve_capture_ladder(
     overrides: &Overrides,
     target: RecordingTarget,
 ) -> Vec<Backend> {
-    let planned = crate::planned_backends(profile, overrides);
-    if overrides.forced.contains_key(&Feature::Record) {
-        return planned;
-    }
-
-    if profile.session_type == SessionType::Wayland
+    let mut rungs = crate::planned_backends(profile, overrides);
+    if !overrides.forced.contains_key(&Feature::Record)
+        && profile.session_type == SessionType::Wayland
         && profile.sandbox == Sandbox::Native
         && matches!(target, RecordingTarget::Region(_))
     {
-        let mut reordered = Vec::with_capacity(planned.len());
-        for rung in [Backend::ExtImageCopyCapture, Backend::WlrScreencopy] {
-            if planned.contains(&rung) {
-                reordered.push(rung);
-            }
-        }
-        for rung in planned {
-            if !reordered.contains(&rung) {
-                reordered.push(rung);
-            }
-        }
-        return reordered;
+        rungs.sort_by_key(|rung| match rung {
+            Backend::ExtImageCopyCapture => 0,
+            Backend::WlrScreencopy => 1,
+            _ => 2,
+        });
     }
-
-    planned
+    rungs
 }
 
 enum ActiveCapturer {
