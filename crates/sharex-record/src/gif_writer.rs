@@ -83,10 +83,7 @@ impl GifWriter {
             .context("GIF frame byte size overflow")?;
         let queue_capacity = (64 * 1024 * 1024 / frame_bytes).clamp(1, 8);
 
-        if let Some(parent) = crate::parent_dir(&output_path) {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating GIF output directory {}", parent.display()))?;
-        }
+        crate::create_parent_dir(&output_path)?;
         let cache_path = temp_cache_path(&output_path);
         let cache_file = OpenOptions::new()
             .create_new(true)

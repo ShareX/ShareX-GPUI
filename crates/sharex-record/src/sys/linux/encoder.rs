@@ -292,10 +292,7 @@ impl LinuxEncoderSink {
         clock: Arc<RecordingClock>,
         mixer: Option<Arc<AudioMixer>>,
     ) -> Result<Self> {
-        if let Some(parent) = crate::parent_dir(&options.output_path) {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("creating output directory {}", parent.display()))?;
-        }
+        crate::create_parent_dir(&options.output_path)?;
         let temp_path = temp_output_path(&options.output_path);
 
         if options.is_gif() {
