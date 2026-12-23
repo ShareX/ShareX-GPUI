@@ -367,16 +367,8 @@ impl PhotoEditorWindow {
 
     fn add_fill_layer(&mut self, id: u64, content: FillContent, cx: &mut Context<Self>) {
         let Some(i) = self.doc_index(id) else { return };
-        let name = tr(match content.fill_kind {
-            FillKind::Gradient => s::EditorCommands_GradientFill,
-            FillKind::Pattern => s::EditorCommands_PatternFill,
-            FillKind::SolidColor => s::EditorCommands_ColorFill,
-        });
         let doc = &mut self.docs[i].doc;
-        let mut layer = Layer::fill(name, content);
-        layer.mask = doc.selection().map(|m| m.deep_clone());
-        doc.add_layer(layer, None);
-        doc.commit(tr(s::EditorCommands_NewFillLayer));
+        doc.new_fill_layer(content);
         doc.invalidate(None);
         crate::dock::show(&mut self.dock.layout, "properties");
         self.dock.changed();
