@@ -88,7 +88,7 @@ impl EditorView {
     pub(crate) fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let decoded = {
             let path = path.clone();
-            cx.background_spawn(async move { sharex_imaging::load_image(&path) })
+            sharex_ui::large_stack::spawn_fallible("editor-open-image", move || sharex_imaging::load_image(&path))
         };
         cx.spawn_in(window, async move |this, cx| {
             let decoded = decoded.await;
