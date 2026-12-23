@@ -46,6 +46,16 @@ pub fn add_recent_color(color: Rgba8, cx: &mut App) {
     cx.set_global(RecentColors(colors));
 }
 
+/// Adds the color `picker` ends with to the recent colors when it was changed: call it when the picker's popup closes
+/// (`ColorPickerPanel.OnHostPopupClosed`).
+pub fn remember_picked(picker: &Entity<ColorPicker>, cx: &mut App) {
+    let p = picker.read(cx);
+    let (color, original) = (p.color(), p.original());
+    if color != original {
+        add_recent_color(color, cx);
+    }
+}
+
 fn push_recent(colors: &mut Vec<Rgba8>, color: Rgba8) {
     colors.retain(|c| *c != color);
     colors.insert(0, color);

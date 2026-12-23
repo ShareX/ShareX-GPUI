@@ -690,13 +690,7 @@ impl StartScreen {
     /// picks are not persisted. Returns whether the picker was open.
     fn close_picker(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((picker, _)) = self.picker.take() else { return false };
-        let (color, original) = {
-            let p = picker.read(cx);
-            (p.color(), p.original())
-        };
-        if color != original {
-            sharex_ui::color_picker::add_recent_color(color, cx);
-        }
+        sharex_ui::color_picker::remember_picked(&picker, cx);
         cx.notify();
         true
     }

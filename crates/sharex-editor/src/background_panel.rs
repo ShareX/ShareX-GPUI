@@ -457,13 +457,7 @@ impl EditorView {
 
     fn close_background_picker(&mut self, cx: &mut Context<Self>) {
         if let Some((_, picker, _)) = self.background.picker.take() {
-            let (c, original) = {
-                let p = picker.read(cx);
-                (p.color(), p.original())
-            };
-            if c != original {
-                sharex_ui::color_picker::add_recent_color(c, cx);
-            }
+            sharex_ui::color_picker::remember_picked(&picker, cx);
             cx.notify();
         }
     }

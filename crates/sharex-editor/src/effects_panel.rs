@@ -501,13 +501,7 @@ impl EditorView {
     fn close_effect_picker(&mut self, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.as_mut() else { return };
         if let Some((_, picker, _)) = session.picker.take() {
-            let (c, original) = {
-                let p = picker.read(cx);
-                (p.color(), p.original())
-            };
-            if c != original {
-                sharex_ui::color_picker::add_recent_color(c, cx);
-            }
+            sharex_ui::color_picker::remember_picked(&picker, cx);
         }
         cx.notify();
     }

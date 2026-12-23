@@ -918,13 +918,7 @@ impl SettingsView {
     /// Closes the color picker; the color it closes with becomes a recent color (`ColorPickerPanel.OnHostPopupClosed`).
     fn close_color_picker(&mut self, cx: &mut App) {
         if let Some((_, picker, _)) = self.open_color.take() {
-            let (color, original) = {
-                let p = picker.read(cx);
-                (p.color(), p.original())
-            };
-            if color != original {
-                crate::color_picker::add_recent_color(color, cx);
-            }
+            crate::color_picker::remember_picked(&picker, cx);
         }
     }
 

@@ -360,13 +360,7 @@ impl EditorView {
     fn toggle_canvas_fill_picker(&mut self, color: Rgba8, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.canvas_resize.as_mut() else { return };
         if let Some((picker, _)) = state.fill_picker.take() {
-            let (c, original) = {
-                let p = picker.read(cx);
-                (p.color(), p.original())
-            };
-            if c != original {
-                sharex_ui::color_picker::add_recent_color(c, cx);
-            }
+            sharex_ui::color_picker::remember_picked(&picker, cx);
             cx.notify();
             return;
         }

@@ -270,13 +270,7 @@ fn open_color_picker<H: ToolbarHost>(host: &mut H, which: Popup, color: Rgba8, w
 /// (`ColorPickerPanel.OnHostPopupClosed`).
 fn finish_color_picker<H: ToolbarHost>(host: &mut H, cx: &mut Context<H>) {
     let Some(open) = host.color_picker_mut().take() else { return };
-    let (color, original) = {
-        let p = open.picker.read(cx);
-        (p.color(), p.original())
-    };
-    if color != original {
-        sharex_ui::color_picker::add_recent_color(color, cx);
-    }
+    sharex_ui::color_picker::remember_picked(&open.picker, cx);
 }
 
 /// The picker of the open font family or font size popup, kept by the host while the popup is open.
