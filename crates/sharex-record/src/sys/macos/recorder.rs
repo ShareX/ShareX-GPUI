@@ -19,6 +19,7 @@ use super::sck::{
 };
 use super::writer::AvAssetWriterEncoder;
 use crate::camera_overlay::{camera_overlay_rect, composite_camera_bgra};
+use crate::audio_mixer::AudioPump;
 use crate::{
     AudioMixer, CameraCaptureInfo, GifWriter, PixelRect, RecorderBackend, RecorderCallbacks,
     RecordingClock, RecordingOptions, RecordingResult, RecordingTarget, VideoEncoderInfo,
@@ -631,9 +632,8 @@ fn run_recording_loop(
         let mut next_frame: i64 = 0;
         let mut written_frames: u64 = 0;
         let mut dropped_frames: u64 = 0;
-        let mut audio_frame: i64 = 0;
+        let mut audio_pump = options.has_audio().then(|| AudioPump::new(Arc::clone(&session.mixer)));
         let mut duration_ns: i64 = 0;
-        let mut audio_block = vec![0i16; 480 * AudioMixer::CHANNELS]; // 10 ms at 48 kHz stereo
         let canvas_stride = (session.output_width as usize) * 4;
         let mut bgra_canvas = if session.needs_bgra_cpu_path || session.gif_writer.is_some() {
             vec![0u8; canvas_stride * (session.output_height as usize)]
@@ -662,15 +662,7 @@ fn run_recording_loop(
                         active.last_frame = Some(f);
                     }
                 }
-                drain_audio_until(
-                    session.mp4_writer.as_mut(),
-                    &session.mixer,
-                    &mut audio_block,
-                    &mut audio_frame,
-                    clock.elapsed_ns(),
-                    options.has_audio(),
-                    false,
-                )?;
+                drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, clock.elapsed_ns(), false)?;
 
                 let requested = {
                     let ctrl = control.0.lock().unwrap();
@@ -741,15 +733,7 @@ fn run_recording_loop(
                 next_frame += 1;
             }
 
-            drain_audio_until(
-                session.mp4_writer.as_mut(),
-                &session.mixer,
-                &mut audio_block,
-                &mut audio_frame,
-                (clock.elapsed_ns() - AUDIO_LAG_NS).max(0),
-                options.has_audio(),
-                false,
-            )?;
+            drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, (clock.elapsed_ns() - AUDIO_LAG_NS).max(0), false)?;
 
             let remaining_ns = (next_frame * NS_PER_SECOND / fps) - clock.elapsed_ns();
             if remaining_ns > 1_000_000 {
@@ -787,15 +771,7 @@ fn run_recording_loop(
             bail!("Recording aborted.");
         }
 
-        drain_audio_until(
-            session.mp4_writer.as_mut(),
-            &session.mixer,
-            &mut audio_block,
-            &mut audio_frame,
-            duration_ns,
-            options.has_audio(),
-            true,
-        )?;
+        drain_audio_until(session.mp4_writer.as_mut(), &mut audio_pump, duration_ns, true)?;
 
         if written_frames == 0 {
             bail!("No video frames were accepted by the encoder.");
@@ -1075,19 +1051,13 @@ fn emit_video_frame(
 }
 
 fn drain_audio_until(
-    mut writer: Option<&mut AvAssetWriterEncoder>,
-    mixer: &AudioMixer,
-    block: &mut [i16],
-    first_frame: &mut i64,
+    writer: Option<&mut AvAssetWriterEncoder>,
+    pump: &mut Option<AudioPump>,
     until_ns: i64,
-    enabled: bool,
     partial: bool,
 ) -> Result<()> {
-    if !enabled {
-        return Ok(());
-    }
-    let Some(writer) = writer.as_deref_mut() else {
+    let (Some(writer), Some(pump)) = (writer, pump) else {
         return Ok(());
     };
-    mixer.drain_until(block, first_frame, until_ns, partial, |pcm, at| writer.write_audio_pcm_i16(pcm, at))
+    pump.drain_until(until_ns, partial, |pcm, at| writer.write_audio_pcm_i16(pcm, at))
 }

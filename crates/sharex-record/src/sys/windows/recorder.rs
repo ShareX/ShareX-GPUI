@@ -8,6 +8,7 @@ use super::devices::{ComGuard, MfGuard};
 use super::encoder::{GifFrameBridge, MediaFoundationWriter, VideoTexturePool};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice};
 use super::layout::ns_to_hns;
+use crate::audio_mixer::AudioPump;
 use crate::{
     AudioMixer, CameraCaptureInfo, GifWriter, PixelRect, RecorderBackend, RecorderCallbacks,
     RecordingClock, RecordingOptions, RecordingResult, RecordingTarget, VideoEncoderInfo,
@@ -500,11 +501,10 @@ fn run_worker(
         let mut next_frame: i64 = 0;
         let mut written: u64 = 0;
         let mut dropped: u64 = 0;
-        let mut audio_frame: i64 = 0;
+        let mut audio_pump = options.has_audio().then(|| AudioPump::new(Arc::clone(&mixer)));
         let mut discontinuity = false;
         let mut next_camera_ns: i64 = 0;
         let mut last_camera_ns: i64 = 0;
-        let mut audio_block = vec![0i16; 480 * 2]; // 10 ms at 48 kHz stereo
         let timer = FrameTimer::new()?;
         let wait_handles = [shared.stop.raw(), shared.changed.raw(), timer.raw()];
         let mut duration_ns: i64 = 0;
@@ -562,15 +562,7 @@ fn run_worker(
                 {
                     bail!("Windows did not deliver a frame for the moved recording region.");
                 }
-                write_audio_until(
-                    writer.as_ref(),
-                    &mixer,
-                    &mut audio_block,
-                    &mut audio_frame,
-                    shared.clock.elapsed_ns(),
-                    options.has_audio(),
-                    false,
-                )?;
+                write_audio_until(writer.as_ref(), &mut audio_pump, shared.clock.elapsed_ns(), false)?;
                 {
                     let mut ctrl = shared.control.lock().unwrap();
                     if ctrl.resume_requested
@@ -692,15 +684,7 @@ fn run_worker(
 
             // Allow 50 ms for WASAPI packets to arrive before flushing audio blocks.
             let audio_until = (shared.clock.elapsed_ns() - 50 * NS_PER_MS).max(0);
-            write_audio_until(
-                writer.as_ref(),
-                &mixer,
-                &mut audio_block,
-                &mut audio_frame,
-                audio_until,
-                options.has_audio(),
-                false,
-            )?;
+            write_audio_until(writer.as_ref(), &mut audio_pump, audio_until, false)?;
 
             let next_target_ns = frame_ns(next_frame, fps);
             let remaining_ns = next_target_ns - shared.clock.elapsed_ns();
@@ -729,15 +713,7 @@ fn run_worker(
         if shared.aborted.load(Ordering::Acquire) {
             bail!("Recording aborted.");
         }
-        write_audio_until(
-            writer.as_ref(),
-            &mixer,
-            &mut audio_block,
-            &mut audio_frame,
-            duration_ns,
-            options.has_audio(),
-            true,
-        )?;
+        write_audio_until(writer.as_ref(), &mut audio_pump, duration_ns, true)?;
         if written == 0 {
             bail!("No video frames were accepted by the encoder.");
         }
@@ -804,20 +780,14 @@ fn camera_overlay_disabled(callbacks: &RecorderCallbacks, err: impl std::fmt::Di
 
 fn write_audio_until(
     writer: Option<&MediaFoundationWriter>,
-    mixer: &AudioMixer,
-    block: &mut [i16],
-    first_frame: &mut i64,
+    pump: &mut Option<AudioPump>,
     until_ns: i64,
-    enabled: bool,
     partial: bool,
 ) -> Result<()> {
-    if !enabled {
-        return Ok(());
-    }
-    let Some(writer) = writer else {
+    let (Some(writer), Some(pump)) = (writer, pump) else {
         return Ok(());
     };
-    mixer.drain_until(block, first_frame, until_ns, partial, |pcm, at| writer.write_audio(pcm, at))
+    pump.drain_until(until_ns, partial, |pcm, at| writer.write_audio(pcm, at))
 }
 
 #[cfg(test)]
