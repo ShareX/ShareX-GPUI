@@ -1122,7 +1122,7 @@ impl MainWindow {
             }
             CopyItem::Image => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    log_err(sharex_core::clipboard::copy_image_from_file(&path(t)));
+                    sharex_history_ui::copy_image_from_file(&path(t), cx, |r, _| log_err(r));
                 }
                 return;
             }
@@ -1145,11 +1145,11 @@ impl MainWindow {
             CopyItem::ThumbnailFile | CopyItem::ThumbnailImage => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.thumbnail_file_exists) {
                     let thumbnail = t.thumbnail_file.clone().unwrap_or_default();
-                    log_err(if what == CopyItem::ThumbnailFile {
-                        sharex_core::clipboard::copy_file(&thumbnail)
+                    if what == CopyItem::ThumbnailFile {
+                        log_err(sharex_core::clipboard::copy_file(&thumbnail));
                     } else {
-                        sharex_core::clipboard::copy_image_from_file(&thumbnail)
-                    });
+                        sharex_history_ui::copy_image_from_file(&thumbnail, cx, |r, _| log_err(r));
+                    }
                 }
                 return;
             }

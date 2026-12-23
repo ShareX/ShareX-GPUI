@@ -40,14 +40,30 @@ pub(crate) fn copy_files(view: &HistoryView) {
     }
 }
 
-pub(crate) fn copy_image(view: &HistoryView) {
+pub(crate) fn copy_image(view: &HistoryView, cx: &mut gpui::App) {
     if let Some(item) = view.primary_item() {
         if file_exists(&item.file_path) && is_image(&item.file_path) {
-            if let Err(e) = sharex_core::clipboard::copy_image_from_file(Path::new(&item.file_path)) {
-                log::error!("{e:#}");
-            }
+            copy_image_from_file(Path::new(&item.file_path), cx, |copied, _| {
+                if let Err(e) = copied {
+                    log::error!("{e:#}");
+                }
+            });
         }
     }
+}
+
+/// `CopyImageFromFile`: the image is loaded as `SkiaImageHelpers.LoadImage` does (turned by its EXIF orientation when
+/// that setting is on), off the UI thread as a large one takes a while, then copied; `done` gets how that went.
+pub fn copy_image_from_file(path: &Path, cx: &mut gpui::App, done: impl FnOnce(anyhow::Result<()>, &mut gpui::App) + 'static) {
+    let path = path.to_path_buf();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    let loading = sharex_ui::large_stack::spawn_fallible("copy-image-load", move || sharex_imaging::load_image(&path));
+    cx.spawn(async move |cx| {
+        let loaded: anyhow::Result<image::RgbaImage> = loading.await;
+        let copied = loaded.and_then(|image| sharex_core::clipboard::copy_image_named(&image, name.as_deref()));
+        cx.update(|cx| done(copied, cx));
+    })
+    .detach();
 }
 
 fn copy_text_file(view: &HistoryView) {
@@ -296,7 +312,7 @@ pub(crate) fn context_menu(view: &HistoryView, cx: &mut Context<HistoryView>) ->
     add(&mut urls, has_thumb, act(tr(s::HistoryWindows_Thumbnail_URL), "", None, |v, _, _| copy_values(v, |i| Some(i.thumbnail_url.clone()), |_| true)));
     add(&mut urls, has_deletion, act(tr(s::HistoryWindows_Deletion_URL), "", None, |v, _, _| copy_values(v, |i| Some(i.deletion_url.clone()), |_| true)));
     add(&mut files, has_file, act(tr(s::HistoryWindows_File), "", Some("Shift+C"), |v, _, _| copy_files(v)));
-    add(&mut files, image_file, act(tr(s::HistoryWindows_Image), "", Some("Alt+C"), |v, _, _| copy_image(v)));
+    add(&mut files, image_file, act(tr(s::HistoryWindows_Image), "", Some("Alt+C"), |v, _, cx| copy_image(v, cx)));
     add(&mut files, text_file, act(tr(s::HistoryWindows_Text), "", None, |v, _, _| copy_text_file(v)));
     add(&mut html_link, has_url_, act(tr(s::HistoryWindows_HTML_link), "", None, |v, _, _| copy_values(v, |i| Some(format!("<a href=\"{0}\">{0}</a>", i.url)), has_url)));
     add(&mut html_img, has_image_url_, act(tr(s::HistoryWindows_HTML_image), "", None, |v, _, _| copy_values(v, |i| Some(format!("<img src=\"{}\"/>", i.url)), has_image_url)));

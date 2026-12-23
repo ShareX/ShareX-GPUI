@@ -968,7 +968,7 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
     }
     let file = config.file_path.clone().filter(|p| !p.as_os_str().is_empty());
     let in_memory = config.has_image_in_memory().then(|| config.image.clone()).flatten();
-    let log_err = |r: anyhow::Result<()>| {
+    let log_err = move |r: anyhow::Result<()>| {
         if let Err(e) = r {
             log::error!("notification action {} failed: {e:#}", action.name());
         }
@@ -981,7 +981,7 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
         },
         ToastClickAction::CopyImageToClipboard => match (in_memory, file) {
             (Some(image), _) => log_err(sharex_core::clipboard::copy_image(&image)),
-            (None, Some(path)) => log_err(sharex_core::clipboard::copy_image_from_file(&path)),
+            (None, Some(path)) => sharex_history_ui::copy_image_from_file(&path, cx, move |r, _| log_err(r)),
             _ => {}
         },
         ToastClickAction::CopyFile => {
