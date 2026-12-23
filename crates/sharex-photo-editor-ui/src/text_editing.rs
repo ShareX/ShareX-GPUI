@@ -380,8 +380,7 @@ impl PhotoEditorWindow {
     /// `BeginTextEditing`'s box: made with the layer's text, the keyboard in it with the caret at the end; its changes
     /// go to the layer (`TextChanged`).
     pub(crate) fn open_text_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = self.edited_text().map(|t| (t.text.clone(), t.is_paragraph())) else { return };
-        let (value, wrap) = text;
+        let Some((value, wrap)) = self.edited_text().map(|t| (t.text.clone(), t.is_paragraph())) else { return };
         let input = cx.new(|cx| TextareaState::new(window, cx).soft_wrap(wrap).auto_grow(1, 10_000).default_value(value.clone()));
         let subscription = cx.subscribe_in(&input, window, |v: &mut PhotoEditorWindow, input, e: &InputEvent, window, cx| {
             if let InputEvent::Change = e {
@@ -492,10 +491,7 @@ impl PhotoEditorWindow {
             let font = gpui::Font { weight: if bold { gpui::FontWeight::BOLD } else { gpui::FontWeight::NORMAL }, style: if italic { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal }, ..sharex_ui::fonts::font(text.font_family.clone()) };
             let widest = value
                 .split('\n')
-                .map(|line| {
-                    let run = gpui::TextRun { len: line.len(), font: font.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-                    f32::from(window.text_system().shape_line(line.to_string().into(), px(place.font_size), &[run], None).width)
-                })
+                .map(|line| sharex_ui::fonts::line_width(window.text_system(), line, &font, place.font_size))
                 .fold(0.0f32, f32::max);
             (widest + 8.0).max(20.0)
         });
