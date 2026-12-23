@@ -8,7 +8,7 @@ use super::path::{
     Freshness, HeldAnchor, HeldSub, PathTarget, PathToolMode, activate_work_path, add_anchor, delete_anchor, draw_path, make_corner, path_changed,
     path_mut, path_of, path_operation, path_operation_buttons, peek_target, target, tolerance,
 };
-use super::{EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, base_key_down, drag_rect, push_history};
+use super::{EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, arrow_step, base_key_down, drag_rect, push_history};
 use crate::document::PhotoDocument;
 use crate::geometry::Point;
 use crate::layer::{LayerContent, LayerId};
@@ -734,15 +734,9 @@ impl Tool for DirectSelectionTool {
             push_history(host, tr(s::PathEditTools_DeleteAnchorPoint));
             return true;
         }
-        let step = if modifiers.shift { 10.0 } else { 1.0 };
-        let delta = match key {
-            Key::Left => Point::new(-step, 0.0),
-            Key::Right => Point::new(step, 0.0),
-            Key::Up => Point::new(0.0, -step),
-            Key::Down => Point::new(0.0, step),
-            _ => Point::default(),
-        };
-        if delta != Point::default() && !self.selected.is_empty() {
+        if let Some(delta) = arrow_step(key, modifiers)
+            && !self.selected.is_empty()
+        {
             self.move_selected(host, delta, false);
             path_changed(host);
             push_history(host, tr(s::PathEditTools_NudgeAnchor));

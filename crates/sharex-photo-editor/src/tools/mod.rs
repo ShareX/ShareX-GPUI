@@ -831,6 +831,18 @@ impl dyn Tool {
     }
 }
 
+/// How far an arrow key moves what a tool holds: a document pixel, or ten with Shift.
+pub(crate) fn arrow_step(key: Key, modifiers: Modifiers) -> Option<Point> {
+    let step = if modifiers.shift { 10.0 } else { 1.0 };
+    Some(match key {
+        Key::Left => Point::new(-step, 0.0),
+        Key::Right => Point::new(step, 0.0),
+        Key::Up => Point::new(0.0, -step),
+        Key::Down => Point::new(0.0, step),
+        _ => return None,
+    })
+}
+
 /// `ToolBase.KeyDown`: Enter commits and Escape cancels a pending operation.
 pub fn base_key_down<T: Tool + ?Sized>(tool: &mut T, host: &mut dyn EditorHost, key: Key) -> bool {
     if key == Key::Enter && tool.has_pending_operation(host) {

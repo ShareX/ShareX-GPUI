@@ -5,7 +5,7 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::{
-    EditorCommand, EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, base_key_down, dotnet_fixed,
+    EditorCommand, EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, arrow_step, base_key_down, dotnet_fixed,
     push_history,
 };
 use crate::blend::LayerBlendMode;
@@ -373,14 +373,7 @@ impl Tool for MoveTool {
         if !layer.can_move() {
             return base_key_down(self, host, key);
         }
-        let step = if modifiers.shift { 10.0 } else { 1.0 };
-        let delta = match key {
-            Key::Left => Point::new(-step, 0.0),
-            Key::Right => Point::new(step, 0.0),
-            Key::Up => Point::new(0.0, -step),
-            Key::Down => Point::new(0.0, step),
-            _ => return base_key_down(self, host, key),
-        };
+        let Some(delta) = arrow_step(key, modifiers) else { return base_key_down(self, host, key) };
         let id = layer.id();
         let doc = host.document().unwrap();
         if matches!(layer.content, LayerContent::Raster(_)) && doc.selection().is_some() && layer.can_edit_pixels() {

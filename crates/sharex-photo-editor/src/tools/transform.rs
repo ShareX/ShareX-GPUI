@@ -7,7 +7,7 @@ use sharex_l10n::tr;
 
 use super::view::ScreenPoint;
 use super::{
-    EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, ToolRequest, base_key_down, polygon_contains,
+    EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, ToolRequest, arrow_step, base_key_down, polygon_contains,
     push_history,
 };
 use crate::blend::LayerBlendMode;
@@ -453,15 +453,7 @@ impl Tool for TransformTool {
             self.abandon(host);
             return false;
         }
-        let step = if modifiers.shift { 10.0 } else { 1.0 };
-        let delta = match key {
-            Key::Left => Point::new(-step, 0.0),
-            Key::Right => Point::new(step, 0.0),
-            Key::Up => Point::new(0.0, -step),
-            Key::Down => Point::new(0.0, step),
-            _ => Point::default(),
-        };
-        if delta != Point::default() {
+        if let Some(delta) = arrow_step(key, modifiers) {
             self.quad = self.quad.map(|p| p + delta);
             self.update_preview(host, false);
             return true;
