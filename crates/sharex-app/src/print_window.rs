@@ -560,10 +560,24 @@ impl Render for PrintWindow {
 
 /// `PrintHelper.ShowPreview`: the page on the default printer's sheet.
 pub fn show_preview(image: Arc<RgbaImage>, settings: PrintSettings, owner: sharex_ui::window_place::OwnerPlace, cx: &mut App) {
-    let page = crate::sys::print::default_page_size().unwrap_or((850, 1100));
-    let rendered = render_image_page(&image, page, &settings);
-    let (pw, ph) = (rendered.width(), rendered.height());
-    let render = sharex_ui::to_render_image(rendered);
+    let work = sharex_ui::large_stack::spawn_opt("print-preview", {
+        let (image, settings) = (image.clone(), settings.clone());
+        move || {
+            let page = crate::sys::print::default_page_size().unwrap_or((850, 1100));
+            let rendered = render_image_page(&image, page, &settings);
+            let size = rendered.dimensions();
+            Some((sharex_ui::to_render_image(rendered), size))
+        }
+    });
+    cx.spawn(async move |cx| {
+        if let Some((page, page_size)) = work.await {
+            cx.update(|cx| open_preview(image, settings, page, page_size, owner, cx));
+        }
+    })
+    .detach();
+}
+
+fn open_preview(image: Arc<RgbaImage>, settings: PrintSettings, page: Arc<RenderImage>, page_size: (u32, u32), owner: sharex_ui::window_place::OwnerPlace, cx: &mut App) {
     // `CenterOwner` over the Print window, the active window when Preview is clicked (`DesktopServices.GetWindow`).
     let bounds = sharex_ui::window_place::centered_on_owner(owner.0, owner.1, size(px(850.0), px(900.0)), cx);
     let title = SharedString::from(tr(h::PrintWindow_Preview).trim_end_matches('.').to_string());
@@ -577,7 +591,7 @@ pub fn show_preview(image: Arc<RgbaImage>, settings: PrintSettings, owner: share
     };
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title(&title);
-        cx.new(|_| PrintPreview { image, settings, page: render, size: (pw, ph) })
+        cx.new(|_| PrintPreview { image, settings, page, size: page_size })
     });
     sharex_ui::open_detached(opened, "print preview", cx);
 }
