@@ -125,11 +125,28 @@ fn moved(before: &Placement, x: f64, y: f64, canvas: (f64, f64)) -> (Placement, 
 }
 
 /// Degrees from -180 to 180, caught on the quarters when near.
-fn turned(degrees: f64) -> f64 {
+fn caught(degrees: f64) -> f64 {
     let d = (degrees + 180.0).rem_euclid(360.0) - 180.0;
     let quarter = (d / 90.0).round() * 90.0;
-    let d = if (d - quarter).abs() < 3.0 { quarter } else { d.round() };
+    let d = if (d - quarter).abs() < 3.0 { quarter } else { d };
     if d == -180.0 { 180.0 } else { d }
+}
+
+/// [`caught`], in whole degrees.
+fn turned(degrees: f64) -> f64 {
+    let d = caught(degrees).round();
+    if d == -180.0 { 180.0 } else { d }
+}
+
+/// The middle, length and turn of a line with one end dragged to `at`, `tip` when it is the end it points to. The `other`
+/// end stays exactly where it is, also when the turn catches or the line can't get shorter.
+fn stretched(other: (f64, f64), at: (f64, f64), tip: bool, shortest: f64) -> ((f64, f64), f64, f64) {
+    let way = if tip { 1.0 } else { -1.0 };
+    let (dx, dy) = ((at.0 - other.0) * way, (at.1 - other.1) * way);
+    let (length, rotation) = (dx.hypot(dy).max(shortest), caught(dy.atan2(dx).to_degrees()));
+    let (sin, cos) = rotation.to_radians().sin_cos();
+    let half = length / 2.0 * way;
+    ((other.0 + cos * half, other.1 + sin * half), length, rotation)
 }
 
 impl VideoEditorWindow {
@@ -206,11 +223,8 @@ impl VideoEditorWindow {
         // Pixels of the picture to canvas widths and heights, as a zoom shows them.
         let (across, down) = (area.0 * before.view, area.1 * before.view);
         let reach = |p: (f64, f64)| (p.0 - before.center.0).hypot(p.1 - before.center.1).max(1.0);
-        // The place with its middle between two points.
-        let between = |a: (f64, f64), z: (f64, f64)| {
-            let middle = ((a.0 + z.0) / 2.0, (a.1 + z.1) / 2.0);
-            (b.x + (middle.0 - before.center.0) / across, b.y + (middle.1 - before.center.1) / down)
-        };
+        // The place with its middle at a point.
+        let around = |middle: (f64, f64)| (b.x + (middle.0 - before.center.0) / across, b.y + (middle.1 - before.center.1) / down);
         let change: Box<dyn FnOnce(&mut Clip)> = match (grip, before.handles) {
             (Grip::Move, Handles::Frame) => {
                 let (x, y) = ((before.center.0 + at.0 - from.0) / area.0, (before.center.1 + at.1 - from.1) / area.1);
@@ -252,7 +266,7 @@ impl VideoEditorWindow {
                 let (sin, cos) = before.rotation.to_radians().sin_cos();
                 let (dx, dy) = (at.0 - opposite.0, at.1 - opposite.1);
                 let (w, h) = ((dx * cos + dy * sin).abs(), (dy * cos - dx * sin).abs());
-                let (x, y) = between(at, opposite);
+                let (x, y) = around(((at.0 + opposite.0) / 2.0, (at.1 + opposite.1) / 2.0));
                 let unit = down * b.scale;
                 Box::new(move |c| {
                     (c.placement.x, c.placement.y) = (x, y);
@@ -267,14 +281,15 @@ impl VideoEditorWindow {
                 })
             }
             (Grip::End { other, tip }, _) => {
-                let (start, end) = if tip { (other, at) } else { (at, other) };
-                let (dx, dy) = (end.0 - start.0, end.1 - start.1);
-                let (x, y) = between(at, other);
-                let (length, rotation) = (dx.hypot(dy) / (down * b.scale), turned(dy.atan2(dx).to_degrees()));
+                const SHORTEST: f64 = 0.02;
+                let Some(Content::Shape(shape)) = self.project().clip(clip).map(|c| &c.content) else { return };
+                let (room, unit) = (scene::shape_room(shape), down * b.scale);
+                let (middle, length, rotation) = stretched(other, at, tip, (SHORTEST + room) * unit);
+                let (x, y) = around(middle);
                 Box::new(move |c| {
                     (c.placement.x, c.placement.y, c.placement.rotation) = (x, y, rotation);
                     if let Content::Shape(s) = &mut c.content {
-                        s.width = (length - scene::shape_room(s)).max(0.02);
+                        s.width = (length / unit - room).max(SHORTEST);
                     }
                 })
             }
@@ -536,6 +551,26 @@ mod tests {
         assert_eq!(turned(200.4), -160.0);
         assert_eq!(turned(-181.0), 180.0);
         assert_eq!(turned(44.6), 45.0);
+    }
+
+    #[test]
+    fn the_other_end_of_a_line_stays() {
+        let other = (120.0, 80.0);
+        for tip in [true, false] {
+            // All the way round, also where the turn catches, and nearer than the line can be short.
+            for (n, reach) in (0..720).flat_map(|n| [(n, 300.0), (n, 4.0)]) {
+                let (sin, cos) = (f64::from(n) / 2.0).to_radians().sin_cos();
+                let at = (other.0 + cos * reach, other.1 + sin * reach);
+                let (center, length, rotation) = stretched(other, at, tip, 20.0);
+                let s = Staged { clip: Id(1), handles: Handles::Line, placement: Placement::default(), center, size: (length, 10.0), rotation, view: 1.0 };
+                let ends = outline(&s, (640.0, 360.0)).ends.unwrap();
+                let (stays, follows) = if tip { (ends[0], ends[1]) } else { (ends[1], ends[0]) };
+                assert!((stays.0 - other.0).hypot(stays.1 - other.1) < 1e-9, "{n}: {stays:?}");
+                // The dragged end is under the pointer, but for the catch.
+                let off = (follows.0 - at.0).hypot(follows.1 - at.1);
+                assert!(reach < 20.0 || off < if rotation % 90.0 == 0.0 { 16.0 } else { 1e-9 }, "{n}: off by {off}");
+            }
+        }
     }
 
     #[test]
