@@ -792,9 +792,12 @@ impl ImageEffectsWindow {
 
     /// `LoadClipboardCommand`.
     fn load_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(image) = crate::pin_to_screen::clipboard_image() {
-            self.replace_source(image, String::new(), window, cx);
-        }
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(image) = sharex_core::clipboard_read::read_image().await {
+                let _ = this.update_in(cx, |this, window, cx| this.replace_source(image, String::new(), window, cx));
+            }
+        })
+        .detach();
     }
 
     /// The selected preset applied to the image (`ApplySelectedPresetAsync`), off the UI thread; `None` with no preset

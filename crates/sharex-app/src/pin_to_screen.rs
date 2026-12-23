@@ -763,18 +763,16 @@ pub fn pin_from_screen_until(task: TaskSettings, done: Option<crate::jobs::JobDo
     );
 }
 
-/// `ClipboardHelpers.TryGetImage`.
-pub(crate) fn clipboard_image() -> Option<RgbaImage> {
-    let img = arboard::Clipboard::new().ok()?.get_image().ok()?;
-    RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())
-}
-
 /// `TaskHelpers.PinToScreenFromClipboard`.
 pub fn pin_from_clipboard(task: TaskSettings, cx: &mut App) {
-    match clipboard_image() {
-        Some(image) => pin_image(image, &task, cx),
-        None => crate::main_window::show_message(tr(m::ClipboardDoesNotContainAnImage), cx),
-    }
+    cx.spawn(async move |cx| {
+        let image = sharex_core::clipboard_read::read_image().await;
+        cx.update(|cx| match image {
+            Some(image) => pin_image(image, &task, cx),
+            None => crate::main_window::show_message(tr(m::ClipboardDoesNotContainAnImage), cx),
+        });
+    })
+    .detach();
 }
 
 /// Asks for an image file (`SkiaImageHelpers.LoadImageWithFileDialog`); `None` when none was chosen.
@@ -869,13 +867,21 @@ impl StartupWindow {
     }
 
     fn from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match clipboard_image() {
-            Some(image) => self.pin(image, None, window, cx),
-            None => {
-                self.error = Some(tr(t::PinToScreenStartupViewModel_Clipboard_no_image).to_string());
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let image = sharex_core::clipboard_read::read_image().await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match image {
+                    Some(image) => this.pin(image, None, window, cx),
+                    None => this.error = Some(tr(t::PinToScreenStartupViewModel_Clipboard_no_image).to_string()),
+                }
                 cx.notify();
-            }
-        }
+            });
+        })
+        .detach();
     }
 
     fn from_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
