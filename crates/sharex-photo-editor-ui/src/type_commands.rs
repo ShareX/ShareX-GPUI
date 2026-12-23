@@ -96,10 +96,7 @@ fn replace_layer(doc: &mut PhotoDocument, old: sharex_photo_editor::layer::Layer
     let id = replacement.id();
     doc.remove_layer(old);
     doc.add_to_group(parent, replacement, Some(index));
-    doc.active_layer = Some(id);
-    doc.selected_layer_ids.clear();
-    doc.selected_layer_ids.insert(id);
-    doc.notify_structure_changed();
+    doc.select_only(id);
 }
 
 #[cfg(test)]
