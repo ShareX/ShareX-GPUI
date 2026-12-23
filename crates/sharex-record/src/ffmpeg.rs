@@ -426,6 +426,12 @@ fn avfoundation_video_value(entry: &str) -> String {
     (if by_name { name } else { index }).trim().to_string()
 }
 
+/// The AVFoundation number of the chosen audio device (`avfoundation:0`).
+fn avfoundation_audio_value(audio_source: &str) -> &str {
+    let source = audio_source.trim();
+    source.strip_prefix("avfoundation:").unwrap_or(source)
+}
+
 /// Whether a chosen AVFoundation video device is a camera, whose picture has nothing to do with the area on the screen. One
 /// chosen by its number, as earlier versions saved them, may be a screen.
 fn is_avfoundation_camera(device: &str) -> bool {
@@ -766,51 +772,29 @@ fn format_cli_token(token: &str) -> String {
 }
 
 fn append_input_device(args: &mut Vec<String>, input_device: &str, audio_buffer: bool) {
-    args.push("-f".into());
-    args.push(input_device.into());
-    args.push("-thread_queue_size".into());
-    args.push("1024".into());
-    args.push("-rtbufsize".into());
-    args.push("256M".into());
+    args.extend(["-f", input_device, "-thread_queue_size", "1024", "-rtbufsize", "256M"].map(String::from));
     if audio_buffer {
-        args.push("-audio_buffer_size".into());
-        args.push("80".into());
+        args.extend(["-audio_buffer_size", "80"].map(String::from));
     }
 }
 
+fn append_dshow_audio_input(args: &mut Vec<String>, audio_source: &str) {
+    append_input_device(args, "dshow", true);
+    args.extend(["-i".into(), format!("audio={audio_source}")]);
+}
+
 fn append_linux_audio_input(args: &mut Vec<String>, audio_source: &str) {
-    let trimmed = audio_source.trim();
-    if let Some(alsa_dev) = trimmed
-        .strip_prefix("alsa:")
-        .or_else(|| trimmed.strip_prefix("ALSA:"))
-    {
-        args.push("-f".into());
-        args.push("alsa".into());
-        args.push("-thread_queue_size".into());
-        args.push("1024".into());
-        args.push("-i".into());
-        args.push(if alsa_dev.is_empty() {
-            "default".into()
-        } else {
-            alsa_dev.to_string()
-        });
-    } else {
-        let pulse_dev = trimmed
-            .strip_prefix("pulse:")
-            .or_else(|| trimmed.strip_prefix("PULSE:"))
-            .unwrap_or(trimmed);
-        let input = if pulse_dev.is_empty() || pulse_dev.eq_ignore_ascii_case("pulse") {
-            "default".to_string()
-        } else {
-            pulse_dev.to_string()
-        };
-        args.push("-f".into());
-        args.push("pulse".into());
-        args.push("-thread_queue_size".into());
-        args.push("1024".into());
-        args.push("-i".into());
-        args.push(input);
-    }
+    let source = audio_source.trim();
+    let after = |lower: &str, upper: &str| source.strip_prefix(lower).or_else(|| source.strip_prefix(upper));
+    let (format, device) = match after("alsa:", "ALSA:") {
+        Some(device) => ("alsa", device),
+        None => {
+            let device = after("pulse:", "PULSE:").unwrap_or(source);
+            ("pulse", if device.eq_ignore_ascii_case(DEVICE_PULSE_DEFAULT) { "" } else { device })
+        }
+    };
+    let device = if device.is_empty() { "default" } else { device };
+    args.extend(["-f", format, "-thread_queue_size", "1024", "-i", device].map(String::from));
 }
 
 /// Screen frames for FFmpeg's raw video input (`-i pipe:0`), where FFmpeg cannot grab the screen itself (Wayland).
@@ -1002,45 +986,15 @@ pub fn build_ffmpeg_args(
         bail!("Neither a video source nor an audio source is selected.");
     }
 
-    let area = if ffmpeg.is_even_size_required() {
-        even_rect(options.capture_area)
-    } else {
-        options.capture_area
-    };
+    // The custom template names what a recording fills in.
+    let value = |placeholder: &str, value: String| if is_custom_template { placeholder.to_string() } else { value };
     let size = capture_size_rect(ffmpeg, options.capture_area);
-
-    let fps_str = if is_custom_template {
-        "$fps$".to_string()
-    } else {
-        options.fps.max(1).to_string()
-    };
-    let x_str = if is_custom_template {
-        "$area_x$".to_string()
-    } else {
-        area.x.to_string()
-    };
-    let y_str = if is_custom_template {
-        "$area_y$".to_string()
-    } else {
-        area.y.to_string()
-    };
-    let w_str = if is_custom_template {
-        "$area_width$".to_string()
-    } else {
-        size.width.to_string()
-    };
-    let h_str = if is_custom_template {
-        "$area_height$".to_string()
-    } else {
-        size.height.to_string()
-    };
-    let cursor_str = if is_custom_template {
-        "$cursor$".to_string()
-    } else if options.draw_cursor {
-        "1".to_string()
-    } else {
-        "0".to_string()
-    };
+    let fps_str = value("$fps$", options.fps.max(1).to_string());
+    let x_str = value("$area_x$", size.x.to_string());
+    let y_str = value("$area_y$", size.y.to_string());
+    let w_str = value("$area_width$", size.width.to_string());
+    let h_str = value("$area_height$", size.height.to_string());
+    let cursor_str = value("$cursor$", u8::from(options.draw_cursor).to_string());
 
     let mut args = Vec::new();
     let mut avfoundation_crop: Option<String> = None;
@@ -1050,9 +1004,7 @@ pub fn build_ffmpeg_args(
             match resolve_video_input(options.platform, &ffmpeg.video_source) {
                 ResolvedVideoInput::GdiGrab => {
                     if ffmpeg.is_audio_source_selected() {
-                        append_input_device(&mut args, "dshow", true);
-                        args.push("-i".into());
-                        args.push(format!("audio={}", ffmpeg.audio_source));
+                        append_dshow_audio_input(&mut args, &ffmpeg.audio_source);
                     }
                     append_input_device(&mut args, "gdigrab", false);
                     args.extend([
@@ -1072,9 +1024,7 @@ pub fn build_ffmpeg_args(
                 }
                 ResolvedVideoInput::DdaGrab => {
                     if ffmpeg.is_audio_source_selected() {
-                        append_input_device(&mut args, "dshow", true);
-                        args.push("-i".into());
-                        args.push(format!("audio={}", ffmpeg.audio_source));
+                        append_dshow_audio_input(&mut args, &ffmpeg.audio_source);
                     }
                     append_input_device(&mut args, "lavfi", false);
                     // ddagrab's offsets are on the output it captures, not on the desktop.
@@ -1102,19 +1052,15 @@ pub fn build_ffmpeg_args(
                     ) {
                         filter.push_str(",hwdownload,format=bgra");
                     }
-                    args.push("-i".into());
-                    args.push(filter);
+                    args.extend(["-i".into(), filter]);
                 }
                 ResolvedVideoInput::Dshow => {
                     append_input_device(&mut args, "dshow", ffmpeg.is_audio_source_selected());
-                    args.push("-framerate".into());
-                    args.push(fps_str.clone());
-                    args.push("-i".into());
                     let mut spec = format!("video={}", ffmpeg.video_source);
                     if ffmpeg.is_audio_source_selected() {
                         spec.push_str(&format!(":audio={}", ffmpeg.audio_source));
                     }
-                    args.push(spec);
+                    args.extend(["-framerate".into(), fps_str.clone(), "-i".into(), spec]);
                 }
                 ResolvedVideoInput::AvFoundation => {
                     let chosen = ffmpeg.video_source.trim().strip_prefix("avfoundation:").filter(|s| !s.is_empty());
@@ -1127,16 +1073,7 @@ pub fn build_ffmpeg_args(
                         (None, Some((index, _))) => avfoundation_screen_device(index),
                         (None, None) => avfoundation_screen_device(options.monitor_index),
                     };
-                    let audio_idx = if ffmpeg.is_audio_source_selected() {
-                        ffmpeg
-                            .audio_source
-                            .trim()
-                            .strip_prefix("avfoundation:")
-                            .unwrap_or(ffmpeg.audio_source.trim())
-                            .to_string()
-                    } else {
-                        "none".to_string()
-                    };
+                    let audio_idx = if ffmpeg.is_audio_source_selected() { avfoundation_audio_value(&ffmpeg.audio_source) } else { "none" };
                     args.extend([
                         "-f".into(),
                         "avfoundation".into(),
@@ -1151,7 +1088,7 @@ pub fn build_ffmpeg_args(
                     ]);
                     if let Some((index, part)) = screen {
                         avfoundation_crop = Some(screen_crop(ordered_screens(&options.screens)[index], part));
-                    } else if !chosen.is_some_and(is_avfoundation_camera) && (is_custom_template || (area.width > 0 && area.height > 0)) {
+                    } else if !chosen.is_some_and(is_avfoundation_camera) && (is_custom_template || !options.capture_area.is_empty()) {
                         avfoundation_crop = Some(format!("crop={w_str}:{h_str}:{x_str}:{y_str}"));
                     }
                 }
@@ -1206,16 +1143,10 @@ pub fn build_ffmpeg_args(
         } else if ffmpeg.is_audio_source_selected() {
             match options.platform {
                 CapturePlatform::Windows => {
-                    append_input_device(&mut args, "dshow", true);
-                    args.push("-i".into());
-                    args.push(format!("audio={}", ffmpeg.audio_source));
+                    append_dshow_audio_input(&mut args, &ffmpeg.audio_source);
                 }
                 CapturePlatform::MacOs => {
-                    let audio_idx = ffmpeg
-                        .audio_source
-                        .trim()
-                        .strip_prefix("avfoundation:")
-                        .unwrap_or(ffmpeg.audio_source.trim());
+                    let audio_idx = avfoundation_audio_value(&ffmpeg.audio_source);
                     args.extend([
                         "-f".into(),
                         "avfoundation".into(),
@@ -1236,13 +1167,11 @@ pub fn build_ffmpeg_args(
             .as_ref()
             .filter(|p| !p.as_os_str().is_empty())
             .ok_or_else(|| anyhow!("Input path is required for second-pass encoding."))?;
-        args.push("-i".into());
-        args.push(input.to_string_lossy().into_owned());
+        args.extend(["-i".into(), input.to_string_lossy().into_owned()]);
     }
 
     if let Some(crop) = avfoundation_crop {
-        args.push("-vf".into());
-        args.push(crop);
+        args.extend(["-vf".into(), crop]);
     }
 
     if !ffmpeg.user_args.trim().is_empty() {
@@ -1278,39 +1207,18 @@ pub fn build_ffmpeg_args(
     }
 
     if options.duration_secs > 0.0 {
-        let dur = if is_custom_template {
-            "$duration$".to_string()
-        } else {
-            format!("{:.1}", options.duration_secs.max(0.1))
-        };
-        args.push("-t".into());
-        args.push(dur);
+        args.extend(["-t".into(), value("$duration$", format!("{:.1}", options.duration_secs.max(0.1)))]);
     }
 
     // Closing stdin is how a raw video recording stops; an audio device never ends, so the output has to end with the
     // video.
-    if options.is_recording
-        && ffmpeg.is_audio_source_selected()
-        && uses_rawvideo_stdin_pipe(options)
-    {
+    if ffmpeg.is_audio_source_selected() && uses_rawvideo_stdin_pipe(options) {
         args.push("-shortest".into());
     }
 
-    args.push("-y".into());
-
-    let output = if is_custom_template {
-        "$output$".to_string()
-    } else {
-        let ext = if options.is_lossless {
-            "mp4"
-        } else {
-            ffmpeg.extension()
-        };
-        options.output_path.with_extension(ext)
-            .to_string_lossy()
-            .into_owned()
-    };
-    args.push(output);
+    let ext = if options.is_lossless { "mp4" } else { ffmpeg.extension() };
+    let output = options.output_path.with_extension(ext).to_string_lossy().into_owned();
+    args.extend(["-y".into(), value("$output$", output)]);
 
     Ok(args)
 }
@@ -1318,18 +1226,14 @@ pub fn build_ffmpeg_args(
 fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_recording: bool) {
     match ffmpeg.video_codec {
         FFmpegVideoCodec::libx264 | FFmpegVideoCodec::libx265 => {
-            args.push("-preset".into());
-            args.push(ffmpeg.x264_preset.name().into());
+            args.extend(["-preset".into(), ffmpeg.x264_preset.name().into()]);
             if is_recording {
-                args.push("-tune".into());
-                args.push("zerolatency".into());
+                args.extend(["-tune".into(), "zerolatency".into()]);
             }
             if ffmpeg.x264_use_bitrate {
-                args.push("-b:v".into());
-                args.push(format!("{}k", ffmpeg.x264_bitrate));
+                args.extend(["-b:v".into(), format!("{}k", ffmpeg.x264_bitrate)]);
             } else {
-                args.push("-crf".into());
-                args.push(ffmpeg.x264_crf.to_string());
+                args.extend(["-crf".into(), ffmpeg.x264_crf.to_string()]);
             }
             args.extend([
                 "-pix_fmt".into(),
@@ -1340,8 +1244,7 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
         }
         FFmpegVideoCodec::libvpx | FFmpegVideoCodec::libvpx_vp9 => {
             if is_recording {
-                args.push("-deadline".into());
-                args.push("realtime".into());
+                args.extend(["-deadline".into(), "realtime".into()]);
             }
             args.extend([
                 "-b:v".into(),
@@ -1351,8 +1254,7 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
             ]);
         }
         FFmpegVideoCodec::libxvid => {
-            args.push("-qscale:v".into());
-            args.push(ffmpeg.xvid_qscale.to_string());
+            args.extend(["-qscale:v".into(), ffmpeg.xvid_qscale.to_string()]);
         }
         FFmpegVideoCodec::h264_nvenc | FFmpegVideoCodec::hevc_nvenc => {
             args.extend([
@@ -1409,8 +1311,7 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
             | FFmpegVideoCodec::hevc_amf
             | FFmpegVideoCodec::hevc_qsv
     ) {
-        args.push("-tag:v".into());
-        args.push("hvc1".into());
+        args.extend(["-tag:v".into(), "hvc1".into()]);
     }
 }
 
