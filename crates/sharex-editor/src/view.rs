@@ -1239,8 +1239,7 @@ impl EditorView {
             InsertPlacement::Center => {
                 // Centered on the visible part of the canvas.
                 let pl = self.placement;
-                let host_center = point(pl.host.origin.x + pl.host.size.width / 2.0, pl.host.origin.y + pl.host.size.height / 2.0);
-                let c = pl.to_image(host_center);
+                let c = pl.to_image(pl.host.center());
                 let c = sharex_annotate::Point::new(c.x.clamp(0.0, cw as f32), c.y.clamp(0.0, ch as f32));
                 sharex_annotate::Point::new(c.x - w as f32 / 2.0, c.y - h as f32 / 2.0)
             }
@@ -1290,7 +1289,7 @@ impl EditorView {
     /// Inserts an emoji at the center of the visible canvas and selects it (`InsertEmojiAnnotation`).
     fn insert_emoji(&mut self, unicode: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let pl = self.placement;
-        let center = pl.to_image(point(pl.host.origin.x + pl.host.size.width / 2.0, pl.host.origin.y + pl.host.size.height / 2.0));
+        let center = pl.to_image(pl.host.center());
         let changes = self.editor.insert_emoji(unicode, name, center);
         self.apply(changes, window, cx);
     }
@@ -1720,17 +1719,6 @@ impl CanvasFrame {
             }
 
             // The image.
-            for (tx, ty, tw, th, image) in &self.tiles {
-                let b = Bounds::new(
-                    point(pl.origin.x + px(*tx as f32 * pl.zoom), pl.origin.y + px(*ty as f32 * pl.zoom)),
-                    size(px(*tw as f32 * pl.zoom), px(*th as f32 * pl.zoom)),
-                );
-                if b.intersects(&clip) {
-                    let _ = window.paint_image(b, b, Corners::default(), image.clone(), 0, false);
-                }
-            }
-
-            // Annotations.
             let image_tiles: Vec<_> = self
                 .tiles
                 .iter()
@@ -1742,6 +1730,13 @@ impl CanvasFrame {
                     (b, image.clone())
                 })
                 .collect();
+            for (b, image) in &image_tiles {
+                if b.intersects(&clip) {
+                    let _ = window.paint_image(*b, *b, Corners::default(), image.clone(), 0, false);
+                }
+            }
+
+            // Annotations.
             self.layers.paint(window, |p| pl.to_window(p), &image_tiles);
         });
         if let Some((f, _)) = &frame {
