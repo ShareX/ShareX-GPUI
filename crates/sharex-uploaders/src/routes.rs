@@ -163,13 +163,7 @@ impl RouteTarget {
         }
 
         // Custom uploader by display name (or request URL host if unnamed).
-        if let Ok(custom) = find_custom_uploader(q, config) {
-            return Ok(custom);
-        } else if let Err(e @ RouteTargetError::Ambiguous { .. }) = find_custom_uploader(q, config) {
-            return Err(e);
-        }
-
-        Err(RouteTargetError::NotFound(q.into()))
+        find_custom_uploader(q, config)
     }
 
     /// Canonical string stored in `FileTypeRoute.target`.
@@ -565,8 +559,7 @@ impl FileTypeRouteTable {
             }
             return self.add_instance(name, uploader, settings, accepts);
         };
-        let mut sealed = settings;
-        let mut inst = self.add_instance(name, uploader, std::mem::take(&mut sealed), accepts)?;
+        let mut inst = self.add_instance(name, uploader, settings, accepts)?;
         if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, Some(&extra)) {
             self.instances.retain(|i| i.id != inst.id);
             return Err(tr(s::DestinationInstance_Account_not_stored).replace("{0}", name).replace("{1}", &e.to_string()));
@@ -1149,21 +1142,8 @@ fn default_service_for_kind(destinations: &Destinations, kind: DataKind) -> Resu
     UploaderService::from_identifier(name).ok_or(name.as_str())
 }
 
-/// Uploads `data` directly to a resolved [`RouteTarget`]. Instances upload without stored credentials; see
-/// [`upload_resolved_with_secrets`].
-pub fn upload_resolved(
-    job: &Job,
-    config: &UploadersConfig,
-    routes: &FileTypeRouteTable,
-    target: &RouteTarget,
-    data: UploadData,
-    file_name: &str,
-    interaction: &Arc<dyn Interaction>,
-) -> UploadResult {
-    upload_resolved_with_secrets(job, config, routes, None, target, data, file_name, interaction)
-}
-
-/// [`upload_resolved`], hydrating an instance's credentials from `secrets` in memory only (R008 §3.9).
+/// Uploads `data` directly to a resolved [`RouteTarget`], hydrating an instance's credentials from `secrets` in memory
+/// only (R008 §3.9); without `secrets` it uploads without stored credentials.
 #[allow(clippy::too_many_arguments)]
 pub fn upload_resolved_with_secrets(
     job: &Job,
@@ -1528,45 +1508,30 @@ impl RouteStore {
                 return Err(e);
             }
         };
-        if !self.sandbox
-            && let Err(e) = write_table_atomic(&self.path, &guard.1)
-        {
+        if self.sandbox {
+            return Ok(out);
+        }
+        if let Err(e) = write_table_atomic(&self.path, &guard.1) {
             guard.1 = before;
             undo();
             return Err(e.to_string());
         }
-        if !self.sandbox {
-            guard.0 = file_mtime(&self.path);
-        }
+        guard.0 = file_mtime(&self.path);
         Ok(out)
     }
 
     /// Sets a file extension route atomically under the cross-process lock.
     pub fn set_route(&self, extension: &str, target: &RouteTarget) -> Result<String, String> {
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let _lock = if self.sandbox { None } else { Some(FileLock::acquire(&self.path).map_err(|e| e.to_string())?) };
-        read_if_changed(&self.path, &mut guard)?;
-        let ext = guard.1.set(extension, target)?;
-        if !self.sandbox {
-            write_table_atomic(&self.path, &guard.1).map_err(|e| e.to_string())?;
-            guard.0 = file_mtime(&self.path);
-        }
-        Ok(ext)
+        self.update(|table| table.set(extension, target))
     }
 
     /// Removes a file extension route atomically under the cross-process lock.
     pub fn remove_route(&self, extension: &str) -> Result<bool, String> {
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let _lock = if self.sandbox { None } else { Some(FileLock::acquire(&self.path).map_err(|e| e.to_string())?) };
-        read_if_changed(&self.path, &mut guard)?;
-        if !guard.1.remove(extension) {
+        // Without a route to remove, the file is not written.
+        if !self.snapshot().remove(extension) {
             return Ok(false);
         }
-        if !self.sandbox {
-            write_table_atomic(&self.path, &guard.1).map_err(|e| e.to_string())?;
-            guard.0 = file_mtime(&self.path);
-        }
-        Ok(true)
+        self.update(|table| Ok(table.remove(extension)))
     }
 }
 
@@ -1651,6 +1616,5 @@ mod tests {
         write_table_atomic(&path, &FileTypeRouteTable::default()).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "FileTypeRoutes.json must be owner-only");
-
     }
 }

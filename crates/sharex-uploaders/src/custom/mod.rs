@@ -448,6 +448,12 @@ impl CustomUploaderItem {
         Ok(item)
     }
 
+    /// `JsonHelpers.DeserializeFromFile`: an uploader read from a `.sxcu` file, in UTF-8 or the UTF-16 some text
+    /// editors save.
+    pub fn from_file(path: &std::path::Path) -> anyhow::Result<Self> {
+        Self::from_json(&sharex_core::files::read_text(path)?)
+    }
+
     pub fn to_json(&self) -> String {
         let mut item = self.clone();
         // `.sxcu` export matches C#'s `DefaultValueHandling.Ignore` + `NullValueHandling.Ignore`:

@@ -142,7 +142,7 @@ impl PhotoEditorWindow {
             self.brushes.end_drags();
         }
         let family = sharex_ui::Theme::get(cx).font_family;
-        let label_width = ROWS.iter().map(|(_, l, ..)| crate::brush_picker::text_width(tr(*l), family, window)).fold(0.0, f32::max).ceil();
+        let label_width = ROWS.iter().map(|(_, l, ..)| controls::text_width(tr(*l), family, window)).fold(0.0, f32::max).ceil();
         let rows: Vec<AnyElement> = (0..ROWS.len())
             .map(|i| {
                 let (id, label, min, max) = ROWS[i];
@@ -163,12 +163,7 @@ impl PhotoEditorWindow {
                 let view = cx.entity().downgrade();
                 let handle = window.window_handle();
                 let toggle = std::rc::Rc::new(move |value: bool, cx: &mut gpui::App| {
-                    let view = view.clone();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = view.update(cx, |v, cx| v.edit_panel_brush(window, cx, |b| set(b, value)));
-                        });
-                    });
+                    crate::window::defer_in(&view, handle, cx, move |v, window, cx| v.edit_panel_brush(window, cx, |b| set(b, value)));
                 });
                 let on_click = toggle.clone();
                 let check = controls::check_box(id, label.to_owned(), on, move |value, _, cx| on_click(value, cx));
@@ -309,7 +304,7 @@ impl PhotoEditorWindow {
                             return;
                         }
                         v.brushes.list_row = Some(next);
-                        v.reveal_preset_row(next, window);
+                        v.reveal_preset_row(next);
                         v.put_preset(next, window, cx);
                     }))
                     .into_any_element()
@@ -319,7 +314,7 @@ impl PhotoEditorWindow {
     }
 
     /// Brings preset row `row` into view: in the list now, and in the panel once the rows are laid out.
-    fn reveal_preset_row(&mut self, row: usize, _window: &mut Window) {
+    fn reveal_preset_row(&mut self, row: usize) {
         self.brushes.list_scroll.scroll_to_item(row);
         self.brushes.reveal.set(Some(row));
     }

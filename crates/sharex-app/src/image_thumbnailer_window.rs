@@ -2,30 +2,27 @@
 //! `ImageThumbnailerViewModel`): a list of images on the left, the thumbnail size and output options on the right, and
 //! Generate thumbnails below. The thumbnails themselves are `sharex_tools::image_thumbnailer`.
 //!
-//! The window shares the resizer window's count text, number parsing and panel and text styles (`image_resizer_window`),
-//! which legacy's two windows also share. Its image list is its own: unlike the resizer, which selects the first image for its preview,
-//! the thumbnailer has no preview and leaves the selection alone when images are added, and clears it on Remove.
+//! The window shares the resizer window's number parsing and text styles (`image_resizer_window`) and the tools' image
+//! list (`image_list`). Unlike the resizer, which selects the first image for its preview, the thumbnailer has no
+//! preview and leaves the selection alone when images are added, and clears it on Remove.
 
-use crate::image_resizer_window::ListKey;
+use crate::image_list::{drop_hint, image_list_box, list_toolbar, ImageList, ImageListWindow};
 use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::{path_text, section_heading, tool_panel};
-use crate::image_resizer_window::{cut_label, drop_hint, image_count_text, parse_dimension, row_label};
+use crate::image_resizer_window::{cut_label, parse_dimension, row_label};
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     div, prelude::FluentBuilder, px, relative, size, App, AppContext, ClickEvent, Context, Entity, ExternalPaths,
-    FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render,
+    FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, TitlebarOptions, Window, WindowBounds,
     WindowOptions,
 };
 use sharex_icons::app as i;
-use sharex_l10n::{main as m, tools as s, tr};
-use sharex_theme::{Palette, Rgba8};
+use sharex_l10n::{tools as s, tr};
+use sharex_theme::Palette;
 use sharex_tools::image_resizer as resizer;
 use sharex_tools::image_thumbnailer as thumbnailer;
-use sharex_ui::combo;
-use sharex_ui::scroll_bar::ScrollBarExt;
-use sharex_ui::{dialog, fields, hsla, icon, slider::Slider, Theme};
-use std::collections::BTreeSet;
+use sharex_ui::{dialog, fields, hsla, slider::Slider, Theme};
 use std::path::PathBuf;
 use sharex_ui::text_undo::SetText as _;
 
@@ -49,161 +46,6 @@ pub fn show(cx: &mut App) {
     sharex_ui::open_detached(opened, "Image thumbnailer window", cx);
 }
 
-/// The image list and its selection (`Images` and the ListBox's multiple selection, `SetSelectedImages`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ThumbnailList {
-    pub images: Vec<PathBuf>,
-    /// The selected rows.
-    pub selected: BTreeSet<usize>,
-    /// Where a Shift click's range starts.
-    anchor: Option<usize>,
-    /// The most recently moved-to or selected row, used as the active end of keyboard navigation.
-    active: Option<usize>,
-}
-
-impl crate::image_resizer_window::SelectionList for ThumbnailList {
-    fn step(&mut self, delta: i64, extend: bool) {
-        self.move_selection(delta, extend);
-    }
-    fn to_edge(&mut self, last: bool, extend: bool) {
-        self.select_to_edge(last, extend);
-    }
-    fn all(&mut self) {
-        self.select_all();
-    }
-}
-
-impl ThumbnailList {
-    /// `AddFiles`: adds the files that exist, in order, and leaves the selection as it is. Returns the added files.
-    pub fn add(&mut self, files: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
-        let added: Vec<PathBuf> = files.into_iter().filter(|f| f.is_file()).collect();
-        self.images.extend(added.iter().cloned());
-        added
-    }
-
-    fn select_only(&mut self, index: usize) {
-        self.selected = BTreeSet::from([index]);
-        self.anchor = Some(index);
-        self.active = Some(index);
-    }
-
-    /// The active (keyboard cursor) row, when one is selected.
-    pub fn active_row(&self) -> Option<usize> {
-        let len = self.images.len();
-        self.active
-            .filter(|&i| i < len && self.selected.contains(&i))
-            .or_else(|| self.selected.last().copied().filter(|&i| i < len))
-    }
-
-    fn select_to(&mut self, target: usize, current: Option<usize>, extend: bool) {
-        if extend && let Some(curr) = current {
-            let anchor = self.anchor.filter(|&a| a < self.images.len() && self.selected.contains(&a)).unwrap_or(curr);
-            let (from, to) = if anchor <= target { (anchor, target) } else { (target, anchor) };
-            self.selected = (from..=to).collect();
-            self.anchor = Some(anchor);
-            self.active = Some(target);
-        } else {
-            self.select_only(target);
-        }
-    }
-
-    /// Moves the selection by `delta` rows (Up is `-1`, Down is `+1`), clamped to the list ends. With `extend`
-    /// (Shift), selects the range from the anchor to the moved-to row while keeping the anchor.
-    pub fn move_selection(&mut self, delta: i64, extend: bool) {
-        if self.images.is_empty() {
-            return;
-        }
-        let last = self.images.len() - 1;
-        let current = self.active_row();
-        let target = match current {
-            Some(curr) => (curr as i64).saturating_add(delta).clamp(0, last as i64) as usize,
-            None => if delta < 0 { last } else { 0 },
-        };
-        self.select_to(target, current, extend);
-    }
-
-    /// Moves the selection to the first (`last == false`, Home) or last (`last == true`, End) row. With `extend`
-    /// (Shift), selects the range from the anchor to that edge while keeping the anchor.
-    pub fn select_to_edge(&mut self, last: bool, extend: bool) {
-        if self.images.is_empty() {
-            return;
-        }
-        let target = if last { self.images.len() - 1 } else { 0 };
-        let current = self.active_row();
-        self.select_to(target, current, extend);
-    }
-
-    /// Selects every row. Resolves `active` independently (keeping it if valid, else the last selected row, else 0)
-    /// and keeps `anchor` if it was a valid selected row before the call (else uses `active`).
-    pub fn select_all(&mut self) {
-        if self.images.is_empty() {
-            return;
-        }
-        let len = self.images.len();
-        let active = self
-            .active
-            .filter(|&i| i < len)
-            .or_else(|| self.selected.last().copied().filter(|&i| i < len))
-            .unwrap_or(0);
-        let anchor = self.anchor.filter(|&i| i < len && self.selected.contains(&i)).unwrap_or(active);
-        self.active = Some(active);
-        self.anchor = Some(anchor);
-        self.selected = (0..len).collect();
-    }
-
-    /// A click on a row: alone it selects only that row, with Ctrl (Cmd on macOS) it toggles the row, with Shift it
-    /// selects the range from the last clicked row, and with both it adds that range (`SelectionMode="Multiple"`).
-    pub fn click(&mut self, index: usize, toggle: bool, range: bool) {
-        if index >= self.images.len() {
-            return;
-        }
-        if range && let Some(anchor) = self.anchor {
-            let (from, to) = if anchor <= index { (anchor, index) } else { (index, anchor) };
-            // With Ctrl as well, the range is added to the selection.
-            if !toggle {
-                self.selected.clear();
-            }
-            self.selected.extend(from..=to);
-            self.active = Some(index);
-        } else if toggle {
-            // Avalonia's `SelectionModel`: selecting a row makes it the anchor; deselecting another leaves the anchor,
-            // and deselecting the active row or anchor itself moves it to a remaining selected row (or None).
-            if !self.selected.remove(&index) {
-                self.selected.insert(index);
-                self.anchor = Some(index);
-                self.active = Some(index);
-            } else {
-                if self.active == Some(index) {
-                    self.active = self.selected.last().copied();
-                }
-                if self.anchor == Some(index) {
-                    self.anchor = self.active.or_else(|| self.selected.last().copied());
-                }
-            }
-        } else {
-            self.select_only(index);
-        }
-    }
-
-    /// `CanRemove`.
-    pub fn can_remove(&self) -> bool {
-        !self.selected.is_empty()
-    }
-
-    /// `Remove`: removes the selected rows and clears the selection (`SelectedImage = null`).
-    pub fn remove_selected(&mut self) {
-        let mut index = 0;
-        let selected = std::mem::take(&mut self.selected);
-        self.images.retain(|_| {
-            let keep = !selected.contains(&index);
-            index += 1;
-            keep
-        });
-        self.anchor = None;
-        self.active = None;
-    }
-}
-
 /// A Width or Height spinner click: one step from `current`, kept within 1 to `MAX_DIMENSION` (`Minimum="1"
 /// Maximum="10000"`).
 pub fn stepped_dimension(current: u32, delta: i64) -> u32 {
@@ -223,7 +65,7 @@ pub fn failed_message(error: &str) -> String {
 }
 
 pub struct ImageThumbnailerWindow {
-    list: ThumbnailList,
+    list: ImageList,
     width: u32,
     height: u32,
     width_input: Entity<InputState>,
@@ -237,6 +79,22 @@ pub struct ImageThumbnailerWindow {
     list_focus: FocusHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+impl ImageListWindow for ImageThumbnailerWindow {
+    const IDS: (&'static str, &'static str) = ("thumbnail-images", "thumbnail-image");
+
+    fn list(&self) -> &ImageList {
+        &self.list
+    }
+
+    fn list_mut(&mut self) -> &mut ImageList {
+        &mut self.list
+    }
+
+    fn list_handles(&self) -> (&FocusHandle, &ScrollHandle) {
+        (&self.list_focus, &self.list_scroll)
+    }
 }
 
 impl ImageThumbnailerWindow {
@@ -257,7 +115,7 @@ impl ImageThumbnailerWindow {
             }),
         ];
         Self {
-            list: ThumbnailList::default(),
+            list: ImageList::default(),
             width: thumbnailer::DEFAULT_WIDTH,
             height: thumbnailer::DEFAULT_HEIGHT,
             width_input,
@@ -322,7 +180,7 @@ impl ImageThumbnailerWindow {
 
     /// `AddFiles`: the output folder starts as the folder of the first image added.
     fn add_files(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let added = self.list.add(files);
+        let added = self.list.append(files);
         if self.output_folder.as_os_str().is_empty()
             && let Some(first) = added.first()
         {
@@ -349,6 +207,8 @@ impl ImageThumbnailerWindow {
 
     fn remove(&mut self, cx: &mut Context<Self>) {
         self.list.remove_selected();
+        // `SelectedImage = null`.
+        self.list.clear_selection();
         self.state_changed(cx);
     }
 
@@ -433,128 +293,17 @@ impl ImageThumbnailerWindow {
             )
     }
 
-    /// Applies a selection change to the image list and redraws.
-    fn update_selection(&mut self, change: impl FnOnce(&mut ThumbnailList), cx: &mut Context<Self>) {
-        change(&mut self.list);
-        cx.notify();
-    }
-
-    fn on_list_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(key) = ListKey::of(e, cx) else { return };
-        let before = self.list.active_row();
-        self.update_selection(|list| key.apply(list), cx);
-        if key.moves() {
-            if let Some(row) = self.list.active_row() {
-                self.list_scroll.scroll_to_item(row);
-            }
-            // `ListBox` moves the focus to the next item with the arrow keys, without the focus adorner (`Focus()`).
-            if self.list.active_row() != before {
-                sharex_ui::focus::moved_without_adorner(window, cx);
-            }
-        }
-        cx.stop_propagation();
-    }
-
+    /// The left column: Add, Remove, the count and the `ListBox` of images.
     fn image_list(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hover = hsla(p.control_background_hover);
-        let focused = sharex_ui::focus::keyboard_focused(&self.list_focus, window, cx);
-        let active = self.list.active_row();
-        // A `ListBox` of the files for screen readers, each named after its path as the C# `ListBoxItem`s are.
-        let mut rows = sharex_ui::a11y::list_box(div().id("thumbnail-images"), self.list.images.len())
-            .map(|d| sharex_ui::focus::list_area(d, &self.list_focus))
-            .track_scroll(&self.list_scroll)
-            .on_key_down(cx.listener(Self::on_list_key_down))
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col();
-        for (index, path) in self.list.images.iter().enumerate() {
-            let selected = self.list.selected.contains(&index);
-            let fg = if selected { p.accent_foreground } else { p.text };
-            let name = path.to_string_lossy().into_owned();
-            rows = rows.child(
-                // `ListBoxItem` (padding 12,9,12,12) with the template's `Margin="4,3"`: the image icon and the path.
-                sharex_ui::a11y::OptionA11y::new(name.clone(), index, selected, active == Some(index))
-                    .apply(div().id(("thumbnail-image", index))).map(sharex_ui::focus::list_item)
-                    .relative()
-                    .flex_none()
-                    .pl(px(16.0))
-                    .pr(px(16.0))
-                    .pt(px(12.0))
-                    .pb(px(16.0))
-                    .rounded(px(4.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .when(selected, |d| d.bg(sharex_ui::accent_gradient(p)))
-                    .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                    .child(icon(i::IMAGE, 12.0, if selected { p.accent_foreground } else { p.text_secondary }))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(hsla(fg)).child(name))
-                    .when(focused && active == Some(index), |d| d.child(combo::focus_ring(p)))
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                        // Another item takes the focus from the pointer, without the focus rectangle.
-                        if this.list.active_row() != Some(index) {
-                            sharex_ui::focus::moved_without_adorner(window, cx);
-                        }
-                        window.focus(&this.list_focus, cx);
-                        let m = e.modifiers();
-                        let (toggle, range) = (m.secondary(cx), m.shift);
-                        this.update_selection(|list| list.click(index, toggle, range), cx);
-                    })),
-            );
-        }
-        let can_remove = self.list.can_remove();
+        let hint = drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p);
         div().flex_1().min_w_0().min_h_0().child(
             tool_panel(p)
                 .size_full()
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            sharex_ui::a11y::name(dialog::button_for("thumbnail-add", sharex_ui::controls::ButtonContent::TextBlock, true, p), tr(s::ImageThumbnailerWindow_Add))
-                                .child(sharex_ui::fields::icon_label(8.0, |size| sharex_ui::controls::button_icon(i::PLUS, size, false, true, p), sharex_ui::fields::button_text_block(tr(s::ImageThumbnailerWindow_Add), cx)))
-                                .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                        )
-                        .child(
-                            sharex_ui::a11y::name(sharex_ui::controls::button_frame("thumbnail-remove", p, false, !can_remove), tr(m::AccessibleName_Remove))
-                                .min_h(px(40.0))
-                                .px(px(10.0))
-                                .flex()
-                                .items_center()
-                                .child(sharex_ui::fields::icon_only(40.0, 13.0, |size| sharex_ui::controls::button_icon(i::TRASH, size, false, can_remove, p)))
-                                .when(can_remove, |d| d.on_click(cx.listener(|this, _, _, cx| this.remove(cx)))),
-                        )
-                        .child(div().flex_1().flex().justify_end().text_color(hsla(p.text_secondary)).child(image_count_text(self.list.images.len()))),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .relative()
-                        // Fluent's `ListBox` background, `SystemChromeMediumLowColor` (measured on the reference).
-                        .bg(hsla(if p.is_dark() { Rgba8::rgb(0x2B2B2B) } else { Rgba8::rgb(0xF2F2F2) }))
-                        .child(rows.vertical_scroll_bar(&self.list_scroll, cx))
-                        .when(self.list.images.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap(px(8.0))
-                                    .child(icon(i::DRAG_DROP_UPLOAD, 42.0, p.text_secondary))
-                                    .child(drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p)),
-                            )
-                        })
-                        .when(focused && active.is_none(), |d| d.child(combo::focus_ring(p))),
-                ),
+                .child(list_toolbar(self, ("thumbnail-add", "thumbnail-remove"), Self::add, |this, _, cx| this.remove(cx), p, cx))
+                .child(image_list_box(self, hint, p, window, cx)),
         )
     }
 
@@ -688,83 +437,46 @@ mod tests {
     use super::*;
 
     use crate::test_support::temp_files;
+    use std::collections::BTreeSet;
 
     #[test]
     fn adding_keeps_existing_files_and_leaves_the_selection() {
         let (dir, files) = temp_files(&["a.png", "b.png"]);
-        let mut list = ThumbnailList::default();
-        let added = list.add(vec![files[0].clone(), dir.join("missing.png"), files[1].clone()]);
+        let mut list = ImageList::default();
+        let added = list.append(vec![files[0].clone(), dir.join("missing.png"), files[1].clone()]);
         assert_eq!(added, files);
         assert_eq!(list.images, files);
         // Nothing is selected on add, so Remove starts disabled.
         assert!(list.selected.is_empty());
         assert!(!list.can_remove());
         list.click(1, false, false);
-        list.add(vec![files[0].clone()]);
+        list.append(vec![files[0].clone()]);
         assert_eq!(list.selected, BTreeSet::from([1]));
         assert_eq!(list.images.len(), 3);
     }
 
     #[test]
-    fn clicks_select_toggle_and_extend() {
-        let (_, files) = temp_files(&["c.png", "d.png", "e.png", "f.png"]);
-        let mut list = ThumbnailList::default();
-        list.add(files.clone());
-        // Shift with no earlier click selects just the row.
-        list.click(1, false, true);
-        assert_eq!(list.selected, BTreeSet::from([1]));
-        list.click(2, false, false);
-        assert_eq!(list.selected, BTreeSet::from([2]));
-        list.click(0, true, false);
-        assert_eq!(list.selected, BTreeSet::from([0, 2]));
-        list.click(2, true, false);
-        assert_eq!(list.selected, BTreeSet::from([0]));
-        // Shift selects the range from the anchor: the last row selected (0), not the row just deselected.
-        list.click(3, false, true);
-        assert_eq!(list.selected, BTreeSet::from([0, 1, 2, 3]));
-        list.click(2, false, false);
-        list.click(3, false, true);
-        assert_eq!(list.selected, BTreeSet::from([2, 3]));
-        list.click(0, false, true);
-        assert_eq!(list.selected, BTreeSet::from([0, 1, 2]));
-        // Ctrl+Shift adds the range from the last clicked row to what is selected.
-        list.click(0, false, false);
-        list.click(2, true, true);
-        assert_eq!(list.selected, BTreeSet::from([0, 1, 2]));
-        list.click(3, false, false);
-        list.click(1, true, false);
-        list.click(0, true, true);
-        assert_eq!(list.selected, BTreeSet::from([0, 1, 3]));
-        // A Ctrl click that deselects a row leaves the anchor where the last selected row put it (3).
-        list.click(1, false, false);
-        list.click(3, true, false);
-        list.click(1, true, false);
-        list.click(2, true, true);
-        assert_eq!(list.selected, BTreeSet::from([2, 3]));
-        // A row past the end is ignored.
-        list.click(9, false, false);
-        assert_eq!(list.selected, BTreeSet::from([2, 3]));
-    }
-
-    #[test]
     fn removing_drops_the_selected_rows_and_clears_the_selection() {
         let (_, files) = temp_files(&["g.png", "h.png", "i.png"]);
-        let mut list = ThumbnailList::default();
-        list.add(files.clone());
+        let mut list = ImageList::default();
+        list.append(files.clone());
         list.click(0, false, false);
         list.click(2, true, false);
         assert!(list.can_remove());
         list.remove_selected();
+        list.clear_selection();
         assert_eq!(list.images, vec![files[1].clone()]);
         assert!(list.selected.is_empty());
         assert!(!list.can_remove());
         // With nothing selected, Remove removes nothing.
         list.remove_selected();
+        list.clear_selection();
         assert_eq!(list.images, vec![files[1].clone()]);
         // The same file added twice is two rows, and only the selected one goes.
-        list.add(vec![files[1].clone()]);
+        list.append(vec![files[1].clone()]);
         list.click(1, false, false);
         list.remove_selected();
+        list.clear_selection();
         assert_eq!(list.images, vec![files[1].clone()]);
     }
 
@@ -782,166 +494,5 @@ mod tests {
         assert_eq!(generated_message(0), "Generated 0 thumbnails.");
         assert_eq!(generated_message(4), "Generated 4 thumbnails.");
         assert_eq!(failed_message("disk full"), "Generation failed: disk full");
-    }
-
-    #[test]
-    fn keyboard_moves_and_clamps_at_both_ends() {
-        let (_, files) = temp_files(&["k1.png", "k2.png", "k3.png", "k4.png"]);
-        let mut list = ThumbnailList::default();
-        list.add(files.clone());
-        // With nothing selected, Down selects the first row.
-        assert!(list.selected.is_empty());
-        list.move_selection(1, false);
-        assert_eq!(list.selected, BTreeSet::from([0]));
-        // Up at the top stays clamped at 0.
-        list.move_selection(-1, false);
-        assert_eq!(list.selected, BTreeSet::from([0]));
-        // Down steps through rows and clamps at the end.
-        list.move_selection(1, false);
-        assert_eq!(list.selected, BTreeSet::from([1]));
-        list.move_selection(1, false);
-        assert_eq!(list.selected, BTreeSet::from([2]));
-        list.move_selection(1, false);
-        assert_eq!(list.selected, BTreeSet::from([3]));
-        list.move_selection(1, false);
-        assert_eq!(list.selected, BTreeSet::from([3]));
-        // Out-of-range deltas clamp without panicking.
-        list.move_selection(i64::MIN, false);
-        assert_eq!(list.selected, BTreeSet::from([0]));
-        list.move_selection(i64::MAX, false);
-        assert_eq!(list.selected, BTreeSet::from([3]));
-        // With nothing selected, Up selects the last row.
-        list.click(3, true, false);
-        assert!(list.selected.is_empty());
-        list.move_selection(-1, false);
-        assert_eq!(list.selected, BTreeSet::from([3]));
-    }
-
-    #[test]
-    fn keyboard_shift_extends_and_shrinks_from_anchor() {
-        let (_, files) = temp_files(&["s1.png", "s2.png", "s3.png", "s4.png", "s5.png"]);
-        let mut list = ThumbnailList::default();
-        list.add(files.clone());
-        // Shift+Down with nothing selected starts at row 0 and makes it the anchor.
-        list.move_selection(1, true);
-        assert_eq!(list.selected, BTreeSet::from([0]));
-        list.move_selection(1, true);
-        assert_eq!(list.selected, BTreeSet::from([0, 1]));
-        // Starting from row 2, Shift+Down extends and clamps at the end.
-        list.click(2, false, false);
-        list.move_selection(1, true);
-        assert_eq!(list.selected, BTreeSet::from([2, 3]));
-        list.move_selection(1, true);
-        assert_eq!(list.selected, BTreeSet::from([2, 3, 4]));
-        list.move_selection(1, true);
-        assert_eq!(list.selected, BTreeSet::from([2, 3, 4]));
-        // Shift+Up shrinks back toward anchor 2, then extends above it.
-        list.move_selection(-1, true);
-        assert_eq!(list.selected, BTreeSet::from([2, 3]));
-        list.move_selection(-1, true);
-        assert_eq!(list.selected, BTreeSet::from([2]));
-        list.move_selection(-1, true);
-        assert_eq!(list.selected, BTreeSet::from([1, 2]));
-        list.move_selection(-1, true);
-        assert_eq!(list.selected, BTreeSet::from([0, 1, 2]));
-        list.move_selection(-1, true);
-        assert_eq!(list.selected, BTreeSet::from([0, 1, 2]));
-        // Shift+Down shrinks the upward range back toward anchor 2.
-        list.move_selection(1, true);
-        assert_eq!(list.selected, BTreeSet::from([1, 2]));
-        // Plain Down collapses selection to the row after the active row (1 -> 2).
-        list.move_selection(1, false);
-        assert_eq!(list.selected, BTreeSet::from([2]));
-    }
-
-    #[test]
-    fn keyboard_home_end_and_select_all() {
-        let (_, files) = temp_files(&["e1.png", "e2.png", "e3.png", "e4.png", "e5.png"]);
-        let mut list = ThumbnailList::default();
-        list.add(files.clone());
-        // Home and End with nothing selected.
-        list.select_to_edge(false, false);
-        assert_eq!(list.selected, BTreeSet::from([0]));
-        list.select_to_edge(true, false);
-        assert_eq!(list.selected, BTreeSet::from([4]));
-        // Shift+End and Shift+Home keep the anchor at 2.
-        list.click(2, false, false);
-        list.select_to_edge(true, true);
-        assert_eq!(list.selected, BTreeSet::from([2, 3, 4]));
-        list.select_to_edge(false, true);
-        assert_eq!(list.selected, BTreeSet::from([0, 1, 2]));
-        // Ctrl+A selects every row and keeps the anchor at 2.
-        list.click(2, false, false);
-        list.select_all();
-        assert_eq!(list.selected, BTreeSet::from([0, 1, 2, 3, 4]));
-        list.move_selection(1, true);
-        assert_eq!(list.selected, BTreeSet::from([2, 3]));
-    }
-
-    #[test]
-    fn keyboard_navigation_on_empty_list_does_nothing() {
-        let mut list = ThumbnailList::default();
-        list.move_selection(1, false);
-        list.move_selection(-1, false);
-        list.move_selection(1, true);
-        list.move_selection(-1, true);
-        list.select_to_edge(false, false);
-        list.select_to_edge(true, false);
-        list.select_to_edge(false, true);
-        list.select_to_edge(true, true);
-        list.select_all();
-        assert!(list.selected.is_empty());
-        assert_eq!(list.anchor, None);
-        assert_eq!(list.active, None);
-    }
-
-    #[test]
-    fn keyboard_select_all_and_ctrl_deselect_keep_anchor_and_active_consistent() {
-        let (_, files) = temp_files(&["a1.png", "a2.png", "a3.png", "a4.png", "a5.png"]);
-        let mut list = ThumbnailList::default();
-        list.add(files.clone());
-        // Ctrl+A with nothing ever selected sets anchor and active to 0, so Down moves to 1 (not last row).
-        list.select_all();
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(0)));
-        list.move_selection(1, false);
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([1]), Some(1)));
-        // Ctrl+A with nothing ever selected followed by Shift+Down selects {0, 1}.
-        let mut list = ThumbnailList::default();
-        list.add(files.clone());
-        list.select_all();
-        list.move_selection(1, true);
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1]), Some(1)));
-        // Click 1, Ctrl+click 3, Ctrl+click 3 off -> selected {1}, active 1, anchor 1.
-        // Ctrl+A keeps active and anchor on 1: Down goes to 2, Shift+Down selects {1, 2}.
-        list.click(1, false, false);
-        list.click(3, true, false);
-        list.click(3, true, false);
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([1]), Some(1)));
-        list.select_all();
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(1)));
-        list.move_selection(1, false);
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([2]), Some(2)));
-        list.click(1, false, false);
-        list.click(3, true, false);
-        list.click(3, true, false);
-        list.select_all();
-        list.move_selection(1, true);
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([1, 2]), Some(2)));
-        // Ctrl+A when both anchor and active are valid and non-zero keeps both.
-        list.click(1, false, false);
-        list.click(3, false, true);
-        list.select_all();
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(3)));
-        list.move_selection(1, true);
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([1, 2, 3, 4]), Some(4)));
-        // Deselecting the last selected row clears anchor and active; Ctrl+A resets both to 0.
-        list.click(3, false, false);
-        list.click(3, true, false);
-        assert!(list.selected.is_empty());
-        assert_eq!(list.active_row(), None);
-        list.select_all();
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1, 2, 3, 4]), Some(0)));
-        list.move_selection(1, true);
-        assert_eq!((list.selected.clone(), list.active_row()), (BTreeSet::from([0, 1]), Some(1)));
     }
 }

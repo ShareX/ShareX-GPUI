@@ -1,6 +1,5 @@
 //! The Slice and Slice Select tools (`Tools/SliceTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -151,7 +150,6 @@ impl Tool for SliceTool {
             _ => {}
         }
     }
-
 }
 
 /// What a Slice Select prompt was for.
@@ -244,11 +242,6 @@ impl SliceSelectTool {
     }
 }
 
-fn corners(b: RectI) -> [Point; 4] {
-    let (l, t, r, bt) = (b.left as f32, b.top as f32, b.right as f32, b.bottom as f32);
-    [Point::new(l, t), Point::new(r, t), Point::new(r, bt), Point::new(l, bt)]
-}
-
 /// `SKRectI.Standardized`: left above right and top above bottom.
 fn standardized(r: RectI) -> RectI {
     RectI::new(r.left.min(r.right), r.top.min(r.bottom), r.left.max(r.right), r.top.max(r.bottom))
@@ -276,7 +269,7 @@ impl Tool for SliceSelectTool {
         let doc = host.document().unwrap();
         if let Some(i) = self.selected(doc) {
             let b = doc.slices[i].bounds;
-            for (h, c) in corners(b).into_iter().enumerate() {
+            for (h, c) in b.to_rect().corners().into_iter().enumerate() {
                 if (Point::distance(c, input.doc) as f64 * zoom) < 8.0 {
                     self.handle = h as i32;
                     self.drag_start = input.doc;
@@ -286,7 +279,7 @@ impl Tool for SliceSelectTool {
             }
         }
         let p = input.doc_pixel();
-        let hit = doc.slices.iter().rposition(|s| p.x >= s.bounds.left && p.x < s.bounds.right && p.y >= s.bounds.top && p.y < s.bounds.bottom);
+        let hit = doc.slices.iter().rposition(|s| s.bounds.contains(p));
         self.select(doc, hit);
         host.refresh_options();
         host.invalidate_overlay();
@@ -371,15 +364,15 @@ impl Tool for SliceSelectTool {
         let b = doc.slices[i].bounds;
         // Avalonia's `Brushes.Orange`.
         overlay.rect(b.to_rect(), OverlayPen::Solid { color: Color::rgb(255, 165, 0), width: 2.0 });
-        for c in corners(b) {
+        for c in b.to_rect().corners() {
             overlay.handle(c, false, 7.0);
         }
     }
 
     fn options(&self, host: &dyn EditorHost) -> Vec<ToolOption> {
-        let Some(doc) = host.document() else { return vec![ToolOption::Label { text: tr(s::SliceTools_NoSliceSelected).into(), tooltip: None }] };
-        let Some(i) = self.selected(doc) else { return vec![ToolOption::Label { text: tr(s::SliceTools_NoSliceSelected).into(), tooltip: None }] };
-        let slice = &doc.slices[i];
+        let Some(slice) = host.document().and_then(|doc| Some(&doc.slices[self.selected(doc)?])) else {
+            return vec![ToolOption::Label { text: tr(s::SliceTools_NoSliceSelected).into(), tooltip: None }];
+        };
         vec![
             ToolOption::Text { id: "name", label: Some(tr(s::EditorCommands_NameColon).into()), value: slice.name.clone(), width: 160.0 },
             ToolOption::Text { id: "url", label: Some("URL:".into()), value: slice.url.clone(), width: 160.0 },
@@ -421,7 +414,6 @@ impl Tool for SliceSelectTool {
             SlicePrompt::Divide => self.divide(host, &text),
         }
     }
-
 }
 
 #[cfg(test)]

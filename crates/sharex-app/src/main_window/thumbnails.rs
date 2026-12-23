@@ -13,7 +13,7 @@ use sharex_ui::tooltip::TooltipExt as _;
 use super::selection::NavKey;
 use super::MainWindow;
 use crate::state::AppState;
-use crate::tasks::TaskItem;
+use crate::tasks::{is_working, TaskItem};
 use gpui::{
     canvas, div, img, prelude::FluentBuilder, px, uniform_list, AnyElement, App, Context, ImageSource, InteractiveElement, IntoElement,
     MouseButton, MouseDownEvent, ObjectFit, ParentElement, RenderImage, ScrollStrategy, StatefulInteractiveElement, Styled,
@@ -151,11 +151,6 @@ pub(super) fn show_play_icon(task: &TaskItem, has_thumbnail: bool) -> bool {
 /// Where the play icon's circle goes in a `tw` x `th` thumbnail: centred on whole device pixels.
 pub(super) fn play_icon_origin(tw: u32, th: u32, scale: f32) -> (f32, f32) {
     (centered_offset(tw as f32, PLAY_ICON_SIZE, scale), centered_offset(th as f32, PLAY_ICON_SIZE, scale))
-}
-
-/// `WorkerTask.IsWorking`.
-pub(super) fn is_working(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
 }
 
 /// The upload progress from 0 to 1 while it is shown (`IsProgressVisible`: working, with progress reported).
@@ -421,7 +416,8 @@ fn frame_duration(frame: &image::Frame) -> u32 {
 
 /// Decodes the frames of an animated image one at a time, scaled to fit `max_size`, and sends each with how long it
 /// shows, looping, until the receiver is dropped. The channel queues one frame and a blocked send holds the next, so
-/// this decodes at most two frames ahead, and a send that finds the channel closed ends it as soon as the hover does. A file with a single frame sends nothing (`AnimatedImagePreview.PlayAsync`).
+/// this decodes at most two frames ahead, and a send that finds the channel closed ends it as soon as the hover does. A
+/// file with a single frame sends nothing (`AnimatedImagePreview.PlayAsync`).
 pub(crate) fn play_animation(path: PathBuf, max_size: u32, tx: async_channel::Sender<(Arc<RenderImage>, u32)>) {
     let send = |image: image::RgbaImage, ms: u32| {
         let (w, h) = preview_size(image.width(), image.height(), max_size, max_size);
@@ -835,7 +831,7 @@ impl MainWindow {
             // `SystemControlBackgroundBaseLowBrush`, the bar in the accent colour (`SystemControlHighlightAccentBrush`),
             // both with the 3px `ControlCornerRadius`.
             .when_some(progress(&task), |d, fraction| {
-                let track = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+                let track = p.list_medium();
                 d.child(
                     div()
                         .absolute()
@@ -1205,7 +1201,6 @@ mod tests {
         assert!(!reuses_entry(&file_source, (400, 300), true, &Source::Image, (200, 150)));
         // Once a file appears on disk, switch from the in-memory image to the file.
         assert!(!reuses_entry(&Source::Image, (400, 300), true, &file_source, (400, 300)));
-
     }
 
     #[test]

@@ -213,7 +213,7 @@ pub(crate) fn startup_version(portable: bool) -> String {
 pub(crate) fn write(paths: &AppPaths, detection_method: Option<String>) {
     let startup = Startup {
         version: startup_version(paths.portable),
-        build: if cfg!(debug_assertions) { "Debug" } else { "Release" },
+        build: crate::main_window::build_name(),
         command_line: command_line(std::env::args_os()),
         personal_path: format!("{}{}", paths.personal_folder.display(), if paths.sandbox { " (sandbox)" } else { "" }),
         detection_method,
@@ -359,10 +359,10 @@ mod tests {
         // Four more crates are ShareX's copies from the same commit: GPUI Fast's macOS platform (#1908 popup panel level,
         // #1921 stale pointer replay during native file drags), its Windows platform (upstream longbridge/gpui-fast#268:
         // without it a window that asked for a frame while it could not be presented is never drawn again), its WGPU
-        // renderer (upstream longbridge/gpui-fast#266: without it a second menu crashes ShareX where popups only support
-        // `Fifo`) and AccessKit's AT-SPI layer, which GPUI Fast's Linux crate reaches through `accesskit_unix` (#1226: without it combo boxes and
-        // submenus lose their expanded state and value on Linux). The lock may hold other versions of AccessKit's crate, so
-        // only 0.21 is checked.
+        // renderer (upstream longbridge/gpui-fast#266: without it a second menu crashes ShareX where popups only
+        // support `Fifo`) and AccessKit's AT-SPI layer, which GPUI Fast's Linux crate reaches through `accesskit_unix`
+        // (#1226: without it combo boxes and submenus lose their expanded state and value on Linux). The lock may hold
+        // other versions of AccessKit's crate, so only 0.21 is checked.
         for (name, version, issue) in [
             ("gpui-fast-macos", GPUI_VERSION, "#1908, #1921"),
             ("gpui-fast-windows", GPUI_VERSION, "longbridge/gpui-fast#268"),

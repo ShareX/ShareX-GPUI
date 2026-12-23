@@ -239,7 +239,7 @@ impl PhotoEditorWindow {
         let labels = [tr(s::PropertiesPanel_SizeColon), tr(s::OptionsBuilder_HardnessColon)];
         // The `Auto` column: as wide as the wider label.
         let family = sharex_ui::Theme::get(cx).font_family;
-        let label_width = labels.iter().map(|l| text_width(l, family, window)).fold(0.0, f32::max).ceil();
+        let label_width = labels.iter().map(|l| controls::text_width(l, family, window)).fold(0.0, f32::max).ceil();
         let mut rows: Vec<AnyElement> = Vec::new();
         for which in [SIZE, HARDNESS] {
             rows.push(self.brush_row(which, labels[which], label_width, values[which], window, cx));
@@ -357,9 +357,3 @@ impl PhotoEditorWindow {
     }
 }
 
-/// The width of `text` in the editor's 12px font.
-pub(crate) fn text_width(text: &str, family: &'static str, window: &mut Window) -> f32 {
-    let font = sharex_ui::fonts::font(family);
-    let run = gpui::TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().shape_line(gpui::SharedString::from(text.to_owned()), px(12.0), &[run], None).width)
-}

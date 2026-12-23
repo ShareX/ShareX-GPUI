@@ -2,9 +2,12 @@
 //! The first release shows the C# Destination settings window instead ([`crate::destination_settings`]); this one opens
 //! from Task settings' "File extension & destination routes" card. Its tabs follow the order a destination is set up in:
 //! - **Destination instances**: create, duplicate, rename, narrow `accepts`, edit per-instance settings, remove with replacement.
-//! - **File type routes**: map premade (`Images`, `Videos`, `Audio`, `Text`, `Documents`, `Archives`, `Other files`) and user-defined custom file types to compatible destination instances.
-//! - **Extension routes**: add, edit, search, remove, and live-test file extension overrides (`.png`, `.mp4`, `.md`, `.tar.gz`, ...).
-//! - **Migration**: preview/apply lossless migration from legacy `UploadersConfig.json` / `ApplicationConfig.json` / `HotkeysConfig.json`.
+//! - **File type routes**: map premade (`Images`, `Videos`, `Audio`, `Text`, `Documents`, `Archives`, `Other files`)
+//!   and user-defined custom file types to compatible destination instances.
+//! - **Extension routes**: add, edit, search, remove, and live-test file extension overrides (`.png`, `.mp4`, `.md`,
+//!   `.tar.gz`, ...).
+//! - **Migration**: preview/apply lossless migration from legacy `UploadersConfig.json` / `ApplicationConfig.json` /
+//!   `HotkeysConfig.json`.
 //!
 //! All changes persist immediately to the sidecar `FileTypeRoutes.json` through [`sharex_uploaders::RouteStore`]
 //! under its cross-process lock, leaving legacy `UploadersConfig.json` strictly untouched.
@@ -208,7 +211,7 @@ pub fn open(cx: &mut App) {
 
 /// Opens the Destination settings window directly on a specific tab (one of the `TAB_*` constants).
 pub fn open_tab(tab: usize, cx: &mut App) {
-    if !crate::upload::uploader_settings_enabled(cx) {
+    if !crate::upload::uploader_settings_enabled() {
         return;
     }
     cx.default_global::<OpenWindow>();

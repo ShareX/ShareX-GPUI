@@ -151,6 +151,11 @@ pub fn custom_shape_name(index: usize) -> String {
     }
 }
 
+/// Scales a path from the shapes' 100 x 100 box into the bounds.
+fn fit_box(path: &mut SkPath, bounds: Rect) {
+    path.transform(&Matrix::scale(bounds.width() / 100.0, bounds.height() / 100.0).post_concat(&Matrix::translation(bounds.left, bounds.top)));
+}
+
 /// Custom shape `index` (the last one past the end) scaled into the bounds (`CreatePath`).
 pub fn custom_shape_path(index: usize, bounds: Rect) -> SkPath {
     let index = index.min(custom_shape_count() - 1);
@@ -158,7 +163,7 @@ pub fn custom_shape_path(index: usize, bounds: Rect) -> SkPath {
         Some(shape) => shape.create_path(bounds),
         None => {
             let mut path = defined()[index - CUSTOM_SHAPES.len()].1.clone();
-            path.transform(&Matrix::scale(bounds.width() / 100.0, bounds.height() / 100.0).post_concat(&Matrix::translation(bounds.left, bounds.top)));
+            fit_box(&mut path, bounds);
             path
         }
     }
@@ -188,7 +193,7 @@ impl CustomShape {
     /// `CreatePath`: the shape's path scaled into the bounds.
     pub fn create_path(&self, bounds: Rect) -> SkPath {
         let mut path = SkPath::parse_svg(self.svg).unwrap_or_default();
-        path.transform(&Matrix::scale(bounds.width() / 100.0, bounds.height() / 100.0).post_concat(&Matrix::translation(bounds.left, bounds.top)));
+        fit_box(&mut path, bounds);
         path
     }
 }
@@ -258,20 +263,7 @@ fn add_rounded(path: &mut SkPath, pts: &[Point], radius: f32) {
 fn path_to_sk(path: &VectorPath) -> SkPath {
     let mut sk = SkPath::new();
     for sub in &path.sub_paths {
-        let Some(first) = sub.anchors.first() else { continue };
-        sk.move_to(first.point);
-        for i in 0..sub.segment_count() {
-            let (_, c0, c1, p1) = sub.segment(i);
-            let (a, b) = (sub.anchors[i], sub.anchors[(i + 1) % sub.anchors.len()]);
-            if !a.has_out() && !b.has_in() {
-                sk.line_to(p1);
-            } else {
-                sk.cubic_to(c0, c1, p1);
-            }
-        }
-        if sub.closed {
-            sk.close();
-        }
+        sk.add_sub_path(sub);
     }
     sk
 }
@@ -550,8 +542,7 @@ impl Tool for ShapeTool {
 
     fn options(&self, host: &dyn EditorHost) -> Vec<ToolOption> {
         let settings = shape_settings();
-        let combo = |id, label: Option<String>, items: Vec<String>, selected, width| ToolOption::Combo { id, label, items, selected, width, tooltip: None };
-        let mut options = vec![combo(
+        let mut options = vec![ToolOption::combo(
             "mode",
             None,
             ShapeToolMode::ALL.iter().map(|m| tr(m.key()).to_string()).collect(),
@@ -576,16 +567,16 @@ impl Tool for ShapeTool {
                 none: settings.stroke.is_none(),
             });
             options.push(ToolOption::number("strokewidth", String::new(), 0.0, 1000.0, settings.stroke_width as f64, "0.#", Some("px".into())).with_increment(0.5).with_width(56.0));
-            options.push(combo(
+            options.push(ToolOption::combo(
                 "strokealign",
                 None,
                 StrokePosition::ALL.iter().map(|&p| tr(stroke_position_key(p)).to_string()).collect(),
                 StrokePosition::ALL.iter().position(|&p| p == settings.stroke_align).unwrap_or(0),
                 80.0,
             ));
-            options.push(combo(
+            options.push(ToolOption::combo(
                 "combine",
-                Some(tr(s::ShapeTools_PathOpColon).into()),
+                Some(tr(s::ShapeTools_PathOpColon)),
                 PathCombine::ALL.iter().map(|c| tr(c.key()).to_string()).collect(),
                 PathCombine::ALL.iter().position(|&c| c == settings.combine).unwrap_or(0),
                 100.0,
@@ -606,9 +597,9 @@ impl Tool for ShapeTool {
                 options.push(ToolOption::check("arrowstart", s::ShapeTools_StartArrow, self.arrow_start));
                 options.push(ToolOption::check("arrowend", s::ShapeTools_EndArrow, self.arrow_end));
             }
-            ShapeKind::Custom => options.push(combo(
+            ShapeKind::Custom => options.push(ToolOption::combo(
                 "custom",
-                Some(tr(s::ShapeTools_ShapeColon).into()),
+                Some(tr(s::ShapeTools_ShapeColon)),
                 (0..custom_shape_count()).map(custom_shape_name).collect(),
                 self.custom,
                 140.0,
@@ -648,7 +639,6 @@ impl Tool for ShapeTool {
             _ => {}
         }
     }
-
 }
 
 #[cfg(test)]

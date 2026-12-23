@@ -166,7 +166,7 @@ pub(crate) const FTP_CARD: &[RowSpec] = &[
     row(RowKind::Text, "HttpHomePath"),
     row(RowKind::Check, "HttpHomePathAutoAddSubFolderPath"),
     row(RowKind::Check, "HttpHomePathNoExtension"),
-    RowSpec { kind: RowKind::Preview, key: "", label: "PreviewHttpPath", applies: Applies::Always },
+    RowSpec { kind: RowKind::Preview, key: "", label: "URLPreview", applies: Applies::Always },
 ];
 
 /// The "FTPS" card.
@@ -211,11 +211,6 @@ pub(crate) fn row_enabled(spec: &RowSpec, protocol: FtpProtocol) -> bool {
 /// The protocol a Protocol box's text names (the default, FTP, when it names none).
 pub(crate) fn protocol_of(text: &str) -> FtpProtocol {
     FtpProtocol::from_name(text).unwrap_or_default()
-}
-
-/// Whether the warning under the Accept invalid certificate box shows.
-pub(crate) fn warning_visible(accept_invalid: bool) -> bool {
-    accept_invalid
 }
 
 /// Whether the form's fields fit the page: every page member exists with the editor kind its row needs. A member of
@@ -529,7 +524,7 @@ pub(crate) fn render<V: 'static>(
         let mut card = card(title, p);
         for spec in specs {
             card = card.child(render_row(form, spec, protocol, p, id_prefix, open, hooks, window, cx));
-            if spec.key == "FTPSAcceptInvalidCertificate" && warning_visible(check_of(form, spec.key)) {
+            if spec.key == "FTPSAcceptInvalidCertificate" && check_of(form, spec.key) {
                 card = card.child(
                     div()
                         .pl(px(LABEL_WIDTH + 8.0))
@@ -551,18 +546,22 @@ pub(crate) fn render<V: 'static>(
         .collect();
     hidden.extend(form.unsupported().iter().cloned());
     if !hidden.is_empty() {
-        page = page.child(
-            div()
-                .text_size(px(12.0))
-                .font_weight(FontWeight::NORMAL)
-                .text_color(hsla(p.text_secondary))
-                .child(tr(m::DestinationSettingsFtp_NotShown).replace("{0}", &hidden.join(", "))),
-        );
+        page = page.child(not_shown_note(&hidden, p));
     }
     page
 }
 
-fn card(title: &str, p: &Palette) -> gpui::Div {
+/// The note naming the members only the JSON view edits.
+pub(crate) fn not_shown_note(hidden: &[String], p: &Palette) -> gpui::Div {
+    div()
+        .text_size(px(12.0))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(hsla(p.text_secondary))
+        .child(tr(m::DestinationSettingsFtp_NotShown).replace("{0}", &hidden.join(", ")))
+}
+
+/// A card of the FTP and S3 pages under its title.
+pub(crate) fn card(title: impl Into<SharedString>, p: &Palette) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -578,7 +577,7 @@ fn card(title: &str, p: &Palette) -> gpui::Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(hsla(p.text))
                 .mb(px(4.0))
-                .child(SharedString::from(title.to_string())),
+                .child(title.into()),
         )
 }
 
@@ -669,7 +668,7 @@ fn render_row<V: 'static>(
                 enabled,
                 open,
                 pick,
-                hooks,
+                hooks.set_open,
                 p,
                 window,
                 cx,
@@ -698,26 +697,25 @@ pub(crate) fn text_editor(state: &Entity<InputState>, name: &str, enabled: bool,
     )
 }
 
-/// A combo box whose list the window opens and closes through the hooks, named `name` (the row's label) for screen
+/// A combo box whose list the window opens and closes through `set_open`, named `name` (the row's label) for screen
 /// readers (D034).
 #[allow(clippy::too_many_arguments)]
-fn combo_control<V: 'static>(
+pub(crate) fn combo_control<V: 'static, C: Copy + PartialEq + 'static>(
     id: String,
     name: &str,
-    which: FtpCombo,
+    which: C,
     items: Vec<SharedString>,
     selected: Option<usize>,
     enabled: bool,
-    open: Option<FtpCombo>,
+    open: Option<C>,
     pick: combo::OnSelect,
-    hooks: FtpHooks<V>,
+    set_open: fn(&mut V, C, bool, &mut Context<V>),
     p: &Palette,
     window: &mut Window,
     cx: &mut Context<V>,
 ) -> gpui::Div {
     let is_open = enabled && open == Some(which);
     let entity = cx.entity().downgrade();
-    let set_open = hooks.set_open;
     let select: combo::OnSelect = {
         let entity = entity.clone();
         Rc::new(move |index, window, cx| {
@@ -839,8 +837,6 @@ mod tests {
         }
         assert_eq!(protocol_of("sftp"), FtpProtocol::SFTP);
         assert_eq!(protocol_of("nonsense"), FtpProtocol::FTP);
-        assert!(warning_visible(true));
-        assert!(!warning_visible(false));
     }
 
     #[test]
@@ -993,7 +989,7 @@ mod tests {
         assert_eq!(format_label("IsActive"), "Is Active");
         assert_eq!(format_label("SubFolderPath"), "Sub Folder Path");
         assert_eq!(format_label("FTPSEncryption"), "FTPS Encryption");
-        assert_eq!(format_label("PreviewHttpPath"), "Preview Http Path");
+        assert_eq!(format_label("URLPreview"), "URL Preview");
     }
 
     // ---- Test connection ----

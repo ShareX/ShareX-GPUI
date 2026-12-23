@@ -5,6 +5,7 @@ use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
 use super::{ComboId, ImageEffectsWindow};
 use crate::image_resizer_window::row_label;
+use crate::tool_style::flyout;
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
     div, prelude::FluentBuilder, px, AnyElement, AppContext, ClickEvent, Context, Entity, FontWeight, InteractiveElement,
@@ -328,7 +329,7 @@ impl ImageEffectsWindow {
     /// `#AARRGGBB` when it isn't opaque.
     fn color_button(&self, row: usize, name: &str, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
         let color = self.picked_color(row, None);
-        let hex = if color.a == 255 { format!("#{:02X}{:02X}{:02X}", color.r, color.g, color.b) } else { format!("#{:02X}{:02X}{:02X}{:02X}", color.a, color.r, color.g, color.b) };
+        let hex = sharex_ui::color_picker::format_hex(color);
         let key = picker_key(row, None);
         let button = sharex_ui::a11y::name(dialog::button_for(SharedString::from(key.clone()), sharex_ui::controls::ButtonContent::TextBlock, true, p), name.to_string())
             .flex()
@@ -343,7 +344,7 @@ impl ImageEffectsWindow {
             && open.row == row
             && open.stop.is_none()
         {
-            el = el.child(popup(&key, open.picker.clone().into_any_element(), p));
+            el = el.child(flyout(&key, 40.0, open.picker.clone(), p));
         }
         el
     }
@@ -511,7 +512,7 @@ impl ImageEffectsWindow {
                 && open.row == row
                 && open.stop == Some(index)
             {
-                color = color.child(popup(&key, open.picker.clone().into_any_element(), p));
+                color = color.child(flyout(&key, 40.0, open.picker.clone(), p));
             }
             let location = edit.locations.get(index).cloned();
             list = list.child(
@@ -705,7 +706,7 @@ impl ImageEffectsWindow {
                         .on_click(cx.listener(move |this, e, window, cx| this.toggle_gradient(row, e, window, cx))),
                 );
                 if self.gradient.as_ref().is_some_and(|g| g.row == row) {
-                    el = el.child(popup(&key, self.gradient_panel(row, p, window, cx), p));
+                    el = el.child(flyout(&key, 40.0, self.gradient_panel(row, p, window, cx), p));
                 }
                 el.into_any_element()
             }
@@ -819,7 +820,7 @@ impl ImageEffectsWindow {
     }
 }
 
-fn picker_key(row: usize, stop: Option<usize>) -> String {
+pub(super) fn picker_key(row: usize, stop: Option<usize>) -> String {
     match stop {
         None => format!("effects-color-{row}"),
         Some(i) => format!("effects-stop-{row}-{i}"),
@@ -844,29 +845,6 @@ fn swatch(color: Rgba8, w: f32, h: f32, bordered: bool) -> gpui::Div {
         .rounded(px(3.0))
         .when(bordered, |d| d.scaled_border(1.0).border_color(hsla(Rgba8::rgb(0x707070))))
         .bg(hsla(color))
-}
-
-/// A flyout under its button, kept on screen.
-fn popup(key: &str, content: AnyElement, p: &Palette) -> AnyElement {
-    div()
-        .absolute()
-        .top(px(36.0))
-        .left_0()
-        .child(
-            sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
-                div()
-                    .id(SharedString::from(format!("{key}-popup")))
-                    .occlude()
-                    .bg(hsla(p.control_background))
-                    .scaled_border(1.0)
-                    .border_color(hsla(p.border))
-                    .rounded(px(4.0))
-                    .p(px(8.0))
-                    .child(content),
-            ))
-            .with_priority(3),
-        )
-        .into_any_element()
 }
 
 #[cfg(test)]

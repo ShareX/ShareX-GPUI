@@ -835,6 +835,67 @@ pub struct ScreenRecorderBarWindow {
     _subscriptions: Vec<Subscription>,
 }
 
+/// What the bar opens with, on a layer surface or in a popup.
+#[derive(Clone)]
+struct Setup {
+    draft: ScreenRecorderBarSettings,
+    gif: bool,
+    native: bool,
+    region: PixelRect,
+    capture_window: Option<u64>,
+    sources: Vec<SourceState>,
+    error: Option<String>,
+    reply: async_channel::Sender<SetupBarResult>,
+}
+
+impl Setup {
+    /// The view of the window just opened. Closing the window cancels.
+    fn view(self, refits_on_move: bool, window: &mut Window, cx: &mut App) -> Entity<ScreenRecorderBarWindow> {
+        let view = cx.new(|cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            let subscriptions = vec![
+                cx.observe_window_activation(window, |this: &mut ScreenRecorderBarWindow, window, cx| {
+                    if !window.is_window_active() && this.active_panel.is_some() {
+                        this.close_panel(window, cx);
+                    }
+                }),
+                // `PositionChanged += ClampToScreen`: a bar moved to another screen takes that screen's width.
+                cx.observe_window_bounds(window, |this: &mut ScreenRecorderBarWindow, window, cx| this.refit_after_move(window, cx)),
+            ];
+            ScreenRecorderBarWindow {
+                draft: Rc::new(RefCell::new(self.draft)),
+                gif: self.gif,
+                native: self.native,
+                region: self.region,
+                capture_window: self.capture_window,
+                sources: self.sources,
+                active_panel: None,
+                open_combo: None,
+                camera_tab: CameraTab::Overlay,
+                options_tab: OptionsTab::Recording,
+                option_numbers: Vec::new(),
+                option_subscriptions: Vec::new(),
+                highlighter_view: None,
+                error_message: self.error,
+                outline: None,
+                reply: Some(self.reply),
+                closed: false,
+                refits_on_move,
+                focus,
+                panel_scroll: ScrollHandle::new(),
+                _subscriptions: subscriptions,
+            }
+        });
+        let weak = view.downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = weak.update(cx, |this, cx| this.finish(false, cx));
+            true
+        });
+        view
+    }
+}
+
 /// Opens the pre-recording setup bar. GPUI opens it asynchronously: the task gives its handle and completion receiver
 /// once it is open.
 pub fn open(
@@ -893,10 +954,16 @@ pub fn open(
     // bar once both are open.
     let outline_opening = RegionOutlineWindow::open(region, title.clone(), BorderAccent::Waiting, cx);
 
-    let reply_for_close = tx.clone();
-    let draft_rc = Rc::new(RefCell::new(draft));
-    let draft_for_close = draft_rc.clone();
-    let sources_rc = initial_sources;
+    let setup = Setup {
+        draft,
+        gif,
+        native,
+        region,
+        capture_window,
+        sources: initial_sources,
+        error: initial_error,
+        reply: tx,
+    };
 
     let mut layer_opening = None;
     if crate::sys::layer_record::use_layer_shell()
@@ -926,63 +993,10 @@ pub fn open(
                 app_id: Some("ShareX".into()),
                 ..Default::default()
             };
-            let title_layer = title.clone();
-            let draft_layer = draft_rc.clone();
-            let draft_close_layer = draft_for_close.clone();
-            let sources_layer = sources_rc.clone();
-            let err_layer = initial_error.clone();
-            let tx_layer = tx.clone();
-            let reply_close_layer = reply_for_close.clone();
-
+            let (title_layer, setup_layer) = (title.clone(), setup.clone());
             layer_opening = Some(cx.open_window(layer_options, move |window, cx| {
                 window.set_window_title(&title_layer);
-                let view = cx.new(|cx| {
-                    let focus = cx.focus_handle();
-                    window.focus(&focus, cx);
-                    let activation = cx.observe_window_activation(
-                        window,
-                        |this: &mut ScreenRecorderBarWindow, window, cx| {
-                            if !window.is_window_active() && this.active_panel.is_some() {
-                                this.close_panel(window, cx);
-                            }
-                        },
-                    );
-                    ScreenRecorderBarWindow {
-                        draft: draft_layer,
-                        gif,
-                        native,
-                        region,
-                        capture_window,
-                        sources: sources_layer,
-                        active_panel: None,
-                        open_combo: None,
-                        camera_tab: CameraTab::Overlay,
-                        options_tab: OptionsTab::Recording,
-                        option_numbers: Vec::new(),
-                        option_subscriptions: Vec::new(),
-                        highlighter_view: None,
-                        error_message: err_layer,
-                        outline: None,
-                        reply: Some(tx_layer),
-                        closed: false,
-                        refits_on_move: false,
-                        focus,
-                        panel_scroll: ScrollHandle::new(),
-                        _subscriptions: vec![activation],
-                    }
-                });
-                let weak = view.downgrade();
-                window.on_window_should_close(cx, move |_, cx| {
-                    let _ = weak.update(cx, |this, cx| this.finish_cancelled(cx));
-                    let _ = reply_close_layer.try_send(SetupBarResult {
-                        record: false,
-                        settings: draft_close_layer.borrow().clone(),
-                        region,
-                        capture_window,
-                    });
-                    true
-                });
-                view
+                setup_layer.view(false, window, cx)
             }));
         }
     }
@@ -1008,52 +1022,7 @@ pub fn open(
         // 4 px above C#'s (Windows, 100%), as the recording window and the outline are placed.
         let device = |logical: f32| (logical * scale.max(0.5)).ceil() as i32;
         crate::platform::make_menu_popup(window, true, Some((pos.0, pos.1, device(bar_width), device(bar_height))), cx);
-        let view = cx.new(|cx| {
-            let focus = cx.focus_handle();
-            window.focus(&focus, cx);
-            let activation = cx.observe_window_activation(window, |this: &mut ScreenRecorderBarWindow, window, cx| {
-                if !window.is_window_active() && this.active_panel.is_some() {
-                    this.close_panel(window, cx);
-                }
-            });
-            // `PositionChanged += ClampToScreen`: a bar moved to another screen takes that screen's width.
-            let moved = cx.observe_window_bounds(window, |this: &mut ScreenRecorderBarWindow, window, cx| this.refit_after_move(window, cx));
-            ScreenRecorderBarWindow {
-                draft: draft_rc,
-                gif,
-                native,
-                region,
-                capture_window,
-                sources: sources_rc,
-                active_panel: None,
-                open_combo: None,
-                camera_tab: CameraTab::Overlay,
-                options_tab: OptionsTab::Recording,
-                option_numbers: Vec::new(),
-                option_subscriptions: Vec::new(),
-                highlighter_view: None,
-                error_message: initial_error,
-                outline: None,
-                reply: Some(tx),
-                closed: false,
-                refits_on_move: true,
-                focus,
-                panel_scroll: ScrollHandle::new(),
-                _subscriptions: vec![activation, moved],
-            }
-        });
-        let weak = view.downgrade();
-        window.on_window_should_close(cx, move |_, cx| {
-            let _ = weak.update(cx, |this, cx| this.finish_cancelled(cx));
-            let _ = reply_for_close.try_send(SetupBarResult {
-                record: false,
-                settings: draft_for_close.borrow().clone(),
-                region,
-                capture_window,
-            });
-            true
-        });
-        view
+        setup.view(true, window, cx)
     });
 
     // The layer surface first where there is one; a compositor that turns it down gets the popup.
@@ -1288,16 +1257,7 @@ impl ScreenRecorderBarWindow {
             cx.notify();
             return;
         }
-        self.closed = true;
-        self.close_outline(cx);
-        if let Some(reply) = self.reply.take() {
-            let _ = reply.try_send(SetupBarResult {
-                record: true,
-                settings: self.draft.borrow().clone(),
-                region: self.region,
-                capture_window: self.capture_window,
-            });
-        }
+        self.finish(true, cx);
         window.remove_window();
     }
 
@@ -1306,16 +1266,17 @@ impl ScreenRecorderBarWindow {
         if self.closed {
             return;
         }
-        self.finish_cancelled(cx);
+        self.finish(false, cx);
         window.remove_window();
     }
 
-    fn finish_cancelled(&mut self, cx: &mut App) {
+    /// Hands the settings over, once, with whether to record.
+    fn finish(&mut self, record: bool, cx: &mut App) {
         self.closed = true;
         self.close_outline(cx);
         if let Some(reply) = self.reply.take() {
             let _ = reply.try_send(SetupBarResult {
-                record: false,
+                record,
                 settings: self.draft.borrow().clone(),
                 region: self.region,
                 capture_window: self.capture_window,

@@ -2,6 +2,7 @@
 //! (360), the preview, and the button row.
 
 use sharex_ui::border::ScaledBorder;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
 use super::{ComboId, EffectsModel, ImageEffectsWindow, Mode, IMAGE_EFFECTS_PAGE};
@@ -228,7 +229,7 @@ impl ImageEffectsWindow {
         );
         if let Some(menu) = &self.add_menu {
             // `PlacementMode.BottomEdgeAlignedLeft`.
-            add = add.child(div().absolute().top(px(40.0)).left_0().child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(menu.clone())).with_priority(3)));
+            add = add.child(Hanging::below(36.0, Align::Left).place(menu.clone(), |placed| popup(placed).with_priority(3)));
         }
         // Six `*` columns, each with a 36px button at its left (a `Button` is left aligned, not stretched).
         let effect_button = |id: &'static str, key: &'static str, tip: &'static str, f: fn(&mut EffectsModel)| {
@@ -448,10 +449,7 @@ impl Render for ImageEffectsWindow {
                     let _ = e.update(cx, |v, cx| {
                         let key = match (&v.open_combo, &v.picker, &v.gradient) {
                             (Some(combo), _, _) => combo.id().to_string(),
-                            (None, Some(open), _) => match open.stop {
-                                None => format!("effects-color-{}", open.row),
-                                Some(i) => format!("effects-stop-{}-{i}", open.row),
-                            },
+                            (None, Some(open), _) => super::options::picker_key(open.row, open.stop),
                             (None, None, Some(g)) => format!("effects-gradient-{}", g.row),
                             _ => String::new(),
                         };

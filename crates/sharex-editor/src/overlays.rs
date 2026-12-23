@@ -6,6 +6,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window,
 };
 use sharex_l10n::{image_editor as s, tr};
+use sharex_ui::dialog::footer_button;
 use sharex_ui::menu::{Menu, MenuEntry, MenuStyle};
 use sharex_ui::{hsla, icon, Theme};
 use sharex_theme::Rgba8;
@@ -161,7 +162,7 @@ impl EditorView {
     }
 
     /// The open dialog over the editor.
-    pub(crate) fn modal_element(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    pub(crate) fn modal_element(&self, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         use sharex_ui::dialog::{dialog_frame, modal, option_button};
         let p = Theme::get(cx).palette.clone();
         let view = cx.entity();
@@ -178,7 +179,7 @@ impl EditorView {
                 return Some(modal(picker.clone(), &p, close).into_any_element());
             }
             Some(Modal::ConfirmExit) => return Some(self.confirm_exit_dialog(&p, cx)),
-            Some(Modal::NewImage(_)) => return self.new_image_dialog(&p, cx),
+            Some(Modal::NewImage(_)) => return self.new_image_dialog(&p, viewport, cx),
             Some(Modal::StartScreen(_)) => return self.start_screen_dialog(&p, cx),
             None => return None,
         }
@@ -270,23 +271,6 @@ impl EditorView {
     /// message, and Yes, No and Cancel on the right. Yes saves and closes, No closes, Cancel or a click outside keeps
     /// editing.
     fn confirm_exit_dialog(&self, p: &sharex_theme::Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let hover = hsla(p.control_background_hover);
-        let button = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .h(px(40.0))
-                .px(px(20.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(hsla(p.border))
-                .bg(hsla(p.control_background))
-                .hover(move |s| s.bg(hover))
-                .cursor_pointer()
-                .child(label)
-        };
         let dialog = div()
             .id("confirm-exit")
             .w(px(400.0))
@@ -295,7 +279,8 @@ impl EditorView {
             .border_color(hsla(p.border))
             .rounded(px(4.0))
             .overflow_hidden()
-            // No shadow: `ConfirmationDialogView` declares `BoxShadow="0 4 10 0 #40000000"`, but none shows around it in the modal host (measured on Windows, #1751).
+            // No shadow: `ConfirmationDialogView` declares `BoxShadow="0 4 10 0 #40000000"`, but none shows around it
+            // in the modal host (measured on Windows, #1751).
             .flex()
             .flex_col()
             .child(div().bg(hsla(p.background_toolbar)).border_b_1().border_color(hsla(p.border)).px(px(14.0)).py(px(8.0)).text_size(px(15.0)).child(tr(s::ConfirmationDialogView_Title)))
@@ -317,9 +302,9 @@ impl EditorView {
                     .flex()
                     .justify_end()
                     .gap(px(5.0))
-                    .child(button("confirm-yes", tr(s::ConfirmationDialogView_Yes)).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::Yes, window, cx))))
-                    .child(button("confirm-no", tr(s::ConfirmationDialogView_No)).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::No, window, cx))))
-                    .child(button("confirm-cancel", tr(s::ConfirmationDialogView_Cancel)).on_click(cx.listener(|this, _, _, cx| {
+                    .child(footer_button("confirm-yes", tr(s::ConfirmationDialogView_Yes), p).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::Yes, window, cx))))
+                    .child(footer_button("confirm-no", tr(s::ConfirmationDialogView_No), p).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::No, window, cx))))
+                    .child(footer_button("confirm-cancel", tr(s::ConfirmationDialogView_Cancel), p).on_click(cx.listener(|this, _, _, cx| {
                         this.modal = None;
                         cx.notify();
                     }))),

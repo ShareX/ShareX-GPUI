@@ -20,7 +20,7 @@ use sharex_theme::Rgba8;
 use sharex_ui::{hsla, icon};
 
 use crate::controls;
-use crate::window::{BarTip, PhotoEditorWindow};
+use crate::window::{defer_in, BarTip, PhotoEditorWindow};
 use sharex_ui::text_undo::SetText as _;
 
 /// A number box: its text, its format and its range, and the value it holds (`Value`), which only a change of
@@ -131,7 +131,6 @@ fn decimal_fixed(value: f64, decimals: usize) -> String {
     if decimals == 0 { format!("{sign}{int}") } else { format!("{sign}{int}.{frac:0decimals$}") }
 }
 
-
 /// The value a drag of `dx` pixels on a number's label gives (`PointerMoved`): a step per 2 pixels, 1 for ranges over
 /// 200 or else the box's increment, ten times that with Shift.
 pub(crate) fn scrub_value(start: f64, dx: f64, min: f64, max: f64, increment: f64, shift: bool) -> f64 {
@@ -237,15 +236,10 @@ impl PhotoEditorWindow {
                 move |_| {
                     let weak = weak.clone();
                     vec![sharex_ui::flyout::FlyoutEntry::item(tr(s::OptionsBuilder_NoColor), "", move |cx| {
-                        let weak = weak.clone();
-                        cx.defer(move |cx| {
-                            let _ = handle.update(cx, |_, window, cx| {
-                                let _ = weak.update(cx, |v, cx| {
-                                    v.options.popup = None;
-                                    v.set_tool_option(id, OptionValue::Color(None), window, cx);
-                                    cx.notify();
-                                });
-                            });
+                        defer_in(&weak, handle, cx, move |v, window, cx| {
+                            v.options.popup = None;
+                            v.set_tool_option(id, OptionValue::Color(None), window, cx);
+                            cx.notify();
                         });
                     })]
                 },
@@ -419,15 +413,10 @@ impl PhotoEditorWindow {
                         .map(|&(tool, name)| {
                             let weak = weak.clone();
                             sharex_ui::flyout::FlyoutEntry::item(name, crate::toolbar::tool_icon(tool), move |cx| {
-                                let weak = weak.clone();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        let _ = weak.update(cx, |v, cx| {
-                                            v.options.popup = None;
-                                            v.select_tool(tool, window, cx);
-                                            cx.notify();
-                                        });
-                                    });
+                                defer_in(&weak, handle, cx, move |v, window, cx| {
+                                    v.options.popup = None;
+                                    v.select_tool(tool, window, cx);
+                                    cx.notify();
                                 });
                             })
                         })
@@ -470,12 +459,7 @@ impl PhotoEditorWindow {
                 let view = cx.entity().downgrade();
                 let handle = window.window_handle();
                 let check = controls::check_box(ElementId::Name(format!("pe-opt-{id}").into()), text, value, move |on, _, cx| {
-                    let view = view.clone();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = view.update(cx, |v, cx| v.set_tool_option(id, OptionValue::Bool(on), window, cx));
-                        });
-                    });
+                    defer_in(&view, handle, cx, move |v, window, cx| v.set_tool_option(id, OptionValue::Bool(on), window, cx));
                 })
                 .ml(px(4.0))
                 .when_some(tip, |d, t| d.bar_tip(t));
@@ -506,7 +490,7 @@ impl PhotoEditorWindow {
                     .rounded(px(2.0))
                     .scaled_border(1.0)
                     .border_color(hsla(Rgba8::rgb(0x9A9A9A)))
-                    .when(!none, |d| d.bg(hsla(Rgba8 { r: value.r, g: value.g, b: value.b, a: value.a })))
+                    .when(!none, |d| d.bg(hsla(controls::color8(value))))
                     .when(none, |d| d.bg(hsla(Rgba8::rgb(0xFFFFFF))).child(no_color_stripe()));
                 let button = sharex_ui::a11y::button(div().id(ElementId::Name(format!("pe-opt-{id}").into())), tip.clone())
                     .flex_none()
@@ -734,12 +718,7 @@ impl PhotoEditorWindow {
             // `SliderNumber`: `step >= 1 ? Math.Round(v) : Math.Round(v / step) * step` (halves to even), which the
             // box shows.
             let v = slider_step(v as f64, if step >= 1.0 { 1.0 } else { step });
-            let view = view.clone();
-            cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, window, cx| {
-                    let _ = view.update(cx, |w, cx| w.set_number(id, v, window, cx));
-                });
-            });
+            defer_in(&view, handle, cx, move |w, window, cx| w.set_number(id, v, window, cx));
         }, cx);
         div()
             .flex_1()
@@ -824,12 +803,7 @@ impl PhotoEditorWindow {
                 min as f32,
                 max.min(min + 5000.0) as f32,
                 move |v, _, cx| {
-                    let view = view.clone();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = view.update(cx, |w, cx| w.set_number(id, slider_step(v as f64, increment), window, cx));
-                        });
-                    });
+                    defer_in(&view, handle, cx, move |w, window, cx| w.set_number(id, slider_step(v as f64, increment), window, cx));
                 },
                 cx,
             );

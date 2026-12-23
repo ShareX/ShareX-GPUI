@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Vælg en eksisterende outputmappe."
   VideoConverterViewModel_Select_input_dialog: "Vælg video eller animering"
   VideoConverterViewModel_Select_output_dialog: "Vælg outputmappe"
+  VideoConverterViewModel_Source_overwrite: "Outputfilen kan ikke være inputfilen. Brug et andet filnavn eller en anden mappe."
   VideoConverterViewModel_Stopping: "Stopper konverteringen..."
   VideoConverterWindow_Average_bitrate: "Gennemsnitlig bitrate"
   VideoConverterWindow_Browse: "Gennemse..."

@@ -28,6 +28,13 @@ pub struct DocumentEntry {
 }
 
 impl DocumentEntry {
+    /// Takes every image drawn for the document out of the GPU atlas: it closes.
+    pub(crate) fn drop_images(&mut self, window: &mut gpui::Window) {
+        for image in self.display.take_all().into_iter().chain(self.thumbs.take_all()).chain(self.panel_thumbs.take_all()) {
+            let _ = window.drop_image(image);
+        }
+    }
+
     /// `OpenDocument`: the history's limit from the settings and its first state, not dirty.
     pub fn new(mut doc: PhotoDocument, history_states: i32, history_name: Option<&str>) -> Self {
         doc.history_mut().max_states = history_states.clamp(5, 1000) as usize;
@@ -58,6 +65,11 @@ impl DocumentEntry {
             None => {}
         }
         changes.structure || changes.pixels.is_some()
+    }
+
+    /// Marks the whole document as changed on screen (`InvalidateCanvas`).
+    pub fn redraw(&mut self) {
+        self.display.mark_dirty(None, self.doc.bounds());
     }
 
     /// `Update(true)`: composites what is dirty into the display's tiles.

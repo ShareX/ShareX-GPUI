@@ -93,23 +93,28 @@ pub fn rasterize_at(key: &str, pack: IconPack, dark_background: bool, color: [u8
     let transform = resvg::tiny_skia::Transform::from_row(scale, 0.0, 0.0, scale, dx, dy);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
-    // Demultiply, then apply the color's own alpha.
+    let mut bitmap = straight(pixmap);
+    // The color's own alpha.
     let alpha = color[3] as u32;
+    for px in bitmap.rgba.chunks_exact_mut(4) {
+        px[3] = ((px[3] as u32 * alpha + 127) / 255) as u8;
+    }
+    Some(bitmap)
+}
+
+/// The premultiplied pixels of a drawing divided back by their alpha.
+fn straight(pixmap: resvg::tiny_skia::Pixmap) -> IconBitmap {
+    let (width, height) = (pixmap.width(), pixmap.height());
     let mut rgba = pixmap.take();
     for px in rgba.chunks_exact_mut(4) {
         let a = px[3] as u32;
-        if a == 0 {
-            continue;
+        if a > 0 && a < 255 {
+            for c in &mut px[..3] {
+                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
         }
-        if a < 255 {
-            px[0] = ((px[0] as u32 * 255 + a / 2) / a).min(255) as u8;
-            px[1] = ((px[1] as u32 * 255 + a / 2) / a).min(255) as u8;
-            px[2] = ((px[2] as u32 * 255 + a / 2) / a).min(255) as u8;
-        }
-        px[3] = ((a * alpha + 127) / 255) as u8;
     }
-
-    Some(IconBitmap { width: canvas_w, height: canvas_h, rgba })
+    IconBitmap { width, height, rgba }
 }
 
 /// The 4:3 flag of a country (`LanguageFlags.Get`: `Resources/Flags/<country>.svg`, the lower-case country code).
@@ -124,17 +129,7 @@ pub fn rasterize_svg(svg: &[u8], width: u32, height: u32) -> Option<IconBitmap> 
     let view = tree.size();
     let transform = resvg::tiny_skia::Transform::from_scale(width as f32 / view.width(), height as f32 / view.height());
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    let (width, height) = (pixmap.width(), pixmap.height());
-    let mut rgba = pixmap.take();
-    for px in rgba.chunks_exact_mut(4) {
-        let a = px[3] as u32;
-        if a > 0 && a < 255 {
-            for c in &mut px[..3] {
-                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
-            }
-        }
-    }
-    Some(IconBitmap { width, height, rgba })
+    Some(straight(pixmap))
 }
 
 #[cfg(test)]

@@ -1,12 +1,12 @@
 //! The Note and Count tools (`Tools/AnnotationTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::sampling::hit_point;
-use super::{EditorHost, OptionValue, TextPrompt, Tool, ToolCursor, ToolId, ToolInput, ToolOption, format1, push_history};
+use super::{EditorHost, OptionValue, TextPrompt, Tool, ToolCursor, ToolId, ToolInput, ToolOption, format1, push_history, zoom};
 use crate::color::Color;
+use crate::document::PhotoDocument;
 use crate::geometry::Point;
 use crate::imaging::color_math;
 use crate::items::{CountGroup, CountItem, NoteItem};
@@ -40,7 +40,7 @@ impl NoteTool {
     /// The last note whose 18 screen unit square holds `p` (`Hit`).
     fn hit(host: &dyn EditorHost, p: Point) -> Option<usize> {
         let doc = host.document()?;
-        let size = 18.0 / host.view().map_or(1.0, |v| v.zoom) as f32;
+        let size = 18.0 / zoom(host) as f32;
         doc.notes.iter().rposition(|n| {
             let d = Point::new(p.x - n.position.x, p.y - n.position.y);
             d.x >= 0.0 && d.y >= 0.0 && d.x <= size && d.y <= size
@@ -136,7 +136,7 @@ impl Tool for NoteTool {
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
             ToolOption::Text { id: "author", label: Some(tr(s::AnnotationTools_AuthorColon).into()), value: self.author.clone(), width: 140.0 },
-            ToolOption::ColorButton { id: "color", tooltip: tr(s::AnnotationTools_NoteColorTip).into(), value: self.color, allow_none: false, none: false },
+            ToolOption::color("color", s::AnnotationTools_NoteColorTip, self.color),
             ToolOption::button("clear", tr(s::AnnotationTools_ClearAll)),
         ]
     }
@@ -157,7 +157,22 @@ impl Tool for NoteTool {
             _ => {}
         }
     }
+}
 
+/// The index of the count group the options bar is built for; past the end without any group (C# throws then).
+fn shown_group(doc: &PhotoDocument) -> usize {
+    doc.active_count_group.min(doc.count_groups.len() as i32 - 1).max(0) as usize
+}
+
+/// Changes the count group the options bar is built for.
+fn change_group(host: &mut dyn EditorHost, change: impl FnOnce(&mut CountGroup)) {
+    let Some(doc) = host.document_mut() else { return };
+    let index = shown_group(doc);
+    if let Some(group) = doc.count_groups.get_mut(index) {
+        change(group);
+        doc.is_dirty = true;
+    }
+    host.invalidate_overlay();
 }
 
 /// The Count tool (`CountTool`): click to add a numbered marker to the active count group, drag one to move it,
@@ -226,7 +241,7 @@ impl Tool for CountTool {
     fn options(&self, host: &dyn EditorHost) -> Vec<ToolOption> {
         let Some(doc) = host.document() else { return Vec::new() };
         // C# throws for a document without count groups; none is built here.
-        let Some(group) = doc.count_groups.get(doc.active_count_group.min(doc.count_groups.len() as i32 - 1).max(0) as usize) else { return Vec::new() };
+        let Some(group) = doc.count_groups.get(shown_group(doc)) else { return Vec::new() };
         let active = doc.active_count_group;
         vec![
             ToolOption::Label { text: format1(tr(s::AnnotationTools_CountLabel), doc.counts.iter().filter(|c| c.group == active).count()), tooltip: None },
@@ -240,7 +255,7 @@ impl Tool for CountTool {
                 tooltip: None,
             },
             ToolOption::Button { id: "add", text: "+".into(), tooltip: Some(tr(s::AnnotationTools_NewCountGroupTip).into()) },
-            ToolOption::ColorButton { id: "color", tooltip: tr(s::AnnotationTools_GroupColorTip).into(), value: group.color, allow_none: false, none: false },
+            ToolOption::color("color", s::AnnotationTools_GroupColorTip, group.color),
             ToolOption::number("marker", tr(s::AnnotationTools_MarkerSizeColon).into(), 1.0, 10.0, group.marker_size as f64, "0", Some("px".into())),
             ToolOption::number("label", tr(s::AnnotationTools_LabelSizeColon).into(), 8.0, 72.0, group.label_size as f64, "0", Some("pt".into())),
             ToolOption::button("clear", tr(s::EditorCommands_Clear)),
@@ -249,8 +264,6 @@ impl Tool for CountTool {
 
     fn set_option(&mut self, host: &mut dyn EditorHost, id: &str, value: OptionValue) {
         let Some(doc) = host.document_mut() else { return };
-        // The group the bar was built for (C# builds no bar without one).
-        let group_index = doc.active_count_group.min(doc.count_groups.len() as i32 - 1).max(0) as usize;
         match (id, value) {
             ("group", OptionValue::Index(i)) => {
                 doc.active_count_group = i as i32;
@@ -264,27 +277,9 @@ impl Tool for CountTool {
                 doc.is_dirty = true;
                 host.refresh_options();
             }
-            ("color", OptionValue::Color(Some(c))) => {
-                if let Some(g) = doc.count_groups.get_mut(group_index) {
-                    g.color = c;
-                    doc.is_dirty = true;
-                }
-                host.invalidate_overlay();
-            }
-            ("marker", OptionValue::Number(v)) => {
-                if let Some(g) = doc.count_groups.get_mut(group_index) {
-                    g.marker_size = v as f32;
-                    doc.is_dirty = true;
-                }
-                host.invalidate_overlay();
-            }
-            ("label", OptionValue::Number(v)) => {
-                if let Some(g) = doc.count_groups.get_mut(group_index) {
-                    g.label_size = v as f32;
-                    doc.is_dirty = true;
-                }
-                host.invalidate_overlay();
-            }
+            ("color", OptionValue::Color(Some(c))) => change_group(host, |g| g.color = c),
+            ("marker", OptionValue::Number(v)) => change_group(host, |g| g.marker_size = v as f32),
+            ("label", OptionValue::Number(v)) => change_group(host, |g| g.label_size = v as f32),
             ("clear", _) => {
                 let active = doc.active_count_group;
                 doc.counts.retain(|c| c.group != active);
@@ -295,5 +290,4 @@ impl Tool for CountTool {
             _ => {}
         }
     }
-
 }

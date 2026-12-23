@@ -353,25 +353,19 @@ pub fn send_email(job: &Job, config: &SmtpConfig, message: &EmailMessage<'_>) ->
     Ok(())
 }
 
-/// Extracts a validated bare email address (`local@domain`) from `"Name <a@b>"` or `"a@b"`.
+/// Extracts a validated bare email address (`local@domain`) from `"Name <a@b>"` or `"a@b"`. The error is the address as
+/// it was written, for a message that says it is not valid.
 pub fn parse_single_address(input: &str) -> Result<String, String> {
+    let refused = || format!("\"{}\"", sanitize_header_value(input));
     let trimmed = input.trim();
-    if trimmed.is_empty() {
-        return Err("address is empty".into());
+    if trimmed.contains(['\r', '\n', '\0']) {
+        return Err(refused());
     }
-    if trimmed.chars().any(|c| c == '\r' || c == '\n' || c == '\0') {
-        return Err("address contains control characters".into());
-    }
-    let addr = if let (Some(lt), Some(gt)) = (trimmed.rfind('<'), trimmed.rfind('>')) {
-        if gt <= lt {
-            return Err(format!("malformed angle brackets in '{trimmed}'"));
-        }
-        trimmed[lt + 1..gt].trim()
-    } else {
-        trimmed
+    let addr = match (trimmed.rfind('<'), trimmed.rfind('>')) {
+        (Some(lt), Some(gt)) => trimmed.get(lt + 1..gt).ok_or_else(refused)?.trim(),
+        _ => trimmed,
     };
-    validate_addr_spec(addr)?;
-    Ok(addr.to_string())
+    if is_addr_spec(addr) { Ok(addr.to_string()) } else { Err(refused()) }
 }
 
 /// The addresses of a list, as they are written, with their names.
@@ -411,42 +405,19 @@ fn split_addresses(list: &str) -> Vec<String> {
     entries
 }
 
-/// Parses one or more recipient addresses separated by `,` or `;` (matching .NET `MailAddressCollection`).
+/// Parses one or more recipient addresses separated by `,` or `;` (matching .NET `MailAddressCollection`). The error is
+/// the text of the first one that is not an address.
 pub fn parse_recipient_addresses(input: &str) -> Result<Vec<String>, String> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() {
-        return Err("recipient list is empty".into());
-    }
-    if trimmed.chars().any(|c| c == '\r' || c == '\n' || c == '\0') {
-        return Err("recipient list contains control characters".into());
-    }
-
-    let entries = split_addresses(trimmed);
+    let entries = split_addresses(input.trim());
     if entries.is_empty() {
-        return Err("recipient list is empty".into());
+        return Err(format!("\"{}\"", sanitize_header_value(input)));
     }
-
-    let mut out = Vec::with_capacity(entries.len());
-    for entry in entries {
-        out.push(parse_single_address(&entry)?);
-    }
-    Ok(out)
+    entries.iter().map(|entry| parse_single_address(entry)).collect()
 }
 
-fn validate_addr_spec(addr: &str) -> Result<(), String> {
-    if addr.is_empty() {
-        return Err("address is empty".into());
-    }
-    if addr.chars().any(|c| c.is_control() || c.is_whitespace() || c == '<' || c == '>') {
-        return Err(format!("invalid characters in '{addr}'"));
-    }
-    let Some((local, domain)) = addr.split_once('@') else {
-        return Err(format!("missing '@' in '{addr}'"));
-    };
-    if local.is_empty() || domain.is_empty() || domain.contains('@') {
-        return Err(format!("invalid email address '{addr}'"));
-    }
-    Ok(())
+fn is_addr_spec(addr: &str) -> bool {
+    !addr.chars().any(|c| c.is_control() || c.is_whitespace() || c == '<' || c == '>')
+        && addr.split_once('@').is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty() && !domain.contains('@'))
 }
 
 fn extract_ehlo_domain(addr: &str) -> String {
@@ -506,7 +477,7 @@ pub fn build_mime_message(message: &EmailMessage<'_>, domain: &str) -> Result<Ve
             let ext_param = if file_name.is_ascii() && !file_name.contains(['"', '\\']) {
                 String::new()
             } else {
-                format!("; filename*=UTF-8''{}", rfc2231_percent_encode(&file_name))
+                format!("; filename*=UTF-8''{}", crate::url::url_encode(&file_name, false))
             };
 
             out.push_str(&format!("--{boundary}\r\n"));
@@ -608,18 +579,6 @@ fn ascii_quoted_filename(name: &str) -> String {
         }
     }
     if out.is_empty() { "attachment.bin".into() } else { out }
-}
-
-fn rfc2231_percent_encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for &b in value.as_bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// Applies RFC 5321 §4.5.2 transparency (dot-stuffing) and appends the `\r\n.\r\n` terminator.

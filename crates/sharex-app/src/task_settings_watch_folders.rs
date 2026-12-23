@@ -2,13 +2,13 @@
 //! (`TaskSettingsWindow`'s `WatchFolderEditorOverlay`): Watch folders on or off for the task, and its folders added,
 //! edited and removed. Watching them is `watch_folders.rs` (WF-01).
 
-use crate::task_settings::{close_editor, update_editor};
+use crate::task_settings::{close_editor, editor_layer, update_editor};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
 use super::{s, Pages, Target};
 use gpui::component::input::InputState;
 use gpui::{
-    div, point, prelude::FluentBuilder, px, AnyElement, App, AppContext, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window,
 };
 use sharex_core::watch_folder::WatchFolderSettings;
@@ -382,15 +382,7 @@ fn editor_overlay(t: Target, state: &Entity<WatchFoldersState>, window: &mut Win
         .child(body)
         .child(footer);
     let dismiss_state = state.clone();
-    let size = window.viewport_size();
-    gpui::deferred(
-        gpui::anchored()
-            .position_mode(gpui::AnchoredPositionMode::Window)
-            .position(point(px(0.0), px(0.0)))
-            .child(div().w(size.width).h(size.height).relative().child(dialog::modal(panel, &p, move |_, cx| close_editor(&dismiss_state, cx)))),
-    )
-    .with_priority(5)
-    .into_any_element()
+    editor_layer(window, |layer| layer.child(dialog::modal(panel, &p, move |_, cx| close_editor(&dismiss_state, cx))))
 }
 
 #[cfg(test)]

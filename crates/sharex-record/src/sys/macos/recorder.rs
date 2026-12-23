@@ -5,14 +5,14 @@
 use super::audio::{AvCaptureMicSession, current_macos_version, feed_audio_sample_buffer};
 use super::camera::MacCameraCapture;
 use super::config::{
-    CaptureMedia, DisplayRegionCrop, MacDisplayInfo, MacOsVersion, RegionCapturePlan,
+    CaptureMedia, DisplayRegionCrop, MacDisplayInfo, MacOsVersion, RegionCapturePlan, StreamConfigPlan,
     blit_bgra_tile, blit_nv12_tile, build_stream_config_plan, excluded_window_ids, normalize_output_dimensions,
     plan_region_capture,
 };
 use super::permission::ensure_capture_access;
 use super::sck::{
     CaptureStream, SC_STREAM_OUTPUT_TYPE_AUDIO, SC_STREAM_OUTPUT_TYPE_MICROPHONE,
-    SC_STREAM_OUTPUT_TYPE_SCREEN, ShareableContent, StreamCallbacks, make_display_content_filter,
+    SC_STREAM_OUTPUT_TYPE_SCREEN, SendObj, ShareableContent, StreamCallbacks, make_display_content_filter,
     make_stream_configuration, make_window_content_filter,
 };
 use super::writer::AvAssetWriterEncoder;
@@ -261,29 +261,13 @@ impl MacRecorder {
                 );
                 let cfg =
                     make_stream_configuration(&plan, options.microphone_device_id.as_deref())?;
-                let sink = StreamSink::new(
-                    Arc::clone(mixer),
-                    options.system_audio_gain,
-                    options.microphone_gain,
-                );
-                let stream = CaptureStream::new(
-                    &filter,
-                    &cfg,
-                    plan.captures_audio,
-                    plan.capture_microphone_via_sck,
-                    Arc::clone(&sink) as Arc<dyn StreamCallbacks>,
-                )?;
+                let stream = open_stream(options, mixer, &filter, &cfg, &plan, None)?;
 
                 Ok((
                     output_width,
                     output_height,
                     needs_bgra_cpu_path,
-                    vec![ActiveStream {
-                        crop: None,
-                        stream,
-                        sink,
-                        last_frame: None,
-                    }],
+                    vec![stream],
                     plan.capture_microphone_via_sck,
                 ))
             }
@@ -296,47 +280,10 @@ impl MacRecorder {
                 let mut mic_via_sck = false;
 
                 for (idx, crop) in region_plan.crops.iter().enumerate() {
-                    let (sc_disp, _) = displays
-                        .iter()
-                        .find(|(_, info)| info.display_id == crop.display_id)
-                        .ok_or_else(|| {
-                            anyhow!("Display {} disappeared before capture started.", crop.display_id)
-                        })?;
-
-                    let filter = make_display_content_filter(sc_disp, &excluded_windows)?;
-                    let capture_audio_here = idx == 0;
-                    let plan = build_stream_config_plan(
-                        options,
-                        crop.capture_width,
-                        crop.capture_height,
-                        Some(crop.source_rect_points),
-                        cpu_path,
-                        capture_audio_here,
-                        os_version,
-                    );
-                    if plan.capture_microphone_via_sck {
-                        mic_via_sck = true;
-                    }
-                    let cfg =
-                        make_stream_configuration(&plan, options.microphone_device_id.as_deref())?;
-                    let sink = StreamSink::new(
-                        Arc::clone(mixer),
-                        options.system_audio_gain,
-                        options.microphone_gain,
-                    );
-                    let stream = CaptureStream::new(
-                        &filter,
-                        &cfg,
-                        plan.captures_audio,
-                        plan.capture_microphone_via_sck,
-                        Arc::clone(&sink) as Arc<dyn StreamCallbacks>,
-                    )?;
-                    active.push(ActiveStream {
-                        crop: Some(*crop),
-                        stream,
-                        sink,
-                        last_frame: None,
-                    });
+                    let (filter, cfg, plan) =
+                        display_stream_settings(options, &displays, &excluded_windows, crop, cpu_path, idx == 0, os_version)?;
+                    mic_via_sck |= plan.capture_microphone_via_sck;
+                    active.push(open_stream(options, mixer, &filter, &cfg, &plan, Some(*crop))?);
                 }
 
                 Ok((
@@ -886,6 +833,54 @@ fn run_recording_loop(
     run_res
 }
 
+/// What the stream of one display's part of the region captures, and how. Only one stream of a recording is `with_audio`.
+fn display_stream_settings(
+    options: &RecordingOptions,
+    displays: &[(SendObj, MacDisplayInfo)],
+    excluded_windows: &[SendObj],
+    crop: &DisplayRegionCrop,
+    needs_bgra_cpu_path: bool,
+    with_audio: bool,
+    os_version: MacOsVersion,
+) -> Result<(SendObj, SendObj, StreamConfigPlan)> {
+    let (display, _) = displays
+        .iter()
+        .find(|(_, info)| info.display_id == crop.display_id)
+        .ok_or_else(|| anyhow!("Display {} is no longer available.", crop.display_id))?;
+    let filter = make_display_content_filter(display, excluded_windows)?;
+    let plan = build_stream_config_plan(
+        options,
+        crop.capture_width,
+        crop.capture_height,
+        Some(crop.source_rect_points),
+        needs_bgra_cpu_path,
+        with_audio,
+        os_version,
+    );
+    let config = make_stream_configuration(&plan, options.microphone_device_id.as_deref())?;
+    Ok((filter, config, plan))
+}
+
+/// A stream with these settings, not started yet, whose sound goes to `mixer`.
+fn open_stream(
+    options: &RecordingOptions,
+    mixer: &Arc<AudioMixer>,
+    filter: &SendObj,
+    config: &SendObj,
+    plan: &StreamConfigPlan,
+    crop: Option<DisplayRegionCrop>,
+) -> Result<ActiveStream> {
+    let sink = StreamSink::new(Arc::clone(mixer), options.system_audio_gain, options.microphone_gain);
+    let stream = CaptureStream::new(
+        filter,
+        config,
+        plan.captures_audio,
+        plan.capture_microphone_via_sck,
+        Arc::clone(&sink) as Arc<dyn StreamCallbacks>,
+    )?;
+    Ok(ActiveStream { crop, stream, sink, last_frame: None })
+}
+
 /// Retargets region capture during `resume(Some(new_region))`: uses in-place
 /// `updateContentFilter` + `updateConfiguration` when staying on a single stream, or rebuilds
 /// streams when moving across display boundaries.
@@ -904,22 +899,8 @@ fn retarget_region_streams(
     // Fast path: single-display -> single-display retarget updates the live `SCStream` in place.
     if session.streams.len() == 1 && new_plan.crops.len() == 1 {
         let crop = new_plan.crops[0];
-        let (sc_disp, _) = displays
-            .iter()
-            .find(|(_, info)| info.display_id == crop.display_id)
-            .ok_or_else(|| anyhow!("Display {} is no longer available.", crop.display_id))?;
-
-        let filter = make_display_content_filter(sc_disp, &excluded_windows)?;
-        let cfg_plan = build_stream_config_plan(
-            options,
-            crop.capture_width,
-            crop.capture_height,
-            Some(crop.source_rect_points),
-            session.needs_bgra_cpu_path,
-            true,
-            session.os_version,
-        );
-        let cfg = make_stream_configuration(&cfg_plan, options.microphone_device_id.as_deref())?;
+        let (filter, cfg, _) =
+            display_stream_settings(options, &displays, &excluded_windows, &crop, session.needs_bgra_cpu_path, true, session.os_version)?;
 
         let active = &mut session.streams[0];
         active.stream.update_content_filter(&filter)?;
@@ -936,40 +917,11 @@ fn retarget_region_streams(
     }
     let mut updated = Vec::with_capacity(new_plan.crops.len());
     for (idx, crop) in new_plan.crops.iter().enumerate() {
-        let (sc_disp, _) = displays
-            .iter()
-            .find(|(_, info)| info.display_id == crop.display_id)
-            .ok_or_else(|| anyhow!("Display {} is no longer available.", crop.display_id))?;
-        let filter = make_display_content_filter(sc_disp, &excluded_windows)?;
-        let cfg_plan = build_stream_config_plan(
-            options,
-            crop.capture_width,
-            crop.capture_height,
-            Some(crop.source_rect_points),
-            session.needs_bgra_cpu_path,
-            idx == 0,
-            session.os_version,
-        );
-        let cfg = make_stream_configuration(&cfg_plan, options.microphone_device_id.as_deref())?;
-        let sink = StreamSink::new(
-            Arc::clone(&session.mixer),
-            options.system_audio_gain,
-            options.microphone_gain,
-        );
-        let mut stream = CaptureStream::new(
-            &filter,
-            &cfg,
-            cfg_plan.captures_audio,
-            cfg_plan.capture_microphone_via_sck,
-            Arc::clone(&sink) as Arc<dyn StreamCallbacks>,
-        )?;
-        stream.start()?;
-        updated.push(ActiveStream {
-            crop: Some(*crop),
-            stream,
-            sink,
-            last_frame: None,
-        });
+        let (filter, cfg, plan) =
+            display_stream_settings(options, &displays, &excluded_windows, crop, session.needs_bgra_cpu_path, idx == 0, session.os_version)?;
+        let mut active = open_stream(options, &session.mixer, &filter, &cfg, &plan, Some(*crop))?;
+        active.stream.start()?;
+        updated.push(active);
     }
     session.streams = updated;
     Ok(())

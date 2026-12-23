@@ -319,11 +319,10 @@ impl PhotoEditorWindow {
         // At its own width, as a Fluent button sits at the left of a stretching cell.
         let button = controls::button_frame(id, title, None)
             .child(swatch)
-            .on_click(cx.listener(move |v, _, window, cx| {
+            .on_click(cx.listener(move |_, _, window, cx| {
                 let Some(handle) = PhotoEditorWindow::handle(window) else { return };
                 let done = done.clone();
                 let add = crate::color_panels::add_to_swatches(handle);
-                let _ = v;
                 crate::color_picker::pick_color_with_swatches(window.window_handle(), initial, title, Some(add), move |picked, cx| {
                     if let Some(c) = picked {
                         let _ = handle.update(cx, |v, window, cx| done(v, c, window, cx));
@@ -398,7 +397,7 @@ impl PhotoEditorWindow {
                 }
             }
         }
-        let scroll = self.properties_scroll();
+        let scroll = self.dock.properties_scroll.clone();
         let content = sharex_ui::focus::scroll_viewer(div(), &scroll)
             .id("pe-properties")
             .flex_1()
@@ -408,10 +407,6 @@ impl PhotoEditorWindow {
             // `StackPanel { Spacing = 8, Margin = 8 }`, the margin as padding so the scroll extent counts it.
             .child(div().p(px(8.0)).flex().flex_col().gap(px(8.0)).children(items));
         sharex_ui::scroll_bar::ScrollBarExt::vertical_scroll_bar(div().relative().flex_1().min_h_0().flex().child(content), &scroll, cx).into_any_element()
-    }
-
-    fn properties_scroll(&self) -> gpui::ScrollHandle {
-        self.dock.properties_scroll.clone()
     }
 
     /// `BuildAdjustment`: the kind's editor, its changes settling into "Modify {kind}", then Clip to Layer Below.
@@ -448,13 +443,13 @@ impl PhotoEditorWindow {
                 let settings = for_change.borrow().clone();
                 // The form is in the editor's window, which is busy with the event: after it.
                 cx.defer(move |cx| {
-                let _ = handle.update(cx, move |v, window, cx| {
-                    let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-                    let Some(LayerContent::Adjustment(a)) = entry.doc.find_layer_mut(layer_id).map(|l| &mut l.content) else { return };
-                    a.settings = settings;
-                    let name = tr(s::PropertiesPanel_ModifyAdjustment).replacen("{0}", kind.name(), 1);
-                    v.property_changed(&name, window, cx);
-                });
+                    let _ = handle.update(cx, move |v, window, cx| {
+                        let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
+                        let Some(LayerContent::Adjustment(a)) = entry.doc.find_layer_mut(layer_id).map(|l| &mut l.content) else { return };
+                        a.settings = settings;
+                        let name = string_format(tr(s::PropertiesPanel_ModifyAdjustment), &[kind.name()]);
+                        v.property_changed(&name, window, cx);
+                    });
                 });
             });
             let view = cx.entity().downgrade();
@@ -490,7 +485,7 @@ impl PhotoEditorWindow {
     /// `BuildDocument`.
     fn document_properties(&mut self, items: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
         let Some(doc) = self.active_doc() else { return };
-        let size = tr(s::PropertiesPanel_DocumentSize).replace("{0}", &doc.width().to_string()).replace("{1}", &doc.height().to_string());
+        let size = string_format(tr(s::PropertiesPanel_DocumentSize), &[&doc.width().to_string(), &doc.height().to_string()]);
         let resolution = resolution_text(doc.resolution);
         items.push(header(tr(s::PropertiesPanel_Document)));
         items.push(text(size));
@@ -519,16 +514,16 @@ impl PhotoEditorWindow {
         items.push(header(tr(if background { s::LayerNames_Background } else { s::PropertiesPanel_PixelLayer })));
         items.push(text(bounds_text(bounds)));
         if background {
-            items.push(self.left(self.property_button("pe-prop-to-layer", tr(s::PropertiesPanel_ConvertToLayer), |v, window, cx| v.execute("layer.fromBackground", window, cx), cx)));
+            items.push(Self::left(self.property_button("pe-prop-to-layer", tr(s::PropertiesPanel_ConvertToLayer), |v, window, cx| v.execute("layer.fromBackground", window, cx), cx)));
         }
-        items.push(self.left(self.property_button("pe-prop-smart", tr(s::EditorCommands_ConvertToSmartObject), |v, window, cx| v.execute("layer.smart.convert", window, cx), cx)));
+        items.push(Self::left(self.property_button("pe-prop-smart", tr(s::EditorCommands_ConvertToSmartObject), |v, window, cx| v.execute("layer.smart.convert", window, cx), cx)));
         if !has_mask {
-            items.push(self.left(self.property_button("pe-prop-add-mask", tr(s::PropertiesPanel_AddMask), |v, window, cx| v.run_panel(|d| Ok(d.add_mask(MaskMode::RevealAll)), window, cx), cx)));
+            items.push(Self::left(self.property_button("pe-prop-add-mask", tr(s::PropertiesPanel_AddMask), |v, window, cx| v.run_panel(|d| Ok(d.add_mask(MaskMode::RevealAll)), window, cx), cx)));
         }
     }
 
     /// A button at its own width in the stack (`HorizontalAlignment.Left` of a Fluent button).
-    fn left(&self, element: AnyElement) -> AnyElement {
+    fn left(element: AnyElement) -> AnyElement {
         div().flex().child(element).into_any_element()
     }
 
@@ -579,7 +574,7 @@ impl PhotoEditorWindow {
         crate::dialogs::prompt(handle.into(), tr(s::PropertiesPanel_FeatherMask).to_string(), tr(s::PropertiesPanel_RadiusPxColon).to_string(), "5".to_string(), move |text, cx| {
             // `float.TryParse(text, out radius) && radius > 0`, up to Select > Modify > Feather's 1000.
             let Some(radius) = text.and_then(|t| t.trim().parse::<f32>().ok()).filter(|r| *r > 0.0).map(|r| r.min(1000.0)) else { return };
-            let _ = handle.update(cx, |v, window, cx| {
+            let _ = handle.update(cx, |v, _, cx| {
                 // The document the prompt was opened on (the panel's `layer` and `doc`).
                 let Some(i) = v.doc_index(id) else { return };
                 let doc = &mut v.docs[i].doc;
@@ -588,7 +583,6 @@ impl PhotoEditorWindow {
                 mask_ops::blur(layer.writable_mask(w, h), radius);
                 doc.invalidate(None);
                 doc.commit(tr(s::PropertiesPanel_FeatherMask));
-                let _ = window;
                 cx.notify();
             });
         }, cx);
@@ -601,7 +595,7 @@ impl PhotoEditorWindow {
         let filters: Vec<(String, bool)> = smart.filters.iter().map(|f| (f.name.clone(), f.enabled)).collect();
         items.push(header(tr(s::PropertiesPanel_SmartObject)));
         // English in C#; translated here.
-        items.push(text(sharex_photo_editor::string_format(tr(s::PropertiesPanel_SmartObjectSource), &[&w.to_string(), &h.to_string()])));
+        items.push(text(string_format(tr(s::PropertiesPanel_SmartObjectSource), &[&w.to_string(), &h.to_string()])));
         if !filters.is_empty() {
             items.push(header(tr(s::PropertiesPanel_SmartFilters)));
             for (n, (name, on)) in filters.into_iter().enumerate() {
@@ -651,11 +645,11 @@ impl PhotoEditorWindow {
         let contents = tr(if full { s::PropertiesPanel_ContainsImage } else { s::PropertiesPanel_EmptyFrame });
         let size = string_format(tr(s::PropertiesPanel_Size), &[&dotnet_fixed(w, 0), &dotnet_fixed(h, 0)]);
         items.push(text(format!("{size}\n{contents}")));
-        items.push(self.left(self.property_button("pe-prop-place", tr(s::PropertiesPanel_PlaceImageEllipsis), |v, window, cx| v.place_into_frame(window, cx), cx)));
+        items.push(Self::left(self.property_button("pe-prop-place", tr(s::PropertiesPanel_PlaceImageEllipsis), |v, window, cx| v.place_into_frame(window, cx), cx)));
         let label = tr(s::PropertiesPanel_StrokeColon);
         let slider = self.property_slider("pe-prop-frame-stroke", label, stroke as f64, window, cx);
         let family = sharex_ui::Theme::get(cx).font_family;
-        let width = crate::brush_picker::text_width(label, family, window).ceil();
+        let width = controls::text_width(label, family, window).ceil();
         // A `Form()` row: the label column, 10, then the slider and its box.
         items.push(div().flex().items_center().gap(px(10.0)).child(div().flex_none().w(px(width)).child(label)).child(div().flex_1().child(slider)).into_any_element());
     }
@@ -685,7 +679,7 @@ impl PhotoEditorWindow {
                         }
                     }, window, cx);
                 }, cx);
-                items.push(self.left(button));
+                items.push(Self::left(button));
             }
             FillKind::Gradient => {
                 let gradient = fill.gradient.clone();
@@ -701,8 +695,8 @@ impl PhotoEditorWindow {
                         }, window, cx);
                     });
                 }, cx);
-                items.push(self.left(edit));
-                items.push(self.property_slider("pe-prop-fill-angle", tr(s::PropertiesPanel_FillLayer), fill.gradient.angle as f64, window, cx));
+                items.push(Self::left(edit));
+                items.push(self.property_slider("pe-prop-fill-angle", tr(s::LayerStyleDialog_AngleColon), fill.gradient.angle as f64, window, cx));
             }
             FillKind::Pattern => {
                 let patterns: Vec<_> = self.patterns().to_vec();
@@ -731,7 +725,7 @@ impl PhotoEditorWindow {
                         }
                     }, window, cx);
                 }, window, cx));
-                items.push(self.property_slider("pe-prop-fill-scale", tr(s::PropertiesPanel_FillLayer), (fill.pattern_scale * 100.0) as f64, window, cx));
+                items.push(self.property_slider("pe-prop-fill-scale", tr(s::EditorCommands_Scale), (fill.pattern_scale * 100.0) as f64, window, cx));
             }
         }
     }
@@ -786,7 +780,7 @@ impl PhotoEditorWindow {
 /// label spans both columns (`AddFull`).
 fn form(rows: Vec<(Option<&str>, AnyElement)>, window: &mut Window, cx: &gpui::App) -> AnyElement {
     let family = sharex_ui::Theme::get(cx).font_family;
-    let width = rows.iter().filter_map(|(l, _)| *l).map(|l| crate::brush_picker::text_width(l, family, window)).fold(0.0, f32::max).ceil();
+    let width = rows.iter().filter_map(|(l, _)| *l).map(|l| controls::text_width(l, family, window)).fold(0.0, f32::max).ceil();
     let rows = rows.into_iter().map(|(label, control)| match label {
         Some(label) => div().flex().items_center().gap(px(10.0)).child(div().flex_none().w(px(width)).child(label.to_owned())).child(div().flex_1().min_w_0().flex().flex_col().justify_center().child(control)).into_any_element(),
         None => control,
@@ -1015,7 +1009,7 @@ impl PhotoEditorWindow {
         items.push(header(tr(s::PropertiesPanel_Artboard)));
         let enabled = !self.tools.busy;
         let mut rows: Vec<(Option<&str>, AnyElement)> = Vec::new();
-        for (id, label, value) in [("pe-prop-art-w", "W:", b.width()), ("pe-prop-art-h", "H:", b.height()), ("pe-prop-art-x", "X:", b.left), ("pe-prop-art-y", "Y:", b.top)] {
+        for (id, label, value) in [("pe-prop-art-w", tr(s::CropTools_WColon), b.width()), ("pe-prop-art-h", tr(s::CropTools_HColon), b.height()), ("pe-prop-art-x", "X:", b.left), ("pe-prop-art-y", "Y:", b.top)] {
             let (_, min, max, step, format) = NUMBERS.iter().find(|(n, ..)| *n == id).copied().expect("an artboard box");
             // `DialogBuilder.Number`: 90 wide, at the left.
             let number = self.number_box(id, min, max, value as f64, format, step, 90.0, enabled, label, window, cx);

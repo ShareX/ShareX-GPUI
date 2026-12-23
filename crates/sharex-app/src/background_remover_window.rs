@@ -8,7 +8,7 @@ use sharex_core::files::file_name;
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
-use crate::tool_style::panel;
+use crate::tool_style::{panel, text_button};
 use crate::comparison_slider::{ComparisonSlider, SliderImage};
 use crate::state::AppState;
 use gpui::{
@@ -583,11 +583,6 @@ fn square_button(id: &'static str, key: &'static str, tip: &'static str, enabled
         .justify_center()
         .child(button_icon(key, 17.0, highlight.is_some(), enabled, p))
         .button_tip_if_enabled(enabled, tip)
-}
-
-/// A button with a string, as `Button Content="..."`.
-fn text_button(id: &'static str, label: &'static str, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    sharex_ui::a11y::name(dialog::button_for(id, ButtonContent::Text, enabled, p), label).child(label)
 }
 
 /// A button with an icon and a `TextBlock`, 8 apart.

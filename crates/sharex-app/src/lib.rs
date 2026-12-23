@@ -34,6 +34,7 @@ mod destination_s3_view;
 mod destination_settings_form_view;
 pub mod display_diagnostics;
 pub mod display_diagnostics_window;
+mod dialog_style;
 pub mod directory_indexer_window;
 pub mod drag_drop_upload;
 pub mod error_window;
@@ -55,6 +56,7 @@ pub mod background_remover_window;
 pub mod comparison_slider;
 pub mod image_comparer_window;
 pub mod image_converter_window;
+pub mod image_list;
 pub mod image_preview;
 pub mod image_resizer_window;
 pub mod image_splitter_window;
@@ -69,6 +71,7 @@ pub mod main_window;
 pub mod menus;
 pub mod message_box;
 pub mod metadata_window;
+#[cfg(feature = "routes-ui")]
 pub mod migration_report;
 pub mod monitor_test_window;
 pub mod mouse_highlighter;
@@ -91,6 +94,7 @@ pub mod quick_task_menu_editor;
 pub mod response_window;
 pub mod ruler;
 pub mod screen_color_picker;
+mod screen_overlay;
 pub mod screen_recording;
 pub mod scrolling_capture_window;
 pub mod start_screen;
@@ -98,6 +102,7 @@ pub mod settings_transfer;
 pub(crate) mod startup;
 mod startup_log;
 pub use startup_log::process_started;
+mod tool_preview;
 mod tool_style;
 #[cfg(test)]
 mod test_support;
@@ -347,8 +352,9 @@ pub fn find_cli_workflow(name: &str, state: &AppState) -> Option<TaskSettings> {
         .map(|h| h.task_settings.clone())
 }
 
-/// `TaskHelpers.ImportCustomUploader`'s confirmation: the destinations it would be active for (`images/texts/files/URLs`, translated),
-/// or `None` for an uploader with no destination type, which is only offered to be added.
+/// `TaskHelpers.ImportCustomUploader`'s confirmation: the destinations it would be active for
+/// (`images/texts/files/URLs`, translated), or `None` for an uploader with no destination type, which is only offered
+/// to be added.
 pub fn custom_uploader_destinations_text(dest: CustomUploaderDestinationType) -> Option<String> {
     use sharex_l10n::{main as m, tr};
     let mut list = Vec::new();
@@ -400,7 +406,7 @@ fn request_url_host(url: &str) -> String {
 pub fn import_custom_uploader(path: &Path, cx: &mut App) {
     use crate::message_box::{Buttons, DialogResult, Icon, MessageBox};
     use sharex_l10n::{main as m, tr};
-    let item = match std::fs::read_to_string(path).map_err(anyhow::Error::from).and_then(|t| CustomUploaderItem::from_json(&t)) {
+    let item = match CustomUploaderItem::from_file(path) {
         Ok(item) => item,
         Err(e) => {
             log::error!("importing custom uploader {} failed: {e:#}", path.display());
@@ -435,8 +441,7 @@ pub fn import_custom_uploader(path: &Path, cx: &mut App) {
 /// [`import_custom_uploader`] for a file, adding it as active (the tests' shortcut past the question).
 #[cfg(test)]
 fn import_custom_uploader_into_state(path: &Path, state: &mut AppState) -> anyhow::Result<usize> {
-    let text = std::fs::read_to_string(path)?;
-    let item = CustomUploaderItem::from_json(&text)?;
+    let item = CustomUploaderItem::from_file(path)?;
     Ok(add_custom_uploader(item, true, state))
 }
 
@@ -800,15 +805,20 @@ pub fn forwarded_launch_needs_window(startup: &sharex_core::paths::PersonalPathS
     !startup.errors.is_empty()
 }
 
-/// A launch that forwarded to the running instance and has personal folder errors to show: the message boxes, one after
-/// the other, then the process quits. It reads the theme and language from the saved settings and starts nothing else
-/// (no folders created, no hotkeys, no tray), and writes nothing.
-pub fn show_forwarded_startup_errors(startup: sharex_core::paths::PersonalPathStartup, cx: &mut App) {
-    let paths = &startup.paths;
+/// The theme, icon and language of the settings saved in `paths`, for a process that shows a message box and never loads
+/// the app's state.
+fn set_up_message_box(paths: &AppPaths, cx: &mut App) {
     let config: sharex_core::settings::ApplicationConfig = sharex_core::settings::load(&paths.application_config_file(), Some(&paths.backup_folder()));
     theme::init_for_message_box(&config.theme_options, cx);
     app_icon::init(config.use_white_share_x_icon);
     sharex_l10n::set_language(&language_code(config.language));
+}
+
+/// A launch that forwarded to the running instance and has personal folder errors to show: the message boxes, one after
+/// the other, then the process quits. It reads the theme and language from the saved settings and starts nothing else
+/// (no folders created, no hotkeys, no tray), and writes nothing.
+pub fn show_forwarded_startup_errors(startup: sharex_core::paths::PersonalPathStartup, cx: &mut App) {
+    set_up_message_box(&startup.paths, cx);
     cx.set_quit_mode(gpui::QuitMode::Explicit);
     // Closing a box with its caption's close button or Alt+F4 goes through GPUI, as in the app (#1039, #1067).
     message_box::show_startup_errors(startup.errors, |cx| cx.quit(), cx);
@@ -817,11 +827,7 @@ pub fn show_forwarded_startup_errors(startup: sharex_core::paths::PersonalPathSt
 /// `sharex --crash-report`: the crash report window of a ShareX that crashed, in that ShareX's theme and language
 /// (`startup` finds its data folder). The process ends when the window closes.
 pub fn show_crash_report(startup: sharex_core::paths::PersonalPathStartup, details: String, log_file: Option<std::path::PathBuf>, cx: &mut App) {
-    let paths = &startup.paths;
-    let config: sharex_core::settings::ApplicationConfig = sharex_core::settings::load(&paths.application_config_file(), Some(&paths.backup_folder()));
-    theme::init_for_message_box(&config.theme_options, cx);
-    app_icon::init(config.use_white_share_x_icon);
-    sharex_l10n::set_language(&language_code(config.language));
+    set_up_message_box(&startup.paths, cx);
     cx.set_quit_mode(gpui::QuitMode::LastWindowClosed);
     // Closing it with its caption's close button or Alt+F4 goes through GPUI, as in the app (#1039, #1067).
     error_window::show_crash(details, log_file, cx);
@@ -1129,52 +1135,48 @@ pub(crate) fn load_recent_colors(cx: &mut App) {
     cx.set_global(sharex_ui::color_picker::RecentColors(colors));
 }
 
+/// Gives a setting to the crate that uses it: runs `apply` now and whenever the settings change.
+fn apply_setting(cx: &mut App, apply: impl Fn(&App) + 'static) {
+    apply(cx);
+    cx.observe_global::<AppState>(move |cx| apply(cx)).detach();
+}
+
 /// `HelpersOptions.BrowserPath = settings.BrowserPath` (`ApplicationSettingsRuntime.ApplyCore`): links open in the
 /// chosen browser, from now on and whenever the setting changes.
 fn bind_browser_path(cx: &mut App) {
-    sharex_core::shell::set_browser_path(AppState::get(cx).config.browser_path.as_deref().unwrap_or(""));
-    cx.observe_global::<AppState>(|cx| sharex_core::shell::set_browser_path(AppState::get(cx).config.browser_path.as_deref().unwrap_or("")))
-        .detach();
+    apply_setting(cx, |cx| sharex_core::shell::set_browser_path(AppState::get(cx).config.browser_path.as_deref().unwrap_or("")));
 }
 
 /// `HelpersOptions.URLEncodeIgnoreEmoji = settings.URLEncodeIgnoreEmoji` (`ApplicationSettingsRuntime.ApplyCore`):
 /// the Amazon S3 and Google Cloud Storage URLs keep emoji as they are, from now on and whenever the setting changes.
 fn bind_url_encode_ignore_emoji(cx: &mut App) {
-    let apply = |cx: &App| sharex_uploaders::url::set_url_encode_ignore_emoji(AppState::get(cx).config.other_bool("URLEncodeIgnoreEmoji", true));
-    apply(cx);
-    cx.observe_global::<AppState>(move |cx| apply(cx)).detach();
+    apply_setting(cx, |cx| sharex_uploaders::url::set_url_encode_ignore_emoji(AppState::get(cx).config.other_bool("URLEncodeIgnoreEmoji", true)));
 }
 
 /// `HelpersOptions.RotateImageByExifOrientationData = settings.RotateImageByExifOrientationData`
 /// (`ApplicationSettingsRuntime.ApplyCore`): loaded images are turned as their EXIF orientation says, from now on and
 /// whenever the setting changes.
 fn bind_rotate_by_exif_orientation(cx: &mut App) {
-    let apply = |cx: &App| sharex_imaging::set_rotate_by_exif_orientation(AppState::get(cx).config.other_bool("RotateImageByExifOrientationData", true));
-    apply(cx);
-    cx.observe_global::<AppState>(move |cx| apply(cx)).detach();
+    apply_setting(cx, |cx| sharex_imaging::set_rotate_by_exif_orientation(AppState::get(cx).config.other_bool("RotateImageByExifOrientationData", true)));
 }
 
 /// `HelpersOptions.UseAlternativeClipboardCopyImage` and `DefaultCopyImageFillBackground`
 /// (`ApplicationSettingsRuntime.ApplyCore`): how a copied image goes on the clipboard, from now on and whenever the
 /// settings change.
 fn bind_clipboard_copy_image(cx: &mut App) {
-    let apply = |cx: &App| {
+    apply_setting(cx, |cx| {
         let config = &AppState::get(cx).config;
         sharex_core::clipboard::set_copy_image_options(
             config.other_bool("UseAlternativeClipboardCopyImage", false),
             config.other_bool("DefaultClipboardCopyImageFillBackground", true),
         );
-    };
-    apply(cx);
-    cx.observe_global::<AppState>(move |cx| apply(cx)).detach();
+    });
 }
 
 /// `uploader.BufferSize = 2^BufferSizePower KiB` (`WorkerTask.UploadData`): how much an upload writes at a time, from
 /// now on and whenever the setting changes.
 fn bind_upload_buffer_size(cx: &mut App) {
-    let apply = |cx: &App| sharex_uploaders::http::set_buffer_size_power(AppState::get(cx).config.buffer_size_power);
-    apply(cx);
-    cx.observe_global::<AppState>(move |cx| apply(cx)).detach();
+    apply_setting(cx, |cx| sharex_uploaders::http::set_buffer_size_power(AppState::get(cx).config.buffer_size_power));
 }
 
 /// `ShareXResources.UseWhiteIcon = settings.UseWhiteShareXIcon` (`MainForm.ApplyIconSetting`): every window's frame and
@@ -1359,14 +1361,14 @@ Do you want to abort the active screen recording?");
 
         let existing_text = existing.to_string_lossy().into_owned();
         let with_file = StartOptions::parse(vec!["-FileUpload".into(), existing_text.clone(), "-ImageEditor".into(), existing_text.clone()]);
-        assert_eq!(parameters(&with_file, "FileUpload"), [existing_text.clone()]);
-        assert_eq!(parameters(&with_file, "ImageEditor"), [existing_text.clone()]);
+        assert_eq!(parameters(&with_file, "FileUpload"), [existing_text.as_str()]);
+        assert_eq!(parameters(&with_file, "ImageEditor"), [existing_text.as_str()]);
         assert!(uploads(&with_file).is_empty());
         assert_eq!(cli_hotkey_file(Some(&existing_text), resolve_cli_file_path), CliHotkeyFile::Found(existing.clone()));
 
         let missing_text = missing.to_string_lossy().into_owned();
         let with_missing = StartOptions::parse(vec!["-FileUpload".into(), missing_text.clone()]);
-        assert_eq!(parameters(&with_missing, "FileUpload"), [missing_text.clone()]);
+        assert_eq!(parameters(&with_missing, "FileUpload"), [missing_text.as_str()]);
         assert_eq!(cli_hotkey_file(Some(&missing_text), resolve_cli_file_path), CliHotkeyFile::Missing(missing_file_text(&missing_text)));
     }
 
@@ -1602,7 +1604,7 @@ Do you want to abort the active screen recording?");
     fn silent_startup_opens_the_photo_editor_without_main_window() {
         // `-PixelEditor` opens nothing: the Rust app has no Pixel editor.
         for (flag, expected_title) in [("-PhotoEditor", Some("ShareX - Photo editor")), ("-PixelEditor", None)] {
-            let dir = temp_dir(&format!("silent-startup-{}", flag.trim_start_matches('-')));
+            let dir = temp_dir(format!("silent-startup-{}", flag.trim_start_matches('-')));
             let state = sandbox_state(&dir);
             let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();
             let options = StartOptions::parse(vec!["-silent".into(), flag.into()]);
@@ -1624,35 +1626,33 @@ Do you want to abort the active screen recording?");
     /// `-silent -PhotoEditor` at start-up reads the displays to place its window; started through `sharex_ui::launch`,
     /// it does that before the platform's first callback, which on X11 runs with GPUI's client borrowed (#1277).
     #[test]
-    fn startup_editors_open_before_a_borrowed_platform_callback() {
-        for (flag, expected_title) in [("-PhotoEditor", "ShareX - Photo editor")] {
-            for flushed in [false, true] {
-                let dir = temp_dir(&format!("borrowed-callback-{}-{flushed}", flag.trim_start_matches('-')));
-                let state = sandbox_state(&dir);
-                let (platform, opened_titles, borrowed) = crate::sys::test_platform::SilentStartupPlatform::with_borrowed_callback();
-                let application = gpui::Application::with_platform(platform);
-                // Stands for GPUI's window callback, which runs an update and so flushes whatever effects wait.
-                application.on_reopen(sharex_ui::launch::flush_effects);
-                let options = StartOptions::parse(vec!["-silent".into(), flag.into()]);
-                let launch = move |cx: &mut App| {
-                    cx.set_global(state);
-                    apply_language(cx);
-                    let (_tx, rx) = async_channel::bounded(1);
-                    use_command_line_args(&options, cx);
-                    start_forwarded_args_loop(rx, cx);
-                };
-                if flushed {
-                    sharex_ui::launch::run_on(application, launch);
-                    assert_eq!(borrowed.borrow().as_slice(), &[] as &[&str], "{flag}");
-                } else {
-                    // How GPUI runs a launch callback by itself: the editor waits for the borrowed callback, but GPUI
-                    // Fast opens its window from a task, after the callback, never inside it.
-                    application.run(launch);
-                    assert!(!borrowed.borrow().contains(&"open_window"), "{flag}: {:?}", borrowed.borrow());
-                }
-                assert_eq!(opened_titles.borrow().as_slice(), &[expected_title], "{flag}");
-                let _ = std::fs::remove_dir_all(&dir);
+    fn the_startup_editor_opens_before_a_borrowed_platform_callback() {
+        for flushed in [false, true] {
+            let dir = temp_dir(format!("borrowed-callback-{flushed}"));
+            let state = sandbox_state(&dir);
+            let (platform, opened_titles, borrowed) = crate::sys::test_platform::SilentStartupPlatform::with_borrowed_callback();
+            let application = gpui::Application::with_platform(platform);
+            // Stands for GPUI's window callback, which runs an update and so flushes whatever effects wait.
+            application.on_reopen(sharex_ui::launch::flush_effects);
+            let options = StartOptions::parse(vec!["-silent".into(), "-PhotoEditor".into()]);
+            let launch = move |cx: &mut App| {
+                cx.set_global(state);
+                apply_language(cx);
+                let (_tx, rx) = async_channel::bounded(1);
+                use_command_line_args(&options, cx);
+                start_forwarded_args_loop(rx, cx);
+            };
+            if flushed {
+                sharex_ui::launch::run_on(application, launch);
+                assert_eq!(borrowed.borrow().as_slice(), &[] as &[&str]);
+            } else {
+                // How GPUI runs a launch callback by itself: the editor waits for the borrowed callback, but GPUI
+                // Fast opens its window from a task, after the callback, never inside it.
+                application.run(launch);
+                assert!(!borrowed.borrow().contains(&"open_window"), "{:?}", borrowed.borrow());
             }
+            assert_eq!(opened_titles.borrow().as_slice(), &["ShareX - Photo editor"]);
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 

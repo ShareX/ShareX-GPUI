@@ -1,7 +1,7 @@
 //! Display diagnostics on Windows (`DisplayDiagnosticsNative.cs`, `DisplayConfigHelper.GetDisplayTargets`): monitors,
 //! DPI, display modes and devices, the display configuration, taskbars, the cursor and the Windows version.
 
-use super::windows::{from_wide, wide};
+use super::windows::{from_wide, registry_dword, wide};
 use super::display::Inputs;
 use crate::display_diagnostics::{
     self as dd, DisplayDevice, DisplayMode, DisplayTarget, GpuiDisplay, LogicalRect, Rect, System, Taskbar, WindowInfo,
@@ -20,7 +20,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsExW, GetMonitorInfoW, MonitorFromPoint, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, ENUM_CURRENT_SETTINGS, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONULL,
 };
-use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 use windows_sys::Win32::System::SystemInformation::{
     IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386,
 };
@@ -271,36 +271,28 @@ fn registry_string(root: HKEY, key: &str, value: &str) -> Option<String> {
     }
 }
 
-fn registry_dword(root: HKEY, key: &str, value: &str) -> Option<u32> {
-    let (key, value) = (wide(key), wide(value));
-    let mut data = 0u32;
-    let mut size = size_of::<u32>() as u32;
-    let result = unsafe {
-        RegGetValueW(root, key.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, null_mut(), (&mut data as *mut u32).cast(), &mut size)
-    };
-    (result == 0).then_some(data)
-}
-
 /// `GetCompatibilityLayers`: the compatibility settings saved for this executable.
 fn compatibility_layers(root: HKEY) -> Option<String> {
     let path = std::env::current_exe().ok()?;
     registry_string(root, r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", &path.to_string_lossy())
 }
 
+/// The registry's key for the Windows version.
+const VERSION_KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+
 /// `GetOperatingSystemProductName`: the registry's product name, as it stands there.
 pub fn os_product_name() -> String {
-    registry_string(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName").unwrap_or_else(|| "Microsoft Windows NT".into())
+    registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "ProductName").unwrap_or_else(|| "Microsoft Windows NT".into())
 }
 
 /// `AppendWindows`.
 fn windows_version() -> WindowsVersion {
-    const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
-    let product = registry_string(HKEY_LOCAL_MACHINE, KEY, "ProductName").unwrap_or_else(|| "Microsoft Windows NT".into());
-    let build = registry_string(HKEY_LOCAL_MACHINE, KEY, "CurrentBuild").unwrap_or_default();
-    let version = registry_string(HKEY_LOCAL_MACHINE, KEY, "DisplayVersion")
-        .or_else(|| registry_string(HKEY_LOCAL_MACHINE, KEY, "ReleaseId"))
+    let product = os_product_name();
+    let build = registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "CurrentBuild").unwrap_or_default();
+    let version = registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "DisplayVersion")
+        .or_else(|| registry_string(HKEY_LOCAL_MACHINE, VERSION_KEY, "ReleaseId"))
         .unwrap_or_else(|| "Unknown".into());
-    let full_build = match registry_dword(HKEY_LOCAL_MACHINE, KEY, "UBR") {
+    let full_build = match registry_dword(HKEY_LOCAL_MACHINE, VERSION_KEY, "UBR") {
         Some(ubr) => format!("{build}.{ubr}"),
         None => build.clone(),
     };

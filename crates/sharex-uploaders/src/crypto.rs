@@ -367,43 +367,39 @@ fn gf_mul(mut a: u8, mut b: u8) -> u8 {
     p
 }
 
-fn aes256_key_expansion(key: &[u8; 32]) -> [[u8; 16]; 15] {
+/// The round keys of a 128-bit (`N` 16, `ROUND_KEYS` 11) or 256-bit (32, 15) key.
+fn aes_key_expansion<const N: usize, const ROUND_KEYS: usize>(key: &[u8; N]) -> [[u8; 16]; ROUND_KEYS] {
+    const { assert!(ROUND_KEYS == N / 4 + 7) };
+    let key_words = N / 4;
     let mut w = [[0u8; 4]; 60];
-    let (key_words, _) = key.as_chunks::<4>();
-    for (i, chunk) in key_words.iter().enumerate() {
-        w[i] = *chunk;
+    for (word, chunk) in w.iter_mut().zip(key.as_chunks::<4>().0) {
+        *word = *chunk;
     }
-    for i in 8..60 {
+    for i in key_words..ROUND_KEYS * 4 {
         let mut temp = w[i - 1];
-        if i % 8 == 0 {
-            temp = [
-                AES_SBOX[temp[1] as usize] ^ AES_RCON[i / 8],
-                AES_SBOX[temp[2] as usize],
-                AES_SBOX[temp[3] as usize],
-                AES_SBOX[temp[0] as usize],
-            ];
-        } else if i % 8 == 4 {
-            temp = [
-                AES_SBOX[temp[0] as usize],
-                AES_SBOX[temp[1] as usize],
-                AES_SBOX[temp[2] as usize],
-                AES_SBOX[temp[3] as usize],
-            ];
+        if i % key_words == 0 {
+            temp.rotate_left(1);
+        }
+        if i % key_words == 0 || (key_words == 8 && i % 8 == 4) {
+            temp = temp.map(|b| AES_SBOX[b as usize]);
+        }
+        if i % key_words == 0 {
+            temp[0] ^= AES_RCON[i / key_words];
         }
         for j in 0..4 {
-            w[i][j] = w[i - 8][j] ^ temp[j];
+            w[i][j] = w[i - key_words][j] ^ temp[j];
         }
     }
-    let mut round_keys = [[0u8; 16]; 15];
-    for r in 0..15 {
+    let mut round_keys = [[0u8; 16]; ROUND_KEYS];
+    for (r, round_key) in round_keys.iter_mut().enumerate() {
         for c in 0..4 {
-            round_keys[r][c * 4..c * 4 + 4].copy_from_slice(&w[r * 4 + c]);
+            round_key[c * 4..c * 4 + 4].copy_from_slice(&w[r * 4 + c]);
         }
     }
     round_keys
 }
 
-fn aes256_encrypt_block(round_keys: &[[u8; 16]; 15], input: &[u8; 16]) -> [u8; 16] {
+pub(crate) fn aes_encrypt_block<const ROUND_KEYS: usize>(round_keys: &[[u8; 16]; ROUND_KEYS], input: &[u8; 16]) -> [u8; 16] {
     let mut s = *input;
     for (dst, rk) in s.iter_mut().zip(round_keys[0].iter()) {
         *dst ^= *rk;
@@ -426,7 +422,7 @@ fn aes256_encrypt_block(round_keys: &[[u8; 16]; 15], input: &[u8; 16]) -> [u8; 1
         s[7] = s[3];
         s[3] = t3;
 
-        if round < 14 {
+        if round < ROUND_KEYS - 1 {
             let (cols, _) = s.as_chunks_mut::<4>();
             for col in cols {
                 let (a0, a1, a2, a3) = (col[0], col[1], col[2], col[3]);
@@ -448,12 +444,12 @@ fn aes256_encrypt_block(round_keys: &[[u8; 16]; 15], input: &[u8; 16]) -> [u8; 1
     s
 }
 
-fn aes256_decrypt_block(round_keys: &[[u8; 16]; 15], input: &[u8; 16]) -> [u8; 16] {
+fn aes_decrypt_block<const ROUND_KEYS: usize>(round_keys: &[[u8; 16]; ROUND_KEYS], input: &[u8; 16]) -> [u8; 16] {
     let mut s = *input;
-    for (dst, rk) in s.iter_mut().zip(round_keys[14].iter()) {
+    for (dst, rk) in s.iter_mut().zip(round_keys[ROUND_KEYS - 1].iter()) {
         *dst ^= *rk;
     }
-    for round in (0..14).rev() {
+    for round in (0..ROUND_KEYS - 1).rev() {
         // InvShiftRows
         let t1 = s[13];
         s[13] = s[9];
@@ -490,7 +486,7 @@ fn aes256_decrypt_block(round_keys: &[[u8; 16]; 15], input: &[u8; 16]) -> [u8; 1
 
 /// Encrypts `plaintext` using AES-256-CBC with PKCS#7 padding.
 pub fn aes256_cbc_encrypt(key: &[u8; 32], iv: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
-    let round_keys = aes256_key_expansion(key);
+    let round_keys: [_; 15] = aes_key_expansion(key);
     let pad_len = 16 - (plaintext.len() % 16);
     let mut padded = Vec::with_capacity(plaintext.len() + pad_len);
     padded.extend_from_slice(plaintext);
@@ -504,7 +500,7 @@ pub fn aes256_cbc_encrypt(key: &[u8; 32], iv: &[u8; 16], plaintext: &[u8]) -> Ve
         for i in 0..16 {
             block[i] = chunk[i] ^ prev[i];
         }
-        prev = aes256_encrypt_block(&round_keys, &block);
+        prev = aes_encrypt_block(&round_keys, &block);
         out.extend_from_slice(&prev);
     }
     out
@@ -515,12 +511,12 @@ pub fn aes256_cbc_decrypt(key: &[u8; 32], iv: &[u8; 16], ciphertext: &[u8]) -> R
     if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(16) {
         return Err("Invalid AES-CBC ciphertext length.".into());
     }
-    let round_keys = aes256_key_expansion(key);
+    let round_keys: [_; 15] = aes_key_expansion(key);
     let mut out = Vec::with_capacity(ciphertext.len());
     let mut prev = *iv;
     let (blocks, _) = ciphertext.as_chunks::<16>();
     for &block in blocks {
-        let dec = aes256_decrypt_block(&round_keys, &block);
+        let dec = aes_decrypt_block(&round_keys, &block);
         for i in 0..16 {
             out.push(dec[i] ^ prev[i]);
         }
@@ -534,126 +530,14 @@ pub fn aes256_cbc_decrypt(key: &[u8; 32], iv: &[u8; 16], ciphertext: &[u8]) -> R
     Ok(out)
 }
 
-fn aes128_key_expansion(key: &[u8; 16]) -> [[u8; 16]; 11] {
-    let mut w = [[0u8; 4]; 44];
-    let (key_words, _) = key.as_chunks::<4>();
-    for (i, chunk) in key_words.iter().enumerate() {
-        w[i] = *chunk;
-    }
-    for i in 4..44 {
-        let mut temp = w[i - 1];
-        if i % 4 == 0 {
-            temp = [
-                AES_SBOX[temp[1] as usize] ^ AES_RCON[i / 4],
-                AES_SBOX[temp[2] as usize],
-                AES_SBOX[temp[3] as usize],
-                AES_SBOX[temp[0] as usize],
-            ];
-        }
-        for j in 0..4 {
-            w[i][j] = w[i - 4][j] ^ temp[j];
-        }
-    }
-    let mut round_keys = [[0u8; 16]; 11];
-    for r in 0..11 {
-        for c in 0..4 {
-            round_keys[r][c * 4..c * 4 + 4].copy_from_slice(&w[r * 4 + c]);
-        }
-    }
-    round_keys
-}
-
 /// Encrypts a single 16-byte block with AES-128 (FIPS 197).
 pub fn aes128_encrypt_block(key: &[u8; 16], input: &[u8; 16]) -> [u8; 16] {
-    let round_keys = aes128_key_expansion(key);
-    aes128_encrypt_block_expanded(&round_keys, input)
+    let round_keys = aes128_expand(key);
+    aes_encrypt_block(&round_keys, input)
 }
 
 pub(crate) fn aes128_expand(key: &[u8; 16]) -> [[u8; 16]; 11] {
-    aes128_key_expansion(key)
-}
-
-pub(crate) fn aes128_encrypt_block_expanded(round_keys: &[[u8; 16]; 11], input: &[u8; 16]) -> [u8; 16] {
-    let mut s = *input;
-    for (dst, rk) in s.iter_mut().zip(round_keys[0].iter()) {
-        *dst ^= *rk;
-    }
-    for (round, round_key) in round_keys.iter().enumerate().skip(1) {
-        for b in &mut s {
-            *b = AES_SBOX[*b as usize];
-        }
-        let t1 = s[1];
-        s[1] = s[5];
-        s[5] = s[9];
-        s[9] = s[13];
-        s[13] = t1;
-        s.swap(2, 10);
-        s.swap(6, 14);
-        let t3 = s[15];
-        s[15] = s[11];
-        s[11] = s[7];
-        s[7] = s[3];
-        s[3] = t3;
-
-        if round < 10 {
-            let (cols, _) = s.as_chunks_mut::<4>();
-            for col in cols {
-                let (a0, a1, a2, a3) = (col[0], col[1], col[2], col[3]);
-                let x0 = xtime(a0 ^ a1);
-                let x1 = xtime(a1 ^ a2);
-                let x2 = xtime(a2 ^ a3);
-                let x3 = xtime(a3 ^ a0);
-                let all = a0 ^ a1 ^ a2 ^ a3;
-                col[0] ^= x0 ^ all;
-                col[1] ^= x1 ^ all;
-                col[2] ^= x2 ^ all;
-                col[3] ^= x3 ^ all;
-            }
-        }
-        for (dst, rk) in s.iter_mut().zip(round_key.iter()) {
-            *dst ^= *rk;
-        }
-    }
-    s
-}
-
-pub(crate) fn aes128_decrypt_block_expanded(round_keys: &[[u8; 16]; 11], input: &[u8; 16]) -> [u8; 16] {
-    let mut s = *input;
-    for (dst, rk) in s.iter_mut().zip(round_keys[10].iter()) {
-        *dst ^= *rk;
-    }
-    for round in (0..10).rev() {
-        let t1 = s[13];
-        s[13] = s[9];
-        s[9] = s[5];
-        s[5] = s[1];
-        s[1] = t1;
-        s.swap(2, 10);
-        s.swap(6, 14);
-        let t3 = s[3];
-        s[3] = s[7];
-        s[7] = s[11];
-        s[11] = s[15];
-        s[15] = t3;
-
-        for b in &mut s {
-            *b = AES_INV_SBOX[*b as usize];
-        }
-        for (dst, rk) in s.iter_mut().zip(round_keys[round].iter()) {
-            *dst ^= *rk;
-        }
-        if round > 0 {
-            let (cols, _) = s.as_chunks_mut::<4>();
-            for col in cols {
-                let (s0, s1, s2, s3) = (col[0], col[1], col[2], col[3]);
-                col[0] = gf_mul(s0, 0x0e) ^ gf_mul(s1, 0x0b) ^ gf_mul(s2, 0x0d) ^ gf_mul(s3, 0x09);
-                col[1] = gf_mul(s0, 0x09) ^ gf_mul(s1, 0x0e) ^ gf_mul(s2, 0x0b) ^ gf_mul(s3, 0x0d);
-                col[2] = gf_mul(s0, 0x0d) ^ gf_mul(s1, 0x09) ^ gf_mul(s2, 0x0e) ^ gf_mul(s3, 0x0b);
-                col[3] = gf_mul(s0, 0x0b) ^ gf_mul(s1, 0x0d) ^ gf_mul(s2, 0x09) ^ gf_mul(s3, 0x0e);
-            }
-        }
-    }
-    s
+    aes_key_expansion(key)
 }
 
 /// AES-128-ECB transform without padding (input must be a non-empty multiple of 16 bytes; used by MEGA).
@@ -661,14 +545,14 @@ pub fn aes128_ecb_transform(key: &[u8; 16], data: &[u8], encrypt: bool) -> Resul
     if data.is_empty() || !data.len().is_multiple_of(16) {
         return Err("Invalid AES-128-ECB block length.".into());
     }
-    let round_keys = aes128_key_expansion(key);
+    let round_keys = aes128_expand(key);
     let mut out = Vec::with_capacity(data.len());
     let (blocks, _) = data.as_chunks::<16>();
     for block in blocks {
         let transformed = if encrypt {
-            aes128_encrypt_block_expanded(&round_keys, block)
+            aes_encrypt_block(&round_keys, block)
         } else {
-            aes128_decrypt_block_expanded(&round_keys, block)
+            aes_decrypt_block(&round_keys, block)
         };
         out.extend_from_slice(&transformed);
     }
@@ -680,7 +564,7 @@ pub fn aes128_cbc_encrypt_nopad(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> R
     if data.is_empty() || !data.len().is_multiple_of(16) {
         return Err("Invalid AES-128-CBC block length.".into());
     }
-    let round_keys = aes128_key_expansion(key);
+    let round_keys = aes128_expand(key);
     let mut out = Vec::with_capacity(data.len());
     let mut prev = *iv;
     let (blocks, _) = data.as_chunks::<16>();
@@ -689,7 +573,7 @@ pub fn aes128_cbc_encrypt_nopad(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> R
         for i in 0..16 {
             block[i] = chunk[i] ^ prev[i];
         }
-        prev = aes128_encrypt_block_expanded(&round_keys, &block);
+        prev = aes_encrypt_block(&round_keys, &block);
         out.extend_from_slice(&prev);
     }
     Ok(out)
@@ -700,12 +584,12 @@ pub fn aes128_cbc_decrypt_nopad(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> R
     if data.is_empty() || !data.len().is_multiple_of(16) {
         return Err("Invalid AES-128-CBC block length.".into());
     }
-    let round_keys = aes128_key_expansion(key);
+    let round_keys = aes128_expand(key);
     let mut out = Vec::with_capacity(data.len());
     let mut prev = *iv;
     let (blocks, _) = data.as_chunks::<16>();
     for &block in blocks {
-        let dec = aes128_decrypt_block_expanded(&round_keys, &block);
+        let dec = aes_decrypt_block(&round_keys, &block);
         for i in 0..16 {
             out.push(dec[i] ^ prev[i]);
         }
@@ -1115,7 +999,7 @@ mod tests {
         ];
         let ct = aes128_encrypt_block(&key, &pt);
         assert_eq!(hex_lower(&ct), "3925841d02dc09fbdc118597196a0b32");
-        assert_eq!(aes128_decrypt_block_expanded(&aes128_key_expansion(&key), &ct), pt);
+        assert_eq!(aes_decrypt_block(&aes128_expand(&key), &ct), pt);
 
         let ecb = aes128_ecb_transform(&key, &pt, true).unwrap();
         assert_eq!(ecb, ct);

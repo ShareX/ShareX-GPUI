@@ -23,7 +23,6 @@ use crate::sys;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The name of the state file inside the slot root.
 pub const STATE_FILE: &str = "slots.json";
@@ -258,7 +257,7 @@ impl SlotStore {
         let bytes = serde_json::to_vec_pretty(state)
             .map_err(|error| UpdaterError::State(format!("the state cannot be written: {error}")))?;
         let path = self.root.join(STATE_FILE);
-        let temp = self.root.join(temp_state_name());
+        let temp = self.root.join(format!(".{STATE_FILE}.new-{}", sys::unique_suffix()));
 
         let result = (|| -> Result<()> {
             let mut file = sys::create_private_file(&temp)?;
@@ -461,21 +460,6 @@ impl SlotStore {
             }
         }
     }
-}
-
-/// The name of the temporary file of a write of the state.
-///
-/// The number of the process alone is not enough: a write that was killed leaves its temporary file behind, and the
-/// system hands the same number to the next process, and a write that fails because the file is there would leave the
-/// updater without a state at all. The time and a counter are in the name as well, so two writes never share one.
-fn temp_state_name() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_nanos())
-        .unwrap_or_default();
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!(".{STATE_FILE}.new-{}-{stamp}-{count}", std::process::id())
 }
 
 /// Validates that `rel` is a safe relative path with normal components only.
@@ -775,7 +759,7 @@ mod tests {
         let staging = crate::extract::create_staging_dir(store.root()).expect("the staging folder is made");
         std::fs::write(staging.join("sharex"), b"half").expect("a file is unpacked");
         std::fs::create_dir(store.root().join(".old-1-2")).expect("the old slot is there");
-        let state = store.root().join(temp_state_name());
+        let state = store.root().join(format!(".{STATE_FILE}.new-{}", sys::unique_suffix()));
         std::fs::write(&state, b"{").expect("a state is half written");
         std::fs::write(store.root().join("notes.txt"), b"mine").expect("another file is there");
 

@@ -64,7 +64,15 @@ impl ImageTransform {
                 a.transform_points(|p| self.map(p));
             }
             Self::Turn { angle, .. } => {
-                self.move_box(a);
+                // A balloon's tail is in the body's unrotated frame, so it only moves with the body: the body's new
+                // angle turns it.
+                if let Kind::SpeechBalloon { .. } = a.kind {
+                    let c = a.rect().center();
+                    let moved = self.map(c);
+                    a.translate(moved.x - c.x, moved.y - c.y);
+                } else {
+                    self.move_box(a);
+                }
                 if supports_rotation(a) {
                     a.rotation = normalize_angle(a.rotation + angle);
                 }
@@ -158,6 +166,27 @@ mod tests {
         assert!(e.undo().any());
         assert_eq!(e.document.annotations[0].rotation, 0.0);
         assert_eq!(e.document.width(), 100);
+    }
+
+    #[test]
+    fn a_balloon_tail_keeps_pointing_at_the_same_pixel() {
+        let style = EditorOptions::default().text_style_for(EditorTool::SpeechBalloon);
+        let tip = Point::new(80.0, 45.0);
+        let kind = Kind::SpeechBalloon { text: String::new(), style, corner_radius: 4.0, tail: Some(tip), tail_placed: true, tail_enabled: true };
+        for (rotation, transform) in [
+            (0.0, ImageTransform::turn(90.0, (100, 50), (50, 100))),
+            (30.0, ImageTransform::turn(-90.0, (100, 50), (50, 100))),
+            (30.0, ImageTransform::turn(180.0, (100, 50), (100, 50))),
+            (0.0, ImageTransform::Flip { horizontal: true, vertical: false, width: 100.0, height: 50.0 }),
+            (30.0, ImageTransform::Flip { horizontal: false, vertical: true, width: 100.0, height: 50.0 }),
+        ] {
+            let mut a = Annotation::new(EditorTool::SpeechBalloon, kind.clone(), Point::new(10.0, 10.0));
+            a.end = Point::new(50.0, 30.0);
+            a.rotation = rotation;
+            let before = a.balloon_world_tail();
+            transform.apply(&mut a);
+            assert!(approx(a.balloon_world_tail(), transform.map(before)), "{transform:?} from {rotation}");
+        }
     }
 
     #[test]

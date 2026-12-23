@@ -91,13 +91,18 @@ pub fn write_temp_file(temp_dir: &Path, message: &str) -> io::Result<PathBuf> {
 
 /// Creates a file that did not exist before (`create_new`), so an existing file is never written over. ShareX deletes
 /// a message file once read only when it is named this way, directly in the temp folder (`is_host_message_file` in
-/// `sharex-app`), so a change to the name is a change there too.
+/// `sharex-app`), so a change to the name is a change there too. Only the user can read it: on Linux everybody shares
+/// the temp folder.
 fn create_unique(dir: &Path) -> io::Result<(PathBuf, File)> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let mut last = io::Error::new(io::ErrorKind::AlreadyExists, "no free temp file name");
     for attempt in 0..100u32 {
         let path = dir.join(format!("sharex-native-messaging-{}-{nanos:x}-{attempt}.json", std::process::id()));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = e,
             Err(e) => return Err(e),

@@ -4,12 +4,14 @@
 use super::helpers::*;
 use super::skia::*;
 use super::{effect, params, EffectCategory::*, EffectDefinition, Param, Values};
-use sharex_render::sk_canvas::BlendMode as SkBlend;
-use sharex_render::sk_shader::{Shader as SkShader, TileMode};
 use image::RgbaImage;
+use sharex_render::scan;
+use sharex_render::sk_canvas::{self, BlendMode as SkBlend, Canvas};
+use sharex_render::sk_path::SkPath;
+use sharex_render::sk_shader::{Shader as SkShader, TileMode};
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
-use tiny_skia::{FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, Point, Rect, SpreadMode, Stroke, Transform};
+use tiny_skia::{FillRule, FilterQuality, IntSize, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, Point, Rect, SpreadMode, Stroke, Transform};
 
 pub(super) fn definitions() -> Vec<EffectDefinition> {
     vec![
@@ -97,7 +99,7 @@ pub(super) fn definitions() -> Vec<EffectDefinition> {
                 Param::toggle("dark_background", "Dark background", true),
                 Param::toggle("use_source_color", "Use source color", true),
             ],
-            apply,
+            ascii_art,
         ),
         effect(
             "bevel",
@@ -2084,18 +2086,12 @@ fn add_noise(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let src = skia_pixels(source);
     let (w, h) = (source.width() as usize, source.height() as usize);
-    let seed = 1337u32.wrapping_mul(747_796_405);
     let clamp = |v: i32| v.clamp(0, 255) as u8;
     par_rows(w, h, |y, row| {
         for (x, d) in row.iter_mut().enumerate() {
             let i = y * w + x;
             let c = src[i];
-            let mut hh = noise_hash(i as u32 ^ seed);
-            let nr = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-            hh = noise_hash(hh ^ 0x9E37_79B9);
-            let ng = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-            hh = noise_hash(hh ^ 0x85EB_CA6B);
-            let nb = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
+            let [nr, ng, nb] = channel_noise(i, amplitude);
             *d = [clamp(c[0] as i32 + nr), clamp(c[1] as i32 + ng), clamp(c[2] as i32 + nb), c[3]];
         }
     })
@@ -2134,11 +2130,6 @@ fn anaglyph_3d(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Anamorphic lens flare
-
-fn screen_overlay(source: f32, overlay: f32) -> f32 {
-    let overlay = overlay.max(0.0).min(1.0);
-    1.0 - ((1.0 - source) * (1.0 - overlay))
-}
 
 fn anamorphic_lens_flare(source: &RgbaImage, v: &Values) -> RgbaImage {
     let intensity = v.f32("intensity").clamp(0.0, 100.0) / 100.0;
@@ -2179,12 +2170,12 @@ fn anamorphic_lens_flare(source: &RgbaImage, v: &Values) -> RgbaImage {
                 let t = i as f32 / steps.max(1) as f32;
                 let offset = t * max_offset;
                 let sample = s.bilinear(x as f32 + offset, y as f32);
-                let lum = luminance(sample) / 255.0;
+                let lum = luminance01(sample);
                 let bright = clamp01((lum - threshold) / bright_div);
                 flare += bright * weights[k];
             }
             let gx = ((w as f32 - 1.0) - x as f32) + ((x as f32 - center_x) * (0.40 + (ghosting * 0.85)));
-            let gl = luminance(s.bilinear(gx, y as f32)) / 255.0;
+            let gl = luminance01(s.bilinear(gx, y as f32));
             let mut ghost = clamp01((gl - (threshold * 0.82)) / ghost_div);
             ghost *= intensity * ghosting * 0.55 * profile;
             let fs = flare * intensity * 0.12 * profile;
@@ -2192,9 +2183,9 @@ fn anamorphic_lens_flare(source: &RgbaImage, v: &Values) -> RgbaImage {
             let og = (fs * warm_g) + (ghost * ghost_g);
             let ob = (fs * warm_b) + (ghost * ghost_b);
             *d = [
-                to_byte(screen_overlay(sr, or) * 255.0),
-                to_byte(screen_overlay(sg, og) * 255.0),
-                to_byte(screen_overlay(sb, ob) * 255.0),
+                to_byte(screen(sr, or) * 255.0),
+                to_byte(screen(sg, og) * 255.0),
+                to_byte(screen(sb, ob) * 255.0),
                 c[3],
             ];
         }
@@ -2259,10 +2250,9 @@ fn anime_speed_lines(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Art deco border
 
 fn art_deco_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
-    let border = clamp_i(v.int("border_size"), 20, 300);
+    let border = v.int("border_size").clamp(20, 300);
     let spacing = v.f32("fan_spacing").clamp(30.0, 200.0);
-    let rays = clamp_i(v.int("fan_rays"), 3, 12);
+    let rays = v.int("fan_rays").clamp(3, 12);
     let bg = v.color("bg_color");
     let accent = v.color("accent_color");
     let (sw, sh) = (source.width() as i32, source.height() as i32);
@@ -2277,7 +2267,7 @@ fn art_deco_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let stroke = |width: f32| Stroke { width, ..Default::default() };
 
     // `DrawFanRow` and `DrawFanColumn`: the rays from the centre, then the half circle's arc.
-    let fan = |canvas: &mut sharex_render::sk_canvas::Canvas, cx: f32, cy: f32, angle0: f32, arc_start: f32| {
+    let fan = |canvas: &mut Canvas, cx: f32, cy: f32, angle0: f32, arc_start: f32| {
         let mut path = SkPath::new();
         for i in 0..=rays {
             let a = angle0 + PI * i as f32 / rays as f32;
@@ -2327,8 +2317,6 @@ fn art_deco_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     from_canvas(&canvas)
 }
 
-
-
 // ---------------------------------------------------------------------------------------------------------------------
 // ASCII art
 
@@ -2336,7 +2324,7 @@ const DEFAULT_CHARSET: &str = "@%#*+=-:. ";
 
 /// A glyph's coverage, rasterized once at the sub-pixel offset every cell draws it at.
 struct Glyph {
-    mask: Option<tiny_skia::Mask>,
+    mask: Option<Mask>,
     /// The mask's top-left relative to the cell's top-left.
     dx: i32,
     dy: i32,
@@ -2353,8 +2341,8 @@ fn glyph(c: char, size: f32, baseline_offset: f32) -> Glyph {
     let my = -((b.top() + oy).floor() as i32) + 1;
     let mw = (b.right().ceil() as i32 + mx + 2).max(1) as u32;
     let mh = ((b.bottom() + oy).ceil() as i32 + my + 2).max(1) as u32;
-    let Some(mut mask) = tiny_skia::Mask::new(mw, mh) else { return none };
-    mask.fill_path(&path, tiny_skia::FillRule::Winding, true, tiny_skia::Transform::from_translate(mx as f32, my as f32 + oy));
+    let Some(mut mask) = Mask::new(mw, mh) else { return none };
+    mask.fill_path(&path, FillRule::Winding, true, Transform::from_translate(mx as f32, my as f32 + oy));
     Glyph { mask: Some(mask), dx: -mx, dy: -my }
 }
 
@@ -2379,8 +2367,8 @@ fn monochrome(dark_background: bool, luminance: f32, alpha: u8) -> Px {
     [v, v, v, alpha]
 }
 
-fn apply(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let cell = clamp_i(v.int("cell_size"), 4, 24);
+fn ascii_art(source: &RgbaImage, v: &Values) -> RgbaImage {
+    let cell = v.int("cell_size").clamp(4, 24);
     let contrast = v.f32("contrast").clamp(50.0, 200.0) / 100.0;
     let charset = normalize_character_set(v.text("character_set"));
     let invert = v.bool("invert");
@@ -2442,7 +2430,7 @@ fn apply(source: &RgbaImage, v: &Values) -> RgbaImage {
             if invert {
                 lum = 1.0 - lum;
             }
-            let index = clamp_i(round_half_even(lum * (n - 1) as f32) as i32, 0, n - 1) as usize;
+            let index = (round_half_even(lum * (n - 1) as f32) as i32).clamp(0, n - 1) as usize;
             if charset[index].is_whitespace() {
                 continue;
             }
@@ -2464,7 +2452,7 @@ fn apply(source: &RgbaImage, v: &Values) -> RgbaImage {
 }
 
 /// Source-over of `color` through `mask` at (`ox`, `oy`) onto an opaque image.
-fn composite(out: &mut [Px], width: i32, height: i32, mask: &tiny_skia::Mask, ox: i32, oy: i32, color: Px) {
+fn composite(out: &mut [Px], width: i32, height: i32, mask: &Mask, ox: i32, oy: i32, color: Px) {
     let (mw, mh) = (mask.width() as i32, mask.height() as i32);
     let data = mask.data();
     let a = color[3] as f32 / 255.0;
@@ -2519,7 +2507,7 @@ fn bevel_sample_alpha(px: &[Px], w: usize, h: usize, x: f32, y: f32) -> f32 {
 }
 
 fn bevel(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let size = clamp_i(v.int("size"), 1, 40);
+    let size = v.int("size").clamp(1, 40);
     let strength = v.f32("strength").clamp(0.0, 100.0) / 100.0;
     let hi = v.color("highlight_color");
     let sh = v.color("shadow_color");
@@ -2529,9 +2517,9 @@ fn bevel(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (source.width() as usize, source.height() as usize);
     let px = skia_pixels(source);
     let transparent = px.iter().any(|p| p[3] != 255);
-    let angle = v.f32("light_angle") * std::f32::consts::PI / 180.0;
+    let angle = v.f32("light_angle") * PI / 180.0;
     let (dir_x, dir_y) = (angle.cos(), angle.sin());
-    let samples = clamp_i(size, 1, 12) as usize;
+    let samples = size.clamp(1, 12) as usize;
     let mut weight_sum = 0.0;
     let mut offsets = vec![0f32; samples];
     let mut weights = vec![0f32; samples];
@@ -2608,13 +2596,13 @@ fn bevel(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 fn block_glitch(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (width, height) = (source.width() as i32, source.height() as i32);
-    let block_count = clamp_i(v.int("block_count"), 1, 240);
-    let min_w = clamp_i(v.int("min_block_width"), 4, 400);
-    let max_w = clamp_i(v.int("max_block_width"), min_w, 900);
-    let min_h = clamp_i(v.int("min_block_height"), 2, 200);
-    let max_h = clamp_i(v.int("max_block_height"), min_h, 500);
-    let max_shift = clamp_i(v.int("max_displacement"), 0, 500);
-    let channel_shift = clamp_i(v.int("channel_shift"), 0, 64);
+    let block_count = v.int("block_count").clamp(1, 240);
+    let min_w = v.int("min_block_width").clamp(4, 400);
+    let max_w = v.int("max_block_width").clamp(min_w, 900);
+    let min_h = v.int("min_block_height").clamp(2, 200);
+    let max_h = v.int("max_block_height").clamp(min_h, 500);
+    let max_shift = v.int("max_displacement").clamp(0, 500);
+    let channel_shift = v.int("channel_shift").clamp(0, 64);
     let noise = v.f32("noise_amount").clamp(0.0, 100.0) / 100.0;
 
     let src = skia_pixels(source);
@@ -2636,10 +2624,10 @@ fn block_glitch(source: &RgbaImage, v: &Values) -> RgbaImage {
         let blue_shift = random.next_range(-channel_shift, channel_shift + 1);
         for py in y..bottom {
             for px in x..right {
-                let sx = clamp_i(px + dx, 0, width - 1);
-                let sy = clamp_i(py + dy, 0, height - 1);
-                let sr = clamp_i(sx + red_shift, 0, width - 1);
-                let sb = clamp_i(sx - blue_shift, 0, width - 1);
+                let sx = (px + dx).clamp(0, width - 1);
+                let sy = (py + dy).clamp(0, height - 1);
+                let sr = (sx + red_shift).clamp(0, width - 1);
+                let sb = (sx - blue_shift).clamp(0, width - 1);
                 let base = src[(sy * width + sx) as usize];
                 let rc = src[(sy * width + sr) as usize];
                 let bc = src[(sy * width + sb) as usize];
@@ -2846,7 +2834,7 @@ fn bloom(source: &RgbaImage, v: &Values) -> RgbaImage {
     let high = (threshold + half_knee).clamp(0.0, 1.0);
     let bright = map_pixels(source, |c| {
         let c = skia_px(c);
-        let lum = luminance(c) / 255.0;
+        let lum = luminance01(c);
         let mask = if soft_knee > 0.0 { smooth_step(low, high, lum) } else if lum >= threshold { 1.0 } else { 0.0 };
         if mask <= 0.0 {
             return TRANSPARENT;
@@ -2883,7 +2871,7 @@ fn blueprint_drawing(source: &RgbaImage, v: &Values, seed: i32) -> RgbaImage {
     let center_y = bottom as f32 * 0.5;
     let inv_spacing = 1.0 / (10.0 + ((1.0 - detail) * 20.0));
     let px = skia_pixels(source);
-    let lum: Vec<f32> = px.iter().map(|&c| luminance(c) / 255.0).collect();
+    let lum: Vec<f32> = px.iter().map(|&c| luminance01(c)).collect();
     let fr = (right as f32).max(1.0);
     let fb = (bottom as f32).max(1.0);
     par_rows(w, h, |y, row| {
@@ -2937,7 +2925,7 @@ fn blueprint_drawing(source: &RgbaImage, v: &Values, seed: i32) -> RgbaImage {
 
 fn brick_wall_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     const SEED: i32 = 3271;
-    let border = clamp_i(v.int("border_size"), 10, 300);
+    let border = v.int("border_size").clamp(10, 300);
     let mortar_t = v.f32("mortar_thickness").clamp(1.0, 20.0);
     let color_var = v.f32("color_variation").clamp(0.0, 100.0) / 100.0;
     let bevel = v.f32("bevel_strength").clamp(0.0, 100.0) / 100.0;
@@ -2950,55 +2938,46 @@ fn brick_wall_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mortar_h = mortar_t / brick_h;
     let mortar_w = mortar_t / brick_w;
 
-    let px = par_rows(nw as usize, nh as usize, |py, row| {
-        let py = py as i32;
+    let px = border_pixels(sw, sh, border, |px, py| {
         let top = py < border;
         let bottom = py >= border + sh;
-        for (px, d) in row.iter_mut().enumerate() {
-            let px = px as i32;
-            let left = px < border;
-            let right = px >= border + sw;
-            if !top && !bottom && !left && !right {
-                continue;
-            }
-            let (lx, ly) = if top {
-                (px as f32, py as f32)
-            } else if bottom {
-                ((nw - 1 - px) as f32, (nh - 1 - py) as f32)
-            } else if left {
-                (py as f32, px as f32)
-            } else {
-                ((nh - 1 - py) as f32, (nw - 1 - px) as f32)
-            };
-            let brow = (ly / brick_h) as i32;
-            let row_frac = (ly % brick_h) / brick_h;
-            let offset = if brow % 2 == 0 { 0.0 } else { brick_w * 0.5 };
-            let col = ((lx + offset) / brick_w) as i32;
-            let col_frac = ((lx + offset) % brick_w) / brick_w;
-            if row_frac < mortar_h || col_frac < mortar_w {
-                *d = mortar;
-                continue;
-            }
-            let var1 = hash01(col, brow ^ (brow.wrapping_mul(31).wrapping_add(SEED)), SEED);
-            let var2 = hash01(col ^ col.wrapping_mul(13), brow, SEED ^ 0x5A);
-            let red_var = (var1 - 0.5) * color_var * 0.5;
-            let green_var = (var2 - 0.5) * color_var * 0.25;
-            let bevel_frac = (row_frac - mortar_h).min(1.0 - row_frac).min((col_frac - mortar_w).min(1.0 - col_frac));
-            let bevel_shade = if bevel > 0.0 { (1.0 - smooth_step(0.0, 0.18, bevel_frac)) * bevel * 0.35 } else { 0.0 };
-            let surface = hash01((lx * 2.0) as i32, (ly * 2.0) as i32, SEED ^ 0x99) * 0.08 - 0.04;
-            let r = brick[0] as f32 / 255.0 + red_var + surface - bevel_shade;
-            let g = brick[1] as f32 / 255.0 + green_var * 0.5 + surface * 0.4 - bevel_shade;
-            let b = brick[2] as f32 / 255.0 - red_var * 0.2 - bevel_shade;
-            *d = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255];
+        let left = px < border;
+        let (lx, ly) = if top {
+            (px as f32, py as f32)
+        } else if bottom {
+            ((nw - 1 - px) as f32, (nh - 1 - py) as f32)
+        } else if left {
+            (py as f32, px as f32)
+        } else {
+            ((nh - 1 - py) as f32, (nw - 1 - px) as f32)
+        };
+        let brow = (ly / brick_h) as i32;
+        let row_frac = (ly % brick_h) / brick_h;
+        let offset = if brow % 2 == 0 { 0.0 } else { brick_w * 0.5 };
+        let col = ((lx + offset) / brick_w) as i32;
+        let col_frac = ((lx + offset) % brick_w) / brick_w;
+        if row_frac < mortar_h || col_frac < mortar_w {
+            return mortar;
         }
+        let var1 = hash01(col, brow ^ (brow.wrapping_mul(31).wrapping_add(SEED)), SEED);
+        let var2 = hash01(col ^ col.wrapping_mul(13), brow, SEED ^ 0x5A);
+        let red_var = (var1 - 0.5) * color_var * 0.5;
+        let green_var = (var2 - 0.5) * color_var * 0.25;
+        let bevel_frac = (row_frac - mortar_h).min(1.0 - row_frac).min((col_frac - mortar_w).min(1.0 - col_frac));
+        let bevel_shade = if bevel > 0.0 { (1.0 - smooth_step(0.0, 0.18, bevel_frac)) * bevel * 0.35 } else { 0.0 };
+        let surface = hash01((lx * 2.0) as i32, (ly * 2.0) as i32, SEED ^ 0x99) * 0.08 - 0.04;
+        let r = brick[0] as f32 / 255.0 + red_var + surface - bevel_shade;
+        let g = brick[1] as f32 / 255.0 + green_var * 0.5 + surface * 0.4 - bevel_shade;
+        let b = brick[2] as f32 / 255.0 - red_var * 0.2 - bevel_shade;
+        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255]
     });
     let mut canvas = to_pixmap(&px);
     draw_bitmap(&mut canvas, source, border, border);
-    if let Some(r) = tiny_skia::Rect::from_xywh(border as f32 - mortar_t * 0.5, border as f32 - mortar_t * 0.5, sw as f32 + mortar_t, sh as f32 + mortar_t) {
+    if let Some(r) = Rect::from_xywh(border as f32 - mortar_t * 0.5, border as f32 - mortar_t * 0.5, sw as f32 + mortar_t, sh as f32 + mortar_t) {
         let mut paint = paint(mortar);
         paint.anti_alias = false;
-        let s = tiny_skia::Stroke { width: mortar_t, ..Default::default() };
-        canvas.stroke_path(&PathBuilder::from_rect(r), &paint, &s, tiny_skia::Transform::identity(), None);
+        let s = Stroke { width: mortar_t, ..Default::default() };
+        canvas.stroke_path(&PathBuilder::from_rect(r), &paint, &s, Transform::identity(), None);
     }
     from_pixmap(&canvas)
 }
@@ -3007,10 +2986,10 @@ fn brick_wall_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Cartoon sticker cutout
 
 fn cartoon_sticker_cutout(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let levels = clamp_i(v.int("colorLevels"), 2, 20);
-    let threshold = clamp_i(v.int("edgeThreshold"), 5, 120);
+    let levels = v.int("colorLevels").clamp(2, 20);
+    let threshold = v.int("edgeThreshold").clamp(5, 120);
     let ink = v.f32("inkStrength").clamp(0.0, 100.0) / 100.0;
-    let radius = clamp_i(v.int("stickerBorder"), 0, 10);
+    let radius = v.int("stickerBorder").clamp(0, 10);
     let border_strength = v.f32("borderStrength").clamp(0.0, 100.0) / 100.0;
     let (w, h) = (source.width() as usize, source.height() as usize);
     let (right, bottom) = (w as i32 - 1, h as i32 - 1);
@@ -3043,12 +3022,12 @@ fn cartoon_sticker_cutout(source: &RgbaImage, v: &Values) -> RgbaImage {
             for (x, d) in row.iter_mut().enumerate() {
                 let mut max = 0u8;
                 'search: for ky in -radius..=radius {
-                    let sy = clamp_i(y as i32 + ky, 0, bottom) as usize;
+                    let sy = (y as i32 + ky).clamp(0, bottom) as usize;
                     for kx in -radius..=radius {
                         if kx * kx + ky * ky > r2 {
                             continue;
                         }
-                        let sx = clamp_i(x as i32 + kx, 0, right) as usize;
+                        let sx = (x as i32 + kx).clamp(0, right) as usize;
                         let value = edge_mask[sy * w + sx];
                         if value > max {
                             max = value;
@@ -3094,8 +3073,7 @@ fn cartoon_sticker_cutout(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Celtic knot border
 
 fn celtic_knot_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
-    let border = clamp_i(v.int("border_size"), 16, 200);
+    let border = v.int("border_size").clamp(16, 200);
     let strand_frac = v.f32("strand_width").clamp(10.0, 80.0) / 100.0;
     let knot = v.color("knot_color");
     let bg = v.color("bg_color");
@@ -3103,7 +3081,7 @@ fn celtic_knot_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let (nw, nh) = (sw + border * 2, sh + border * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(nw as u32, nh as u32);
+    let mut canvas = Canvas::new(nw as u32, nh as u32);
     let b = border as f32;
     let (fw, fh, fsh) = (nw as f32, nh as f32, sh as f32);
     let rect = |x: f32, y: f32, w: f32, h: f32| {
@@ -3162,8 +3140,7 @@ fn celtic_knot_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Chain link border
 
 fn chain_link_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
-    let border = clamp_i(v.int("border_size"), 16, 250);
+    let border = v.int("border_size").clamp(16, 250);
     let cell = v.f32("cell_size").clamp(8.0, 60.0);
     let wire_w = v.f32("wire_width").clamp(1.0, 8.0);
     let wire = v.color("wire_color");
@@ -3255,12 +3232,7 @@ fn chalk_drawing(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let mut rng: i32 = 12345;
     let noise: Vec<f32> = (0..w * h)
-        .map(|_| {
-            rng ^= rng << 13;
-            rng ^= rng >> 17;
-            rng ^= rng << 5;
-            (rng & 0x7FFF_FFFF) as f32 / i32::MAX as f32
-        })
+        .map(|_| next_float(&mut rng))
         .collect();
 
     let (board, chalk) = (v.color("board_color"), v.color("chalk_color"));
@@ -3354,7 +3326,7 @@ fn chrome_gradient(t: f32, reflectivity: f32) -> f32 {
 }
 
 fn chrome_metallic_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let border = clamp_i(v.int("border_size"), 4, 300);
+    let border = v.int("border_size").clamp(4, 300);
     let reflectivity = v.f32("reflectivity").clamp(0.0, 100.0) / 100.0;
     let bevel = v.f32("bevel_strength").clamp(0.0, 100.0) / 100.0;
     let tint = v.color("tint_color");
@@ -3363,39 +3335,32 @@ fn chrome_metallic_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (tr, tg, tb) = (tint[0] as f32 / 200.0, tint[1] as f32 / 200.0, tint[2] as f32 / 200.0);
     let b = border as f32;
     let (inner_r, inner_b) = ((border + sw) as f32, (border + sh) as f32);
-    let px = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
+    let px = border_pixels(sw, sh, border, |x, y| {
         let top = y < border;
         let bottom = y >= border + sh;
-        for (x, d) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let left = x < border;
-            let right = x >= border + sw;
-            if !top && !bottom && !left && !right {
-                continue;
-            }
-            let (fx, fy) = (x as f32, y as f32);
-            let cx = fx.clamp(b, inner_r - 1.0);
-            let cy = fy.clamp(b, inner_b - 1.0);
-            let cross = (((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)).sqrt() / b).clamp(0.0, 1.0);
-            let mut value = chrome_gradient(cross, reflectivity);
-            let in_x = x >= border && x < border + sw;
-            let in_y = y >= border && y < border + sh;
-            let side = if top && in_x {
-                bevel * 0.5
-            } else if bottom && in_x {
-                bevel * -0.4
-            } else if left && in_y {
-                bevel * 0.2
-            } else if right && in_y {
-                bevel * -0.2
-            } else {
-                0.0
-            };
-            value = (value + side * 0.12).clamp(0.0, 1.0);
-            let brightness = value * 255.0;
-            *d = [to_byte(brightness * tr), to_byte(brightness * tg), to_byte(brightness * tb), 255];
-        }
+        let left = x < border;
+        let right = x >= border + sw;
+        let (fx, fy) = (x as f32, y as f32);
+        let cx = fx.clamp(b, inner_r - 1.0);
+        let cy = fy.clamp(b, inner_b - 1.0);
+        let cross = (((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)).sqrt() / b).clamp(0.0, 1.0);
+        let mut value = chrome_gradient(cross, reflectivity);
+        let in_x = x >= border && x < border + sw;
+        let in_y = y >= border && y < border + sh;
+        let side = if top && in_x {
+            bevel * 0.5
+        } else if bottom && in_x {
+            bevel * -0.4
+        } else if left && in_y {
+            bevel * 0.2
+        } else if right && in_y {
+            bevel * -0.2
+        } else {
+            0.0
+        };
+        value = (value + side * 0.12).clamp(0.0, 1.0);
+        let brightness = value * 255.0;
+        [to_byte(brightness * tr), to_byte(brightness * tg), to_byte(brightness * tb), 255]
     });
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType) { Pixels = ... }`: opaque or transparent pixels, which
     // premultiplying leaves as they are.
@@ -3417,19 +3382,19 @@ fn chrome_metallic_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 /// A stroke drawn on a canvas with `SKMaskFilter.CreateBlur(Normal, sigma)`: the outline's coverage, blurred, then
 /// `color` drawn through it (`blitMask`) inside the canvas's clip.
-fn canvas_blurred_stroke(canvas: &mut sharex_render::sk_canvas::Canvas, path: &tiny_skia::Path, stroke: &tiny_skia::Stroke, sigma: f32, color: Px) {
+fn canvas_blurred_stroke(canvas: &mut Canvas, path: &Path, stroke: &Stroke, sigma: f32, color: Px) {
     let Some(outline) = path.stroke(stroke, 1.0) else { return };
     let reach = blur_reach(sigma) as i32 + 1;
     let b = outline.bounds();
     let (mx0, my0) = (b.left().floor() as i32 - reach, b.top().floor() as i32 - reach);
     let (mw, mh) = ((b.right().ceil() as i32 + reach - mx0).max(1) as u32, (b.bottom().ceil() as i32 + reach - my0).max(1) as u32);
-    let sk = sharex_render::sk_path::SkPath::from_path(&outline).translated(-mx0 as f32, -my0 as f32);
-    let mut mask = sharex_render::scan::fill_sk_path_mask(&sk, FillRule::Winding, false, true, mw, mh);
+    let sk = SkPath::from_path(&outline).translated(-mx0 as f32, -my0 as f32);
+    let mut mask = scan::fill_sk_path_mask(&sk, FillRule::Winding, false, true, mw, mh);
     blur_alpha(&mut mask, mw as usize, mh as usize, sigma, sigma);
     canvas.fill_mask(mx0, my0, mw, &mask, color);
 }
 
-fn line(x1: f32, y1: f32, x2: f32, y2: f32) -> Option<tiny_skia::Path> {
+fn line(x1: f32, y1: f32, x2: f32, y2: f32) -> Option<Path> {
     let mut pb = PathBuilder::new();
     pb.move_to(x1, y1);
     pb.line_to(x2, y2);
@@ -3437,9 +3402,8 @@ fn line(x1: f32, y1: f32, x2: f32, y2: f32) -> Option<tiny_skia::Path> {
 }
 
 fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     const SEED: i32 = 8157;
-    let border = clamp_i(v.int("border_size"), 20, 300);
+    let border = v.int("border_size").clamp(20, 300);
     let density = v.f32("trace_density").clamp(10.0, 100.0) / 100.0;
     let board = v.color("board_color");
     let trace = v.color("trace_color");
@@ -3447,7 +3411,7 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let (nw, nh) = (sw + border * 2, sh + border * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(nw as u32, nh as u32);
+    let mut canvas = Canvas::new(nw as u32, nh as u32);
     let b = border as f32;
     let (fw, fh, fsh) = (nw as f32, nh as f32, sh as f32);
     for (x, y, w, h) in [(0.0, 0.0, fw, b), (0.0, fh - b, fw, b), (0.0, b, b, fsh), (fw - b, b, b, fsh)] {
@@ -3459,7 +3423,7 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let pad_r = trace_w * 1.8;
     let grid_step = (b * 0.22).max(6.0) as i32;
     let glow_color = [trace[0], trace[1], trace[2], 45];
-    let glow_stroke = tiny_skia::Stroke { width: trace_w * 3.5, ..Default::default() };
+    let glow_stroke = Stroke { width: trace_w * 3.5, ..Default::default() };
     let trace_stroke = round_stroke(trace_w);
     let bands = [
         (0.0, 0.0, fw, b, true, SEED ^ 0x1A),
@@ -3473,7 +3437,7 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         p.line_to(x2, y2);
         p
     };
-    let circle = |canvas: &mut sharex_render::sk_canvas::Canvas, x: f32, y: f32, r: f32, c: Px| {
+    let circle = |canvas: &mut Canvas, x: f32, y: f32, r: f32, c: Px| {
         let mut p = SkPath::new();
         p.add_circle(x, y, r);
         canvas.fill_path(&p, FillRule::Winding, c, true);
@@ -3531,18 +3495,18 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Claymation texture
 
 fn claymation_texture(source: &RgbaImage, v: &Values, seed: i32) -> RgbaImage {
-    let chunk = clamp_i(v.int("chunkSize"), 3, 18);
+    let chunk = v.int("chunkSize").clamp(3, 18);
     let smoothness = v.f32("smoothness").clamp(0.0, 100.0) / 100.0;
     let relief = v.f32("relief").clamp(0.0, 100.0) / 100.0;
     let saturation = v.f32("saturation").clamp(-100.0, 100.0) / 100.0;
     let grain = v.f32("textureGrain").clamp(0.0, 100.0) / 100.0;
     let (w, h) = (source.width() as usize, source.height() as usize);
     let (right, bottom) = (w as i32 - 1, h as i32 - 1);
-    let blur_radius = clamp_i(chunk / 4, 1, 4);
+    let blur_radius = (chunk / 4).clamp(1, 4);
     let smooth_mix = smoothness * 0.9;
     let sat_factor = 1.0 + saturation;
     let cell = chunk as f32 * 1.85;
-    let levels = clamp_i(20 - chunk, 5, 18);
+    let levels = (20 - chunk).clamp(5, 18);
     let step = 255.0 / (levels - 1) as f32;
     let quantize = |v: f32| round_half_even(v / step) * step;
     let px = skia_pixels(source);
@@ -3578,8 +3542,8 @@ fn claymation_texture(source: &RgbaImage, v: &Values, seed: i32) -> RgbaImage {
             let n01 = hash01(cx, cy + 1, seed);
             let n11 = hash01(cx + 1, cy + 1, seed);
             let coarse = lerp(lerp(n00, n10, tx), lerp(n01, n11, tx), ty);
-            let ridge_a = (((x as f32 + (coarse * 13.0)) / cell) * std::f32::consts::PI * 2.0).sin();
-            let ridge_b = (((y as f32 - (coarse * 11.0)) / cell) * std::f32::consts::PI * 2.0).cos();
+            let ridge_a = (((x as f32 + (coarse * 13.0)) / cell) * PI * 2.0).sin();
+            let ridge_b = (((y as f32 - (coarse * 11.0)) / cell) * PI * 2.0).cos();
             let ridge = ridge_a * ridge_b;
             let fine = ((hash01(xi, yi, seed ^ 919) * 2.0) - 1.0) * grain;
             let relief_offset = (((coarse - 0.5) * 2.0) + (ridge * 0.65)) * relief * 23.0;
@@ -3638,7 +3602,7 @@ fn sample_cloud_layer(x: f32, y: f32, cell: f32, spawn_threshold: f32, seed: i32
             let radius = cell * (0.28 + (hash01(nx, ny, seed ^ 0x2A51) * 0.20));
             accumulate_puff(x, y, cx, cy, radius, &mut c);
             if hash01(nx, ny, seed ^ 0x3C17) > 0.32 {
-                let angle = hash01(nx, ny, seed ^ 0x49D3) * (std::f32::consts::PI * 2.0);
+                let angle = hash01(nx, ny, seed ^ 0x49D3) * (PI * 2.0);
                 let offset = radius * (0.35 + (hash01(nx, ny, seed ^ 0x5123) * 0.40));
                 let sat_r = radius * (0.42 + (hash01(nx, ny, seed ^ 0x6891) * 0.28));
                 let sx = cx + (angle.cos() * offset);
@@ -3721,7 +3685,7 @@ fn clouds(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Color depth
 
 fn color_depth(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let bits = clamp_i(v.int("bitsPerChannel"), 1, 8);
+    let bits = v.int("bitsPerChannel").clamp(1, 8);
     if bits == 8 {
         return source.clone();
     }
@@ -3751,12 +3715,12 @@ fn color_halftone(source: &RgbaImage, v: &Values) -> RgbaImage {
         let gy = -size + j as i32 * size;
         for i in 0..gw {
             let gx = -size + i as i32 * size;
-            let sc = px[(clamp_i(gy, 0, h - 1) * w + clamp_i(gx, 0, w - 1)) as usize];
+            let sc = px[(gy.clamp(0, h - 1) * w + gx.clamp(0, w - 1)) as usize];
             let values = [
                 1.0 - sc[0] as f32 / 255.0,
                 1.0 - sc[1] as f32 / 255.0,
                 1.0 - sc[2] as f32 / 255.0,
-                1.0 - (0.2126 * sc[0] as f32 + 0.7152 * sc[1] as f32 + 0.0722 * sc[2] as f32) / 255.0,
+                1.0 - luminance01(sc),
             ];
             for (r, value) in radii[j * gw + i].iter_mut().zip(values) {
                 let dot = size as f32 * 0.5 * value;
@@ -3769,7 +3733,7 @@ fn color_halftone(source: &RgbaImage, v: &Values) -> RgbaImage {
     const COLORS: [Px; 4] = [[0, 255, 255, 255], [255, 0, 255, 255], [255, 255, 0, 255], [0, 0, 0, 255]];
     let mut canvas = filled_pixmap(w as u32, h as u32, [255, 255, 255, 255]);
     for (ch, color) in COLORS.iter().enumerate() {
-        let mut pb = tiny_skia::PathBuilder::new();
+        let mut pb = PathBuilder::new();
         for j in 0..gh {
             let gy = (-size + j as i32 * size) as f32;
             for i in 0..gw {
@@ -3782,7 +3746,7 @@ fn color_halftone(source: &RgbaImage, v: &Values) -> RgbaImage {
         if let Some(path) = pb.finish() {
             let mut p = paint(*color);
             p.blend_mode = tiny_skia::BlendMode::Multiply;
-            canvas.fill_path(&path, &p, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+            canvas.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
         }
     }
     from_pixmap(&canvas)
@@ -3804,7 +3768,7 @@ fn color_splash(source: &RgbaImage, v: &Values) -> RgbaImage {
         if diff <= tol && sat > 5.0 {
             c
         } else {
-            let gray = (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) as u8;
+            let gray = luminance(c) as u8;
             [gray, gray, gray, c[3]]
         }
     })
@@ -3835,7 +3799,7 @@ fn crimson_border(s: &RgbaImage, v: &Values) -> RgbaImage {
     let dark = darken(base, 0.5);
     let light = lighten(base, 0.3);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(nw as u32, nh as u32);
+    let mut canvas = Canvas::new(nw as u32, nh as u32);
     canvas.fill_rect(0.0, 0.0, nwf, nhf, base, true);
     if glow > 0.0 {
         let gw = sizef * 0.7;
@@ -3868,7 +3832,7 @@ fn crimson_border(s: &RgbaImage, v: &Values) -> RgbaImage {
 
 /// `canvas.DrawRect(x, y, w, h, paint)` with an antialiased paint whose shader is the linear gradient from `p0` to
 /// `p1` (`SKShader.CreateLinearGradient`, evenly spaced, clamped) of `from` to `to`.
-fn canvas_gradient_rect(canvas: &mut sharex_render::sk_canvas::Canvas, p0: (f32, f32), p1: (f32, f32), from: Px, to: Px, rect: (f32, f32, f32, f32)) {
+fn canvas_gradient_rect(canvas: &mut Canvas, p0: (f32, f32), p1: (f32, f32), from: Px, to: Px, rect: (f32, f32, f32, f32)) {
     if let Some(shader) = SkShader::linear(p0, p1, &[from, to], None, TileMode::Clamp) {
         let (x, y, w, h) = rect;
         canvas.fill_rect_shader(x, y, x + w, y + h, &shader, SkBlend::SrcOver, true);
@@ -3903,7 +3867,7 @@ fn crosshatch(s: &RgbaImage, v: &Values) -> RgbaImage {
             let c = src[y * w + x];
             let xi = x as i32;
             let xf = x as f32;
-            let lum = luminance(c) / 255.0;
+            let lum = luminance01(c);
             let lum = ((lum - 0.5) * contrast + 0.5).clamp(0.0, 1.0);
             let dark = 1.0 - lum;
             let mut active = 0;
@@ -3938,7 +3902,7 @@ fn crosshatch(s: &RgbaImage, v: &Values) -> RgbaImage {
 
 fn crt(source: &RgbaImage, v: &Values) -> RgbaImage {
     let scanline = v.f32("scanlineStrength").clamp(0.0, 100.0) / 100.0;
-    let shift = clamp_i(v.int("rgbShift"), 0, 8);
+    let shift = v.int("rgbShift").clamp(0, 8);
     let noise = v.f32("noiseAmount").clamp(0.0, 100.0);
     let vignette = v.f32("vignetteStrength").clamp(0.0, 100.0) / 100.0;
     if scanline <= 0.0 && shift == 0 && noise <= 0.0 && vignette <= 0.0 {
@@ -3952,7 +3916,6 @@ fn crt(source: &RgbaImage, v: &Values) -> RgbaImage {
     let inv_cx = if cx > 0.0 { 1.0 / cx } else { 1.0 };
     let inv_cy = if cy > 0.0 { 1.0 / cy } else { 1.0 };
     let px = skia_pixels(source);
-    let seed = 1337u32.wrapping_mul(747_796_405);
     let clamp = |v: i32| v.clamp(0, 255) as u8;
     par_rows(w, h, |y, row| {
         let base = y * w;
@@ -3960,8 +3923,8 @@ fn crt(source: &RgbaImage, v: &Values) -> RgbaImage {
         let dy = (y as f32 - cy) * inv_cy;
         for (x, d) in row.iter_mut().enumerate() {
             let idx = base + x;
-            let xr = clamp_i(x as i32 + shift, 0, right) as usize;
-            let xb = clamp_i(x as i32 - shift, 0, right) as usize;
+            let xr = (x as i32 + shift).clamp(0, right) as usize;
+            let xb = (x as i32 - shift).clamp(0, right) as usize;
             let (sr, sg, sb) = (px[base + xr], px[idx], px[base + xb]);
             let (mr, mg, mb) = match x % 3 {
                 0 => (1.06, 0.97, 0.93),
@@ -3976,15 +3939,7 @@ fn crt(source: &RgbaImage, v: &Values) -> RgbaImage {
                 vf = 1.0 - (vignette * (t * t * (3.0 - (2.0 * t))));
             }
             let brightness = line_factor * vf;
-            let (mut nr, mut ng, mut nb) = (0, 0, 0);
-            if amplitude > 0 {
-                let mut hh = noise_hash(idx as u32 ^ seed);
-                nr = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-                hh = noise_hash(hh ^ 0x9E37_79B9);
-                ng = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-                hh = noise_hash(hh ^ 0x85EB_CA6B);
-                nb = ((hh & 0xFF) as i32 - 128) * amplitude / 128;
-            }
+            let [nr, ng, nb] = channel_noise(idx, amplitude);
             let r = round_half_even(sr[0] as f32 * mr * brightness) as i32 + nr;
             let g = round_half_even(sg[1] as f32 * mg * brightness) as i32 + ng;
             let b = round_half_even(sb[2] as f32 * mb * brightness) as i32 + nb;
@@ -4148,7 +4103,7 @@ fn cyanotype(s: &RgbaImage, v: &Values) -> RgbaImage {
         for (x, out) in row.iter_mut().enumerate() {
             let (xi, xf) = (x as i32, x as f32);
             let c = px[y * w + x];
-            let lum = apply_contrast(luminance(c) / 255.0, contrast);
+            let lum = apply_contrast(luminance01(c), contrast);
             let ink = 1.0 - lum;
             let tone = if ink < 0.36 { lerp_color(PAPER, MID, ink / 0.36) } else { lerp_color(MID, DEEP, (ink - 0.36) / 0.64) };
             let paper_noise = (fractal_noise(xf * 0.022, yf * 0.022, 4, 2.1, 0.55, SEED) - 0.5) * paper_texture;
@@ -4257,8 +4212,8 @@ fn diamond_pixelate(s: &RgbaImage, v: &Values) -> RgbaImage {
     // Every diamond is the same path at a whole-pixel offset, so its non-antialiased coverage is drawn once and
     // stamped in the C# drawing order (later diamonds over earlier ones).
     let span = (half * 2 + 1) as u32;
-    let mut mask_pm = tiny_skia::Pixmap::new(span, span).expect("non-empty size");
-    let mut pb = tiny_skia::PathBuilder::new();
+    let mut mask_pm = Pixmap::new(span, span).expect("non-empty size");
+    let mut pb = PathBuilder::new();
     let c = half as f32;
     pb.move_to(c, 0.0);
     pb.line_to(c + c, c);
@@ -4268,7 +4223,7 @@ fn diamond_pixelate(s: &RgbaImage, v: &Values) -> RgbaImage {
     if let Some(path) = pb.finish() {
         let mut p = paint([255, 255, 255, 255]);
         p.anti_alias = false;
-        mask_pm.fill_path(&path, &p, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+        mask_pm.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
     }
     let mask: Vec<(i32, i32)> = mask_pm
         .pixels()
@@ -4472,7 +4427,7 @@ fn dot_matrix(s: &RgbaImage, v: &Values) -> RgbaImage {
                 continue;
             }
             let color = if color_mode { [ar, ag, ab, 255] } else { dot_color };
-            let mut dot = sharex_render::sk_path::SkPath::new();
+            let mut dot = SkPath::new();
             dot.add_circle(x0 as f32 + size as f32 * 0.5, y0 as f32 + size as f32 * 0.5, radius);
             canvas.fill_path(&dot, FillRule::Winding, color, true);
         }
@@ -4501,7 +4456,7 @@ fn double_exposure(s: &RgbaImage, v: &Values) -> RgbaImage {
             let c = px[y * w + x];
             let g = ghost.bilinear((x as i32 - ox) as f32, (y as i32 - oy) as f32);
             let (sr, sg, sb) = (c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0);
-            let gl = luminance(g) / 255.0;
+            let gl = luminance01(g);
             let gr = apply_contrast(lerp(g[0] as f32 / 255.0, gl * (1.12 + bias * 0.48), 0.68), contrast);
             let gg = apply_contrast(lerp(g[1] as f32 / 255.0, gl * 0.95, 0.78), contrast);
             let gb = apply_contrast(lerp(g[2] as f32 / 255.0, gl * 0.82, 0.84), contrast);
@@ -4572,7 +4527,7 @@ fn embroidery(s: &RgbaImage, v: &Values) -> RgbaImage {
     let mut canvas = new_canvas(w as u32, h as u32);
     canvas.clear(fabric);
     let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        let mut p = sharex_render::sk_path::SkPath::new();
+        let mut p = SkPath::new();
         p.move_to(x0, y0);
         p.line_to(x1, y1);
         p
@@ -4629,7 +4584,7 @@ fn engraving(s: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (s.width() as usize, s.height() as usize);
     let spacing = v.f32("line_spacing").clamp(1.0, 50.0);
     let max_width = v.f32("line_width_max").clamp(0.1, 20.0);
-    let angle = v.f32("angle") * std::f32::consts::PI / 180.0;
+    let angle = v.f32("angle") * PI / 180.0;
     let lum: Vec<f32> = pixels(s).iter().map(|c| (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32) / 255.0).collect();
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType)` cleared to the paper.
     let mut canvas = new_canvas(w as u32, h as u32);
@@ -4659,7 +4614,7 @@ fn engraving(s: &RgbaImage, v: &Values) -> RgbaImage {
                 let width = (1.0 - lum[sy as usize * w + sx as usize]) * max_width;
                 if width > 0.05 {
                     let stroke = Stroke { width, line_cap: LineCap::Round, ..Default::default() };
-                    let mut segment = sharex_render::sk_path::SkPath::new();
+                    let mut segment = SkPath::new();
                     segment.move_to(prev_x, prev_y);
                     segment.line_to(px, py);
                     canvas.stroke_path(&segment, &stroke, line_color, true);
@@ -4700,10 +4655,10 @@ fn etched_glass(s: &RgbaImage, v: &Values) -> RgbaImage {
             let taps = [c, px[y * w + left], px[y * w + right], px[top * w + x], px[bottom * w + x]];
             let avg = |i: usize| to_byte(taps.iter().map(|t| t[i] as f32).fold(0.0, |a, b| a + b) / 5.0);
             let blurred = [avg(0), avg(1), avg(2)];
-            let lum = luminance(refracted) / 255.0;
+            let lum = luminance01(refracted);
             // SampleEdge.
             let (left1, right1) = (x.saturating_sub(1), (x + 1).min(w - 1));
-            let l = |p: Px| luminance(p) / 255.0;
+            let l = |p: Px| luminance01(p);
             let edge = clamp01(
                 ((l(px[y * w + right1]) - l(px[y * w + left1])).abs() + (l(px[bottom1 * w + x]) - l(px[top1 * w + x])).abs()) * 1.25,
             );
@@ -4757,14 +4712,13 @@ fn film_grain(s: &RgbaImage, v: &Values) -> RgbaImage {
 // Film strip frame
 
 fn film_strip_frame(s: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     let border = v.int("border_size").clamp(10, 120);
     let hole_fraction = v.f32("hole_size").clamp(20.0, 80.0) / 100.0;
     let (sw, sh) = (s.width() as i32, s.height() as i32);
     let (nw, nh) = (sw + border * 2, sh + border * 2);
     let (nwf, nhf, bf) = (nw as f32, nh as f32, border as f32);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(nw as u32, nh as u32);
+    let mut canvas = Canvas::new(nw as u32, nh as u32);
     let frame = v.color("frame_color");
     for (x, y, w, h) in [(0.0, 0.0, nwf, bf), (0.0, nhf - bf, nwf, bf), (0.0, bf, bf, sh as f32), (nwf - bf, bf, bf, sh as f32)] {
         canvas.fill_rect(x, y, x + w, y + h, frame, false);
@@ -4808,7 +4762,7 @@ fn film_strip_frame(s: &RgbaImage, v: &Values) -> RgbaImage {
         }
     }
     // `DrawRoundRect` with `SKBlendMode.Clear` and no antialiasing: the holes do not overlap, so one path clears them.
-    let covered = sharex_render::scan::fill_sk_path_mask(&holes, FillRule::Winding, false, false, nw as u32, nh as u32);
+    let covered = scan::fill_sk_path_mask(&holes, FillRule::Winding, false, false, nw as u32, nh as u32);
     for (px, &c) in canvas.pixels_mut().iter_mut().zip(&covered) {
         if c != 0 {
             *px = [0; 4];
@@ -4832,36 +4786,27 @@ fn frost_ice_border(s: &RgbaImage, v: &Values) -> RgbaImage {
     let (ice_r, ice_g, ice_b) = (ice[0] as f32 / 255.0, ice[1] as f32 / 255.0, ice[2] as f32 / 255.0);
     let bf = border as f32;
     let (inner_l, inner_t, inner_r, inner_b) = (bf, bf, (border + sw) as f32, (border + sh) as f32);
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let (top, bottom) = (y < border, y >= border + sh);
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let (left, right) = (x < border, x >= border + sw);
-            if !top && !bottom && !left && !right {
-                continue;
-            }
-            let (xf, yf) = (x as f32, y as f32);
-            let cx = xf.clamp(inner_l, inner_r - 1.0);
-            let cy = yf.clamp(inner_t, inner_b - 1.0);
-            let cross = (((xf - cx) * (xf - cx) + (yf - cy) * (yf - cy)).sqrt() / bf).clamp(0.0, 1.0);
-            let thickness = smooth_step(0.0, 0.5, cross);
-            let coarse = fractal_noise(xf * 0.02, yf * 0.02, 4, 2.5, 0.45, SEED);
-            let fine = fractal_noise(xf * 0.08, yf * 0.08, 3, 2.0, 0.5, SEED ^ 0x3F);
-            let pattern = coarse + fine * 0.5;
-            let crystallized = if crystal > 0.0 { pattern.clamp(0.0, 1.0).powf(1.0 - crystal * 0.7) } else { pattern };
-            let highlight = smooth_step(0.55, 0.75, crystallized);
-            let mut r = lerp(ice_r, 1.0, highlight * 0.6);
-            let mut g = lerp(ice_g, 1.0, highlight * 0.5);
-            let b = lerp(ice_b, 1.0, highlight * 0.35);
-            let vein = smooth_step(0.2, 0.35, pattern);
-            r -= vein * 0.12;
-            g -= vein * 0.06;
-            let mut alpha = lerp(1.0 - transparency, 1.0, thickness);
-            alpha *= 0.85 + crystallized * 0.15;
-            let alpha = alpha.clamp(0.0, 1.0);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), to_byte(alpha * 255.0)];
-        }
+    let frame = border_pixels(sw, sh, border, |x, y| {
+        let (xf, yf) = (x as f32, y as f32);
+        let cx = xf.clamp(inner_l, inner_r - 1.0);
+        let cy = yf.clamp(inner_t, inner_b - 1.0);
+        let cross = (((xf - cx) * (xf - cx) + (yf - cy) * (yf - cy)).sqrt() / bf).clamp(0.0, 1.0);
+        let thickness = smooth_step(0.0, 0.5, cross);
+        let coarse = fractal_noise(xf * 0.02, yf * 0.02, 4, 2.5, 0.45, SEED);
+        let fine = fractal_noise(xf * 0.08, yf * 0.08, 3, 2.0, 0.5, SEED ^ 0x3F);
+        let pattern = coarse + fine * 0.5;
+        let crystallized = if crystal > 0.0 { pattern.clamp(0.0, 1.0).powf(1.0 - crystal * 0.7) } else { pattern };
+        let highlight = smooth_step(0.55, 0.75, crystallized);
+        let mut r = lerp(ice_r, 1.0, highlight * 0.6);
+        let mut g = lerp(ice_g, 1.0, highlight * 0.5);
+        let b = lerp(ice_b, 1.0, highlight * 0.35);
+        let vein = smooth_step(0.2, 0.35, pattern);
+        r -= vein * 0.12;
+        g -= vein * 0.06;
+        let mut alpha = lerp(1.0 - transparency, 1.0, thickness);
+        alpha *= 0.85 + crystallized * 0.15;
+        let alpha = alpha.clamp(0.0, 1.0);
+        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), to_byte(alpha * 255.0)]
     });
     let mut pm = to_pixmap(&frame);
     draw_bitmap(&mut pm, s, border, border);
@@ -5014,10 +4959,10 @@ fn glare(source: &RgbaImage, v: &Values) -> RgbaImage {
         let angle_step = 360.0 / ray_count as f32;
         let stroke = Stroke { width: radius_px * 0.15, line_cap: LineCap::Round, ..Default::default() };
         for i in 0..ray_count {
-            let angle = i as f32 * angle_step * std::f32::consts::PI / 180.0;
+            let angle = i as f32 * angle_step * PI / 180.0;
             let (ex, ey) = (cx + angle.cos() * ray_length_px, cy + angle.sin() * ray_length_px);
             if let Some(shader) = SkShader::linear((cx, cy), (ex, ey), &[center, edge], Some(&[0.0, 1.0]), TileMode::Clamp) {
-                let mut ray = sharex_render::sk_path::SkPath::new();
+                let mut ray = SkPath::new();
                 ray.move_to(cx, cy);
                 ray.line_to(ex, ey);
                 canvas.stroke_path_shader(&ray, &stroke, &shader, SkBlend::Screen, true);
@@ -5070,7 +5015,7 @@ fn glow(source: &RgbaImage, v: &Values) -> RgbaImage {
     let glow_color = with_alpha(v.color("color"), (255.0 * v.f32("strength") / 100.0) as u8);
     let tinted = map_pixels(source, |c| blend_color_filter_px(c, glow_color, Blend::SrcIn));
     draw_blurred(&mut canvas, &to_pixmap(&tinted), left + ox, top + oy, size as f32, Blend::SrcOver, 1.0);
-    draw_layer(&mut canvas, &to_pixmap(source), left, top, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, left, top);
     from_pixmap(&canvas)
 }
 
@@ -5084,7 +5029,7 @@ fn golden_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (dark, light, highlight) = (darken(base, 0.55), lighten(base, 0.35), lighten(base, 0.60));
     let (nw, nh) = (source.width() as i32 + size * 2, source.height() as i32 + size * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(nw as u32, nh as u32);
+    let mut canvas = Canvas::new(nw as u32, nh as u32);
     draw_golden_frame(&mut canvas, nw as f32, nh as f32, size as f32, bevel, base, dark, light, highlight);
     canvas.draw_image(size, size, source.width(), &skia_pixels(source), straight_store());
     if v.bool("inner_border") {
@@ -5097,7 +5042,7 @@ fn golden_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_golden_frame(c: &mut sharex_render::sk_canvas::Canvas, width: f32, height: f32, size: f32, bevel: f32, base: Px, dark: Px, light: Px, highlight: Px) {
+fn draw_golden_frame(c: &mut Canvas, width: f32, height: f32, size: f32, bevel: f32, base: Px, dark: Px, light: Px, highlight: Px) {
     c.fill_rect(0.0, 0.0, width, size, base, true);
     c.fill_rect(0.0, height - size, width, height, base, true);
     c.fill_rect(0.0, 0.0, size, height, base, true);
@@ -5121,7 +5066,7 @@ fn draw_golden_frame(c: &mut sharex_render::sk_canvas::Canvas, width: f32, heigh
     let stroke = Stroke { width: 1.0, ..Default::default() };
     for (color, d) in [(with_alpha(dark, a(120.0)), 0.0), (with_alpha(highlight, a(80.0)), 1.0)] {
         for (x0, y0, x1, y1) in [(0.0, groove + d, width, groove + d), (0.0, height - groove + d, width, height - groove + d), (groove + d, 0.0, groove + d, height), (width - groove + d, 0.0, width - groove + d, height)] {
-            let mut line = sharex_render::sk_path::SkPath::new();
+            let mut line = SkPath::new();
             line.move_to(x0, y0);
             line.line_to(x1, y1);
             c.stroke_path(&line, &stroke, color, true);
@@ -5139,33 +5084,26 @@ fn gradient_fade_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let (nw, nh) = (sw + border * 2, sh + border * 2);
     let lerp_c = |a: Px, b: Px, t: f32| -> Px { std::array::from_fn(|i| to_byte(a[i] as f32 + (b[i] as f32 - a[i] as f32) * t)) };
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
+    let frame = border_pixels(sw, sh, border, |x, y| {
         let (top, bottom) = (y < border, y >= border + sh);
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let (left, right) = (x < border, x >= border + sw);
-            if !top && !bottom && !left && !right {
-                continue;
-            }
-            let dl = if left { border - x } else { 0 };
-            let dr = if right { x - border - sw + 1 } else { 0 };
-            let dt = if top { border - y } else { 0 };
-            let db = if bottom { y - border - sh + 1 } else { 0 };
-            let dist = dl.max(dr).max(dt.max(db));
-            let t = (dist as f32 / border as f32).clamp(0.0, 1.0);
-            *out = if t < mid_t {
-                lerp_c(inner, mid, smooth_step(0.0, 1.0, t / mid_t))
-            } else {
-                lerp_c(mid, outer, smooth_step(0.0, 1.0, (t - mid_t) / (1.0 - mid_t)))
-            };
+        let (left, right) = (x < border, x >= border + sw);
+        let dl = if left { border - x } else { 0 };
+        let dr = if right { x - border - sw + 1 } else { 0 };
+        let dt = if top { border - y } else { 0 };
+        let db = if bottom { y - border - sh + 1 } else { 0 };
+        let dist = dl.max(dr).max(dt.max(db));
+        let t = (dist as f32 / border as f32).clamp(0.0, 1.0);
+        if t < mid_t {
+            lerp_c(inner, mid, smooth_step(0.0, 1.0, t / mid_t))
+        } else {
+            lerp_c(mid, outer, smooth_step(0.0, 1.0, (t - mid_t) / (1.0 - mid_t)))
         }
     });
     let mut canvas = to_pixmap(&frame);
     draw_bitmap(&mut canvas, source, border, border);
     if v.bool("glow_edge") {
         let mut layer = Pixmap::new(nw as u32, nh as u32).expect("non-empty size");
-        stroke_frame(&mut layer, border as f32, border as f32, sw as f32, sh as f32, 3.0, with_alpha(inner, 120), Transform::identity());
+        stroke_frame(&mut layer, border as f32, border as f32, sw as f32, sh as f32, 3.0, with_alpha(inner, 120));
         draw_blurred(&mut canvas, &layer, 0, 0, 4.0, Blend::SrcOver, 1.0);
     }
     from_pixmap(&canvas)
@@ -5237,9 +5175,9 @@ fn halftone(source: &RgbaImage, v: &Values) -> RgbaImage {
     let softness = v.f32("dot_softness").clamp(0.0, 100.0) / 100.0;
     let ink = v.f32("ink_strength").clamp(0.0, 100.0) / 100.0;
     let source_blend = v.f32("source_blend").clamp(0.0, 100.0) / 100.0;
-    let offset = v.f32("angle_offset").clamp(-45.0, 45.0) * (std::f32::consts::PI / 180.0);
+    let offset = v.f32("angle_offset").clamp(-45.0, 45.0) * (PI / 180.0);
     let rot = |deg: f32| {
-        let a = deg * (std::f32::consts::PI / 180.0) + offset;
+        let a = deg * (PI / 180.0) + offset;
         (a.cos(), a.sin())
     };
     let (cr, mr, yr, kr) = (rot(15.0), rot(75.0), (offset.cos(), offset.sin()), rot(45.0));
@@ -5383,7 +5321,7 @@ fn hexagonal_pixelate(source: &RgbaImage, v: &Values) -> RgbaImage {
     let size = v.int("size").max(4);
     let (w, h) = (source.width() as i32, source.height() as i32);
     let s = Src::new(source);
-    let mut canvas = tiny_skia::Pixmap::new(w as u32, h as u32).expect("non-empty size");
+    let mut canvas = Pixmap::new(w as u32, h as u32).expect("non-empty size");
     let size_f = size as f32;
     let hex_w = size_f * 2.0;
     let hex_h = size_f * 3f32.sqrt();
@@ -5398,7 +5336,7 @@ fn hexagonal_pixelate(source: &RgbaImage, v: &Values) -> RgbaImage {
             let sy = (y_center as i32).clamp(0, h - 1) as usize;
             let c = skia_px(s.at(sx, sy));
             if c[3] > 0 {
-                let mut pb = tiny_skia::PathBuilder::new();
+                let mut pb = PathBuilder::new();
                 for i in 0..6 {
                     let angle = PI / 3.0 * i as f32 - PI / 6.0;
                     let (x, y) = (x_center + size_f * angle.cos(), y_center + size_f * angle.sin());
@@ -5412,7 +5350,7 @@ fn hexagonal_pixelate(source: &RgbaImage, v: &Values) -> RgbaImage {
                 if let Some(path) = pb.finish() {
                     let mut p = paint(c);
                     p.anti_alias = false;
-                    canvas.fill_path(&path, &p, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+                    canvas.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
                 }
             }
             col += 1.0;
@@ -5816,24 +5754,11 @@ fn jpeg_artifact(source: &RgbaImage, v: &Values) -> RgbaImage {
             bx += block;
         }
     };
-    let mut compressed = vec![TRANSPARENT; w * h];
-    let bands = h.div_ceil(block);
-    let threads = if w * h < 65_536 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(bands) };
-    let per_thread = bands.div_ceil(threads.max(1));
-    std::thread::scope(|scope| {
-        for (t, chunk) in compressed.chunks_mut(per_thread * block * w).enumerate() {
-            let band_rows = &band_rows;
-            scope.spawn(move || {
-                for (i, band) in chunk.chunks_mut(block * w).enumerate() {
-                    band_rows((t * per_thread + i) * block, band);
-                }
-            });
-        }
-    });
+    let compressed = par_bands(w, h, block, band_rows);
     if ringing <= 0.0001 {
-        return from_pixels(w as u32, h as u32, compressed);
+        return compressed;
     }
-    let c = &compressed;
+    let c = Src::new(&compressed).px;
     let bs = block as i32;
     par_rows(w, h, |y, row| {
         for (x, out) in row.iter_mut().enumerate() {
@@ -5901,32 +5826,23 @@ fn lava_molten_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let crack_width = 0.08 + density * 0.12;
     let rock_f = [rock[0] as f32 / 255.0, rock[1] as f32 / 255.0, rock[2] as f32 / 255.0];
     let lava_f = [lava[0] as f32 / 255.0, lava[1] as f32 / 255.0, lava[2] as f32 / 255.0];
-    let base = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let top = y < border;
-        let bottom = y >= border + sh;
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !top && !bottom && x >= border && x < border + sw {
-                continue;
-            }
-            let (xf, yf) = (x as f32, y as f32);
-            let n1 = fractal_noise(xf * noise_scale, yf * noise_scale, 4, 2.0, 0.5, SEED);
-            let n2 = fractal_noise(xf * noise_scale * 1.7 + 100.0, yf * noise_scale * 1.7 + 200.0, 3, 2.0, 0.5, SEED ^ 0x55);
-            let crack1 = 1.0 - smooth_step(0.0, crack_width, n1.abs());
-            let crack2 = 1.0 - smooth_step(0.0, crack_width, n2.abs());
-            let crack = crack1.max(crack2);
-            let lava_blend = crack * glow_str;
-            let rock_noise = hash01(x, y, SEED ^ 0x77) * 0.15 - 0.075;
-            let mut c: [f32; 3] = std::array::from_fn(|i| (rock_f[i] + rock_noise) * (1.0 - lava_blend) + lava_f[i] * lava_blend);
-            if crack > 0.7 {
-                let boost = (crack - 0.7) / 0.3 * glow_str;
-                c[0] += boost * 0.6;
-                c[1] += boost * 0.3;
-                c[2] += boost * 0.05;
-            }
-            *out = rgb01(c[0], c[1], c[2], 255);
+    let base = border_pixels(sw, sh, border, |x, y| {
+        let (xf, yf) = (x as f32, y as f32);
+        let n1 = fractal_noise(xf * noise_scale, yf * noise_scale, 4, 2.0, 0.5, SEED);
+        let n2 = fractal_noise(xf * noise_scale * 1.7 + 100.0, yf * noise_scale * 1.7 + 200.0, 3, 2.0, 0.5, SEED ^ 0x55);
+        let crack1 = 1.0 - smooth_step(0.0, crack_width, n1.abs());
+        let crack2 = 1.0 - smooth_step(0.0, crack_width, n2.abs());
+        let crack = crack1.max(crack2);
+        let lava_blend = crack * glow_str;
+        let rock_noise = hash01(x, y, SEED ^ 0x77) * 0.15 - 0.075;
+        let mut c: [f32; 3] = std::array::from_fn(|i| (rock_f[i] + rock_noise) * (1.0 - lava_blend) + lava_f[i] * lava_blend);
+        if crack > 0.7 {
+            let boost = (crack - 0.7) / 0.3 * glow_str;
+            c[0] += boost * 0.6;
+            c[1] += boost * 0.3;
+            c[2] += boost * 0.05;
         }
+        rgb01(c[0], c[1], c[2], 255)
     });
     let mut canvas = to_pixmap(&base);
     if v.bool("ember_sparks") {
@@ -5955,12 +5871,12 @@ fn lava_molten_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
     }
     let glow = [lava[0], lava[1], lava[2], (60.0 * glow_str) as u8];
-    if let Some(rect) = tiny_skia::Rect::from_xywh(border as f32, border as f32, sw as f32, sh as f32) {
-        let path = tiny_skia::PathBuilder::from_rect(rect);
-        let stroke = tiny_skia::Stroke { width: 4.0, ..Default::default() };
+    if let Some(rect) = Rect::from_xywh(border as f32, border as f32, sw as f32, sh as f32) {
+        let path = PathBuilder::from_rect(rect);
+        let stroke = Stroke { width: 4.0, ..Default::default() };
         fill_blurred(&mut canvas, &path, Some(&stroke), glow, 6.0);
     }
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     from_pixmap(&canvas)
 }
 
@@ -5998,7 +5914,7 @@ fn lens_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
         .map(|c| {
             let mut weight = 1.0f32;
             if use_boost {
-                let lum = (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0;
+                let lum = luminance01(*c);
                 if lum > threshold {
                     weight += (lum - threshold) * threshold_inv * boost;
                 }
@@ -6052,16 +5968,13 @@ fn light_leak(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (source.width() as f32, source.height() as f32);
     let center = match v.choice("position") {
         0 => Point::from_xy(0.0, 0.0),
-        1 => Point::from_xy(w, 0.0),
         2 => Point::from_xy(0.0, h),
         3 => Point::from_xy(w, h),
         4 => Point::from_xy(0.0, h / 2.0),
         5 => Point::from_xy(w, h / 2.0),
         _ => Point::from_xy(w, 0.0),
     };
-    let wi = source.width() as i32;
-    let hi = source.height() as i32;
-    let radius = ((wi * wi + hi * hi) as f32).sqrt() * 0.8;
+    let radius = diagonal_of(source) * 0.8;
     let c = v.color("color");
     let leak = with_alpha(c, (255.0 * alpha) as u8);
     let mut canvas = canvas_from_image(source);
@@ -6089,7 +6002,7 @@ fn liquid_glass(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (s.w, s.h);
     let freq_x = 0.072 / flow_scale;
     let freq_y = 0.061 / flow_scale;
-    let lum = |c: Px| luminance(skia_px(c)) / 255.0;
+    let lum = |c: Px| luminance01(skia_px(c));
     par_rows(w, h, |y, row| {
         let (yi, yf) = (y as i32, y as f32);
         let y_top = y.saturating_sub(1);
@@ -6165,7 +6078,7 @@ fn liquid_mercury(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (w, h) = (s.w, s.h);
     let inv_w = 1.0 / 1.max(w as i32 - 1) as f32;
     let inv_h = 1.0 / 1.max(h as i32 - 1) as f32;
-    let lum = |c: Px| luminance(skia_px(c)) / 255.0;
+    let lum = |c: Px| luminance01(skia_px(c));
     par_rows(w, h, |y, row| {
         let vv = y as f32 * inv_h;
         for (x, out) in row.iter_mut().enumerate() {
@@ -6234,7 +6147,7 @@ fn luminance_contour_lines(source: &RgbaImage, v: &Values) -> RgbaImage {
     let levels_f = levels as f32;
     map_pixels(source, |c| {
         let src = skia_px(c);
-        let lum = clamp01(luminance(src) / 255.0 + bias);
+        let lum = clamp01(luminance01(src) + bias);
         let scaled = lum * levels_f;
         let q = scaled.floor();
         let frac = scaled - q;
@@ -6255,11 +6168,9 @@ fn luminance_contour_lines(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // macOS
 
-
 /// `MacOSWindowImageEffect.Apply`: the image in a window frame with a title bar, on a canvas grown by the padding
 /// and the shadow.
 fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     const TITLE_BAR: i32 = 38;
     const BUTTON_RADIUS: f32 = 6.0;
     const BUTTON_SPACING: f32 = 20.0;
@@ -6271,18 +6182,13 @@ fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (ww, wh) = (source.width() as i32, TITLE_BAR + source.height() as i32);
     let (tw, th) = (ww + padding * 2 + shadow * 2, wh + padding * 2 + shadow * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(tw as u32, th as u32);
+    let mut canvas = Canvas::new(tw as u32, th as u32);
     let (wx, wy) = ((padding + shadow) as f32, (padding + shadow) as f32);
     let (wwf, whf) = (ww as f32, wh as f32);
     let mut window = SkPath::new();
     window.add_round_rect(wx, wy, wx + wwf, wy + whf, corner, corner);
     if shadow > 0 {
-        // A round rectangle without radii is drawn as a rectangle (`SkCanvas::onDrawRRect`).
-        if corner > 0.0 {
-            canvas_blurred_fill(&mut canvas, &window, shadow as f32 / 2.0, [0, 0, 0, 60]);
-        } else {
-            canvas_blurred_rect(&mut canvas, wx, wy, wx + wwf, wy + whf, shadow as f32 / 2.0, [0, 0, 0, 60]);
-        }
+        draw_window_shadow(&mut canvas, &window, corner, (wx, wy, wwf, whf), shadow as f32 / 2.0, 60);
     }
     let hair = Stroke { width: 1.0, ..Default::default() };
     canvas.save();
@@ -6323,12 +6229,7 @@ fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     canvas.draw_image(wx as i32, wy as i32 + TITLE_BAR, source.width(), &skia_pixels(source), straight_store());
     canvas.restore();
     let border = if dark { [70, 70, 70, 180] } else { [180, 180, 180, 180] };
-    if corner > 0.0 {
-        canvas.stroke_path(&window, &hair, border, true);
-    } else {
-        // A round rectangle without radii is drawn as a rectangle (`SkDraw::drawRRect`).
-        canvas_stroke_rect(&mut canvas, wx, wy, wwf, whf, 1.0, border);
-    }
+    draw_window_outline(&mut canvas, &window, corner, (wx, wy, wwf, whf), border);
     from_canvas(&canvas)
 }
 
@@ -6344,40 +6245,31 @@ fn marble_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let vein = v.color("vein_color");
     let bevel = v.bool("inner_bevel");
     let (sw, sh) = (source.width() as i32, source.height() as i32);
-    let (nw, nh) = (sw + border * 2, sh + border * 2);
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let band_y = y < border || y >= border + sh;
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !band_y && x >= border && x < border + sw {
-                continue;
+    let frame = border_pixels(sw, sh, border, |x, y| {
+        let turbulence = fractal_noise(x as f32 * scale, y as f32 * scale, 6, 2.0, 0.5, 42);
+        let diag = (x + y) as f32 * scale * 2.0;
+        let marble = ((diag + vein_str * turbulence * 20.0).sin() + 1.0) * 0.5;
+        let marble = marble.powf(1.5);
+        let mut c = [
+            to_byte(lerp(base[0] as f32, vein[0] as f32, marble)),
+            to_byte(lerp(base[1] as f32, vein[1] as f32, marble)),
+            to_byte(lerp(base[2] as f32, vein[2] as f32, marble)),
+            255,
+        ];
+        if bevel {
+            let depth = inner_bevel_shade(x, y, border, sw, sh);
+            if depth > 0.0 {
+                c = shade(c, -depth * 0.25);
             }
-            let turbulence = fractal_noise(x as f32 * scale, y as f32 * scale, 6, 2.0, 0.5, 42);
-            let diag = (x + y) as f32 * scale * 2.0;
-            let marble = ((diag + vein_str * turbulence * 20.0).sin() + 1.0) * 0.5;
-            let marble = marble.powf(1.5);
-            let mut c = [
-                to_byte(lerp(base[0] as f32, vein[0] as f32, marble)),
-                to_byte(lerp(base[1] as f32, vein[1] as f32, marble)),
-                to_byte(lerp(base[2] as f32, vein[2] as f32, marble)),
-                255,
-            ];
-            if bevel {
-                let depth = inner_bevel_shade(x, y, border, sw, sh);
-                if depth > 0.0 {
-                    c = shade(c, -depth * 0.25);
-                }
-            }
-            *out = c;
         }
+        c
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     let b = border as f32;
     if let Some(r) = Rect::from_xywh(b - 0.75, b - 0.75, sw as f32 + 1.5, sh as f32 + 1.5) {
-        let path = tiny_skia::PathBuilder::from_rect(r);
-        canvas.stroke_path(&path, &paint(shade(vein, -0.3)), &tiny_skia::Stroke { width: 1.5, ..Default::default() }, Transform::identity(), None);
+        let path = PathBuilder::from_rect(r);
+        canvas.stroke_path(&path, &paint(shade(vein, -0.3)), &Stroke { width: 1.5, ..Default::default() }, Transform::identity(), None);
     }
     from_pixmap(&canvas)
 }
@@ -6498,7 +6390,7 @@ fn matrix_digital_rain(source: &RgbaImage, v: &Values) -> RgbaImage {
                 let text = String::from_utf16_lossy(&[unit]);
                 draw_text(&mut canvas.as_mut(), &font, &text, x0 as f32, y0 as f32 + baseline, c, Transform::identity(), None);
             } else {
-                canvas.fill_path(path, &paint(c), tiny_skia::FillRule::Winding, transform, None);
+                canvas.fill_path(path, &paint(c), FillRule::Winding, transform, None);
             }
         }
     }
@@ -6521,7 +6413,7 @@ fn average_luminance(s: &Src, x0: usize, y0: usize, x1: usize, y1: usize) -> (f3
     for y in y0..y1 {
         for x in x0..x1 {
             let c = skia_px(s.at(x, y));
-            sum_lum += luminance(c) / 255.0;
+            sum_lum += luminance01(c);
             sum_alpha += c[3] as f32;
             count += 1;
         }
@@ -6591,7 +6483,7 @@ fn minecraft_grass(source: &RgbaImage, v: &Values) -> RgbaImage {
     let new_h = (sh + border_h - overlap).max(1);
     let mut canvas = Pixmap::new(sw as u32, new_h as u32).expect("non-empty size");
     let image_y = if top { border_h - overlap } else { 0 };
-    draw_layer(&mut canvas, &to_pixmap(source), 0, image_y, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, 0, image_y);
     let border_y = if top { 0 } else { sh - overlap };
     let cols = (sw + block - 1) / block;
     let fill = |canvas: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, c: Px| {
@@ -6690,15 +6582,15 @@ fn mosaic_polygon(source: &RgbaImage, v: &Values) -> RgbaImage {
     let s = Src::new(source);
     let mut canvas = new_canvas(source.width(), source.height());
     let stroke_color = [0, 0, 0, to_byte(255.0 * border_opacity)];
-    let stroke = tiny_skia::Stroke { width: border_width, line_join: tiny_skia::LineJoin::Round, ..Default::default() };
-    let draw = |canvas: &mut sharex_render::sk_canvas::Canvas, points: &[(f32, f32)], c: Px| {
-        let mut path = sharex_render::sk_path::SkPath::new();
+    let stroke = Stroke { width: border_width, line_join: LineJoin::Round, ..Default::default() };
+    let draw = |canvas: &mut Canvas, points: &[(f32, f32)], c: Px| {
+        let mut path = SkPath::new();
         path.move_to(points[0].0, points[0].1);
         for p in &points[1..] {
             path.line_to(p.0, p.1);
         }
         path.close();
-        canvas.fill_path(&path, tiny_skia::FillRule::Winding, c, true);
+        canvas.fill_path(&path, FillRule::Winding, c, true);
         if border_width > 0.0 && stroke_color[3] > 0 {
             canvas.stroke_path(&path, &stroke, stroke_color, true);
         }
@@ -6725,7 +6617,7 @@ fn mosaic_polygon(source: &RgbaImage, v: &Values) -> RgbaImage {
                 let c = s.bilinear(cx, cy);
                 let points: Vec<(f32, f32)> = (0..6)
                     .map(|i| {
-                        let angle = std::f32::consts::PI / 3.0 * i as f32 - std::f32::consts::PI / 6.0;
+                        let angle = PI / 3.0 * i as f32 - PI / 6.0;
                         (cx + angle.cos() * radius, cy + angle.sin() * radius)
                     })
                     .collect();
@@ -6776,48 +6668,38 @@ fn mosaic_tile_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let sat = v.f32("saturation").clamp(0.0, 100.0);
     let grout = v.color("grout_color");
     let (sw, sh) = (source.width() as i32, source.height() as i32);
-    let (nw, nh) = (sw + border * 2, sh + border * 2);
     let half = grout_w * 0.5;
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let band_y = y < border || y >= border + sh;
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !band_y && x >= border && x < border + sw {
-                continue;
-            }
-            let (xf, yf) = (x as f32, y as f32);
-            let col = (xf / tile).floor() as i32;
-            let row = (yf / tile).floor() as i32;
-            let mut wx = xf % tile;
-            let mut wy = yf % tile;
-            if wx < 0.0 {
-                wx += tile;
-            }
-            if wy < 0.0 {
-                wy += tile;
-            }
-            if wx < half || wx > tile - half || wy < half || wy > tile - half {
-                *out = grout;
-                continue;
-            }
-            let hue = hash01(col, row, SEED) * 360.0 * variety;
-            let brightness = 55.0 + hash01(col ^ 0x55, row ^ 0xAA, SEED ^ 0x17) * 40.0;
-            let c = from_hsv(hue, sat, brightness, 255);
-            let dist = (wx - half).min(tile - half - wx).min((wy - half).min(tile - half - wy));
-            let bevel = smooth_step(tile * 0.15, 0.0, dist) * 0.2;
-            let noise = (hash01(x, y, SEED ^ 0x99) - 0.5) * 0.06;
-            *out = rgb01(c[0] as f32 / 255.0 - bevel + noise, c[1] as f32 / 255.0 - bevel + noise, c[2] as f32 / 255.0 - bevel + noise, 255);
+    let frame = border_pixels(sw, sh, border, |x, y| {
+        let (xf, yf) = (x as f32, y as f32);
+        let col = (xf / tile).floor() as i32;
+        let row = (yf / tile).floor() as i32;
+        let mut wx = xf % tile;
+        let mut wy = yf % tile;
+        if wx < 0.0 {
+            wx += tile;
         }
+        if wy < 0.0 {
+            wy += tile;
+        }
+        if wx < half || wx > tile - half || wy < half || wy > tile - half {
+            return grout;
+        }
+        let hue = hash01(col, row, SEED) * 360.0 * variety;
+        let brightness = 55.0 + hash01(col ^ 0x55, row ^ 0xAA, SEED ^ 0x17) * 40.0;
+        let c = from_hsv(hue, sat, brightness, 255);
+        let dist = (wx - half).min(tile - half - wx).min((wy - half).min(tile - half - wy));
+        let bevel = smooth_step(tile * 0.15, 0.0, dist) * 0.2;
+        let noise = (hash01(x, y, SEED ^ 0x99) - 0.5) * 0.06;
+        rgb01(c[0] as f32 / 255.0 - bevel + noise, c[1] as f32 / 255.0 - bevel + noise, c[2] as f32 / 255.0 - bevel + noise, 255)
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     let b = border as f32;
     if let Some(r) = Rect::from_xywh(b - grout_w * 0.5, b - grout_w * 0.5, sw as f32 + grout_w, sh as f32 + grout_w) {
         let mut p = paint(grout);
         p.anti_alias = false;
-        let path = tiny_skia::PathBuilder::from_rect(r);
-        canvas.stroke_path(&path, &p, &tiny_skia::Stroke { width: grout_w, ..Default::default() }, Transform::identity(), None);
+        let path = PathBuilder::from_rect(r);
+        canvas.stroke_path(&path, &p, &Stroke { width: grout_w, ..Default::default() }, Transform::identity(), None);
     }
     from_pixmap(&canvas)
 }
@@ -6833,7 +6715,7 @@ fn motion_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let s = Src::new(source);
     let (right, bottom) = (s.w as i32 - 1, s.h as i32 - 1);
-    let radians = v.f32("angle") * (std::f32::consts::PI / 180.0);
+    let radians = v.f32("angle") * (PI / 180.0);
     let (dx, dy) = (radians.cos(), radians.sin());
     let start = -((distance - 1) / 2);
     let end = distance / 2;
@@ -6878,7 +6760,7 @@ fn nebula_starfield(source: &RgbaImage, v: &Values) -> RgbaImage {
     let cy = hash01(SEED, 2, SEED ^ 47) * (h - 1) as f32;
     let max_dist = ((w - 1) as f32 * (w - 1) as f32 + (h - 1) as f32 * (h - 1) as f32).sqrt().max(1.0);
     let base_hue = (hue_shift + 180.0) * (1.0 / 360.0);
-    let (neb_r, neb_g, neb_b) = nebula_hsv_to_rgb(base_hue, 0.85, 1.0);
+    let (neb_r, neb_g, neb_b) = hsv_to_rgb(base_hue - base_hue.floor(), 0.85, 1.0);
     let cell = (round_half_even(10.0 - star_size * 6.0) as i32).clamp(3, 16);
     let threshold = 1.0 - star_density;
     let radius_base = 0.18 + 0.55 * star_size;
@@ -6913,7 +6795,7 @@ fn nebula_starfield(source: &RgbaImage, v: &Values) -> RgbaImage {
                 let (dx, dy) = (xf - scx, yf - scy);
                 let mut d01 = (dx * dx + dy * dy).sqrt() / (cell as f32 * 0.5);
                 let tseed = hash01(cell_x, cell_y, SEED ^ 0x51A7);
-                let wave = 0.5 + 0.5 * (tseed * std::f32::consts::PI * 10.0 + phase + cell_x as f32 * 0.91 + cell_y as f32 * 1.37).sin();
+                let wave = 0.5 + 0.5 * (tseed * PI * 10.0 + phase + cell_x as f32 * 0.91 + cell_y as f32 * 1.37).sin();
                 let t_radius = lerp(1.0, 0.82 + wave * 0.70, twinkle);
                 let t_intensity = lerp(1.0, 0.35 + wave * 1.65, twinkle);
                 d01 /= 0.35f32.max(t_radius);
@@ -6940,27 +6822,6 @@ fn nebula_starfield(source: &RgbaImage, v: &Values) -> RgbaImage {
             *out = rgb01(mix(src[0], neb_r), mix(src[1], neb_g), mix(src[2], neb_b), src[3]);
         }
     })
-}
-
-fn nebula_hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
-    let h = h - h.floor();
-    if s <= 0.0001 {
-        return (v, v, v);
-    }
-    let scaled = h * 6.0;
-    let sector = scaled.floor() as i32;
-    let frac = scaled - sector as f32;
-    let p = v * (1.0 - s);
-    let q = v * (1.0 - s * frac);
-    let t = v * (1.0 - s * (1.0 - frac));
-    match sector {
-        0 => (v, t, p),
-        1 => (q, v, p),
-        2 => (p, v, t),
-        3 => (p, q, v),
-        4 => (t, p, v),
-        _ => (v, p, q),
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -7025,7 +6886,6 @@ fn edge_mask(magnitude: f32, threshold: i32) -> f32 {
 
 /// `NeonGlowBorderImageEffect.Apply`: a dark border with neon tubes and their glow; the image grows by the border.
 fn neon_glow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     let border = v.int("border_size").clamp(10, 200);
     let glow = v.f32("glow_intensity").clamp(10.0, 100.0) / 100.0;
     let tube = v.f32("tube_width").clamp(1.0, 20.0);
@@ -7033,18 +6893,18 @@ fn neon_glow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let bg = v.color("bg_color");
     let (nw, nh) = (source.width() as i32 + border * 2, source.height() as i32 + border * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(nw as u32, nh as u32);
+    let mut canvas = Canvas::new(nw as u32, nh as u32);
     canvas.clear(bg);
     canvas.draw_image(border, border, source.width(), &skia_pixels(source), straight_store());
     // `DrawRect(rect, paint)` with a miter-joined stroke: `SkScan::AntiFrameRect`, or, under a blur mask filter, the
     // rectangle's path stroked by Skia's stroker and blurred.
-    let stroke_rect = |canvas: &mut sharex_render::sk_canvas::Canvas, offset: f32, width: f32, color: Px, sigma: Option<f32>| {
+    let stroke_rect = |canvas: &mut Canvas, offset: f32, width: f32, color: Px, sigma: Option<f32>| {
         let (r, b) = (nw as f32 - offset, nh as f32 - offset);
         match sigma {
             Some(sigma) if sigma > 0.0 => {
                 let mut path = SkPath::new();
                 path.add_rect(offset, offset, r, b, 0);
-                canvas_blurred_sk_stroke(canvas, &path, &tiny_skia::Stroke { width, ..Default::default() }, sigma, color);
+                canvas_blurred_sk_stroke(canvas, &path, &Stroke { width, ..Default::default() }, sigma, color);
             }
             _ => canvas.frame_rect(offset, offset, r, b, width, color),
         }
@@ -7065,15 +6925,15 @@ fn neon_glow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 }
 
 /// A stroke drawn on a canvas with `SKMaskFilter.CreateBlur(Normal, sigma)`, as Skia does it: the outline from its
-/// stroker ([`sharex_render::sk_canvas::stroke_coverage`]) filled antialiased into a mask, blurred, then `color` drawn
+/// stroker ([`sk_canvas::stroke_coverage`]) filled antialiased into a mask, blurred, then `color` drawn
 /// through it (`blitMask`) inside the canvas's clip.
-fn canvas_blurred_sk_stroke(canvas: &mut sharex_render::sk_canvas::Canvas, path: &sharex_render::sk_path::SkPath, stroke: &tiny_skia::Stroke, sigma: f32, color: Px) {
+fn canvas_blurred_sk_stroke(canvas: &mut Canvas, path: &SkPath, stroke: &Stroke, sigma: f32, color: Px) {
     let Some(b) = path.to_path().map(|p| p.bounds()) else { return };
     // A miter reaches `miter_limit` half-widths past a corner.
     let reach = blur_reach(sigma) as i32 + 2 + (stroke.width * 0.5 * stroke.miter_limit.max(1.0)).ceil() as i32;
     let (mx0, my0) = (b.left().floor() as i32 - reach, b.top().floor() as i32 - reach);
     let (mw, mh) = ((b.right().ceil() as i32 + reach - mx0).max(1) as u32, (b.bottom().ceil() as i32 + reach - my0).max(1) as u32);
-    let mut mask = sharex_render::sk_canvas::stroke_coverage(&path.translated(-mx0 as f32, -my0 as f32), stroke, true, mw, mh);
+    let mut mask = sk_canvas::stroke_coverage(&path.translated(-mx0 as f32, -my0 as f32), stroke, true, mw, mh);
     blur_alpha(&mut mask, mw as usize, mh as usize, sigma, sigma);
     canvas.fill_mask(mx0, my0, mw, &mask, color);
 }
@@ -7096,10 +6956,10 @@ fn night_vision(source: &RgbaImage, v: &Values) -> RgbaImage {
     let cx = (w as i32 - 1) as f32 * 0.5;
     let cy = (h as i32 - 1) as f32 * 0.5;
     let max_dist = (cx * cx + cy * cy).sqrt().max(1.0);
-    let lum = |c: Px| luminance(skia_px(c)) / 255.0;
+    let lum = |c: Px| luminance01(skia_px(c));
     par_rows(w, h, |y, row| {
         let yf = y as f32;
-        let scan = 1.0 - scanlines * 0.16 * (0.5 + 0.5 * (yf * std::f32::consts::PI).sin());
+        let scan = 1.0 - scanlines * 0.16 * (0.5 + 0.5 * (yf * PI).sin());
         for (x, out) in row.iter_mut().enumerate() {
             let src = skia_px(s.at(x, y));
             let l = lum(src);
@@ -7185,8 +7045,7 @@ fn oil_slick_interference(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let s = Src::new(source);
     let (w, h) = (s.w, s.h);
-    let lum = |c: Px| luminance(skia_px(c)) / 255.0;
-    let screen = |src: f32, overlay: f32| 1.0 - (1.0 - src) * (1.0 - clamp01(overlay));
+    let lum = |c: Px| luminance01(skia_px(c));
     par_rows(w, h, |y, row| {
         for (x, out) in row.iter_mut().enumerate() {
             let src = skia_px(s.at(x, y));
@@ -7286,14 +7145,12 @@ fn old_camera_flash_burn(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Ornate scroll border
 
 fn ornate_scroll_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
-    use tiny_skia::{FillRule, LineCap, LineJoin, Stroke};
     let border = v.int("border_size").clamp(10, 200);
     let line_thick = v.f32("line_thickness").clamp(0.5, 6.0);
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let (new_w, new_h) = (sw + border * 2, sh + border * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(new_w as u32, new_h as u32);
+    let mut canvas = Canvas::new(new_w as u32, new_h as u32);
     let (w, h, b) = (new_w as f32, new_h as f32, border as f32);
     let rect = |x: f32, y: f32, rw: f32, rh: f32| {
         let mut p = SkPath::new();
@@ -7315,7 +7172,7 @@ fn ornate_scroll_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let ornament = v.color("ornament_color");
     let stroke = |width: f32| Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
     // `DrawRect` with round joins is no plain frame to Skia (`easy_rect_join`): it strokes the rectangle's path.
-    let frame = |canvas: &mut sharex_render::sk_canvas::Canvas, x: f32, y: f32, rw: f32, rh: f32, width: f32| {
+    let frame = |canvas: &mut Canvas, x: f32, y: f32, rw: f32, rh: f32, width: f32| {
         canvas.stroke_path(&rect(x, y, rw, rh), &stroke(width), ornament, true);
     };
     frame(&mut canvas, line_thick / 2.0, line_thick / 2.0, w - line_thick, h - line_thick, line_thick);
@@ -7326,7 +7183,7 @@ fn ornate_scroll_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let inset_mid = b * 0.50;
     frame(&mut canvas, inset_mid, inset_mid, w - inset_mid * 2.0, h - inset_mid * 2.0, line_thick * 0.5);
     // Corner and mid-side ornaments: a filled diamond with a dot (the shared paint is already in fill style).
-    let ornament_at = |canvas: &mut sharex_render::sk_canvas::Canvas, cx: f32, cy: f32, size: f32| {
+    let ornament_at = |canvas: &mut Canvas, cx: f32, cy: f32, size: f32| {
         let mut path = SkPath::new();
         path.move_to(cx, cy - size);
         path.line_to(cx + size * 0.55, cy);
@@ -7380,9 +7237,9 @@ fn outline(source: &RgbaImage, v: &Values) -> RgbaImage {
     let color = v.color("color");
     let expand = (size + padding) as u32;
     let (w, h) = (source.width() + expand * 2, source.height() + expand * 2);
-    let mut canvas = tiny_skia::Pixmap::new(w, h).expect("non-empty size");
+    let mut canvas = Pixmap::new(w, h).expect("non-empty size");
     // SKImageFilter.CreateDilate draws the dilated source, which reaches past the bitmap: dilate on the padded image.
-    let padded = crop_rect_signed(source, -(expand as i32), -(expand as i32), w, h);
+    let padded = crop_rect(source, -(expand as i32), -(expand as i32), w, h);
     let tinted = map_pixels(&dilate(&padded, expand, expand), |c| blend_color_filter_px(c, color, Blend::SrcIn));
     draw_layer(&mut canvas, &to_pixmap(&tinted), 0, 0, Blend::SrcOver, 1.0);
     if padding > 0 {
@@ -7428,7 +7285,7 @@ fn paper_stencil_mask(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sr, sg, sb) = (stencil[0] as f32 / 255.0, stencil[1] as f32 / 255.0, stencil[2] as f32 / 255.0);
     let invert = v.bool("invert_mask");
     per_pixel(source, |x, y, src| {
-        let lum01 = (0.2126 * src[0] as f32 + 0.7152 * src[1] as f32 + 0.0722 * src[2] as f32) / 255.0;
+        let lum01 = luminance01(src);
         let jitter = (hash01(x as i32, y as i32, SEED ^ 0xCAFE) * 2.0 - 1.0) * 0.003;
         let t0 = threshold01 - feather_range + jitter;
         let t1 = threshold01 + feather_range + jitter;
@@ -7454,10 +7311,10 @@ fn pencil_sketch(source: &RgbaImage, v: &Values) -> RgbaImage {
     let darkness = v.f32("pencil_darkness").clamp(0.0, 100.0) / 100.0;
     let paper = v.f32("paper_brightness").clamp(40.0, 130.0) / 100.0;
     let src = skia_pixels(source);
-    let gray: Vec<f32> = src.iter().map(|c| (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0).collect();
+    let gray: Vec<f32> = src.iter().map(|&c| luminance01(c)).collect();
     let inverse: Vec<f32> = gray.iter().map(|g| 1.0 - g).collect();
     let blurred_inverse = box_blur_clamped(&inverse, w, h, blur_radius);
-    let edges = sobel(&gray, w, h);
+    let edges = sobel(&gray, w, h, 4.0);
     par_rows(w, h, |y, row| {
         for (x, d) in row.iter_mut().enumerate() {
             let i = y * w + x;
@@ -7540,27 +7397,6 @@ fn box_blur_clamped(source: &[f32], w: usize, h: usize, radius: usize) -> Vec<f3
         }
     }
     vertical
-}
-
-/// `PencilSketchImageEffect.Sobel`: the gradient magnitude / 4, edges clamped, in 0..1.
-fn sobel(gray: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut edges = vec![0f32; gray.len()];
-    for y in 0..h {
-        let y0 = y.saturating_sub(1);
-        let y2 = (y + 1).min(h - 1);
-        for x in 0..w {
-            let x0 = x.saturating_sub(1);
-            let x2 = (x + 1).min(w - 1);
-            let g = |xx: usize, yy: usize| gray[yy * w + xx];
-            let (tl, tc, tr) = (g(x0, y0), g(x, y0), g(x2, y0));
-            let (ml, mr) = (g(x0, y), g(x2, y));
-            let (bl, bc, br) = (g(x0, y2), g(x, y2), g(x2, y2));
-            let gx = (-tl + tr) + (-2.0 * ml + 2.0 * mr) + (-bl + br);
-            let gy = (-tl - 2.0 * tc - tr) + (bl + 2.0 * bc + br);
-            edges[y * w + x] = ((gx * gx + gy * gy).sqrt() / 4.0).clamp(0.0, 1.0);
-        }
-    }
-    edges
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -7660,7 +7496,7 @@ fn pixel_sorting(source: &RgbaImage, v: &Values) -> RgbaImage {
     let probability = v.f32("sort_probability").clamp(0.0, 100.0) / 100.0;
     let hue = v.choice("metric") == 1;
     let horizontal = v.choice("direction") == 0;
-    let metric = move |c: Px| if hue { pixel_hue(c) } else { (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) / 255.0 };
+    let metric = move |c: Px| if hue { pixel_hue(c) } else { luminance01(c) };
     let px = skia_pixels(source);
     // Rows (or columns) are sorted independently, so each is a line of its own: sort the lines in parallel.
     let (lines, len) = if horizontal { (h, w) } else { (w, h) };
@@ -7904,7 +7740,6 @@ fn plasma_energy_arcs(source: &RgbaImage, v: &Values) -> RgbaImage {
     let line_width = 0.020 + (1.0 - thickness) * 0.10;
     let density_freq = 16.0 + arc_density * 18.0;
     let turbulence_freq = 2.0 + turbulence * 6.0;
-    let screen = |s: f32, o: f32| 1.0 - (1.0 - s) * (1.0 - clamp01(o));
     par_rows(w, h, |y, row| {
         let vv = y as f32 * inv_height;
         for (x, d) in row.iter_mut().enumerate() {
@@ -7940,7 +7775,6 @@ fn plasma_energy_arcs(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Pointillism
 
 fn pointillism(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     const SEED: i32 = 2026;
     let dot_size = v.int("dot_size").clamp(2, 24);
     let density = v.f32("density").clamp(10.0, 100.0) / 100.0;
@@ -7956,12 +7790,6 @@ fn pointillism(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let step = dot_size.max(2);
     let jitter_amount = jitter * step as f32 * 0.6;
-    let boost_saturation = |c: Px| -> Px {
-        let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
-        let gray = (r + g + b) / 3.0;
-        let factor = 1.0 + boost;
-        [to_byte(gray + (r - gray) * factor), to_byte(gray + (g - gray) * factor), to_byte(gray + (b - gray) * factor), c[3]]
-    };
     for gy in (0..h as i32).step_by(step as usize) {
         for gx in (0..w as i32).step_by(step as usize) {
             let (cell_x, cell_y) = (gx / step, gy / step);
@@ -7974,7 +7802,7 @@ fn pointillism(source: &RgbaImage, v: &Values) -> RgbaImage {
             let cy = (gy as f32 + step as f32 * 0.5 + jy).clamp(0.0, h as f32 - 1.0);
             let mut sample = bilinear_skia(&s, cx, cy);
             if boost > 0.0 {
-                sample = boost_saturation(sample);
+                sample = boost_saturation(sample, boost);
             }
             let radius_jitter = 0.6 + hash01(cell_x, cell_y, SEED ^ 509) * 0.9;
             let radius = (dot_size as f32 * 0.36 * radius_jitter).max(1.0);
@@ -7990,7 +7818,6 @@ fn pointillism(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Polaroid frame
 
 fn polaroid_frame(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     let border = v.int("border_size").clamp(5, 100);
     let bottom = v.int("bottom_size").clamp(20, 200);
     let shadow_size = v.int("shadow_size").clamp(0, 60);
@@ -7998,14 +7825,14 @@ fn polaroid_frame(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let polaroid_width = sw + border * 2;
     let polaroid_height = sh + border + bottom;
-    let radians = rotation.abs() * std::f32::consts::PI / 180.0;
+    let radians = rotation.abs() * PI / 180.0;
     let (cos, sin) = (radians.cos(), radians.sin());
     let rotated_width = (polaroid_width as f32 * cos + polaroid_height as f32 * sin).ceil() as i32;
     let rotated_height = (polaroid_width as f32 * sin + polaroid_height as f32 * cos).ceil() as i32;
     let canvas_width = rotated_width.max(polaroid_width) + shadow_size * 2 + 20;
     let canvas_height = rotated_height.max(polaroid_height) + shadow_size * 2 + 20;
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(canvas_width as u32, canvas_height as u32);
+    let mut canvas = Canvas::new(canvas_width as u32, canvas_height as u32);
     let (cx, cy) = (canvas_width as f32 / 2.0, canvas_height as f32 / 2.0);
     let (pw, ph) = (polaroid_width as f32, polaroid_height as f32);
     let t = Transform::from_translate(cx, cy).pre_rotate(rotation).pre_translate(-pw / 2.0, -ph / 2.0);
@@ -8020,7 +7847,7 @@ fn polaroid_frame(source: &RgbaImage, v: &Values) -> RgbaImage {
     // A 1 px stroke of a rectangle: `SkScan::AntiFrameRect` when it stays a rectangle; under a rotation
     // `SkDrawTreatAAStrokeAsHairline` measures the width with `fast_len`, which makes it wider than a pixel, so it is
     // the stroked outline (the rectangle grown and shrunk by half the width) mapped to the device and filled.
-    let frame = |canvas: &mut sharex_render::sk_canvas::Canvas, x: f32, y: f32, w: f32, h: f32, color: Px| {
+    let frame = |canvas: &mut Canvas, x: f32, y: f32, w: f32, h: f32, color: Px| {
         if rect_stays_rect {
             canvas_stroke_rect(canvas, x + t.tx, y + t.ty, w, h, 1.0, color);
         } else {
@@ -8108,10 +7935,9 @@ fn radial_rainbow(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let (cx, cy) = (source.width() as f32 / 2.0, source.height() as f32 / 2.0);
     let rots = v.int("rotations").max(1) as f32;
-    let pi = std::f32::consts::PI;
     per_pixel(source, |x, y, c| {
         let angle = (y as f32 - cy).atan2(x as f32 - cx);
-        let hue_shift = ((angle + pi) / (2.0 * pi)) * 360.0 * rots;
+        let hue_shift = ((angle + PI) / (2.0 * PI)) * 360.0 * rots;
         let (hue, sat, lum) = to_hsl(c);
         let mut new_hue = (hue + hue_shift * s) % 360.0;
         if new_hue < 0.0 {
@@ -8135,46 +7961,38 @@ fn rainbow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let perim_w = sw as f32 + border as f32 * 2.0;
     let perim_h = sh as f32 + border as f32 * 2.0;
     let total_perim = 2.0 * (perim_w + perim_h - 4.0);
-    let frame = par_rows(new_w as usize, new_h as usize, |y, row| {
-        let y = y as i32;
-        let (top_band, bottom_band) = (y < border, y >= border + sh);
-        for (x, d) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !top_band && !bottom_band && x >= border && x < border + sw {
-                continue;
-            }
-            // ComputePerimeterHue
-            let clamp_x = (x as f32).clamp(0.0, (new_w - 1) as f32);
-            let clamp_y = (y as f32).clamp(0.0, (new_h - 1) as f32);
-            let dist_top = clamp_y;
-            let dist_bottom = (new_h - 1) as f32 - clamp_y;
-            let dist_left = clamp_x;
-            let dist_right = (new_w - 1) as f32 - clamp_x;
-            let min_dist = dist_top.min(dist_bottom).min(dist_left.min(dist_right));
-            let along = if min_dist == dist_top {
-                clamp_x
-            } else if min_dist == dist_right {
-                perim_w + clamp_y
-            } else if min_dist == dist_bottom {
-                perim_w + perim_h + ((new_w - 1) as f32 - clamp_x)
-            } else {
-                perim_w + perim_h + (new_w - 1) as f32 + ((new_h - 1) as f32 - clamp_y)
-            };
-            let hue = ((along / total_perim) * 360.0 + hue_off) % 360.0;
-            // ComputeCrossRatio
-            let cx = (x as f32).clamp(border as f32, (border + sw) as f32 - 1.0);
-            let cy = (y as f32).clamp(border as f32, (border + sh) as f32 - 1.0);
-            let dist_inner = ((x as f32 - cx) * (x as f32 - cx) + (y as f32 - cy) * (y as f32 - cy)).sqrt();
-            let cross_ratio = (dist_inner / border as f32).clamp(0.0, 1.0);
-            let scale = if glow > 0.0 { 1.0 - smooth_step(0.6, 1.0, cross_ratio) * glow * 0.5 } else { 1.0 };
-            *d = from_hsv(hue, sat, brightness * scale, 255);
-        }
+    let frame = border_pixels(sw, sh, border, |x, y| {
+        // ComputePerimeterHue
+        let clamp_x = (x as f32).clamp(0.0, (new_w - 1) as f32);
+        let clamp_y = (y as f32).clamp(0.0, (new_h - 1) as f32);
+        let dist_top = clamp_y;
+        let dist_bottom = (new_h - 1) as f32 - clamp_y;
+        let dist_left = clamp_x;
+        let dist_right = (new_w - 1) as f32 - clamp_x;
+        let min_dist = dist_top.min(dist_bottom).min(dist_left.min(dist_right));
+        let along = if min_dist == dist_top {
+            clamp_x
+        } else if min_dist == dist_right {
+            perim_w + clamp_y
+        } else if min_dist == dist_bottom {
+            perim_w + perim_h + ((new_w - 1) as f32 - clamp_x)
+        } else {
+            perim_w + perim_h + (new_w - 1) as f32 + ((new_h - 1) as f32 - clamp_y)
+        };
+        let hue = ((along / total_perim) * 360.0 + hue_off) % 360.0;
+        // ComputeCrossRatio
+        let cx = (x as f32).clamp(border as f32, (border + sw) as f32 - 1.0);
+        let cy = (y as f32).clamp(border as f32, (border + sh) as f32 - 1.0);
+        let dist_inner = ((x as f32 - cx) * (x as f32 - cx) + (y as f32 - cy) * (y as f32 - cy)).sqrt();
+        let cross_ratio = (dist_inner / border as f32).clamp(0.0, 1.0);
+        let scale = if glow > 0.0 { 1.0 - smooth_step(0.6, 1.0, cross_ratio) * glow * 0.5 } else { 1.0 };
+        from_hsv(hue, sat, brightness * scale, 255)
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     if v.bool("inner_line") {
         let b = border as f32;
-        stroke_frame(&mut canvas, b - 0.75, b - 0.75, sw as f32 + 1.5, sh as f32 + 1.5, 1.5, [255, 255, 255, 120], tiny_skia::Transform::identity());
+        stroke_frame(&mut canvas, b - 0.75, b - 0.75, sw as f32 + 1.5, sh as f32 + 1.5, 1.5, [255, 255, 255, 120]);
     }
     from_pixmap(&canvas)
 }
@@ -8193,7 +8011,7 @@ fn rainy_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let s = Src::new(source);
     let droplet_cell_size = (30.0 - droplets * 22.0).max(8.0);
-    let two_pi = std::f32::consts::PI * 2.0;
+    let two_pi = PI * 2.0;
     let blend_c = |a: Px, b: Px, t: f32| -> Px {
         let t = clamp01(t);
         std::array::from_fn(|i| to_byte(lerp(a[i] as f32, b[i] as f32, t)))
@@ -8266,7 +8084,7 @@ fn reflection(source: &RgbaImage, v: &Values) -> RgbaImage {
     if skew && skew_size > 0 {
         new_width += (reflection_height as f32 * (skew_size as f32 / 100.0)) as i32;
     }
-    let mut canvas = tiny_skia::Pixmap::new(new_width as u32, new_height as u32).expect("non-empty size");
+    let mut canvas = Pixmap::new(new_width as u32, new_height as u32).expect("non-empty size");
     let src = to_pixmap(source);
     draw_layer(&mut canvas, &src, 0, 0, Blend::SrcOver, 1.0);
     if reflection_height <= 0 {
@@ -8274,7 +8092,7 @@ fn reflection(source: &RgbaImage, v: &Values) -> RgbaImage {
         return from_pixmap(&canvas);
     }
     // The flipped bottom rows, faded by a vertical gradient drawn with DstIn.
-    let mut reflected = tiny_skia::Pixmap::new(sw as u32, reflection_height as u32).expect("non-empty size");
+    let mut reflected = Pixmap::new(sw as u32, reflection_height as u32).expect("non-empty size");
     {
         let flipped = &mut reflected;
         let (rw, rh) = (sw as usize, reflection_height as usize);
@@ -8288,15 +8106,15 @@ fn reflection(source: &RgbaImage, v: &Values) -> RgbaImage {
     let colors = [[255, 255, 255, v.int("max_alpha") as u8], [255, 255, 255, v.int("min_alpha") as u8]];
     if let Some(shader) = SkShader::linear((0.0, 0.0), (0.0, reflection_height as f32), &colors, None, TileMode::Clamp) {
         let px = reflected.pixels().iter().map(|p| [p.red(), p.green(), p.blue(), p.alpha()]).collect();
-        let mut faded = sharex_render::sk_canvas::Canvas::from_pixels(sw as u32, reflection_height as u32, px);
+        let mut faded = Canvas::from_pixels(sw as u32, reflection_height as u32, px);
         faded.fill_rect_shader(0.0, 0.0, sw as f32, reflection_height as f32, &shader, SkBlend::DstIn, false);
         reflected.data_mut().copy_from_slice(faded.pixels().as_flattened());
     }
-    let base = tiny_skia::Transform::from_translate(0.0, (sh + offset) as f32);
+    let base = Transform::from_translate(0.0, (sh + offset) as f32);
     if skew && skew_size > 0 {
         // `canvas.Translate(0, h + offset)`, `canvas.Skew(k, 0)`, `DrawBitmap(reflection, 0, 0)`: sampled nearest, edges
         // not antialiased.
-        let t = base.pre_concat(tiny_skia::Transform::from_skew(skew_size as f32 / 100.0, 0.0));
+        let t = base.pre_concat(Transform::from_skew(skew_size as f32 / 100.0, 0.0));
         draw_affine_nearest(&mut canvas, &reflected, [t.sx, t.kx, t.tx, t.ky, t.sy, t.ty]);
     } else {
         draw_layer(&mut canvas, &reflected, 0, sh + offset, Blend::SrcOver, 1.0);
@@ -8387,7 +8205,7 @@ fn riso_print(source: &RgbaImage, v: &Values) -> RgbaImage {
     };
     per_pixel(source, |x, y, src| {
         let (x, y) = (x as i32, y as i32);
-        let lum01 = (0.2126 * src[0] as f32 + 0.7152 * src[1] as f32 + 0.0722 * src[2] as f32) / (255.0 * 1.0);
+        let lum01 = luminance01(src);
         let coverage = clamp01(1.0 - lum01);
         let dot_a = dot_mask(x, y, coverage, 0xA11);
         let x_b = round_half_even(x as f32 + misreg_px) as i32;
@@ -8426,51 +8244,43 @@ fn rope_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let bg = v.color("bg_color");
     let (r_r, r_g, r_b) = (rope[0] as f32 / 255.0, rope[1] as f32 / 255.0, rope[2] as f32 / 255.0);
     let rope_radius = border as f32 * 0.42;
-    let pi = std::f32::consts::PI;
-    let frame = par_rows(new_w as usize, new_h as usize, |y, row| {
-        let y = y as i32;
+    let frame = border_pixels(sw, sh, border, |x, y| {
         let (top_band, bottom_band) = (y < border, y >= border + sh);
-        for (x, d) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let (left_band, right_band) = (x < border, x >= border + sw);
-            if !top_band && !bottom_band && !left_band && !right_band {
-                continue;
+        let left_band = x < border;
+        let center_cross = border as f32 * 0.5;
+        let (along, across, board_seed) = if top_band {
+            (x as f32, y as f32 - center_cross, SEED ^ 0x1A)
+        } else if bottom_band {
+            ((new_w - x) as f32, -(((y - (new_h - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x2B)
+        } else if left_band {
+            ((new_h - y) as f32, x as f32 - center_cross, SEED ^ 0x3C)
+        } else {
+            (y as f32, -(((x - (new_w - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x4D)
+        };
+        let (mut best_dist, mut best_shade) = (f32::MAX, 0.0f32);
+        for s in 0..3 {
+            let phase = s as f32 * (PI * 2.0 / 3.0);
+            let offset = (along * twist_freq * PI * 2.0 + phase).sin() * rope_radius * 0.45;
+            let dist = (across - offset).abs();
+            let strand_radius = rope_radius * 0.38;
+            if dist < strand_radius && dist < best_dist {
+                best_dist = dist;
+                let n = dist / strand_radius;
+                best_shade = 1.0 - n * n;
             }
-            let center_cross = border as f32 * 0.5;
-            let (along, across, board_seed) = if top_band {
-                (x as f32, y as f32 - center_cross, SEED ^ 0x1A)
-            } else if bottom_band {
-                (( new_w - x) as f32, -(((y - (new_h - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x2B)
-            } else if left_band {
-                ((new_h - y) as f32, x as f32 - center_cross, SEED ^ 0x3C)
-            } else {
-                (y as f32, -(((x - (new_w - border)) as f32) - (border as f32 - center_cross)), SEED ^ 0x4D)
-            };
-            let (mut best_dist, mut best_shade) = (f32::MAX, 0.0f32);
-            for s in 0..3 {
-                let phase = s as f32 * (pi * 2.0 / 3.0);
-                let offset = (along * twist_freq * pi * 2.0 + phase).sin() * rope_radius * 0.45;
-                let dist = (across - offset).abs();
-                let strand_radius = rope_radius * 0.38;
-                if dist < strand_radius && dist < best_dist {
-                    best_dist = dist;
-                    let n = dist / strand_radius;
-                    best_shade = 1.0 - n * n;
-                }
-            }
-            *d = if best_dist < rope_radius * 0.38 {
-                let fiber_noise =
-                    if fiber > 0.0 { (hash01((along * 1.5) as i32, (across * 3.0) as i32, board_seed) * 2.0 - 1.0) * fiber * 0.18 } else { 0.0 };
-                let twist_highlight = (along * twist_freq * pi * 2.0).cos() * 0.08;
-                let shade = best_shade * 0.35 + twist_highlight + fiber_noise;
-                [to_byte((r_r + shade) * 255.0), to_byte((r_g + shade * 0.8) * 255.0), to_byte((r_b + shade * 0.5) * 255.0), 255]
-            } else {
-                bg
-            };
+        }
+        if best_dist < rope_radius * 0.38 {
+            let fiber_noise =
+                if fiber > 0.0 { (hash01((along * 1.5) as i32, (across * 3.0) as i32, board_seed) * 2.0 - 1.0) * fiber * 0.18 } else { 0.0 };
+            let twist_highlight = (along * twist_freq * PI * 2.0).cos() * 0.08;
+            let shade = best_shade * 0.35 + twist_highlight + fiber_noise;
+            [to_byte((r_r + shade) * 255.0), to_byte((r_g + shade * 0.8) * 255.0), to_byte((r_b + shade * 0.5) * 255.0), 255]
+        } else {
+            bg
         }
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     from_pixmap(&canvas)
 }
 
@@ -8496,7 +8306,7 @@ fn rust_corrosion(source: &RgbaImage, v: &Values) -> RgbaImage {
             let (mut r, mut g, mut b) = (src[0] as f32, src[1] as f32, src[2] as f32);
             let (l, rt) = (x.saturating_sub(1), (x + 1).min(w - 1));
             let (t, bt) = (y.saturating_sub(1), (y + 1).min(h - 1));
-            let lum = |c: Px| luminance(c) / 255.0;
+            let lum = |c: Px| luminance01(c);
             let edge = clamp01(((lum(px[y * w + rt]) - lum(px[y * w + l])).abs() + (lum(px[bt * w + x]) - lum(px[t * w + x])).abs()) * 1.1);
             let xf = x as f32;
             let warp_scale = 3.5 + corrosion * 12.0;
@@ -8574,7 +8384,7 @@ fn shadow(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let new_w = sw + expand_left + expand_right;
     let new_h = sh + expand_top + expand_bottom;
-    let mut canvas = tiny_skia::Pixmap::new(new_w.max(1) as u32, new_h.max(1) as u32).expect("non-empty size");
+    let mut canvas = Pixmap::new(new_w.max(1) as u32, new_h.max(1) as u32).expect("non-empty size");
     let (image_x, image_y) = (expand_left, expand_top);
     let (shadow_x, shadow_y) = (image_x + offset_x, image_y + offset_y);
     let c = v.color("color");
@@ -8582,11 +8392,11 @@ fn shadow(source: &RgbaImage, v: &Values) -> RgbaImage {
     // The blur reaches past the image: blur it on a canvas grown by the blur's reach, then tint it (SrcIn).
     let sigma = size as f32 / 2.0;
     let reach = blur_reach(sigma) as i32 + 1;
-    let padded = crop_rect_signed(source, -reach, -reach, (sw + reach * 2) as u32, (sh + reach * 2) as u32);
+    let padded = crop_rect(source, -reach, -reach, (sw + reach * 2) as u32, (sh + reach * 2) as u32);
     let blurred = if sigma > 0.0 { blur(&padded, sigma, sigma) } else { padded };
     let tinted = map_pixels(&blurred, |p| blend_color_filter_px(p, shadow_color, Blend::SrcIn));
     draw_layer(&mut canvas, &to_pixmap(&tinted), shadow_x - reach, shadow_y - reach, Blend::SrcOver, 1.0);
-    draw_layer(&mut canvas, &to_pixmap(source), image_x, image_y, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, image_x, image_y);
     from_pixmap(&canvas)
 }
 
@@ -8854,7 +8664,7 @@ fn spin_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
     let s = Src::new(source);
     let cx = v.f32("center_x").clamp(0.0, 100.0) / 100.0 * (s.w as f32 - 1.0);
     let cy = v.f32("center_y").clamp(0.0, 100.0) / 100.0 * (s.h as f32 - 1.0);
-    let max_radians = angle * (std::f32::consts::PI / 180.0);
+    let max_radians = angle * (PI / 180.0);
     let half = (sample_count as f32 - 1.0) * 0.5;
     let inv_half = if half <= 0.0001 { 1.0 } else { 1.0 / half };
     let taps: Vec<(f32, f32, f32)> = (0..sample_count)
@@ -8892,40 +8702,12 @@ fn spin_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 const SEED: i32 = 1337;
 
-fn sg_hash(x: u32) -> u32 {
-    let mut x = x;
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7FEB_352D);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846C_A68B);
-    x ^= x >> 16;
-    x
-}
-
 fn sg_hash01(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = x as u32;
     h = h.wrapping_mul(374_761_393).wrapping_add(y.wrapping_mul(668_265_263) as u32);
     h ^= seed;
-    h = sg_hash(h);
+    h = noise_hash(h);
     (h & 0xFF_FFFF) as f32 / 16_777_215.0
-}
-
-fn clamp_int_byte(v: i32) -> u8 {
-    v.clamp(0, 255) as u8
-}
-
-fn boost_saturation(c: Px, amount: f32) -> Px {
-    let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
-    let gray = (r + g + b) / 3.0;
-    let factor = 1.0 + amount;
-    let f = |v: f32| clamp_int_byte(round_half_even(gray + (v - gray) * factor) as i32);
-    [f(r), f(g), f(b), c[3]]
-}
-
-fn lerp_to_black(c: Px, alpha: f32) -> Px {
-    let keep = 1.0 - alpha.clamp(0.0, 1.0);
-    let f = |v: u8| clamp_int_byte(round_half_even(v as f32 * keep) as i32);
-    [f(c[0]), f(c[1]), f(c[2]), c[3]]
 }
 
 fn stained_glass(source: &RgbaImage, v: &Values) -> RgbaImage {
@@ -8984,7 +8766,7 @@ fn stained_glass(source: &RgbaImage, v: &Values) -> RgbaImage {
             if lead_width > 0.0 && second < f32::MAX {
                 let edge = (second.sqrt() - nearest.sqrt()) * 0.5;
                 if edge < lead_width {
-                    color = lerp_to_black(color, lead_opacity * (1.0 - edge / lead_width));
+                    color = multiply_rgb(color, 1.0 - lead_opacity * (1.0 - edge / lead_width));
                 }
             }
             *out = color;
@@ -9000,7 +8782,6 @@ const JEWEL_HUES: [f32; 9] = [0.0, 30.0, 60.0, 120.0, 180.0, 210.0, 270.0, 300.0
 const LEAD: Px = [14, 10, 8, 255];
 
 fn stained_glass_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     let border = v.int("border_size").clamp(20, 300);
     let panel_w = v.f32("panel_width").clamp(10.0, 120.0);
     let lead_t = v.f32("lead_thickness").clamp(1.0, 12.0);
@@ -9009,7 +8790,7 @@ fn stained_glass_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let (nw, nh) = (sw + border * 2, sh + border * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(nw as u32, nh as u32);
+    let mut canvas = Canvas::new(nw as u32, nh as u32);
     let (b, nwf, nhf) = (border as f32, nw as f32, nh as f32);
     canvas.fill_rect(0.0, 0.0, nwf, b, LEAD, false);
     canvas.fill_rect(0.0, nhf - b, nwf, nhf, LEAD, false);
@@ -9039,7 +8820,7 @@ fn stained_glass_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_glass_panels(canvas: &mut sharex_render::sk_canvas::Canvas, rx: f32, ry: f32, rw: f32, rh: f32, horizontal: bool, panel_w: f32, lead_t: f32, brightness: f32, seed: i32, glow: bool) {
+fn draw_glass_panels(canvas: &mut Canvas, rx: f32, ry: f32, rw: f32, rh: f32, horizontal: bool, panel_w: f32, lead_t: f32, brightness: f32, seed: i32, glow: bool) {
     let primary = if horizontal { rw } else { rh };
     let cross = if horizontal { rh } else { rw };
     let rows = (cross / panel_w).max(1.0);
@@ -9074,7 +8855,7 @@ fn draw_glass_panels(canvas: &mut sharex_render::sk_canvas::Canvas, rx: f32, ry:
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_glass_panel(canvas: &mut sharex_render::sk_canvas::Canvas, x1: f32, y1: f32, x2: f32, y2: f32, base: Px, lead_t: f32, glow: bool) {
+fn draw_glass_panel(canvas: &mut Canvas, x1: f32, y1: f32, x2: f32, y2: f32, base: Px, lead_t: f32, glow: bool) {
     let (w, h) = (x2 - x1, y2 - y1);
     if w < 1.0 || h < 1.0 {
         return;
@@ -9116,9 +8897,8 @@ fn star_filter(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let sample_count = (round_half_even(length / 4.0) as i32).clamp(3, 18);
     let step = (length / sample_count as f32).max(1.0);
-    let base = v.f32("rotation") * (std::f32::consts::PI / 180.0);
-    let pi = std::f32::consts::PI;
-    let angles = [base, base + pi * 0.5, base + pi * 0.25, base + pi * 0.75];
+    let base = v.f32("rotation") * (PI / 180.0);
+    let angles = [base, base + PI * 0.5, base + PI * 0.25, base + PI * 0.75];
     let weights = [1.0f32, 1.0, 0.68, 0.68];
     let dirs: Vec<(f32, f32)> = angles.iter().map(|a| (a.cos(), a.sin())).collect();
     let s = Src::new(source);
@@ -9185,33 +8965,25 @@ fn starfield_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let base = [bg[0] as f32 / 255.0, bg[1] as f32 / 255.0, bg[2] as f32 / 255.0];
     let tint = [neb[0] as f32 / 255.0, neb[1] as f32 / 255.0, neb[2] as f32 / 255.0];
     let star_threshold = 1.0 - star_dens * 0.015;
-    let bands = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let vertical_band = y < border || y >= border + sh;
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !vertical_band && x >= border && x < border + sw {
-                continue;
-            }
-            let (fx, fy) = (x as f32, y as f32);
-            let neb1 = fractal_noise(fx * scale, fy * scale, 4, 2.0, 0.5, STAR_SEED);
-            let neb2 = fractal_noise(fx * scale * 0.7 + 300.0, fy * scale * 0.7 + 500.0, 3, 2.0, 0.5, STAR_SEED ^ 0x33);
-            let mask = clamp01((neb1 + 0.3) * 0.7) * nebula_str;
-            let mask2 = clamp01((neb2 + 0.2) * 0.5) * nebula_str * 0.5;
-            let mut r = base[0] + tint[0] * mask + 0.1 * mask2;
-            let mut g = base[1] + tint[1] * mask + 0.15 * mask2;
-            let mut b = base[2] + tint[2] * mask + 0.25 * mask2;
-            let star_hash = hash01(x, y, STAR_SEED ^ 0xAA);
-            if star_hash > star_threshold {
-                let mut bright = (star_hash - star_threshold) / (1.0 - star_threshold);
-                bright *= bright;
-                let hue_shift = hash01(x ^ 0x55, y ^ 0x33, STAR_SEED ^ 0xBB);
-                r += bright * (0.7 + hue_shift * 0.3);
-                g += bright * (0.7 + (1.0 - hue_shift) * 0.3);
-                b += bright * 0.9;
-            }
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255];
+    let bands = border_pixels(sw, sh, border, |x, y| {
+        let (fx, fy) = (x as f32, y as f32);
+        let neb1 = fractal_noise(fx * scale, fy * scale, 4, 2.0, 0.5, STAR_SEED);
+        let neb2 = fractal_noise(fx * scale * 0.7 + 300.0, fy * scale * 0.7 + 500.0, 3, 2.0, 0.5, STAR_SEED ^ 0x33);
+        let mask = clamp01((neb1 + 0.3) * 0.7) * nebula_str;
+        let mask2 = clamp01((neb2 + 0.2) * 0.5) * nebula_str * 0.5;
+        let mut r = base[0] + tint[0] * mask + 0.1 * mask2;
+        let mut g = base[1] + tint[1] * mask + 0.15 * mask2;
+        let mut b = base[2] + tint[2] * mask + 0.25 * mask2;
+        let star_hash = hash01(x, y, STAR_SEED ^ 0xAA);
+        if star_hash > star_threshold {
+            let mut bright = (star_hash - star_threshold) / (1.0 - star_threshold);
+            bright *= bright;
+            let hue_shift = hash01(x ^ 0x55, y ^ 0x33, STAR_SEED ^ 0xBB);
+            r += bright * (0.7 + hue_shift * 0.3);
+            g += bright * (0.7 + (1.0 - hue_shift) * 0.3);
+            b += bright * 0.9;
         }
+        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255]
     });
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType) { Pixels = ... }`: opaque or transparent pixels, which
     // premultiplying leaves as they are.
@@ -9234,7 +9006,7 @@ fn starfield_border(source: &RgbaImage, v: &Values) -> RgbaImage {
             let sb = to_byte(180.0 + 75.0 * brightness * (0.5 + temp * 0.5));
             let alpha = to_byte(160.0 + 95.0 * brightness);
             let circle = |r: f32| {
-                let mut p = sharex_render::sk_path::SkPath::new();
+                let mut p = SkPath::new();
                 p.add_circle(sx, sy, r);
                 p
             };
@@ -9250,7 +9022,6 @@ fn starfield_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Stripe overlay
 
 fn stripe_overlay(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     let alpha = (v.f32("opacity") / 100.0).clamp(0.0, 1.0);
     if alpha <= 0.0 {
         return source.clone();
@@ -9345,7 +9116,7 @@ fn thermal_vision(source: &RgbaImage, v: &Values) -> RgbaImage {
     let invert = v.bool("invert");
     map_pixels(source, |c| {
         let src = skia_px(c);
-        let mut lum = luminance(src) / 255.0;
+        let mut lum = luminance01(src);
         lum = ((lum - 0.5) * contrast + 0.5).clamp(0.0, 1.0);
         if invert {
             lum = 1.0 - lum;
@@ -9646,7 +9417,7 @@ fn vhs_tape_damage(source: &RgbaImage, v: &Values) -> RgbaImage {
         let shift = ((fy * 0.085 + 0.7).sin() * 0.55 + (fy * 0.024 - 1.6).cos() * 0.45 + row_noise * 0.65) * distortion * 10.0;
         let dropout = if hash01(yi / 3, 4, 4201) > 0.987 { 0.35 + tracking * 0.45 } else { 0.0 };
         let tracking_wave = (fy * 0.022 + 1.1).sin().max(0.0).powf(10.0) * tracking;
-        let scan_mask = 1.0 - scanlines * 0.18 * (0.5 + 0.5 * (fy * std::f32::consts::PI).sin());
+        let scan_mask = 1.0 - scanlines * 0.18 * (0.5 + 0.5 * (fy * PI).sin());
         for (x, out) in row.iter_mut().enumerate() {
             let xi = x as i32;
             let bleed = 0.5 + color_bleed * 4.5;
@@ -9817,10 +9588,8 @@ fn voronoi_mosaic(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mut seeds = Vec::with_capacity(cell_count);
     let mut state = 42i32;
     for _ in 0..cell_count {
-        state = xorshift(state);
-        let x = (state & 0x7FFF_FFFF) as f32 / i32::MAX as f32 * w as f32;
-        state = xorshift(state);
-        let y = (state & 0x7FFF_FFFF) as f32 / i32::MAX as f32 * h as f32;
+        let x = next_float(&mut state) * w as f32;
+        let y = next_float(&mut state) * h as f32;
         seeds.push((x, y));
     }
     let cell_size = ((w * h) as f32 / cell_count as f32).sqrt() * 2.0;
@@ -9898,30 +9667,6 @@ fn voronoi_mosaic(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Watercolor / Kuwahara
-
-    /// Builds a `w` x `h` image in bands of `band` rows, the bands split over the CPU cores: `f(y0, rows)` fills the
-    /// rows from `y0` on (`rows.len() / w` of them). For effects that prepare something per band.
-    fn par_bands(w: usize, h: usize, band: usize, f: impl Fn(usize, &mut [Px]) + Sync) -> RgbaImage {
-        let band = band.max(1);
-        let mut out = vec![TRANSPARENT; w * h];
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let chunks: Vec<std::sync::Mutex<Option<(usize, &mut [Px])>>> =
-            out.chunks_mut((band * w).max(1)).enumerate().map(|(i, c)| std::sync::Mutex::new(Some((i * band, c)))).collect();
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(chunks.len().max(1));
-        std::thread::scope(|s| {
-            for _ in 0..threads {
-                s.spawn(|| loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(slot) = chunks.get(i) else { break };
-                    if let Some((y0, rows)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                        f(y0, rows);
-                    }
-                });
-            }
-        });
-        drop(chunks);
-        from_pixels(w as u32, h as u32, out)
-    }
 
 const KUWAHARA_BAND: usize = 32;
 
@@ -10013,10 +9758,7 @@ fn watercolor_kuwahara(source: &RgbaImage, v: &Values) -> RgbaImage {
             let src = px_at(&s, x as usize, y as usize);
             let mut c = [to_byte((rgb[0] as f64 * inv) as f32), to_byte((rgb[1] as f64 * inv) as f32), to_byte((rgb[2] as f64 * inv) as f32), src[3]];
             if saturation > 0.0 {
-                let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
-                let gray = (r + g + b) / 3.0;
-                let f = 1.0 + saturation;
-                c = [to_byte(gray + (r - gray) * f), to_byte(gray + (g - gray) * f), to_byte(gray + (b - gray) * f), c[3]];
+                c = boost_saturation(c, saturation);
             }
             if detail > 0.0 {
                 c = blend(c, src, detail * 0.55);
@@ -10247,7 +9989,7 @@ fn wind_streaks(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
         for x in 0..w {
             let c = skia_px(src[x as usize]);
-            let lum = 0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32;
+            let lum = luminance(c);
             if lum < threshold as f32 {
                 continue;
             }
@@ -10269,9 +10011,6 @@ fn wind_streaks(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Windows 11
 
-
-
-
 const TITLE_BAR_HEIGHT: i32 = 32;
 
 const BUTTON_WIDTH: f32 = 46.0;
@@ -10281,7 +10020,6 @@ const BUTTON_HEIGHT: f32 = 32.0;
 const WHITE: Px = [255, 255, 255, 255];
 
 fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
-    use sharex_render::sk_path::SkPath;
     let corner = v.int("corner_radius").clamp(0, 16) as f32;
     let shadow = v.int("shadow_size").clamp(0, 60);
     let padding = v.int("padding").clamp(0, 100);
@@ -10289,19 +10027,14 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (ww, wh) = (source.width() as i32, TITLE_BAR_HEIGHT + source.height() as i32);
     let (tw, th) = (ww + padding * 2 + shadow * 2, wh + padding * 2 + shadow * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(tw as u32, th as u32);
+    let mut canvas = Canvas::new(tw as u32, th as u32);
     let wx = (padding + shadow) as f32;
     let wy = (padding + shadow) as f32;
     let (wwf, whf) = (ww as f32, wh as f32);
     let mut window = SkPath::new();
     window.add_round_rect(wx, wy, wx + wwf, wy + whf, corner, corner);
     if shadow > 0 {
-        // A round rectangle without radii is drawn as a rectangle (`SkCanvas::onDrawRRect`).
-        if corner > 0.0 {
-            canvas_blurred_fill(&mut canvas, &window, shadow as f32 / 2.5, [0, 0, 0, 40]);
-        } else {
-            canvas_blurred_rect(&mut canvas, wx, wy, wx + wwf, wy + whf, shadow as f32 / 2.5, [0, 0, 0, 40]);
-        }
+        draw_window_shadow(&mut canvas, &window, corner, (wx, wy, wwf, whf), shadow as f32 / 2.5, 40);
     }
     let rect = |x: f32, y: f32, w: f32, h: f32| {
         let mut p = SkPath::new();
@@ -10352,12 +10085,7 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     canvas.draw_image(wx as i32, (wy + tbh) as i32, source.width(), &skia_pixels(source), straight_store());
     canvas.restore();
     let window_border: Px = if dark { [60, 60, 60, 160] } else { [200, 200, 200, 160] };
-    if corner > 0.0 {
-        canvas.stroke_path(&window, &hair(LineCap::Butt), window_border, true);
-    } else {
-        // A round rectangle without radii is drawn as a rectangle (`SkDraw::drawRRect`).
-        canvas_stroke_rect(&mut canvas, wx, wy, wwf, whf, 1.0, window_border);
-    }
+    draw_window_outline(&mut canvas, &window, corner, (wx, wy, wwf, whf), window_border);
     if !dark {
         // The mica-like highlight along the top, inside the window's outline.
         if let Some(shader) = SkShader::linear((wx, wy), (wx, wy + 2.0), &[[255, 255, 255, 80], [255, 255, 255, 0]], None, TileMode::Clamp) {
@@ -10369,7 +10097,6 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     from_canvas(&canvas)
 }
-
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Woodcut Print
@@ -10391,10 +10118,7 @@ fn woodcut_print(source: &RgbaImage, v: &Values) -> RgbaImage {
     let phases: Option<Vec<f32>> = (grain_weight > 0.001).then(|| {
         let mut rng = 7919i32;
         (0..h)
-            .map(|_| {
-                rng = xorshift(rng);
-                (rng & 0x7FFF_FFFF) as f32 / i32::MAX as f32 * std::f32::consts::PI * 2.0
-            })
+            .map(|_| next_float(&mut rng) * PI * 2.0)
             .collect()
     });
     let ink = v.color("ink_color");
@@ -10457,39 +10181,32 @@ fn wooden_frame(source: &RgbaImage, v: &Values) -> RgbaImage {
     let wood = v.color("wood_color");
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let (nw, nh) = (sw + fw * 2, sh + fw * 2);
-    let frame = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
+    let frame = border_pixels(sw, sh, fw, |x, y| {
         let (top_band, bottom_band) = (y < fw, y >= fw + sh);
-        for (x, out) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            let (left_band, right_band) = (x < fw, x >= fw + sw);
-            if !top_band && !bottom_band && !left_band && !right_band {
-                continue;
-            }
-            let (side, along, across, outer, inner, board) = if top_band {
-                (Side::Top, x, y, y, (fw - 1) - y, WOOD_SEED ^ 0x1C3)
-            } else if bottom_band {
-                (Side::Bottom, x, y - (fw + sh), (nh - 1) - y, y - (fw + sh), WOOD_SEED ^ 0x29B)
-            } else if left_band {
-                (Side::Left, y, x, x, (fw - 1) - x, WOOD_SEED ^ 0x35F)
-            } else {
-                (Side::Right, y, x - (fw + sw), (nw - 1) - x, x - (fw + sw), WOOD_SEED ^ 0x41D)
-            };
-            let (along, across) = (along as f32, across as f32);
-            let span = (fw as f32 - 1.0).max(1.0);
-            let across_ratio = across / span;
-            let variation = (hash01(board, fw, WOOD_SEED) * 2.0 - 1.0) * 0.06;
-            let grain = wood_grain(along, across, grain_strength, board);
-            let mut shade = variation + bevel_shade(side, across_ratio, outer as f32, inner as f32, fw, bevel_strength);
-            shade -= miter_seam_shade(x, y, nw, nh, fw);
-            let r = wood[0] as f32 * (1.0 + grain + shade + 0.03);
-            let g = wood[1] as f32 * (1.0 + grain * 0.82 + shade);
-            let b = wood[2] as f32 * (1.0 + grain * 0.48 + shade - 0.03);
-            *out = [to_byte(r), to_byte(g), to_byte(b), 255];
-        }
+        let left_band = x < fw;
+        let (side, along, across, outer, inner, board) = if top_band {
+            (Side::Top, x, y, y, (fw - 1) - y, WOOD_SEED ^ 0x1C3)
+        } else if bottom_band {
+            (Side::Bottom, x, y - (fw + sh), (nh - 1) - y, y - (fw + sh), WOOD_SEED ^ 0x29B)
+        } else if left_band {
+            (Side::Left, y, x, x, (fw - 1) - x, WOOD_SEED ^ 0x35F)
+        } else {
+            (Side::Right, y, x - (fw + sw), (nw - 1) - x, x - (fw + sw), WOOD_SEED ^ 0x41D)
+        };
+        let (along, across) = (along as f32, across as f32);
+        let span = (fw as f32 - 1.0).max(1.0);
+        let across_ratio = across / span;
+        let variation = (hash01(board, fw, WOOD_SEED) * 2.0 - 1.0) * 0.06;
+        let grain = wood_grain(along, across, grain_strength, board);
+        let mut shade = variation + bevel_shade(side, across_ratio, outer as f32, inner as f32, fw, bevel_strength);
+        shade -= miter_seam_shade(x, y, nw, nh, fw);
+        let r = wood[0] as f32 * (1.0 + grain + shade + 0.03);
+        let g = wood[1] as f32 * (1.0 + grain * 0.82 + shade);
+        let b = wood[2] as f32 * (1.0 + grain * 0.48 + shade - 0.03);
+        [to_byte(r), to_byte(g), to_byte(b), 255]
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), fw, fw, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, fw, fw);
     from_pixmap(&canvas)
 }
 
@@ -10549,12 +10266,12 @@ fn x_ray_scan(source: &RgbaImage, v: &Values) -> RgbaImage {
     let noise = v.f32("noise").clamp(0.0, 100.0) / 100.0;
     let s = Src::new(source);
     let (w, h) = (s.w, s.h);
-    let lum = |x: usize, y: usize| luminance(px_at(&s, x, y)) / 255.0;
+    let lum = |x: usize, y: usize| luminance01(px_at(&s, x, y));
     par_rows(w, h, |y, row| {
-        let scan = 1.0 - scanlines * 0.16 * (0.5 + 0.5 * (y as f32 * std::f32::consts::PI).sin());
+        let scan = 1.0 - scanlines * 0.16 * (0.5 + 0.5 * (y as f32 * PI).sin());
         for (x, out) in row.iter_mut().enumerate() {
             let src = px_at(&s, x, y);
-            let l = luminance(src) / 255.0;
+            let l = luminance01(src);
             let left = lum(x.saturating_sub(1), y);
             let right = lum((x + 1).min(w - 1), y);
             let top = lum(x, y.saturating_sub(1));
@@ -10575,7 +10292,7 @@ fn x_ray_scan(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Zigzag border
 
-fn zigzag_path(cw: i32, ch: i32, border: i32, tw: f32, th: f32) -> Option<tiny_skia::Path> {
+fn zigzag_path(cw: i32, ch: i32, border: i32, tw: f32, th: f32) -> Option<Path> {
     let (l, t) = (border as f32, border as f32);
     let (r, b) = ((cw - border) as f32, (ch - border) as f32);
     let mut pb = PathBuilder::new();
@@ -10630,10 +10347,10 @@ fn zigzag_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let tw = v.f32("teeth_width").clamp(4.0, 80.0);
     let (nw, nh) = (source.width() as i32 + border * 2, source.height() as i32 + border * 2);
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
-    let mut canvas = sharex_render::sk_canvas::Canvas::new(nw as u32, nh as u32);
+    let mut canvas = Canvas::new(nw as u32, nh as u32);
     canvas.clear(v.color("frame_color"));
     let Some(path) = zigzag_path(nw, nh, border, tw, th) else { return from_canvas(&canvas) };
-    let path = sharex_render::sk_path::SkPath::from_path(&path);
+    let path = SkPath::from_path(&path);
     canvas.save();
     canvas.clip_path(&path, FillRule::Winding);
     canvas.draw_image(border, border, source.width(), &skia_pixels(source), straight_store());
@@ -10686,28 +10403,71 @@ fn zoom_blur(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Shared by several of these effects
 
+/// Builds a `w` x `h` image in bands of `band` rows, the bands split over the CPU cores: `f(y0, rows)` fills the
+/// rows from `y0` on (`rows.len() / w` of them). For effects that prepare something per band.
+fn par_bands(w: usize, h: usize, band: usize, f: impl Fn(usize, &mut [Px]) + Sync) -> RgbaImage {
+    let band = band.max(1);
+    let mut out = vec![TRANSPARENT; w * h];
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let chunks: Vec<std::sync::Mutex<Option<(usize, &mut [Px])>>> =
+        out.chunks_mut((band * w).max(1)).enumerate().map(|(i, c)| std::sync::Mutex::new(Some((i * band, c)))).collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(chunks.len().max(1));
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(slot) = chunks.get(i) else { break };
+                if let Some((y0, rows)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    f(y0, rows);
+                }
+            });
+        }
+    });
+    drop(chunks);
+    from_pixels(w as u32, h as u32, out)
+}
 
-fn round_stroke(width: f32) -> tiny_skia::Stroke {
-    tiny_skia::Stroke { width, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Default::default() }
+/// The black shadow of a window frame: its rounded rectangle `window` (`rect` as x, y, width and height) blurred. One
+/// without radii is drawn as a rectangle (`SkCanvas::onDrawRRect`).
+fn draw_window_shadow(canvas: &mut Canvas, window: &SkPath, corner: f32, (x, y, w, h): (f32, f32, f32, f32), sigma: f32, alpha: u8) {
+    if corner > 0.0 {
+        canvas_blurred_fill(canvas, window, sigma, [0, 0, 0, alpha]);
+    } else {
+        canvas_blurred_rect(canvas, x, y, x + w, y + h, sigma, [0, 0, 0, alpha]);
+    }
+}
+
+/// The 1 px outline of a window frame, given as [`draw_window_shadow`] takes it. One without radii is drawn as a
+/// rectangle (`SkDraw::drawRRect`).
+fn draw_window_outline(canvas: &mut Canvas, window: &SkPath, corner: f32, (x, y, w, h): (f32, f32, f32, f32), color: Px) {
+    if corner > 0.0 {
+        canvas.stroke_path(window, &Stroke { width: 1.0, ..Default::default() }, color, true);
+    } else {
+        canvas_stroke_rect(canvas, x, y, w, h, 1.0, color);
+    }
+}
+
+fn round_stroke(width: f32) -> Stroke {
+    Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() }
 }
 
 /// `SKCanvas.DrawPath(path, paint)` (and `DrawRoundRect`, `DrawRect`) with a fill paint whose mask filter is
 /// `SKMaskFilter.CreateBlur(Normal, sigma)`: the path's coverage, blurred, then `color` drawn through it.
-fn canvas_blurred_fill(canvas: &mut sharex_render::sk_canvas::Canvas, path: &sharex_render::sk_path::SkPath, sigma: f32, color: Px) {
+fn canvas_blurred_fill(canvas: &mut Canvas, path: &SkPath, sigma: f32, color: Px) {
     let Some(b) = path.to_path().map(|p| p.bounds()) else { return };
     let reach = blur_reach(sigma) as i32 + 1;
     let (mx0, my0) = (b.left().floor() as i32 - reach, b.top().floor() as i32 - reach);
     let (mw, mh) = ((b.right().ceil() as i32 + reach - mx0).max(1) as u32, (b.bottom().ceil() as i32 + reach - my0).max(1) as u32);
-    let mut mask = sharex_render::scan::fill_sk_path_mask(&path.translated(-mx0 as f32, -my0 as f32), FillRule::Winding, false, true, mw, mh);
+    let mut mask = scan::fill_sk_path_mask(&path.translated(-mx0 as f32, -my0 as f32), FillRule::Winding, false, true, mw, mh);
     blur_alpha(&mut mask, mw as usize, mh as usize, sigma, sigma);
     canvas.fill_mask(mx0, my0, mw, &mask, color);
 }
 
 /// [`canvas_blurred_fill`] of the rectangle `l`, `t`, `r`, `b` (device space): Skia's analytic rectangle blur where it
 /// takes it, else the general one.
-fn canvas_blurred_rect(canvas: &mut sharex_render::sk_canvas::Canvas, l: f32, t: f32, r: f32, b: f32, sigma: f32, color: Px) {
+fn canvas_blurred_rect(canvas: &mut Canvas, l: f32, t: f32, r: f32, b: f32, sigma: f32, color: Px) {
     if !canvas.fill_rect_blurred(l, t, r, b, sigma, color) {
-        let mut p = sharex_render::sk_path::SkPath::new();
+        let mut p = SkPath::new();
         p.add_rect(l, t, r, b, 0);
         canvas_blurred_fill(canvas, &p, sigma, color);
     }
@@ -10715,25 +10475,24 @@ fn canvas_blurred_rect(canvas: &mut sharex_render::sk_canvas::Canvas, l: f32, t:
 
 /// The canvas's clip as a tiny-skia mask, for what is drawn on its pixels with tiny-skia ([`canvas_pixmap`]); none
 /// when the clip covers the whole canvas.
-fn canvas_clip_mask(canvas: &sharex_render::sk_canvas::Canvas) -> Option<Mask> {
+fn canvas_clip_mask(canvas: &Canvas) -> Option<Mask> {
     let coverage = canvas.clip_coverage();
     if coverage.iter().all(|&c| c == 255) {
         return None;
     }
-    Mask::from_vec(coverage, tiny_skia::IntSize::from_wh(canvas.width(), canvas.height())?)
+    Mask::from_vec(coverage, IntSize::from_wh(canvas.width(), canvas.height())?)
 }
 
 /// `SKCanvas.DrawRect(x, y, w, h, paint)` on a canvas with an antialiased stroke paint of `width` and miter joins
 /// (`SkScan::AntiFrameRect`).
-fn canvas_stroke_rect(canvas: &mut sharex_render::sk_canvas::Canvas, x: f32, y: f32, w: f32, h: f32, width: f32, color: Px) {
+fn canvas_stroke_rect(canvas: &mut Canvas, x: f32, y: f32, w: f32, h: f32, width: f32, color: Px) {
     canvas.frame_rect(x, y, x + w, y + h, width, color);
 }
 
 /// `SKCanvas.DrawRect(rect, paint)` on a canvas with a stroke paint of `width`, miter joins and no antialiasing,
 /// the rectangle `l`, `t`, `r`, `b` in device space: `SkScan::FrameRect`, four rectangles each rounded to whole
 /// pixels (`SkScan::FillRect`), or the outer one when the stroke covers the inside.
-#[allow(clippy::too_many_arguments)]
-fn canvas_frame_rect_aliased(canvas: &mut sharex_render::sk_canvas::Canvas, l: f32, t: f32, r: f32, b: f32, width: f32, color: Px) {
+fn canvas_frame_rect_aliased(canvas: &mut Canvas, l: f32, t: f32, r: f32, b: f32, width: f32, color: Px) {
     if width.is_nan() || width < 0.0 {
         return;
     }
@@ -10754,6 +10513,14 @@ fn src_of(px: &[Px], w: usize, h: usize) -> Src<'_> {
     Src { px, w, h }
 }
 
+/// The red, green and blue noise the Add noise and CRT effects add to pixel `index`: -`amplitude` to `amplitude` each.
+fn channel_noise(index: usize, amplitude: i32) -> [i32; 3] {
+    let red = noise_hash(index as u32 ^ 1337u32.wrapping_mul(747_796_405));
+    let green = noise_hash(red ^ 0x9E37_79B9);
+    let blue = noise_hash(green ^ 0x85EB_CA6B);
+    [red, green, blue].map(|hash| ((hash & 0xFF) as i32 - 128) * amplitude / 128)
+}
+
 fn noise_hash(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7FEB_352D);
@@ -10761,6 +10528,14 @@ fn noise_hash(mut x: u32) -> u32 {
     x = x.wrapping_mul(0x846C_A68B);
     x ^= x >> 16;
     x
+}
+
+/// The color with its channels moved away from their average, by `amount` of the distance.
+fn boost_saturation(c: Px, amount: f32) -> Px {
+    let (r, g, b) = (c[0] as f32, c[1] as f32, c[2] as f32);
+    let gray = (r + g + b) / 3.0;
+    let f = |v: f32| to_byte(gray + (v - gray) * (1.0 + amount));
+    [f(r), f(g), f(b), c[3]]
 }
 
 fn darken(c: Px, factor: f32) -> Px {
@@ -10798,7 +10573,7 @@ fn rgb01(r: f32, g: f32, b: f32, a: u8) -> Px {
     [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), a]
 }
 
-/// `HolographicFoilShimmerImageEffect.HsvToRgb`.
+/// `HolographicFoilShimmerImageEffect.HsvToRgb`, which the nebula effect has a copy of.
 fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
     if s <= 0.0001 {
         return (v, v, v);
@@ -10821,7 +10596,7 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
 
 /// A path filled (or stroked) with an antialiased solid color through `SKMaskFilter.CreateBlur(Normal, sigma)`:
 /// the coverage mask is blurred in a layer around the shape, then the color is drawn through it.
-fn fill_blurred(canvas: &mut Pixmap, path: &tiny_skia::Path, stroke: Option<&tiny_skia::Stroke>, color: Px, sigma: f32) {
+fn fill_blurred(canvas: &mut Pixmap, path: &Path, stroke: Option<&Stroke>, color: Px, sigma: f32) {
     if color[3] == 0 {
         return;
     }
@@ -10842,7 +10617,7 @@ fn fill_blurred(canvas: &mut Pixmap, path: &tiny_skia::Path, stroke: Option<&tin
     let t = Transform::from_translate(-cx0 as f32, -cy0 as f32);
     match stroke {
         Some(s) => layer.stroke_path(path, &white, s, t, None),
-        None => layer.fill_path(path, &white, tiny_skia::FillRule::Winding, t, None),
+        None => layer.fill_path(path, &white, FillRule::Winding, t, None),
     }
     blur_pixmap(&mut layer, sigma, sigma);
     for p in layer.pixels_mut() {
@@ -10895,58 +10670,35 @@ fn bilinear_skia(s: &Src, x: f32, y: f32) -> Px {
     })
 }
 
-
-
 /// `SKCanvas.DrawRect` stroked with an antialiased `width` line of `color` and miter joins: Skia draws it as the
 /// frame between the rectangle grown and shrunk by half the width (`SkScan::AntiFrameRect`), filled here the same way
 /// (tiny-skia's stroker left the outer corner pixels out).
-fn stroke_frame(canvas: &mut tiny_skia::Pixmap, x: f32, y: f32, w: f32, h: f32, width: f32, color: Px, transform: tiny_skia::Transform) {
+fn stroke_frame(canvas: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, width: f32, color: Px) {
     let r = width / 2.0;
-    let mut pb = tiny_skia::PathBuilder::new();
-    if let Some(outer) = tiny_skia::Rect::from_xywh(x - r, y - r, w + width, h + width) {
+    let mut pb = PathBuilder::new();
+    if let Some(outer) = Rect::from_xywh(x - r, y - r, w + width, h + width) {
         pb.push_rect(outer);
     }
-    if let Some(inner) = tiny_skia::Rect::from_xywh(x + r, y + r, w - width, h - width) {
+    if let Some(inner) = Rect::from_xywh(x + r, y + r, w - width, h - width) {
         pb.push_rect(inner);
     }
     if let Some(path) = pb.finish() {
-        canvas.fill_path(&path, &paint(color), tiny_skia::FillRule::EvenOdd, transform, None);
+        canvas.fill_path(&path, &paint(color), FillRule::EvenOdd, Transform::identity(), None);
     }
 }
 
 /// `SKCanvas.DrawBitmap(bitmap, x, y)` under `transform` onto a pixmap view (a canvas's pixels, [`canvas_pixmap`]):
 /// the default (nearest) sampling, no antialiasing.
-fn draw_pixmap_transformed_mut(canvas: &mut tiny_skia::PixmapMut, src: &tiny_skia::Pixmap, x: f32, y: f32, transform: tiny_skia::Transform) {
-    let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Nearest, ..Default::default() };
+fn draw_pixmap_transformed_mut(canvas: &mut tiny_skia::PixmapMut, src: &Pixmap, x: f32, y: f32, transform: Transform) {
+    let paint = tiny_skia::PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
     canvas.draw_pixmap(0, 0, src.as_ref(), &paint, transform.pre_translate(x, y), None);
 }
 
-/// The `w` x `h` window of `src` whose top-left is at (`x`, `y`) in `src`, transparent outside.
-fn crop_rect_signed(src: &RgbaImage, x: i32, y: i32, w: u32, h: u32) -> RgbaImage {
-    RgbaImage::from_fn(w, h, |cx, cy| {
-        let (sx, sy) = (x + cx as i32, y + cy as i32);
-        if sx >= 0 && sy >= 0 && (sx as u32) < src.width() && (sy as u32) < src.height() {
-            *src.get_pixel(sx as u32, sy as u32)
-        } else {
-            image::Rgba(TRANSPARENT)
-        }
-    })
+/// The source pixel as C# reads it from `SKBitmap.Pixels`: no color under zero alpha.
+#[inline]
+fn px_at(s: &Src, x: usize, y: usize) -> Px {
+    skia_px(s.at(x, y))
 }
-
-    /// The xorshift step the Voronoi mosaic and woodcut print effects draw their pseudo-random numbers with (C#
-    /// `int` shifts: arithmetic right shift, bits shifted out on the left dropped).
-    fn xorshift(mut state: i32) -> i32 {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        state
-    }
-
-    /// The source pixel as C# reads it from `SKBitmap.Pixels`: no color under zero alpha.
-    #[inline]
-    fn px_at(s: &Src, x: usize, y: usize) -> Px {
-        skia_px(s.at(x, y))
-    }
 
 const INV_SQRT2: f32 = std::f32::consts::FRAC_1_SQRT_2;
 

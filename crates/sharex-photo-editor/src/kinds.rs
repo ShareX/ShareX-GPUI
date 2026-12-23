@@ -214,18 +214,16 @@ fn pattern_fill(target: &mut Pixmap, tile: &Pixmap, scale: f32, document_width: 
             let s = (ly as usize * tw as usize + lx as usize) * 4;
             let d = (y as usize * w as usize + x as usize) * 4;
             let (sp, dp) = (crate::color::load(&src[s..s + 4]), crate::color::load(&data[d..d + 4]));
-            let sa = sp >> 24;
-            let out = if sa == 255 {
-                sp
-            } else {
-                // Source Over of premultiplied pixels, as the sprite blitter does it.
-                let k = 256 - sa;
-                let ch = |sh: u32| ((sp >> sh) & 0xFF) + ((((dp >> sh) & 0xFF) * k) >> 8);
-                (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)
-            };
-            crate::color::store(&mut data[d..d + 4], out);
+            crate::color::store(&mut data[d..d + 4], sprite_over(sp, dp));
         }
     }
+}
+
+/// Source Over of premultiplied pixels, as Skia's sprite blitter does it.
+fn sprite_over(source: u32, below: u32) -> u32 {
+    let k = 256 - (source >> 24);
+    let ch = |sh: u32| ((source >> sh) & 0xFF) + ((((below >> sh) & 0xFF) * k) >> 8);
+    (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
 /// A tile with a one-pixel axis goes through Skia's raster pipeline instead: each pixel center mapped in floats, wrapped
@@ -244,9 +242,7 @@ fn pattern_fill_float(data: &mut [u8], w: i32, tile: &Pixmap, inv: f32, (x0, x1,
             let s = (ly as usize * tw as usize + lx as usize) * 4;
             let d = (y as usize * w as usize + x as usize) * 4;
             let (sp, dp) = (crate::color::load(&src[s..s + 4]), crate::color::load(&data[d..d + 4]));
-            let k = 256 - (sp >> 24);
-            let ch = |sh: u32| ((sp >> sh) & 0xFF) + ((((dp >> sh) & 0xFF) * k) >> 8);
-            crate::color::store(&mut data[d..d + 4], (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0));
+            crate::color::store(&mut data[d..d + 4], sprite_over(sp, dp));
         }
     }
 }
@@ -356,7 +352,7 @@ impl SmartObjectContent {
     /// The source's corners through the transform (`GetCorners`).
     pub fn corners(&self) -> [Point; 4] {
         let (w, h) = (self.source.width() as f32, self.source.height() as f32);
-        [Point::new(0.0, 0.0), Point::new(w, 0.0), Point::new(w, h), Point::new(0.0, h)].map(|p| self.transform.map_point(p))
+        Rect::new(0.0, 0.0, w, h).corners().map(|p| self.transform.map_point(p))
     }
 
     pub fn content_bounds(&self) -> Rect {

@@ -104,30 +104,7 @@ pub(crate) enum Press {
 /// The key and Shift of a shifted character as the platform reports it (Windows, X11 and Wayland give the shifted
 /// character of a digit or punctuation key and leave Shift out): its key on a US layout, with Shift.
 pub(crate) fn unshifted(key: &str) -> Option<&'static str> {
-    Some(match key {
-        ":" => ";",
-        "\"" => "'",
-        "<" => ",",
-        ">" => ".",
-        "?" => "/",
-        "{" => "[",
-        "}" => "]",
-        "|" => "\\",
-        "+" => "=",
-        "_" => "-",
-        "~" => "`",
-        "!" => "1",
-        "@" => "2",
-        "#" => "3",
-        "$" => "4",
-        "%" => "5",
-        "^" => "6",
-        "&" => "7",
-        "*" => "8",
-        "(" => "9",
-        ")" => "0",
-        _ => return None,
-    })
+    crate::menu_bar::US_SHIFTED.iter().find(|(_, shifted)| *shifted == key).map(|(k, _)| *k)
 }
 
 /// What a press can mean, likeliest first: a shifted character read as its US key with Shift (what Windows, X11 and

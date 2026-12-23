@@ -237,7 +237,6 @@ pub(crate) fn transform(path: &Path, m: &Matrix) -> DevicePath {
         }
     }
     for verb in &mut out.verbs {
-        use sharex_render::sk_path::Verb;
         match verb {
             Verb::Move(p) | Verb::Line(p) => *p = map(m, *p),
             Verb::Quad(c, p) | Verb::Conic(c, p, _) => {
@@ -349,7 +348,6 @@ mod tests {
         let path = pb.finish().unwrap();
         let m = Matrix::new([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.001, 0.0, 1.0]);
         let DevicePath::Path(p) = transform(&path, &m) else { panic!("in front") };
-        use sharex_render::sk_path::Verb;
         let cubics = p.verbs.iter().filter(|v| matches!(v, Verb::Cubic(..))).count();
         let lines = p.verbs.iter().filter(|v| matches!(v, Verb::Line(..))).count();
         assert_eq!((cubics, lines), (4, 1));

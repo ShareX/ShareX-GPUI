@@ -10,7 +10,6 @@
 
 use crate::{MonitorInfo, PixelRect};
 use libwayshot_xcap::WayshotConnection;
-use libwayshot_xcap::reexport::Transform;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::ConnectionExt as _;
@@ -66,7 +65,7 @@ pub(crate) fn wayland_outputs() -> Option<Vec<Output>> {
             .map(|o| {
                 let r = &o.logical_region.inner;
                 let (w, h) = (o.physical_size.width, o.physical_size.height);
-                let turned = matches!(o.transform, Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270);
+                let turned = super::wayland::ext_copy::is_turned(o.transform);
                 Output { name: o.name.clone(), logical: (r.position.x, r.position.y, r.size.width, r.size.height), pixels: if turned { (h, w) } else { (w, h) } }
             })
             .collect(),

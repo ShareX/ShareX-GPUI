@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Selecione uma pasta de saída existente."
   VideoConverterViewModel_Select_input_dialog: "Selecionar vídeo ou animação"
   VideoConverterViewModel_Select_output_dialog: "Selecionar pasta de saída"
+  VideoConverterViewModel_Source_overwrite: "O ficheiro de saída não pode ser o ficheiro de entrada. Utilize outro nome de ficheiro ou outra pasta."
   VideoConverterViewModel_Stopping: "A interromper a conversão..."
   VideoConverterWindow_Average_bitrate: "Taxa de bits média"
   VideoConverterWindow_Browse: "Procurar..."

@@ -290,10 +290,8 @@ impl PhotoEditorWindow {
     fn run_reporting(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>)) {
         let run = sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, window, cx)));
         if let Err(panic) = run {
-            let reason = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-            let text = crate::commands::get(id).map(|c| c.text.replace("...", "")).unwrap_or_else(|| id.to_string());
-            let message = tr(s::PhotoEditorWindow_CouldNotComplete).replacen("{0}", &text, 1).replacen("{1}", &reason, 1);
-            self.show_message(message, window, cx);
+            let reason = sharex_panic::message(panic.as_ref());
+            self.show_message(crate::doc_commands::could_not_complete_because(id, &reason), window, cx);
         }
     }
 
@@ -324,10 +322,8 @@ impl PhotoEditorWindow {
         }
         if let Some(c) = channel(id) {
             if let Some(i) = self.active {
-                let entry = &mut self.docs[i];
-                entry.doc.channel_view = c;
-                let bounds = entry.doc.bounds();
-                entry.display.mark_dirty(None, bounds);
+                self.docs[i].doc.channel_view = c;
+                self.docs[i].redraw();
                 // `SetChannelView` ends with `RefreshPanels`.
                 self.panels_refreshed(crate::text_editing::Refresh::All);
             }
@@ -471,7 +467,7 @@ impl PhotoEditorWindow {
             "view.screenMode" => self.cycle_screen_mode(window, cx),
             "view.zoomIn" | "view.zoomOut" => {
                 self.with_view(cx, |v| {
-                    let center = (v.viewport.0 / 2.0, v.viewport.1 / 2.0);
+                    let center = v.centre();
                     v.zoom_step(id == "view.zoomIn", center)
                 });
                 // `Zoom` ends with `RefreshPanels`.
@@ -481,7 +477,7 @@ impl PhotoEditorWindow {
             "view.fill" => self.with_view(cx, |v| v.fill_screen()),
             "view.100" => self.with_view(cx, |v| v.actual_pixels()),
             "view.200" => self.with_view(cx, |v| {
-                let center = (v.viewport.0 / 2.0, v.viewport.1 / 2.0);
+                let center = v.centre();
                 v.zoom_at(2.0, center)
             }),
             "view.resetRotation" => self.with_view(cx, |v| v.rotation = 0.0),
@@ -566,9 +562,7 @@ impl PhotoEditorWindow {
             }
         });
         if let Some(i) = self.active {
-            let entry = &mut self.docs[i];
-            let bounds = entry.doc.bounds();
-            entry.display.mark_dirty(None, bounds);
+            self.docs[i].redraw();
         }
         cx.notify();
     }
@@ -633,7 +627,7 @@ impl PhotoEditorWindow {
                     return;
                 }
                 match image {
-                    Some(image) => this.open_image(image, Some(tr(s::EditorCommands_Clipboard).to_string()), window, cx),
+                    Some(image) => this.open_image(image, Some(tr(s::EditorCommands_Clipboard).to_string()), cx),
                     None => this.show_message(tr(s::EditorCommands_ClipboardHasNoImage).to_string(), window, cx),
                 }
             });
@@ -657,7 +651,7 @@ impl PhotoEditorWindow {
                         let _ = handle.update(cx, |v, window, cx| {
                             window.activate_window();
                             if let Some(image) = image {
-                                v.open_image(image, Some(tr(s::EditorCommands_Screenshot).to_string()), window, cx);
+                                v.open_image(image, Some(tr(s::EditorCommands_Screenshot).to_string()), cx);
                             }
                         });
                     }),

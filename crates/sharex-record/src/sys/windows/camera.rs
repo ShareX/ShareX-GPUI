@@ -1,7 +1,7 @@
 //! Media Foundation webcam capture (`IMFSourceReader`) and GPU D3D11 camera PiP overlay compositor.
 
 use super::devices::{enum_video_device_activates, mf_get_string};
-use super::graphics::{CameraCircleShader, GraphicsDevice};
+use super::graphics::{CameraCircleShader, GraphicsDevice, create_texture, video_input_view, video_output_view};
 use super::layout::{
     compute_camera_source_rect, score_camera_mode,
     unpack_mf_ratio, video_processor_color_space_bits,
@@ -15,14 +15,10 @@ use std::mem::ManuallyDrop;
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV,
-    D3D11_TEXTURE2D_DESC, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_OPAQUE,
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_OPAQUE,
     D3D11_VIDEO_PROCESSOR_COLOR_SPACE, D3D11_VIDEO_PROCESSOR_CONTENT_DESC,
     D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT,
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0,
-    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0,
-    D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_PLAYBACK_NORMAL, D3D11_VPIV_DIMENSION_TEXTURE2D,
-    D3D11_VPOV_DIMENSION_TEXTURE2D, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_PLAYBACK_NORMAL, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
     ID3D11VideoContext, ID3D11VideoDevice, ID3D11VideoProcessor, ID3D11VideoProcessorEnumerator,
     ID3D11VideoProcessorOutputView,
 };
@@ -538,23 +534,7 @@ impl CameraOverlay {
             DXGI_FORMAT_B8G8R8A8_UNORM,
             bind_flags,
         )?;
-        let ov_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
-            ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
-            Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
-                Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
-            },
-        };
-        let mut output = None;
-        unsafe {
-            video_device.CreateVideoProcessorOutputView(
-                &texture,
-                &enumerator,
-                &ov_desc,
-                Some(&mut output),
-            )
-        }
-        .context("creating camera output view")?;
-        let output = output.unwrap();
+        let output = video_output_view(&video_device, &enumerator, &texture).context("creating camera output view")?;
 
         // Media Foundation and D3D11 assign opposite numeric values to full/limited nominal range.
         let in_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
@@ -695,27 +675,8 @@ impl CameraOverlay {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { camera_tex.GetDesc(&mut desc) };
         let mips = desc.MipLevels.max(1);
-        let iv_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
-            FourCC: 0,
-            ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
-            Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
-                Texture2D: D3D11_TEX2D_VPIV {
-                    MipSlice: subresource % mips,
-                    ArraySlice: subresource / mips,
-                },
-            },
-        };
-        let mut input = None;
-        unsafe {
-            self.video_device.CreateVideoProcessorInputView(
-                &camera_tex,
-                &self.enumerator,
-                &iv_desc,
-                Some(&mut input),
-            )
-        }
-        .context("creating camera VP input view")?;
-        let input = input.unwrap();
+        let input = video_input_view(&self.video_device, &self.enumerator, &camera_tex, (subresource % mips, subresource / mips))
+            .context("creating camera VP input view")?;
 
         let mut streams = [D3D11_VIDEO_PROCESSOR_STREAM {
             Enable: true.into(),
@@ -739,25 +700,9 @@ impl CameraOverlay {
 
     fn upload_camera_buffer(&mut self, buffer: &IMFMediaBuffer) -> Result<()> {
         if self.upload_texture.is_none() {
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: self.info.width,
-                Height: self.info.height,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: self.format,
-                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                Usage: windows::Win32::Graphics::Direct3D11::D3D11_USAGE_DEFAULT,
-                BindFlags: 0,
-                CPUAccessFlags: 0,
-                MiscFlags: 0,
-            };
-            let mut tex = None;
-            unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut tex)) }
+            let texture = create_texture(&self.device, self.info.width, self.info.height, self.format, 0)
                 .context("creating camera CPU upload texture")?;
-            self.upload_texture = tex;
+            self.upload_texture = Some(texture);
         }
         if self.upload_bytes.len() != self.image_bytes {
             self.upload_bytes.resize(self.image_bytes, 0);

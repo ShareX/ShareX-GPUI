@@ -61,13 +61,7 @@ pub fn destinations_overridden(is_default: bool, use_default_destinations: bool)
 /// stored values.
 pub fn set_destinations_overridden(task: &mut TaskSettings, overridden: bool, defaults: &TaskSettings) {
     if overridden && task.use_default_destinations {
-        task.image_destination = defaults.image_destination.clone();
-        task.image_file_destination = defaults.image_file_destination.clone();
-        task.text_destination = defaults.text_destination.clone();
-        task.text_file_destination = defaults.text_file_destination.clone();
-        task.file_destination = defaults.file_destination.clone();
-        task.url_shortener_destination = defaults.url_shortener_destination.clone();
-        task.url_sharing_service_destination = defaults.url_sharing_service_destination.clone();
+        task.copy_destinations(defaults);
     }
     task.use_default_destinations = !overridden;
 }

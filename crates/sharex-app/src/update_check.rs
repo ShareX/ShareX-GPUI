@@ -38,10 +38,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::migration_report::{close, dialog_button};
+use crate::dialog_style::{close, dialog_button};
 use crate::state::AppState;
-use sharex_ui::size_to_content::{fit_window, measure, text_block, Fit, Placement};
-use std::cell::{Cell, RefCell};
+use sharex_ui::size_to_content::{fit_to_content, text_block, Fit, Placement};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The version of this build.
@@ -88,16 +88,8 @@ pub fn release_base_for(host: &str, repo: &str) -> Result<String, String> {
 }
 
 /// A part of a URL, encoded so that nothing but a name is in it.
-pub fn encode_segment(text: &str) -> String {
-    let mut encoded = String::new();
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            encoded.push(b as char);
-        } else {
-            encoded.push_str(&format!("%{b:02X}"));
-        }
-    }
-    encoded
+fn encode_segment(text: &str) -> String {
+    sharex_uploaders::url::url_encode(text, false)
 }
 
 /// Where the files of a release are: the manifest and the artifacts.
@@ -669,26 +661,11 @@ pub fn auto_check(cx: &mut App) {
             // The channel changed: the check runs now, so that the releases of the new channel are looked at at
             // once and not an hour later.
             if now {
-                check_now(cx);
+                timer_tick(cx);
             }
         }
     })
     .detach();
-}
-
-/// A check now, with the rules of the timer: nothing when the person declined an update this run or the update
-/// window is open.
-fn check_now(cx: &mut App) {
-    if cx.global::<AutoUpdate>().declined || update_window_open(cx) {
-        return;
-    }
-    check_in_background(cx, |status, cx| {
-        if let UpdateStatus::Available(release) = status
-            && !cx.global::<AutoUpdate>().declined
-        {
-            open_window(release, Opener::Timer { activate: false }, cx);
-        }
-    });
 }
 
 fn configure_auto_check(cx: &mut App) {
@@ -832,7 +809,6 @@ fn open_window(release: Release, opener: Opener, cx: &mut App) {
                 can_download,
                 download: Download::Idle,
                 focus: sharex_ui::focus::initial_focus(window, cx),
-                height: Rc::new(Cell::new(0.0)),
                 fit: Rc::new(RefCell::new(Fit::default())),
             }
         })
@@ -868,8 +844,7 @@ struct UpdateWindow {
     can_download: bool,
     download: Download,
     focus: FocusHandle,
-    /// The content's natural height, measured each frame, and the window fitted to it.
-    height: Rc<Cell<f32>>,
+    /// The window fitted to its content's height.
     fit: Rc<RefCell<Fit>>,
 }
 
@@ -1027,8 +1002,6 @@ impl Render for UpdateWindow {
             }
         }
         let footer = div().flex().justify_end().gap(px(7.0)).children(buttons);
-        let height = self.height.clone();
-        let fit = self.fit.clone();
         div()
             .id("update-dialog")
             .track_focus(&self.focus)
@@ -1053,23 +1026,10 @@ impl Render for UpdateWindow {
                     .flex()
                     .flex_col()
                     .gap(px(14.0))
-                    .child(measure(self.height.clone()))
+                    .child(fit_to_content(self.fit.clone(), Placement::CenterScreen))
                     .child(header)
                     .child(body)
-                    .child(footer)
-                    .child(
-                        gpui::canvas(
-                            move |_, window, _| {
-                                let h = height.get();
-                                if h > 0.0 && fit.borrow().needs(h, window) {
-                                    window.on_next_frame(move |window, cx| fit_window(&fit, h, Placement::CenterScreen, window, cx));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    ),
+                    .child(footer),
             )
     }
 }
@@ -1077,7 +1037,8 @@ impl Render for UpdateWindow {
 /// Puts the downloaded update in place and starts ShareX again. `false` when that failed: the version that is
 /// running keeps running.
 ///
-/// The bundle of macOS is put in place first, so that the program that starts again is the new one. The installer of Windows does it itself: it closes ShareX and starts it again when it is done.
+/// The bundle of macOS is put in place first, so that the program that starts again is the new one. The installer of
+/// Windows does it itself: it closes ShareX and starts it again when it is done.
 fn apply_update(staged: StagedUpdate, cx: &mut App) -> bool {
     match staged.action {
         StagedAction::RestartToSlot => restart_to_update(cx),
@@ -1320,7 +1281,7 @@ mod tests {
     }
 
     /// Serves `responses` one per connection on a local port; the thread ends after the last.
-    fn serve(responses: Vec<String>, delay: Duration) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    fn serve(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let handle = std::thread::spawn(move || {
@@ -1330,7 +1291,6 @@ mod tests {
                 let mut buf = [0u8; 4096];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 requests.push(String::from_utf8_lossy(&buf[..n]).into_owned());
-                std::thread::sleep(delay);
                 let _ = stream.write_all(response.as_bytes());
             }
             requests
@@ -1374,7 +1334,7 @@ mod tests {
 
     #[test]
     fn check_finds_an_update_on_a_fake_server() {
-        let (base, server) = serve(vec![ok(FIXTURE), ok("[]")], Duration::ZERO);
+        let (base, server) = serve(vec![ok(FIXTURE), ok("[]")]);
         let status = check(&base, &Job::default(), "0.1.0", false, T);
         match status {
             UpdateStatus::Available(release) => {
@@ -1400,7 +1360,7 @@ mod tests {
         assert!(releases.iter().all(|r| r.repo == TARGET_REPOSITORY && !r.has_manifest));
         assert_eq!(newest_update(&releases, &v("0.1.0"), true), None);
 
-        let (base, server) = serve(vec![ok("[]"), ok(csharp)], Duration::ZERO);
+        let (base, server) = serve(vec![ok("[]"), ok(csharp)]);
         assert_eq!(check(&base, &Job::default(), "0.1.0", true, T), UpdateStatus::UpToDate);
         server.join().unwrap();
     }
@@ -1463,7 +1423,7 @@ mod tests {
     fn newest_version_wins_across_repos_and_target_repo_wins_ties() {
         let gpui_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
         let target_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
-        let (base, server) = serve(vec![ok(gpui_05), ok(target_05)], Duration::ZERO);
+        let (base, server) = serve(vec![ok(gpui_05), ok(target_05)]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
             UpdateStatus::Available(r) => {
                 assert_eq!(r.tag_name, "v0.5.0");
@@ -1474,7 +1434,7 @@ mod tests {
         server.join().unwrap();
 
         let gpui_06 = r#"[{"tag_name":"v0.6.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
-        let (base, server) = serve(vec![ok(gpui_06), ok(target_05)], Duration::ZERO);
+        let (base, server) = serve(vec![ok(gpui_06), ok(target_05)]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
             UpdateStatus::Available(r) => {
                 assert_eq!(r.tag_name, "v0.6.0");
@@ -1485,7 +1445,7 @@ mod tests {
         server.join().unwrap();
 
         let target_23 = r#"[{"tag_name":"v23.0.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
-        let (base, server) = serve(vec![ok(gpui_06), ok(target_23)], Duration::ZERO);
+        let (base, server) = serve(vec![ok(gpui_06), ok(target_23)]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
             UpdateStatus::Available(r) => {
                 assert_eq!(r.tag_name, "v23.0.0");
@@ -1518,7 +1478,7 @@ mod tests {
         let not_found = "HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_string();
         let target_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
 
-        let (base, server) = serve(vec![not_found.clone(), ok(target_05)], Duration::ZERO);
+        let (base, server) = serve(vec![not_found.clone(), ok(target_05)]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
             UpdateStatus::Available(r) => {
                 assert_eq!(r.repo, TARGET_REPOSITORY);
@@ -1528,11 +1488,11 @@ mod tests {
         }
         server.join().unwrap();
 
-        let (base, server) = serve(vec![not_found.clone(), ok("[]")], Duration::ZERO);
+        let (base, server) = serve(vec![not_found.clone(), ok("[]")]);
         assert_eq!(check(&base, &Job::default(), "0.1.0", false, T), UpdateStatus::UpToDate);
         server.join().unwrap();
 
-        let (base, server) = serve(vec![ok(FIXTURE), not_found.clone()], Duration::ZERO);
+        let (base, server) = serve(vec![ok(FIXTURE), not_found.clone()]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
             UpdateStatus::Available(r) => {
                 assert_eq!(r.repo, REPOSITORY);
@@ -1542,7 +1502,7 @@ mod tests {
         }
         server.join().unwrap();
 
-        let (base, server) = serve(vec![not_found.clone(), not_found], Duration::ZERO);
+        let (base, server) = serve(vec![not_found.clone(), not_found]);
         assert_eq!(check(&base, &Job::default(), "0.1.0", false, T), UpdateStatus::Failed);
         server.join().unwrap();
     }
@@ -1616,16 +1576,16 @@ mod tests {
 
     #[test]
     fn check_reports_up_to_date_and_failures() {
-        let (base, server) = serve(vec![ok(FIXTURE), ok("[]")], Duration::ZERO);
+        let (base, server) = serve(vec![ok(FIXTURE), ok("[]")]);
         assert_eq!(check(&base, &Job::default(), "0.2.0", false, T), UpdateStatus::UpToDate);
         server.join().unwrap();
 
         let rate_limited = "HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_string();
-        let (base, server) = serve(vec![rate_limited.clone(), rate_limited], Duration::ZERO);
+        let (base, server) = serve(vec![rate_limited.clone(), rate_limited]);
         assert_eq!(check(&base, &Job::default(), "0.1.0", false, T), UpdateStatus::Failed);
         server.join().unwrap();
 
-        let (base, server) = serve(vec![ok("<html>"), ok("<html>")], Duration::ZERO);
+        let (base, server) = serve(vec![ok("<html>"), ok("<html>")]);
         assert_eq!(check(&base, &Job::default(), "0.1.0", false, T), UpdateStatus::Failed);
         server.join().unwrap();
 
@@ -1639,12 +1599,13 @@ mod tests {
 
     #[test]
     fn a_server_that_never_answers_fails_within_the_timeout_and_frees_the_thread() {
-        // Accepts and holds the connection without a byte back.
+        // Accepts and holds the connection without a byte back, until the check is over.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
+        let (release, released) = std::sync::mpsc::channel::<()>();
         let holder = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            std::thread::sleep(Duration::from_secs(3));
+            let _ = released.recv();
             drop(stream);
         });
         let (done, finished) = std::sync::mpsc::channel();
@@ -1658,6 +1619,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_millis(2000), "{:?}", started.elapsed());
         // The worker thread itself ends, not only the answer.
         worker.join().unwrap();
+        drop(release);
         holder.join().unwrap();
     }
 

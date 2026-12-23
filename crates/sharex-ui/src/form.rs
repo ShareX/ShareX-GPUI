@@ -427,8 +427,7 @@ pub fn text_block_line_scaled(size: f32) -> f32 {
 /// A one-line `TextBlock`'s height of `size` px in ShareX's TextBlock font before Avalonia rounds it up: Segoe UI 14
 /// is 18.62.
 pub fn text_block_line_exact(size: f32) -> f32 {
-    let spacing = if crate::default_font_family() == "Segoe UI" { 2724.0 / 2048.0 } else { crate::fonts::INTER_LINE_HEIGHT };
-    size * spacing
+    size * crate::default_line_height()
 }
 
 /// The size of the text in a drop-down list (`ShareX.FontSize.Default`).
@@ -767,13 +766,13 @@ pub struct NumberSpinnerLook {
 }
 
 /// The spinner of a `NumericUpDown.form-control`, enabled or not. Enabled, the buttons show the box's fill with
-/// chevrons in `RepeatButtonForeground` (`SystemBaseHighColor`, [`Palette::text_strong`]). Disabled, Fluent's `RepeatButtonBackgroundDisabled` (`SystemBaseLowColor`, #33 of
-/// [`Palette::text_strong`]) lies over the box's disabled fill, with `RepeatButtonForegroundDisabled`
-/// ([`Palette::text_disabled`]) chevrons, and the text part loses its border. Measured on the reference's Region
-/// capture with a hotkey's capture settings inherited (#722), dark: the text part is 56 to its edges, the buttons
-/// 96 with 156 chevrons inside a 31 border on the top, right and bottom and between them, against 46 with 31 borders
-/// everywhere when enabled. The value keeps `ShareX.Brush.Text` either way (ShareX's
-/// `NumericUpDown /template/ TextBox` sets it).
+/// chevrons in `RepeatButtonForeground` (`SystemBaseHighColor`, [`Palette::text_strong`]). Disabled, Fluent's
+/// `RepeatButtonBackgroundDisabled` (`SystemBaseLowColor`, #33 of [`Palette::text_strong`]) lies over the box's
+/// disabled fill, with `RepeatButtonForegroundDisabled` ([`Palette::text_disabled`]) chevrons, and the text part loses
+/// its border. Measured on the reference's Region capture with a hotkey's capture settings inherited (#722), dark: the
+/// text part is 56 to its edges, the buttons 96 with 156 chevrons inside a 31 border on the top, right and bottom and
+/// between them, against 46 with 31 borders everywhere when enabled. The value keeps `ShareX.Brush.Text` either way
+/// (ShareX's `NumericUpDown /template/ TextBox` sets it).
 pub fn number_spinner_look(enabled: bool, p: &Palette) -> NumberSpinnerLook {
     if enabled {
         NumberSpinnerLook { fill: None, glyph: p.text_strong, text_border: true }

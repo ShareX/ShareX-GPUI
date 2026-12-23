@@ -14,11 +14,12 @@
 //!   does not see them. In a window without [`tab_navigation`] (the editor and the other windows that keep their
 //!   own keys) Enter and Space stay the window's, as before.
 //! - The focus adorner (Fluent's: a square 2px `SystemControlFocusVisualPrimaryBrush` border over the control's edge
-//!   with a 1px `SystemControlFocusVisualSecondaryBrush` border inside it, `SystemControlFocusVisualMargin` 0) shows
-//!   on a control the keyboard moved the focus to: Tab, Shift+Tab or the arrow keys in a tree
-//!   ([`moved_by_keyboard`]); a `ListBox`'s arrow keys focus the next item without it. That is Avalonia's `:focus-visible`, which `InputElement` sets when the focus arrives
-//!   with `NavigationMethod.Tab` or `Directional` and clears when the focus leaves. A click, focus from code and
-//!   focus restored to a window never show it, and later key presses and mouse moves don't change it.
+//!   with a 1px `SystemControlFocusVisualSecondaryBrush` border inside it, `SystemControlFocusVisualMargin` 0) shows on
+//!   a control the keyboard moved the focus to: Tab, Shift+Tab or the arrow keys in a tree ([`moved_by_keyboard`]); a
+//!   `ListBox`'s arrow keys focus the next item without it. That is Avalonia's `:focus-visible`, which `InputElement`
+//!   sets when the focus arrives with `NavigationMethod.Tab` or `Directional` and clears when the focus leaves. A
+//!   click, focus from code and focus restored to a window never show it, and later key presses and mouse moves don't
+//!   change it.
 //! - The adorner sits in Avalonia's adorner layer, above the control's content, so it is painted after everything
 //!   else here, clipped to the control's scroll viewer. Text boxes and combo boxes have no adorner (their Fluent
 //!   themes set `FocusAdorner` to null); a combo shows its own highlight (`crate::combo`) and a text box its caret.

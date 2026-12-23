@@ -90,8 +90,7 @@ impl PhotoEditorWindow {
     /// Edit > Transform > Again: the last quick transform, if there was one.
     pub(crate) fn transform_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(quick) = LAST.with(|l| l.get()) {
-            let name = quick.name();
-            self.with_tools(window, cx, |m, h| m.apply_transform(h, &|b| quick.matrix(b), &name));
+            self.quick_transform(quick, window, cx);
         }
     }
 }

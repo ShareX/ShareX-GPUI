@@ -290,13 +290,32 @@ impl Write for Stream {
     }
 }
 
+/// One argument of a command line as Windows programs read it (`CommandLineToArgvW`): in quotes when it is empty or
+/// holds white space or a quote, with a backslash before every quote in it and before the backslashes in front of one.
+fn quote(argument: &str) -> String {
+    if !argument.is_empty() && !argument.contains([' ', '\t', '"']) {
+        return argument.to_string();
+    }
+    let mut out = String::from("\"");
+    let mut backslashes = 0;
+    for c in argument.chars() {
+        if c == '"' {
+            out.push_str(&"\\".repeat(backslashes + 1));
+        }
+        backslashes = if c == '\\' { backslashes + 1 } else { 0 };
+        out.push(c);
+    }
+    out.push_str(&"\\".repeat(backslashes));
+    out.push('"');
+    out
+}
+
 /// Starts `exe` with `args` (`ShellExecute`), with the `runas` verb when `as_admin` (the elevation prompt).
 pub fn start_process(exe: &std::path::Path, args: &[String], as_admin: bool) -> io::Result<()> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    // `ProcessStartInfo.Arguments`: each argument quoted when it holds a space.
-    let params = args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ");
+    let params = args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
     let verb = wide(if as_admin { "runas" } else { "open" });
     let file = wide(&exe.to_string_lossy());
     let params = wide(&params);
@@ -339,6 +358,16 @@ pub fn hold_app_mutex() {
 mod tests {
     use super::*;
     use windows_sys::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+
+    #[test]
+    fn an_argument_reads_back_as_it_was() {
+        assert_eq!(quote("-silent"), "-silent");
+        assert_eq!(quote(""), r#""""#);
+        assert_eq!(quote(r"C:\shots\a.png"), r"C:\shots\a.png");
+        // A backslash before the closing quote would make it part of the argument.
+        assert_eq!(quote(r"C:\my shots\"), r#""C:\my shots\\""#);
+        assert_eq!(quote(r#"a\"b"#), r#""a\\\"b""#);
+    }
 
     #[test]
     fn the_app_mutex_exists_while_the_app_runs() {

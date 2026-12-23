@@ -31,9 +31,9 @@ use sharex_core::FileExistAction;
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr};
 use sharex_theme::Palette;
-use sharex_ui::size_to_content::{fit_window, measure, Fit, Placement};
+use sharex_ui::size_to_content::{fit_to_content, Fit, Placement};
 use sharex_ui::{content_text, hsla, icon, Theme};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -183,7 +183,6 @@ pub struct FileExistWindow {
     reply: Option<async_channel::Sender<Option<PathBuf>>>,
     focus: FocusHandle,
     fit: Rc<RefCell<Fit>>,
-    height: Rc<Cell<f32>>,
     _change: Subscription,
 }
 
@@ -208,7 +207,7 @@ impl FileExistWindow {
                 s.select_all(window, cx);
             });
         });
-        Self { info, name, reply: Some(reply), focus, fit: Rc::default(), height: Rc::default(), _change: change }
+        Self { info, name, reply: Some(reply), focus, fit: Rc::default(), _change: change }
     }
 
     fn text(&self, cx: &App) -> String {
@@ -403,8 +402,6 @@ impl Render for FileExistWindow {
             .child(self.action("file-exist-unique-name", i::DUPLICATE, Some(p.accent_icon), tr(m::FileExistWindow_UseUniqueName), Some((file_name(&self.info.unique), unique)), true, Answer::UniqueName, &p, lh, cx))
             .child(self.action("file-exist-cancel", i::CLOSE, None, tr(m::FileExistWindow_Cancel), None, true, Answer::Cancel, &p, lh, cx));
 
-        let height = self.height.clone();
-        let fit = self.fit.clone();
         div()
             .id("file-exist-window")
             .track_focus(&self.focus)
@@ -422,22 +419,9 @@ impl Render for FileExistWindow {
                     .relative()
                     .flex()
                     .flex_col()
-                    .child(measure(self.height.clone()))
+                    .child(fit_to_content(self.fit.clone(), Placement::CenterScreen))
                     .child(self.header(&p, lh))
-                    .child(body)
-                    .child(
-                        gpui::canvas(
-                            move |_, window, _| {
-                                let h = height.get();
-                                if h > 0.0 && fit.borrow().needs(h, window) {
-                                    window.on_next_frame(move |window, cx| fit_window(&fit, h, Placement::CenterScreen, window, cx));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    ),
+                    .child(body),
             )
     }
 }

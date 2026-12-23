@@ -30,12 +30,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use sharex_ui::text_undo::SetText as _;
 
-/// `SelectedBrush`: a selected row.
-const ROW_SELECTED: Rgba8 = Rgba8::rgb(0x4B4B4B);
-/// The rows' and the eye column's separators.
-const ROW_LINE: Rgba8 = Rgba8::rgb(0x242424);
+/// The rows' and the eye column's separators, here and in the Channels panel.
+pub(crate) const ROW_LINE: Rgba8 = Rgba8::rgb(0x242424);
 /// `ThumbFrame`: a thumbnail's frame when it isn't the one being edited.
-const THUMB_FRAME: Rgba8 = Rgba8::rgb(0x1A1A1A);
+pub(crate) const THUMB_FRAME: Rgba8 = Rgba8::rgb(0x1A1A1A);
 /// The header's and the footer's separators.
 const EDGE: Rgba8 = Rgba8::rgb(0x282828);
 /// The list's `ScrollViewer`.
@@ -158,7 +156,15 @@ impl LayersPanel {
 
     /// Whether one of the panel's number boxes has the keyboard (typing there isn't a shortcut).
     pub(crate) fn typing(&self, window: &Window, cx: &gpui::App) -> bool {
-        self.opacity.read(cx).focus_handle(cx).is_focused(window) || self.fill.read(cx).focus_handle(cx).is_focused(window)
+        [Percent::Opacity, Percent::Fill].into_iter().any(|which| self.input(which).read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// Box `which`.
+    fn input(&self, which: Percent) -> &Entity<InputState> {
+        match which {
+            Percent::Opacity => &self.opacity,
+            Percent::Fill => &self.fill,
+        }
     }
 
     /// C# would call `RefreshHeader` (with the panel's `Refresh`, or `SelectLayer`): the header is set again from the
@@ -233,11 +239,11 @@ impl Header {
     }
 }
 
-/// What C# refreshes the Layers panel's header on, as the panel shows it: another document, a change in the history
-/// (a step, undo, redo, a state or snapshot restored) or the layers, the focus the panel shows (`SelectLayer`, a mask thumbnail, a tool that picks a layer), the dock's
-/// groups (`PanelDock.Rebuild`) and any other `RefreshPanels` or the panel's own `Refresh`
-/// ([`LayersPanel::header_refreshed`]). A change to the active layer's blend, opacity or fill alone isn't one: C# shows
-/// the header as it was until something refreshes it (the Layer Style dialog's live changes).
+/// What C# refreshes the Layers panel's header on, as the panel shows it: another document, a change in the history (a
+/// step, undo, redo, a state or snapshot restored) or the layers, the focus the panel shows (`SelectLayer`, a mask
+/// thumbnail, a tool that picks a layer), the dock's groups (`PanelDock.Rebuild`) and any other `RefreshPanels` or the
+/// panel's own `Refresh` ([`LayersPanel::header_refreshed`]). A change to the active layer's blend, opacity or fill
+/// alone isn't one: C# shows the header as it was until something refreshes it (the Layer Style dialog's live changes).
 #[derive(Clone, Debug, PartialEq)]
 struct HeaderMark {
     document: Option<u64>,
@@ -458,7 +464,7 @@ impl PhotoEditorWindow {
     /// (GPUI blurs only at the next draw, when a canvas press may have started a stroke or picked another layer); the
     /// blur that follows finds nothing left to do.
     fn box_left(&mut self, which: Percent, window: &mut Window, cx: &mut Context<Self>) {
-        let state = if which == Percent::Opacity { self.layers.opacity.clone() } else { self.layers.fill.clone() };
+        let state = self.layers.input(which).clone();
         let text = state.read(cx).value().to_string();
         self.commit_box_text(which, &text, window, cx);
         // The box keeps no typed text now: whatever else the press does (another layer picked) sets the header at the
@@ -501,14 +507,14 @@ impl PhotoEditorWindow {
             if Some(which) == keep {
                 continue;
             }
-            let state = if which == Percent::Opacity { self.layers.opacity.clone() } else { self.layers.fill.clone() };
+            let state = self.layers.input(which).clone();
             state.set_text_if_changed(text, window, cx);
         }
     }
 
     /// Up and Down in a number box: the value by 1 within 0 to 100 (`Increment`).
     fn step_layer_percent(&mut self, which: Percent, up: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let state = if which == Percent::Opacity { self.layers.opacity.clone() } else { self.layers.fill.clone() };
+        let state = self.layers.input(which).clone();
         // `NumericUpDown` doesn't spin while its text isn't a value in its range (`SetValidSpinDirection`); from an empty
         // box, Up goes to its Minimum and Down to its Maximum (`OnIncrement`, `OnDecrement`).
         let text = state.read(cx).value().to_string();
@@ -679,7 +685,7 @@ impl PhotoEditorWindow {
 
     /// A number box (`DialogsNumber`): 42 wide, at least 22 high, padding 5,1; Up and Down step it.
     fn percent_box(&mut self, which: Percent, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let state = if which == Percent::Opacity { self.layers.opacity.clone() } else { self.layers.fill.clone() };
+        let state = self.layers.input(which).clone();
         let focus = state.read(cx).focus_handle(cx);
         sharex_ui::focus::skip_input(&state, !enabled, cx);
         // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
@@ -730,8 +736,7 @@ impl PhotoEditorWindow {
             .capture_key_down(step)
             .on_scroll(cx.listener(move |v, e: &gpui::ScrollEvent, window, cx| {
                 // The wheel spins the box that has the keyboard.
-                let focused = if which == Percent::Opacity { &v.layers.opacity } else { &v.layers.fill };
-                if !focused.read(cx).focus_handle(cx).is_focused(window) {
+                if !v.layers.input(which).read(cx).focus_handle(cx).is_focused(window) {
                     return;
                 }
                 let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
@@ -795,7 +800,7 @@ impl PhotoEditorWindow {
                             });
                             window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                                 if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                    let _ = released.update(cx, |v, cx| v.end_layer_drag(true, window, cx));
+                                    let _ = released.update(cx, |v, cx| v.end_layer_drag(window, cx));
                                 }
                             });
                         },
@@ -895,10 +900,10 @@ impl PhotoEditorWindow {
 
     /// `row.PointerReleased`: a drag to the delete button deletes the selected layers (the dragged one is among
     /// them), one to a row moves the layer there.
-    fn end_layer_drag(&mut self, released: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn end_layer_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(drag) = self.layers.drag.take() else { return };
         cx.notify();
-        if !released || !drag.dragging || self.active_doc_id() != Some(drag.doc) {
+        if !drag.dragging || self.active_doc_id() != Some(drag.doc) {
             return;
         }
         let Some(entry) = self.active_entry() else { return };
@@ -935,7 +940,7 @@ impl PhotoEditorWindow {
                 None => FlyoutEntry::Separator,
                 Some((text, id)) => {
                     let enabled = self.can_execute(id);
-                    FlyoutEntry::item(tr(text).to_string(), "", self.run_later(id, window)).enabled(enabled)
+                    FlyoutEntry::item(tr(text).to_string(), "", Self::run_later(id, window)).enabled(enabled)
                 }
             })
             .collect();
@@ -951,7 +956,7 @@ impl PhotoEditorWindow {
             ("layer.fill.gradient", s::EditorCommands_GradientEllipsis),
             ("layer.fill.pattern", s::EditorCommands_PatternEllipsis),
         ] {
-            entries.push(FlyoutEntry::item(tr(text).to_string(), "", self.run_later(id, window)).enabled(self.can_execute(id)));
+            entries.push(FlyoutEntry::item(tr(text).to_string(), "", Self::run_later(id, window)).enabled(self.can_execute(id)));
         }
         entries.push(FlyoutEntry::Separator);
         for (n, group) in crate::commands::ADJUSTMENT_LAYER_GROUPS.iter().enumerate() {
@@ -961,7 +966,7 @@ impl PhotoEditorWindow {
             for kind in group.iter() {
                 let id = format!("layer.adjust.{}", crate::commands::kind_id(*kind));
                 let enabled = self.can_execute(&id);
-                entries.push(FlyoutEntry::item(format!("{}...", kind.name()), "", self.run_later_from_panel(&id, window)).enabled(enabled));
+                entries.push(FlyoutEntry::item(format!("{}...", kind.name()), "", Self::run_later_from_panel(&id, window)).enabled(enabled));
             }
         }
         let b = self.layers.adjust.get();
@@ -969,12 +974,12 @@ impl PhotoEditorWindow {
     }
 
     /// An item's action: the command runs after the menu has closed.
-    pub(crate) fn run_later(&self, id: &str, window: &Window) -> impl Fn(&mut gpui::App) + 'static {
+    pub(crate) fn run_later(id: &str, window: &Window) -> impl Fn(&mut gpui::App) + 'static {
         Self::later(id, window, false)
     }
 
     /// [`Self::run_later`] for an item that calls its command itself ([`PhotoEditorWindow::run_from_panel`]).
-    fn run_later_from_panel(&self, id: &str, window: &Window) -> impl Fn(&mut gpui::App) + 'static {
+    fn run_later_from_panel(id: &str, window: &Window) -> impl Fn(&mut gpui::App) + 'static {
         Self::later(id, window, true)
     }
 
@@ -1275,7 +1280,7 @@ fn layer_row(
         .h(px(38.0))
         .scaled_border_b(1.0)
         .border_color(hsla(ROW_LINE))
-        .when(selected, |d| d.bg(hsla(ROW_SELECTED)))
+        .when(selected, |d| d.bg(hsla(c::ROW_SELECTED)))
         // Avalonia centres in the 37 above the line rounding halves to even (a 32 thumbnail 2 down, not 3): centring
         // in 36 gives the same rows.
         .pb(px(1.0))

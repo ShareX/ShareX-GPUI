@@ -953,7 +953,6 @@ mod tests {
         aborted.request_abort();
         assert!(aborted.wait().is_err());
         assert!(!abort_path.exists());
-
     }
 
     #[test]

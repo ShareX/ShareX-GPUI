@@ -15,11 +15,13 @@ use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_av_foundation::{
     AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession,
     AVCaptureDeviceInput, AVCaptureDevicePosition, AVCaptureDeviceType,
-    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternal,
-    AVCaptureDeviceTypeExternalUnknown, AVCaptureOutput, AVCaptureSession,
+    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternal, AVCaptureOutput, AVCaptureSession,
     AVCaptureSessionPreset1280x720, AVCaptureSessionPreset1920x1080, AVCaptureSessionPreset640x480,
     AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
+// The name of macOS 13, where `AVCaptureDeviceTypeExternal` doesn't exist yet.
+#[allow(deprecated)]
+use objc2_av_foundation::AVCaptureDeviceTypeExternalUnknown;
 use objc2_core_foundation::CFString;
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{
@@ -94,7 +96,7 @@ define_class!(
 
     unsafe impl AVCaptureVideoDataOutputSampleBufferDelegate for ShareXMacCameraDelegate {
         #[unsafe(method(captureOutput:didOutputSampleBuffer:fromConnection:))]
-        unsafe fn captureOutput_didOutputSampleBuffer_fromConnection(
+        unsafe fn did_output_sample_buffer(
             &self,
             _output: &AVCaptureOutput,
             sample_buffer: &CMSampleBuffer,

@@ -1,7 +1,7 @@
 //! Hyprland's IPC socket (`$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock`): the pointer position
-//! (`j/cursorpos`) and the windows on screen (`j/monitors`, `j/clients`, `j/activewindow`), which Wayland gives no client outside its
-//! own surfaces. Hyprland only, so it gets its own module
-//! (R003 §3.2). Read without starting a process, with a short timeout so a busy compositor cannot hold up a capture.
+//! (`j/cursorpos`) and the windows on screen (`j/monitors`, `j/clients`, `j/activewindow`), which Wayland gives no
+//! client outside its own surfaces. Hyprland only, so it gets its own module (R003 §3.2). Read without starting a
+//! process, with a short timeout so a busy compositor cannot hold up a capture.
 
 use serde_json::Value;
 use std::io::{Read, Write};

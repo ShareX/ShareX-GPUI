@@ -244,6 +244,88 @@ fn weekday_from_sunday(i: usize) -> Weekday {
     [Weekday::Sun, Weekday::Mon, Weekday::Tue, Weekday::Wed, Weekday::Thu, Weekday::Fri, Weekday::Sat][i % 7]
 }
 
+// --- The page's texts, for the window and for the picture of it ---
+
+/// "Counting since", under the title.
+fn counting_since(stats: &HistoryStats) -> String {
+    stats.first_day.map(|f| tr(s::StatsWindow_CountingSince).replace("{0}", &date(f)).replace("{1}", &days(stats.days_counted()))).unwrap_or_default()
+}
+
+/// The line under a highlight's number.
+enum AnyNote {
+    Text(String),
+    /// A change in percent, whether it is up, and the text after it.
+    Change(String, bool, String),
+}
+
+/// The title, value and note of each highlight.
+fn highlight_texts(stats: &HistoryStats) -> [(&'static str, String, AnyNote); 4] {
+    let week_note = if stats.previous_7_days == 0 {
+        AnyNote::Text(tr(if stats.past_7_days == 0 { s::StatsWindow_NonePrevious7DaysEither } else { s::StatsWindow_NoneInPrevious7Days }).into())
+    } else {
+        let change = (stats.past_7_days as f64 - stats.previous_7_days as f64) * 100.0 / stats.previous_7_days as f64;
+        let up = change >= 0.0;
+        AnyNote::Change(format!("{}{}%", if up { "▲ " } else { "▼ " }, change.abs().round()), up, tr(s::StatsWindow_VsPrevious7Days).into())
+    };
+    let streak_note = if stats.longest_streak == 0 {
+        String::new()
+    } else if stats.streak >= stats.longest_streak {
+        tr(s::StatsWindow_LongestYet).into()
+    } else {
+        tr(s::StatsWindow_LongestStreak).replace("{0}", &number(stats.longest_streak)).replace("{1}", &date(stats.longest_streak_end))
+    };
+    let (busiest, busiest_note) = match stats.busiest_day {
+        Some(d) => (number(stats.busiest_day_count), date_with_day(d)),
+        None => ("—".into(), tr(s::StatsWindow_NothingYet).into()),
+    };
+    [
+        (tr(s::StatsWindow_Today), number(stats.today_tally.total()), AnyNote::Text(tally_summary(&stats.today_tally))),
+        (tr(s::StatsWindow_Past7Days), number(stats.past_7_days), week_note),
+        (tr(s::StatsWindow_Streak), days(stats.streak), AnyNote::Text(streak_note)),
+        (tr(s::StatsWindow_BusiestDay), busiest, AnyNote::Text(busiest_note)),
+    ]
+}
+
+/// The chosen span, or the past year when the history has none of it.
+fn shown_span(spans: &[(i32, String)], chosen: i32) -> i32 {
+    if spans.iter().any(|(v, _)| *v == chosen) { chosen } else { PAST_YEAR }
+}
+
+/// How many days of the span have anything in them.
+fn active_days(stats: &HistoryStats, span: i32) -> String {
+    let Some((from, to)) = calendar_range(stats, span) else { return String::new() };
+    let total_days = (to - from).num_days().max(0) as usize + 1;
+    tr(s::StatsWindow_ActiveDays).replace("{0}", &number(stats.count_days(from, to, |t| t.total() > 0))).replace("{1}", &days(total_days))
+}
+
+fn busiest_time(h: usize) -> String {
+    tr(s::StatsWindow_BusiestTime).replace("{0}", &hour_span(h))
+}
+
+/// The most of any day of the week, and which day (from Sunday) that is when there is one.
+fn weekday_peak(stats: &HistoryStats) -> (usize, Option<usize>) {
+    let max = stats.weekdays.iter().map(|t| t.total()).max().unwrap_or(0);
+    (max, stats.weekdays.iter().position(|t| max > 0 && t.total() == max))
+}
+
+fn busiest_on(day: usize) -> String {
+    tr(s::StatsWindow_BusiestOn).replace("{0}", &locale::day_name(weekday_from_sunday(day), false))
+}
+
+fn entry_name(e: &StatsEntry) -> &str {
+    if e.name.is_empty() { tr(s::StatsWindow_Other) } else { &e.name }
+}
+
+/// The color of the charts' own labels.
+fn muted(p: &Palette) -> Rgba8 {
+    Rgba8 { a: 158, ..p.text }
+}
+
+/// The first of the month after the one that starts on `month`.
+fn next_month(month: NaiveDate) -> NaiveDate {
+    month.checked_add_months(chrono::Months::new(1)).unwrap_or(NaiveDate::MAX)
+}
+
 // --- Calendar (`StatsCalendar`) ---
 
 const CAL_GAP: f32 = 3.0;
@@ -359,7 +441,7 @@ enum Hover {
 pub struct StatsView {
     db_path: PathBuf,
     /// Shared, so a render (one per hover change) copies a pointer instead of every day of the history.
-    stats: Option<std::rc::Rc<HistoryStats>>,
+    stats: Option<Rc<HistoryStats>>,
     error: Option<String>,
     loading: bool,
     span: i32,
@@ -432,7 +514,7 @@ impl StatsView {
                 this.loading = false;
                 match result {
                     Ok(stats) => {
-                        this.stats = Some(std::rc::Rc::new(stats));
+                        this.stats = Some(Rc::new(stats));
                         this.error = None;
                     }
                     Err(e) => this.error = Some(e.to_string()),
@@ -533,11 +615,7 @@ fn rounded(bounds: Bounds<Pixels>, radius: f32, color: Hsla) -> gpui::PaintQuad 
 impl StatsView {
     fn title_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = Theme::get(cx).palette.clone();
-        let subtitle = self
-            .stats
-            .as_ref()
-            .and_then(|st| st.first_day.map(|f| tr(s::StatsWindow_CountingSince).replace("{0}", &date(f)).replace("{1}", &days(st.days_counted()))))
-            .unwrap_or_default();
+        let subtitle = self.stats.as_deref().map(counting_since).unwrap_or_default();
         let action = |id: &'static str, icon_key: &'static str, label: &'static str, disabled: bool| {
             sharex_ui::a11y::name(button_frame(id, &p, false, disabled), label)
                 .h(px(40.0))
@@ -686,44 +764,16 @@ impl StatsView {
                     .into_any_element(),
             })
         };
-        let week_note = if stats.previous_7_days == 0 {
-            AnyNote::Text(tr(if stats.past_7_days == 0 { s::StatsWindow_NonePrevious7DaysEither } else { s::StatsWindow_NoneInPrevious7Days }).into())
-        } else {
-            let change = (stats.past_7_days as f64 - stats.previous_7_days as f64) * 100.0 / stats.previous_7_days as f64;
-            let up = change >= 0.0;
-            AnyNote::Change(format!("{}{}%", if up { "▲ " } else { "▼ " }, change.abs().round()), up, tr(s::StatsWindow_VsPrevious7Days).into())
-        };
-        let streak_note = if stats.longest_streak == 0 {
-            String::new()
-        } else if stats.streak >= stats.longest_streak {
-            tr(s::StatsWindow_LongestYet).into()
-        } else {
-            tr(s::StatsWindow_LongestStreak).replace("{0}", &number(stats.longest_streak)).replace("{1}", &date(stats.longest_streak_end))
-        };
-        let (busiest, busiest_note) = match stats.busiest_day {
-            Some(d) => (number(stats.busiest_day_count), date_with_day(d)),
-            None => ("—".into(), tr(s::StatsWindow_NothingYet).into()),
-        };
-        div()
-            .flex()
-            .gap(px(8.0))
-            .child(highlight("stats-today-note", tr(s::StatsWindow_Today), number(stats.today_tally.total()), AnyNote::Text(tally_summary(&stats.today_tally))))
-            .child(highlight("stats-week-note", tr(s::StatsWindow_Past7Days), number(stats.past_7_days), week_note))
-            .child(highlight("stats-streak-note", tr(s::StatsWindow_Streak), days(stats.streak), AnyNote::Text(streak_note)))
-            .child(highlight("stats-busiest-note", tr(s::StatsWindow_BusiestDay), busiest, AnyNote::Text(busiest_note)))
+        let ids = ["stats-today-note", "stats-week-note", "stats-streak-note", "stats-busiest-note"];
+        div().flex().gap(px(8.0)).children(highlight_texts(stats).into_iter().zip(ids).map(|((title, value, note), id)| highlight(id, title, value, note)))
     }
 
-    fn calendar_card(&self, stats: &std::rc::Rc<HistoryStats>, colors: &StatsColors, width: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn calendar_card(&self, stats: &Rc<HistoryStats>, colors: &StatsColors, width: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = Theme::get(cx).palette.clone();
         let family = Theme::get(cx).font_family;
         let spans = Self::spans(stats);
-        let span = if spans.iter().any(|(v, _)| *v == self.span) { self.span } else { PAST_YEAR };
-        let note = calendar_range(stats, span)
-            .map(|(from, to)| {
-                let total_days = (to - from).num_days().max(0) as usize + 1;
-                tr(s::StatsWindow_ActiveDays).replace("{0}", &number(stats.count_days(from, to, |t| t.total() > 0))).replace("{1}", &days(total_days))
-            })
-            .unwrap_or_default();
+        let span = shown_span(&spans, self.span);
+        let note = active_days(stats, span);
         let layout = calendar_layout(stats, span, width);
         let height = layout.as_ref().map(calendar_height).unwrap_or(0.0);
         let hover = self.hover.as_ref().and_then(|(h, _, _)| match h {
@@ -739,7 +789,7 @@ impl StatsView {
             move |bounds, _, window, cx| {
                 cal_bounds.set(bounds);
                 let Some(layout) = calendar_layout(&st, span, f32::from(bounds.size.width)) else { return };
-                let muted = hsla(Rgba8 { a: 158, ..pal.text });
+                let muted = hsla(muted(&pal));
                 let text = hsla(pal.text);
                 let cell_size = layout.step - CAL_GAP;
                 let o = bounds.origin;
@@ -763,7 +813,7 @@ impl StatsView {
                                 last_month_x = x;
                             }
                         }
-                        month = if month.month() == 12 { NaiveDate::from_ymd_opt(month.year() + 1, 1, 1) } else { NaiveDate::from_ymd_opt(month.year(), month.month() + 1, 1) }.unwrap_or(run.to + Duration::days(1));
+                        month = next_month(month);
                     }
                     let mut day = run.from;
                     while day <= run.to {
@@ -880,8 +930,7 @@ impl StatsView {
         let hover = hit.map(|day| {
             let title = long_date_with_day(day);
             let tip = if stats.first_day.is_some_and(|f| day < f) {
-                format!("{title}
-{}", tr(s::StatsWindow_BeforeHistory))
+                format!("{title}\n{}", tr(s::StatsWindow_BeforeHistory))
             } else {
                 tally_tooltip(&title, &stats.day(day))
             };
@@ -914,12 +963,12 @@ impl StatsView {
         }
     }
 
-    fn hour_card(&self, stats: &std::rc::Rc<HistoryStats>, colors: &StatsColors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn hour_card(&self, stats: &Rc<HistoryStats>, colors: &StatsColors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = Theme::get(cx).palette.clone();
         let family = Theme::get(cx).font_family;
         let filter = self.filter;
         let peak = stats.peak_hour(filter);
-        let note = peak.map(|h| tr(s::StatsWindow_BusiestTime).replace("{0}", &hour_span(h))).unwrap_or_default();
+        let note = peak.map(busiest_time).unwrap_or_default();
         let filter_button = |id: &'static str, label: &'static str, f: StatsFilter, cx: &mut Context<Self>| {
             let active = filter == f;
             sharex_ui::a11y::name(button_frame(id, &p, active, false), label)
@@ -948,7 +997,7 @@ impl StatsView {
             |_, _, _| (),
             move |bounds, _, window, cx| {
                 let kind = if filter == StatsFilter::Recordings { StatsKind::Recording } else { StatsKind::Image };
-                let muted = hsla(Rgba8 { a: 158, ..pal.text });
+                let muted = hsla(muted(&pal));
                 let text = hsla(pal.text);
                 let values: Vec<usize> = st.hours.iter().map(|t| t.get(filter)).collect();
                 let (step, top) = scale(values.iter().copied().max().unwrap_or(0));
@@ -1041,8 +1090,7 @@ impl StatsView {
 
     fn weekdays_card(&self, stats: &HistoryStats, colors: &StatsColors, p: &Palette) -> impl IntoElement {
         let total: usize = stats.weekdays.iter().map(|t| t.total()).sum();
-        let max = stats.weekdays.iter().map(|t| t.total()).max().unwrap_or(0);
-        let peak = (max > 0).then(|| stats.weekdays.iter().position(|t| t.total() == max)).flatten();
+        let (max, peak) = weekday_peak(stats);
         let first = stats.first_day_of_week.num_days_from_sunday() as usize;
         let rows = (0..7).map(|i| {
             let index = (first + i) % 7;
@@ -1060,7 +1108,7 @@ impl StatsView {
                 p,
             )
         });
-        let note = peak.map(|i| tr(s::StatsWindow_BusiestOn).replace("{0}", &locale::day_name(weekday_from_sunday(i), false))).unwrap_or_default();
+        let note = peak.map(busiest_on).unwrap_or_default();
         card(p)
             .flex_1()
             .min_w_0()
@@ -1072,7 +1120,7 @@ impl StatsView {
         let total: usize = entries.iter().map(|e| e.count).sum();
         let max = entries.iter().map(|e| e.count).max().unwrap_or(0);
         let rows = entries.iter().enumerate().map(|(n, e)| {
-            let name = if e.name.is_empty() { tr(s::StatsWindow_Other).to_string() } else { e.name.clone() };
+            let name = entry_name(e).to_string();
             let share_text = share(e.count, total);
             let tip = format!("{name}: {} ({share_text})", number(e.count));
             stats_row(SharedString::from(format!("{id}-{n}")), name, 150.0, if max > 0 { e.count as f32 / max as f32 } else { 0.0 }, share_text, tip, false, colors, p)
@@ -1086,17 +1134,12 @@ impl StatsView {
     }
 }
 
-enum AnyNote {
-    Text(String),
-    Change(String, bool, String),
-}
-
 impl Render for StatsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
-        let colors = StatsColors::new(p.kind == sharex_theme::ThemeKind::Dark, p.accent_border);
+        let colors = StatsColors::new(p.is_dark(), p.accent_border);
         // The charts span the page (padding 24) inside a card (border 1, padding 12).
         let chart_width = f32::from(window.viewport_size().width) - 48.0 - 26.0;
         let mut page = div().p(px(24.0)).flex().flex_col().child(self.title_row(cx));

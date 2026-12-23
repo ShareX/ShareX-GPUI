@@ -586,7 +586,6 @@ impl DialogView {
     fn hand_back(&mut self, on_closed: OnClosed, answer: Option<bool>, front: bool, cx: &mut Context<Self>) {
         // The owner takes the foreground only from the dialog itself, as Windows gives it back when a modal dialog
         // closes; a dialog closed while another program is in front leaves it there.
-        let was_active = front;
         if let Some(dialog) = self.window.take() {
             forget(dialog, cx);
         }
@@ -595,7 +594,7 @@ impl DialogView {
         // Drawn without its blocker before it takes the keyboard back, so its own text input is in place again (or
         // with the blocker, for another dialog still open over it).
         let _ = owner.update(cx, |_, w, cx| w.draw(cx).clear(cx));
-        if was_active {
+        if front {
             // Another dialog still open over the owner comes to the front instead.
             if blocks(owner, cx) {
                 activate_dialog_over(owner, cx);

@@ -415,7 +415,6 @@ fn pin(x: f32, lo: f32, hi: f32) -> f32 {
 }
 
 /// `AppendGradientFillStages`.
-#[allow(clippy::needless_range_loop)]
 fn fill_stages(colors: &[Rgba], positions: Option<&[f32]>) -> Fill {
     let count = colors.len();
     let sub = |a: Rgba, b: Rgba| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];

@@ -117,7 +117,7 @@ fn upload_file_unprocessed(path: PathBuf, task: TaskSettings, cx: &mut App) {
 /// were before files were streamed): a file whose extension is not its format still shows.
 pub(crate) fn thumbnail_image(path: &std::path::Path) -> Option<Arc<image::RgbaImage>> {
     let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    Some(Arc::new(reader.decode().ok()?.to_rgba8()))
+    Some(Arc::new(reader.decode().ok()?.into_rgba8()))
 }
 
 /// The upload of a file that exists. `original` is the file an action replaced: the task keeps its name with the new
@@ -386,28 +386,67 @@ pub enum ClipboardContent {
     Files(Vec<PathBuf>),
 }
 
+/// Another program held the clipboard each time it was read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClipboardInUse;
+
+/// What the first of `reads` to find something found; `None` when none did, or [`ClipboardInUse`] when that is because
+/// another program held the clipboard.
+fn first_found<T>(reads: [&dyn Fn() -> Result<Option<T>, arboard::Error>; 3]) -> Result<Option<T>, ClipboardInUse> {
+    let mut in_use = false;
+    for read in reads {
+        match read() {
+            Ok(Some(found)) => return Ok(Some(found)),
+            Ok(None) => {}
+            Err(e) => in_use |= matches!(e, arboard::Error::ClipboardOccupied),
+        }
+    }
+    if in_use { Err(ClipboardInUse) } else { Ok(None) }
+}
+
 /// The clipboard's image, else its text, else its files, in that order as C# reads them; `None` for an empty clipboard.
 /// Off Windows files come first: Finder and the GTK file managers put a copied file's name or path beside it as text.
 /// It is read on a thread of its own, as the clipboard's owner can take its time.
-pub async fn read_clipboard() -> Option<ClipboardContent> {
+pub async fn read_clipboard() -> Result<Option<ClipboardContent>, ClipboardInUse> {
     sharex_core::clipboard_read::read_bounded(|| {
-        let files = || arboard::Clipboard::new().ok()?.get().file_list().ok().filter(|f| !f.is_empty()).map(ClipboardContent::Files);
-        let image = || sharex_core::clipboard_read::image_blocking().map(ClipboardContent::Image);
-        let text = || arboard::Clipboard::new().ok()?.get_text().ok().filter(|t| !t.is_empty()).map(ClipboardContent::Text);
-        if cfg!(windows) { image().or_else(text).or_else(files) } else { files().or_else(image).or_else(text) }
+        let files = || Ok(Some(arboard::Clipboard::new()?.get().file_list()?).filter(|f| !f.is_empty()).map(ClipboardContent::Files));
+        let image = || Ok(sharex_core::clipboard_read::image_blocking().map(ClipboardContent::Image));
+        let text = || Ok(Some(arboard::Clipboard::new()?.get_text()?).filter(|t| !t.is_empty()).map(ClipboardContent::Text));
+        Some(if cfg!(windows) { first_found([&image, &text, &files]) } else { first_found([&files, &image, &text]) })
     })
     .await
+    .unwrap_or(Ok(None))
 }
 
-/// `UploadManager.ClipboardUpload`: uploads what [`read_clipboard`] finds.
+/// The question when another program holds the clipboard (`WouldYouLikeToRetryClipboardUpload`).
+fn clipboard_in_use_box() -> crate::message_box::MessageBox {
+    use crate::message_box::{Buttons, Icon, MessageBox};
+    let text = format!("{}\n\n{}", tr(m::ClipboardUpload_InUse), tr(m::WouldYouLikeToRetryClipboardUpload));
+    MessageBox::new(text, format!("ShareX - {}", tr(m::ClipboardUpload)), Buttons::YesNo).icon(Icon::Warning)
+}
+
+/// `UploadManager.ClipboardUpload`: uploads what [`read_clipboard`] finds, and asks whether to try again when another
+/// program holds the clipboard.
 pub fn clipboard_upload(task: TaskSettings, cx: &mut App) {
     cx.spawn(async move |cx| {
         let content = read_clipboard().await;
         cx.update(|cx| match content {
-            Some(ClipboardContent::Image(image)) => process_image_upload(image, task, cx),
-            Some(ClipboardContent::Text(text)) => process_text_upload(text, task, cx),
-            Some(ClipboardContent::Files(files)) => upload_files(files, task, cx),
-            None => {}
+            Ok(Some(ClipboardContent::Image(image))) => process_image_upload(image, task, cx),
+            Ok(Some(ClipboardContent::Text(text))) => process_text_upload(text, task, cx),
+            Ok(Some(ClipboardContent::Files(files))) => upload_files(files, task, cx),
+            Ok(None) => {}
+            Err(ClipboardInUse) => {
+                log::warn!("the clipboard could not be read: another program is using it");
+                crate::message_box::show_over_active(
+                    clipboard_in_use_box(),
+                    move |answer, _, cx| {
+                        if answer == crate::message_box::DialogResult::Yes {
+                            clipboard_upload(task, cx);
+                        }
+                    },
+                    cx,
+                );
+            }
         });
     })
     .detach();
@@ -538,20 +577,6 @@ fn text_save_target(
     Some(task_helpers::handle_exists_file(folder.join(file_name), task.image().file_exist_action))
 }
 
-/// Destination folder for URL downloads (`DownloadFile` / `DownloadAndUploadFile`): uses a temporary sandbox directory
-/// in `-sandbox` mode so nothing is written into the user's personal folder.
-fn download_target_folder(
-    paths: &sharex_core::AppPaths,
-    config: &sharex_core::settings::ApplicationConfig,
-    task: &TaskSettings,
-) -> PathBuf {
-    if paths.sandbox {
-        crate::state::sandbox_temp_folder()
-    } else {
-        task_helpers::get_screenshots_folder(paths, config, task, &TaskMetadata::default())
-    }
-}
-
 /// `DoTextJobs`: saves the text to `path` (`TaskInfo.FilePath`, which also names the task after it), then uploads it.
 fn save_text_and_upload(id: u64, text: String, path: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
     let mut file_path = None;
@@ -667,7 +692,7 @@ fn download_url(url: String, upload: bool, task: TaskSettings, cx: &mut App) {
         let file_name = downloaded_file_name(server_name, file_name);
         let requested = cx.update(|cx| {
             let state = AppState::get(cx);
-            download_target_folder(&state.paths, &state.config, &task).join(&file_name)
+            crate::state::output_folder(&state.paths, &state.config, &task, &TaskMetadata::default()).join(&file_name)
         });
         // "Ask what to do" waits for the File exists window here, with the row still "Starting".
         let path = crate::file_exist_window::handle_exists_file(requested, task.image().file_exist_action, cx).await;
@@ -794,42 +819,19 @@ fn decode_data_url_image(url: &str) -> Option<image::RgbaImage> {
         return None;
     }
     let bytes = decode_base64(payload)?;
-    image::load_from_memory(&bytes).ok().map(|img| img.to_rgba8())
+    image::load_from_memory(&bytes).ok().map(|img| img.into_rgba8())
 }
 
+/// Base64 as a data URL carries it: line breaks in it are skipped, and the padding may be left out.
 fn decode_base64(input: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(input.len() * 3 / 4);
-    let mut buf: u32 = 0;
-    let mut bits: u8 = 0;
-    let mut chars: usize = 0;
-    for b in input.bytes() {
-        if b.is_ascii_whitespace() {
-            continue;
-        }
-        if b == b'=' {
-            break;
-        }
-        let val = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        chars += 1;
-        buf = (buf << 6) | u32::from(val);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buf >> bits) as u8);
-            buf &= (1 << bits) - 1;
-        }
-    }
-    if chars % 4 == 1 {
-        return None;
-    }
-    Some(out)
+    use base64::Engine as _;
+    use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+    const LENIENT: GeneralPurpose = GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent).with_decode_allow_trailing_bits(true),
+    );
+    let text: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    LENIENT.decode(text).ok()
 }
 
 /// `WorkerTask.CreateURLShortenerTask`.
@@ -864,6 +866,20 @@ mod tests {
         assert!(is_url(" http://x.io "));
         assert!(!is_url("https://a b"));
         assert!(!is_url("example.com"));
+    }
+
+    #[test]
+    fn a_clipboard_another_program_holds_is_not_an_empty_one() {
+        use arboard::Error::{ClipboardOccupied, ContentNotAvailable};
+        type Read<'a> = &'a dyn Fn() -> Result<Option<u8>, arboard::Error>;
+        let (found, empty): (Read, Read) = (&|| Ok(Some(1)), &|| Ok(None));
+        let (occupied, missing): (Read, Read) = (&|| Err(ClipboardOccupied), &|| Err(ContentNotAvailable));
+        assert_eq!(first_found([missing, empty, missing]), Ok(None));
+        assert_eq!(first_found([empty, occupied, missing]), Err(ClipboardInUse));
+        // It was let go before the last read.
+        assert_eq!(first_found([occupied, occupied, found]), Ok(Some(1)));
+        let question = clipboard_in_use_box();
+        assert_eq!((question.buttons, question.icon), (crate::message_box::Buttons::YesNo, crate::message_box::Icon::Warning));
     }
 
     #[test]
@@ -1100,12 +1116,12 @@ mod tests {
 
         let sandbox_paths = sharex_core::AppPaths { personal_folder: personal.clone(), portable: false, sandbox: true };
         assert_eq!(text_save_target(&sandbox_paths, &config, &task, "note.txt"), None);
-        let dl_sandbox = download_target_folder(&sandbox_paths, &config, &task);
+        let dl_sandbox = crate::state::output_folder(&sandbox_paths, &config, &task, &TaskMetadata::default());
         assert!(!dl_sandbox.starts_with(&personal), "sandbox download folder {} must not be inside {}", dl_sandbox.display(), personal.display());
 
         let normal_paths = sharex_core::AppPaths { sandbox: false, ..sandbox_paths };
         assert!(matches!(text_save_target(&normal_paths, &config, &task, "note.txt"), Some(ExistingFile::Use(p)) if p.starts_with(personal.join("Screenshots"))));
-        let dl_normal = download_target_folder(&normal_paths, &config, &task);
+        let dl_normal = crate::state::output_folder(&normal_paths, &config, &task, &TaskMetadata::default());
         assert!(dl_normal.starts_with(personal.join("Screenshots")));
         assert!(!personal.exists(), "sandbox checks must not create personal_folder");
     }

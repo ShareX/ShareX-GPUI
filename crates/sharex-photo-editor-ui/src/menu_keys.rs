@@ -655,13 +655,7 @@ pub fn header_label(text: &str, underlines: bool, color: sharex_theme::Rgba8, wi
     });
     let Some(range) = range else { return shown.into_any_element() };
     let family = sharex_ui::Theme::get(cx).font_family;
-    let width = |s: &str| -> f32 {
-        if s.is_empty() {
-            return 0.0;
-        }
-        let run = gpui::TextRun { len: s.len(), font: sharex_ui::fonts::font(family), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-        f32::from(window.text_system().layout_line(s, px(sharex_theme::photo_editor::metrics::FONT_SIZE), &[run], None).width)
-    };
+    let width = |s: &str| crate::controls::text_width(s, family, window);
     let (before, through) = (width(&shown[..range.start]), width(&shown[..range.end]));
     gpui::div()
         .id("access-text")
@@ -716,14 +710,9 @@ pub fn bar_key(key: sharex_ui::flyout::BarKey) -> Key {
 /// The hook for a menu bar's open menu: the key goes to the window's state after the menu's own update.
 pub fn menu_hook<H: MenuBarHost>(view: gpui::WeakEntity<H>, handle: gpui::AnyWindowHandle) -> impl Fn(sharex_ui::flyout::BarKey, bool, &mut Window, &mut App) + 'static {
     move |key, from_row, _, cx| {
-        let view = view.clone();
-        cx.defer(move |cx| {
-            let _ = handle.update(cx, |_, window, cx| {
-                let _ = view.update(cx, |v, cx| {
-                    let requests = v.menu_bar_keyboard().keys.menu_key(bar_key(key), from_row);
-                    apply(v, requests, window, cx);
-                });
-            });
+        crate::window::defer_in(&view, handle, cx, move |v, window, cx| {
+            let requests = v.menu_bar_keyboard().keys.menu_key(bar_key(key), from_row);
+            apply(v, requests, window, cx);
         });
     }
 }

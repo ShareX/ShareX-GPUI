@@ -23,8 +23,7 @@
 
 use crate::image_converter::jpeg;
 use crate::image_resizer::{
-    MAX_DIMENSION, copy_rect, fill_background, is_pixel_copy, load_image, output_path, resample,
-    source_stem,
+    MAX_DIMENSION, can_resize, draw_image, fill_background, loadable_images, output_path, source_stem,
 };
 use anyhow::{Context, Result, bail};
 use image::{Rgba, RgbaImage};
@@ -108,11 +107,7 @@ pub fn create_thumbnail(source: &RgbaImage, width: u32, height: u32) -> Result<R
     // The whole size is the destination rectangle of the legacy draw.
     let destination = (0, 0, width, height);
     let mut canvas = RgbaImage::new(width, height); // Transparent, like SkiaImageHelpers.CreateBitmap.
-    if is_pixel_copy(source_rect, destination) {
-        copy_rect(source, source_rect, destination, &mut canvas);
-    } else {
-        resample(source, source_rect, destination, &mut canvas);
-    }
+    draw_image(source, source_rect, destination, &mut canvas);
     Ok(canvas)
 }
 
@@ -157,11 +152,7 @@ pub fn can_generate(
     output_folder: &Path,
     output_file_name: &str,
 ) -> bool {
-    has_images
-        && width > 0
-        && height > 0
-        && output_folder.is_dir()
-        && !output_file_name.trim().is_empty()
+    can_resize(has_images, width, height, output_folder, output_file_name)
 }
 
 /// `ImageThumbnailerViewModel.GenerateThumbnails`: thumbnail every loadable image in `image_files` and
@@ -185,21 +176,12 @@ where
     P: AsRef<Path>,
 {
     let mut output_files = Vec::new();
-    for file_path in image_files {
-        let file_path = file_path.as_ref();
-        if !file_path.is_file() {
-            continue;
-        }
-
-        let Some(source) = load_image(file_path) else {
-            continue;
-        };
-
+    for (file_path, source) in loadable_images(image_files) {
         let thumbnail = create_thumbnail(&source, width, height)?;
         // FillBackground(thumbnail, Color.White): the crop can carry transparency at its edges.
         let output = fill_background(&thumbnail, WHITE);
         let output_path =
-            build_output_path(output_folder, output_file_name, &source_stem(file_path));
+            build_output_path(output_folder, output_file_name, &source_stem(&file_path));
         save_jpeg(&output, &output_path, jpeg_quality)?;
         output_files.push(output_path);
     }

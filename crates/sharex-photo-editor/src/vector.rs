@@ -159,6 +159,11 @@ impl SubPath {
         }
     }
 
+    /// Whether a segment is straight: neither of its ends has a handle on its side.
+    pub fn is_line(&self, index: usize) -> bool {
+        !self.anchors[index].has_out() && !self.anchors[(index + 1) % self.anchors.len()].has_in()
+    }
+
     /// The bezier of a segment: start, its out handle, the next anchor's in handle, the next anchor (`GetSegment`).
     pub fn segment(&self, index: usize) -> (Point, Point, Point, Point) {
         let a = self.anchors[index];
@@ -172,6 +177,80 @@ impl SubPath {
 pub struct VectorPath {
     pub sub_paths: Vec<SubPath>,
     pub fill_type: FillType,
+}
+
+/// `VectorPath.FromSKPath`: an editable path from another path's verbs. Lines become corners and quadratics cubics,
+/// and a closing anchor on top of the first one is merged into it.
+pub(crate) struct PathMaker {
+    path: VectorPath,
+    /// Whether the last sub-path still takes segments.
+    open: bool,
+    last: Point,
+}
+
+impl PathMaker {
+    pub(crate) fn new(fill_type: FillType) -> Self {
+        Self { path: VectorPath { sub_paths: Vec::new(), fill_type }, open: false, last: Point::default() }
+    }
+
+    pub(crate) fn move_to(&mut self, p: Point) {
+        self.path.sub_paths.push(SubPath::new(vec![PathAnchor::corner(p)], false));
+        self.open = true;
+        self.last = p;
+    }
+
+    /// The sub-path a segment goes to: the open one, or a new one from the last point.
+    fn sub(&mut self) -> &mut SubPath {
+        if !self.open {
+            self.move_to(self.last);
+        }
+        self.path.sub_paths.last_mut().expect("an open sub-path")
+    }
+
+    pub(crate) fn line_to(&mut self, p: Point) {
+        self.sub().anchors.push(PathAnchor::corner(p));
+        self.last = p;
+    }
+
+    pub(crate) fn quad_to(&mut self, control: Point, p: Point) {
+        self.bend_to(control, p, |d| d * 2.0 / 3.0);
+    }
+
+    /// A conic as C# turns it into a cubic: k = 4/3 · w / (1 + w).
+    pub(crate) fn conic_to(&mut self, control: Point, p: Point, w: f32) {
+        self.bend_to(control, p, |d| d * (4.0 / 3.0 * w / (1.0 + w)));
+    }
+
+    /// A cubic whose handles go `scaled` of the way from its ends to `control`.
+    fn bend_to(&mut self, control: Point, p: Point, scaled: impl Fn(f32) -> f32) {
+        let handle = |from: Point| from + Point::new(scaled(control.x - from.x), scaled(control.y - from.y));
+        self.cubic_to(handle(self.last), handle(p), p);
+    }
+
+    pub(crate) fn cubic_to(&mut self, c0: Point, c1: Point, p: Point) {
+        let anchors = &mut self.sub().anchors;
+        anchors.last_mut().expect("anchor").out = c0;
+        anchors.push(PathAnchor::new(p, c1, p, false));
+        self.last = p;
+    }
+
+    pub(crate) fn close(&mut self) {
+        if !std::mem::take(&mut self.open) {
+            return;
+        }
+        let sub = self.path.sub_paths.last_mut().expect("an open sub-path");
+        sub.closed = true;
+        let n = sub.anchors.len();
+        if n > 1 && Point::distance(sub.anchors[0].point, sub.anchors[n - 1].point) < 0.01 {
+            sub.anchors[0].r#in = sub.anchors[n - 1].r#in;
+            sub.anchors.pop();
+        }
+        self.last = sub.anchors[0].point;
+    }
+
+    pub(crate) fn finish(self) -> VectorPath {
+        self.path
+    }
 }
 
 /// Where a hit landed: a sub-path and an anchor or segment index in it.
@@ -206,9 +285,7 @@ impl VectorPath {
             pb.move_to(first.point.x, first.point.y);
             for i in 0..sub.segment_count() {
                 let (_, c0, c1, p1) = sub.segment(i);
-                let a = sub.anchors[i];
-                let b = sub.anchors[(i + 1) % sub.anchors.len()];
-                if !a.has_out() && !b.has_in() {
+                if sub.is_line(i) {
                     pb.line_to(p1.x, p1.y);
                 } else {
                     pb.cubic_to(c0.x, c0.y, c1.x, c1.y, p1.x, p1.y);
@@ -224,59 +301,18 @@ impl VectorPath {
     /// Builds an editable path from a tiny-skia path: quadratics become cubics, a closing anchor on top of the
     /// first one is merged into it (`FromSKPath`).
     pub fn from_path(source: &Path, fill_type: FillType) -> VectorPath {
-        let mut result = VectorPath { sub_paths: Vec::new(), fill_type };
-        let mut current: Option<usize> = None;
-        let mut last = Point::default();
-        let start_sub = |result: &mut VectorPath, start: Point| {
-            result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(start)], false));
-            result.sub_paths.len() - 1
-        };
         let p = |pt: tiny_skia::Point| Point::new(pt.x, pt.y);
+        let mut maker = PathMaker::new(fill_type);
         for segment in source.segments() {
             match segment {
-                PathSegment::MoveTo(pt) => {
-                    current = Some(start_sub(&mut result, p(pt)));
-                    last = p(pt);
-                }
-                PathSegment::LineTo(pt) => {
-                    let sub = *current.get_or_insert_with(|| start_sub(&mut result, last));
-                    result.sub_paths[sub].anchors.push(PathAnchor::corner(p(pt)));
-                    last = p(pt);
-                }
-                PathSegment::QuadTo(c, pt) => {
-                    let sub = *current.get_or_insert_with(|| start_sub(&mut result, last));
-                    let (p0, p1, p2) = (last, p(c), p(pt));
-                    let c0 = p0 + Point::new((p1.x - p0.x) * 2.0 / 3.0, (p1.y - p0.y) * 2.0 / 3.0);
-                    let c1 = p2 + Point::new((p1.x - p2.x) * 2.0 / 3.0, (p1.y - p2.y) * 2.0 / 3.0);
-                    let anchors = &mut result.sub_paths[sub].anchors;
-                    anchors.last_mut().expect("anchor").out = c0;
-                    anchors.push(PathAnchor::new(p2, c1, p2, false));
-                    last = p2;
-                }
-                PathSegment::CubicTo(c0, c1, pt) => {
-                    let sub = *current.get_or_insert_with(|| start_sub(&mut result, last));
-                    let anchors = &mut result.sub_paths[sub].anchors;
-                    anchors.last_mut().expect("anchor").out = p(c0);
-                    anchors.push(PathAnchor::new(p(pt), p(c1), p(pt), false));
-                    last = p(pt);
-                }
-                PathSegment::Close => {
-                    if let Some(sub) = current {
-                        let s = &mut result.sub_paths[sub];
-                        s.closed = true;
-                        // Merge a duplicated closing anchor into the first anchor.
-                        if s.anchors.len() > 1 && Point::distance(s.anchors[0].point, s.anchors[s.anchors.len() - 1].point) < 0.01 {
-                            let closing = s.anchors.pop().expect("anchor");
-                            s.anchors[0].r#in = closing.r#in;
-                        }
-                        last = s.anchors[0].point;
-                    }
-                    current = None;
-                }
+                PathSegment::MoveTo(pt) => maker.move_to(p(pt)),
+                PathSegment::LineTo(pt) => maker.line_to(p(pt)),
+                PathSegment::QuadTo(c, pt) => maker.quad_to(p(c), p(pt)),
+                PathSegment::CubicTo(c0, c1, pt) => maker.cubic_to(p(c0), p(c1), p(pt)),
+                PathSegment::Close => maker.close(),
             }
         }
-        result.sub_paths.retain(|s| !s.anchors.is_empty());
-        result
+        maker.finish()
     }
 
     pub fn transform(&mut self, matrix: &Matrix) {
@@ -295,14 +331,8 @@ impl VectorPath {
     pub fn bounds(&self) -> Rect {
         // tiny-skia drops a move followed by another move, where Skia keeps the lone point: add those points back.
         let lone = self.sub_paths.iter().filter(|s| s.anchors.len() == 1).map(|s| s.anchors[0].point);
-        let mut bounds = self.to_path().and_then(|p| p.compute_tight_bounds()).map(|r| Rect::new(r.left(), r.top(), r.right(), r.bottom()));
-        for p in lone {
-            bounds = Some(match bounds {
-                None => Rect::new(p.x, p.y, p.x, p.y),
-                Some(r) => Rect::new(r.left.min(p.x), r.top.min(p.y), r.right.max(p.x), r.bottom.max(p.y)),
-            });
-        }
-        bounds.unwrap_or(Rect::EMPTY)
+        let drawn = self.to_path().and_then(|p| p.compute_tight_bounds());
+        Rect::around(drawn.iter().flat_map(|r| [Point::new(r.left(), r.top()), Point::new(r.right(), r.bottom())]).chain(lone))
     }
 
     /// The cubic bezier at `t` (`EvalCubic`).

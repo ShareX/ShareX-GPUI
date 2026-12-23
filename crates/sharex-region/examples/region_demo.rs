@@ -10,25 +10,22 @@ fn main() {
     sharex_ui::run(move |cx| {
         gpui::init(cx);
         sharex_ui::Theme::init(cx, sharex_theme::ThemeKind::Dark);
+        let monitors = sharex_capture::monitors().expect("monitors");
+        let bounds = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)).expect("a monitor");
         if has("transparent") {
-            let monitors = sharex_capture::monitors().expect("monitors");
-            let screen = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)).expect("a monitor");
-            sharex_region::select_transparent_region(screen, false, cx, |rect, cx| {
+            sharex_region::select_transparent_region(bounds, false, cx, |rect, cx| {
                 println!("transparent {rect:?}");
                 cx.quit();
             })
             .expect("transparent selection");
             return;
         }
-        let monitors = sharex_capture::monitors().expect("monitors");
-        let bounds = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)).expect("a monitor");
         // A gradient with a few "windows" to hover.
-        let image = image::RgbaImage::from_fn(bounds.width, bounds.height, |x, y| {
+        let mut image = image::RgbaImage::from_fn(bounds.width, bounds.height, |x, y| {
             let fx = x as f32 / bounds.width as f32;
             let fy = y as f32 / bounds.height as f32;
             image::Rgba([(40.0 + 120.0 * fx) as u8, (60.0 + 100.0 * fy) as u8, 140, 255])
         });
-        let mut image = image;
         let mut windows = Vec::new();
         for (i, (x, y, w, h)) in [(120, 140, 640, 420), (900, 200, 500, 600), (300, 700, 420, 260)].into_iter().enumerate() {
             let r = PixelRect { x: bounds.x + x, y: bounds.y + y, width: w, height: h };

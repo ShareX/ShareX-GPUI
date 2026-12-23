@@ -54,7 +54,6 @@ pub(crate) fn render(preset: &BrushPreset, size: f32, scale: f32) -> Option<Pixm
     Some(pixmap)
 }
 
-
 fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
     if r <= 0.0 {
         return Some(PathBuilder::from_rect(Rect::from_xywh(x, y, w, h)?));

@@ -586,8 +586,9 @@ fn group_card(index: usize, group: &MetadataGroup, p: &Palette, window: &mut Win
 }
 
 /// An entry: the tag in a 190px column, then the value, a `SelectableTextBlock` that can be selected and copied, its
-/// wrapped lines the font's unrounded line height apart as in the reference (#1086). A value with a link is drawn as one and opens it on a plain click (D041: the C# window's `OnUrlPointerPressed` never
-/// runs, as the `SelectableTextBlock` handles the press first).
+/// wrapped lines the font's unrounded line height apart as in the reference (#1086). A value with a link is drawn as
+/// one and opens it on a plain click (D041: the C# window's `OnUrlPointerPressed` never runs, as the
+/// `SelectableTextBlock` handles the press first).
 fn entry_row(group: usize, index: usize, e: &MetadataEntry, p: &Palette, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let id = format!("meta-value-{group}-{index}");
     let value = match &e.url {

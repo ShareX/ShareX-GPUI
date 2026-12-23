@@ -11,7 +11,8 @@
 //!
 //! Picking a destination changes this task's settings only (`Info.TaskSettings`, the task's own copy), and the prompt
 //! follows it. A destination the user picked here is also this upload's explicit destination, so it wins over the
-//! destination routes (which the reference doesn't have); the one the task already had leaves them in charge. The window is 900 by 560 (at least 720 by 460), resizable, on top and centred on the screen.
+//! destination routes (which the reference doesn't have); the one the task already had leaves them in charge. The
+//! window is 900 by 560 (at least 720 by 460), resizable, on top and centred on the screen.
 
 use crate::tool_style::panel_card;
 use sharex_ui::fonts::TextFont as _;

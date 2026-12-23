@@ -3,6 +3,7 @@
 //! marks the thread while it runs: the hook then knows the panic is caught and the app goes on, and shows no crash
 //! report for it ([`is_catching`]).
 
+use std::any::Any;
 use std::cell::Cell;
 use std::panic::UnwindSafe;
 
@@ -24,6 +25,15 @@ pub fn catch_unwind<R>(f: impl FnOnce() -> R + UnwindSafe) -> std::thread::Resul
     std::panic::catch_unwind(f)
 }
 
+/// The message a caught panic was raised with; empty when it was raised with something other than text.
+pub fn message(payload: &(dyn Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else {
+        payload.downcast_ref::<String>().cloned().unwrap_or_default()
+    }
+}
+
 /// Whether a panic on this thread now is caught by a [`catch_unwind`] around it.
 pub fn is_catching() -> bool {
     CATCHING.try_with(|c| c.get() > 0).unwrap_or(false)
@@ -32,6 +42,14 @@ pub fn is_catching() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_caught_panic_gives_its_message() {
+        let caught = |f: fn()| message(catch_unwind(f).unwrap_err().as_ref());
+        assert_eq!(caught(|| panic!("plain")), "plain");
+        assert_eq!(caught(|| panic!("number {}", std::hint::black_box(7))), "number 7");
+        assert_eq!(caught(|| std::panic::panic_any(7)), "");
+    }
 
     #[test]
     fn the_thread_is_marked_only_while_the_closure_runs() {

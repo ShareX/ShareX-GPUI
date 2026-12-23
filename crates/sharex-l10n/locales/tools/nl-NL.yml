@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Selecteer een bestaande uitvoermap."
   VideoConverterViewModel_Select_input_dialog: "Video of animatie selecteren"
   VideoConverterViewModel_Select_output_dialog: "Uitvoermap selecteren"
+  VideoConverterViewModel_Source_overwrite: "Het uitvoerbestand kan niet het invoerbestand zijn. Gebruik een andere bestandsnaam of map."
   VideoConverterViewModel_Stopping: "Conversie stoppen..."
   VideoConverterWindow_Average_bitrate: "Gemiddelde bitrate"
   VideoConverterWindow_Browse: "Bladeren..."

@@ -13,13 +13,13 @@ pub mod selection;
 mod transparent;
 
 pub use transparent::select_transparent_region;
-pub use overlay::{displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, overlay_bounds, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, session_is_wayland, OverlayStyle};
+pub use overlay::{displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, overlay_bounds, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, on_wayland, OverlayStyle};
 
 use gpui::{
     canvas, div, point, px, size, AnyWindowHandle, App, AppContext, Bounds, Context, Corners, CursorStyle,
     DispatchPhase, Entity, FocusHandle, HitboxBehavior, InteractiveElement, IntoElement, KeyDownEvent,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
-    ParentElement, Pixels, Point, Render, RenderImage, ScrollDelta, ScrollEvent, StatefulInteractiveElement, Styled,
+    ParentElement, Pixels, Point, Render, RenderImage, ScrollEvent, StatefulInteractiveElement, Styled,
     Window, WindowHandle, WindowId,
 };
 use image::RgbaImage;
@@ -1054,10 +1054,7 @@ impl RegionCapture {
         if !self.region_tool || !self.options.show_magnifier || self.ruler {
             return;
         }
-        let dy = match e.delta {
-            ScrollDelta::Pixels(p) => f32::from(p.y),
-            ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => l.y,
-        };
+        let dy = sharex_ui::wheel::vertical(e.delta);
         if dy == 0.0 {
             return;
         }
@@ -1670,8 +1667,7 @@ impl Render for RegionCapture {
             }
         }
 
-        let show_toolbar = monitor_index == self.toolbar_monitor() && self.color_pick.is_none() && !self.toolbar_hidden && self.options.enable_annotations;
-        let toolbar = show_toolbar.then(|| {
+        let toolbar = monitor_has_toolbar(self, window).then(|| {
             let leading = self.toolbar_leading(&p, cx);
             let main = toolbar::main_toolbar(self, Some(leading), false, window, cx);
             let options = if self.region_tool { None } else { toolbar::options_toolbar(self, window, cx) };
@@ -1962,10 +1958,7 @@ impl RegionCapture {
 
     /// Ctrl + mouse wheel over the toolbar makes it bigger or smaller, and keeps the size for the next capture.
     fn on_toolbar_scroll(&mut self, e: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let dy = match e.delta {
-            ScrollDelta::Pixels(p) => f32::from(p.y),
-            ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => l.y,
-        };
+        let dy = sharex_ui::wheel::vertical(e.delta);
         if !e.modifiers.control || dy == 0.0 {
             return;
         }
@@ -2167,7 +2160,7 @@ fn start_with(
 
     let displays = cx.displays();
     let matched = match_monitors(&monitors, &displays);
-    let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+    let wayland = on_wayland();
     let mut style = overlay_style(std::env::consts::OS, wayland);
     let x_screens = displays_are_x_screens(std::env::consts::OS, wayland);
     // Each overlay: its monitor, the bounds of a window and of a layer surface, its display and whether it is the one
@@ -2301,6 +2294,7 @@ pub fn mask_regions(image: &RgbaImage, bounds: PixelRect, regions: &[PixelRect])
     paint::apply_region_mask(image, &shapes, (bounds.x as f64, bounds.y as f64))
 }
 
+/// Whether the toolbar is shown in this window.
 fn monitor_has_toolbar(this: &RegionCapture, window: &Window) -> bool {
     this.slot(window).is_some_and(|s| s.monitor == this.toolbar_monitor()) && this.color_pick.is_none() && !this.toolbar_hidden && this.options.enable_annotations
 }

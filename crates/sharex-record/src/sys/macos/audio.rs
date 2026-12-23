@@ -14,10 +14,12 @@ use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_av_foundation::{
     AVCaptureAudioDataOutput, AVCaptureAudioDataOutputSampleBufferDelegate,
     AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession, AVCaptureDeviceInput,
-    AVCaptureDevicePosition, AVCaptureDeviceType, AVCaptureDeviceTypeBuiltInMicrophone,
-    AVCaptureDeviceTypeExternal, AVCaptureDeviceTypeExternalUnknown,
+    AVCaptureDevicePosition, AVCaptureDeviceType, AVCaptureDeviceTypeExternal,
     AVCaptureDeviceTypeMicrophone, AVCaptureOutput, AVCaptureSession, AVMediaTypeAudio,
 };
+// The names of macOS 13, where the ones above don't exist yet.
+#[allow(deprecated)]
+use objc2_av_foundation::{AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown};
 use objc2_core_audio::{
     AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
     AudioObjectPropertyAddress, AudioObjectPropertyScope, kAudioDevicePropertyDeviceUID,
@@ -428,7 +430,7 @@ define_class!(
 
     unsafe impl AVCaptureAudioDataOutputSampleBufferDelegate for ShareXMacMicDelegate {
         #[unsafe(method(captureOutput:didOutputSampleBuffer:fromConnection:))]
-        unsafe fn captureOutput_didOutputSampleBuffer_fromConnection(
+        unsafe fn did_output_sample_buffer(
             &self,
             _output: &AVCaptureOutput,
             sample_buffer: &CMSampleBuffer,

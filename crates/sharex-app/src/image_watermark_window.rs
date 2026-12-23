@@ -5,18 +5,17 @@
 //!
 //! Clicking the preview opens it in the image viewer (`OnPreviewPointerPressed`, TL-28).
 
-use crate::image_resizer_window::ListKey;
-use sharex_ui::border::ScaledBorder;
+use crate::image_list::{drop_hint, image_list_box, list_toolbar, ImageList, ImageListWindow};
+use crate::tool_preview::{self, ToolPreview, ToolPreviewWindow};
 use sharex_ui::fonts::TextFont as _;
-use crate::tool_style::{path_text, section_heading, tool_panel};
+use crate::tool_style::{color_picker_button, path_text, section_heading, tool_panel};
 use crate::image_converter_window::{preview_size_text, slider_value};
-use crate::image_resizer_window::{cut_label, drop_hint, image_bounds, image_count_text, paint_checkerboard, row_label, ImageList};
+use crate::image_resizer_window::{cut_label, row_label};
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
-    canvas, div, point, prelude::FluentBuilder, px, relative, size, AnyElement, App, AppContext, Bounds,
-    ClickEvent, Context, Corners, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Pixels, Render, RenderImage, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    div, prelude::FluentBuilder, px, relative, size, AnyElement, App, AppContext,
+    ClickEvent, Context, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use sharex_icons::app as i;
 use sharex_l10n::{tools as s, tr};
@@ -33,10 +32,8 @@ use sharex_ui::text_undo::SetText as _;
 const COLOR_PICKER: ColorPickerKind = ColorPickerKind::ColorPickerOpaque;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::scroll_bar::ScrollBarExt;
-use sharex_ui::{dialog, fields, flyout::dismiss_layer, form::combo_list, hsla, icon, slider::Slider, Theme};
+use sharex_ui::{dialog, fields, flyout::dismiss_layer, form::combo_list, hsla, slider::Slider, Theme};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
 
 /// `ToolsIntegration.ShowImageWatermarkWindow`: opens a new, empty window.
 pub fn show(cx: &mut App) {
@@ -72,15 +69,6 @@ pub fn parse_number(text: &str, min: i32, max: i32) -> Option<i32> {
 /// `StringFormat={}{0:0}°`).
 pub fn rotation_value(value: f32) -> i32 {
     value.round().clamp(-180.0, 180.0) as i32
-}
-
-/// The preview: the image and its size in pixels.
-struct Preview {
-    image: Arc<RenderImage>,
-    /// The decoded preview, for the image viewer.
-    source: Arc<image::RgbaImage>,
-    width: u32,
-    height: u32,
 }
 
 /// The combo boxes of the window.
@@ -202,17 +190,48 @@ pub struct ImageWatermarkWindow {
     file_name_input: Entity<InputState>,
     open_combo: Option<Combo>,
     picker: Option<(Picker, Entity<ColorPicker>, Subscription)>,
-    preview: Option<Preview>,
-    preview_size: String,
-    preview_loading: bool,
-    preview_version: u64,
-    preview_task: Option<Task<()>>,
+    preview: ToolPreview,
     busy: bool,
     message: String,
     focus: FocusHandle,
     list_focus: FocusHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+impl ToolPreviewWindow for ImageWatermarkWindow {
+    const PREVIEW_IDS: (&'static str, &'static str) = ("watermark-preview-loading", "watermark-preview-viewer");
+
+    fn preview(&self) -> &ToolPreview {
+        &self.preview
+    }
+
+    fn preview_mut(&mut self) -> &mut ToolPreview {
+        &mut self.preview
+    }
+}
+
+impl ImageListWindow for ImageWatermarkWindow {
+    const IDS: (&'static str, &'static str) = ("watermark-images", "watermark-image");
+    const ICON: (f32, f32) = (14.0, 10.0);
+    // A ListBoxItem's text is Normal (measured).
+    const NORMAL_TEXT: bool = true;
+
+    fn list(&self) -> &ImageList {
+        &self.list
+    }
+
+    fn list_mut(&mut self) -> &mut ImageList {
+        &mut self.list
+    }
+
+    fn list_handles(&self) -> (&FocusHandle, &ScrollHandle) {
+        (&self.list_focus, &self.list_scroll)
+    }
+
+    fn preview_file_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_preview(window, cx);
+    }
 }
 
 impl ImageWatermarkWindow {
@@ -258,11 +277,7 @@ impl ImageWatermarkWindow {
             file_name_input,
             open_combo: None,
             picker: None,
-            preview: None,
-            preview_size: String::new(),
-            preview_loading: false,
-            preview_version: 0,
-            preview_task: None,
+            preview: ToolPreview::default(),
             busy: false,
             message: String::new(),
             focus: cx.focus_handle(),
@@ -370,62 +385,16 @@ impl ImageWatermarkWindow {
         }
     }
 
-    fn set_preview(&mut self, preview: Option<Preview>, window: &mut Window) {
-        if let Some(old) = std::mem::replace(&mut self.preview, preview) {
-            let _ = window.drop_image(old.image);
-        }
-    }
-
-    /// `QueuePreviewRefresh`: after 100ms without another change, watermarks the selected image, capped at 1600
-    /// pixels, off the UI thread, and shows the encoded result. A newer refresh replaces the pending one; a failure
-    /// clears the preview and its size.
+    /// Shows the selected image, capped at 1600 pixels, with the watermark.
     fn refresh_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.preview_version += 1;
-        let version = self.preview_version;
-        let Some(file) = self.list.preview_file().filter(|f| f.is_file()).map(Path::to_path_buf) else {
-            self.preview_task = None;
-            self.set_preview(None, window);
-            self.preview_size.clear();
-            self.preview_loading = false;
-            return;
-        };
-        self.preview_loading = true;
         let options = self.options.clone();
         let watermark_image = PathBuf::from(&self.watermark_image);
         let (format, quality, background) = (self.format, self.quality, self.background_color());
-        self.preview_task = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(100)).await;
-            let result = sharex_ui::large_stack::spawn_fallible("image-watermark-preview", move || {
-                let preview = watermark::create_preview(&file, &watermark_image, &options, format, quality, background)?;
-                let size = preview_size_text(preview.width, preview.height);
-                if preview.data.is_empty() {
-                    return anyhow::Ok((None, size));
-                }
-                let image = image::load_from_memory(&preview.data)?.into_rgba8();
-                let (w, h) = image.dimensions();
-                let render = sharex_editor::surface::render_image(&image, 0, 0, w, h);
-                Ok((Some(Preview { image: render, source: Arc::new(image), width: w, height: h }), size))
-            })
-            .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.preview_version != version {
-                    return;
-                }
-                match result {
-                    Ok((preview, size)) => {
-                        this.set_preview(preview, window);
-                        this.preview_size = size;
-                    }
-                    Err(e) => {
-                        this.set_preview(None, window);
-                        this.preview_size.clear();
-                        log::warn!("failed to create the watermark preview: {e:#}");
-                    }
-                }
-                this.preview_loading = false;
-                cx.notify();
-            });
-        }));
+        let make = move |file: &Path| {
+            let preview = watermark::create_preview(file, &watermark_image, &options, format, quality, background)?;
+            Ok((preview.data, preview_size_text(preview.width, preview.height)))
+        };
+        tool_preview::refresh(self, make, window, cx);
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -655,49 +624,9 @@ impl ImageWatermarkWindow {
             .child(div().min_w(px(40.0)).flex_none().child(text))
     }
 
-    /// Avalonia's `ColorPicker` button: 64x32 in Fluent's `SystemControlBackgroundBaseLowBrush`, the colour in a 2px
-    /// inset on the left and a chevron on the right, as on the Image resizer.
     fn color_button(&self, which: Picker, name: &'static str, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let base_low = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
-        let color_value = self.picker_color(which);
-        let mut color = div().relative().child(
-            // A `Button` named after the row's label (D034).
-            sharex_ui::a11y::button(div().id(which.key()), name)
-                .w(px(64.0))
-                .h(px(32.0))
-                .p(px(2.0))
-                .rounded(px(4.0))
-                .bg(hsla(base_low))
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .child(div().w(px(29.0)).h_full().rounded_l(px(2.0)).bg(hsla(color_value)))
-                .child(div().flex_1().flex().justify_center().child(icon(i::CHEVRON_DOWN, 16.0, p.text)))
-                .on_click(cx.listener(move |this, e, window, cx| this.toggle_picker(which, e, window, cx)))
-                .map(|d| sharex_ui::focus::tab_stop(d, true, p)),
-        );
-        if let Some((open, picker, _)) = &self.picker
-            && *open == which
-        {
-            // Kept on screen, as Avalonia's flyout moves to stay on screen.
-            color = color.child(
-                div().absolute().top(px(36.0)).left_0().child(
-                    sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
-                        div()
-                            .id(SharedString::from(format!("{}-popup", which.key())))
-                            .occlude()
-                            .bg(hsla(p.control_background))
-                            .scaled_border(1.0)
-                            .border_color(hsla(p.border))
-                            .rounded(px(4.0))
-                            .p(px(8.0))
-                            .child(picker.clone()),
-                    ))
-                    .with_priority(3),
-                ),
-            );
-        }
-        color
+        let picker = self.picker.as_ref().filter(|(open, _, _)| *open == which).map(|(_, picker, _)| picker.clone());
+        color_picker_button(which.key(), name, self.picker_color(which), picker, cx.listener(move |this, e, window, cx| this.toggle_picker(which, e, window, cx)), p)
     }
 
     /// The middle column: the Watermark panel, the Output panel and the message, in a `ScrollViewer`.
@@ -835,203 +764,17 @@ impl ImageWatermarkWindow {
         )
     }
 
-    /// Applies a selection change to the image list, refreshing the preview when its file changed.
-    fn update_selection(&mut self, change: impl FnOnce(&mut ImageList), window: &mut Window, cx: &mut Context<Self>) {
-        let before = self.list.preview_file().map(Path::to_path_buf);
-        change(&mut self.list);
-        if self.list.preview_file().map(Path::to_path_buf) != before {
-            self.refresh_preview(window, cx);
-        }
-        cx.notify();
-    }
-
-    fn on_list_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(key) = ListKey::of(e, cx) else { return };
-        let before = self.list.active_row();
-        self.update_selection(|list| key.apply(list), window, cx);
-        if key.moves() {
-            if let Some(row) = self.list.active_row() {
-                self.list_scroll.scroll_to_item(row);
-            }
-            // `ListBox` moves the focus to the next item with the arrow keys, without the focus adorner (`Focus()`).
-            if self.list.active_row() != before {
-                sharex_ui::focus::moved_without_adorner(window, cx);
-            }
-        }
-        cx.stop_propagation();
-    }
-
     /// The left column: Add, Remove, the count and the `ListBox` of images.
     fn image_list(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hover = hsla(p.control_background_hover);
-        let focused = sharex_ui::focus::keyboard_focused(&self.list_focus, window, cx);
-        let active = self.list.active_row();
-        // A `ListBox` of the files for screen readers, each named after its path as the C# `ListBoxItem`s are.
-        let mut rows = sharex_ui::a11y::list_box(div().id("watermark-images"), self.list.images.len())
-            .map(|d| sharex_ui::focus::list_area(d, &self.list_focus))
-            .track_scroll(&self.list_scroll)
-            .on_key_down(cx.listener(Self::on_list_key_down))
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col();
-        for (index, path) in self.list.images.iter().enumerate() {
-            let selected = self.list.selected.contains(&index);
-            let fg = if selected { p.accent_foreground } else { p.text };
-            let name = path.to_string_lossy().into_owned();
-            rows = rows.child(
-                // `ListBoxItem` (padding 12,9,12,12) with the template's `Margin="4,3"`: the image icon and the path.
-                sharex_ui::a11y::OptionA11y::new(name.clone(), index, selected, active == Some(index))
-                    .apply(div().id(("watermark-image", index))).map(sharex_ui::focus::list_item)
-                    .relative()
-                    .flex_none()
-                    .pl(px(16.0))
-                    .pr(px(16.0))
-                    .pt(px(12.0))
-                    .pb(px(16.0))
-                    .rounded(px(4.0))
-                    .flex()
-                    .items_center()
-                    // The template's ColumnSpacing="10".
-                    .gap(px(10.0))
-                    .when(selected, |d| d.bg(sharex_ui::accent_gradient(p)))
-                    .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                    .child(icon(i::IMAGE, 14.0, if selected { p.accent_foreground } else { p.text_secondary }))
-                    // A ListBoxItem's text is Normal (measured).
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::NORMAL).text_color(hsla(fg)).child(name))
-                    .when(focused && active == Some(index), |d| d.child(combo::focus_ring(p)))
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                        // Another item takes the focus from the pointer, without the focus rectangle.
-                        if this.list.active_row() != Some(index) {
-                            sharex_ui::focus::moved_without_adorner(window, cx);
-                        }
-                        window.focus(&this.list_focus, cx);
-                        let m = e.modifiers();
-                        let (toggle, range) = (m.secondary(cx), m.shift);
-                        this.update_selection(|list| list.click(index, toggle, range), window, cx);
-                    })),
-            );
-        }
-        let can_remove = self.list.can_remove();
+        let hint = drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p);
         div().w(px(340.0)).flex_none().min_h_0().child(
             tool_panel(p)
                 .size_full()
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            sharex_ui::a11y::name(dialog::button_for("watermark-add", sharex_ui::controls::ButtonContent::TextBlock, true, p), tr(s::ImageThumbnailerWindow_Add))
-                                .child(sharex_ui::fields::icon_label(8.0, |size| sharex_ui::controls::button_icon(i::PLUS, size, false, true, p), sharex_ui::fields::button_text_block(tr(s::ImageThumbnailerWindow_Add), cx)))
-                                .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                        )
-                        .child(
-                            sharex_ui::a11y::name(sharex_ui::controls::button_frame("watermark-remove", p, false, !can_remove), tr(sharex_l10n::main::AccessibleName_Remove))
-                                .min_h(px(40.0))
-                                .px(px(10.0))
-                                .flex()
-                                .items_center()
-                                .child(sharex_ui::fields::icon_only(40.0, 13.0, |size| sharex_ui::controls::button_icon(i::TRASH, size, false, can_remove, p)))
-                                .when(can_remove, |d| d.on_click(cx.listener(|this, _, window, cx| this.remove(window, cx)))),
-                        )
-                        .child(div().flex_1().flex().justify_end().text_color(hsla(p.text_secondary)).child(image_count_text(self.list.images.len()))),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .relative()
-                        // Fluent's `ListBox` background, `SystemChromeMediumLowColor`.
-                        .bg(hsla(if p.is_dark() { Rgba8::rgb(0x2B2B2B) } else { Rgba8::rgb(0xF2F2F2) }))
-                        .child(rows.vertical_scroll_bar(&self.list_scroll, cx))
-                        .when(self.list.images.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap(px(8.0))
-                                    .child(icon(i::DRAG_DROP_UPLOAD, 42.0, p.text_secondary))
-                                    .child(drop_hint(tr(s::ImageThumbnailerWindow_Drop_images_here_or_use_the_Add_button), p)),
-                            )
-                        })
-                        .when(focused && active.is_none(), |d| d.child(combo::focus_ring(p))),
-                ),
-        )
-    }
-
-    /// The right column: the previewed file's path and size over the preview, scaled down only.
-    fn preview_panel(&self, p: &Palette) -> impl IntoElement {
-        let path = self.list.preview_file().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut body = div().flex_1().min_h_0().relative();
-        if self.preview_loading {
-            // `ProgressBar IsIndeterminate="True" Height="4"` over the top of the preview.
-            body = body.child(sharex_ui::progress::busy_bar("watermark-preview-loading", p).absolute().top_0().left_0().right_0());
-        }
-        if let Some(preview) = &self.preview {
-            let (image, w, h) = (preview.image.clone(), preview.width as f32, preview.height as f32);
-            // `OnPreviewPointerPressed`: the preview in the image viewer, named after the previewed file.
-            let (source, name) = (preview.source.clone(), Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()));
-            body = body.child(
-                div()
-                    .id("watermark-preview-viewer")
-                    .absolute()
-                    .top(px(12.0))
-                    .left(px(12.0))
-                    .right(px(12.0))
-                    .bottom(px(12.0))
-                    .cursor_pointer()
-                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| crate::image_viewer::show_image(source.clone(), name.clone(), cx)),
-            );
-            body = body.child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
-                        let (x, y, bw, bh) = image_bounds(f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), w, h);
-                        let target = Bounds::new(point(px(x), px(y)), size(px(bw), px(bh)));
-                        paint_checkerboard(target, bounds.origin, window);
-                        let _ = window.paint_image(target, target, Corners::default(), image, 0, false);
-                    },
-                )
-                .absolute()
-                .top(px(12.0))
-                .left(px(12.0))
-                .right(px(12.0))
-                .bottom(px(12.0)),
-            );
-        }
-        if self.list.images.is_empty() {
-            body = body.child(div().absolute().inset_0().flex().items_center().justify_center().child(icon(i::IMAGE, 54.0, p.text_secondary)));
-        }
-        div().flex_1().min_w_0().min_h_0().child(
-            tool_panel(p)
-                .p_0()
-                .size_full()
-                .overflow_hidden()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .bg(hsla(p.background_toolbar))
-                        .scaled_border_b(1.0)
-                        .border_color(hsla(p.border))
-                        .px(px(12.0))
-                        // Padding 12,10 around a TextBlock line that Avalonia's layout rounding takes up to 18px.
-                        .h(px(39.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(path_text(path, p).flex_1())
-                        .child(div().text_color(hsla(p.text_secondary)).child(self.preview_size.clone())),
-                )
-                .child(body),
+                .child(list_toolbar(self, ("watermark-add", "watermark-remove"), Self::add, Self::remove, p, cx))
+                .child(image_list_box(self, hint, p, window, cx)),
         )
     }
 }
@@ -1069,7 +812,7 @@ impl Render for ImageWatermarkWindow {
                     .gap(px(12.0))
                     .child(self.image_list(&p, window, cx))
                     .child(self.options_column(&p, window, cx))
-                    .child(self.preview_panel(&p)),
+                    .child(tool_preview::panel(self, self.preview.size_text.clone(), &p)),
             )
             .child(
                 div().flex().justify_end().child(

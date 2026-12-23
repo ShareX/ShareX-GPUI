@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Selectați un dosar de ieșire existent."
   VideoConverterViewModel_Select_input_dialog: "Selectează videoclipul sau animația"
   VideoConverterViewModel_Select_output_dialog: "Selectează dosarul de ieșire"
+  VideoConverterViewModel_Source_overwrite: "Fișierul de ieșire nu poate fi chiar fișierul de intrare. Folosiți alt nume de fișier sau alt dosar."
   VideoConverterViewModel_Stopping: "Se oprește conversia..."
   VideoConverterWindow_Average_bitrate: "Rată de biți medie"
   VideoConverterWindow_Browse: "Răsfoire..."

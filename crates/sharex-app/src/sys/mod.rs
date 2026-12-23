@@ -145,6 +145,21 @@ pub(crate) fn bring_opened_windows_forward(_opened: &[gpui::AnyWindowHandle], _c
 #[cfg(unix)]
 pub mod quit_signals;
 
+/// One notification: title, body, buttons as `(action id, label)`, and the icon file. Only the Linux sender reads
+/// the fields.
+#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+pub struct DesktopNotification<'a> {
+    pub app_name: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+    pub actions: &'a [(String, String)],
+    pub icon: Option<&'a std::path::Path>,
+    /// The installed icon's theme name (for example `sharex`), used instead of the file when the desktop has it.
+    pub icon_name: Option<&'a str>,
+    /// The desktop entry's id without `.desktop`, so the server shows this app's icon and not another ShareX's.
+    pub desktop_entry: Option<&'a str>,
+}
+
 /// Desktop notifications with the app's own icon: the Linux sender; Windows and macOS show the notification window.
 #[cfg(all(unix, not(target_os = "macos")))]
 #[path = "notify_linux.rs"]
@@ -205,6 +220,15 @@ pub mod sound;
 #[cfg(not(windows))]
 #[path = "sound_other.rs"]
 pub mod sound;
+
+/// How a print went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PrintOutcome {
+    /// The page went to the printer; false when the print dialog was cancelled.
+    pub printed: bool,
+    /// The "Default printer override" names no printer, so the printer chosen otherwise was used.
+    pub invalid_override: bool,
+}
 
 /// Printing (`PrintHelper`): Windows, as in the reference, and macOS (D179).
 #[cfg(windows)]

@@ -94,11 +94,7 @@ impl Surface {
 
     /// The pixel at a position as `0xAARRGGBB`, or transparent outside.
     pub fn get(&self, x: i32, y: i32) -> u32 {
-        if x < 0 || y < 0 || x >= self.width() || y >= self.height() {
-            return 0;
-        }
-        let i = (y as usize * self.0.width() as usize + x as usize) * 4;
-        color::load(&self.0.data()[i..i + 4])
+        if x < 0 || y < 0 || x >= self.width() || y >= self.height() { 0 } else { pixel(&self.0, x, y) }
     }
 
     /// Bounds of the pixels with non-zero alpha, or empty (`GetOpaqueBounds`).
@@ -290,6 +286,20 @@ impl Mask {
     }
 }
 
+/// A pixmap's pixel as `0xAARRGGBB`.
+#[inline]
+pub(crate) fn pixel(p: &Pixmap, x: i32, y: i32) -> u32 {
+    let i = (y as usize * p.width() as usize + x as usize) * 4;
+    color::load(&p.data()[i..i + 4])
+}
+
+/// Writes a `0xAARRGGBB` pixel into a pixmap.
+#[inline]
+pub(crate) fn set_pixel(p: &mut Pixmap, x: i32, y: i32, v: u32) {
+    let i = (y as usize * p.width() as usize + x as usize) * 4;
+    color::store(&mut p.data_mut()[i..i + 4], v);
+}
+
 /// A transparent pixmap of at least 1 x 1 (`ImageOps.CreateBitmap` and `Erase(Transparent)`).
 pub(crate) fn new_pixmap(width: i32, height: i32) -> Pixmap {
     Pixmap::new(width.max(1) as u32, height.max(1) as u32).expect("pixmap size")
@@ -303,27 +313,32 @@ pub(crate) fn fill_pixmap(pixmap: &mut Pixmap, p: u32) {
 
 /// Bounds of the non-zero values in a row-major `width` x `height` byte buffer, or empty.
 pub(crate) fn slice_bounds(width: i32, height: i32, data: &[u8]) -> RectI {
+    bounds_where(width, height, data, |&v| v != 0)
+}
+
+/// Bounds of the values in a row-major `width` x `height` buffer that `hit` says yes to, or empty.
+pub(crate) fn bounds_where<T>(width: i32, height: i32, data: &[T], hit: impl Fn(&T) -> bool) -> RectI {
     if width <= 0 || height <= 0 {
         return RectI::EMPTY;
     }
     let uw = width as usize;
     let uh = height as usize;
-    let Some(top) = (0..uh).find(|&y| data[y * uw..(y + 1) * uw].iter().any(|&v| v != 0)) else {
+    let Some(top) = (0..uh).find(|&y| data[y * uw..(y + 1) * uw].iter().any(&hit)) else {
         return RectI::EMPTY;
     };
-    let bottom = (top..uh).rfind(|&y| data[y * uw..(y + 1) * uw].iter().any(|&v| v != 0)).unwrap_or(top);
+    let bottom = (top..uh).rfind(|&y| data[y * uw..(y + 1) * uw].iter().any(&hit)).unwrap_or(top);
     let first_row = &data[top * uw..(top + 1) * uw];
-    let mut left = first_row.iter().position(|&v| v != 0).unwrap();
-    let mut right = first_row.iter().rposition(|&v| v != 0).unwrap();
+    let mut left = first_row.iter().position(&hit).unwrap();
+    let mut right = first_row.iter().rposition(&hit).unwrap();
     for y in (top + 1)..=bottom {
         let row = &data[y * uw..(y + 1) * uw];
         if left > 0
-            && let Some(x) = row[..left].iter().position(|&v| v != 0)
+            && let Some(x) = row[..left].iter().position(&hit)
         {
             left = x;
         }
         if right + 1 < uw
-            && let Some(dx) = row[right + 1..].iter().rposition(|&v| v != 0)
+            && let Some(dx) = row[right + 1..].iter().rposition(&hit)
         {
             right = right + 1 + dx;
         }
@@ -336,22 +351,7 @@ pub(crate) fn slice_bounds(width: i32, height: i32, data: &[u8]) -> RectI {
 
 /// Bounds of the pixels with non-zero alpha, or empty (`ImageOps.GetOpaqueBounds`).
 pub fn opaque_bounds(pixmap: &Pixmap) -> RectI {
-    bounds_where(pixmap.width() as i32, pixmap.height() as i32, pixmap.data().chunks_exact(4).map(|px| px[3] > 0))
-}
-
-/// Bounds of the hits in a `width` x `height` grid given row by row, or empty.
-pub(crate) fn bounds_where(width: i32, height: i32, hits: impl Iterator<Item = bool>) -> RectI {
-    let (mut left, mut top, mut right, mut bottom) = (width, height, -1, -1);
-    for (i, hit) in hits.enumerate() {
-        if hit {
-            let (x, y) = (i as i32 % width, i as i32 / width);
-            left = left.min(x);
-            right = right.max(x);
-            top = top.min(y);
-            bottom = y;
-        }
-    }
-    if right < 0 { RectI::EMPTY } else { RectI::new(left, top, right + 1, bottom + 1) }
+    bounds_where(pixmap.width() as i32, pixmap.height() as i32, pixmap.data().as_chunks::<4>().0, |px| px[3] > 0)
 }
 
 /// Copies a rectangle of `source` into a new transparent pixmap (`ImageOps.Crop`); parts outside the source stay

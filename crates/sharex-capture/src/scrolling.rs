@@ -87,17 +87,19 @@ impl Stitcher {
         Self { auto_ignore_bottom_edge, ..Default::default() }
     }
 
-    /// `CombineImages`: the result with `current` stitched under it, or `None` when the frame cannot be stitched
-    /// (no match, or a frame of another width or taller than the result), which ends the capture.
-    pub fn combine(&mut self, result: Option<&RgbaImage>, current: &RgbaImage) -> Option<RgbaImage> {
-        let Some(result) = result else {
+    /// `CombineImages`: stitches `current` under `combined`, in place (the result can be hundreds of megabytes), and
+    /// returns whether it did. When the frame cannot be stitched (no match, or a frame of another width or taller than
+    /// the result), which ends the capture, `combined` stays as it is.
+    pub fn combine(&mut self, combined: &mut Option<RgbaImage>, current: &RgbaImage) -> bool {
+        let Some(result) = combined else {
             self.status = ScrollingStatus::Successful;
-            return Some(current.clone());
+            *combined = Some(current.clone());
+            return true;
         };
         // A display that changes size mid-capture gives a frame that cannot be stitched on.
         if current.width() != result.width() || current.height() > result.height() || current.height() == 0 {
             self.status = ScrollingStatus::Failed;
-            return None;
+            return false;
         }
         let width = current.width() as usize;
         let current_height = current.height() as usize;
@@ -184,21 +186,21 @@ impl Stitcher {
                 }
                 let kept = result_height - ignore_bottom_offset;
                 let stride = width * 4;
-                let mut data = Vec::with_capacity((kept + match_height) * stride);
-                data.extend_from_slice(&result.as_raw()[..kept * stride]);
+                let mut data = combined.take().map_or_else(Vec::new, RgbaImage::into_raw);
+                data.truncate(kept * stride);
                 data.extend_from_slice(&current.as_raw()[(match_index + 1) * stride..(match_index + 1 + match_height) * stride]);
-                let out = RgbaImage::from_raw(width as u32, (kept + match_height) as u32, data)?;
+                *combined = RgbaImage::from_raw(width as u32, (kept + match_height) as u32, data);
                 if best_guess {
                     self.status = ScrollingStatus::PartiallySuccessful;
                 } else if self.status != ScrollingStatus::PartiallySuccessful {
                     self.status = ScrollingStatus::Successful;
                 }
-                return Some(out);
+                return true;
             }
         }
 
         self.status = ScrollingStatus::Failed;
-        None
+        false
     }
 }
 
@@ -325,14 +327,13 @@ pub fn run(
         if let Some(last) = &last {
             let unscrolled = skip_caret_frames && stitched.as_ref().is_some_and(|s| only_the_caret_moved(s, last));
             if !unscrolled {
-                match stitcher.combine(result.as_ref(), last) {
-                    Some(new_result) => {
-                        on_frame(&new_result);
-                        result = Some(new_result);
-                        stitched = Some(Rc::clone(last));
-                    }
-                    None => break,
+                if !stitcher.combine(&mut result, last) {
+                    break;
                 }
+                if let Some(result) = &result {
+                    on_frame(result);
+                }
+                stitched = Some(Rc::clone(last));
             }
         }
 
@@ -419,6 +420,14 @@ impl ScrollTarget for ScreenTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `current` stitched under a copy of `result`.
+    fn combined(s: &mut Stitcher, result: Option<&RgbaImage>, current: &RgbaImage) -> Option<RgbaImage> {
+        let mut out = result.cloned();
+        let done = s.combine(&mut out, current);
+        assert!(done || out.as_ref() == result, "a frame that cannot be stitched leaves the result as it was");
+        done.then_some(out).flatten()
+    }
     use image::Rgba;
 
     /// A page of distinct rows: row `y` has a colour from `y` with a pattern across it, so every row differs.
@@ -444,7 +453,7 @@ mod tests {
     fn first_frame_is_the_result() {
         let mut s = Stitcher::new(true);
         let p = page(200, 300);
-        assert_eq!(s.combine(None, &p).unwrap(), p);
+        assert_eq!(combined(&mut s, None, &p).unwrap(), p);
         assert_eq!(s.status, ScrollingStatus::Successful);
     }
 
@@ -452,9 +461,9 @@ mod tests {
     fn stitches_scrolled_frames_into_the_page() {
         let full = page(300, 1000);
         let mut s = Stitcher::new(false);
-        let mut result = s.combine(None, &view(&full, 0, 400, 0)).unwrap();
-        result = s.combine(Some(&result), &view(&full, 150, 400, 0)).unwrap();
-        result = s.combine(Some(&result), &view(&full, 300, 400, 0)).unwrap();
+        let mut result = combined(&mut s, None, &view(&full, 0, 400, 0)).unwrap();
+        result = combined(&mut s, Some(&result), &view(&full, 150, 400, 0)).unwrap();
+        result = combined(&mut s, Some(&result), &view(&full, 300, 400, 0)).unwrap();
         assert_eq!(s.status, ScrollingStatus::Successful);
         // The bottom edge (50 rows, a tenth of 400 at least 50) of each frame is cut and filled from the next one.
         let expected = image::imageops::crop_imm(&full, 0, 0, 300, result.height()).to_image();
@@ -466,9 +475,9 @@ mod tests {
     fn auto_ignore_bottom_edge_drops_a_fixed_footer() {
         let full = page(300, 1000);
         let mut s = Stitcher::new(true);
-        let mut result = s.combine(None, &view(&full, 0, 400, 30)).unwrap();
-        result = s.combine(Some(&result), &view(&full, 120, 400, 30)).unwrap();
-        result = s.combine(Some(&result), &view(&full, 240, 400, 30)).unwrap();
+        let mut result = combined(&mut s, None, &view(&full, 0, 400, 30)).unwrap();
+        result = combined(&mut s, Some(&result), &view(&full, 120, 400, 30)).unwrap();
+        result = combined(&mut s, Some(&result), &view(&full, 240, 400, 30)).unwrap();
         assert_eq!(s.status, ScrollingStatus::Successful);
         // Every footer but the last is cut away, so the page is continuous above the last frame's footer.
         let body = result.height() - 30;
@@ -481,11 +490,11 @@ mod tests {
     fn frame_with_no_match_after_a_match_is_a_best_guess() {
         let full = page(300, 2000);
         let mut s = Stitcher::new(false);
-        let mut result = s.combine(None, &view(&full, 0, 400, 0)).unwrap();
-        result = s.combine(Some(&result), &view(&full, 100, 400, 0)).unwrap();
+        let mut result = combined(&mut s, None, &view(&full, 0, 400, 0)).unwrap();
+        result = combined(&mut s, Some(&result), &view(&full, 100, 400, 0)).unwrap();
         // A frame from far away has no overlap; the last good match is used.
         let far = view(&full, 1500, 400, 0);
-        let guess = s.combine(Some(&result), &far).unwrap();
+        let guess = combined(&mut s, Some(&result), &far).unwrap();
         assert_eq!(s.status, ScrollingStatus::PartiallySuccessful);
         assert!(guess.height() > result.height());
     }
@@ -494,17 +503,17 @@ mod tests {
     fn no_match_without_a_previous_match_fails() {
         let full = page(300, 2000);
         let mut s = Stitcher::new(false);
-        let result = s.combine(None, &view(&full, 0, 400, 0)).unwrap();
-        assert!(s.combine(Some(&result), &view(&full, 1500, 400, 0)).is_none());
+        let result = combined(&mut s, None, &view(&full, 0, 400, 0)).unwrap();
+        assert!(combined(&mut s, Some(&result), &view(&full, 1500, 400, 0)).is_none());
         assert_eq!(s.status, ScrollingStatus::Failed);
     }
 
     #[test]
     fn frame_of_another_width_fails() {
         let mut s = Stitcher::new(true);
-        let result = s.combine(None, &page(300, 400)).unwrap();
-        assert!(s.combine(Some(&result), &page(301, 400)).is_none());
-        assert!(s.combine(Some(&result), &page(300, 401)).is_none());
+        let result = combined(&mut s, None, &page(300, 400)).unwrap();
+        assert!(combined(&mut s, Some(&result), &page(301, 400)).is_none());
+        assert!(combined(&mut s, Some(&result), &page(300, 401)).is_none());
         assert_eq!(s.status, ScrollingStatus::Failed);
     }
 
@@ -513,8 +522,8 @@ mod tests {
         for (w, h) in [(1, 1), (2, 3), (3, 2), (10, 10), (60, 4)] {
             let mut s = Stitcher::new(true);
             let a = page(w, h);
-            let r = s.combine(None, &a).unwrap();
-            let _ = s.combine(Some(&r), &a);
+            let r = combined(&mut s, None, &a).unwrap();
+            let _ = combined(&mut s, Some(&r), &a);
         }
     }
 

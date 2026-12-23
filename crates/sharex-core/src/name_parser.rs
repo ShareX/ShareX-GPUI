@@ -171,9 +171,10 @@ impl TimeZone {
         Self::resolve(id, None)
     }
 
-    /// `TimeZoneInfo.GetSystemTimeZones` as `(id, display name)`: on Windows the system's zones by their Windows
-    /// ids, sorted by base offset and then by display name ordinally, as .NET sorts them ("(UTC) Coordinated
-    /// Universal Time" for `UTC` under an English UI language); elsewhere the IANA zones of `chrono_tz`, sorted by standard offset and then id.
+    /// `TimeZoneInfo.GetSystemTimeZones` as `(id, display name)`: on Windows the system's zones by their Windows ids,
+    /// sorted by base offset and then by display name ordinally, as .NET sorts them ("(UTC) Coordinated Universal Time"
+    /// for `UTC` under an English UI language); elsewhere the IANA zones of `chrono_tz`, sorted by standard offset and
+    /// then id.
     pub fn system_time_zones() -> Vec<(String, String)> {
         static ZONES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
         ZONES
@@ -1163,7 +1164,7 @@ impl NameParser {
                 continue;
             }
             let path = std::path::PathBuf::from(args.first().cloned().unwrap_or_default());
-            let text = if crate::files::is_text_file(&path) { std::fs::read_to_string(&path).ok() } else { None };
+            let text = if crate::files::is_text_file(&path) { crate::files::read_text(&path).ok() } else { None };
             // Each occurrence gets a line of its own (`ReplaceAll` with `GetRandomLineFromFile`).
             s = replace_all(&s, &t, || text.as_deref().map(random_line).unwrap_or_default());
         }

@@ -9,11 +9,12 @@
 //! No window and no GPUI here; [`crate::destination_settings`] draws it.
 
 use crate::destination_fields as fields;
-use crate::destination_form::format_label;
+use crate::destination_form::{format_label, is_authentication_key};
 use serde_json::Value;
 use sharex_icons::app as i;
 use sharex_l10n::uploaders as s;
 use sharex_uploaders::UploadersConfig;
+use sharex_uploaders::config::{AmazonS3Settings, ImgFishSettings};
 use sharex_uploaders::legacy_secrets as legacy;
 
 /// What a property holds, which decides its editor (`CreateEditor`).
@@ -189,14 +190,10 @@ fn clamp_selection(sel: &mut i32, len: usize) -> bool {
 }
 
 fn adjust_selected_after_remove(sel: &mut i32, index: usize, new_len: usize) {
-    if new_len == 0 {
-        *sel = -1;
-    } else if i32::try_from(index).is_ok_and(|removed| *sel > removed) {
+    if i32::try_from(index).is_ok_and(|removed| *sel > removed) {
         *sel -= 1;
-        clamp_selection(sel, new_len);
-    } else {
-        clamp_selection(sel, new_len);
     }
+    clamp_selection(sel, new_len);
 }
 
 /// Clamps all selection drop-down indices (`FTPSelected*`, `LocalhostSelected*`, `PushbulletSettings.SelectedDevice`)
@@ -386,6 +383,8 @@ static FTP_ACCOUNT: &[Member] = &[
     tip(m("HttpHomePathNoExtension", Kind::Bool), s::DestinationSettingsTip_HttpHomePathNoExtension),
     tip(m("FTPSEncryption", Kind::Choice(&FTPS_ENCRYPTION)), s::DestinationSettingsTip_Ftp_FTPSEncryption),
     tip(m("FTPSCertificateLocation", Kind::Text), s::DestinationSettingsTip_Ftp_FTPSCertificateLocation),
+    // Not in C#, which accepts any certificate when no file is set; the error for a refused one names this option.
+    tip(m("FTPSAcceptInvalidCertificate", Kind::Bool), sharex_l10n::main::DestinationSettingsFtp_AcceptInvalidWarning),
     tip(m("Keypath", Kind::Text), s::DestinationSettingsTip_Ftp_Keypath),
     tip(enc("Passphrase"), s::DestinationSettingsTip_Ftp_Passphrase),
 ];
@@ -419,7 +418,9 @@ static PLIK: &[Member] = &[
     m("Comment", Kind::Text),
 ];
 static KUTT: &[Member] = &[m("Host", Kind::Text), enc("APIKey"), enc("Password"), m("Reuse", Kind::Bool), m("Domain", Kind::Text)];
-static IMG_FISH: &[Member] = &[enc("APIKey"), m("FileIDLength", Kind::Int { min: 8, max: 32 })];
+static IMG_FISH: &[Member] = &[enc("APIKey"), m("FileIDLength", Kind::Int { min: ImgFishSettings::MIN_FILE_ID_LENGTH as i64, max: ImgFishSettings::MAX_FILE_ID_LENGTH as i64 })];
+pub(crate) const S3_CONCURRENCY: Kind =
+    Kind::Int { min: AmazonS3Settings::MIN_MULTIPART_CONCURRENCY as i64, max: AmazonS3Settings::MAX_MULTIPART_CONCURRENCY as i64 };
 static AMAZON_S3: &[Member] = &[
     m("AccessKeyID", Kind::Text),
     enc("SecretAccessKey"),
@@ -434,7 +435,7 @@ static AMAZON_S3: &[Member] = &[
     m("SetPublicACL", Kind::Bool),
     m("SignedPayload", Kind::Bool),
     m("UseMultipartUpload", Kind::Bool),
-    m("MultipartConcurrency", Kind::Int { min: 1, max: 16 }),
+    m("MultipartConcurrency", S3_CONCURRENCY),
     m("RemoveExtensionImage", Kind::Bool),
     m("RemoveExtensionVideo", Kind::Bool),
     m("RemoveExtensionText", Kind::Bool),
@@ -838,15 +839,18 @@ pub enum Section {
 
 /// `IsAuthenticationMember`.
 pub fn is_authentication(member: &Member) -> bool {
-    let name = member.name.to_ascii_lowercase();
-    name.contains("oauth") || name == "auth_token" || name == "userkey" || matches!(member.kind, Kind::UserInfo)
+    is_authentication_key(member.name) || matches!(member.kind, Kind::UserInfo)
 }
 
 /// `IsSecret`: the box is masked.
 pub fn is_secret(member: &Member) -> bool {
-    let name = member.name.to_ascii_lowercase();
-    member.encrypted
-        || name.contains("password")
+    member.encrypted || names_a_secret(member.name)
+}
+
+/// The name rules of `IsSecret`, ignoring case.
+pub(crate) fn names_a_secret(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("password")
         || name.contains("secret")
         || name.ends_with("token")
         || name.ends_with("apikey")
@@ -855,7 +859,7 @@ pub fn is_secret(member: &Member) -> bool {
 
 /// The properties a page leaves to its own controls (`ShouldSkipMember`). `ImgFishSettings` renders its `APIKey`
 /// password box and `FileIDLength` integer editor (range `8..=32`) directly, matching C# `BuildImgFishCard`.
-fn page_skips(page: &str, name: &str) -> bool {
+pub(crate) fn page_skips(page: &str, name: &str) -> bool {
     match page {
         "imgur" => matches!(name, "ImgurSelectedAlbum" | "ImgurAlbumList"),
         "pushbullet" => name == "PushbulletSettings",
@@ -890,7 +894,7 @@ pub fn top_level_label(name: &str, prefixes: &[&str]) -> String {
 }
 
 /// The property's name without the longest of the page's prefixes it starts with (ignoring case).
-fn unprefixed<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
+pub(crate) fn unprefixed<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
     let prefix = prefixes
         .iter()
         .filter(|p| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p))

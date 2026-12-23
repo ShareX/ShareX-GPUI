@@ -709,18 +709,10 @@ fn thumbnail_then_continue(
 /// working; a changed file becomes the task's file (and what it uploads), and a result file that doesn't exist stops
 /// the task. Then the rest of the file jobs ([`after_actions`]).
 fn after_thumbnail(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delete_path: Option<PathBuf>, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
-    let actions: Vec<sharex_core::external_program::ExternalProgram> = task.external_programs.clone().unwrap_or_default().into_iter().filter(|a| a.is_active).collect();
-    let input = item.file_path.clone().filter(|p| p.is_file());
-    let Some(input) = input.filter(|_| task.after_capture_job.contains(AfterCaptureTasks::PerformActions) && !actions.is_empty()) else {
+    let Some(receiver) = item.file_path.as_deref().and_then(|input| start_actions(input, &task)) else {
         return after_actions(item, encoded, delete_path, metadata, task, cx);
     };
     list_task(&item, cx);
-    // A thread of its own: an action may be a program that stays open until the user closes it, which must not hold
-    // one of the executor's few threads.
-    let (sender, receiver) = async_channel::bounded(1);
-    std::thread::spawn(move || {
-        let _ = sender.send_blocking(sharex_core::external_program::run_all(&actions, &input));
-    });
     cx.spawn(async move |cx| {
         let Ok(outcome) = receiver.recv().await else { return };
         cx.update(|cx| {
@@ -734,11 +726,8 @@ fn after_thumbnail(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, del
                     // `LoadFileStream`: the task uploads the file the actions left, named with its extension.
                     Ok(bytes) => {
                         let format = image::ImageFormat::from_path(&path).ok().or(encoded.as_ref().map(|e| e.format)).unwrap_or(image::ImageFormat::Png);
-                        // `ChangeFileNameExtension`: the new file's extension, or none when it has none.
-                        let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-                        item.file_name = Path::new(&item.file_name).with_extension(ext).to_string_lossy().into_owned();
                         let delete_path = delete_path.map(|_| path.clone());
-                        item.file_path = Some(path);
+                        take_file(&mut item, path);
                         after_actions(item, encoded.map(|_| sharex_imaging::Encoded { bytes, format }), delete_path, metadata, task, cx);
                     }
                     Err(e) => stop_task(item, &format!("{e:#}"), cx),
@@ -748,6 +737,33 @@ fn after_thumbnail(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, del
         });
     })
     .detach();
+}
+
+/// Runs the task's active actions on its file, when Perform actions is on and there is a file: the receiver gets their
+/// outcome ([`sharex_core::external_program::run_all`]). `None` when there is nothing to run. They run on a thread of
+/// their own: an action may be a program that stays open until the user closes it, which must not hold one of the
+/// executor's few threads.
+fn start_actions(input: &Path, task: &TaskSettings) -> Option<async_channel::Receiver<Result<Option<PathBuf>, PathBuf>>> {
+    if !task.after_capture_job.contains(AfterCaptureTasks::PerformActions) {
+        return None;
+    }
+    let actions: Vec<_> = task.external_programs.iter().flatten().filter(|a| a.is_active).cloned().collect();
+    if actions.is_empty() || !input.is_file() {
+        return None;
+    }
+    let (sender, receiver) = async_channel::bounded(1);
+    let input = input.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = sender.send_blocking(sharex_core::external_program::run_all(&actions, &input));
+    });
+    Some(receiver)
+}
+
+/// Makes the file the actions left the task's file. The task keeps its name with the new file's extension, or none when
+/// it has none (`ChangeFileNameExtension`).
+fn take_file(item: &mut TaskItem, path: PathBuf) {
+    item.file_name = Path::new(&item.file_name).with_extension(path.extension().unwrap_or_default()).to_string_lossy().into_owned();
+    item.file_path = Some(path);
 }
 
 /// The file jobs after the actions (`DoFileJobs`): copy the file, its path or its folder, show it in the folder, and
@@ -778,16 +794,10 @@ fn file_side_jobs(path: &Path, task: &TaskSettings, is_image: bool, cx: &mut App
 /// (on a thread of their own), then the other file jobs. `done` gets the file the upload carries on with, or `None`
 /// when an action's result is missing and the task stops.
 pub(crate) fn file_upload_jobs(path: PathBuf, task: TaskSettings, is_image: bool, cx: &mut App, done: impl FnOnce(Option<PathBuf>, &mut App) + 'static) {
-    let actions: Vec<sharex_core::external_program::ExternalProgram> = task.external_programs.clone().unwrap_or_default().into_iter().filter(|a| a.is_active).collect();
-    if !task.after_capture_job.contains(AfterCaptureTasks::PerformActions) || actions.is_empty() || !path.is_file() {
+    let Some(receiver) = start_actions(&path, &task) else {
         file_side_jobs(&path, &task, is_image, cx);
         return done(Some(path), cx);
-    }
-    let (sender, receiver) = async_channel::bounded(1);
-    let input = path.clone();
-    std::thread::spawn(move || {
-        let _ = sender.send_blocking(sharex_core::external_program::run_all(&actions, &input));
-    });
+    };
     cx.spawn(async move |cx| {
         let Ok(outcome) = receiver.recv().await else { return };
         cx.update(|cx| match outcome {
@@ -825,10 +835,7 @@ pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSett
             return stop_task(item, "an action's result file does not exist", cx);
         };
         if item.file_path.as_deref() != Some(path.as_path()) {
-            // `ChangeFileNameExtension`: the task keeps its name with the new file's extension.
-            let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-            item.file_name = Path::new(&item.file_name).with_extension(ext).to_string_lossy().into_owned();
-            item.file_path = Some(path.clone());
+            take_file(&mut item, path.clone());
         }
         item.status = TaskStatus::Completed;
         list_task(&item, cx);
@@ -894,7 +901,13 @@ pub fn any_busy(cx: &App) -> bool {
 
 /// Whether a task with `status` still counts as busy (`WorkerTask.IsBusy`): queued, preparing, working or stopping.
 pub(crate) fn is_busy(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::InQueue | TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
+    status == TaskStatus::InQueue || is_working(status)
+}
+
+/// Whether a task with `status` is under way and counts against `UploadLimit` (`WorkerTask.IsWorking`): preparing,
+/// working or stopping, not queued.
+pub(crate) fn is_working(status: TaskStatus) -> bool {
+    matches!(status, TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
 }
 
 /// `StartupOptions.AutoClose`, from the command line ShareX started with.
@@ -909,22 +922,21 @@ pub fn set_auto_close(on: bool) {
 /// when it was started with `-AutoClose`; otherwise the next queued task starts, and with
 /// `SaveSettingsAfterTaskCompleted` the settings are saved.
 pub fn task_completed(cx: &mut App) {
-    let idle = !AppState::get(cx).tasks.iter().any(|t| is_busy(t.status));
-    if idle && AUTO_CLOSE.load(std::sync::atomic::Ordering::Relaxed) {
+    if !any_busy(cx) && AUTO_CLOSE.load(std::sync::atomic::Ordering::Relaxed) {
         // After the caller is done with the task (its history entry, its notification).
         cx.defer(crate::exit);
         return;
     }
     // `StartTasks`: a freed slot starts the next queued task.
     crate::upload::start_queued(cx);
-    let state = AppState::get(cx);
-    if state.config.save_settings_after_task_completed && !state.tasks.iter().any(|t| is_busy(t.status)) {
+    if any_busy(cx) {
+        return;
+    }
+    if AppState::get(cx).config.save_settings_after_task_completed {
         AppState::get_mut(cx).save();
     }
     // A task done from the tray (a hotkey capture uploaded) leaves ShareX idle without a window closing.
-    if !any_busy(cx) {
-        crate::idle_trim::schedule(cx);
-    }
+    crate::idle_trim::schedule(cx);
 }
 
 /// `WorkerTask.Dispose` (`KeepImage` off) and `ThumbnailItemViewModel.RefreshFromOwnedImage`: a finished task lets go
@@ -1028,11 +1040,7 @@ fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
         crate::notification::show_tip(&message, &crate::notification::sharex_title(tr(m::Error)), Some(5000), cx);
     }
     item.status = if item.error.is_some() { TaskStatus::Failed } else { TaskStatus::Completed };
-    let tasks = &mut AppState::get_mut(cx).tasks;
-    match tasks.iter_mut().find(|t| t.id == item.id) {
-        Some(t) => *t = item.clone(),
-        None => tasks.push(item.clone()),
-    }
+    list_task(&item, cx);
     match upload_data {
         Some(data) => crate::upload::start(
             item.id,
@@ -1055,7 +1063,6 @@ fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
             add_to_history(&item, "Image", "", &metadata, cx);
             notify_capture_done(&item, &task, cx);
             release_image(item.id, cx);
-            crate::main_window::refresh(cx);
             task_completed(cx);
         }
     }

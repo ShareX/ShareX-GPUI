@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_core::named_enum;
+use sharex_l10n::{tr, uploaders as s};
 
 named_enum! {
     /// `FTPProtocol`.
@@ -384,11 +385,8 @@ impl UriBuilder {
     /// `Uri.OriginalString` of the builder's `Uri`: the string `ToString` builds, which `new Uri` must accept (a host
     /// is needed).
     fn to_uri_string(&self) -> Result<String, UrlError> {
-        if self.host.is_empty() {
-            return Err("The URL has no host: check the HTTP home path".into());
-        }
-        if self.host.contains(|c: char| c.is_whitespace() || matches!(c, '/' | '\\' | '?' | '#' | '@')) {
-            return Err(format!("The URL host '{}' is not valid: check the HTTP home path", self.host));
+        if self.host.is_empty() || self.host.contains(|c: char| c.is_whitespace() || matches!(c, '/' | '\\' | '?' | '#' | '@')) {
+            return Err(tr(s::RemoteTransfer_Url_host_invalid).replace("{1}", tr(s::DestinationSettings_Field_Http_Home_Path)).replace("{0}", &self.host));
         }
         let port = if self.port == -1 { String::new() } else { format!(":{}", self.port) };
         let path = if self.path.starts_with('/') { self.path.clone() } else { format!("/{}", self.path) };

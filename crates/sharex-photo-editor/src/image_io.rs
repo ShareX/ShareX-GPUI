@@ -152,9 +152,7 @@ pub fn from_bitmap(pixmap: Pixmap, title: Option<&str>) -> PhotoDocument {
     let opaque = pixmap.data().chunks_exact(4).all(|p| p[3] == 255);
     let name = sharex_l10n::tr(if opaque { s::LayerNames_Background } else { s::LayerNames_Layer0 });
     let mut layer = Layer::raster(name, Surface::from_pixmap(pixmap), PointI::new(0, 0));
-    layer.is_background = opaque;
-    layer.lock_position = opaque;
-    layer.lock_transparency = opaque;
+    layer.set_background(opaque);
     let id = layer.id();
     let root = doc.root().id();
     doc.add_to_group(root, layer, None);
@@ -203,10 +201,16 @@ pub fn save(doc: &PhotoDocument, path: &Path, quality: u8) -> Result<(), SaveErr
 /// Saves premultiplied pixels to an image file chosen by its extension (`SaveBitmap`), through `<path>.tmp` moved
 /// over `path`. `lossless` writes WebP losslessly. Unknown extensions get PNG, as in C#.
 pub fn save_bitmap(pixmap: &Pixmap, path: &Path, quality: u8, lossless: bool) -> Result<(), SaveError> {
+    through_temp(path, |temp| encode_to(pixmap, &extension(path), quality, lossless, temp))
+}
+
+/// Has `write` write `<path>.tmp`, which is then moved over `path`; a failed write leaves `path` as it was and no
+/// other file.
+pub(crate) fn through_temp<E: From<std::io::Error>>(path: &Path, write: impl FnOnce(&Path) -> Result<(), E>) -> Result<(), E> {
     let mut temp = path.as_os_str().to_owned();
     temp.push(".tmp");
     let temp = PathBuf::from(temp);
-    let result = encode_to(pixmap, &extension(path), quality, lossless, &temp).and_then(|_| std::fs::rename(&temp, path).map_err(SaveError::Io));
+    let result = write(&temp).and_then(|_| Ok(std::fs::rename(&temp, path)?));
     if temp.exists() {
         let _ = std::fs::remove_file(&temp);
     }
@@ -287,12 +291,8 @@ fn encode_to(pixmap: &Pixmap, ext: &str, quality: u8, lossless: bool, temp: &Pat
     }
 }
 
-/// Writes a whole file, reporting a failed write as `FileStream` does.
 fn write_file(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
-    use std::io::Write as _;
-    let mut file = std::fs::File::create(path)?;
-    file.write_all(bytes)?;
-    Ok(())
+    Ok(std::fs::write(path, bytes)?)
 }
 
 /// The image over a solid background (`FlattenOnto`): `Clear(background)`, then the pixels drawn over it.

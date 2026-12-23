@@ -8,21 +8,19 @@
 //! the measurement under it or closes the ruler, as Escape does.
 
 use gpui::{
-    canvas, div, point, px, size, AnyWindowHandle, App, AppContext, BorderStyle, Bounds, ClipboardItem, Context,
-    DispatchPhase, Entity, FocusHandle, FontWeight, Hitbox, HitboxBehavior, InteractiveElement,
+    canvas, div, point, px, size, App, AppContext, BorderStyle, Bounds, ClipboardItem, Context,
+    DispatchPhase, Entity, FontWeight, Hitbox, HitboxBehavior, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    Render, ScrollDelta, ScrollEvent, SharedString, Styled, TextAlign, Window,
-    WindowBackgroundAppearance, WindowHandle, WindowId,
+    Render, ScrollEvent, SharedString, Styled, TextAlign, Window,
 };
 use sharex_capture::MonitorInfo;
-use sharex_region::overlay::{displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, monitors_in_gpui_units, overlay_bounds, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, session_is_wayland, OverlayStyle};
+use crate::screen_overlay::{self, OverlayView, OverlayWindows};
 use sharex_l10n::{tools as t, tr};
 use sharex_theme::accent::{self, contrast_ratio};
 use sharex_theme::Rgba8;
 use sharex_tools::ruler::layout::{self, RectF};
 use sharex_tools::ruler::{Axis, Measurement, MeasurementKind, Point, Rect, Ruler, ScreenPixels};
 use sharex_ui::{hsla, Theme};
-use std::collections::HashMap;
 use std::time::Duration;
 
 /// How long the tolerance label stays after the wheel stops (`_statusTimer`).
@@ -33,20 +31,10 @@ const SHADOW_PEN: f32 = 4.0;
 
 struct RulerOverlay {
     ruler: Ruler,
-    monitors: Vec<MonitorInfo>,
+    windows: OverlayWindows,
     geometry: Geometry,
-    /// Which monitor each window covers.
-    slots: HashMap<WindowId, (usize, AnyWindowHandle)>,
-    focus: FocusHandle,
     status: Option<String>,
     status_generation: u64,
-    closing: bool,
-    /// Closes every window when the compositor closes one.
-    close_watch: Option<gpui::Subscription>,
-    /// A Wayland layer surface is in use: window points map to capture pixels through the window's real size.
-    layer: bool,
-    /// The keyboard the focused window took on X11, given back as the ruler closes.
-    keyboard: Option<sharex_ui::native::TakenKeyboard>,
 }
 
 /// The colors a frame is drawn with.
@@ -127,19 +115,8 @@ impl Geometry {
 }
 
 impl RulerOverlay {
-
-    /// Capture pixels per window point in `window`, which covers `monitor`. A layer surface is sized by the compositor,
-    /// so it is the real viewport that counts, as in Region Capture; elsewhere the monitor's own scale.
-    fn window_scale(&self, window: &Window, monitor: usize) -> f32 {
-        if self.layer { image_scale(window, self.monitors[monitor].bounds.width) } else { self.monitors[monitor].pixels_per_point() }
-    }
-
-    /// `ToScreen`: the desktop pixel under a window point.
     fn to_screen(&self, window: &Window, p: gpui::Point<Pixels>) -> Option<Point> {
-        let (monitor, _) = self.slots.get(&window.window_handle().window_id())?;
-        let m = self.monitors[*monitor].bounds;
-        let s = self.window_scale(window, *monitor);
-        Some(Point::new(m.x + (f32::from(p.x) * s + 0.001).floor() as i32, m.y + (f32::from(p.y) * s + 0.001).floor() as i32))
+        self.windows.to_screen(window, p).map(|(x, y)| Point::new(x, y))
     }
 
     /// `HitTestMeasurement`: the newest measurement whose shape or label is under `p`.
@@ -154,21 +131,7 @@ impl RulerOverlay {
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.closing, true) {
-            return;
-        }
-        // Nothing left to watch: drop the subscription.
-        self.close_watch.take();
-        let handles: Vec<AnyWindowHandle> = self.slots.values().map(|(_, h)| *h).collect();
-        let keyboard = self.keyboard.take();
-        cx.defer(move |cx| {
-            for h in handles {
-                let _ = h.update(cx, |_, window, _| window.remove_window());
-            }
-            if let Some(keyboard) = keyboard {
-                keyboard.give_back();
-            }
-        });
+        self.windows.close(|_| {}, cx);
     }
 
     fn show_status(&mut self, cx: &mut Context<Self>) {
@@ -192,7 +155,7 @@ impl RulerOverlay {
         match e.button {
             MouseButton::Middle => self.ruler.middle_down(p),
             MouseButton::Left => {
-                window.focus(&self.focus, cx);
+                window.focus(&self.windows.focus, cx);
                 self.ruler.left_down(p);
             }
             _ => return,
@@ -206,8 +169,8 @@ impl RulerOverlay {
             self.ruler.cancel_press();
         }
         // With several monitors only the pointer's window should take the keys (OnDemand focus follows a click).
-        if !self.focus.is_focused(window) {
-            window.focus(&self.focus, cx);
+        if !self.windows.focus.is_focused(window) {
+            window.focus(&self.windows.focus, cx);
         }
         if let Some(p) = self.to_screen(window, e.position) {
             if self.ruler.pointer_moved(p) || self.status.is_some() {
@@ -231,10 +194,7 @@ impl RulerOverlay {
     }
 
     fn on_scroll(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let dy = match e.delta {
-            ScrollDelta::Pixels(p) => f32::from(p.y),
-            ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => l.y,
-        };
+        let dy = sharex_ui::wheel::vertical(e.delta);
         let Some(p) = self.to_screen(window, e.position) else { return };
         if dy == 0.0 {
             return;
@@ -413,13 +373,13 @@ impl Render for RulerOverlay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
         let entity: Entity<Self> = cx.entity();
-        let frame = self.slots.get(&window.window_handle().window_id()).map(|(monitor, _)| Frame {
+        let frame = self.windows.monitor(window).map(|monitor| Frame {
             measurements: self.ruler.measurements().to_vec(),
             hover: self.ruler.hover(),
             drag: self.ruler.drag_selection(),
             status: self.status.clone().zip(self.ruler.pointer()),
-            monitor: self.monitors[*monitor].bounds,
-            scale: self.window_scale(window, *monitor),
+            monitor: self.windows.monitors[monitor].bounds,
+            scale: self.windows.scale(window, monitor),
             colors: Colors::new(Theme::get(cx).palette.accent_start),
             geometry: self.geometry.clone(),
         });
@@ -462,8 +422,28 @@ impl Render for RulerOverlay {
         )
         .absolute()
         .inset_0();
-        div().id("ruler").track_focus(&self.focus).on_key_down(cx.listener(Self::on_key_down)).size_full().relative().child(surface)
+        div().id("ruler").track_focus(&self.windows.focus).on_key_down(cx.listener(Self::on_key_down)).size_full().relative().child(surface)
     }
+}
+
+impl OverlayView for RulerOverlay {
+    const NAME: &'static str = "ruler";
+
+    fn windows(&mut self) -> &mut OverlayWindows {
+        &mut self.windows
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.close(cx);
+    }
+
+    fn open_failed(e: &anyhow::Error, cx: &mut App) {
+        show_error(e, cx);
+    }
+}
+
+fn show_error(e: &anyhow::Error, cx: &mut App) {
+    crate::main_window::show_message(&format!("{}: {e:#}", tr(t::RulerWindow_ShareX_Ruler)), cx);
 }
 
 /// Opens the ruler over every monitor (`ToolsIntegration.ShowRulerWindow`), measuring the screen as it is now.
@@ -472,7 +452,7 @@ pub fn open(cx: &mut App) {
     crate::tray_menu::after_menu_gone(cx, |cx| {
         if let Err(e) = try_open(cx) {
             log::error!("ruler: {e:#}");
-            crate::main_window::show_message(&format!("{}: {e:#}", tr(t::RulerWindow_ShareX_Ruler)), cx);
+            show_error(&e, cx);
         }
     });
 }
@@ -481,147 +461,18 @@ fn try_open(cx: &mut App) -> anyhow::Result<()> {
     let screenshot = sharex_capture::capture_all()?;
     let (w, h) = screenshot.image.dimensions();
     let screen = ScreenPixels::from_rgba(Point::new(screenshot.origin.0, screenshot.origin.1), w, h, screenshot.image.as_raw());
-    let mut monitors = screenshot.monitors;
-    monitors_in_gpui_units(&mut monitors, cx);
-    let pointer = sharex_capture::cursor_position();
-    let focused = pointer.and_then(|(x, y)| monitors.iter().position(|m| m.bounds.contains(x, y))).unwrap_or(0);
-    let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
-    let mut style = overlay_style(std::env::consts::OS, wayland);
-    let x_screens = displays_are_x_screens(std::env::consts::OS, wayland);
-    let state = cx.new(|cx| {
+    let windows = OverlayWindows::new(screenshot.monitors, cx);
+    let view = cx.new(|_| {
         let mut ruler = Ruler::new(screen);
         // Measure under the pointer straight away, as the first mouse move would.
-        if let Some((x, y)) = pointer {
+        if let Some((x, y)) = sharex_capture::cursor_position() {
             ruler.pointer_moved(Point::new(x, y));
         }
-        let geometry = Geometry::new(ruler.screen().bounds(), &monitors);
-        RulerOverlay { ruler, monitors: monitors.clone(), geometry, slots: HashMap::new(), focus: cx.focus_handle(), status: None, status_generation: 0, closing: false, close_watch: None, layer: style == OverlayStyle::LayerShell, keyboard: None }
+        let geometry = Geometry::new(ruler.screen().bounds(), &windows.monitors);
+        RulerOverlay { ruler, windows, geometry, status: None, status_generation: 0 }
     });
-    let displays = cx.displays();
-    let matched = match_monitors(&monitors, &displays);
-    let title = tr(t::RulerWindow_ShareX_Ruler);
-    // Each overlay: its monitor, the bounds of a window and of a layer surface, its display and whether it is the one
-    // under the pointer, which takes the keyboard.
-    let overlays: Vec<Overlay> = overlay_open_order(style, monitors.len(), focused)
-        .into_iter()
-        .map(|index| {
-            let monitor = &monitors[index];
-            let display = matched[index].map(|i| &displays[i]);
-            let bounds = overlay_bounds(monitor.logical, display.map(|d| d.bounds()), x_screens);
-            Overlay { index, bounds, layer_bounds: layer_bounds(monitor), display_id: display.map(|d| d.id()), focus: index == focused }
-        })
-        .collect();
-    let open = move |style: OverlayStyle, o: &Overlay, state: &Entity<RulerOverlay>, cx: &mut App| -> gpui::Task<anyhow::Result<WindowHandle<RulerOverlay>>> {
-        let mut options = overlay_window_options(style, if style == OverlayStyle::LayerShell { o.layer_bounds } else { o.bounds }, o.display_id, o.focus);
-        options.window_background = WindowBackgroundAppearance::Transparent;
-        let s = state.clone();
-        let (focus, index) = (o.focus, o.index);
-        cx.open_window(options, move |window, cx| {
-            // The slot before the window's first frame, which GPUI draws as it opens: without it that frame has no
-            // measurement and nothing asks for the next.
-            let any = window.window_handle();
-            s.update(cx, |st, _| {
-                st.slots.insert(any.window_id(), (index, any));
-            });
-            // macOS: the whole display, menu bar included, not the part below it (#1505).
-            sharex_ui::native::cover_screen(window, cx);
-            window.set_window_title(title);
-            if overlay_takes_keys(style, focus) {
-                let handle = s.read(cx).focus.clone();
-                window.focus(&handle, cx);
-            }
-            if focus {
-                let keyboard = sharex_ui::native::take_overlay_keyboard(window, cx);
-                s.update(cx, |st, _| st.keyboard = keyboard);
-            }
-            s.clone()
-        })
-    };
-    // An overlay joined the ruler as it opened; one that opened after the ruler closed (Escape on an overlay already
-    // open, or a failed open) closes again, with the keyboard it may have taken. A failed open closes the ruler and
-    // says why. False once it is closing.
-    let add = |opened: anyhow::Result<WindowHandle<RulerOverlay>>, state: &Entity<RulerOverlay>, cx: &mut App| -> bool {
-        match opened {
-            Ok(handle) if state.read(cx).closing => {
-                let keyboard = state.update(cx, |st, _| {
-                    st.slots.remove(&handle.window_id());
-                    st.keyboard.take()
-                });
-                if let Some(keyboard) = keyboard {
-                    keyboard.give_back();
-                }
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
-                false
-            }
-            Ok(_) => true,
-            Err(e) => {
-                log::error!("ruler: {e:#}");
-                crate::main_window::show_message(&format!("{}: {e:#}", tr(t::RulerWindow_ShareX_Ruler)), cx);
-                state.update(cx, |st, cx| st.close(cx));
-                false
-            }
-        }
-    };
-    // GPUI opens a window asynchronously. The first overlay opens alone, as it shows whether layer surfaces work here;
-    // the others then open together.
-    cx.spawn(async move |cx| {
-        let mut overlays = overlays.into_iter();
-        let Some(first) = overlays.next() else { return };
-        let mut opened = cx.update(|cx| open(style, &first, &state, cx)).await;
-        if let Err(e) = &opened
-            && style == OverlayStyle::LayerShell
-            && layer_shell_unsupported(e)
-        {
-            // A compositor without wlr-layer-shell (GNOME): normal windows over each monitor, as before.
-            log::warn!("ruler: layer-shell overlay unavailable ({e}); falling back to normal windows");
-            style = OverlayStyle::Windowed;
-            opened = cx.update(|cx| {
-                state.update(cx, |st, _| st.layer = false);
-                open(style, &first, &state, cx)
-            })
-            .await;
-        }
-        if !cx.update(|cx| add(opened, &state, cx)) {
-            return;
-        }
-        let rest: Vec<_> = cx.update(|cx| overlays.map(|o| open(style, &o, &state, cx)).collect());
-        // Every task is awaited, so that a window that opened after the ruler closed is closed too.
-        for task in rest {
-            let opened = task.await;
-            cx.update(|cx| add(opened, &state, cx));
-        }
-        cx.update(|cx| {
-            // A compositor can close one layer surface by itself (monitor unplugged, session locked); the other windows
-            // would be left stranded, so the whole ruler closes. `close` sets `closing` first, so its own closes are
-            // ignored.
-            let watched = state.downgrade();
-            let subscription = cx.on_window_closed(move |cx, id| {
-                let _ = watched.update(cx, |st, cx| {
-                    if !st.closing && st.slots.contains_key(&id) {
-                        st.close(cx);
-                    }
-                });
-            });
-            state.update(cx, |st, _| st.close_watch = Some(subscription));
-        });
-    })
-    .detach();
+    screen_overlay::open(view, tr(t::RulerWindow_ShareX_Ruler), cx);
     Ok(())
-}
-
-/// Where one of the ruler's overlays opens.
-struct Overlay {
-    index: usize,
-    bounds: Bounds<Pixels>,
-    layer_bounds: Bounds<Pixels>,
-    display_id: Option<gpui::DisplayId>,
-    focus: bool,
-}
-
-/// The size a layer surface asks for: the monitor's logical rectangle (never 0x0).
-pub(crate) fn layer_bounds(m: &MonitorInfo) -> Bounds<Pixels> {
-    let (x, y, w, h) = m.logical;
-    Bounds::new(point(px(x), px(y)), size(px(w.max(1.0)), px(h.max(1.0))))
 }
 
 #[cfg(test)]
@@ -638,30 +489,5 @@ mod tests {
         // A dark accent: white halo and white text.
         let c = Colors::new(Rgba8 { r: 0x20, g: 0x10, b: 0x40, a: 255 });
         assert_eq!((c.shadow, c.text), (Rgba8 { a: 125, ..Rgba8::WHITE }, white));
-    }
-
-    #[test]
-    fn pixels_per_point_follows_the_capture() {
-        let monitor = |width: u32, logical_width: f32, scale_factor: f32| MonitorInfo { id: 0,
-            name: String::new(),
-            primary: false,
-            bounds: sharex_capture::PixelRect { x: 0, y: 0, width, height: 100 },
-            scale_factor,
-            logical: (0.0, 0.0, logical_width, 100.0),
-        };
-        assert_eq!(monitor(3000, 2000.0, 1.5).pixels_per_point(), 1.5);
-        // macOS captures a 1x display next to a Retina one at 2x.
-        assert_eq!(monitor(3840, 1920.0, 1.0).pixels_per_point(), 2.0);
-    }
-
-    #[test]
-    fn layer_bounds_use_logical_size_and_never_empty() {
-        let m = MonitorInfo { id: 0, name: String::new(), primary: true, bounds: sharex_capture::PixelRect { x: 0, y: 0, width: 3840, height: 2160 }, scale_factor: 1.25, logical: (0.0, 0.0, 3072.0, 1728.0) };
-        assert_eq!(m.pixels_per_point(), 1.25);
-        let b = layer_bounds(&m);
-        assert_eq!((f32::from(b.size.width), f32::from(b.size.height)), (3072.0, 1728.0));
-        let empty = MonitorInfo { id: 0, logical: (0.0, 0.0, 0.0, 0.0), ..m };
-        let b = layer_bounds(&empty);
-        assert_eq!((f32::from(b.size.width), f32::from(b.size.height)), (1.0, 1.0));
     }
 }

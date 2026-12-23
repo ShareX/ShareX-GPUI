@@ -43,7 +43,7 @@ use flate2::write::ZlibEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ImageReader, Rgba, RgbaImage};
 
-use crate::image_resizer::unpremultiply;
+use crate::image_resizer::{blend_taps, catmull_rom_kernel, sample_taps, unpremultiply};
 
 /// The sizes `IconConverterService.SupportedSizes` offers, in ascending order.
 pub const SUPPORTED_SIZES: &[u32] = &[16, 32, 48, 64, 128, 256];
@@ -132,8 +132,6 @@ pub fn resize_to_square(source: &RgbaImage, size: u32) -> RgbaImage {
     }
 
     let (left, top, width, height) = fit_rectangle(source_width, source_height, size);
-    let raw = source.as_raw();
-    let source_stride = source_width as usize * 4;
 
     for (x, y, pixel) in canvas.enumerate_pixels_mut() {
         let coverage = axis_coverage(x as f32, left, width) * axis_coverage(y as f32, top, height);
@@ -145,24 +143,11 @@ pub fn resize_to_square(source: &RgbaImage, size: u32) -> RgbaImage {
         // centres at whole numbers, as Skia's rectangle sampling works.
         let source_x = (x as f32 + 0.5 - left) * (source_width as f32 / width) - 0.5;
         let source_y = (y as f32 + 0.5 - top) * (source_height as f32 / height) - 0.5;
-        let (column_taps, column_weights) = sample_taps(source_x, source_width);
-        let (row_taps, row_weights) = sample_taps(source_y, source_height);
+        let columns = sample_taps(catmull_rom_kernel, source_x, source_width);
+        let rows = sample_taps(catmull_rom_kernel, source_y, source_height);
 
-        // Premultiplied colour, times 255, so unpremultiplying is one division per channel at the
-        // end; the coverage of a partly covered pixel scales the premultiplied sample.
-        let mut accumulator = [0.0_f32; 4];
-        for (row, row_weight) in row_taps.iter().zip(&row_weights) {
-            let row_start = *row as usize * source_stride;
-            for (column, column_weight) in column_taps.iter().zip(&column_weights) {
-                let weight = row_weight * column_weight;
-                let pixel = &raw[row_start + *column as usize * 4..][..4];
-                let alpha = f32::from(pixel[3]);
-                accumulator[3] += alpha * weight;
-                for channel in 0..3 {
-                    accumulator[channel] += f32::from(pixel[channel]) * alpha * weight;
-                }
-            }
-        }
+        // The coverage of a partly covered pixel scales the premultiplied sample.
+        let mut accumulator = blend_taps(source, &columns, &rows);
         for value in &mut accumulator {
             *value *= coverage;
         }
@@ -483,31 +468,6 @@ fn axis_coverage(pixel: f32, start: f32, length: f32) -> f32 {
     let far = (pixel + 1.0).min(start + length);
     (far - near).clamp(0.0, 1.0)
 }
-
-/// The BC-spline cubic kernel of Catmull and Rom at B = 0, C = 1/2: the exact sampling of
-/// `SKCubicResampler.CatmullRom`, which legacy holds for every icon resize. It is 0 at a
-/// whole-pixel offset of 1, so an exact fit resamples to itself.
-fn catmull_rom_kernel(x: f32) -> f32 {
-    let a = x.abs();
-    let k = if a < 1.0 {
-        9.0 * a.powi(3) - 15.0 * a.powi(2) + 6.0
-    } else if a < 2.0 {
-        -3.0 * a.powi(3) + 15.0 * a.powi(2) - 24.0 * a + 12.0
-    } else {
-        0.0
-    };
-    k / 6.0
-}
-
-/// The four source pixels a Catmull-Rom sample of `position` blends, and their weights: the pixels
-/// at `floor(position) - 1` to `floor(position) + 2`, clamped into `size`, with weights normalised
-/// so they always sum to one. `position` is in source pixels, pixel centres at whole numbers, as
-/// Skia's rectangle sampling works. Clamped taps are normalised, where Skia keeps their raw
-/// weights: this port's own edge arithmetic, as the image resizer's already is.
-fn sample_taps(position: f32, size: u32) -> ([u32; 4], [f32; 4]) {
-    crate::image_resizer::sample_taps_with(catmull_rom_kernel, position, size)
-}
-
 
 #[cfg(test)]
 mod tests {

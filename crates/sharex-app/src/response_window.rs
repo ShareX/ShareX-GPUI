@@ -18,7 +18,7 @@ use sharex_ui::controls::button_frame;
 use sharex_ui::{accent_gradient, hsla, icon, Theme};
 use sharex_uploaders::http::ResponseInfo;
 use sharex_uploaders::UploadResult;
-use crate::migration_report::line_box;
+use crate::dialog_style::line_box;
 use sharex_ui::text_undo::SetText as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,6 +168,16 @@ pub fn raw_response_text(result: &UploadResult) -> &str {
         .map(|i| i.text.as_str())
         .filter(|s| !s.is_empty())
         .unwrap_or(result.response.as_str())
+}
+
+/// The texts of the three sections, in the order of [`Section::ALL`].
+fn section_texts(result: &UploadResult) -> [String; 3] {
+    let info = result.response_info.as_ref().map(build_response_info_text);
+    [
+        build_result_text(result),
+        info.unwrap_or_else(|| tr(u::ResponseWindow_No_response_information_is_available).to_string()),
+        raw_response_text(result).to_string(),
+    ]
 }
 
 fn append_info(out: &mut String, name: &str, value: &str) {
@@ -390,17 +400,8 @@ fn push_indent(out: &mut String, level: usize) {
 
 impl ResponseWindow {
     fn new(result: UploadResult, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let res_str = build_result_text(&result);
-        let info_str = result
-            .response_info
-            .as_ref()
-            .map(build_response_info_text)
-            .unwrap_or_else(|| tr(u::ResponseWindow_No_response_information_is_available).to_string());
-        let raw_str = raw_response_text(&result).to_string();
-
-        let result_text = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(false).default_value(res_str)));
-        let response_info_text = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(false).default_value(info_str)));
-        let response_text = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(false).default_value(raw_str)));
+        let [result_text, response_info_text, response_text] =
+            section_texts(&result).map(|text| cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(false).default_value(text))));
 
         Self {
             result,
@@ -414,19 +415,11 @@ impl ResponseWindow {
     }
 
     fn update_result(&mut self, result: UploadResult, window: &mut Window, cx: &mut Context<Self>) {
-        let res_str = build_result_text(&result);
-        let info_str = result
-            .response_info
-            .as_ref()
-            .map(build_response_info_text)
-            .unwrap_or_else(|| tr(u::ResponseWindow_No_response_information_is_available).to_string());
-        let raw_str = raw_response_text(&result).to_string();
-
+        for (state, text) in [&self.result_text, &self.response_info_text, &self.response_text].into_iter().zip(section_texts(&result)) {
+            state.set_text(text, window, cx);
+        }
         self.result = result;
         self.format_error = None;
-        self.result_text.set_text(res_str, window, cx);
-        self.response_info_text.set_text(info_str, window, cx);
-        self.response_text.set_text(raw_str, window, cx);
         cx.notify();
     }
 
@@ -567,36 +560,24 @@ impl ResponseWindow {
     }
 
     fn result_panel(&self, p: &Palette) -> AnyElement {
-        let mut bar = div().flex().flex_wrap().items_center().gap(px(6.0));
-        if !self.result.shortened_url.is_empty() {
-            let url = self.result.shortened_url.clone();
-            bar = bar.child(action_button("copy-shortened-url", i::COPY, tr(u::ResponseWindow_Copy_shortened_URL), p).on_click(move |_, _, _| {
-                crate::tasks::log_copy_failure(crate::tasks::copy_text(&url));
-            }));
-        }
-        if !self.result.url.is_empty() {
-            let url_copy = self.result.url.clone();
-            let url_open = self.result.url.clone();
-            bar = bar
-                .child(action_button("copy-url", i::COPY, tr(u::ResponseWindow_Copy_URL), p).on_click(move |_, _, _| {
-                    crate::tasks::log_copy_failure(crate::tasks::copy_text(&url_copy));
-                }))
-                .child(action_button("open-url", i::EXTERNAL_LINK, tr(u::ResponseWindow_Open_URL), p).on_click(move |_, _, _| {
-                    sharex_core::shell::open_url(&url_open);
-                }));
-        }
-        if !self.result.thumbnail_url.is_empty() {
-            let url = self.result.thumbnail_url.clone();
-            bar = bar.child(action_button("copy-thumbnail-url", i::COPY, tr(u::ResponseWindow_Copy_thumbnail_URL), p).on_click(move |_, _, _| {
-                crate::tasks::log_copy_failure(crate::tasks::copy_text(&url));
-            }));
-        }
-        if !self.result.deletion_url.is_empty() {
-            let url = self.result.deletion_url.clone();
-            bar = bar.child(action_button("copy-deletion-url", i::COPY, tr(u::ResponseWindow_Copy_deletion_URL), p).on_click(move |_, _, _| {
-                crate::tasks::log_copy_failure(crate::tasks::copy_text(&url));
-            }));
-        }
+        let copy = |id: &'static str, label: sharex_l10n::Key, url: &str| {
+            let url = url.to_string();
+            (!url.is_empty()).then(|| action_button(id, i::COPY, tr(label), p).on_click(move |_, _, _| crate::tasks::log_copy_failure(crate::tasks::copy_text(&url))))
+        };
+        let result = &self.result;
+        let open_url = result.url.clone();
+        let bar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0))
+            .children(copy("copy-shortened-url", u::ResponseWindow_Copy_shortened_URL, &result.shortened_url))
+            .children(copy("copy-url", u::ResponseWindow_Copy_URL, &result.url))
+            .when(!open_url.is_empty(), |d| {
+                d.child(action_button("open-url", i::EXTERNAL_LINK, tr(u::ResponseWindow_Open_URL), p).on_click(move |_, _, _| sharex_core::shell::open_url(&open_url)))
+            })
+            .children(copy("copy-thumbnail-url", u::ResponseWindow_Copy_thumbnail_URL, &result.thumbnail_url))
+            .children(copy("copy-deletion-url", u::ResponseWindow_Copy_deletion_URL, &result.deletion_url));
 
         div()
             .flex_1()
@@ -681,11 +662,7 @@ impl ResponseWindow {
 }
 
 fn content_card(p: &Palette) -> gpui::Div {
-    div()
-        .bg(hsla(p.background_panel))
-        .scaled_border(1.0)
-        .border_color(hsla(p.border))
-        .rounded(px(6.0))
+    crate::tool_style::panel_card(p)
 }
 
 /// Cascadia Mono's line spacing relative to its size: (ascender 1900 + descender 480) / 2048. A `TextBox` spaces its

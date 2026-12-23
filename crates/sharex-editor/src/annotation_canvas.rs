@@ -288,13 +288,8 @@ impl HoverOutline {
             return Some(HoverOutline::Ellipse(Bounds::from_corners(to(r.top_left()), to(r.bottom_right()))));
         }
         let c = r.center();
-        let (sin, cos) = a.rotation.to_radians().sin_cos();
-        let rotate = |p: sharex_annotate::Point| {
-            let (dx, dy) = (p.x - c.x, p.y - c.y);
-            to(sharex_annotate::Point::new(c.x + dx * cos - dy * sin, c.y + dx * sin + dy * cos))
-        };
         let corners = [r.top_left(), sharex_annotate::Point::new(r.right, r.top), r.bottom_right(), sharex_annotate::Point::new(r.left, r.bottom)];
-        Some(HoverOutline::Polygon(corners.into_iter().map(rotate).collect()))
+        Some(HoverOutline::Polygon(corners.into_iter().map(|p| to(p.rotate_around(c, a.rotation))).collect()))
     }
 
     /// A 1px line in 3px black and white dashes (a white line under black 3/3 dashes).
@@ -303,14 +298,7 @@ impl HoverOutline {
             match self {
                 HoverOutline::Polyline(points) => pb.add_polygon(points, false),
                 HoverOutline::Polygon(points) => pb.add_polygon(points, true),
-                HoverOutline::Ellipse(b) => {
-                    let (rx, ry) = (b.size.width / 2.0, b.size.height / 2.0);
-                    let cy = b.origin.y + ry;
-                    pb.move_to(point(b.origin.x, cy));
-                    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x + b.size.width, cy));
-                    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x, cy));
-                    pb.close();
-                }
+                HoverOutline::Ellipse(b) => add_ellipse(&mut pb, *b),
             }
             pb.build().ok()
         };
@@ -321,6 +309,16 @@ impl HoverOutline {
             window.paint_path(path, hsla(Rgba8::BLACK));
         }
     }
+}
+
+/// Adds the ellipse that fills `b` to a path.
+pub fn add_ellipse(pb: &mut gpui::PathBuilder, b: Bounds<Pixels>) {
+    let (rx, ry) = (b.size.width / 2.0, b.size.height / 2.0);
+    let cy = b.origin.y + ry;
+    pb.move_to(point(b.origin.x, cy));
+    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x + b.size.width, cy));
+    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x, cy));
+    pb.close();
 }
 
 #[cfg(test)]

@@ -344,7 +344,6 @@ fn read(data: &IDataObject) -> DropData {
     DropData { files, virtual_files, bitmap, text: read_text(data) }
 }
 
-#[allow(non_snake_case)]
 impl IDropTarget_Impl for DropTarget_Impl {
     fn DragEnter(&self, data: Ref<IDataObject>, _keys: MODIFIERKEYS_FLAGS, point: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
         let inner = self.inner();
@@ -431,11 +430,6 @@ pub fn register_drop_target(window: &Window, cx: &mut App, on_event: Box<dyn Fn(
         }
     }
     drop(target);
-    cx.spawn(async move |cx| {
-        while let Some(event) = queue.next().await {
-            cx.update(|cx| on_event(event, cx));
-        }
-    })
-    .detach();
+    queue.serve(cx, move |event, cx| on_event(event, cx));
     true
 }

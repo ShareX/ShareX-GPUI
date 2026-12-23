@@ -39,7 +39,6 @@ pub(crate) struct PreviewSession {
     debounce: u64,
     pending: Option<Filter>,
     pub(crate) preview_enabled: bool,
-    finished: bool,
 }
 
 /// `Compute`: the region of `backup` through `filter`. A result of another size is drawn over the whole region.
@@ -96,7 +95,7 @@ impl PhotoEditorWindow {
             n.set(n.get() + 1);
             n.get()
         });
-        self.preview_session = Some(PreviewSession { id, doc: doc_id, layer, backup, region, target, version: 0, debounce: 0, pending: None, preview_enabled: true, finished: false });
+        self.preview_session = Some(PreviewSession { id, doc: doc_id, layer, backup, region, target, version: 0, debounce: 0, pending: None, preview_enabled: true });
         true
     }
 
@@ -132,7 +131,7 @@ impl PhotoEditorWindow {
             let result = task.await;
             let _ = this.update(cx, |v, cx| {
                 // This session's newest result, and the session still open.
-                let current = v.preview_session.as_ref().is_some_and(|s| s.id == id && s.version == version && !s.finished);
+                let current = v.preview_session.as_ref().is_some_and(|s| s.id == id && s.version == version);
                 if let (true, Some(result)) = (current, result) {
                     v.write_back(&result);
                     cx.notify();
@@ -210,16 +209,12 @@ impl PhotoEditorWindow {
             let result = task.await;
             let _ = this.update_in(cx, |v, window, cx| {
                 v.end_busy(cx);
-                if let Some(session) = v.preview_session.as_mut() {
-                    session.finished = true;
-                }
                 match result {
                     Ok(result) => v.write_back(&result),
                     Err(e) => {
                         v.restore_preview(cx);
                         v.preview_session = None;
-                        let text = sharex_photo_editor::string_format(sharex_l10n::tr(sharex_l10n::photo_editor::PhotoEditorWindow_OperationFailed), &[&history, &e.to_string()]);
-                        return v.show_message(text, window, cx);
+                        return v.show_message(crate::doc_commands::operation_failed(&history, &e.to_string()), window, cx);
                     }
                 }
                 v.preview_session = None;
@@ -238,7 +233,6 @@ impl PhotoEditorWindow {
         let Some(session) = self.preview_session.as_mut() else { return };
         session.debounce += 1;
         session.version += 1;
-        session.finished = true;
         self.restore_preview(cx);
         self.preview_session = None;
     }

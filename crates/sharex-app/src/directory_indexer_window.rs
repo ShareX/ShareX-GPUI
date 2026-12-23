@@ -236,8 +236,9 @@ fn folder_name(folder: &str) -> String {
 }
 
 /// Writes the index where the save dialog pointed. A name typed without an extension gets the format's (legacy's
-/// `DefaultExtension`) where the dialog did not add it (a portal on Linux). The dialog only asked about overwriting the typed name, so that file
-/// is created only if it does not exist yet; otherwise the error names it and nothing is written.
+/// `DefaultExtension`) where the dialog did not add it (a portal on Linux). The dialog only asked about overwriting the
+/// typed name, so that file is created only if it does not exist yet; otherwise the error names it and nothing is
+/// written.
 pub fn save_index(path: &Path, extension: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     if path.extension().is_some() {
@@ -521,6 +522,9 @@ impl DirectoryIndexerWindow {
     /// `IndexAsync`: indexes the folder off the UI thread; an error shows its message under the output.
     fn index(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_index() {
+            // A folder deleted since it was picked: Generate output turns off.
+            self.folder_exists = Path::new(&self.folder).is_dir();
+            cx.notify();
             return;
         }
         self.persist(cx);
@@ -709,7 +713,7 @@ impl DirectoryIndexerWindow {
         if self.output_open {
             // The popup is as wide as the box (82px on the reference). The reference's `ItemTemplate` sets
             // `FontWeight="Normal"`.
-            let list =form::combo_list_weighted("indexer-output-list", names, selected, 80.0, list_keys, gpui::FontWeight::NORMAL, p, move |i, w, cx| select(i, w, cx));
+            let list = form::combo_list_weighted("indexer-output-list", names, selected, 80.0, list_keys, gpui::FontWeight::NORMAL, p, move |i, w, cx| select(i, w, cx));
             el = sharex_ui::combo::with_drop_down(el, list, 3);
         }
         el
@@ -977,8 +981,6 @@ impl Render for DirectoryIndexerWindow {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.drop_paths(paths, cx)))
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {

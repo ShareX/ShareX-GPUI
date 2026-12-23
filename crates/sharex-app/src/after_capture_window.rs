@@ -418,7 +418,6 @@ pub fn show(
 /// `ScreenRecordManager` can always release their active recording lock.
 pub fn show_file(
     file_path: std::path::PathBuf,
-    _metadata: TaskMetadata,
     task: TaskSettings,
     completed: impl FnOnce(Option<(TaskSettings, String)>, &mut App) + 'static,
     cx: &mut App,
@@ -533,9 +532,7 @@ impl AfterCaptureWindow {
         let has_in_memory_image = !file_already_saved && image.is_some();
         let state = AppState::get(cx);
         let (destinations, destination) = destination_options(&task, &state.uploaders);
-        // `SystemOptions.DisableUpload` and the setting.
-        let (system_disabled, setting_disabled) = crate::upload::disable_upload_flags(cx);
-        let can_upload = crate::upload::upload_offered(system_disabled, setting_disabled) && !destinations.is_empty();
+        let can_upload = !crate::upload::uploads_disabled(cx) && !destinations.is_empty();
         let goals = available_goals(has_in_memory_image, can_upload);
         let goal = infer_goal(task.after_capture_job, &goals);
         let preview = image.map(PreviewImage::new);
@@ -1134,7 +1131,8 @@ mod tests {
     #[test]
     fn the_body_starts_where_avalonia_rounds_its_origin() {
         let device = |(top, bottom): (f32, f32), scale: f32| ((top * scale).round(), (bottom * scale).round());
-        // Under an 81 device pixel header at 125%: 81 + 12.5 -> 94 (halves to even, delta 13), and round(10) + round(12) = 12 + 15 = 27 -> 14 bottom.
+        // Under an 81 device pixel header at 125%: 81 + 12.5 -> 94 (halves to even, delta 13), and round(10) +
+        // round(12) = 12 + 15 = 27 -> 14 bottom.
         assert_eq!(device(body_margins(81.0 / 1.25, 1.25), 1.25), (13.0, 14.0));
         assert_eq!(device(body_margins(66.0, 1.0), 1.0), (10.0, 12.0));
         assert_eq!(device(body_margins(108.0 / 1.5, 1.5), 1.5), (15.0, 18.0));

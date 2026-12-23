@@ -495,8 +495,9 @@ fn copy_owner_only(src: &Path, dst: &Path) -> std::io::Result<()> {
     crate::sys::set_owner_only_permissions(dst)
 }
 
-/// Copies `path` to `target` in the Backup `folder`, owner-only. A backup is a convenience: a failure (a read-only or full Backup drive, a locked file) is logged and the save goes on, so it never keeps the
-/// settings from being saved. A failed owner-only copy leaves nothing readable by others behind (`copy_owner_only`).
+/// Copies `path` to `target` in the Backup `folder`, owner-only. A backup is a convenience: a failure (a read-only or
+/// full Backup drive, a locked file) is logged and the save goes on, so it never keeps the settings from being saved. A
+/// failed owner-only copy leaves nothing readable by others behind (`copy_owner_only`).
 fn backup_to(path: &Path, folder: &Path, target: &Path) {
     if let Err(e) = crate::sys::create_dir_all_owner_only(folder).and_then(|()| copy_owner_only(path, target)) {
         log::warn!("Could not back up {} to {}: {e}", path.display(), target.display());

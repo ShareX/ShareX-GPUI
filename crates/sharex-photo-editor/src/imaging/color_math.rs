@@ -22,7 +22,8 @@ pub fn to_color(p: u32) -> Color {
 
 /// `ColorMath.Luminance(SKColor)`.
 pub fn luminance_of(c: Color) -> f32 {
-    luminance(c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0)
+    let [r, g, b, _] = c.to_f32();
+    luminance(r, g, b)
 }
 
 /// `ColorMath.RgbToHsl`: hue in degrees, saturation and lightness in 0..1.

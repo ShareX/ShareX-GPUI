@@ -9,6 +9,7 @@
 //! rather than as blocks on the main dispatch queue, so GPUI's tasks and window frames, which that queue runs, go on
 //! while the panel is open and the job spools.
 
+use super::PrintOutcome;
 use sharex_l10n::{helpers as s, tr};
 use objc2::rc::Retained;
 use objc2::{AnyThread as _, MainThreadMarker, MainThreadOnly as _};
@@ -21,15 +22,6 @@ use std::ffi::c_void;
 
 /// Whether this system prints.
 pub const AVAILABLE: bool = true;
-
-/// How a print went.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PrintOutcome {
-    /// The page went to the printer; false when the print panel was cancelled.
-    pub printed: bool,
-    /// The "Default printer override" names no printer, so the printer chosen otherwise was used.
-    pub invalid_override: bool,
-}
 
 /// Points (1/72 inch) as hundredths of an inch.
 fn hundredths(points: f64) -> u32 {

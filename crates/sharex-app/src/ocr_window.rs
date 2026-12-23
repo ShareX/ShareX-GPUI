@@ -281,8 +281,6 @@ pub struct OcrWindow {
     error: String,
     version: u64,
     text: Entity<TextareaState>,
-    /// Set while the window itself writes the text box, so that writing is not an edit.
-    writing_text: bool,
     single_line: bool,
     separate_paragraphs: bool,
     auto_copy: bool,
@@ -322,12 +320,10 @@ impl OcrWindow {
         let service_name = cx.new(|cx| InputState::new(window, cx));
         let service_url = cx.new(|cx| InputState::new(window, cx));
         let subs = vec![
-            // `OnResultTextChanged`: an edit clears the error.
+            // `OnResultTextChanged`: an edit clears the error. Text the window sets itself sends no `Change`.
             cx.subscribe(&text, |this: &mut Self, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
-                    if !this.writing_text {
-                        this.error.clear();
-                    }
+                    this.error.clear();
                     cx.notify();
                 }
             }),
@@ -370,7 +366,6 @@ impl OcrWindow {
             error: String::new(),
             version: 0,
             text,
-            writing_text: false,
             single_line: options.single_line,
             separate_paragraphs: options.separate_paragraphs,
             auto_copy: options.auto_copy,
@@ -411,12 +406,6 @@ impl OcrWindow {
         !self.busy && !self.text.read(cx).value().trim().is_empty()
     }
 
-    fn set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.writing_text = true;
-        self.text.set_text(text, window, cx);
-        self.writing_text = false;
-    }
-
     /// `GetResultText`: the lines joined as the options say.
     fn format(&self, result: &OcrResult) -> String {
         result.text(self.single_line, self.separate_paragraphs, "\n")
@@ -429,7 +418,7 @@ impl OcrWindow {
         self.busy = true;
         self.busy_since = Instant::now();
         self.error.clear();
-        self.set_text(String::new(), window, cx);
+        self.text.set_text("", window, cx);
         self.result = None;
         self.regions = Rc::new(Vec::new());
         self.no_text_found = false;
@@ -449,7 +438,7 @@ impl OcrWindow {
                         this.no_text_found = result.regions.is_empty();
                         this.regions = Rc::new(result.regions.clone());
                         this.result = Some(result);
-                        this.set_text(text, window, cx);
+                        this.text.set_text(text, window, cx);
                         // Only when there is text (`AutoCopy && !string.IsNullOrWhiteSpace(ResultText)`).
                         if this.auto_copy && !this.text.read(cx).value().trim().is_empty() {
                             this.copy_text(this.result_text(cx));
@@ -473,7 +462,7 @@ impl OcrWindow {
             && let Some(result) = &self.result
         {
             let text = self.format(result);
-            self.set_text(text, window, cx);
+            self.text.set_text(text, window, cx);
         }
         self.save_options(cx);
         cx.notify();
@@ -596,9 +585,11 @@ impl OcrWindow {
         if image.width() == 0 || image.height() == 0 {
             return;
         }
-        self.render = sharex_ui::to_render_image(image.clone());
+        let old = std::mem::replace(&mut self.render, sharex_ui::to_render_image(image.clone()));
+        for texture in std::iter::once(old).chain(self.sharp.take().map(|(_, sharp)| sharp)) {
+            let _ = window.drop_image(texture);
+        }
         self.image = Arc::new(image);
-        self.sharp = None;
         self.sharp_pending = None;
         self.view = preview::View::default();
         self.recognize(window, cx);

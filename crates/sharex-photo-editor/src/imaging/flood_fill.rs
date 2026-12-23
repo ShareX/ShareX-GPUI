@@ -7,7 +7,7 @@ use crate::color::{self, Color};
 use crate::imaging::adjustments::rows_per_chunk;
 use crate::imaging::color_math::{self as cm, clamp, max_nan};
 use crate::imaging::par_chunks_mut;
-use crate::surface::{Mask, MaskData};
+use crate::surface::{Mask, MaskData, pixel};
 
 /// `FloodFill.Select`: a mask of the pixels within `tolerance` (0..255, the largest channel difference) of the seed
 /// pixel's colour, only those connected to it when `contiguous`. Empty when the seed is outside the image.
@@ -18,11 +18,6 @@ pub fn select(source: &Pixmap, seed_x: i32, seed_y: i32, tolerance: i32, contigu
     }
     let seed = pixel(source, seed_x, seed_y);
     select_color(source, seed, tolerance, contiguous.then_some((seed_x, seed_y)), anti_alias)
-}
-
-fn pixel(source: &Pixmap, x: i32, y: i32) -> u32 {
-    let i = (y as usize * source.width() as usize + x as usize) * 4;
-    color::load(&source.data()[i..i + 4])
 }
 
 /// `FloodFill.SelectColor`: a mask of the pixels within `tolerance` of a premultiplied colour, either all of them or,

@@ -190,6 +190,21 @@ fn parameter_rows(form: &mut FormView, values: Rc<RefCell<Values>>, changed: Rc<
     }
 }
 
+/// The Preview check of a dialog with a live preview, on at first: it turns the session's preview on or off, then runs
+/// `preview`.
+pub(crate) fn preview_check(form: &mut FormView, editor: gpui::WindowHandle<PhotoEditorWindow>, preview: Rc<dyn Fn(&mut App)>) {
+    let on = Rc::new(Cell::new(true));
+    let row = form.check(tr(s::EditorCommands_Preview), on.clone());
+    form.on_change(row, move |_, _, cx| {
+        let _ = editor.update(cx, |v, _, _| {
+            if let Some(session) = v.preview_session.as_mut() {
+                session.preview_enabled = on.get();
+            }
+        });
+        preview(cx);
+    });
+}
+
 impl PhotoEditorWindow {
     /// `FilterTarget`: the active smart object, else the active layer if its pixels can be edited (else C#'s message).
     fn filter_target(&self) -> Result<(u64, Option<sharex_photo_editor::layer::LayerId>, Option<sharex_photo_editor::layer::LayerId>), String> {
@@ -210,7 +225,6 @@ impl PhotoEditorWindow {
         let Some(definition) = ty.definition() else { return };
         let (doc_id, smart, raster) = match self.filter_target() {
             Ok(target) => target,
-            Err(message) if message.is_empty() => return,
             Err(message) => return self.show_message(message, window, cx),
         };
         let has_preset = preset.is_some();
@@ -290,14 +304,7 @@ impl PhotoEditorWindow {
     /// `AddSmartFilter(w, smart, SmartFilterFactory.CreateLibrary(...))`.
     fn add_library_smart_filter(&mut self, doc_id: u64, layer: sharex_photo_editor::layer::LayerId, ty: &'static LibraryType, name: &str, values: &Values, cx: &mut Context<Self>) {
         let Some(entry) = self.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-        let doc = &mut entry.doc;
-        let Some(LayerContent::SmartObject(smart)) = doc.find_layer_mut(layer).map(|l| &mut l.content) else { return };
-        let smart_filter = library_effects::create_library(ty, name, values, smart.filters.len());
-        let history = tr(s::EditorCommands_SmartFilterHistory).replacen("{0}", &smart_filter.name, 1);
-        smart.filters.push(smart_filter);
-        doc.notify_structure_changed();
-        doc.invalidate(None);
-        doc.commit(&history);
+        crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| library_effects::create_library(ty, name, values, count));
         cx.notify();
     }
 
@@ -314,7 +321,6 @@ impl PhotoEditorWindow {
         let Some(handle) = PhotoEditorWindow::handle(window) else { return };
         let (doc_id, smart, raster) = match self.filter_target() {
             Ok(target) => target,
-            Err(message) if message.is_empty() => return,
             Err(message) => return self.show_message(message, window, cx),
         };
         let has_preset = preset.is_some();
@@ -329,7 +335,6 @@ impl PhotoEditorWindow {
                 return;
             }
             let session = raster.is_some();
-            let preview_on = Rc::new(Cell::new(true));
             // `session?.Preview(Make())`, after the event: the dialog's form may be the one handling it.
             let preview: Rc<dyn Fn(&mut App)> = {
                 let values = values.clone();
@@ -343,7 +348,7 @@ impl PhotoEditorWindow {
                     });
                 })
             };
-            let (for_form, for_preview, for_on) = (values.clone(), preview.clone(), preview_on);
+            let (for_form, for_preview) = (values.clone(), preview.clone());
             let for_close = values;
             crate::dialogs::show(
                 handle.into(),
@@ -352,7 +357,7 @@ impl PhotoEditorWindow {
                     FormView::build(window, cx, move |form, window, cx| {
                         for p in filter.parameters {
                             let label = format!("{}:", p.label());
-                            let row = match p.options {
+                            match p.options {
                                 Some(options) => {
                                     let items = options.iter().map(|k| tr(*k).into()).collect();
                                     let chosen = Rc::new(Cell::new(value(&for_form.borrow(), p.key).max(0.0) as usize));
@@ -362,7 +367,6 @@ impl PhotoEditorWindow {
                                         set_value(&mut values.borrow_mut(), p.key, chosen.get() as f32);
                                         preview(cx);
                                     });
-                                    row
                                 }
                                 None => {
                                     let cell = Rc::new(Cell::new(value(&for_form.borrow(), p.key) as f64));
@@ -372,23 +376,11 @@ impl PhotoEditorWindow {
                                         set_value(&mut values.borrow_mut(), p.key, cell.get() as f32);
                                         preview(cx);
                                     });
-                                    row
                                 }
-                            };
-                            let _ = row;
+                            }
                         }
                         // `AddFull(form, preview)`: the Preview check in the form.
-                        let row = form.check(tr(s::EditorCommands_Preview), for_on.clone());
-                        let (on, preview) = (for_on.clone(), for_preview.clone());
-                        form.on_change(row, move |_, _, cx| {
-                            let enabled = on.get();
-                            let _ = handle.update(cx, |v, _, _| {
-                                if let Some(session) = v.preview_session.as_mut() {
-                                    session.preview_enabled = enabled;
-                                }
-                            });
-                            preview(cx);
-                        });
+                        preview_check(form, handle, for_preview.clone());
                     })
                     .into()
                 },
@@ -433,14 +425,7 @@ impl PhotoEditorWindow {
     /// `AddSmartFilter`: the filter on smart object `layer` of document `doc_id`, recorded there.
     fn add_smart_filter(&mut self, doc_id: u64, layer: sharex_photo_editor::layer::LayerId, filter: &'static FilterDefinition, values: &FilterValues, context: FilterContext, cx: &mut Context<Self>) {
         let Some(entry) = self.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-        let doc = &mut entry.doc;
-        let Some(LayerContent::SmartObject(smart)) = doc.find_layer_mut(layer).map(|l| &mut l.content) else { return };
-        let smart_filter = smart_filters::create_filter(filter, values, &context, smart.filters.len());
-        let history = tr(s::EditorCommands_SmartFilterHistory).replacen("{0}", &smart_filter.name, 1);
-        smart.filters.push(smart_filter);
-        doc.notify_structure_changed();
-        doc.invalidate(None);
-        doc.commit(&history);
+        crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| smart_filters::create_filter(filter, values, &context, count));
         cx.notify();
     }
 

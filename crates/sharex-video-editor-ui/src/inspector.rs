@@ -51,7 +51,6 @@ fn note(text: String) -> AnyElement {
 
 impl VideoEditorWindow {
     /// A slider that changes something of a clip.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn clip_slider(&self, clip: Id, slide_: Slide, cx: &mut Context<Self>, set: impl Fn(&mut Clip, f64) + 'static) -> AnyElement {
         let name = slide_.id;
         slide(slide_, sharex_ui::fields::by_value(cx, move |this: &mut Self, value: f64, _, cx| this.change_clip_open(clip, name, cx, |c| set(c, value))), self.committer(cx))

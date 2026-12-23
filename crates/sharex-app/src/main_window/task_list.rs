@@ -2,8 +2,9 @@
 //! `TaskListColumnLayout`, the `List*` properties of `ThumbnailItemViewModel` and the row handlers of
 //! `MainWindow.axaml.cs`.
 //!
-//! Rows are 25px high (22px in the reference) and only the rows on screen are built, as the reference's `VirtualizingStackPanel` does. The
-//! six fixed columns can be resized from the header; the URL column fills the rest of the row.
+//! Rows are 25px high (22px in the reference) and only the rows on screen are built, as the reference's
+//! `VirtualizingStackPanel` does. The six fixed columns can be resized from the header; the URL column fills the rest
+//! of the row.
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
@@ -191,10 +192,15 @@ pub(super) fn refresh_cells(cells: &mut RowCells, task: &TaskItem, binary_units:
     }
 }
 
-/// `NumberExtensions.ToSizeString` with two decimals: bytes below 1000 (1024 with binary units), else the size in
-/// the largest unit that keeps it at least 1, rounded half away from zero as .NET's `"0.00"` format, with the
-/// region's decimal separator.
+/// `NumberExtensions.ToSizeString` with two decimals.
 pub(crate) fn size_string(bytes: u64, binary: bool) -> String {
+    size_string_with(bytes, binary, 2)
+}
+
+/// `NumberExtensions.ToSizeString`: bytes below 1000 (1024 with binary units), else the size in the largest unit that
+/// keeps it at least 1, rounded half away from zero to `decimals` as .NET's `"0.00"` format, with the region's decimal
+/// separator.
+pub(crate) fn size_string_with(bytes: u64, binary: bool, decimals: u32) -> String {
     const DECIMAL: [&str; 7] = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
     const BINARY: [&str; 7] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
     let step: u64 = if binary { 1024 } else { 1000 };
@@ -205,7 +211,7 @@ pub(crate) fn size_string(bytes: u64, binary: bool) -> String {
     let place = ((bytes as f64).ln() / (step as f64).ln()).floor().clamp(1.0, 6.0) as i32;
     let number = bytes as f64 / (step as f64).powi(place);
     let suffix = if binary { BINARY[place as usize] } else { DECIMAL[place as usize] };
-    format!("{} {suffix}", decimal(number, 2))
+    format!("{} {suffix}", decimal(number, decimals))
 }
 
 /// `Helpers.ProperTimeSpan`: minutes and seconds, with the whole hours in front once there are any.
@@ -267,7 +273,6 @@ impl TaskListView {
     pub(super) fn new(widths: &[i32]) -> Self {
         Self { columns: ColumnLayout::load(widths), ..Default::default() }
     }
-
 }
 
 impl MainWindow {

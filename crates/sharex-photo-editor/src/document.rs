@@ -157,9 +157,7 @@ impl PhotoDocument {
             let opaque = fill.a == 255;
             let name = if opaque { s::LayerNames_Background } else { s::LayerNames_Layer0 };
             let mut layer = Layer::raster(sharex_l10n::tr(name), Surface::filled(doc.width, doc.height, fill), Default::default());
-            layer.is_background = opaque;
-            layer.lock_position = opaque;
-            layer.lock_transparency = opaque;
+            layer.set_background(opaque);
             doc.active_layer = Some(layer.id());
             doc.root_children_mut().push(layer);
         }
@@ -671,7 +669,6 @@ mod tests {
             assert!(shown == compositor::flatten(&doc), "group {group_style}, inner shadow {inner}");
         }
     }
-
 
     #[test]
     fn a_hidden_root_hides_every_layer() {

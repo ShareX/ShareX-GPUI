@@ -421,7 +421,7 @@ pub fn resize_image(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
         });
         return from_pixels(width, height, out);
     }
-    let out = resize_catmull_rom(&premultiplied(Src::new(source).px), sw, sh, width as usize, height as usize);
+    let out = resize_catmull_rom(&Src::new(source).px.iter().map(|&c| premultiply(c)).collect::<Vec<_>>(), sw, sh, width as usize, height as usize);
     from_pixels(width, height, out.into_iter().map(unpremultiply).collect())
 }
 
@@ -551,6 +551,15 @@ fn load_map(path: &str) -> Option<RgbaImage> {
     crate::load_image(std::path::Path::new(&path)).ok().filter(|m| m.width() > 0 && m.height() > 0)
 }
 
+/// The point the effect's `center_x_percentage` and `center_y_percentage` name.
+fn center_of(s: &Src, v: &Values) -> (f32, f32) {
+    (percentage_to(s.w as u32, v.f32("center_x_percentage")), percentage_to(s.h as u32, v.f32("center_y_percentage")))
+}
+
+/// The effect's `radius_percentage` of the image's shorter side, at least a pixel.
+fn radius_of(s: &Src, v: &Values) -> f32 {
+    (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0)
+}
 
 fn fisheye_lens(source: &RgbaImage, v: &Values) -> RgbaImage {
     let strength = v.f32("strength").clamp(0.0, 100.0) / 100.0;
@@ -558,9 +567,8 @@ fn fisheye_lens(source: &RgbaImage, v: &Values) -> RgbaImage {
         return source.clone();
     }
     let s = Src::new(source);
-    let radius = (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0);
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let radius = radius_of(&s, v);
+    let (cx, cy) = center_of(&s, v);
     let exponent = 1.0 + strength * 2.4;
     par_rows(s.w, s.h, |y, row| {
         for (x, p) in row.iter_mut().enumerate() {
@@ -637,8 +645,7 @@ fn kaleidoscope(source: &RgbaImage, v: &Values) -> RgbaImage {
     let zoom = v.f32("zoom").clamp(20.0, 300.0) / 100.0;
     let rotation = v.f32("rotation").to_radians();
     let s = Src::new(source);
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let (cx, cy) = center_of(&s, v);
     let segment_angle = (PI * 2.0) / segments as f32;
     par_rows(s.w, s.h, |y, row| {
         for (x, p) in row.iter_mut().enumerate() {
@@ -663,12 +670,11 @@ fn liquify_push_smudge(source: &RgbaImage, v: &Values) -> RgbaImage {
         return source.clone();
     }
     let s = Src::new(source);
-    let radius = (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0);
+    let radius = radius_of(&s, v);
     let smudge = v.f32("smudge").clamp(0.0, 100.0) / 100.0;
     let samples = 1 + round_half_even(smudge * 5.0) as i32;
     let (dir_y, dir_x) = v.f32("angle").to_radians().sin_cos();
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let (cx, cy) = center_of(&s, v);
     par_rows(s.w, s.h, |y, row| {
         for (x, p) in row.iter_mut().enumerate() {
             let dx = x as f32 - cx;
@@ -850,9 +856,8 @@ fn homography(src: &[(f64, f64); 4], dst: &[(f64, f64); 4]) -> Option<[f64; 9]> 
 fn pinch_bulge(source: &RgbaImage, v: &Values) -> RgbaImage {
     let s = Src::new(source);
     let (right, bottom) = (s.w as i64 - 1, s.h as i64 - 1);
-    let radius = (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0);
-    let cx = v.f32("center_x_percentage").clamp(0.0, 100.0) / 100.0 * right as f32;
-    let cy = v.f32("center_y_percentage").clamp(0.0, 100.0) / 100.0 * bottom as f32;
+    let radius = radius_of(&s, v);
+    let (cx, cy) = center_of(&s, v);
     let strength = v.f32("strength").clamp(-100.0, 100.0) / 100.0;
     if strength.abs() < 0.0001 {
         return source.clone();
@@ -881,8 +886,7 @@ fn polar_warp(source: &RgbaImage, v: &Values) -> RgbaImage {
     let to_polar = v.choice("mode") == 0;
     let radius_scale = v.f32("radius_scale").clamp(20.0, 200.0) / 100.0;
     let rotation = v.f32("rotation").to_radians();
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let (cx, cy) = center_of(&s, v);
     let max_radius = ((s.w as f32 - 1.0).min(s.h as f32 - 1.0) * 0.5) * radius_scale;
     if max_radius <= 0.5 {
         return source.clone();
@@ -919,8 +923,7 @@ fn ripple_refraction(source: &RgbaImage, v: &Values) -> RgbaImage {
     let wavelength = v.f32("wavelength").clamp(4.0, 400.0);
     let phase = v.f32("phase").to_radians();
     let refraction = v.f32("refraction").clamp(0.0, 100.0) / 100.0;
-    let cx = percentage_to(s.w as u32, v.f32("center_x_percentage"));
-    let cy = percentage_to(s.h as u32, v.f32("center_y_percentage"));
+    let (cx, cy) = center_of(&s, v);
     let wave_scale = (PI * 2.0) / wavelength;
     par_rows(s.w, s.h, |y, row| {
         for (x, p) in row.iter_mut().enumerate() {
@@ -1011,12 +1014,10 @@ fn tile_shuffle(source: &RgbaImage, columns: i32, rows: i32, seed: i32, gap: f32
     let gap = gap.clamp(0.0, 50.0);
     let total = (cols * rows) as usize;
     let mut indices: Vec<usize> = (0..total).collect();
-    // Fisher-Yates driven by the C# xorshift on a 32-bit signed int.
+    // Fisher-Yates.
     let mut rng: i32 = if seed == 0 { 1 } else { seed };
     for i in (1..total).rev() {
-        rng ^= rng.wrapping_shl(13);
-        rng ^= rng >> 17;
-        rng ^= rng.wrapping_shl(5);
+        xorshift(&mut rng);
         let j = ((rng & 0x7FFF_FFFF) as u32 % (i as u32 + 1)) as usize;
         indices.swap(i, j);
     }
@@ -1044,9 +1045,8 @@ fn tile_shuffle(source: &RgbaImage, columns: i32, rows: i32, seed: i32, gap: f32
 fn twirl(source: &RgbaImage, v: &Values) -> RgbaImage {
     let s = Src::new(source);
     let (right, bottom) = (s.w as i64 - 1, s.h as i64 - 1);
-    let radius = (s.w.min(s.h) as f32 * v.f32("radius_percentage").clamp(1.0, 100.0) / 100.0).max(1.0);
-    let cx = v.f32("center_x_percentage").clamp(0.0, 100.0) / 100.0 * right as f32;
-    let cy = v.f32("center_y_percentage").clamp(0.0, 100.0) / 100.0 * bottom as f32;
+    let radius = radius_of(&s, v);
+    let (cx, cy) = center_of(&s, v);
     let angle = v.f32("angle") * PI / 180.0;
     if angle.abs() < 0.0001 {
         return source.clone();
@@ -1167,9 +1167,9 @@ fn remove_background(source: &RgbaImage, v: &Values) -> RgbaImage {
     let process_scale = (MAX_PROCESS_DIMENSION / width.max(height) as f32).min(1.0);
     let pw = (round_half_even(width as f32 * process_scale) as usize).max(1);
     let ph = (round_half_even(height as f32 * process_scale) as usize).max(1);
-    let premul = premultiplied(source_px);
     let working: Vec<Px> = if process_scale < 0.999 {
-        resize_catmull_rom(&premul, width, height, pw, ph).into_iter().map(unpremultiply).collect()
+        let premultiplied: Vec<Px> = source_px.iter().map(|&c| premultiply(c)).collect();
+        resize_catmull_rom(&premultiplied, width, height, pw, ph).into_iter().map(unpremultiply).collect()
     } else {
         source_px.iter().map(|&c| skia_px(c)).collect()
     };
@@ -1216,7 +1216,7 @@ fn remove_background(source: &RgbaImage, v: &Values) -> RgbaImage {
     let background_scale = affinity_scale(&border_samples, &background_prototypes, 0.045);
     let foreground_scale = if foreground_prototypes.is_empty() { 0.08 } else { affinity_scale(&foreground_samples, &foreground_prototypes, 0.055) };
 
-    let edge_magnitude = edge_magnitude(&luma, pw, ph);
+    let edge_magnitude = sobel(&luma, pw, ph, 1.35);
     let mut likelihood = vec![0f32; count];
     let mut penalty = vec![0f32; count];
     for y in 0..ph {
@@ -1343,31 +1343,13 @@ fn affinity_scale(samples: &[Feature], prototypes: &[Feature], fallback: f32) ->
     fallback.max(average * 2.8 + fallback * 0.4)
 }
 
-fn edge_magnitude(luma: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut edges = vec![0f32; luma.len()];
-    for y in 0..h {
-        let (y0, y2) = (y.saturating_sub(1), (y + 1).min(h - 1));
-        for x in 0..w {
-            let (x0, x2) = (x.saturating_sub(1), (x + 1).min(w - 1));
-            let l = |xx: usize, yy: usize| luma[yy * w + xx];
-            let (tl, tc, tr) = (l(x0, y0), l(x, y0), l(x2, y0));
-            let (ml, mr) = (l(x0, y), l(x2, y));
-            let (bl, bc, br) = (l(x0, y2), l(x, y2), l(x2, y2));
-            let gx = (-tl + tr) + (-2.0 * ml + 2.0 * mr) + (-bl + br);
-            let gy = (-tl - 2.0 * tc - tr) + (bl + 2.0 * bc + br);
-            edges[y * w + x] = ((gx * gx + gy * gy).sqrt() / 1.35).clamp(0.0, 1.0);
-        }
-    }
-    edges
-}
-
 fn flood_background(alpha: &[u8], likelihood: &[f32], edge: &[f32], penalty: &[f32], w: usize, h: usize, sensitivity: f32) -> Vec<bool> {
     let mut visited = vec![false; penalty.len()];
     let mut queue = std::collections::VecDeque::with_capacity(64.max(penalty.len() / 8));
     let base_threshold = 0.19 + sensitivity * 0.28;
     let seed_threshold = base_threshold + 0.04;
     let certainty_boost = 0.04 + sensitivity * 0.06;
-    let try_seed =|i: usize, visited: &mut Vec<bool>, queue: &mut std::collections::VecDeque<usize>| {
+    let try_seed = |i: usize, visited: &mut Vec<bool>, queue: &mut std::collections::VecDeque<usize>| {
         if visited[i] {
             return;
         }
@@ -1424,16 +1406,6 @@ fn center_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
     let dx = (x - cx) / (w * 0.5).max(1.0);
     let dy = (y - cy) / (h * 0.5).max(1.0);
     1.0 - smooth_step(0.22, 1.0, (dx * dx + dy * dy).sqrt())
-}
-
-/// The straight pixels premultiplied, as Skia stores them.
-fn premultiplied(px: &[Px]) -> Vec<[u8; 4]> {
-    px.iter()
-        .map(|&c| {
-            let p = tiny_skia::ColorU8::from_rgba(c[0], c[1], c[2], c[3]).premultiply();
-            [p.red(), p.green(), p.blue(), p.alpha()]
-        })
-        .collect()
 }
 
 /// A premultiplied pixel read back straight (`SKBitmap.Pixels`): each channel divided by alpha in float, rounded.

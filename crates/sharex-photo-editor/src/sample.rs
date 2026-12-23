@@ -5,7 +5,7 @@
 use tiny_skia::Pixmap;
 
 use crate::color;
-use crate::geometry::{Matrix, Point};
+use crate::geometry::{Matrix, Point, Rect};
 
 /// The Mitchell-Netravali kernel with B = C = 1/3.
 fn mitchell(t: f32) -> f32 {
@@ -106,7 +106,7 @@ pub fn draw_image(target: &mut Pixmap, source: &Pixmap, matrix: &Matrix, clip: O
     let (w, h) = (source.width() as f32, source.height() as f32);
     let (tw, th) = (target.width() as i32, target.height() as i32);
     let v = &matrix.values;
-    let raw = [Point::new(0.0, 0.0), Point::new(w, 0.0), Point::new(w, h), Point::new(0.0, h)];
+    let raw = Rect::new(0.0, 0.0, w, h).corners();
     let clipped = |p: &Point| v[6] * p.x + v[7] * p.y + v[8] <= W0_PLANE;
     if raw.iter().all(clipped) {
         return;

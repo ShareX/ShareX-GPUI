@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 
-
 pub struct SftpTransfer {
     account: FtpAccount,
     options: TransferOptions,

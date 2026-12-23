@@ -177,6 +177,5 @@ mod tests {
                 forwarded: vec![PathBuf::from(&shot).to_string_lossy().into_owned()]
             }
         );
-
     }
 }

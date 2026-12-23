@@ -19,9 +19,9 @@ use gpui::{
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr};
 use sharex_ui::controls::ButtonContent;
-use sharex_ui::size_to_content::{fit_window, measure, Fit, Placement};
+use sharex_ui::size_to_content::{fit_to_content, Fit, Placement};
 use sharex_ui::{hsla, icon, Theme};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -204,7 +204,6 @@ pub struct UploadConfirmationWindow {
     reply: Option<async_channel::Sender<Answer>>,
     focus: FocusHandle,
     fit: Rc<RefCell<Fit>>,
-    height: Rc<Cell<f32>>,
 }
 
 impl UploadConfirmationWindow {
@@ -212,7 +211,7 @@ impl UploadConfirmationWindow {
         // Gone without an answer (ShareX quits): Cancel.
         cx.on_release(|v: &mut Self, cx| v.reply(false, cx)).detach();
         let focus = sharex_ui::focus::initial_focus(window, cx);
-        Self { kind, texts: kind.texts(), dont_show_again: false, reply: Some(reply), focus, fit: Rc::default(), height: Rc::default() }
+        Self { kind, texts: kind.texts(), dont_show_again: false, reply: Some(reply), focus, fit: Rc::default() }
     }
 
     /// Hands the answer to the caller that waits, once, and advances any queued confirmation prompt.
@@ -305,8 +304,6 @@ impl Render for UploadConfirmationWindow {
             .child(compact("confirm", self.texts.confirm, true, &p).on_click(cx.listener(|this, _, window, cx| this.close(true, window, cx))))
             .child(compact("cancel", self.texts.cancel, false, &p).on_click(cx.listener(|this, _, window, cx| this.close(false, window, cx))));
 
-        let height = self.height.clone();
-        let fit = self.fit.clone();
         div()
             .id("upload-confirmation-window")
             .track_focus(&self.focus)
@@ -326,22 +323,9 @@ impl Render for UploadConfirmationWindow {
                     .flex()
                     .flex_col()
                     .gap(px(12.0))
-                    .child(measure(self.height.clone()))
+                    .child(fit_to_content(self.fit.clone(), Placement::CenterScreen))
                     .child(card)
-                    .child(buttons)
-                    .child(
-                        gpui::canvas(
-                            move |_, window, _| {
-                                let h = height.get();
-                                if h > 0.0 && fit.borrow().needs(h, window) {
-                                    window.on_next_frame(move |window, cx| fit_window(&fit, h, Placement::CenterScreen, window, cx));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    ),
+                    .child(buttons),
             )
     }
 }

@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Válasszon egy létező kimeneti mappát."
   VideoConverterViewModel_Select_input_dialog: "Videó vagy animáció kiválasztása"
   VideoConverterViewModel_Select_output_dialog: "Kimeneti mappa kiválasztása"
+  VideoConverterViewModel_Source_overwrite: "A kimeneti fájl nem lehet maga a bemeneti fájl. Használjon más fájlnevet vagy mappát."
   VideoConverterViewModel_Stopping: "Átalakítás leállítása..."
   VideoConverterWindow_Average_bitrate: "Átlagos bitráta"
   VideoConverterWindow_Browse: "Tallózás..."

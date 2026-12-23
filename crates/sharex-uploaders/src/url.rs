@@ -115,6 +115,12 @@ pub(crate) fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Op
     s.as_bytes().get(..prefix.len()).filter(|b| b.eq_ignore_ascii_case(prefix.as_bytes())).map(|_| &s[prefix.len()..])
 }
 
+/// The byte of an escape's two hex digits, at the start of `bytes`. `from_str_radix` alone would also take `+4`.
+fn escaped_byte(bytes: &[u8]) -> Option<u8> {
+    let digit = |i: usize| bytes.get(i).and_then(|b| char::from(*b).to_digit(16));
+    Some((digit(0)? * 16 + digit(1)?) as u8)
+}
+
 /// `Uri.UnescapeDataString`: `%XX` escapes decoded as UTF-8; `+` stays as it is.
 pub(crate) fn unescape_data_string(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -122,7 +128,7 @@ pub(crate) fn unescape_data_string(text: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%'
-            && let Some(b) = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())
+            && let Some(b) = escaped_byte(&bytes[i + 1..])
         {
             out.push(b);
             i += 3;
@@ -186,16 +192,14 @@ pub fn url_decode(text: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'%' if i + 2 < bytes.len() => {
-                match std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()).ok_or(()) {
-                    Ok(b) => {
-                        out.push(b);
-                        i += 3;
-                        continue;
-                    }
-                    Err(_) => out.push(b'%'),
+            b'%' => match escaped_byte(&bytes[i + 1..]) {
+                Some(b) => {
+                    out.push(b);
+                    i += 3;
+                    continue;
                 }
-            }
+                None => out.push(b'%'),
+            },
             b'+' => out.push(b' '),
             b => out.push(b),
         }
@@ -324,6 +328,9 @@ mod tests {
     fn unescape_data_string_keeps_a_cut_escape_before_a_character() {
         assert_eq!(unescape_data_string("%aé"), "%aé");
         assert_eq!(unescape_data_string("a%40b+c%"), "a@b+c%");
+        // `+4` is not two hex digits.
+        assert_eq!(unescape_data_string("5%+4"), "5%+4");
+        assert_eq!(url_decode("5%+4%"), "5% 4%");
     }
 
     #[test]

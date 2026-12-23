@@ -15,11 +15,12 @@ use gpui::{
 };
 use sharex_capture::MonitorInfo;
 use sharex_icons::app as i;
-use sharex_region::overlay::{layer_shell_unsupported, overlay_style, overlay_window_options, session_is_wayland, OverlayStyle};
+use sharex_region::overlay::{layer_shell_unsupported, overlay_style, overlay_window_options, on_wayland, OverlayStyle};
 use sharex_l10n::{tools as s, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_tools::monitor_test::{self as mt, GradientDirection, ImageKey, Mode, MonitorTest, MotionDirection, Pattern};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
+use sharex_ui::dismiss::{popup_closed_by, Align, Hanging};
 
 /// The picker of a color: a `ColorView` in a `Button.Flyout` (`MonitorTestWindow.axaml:136`, `:182`, `:196`), which has
 /// no eyedropper. The gradient colors keep their alpha. `RgbColor`'s setter drops it, so the RGB picker has no alpha
@@ -72,7 +73,7 @@ pub fn show(cx: &mut App) {
         }
         None => cx.primary_display(),
     };
-    let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+    let wayland = on_wayland();
     // On X11 the display is the whole X screen; the window still takes the monitor's own rect (#1432).
     let x_screens = sharex_region::overlay::displays_are_x_screens(std::env::consts::OS, wayland);
     let bounds = match (&display, monitor) {
@@ -82,10 +83,7 @@ pub fn show(cx: &mut App) {
     };
     let style = overlay_style(std::env::consts::OS, wayland);
     // A layer surface covers the output's logical size (never 0x0). Without a monitor the display's own bounds stand in.
-    let layer_bounds = monitor.map_or(bounds, |m| {
-        let (x, y, w, h) = m.logical;
-        Bounds::new(point(px(x), px(y)), size(px(w.max(1.0)), px(h.max(1.0))))
-    });
+    let layer_bounds = monitor.map_or(bounds, crate::screen_overlay::layer_bounds);
     let title = SharedString::from(tr(s::MonitorTestWindow_ShareX_Monitor_Test));
     let display_id = display.map(|d| d.id());
     // `WindowDecorations="None"`, `ShowInTaskbar="False"`, `CanResize="False"`, `Topmost="True"`, sized to the monitor.
@@ -472,7 +470,7 @@ impl MonitorTestWindow {
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .child(div().flex_none().size(px(24.0)).rounded(px(4.0)).scaled_border(1.0).border_color(hsla(p.border)).bg(hsla(rgba8([color[0], color[1], color[2], color[3]]))))
+                .child(div().flex_none().size(px(24.0)).rounded(px(4.0)).scaled_border(1.0).border_color(hsla(p.border)).bg(hsla(rgba8(color))))
                 .child(div().font_weight(FontWeight::NORMAL).child(mt::hex(color)))
                 .on_click(cx.listener(move |this, _, window, cx| this.toggle_picker(target, window, cx))),
         );
@@ -481,20 +479,13 @@ impl MonitorTestWindow {
         {
             // The light dismiss below is this window's own, so a press the window cannot see closes the picker here.
             let view = cx.entity().downgrade();
-            el = el.child(
-                // `Placement="Bottom"`, kept on screen as a flyout is (as in the Image converter).
-                div().absolute().top(px(44.0)).left_0().child(
-                    sharex_ui::dismiss::popup_closed_by(
-                        gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
-                            div().id(SharedString::from(format!("{}-popup", target.id()))).occlude().bg(hsla(p.control_background)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone()),
-                        ),
-                        move |_, cx| {
-                            let _ = view.update(cx, |this, cx| this.close_popups(cx));
-                        },
-                    )
-                    .with_priority(3),
-                ),
-            );
+            // `Placement="Bottom"`.
+            el = el.child(Hanging::below(40.0, Align::Left).place(crate::tool_style::flyout_box(target.id(), picker.clone(), p), |placed| {
+                popup_closed_by(placed, move |_, cx| {
+                    let _ = view.update(cx, |this, cx| this.close_popups(cx));
+                })
+                .with_priority(3)
+            }));
         }
         el.into_any_element()
     }
@@ -505,7 +496,7 @@ impl MonitorTestWindow {
         // Avalonia's `Slider` without `IsSnapToTickEnabled` moves smoothly, so no step. Fluent's horizontal slider is 50
         // tall (measured on the reference: the rows are 58 apart with `RowSpacing="8"`), with a 2px track in
         // `SliderTrackFill` (`SystemControlForegroundBaseMediumLowBrush`, #7C7C7C over the dark panel).
-        let track = if p.is_dark() { Rgba8::argb(0x66FFFFFF) } else { Rgba8::argb(0x66000000) };
+        let track = sharex_ui::slider::fluent_track(p);
         let slider = Slider::new(row.id, row.value as f32, row.min as f32, row.max as f32)
             .name(row.label)
             .step(0.0)

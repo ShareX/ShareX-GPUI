@@ -6,20 +6,7 @@
 //! them, otherwise a PNG file path (the Desktop Notifications spec allows a path for `app_icon`) and the
 //! `image-path` hint for servers that only read hints.
 
-use std::path::Path;
-
-/// One notification: title, body, buttons as `(action id, label)`, and the icon file.
-pub struct DesktopNotification<'a> {
-    pub app_name: &'a str,
-    pub title: &'a str,
-    pub body: &'a str,
-    pub actions: &'a [(String, String)],
-    pub icon: Option<&'a Path>,
-    /// The installed icon's theme name (for example `sharex`), used instead of the file when the desktop has it.
-    pub icon_name: Option<&'a str>,
-    /// The desktop entry's id without `.desktop`, so the server shows this app's icon and not another ShareX's.
-    pub desktop_entry: Option<&'a str>,
-}
+use super::DesktopNotification;
 
 /// The action key the spec reserves for clicking the notification's body.
 const DEFAULT_ACTION: &str = "default";

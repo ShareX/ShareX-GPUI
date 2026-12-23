@@ -12,7 +12,6 @@ pub mod brush_engine;
 pub mod color_lut;
 pub mod color_match;
 pub mod color_math;
-pub mod dotnet_random;
 pub mod filter_ops;
 pub mod filters;
 pub mod flood_fill;
@@ -71,6 +70,16 @@ fn run_chunks<T: Send>(items: &mut [T], chunk: usize, work: usize, f: impl Fn(us
             });
         }
     });
+}
+
+/// Writes an image's columns, as [`par_map`] makes them, into its row-major buffer.
+pub(crate) fn store_columns<T>(out: &mut [T], columns: Vec<Vec<T>>) {
+    let width = columns.len();
+    for (x, column) in columns.into_iter().enumerate() {
+        for (y, v) in column.into_iter().enumerate() {
+            out[y * width + x] = v;
+        }
+    }
 }
 
 /// Runs `f(i)` for every `i` in `0..count` on several threads and collects the results in order. `cost` is about how

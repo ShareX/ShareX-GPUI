@@ -8,7 +8,9 @@ use crate::border::ScaledBorder;
 use crate::fonts::TextFont as _;
 use crate::color_picker::{ColorPicker, ColorPickerEvent};
 use crate::combo::{self, ComboKeys};
+use crate::dismiss::{popup, Align, Hanging};
 use crate::escape::Escape;
+use crate::layout_round::round as layout_round;
 use crate::scroll_bar::ScrollBarExt;
 use crate::code_menu::CodeEntry;
 use crate::numeric::{Decimal, NumberBox};
@@ -142,22 +144,20 @@ impl Row {
     }
 
     /// A combo box's own `MinWidth` (130 on the Theme page) instead of the form's 250.
-    pub fn min_width(self, width: f32) -> Self {
-        match self {
-            Row::Combo { label, options, get, set, enabled, leading, .. } => Row::Combo { label, options, get, set, enabled, min_width: width, leading },
-            r => r,
+    pub fn min_width(mut self, width: f32) -> Self {
+        if let Row::Combo { min_width, .. } = &mut self {
+            *min_width = width;
         }
+        self
     }
 
     /// Draws `leading(i)` before each option of a combo box, in the box and in its list, 8px from the text (an
     /// `ItemTemplate`'s `StackPanel Orientation="Horizontal" Spacing="8"`).
-    pub fn leading(self, leading: impl Fn(usize, &mut Window, &mut App) -> Option<AnyElement> + 'static) -> Self {
-        match self {
-            Row::Combo { label, options, get, set, enabled, min_width, .. } => {
-                Row::Combo { label, options, get, set, enabled, min_width, leading: Some(Rc::new(leading)) }
-            }
-            r => r,
+    pub fn leading(mut self, leading: impl Fn(usize, &mut Window, &mut App) -> Option<AnyElement> + 'static) -> Self {
+        if let Row::Combo { leading: own, .. } = &mut self {
+            *own = Some(Rc::new(leading));
         }
+        self
     }
 
     pub fn text(label: impl Into<SharedString>, get: impl Fn(&App) -> String + 'static, set: impl Fn(String, &mut App) + 'static) -> Self {
@@ -191,11 +191,11 @@ impl Row {
     /// A `Button.compact` after a [`Row::size`]'s boxes, labelled `text`, that runs `action` (Reset, which puts both
     /// back to their defaults). The boxes then show what it stored, except one that was emptied while it already held
     /// that value: it stays empty, as C#'s does, since its binding pushes no value that didn't change (D079).
-    pub fn reset(self, text: impl Into<SharedString>, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        match self {
-            Row::Size { label, width, height, enabled, .. } => Row::Size { label, width, height, reset: Some((text.into(), Rc::new(action))), enabled },
-            r => r,
+    pub fn reset(mut self, text: impl Into<SharedString>, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        if let Row::Size { reset, .. } = &mut self {
+            *reset = Some((text.into(), Rc::new(action)));
         }
+        self
     }
 
     /// A number box's spinner step (`Increment`), as the shortest text of `step` (`0.1`, `5`).
@@ -206,23 +206,21 @@ impl Row {
     /// A number box's spinner step as a `decimal`, which keeps its scale: a box stepping by `1.0` shows `151.0` where
     /// one stepping by `1` shows `151`. A `NumericUpDown` that sets no `Increment` takes Avalonia's default of `1.0m`
     /// ([`Row::default_increment`]).
-    pub fn step_decimal(self, step: Decimal) -> Self {
-        match self {
-            Row::Number { label, min, max, single, read_back, get, set, suffix, enabled, .. } => Row::Number { label, min, max, step, single, read_back, get, set, suffix, enabled },
-            r => r,
+    pub fn step_decimal(mut self, step: Decimal) -> Self {
+        if let Row::Number { step: own, .. } = &mut self {
+            *own = step;
         }
+        self
     }
 
     /// A hint beside a number box, in the same row: a `TextBlock.hint` after the `NumericUpDown` in a
     /// `StackPanel Orientation="Horizontal" Spacing="5"` (Application settings > Upload's "0 disables the limit").
     /// The panel measures the hint at any width, so it stays on one line and isn't cut at the card's edge.
-    pub fn suffix(self, text: impl Into<SharedString>) -> Self {
-        match self {
-            Row::Number { label, min, max, step, single, read_back, get, set, enabled, .. } => {
-                Row::Number { label, min, max, step, single, read_back, get, set, suffix: Some(text.into()), enabled }
-            }
-            r => r,
+    pub fn suffix(mut self, text: impl Into<SharedString>) -> Self {
+        if let Row::Number { suffix, .. } = &mut self {
+            *suffix = Some(text.into());
         }
+        self
     }
 
     /// A number box that sets no `Increment`, so it takes Avalonia's default of `1.0m` and shows `151.0` after a step
@@ -236,19 +234,19 @@ impl Row {
     /// when the stored `int` changed): a step that changes it replaces the box's value with the number the setting
     /// holds, so the box shows `13.0` after stepping from 12 and `13` once it is left ([`NumberBox::read_back`]). A
     /// bound value that keeps what it was given (Task and Destination settings) doesn't.
-    pub fn read_back(self) -> Self {
-        match self {
-            Row::Number { label, min, max, step, single, get, set, suffix, enabled, .. } => Row::Number { label, min, max, step, single, read_back: true, get, set, suffix, enabled },
-            r => r,
+    pub fn read_back(mut self) -> Self {
+        if let Row::Number { read_back, .. } = &mut self {
+            *read_back = true;
         }
+        self
     }
 
     /// A number box over a `float` setting, whose value the box takes as `(decimal)value` ([`NumberBox::single`]).
-    pub fn single(self) -> Self {
-        match self {
-            Row::Number { label, min, max, step, read_back, get, set, suffix, enabled, .. } => Row::Number { label, min, max, step, single: true, read_back, get, set, suffix, enabled },
-            r => r,
+    pub fn single(mut self) -> Self {
+        if let Row::Number { single, .. } = &mut self {
+            *single = true;
         }
+        self
     }
 
     pub fn button(label: impl Into<SharedString>, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -265,20 +263,20 @@ impl Row {
     }
 
     /// The space between a [`Row::TextButtons`] box and its buttons (the grid's `ColumnSpacing`).
-    pub fn column_spacing(self, spacing: f32) -> Self {
-        match self {
-            Row::TextButtons { get, set, buttons, height, enabled, .. } => Row::TextButtons { get, set, buttons, spacing, height, enabled },
-            r => r,
+    pub fn column_spacing(mut self, spacing: f32) -> Self {
+        if let Row::TextButtons { spacing: own, .. } = &mut self {
+            *own = spacing;
         }
+        self
     }
 
     /// The height of a [`Row::TextButtons`] box, which stretches to the grid's row: 40 where the window leaves its
     /// buttons the global `Button` style's `Height` of 40 (Task settings' `InputWithButton`), with the button centred.
-    pub fn box_height(self, height: f32) -> Self {
-        match self {
-            Row::TextButtons { get, set, buttons, spacing, enabled, .. } => Row::TextButtons { get, set, buttons, spacing, height: Some(height), enabled },
-            r => r,
+    pub fn box_height(mut self, height: f32) -> Self {
+        if let Row::TextButtons { height: own, .. } = &mut self {
+            *own = Some(height);
         }
+        self
     }
 
     pub fn hint(text: impl Into<SharedString>) -> Self {
@@ -303,11 +301,11 @@ impl Row {
     /// A [`Row::menu`] that opens a plain `ContextMenu` (34px items with padding 12,8, the accent on hover:
     /// [`crate::flyout::FlyoutMenu::context`]) rather than the compact menu of `compact-menu-item`s, as C#'s
     /// `TaskMenu` does. No change for other rows.
-    pub fn context_menu(self) -> Self {
-        match self {
-            Row::Menu { label, icon, text, menu, min_width, enabled, .. } => Row::Menu { label, icon, text, menu, min_width, context: true, enabled },
-            row => row,
+    pub fn context_menu(mut self) -> Self {
+        if let Row::Menu { context, .. } = &mut self {
+            *context = true;
         }
+        self
     }
 
     pub fn color(label: impl Into<SharedString>, get: impl Fn(&App) -> Rgba8 + 'static, set: impl Fn(Rgba8, &mut App) + 'static) -> Self {
@@ -382,44 +380,42 @@ impl Row {
     /// controls while a hotkey inherits its section). It replaces any condition the row had, so give the whole one.
     /// A disabled row keeps its label's colour: an Avalonia `TextBlock` has no disabled look. Rows built on render
     /// ([`Row::Custom`], [`Row::LabeledCustom`], [`Row::Hint`]) are left as they are.
-    pub fn enabled_when(self, enabled: impl Fn(&App) -> bool + 'static) -> Self {
-        self.with_enabled(Rc::new(enabled))
+    pub fn enabled_when(mut self, enabled: impl Fn(&App) -> bool + 'static) -> Self {
+        self.set_enabled(Rc::new(enabled));
+        self
     }
 
-    fn with_enabled(self, enabled: Get<bool>) -> Self {
-        let e = Some(enabled.clone());
+    fn set_enabled(&mut self, when: Get<bool>) {
         match self {
-            Row::Check { label, get, set, .. } => Row::Check { label, get, set, enabled: e },
-            Row::Combo { label, options, get, set, min_width, leading, .. } => Row::Combo { label, options, get, set, enabled: e, min_width, leading },
-            Row::Menu { label, icon, text, menu, min_width, context, .. } => Row::Menu { label, icon, text, menu, min_width, context, enabled: e },
-            Row::Text { label, get, set, password, code_menu, .. } => Row::Text { label, get, set, password, code_menu, enabled: e },
-            Row::TextArea { label, get, set, min_height, .. } => Row::TextArea { label, get, set, min_height, enabled: e },
-            Row::Number { label, min, max, step, single, read_back, get, set, suffix, .. } => Row::Number { label, min, max, step, single, read_back, get, set, suffix, enabled: e },
-            Row::Size { label, width, height, reset, .. } => Row::Size { label, width, height, reset, enabled: e },
-            Row::Buttons { buttons, .. } => Row::Buttons { buttons, enabled: e },
-            Row::Color { label, get, set, .. } => Row::Color { label, get, set, enabled: e },
-            Row::TextButtons { get, set, buttons, spacing, height, .. } => Row::TextButtons { get, set, buttons, spacing, height, enabled: e },
-            Row::Visible { visible, row } => Row::Visible { visible, row: Box::new(row.with_enabled(enabled)) },
-            Row::Searched { texts, row } => Row::Searched { texts, row: Box::new(row.with_enabled(enabled)) },
-            Row::Tip { text, when, enabled: own, row } => Row::Tip { text, when, enabled: own, row: Box::new(row.with_enabled(enabled)) },
-            r => r,
+            Row::Check { enabled, .. }
+            | Row::Combo { enabled, .. }
+            | Row::Menu { enabled, .. }
+            | Row::Text { enabled, .. }
+            | Row::TextArea { enabled, .. }
+            | Row::Number { enabled, .. }
+            | Row::Size { enabled, .. }
+            | Row::Buttons { enabled, .. }
+            | Row::Color { enabled, .. }
+            | Row::TextButtons { enabled, .. } => *enabled = Some(when),
+            Row::Visible { row, .. } | Row::Searched { row, .. } | Row::Tip { row, .. } => row.set_enabled(when),
+            Row::Hint(_) | Row::Custom(_) | Row::LabeledCustom { .. } => {}
         }
     }
 
-    pub fn password(self) -> Self {
-        match self {
-            Row::Text { label, get, set, code_menu, enabled, .. } => Row::Text { label, get, set, password: true, code_menu, enabled },
-            r => r,
+    pub fn password(mut self) -> Self {
+        if let Row::Text { password, .. } = &mut self {
+            *password = true;
         }
+        self
     }
 
     /// Gives a text box a code menu of `entries` ([`crate::text_menu::TextBoxMenu::code_menu`]): a name pattern box's
     /// variables, which open when the box gets the focus or is clicked.
-    pub fn code_menu(self, entries: Vec<CodeEntry>) -> Self {
-        match self {
-            Row::Text { label, get, set, password, enabled, .. } => Row::Text { label, get, set, password, code_menu: Some(entries), enabled },
-            r => r,
+    pub fn code_menu(mut self, entries: Vec<CodeEntry>) -> Self {
+        if let Row::Text { code_menu, .. } = &mut self {
+            *code_menu = Some(entries);
         }
+        self
     }
 
     /// The name screen readers read for the row's control: its label, which the C# app leaves unlinked (its combo
@@ -917,13 +913,7 @@ impl SettingsView {
     /// Closes the color picker; the color it closes with becomes a recent color (`ColorPickerPanel.OnHostPopupClosed`).
     fn close_color_picker(&mut self, cx: &mut App) {
         if let Some((_, picker, _)) = self.open_color.take() {
-            let (color, original) = {
-                let p = picker.read(cx);
-                (p.color(), p.original())
-            };
-            if color != original {
-                crate::color_picker::add_recent_color(color, cx);
-            }
+            crate::color_picker::remember_picked(&picker, cx);
         }
     }
 
@@ -1267,7 +1257,7 @@ impl SettingsView {
                 let reset = reset.as_ref().map(|(text, action)| {
                     let action = action.clone();
                     let on_change = on_change.clone();
-                    button(SharedString::from(format!("{key}-reset")), text.clone(), enabled, &p, &d, move |w, cx| {
+                    settings_button_with(SharedString::from(format!("{key}-reset")), text.clone(), enabled, &p, &d, move |w, cx| {
                         action(w, cx);
                         on_change(cx);
                         // The boxes show the values the button stored on the next render.
@@ -1286,7 +1276,7 @@ impl SettingsView {
                 let mut row = div().my(px(self.compact_margin)).flex().gap(px(self.button_spacing));
                 for (i, (label, action)) in buttons.iter().enumerate() {
                     let action = action.clone();
-                    row = row.child(button(SharedString::from(format!("{key}-{i}")), label.clone(), enabled, &p, &d, move |w, cx| action(w, cx)));
+                    row = row.child(settings_button_with(SharedString::from(format!("{key}-{i}")), label.clone(), enabled, &p, &d, move |w, cx| action(w, cx)));
                 }
                 row.into_any_element()
             }
@@ -1297,12 +1287,8 @@ impl SettingsView {
                 // A button (Browse) changed the value: show it. Only a change of the stored value counts, so text
                 // being composed in the box (IME) is left alone. The value is already stored, and `set_text` sends
                 // no change event.
-                let synced = self.synced.entry(key.clone()).or_insert_with(|| value.clone());
-                if *synced != value {
-                    *synced = value.clone();
-                    if state.read(cx).value().as_ref() != value.as_str() {
-                        state.set_text(value, window, cx);
-                    }
+                if self.stored_changed(&key, &value, false) && state.read(cx).value().as_ref() != value.as_str() {
+                    state.set_text(value, window, cx);
                 }
                 // A disabled box takes no input and no pointer, and Tab passes it by, as a disabled button does.
                 crate::focus::skip_input(&state, !enabled, cx);
@@ -1310,7 +1296,7 @@ impl SettingsView {
                 let mut row = div().flex().items_center().gap(px(*spacing)).child(takes_no_pointer(settings_text_box_for(&state.focus_handle(cx), enabled, &p, &d), enabled).min_w(px(300.0)).flex_1().when_some(*height, |b, h| b.h(px(h))).child(input).child(reveal_input(&state, cx)));
                 for (i, (label, action)) in buttons.iter().enumerate() {
                     let action = action.clone();
-                    row = row.child(button(SharedString::from(format!("{key}-{i}")), label.clone(), enabled, &p, &d, move |w, cx| action(w, cx)));
+                    row = row.child(settings_button_with(SharedString::from(format!("{key}-{i}")), label.clone(), enabled, &p, &d, move |w, cx| action(w, cx)));
                 }
                 row.into_any_element()
             }
@@ -1388,7 +1374,7 @@ impl SettingsView {
                 let mut wrapper = div().relative().flex().when(label.is_none(), |w| w.w_full()).child(button);
                 if let Some((open, flyout)) = &self.open_menu {
                     if *open == key {
-                        wrapper = wrapper.child(div().absolute().top(px(42.0)).left_0().child(crate::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(flyout.clone())).with_priority(2)));
+                        wrapper = wrapper.child(Hanging::below(40.0, Align::Left).gap(2.0).place(flyout.clone(), |placed| popup(placed).with_priority(2)));
                     }
                 }
                 labeled(label, wrapper.into_any_element(), false)
@@ -1440,7 +1426,7 @@ impl SettingsView {
                     // page's dismiss layer.
                     wrapper = wrapper.child(
                         div().absolute().top_0().left_0().child(
-                            crate::dismiss::popup(
+                            popup(
                                 gpui::anchored()
                                     .attach(anchor, gpui::Anchor::BottomLeft)
                                     .offset(gpui::point(px(0.0), px(4.0)))
@@ -1656,23 +1642,11 @@ pub fn settings_button(
     d: &sharex_theme::Density,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    button(id, label, true, p, d, on_click)
+    settings_button_with(id, label, true, p, d, on_click)
 }
 
 /// [`settings_button`], enabled or not (a `Button.compact` with an `IsEnabled` binding of its own).
 pub fn settings_button_with(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<SharedString>,
-    enabled: bool,
-    p: &sharex_theme::Palette,
-    d: &sharex_theme::Density,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> gpui::Stateful<gpui::Div> {
-    button(id, label, enabled, p, d, on_click)
-}
-
-/// [`settings_button`], enabled or not.
-fn button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
     enabled: bool,
@@ -2261,8 +2235,6 @@ const TREE_CHEVRON_COLUMN: f32 = TREE_CHEVRON_MARGIN + TREE_CHEVRON_SIZE + TREE_
 fn reveal_on_focus(had_focus: bool, has_focus: bool, pending: bool, focused: Option<&'static str>, selected: &'static str) -> Option<&'static str> {
     (has_focus && !had_focus && !pending).then(|| focused.unwrap_or(selected))
 }
-
-use crate::layout_round::round as layout_round;
 
 /// The height of a row label, a 13px `TextBlock` in a font whose lines are `line_height` times its size: Avalonia rounds
 /// a `TextBlock`'s line up to whole device pixels at `scale`.

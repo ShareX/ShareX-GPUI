@@ -533,8 +533,7 @@ impl<'a> Overlay<'a> {
     }
 
     pub fn rect(&mut self, r: Rect, pen: OverlayPen) {
-        let corners = [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)];
-        self.polygon(&corners, true, pen);
+        self.polygon(&r.corners(), true, pen);
     }
 
     /// `Ellipse`: 72 straight segments.
@@ -558,6 +557,11 @@ impl<'a> Overlay<'a> {
         self.items.push(OverlayItem::Circle { center, radius, pen, fill });
     }
 
+    /// The outline of a round brush `size` document pixels wide.
+    pub fn brush_circle(&mut self, center: Point, size: f32) {
+        self.circle(center, (size / 2.0) as f64 * self.zoom(), OverlayPen::White, None);
+    }
+
     /// `Text` with C#'s default offset of 8, 8.
     pub fn text(&mut self, at: Point, text: String, background: Option<OverlayFill>) {
         let at = self.to_screen(at);
@@ -572,8 +576,7 @@ impl<'a> Overlay<'a> {
             let mut segments = Vec::new();
             for i in 0..sub.segment_count() {
                 let (_, c0, c1, p1) = sub.segment(i);
-                let (a, b) = (sub.anchors[i], sub.anchors[(i + 1) % sub.anchors.len()]);
-                segments.push(if !a.has_out() && !b.has_in() {
+                segments.push(if sub.is_line(i) {
                     ScreenSegment::Line(self.to_screen(p1))
                 } else {
                     ScreenSegment::Cubic(self.to_screen(c0), self.to_screen(c1), self.to_screen(p1))
@@ -697,6 +700,11 @@ impl ToolOption {
         ToolOption::Number { id, label, min, max, value: value.clamp(min, max), format, suffix, increment: 1.0, width: 50.0, tooltip: None, enabled: true }
     }
 
+    /// `Combo` without a tooltip.
+    pub fn combo(id: &'static str, label: Option<&str>, items: Vec<String>, selected: usize, width: f64) -> ToolOption {
+        ToolOption::Combo { id, label: label.map(Into::into), items, selected, width, tooltip: None }
+    }
+
     /// A number box's step (`increment`).
     pub fn with_increment(mut self, step: f64) -> ToolOption {
         if let ToolOption::Number { increment, .. } = &mut self {
@@ -724,6 +732,11 @@ impl ToolOption {
     /// A check box labelled with the catalog text of `key`.
     pub fn check(id: &'static str, key: sharex_l10n::Key, value: bool) -> ToolOption {
         ToolOption::Check { id, text: sharex_l10n::tr(key).into(), value, tooltip: None }
+    }
+
+    /// A color button that always has a color.
+    pub fn color(id: &'static str, tooltip: sharex_l10n::Key, value: Color) -> ToolOption {
+        ToolOption::ColorButton { id, tooltip: sharex_l10n::tr(tooltip).into(), value, allow_none: false, none: false }
     }
 
     pub fn button(id: &'static str, text: impl Into<String>) -> ToolOption {
@@ -815,6 +828,23 @@ impl dyn Tool {
     pub fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
+}
+
+/// The view's zoom, 1 without a view.
+pub(crate) fn zoom(host: &dyn EditorHost) -> f64 {
+    host.view().map_or(1.0, |v| v.zoom)
+}
+
+/// How far an arrow key moves what a tool holds: a document pixel, or ten with Shift.
+pub(crate) fn arrow_step(key: Key, modifiers: Modifiers) -> Option<Point> {
+    let step = if modifiers.shift { 10.0 } else { 1.0 };
+    Some(match key {
+        Key::Left => Point::new(-step, 0.0),
+        Key::Right => Point::new(step, 0.0),
+        Key::Up => Point::new(0.0, -step),
+        Key::Down => Point::new(0.0, step),
+        _ => return None,
+    })
 }
 
 /// `ToolBase.KeyDown`: Enter commits and Escape cancels a pending operation.
@@ -910,13 +940,22 @@ pub fn constrain_45(start: Point, end: Point) -> Point {
     Point::new(start.x + snapped.cos() * length, start.y + snapped.sin() * length)
 }
 
+/// `MathF.Sign`: -1, 0 or 1.
+pub(crate) fn sign(v: f32) -> f32 {
+    if v > 0.0 {
+        1.0
+    } else if v < 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
 /// `ToolBase.DragRect`: the rectangle of a drag, square with Shift and from the centre with Alt.
 pub fn drag_rect(start: Point, end: Point, square: bool, from_center: bool) -> Rect {
     let (mut dx, mut dy) = (end.x - start.x, end.y - start.y);
     if square {
         let size = crate::imaging::color_math::max_nan(dx.abs(), dy.abs());
-        // `MathF.Sign`: -1, 0 or 1.
-        let sign = |v: f32| if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 };
         dx = sign(if dx == 0.0 { 1.0 } else { dx }) * size;
         dy = sign(if dy == 0.0 { 1.0 } else { dy }) * size;
     }

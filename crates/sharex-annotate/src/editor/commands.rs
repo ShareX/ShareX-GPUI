@@ -189,8 +189,6 @@ impl Editor {
         Changes::ALL
     }
 
-
-
     /// While typing a new text grows the canvas: room on the right and at the bottom, in steps (`ExpandCanvasLive`).
     const LIVE_EXPAND_STEP: i64 = 150;
 
@@ -264,7 +262,7 @@ impl Editor {
             .filter_map(|id| self.document.find(*id))
             .filter_map(|a| self.auto_expand_bounds(a))
             .filter(|b| b.left.is_finite() && b.top.is_finite() && b.right.is_finite() && b.bottom.is_finite())
-            .reduce(|u, b| Rect::new(u.left.min(b.left), u.top.min(b.top), u.right.max(b.right), u.bottom.max(b.bottom)));
+            .reduce(|u, b| u.union(&b));
         let Some(u) = union else { return (Changes::NONE, 0, 0) };
         let (w, h) = (self.document.width() as f32, self.document.height() as f32);
         let m = Self::AUTO_EXPAND_MARGIN;
@@ -294,15 +292,15 @@ impl Editor {
         let (w, h) = (image.width() as i64, image.height() as i64);
         let mut out = if vertical { RgbaImage::new((w - cut) as u32, h as u32) } else { RgbaImage::new(w as u32, (h - cut) as u32) };
         if vertical {
-            let left = image::imageops::crop_imm(&*image, 0, 0, start as u32, h as u32).to_image();
-            let right = image::imageops::crop_imm(&*image, end as u32, 0, (w - end) as u32, h as u32).to_image();
-            image::imageops::replace(&mut out, &left, 0, 0);
-            image::imageops::replace(&mut out, &right, start, 0);
+            let left = image::imageops::crop_imm(&*image, 0, 0, start as u32, h as u32);
+            let right = image::imageops::crop_imm(&*image, end as u32, 0, (w - end) as u32, h as u32);
+            image::imageops::replace(&mut out, &*left, 0, 0);
+            image::imageops::replace(&mut out, &*right, start, 0);
         } else {
-            let upper = image::imageops::crop_imm(&*image, 0, 0, w as u32, start as u32).to_image();
-            let lower = image::imageops::crop_imm(&*image, 0, end as u32, w as u32, (h - end) as u32).to_image();
-            image::imageops::replace(&mut out, &upper, 0, 0);
-            image::imageops::replace(&mut out, &lower, 0, start);
+            let upper = image::imageops::crop_imm(&*image, 0, 0, w as u32, start as u32);
+            let lower = image::imageops::crop_imm(&*image, 0, end as u32, w as u32, (h - end) as u32);
+            image::imageops::replace(&mut out, &*upper, 0, 0);
+            image::imageops::replace(&mut out, &*lower, 0, start);
         }
 
         let before = self.snapshot();
@@ -389,8 +387,6 @@ mod tests {
         Editor::new(img, EditorOptions::default())
     }
 
-
-
     #[test]
     fn replace_annotation_image_recenters_at_the_new_size() {
         let mut e = editor(400, 300);
@@ -450,8 +446,6 @@ mod tests {
         e.undo();
         assert_eq!(e.document.width(), 100);
     }
-
-
 
     #[test]
     fn live_expansion_grows_in_steps_and_goes_back() {

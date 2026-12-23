@@ -177,13 +177,9 @@ impl VideoSource {
     }
 }
 
-/// An image file, upright as its camera says.
+/// An image file, upright as its camera says and in sRGB.
 pub(crate) fn read_image(path: &Path) -> Result<image::RgbaImage> {
-    let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut image = image::DynamicImage::from_decoder(decoder)?;
-    image.apply_orientation(orientation);
-    Ok(image.into_rgba8())
+    Ok(sharex_imaging::decode_oriented(image::ImageReader::open(path)?.with_guessed_format()?, true)?)
 }
 
 /// The size [`read_image`] gives, from the start of the file.

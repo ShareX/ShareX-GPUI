@@ -17,16 +17,9 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
-mod platform {
-    pub use super::unix::*;
-}
-
+pub use unix::*;
 #[cfg(windows)]
-mod platform {
-    pub use super::windows::*;
-}
-
-pub use platform::*;
+pub use windows::*;
 
 use crate::error::{Result, UpdaterError};
 use crate::manifest::Digest;
@@ -65,6 +58,18 @@ pub const SLOT_ROOT_ENV: &str = "SHAREX_SLOT_ROOT";
 
 /// The name of the environment variable that holds the slot that is running.
 pub const ACTIVE_SLOT_ENV: &str = "SHAREX_ACTIVE_SLOT";
+
+/// Text for the end of a file or folder name that nothing else has.
+///
+/// The number of the process alone is not enough: what a killed process leaves behind would meet the next process that
+/// the system hands the same number to. The time and a counter are in it as well.
+pub(crate) fn unique_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos()).unwrap_or_default();
+    format!("{}-{stamp}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed))
+}
 
 /// Creates a folder with the given mode.
 pub fn create_dir_with_mode(path: &Path, mode: u32) -> Result<()> {
@@ -109,7 +114,7 @@ pub fn create_dir_all_with_mode(path: &Path, mode: u32) -> Result<()> {
 
 /// Creates a file that only the user may read, and fails when it is already there.
 pub fn create_private_file(path: &Path) -> Result<std::fs::File> {
-    let file = platform::open_private(path)?;
+    let file = open_private(path)?;
     file.sync_all()
         .map_err(|error| UpdaterError::Io(format!("flushing {}: {error}", path.display())))?;
     Ok(file)
@@ -119,7 +124,7 @@ pub fn create_private_file(path: &Path) -> Result<std::fs::File> {
 ///
 /// The file is not flushed here: the caller writes it and flushes it when it is whole.
 pub fn create_file(path: &Path) -> Result<std::fs::File> {
-    platform::open_private(path)
+    open_private(path)
 }
 
 /// Whether a file of the payload is a program and may be run.
@@ -142,7 +147,7 @@ pub fn is_executable_name(name: &str) -> bool {
 pub fn assert_no_symlink_components(path: &Path) -> Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(metadata) => {
-            if metadata.file_type().is_symlink() || platform::is_reparse_point(&metadata) {
+            if metadata.file_type().is_symlink() || is_reparse_point(&metadata) {
                 return Err(UpdaterError::State(format!("{} is a link", path.display())));
             }
             Ok(())
@@ -163,7 +168,6 @@ pub fn assert_no_symlink_under(root: &Path, relative: &Path) -> Result<()> {
     Ok(())
 }
 
-
 /// The path of the program that is running.
 ///
 /// On Linux an AppImage is mounted while it runs, so the path of the running binary is inside the mount and not the
@@ -173,61 +177,6 @@ pub fn current_executable() -> Result<PathBuf> {
         return Ok(appimage);
     }
     std::env::current_exe().map_err(|error| UpdaterError::Io(format!("reading the running program: {error}")))
-}
-
-/// The folder of the local data of the user on Windows, or nothing on the other systems.
-pub fn local_app_data() -> Option<PathBuf> {
-    platform::local_app_data()
-}
-
-/// The folder Windows keeps its programs in, or nothing on the other systems.
-pub fn program_files() -> Option<PathBuf> {
-    platform::program_files()
-}
-
-/// The 32-bit Program Files folder on Windows, or nothing on the other systems.
-pub fn program_files_x86() -> Option<PathBuf> {
-    platform::program_files_x86()
-}
-
-/// The AppImage that is running, or nothing when the program is not an AppImage.
-pub fn appimage_path() -> Option<PathBuf> {
-    platform::appimage_path()
-}
-
-/// Whether the program runs inside a Flatpak.
-pub fn is_flatpak() -> bool {
-    platform::is_flatpak()
-}
-
-/// Whether the program runs inside a Snap.
-pub fn is_snap() -> bool {
-    platform::is_snap()
-}
-
-/// The Apple team the bundle is signed with, or nothing when the bundle is not signed with Developer ID.
-pub fn macos_team_id() -> Option<String> {
-    platform::macos_team_id()
-}
-
-/// Whether the folder can be written by the user.
-pub fn is_writable_dir(path: &Path) -> Result<bool> {
-    platform::is_writable_dir(path)
-}
-
-/// Whether the folder may be written by anybody else as well.
-pub fn is_world_writable(path: &Path) -> Result<bool> {
-    platform::is_world_writable(path)
-}
-
-/// Whether the folder is on a mount that is read only.
-pub fn is_read_only_mount(path: &Path) -> bool {
-    platform::is_read_only_mount(path)
-}
-
-/// Whether the file or folder belongs to the user that runs the updater.
-pub fn is_owned_by_user(path: &Path) -> Result<bool> {
-    platform::is_owned_by_user(path)
 }
 
 /// The metadata of a path without following a link.
@@ -248,11 +197,6 @@ pub fn symlink_metadata_or_none(path: &Path) -> Result<Option<std::fs::Metadata>
     }
 }
 
-/// Sets the mode of a file or a folder.
-pub fn set_mode(path: &Path, mode: u32) -> Result<()> {
-    platform::set_mode(path, mode)
-}
-
 /// Makes a file of the payload readable by everybody.
 pub fn set_data_permissions(path: &Path) -> Result<()> {
     set_mode(path, DATA_FILE)
@@ -269,24 +213,9 @@ pub fn rename(from: &Path, to: &Path) -> Result<()> {
         .map_err(|error| UpdaterError::Io(format!("renaming {} to {}: {error}", from.display(), to.display())))
 }
 
-/// Flushes a folder, so that a rename inside it survives a crash.
-pub fn sync_dir(path: &Path) -> Result<()> {
-    platform::sync_dir(path)
-}
-
 /// Removes a folder and everything in it.
 pub fn remove_dir_all(path: &Path) -> Result<()> {
     std::fs::remove_dir_all(path).map_err(|error| UpdaterError::Io(format!("removing {}: {error}", path.display())))
-}
-
-/// Starts the installer of a release with the switches that keep it quiet, when its bytes are the ones expected.
-///
-/// The path of the installer is absolute, so that the installer of another program in the folder of the programs
-/// is never the one that runs. The file is hashed through a handle that is kept open: on Windows that handle
-/// refuses every write and delete until the installer has started, so the bytes that were checked are the bytes
-/// that run.
-pub fn launch_installer(path: &Path, expected_sha256: &Digest) -> Result<()> {
-    platform::launch_installer(path, expected_sha256)
 }
 
 /// The SHA-256 digest of everything `reader` gives, hashed as it is read.
@@ -333,14 +262,6 @@ pub struct AuthenticodeSigner {
     pub issuer: String,
 }
 
-/// The signer of a Windows program, when its Authenticode signature verifies.
-///
-/// A program that carries no signature at all is `None`; a program whose signature does not verify (a changed
-/// file, a certificate Windows does not trust) is an error. Only Windows can tell, and the other systems refuse.
-pub fn authenticode_signer(path: &Path) -> Result<Option<AuthenticodeSigner>> {
-    platform::authenticode_signer(path)
-}
-
 /// Requires `target` to carry the same Authenticode signer (subject and issuer) as the reference executable.
 ///
 /// If `reference_signer` is `None` (an unsigned developer build), any `target_signer` is allowed. If
@@ -370,31 +291,6 @@ pub fn require_same_signer(
             target.display()
         ))),
     }
-}
-
-/// Exchanges two paths in one step.
-///
-/// Only macOS can do this: `renameatx_np` with `RENAME_SWAP` swaps the two names without a moment in which
-/// one of them is missing. The other systems have no such call and refuse.
-pub fn rename_swap(a: &Path, b: &Path) -> Result<()> {
-    platform::rename_swap(a, b)
-}
-
-/// Whether the bundle of macOS verifies with the codesign of macOS.
-pub fn macos_verify_signature(app: &Path) -> Result<()> {
-    platform::macos_verify_signature(app)
-}
-
-/// The Apple team the bundle is signed with, when it is signed with Developer ID.
-///
-/// An ad hoc bundle has no team: the answer is `None`, and the caller does not replace it.
-pub fn macos_team_id_of(app: &Path) -> Result<Option<String>> {
-    platform::macos_team_id_of(app)
-}
-
-/// Whether the bundle of macOS is notarized: `spctl --assess` says so.
-pub fn macos_verify_notarization(app: &Path) -> Result<()> {
-    platform::macos_verify_notarization(app)
 }
 
 #[cfg(test)]

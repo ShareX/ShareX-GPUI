@@ -41,6 +41,13 @@ fn pid(hwnd: HWND) -> u32 {
     pid
 }
 
+/// Whether DWM hides the window although it counts as visible (another virtual desktop, a suspended app).
+fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut _, 4) };
+    cloaked != 0
+}
+
 /// `CaptureHelpers.GetWindowRectangle`: the DWM frame bounds (without invisible resize borders).
 fn window_rect(hwnd: HWND) -> PixelRect {
     let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -77,9 +84,7 @@ unsafe extern "system" fn enum_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if unsafe { IsWindowVisible(hwnd) } == 0 || unsafe { IsIconic(hwnd) } != 0 {
         return 1;
     }
-    let mut cloaked = 0u32;
-    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut _, 4) };
-    if cloaked != 0 {
+    if is_cloaked(hwnd) {
         return 1;
     }
     let class = class_name(hwnd);
@@ -166,14 +171,7 @@ pub fn process_name(pid: u32) -> String {
 /// The foreground window (`GetForegroundWindow`) with its frame bounds and client area.
 pub fn foreground_window() -> Option<(WindowInfo, PixelRect)> {
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    let hwnd = unsafe { GetForegroundWindow() };
-    if hwnd.is_null() {
-        return None;
-    }
-    let bounds = window_rect(hwnd);
-    let client = client_rect(hwnd).unwrap_or(bounds);
-    let window_pid = pid(hwnd);
-    Some((WindowInfo { title: text(hwnd), app_name: process_name(window_pid), pid: window_pid, bounds, handle: hwnd as u64, kind: WindowKind::Window }, client))
+    window_info(unsafe { GetForegroundWindow() } as u64)
 }
 
 /// The pointer position in desktop pixels.
@@ -292,14 +290,12 @@ unsafe extern "system" fn enum_visible(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if unsafe { IsWindowVisible(hwnd) } == 0 {
         return 1;
     }
-    let mut cloaked = 0u32;
-    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut _, 4) };
     let title = text(hwnd);
     let class = class_name(hwnd);
     let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     unsafe { GetWindowRect(hwnd, &mut r) };
     let bounds = rect(r);
-    if cloaked != 0 || title.is_empty() || class.eq_ignore_ascii_case("Progman") || class.eq_ignore_ascii_case("Button") || bounds.width == 0 || bounds.height == 0 {
+    if is_cloaked(hwnd) || title.is_empty() || class.eq_ignore_ascii_case("Progman") || class.eq_ignore_ascii_case("Button") || bounds.width == 0 || bounds.height == 0 {
         return 1;
     }
     out.push(WindowInfo { title, app_name: String::new(), pid: pid(hwnd), bounds, handle: hwnd as u64, kind: WindowKind::Window });

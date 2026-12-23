@@ -1,6 +1,5 @@
 //! The Magic Wand, Object Selection, Quick Selection and Selection Brush tools (`Tools/AutoSelectionTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::Pixmap;
@@ -51,7 +50,7 @@ impl Tool for MagicWandTool {
             return;
         }
         let p = input.doc_pixel();
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !doc.bounds().contains(p) {
             return;
         }
         let mode = self.base.resolve_mode(input);
@@ -65,14 +64,13 @@ impl Tool for MagicWandTool {
         vec![
             ToolOption::SelectionMode { id: "mode", value: self.base.mode },
             ToolOption::Separator,
-            ToolOption::Combo {
-                id: "size",
-                label: Some(tr(s::Tools_SampleSizeColon).into()),
-                items: WAND_SIZES.iter().map(|&n| if n == 1 { tr(s::Tools_PointSample).to_string() } else { format1(tr(s::Tools_SampleAverage), n) }).collect(),
-                selected: WAND_SIZES.iter().position(|&n| n == self.sample_size).unwrap_or(0),
-                width: 130.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "size",
+                Some(tr(s::Tools_SampleSizeColon)),
+                WAND_SIZES.iter().map(|&n| if n == 1 { tr(s::Tools_PointSample).to_string() } else { format1(tr(s::Tools_SampleAverage), n) }).collect(),
+                WAND_SIZES.iter().position(|&n| n == self.sample_size).unwrap_or(0),
+                130.0,
+            ),
             ToolOption::number("tolerance", tr(s::Tools_ToleranceColon).into(), 0.0, 255.0, self.tolerance as f64, "0", None),
             ToolOption::check("antialias", s::Tools_AntiAlias, self.base.anti_alias),
             ToolOption::check("contiguous", s::Tools_Contiguous, self.contiguous),
@@ -95,7 +93,6 @@ impl Tool for MagicWandTool {
             _ => {}
         }
     }
-
 }
 
 /// An Object Selection waiting for its busy job.
@@ -222,14 +219,13 @@ impl Tool for ObjectSelectionTool {
         vec![
             ToolOption::SelectionMode { id: "mode", value: self.base.mode },
             ToolOption::Separator,
-            ToolOption::Combo {
-                id: "lasso",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: vec![tr(s::Enum_ShapeKind_Rectangle).into(), tr(s::AutoSelectionTools_Lasso).into()],
-                selected: self.lasso_mode as usize,
-                width: 100.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "lasso",
+                Some(tr(s::EditorCommands_ModeColon)),
+                vec![tr(s::Enum_ShapeKind_Rectangle).into(), tr(s::AutoSelectionTools_Lasso).into()],
+                self.lasso_mode as usize,
+                100.0,
+            ),
             ToolOption::check("alllayers", s::Tools_SampleAllLayers, self.sample_all_layers),
             ToolOption::Separator,
             select_subject_button(),
@@ -247,7 +243,6 @@ impl Tool for ObjectSelectionTool {
             _ => {}
         }
     }
-
 }
 
 /// Quick Selection (`QuickSelectionTool`): paint over an area to grow a selection that stops at edges.
@@ -376,8 +371,7 @@ impl Tool for QuickSelectionTool {
 
     fn draw_overlay(&self, _host: &dyn EditorHost, overlay: &mut Overlay) {
         if let Some(p) = self.hover {
-            let radius = (self.size / 2.0) as f64 * overlay.zoom();
-            overlay.circle(p, radius, OverlayPen::White, None);
+            overlay.brush_circle(p, self.size);
         }
     }
 
@@ -415,7 +409,6 @@ impl Tool for QuickSelectionTool {
             _ => {}
         }
     }
-
 }
 
 /// The Selection Brush (`SelectionBrushTool`): paints the selection, adding or subtracting.
@@ -446,9 +439,7 @@ impl SelectionBrushTool {
         doc.set_selection_live(Some(target.clone()));
         host.invalidate_canvas(Some(stroke.dirty()));
     }
-}
 
-impl SelectionBrushTool {
     /// Drops a stroke an undo or redo has replaced the document's state under (see `generation`). True when it did.
     fn drop_stale_stroke(&mut self, host: &dyn EditorHost) -> bool {
         if self.stroke.is_none() || host.document().is_some_and(|d| d.state_generation() == self.generation) {
@@ -496,7 +487,6 @@ impl Tool for SelectionBrushTool {
         self.set_live_selection(host);
     }
 
-
     fn pointer_move(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
         self.hover = Some(input.doc);
         self.drop_stale_stroke(host);
@@ -525,22 +515,20 @@ impl Tool for SelectionBrushTool {
 
     fn draw_overlay(&self, _host: &dyn EditorHost, overlay: &mut Overlay) {
         if let Some(p) = self.hover {
-            let radius = (self.size / 2.0) as f64 * overlay.zoom();
-            overlay.circle(p, radius, OverlayPen::White, None);
+            overlay.brush_circle(p, self.size);
         }
     }
 
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         let modes = [SelectionMode::Add, SelectionMode::Subtract];
         vec![
-            ToolOption::Combo {
-                id: "mode",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: vec![tr(s::AutoSelectionTools_Add).into(), tr(s::BlendModes_Subtract).into()],
-                selected: modes.iter().position(|&m| m == self.base.mode).unwrap_or(0),
-                width: 100.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "mode",
+                Some(tr(s::EditorCommands_ModeColon)),
+                vec![tr(s::AutoSelectionTools_Add).into(), tr(s::BlendModes_Subtract).into()],
+                modes.iter().position(|&m| m == self.base.mode).unwrap_or(0),
+                100.0,
+            ),
             ToolOption::number("size", tr(s::PropertiesPanel_SizeColon).into(), 1.0, 2500.0, self.size as f64, "0", Some("px".into())),
             // `Percent`: the value times 100 in single precision.
             ToolOption::number("hardness", tr(s::OptionsBuilder_HardnessColon).into(), 0.0, 100.0, (self.hardness * 100.0) as f64, "0", Some("%".into()))
@@ -556,5 +544,4 @@ impl Tool for SelectionBrushTool {
             _ => {}
         }
     }
-
 }

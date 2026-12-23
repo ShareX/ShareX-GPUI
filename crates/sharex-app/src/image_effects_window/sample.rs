@@ -88,12 +88,7 @@ pub fn sample_image(p: &Palette) -> RgbaImage {
         }
     }
 
-    let mut out = RgbaImage::new(WIDTH, HEIGHT);
-    for (dst, src) in out.pixels_mut().zip(pixmap.pixels()) {
-        let c = src.demultiply();
-        *dst = image::Rgba([c.red(), c.green(), c.blue(), c.alpha()]);
-    }
-    out
+    sharex_imaging::effects::skia::from_pixmap(&pixmap)
 }
 
 #[cfg(test)]

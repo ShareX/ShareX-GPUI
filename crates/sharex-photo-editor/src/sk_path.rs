@@ -3,7 +3,7 @@
 //! anchors `VectorPath.FromSKPath` makes from them match C#'s.
 
 use crate::geometry::{Matrix, Point, Rect};
-use crate::vector::{FillType, PathAnchor, SubPath, VectorPath};
+use crate::vector::{FillType, PathMaker, SubPath, VectorPath};
 
 /// One of Skia's path verbs with its points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,11 +29,15 @@ pub struct SkPath {
     needs_move: bool,
 }
 
+/// `SkScalarSinSnapToZero` and `SkScalarCosSnapToZero`: a value within 1/4096 of zero becomes zero.
+fn snap(v: f32) -> f32 {
+    if v.abs() <= 1.0 / 4096.0 { 0.0 } else { v }
+}
+
 /// `SkMatrix::setRotate(degrees)`: float sine and cosine, each snapped to zero within 1/4096 (SkiaSharp's
 /// `CreateRotationDegrees`, `Matrix::rotation_degrees`, works in doubles and doesn't snap).
 fn sk_rotation(degrees: f32) -> Matrix {
     let radians = degrees * (std::f32::consts::PI / 180.0);
-    let snap = |v: f32| if v.abs() <= 1.0 / 4096.0 { 0.0 } else { v };
     let (sin, cos) = (snap(radians.sin()), snap(radians.cos()));
     Matrix::new([cos, -sin, 0.0, sin, cos, 0.0, 0.0, 0.0, 1.0])
 }
@@ -97,14 +101,9 @@ impl SkPath {
         self.last = p;
     }
 
-    /// `close`: only after a segment; a second close is dropped.
+    /// `close`: after a segment or a lone move; a second close is dropped.
     pub fn close(&mut self) {
-        if let Some(last) = self.verbs.last()
-            && !matches!(last, Verb::Close | Verb::Move(_))
-        {
-            self.verbs.push(Verb::Close);
-        } else if matches!(self.verbs.last(), Some(Verb::Move(_))) {
-            // Skia keeps a close after a lone move too.
+        if self.verbs.last().is_some_and(|last| *last != Verb::Close) {
             self.verbs.push(Verb::Close);
         }
         self.needs_move = true;
@@ -119,14 +118,9 @@ impl SkPath {
         self.last = p;
     }
 
-    /// The rectangle's corners from `start` (0 top-left, clockwise), as `SkPath_RectPointIterator` gives them.
-    fn rect_points(r: Rect) -> [Point; 4] {
-        [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)]
-    }
-
     /// `addRect(rect, kCW, start)`.
     pub fn add_rect(&mut self, r: Rect, start: usize) {
-        let pts = Self::rect_points(r);
+        let pts = r.corners();
         self.move_to(pts[start % 4]);
         for i in 1..4 {
             self.line_to(pts[(start + i) % 4]);
@@ -138,7 +132,7 @@ impl SkPath {
     pub fn add_oval(&mut self, r: Rect, start: usize) {
         let (cx, cy) = (midpoint(r.left, r.right), midpoint(r.top, r.bottom));
         let oval = [Point::new(cx, r.top), Point::new(r.right, cy), Point::new(cx, r.bottom), Point::new(r.left, cy)];
-        let rect = Self::rect_points(r);
+        let rect = r.corners();
         self.move_to(oval[start % 4]);
         for i in 1..=4 {
             self.conic_to(rect[(start + i) % 4], oval[(start + i) % 4], ROOT2_OVER2);
@@ -186,7 +180,7 @@ impl SkPath {
             Point::new(r.left, r.bottom - yr),
             Point::new(r.left, r.top + yr),
         ];
-        let corners = Self::rect_points(r);
+        let corners = r.corners();
         let (mut ri, mut ci) = (6usize, 3usize);
         self.move_to(pts[ri]);
         for _ in 0..4 {
@@ -225,6 +219,23 @@ impl SkPath {
         }
     }
 
+    /// Adds a sub-path as `VectorPath.ToSKPath` writes it: a line where neither end has a handle.
+    pub fn add_sub_path(&mut self, sub: &SubPath) {
+        let Some(first) = sub.anchors.first() else { return };
+        self.move_to(first.point);
+        for i in 0..sub.segment_count() {
+            let (_, c0, c1, p1) = sub.segment(i);
+            if sub.is_line(i) {
+                self.line_to(p1);
+            } else {
+                self.cubic_to(c0, c1, p1);
+            }
+        }
+        if sub.closed {
+            self.close();
+        }
+    }
+
     /// `Transform` by an affine matrix: every point mapped, weights kept.
     pub fn transform(&mut self, m: &Matrix) {
         for v in &mut self.verbs {
@@ -257,8 +268,7 @@ impl SkPath {
                 Verb::Close => {}
             }
         }
-        let Some(&first) = pts.first() else { return Rect::EMPTY };
-        pts.iter().fold(Rect::new(first.x, first.y, first.x, first.y), |r, p| Rect::new(r.left.min(p.x), r.top.min(p.y), r.right.max(p.x), r.bottom.max(p.y)))
+        Rect::around(pts)
     }
 
     /// `arcTo(rx, ry, angle, largeArc, sweep, x, y)`, SVG's elliptical arc, as Skia splits it into conics.
@@ -324,8 +334,6 @@ impl SkPath {
             && is_integer(ry)
             && is_integer(end.x)
             && is_integer(end.y);
-        // `SkScalarSinSnapToZero` / `CosSnapToZero`: values within 1/4096 of zero become zero.
-        let snap = |v: f32| if v.abs() <= 1.0 / 4096.0 { 0.0 } else { v };
         for _ in 0..segments {
             let end_theta = start_theta + theta_width;
             let (sin_end, cos_end) = (snap(end_theta.sin()), snap(end_theta.cos()));
@@ -461,61 +469,18 @@ impl SkPath {
     /// `VectorPath.FromSKPath`: corners for lines, a quadratic's and a conic's cubic (k = 4/3 · w / (1 + w)), a
     /// closing anchor on the first one merged into it.
     pub fn to_vector_path(&self, fill_type: FillType) -> VectorPath {
-        let mut result = VectorPath { sub_paths: Vec::new(), fill_type };
-        let mut current: Option<usize> = None;
-        let mut last = Point::default();
-        let start = |result: &mut VectorPath, current: &mut Option<usize>, last: Point| -> usize {
-            *current.get_or_insert_with(|| {
-                result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(last)], false));
-                result.sub_paths.len() - 1
-            })
-        };
+        let mut maker = PathMaker::new(fill_type);
         for v in &self.verbs {
             match *v {
-                Verb::Move(p) => {
-                    result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(p)], false));
-                    current = Some(result.sub_paths.len() - 1);
-                    last = p;
-                }
-                Verb::Line(p) => {
-                    let c = start(&mut result, &mut current, last);
-                    result.sub_paths[c].anchors.push(PathAnchor::corner(p));
-                    last = p;
-                }
-                Verb::Quad(q, p) | Verb::Conic(q, p, _) => {
-                    // C# writes a quadratic's as `(q - p) * 2 / 3f` and a conic's as `(q - p) * k`.
-                    let scaled = |d: f32| match *v {
-                        Verb::Conic(_, _, w) => d * (4.0 / 3.0 * w / (1.0 + w)),
-                        _ => d * 2.0 / 3.0,
-                    };
-                    let c = start(&mut result, &mut current, last);
-                    let c0 = last + Point::new(scaled(q.x - last.x), scaled(q.y - last.y));
-                    let c1 = p + Point::new(scaled(q.x - p.x), scaled(q.y - p.y));
-                    result.sub_paths[c].anchors.last_mut().unwrap().out = c0;
-                    result.sub_paths[c].anchors.push(PathAnchor::new(p, c1, p, false));
-                    last = p;
-                }
-                Verb::Cubic(a, b, p) => {
-                    let c = start(&mut result, &mut current, last);
-                    result.sub_paths[c].anchors.last_mut().unwrap().out = a;
-                    result.sub_paths[c].anchors.push(PathAnchor::new(p, b, p, false));
-                    last = p;
-                }
-                Verb::Close => {
-                    if let Some(c) = current.take() {
-                        let sub = &mut result.sub_paths[c];
-                        sub.closed = true;
-                        let n = sub.anchors.len();
-                        if n > 1 && Point::distance(sub.anchors[0].point, sub.anchors[n - 1].point) < 0.01 {
-                            sub.anchors[0].r#in = sub.anchors[n - 1].r#in;
-                            sub.anchors.pop();
-                        }
-                    }
-                }
+                Verb::Move(p) => maker.move_to(p),
+                Verb::Line(p) => maker.line_to(p),
+                Verb::Quad(c, p) => maker.quad_to(c, p),
+                Verb::Conic(c, p, w) => maker.conic_to(c, p, w),
+                Verb::Cubic(a, b, p) => maker.cubic_to(a, b, p),
+                Verb::Close => maker.close(),
             }
         }
-        result.sub_paths.retain(|s| !s.anchors.is_empty());
-        result
+        maker.finish()
     }
 }
 

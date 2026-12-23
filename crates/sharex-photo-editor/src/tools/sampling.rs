@@ -1,11 +1,10 @@
 //! The Eyedropper and Color Sampler tools (`Tools/SamplingTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::view::ScreenPoint;
-use super::{EditorHost, OptionValue, Overlay, OverlayItem, Tool, ToolCursor, ToolId, ToolInput, ToolOption, format1, push_history};
+use super::{EditorHost, OptionValue, Overlay, OverlayItem, Tool, ToolCursor, ToolId, ToolInput, ToolOption, format1, push_history, zoom};
 use crate::color::Color;
 use crate::geometry::{Point, PointI};
 use crate::imaging::{color_math, image_ops};
@@ -64,8 +63,7 @@ impl EyedropperTool {
     /// The colour under a document pixel (`SampleAt`): from the canvas's composite for all layers, else from the
     /// host's sample image. `None` outside the document.
     pub fn sample_at(&self, host: &dyn EditorHost, p: PointI) -> Option<Color> {
-        let doc = host.document()?;
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !host.document()?.bounds().contains(p) {
             return None;
         }
         if self.all_layers
@@ -79,8 +77,7 @@ impl EyedropperTool {
 
     /// [`EyedropperTool::sample_at`] for the current layer, from the sample image taken once this drag.
     fn sample_held(&mut self, host: &dyn EditorHost, p: PointI) -> Option<Color> {
-        let doc = host.document()?;
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !host.document()?.bounds().contains(p) {
             return None;
         }
         let sample = self.held.get_or_insert_with(|| host.sample_image(false));
@@ -150,22 +147,20 @@ impl Tool for EyedropperTool {
 
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
-            ToolOption::Combo {
-                id: "size",
-                label: Some(tr(s::Tools_SampleSizeColon).into()),
-                items: sample_size_items(&EYEDROPPER_SIZES),
-                selected: index_of(&EYEDROPPER_SIZES, self.sample_size),
-                width: 140.0,
-                tooltip: None,
-            },
-            ToolOption::Combo {
-                id: "layers",
-                label: Some(tr(s::SamplingTools_SampleColon).into()),
-                items: vec![tr(s::SamplingTools_CurrentLayer).into(), tr(s::EditorCommands_AllLayers).into()],
-                selected: self.all_layers as usize,
-                width: 130.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "size",
+                Some(tr(s::Tools_SampleSizeColon)),
+                sample_size_items(&EYEDROPPER_SIZES),
+                index_of(&EYEDROPPER_SIZES, self.sample_size),
+                140.0,
+            ),
+            ToolOption::combo(
+                "layers",
+                Some(tr(s::SamplingTools_SampleColon)),
+                vec![tr(s::SamplingTools_CurrentLayer).into(), tr(s::EditorCommands_AllLayers).into()],
+                self.all_layers as usize,
+                130.0,
+            ),
             ToolOption::check("ring", s::SamplingTools_ShowSamplingRing, self.show_ring),
         ]
     }
@@ -178,7 +173,6 @@ impl Tool for EyedropperTool {
             _ => {}
         }
     }
-
 }
 
 /// The Color Sampler (`ColorSamplerTool`): places up to ten sampler points on pixel centres; drag one to move it,
@@ -205,7 +199,7 @@ fn pixel_centre(p: Point) -> Point {
 
 /// The first point within 8 screen units of `p` (`Hit`).
 pub(crate) fn hit_point<'a>(host: &dyn EditorHost, points: impl Iterator<Item = &'a Point>, p: Point) -> Option<usize> {
-    let zoom = host.view().map_or(1.0, |v| v.zoom);
+    let zoom = zoom(host);
     points.into_iter().position(|q| (Point::distance(*q, p) as f64 * zoom) < 8.0)
 }
 
@@ -264,14 +258,13 @@ impl Tool for ColorSamplerTool {
 
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
-            ToolOption::Combo {
-                id: "size",
-                label: Some(tr(s::Tools_SampleSizeColon).into()),
-                items: sample_size_items(&SAMPLER_SIZES),
-                selected: index_of(&SAMPLER_SIZES, self.sample_size),
-                width: 130.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "size",
+                Some(tr(s::Tools_SampleSizeColon)),
+                sample_size_items(&SAMPLER_SIZES),
+                index_of(&SAMPLER_SIZES, self.sample_size),
+                130.0,
+            ),
             ToolOption::button("clear", tr(s::AnnotationTools_ClearAll)),
         ]
     }
@@ -291,5 +284,4 @@ impl Tool for ColorSamplerTool {
             _ => {}
         }
     }
-
 }

@@ -122,7 +122,9 @@ fn every_shown_editor_path_matches_whole_json_read_and_round_trips() {
     ] {
         let whole = whole_json(&config);
         for path in all_editor_paths() {
-            let expected = at_value(&whole, &path).cloned().unwrap_or(Value::Null);
+            // The file has this one only when it is on.
+            let absent = if path.ends_with(&[Step::Key("FTPSAcceptInvalidCertificate")]) { Value::Bool(false) } else { Value::Null };
+            let expected = at_value(&whole, &path).cloned().unwrap_or(absent);
             assert_eq!(get(&config, &path), expected, "get mismatch at {path:?}");
             assert_eq!(get_bool(&config, &path), expected.as_bool().unwrap_or(false), "get_bool mismatch at {path:?}");
             assert_eq!(get_text(&config, &path), expected.as_str().unwrap_or(""), "get_text mismatch at {path:?}");

@@ -20,6 +20,7 @@ use sharex_annotate::{Changes, ImageTransform, Rgba8};
 use sharex_imaging::effects::{self, EffectCategory, EffectDefinition, EffectKind, Operation, ParamKind, Value, Values};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_theme::Palette;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::hsla;
 use sharex_ui::scroll_bar::ScrollBarExt as _;
@@ -500,13 +501,7 @@ impl EditorView {
     fn close_effect_picker(&mut self, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.as_mut() else { return };
         if let Some((_, picker, _)) = session.picker.take() {
-            let (c, original) = {
-                let p = picker.read(cx);
-                (p.color(), p.original())
-            };
-            if c != original {
-                sharex_ui::color_picker::add_recent_color(c, cx);
-            }
+            sharex_ui::color_picker::remember_picked(&picker, cx);
         }
         cx.notify();
     }
@@ -803,7 +798,7 @@ impl EditorView {
                     let mut combo = div().relative().child(sharex_ui::combo::keyboard(trigger, &nav, keys, p, window, cx));
                     if open {
                         let list = sharex_ui::form::combo_list(("effect-choice-list", i), labels, selected, 250.0, nav.read(cx).list(), p, move |c, w, cx| select(c, w, cx));
-                        combo = combo.child(div().absolute().top(px(42.0)).left_0().child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(list)).with_priority(3)));
+                        combo = sharex_ui::combo::with_drop_down(combo, list, 3);
                     }
                     div().flex().flex_col().gap(px(4.0)).mb(px(10.0)).child(div().h(px(LABEL_HEIGHT)).child(label)).child(combo).into_any_element()
                 }
@@ -824,22 +819,16 @@ impl EditorView {
                         swatch = swatch.child(sharex_ui::dismiss::window_layer("effect-color-dismiss", sharex_ui::dismiss::Kind::Popup, 2, window.viewport_size(), move |_, cx| {
                             let _ = close.update(cx, |this, cx| this.close_effect_picker(cx));
                         }));
-                        swatch = swatch.child(
-                            sharex_ui::dismiss::popup(
-                                div().absolute().top(px(44.0)).left_0().child(
-                                    div()
-                                        .id("effect-color-popup")
-                                        .occlude()
-                                        .bg(hsla(p.background_panel))
-                                        .border_1()
-                                        .border_color(hsla(p.border))
-                                        .rounded(px(8.0))
-                                        .p(px(4.0))
-                                        .child(picker.clone()),
-                                ),
-                            )
-                            .with_priority(2),
-                        );
+                        let content = div()
+                            .id("effect-color-popup")
+                            .occlude()
+                            .bg(hsla(p.background_panel))
+                            .border_1()
+                            .border_color(hsla(p.border))
+                            .rounded(px(8.0))
+                            .p(px(4.0))
+                            .child(picker.clone());
+                        swatch = swatch.child(Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2)));
                     }
                     div().flex().flex_col().gap(px(4.0)).mb(px(10.0)).child(div().h(px(LABEL_HEIGHT)).child(label)).child(swatch).into_any_element()
                 }

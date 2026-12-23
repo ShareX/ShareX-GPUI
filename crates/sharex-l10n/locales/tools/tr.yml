@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Var olan bir çıktı klasörü seçin."
   VideoConverterViewModel_Select_input_dialog: "Video veya animasyon seç"
   VideoConverterViewModel_Select_output_dialog: "Çıktı klasörü seç"
+  VideoConverterViewModel_Source_overwrite: "Çıktı dosyası, girdi dosyasıyla aynı olamaz. Farklı bir dosya adı veya klasör kullanın."
   VideoConverterViewModel_Stopping: "Dönüştürme durduruluyor..."
   VideoConverterWindow_Average_bitrate: "Ortalama bit hızı"
   VideoConverterWindow_Browse: "Gözat..."

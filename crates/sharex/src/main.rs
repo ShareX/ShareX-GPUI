@@ -21,6 +21,7 @@ use sharex_ipc::{self as single_instance, sys};
 use sharex_annotate::EditorOptions;
 use sharex_editor::EditorConfig;
 use sharex_theme::ThemeKind;
+use std::io::Write as _;
 use std::path::PathBuf;
 
 enum Command {
@@ -224,7 +225,11 @@ fn crash_text(details: &str) -> String {
 fn start_crash_report(details: &str, log_file: Option<&std::path::Path>, setup_args: &[String]) {
     let Ok(exe) = std::env::current_exe() else { return };
     let file = crash_file(std::process::id());
-    if let Err(e) = std::fs::write(&file, crash_text(details)) {
+    // A new file that only the user can read: on Linux everybody shares the temporary folder. One of that name is what an
+    // earlier process with this id left.
+    let _ = std::fs::remove_file(&file);
+    let written = sharex_core::sys::create_owner_only_file(&file).and_then(|mut f| f.write_all(crash_text(details).as_bytes()));
+    if let Err(e) = written {
         return eprintln!("cannot write the crash report {}: {e}", file.display());
     }
     let mut command = std::process::Command::new(exe);

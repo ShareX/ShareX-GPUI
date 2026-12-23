@@ -47,7 +47,7 @@ impl PhotoEditorWindow {
         let Some(i) = self.active else { return };
         if let Some(zoom) = parse_zoom(&self.zoom_box.state.read(cx).value()) {
             let view = &mut self.docs[i].view;
-            view.zoom_at(zoom, (view.viewport.0 / 2.0, view.viewport.1 / 2.0));
+            view.zoom_at(zoom, view.centre());
         }
         window.focus(&self.focus, cx);
         cx.notify();

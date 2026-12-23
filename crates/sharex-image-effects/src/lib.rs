@@ -69,7 +69,7 @@ fn is_ported(type_name: &str) -> bool {
 
 /// The size checks of the effects: 1 GiB of pixels at most, checked before allocating, since a failed allocation aborts
 /// the process where a failed check is a panic [`apply_effect`] turns into a failed effect.
-pub(crate) use sharex_imaging::effects::skia::{check_size, fits};
+pub(crate) use sharex_imaging::effects::skia::check_size;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Helpers the groups share

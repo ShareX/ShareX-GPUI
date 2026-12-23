@@ -2,13 +2,13 @@
 //! (`TaskSettingsWindow`'s `ActionEditorOverlay`): the task's external programs, each turned on or off in the list,
 //! added, edited, duplicated and removed. Running them is `sharex_core::external_program` (TP-12).
 
-use crate::task_settings::{close_editor, update_editor};
+use crate::task_settings::{close_editor, editor_layer, update_editor};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
 use super::{s, Pages, Target};
 use gpui::component::input::InputState;
 use gpui::{
-    div, point, prelude::FluentBuilder, px, AnyElement, App, AppContext, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use sharex_core::external_program::ExternalProgram;
@@ -561,14 +561,7 @@ fn editor_overlay(t: Target, state: &Entity<ActionsState>, window: &mut Window, 
         .child(body)
         .child(footer);
     let dismiss_state = state.clone();
-    let size = window.viewport_size();
-    gpui::deferred(
-        gpui::anchored().position_mode(gpui::AnchoredPositionMode::Window).position(point(px(0.0), px(0.0))).child(
-            div().w(size.width).h(size.height).relative().child(dialog::modal(panel, &p, move |_, cx| close_editor(&dismiss_state, cx))),
-        ),
-    )
-    .with_priority(5)
-    .into_any_element()
+    editor_layer(window, |layer| layer.child(dialog::modal(panel, &p, move |_, cx| close_editor(&dismiss_state, cx))))
 }
 
 #[cfg(test)]
@@ -581,12 +574,6 @@ mod tests {
         assert_eq!([items[0].0, items[1].0], ["$input", "$output"]);
         assert_eq!(items[0].1, "$input \u{2014} File path");
         assert_eq!(items[1].1, "$output \u{2014} File path with output file name extension");
-    }
-    #[test]
-    fn a_new_action_starts_on_with_the_quoted_input() {
-        let a = sharex_core::external_program::ExternalProgram { is_active: true, ..Default::default() };
-        assert!(a.is_active);
-        assert_eq!(a.args, "\"$input\"");
     }
 
     #[test]

@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "เลือกโฟลเดอร์ผลลัพธ์ที่มีอยู่"
   VideoConverterViewModel_Select_input_dialog: "เลือกวิดีโอหรือภาพเคลื่อนไหว"
   VideoConverterViewModel_Select_output_dialog: "เลือกโฟลเดอร์ผลลัพธ์"
+  VideoConverterViewModel_Source_overwrite: "ไฟล์ผลลัพธ์ต้องไม่ใช่ไฟล์อินพุต ใช้ชื่อไฟล์หรือโฟลเดอร์อื่น"
   VideoConverterViewModel_Stopping: "กำลังหยุดการแปลง..."
   VideoConverterWindow_Average_bitrate: "บิตเรตเฉลี่ย"
   VideoConverterWindow_Browse: "เรียกดู..."

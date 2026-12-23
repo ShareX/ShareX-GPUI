@@ -655,11 +655,7 @@ fn ffmpeg_only_tip(t: Target, cx: &App) -> Option<SharedString> {
 
 impl Pages {
     /// `BuildScreenRecorderPage`: Native recorder, Camera, Recording, and Encoding and capture cards.
-    pub(super) fn screen_recorder_page(
-        &self,
-        ui: &Entity<TaskSettingsUiState>,
-        _cx: &App,
-    ) -> Page {
+    pub(super) fn screen_recorder_page(&self, ui: &Entity<TaskSettingsUiState>) -> Page {
         let t = self.t;
 
         // 1. Native recorder card

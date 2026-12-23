@@ -257,7 +257,6 @@ mod tests {
         let mut defaults = TaskSettings::default();
         defaults.watch_folder_list = vec![WatchFolderSettings { folder_path: "C:\\in".into(), ..Default::default() }];
         assert!(!defaults.watch_folder_enabled);
-        assert_ne!(Owner::Default, Owner::Hotkey(0));
     }
 
     #[test]

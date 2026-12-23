@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
-use tiny_skia::{LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{LineCap, PathBuilder, Pixmap, Stroke, Transform};
 
-use super::brush::{BrushBase, BrushKind, Painting, airbrush_button, percent};
-use super::{EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption};
+use super::brush::{BrushBase, BrushKind, Painting, airbrush_button, clock_random, percent};
+use super::{EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption, zoom};
 use crate::blend::LayerBlendMode;
 use crate::color::Color;
 use crate::document::PhotoDocument;
@@ -18,6 +18,7 @@ use crate::imaging::brush_engine::{BackgroundEraser, Blur, BrushStroke, DabInfo,
 use crate::imaging::{color_math, image_ops};
 use crate::layer::LayerId;
 use crate::resources::BrushPreset;
+use crate::shape::paint;
 
 /// Whether the History source can be painted from: it is set and has the document's size (not from before a crop). Says
 /// so otherwise.
@@ -72,10 +73,6 @@ impl EraserTool {
         let base = BrushBase { tip: BrushPreset { hardness: 1.0, spacing: 0.1, ..BrushPreset::default() }, smoothing: 0.0, ..BrushBase::default() };
         Painting::with_base(base, EraserKind::default())
     }
-}
-
-fn zoom(host: &dyn EditorHost) -> f64 {
-    host.view().map_or(1.0, |v| v.zoom)
 }
 
 impl BrushKind for EraserKind {
@@ -148,14 +145,13 @@ impl BrushKind for EraserKind {
         };
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "erasemode",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: ERASER_MODES.iter().map(|&m| name(m)).collect(),
-                selected: ERASER_MODES.iter().position(|&m| m == self.erase_mode).unwrap(),
-                width: 90.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "erasemode",
+                Some(tr(s::EditorCommands_ModeColon)),
+                ERASER_MODES.iter().map(|&m| name(m)).collect(),
+                ERASER_MODES.iter().position(|&m| m == self.erase_mode).unwrap(),
+                90.0,
+            ),
             percent("opacity", s::EditorCommands_OpacityColon, base.opacity, None),
             percent("flow", s::Tools_FlowColon, base.flow, None),
             percent("smoothing", s::BrushToolBase_SmoothingColon, base.smoothing, None),
@@ -230,9 +226,7 @@ impl BrushKind for BackgroundEraserKind {
             && layer.is_raster()
             && layer.is_background
         {
-            layer.is_background = false;
-            layer.lock_transparency = false;
-            layer.lock_position = false;
+            layer.set_background(false);
             layer.name = tr(s::LayerNames_Layer0).into();
             host.refresh_panels();
         }
@@ -270,22 +264,20 @@ impl BrushKind for BackgroundEraserKind {
         };
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "sampling",
-                label: Some(tr(s::BrushTools_SamplingColon).into()),
-                items: SAMPLINGS.iter().map(|&m| name(m)).collect(),
-                selected: SAMPLINGS.iter().position(|&m| m == self.sample_mode).unwrap(),
-                width: 140.0,
-                tooltip: None,
-            },
-            ToolOption::Combo {
-                id: "limits",
-                label: Some(tr(s::EraserTools_LimitsColon).into()),
-                items: vec![tr(s::Tools_Contiguous).into(), tr(s::EraserTools_Discontiguous).into()],
-                selected: if self.contiguous { 0 } else { 1 },
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "sampling",
+                Some(tr(s::BrushTools_SamplingColon)),
+                SAMPLINGS.iter().map(|&m| name(m)).collect(),
+                SAMPLINGS.iter().position(|&m| m == self.sample_mode).unwrap(),
+                140.0,
+            ),
+            ToolOption::combo(
+                "limits",
+                Some(tr(s::EraserTools_LimitsColon)),
+                vec![tr(s::Tools_Contiguous).into(), tr(s::EraserTools_Discontiguous).into()],
+                if self.contiguous { 0 } else { 1 },
+                110.0,
+            ),
             ToolOption::number("tolerance", tr(s::Tools_ToleranceColon).into(), 0.0, 100.0, self.tolerance as f64, "0", Some("%".into())),
             ToolOption::check("protect", s::EraserTools_ProtectForeground, self.protect_foreground),
         ]
@@ -302,18 +294,6 @@ impl BrushKind for BackgroundEraserKind {
     }
 }
 
-macro_rules! toning_kind {
-    ($kind:ident, $tool:ident, $id:expr, $name:expr, $hint:expr) => {
-        pub type $tool = Painting<$kind>;
-
-        impl $kind {
-            fn ids() -> (ToolId, sharex_l10n::Key, sharex_l10n::Key) {
-                ($id, $name, $hint)
-            }
-        }
-    };
-}
-
 /// The Blur tool (`BlurTool`).
 pub struct BlurKind {
     pub strength: f32,
@@ -325,17 +305,17 @@ impl Default for BlurKind {
     }
 }
 
-toning_kind!(BlurKind, BlurTool, ToolId::Blur, s::ToningTools_BlurTool, s::ToningTools_BlurHint);
+pub type BlurTool = Painting<BlurKind>;
 
 impl BrushKind for BlurKind {
     fn id(&self) -> ToolId {
-        Self::ids().0
+        ToolId::Blur
     }
     fn name(&self) -> &'static str {
-        tr(Self::ids().1)
+        tr(s::ToningTools_BlurTool)
     }
     fn hint(&self) -> &'static str {
-        tr(Self::ids().2)
+        tr(s::ToningTools_BlurHint)
     }
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Direct
@@ -368,17 +348,17 @@ impl Default for SharpenKind {
     }
 }
 
-toning_kind!(SharpenKind, SharpenTool, ToolId::Sharpen, s::ToningTools_SharpenTool, s::ToningTools_SharpenHint);
+pub type SharpenTool = Painting<SharpenKind>;
 
 impl BrushKind for SharpenKind {
     fn id(&self) -> ToolId {
-        Self::ids().0
+        ToolId::Sharpen
     }
     fn name(&self) -> &'static str {
-        tr(Self::ids().1)
+        tr(s::ToningTools_SharpenTool)
     }
     fn hint(&self) -> &'static str {
-        tr(Self::ids().2)
+        tr(s::ToningTools_SharpenHint)
     }
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Direct
@@ -417,7 +397,7 @@ impl Default for SmudgeKind {
     }
 }
 
-toning_kind!(SmudgeKind, SmudgeTool, ToolId::Smudge, s::ToningTools_SmudgeTool, s::ToningTools_SmudgeHint);
+pub type SmudgeTool = Painting<SmudgeKind>;
 
 impl SmudgeTool {
     pub fn smudge() -> Self {
@@ -428,13 +408,13 @@ impl SmudgeTool {
 
 impl BrushKind for SmudgeKind {
     fn id(&self) -> ToolId {
-        Self::ids().0
+        ToolId::Smudge
     }
     fn name(&self) -> &'static str {
-        tr(Self::ids().1)
+        tr(s::ToningTools_SmudgeTool)
     }
     fn hint(&self) -> &'static str {
-        tr(Self::ids().2)
+        tr(s::ToningTools_SmudgeHint)
     }
     fn stroke_mode(&self) -> StrokeMode {
         StrokeMode::Direct
@@ -512,14 +492,13 @@ impl BrushKind for DodgeBurnKind {
         };
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "range",
-                label: Some(tr(s::ToningTools_RangeColon).into()),
-                items: TONE_RANGES.iter().map(|&r| name(r)).collect(),
-                selected: TONE_RANGES.iter().position(|&r| r == self.range).unwrap(),
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "range",
+                Some(tr(s::ToningTools_RangeColon)),
+                TONE_RANGES.iter().map(|&r| name(r)).collect(),
+                TONE_RANGES.iter().position(|&r| r == self.range).unwrap(),
+                110.0,
+            ),
             percent("exposure", s::AdjustmentEditor_ExposureColon, self.exposure, None),
             airbrush_button(base.airbrush),
             ToolOption::check("protect", s::ToningTools_ProtectTones, self.protect_tones),
@@ -572,14 +551,13 @@ impl BrushKind for SpongeKind {
     fn options(&self, base: &BrushBase, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "saturate",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: vec![tr(s::Adjustments_Desaturate).into(), tr(s::ToningTools_Saturate).into()],
-                selected: self.saturate as usize,
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "saturate",
+                Some(tr(s::EditorCommands_ModeColon)),
+                vec![tr(s::Adjustments_Desaturate).into(), tr(s::ToningTools_Saturate).into()],
+                self.saturate as usize,
+                110.0,
+            ),
             percent("flow", s::Tools_FlowColon, base.flow, None),
             ToolOption::check("vibrance", s::Adjustments_Vibrance, self.vibrance),
         ]
@@ -678,7 +656,7 @@ fn art_stroke_width(size: f32) -> f32 {
 /// The dabs of the Art History Brush: short stroked paths in the source's colours.
 struct ArtDabs {
     sample: Box<dyn Fn(i32, i32) -> u32>,
-    random: crate::imaging::dotnet_random::DotnetRandom,
+    random: sharex_imaging::effects::skia::DotNetRandom,
     area: f32,
     size: f32,
     style: ArtStyle,
@@ -717,10 +695,7 @@ impl DabProcessor for ArtDabs {
                 b.line_to(x, y);
             }
             if let Some(path) = b.finish() {
-                let mut paint = Paint::default();
-                paint.set_color_rgba8(color.r, color.g, color.b, color.a);
-                paint.anti_alias = true;
-                pixels.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                pixels.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);
             }
         }
     }
@@ -752,11 +727,10 @@ impl BrushKind for ArtHistoryBrushKind {
     fn configure_stroke(&mut self, base: &BrushBase, host: &mut dyn EditorHost, stroke: &mut BrushStroke, _input: &ToolInput) {
         let Some(doc) = host.document() else { return };
         let Some(sample) = history_sampler(doc, base.target.as_ref().and_then(|t| t.layer)) else { return };
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as i32);
         stroke.spacing_pixels = crate::imaging::color_math::max_nan(4.0, self.area / 3.0);
         stroke.processor = Some(Box::new(ArtDabs {
             sample,
-            random: crate::imaging::dotnet_random::DotnetRandom::new(seed),
+            random: clock_random(),
             area: self.area,
             size: base.size,
             style: self.style,
@@ -780,14 +754,13 @@ impl BrushKind for ArtHistoryBrushKind {
         vec![
             base.brush_picker(),
             percent("opacity", s::EditorCommands_OpacityColon, base.opacity, None),
-            ToolOption::Combo {
-                id: "style",
-                label: Some(tr(s::MarqueeTools_StyleColon).into()),
-                items: ART_STYLES.iter().map(|&a| name(a)).collect(),
-                selected: ART_STYLES.iter().position(|&a| a == self.style).unwrap(),
-                width: 120.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "style",
+                Some(tr(s::MarqueeTools_StyleColon)),
+                ART_STYLES.iter().map(|&a| name(a)).collect(),
+                ART_STYLES.iter().position(|&a| a == self.style).unwrap(),
+                120.0,
+            ),
             ToolOption::number("area", tr(s::HistoryBrushTools_AreaColon).into(), 1.0, 500.0, self.area as f64, "0", Some("px".into())),
             ToolOption::number("tolerance", tr(s::Tools_ToleranceColon).into(), 0.0, 100.0, self.tolerance as f64, "0", Some("%".into())),
         ]

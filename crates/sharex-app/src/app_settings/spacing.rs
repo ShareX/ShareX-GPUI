@@ -96,7 +96,7 @@ pub fn card() -> Card {
             // down, a 2px track in `SliderTrackFill` (as in the Monitor test window).
             Row::Custom(Rc::new(move |_window: &mut Window, cx: &mut App| {
                 let p = Theme::get(cx).palette.clone();
-                let track = if p.is_dark() { sharex_theme::Rgba8::argb(0x66FFFFFF) } else { sharex_theme::Rgba8::argb(0x66000000) };
+                let track = sharex_ui::slider::fluent_track(&p);
                 let current = spacing(&AppState::get(cx).config.theme_options);
                 let mut rows = div().flex().flex_col().gap(px(2.0));
                 for area in SpacingArea::ALL {

@@ -7,7 +7,9 @@ use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Ent
 use sharex_annotate::{EditorOptions, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_theme::Palette;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
+use sharex_ui::dialog::footer_button;
 use sharex_ui::hsla;
 use std::path::{Path, PathBuf};
 
@@ -61,6 +63,7 @@ impl EditorView {
 
     /// OK: a new image of that size, transparent or filled with the color, replacing the current one.
     pub(crate) fn create_new_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_new_image_picker(cx);
         let Some(Modal::NewImage(n)) = self.modal.take() else { return };
         let w = parse_size(&n.width.read(cx).value()).unwrap_or(800);
         let h = parse_size(&n.height.read(cx).value()).unwrap_or(600);
@@ -119,12 +122,19 @@ impl EditorView {
         add_recent_file(&mut self.editor.options, &path.to_string_lossy());
     }
 
+    /// Closes the color picker. Returns whether it was open.
+    pub(crate) fn close_new_image_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((picker, _)) = self.new_image_state().and_then(|n| n.picker.take()) else { return false };
+        sharex_ui::color_picker::remember_picked(&picker, cx);
+        cx.notify();
+        true
+    }
+
     fn toggle_new_image_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(n) = self.new_image_state() else { return };
-        if n.picker.take().is_some() {
-            cx.notify();
+        if self.close_new_image_picker(cx) {
             return;
         }
+        let Some(n) = self.new_image_state() else { return };
         let color = n.color;
         let picker = cx.new(|cx| ColorPicker::new(color, window, cx));
         let sub = cx.subscribe_in(&picker, window, |this: &mut EditorView, _, e: &ColorPickerEvent, _, cx| {
@@ -144,25 +154,8 @@ impl EditorView {
 
     /// `NewImageDialogView`: 340px; width and height (1 to 10000 pixels), the background (transparent or a solid
     /// color), OK and Cancel.
-    pub(crate) fn new_image_dialog(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn new_image_dialog(&self, p: &Palette, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(Modal::NewImage(n)) = &self.modal else { return None };
-        let hover = hsla(p.control_background_hover);
-        let button = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .h(px(40.0))
-                .px(px(20.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(hsla(p.border))
-                .bg(hsla(p.control_background))
-                .hover(move |s| s.bg(hover))
-                .cursor_pointer()
-                .child(label)
-        };
         let size_row = |label: sharex_l10n::Key, state: &Entity<InputState>| {
             div()
                 .flex()
@@ -204,14 +197,13 @@ impl EditorView {
             color_button = color_button.opacity(0.5);
         }
         if let Some((picker, _)) = &n.picker {
-            color_button = color_button.child(
-                sharex_ui::dismiss::popup(
-                    div().absolute().top(px(44.0)).left_0().child(
-                        div().id("new-image-color-popup").occlude().bg(hsla(p.control_background)).border_1().border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone()),
-                    ),
-                )
-                .with_priority(2),
-            );
+            // A press outside only closes the picker; the layer under it takes the press.
+            let close = cx.entity().downgrade();
+            color_button = color_button.child(sharex_ui::dismiss::window_layer("new-image-color-dismiss", sharex_ui::dismiss::Kind::Popup, 2, viewport, move |_, cx| {
+                let _ = close.update(cx, |this, cx| this.close_new_image_picker(cx));
+            }));
+            let content = div().id("new-image-color-popup").occlude().bg(hsla(p.control_background)).border_1().border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(picker.clone());
+            color_button = color_button.child(Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2)));
         }
         let dialog = div()
             .id("new-image")
@@ -220,7 +212,8 @@ impl EditorView {
             .border_1()
             .border_color(hsla(p.border))
             .rounded(px(4.0))
-            // No shadow: `NewImageDialogView` declares `BoxShadow="0 4 10 0 #40000000"`, but none shows around it in the modal host (measured on Windows, #1751).
+            // No shadow: `NewImageDialogView` declares `BoxShadow="0 4 10 0 #40000000"`, but none shows around it in
+            // the modal host (measured on Windows, #1751).
             .flex()
             .flex_col()
             .child(div().bg(hsla(p.background_toolbar)).border_b_1().border_color(hsla(p.border)).px(px(14.0)).py(px(8.0)).text_size(px(15.0)).child(tr(s::NewImageDialogView_Title)))
@@ -273,8 +266,8 @@ impl EditorView {
                     .flex()
                     .justify_end()
                     .gap(px(5.0))
-                    .child(button("new-image-ok", tr(s::NewImageDialogView_OK)).on_click(cx.listener(|this, _, window, cx| this.create_new_image(window, cx))))
-                    .child(button("new-image-cancel", tr(s::NewImageDialogView_Cancel)).on_click(cx.listener(|this, _, _, cx| {
+                    .child(footer_button("new-image-ok", tr(s::NewImageDialogView_OK), p).on_click(cx.listener(|this, _, window, cx| this.create_new_image(window, cx))))
+                    .child(footer_button("new-image-cancel", tr(s::NewImageDialogView_Cancel), p).on_click(cx.listener(|this, _, _, cx| {
                         this.modal = None;
                         cx.notify();
                     }))),

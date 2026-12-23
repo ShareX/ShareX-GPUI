@@ -10,7 +10,7 @@ use windows::Win32::System::Com::{
     COINIT_DISABLE_OLE1DDE,
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH};
+use windows::Win32::UI::Shell::{FileSaveDialog, IFileDialog, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH};
 
 pub(crate) fn prompt_for_new_path(directory: &Path, suggested_name: Option<&str>, types: &[FileType], title: Option<&str>) -> SaveReceiver {
     let (sender, receiver) = futures_channel::oneshot::channel();
@@ -64,6 +64,31 @@ pub(crate) fn folder_item(folder: &Path) -> Option<IShellItem> {
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(folder.as_os_str()), None) }.ok()
 }
 
+/// Gives the dialog its file types, starting on `types[start]`.
+pub(crate) fn set_file_types(dialog: &IFileDialog, types: &[FileType], start: usize) -> windows::core::Result<()> {
+    // The strings stay alive until `SetFileTypes` has copied them.
+    let strings: Vec<(HSTRING, HSTRING)> = types.iter().map(|t| (HSTRING::from(t.name.as_str()), HSTRING::from(t.pattern()))).collect();
+    let specs: Vec<COMDLG_FILTERSPEC> = strings
+        .iter()
+        .map(|(name, pattern)| COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) })
+        .collect();
+    unsafe {
+        dialog.SetFileTypes(&specs)?;
+        // 1-based.
+        dialog.SetFileTypeIndex(start as u32 + 1)
+    }
+}
+
+/// The path of the file or folder the user chose.
+pub(crate) fn path_of(item: &IShellItem) -> anyhow::Result<PathBuf> {
+    unsafe {
+        let text = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = text.to_string();
+        CoTaskMemFree(Some(text.0 as _));
+        Ok(PathBuf::from(path?))
+    }
+}
+
 fn show(directory: &Path, suggested_name: Option<&str>, types: &[FileType], title: Option<&str>, owner: isize) -> anyhow::Result<Option<PathBuf>> {
     let _apartment = Apartment::new()?;
     let dialog: IFileSaveDialog = unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)? };
@@ -76,16 +101,9 @@ fn show(directory: &Path, suggested_name: Option<&str>, types: &[FileType], titl
     if let Some(name) = suggested_name {
         unsafe { dialog.SetFileName(&HSTRING::from(name))? };
     }
-    // The strings stay alive until `SetFileTypes` has copied them.
-    let names: Vec<HSTRING> = types.iter().map(|t| HSTRING::from(t.name.as_str())).collect();
-    let patterns: Vec<HSTRING> = types.iter().map(|t| HSTRING::from(t.pattern())).collect();
-    let specs: Vec<COMDLG_FILTERSPEC> =
-        names.iter().zip(&patterns).map(|(n, p)| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(p.as_ptr()) }).collect();
     let start = initial_type(types, suggested_name);
+    set_file_types(&dialog, types, start)?;
     unsafe {
-        dialog.SetFileTypes(&specs)?;
-        // 1-based.
-        dialog.SetFileTypeIndex(start as u32 + 1)?;
         // With a default extension set, a name typed without one gets the chosen type's.
         if let Some(ext) = types.get(start).and_then(FileType::default_extension) {
             dialog.SetDefaultExtension(&HSTRING::from(ext))?;
@@ -97,14 +115,7 @@ fn show(directory: &Path, suggested_name: Option<&str>, types: &[FileType], titl
         }
         return Err(e.into());
     }
-    let path = unsafe {
-        let item = dialog.GetResult()?;
-        let text = item.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let path = text.to_string();
-        CoTaskMemFree(Some(text.0 as _));
-        path?
-    };
-    Ok(Some(PathBuf::from(path)))
+    Ok(Some(path_of(&unsafe { dialog.GetResult()? })?))
 }
 
 #[cfg(test)]

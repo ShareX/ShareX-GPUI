@@ -307,7 +307,6 @@ impl ImageSplitterWindow {
     }
 }
 
-
 /// `TextBlock.row-label`: normal weight in the secondary text color.
 fn row_label(text: &'static str, p: &Palette) -> gpui::Div {
     div().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(text)

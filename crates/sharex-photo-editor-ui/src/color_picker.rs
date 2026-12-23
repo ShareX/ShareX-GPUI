@@ -1,7 +1,7 @@
 //! The colour picker (`UI/Dialogs/ColorPickerDialog.cs`), shared by both editors: a 256px field and a strip, the
 //! chosen HSB, RGB or Lab component along the strip and the other two across the field, the new and current colours,
 //! a warning with the nearest web colour, the HSB, RGB, Lab and CMYK values and the hex, web colours only, and the
-//! opacity. [`pick_color`] opens it as `ColorPickerDialog.ShowAsync`.
+//! opacity. [`pick_color_with_swatches`] opens it as `ColorPickerDialog.ShowAsync`.
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
@@ -344,6 +344,13 @@ fn to_hsla(c: Color) -> gpui::Hsla {
     hsla(crate::controls::color8(c))
 }
 
+/// Keeps Space and Enter, which press the control they are typed on, from the dialog's default button.
+fn keep_press_keys(e: &gpui::KeyDownEvent, _: &mut Window, cx: &mut App) {
+    if matches!(e.keystroke.key.as_str(), "space" | "enter") {
+        cx.stop_propagation();
+    }
+}
+
 /// The boxes, in the order of their rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BoxId {
@@ -451,7 +458,7 @@ impl ColorPickerView {
                     // Text that is a number in the box's range is its value at once; other text leaves the value.
                     InputEvent::Change => {
                         if let Some(n) = id.parse(input.read(cx).value().trim()) {
-                            v.box_changed(id, n, window, cx);
+                            v.box_changed(id, n, cx);
                         }
                     }
                     // `OnLostFocus` shows the value again over text that wasn't one.
@@ -467,8 +474,7 @@ impl ColorPickerView {
                 boxes.push((id, input, sub));
             }
             let hex = cx.new(|cx| InputState::new(window, cx));
-            let hex_sub = cx.subscribe_in(&hex, window, |v: &mut ColorPickerView, hex, e: &InputEvent, window, cx| {
-                let _ = window;
+            let hex_sub = cx.subscribe_in(&hex, window, |v: &mut ColorPickerView, hex, e: &InputEvent, _, cx| {
                 match e {
                     InputEvent::Change => *v.pending_hex.borrow_mut() = Some(hex.read(cx).value().to_string()),
                     // `LostFocus` applies the hex (Enter does too, before the dialog takes it).
@@ -506,9 +512,15 @@ impl ColorPickerView {
         })
     }
 
-    /// `ApplyHex` of the text typed since it last applied.
-    /// Applies the hex being typed. A press that picks another color calls it first: the box only loses the focus after
-    /// the press, and would put its hex over the pick.
+    /// `Refresh`: every box and the hex are brought up to the colour at the next draw.
+    fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        self.shown = None;
+        self.shown_hex.clear();
+        cx.notify();
+    }
+
+    /// `ApplyHex` of the text typed since it last applied. A press that picks another color calls it first: the box
+    /// only loses the focus after the press, and would put its hex over the pick.
     fn apply_pending_hex(&mut self) {
         let Some(text) = self.pending_hex.borrow_mut().take() else { return };
         if self.picker.borrow_mut().apply_hex(&text) {
@@ -518,7 +530,7 @@ impl ColorPickerView {
     }
 
     /// A box took a value in its range (`ValueChanged`): the colour from it and its group's other boxes' values.
-    fn box_changed(&mut self, id: BoxId, n: i32, _window: &mut Window, cx: &mut Context<Self>) {
+    fn box_changed(&mut self, id: BoxId, n: i32, cx: &mut Context<Self>) {
         if self.box_values[id as usize] == n {
             return;
         }
@@ -598,7 +610,7 @@ impl ColorPickerView {
                         let (min, max) = id.range();
                         let next = (value + if e.keystroke.key == "up" { 1 } else { -1 }).clamp(min, max);
                         keys.set_text(next.to_string(), window, cx);
-                        v.box_changed(id, next, window, cx);
+                        v.box_changed(id, next, cx);
                     }
                     "enter" if id.parse(keys.read(cx).value().trim()).is_none() => {
                         cx.stop_propagation();
@@ -637,15 +649,9 @@ impl ColorPickerView {
                     return;
                 }
                 v.picker.borrow_mut().set_mode(mode);
-                v.shown = None;
-                v.shown_hex.clear();
-                cx.notify();
+                v.refresh_all(cx);
             }))
-            .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
-                if matches!(e.keystroke.key.as_str(), "space" | "enter") {
-                    cx.stop_propagation();
-                }
-            })
+            .on_key_down(keep_press_keys)
             .into_any_element()
     }
 }
@@ -791,9 +797,7 @@ impl Render for ColorPickerView {
         let web_box = controls::check_box("pe-picker-web", tr(s::ColorPickerDialog_OnlyWebColors), web_only, move |on, _, cx| {
             let _ = view.update(cx, |v, cx| {
                 v.picker.borrow_mut().set_web_only(on);
-                v.shown = None;
-                v.shown_hex.clear();
-                cx.notify();
+                v.refresh_all(cx);
             });
         });
         let alpha = picker.a * 100.0;
@@ -805,9 +809,7 @@ impl Render for ColorPickerView {
                     return;
                 }
                 v.picker.borrow_mut().a = value / 100.0;
-                v.shown = None;
-                v.shown_hex.clear();
-                cx.notify();
+                v.refresh_all(cx);
             });
         }, cx);
         let opacity = div()
@@ -823,19 +825,13 @@ impl Render for ColorPickerView {
             .id("pe-picker-web-row")
             .track_focus(&self.web_focus)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&web_focus, cx))
-            .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
-                if matches!(e.keystroke.key.as_str(), "space" | "enter") {
-                    cx.stop_propagation();
-                }
-            })
+            .on_key_down(keep_press_keys)
             // The keyboard's click on the focused row toggles the box (a mouse click is the box's own).
             .on_click(cx.listener(|v, e: &gpui::ClickEvent, _, cx| {
                 if e.is_keyboard() {
                     let on = !v.picker.borrow().web_only;
                     v.picker.borrow_mut().set_web_only(on);
-                    v.shown = None;
-                    v.shown_hex.clear();
-                    cx.notify();
+                    v.refresh_all(cx);
                 }
             }))
             .min_h(px(32.0))
@@ -903,29 +899,19 @@ impl Render for ColorPickerView {
         let reset = crate::dialogs::pill_button("pe-picker-reset", tr(s::ColorPickerDialog_Reset).to_string(), false, cx)
             .track_focus(&self.reset_focus)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&reset_focus, cx))
-            .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
-                if matches!(e.keystroke.key.as_str(), "space" | "enter") {
-                    cx.stop_propagation();
-                }
-            })
+            .on_key_down(keep_press_keys)
             // The hex box loses the keyboard to Reset first, which applies its text, then the reset (C#'s order).
             .on_click(cx.listener(move |v, _, _, cx| {
                 v.pending_hex.borrow_mut().take();
                 v.picker.borrow_mut().set_color(initial);
-                v.shown = None;
-                v.shown_hex.clear();
-                cx.notify();
+                v.refresh_all(cx);
             }));
         let add = self.add_to_swatches.clone().map(|add| {
             let add_focus = self.add_focus.clone();
             crate::dialogs::pill_button("pe-picker-add", tr(s::ColorPickerDialog_AddToSwatches).to_string(), false, cx)
                 .track_focus(&self.add_focus)
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&add_focus, cx))
-                .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
-                    if matches!(e.keystroke.key.as_str(), "space" | "enter") {
-                        cx.stop_propagation();
-                    }
-                })
+                .on_key_down(keep_press_keys)
                 // `host.Settings.Swatches.Add("#" + ToHex(picker.Color))`, the panels refreshed.
                 .on_click(cx.listener(move |v, _, _, cx| {
                     // Hex typed and not yet applied counts (its blur may only come with the next frame).

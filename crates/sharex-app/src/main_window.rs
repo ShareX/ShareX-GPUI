@@ -7,7 +7,7 @@ mod preview;
 mod selection;
 mod task_bar;
 mod task_list;
-pub(crate) use task_list::size_string;
+pub(crate) use task_list::{size_string, size_string_with};
 pub(crate) mod task_menu;
 pub(crate) mod thumbnails;
 
@@ -60,6 +60,11 @@ struct MainWindowGlobal {
 }
 
 impl Global for MainWindowGlobal {}
+
+/// The main window, while it is open (even hidden in the tray).
+fn main_window(cx: &App) -> Option<WindowHandle<MainWindow>> {
+    cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle)
+}
 
 pub struct MainWindow {
     flyout: Option<(usize, NavFlyout)>,
@@ -251,7 +256,7 @@ fn fitting_height(d: &sharex_theme::Density, scale: f32, cx: &App) -> f32 {
 /// `MainWindow.OnSpacingChanged`: a window sized to fit the navigation follows the sidebar spacing, and one now
 /// shorter than the navigation grows to fit it (its `MinHeight` rises).
 pub fn spacing_changed(old: &sharex_theme::Density, cx: &mut App) {
-    let Some(handle) = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle) else { return };
+    let Some(handle) = main_window(cx) else { return };
     let _ = handle.update(cx, |this, window, cx| {
         let scale = window.scale_factor();
         if fitting_height(old, scale, cx) == fitting_height(&Theme::get(cx).density, scale, cx) {
@@ -481,7 +486,7 @@ fn close(window: &mut Window, cx: &mut App) {
 
 /// Whether the main window is open (it may be hidden in the tray).
 pub fn is_open(cx: &App) -> bool {
-    cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle).is_some()
+    main_window(cx).is_some()
 }
 
 /// A window rectangle in desktop pixels (x, y, width, height).
@@ -491,7 +496,7 @@ pub type Rect = (i32, i32, i32, i32);
 /// from GPUI, [`crate::platform::owner_rect`]). The owner is `None` where the system has no owner to give a window
 /// (Wayland), but the rectangle still centres the window over it.
 pub fn owner(cx: &mut App) -> Option<(Option<crate::platform::Owner>, Option<Rect>)> {
-    let handle = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle)?;
+    let handle = main_window(cx)?;
     handle.update(cx, |_, window, _| (crate::platform::placed_owner(window), crate::platform::owner_rect(window))).ok()
 }
 
@@ -506,7 +511,7 @@ pub fn activate(cx: &mut App) {
 pub fn refresh(cx: &mut App) {
     // The task list may have changed (`UpdateProgressUI`).
     crate::progress_ui::update(cx);
-    if let Some(handle) = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle) {
+    if let Some(handle) = main_window(cx) {
         let _ = handle.update(cx, |_, _, cx| cx.notify());
     }
 }
@@ -514,13 +519,13 @@ pub fn refresh(cx: &mut App) {
 /// The pixel density to keep fallback thumbnails at: the main window's when higher, and at least 200% so a window
 /// opened later or moved to a high-DPI monitor stays sharp (`AnimatedImagePreview` uses `2x` for the same reason).
 pub(crate) fn thumbnail_scale(cx: &mut App) -> f32 {
-    let handle = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle);
+    let handle = main_window(cx);
     handle.and_then(|h| h.update(cx, |_, window, _| window.scale_factor()).ok()).unwrap_or(2.0).max(2.0)
 }
 
 /// Sets the main window's title, in its title bar and for the system (`MainWindow.SetTitle`).
 pub fn set_title(text: &str, cx: &mut App) {
-    if let Some(handle) = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle) {
+    if let Some(handle) = main_window(cx) {
         let _ = handle.update(cx, |_, window, cx| {
             window.set_window_title(text);
             cx.notify();
@@ -532,7 +537,7 @@ pub fn set_title(text: &str, cx: &mut App) {
 /// `DesktopServices.PlaceOnMainWindowScreen`); `None` while it is hidden to the tray or closed. Not from inside the
 /// main window's own update, which can't read it.
 pub fn visible_display(cx: &mut App) -> Option<gpui::DisplayId> {
-    let handle = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle)?;
+    let handle = main_window(cx)?;
     handle
         .update(cx, |_, window, cx| crate::sys::is_visible(crate::platform::native_handle(window)).then(|| window.display(cx).map(|d| d.id())).flatten())
         .ok()
@@ -542,7 +547,7 @@ pub fn visible_display(cx: &mut App) -> Option<gpui::DisplayId> {
 /// [`visible_display`] with, on X11, the monitor the main window is on (`Screens.ScreenFromTopLevel(mainWindow)`):
 /// `None` while it is hidden, there also while it is minimized.
 pub fn visible_screen(cx: &mut App) -> Option<sharex_ui::window_place::TargetScreen> {
-    let handle = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle)?;
+    let handle = main_window(cx)?;
     handle
         .update(cx, |_, window, cx| {
             if !crate::sys::is_visible(crate::platform::native_handle(window)) {
@@ -556,18 +561,18 @@ pub fn visible_screen(cx: &mut App) -> Option<sharex_ui::window_place::TargetScr
 
 /// The main window, while it is open (even hidden in the tray), as the owner of a window shown over it.
 pub fn handle(cx: &App) -> Option<gpui::AnyWindowHandle> {
-    cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle).map(Into::into)
+    main_window(cx).map(Into::into)
 }
 
 /// The main window's native handle (`TaskbarManager.MainWindowHandle`), while it is open, even hidden in the tray.
 pub fn native_handle(cx: &mut App) -> Option<isize> {
-    let handle = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle)?;
+    let handle = main_window(cx)?;
     handle.update(cx, |_, window, _| crate::platform::native_handle(window)).ok().filter(|&h| h != 0)
 }
 
 /// Shows a short message in the main window.
 pub fn show_message(text: &str, cx: &mut App) {
-    let Some(handle) = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle) else {
+    let Some(handle) = main_window(cx) else {
         // An upload error's whole report can land here: log its first line with URLs cut to their host.
         log::info!("{}", sharex_uploaders::http::log_line(text));
         return;
@@ -610,7 +615,7 @@ thread_local! {
 pub fn show_with_activation_token(activation_token: Option<&str>, cx: &mut App) -> anyhow::Result<()> {
     #[cfg(test)]
     SHOWN_WITH_TOKEN.with_borrow_mut(|shown| shown.push(activation_token.map(str::to_string)));
-    if let Some(handle) = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle) {
+    if let Some(handle) = main_window(cx) {
         let shown = handle.update(cx, |_, window, cx| {
             recentre_if_off_screen(window, cx);
             crate::platform::show_window(window, cx);
@@ -679,7 +684,7 @@ pub async fn hide_for_capture_after_frame(cx: &mut gpui::AsyncApp) -> bool {
 /// [`FLYOUT_FRAME_WAIT`] at most: also for a capture of the main window itself, which is not hidden
 /// (`AllowAutoHideForm`) and would otherwise be captured with the flyout over it. `false` without a main window.
 pub async fn frame_without_flyout(cx: &mut gpui::AsyncApp) -> bool {
-    let Some(handle) = cx.update(|cx| cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle)) else { return false };
+    let Some(handle) = cx.update(|cx| main_window(cx)) else { return false };
     let presented = Rc::new(std::cell::Cell::new(false));
     let flag = presented.clone();
     // Next-frame callbacks run before that frame is drawn: the second one runs once the first frame, drawn without
@@ -699,7 +704,7 @@ pub async fn frame_without_flyout(cx: &mut gpui::AsyncApp) -> bool {
 
 /// Hides the main window while capturing (`CaptureBase` with `autoHideForm`); returns whether it was visible.
 pub fn hide_for_capture(cx: &mut App) -> bool {
-    let Some(handle) = cx.try_global::<MainWindowGlobal>().and_then(|g| g.handle) else { return false };
+    let Some(handle) = main_window(cx) else { return false };
     let hidden = handle.update(cx, |_, window, cx| crate::platform::set_window_visible(window, false, cx)).unwrap_or(false);
     if hidden {
         cx.global_mut::<MainWindowGlobal>().hidden_for_capture = true;
@@ -1128,7 +1133,7 @@ impl MainWindow {
         };
         let hotkeys = empty.then(|| div().absolute().inset_0().child(self.hotkey_panel(window, cx)));
         // Tasks, but the search shows none of them.
-        let no_match = (!empty && self.is_searching(cx) &&self.shown_indices(cx).is_empty()).then(|| {
+        let no_match = (!empty && self.is_searching(cx) && self.shown_indices(cx).is_empty()).then(|| {
             let p = Theme::get(cx).palette.clone();
             sharex_ui::fields::empty_state(i::SEARCH, 42.0, p.text_secondary, tr(m::MainWindow_NoMatchingTasks), &p)
         });
@@ -1387,8 +1392,9 @@ impl Render for MainWindow {
                     })
                 }))
             })
-            // `PlacementMode.Pointer`: the menu's top-left at the pointer; from the keyboard, below the task. A `ContextMenu`: a right press on another task
-            // closes it and selects that task, and its release opens that task's menu.
+            // `PlacementMode.Pointer`: the menu's top-left at the pointer; from the keyboard, below the task. A
+            // `ContextMenu`: a right press on another task closes it and selects that task, and its release opens that
+            // task's menu.
             .when_some(task_area_menu, |d, (place, menu)| {
                 d.child(dismiss_layer(DismissKind::ContextMenu, move |_, cx| {
                     entity.update(cx, |v, cx| {

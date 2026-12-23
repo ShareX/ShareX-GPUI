@@ -219,7 +219,6 @@ fn url_parts(url: &str) -> Option<(String, String, Option<u16>, String)> {
     Some((scheme, host.to_ascii_lowercase(), port, path.to_string()))
 }
 
-
 /// `AmazonS3.TryGetObjectKey`: the object key of an uploaded file's `url`, when the URL is under the object base URL
 /// these settings make (same scheme, host and port, and a path below the base path). `None` otherwise.
 pub fn try_get_object_key(settings: &AmazonS3Settings, url: &str) -> Option<String> {
@@ -491,7 +490,8 @@ fn upload_multipart(
 
     // 2. Upload the parts, `MultipartConcurrency` at a time (`UploadPartsAsync`).
     let part_count = data.len().div_ceil(part_size) as usize;
-    let workers = usize::try_from(settings.multipart_concurrency).unwrap_or(1).clamp(1, 16).min(part_count);
+    let concurrency = settings.multipart_concurrency.clamp(AmazonS3Settings::MIN_MULTIPART_CONCURRENCY, AmazonS3Settings::MAX_MULTIPART_CONCURRENCY);
+    let workers = (concurrency as usize).min(part_count);
     // The progress is of the whole file, the parts together.
     let progress = Arc::new(Mutex::new(http::ProgressManager::new(data.len(), Instant::now())));
     let next_part = AtomicUsize::new(0);
@@ -684,13 +684,9 @@ pub fn parse_list_objects_response(xml: &str) -> Option<S3ListPage> {
     Some(page)
 }
 
-/// Lists objects with `ListObjectsV2` (`AmazonS3.ListObjectsAsync`).
-pub fn list_objects(job: &Job, settings: &AmazonS3Settings, prefix: &str, delimiter: &str) -> Result<Vec<S3ObjectInfo>, String> {
-    list_objects_max(job, settings, prefix, delimiter, None)
-}
-
-/// [`list_objects`], every page, or until `max_keys` (`maxKeys`, which is also asked of the server) were listed. An
-/// empty `delimiter` lists everything under the prefix. A cancelled job ends it with an empty error.
+/// Lists objects with `ListObjectsV2` (`AmazonS3.ListObjectsAsync`): every page, or until `max_keys` (`maxKeys`, which
+/// is also asked of the server) were listed. An empty `delimiter` lists everything under the prefix. A cancelled job
+/// ends it with an empty error.
 pub fn list_objects_max(job: &Job, settings: &AmazonS3Settings, prefix: &str, delimiter: &str, max_keys: Option<u32>) -> Result<Vec<S3ObjectInfo>, String> {
     let (access_key, secret_key, _, _) = check_s3_config(settings)?;
     let prefix = normalize_object_key(prefix);

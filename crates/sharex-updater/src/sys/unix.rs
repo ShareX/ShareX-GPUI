@@ -82,13 +82,7 @@ pub fn macos_team_id() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
         let exe = std::env::current_exe().ok()?;
-        let bundle = exe.ancestors().find(|ancestor| {
-            ancestor
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.ends_with(".app"))
-        })?;
-        macos_team_id_of(bundle).ok().flatten()
+        macos_team_id_of(&crate::mode::bundle_of(&exe)?).ok().flatten()
     }
     #[cfg(not(target_os = "macos"))]
     {

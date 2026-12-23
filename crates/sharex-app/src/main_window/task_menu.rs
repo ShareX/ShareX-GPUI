@@ -85,7 +85,7 @@ impl Status {
             video_file: existing.is_some_and(is_video_file),
             text_file: existing.is_some_and(is_text_file),
             gif_file: existing.is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))),
-            working: super::thumbnails::is_working(task.status),
+            working: crate::tasks::is_working(task.status),
             error: match &task.upload_result {
                 Some(r) => r.is_error(),
                 None => task.error.is_some(),
@@ -240,7 +240,7 @@ pub(super) struct MenuInput<'a> {
     pub list_view: bool,
     /// `ThumbnailItems.Count`.
     pub task_count: usize,
-    /// `SystemOptions.DisableUpload`, or the Disable upload setting ([`crate::upload::upload_menus_hidden`]).
+    /// `SystemOptions.DisableUpload`, or the Disable upload setting ([`crate::upload::uploads_disabled`]).
     pub disable_upload: bool,
     /// The descriptions of `ClipboardContentFormats`.
     pub clipboard_formats: &'a [String],
@@ -414,12 +414,6 @@ fn sharing_menu() -> Vec<Node> {
     URL_SHARING_SERVICES.names().map(|n| item(Command::Share(n), URL_SHARING_SERVICES.describe(n), i::SHARE)).collect()
 }
 
-/// `ExternalProgram.CheckExtension`: no extensions match every path; otherwise the path ends in one of them, split at
-/// any character that is not a letter or digit.
-pub(super) fn check_extension(path: &str, extensions: &str) -> bool {
-    sharex_core::external_program::check_extension(path, extensions)
-}
-
 /// `HasExternalActions` and `BuildExternalActionsMenu`: the default task settings' actions with a name that take this
 /// existing file, by their index, named `action.Name.Truncate(50, "...")`.
 fn external_actions(path: Option<&Path>, programs: Option<&[ExternalProgram]>) -> Vec<(usize, String)> {
@@ -429,7 +423,7 @@ fn external_actions(path: Option<&Path>, programs: Option<&[ExternalProgram]>) -
         .unwrap_or_default()
         .iter()
         .enumerate()
-        .filter(|(_, p)| !p.name.is_empty() && check_extension(&path, &p.extensions))
+        .filter(|(_, p)| !p.name.is_empty() && p.check_extension(&path))
         .map(|(index, p)| (index, truncate_with_ending(&p.name, 50, "...")))
         .collect()
 }
@@ -731,7 +725,7 @@ impl MainWindow {
             selected: &statuses,
             list_view: super::is_list_view(cx),
             task_count: state.tasks.len(),
-            disable_upload: crate::upload::upload_menus_hidden(cx),
+            disable_upload: crate::upload::uploads_disabled(cx),
             clipboard_formats: &formats,
             external_actions: &actions,
             remote_delete: first.is_some_and(can_delete_remotely) && s3_configured(&state.uploaders),
@@ -1568,11 +1562,6 @@ mod tests {
 
     #[test]
     fn external_program_extensions() {
-        assert!(check_extension("C:/a/b.png", ""));
-        assert!(check_extension("C:/a/b.PNG", "png jpg"));
-        assert!(check_extension("C:/a/b.jpg", ".png,.jpg"));
-        assert!(!check_extension("C:/a/b.gif", "png;jpg"));
-        assert!(!check_extension(" ", ""));
         let programs = [ExternalProgram::new("", ""), ExternalProgram { extensions: "png".into(), ..ExternalProgram::new("Optimize", "") }];
         let dir = sharex_test_support::temp_dir("task-menu");
         let png = dir.join("a.png");

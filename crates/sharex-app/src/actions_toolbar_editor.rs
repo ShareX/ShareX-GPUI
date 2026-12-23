@@ -5,6 +5,7 @@
 
 use sharex_ui::border::DockedTopToolbar as _;
 use sharex_ui::border::ScaledBorder;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::fonts::TextFont as _;
 use crate::state::AppState;
 use gpui::{
@@ -297,7 +298,8 @@ impl Render for ActionsToolbarEditor {
         let mut add = div().relative().child(self.text_button("add", i::PLUS, tr(m::ActionsToolbarEditorWindow_Add), true, cx, |v, cx| v.open_add_menu(cx)));
         if let Some(menu) = &self.add_menu {
             // Under the button's bottom edge, as tall as `toolbar_button` lays it out.
-            add = add.child(div().absolute().top(px(sharex_ui::layout_round::round_up(34.0, sharex_ui::border::scale()))).left_0().child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(menu.clone())).with_priority(3)));
+            let button_height = sharex_ui::layout_round::round_up(34.0, sharex_ui::border::scale());
+            add = add.child(Hanging::below(button_height, Align::Left).gap(0.0).place(menu.clone(), |placed| popup(placed).with_priority(3)));
         }
         let entity = cx.entity();
         let square = |id: &'static str, key: &'static str, tip: &'static str, enabled: bool, offset: isize| {

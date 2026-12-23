@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Välj en befintlig utdatamapp."
   VideoConverterViewModel_Select_input_dialog: "Välj video eller animering"
   VideoConverterViewModel_Select_output_dialog: "Välj utdatamapp"
+  VideoConverterViewModel_Source_overwrite: "Utdatafilen kan inte vara samma fil som indatafilen. Använd ett annat filnamn eller en annan mapp."
   VideoConverterViewModel_Stopping: "Stoppar konverteringen..."
   VideoConverterWindow_Average_bitrate: "Genomsnittlig bithastighet"
   VideoConverterWindow_Browse: "Bläddra..."

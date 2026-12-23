@@ -7,17 +7,13 @@ use sharex_l10n::tr;
 
 use super::view::ScreenPoint;
 use super::{
-    EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, ToolRequest, base_key_down, polygon_contains,
-    push_history,
+    EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, ToolRequest, arrow_step, base_key_down, polygon_contains,
+    push_history, sign,
 };
-use crate::blend::LayerBlendMode;
-use crate::color;
-use crate::geometry::{Matrix, Point, PointI, Rect};
-use crate::imaging::image_ops;
+use crate::geometry::{Matrix, Point, Rect};
 use crate::layer::{Layer, LayerContent, LayerId};
 use crate::layer_ops;
 use crate::resample::ResampleMethod;
-use crate::skia::{self, SkBlend};
 use crate::surface::Surface;
 use crate::transforms;
 
@@ -42,10 +38,6 @@ fn rotation(radians: f32, px: f32, py: f32) -> Matrix {
     let (sin, cos) = ((radians as f64).sin() as f32, (radians as f64).cos() as f32);
     let one_minus_cos = 1.0 - cos;
     Matrix::new([cos, -sin, sin * py + one_minus_cos * px, sin, cos, -sin * px + one_minus_cos * py, 0.0, 0.0, 1.0])
-}
-
-fn corners(r: Rect) -> [Point; 4] {
-    [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)]
 }
 
 fn center(q: &[Point; 4]) -> Point {
@@ -92,8 +84,6 @@ fn scale(q: &[Point; 4], handle: i32, pointer: Point, proportional: bool, from_c
         }
     } else if proportional {
         let s = if su.abs() > sv.abs() { su } else { sv };
-        // `MathF.Sign` is 0 for 0.
-        let sign = |x: f32| if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 };
         su = sign(su) * s.abs();
         sv = sign(sv) * s.abs();
     }
@@ -199,7 +189,7 @@ impl TransformTool {
         let Some(doc) = host.document() else { return false };
         let Some(layer) = doc.active() else { return false };
         let (mut id, is_raster, editable) = (layer.id(), matches!(layer.content, LayerContent::Raster(_)), layer.can_edit_pixels());
-        let (lock_transparency, blend_mode) = (layer.lock_transparency, layer.blend_mode);
+        let blend_mode = layer.blend_mode;
         let movable = layer.can_move() && !matches!(layer.content, LayerContent::Adjustment(_) | LayerContent::Fill(_));
         let selection = doc.selection().cloned();
         if !movable {
@@ -216,17 +206,8 @@ impl TransformTool {
             }
             // Lift the selected pixels onto a temporary floating layer.
             let doc = host.document_mut().unwrap();
-            let (doc_bounds, bounds) = (doc.bounds(), doc.selection_bounds());
-            let raster = doc.raster_mut(id).unwrap();
-            raster.ensure_covers(doc_bounds);
-            let floating = image_ops::extract_masked(raster.surface.pixmap(), raster.offset, &selection, bounds);
-            if lock_transparency {
-                let fill = color::from_color(background);
-                layer_ops::composite_solid_masked(doc, id, fill, None, 1.0, LayerBlendMode::Normal, None);
-            } else {
-                layer_ops::erase_masked(doc, id, Some(&selection), 1.0);
-            }
-            let mut float_layer = Layer::raster(tr(s::TransformTools_FloatingSelection), Surface::from_pixmap(floating), PointI::new(bounds.left, bounds.top));
+            let (floating, at) = layer_ops::lift_selected(doc, id, &selection, true, background);
+            let mut float_layer = Layer::raster(tr(s::TransformTools_FloatingSelection), Surface::from_pixmap(floating), at);
             float_layer.blend_mode = blend_mode;
             let float_id = float_layer.id();
             doc.add_layer(float_layer, Some(id));
@@ -258,7 +239,7 @@ impl TransformTool {
                 smart.transform = Matrix::IDENTITY;
                 corners
             }
-            _ => corners(self.source),
+            _ => self.source.corners(),
         };
         self.layers_generation = generation;
         self.original = Some(original);
@@ -297,7 +278,7 @@ impl TransformTool {
     /// The quad set from a matrix over the source bounds, as `ApplyImmediate` does before it commits.
     pub(crate) fn set_quad_from(&mut self, matrix_for_bounds: &dyn Fn(Rect) -> Matrix) {
         let m = matrix_for_bounds(self.source);
-        self.quad = corners(self.source).map(|p| m.map_point(p));
+        self.quad = self.source.corners().map(|p| m.map_point(p));
     }
 
     /// `End`: closes the session and asks to go back to the tool it came from.
@@ -358,12 +339,6 @@ impl Tool for TransformTool {
     }
     fn take_request(&mut self) -> Option<ToolRequest> {
         self.request.take()
-    }
-
-    fn deactivate(&mut self, host: &mut dyn EditorHost) {
-        if self.active {
-            self.commit(host);
-        }
     }
 
     fn pointer_down(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
@@ -457,15 +432,7 @@ impl Tool for TransformTool {
             self.abandon(host);
             return false;
         }
-        let step = if modifiers.shift { 10.0 } else { 1.0 };
-        let delta = match key {
-            Key::Left => Point::new(-step, 0.0),
-            Key::Right => Point::new(step, 0.0),
-            Key::Up => Point::new(0.0, -step),
-            Key::Down => Point::new(0.0, step),
-            _ => Point::default(),
-        };
-        if delta != Point::default() {
+        if let Some(delta) = arrow_step(key, modifiers) {
             self.quad = self.quad.map(|p| p + delta);
             self.update_preview(host, false);
             return true;
@@ -485,19 +452,11 @@ impl Tool for TransformTool {
         let matrix = self.current_matrix();
         if let (Some(base), Some(current)) = (self.floating_base, self.current) {
             let doc = host.document_mut().unwrap();
-            if let Some((pixels, offset)) = doc.find_layer(current).and_then(|l| l.as_raster()).map(|r| (r.surface.clone(), r.offset)) {
-                // Merge the floating pixels back into the layer they came from.
-                let bounds = doc.bounds();
-                let raster = doc.raster_mut(base).unwrap();
-                raster.ensure_covers(bounds);
-                let (dx, dy) = (offset.x - raster.offset.x, offset.y - raster.offset.y);
-                skia::draw(raster.surface.make_mut(), pixels.pixmap(), dx, dy, SkBlend::SrcOver, 255);
-                doc.remove_layer(current);
-                doc.active_layer = Some(base);
-                if let Some(selection) = doc.selection() {
-                    let moved = transforms::transform_mask(selection, &matrix, doc.width(), doc.height(), true);
-                    doc.set_selection_live(Some(moved));
-                }
+            if layer_ops::drop_floating(doc, current, base)
+                && let Some(selection) = doc.selection()
+            {
+                let moved = transforms::transform_mask(selection, &matrix, doc.width(), doc.height(), true);
+                doc.set_selection_live(Some(moved));
             }
         }
         self.end(host);
@@ -549,14 +508,13 @@ impl Tool for TransformTool {
             number("w", tr(s::CropTools_WColon), -10000.0, 10000.0, width / self.source.width() * 100.0, "0.00", "%", 72.0),
             number("h", tr(s::CropTools_HColon), -10000.0, 10000.0, height / self.source.height() * 100.0, "0.00", "%", 72.0),
             number("angle", tr(s::LayerStyleDialog_AngleColon), -180.0, 180.0, angle, "0.00", "°", 72.0),
-            ToolOption::Combo {
-                id: "interpolation",
-                label: Some(tr(s::TransformTools_InterpolationColon).into()),
-                items: methods,
-                selected: ResampleMethod::ALL.iter().position(|&m| m == self.interpolation).unwrap_or(0),
-                width: 140.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "interpolation",
+                Some(tr(s::TransformTools_InterpolationColon)),
+                methods,
+                ResampleMethod::ALL.iter().position(|&m| m == self.interpolation).unwrap_or(0),
+                140.0,
+            ),
             ToolOption::Separator,
             ToolOption::Button { id: "cancel", text: tr(s::DialogBuilder_Cancel).into(), tooltip: Some(tr(s::TransformTools_CancelTip).into()) },
             ToolOption::Button { id: "commit", text: tr(s::Tools_Commit).into(), tooltip: Some(tr(s::TransformTools_CommitTip).into()) },
@@ -581,5 +539,4 @@ impl Tool for TransformTool {
             _ => {}
         }
     }
-
 }

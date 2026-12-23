@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "选择现有输出文件夹。"
   VideoConverterViewModel_Select_input_dialog: "选择视频或动画"
   VideoConverterViewModel_Select_output_dialog: "选择输出文件夹"
+  VideoConverterViewModel_Source_overwrite: "输出文件不能是输入文件本身。请使用其他文件名或文件夹。"
   VideoConverterViewModel_Stopping: "正在停止转换..."
   VideoConverterWindow_Average_bitrate: "平均码率"
   VideoConverterWindow_Browse: "浏览..."

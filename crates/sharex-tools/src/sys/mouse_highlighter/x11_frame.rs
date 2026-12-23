@@ -48,7 +48,7 @@ pub fn z_image(area: Rect, at: Option<(Rect, &[u8], usize)>, order: ByteOrder, o
     out.clear();
     out.resize(area.width.max(0) as usize * area.height.max(0) as usize * 4, 0);
     let Some((frame, data, stride)) = at else { return };
-    let Some(inside) = intersect(frame, area) else { return };
+    let inside = frame.intersect(&area);
     let row_bytes = area.width as usize * 4;
     for y in inside.y..inside.y + inside.height {
         let src = &data[(y - frame.y) as usize * stride + (inside.x - frame.x) as usize * 4..][..inside.width as usize * 4];
@@ -69,12 +69,6 @@ fn unpremultiplied([r, g, b, a]: [u8; 4]) -> [u8; 4] {
     }
     let un = |c: u8| ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8;
     [un(r), un(g), un(b), 255]
-}
-
-fn intersect(a: Rect, b: Rect) -> Option<Rect> {
-    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
-    let (r, bottom) = ((a.x + a.width).min(b.x + b.width), (a.y + a.height).min(b.y + b.height));
-    (r > x && bottom > y).then(|| Rect::new(x, y, r - x, bottom - y))
 }
 
 /// The runs of pixels at least [`OPAQUE_ALPHA`] covered in `frame` (window pixels) of the premultiplied RGBA `data`,

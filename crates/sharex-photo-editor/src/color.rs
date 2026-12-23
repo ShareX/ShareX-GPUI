@@ -31,6 +31,11 @@ impl Color {
         Self { a, ..self }
     }
 
+    /// The channels in 0..1: red, green, blue and alpha.
+    pub(crate) fn to_f32(self) -> [f32; 4] {
+        [self.r, self.g, self.b, self.a].map(|c| c as f32 / 255.0)
+    }
+
     /// The premultiplied pixel Skia's `Erase` and `Clear` write for this color: each channel rounded to nearest.
     pub fn premultiplied(self) -> u32 {
         let a = self.a as u32;
@@ -122,7 +127,8 @@ pub fn pack_unpremul(r: f32, g: f32, b: f32, a: f32) -> u32 {
 
 /// `ColorMath.FromColor`.
 pub fn from_color(c: Color) -> u32 {
-    pack_unpremul(c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0, c.a as f32 / 255.0)
+    let [r, g, b, a] = c.to_f32();
+    pack_unpremul(r, g, b, a)
 }
 
 /// `ColorMath.LerpPremul`: integer interpolation between premultiplied pixels.

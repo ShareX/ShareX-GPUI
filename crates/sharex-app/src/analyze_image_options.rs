@@ -5,7 +5,7 @@
 use sharex_ui::tooltip::TooltipExt as _;
 use sharex_ui::fonts::TextFont as _;
 use crate::tool_style::{section_heading, tool_panel};
-use crate::analyze_image_window::{auto_combo, provider, request_settings, send};
+use crate::analyze_image_window::{auto_combo, icon_button, provider, request_settings, send};
 use crate::state::AppState;
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
@@ -19,7 +19,7 @@ use sharex_theme::Palette;
 use sharex_tools::analyze_image as ai;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::scroll_bar::ScrollBarExt as _;
-use sharex_ui::controls::{button_frame, button_icon, button_text, ButtonContent};
+use sharex_ui::controls::ButtonContent;
 use sharex_ui::fields::by_value;
 use sharex_ui::{dialog, edit_combo, fields, form, hsla, icon, Theme};
 use std::rc::Rc;
@@ -280,22 +280,6 @@ impl OptionsDialog {
         cx.notify();
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn icon_button(&self, id: &'static str, key: &'static str, label: &'static str, enabled: bool, p: &Palette, f: fn(&mut Self, &mut Window, &mut Context<Self>), cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        sharex_ui::a11y::name(button_frame(id, p, false, !enabled), label)
-            .h(px(40.0))
-            .flex_none()
-            .px(px(10.0))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .font_weight(FontWeight::NORMAL)
-            .text_color(hsla(button_text(ButtonContent::TextBlock, enabled, p).rest))
-            .child(button_icon(key, 14.0, false, enabled, p))
-            .child(label)
-            .when(enabled, |d| d.on_click(cx.listener(move |this, _, window, cx| f(this, window, cx))))
-    }
-
     /// A plain `ComboBox` of `values`, shown by their localized names.
     #[allow(clippy::too_many_arguments)]
     fn plain_combo(&self, popup: Popup, id: &'static str, label: &'static str, values: Vec<&'static str>, selected: Option<usize>, set: fn(&mut AIOptions, usize), p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -455,7 +439,7 @@ impl OptionsDialog {
                             .items_center()
                             .gap(px(10.0))
                             .child(div().flex_1().min_w_0().flex().child(self.model_combo(p, window, cx)))
-                            .child(self.icon_button("analyze-load-models", i::REFRESH, tr(t::AnalyzeImageOptionsWindow_Load_models), idle, p, |this, w, cx| this.load_models(w, cx), cx)),
+                            .child(icon_button("analyze-load-models", i::REFRESH, tr(t::AnalyzeImageOptionsWindow_Load_models), idle, p, |this, w, cx| this.load_models(w, cx), cx)),
                         p,
                     ))
                     .child(Self::row(
@@ -550,7 +534,7 @@ impl Render for OptionsDialog {
                 cx,
             )))
             .child(
-                self.icon_button("analyze-api-key-page", i::KEY, tr(t::AnalyzeImageOptionsWindow_API_key_page), true, &p, |this, _, _| {
+                icon_button("analyze-api-key-page", i::KEY, tr(t::AnalyzeImageOptionsWindow_API_key_page), true, &p, |this, _, _| {
                     sharex_core::shell::open_url(ai::api_key_page(provider(this.options.provider)))
                 }, cx)
                 .button_tip(tr(t::AnalyzeImageOptionsWindow_Get_API_key)),
@@ -587,7 +571,7 @@ impl Render for OptionsDialog {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(self.icon_button("analyze-test-connection", i::PLUG, tr(t::AnalyzeImageOptionsWindow_Test_connection), idle, &p, |this, w, cx| this.test_connection(w, cx), cx))
+            .child(icon_button("analyze-test-connection", i::PLUG, tr(t::AnalyzeImageOptionsWindow_Test_connection), idle, &p, |this, w, cx| this.test_connection(w, cx), cx))
             .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::NORMAL).text_color(hsla(p.text_secondary)).child(self.status.clone()))
             .child(text_button("analyze-options-save", tr(t::AnalyzeImageOptionsWindow_Save), |this, w, cx| this.save(w, cx), cx))
             .child(text_button("analyze-options-cancel", tr(t::AnalyzeImageOptionsWindow_Cancel), |this, w, cx| this.cancel(w, cx), cx));

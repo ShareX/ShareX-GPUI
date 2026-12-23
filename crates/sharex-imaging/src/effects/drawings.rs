@@ -6,7 +6,11 @@ use super::helpers::*;
 use super::skia::*;
 use super::{effect, params, EffectCategory::*, EffectDefinition, Param, Values};
 use image::RgbaImage;
-use tiny_skia::{FillRule, IntSize, LineCap, LineJoin, Path, PathBuilder, Pixmap, Rect, Stroke, Transform};
+use sharex_render::sk_canvas::{BlendMode as SkBlend, Canvas};
+use sharex_render::sk_path::SkPath;
+use sharex_render::sk_shader::{Shader as SkShader, TileMode};
+use std::f32::consts::PI;
+use tiny_skia::{FillRule, FilterQuality, IntSize, LineCap, LineJoin, Path, PathBuilder, Pixmap, Rect, Stroke, Transform};
 
 pub(super) fn definitions() -> Vec<EffectDefinition> {
     vec![
@@ -368,7 +372,7 @@ fn draw_background_image(source: &RgbaImage, v: &Values) -> RgbaImage {
         let y = if center { (h - height) / 2 } else { 0 };
         draw_image_rect(&mut canvas, &background, RectI::new(x, y, x + width, y + height), CATMULL_ROM, 255, Blend::SrcOver);
     }
-    draw_layer(&mut canvas, &to_pixmap(source), 0, 0, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, 0, 0);
     from_pixmap(&canvas)
 }
 
@@ -383,7 +387,7 @@ fn border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let outside = v.choice("type") == 0;
     let (sw, sh) = (source.width() as i32, source.height() as i32);
     let grow = if outside { size as i64 * 2 } else { 0 };
-    super::helpers::check_size(sw as i64 + grow, sh as i64 + grow);
+    check_size(sw as i64 + grow, sh as i64 + grow);
     let (nw, nh) = if outside { (sw + size * 2, sh + size * 2) } else { (sw, sh) };
     let mut canvas = Pixmap::new(nw as u32, nh as u32).expect("non-empty size");
     let offset = if outside { size } else { 0 };
@@ -413,11 +417,11 @@ fn border(source: &RgbaImage, v: &Values) -> RgbaImage {
         pb.close();
         pb.finish()
     } else {
-        tiny_skia::Rect::from_ltrb(half.min(right), half.min(bottom), half.max(right), half.max(bottom)).map(PathBuilder::from_rect)
+        Rect::from_ltrb(half.min(right), half.min(bottom), half.max(right), half.max(bottom)).map(PathBuilder::from_rect)
     };
     if let Some(path) = path {
-        let stroke = tiny_skia::Stroke { width: s, dash: intervals.and_then(|i| tiny_skia::StrokeDash::new(i, 0.0)), ..Default::default() };
-        canvas.stroke_path(&path, &paint(v.color("color")), &stroke, tiny_skia::Transform::identity(), None);
+        let stroke = Stroke { width: s, dash: intervals.and_then(|i| tiny_skia::StrokeDash::new(i, 0.0)), ..Default::default() };
+        canvas.stroke_path(&path, &paint(v.color("color")), &stroke, Transform::identity(), None);
     }
     from_pixmap(&canvas)
 }
@@ -426,7 +430,7 @@ fn border(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Candy Cane Border
 
 fn candy_cane_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let bw = clamp_i(v.int("border_width"), 1, 500);
+    let bw = v.int("border_width").clamp(1, 500);
     let sw = v.f32("stripe_width").clamp(1.0, 200.0);
     let gloss = v.f32("gloss").clamp(0.0, 100.0) / 100.0;
     let rounded = v.bool("rounded_corners");
@@ -440,66 +444,56 @@ fn candy_cane_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let inner_r = (bw + iw - 1) as f32;
     let inner_b = (bw + ih - 1) as f32;
     let (img_w, img_h) = (iw as f32, ih as f32);
-    let px = par_rows(nw as usize, nh as usize, |y, row| {
-        let y = y as i32;
-        let in_top = y < bw;
-        let in_bottom = y >= bw + ih;
-        for (x, d) in row.iter_mut().enumerate() {
-            let x = x as i32;
-            if !in_top && !in_bottom && x >= bw && x < bw + iw {
-                continue;
-            }
-            let (fx, fy) = (x as f32, y as f32);
-            let cx = fx.clamp(inner_l, inner_r);
-            let cy = fy.clamp(inner_t, inner_b);
-            let dist = ((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)).sqrt();
-            let cross = (dist / fbw).clamp(0.0, 1.0);
-            let along = if cy == inner_t && cx > inner_l {
-                cx - inner_l
-            } else if cx == inner_r && cy > inner_t {
-                img_w + (cy - inner_t)
-            } else if cy == inner_b && cx < inner_r {
-                img_w + img_h + (inner_r - cx)
-            } else if cx == inner_l && cy < inner_b {
-                img_w * 2.0 + img_h + (inner_b - cy)
-            } else if cx == inner_r && cy == inner_t {
-                img_w
-            } else if cx == inner_r && cy == inner_b {
-                img_w + img_h
-            } else if cx == inner_l && cy == inner_b {
-                img_w * 2.0 + img_h
-            } else {
-                0.0
-            };
-            if rounded && corner > 0.0 {
-                let in_cx = fx < corner || fx > (nw - 1) as f32 - corner;
-                let in_cy = fy < corner || fy > (nh - 1) as f32 - corner;
-                if in_cx && in_cy {
-                    let ocx = if fx < corner { corner } else { (nw - 1) as f32 - corner };
-                    let ocy = if fy < corner { corner } else { (nh - 1) as f32 - corner };
-                    if ((fx - ocx) * (fx - ocx) + (fy - ocy) * (fy - ocy)).sqrt() > corner {
-                        *d = TRANSPARENT;
-                        continue;
-                    }
+    let px = border_pixels(iw, ih, bw, |x, y| {
+        let (fx, fy) = (x as f32, y as f32);
+        let cx = fx.clamp(inner_l, inner_r);
+        let cy = fy.clamp(inner_t, inner_b);
+        let dist = ((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)).sqrt();
+        let cross = (dist / fbw).clamp(0.0, 1.0);
+        let along = if cy == inner_t && cx > inner_l {
+            cx - inner_l
+        } else if cx == inner_r && cy > inner_t {
+            img_w + (cy - inner_t)
+        } else if cy == inner_b && cx < inner_r {
+            img_w + img_h + (inner_r - cx)
+        } else if cx == inner_l && cy < inner_b {
+            img_w * 2.0 + img_h + (inner_b - cy)
+        } else if cx == inner_r && cy == inner_t {
+            img_w
+        } else if cx == inner_r && cy == inner_b {
+            img_w + img_h
+        } else if cx == inner_l && cy == inner_b {
+            img_w * 2.0 + img_h
+        } else {
+            0.0
+        };
+        if rounded && corner > 0.0 {
+            let in_cx = fx < corner || fx > (nw - 1) as f32 - corner;
+            let in_cy = fy < corner || fy > (nh - 1) as f32 - corner;
+            if in_cx && in_cy {
+                let ocx = if fx < corner { corner } else { (nw - 1) as f32 - corner };
+                let ocy = if fy < corner { corner } else { (nh - 1) as f32 - corner };
+                if ((fx - ocx) * (fx - ocx) + (fy - ocy) * (fy - ocy)).sqrt() > corner {
+                    return TRANSPARENT;
                 }
             }
-            let phase = (along + cross * fbw) / sw;
-            let mut t = ((phase * std::f32::consts::PI * 2.0).sin() + 1.0) * 0.5;
-            t = if t < 0.5 { smooth_step(0.15, 0.45, t) } else { 1.0 - smooth_step(0.55, 0.85, 1.0 - t) };
-            let mut r = lerp(f(ca[0]), f(cb[0]), t);
-            let mut g = lerp(f(ca[1]), f(cb[1]), t);
-            let mut b = lerp(f(ca[2]), f(cb[2]), t);
-            if gloss > 0.001 {
-                let centered = (cross - 0.5) * 2.0;
-                let highlight = (-3.0 * centered * centered).exp();
-                let dark_edge = 1.0 - 0.15 * (1.0 - highlight);
-                let combined = dark_edge + highlight * 0.25 * gloss;
-                r = (r * combined).clamp(0.0, 1.0);
-                g = (g * combined).clamp(0.0, 1.0);
-                b = (b * combined).clamp(0.0, 1.0);
-            }
-            *d = [round_half_even(r * 255.0) as u8, round_half_even(g * 255.0) as u8, round_half_even(b * 255.0) as u8, 255];
         }
+        let phase = (along + cross * fbw) / sw;
+        let mut t = ((phase * PI * 2.0).sin() + 1.0) * 0.5;
+        t = if t < 0.5 { smooth_step(0.15, 0.45, t) } else { 1.0 - smooth_step(0.55, 0.85, 1.0 - t) };
+        let mut r = lerp(f(ca[0]), f(cb[0]), t);
+        let mut g = lerp(f(ca[1]), f(cb[1]), t);
+        let mut b = lerp(f(ca[2]), f(cb[2]), t);
+        if gloss > 0.001 {
+            let centered = (cross - 0.5) * 2.0;
+            let highlight = (-3.0 * centered * centered).exp();
+            let dark_edge = 1.0 - 0.15 * (1.0 - highlight);
+            let combined = dark_edge + highlight * 0.25 * gloss;
+            r = (r * combined).clamp(0.0, 1.0);
+            g = (g * combined).clamp(0.0, 1.0);
+            b = (b * combined).clamp(0.0, 1.0);
+        }
+        [round_half_even(r * 255.0) as u8, round_half_even(g * 255.0) as u8, round_half_even(b * 255.0) as u8, 255]
     });
     let mut canvas = to_pixmap(&px);
     draw_bitmap(&mut canvas, source, bw, bw);
@@ -632,14 +626,6 @@ fn fake_cursor(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Fake Hair
 
-/// The xorshift `FakeHairImageEffect.NextFloat` draws from.
-fn next_float(state: &mut i32) -> f32 {
-    *state ^= *state << 13;
-    *state ^= *state >> 17;
-    *state ^= *state << 5;
-    (*state & 0x7FFF_FFFF) as f32 / i32::MAX as f32
-}
-
 fn fake_hair(s: &RgbaImage, v: &Values) -> RgbaImage {
     // Seeded from `Environment.TickCount` in C#: a new pattern every time.
     let ticks = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as i32);
@@ -660,7 +646,7 @@ fn fake_hair_seeded(s: &RgbaImage, v: &Values, mut rng: i32) -> RgbaImage {
     for _ in 0..count {
         let start_x = next_float(&mut rng) * w;
         let start_y = next_float(&mut rng) * h;
-        let base_angle = next_float(&mut rng) * std::f32::consts::PI * 2.0;
+        let base_angle = next_float(&mut rng) * PI * 2.0;
         let variation = (next_float(&mut rng) - 0.5) * 0.3;
         let vary = |c: u8| to_byte(c as f32 + c as f32 * variation);
         let (hr, hg, hb) = (vary(hair[0]), vary(hair[1]), vary(hair[2]));
@@ -703,15 +689,15 @@ fn gradient_overlay(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let (w, h) = (source.width() as f32, source.height() as f32);
     let (cx, cy) = (w / 2.0, h / 2.0);
-    let rad = v.int("angle") as f32 * std::f32::consts::PI / 180.0;
+    let rad = v.int("angle") as f32 * PI / 180.0;
     let diagonal = diagonal_of(source) / 2.0;
     let start = (cx - rad.cos() * diagonal, cy - rad.sin() * diagonal);
     let end = (cx + rad.cos() * diagonal, cy + rad.sin() * diagonal);
     let fade = |c: Px| with_alpha(c, (c[3] as f32 * alpha) as u8);
     let colors = [fade(v.color("color1")), fade(v.color("color2"))];
     let mut canvas = canvas_from_image(source);
-    if let Some(shader) = sharex_render::sk_shader::Shader::linear(start, end, &colors, Some(&[0.0, 1.0]), sharex_render::sk_shader::TileMode::Clamp) {
-        canvas.fill_rect_shader(0.0, 0.0, w, h, &shader, sharex_render::sk_canvas::BlendMode::Overlay, false);
+    if let Some(shader) = SkShader::linear(start, end, &colors, Some(&[0.0, 1.0]), TileMode::Clamp) {
+        canvas.fill_rect_shader(0.0, 0.0, w, h, &shader, SkBlend::Overlay, false);
     }
     from_canvas(&canvas)
 }
@@ -821,7 +807,7 @@ fn draw_line(source: &RgbaImage, v: &Values) -> RgbaImage {
     if thickness <= 0.0 || color[3] == 0 {
         return source.clone();
     }
-    let mut out = canvas(source);
+    let mut out = to_pixmap(source);
     let from = (v.int("start_x") as f32, v.int("start_y") as f32);
     let to = (v.int("end_x") as f32, v.int("end_y") as f32);
     draw_line_px(&mut out, from, to, color, &stroke(thickness, LineCap::Round, LineJoin::Round), Transform::identity());
@@ -891,7 +877,7 @@ fn draw_particles(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
     }
     if background {
-        draw_layer(&mut canvas, &to_pixmap(source), 0, 0, Blend::SrcOver, 1.0);
+        draw_bitmap(&mut canvas, source, 0, 0);
     }
     from_pixmap(&canvas)
 }
@@ -909,7 +895,7 @@ fn draw_particle(canvas: &mut Pixmap, particle: &Pixmap, o: &ParticleOptions, re
     let (pw, ph) = (particle.width() as i32, particle.height() as i32);
     let (width, height) = match o.random_size {
         Some((min, max)) => {
-            let size = next_int(random, min.min(max), min.max(max));
+            let size = next_int(random, min, max);
             if pw > ph {
                 (size, round_half_even_f64(size as f64 * (ph as f64 / pw as f64)) as i32)
             } else if pw < ph {
@@ -934,8 +920,8 @@ fn draw_particle(canvas: &mut Pixmap, particle: &Pixmap, o: &ParticleOptions, re
         if attempts > 1000 {
             return;
         }
-        let x = next_int(random, min_x.min(max_x), min_x.max(max_x));
-        let y = next_int(random, min_y.min(max_y), min_y.max(max_y));
+        let x = next_int(random, min_x, max_x);
+        let y = next_int(random, min_y, max_y);
         let rect = RectI::new(x, y, x + width, y + height);
         match o.no_overlap {
             Some(offset) if rects.iter().any(|r| r.intersects(&rect.inflate(offset))) => continue,
@@ -945,13 +931,13 @@ fn draw_particle(canvas: &mut Pixmap, particle: &Pixmap, o: &ParticleOptions, re
     rects.push(rect);
     let alpha = match o.random_opacity {
         Some((min, max)) => {
-            let opacity = next_int(random, min.min(max), min.max(max)).clamp(0, 100);
+            let opacity = next_int(random, min, max).clamp(0, 100);
             round_half_even(opacity as f32 / 100.0 * 255.0) as i32
         }
         None => 255,
     };
     let alpha = alpha.clamp(0, 255) as u8;
-    let angle = o.random_angle.map(|(min, max)| next_int(random, min.min(max), min.max(max)));
+    let angle = o.random_angle.map(|(min, max)| next_int(random, min, max));
     match angle {
         Some(angle) if angle % 360 != 0 => {
             // Rotated: the particle is resampled to its size, then drawn rotated about its center with bilinear
@@ -960,7 +946,7 @@ fn draw_particle(canvas: &mut Pixmap, particle: &Pixmap, o: &ParticleOptions, re
             draw_image_rect(&mut sized, particle, RectI::new(0, 0, width, height), CATMULL_ROM, alpha, Blend::Src);
             let (mx, my) = (rect.left as f32 + rect.width() as f32 / 2.0, rect.top as f32 + rect.height() as f32 / 2.0);
             let ts = Transform::from_rotate_at(angle as f32, mx, my).pre_translate(rect.left as f32, rect.top as f32);
-            let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+            let paint = tiny_skia::PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
             canvas.draw_pixmap(0, 0, sized.as_ref(), &paint, ts, None);
         }
         _ => draw_image_rect(canvas, particle, rect, CATMULL_ROM, alpha, Blend::SrcOver),
@@ -1010,7 +996,7 @@ fn draw_shape(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
         _ => Some(PathBuilder::from_rect(rect)),
     };
-    let mut out = canvas(source);
+    let mut out = to_pixmap(source);
     if let Some(path) = path {
         out.fill_path(&path, &solid(color, true), FillRule::Winding, Transform::identity(), None);
     }
@@ -1062,7 +1048,7 @@ fn draw_snowflake(canvas: &mut Pixmap, cx: f32, cy: f32, size: f32, alpha: f32, 
     let line_color = [240, 248, 255, a];
     let half_size = size / 2.0;
     for b in 0..6 {
-        let angle = b as f32 * 60.0 * std::f32::consts::PI / 180.0;
+        let angle = b as f32 * 60.0 * PI / 180.0;
         let (sin, cos) = angle.sin_cos();
         let (ex, ey) = (cx + cos * half_size, cy + sin * half_size);
         draw_line_px(canvas, (cx, cy), (ex, ey), line_color, &line, ts);
@@ -1070,7 +1056,7 @@ fn draw_snowflake(canvas: &mut Pixmap, cx: f32, cy: f32, size: f32, alpha: f32, 
             let branch_len = half_size * 0.35;
             let (mid_x, mid_y) = (cx + cos * half_size * 0.55, cy + sin * half_size * 0.55);
             for side in [-1.0f32, 1.0] {
-                let side_angle = angle + side * std::f32::consts::PI / 3.0;
+                let side_angle = angle + side * PI / 3.0;
                 let (bex, bey) = (mid_x + side_angle.cos() * branch_len, mid_y + side_angle.sin() * branch_len);
                 draw_line_px(canvas, (mid_x, mid_y), (bex, bey), line_color, &line, ts);
             }
@@ -1227,11 +1213,11 @@ fn text_watermark(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     // Premultiplied, as before, so the text can be blitted onto it (`canvas_pixmap`).
     let pixmap = to_pixmap(source);
-    let mut canvas = sharex_render::sk_canvas::Canvas::from_pixels(pixmap.width(), pixmap.height(), pixmap.data().as_chunks::<4>().0.to_vec());
+    let mut canvas = Canvas::from_pixels(pixmap.width(), pixmap.height(), pixmap.data().as_chunks::<4>().0.to_vec());
     let radius = (v.int("corner_radius").max(0) as f32).min(rect.width().min(rect.height()) as f32 / 2.0);
     let (l, t, r, b) = (rect.left as f32, rect.top as f32, rect.right as f32, rect.bottom as f32);
     // `canvas.DrawRoundRect(rect, radius, radius, paint)`: a rectangle when there is no radius (`SkCanvas::drawRRect`).
-    let mut box_path = sharex_render::sk_path::SkPath::new();
+    let mut box_path = SkPath::new();
     box_path.add_round_rect(l, t, r, b, radius, radius);
     let background = v.color("background_color");
     if v.bool("draw_background") && background[3] > 0 {
@@ -1253,7 +1239,7 @@ fn text_watermark(source: &RgbaImage, v: &Values) -> RgbaImage {
     let text_x = (rect.left + padding_left) as f32;
     let text_y = (rect.top + padding_top) as f32 + baseline_offset;
     let spec = font.spec();
-    let draw_lines = |canvas: &mut sharex_render::sk_canvas::Canvas, x: f32, y: f32, color: Px| {
+    let draw_lines = |canvas: &mut Canvas, x: f32, y: f32, color: Px| {
         let mut target = canvas_pixmap(canvas);
         if text_backend().is_some() {
             // `canvas.DrawText(line, x, baselineY + i * lineHeight, font, paint)`, empty lines skipped.
@@ -1482,11 +1468,6 @@ impl RectI {
     }
 }
 
-/// The source as a canvas to draw on (`source.Copy()` and `new SKCanvas(result)`).
-fn canvas(source: &RgbaImage) -> Pixmap {
-    to_pixmap(source)
-}
-
 /// A stroke of `width` with `cap` and `join` (Skia's defaults: butt caps, miter joins with a limit of 4).
 fn stroke(width: f32, cap: LineCap, join: LineJoin) -> Stroke {
     Stroke { width, line_cap: cap, line_join: join, ..Stroke::default() }
@@ -1519,7 +1500,7 @@ fn draw_line_px(canvas: &mut Pixmap, from: (f32, f32), to: (f32, f32), color: Px
 /// `SKPath.AddRoundRect(rect, rx, ry)` (and `SKCanvas.DrawRoundRect`): radii scaled down to fit as `SKRRect` does,
 /// a plain rectangle when either radius is zero. Corners are cubic quarter-ellipses (Skia uses conics; the two
 /// differ by under 0.03% of the radius).
-fn round_rect_path(rect: Rect, rx: f32, ry: f32) -> Option<tiny_skia::Path> {
+fn round_rect_path(rect: Rect, rx: f32, ry: f32) -> Option<Path> {
     let (w, h) = (rect.width(), rect.height());
     let (mut rx, mut ry) = (rx.max(0.0), ry.max(0.0));
     if w < rx + rx || h < ry + ry {
@@ -1596,7 +1577,7 @@ fn start(source: &RgbaImage, background: bool) -> Pixmap {
 /// Draws the source over the drawings when they go behind it, and returns the image.
 fn finish(mut canvas: Pixmap, source: &RgbaImage, background: bool) -> RgbaImage {
     if background {
-        draw_layer(&mut canvas, &to_pixmap(source), 0, 0, Blend::SrcOver, 1.0);
+        draw_bitmap(&mut canvas, source, 0, 0);
     }
     from_pixmap(&canvas)
 }

@@ -13,7 +13,7 @@ use gpui::{AnyElement, App, Context, SharedString, Window, WindowHandle, div, px
 use sharex_l10n::{Key, photo_editor as s, tr};
 use sharex_photo_editor::adjustment::{AdjustmentKind, AdjustmentSettings};
 use sharex_photo_editor::color::Color;
-use sharex_photo_editor::geometry::RectI;
+use sharex_photo_editor::geometry::{Point, RectI};
 use sharex_photo_editor::imaging::{adjustments, color_match};
 use sharex_photo_editor::layer::{LayerContent, LayerId};
 use sharex_photo_editor::resources::{FOREGROUND_TO_BACKGROUND, GradientDefinition};
@@ -129,13 +129,13 @@ fn measure_source(doc: &sharex_photo_editor::document::PhotoDocument, layer: Opt
     let mask = doc.selection().filter(|_| use_selection);
     let weight = |x: i32, y: i32| mask.map_or(1.0, |m| m.get(x, y) as f32 / 255.0);
     let statistics = color_match::measure(&bitmap, mask.map(|_| &weight as adjustments::Weight));
-    let (w, h) = thumbnail_size(bitmap.width() as i32, bitmap.height() as i32);
+    let (w, h) = preview_size(bitmap.width() as i32, bitmap.height() as i32, 128.0);
     (statistics, sharex_photo_editor::transforms::resize_image_pixels(&bitmap, w, h, sharex_photo_editor::resample::ResampleMethod::Bilinear))
 }
 
-/// The source preview's size: scaled to at most 128 on a side, never up, at least 1 (`(int)(width * scale)`).
-fn thumbnail_size(width: i32, height: i32) -> (i32, i32) {
-    let scale = (128.0 / width.max(height) as f32).min(1.0);
+/// A preview's size: scaled to at most `side` on a side, never up, at least 1 (`(int)(width * scale)`).
+fn preview_size(width: i32, height: i32, side: f32) -> (i32, i32) {
+    let scale = (side / width.max(height) as f32).min(1.0);
     (((width as f32 * scale) as i32).max(1), ((height as f32 * scale) as i32).max(1))
 }
 
@@ -149,12 +149,16 @@ pub(crate) fn trailing_gap(kind: AdjustmentKind) -> f32 {
     }
 }
 
+/// The curve that changes nothing: straight from the bottom left to the top right.
+fn identity_curve() -> Vec<Point> {
+    vec![Point::new(0.0, 0.0), Point::new(255.0, 255.0)]
+}
+
 /// `CurveControl`'s points of `channel`, made the identity when they are missing (as its constructor does).
-fn curve_points(settings: &mut AdjustmentSettings, channel: usize) -> &mut Vec<sharex_photo_editor::geometry::Point> {
-    use sharex_photo_editor::geometry::Point;
+fn curve_points(settings: &mut AdjustmentSettings, channel: usize) -> &mut Vec<Point> {
     let curve = &mut settings.curves[channel];
     if curve.as_ref().is_none_or(|c| c.len() < 2) {
-        *curve = Some(vec![Point::new(0.0, 0.0), Point::new(255.0, 255.0)]);
+        *curve = Some(identity_curve());
     }
     curve.as_mut().expect("set above")
 }
@@ -175,7 +179,6 @@ struct CurveState {
 /// `CurveControl`: the curve of `channel` over the histogram in a 256 × 256 box; a press on a point drags it, a press
 /// elsewhere adds one, and a middle point dragged 20 out of the box goes.
 fn curve_control(settings: Rc<RefCell<AdjustmentSettings>>, channel: Rc<Cell<usize>>, histogram: [i32; 256], changed: Changed, state: CurveState) -> AnyElement {
-    use sharex_photo_editor::geometry::Point;
     let CurveState { bounds, drag } = state;
     let to_curve = |b: gpui::Bounds<gpui::Pixels>, p: gpui::Point<gpui::Pixels>| {
         let (x, y) = (f32::from(p.x - b.origin.x), f32::from(p.y - b.origin.y));
@@ -409,8 +412,9 @@ fn paint_histogram(values: &[i32; 256], bounds: gpui::Bounds<gpui::Pixels>, bar_
 /// The bars of `HistogramControl.Render` and `CurveControl.Render` in device pixels: bar `i` is `bar_width` wide from
 /// `i * width / 256`, as tall as its count over the third-highest (at most the box), and drawn antialiased as Skia
 /// fills a rectangle: a column the bar only partly covers, and the row its top ends in, take the covered fraction as
-/// alpha, and the pixel where both meet the smaller of the two (measured on the C# Levels dialog at 100%). The bars are drawn in order over each other (Levels' are 1.75 px wide at 100%, Curves' 1.5, so neighbours
-/// share a column). GPUI would snap a fractional quad to whole pixels instead.
+/// alpha, and the pixel where both meet the smaller of the two (measured on the C# Levels dialog at 100%). The bars are
+/// drawn in order over each other (Levels' are 1.75 px wide at 100%, Curves' 1.5, so neighbours share a column). GPUI
+/// would snap a fractional quad to whole pixels instead.
 fn histogram_cells(values: &[i32; 256], width: f32, height: f32, left: f32, bar_width: f32) -> Vec<HistogramCell> {
     let mut sorted = *values;
     sorted.sort_unstable_by(|a, b| b.cmp(a));
@@ -735,8 +739,7 @@ pub(crate) fn build(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
                 div()
                     .flex()
                     .child(crate::controls::button("pe-adjust-reset-channel", tr(s::AdjustmentEditor_ResetChannel), None).on_click(cx.listener(move |_, _, _, cx| {
-                        use sharex_photo_editor::geometry::Point;
-                        settings.borrow_mut().curves[channel.get()] = Some(vec![Point::new(0.0, 0.0), Point::new(255.0, 255.0)]);
+                        settings.borrow_mut().curves[channel.get()] = Some(identity_curve());
                         cx.notify();
                         changed(cx);
                     })))
@@ -866,7 +869,6 @@ fn match_statistics(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
                 changed(cx);
                 return;
             };
-            let for_changed = changed.clone();
             let layer = layer_choice.get().checked_sub(1).and_then(|i| layers.get(i)).map(|(id, _)| *id);
             let (settings, changed, preview, size, use_source, form_view) = (settings.clone(), changed.clone(), preview.clone(), size.clone(), use_source.clone(), cx.entity().downgrade());
             // The Properties panel's editor edits the layer's own settings in C#, so `hasSource` is already cleared on
@@ -887,7 +889,7 @@ fn match_statistics(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
                     .flatten();
                 // The document was closed since the list was made: no source, as with None.
                 let Some((statistics, thumbnail)) = measured else {
-                    for_changed(cx);
+                    changed(cx);
                     return;
                 };
                 if let Some(statistics) = statistics {
@@ -1042,16 +1044,10 @@ fn sample_at(source: &tiny_skia::Pixmap, x: f32, y: f32, width: f32, height: f32
     Color::rgb(c.r, c.g, c.b)
 }
 
-/// The Replace Color preview's size: at most 240 on a side, never up, at least 1.
-fn replace_preview_size(width: i32, height: i32) -> (i32, i32) {
-    let scale = (240.0 / width.max(height) as f32).min(1.0);
-    (((width as f32 * scale) as i32).max(1), ((height as f32 * scale) as i32).max(1))
-}
-
 /// A 40 x 18 swatch with a grey outline (`ReplaceColorEditor.Swatch`), rounded up as a desired size is (23 device
 /// pixels high at 125%).
 fn swatch(color: Color) -> gpui::Div {
-    div().flex_none().w(crate::controls::up(40.0)).h(crate::controls::up(18.0)).scaled_border(1.0).border_color(hsla(sharex_theme::Rgba8::rgb(0x808080))).bg(hsla(sharex_theme::Rgba8 { r: color.r, g: color.g, b: color.b, a: color.a }))
+    div().flex_none().w(crate::controls::up(40.0)).h(crate::controls::up(18.0)).scaled_border(1.0).border_color(hsla(sharex_theme::Rgba8::rgb(0x808080))).bg(hsla(crate::controls::color8(color)))
 }
 
 /// `ReplaceColorEditor`: the sampling tools and colour, Fuzziness, the preview of the selection or the image (which
@@ -1064,7 +1060,7 @@ fn replace_color_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSett
     let show_image = Rc::new(Cell::new(false));
     let (source, live) = (host.source.clone(), host.live);
     let thumbnail = source.as_ref().map(|s| {
-        let (w, h) = replace_preview_size(s.width() as i32, s.height() as i32);
+        let (w, h) = preview_size(s.width() as i32, s.height() as i32, 240.0);
         Rc::new(sharex_photo_editor::transforms::resize_image_pixels(s, w, h, sharex_photo_editor::resample::ResampleMethod::Bilinear))
     });
     // The image the preview shows, made again on every change (`RefreshPreview`).
@@ -1381,8 +1377,7 @@ fn hdr_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings>>, ch
         let (settings, changed) = (for_curve.clone(), changed_curve.clone());
         let curve = curve_control(settings.clone(), Rc::new(Cell::new(0)), histogram, changed.clone(), state.clone());
         let reset = crate::controls::button("pe-hdr-reset-curve", tr(s::HdrToningEditor_ResetCurve), None).on_click(cx.listener(move |_, _, _, cx| {
-            use sharex_photo_editor::geometry::Point;
-            settings.borrow_mut().curves[0] = Some(vec![Point::new(0.0, 0.0), Point::new(255.0, 255.0)]);
+            settings.borrow_mut().curves[0] = Some(identity_curve());
             cx.notify();
             changed(cx);
         }));
@@ -1491,15 +1486,8 @@ impl PhotoEditorWindow {
                         return;
                     }
                     let _ = handle.update(cx, |v, _, cx| {
-                        let Some(entry) = v.docs.iter_mut().find(|e| Some(e.id) == doc_id) else { return };
-                        let doc = &mut entry.doc;
-                        let Some(LayerContent::SmartObject(smart)) = layer_id.and_then(|id| doc.find_layer_mut(id)).map(|l| &mut l.content) else { return };
-                        let filter = sharex_photo_editor::imaging::smart_filters::create_adjustment(&name, &settings.borrow(), smart.filters.len());
-                        let history = tr(s::EditorCommands_SmartFilterHistory).replacen("{0}", &filter.name, 1);
-                        smart.filters.push(filter);
-                        doc.notify_structure_changed();
-                        doc.invalidate(None);
-                        doc.commit(&history);
+                        let (Some(entry), Some(layer)) = (v.docs.iter_mut().find(|e| Some(e.id) == doc_id), layer_id) else { return };
+                        crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| sharex_photo_editor::imaging::smart_filters::create_adjustment(&name, &settings.borrow(), count));
                         cx.notify();
                     });
                 },
@@ -1517,7 +1505,6 @@ impl PhotoEditorWindow {
         if !self.begin_preview(layer, 0, window, cx) {
             return;
         }
-        let preview_on = Rc::new(Cell::new(true));
         let changed: Changed = {
             let settings = settings.clone();
             Rc::new(move |cx| {
@@ -1529,7 +1516,7 @@ impl PhotoEditorWindow {
                 });
             })
         };
-        let (for_form, for_changed, for_preview) = (settings.clone(), changed.clone(), preview_on);
+        let (for_form, for_changed) = (settings.clone(), changed.clone());
         crate::dialogs::show(
             handle.into(),
             name.clone(),
@@ -1538,17 +1525,7 @@ impl PhotoEditorWindow {
                     build(form, for_form, for_changed.clone(), Some(histograms), host, window, cx);
                     // `StackPanelWith(editor, preview)`: the Preview check 10 under the editor (and the room it leaves).
                     form.panel_gap_before_next(10.0 + trailing_gap(kind));
-                    let row = form.check(tr(s::EditorCommands_Preview), for_preview.clone());
-                    let (on, changed) = (for_preview.clone(), for_changed.clone());
-                    form.on_change(row, move |_, _, cx| {
-                        let enabled = on.get();
-                        let _ = handle.update(cx, |v, _, _| {
-                            if let Some(session) = v.preview_session.as_mut() {
-                                session.preview_enabled = enabled;
-                            }
-                        });
-                        changed(cx);
-                    });
+                    crate::filter_commands::preview_check(form, handle, for_changed.clone());
                 })
                 .into()
             },
@@ -1708,16 +1685,16 @@ mod tests {
         let mut wide = tiny_skia::Pixmap::new(480, 1).unwrap();
         wide.pixels_mut()[126] = tiny_skia::PremultipliedColorU8::from_rgba(255, 255, 255, 255).unwrap();
         assert_eq!(sample_at(&wide, 63.0, 0.0, 240.0, 1.0), Color::rgb(255, 255, 255));
-        assert_eq!(replace_preview_size(640, 400), (240, 150));
-        assert_eq!(replace_preview_size(100, 50), (100, 50));
+        assert_eq!(preview_size(640, 400, 240.0), (240, 150));
+        assert_eq!(preview_size(100, 50, 240.0), (100, 50));
     }
 
     #[test]
     fn the_match_color_source_preview_fits_in_128() {
-        assert_eq!(thumbnail_size(640, 480), (128, 96));
-        assert_eq!(thumbnail_size(100, 40), (100, 40));
-        assert_eq!(thumbnail_size(1000, 3), (128, 1));
-        assert_eq!(thumbnail_size(3, 129), (2, 128));
+        assert_eq!(preview_size(640, 480, 128.0), (128, 96));
+        assert_eq!(preview_size(100, 40, 128.0), (100, 40));
+        assert_eq!(preview_size(1000, 3, 128.0), (128, 1));
+        assert_eq!(preview_size(3, 129, 128.0), (2, 128));
         assert_eq!(dialog_kind("image.adjust.MatchColor"), Some(AdjustmentKind::MatchColor));
     }
 

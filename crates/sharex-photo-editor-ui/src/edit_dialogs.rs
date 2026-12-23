@@ -16,7 +16,7 @@ use sharex_photo_editor::{blend, compositor, layer_ops, LayerBlendMode, PhotoDoc
 use sharex_ui::hsla;
 
 use crate::dialogs;
-use crate::doc_commands::{can_cover, could_not_complete, editable_raster};
+use crate::doc_commands::coverable_raster;
 use crate::form::{FormView, cell};
 use crate::window::PhotoEditorWindow;
 use sharex_photo_editor::string_format as format;
@@ -123,8 +123,7 @@ impl PhotoEditorWindow {
     pub(crate) fn fill_with(&mut self, id: &str, color: Color, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.active else { return };
         let doc = &mut self.docs[i].doc;
-        let layer = match editable_raster(doc, tr(s::EditorCommands_ActionFill)) {
-            Ok(layer) if !can_cover(doc, layer) => return self.show_message(could_not_complete(id), window, cx),
+        let layer = match coverable_raster(doc, tr(s::EditorCommands_ActionFill), id) {
             Ok(layer) => layer,
             Err(message) => return self.show_message(message, window, cx),
         };
@@ -203,8 +202,7 @@ impl PhotoEditorWindow {
         }
         let Some(i) = self.active else { return };
         let doc = &mut self.docs[i].doc;
-        let layer = match editable_raster(doc, tr(s::EditorCommands_ActionFill)) {
-            Ok(layer) if !can_cover(doc, layer) => return self.show_message(could_not_complete("edit.fill"), window, cx),
+        let layer = match coverable_raster(doc, tr(s::EditorCommands_ActionFill), "edit.fill") {
             Ok(layer) => layer,
             Err(message) => return self.show_message(message, window, cx),
         };
@@ -248,8 +246,7 @@ impl PhotoEditorWindow {
         let id = self.docs[i].id;
         let doc = &mut self.docs[i].doc;
         let Some(selection) = doc.selection().cloned() else { return };
-        let layer = match editable_raster(doc, tr(s::EditorCommands_ActionFill)) {
-            Ok(layer) if !can_cover(doc, layer) => return self.show_message(could_not_complete("edit.contentAwareFill"), window, cx),
+        let layer = match coverable_raster(doc, tr(s::EditorCommands_ActionFill), "edit.contentAwareFill") {
             Ok(layer) => layer,
             Err(message) => return self.show_message(message, window, cx),
         };
@@ -278,7 +275,7 @@ impl PhotoEditorWindow {
                     // `RunBusyAsync` reports it. Nothing was filled, so there is no step to undo, though C# records one.
                     Err(reason) => {
                         let busy = tr(s::EditorCommands_ContentAwareFillEllipsis);
-                        return v.show_message(format(tr(s::PhotoEditorWindow_OperationFailed), &[busy.trim_end_matches('.'), &reason]), window, cx);
+                        return v.show_message(crate::doc_commands::operation_failed(busy, &reason), window, cx);
                     }
                 };
                 let doc = &mut v.docs[i].doc;
@@ -326,8 +323,7 @@ impl PhotoEditorWindow {
                 let _ = handle.update(cx, |v, window, cx| {
                     let Some(i) = v.active.filter(|&i| v.docs[i].id == id) else { return };
                     let doc = &mut v.docs[i].doc;
-                    let layer = match editable_raster(doc, tr(s::EditorCommands_ActionStroke)) {
-                        Ok(layer) if !can_cover(doc, layer) => return v.show_message(could_not_complete("edit.stroke"), window, cx),
+                    let layer = match coverable_raster(doc, tr(s::EditorCommands_ActionStroke), "edit.stroke") {
                         Ok(layer) => layer,
                         Err(message) => return v.show_message(message, window, cx),
                     };

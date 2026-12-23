@@ -1,7 +1,8 @@
 //! Pixel helpers shared by the effects (`ProceduralEffectHelper`, `DistortionEffectHelper`).
 
 use image::{Rgba, RgbaImage};
-use tiny_skia::{Pixmap, PremultipliedColorU8};
+use sharex_render::sk_canvas::Canvas;
+use tiny_skia::{ColorU8, Pixmap, PixmapMut, PixmapPaint, PremultipliedColorU8, Rect, Transform};
 
 pub type Px = [u8; 4];
 
@@ -196,6 +197,21 @@ pub fn par_rows_px(w: usize, h: usize, f: impl Fn(usize, &mut [Px]) + Sync) -> V
     out
 }
 
+/// The border of `border` pixels around a `w` x `h` image, as an image of the grown size: `f(x, y)` gives each pixel
+/// of the border, and the inside, where the image goes, is left transparent.
+pub fn border_pixels(w: i32, h: i32, border: i32, f: impl Fn(i32, i32) -> Px + Sync) -> RgbaImage {
+    par_rows((w + border * 2) as usize, (h + border * 2) as usize, |y, row| {
+        let y = y as i32;
+        let beside = (border..border + h).contains(&y);
+        for (x, out) in row.iter_mut().enumerate() {
+            let x = x as i32;
+            if !(beside && (border..border + w).contains(&x)) {
+                *out = f(x, y);
+            }
+        }
+    })
+}
+
 pub fn from_pixels(w: u32, h: u32, px: Vec<Px>) -> RgbaImage {
     RgbaImage::from_raw(w, h, px.into_flattened()).expect("pixel count matches the size")
 }
@@ -205,12 +221,24 @@ pub fn transparent(w: u32, h: u32) -> RgbaImage {
     RgbaImage::new(w.max(1), h.max(1))
 }
 
+/// A straight pixel premultiplied, as Skia stores it.
+pub fn premultiply(c: Px) -> [u8; 4] {
+    let p = ColorU8::from_rgba(c[0], c[1], c[2], c[3]).premultiply();
+    [p.red(), p.green(), p.blue(), p.alpha()]
+}
+
+/// A premultiplied pixel read back straight, as tiny-skia rounds it.
+pub fn demultiply(p: PremultipliedColorU8) -> Px {
+    let c = p.demultiply();
+    [c.red(), c.green(), c.blue(), c.alpha()]
+}
+
 /// A premultiplied copy for drawing with tiny-skia.
 pub fn to_pixmap(image: &RgbaImage) -> Pixmap {
     let mut pixmap = Pixmap::new(image.width().max(1), image.height().max(1)).expect("non-empty size");
     for (dst, src) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
         let Rgba([r, g, b, a]) = *src;
-        *dst = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
+        *dst = ColorU8::from_rgba(r, g, b, a).premultiply();
     }
     pixmap
 }
@@ -271,69 +299,50 @@ pub fn skia_round_trip(c: Px) -> Px {
 
 /// A straight-alpha copy of a tiny-skia pixmap.
 pub fn from_pixmap(pixmap: &Pixmap) -> RgbaImage {
-    let px = pixmap
-        .pixels()
-        .iter()
-        .map(|p: &PremultipliedColorU8| {
-            let c = p.demultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
+    let px = pixmap.pixels().iter().map(|&p| demultiply(p)).collect();
     from_pixels(pixmap.width(), pixmap.height(), px)
 }
 
 /// A transparent canvas for an effect's result (`new SKBitmap(w, h, source.ColorType, source.AlphaType)`): over
 /// unpremultiplied pixels when the effect runs on an unpremultiplied bitmap ([`straight_store`]).
-pub fn new_canvas(width: u32, height: u32) -> sharex_render::sk_canvas::Canvas {
+pub fn new_canvas(width: u32, height: u32) -> Canvas {
     if straight_store() {
-        sharex_render::sk_canvas::Canvas::new_unpremul(width, height)
+        Canvas::new_unpremul(width, height)
     } else {
-        sharex_render::sk_canvas::Canvas::new(width, height)
+        Canvas::new(width, height)
     }
 }
 
 /// A canvas over a copy of `image` (`source.Copy()` drawn on with an `SKCanvas`): premultiplied as Skia rounds it, or
 /// straight when the effect runs on an unpremultiplied bitmap ([`straight_store`]).
-pub fn canvas_from_image(image: &RgbaImage) -> sharex_render::sk_canvas::Canvas {
+pub fn canvas_from_image(image: &RgbaImage) -> Canvas {
     let (w, h) = (image.width(), image.height());
     if straight_store() {
-        let mut canvas = sharex_render::sk_canvas::Canvas::new_unpremul(w, h);
+        let mut canvas = Canvas::new_unpremul(w, h);
         canvas.pixels_mut().copy_from_slice(&skia_pixels(image));
         return canvas;
     }
-    let px = image
-        .pixels()
-        .map(|p| {
-            let c = tiny_skia::ColorU8::from_rgba(p.0[0], p.0[1], p.0[2], p.0[3]).premultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
-    sharex_render::sk_canvas::Canvas::from_pixels(w, h, px)
+    let px = image.pixels().map(|p| premultiply(p.0)).collect();
+    Canvas::from_pixels(w, h, px)
 }
 
 /// A tiny-skia view of a premultiplied canvas's pixels, to draw what the canvas does not (images, shaders, blurred
 /// layers) in between its own draws.
-pub fn canvas_pixmap(canvas: &mut sharex_render::sk_canvas::Canvas) -> tiny_skia::PixmapMut<'_> {
+pub fn canvas_pixmap(canvas: &mut Canvas) -> PixmapMut<'_> {
     assert!(!canvas.is_unpremul(), "tiny-skia draws premultiplied pixels");
     let (w, h) = (canvas.width(), canvas.height());
-    tiny_skia::PixmapMut::from_bytes(canvas.pixels_mut().as_flattened_mut(), w, h).expect("non-empty size")
+    PixmapMut::from_bytes(canvas.pixels_mut().as_flattened_mut(), w, h).expect("non-empty size")
 }
 
 /// A straight-alpha copy of a canvas's pixels.
-pub fn from_canvas(canvas: &sharex_render::sk_canvas::Canvas) -> RgbaImage {
+pub fn from_canvas(canvas: &Canvas) -> RgbaImage {
     if canvas.is_unpremul() {
         return from_pixels(canvas.width(), canvas.height(), canvas.pixels().to_vec());
     }
     let px = canvas
         .pixels()
         .iter()
-        .map(|&[r, g, b, a]| match PremultipliedColorU8::from_rgba(r, g, b, a) {
-            Some(p) => {
-                let c = p.demultiply();
-                [c.red(), c.green(), c.blue(), c.alpha()]
-            }
-            None => TRANSPARENT,
-        })
+        .map(|&[r, g, b, a]| PremultipliedColorU8::from_rgba(r, g, b, a).map_or(TRANSPARENT, demultiply))
         .collect();
     from_pixels(canvas.width(), canvas.height(), px)
 }
@@ -347,14 +356,14 @@ pub fn filled_pixmap(w: u32, h: u32, color: Px) -> Pixmap {
 }
 
 /// Draws `src` with `transform` and bilinear filtering, source over.
-pub fn draw(target: &mut Pixmap, src: &Pixmap, transform: tiny_skia::Transform) {
-    let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+pub fn draw(target: &mut Pixmap, src: &Pixmap, transform: Transform) {
+    let paint = PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
     target.draw_pixmap(0, 0, src.as_ref(), &paint, transform, None);
 }
 
 /// Draws the `src_rect` part of `src` stretched over `dst_rect`, source over (`DrawBitmap(src, srcRect, dstRect)`
 /// without a paint): SkiaSharp 3 samples it with `SKSamplingOptions.Default`, the nearest pixel, whatever the scale.
-pub fn draw_rect(target: &mut Pixmap, src: &Pixmap, src_rect: tiny_skia::Rect, dst_rect: tiny_skia::Rect) {
+pub fn draw_rect(target: &mut Pixmap, src: &Pixmap, src_rect: Rect, dst_rect: Rect) {
     if src_rect.width() <= 0.0 || src_rect.height() <= 0.0 {
         return;
     }
@@ -550,6 +559,28 @@ pub fn diagonal_of(image: &RgbaImage) -> f32 {
     (w.wrapping_mul(w).wrapping_add(h.wrapping_mul(h)) as f32).sqrt()
 }
 
+/// The Sobel gradient magnitude of each value divided by `divisor`, edges clamped, in 0..1 (`PencilSketchImageEffect`
+/// and `RemoveBackgroundImageEffect`).
+pub fn sobel(gray: &[f32], w: usize, h: usize, divisor: f32) -> Vec<f32> {
+    let mut edges = vec![0f32; gray.len()];
+    for y in 0..h {
+        let y0 = y.saturating_sub(1);
+        let y2 = (y + 1).min(h - 1);
+        for x in 0..w {
+            let x0 = x.saturating_sub(1);
+            let x2 = (x + 1).min(w - 1);
+            let g = |xx: usize, yy: usize| gray[yy * w + xx];
+            let (tl, tc, tr) = (g(x0, y0), g(x, y0), g(x2, y0));
+            let (ml, mr) = (g(x0, y), g(x2, y));
+            let (bl, bc, br) = (g(x0, y2), g(x, y2), g(x2, y2));
+            let gx = (-tl + tr) + (-2.0 * ml + 2.0 * mr) + (-bl + br);
+            let gy = (-tl - 2.0 * tc - tr) + (bl + 2.0 * bc + br);
+            edges[y * w + x] = ((gx * gx + gy * gy).sqrt() / divisor).clamp(0.0, 1.0);
+        }
+    }
+    edges
+}
+
 /// `ProceduralEffectHelper.Hash01`.
 pub fn hash01(x: i32, y: i32, seed: i32) -> f32 {
     let mut h: u32 = 2_166_136_261;
@@ -608,17 +639,6 @@ pub fn luminance01(c: Px) -> f32 {
     luminance(c) / 255.0
 }
 
-/// `Math.Clamp(int)`.
-pub fn clamp_i(v: i32, min: i32, max: i32) -> i32 {
-    if v < min {
-        min
-    } else if v > max {
-        max
-    } else {
-        v
-    }
-}
-
 /// `AnalogEffectHelper.ApplyContrast`.
 pub fn apply_contrast(value: f32, contrast: f32) -> f32 {
     clamp01((value - 0.5) * contrast + 0.5)
@@ -628,6 +648,20 @@ pub fn apply_contrast(value: f32, contrast: f32) -> f32 {
 pub fn screen(base: f32, blend: f32) -> f32 {
     let (b, s) = (clamp01(base), clamp01(blend));
     1.0 - (1.0 - b) * (1.0 - s)
+}
+
+/// The xorshift step several effects draw their pseudo-random numbers with (C# `int` shifts: arithmetic right shift,
+/// bits shifted out on the left dropped).
+pub fn xorshift(state: &mut i32) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+}
+
+/// The next number of an [`xorshift`] generator, from 0 to 1.
+pub fn next_float(state: &mut i32) -> f32 {
+    xorshift(state);
+    (*state & 0x7FFF_FFFF) as f32 / i32::MAX as f32
 }
 
 /// `Environment.ExpandEnvironmentVariables`: each `%NAME%` of a variable that exists is replaced by its value; other

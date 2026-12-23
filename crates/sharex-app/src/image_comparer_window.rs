@@ -185,11 +185,15 @@ impl ImageComparerWindow {
         canvas(
             |_, _, _| {},
             move |bounds: Bounds<Pixels>, _, window, _| {
-                let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-                let (iw, ih) = (diff_size.0 as f32, diff_size.1 as f32);
-                let scale = (bw / iw).min(bh / ih);
-                let (w, h) = (iw * scale, ih * scale);
-                let r = Bounds::new(point(bounds.origin.x + px((bw - w) / 2.0), bounds.origin.y + px((bh - h) / 2.0)), size(px(w), px(h)));
+                let (x, y, w, h) = crate::image_combiner_window::uniform_bounds(
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y),
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                    diff_size.0 as f32,
+                    diff_size.1 as f32,
+                );
+                let r = Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
                 let _ = window.paint_image(r, r, Corners::default(), diff, 0, false);
             },
         )

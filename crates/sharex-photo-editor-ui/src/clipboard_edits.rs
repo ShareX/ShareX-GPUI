@@ -15,7 +15,7 @@ use sharex_photo_editor::{compositor, layer_ops, LayerBlendMode, PhotoDocument};
 
 use sharex_core::clipboard_read::{is_current, own_copy_matches};
 
-use crate::doc_commands::{can_cover, could_not_complete, could_not_complete_because, editable_raster};
+use crate::doc_commands::{could_not_complete_because, coverable_raster};
 use crate::window::PhotoEditorWindow;
 
 /// The editor's own clipboard (`_clipboard`, `_clipboardOrigin`, `_clipboardLayers`, `_clipboardHash`), shared by
@@ -65,22 +65,12 @@ fn image_signature(image: &image::RgbaImage) -> u64 {
 
 /// A straight RGBA image as a premultiplied pixmap (`ImageOps.Convert`).
 pub(crate) fn to_pixmap(image: &image::RgbaImage) -> Option<Pixmap> {
-    let mut pixmap = Pixmap::new(image.width(), image.height())?;
-    for (dst, src) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
-        let [r, g, b, a] = src.0;
-        *dst = sharex_photo_editor::tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
-    }
-    Some(pixmap)
+    sharex_render::effects::pixmap_from_rgba(image.width(), image.height(), image.as_raw())
 }
 
 /// A premultiplied pixmap as a straight RGBA image.
 pub(crate) fn to_image(pixmap: &Pixmap) -> image::RgbaImage {
-    let mut data = Vec::with_capacity(pixmap.data().len());
-    for p in pixmap.pixels() {
-        let c = p.demultiply();
-        data.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
-    }
-    image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), data).expect("the pixmap's size")
+    image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), sharex_render::effects::rgba_from_pixmap(pixmap)).expect("the pixmap's size")
 }
 
 /// `CopyLayers`: the selected layers, bottom to top, without the background or a layer inside a selected group,
@@ -219,7 +209,7 @@ impl PhotoEditorWindow {
             return self.show_message(tr(s::EditorCommands_ClipboardHasNoImage).to_string(), window, cx);
         };
         let Some(i) = self.active else {
-            return self.open_image(to_image(&image), Some(tr(s::EditorCommands_Clipboard).to_string()), window, cx);
+            return self.open_image(to_image(&image), Some(tr(s::EditorCommands_Clipboard).to_string()), cx);
         };
         if let Some(layers) = layers.filter(|l| !l.is_empty())
             && !into
@@ -301,8 +291,7 @@ impl PhotoEditorWindow {
         if !doc.active().is_some_and(|l| l.is_raster()) && doc.selection().is_none() {
             return self.execute("layer.delete", window, cx);
         }
-        let layer = match editable_raster(doc, tr(s::EditorCommands_ActionClear)) {
-            Ok(layer) if !can_cover(doc, layer) => return self.show_message(could_not_complete(id), window, cx),
+        let layer = match coverable_raster(doc, tr(s::EditorCommands_ActionClear), id) {
             Ok(layer) => layer,
             Err(message) => return self.show_message(message, window, cx),
         };

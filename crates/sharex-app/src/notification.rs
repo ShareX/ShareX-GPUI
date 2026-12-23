@@ -884,7 +884,7 @@ fn base_presentation() -> ToastPresentation {
         let planned = plan.get(Feature::Notifications).first().copied();
         // An override counts when the plan took it (it leaves the one backend), not when it named something unknown.
         let forced = overrides.forced.contains_key(&Feature::Notifications) && plan.get(Feature::Notifications).len() == 1;
-        let wayland = sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+        let wayland = sharex_region::overlay::on_wayland();
         let presentation = toast_presentation(os, wayland, planned, forced);
         log::info!("notifications: {} ({presentation:?})", planned.map(sharex_session::Backend::name).unwrap_or("none"));
         presentation
@@ -946,7 +946,7 @@ fn show_system(mut config: NotificationConfig, generation: u64, cx: &mut App) {
     }
     let responses = SYSTEM_RESPONSES.get().cloned();
     let sent = crate::sys::notify::send(
-        crate::sys::notify::DesktopNotification { app_name: "ShareX", title: &title, body: &body, actions: &actions, icon: icon.as_deref(), icon_name: installed.map(|i| i.0), desktop_entry: installed.map(|i| i.1) },
+        crate::sys::DesktopNotification { app_name: "ShareX", title: &title, body: &body, actions: &actions, icon: icon.as_deref(), icon_name: installed.map(|i| i.0), desktop_entry: installed.map(|i| i.1) },
         move |action| {
             if let Some(responses) = responses {
                 let _ = responses.try_send((tag, action));
@@ -1440,7 +1440,7 @@ fn placement(config: &NotificationConfig, cx: &App) -> Placement {
         let display = display_by_id(monitor.id, &ids, crate::sys::DISPLAY_IDS_ARE_CAPTURE_IDS)
             .or_else(|| sharex_region::overlay::match_monitors(&monitors, &displays).get(index).copied().flatten())
             .map(|i| &displays[i]);
-        let x_screens = sharex_region::overlay::displays_are_x_screens(std::env::consts::OS, sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref()));
+        let x_screens = sharex_region::overlay::displays_are_x_screens(std::env::consts::OS, sharex_region::overlay::on_wayland());
         let area = toast_area(crate::platform::logical_work_area(monitor), monitor.logical, display.map(|d| d.visible_bounds()), x_screens);
         return Placement { area, display: display.map(|d| d.id()), scale: monitor.scale_factor.max(0.1), desktop_scale: Some(desktop_scale(monitor)) };
     }

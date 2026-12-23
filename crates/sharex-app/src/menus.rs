@@ -63,8 +63,8 @@ pub(crate) fn nav_separator_before(section: &NavSection) -> bool {
 
 /// `BuildNavigation`. Separators go before After capture tasks, Application settings, Screenshots folder and Debug.
 pub fn navigation(cx: &App) -> Vec<NavSection> {
-    let uploads = !crate::upload::upload_menus_hidden(cx);
-    let uploader_settings = crate::upload::uploader_settings_enabled(cx);
+    let uploads = !crate::upload::uploads_disabled(cx);
+    let uploader_settings = crate::upload::uploader_settings_enabled();
     let mut v = vec![
         menu(tr(m::MainMenuBuilder_Capture), i::CAMERA, |cx| capture_menu(cx, true)),
     ];
@@ -385,130 +385,90 @@ pub fn job_icon(job: HotkeyType) -> &'static str {
 /// in `HiddenTools` (the names of the label strings). `hide` is `!_trayMenu`: OCR from the main window's grid hides it.
 fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
     let hidden = &AppState::get(cx).config.hidden_tools;
-    let tool = |id: &'static str, label: &'static str, icon: &'static str| ToolEntry {
-        id,
-        label: label.into(),
-        icon,
-        badge: None,
-        visible: !hidden.iter().any(|h| h == id),
-        enabled: true,
-        // Every tool below sets its own action.
-        action: Rc::new(|_| {}),
-    };
     macro_rules! t {
-        ($key:ident, $icon:expr) => {
-            tool(stringify!($key), tr(m::$key), $icon)
+        ($key:ident, $icon:expr, $action:expr) => {
+            ToolEntry {
+                id: stringify!($key),
+                label: tr(m::$key).into(),
+                icon: $icon,
+                badge: None,
+                visible: !hidden.iter().any(|h| h == stringify!($key)),
+                enabled: true,
+                action: Rc::new($action),
+            }
         };
     }
-    let new_badge = |mut e: ToolEntry| {
-        e.badge = Some(tr(m::MainMenuBuilder_NewBadge).into());
-        e
-    };
-    let mut photo_editor = new_badge(t!(MainMenuBuilder_PhotoEditor, i::LAYERS));
-    photo_editor.action = Rc::new(job(HotkeyType::PhotoEditor));
-    let mut image_editor = t!(MainMenuBuilder_ImageEditor, i::IMAGE_EDITOR);
-    image_editor.action = Rc::new(job(HotkeyType::ImageEditor));
-    let mut ruler = t!(MainMenuBuilder_Ruler, i::MEASURE);
-    ruler.action = Rc::new(job(HotkeyType::Ruler));
-    let mut image_resizer = t!(MainMenuBuilder_ImageResizer, i::RESIZE);
-    image_resizer.action = Rc::new(job(HotkeyType::ImageResizer));
-    let mut image_splitter = t!(MainMenuBuilder_ImageSplitter, i::SPLIT);
-    image_splitter.action = Rc::new(job(HotkeyType::ImageSplitter));
-    let mut image_converter = t!(MainMenuBuilder_ImageConverter, i::IMAGE_CONVERTER);
-    image_converter.action = Rc::new(job(HotkeyType::ImageConverter));
-    let mut image_thumbnailer = t!(MainMenuBuilder_ImageThumbnailer, i::IMAGE_THUMBNAILER);
-    image_thumbnailer.action = Rc::new(job(HotkeyType::ImageThumbnailer));
-    let mut image_effects = t!(MainMenuBuilder_ImageEffects, i::MAGIC_WAND);
-    image_effects.action = Rc::new(job(HotkeyType::ImageEffects));
-    let mut image_watermark = t!(MainMenuBuilder_ImageWatermark, i::STAMP);
-    image_watermark.action = Rc::new(job(HotkeyType::ImageWatermark));
-    let mut image_viewer = t!(MainMenuBuilder_ImageViewer, i::EYE);
-    image_viewer.action = Rc::new(job(HotkeyType::ImageViewer));
-    let mut classic_ruler = t!(MainMenuBuilder_ClassicRuler, i::RULER);
-    classic_ruler.action = Rc::new(job(HotkeyType::ClassicRuler));
-    let mut inspect_window = t!(MainMenuBuilder_InspectWindow, i::INSPECT_WINDOW);
-    inspect_window.action = Rc::new(job(HotkeyType::InspectWindow));
-    let mut hash_checker = t!(MainMenuBuilder_HashChecker, i::HASH);
-    hash_checker.action = Rc::new(job(HotkeyType::HashCheck));
-    let mut pin_to_screen = t!(MainMenuBuilder_PinToScreenDialog, i::PIN);
-    pin_to_screen.action = Rc::new(job(HotkeyType::PinToScreen));
-    let mut index_folder = t!(MainMenuBuilder_IndexFolder, i::FOLDER_TREE);
-    index_folder.action = Rc::new(crate::directory_indexer_window::show);
-    let mut network_monitor = t!(MainMenuBuilder_NetworkMonitor, i::ACTIVITY);
-    network_monitor.action = Rc::new(job(HotkeyType::NetworkMonitor));
+    let new = |tool: ToolEntry| ToolEntry { badge: Some(tr(m::MainMenuBuilder_NewBadge).into()), ..tool };
+    let offered = |on: HotkeyType, tool: ToolEntry| job_offered(on).then_some(tool);
     vec![
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategoryScreen),
-            vec![
-                ToolEntry { action: Rc::new(job(HotkeyType::ColorPicker)), ..t!(MainMenuBuilder_ColorPicker, i::PALETTE) },
-                ruler,
+            [
+                Some(t!(MainMenuBuilder_ColorPicker, i::PALETTE, job(HotkeyType::ColorPicker))),
+                Some(t!(MainMenuBuilder_Ruler, i::MEASURE, job(HotkeyType::Ruler))),
+                offered(HotkeyType::MouseHighlighter, t!(MainMenuBuilder_MouseHighlighter, i::MOUSE_HIGHLIGHTER, crate::mouse_highlighter_settings::show)),
+                Some(t!(MainMenuBuilder_PinToScreenDialog, i::PIN, job(HotkeyType::PinToScreen))),
+                Some(t!(MainMenuBuilder_ClassicRuler, i::RULER, job(HotkeyType::ClassicRuler))),
+                Some(t!(MainMenuBuilder_ScreenColorPicker, i::SCREEN_COLOR_PICKER, job(HotkeyType::ScreenColorPicker))),
             ]
             .into_iter()
-            .chain(job_offered(HotkeyType::MouseHighlighter).then(|| ToolEntry {
-                action: Rc::new(crate::mouse_highlighter_settings::show),
-                ..t!(MainMenuBuilder_MouseHighlighter, i::MOUSE_HIGHLIGHTER)
-            }))
-            .chain([
-                pin_to_screen,
-                classic_ruler,
-                ToolEntry { action: Rc::new(job(HotkeyType::ScreenColorPicker)), ..t!(MainMenuBuilder_ScreenColorPicker, i::SCREEN_COLOR_PICKER) },
-            ])
+            .flatten()
             .collect(),
         ),
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategoryImages),
             vec![
-                ToolEntry { action: Rc::new(job(HotkeyType::BackgroundRemover)), ..t!(MainMenuBuilder_BackgroundRemover, i::BACKGROUND_REMOVER) },
-                ToolEntry { action: Rc::new(job(HotkeyType::IconConverter)), ..t!(MainMenuBuilder_IconConverter, i::ICON_CONVERTER) },
-                ToolEntry { action: Rc::new(job(HotkeyType::ImageBeautifier)), ..t!(MainMenuBuilder_ImageBeautifier, i::IMAGE_BEAUTIFIER) },
-                ToolEntry { action: Rc::new(job(HotkeyType::ImageCombiner)), ..t!(MainMenuBuilder_ImageCombiner, i::COMBINE) },
-                ToolEntry { action: Rc::new(job(HotkeyType::ImageComparer)), ..t!(MainMenuBuilder_ImageComparer, i::IMAGE_COMPARER) },
-                image_converter,
-                image_editor,
-                image_effects,
-                image_resizer,
-                image_splitter,
-                image_thumbnailer,
-                photo_editor,
-                image_viewer,
-                image_watermark,
+                t!(MainMenuBuilder_BackgroundRemover, i::BACKGROUND_REMOVER, job(HotkeyType::BackgroundRemover)),
+                t!(MainMenuBuilder_IconConverter, i::ICON_CONVERTER, job(HotkeyType::IconConverter)),
+                t!(MainMenuBuilder_ImageBeautifier, i::IMAGE_BEAUTIFIER, job(HotkeyType::ImageBeautifier)),
+                t!(MainMenuBuilder_ImageCombiner, i::COMBINE, job(HotkeyType::ImageCombiner)),
+                t!(MainMenuBuilder_ImageComparer, i::IMAGE_COMPARER, job(HotkeyType::ImageComparer)),
+                t!(MainMenuBuilder_ImageConverter, i::IMAGE_CONVERTER, job(HotkeyType::ImageConverter)),
+                t!(MainMenuBuilder_ImageEditor, i::IMAGE_EDITOR, job(HotkeyType::ImageEditor)),
+                t!(MainMenuBuilder_ImageEffects, i::MAGIC_WAND, job(HotkeyType::ImageEffects)),
+                t!(MainMenuBuilder_ImageResizer, i::RESIZE, job(HotkeyType::ImageResizer)),
+                t!(MainMenuBuilder_ImageSplitter, i::SPLIT, job(HotkeyType::ImageSplitter)),
+                t!(MainMenuBuilder_ImageThumbnailer, i::IMAGE_THUMBNAILER, job(HotkeyType::ImageThumbnailer)),
+                new(t!(MainMenuBuilder_PhotoEditor, i::LAYERS, job(HotkeyType::PhotoEditor))),
+                t!(MainMenuBuilder_ImageViewer, i::EYE, job(HotkeyType::ImageViewer)),
+                t!(MainMenuBuilder_ImageWatermark, i::STAMP, job(HotkeyType::ImageWatermark)),
             ],
         ),
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategoryVideo),
             vec![
-                ToolEntry { action: Rc::new(crate::animated_gif_maker_window::show), ..t!(MainMenuBuilder_AnimatedGifMaker, i::ANIMATED_GIF_MAKER) },
-                ToolEntry { action: Rc::new(job(HotkeyType::AnimatedGifTrimmer)), ..t!(MainMenuBuilder_AnimatedGifTrimmer, i::SCISSORS_FRAME) },
-                ToolEntry { action: Rc::new(job(HotkeyType::VideoConverter)), ..t!(MainMenuBuilder_VideoConverter, i::VIDEO_CONVERTER) },
-                ToolEntry { action: Rc::new(job(HotkeyType::VideoEditor)), ..new_badge(t!(MainMenuBuilder_VideoEditor, i::FILM)) },
-                ToolEntry { action: Rc::new(|cx| crate::video_player::open(None, cx)), ..new_badge(t!(MainMenuBuilder_VideoPlayer, i::CIRCLE_PLAY)) },
-                ToolEntry { action: Rc::new(job(HotkeyType::VideoThumbnailer)), ..t!(MainMenuBuilder_VideoThumbnailer, i::CLAPPERBOARD) },
-                ToolEntry { action: Rc::new(job(HotkeyType::VideoTrimmer)), ..new_badge(t!(MainMenuBuilder_VideoTrimmer, i::SCISSORS)) },
+                t!(MainMenuBuilder_AnimatedGifMaker, i::ANIMATED_GIF_MAKER, crate::animated_gif_maker_window::show),
+                t!(MainMenuBuilder_AnimatedGifTrimmer, i::SCISSORS_FRAME, job(HotkeyType::AnimatedGifTrimmer)),
+                t!(MainMenuBuilder_VideoConverter, i::VIDEO_CONVERTER, job(HotkeyType::VideoConverter)),
+                new(t!(MainMenuBuilder_VideoEditor, i::FILM, job(HotkeyType::VideoEditor))),
+                new(t!(MainMenuBuilder_VideoPlayer, i::CIRCLE_PLAY, |cx| crate::video_player::open(None, cx))),
+                t!(MainMenuBuilder_VideoThumbnailer, i::CLAPPERBOARD, job(HotkeyType::VideoThumbnailer)),
+                new(t!(MainMenuBuilder_VideoTrimmer, i::SCISSORS, job(HotkeyType::VideoTrimmer))),
             ],
         ),
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategoryData),
             vec![
-                ToolEntry { action: Rc::new(job(HotkeyType::AnalyzeImage)), ..t!(MainMenuBuilder_AnalyzeImage, i::ROBOT) },
-                hash_checker,
-                index_folder,
-                { let mut e = t!(MainMenuBuilder_Metadata, i::TAG); e.action = Rc::new(job(HotkeyType::Metadata)); e },
-                ToolEntry { action: Rc::new(ocr(hide)), ..t!(MainMenuBuilder_OCR, i::TEXT_RECOGNITION) },
-                ToolEntry { action: Rc::new(job(HotkeyType::QRCode)), ..t!(MainMenuBuilder_QRCode, i::QR_CODE) },
-                ToolEntry { action: Rc::new(crate::remote_storage_browser::open), ..t!(MainMenuBuilder_RemoteStorageBrowser, i::REMOTE_STORAGE_BROWSER) },
+                t!(MainMenuBuilder_AnalyzeImage, i::ROBOT, job(HotkeyType::AnalyzeImage)),
+                t!(MainMenuBuilder_HashChecker, i::HASH, job(HotkeyType::HashCheck)),
+                t!(MainMenuBuilder_IndexFolder, i::FOLDER_TREE, crate::directory_indexer_window::show),
+                t!(MainMenuBuilder_Metadata, i::TAG, job(HotkeyType::Metadata)),
+                t!(MainMenuBuilder_OCR, i::TEXT_RECOGNITION, ocr(hide)),
+                t!(MainMenuBuilder_QRCode, i::QR_CODE, job(HotkeyType::QRCode)),
+                t!(MainMenuBuilder_RemoteStorageBrowser, i::REMOTE_STORAGE_BROWSER, crate::remote_storage_browser::open),
             ],
         ),
         ToolCategory::new(
             tr(m::MainMenuBuilder_ToolCategorySystem),
-            job_offered(HotkeyType::BorderlessWindow)
-                .then(|| ToolEntry { action: Rc::new(job(HotkeyType::BorderlessWindow)), ..t!(MainMenuBuilder_BorderlessWindow, i::BORDERLESS_WINDOW) })
-                .into_iter()
-                .chain([
-                { let mut clipboard_viewer = t!(MainMenuBuilder_ClipboardViewer, i::CLIPBOARD_VIEWER); clipboard_viewer.action = Rc::new(job(HotkeyType::ClipboardViewer)); clipboard_viewer },
-                inspect_window,
-                { let mut monitor_test = t!(MainMenuBuilder_MonitorTest, i::MONITOR_TEST); monitor_test.action = Rc::new(job(HotkeyType::MonitorTest)); monitor_test },
-                network_monitor,
-            ])
+            [
+                offered(HotkeyType::BorderlessWindow, t!(MainMenuBuilder_BorderlessWindow, i::BORDERLESS_WINDOW, job(HotkeyType::BorderlessWindow))),
+                Some(t!(MainMenuBuilder_ClipboardViewer, i::CLIPBOARD_VIEWER, job(HotkeyType::ClipboardViewer))),
+                Some(t!(MainMenuBuilder_InspectWindow, i::INSPECT_WINDOW, job(HotkeyType::InspectWindow))),
+                Some(t!(MainMenuBuilder_MonitorTest, i::MONITOR_TEST, job(HotkeyType::MonitorTest))),
+                Some(t!(MainMenuBuilder_NetworkMonitor, i::ACTIVITY, job(HotkeyType::NetworkMonitor))),
+            ]
+            .into_iter()
+            .flatten()
             .collect(),
         ),
     ]
@@ -538,6 +498,7 @@ pub fn tools_source(hide: bool) -> ToolGridSource {
         }),
     }
 }
+
 /// `GetAfterCaptureTaskIcon`.
 pub(crate) fn after_capture_icon(t: AfterCaptureTasks) -> &'static str {
     let table: [(AfterCaptureTasks, &'static str); 23] = [
@@ -571,7 +532,7 @@ pub(crate) fn after_capture_icon(t: AfterCaptureTasks) -> &'static str {
 fn after_capture_menu(cx: &App) -> Vec<FlyoutEntry> {
     let state = AppState::get(cx);
     let value = state.config.default_task_settings.after_capture_job;
-    let uploads = !crate::upload::upload_menus_hidden(cx);
+    let uploads = !crate::upload::uploads_disabled(cx);
     AfterCaptureTasks::ALL
         .iter()
         .filter(|(f, _)| uploads || !(*f == AfterCaptureTasks::ShowBeforeUploadWindow || *f == AfterCaptureTasks::UploadImageToHost))
@@ -813,7 +774,7 @@ fn set_file_destination(kind: DestinationSectionKind, task: &mut TaskSettings, v
 }
 
 fn debug_menu(cx: &App) -> Vec<FlyoutEntry> {
-    let uploads = !crate::upload::upload_menus_hidden(cx);
+    let uploads = !crate::upload::uploads_disabled(cx);
     let mut v = vec![
         FlyoutEntry::item(tr(m::MainMenuBuilder_ShowDebugLog), i::FILE_TEXT, crate::debug_log_window::show),
         FlyoutEntry::item(tr(m::MainMenuBuilder_DisplayDiagnostics), i::MONITOR, crate::display_diagnostics_window::show),
@@ -865,8 +826,8 @@ fn shows_restart_as_admin(os: &str) -> bool {
 /// `BuildTrayMenu`.
 pub fn tray_menu(cx: &App) -> Vec<FlyoutEntry> {
     let state = AppState::get(cx);
-    let uploads = !crate::upload::upload_menus_hidden(cx);
-    let uploader_settings = crate::upload::uploader_settings_enabled(cx);
+    let uploads = !crate::upload::uploads_disabled(cx);
+    let uploader_settings = crate::upload::uploader_settings_enabled();
     let hotkeys_disabled = state.config.disable_hotkeys;
     let mut v = vec![FlyoutEntry::parent(tr(m::MainMenuBuilder_Capture), i::CAMERA, |cx| capture_menu(cx, false))];
     if uploads {

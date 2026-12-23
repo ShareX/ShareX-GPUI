@@ -3,11 +3,10 @@
 
 use tiny_skia::Pixmap;
 
-use crate::color;
 use crate::geometry::RectI;
 use crate::imaging::color_math as cm;
-use crate::imaging::dotnet_random::DotnetRandom;
-use crate::surface::Mask;
+use sharex_imaging::effects::skia::DotNetRandom;
+use crate::surface::{Mask, pixel, set_pixel};
 
 /// Why a fill could not run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,17 +137,10 @@ pub fn fill(
             let coverage = mask.get(bx, by) as f32 / 255.0;
             let filled = pack_premul(&level.img, i);
             let v = if coverage >= 1.0 { filled } else { cm::lerp_premul(pixel(bitmap, bx, by), filled, coverage) };
-            let at = (by as usize * bw as usize + bx as usize) * 4;
-            color::store(&mut bitmap.data_mut()[at..at + 4], v);
+            set_pixel(bitmap, bx, by, v);
         }
     }
     Ok(())
-}
-
-#[inline]
-fn pixel(p: &Pixmap, x: i32, y: i32) -> u32 {
-    let i = (y as usize * p.width() as usize + x as usize) * 4;
-    color::load(&p.data()[i..i + 4])
 }
 
 fn pack_premul(img: &[f32], i: usize) -> u32 {
@@ -337,7 +329,6 @@ fn needs_patch(level: &Level, x: i32, y: i32, r: i32) -> bool {
 
 /// The mean squared difference between the patches at `(px, py)` and `(sx, sy)`, or `f32::MAX` once a row takes it
 /// past `limit`.
-#[allow(clippy::too_many_arguments)]
 fn distance(level: &Level, px: i32, py: i32, sx: i32, sy: i32, r: i32, limit: f32) -> f32 {
     let (mut sum, mut count) = (0f32, 0);
     let (img, w, h) = (&level.img, level.w, level.h);
@@ -366,7 +357,7 @@ fn distance(level: &Level, px: i32, py: i32, sx: i32, sy: i32, r: i32, limit: f3
 fn run_patch_match(level: &Level, r: i32, nn: &mut Option<(Vec<i32>, Vec<i32>)>, iterations: i32, seed: i32) -> Vec<f32> {
     let (w, h) = (level.w, level.h);
     let n = (w * h) as usize;
-    let mut random = DotnetRandom::new(seed);
+    let mut random = DotNetRandom::new(seed);
     let valid_list: Vec<i32> = (0..n as i32).filter(|&i| level.valid[i as usize]).collect();
     if valid_list.is_empty() {
         return vec![0.0; n];
@@ -376,7 +367,7 @@ fn run_patch_match(level: &Level, r: i32, nn: &mut Option<(Vec<i32>, Vec<i32>)>,
     if nn.as_ref().is_none_or(|(x, _)| x.len() != n) {
         let (mut nn_x, mut nn_y) = (vec![0i32; n], vec![0i32; n]);
         for i in 0..n {
-            let s = valid_list[random.next_below(count) as usize];
+            let s = valid_list[random.next_max(count) as usize];
             nn_x[i] = s % w;
             nn_y[i] = s / w;
         }
@@ -397,7 +388,7 @@ fn run_patch_match(level: &Level, r: i32, nn: &mut Option<(Vec<i32>, Vec<i32>)>,
     for &i in &targets {
         let (x, y) = (i as i32 % w, i as i32 / w);
         if !level.valid[(by[i] * w + bx[i]) as usize] {
-            let s = valid_list[random.next_below(count) as usize];
+            let s = valid_list[random.next_max(count) as usize];
             bx[i] = s % w;
             by[i] = s / w;
         }

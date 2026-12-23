@@ -4,7 +4,7 @@
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
-use super::{EditorCommand, EditorHost, Overlay, OverlayPen, ToolOption, push_history};
+use super::{EditorCommand, EditorHost, Overlay, OverlayPen, ToolOption, push_history, zoom};
 use crate::document::{ActivePath, PhotoDocument, format1};
 use crate::layer::{Layer, LayerContent, LayerId};
 use crate::shape::ShapeContent;
@@ -172,7 +172,7 @@ impl HeldSub {
 
 /// `Tolerance`: 6 screen pixels in document pixels.
 pub(crate) fn tolerance(host: &dyn EditorHost) -> f32 {
-    6.0 / host.view().map_or(1.0, |v| v.zoom) as f32
+    6.0 / zoom(host) as f32
 }
 
 /// The path `GetTargetPath` would give, without creating or activating one (for the overlay, which can't change
@@ -335,14 +335,13 @@ pub(crate) fn activate_work_path(host: &mut dyn EditorHost) {
 
 /// The mode combo the pens show (`EnumCombo(Strings.EditorCommands_ModeColon, ...)`).
 pub(crate) fn mode_combo(mode: PathToolMode) -> ToolOption {
-    ToolOption::Combo {
-        id: "mode",
-        label: Some(tr(s::EditorCommands_ModeColon).into()),
-        items: PathToolMode::ALL.iter().map(|m| m.name().to_string()).collect(),
-        selected: PathToolMode::ALL.iter().position(|&m| m == mode).unwrap_or(0),
-        width: 90.0,
-        tooltip: None,
-    }
+    ToolOption::combo(
+        "mode",
+        Some(tr(s::EditorCommands_ModeColon)),
+        PathToolMode::ALL.iter().map(|m| m.name().to_string()).collect(),
+        PathToolMode::ALL.iter().position(|&m| m == mode).unwrap_or(0),
+        90.0,
+    )
 }
 
 /// `PenTool.PathOperationButtons`: Make: Selection..., Mask and Shape.

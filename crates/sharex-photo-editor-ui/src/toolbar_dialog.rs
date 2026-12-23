@@ -128,7 +128,7 @@ impl ToolbarView {
     fn tool_button(&self, id: SharedString, tool: ToolId, label: String, selected: bool) -> gpui::Stateful<gpui::Div> {
         crate::controls::button_frame(id, label.clone(), None)
             .m(px(sharex_ui::layout_round::round(1.0, sharex_ui::border::scale())))
-            .when(selected, |d| d.bg(hsla(sharex_theme::Rgba8::rgb(0x4B4B4B))))
+            .when(selected, |d| d.bg(hsla(sharex_theme::photo_editor::colors::ROW_SELECTED)))
             .child(div().flex().items_center().gap(px(4.0)).child(sharex_ui::icon(crate::toolbar::tool_icon(tool), 16.0, c::TEXT)).child(div().text_size(px(11.0)).child(label)))
     }
 }

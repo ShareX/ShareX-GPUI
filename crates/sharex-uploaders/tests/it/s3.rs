@@ -293,7 +293,7 @@ fn s3_list_objects_and_delete_and_lambda_upload() {
         bucket: Some("bkt".into()),
         ..Default::default()
     };
-    let objs = s3::list_objects(&Job::default(), &settings, "shots/", "/").unwrap();
+    let objs = s3::list_objects_max(&Job::default(), &settings, "shots/", "/", None).unwrap();
     assert_eq!(objs.len(), 2);
     assert!(objs[0].is_folder && objs[0].key == "shots/2026/");
     assert!(!objs[1].is_folder && objs[1].key == "shots/hello world.png" && objs[1].size == Some(42));

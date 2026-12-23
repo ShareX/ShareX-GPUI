@@ -17,10 +17,9 @@ use sharex_photo_editor::resources::{GradientDefinition, GradientStop};
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::Rgba8;
 use sharex_ui::hsla;
-use crate::controls::color8;
-
-use crate::controls;
 use sharex_ui::scroll_bar::ScrollBarExt;
+
+use crate::controls::{self, color8};
 use crate::dialogs;
 use crate::form::FormView;
 use crate::window::PhotoEditorWindow;
@@ -175,7 +174,8 @@ impl GradientEditorView {
 
     /// The preview (`Border` 36 high, a gray outline, the stops across its width).
     fn preview(&self) -> impl IntoElement + use<> {
-        let gradient = self.gradient.borrow().clone();
+        // `LinearGradientBrush` ignores `Reverse`: the stops as they are.
+        let gradient = GradientDefinition { reverse: false, ..self.gradient.borrow().clone() };
         div().h(px(36.0)).scaled_border(1.0).border_color(hsla(GRAY)).child(
             canvas(
                 |_, _, _| (),
@@ -185,19 +185,17 @@ impl GradientEditorView {
                     let columns = (w * scale).round().max(1.0) as i32;
                     for x in 0..columns {
                         let t = (x as f32 + 0.5) / columns as f32;
-                        // `LinearGradientBrush` ignores `Reverse`: the stops as they are.
-                        let color = GradientDefinition { reverse: false, ..gradient.clone() }.sample(t);
+                        let color = gradient.sample(t);
                         let left = b.origin.x + px(x as f32 / scale);
                         window.paint_quad(gpui::fill(gpui::Bounds::new(gpui::point(left, b.origin.y), gpui::size(px(1.0 / scale), px(h))), hsla(color8(color))));
                     }
-                    let _ = w;
                 },
             )
             .size_full(),
         )
     }
 
-    fn stop_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+    fn stop_rows(&mut self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let stops = self.gradient.borrow().stops.clone();
         while self.sliders.len() < stops.len() {
             self.sliders.push((Default::default(), cx.focus_handle().tab_stop(true)));
@@ -250,7 +248,6 @@ impl GradientEditorView {
             } else {
                 controls::button_disabled(id, tr(s::EditorCommands_Delete))
             };
-            let _ = window;
             let color = sharex_ui::focus::tab_stop(color, true, &palette);
             rows.push(
                 div()
@@ -272,7 +269,7 @@ impl Render for GradientEditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
         let list = self.preset_list(cx);
-        let rows = self.stop_rows(window, cx);
+        let rows = self.stop_rows(cx);
         let gradient = self.gradient.clone();
         let palette = crate::controls::editor_palette(cx);
         let add = controls::button("pe-gradient-add-stop", tr(s::GradientEditorDialog_AddStop), None).track_focus(&self.add_focus).on_click(cx.listener(move |v, _, _, cx| {

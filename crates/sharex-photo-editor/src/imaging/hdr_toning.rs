@@ -10,7 +10,7 @@ use crate::color;
 use crate::geometry::{Point, RectI};
 use crate::imaging::adjustments::{self, Weight, rows_per_chunk};
 use crate::imaging::color_math::{self as cm, clamp, max_nan};
-use crate::imaging::{par_chunks_mut, par_chunks_mut_with_work, par_map};
+use crate::imaging::{par_chunks_mut, par_chunks_mut_with_work, par_map, store_columns};
 
 /// HDR Toning's methods (`HdrMethod`), by their number in the settings (`method`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -293,11 +293,7 @@ impl ToneGrid {
             column
         });
         let mut result = vec![0f32; source.len()];
-        for (x, column) in columns.into_iter().enumerate() {
-            for (y, v) in column.into_iter().enumerate() {
-                result[y * width + x] = v;
-            }
-        }
+        store_columns(&mut result, columns);
         result
     }
 }

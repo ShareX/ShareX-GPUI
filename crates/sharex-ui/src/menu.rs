@@ -200,12 +200,13 @@ impl RenderOnce for Menu {
         let theme = Theme::get(cx);
         let p = theme.palette.clone();
         // Flyout menus (`MenuFlyoutPresenter`): no padding (ShareX's `MenuFlyout`, which the Menus spacing does not
-        // move) inside the 4px scroller margin ([`panel_inset`]), items with 6,2 margins (`MenuFlyoutPresenter MenuItem`) and separators 6,4. Their submenus
-        // (`MenuItem`'s popup) are padded with `MenuFlyoutPresenterThemePadding` (6,2) instead; their items are still
-        // the flyout's logical descendants, so they keep the 6,2 margins. Context menus (`ContextMenu`): padding
-        // `ShareX.Density.Menu.Padding` (6,2), items and separators without margins. The two density paddings follow
-        // the Menus spacing slider. The frame (radius, border, no shadow) is the main window menus' ([`crate::flyout::chrome`]):
-        // Fluent's presenter frame for a flyout and every submenu, ShareX's `ContextMenu` style for a context menu.
+        // move) inside the 4px scroller margin ([`panel_inset`]), items with 6,2 margins
+        // (`MenuFlyoutPresenter MenuItem`) and separators 6,4. Their submenus (`MenuItem`'s popup) are padded with
+        // `MenuFlyoutPresenterThemePadding` (6,2) instead; their items are still the flyout's logical descendants, so
+        // they keep the 6,2 margins. Context menus (`ContextMenu`): padding `ShareX.Density.Menu.Padding` (6,2), items
+        // and separators without margins. The two density paddings follow the Menus spacing slider. The frame (radius,
+        // border, no shadow) is the main window menus' ([`crate::flyout::chrome`]): Fluent's presenter frame for a
+        // flyout and every submenu, ShareX's `ContextMenu` style for a context menu.
         let d = theme.density.clone();
         let chrome = crate::flyout::chrome(self.style == MenuStyle::Flyout, self.depth, &p);
         let (item_mx, item_my) = item_margins(self.style);

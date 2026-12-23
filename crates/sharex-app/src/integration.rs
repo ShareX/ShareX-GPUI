@@ -765,7 +765,6 @@ pub(crate) mod tests {
         assert_eq!(sxcu.commands, [CliCommand { command: "CustomUploader".into(), parameter: Some(uploader.display().to_string()), is_command: true }]);
         let sxie = StartOptions::parse(arguments(&command(file_type_entry(FileType::ImageEffect, &app)), &effect));
         assert_eq!(sxie.commands, [CliCommand { command: "ImageEffect".into(), parameter: Some(effect.display().to_string()), is_command: true }]);
-
     }
 
     #[test]

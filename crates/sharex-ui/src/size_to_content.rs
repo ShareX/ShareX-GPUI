@@ -158,6 +158,21 @@ fn place_over_owner_in_points(owner: (i32, i32, i32, i32), (width, height): (f32
     true
 }
 
+/// Fits the window to the element it is put in (absolutely, over it): its whole content, as high as it wants to be.
+pub fn fit_to_content(fit: Rc<RefCell<Fit>>, placement: Placement) -> impl IntoElement {
+    gpui::canvas(
+        move |bounds, window, _| {
+            let height = f32::from(bounds.size.height);
+            if height > 0.0 && fit.borrow().needs(height, window) {
+                window.on_next_frame(move |window, cx| fit_window(&fit, height, placement, window, cx));
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
 /// Measures the element it is put in (absolutely, over it) into `cell`.
 pub fn measure(cell: Rc<Cell<f32>>) -> impl IntoElement {
     gpui::canvas(move |bounds, _, _| cell.set(f32::from(bounds.size.height)), |_, _, _, _| {}).absolute().inset_0()

@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Vyberte existující výstupní složku."
   VideoConverterViewModel_Select_input_dialog: "Vybrat video nebo animaci"
   VideoConverterViewModel_Select_output_dialog: "Vybrat výstupní složku"
+  VideoConverterViewModel_Source_overwrite: "Výstupní soubor nemůže být vstupním souborem. Použijte jiný název souboru nebo jinou složku."
   VideoConverterViewModel_Stopping: "Převod se zastavuje..."
   VideoConverterWindow_Average_bitrate: "Průměrný datový tok"
   VideoConverterWindow_Browse: "Procházet..."

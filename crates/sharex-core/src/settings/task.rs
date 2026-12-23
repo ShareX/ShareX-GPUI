@@ -211,6 +211,17 @@ impl TaskSettings {
             && self.route_overrides.is_empty()
     }
 
+    /// Takes the seven destinations of `from`.
+    pub fn copy_destinations(&mut self, from: &TaskSettings) {
+        self.image_destination.clone_from(&from.image_destination);
+        self.image_file_destination.clone_from(&from.image_file_destination);
+        self.text_destination.clone_from(&from.text_destination);
+        self.text_file_destination.clone_from(&from.text_file_destination);
+        self.file_destination.clone_from(&from.file_destination);
+        self.url_shortener_destination.clone_from(&from.url_shortener_destination);
+        self.url_sharing_service_destination.clone_from(&from.url_sharing_service_destination);
+    }
+
     /// The settings a job runs with: each section this task uses the defaults for comes from `defaults`
     /// (`TaskSettings.GetSafeTaskSettings`).
     pub fn resolved(&self, defaults: &TaskSettings) -> TaskSettings {
@@ -229,13 +240,7 @@ impl TaskSettings {
             t.after_upload_job = defaults.after_upload_job;
         }
         if t.use_default_destinations {
-            t.image_destination = defaults.image_destination.clone();
-            t.image_file_destination = defaults.image_file_destination.clone();
-            t.text_destination = defaults.text_destination.clone();
-            t.text_file_destination = defaults.text_file_destination.clone();
-            t.file_destination = defaults.file_destination.clone();
-            t.url_shortener_destination = defaults.url_shortener_destination.clone();
-            t.url_sharing_service_destination = defaults.url_sharing_service_destination.clone();
+            t.copy_destinations(defaults);
         }
         if t.route_overrides.is_empty() {
             t.route_overrides = defaults.route_overrides.clone();

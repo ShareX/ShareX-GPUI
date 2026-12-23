@@ -92,7 +92,7 @@ impl DisplayDiagnosticsWindow {
             dd::build(&dd::Snapshot { generated, app, system })
         }));
         self.report = built.unwrap_or_else(|e| {
-            let message = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            let message = sharex_panic::message(e.as_ref());
             log::error!("display diagnostics failed: {message}");
             dd::failed(&message)
         });

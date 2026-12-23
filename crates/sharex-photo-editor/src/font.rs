@@ -17,7 +17,7 @@ use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 use tiny_skia::{Path, PathBuilder, Stroke};
 
 use crate::geometry::Point;
-use crate::glyphs::{MeasureStrike, PathStrike, insert_bounded};
+use crate::glyphs::{MeasureStrike, PathStrike, resolve_all};
 use crate::sys::{self, GlyphFace, SystemFace};
 
 fn database() -> &'static Database {
@@ -123,7 +123,6 @@ fn weight(bold: bool) -> u16 {
 fn style(italic: bool) -> Style {
     if italic { Style::Italic } else { Style::Normal }
 }
-
 
 /// The installed families, ordered as .NET's `StringComparer.OrdinalIgnoreCase` orders them
 /// (`SKFontManager.Default.FontFamilies`, as the Type tools list them): the system font manager's families where it
@@ -502,16 +501,15 @@ impl Font {
         }
     }
 
-    fn glyph_path_key(&self, face: &Face, glyph: GlyphId, bold_width: f32) -> Option<GlyphPathKey> {
-        let id = self.face?;
-        Some(GlyphPathKey {
+    fn glyph_path_key(&self, id: fontdb::ID, face: &Face, glyph: u16, bold_width: f32) -> GlyphPathKey {
+        GlyphPathKey {
             face: id,
             axes: self.axes.iter().map(|&(t, v)| (t, v.to_bits())).collect(),
-            glyph: glyph.0,
+            glyph,
             scale_bits: self.scale(face).to_bits(),
             skew_bits: self.skew_x.to_bits(),
             bold_bits: self.embolden.then(|| bold_width.to_bits()),
-        })
+        }
     }
 
     fn cached_origin_glyph_paths(
@@ -535,49 +533,21 @@ impl Font {
             }
             return out;
         }
-        let mut out = HashMap::new();
-        let mut misses = Vec::new();
-        {
-            let cache = glyph_path_cache().lock().unwrap();
-            for glyph in glyphs {
-                if out.contains_key(&glyph.0) {
-                    continue;
-                }
-                if let Some(key) = self.glyph_path_key(face, glyph, bold_width) {
-                    if let Some(found) = cache.get(&key) {
-                        out.insert(glyph.0, found.clone());
-                    } else {
-                        out.insert(glyph.0, None);
-                        misses.push((glyph, key));
-                    }
-                }
-            }
-        }
-        if !misses.is_empty() {
-            let scale = self.scale(face);
-            let resolved: Vec<(u16, GlyphPathKey, Option<Arc<Path>>)> = misses
-                .into_iter()
-                .map(|(glyph, key)| {
-                    let mut one = PathBuilder::new();
-                    let skew = self.skew_x;
-                    // Font units (y up) to pixels (y down) around the baseline origin.
-                    let p = |x: f32, y: f32| {
-                        let (px, py) = (x * scale, -y * scale);
-                        (px + skew * py, py)
-                    };
-                    let mut sink = MapSink { pb: &mut one, p };
-                    face.outline_glyph(glyph, &mut sink);
-                    let path = one.finish().map(|p| if self.embolden { embolden(&p, bold_width) } else { p }).map(Arc::new);
-                    (glyph.0, key, path)
-                })
-                .collect();
-            for (g, _, path) in &resolved {
-                out.insert(*g, path.clone());
-            }
-            let mut cache = glyph_path_cache().lock().unwrap();
-            insert_bounded(&mut cache, MAX_GLYPH_PATHS, resolved.len(), resolved.into_iter().map(|(_, key, path)| (key, path)));
-        }
-        out
+        let Some(id) = self.face else { return HashMap::new() };
+        let scale = self.scale(face);
+        let make = |glyph: u16| {
+            let mut one = PathBuilder::new();
+            let skew = self.skew_x;
+            // Font units (y up) to pixels (y down) around the baseline origin.
+            let p = |x: f32, y: f32| {
+                let (px, py) = (x * scale, -y * scale);
+                (px + skew * py, py)
+            };
+            let mut sink = MapSink { pb: &mut one, p };
+            face.outline_glyph(GlyphId(glyph), &mut sink);
+            one.finish().map(|p| if self.embolden { embolden(&p, bold_width) } else { p }).map(Arc::new)
+        };
+        resolve_all(glyph_path_cache(), MAX_GLYPH_PATHS, glyphs.map(|g| g.0), |glyph| self.glyph_path_key(id, face, glyph, bold_width), make)
     }
 
     /// The whole pixel size GDI's classic mode works at: the size rounded half up.
@@ -595,6 +565,15 @@ impl Font {
         }
         let ppem = self.gdi_ppem();
         hdmx(face, ppem, glyph).unwrap_or_else(|| (design * ppem as f32 / face.units_per_em() as f32).round())
+    }
+
+    /// The advances of the glyphs in `glyphs`: the measuring strike's, looked up at once, or the font's own at `scale`.
+    fn advances<'a>(&'a self, face: &'a Face, measurer: Option<&MeasureStrike>, glyphs: &HashMap<char, GlyphId>, scale: f32) -> impl Fn(GlyphId) -> f32 + 'a {
+        let measured = measurer.map(|m| (m.resolve_advances(glyphs.values().map(|g| g.0)), m.scale));
+        move |glyph| match &measured {
+            Some((advances, back)) => advances.get(&glyph.0).copied().unwrap_or(0.0) * back,
+            None => self.advance(face, glyph, scale),
+        }
     }
 
     /// The strike Skia measures this font with, where it measures through the system's scaler context.
@@ -668,8 +647,7 @@ impl Font {
         self.with_face(|face| {
             let s = self.scale(face);
             let glyph_map = self.resolve_glyphs(face, text.chars().filter(|c| tracking.is_none() || c.len_utf16() != 2));
-            let m = measurer.as_ref();
-            let adv_map = m.map(|m| m.resolve_advances(glyph_map.values().map(|g| g.0)));
+            let advance = self.advances(face, measurer.as_ref(), &glyph_map, s);
             let origin_paths = self.cached_origin_glyph_paths(paths.as_ref(), face, glyph_map.values().copied(), bold_width);
             let mut x = origin.x;
             for c in text.chars() {
@@ -684,11 +662,7 @@ impl Font {
                 if let Some(Some(path)) = origin_paths.get(&glyph.0) {
                     f(path, Point::new(x, origin.y));
                 }
-                let adv = match (m, &adv_map) {
-                    (Some(m), Some(map)) => map.get(&glyph.0).copied().unwrap_or(0.0) * m.scale,
-                    _ => self.advance(face, glyph, s),
-                };
-                x += adv + tracking.unwrap_or(0.0);
+                x += advance(glyph) + tracking.unwrap_or(0.0);
             }
         });
     }
@@ -712,9 +686,8 @@ impl Font {
     pub(crate) fn glyph_run(&self, face: &Face, text: &str, origin: Point, tracking: Option<f32>) -> Vec<(GlyphId, Point, Point)> {
         let s = self.scale(face);
         let measurer = self.measurer();
-        let m = measurer.as_ref();
         let glyph_map = self.resolve_glyphs(face, text.chars().filter(|c| tracking.is_none() || c.len_utf16() != 2));
-        let adv_map = m.map(|m| m.resolve_advances(glyph_map.values().map(|g| g.0)));
+        let advance = self.advances(face, measurer.as_ref(), &glyph_map, s);
         let mut glyphs = Vec::with_capacity(text.len());
         match tracking {
             None => {
@@ -722,10 +695,7 @@ impl Font {
                 for c in text.chars() {
                     let glyph = glyph_map.get(&c).copied().unwrap_or(GlyphId(0));
                     glyphs.push((glyph, origin, Point::new(x, 0.0)));
-                    x += match (m, &adv_map) {
-                        (Some(m), Some(map)) => map.get(&glyph.0).copied().unwrap_or(0.0) * m.scale,
-                        _ => self.advance(face, glyph, s),
-                    };
+                    x += advance(glyph);
                 }
             }
             Some(extra) => {
@@ -738,11 +708,7 @@ impl Font {
                     }
                     let glyph = glyph_map.get(&c).copied().unwrap_or(GlyphId(0));
                     glyphs.push((glyph, Point::new(x, origin.y), Point::new(0.0, 0.0)));
-                    let adv = match (m, &adv_map) {
-                        (Some(m), Some(map)) => map.get(&glyph.0).copied().unwrap_or(0.0) * m.scale,
-                        _ => self.advance(face, glyph, s),
-                    };
-                    x += adv + extra;
+                    x += advance(glyph) + extra;
                 }
             }
         }

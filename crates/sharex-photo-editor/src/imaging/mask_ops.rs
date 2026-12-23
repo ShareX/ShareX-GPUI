@@ -11,7 +11,7 @@ use tiny_skia::Path;
 pub use crate::transforms::transform_mask as transform;
 
 use crate::geometry::{Point, RectI};
-use crate::imaging::{par_chunks_mut, par_map};
+use crate::imaging::{par_chunks_mut, par_map, store_columns};
 use crate::surface::{Mask, MaskData};
 use crate::vector::{FillType, VectorPath};
 
@@ -208,11 +208,7 @@ fn box_blur_v(src: &[u8], dst: &mut [u8], width: usize, height: usize, r: i32) {
         }
         column
     });
-    for (x, column) in columns.into_iter().enumerate() {
-        for (y, v) in column.into_iter().enumerate() {
-            dst[y * width + x] = v;
-        }
-    }
+    store_columns(dst, columns);
 }
 
 /// `MaskOps.DistanceTransform`: the exact squared Euclidean distance (Felzenszwalb and Huttenlocher) from every
@@ -228,11 +224,7 @@ pub fn distance_transform(mask: &MaskData, to_selected: bool, threshold: u8) -> 
         let f: Vec<f32> = (0..height).map(|y| grid[y * width + x]).collect();
         transform_1d(&f)
     });
-    for (x, column) in columns.into_iter().enumerate() {
-        for (y, d) in column.into_iter().enumerate() {
-            grid[y * width + x] = d;
-        }
-    }
+    store_columns(&mut grid, columns);
     par_chunks_mut(&mut grid, width * (height / 64).max(1), |_, chunk| {
         for row in chunk.chunks_exact_mut(width) {
             let d = transform_1d(row);

@@ -24,25 +24,7 @@ pub fn format_time(seconds: f64) -> String {
     format!("{h:02}:{m:02}:{s:02}.{f:03}")
 }
 
-/// `TryParseTime`: `h:mm:ss.fff`, with whole hours and minutes and the seconds below 60.
-pub fn parse_time(text: &str) -> Option<f64> {
-    let parts: Vec<&str> = text.trim().split(':').collect();
-    let [hours, minutes, seconds] = parts[..] else { return None };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if !digits(hours) || !digits(minutes) {
-        return None;
-    }
-    // `NumberStyles.AllowDecimalPoint`: digits with at most one point, no sign or exponent.
-    if seconds.is_empty() || seconds == "." || !seconds.bytes().all(|b| b.is_ascii_digit() || b == b'.') || seconds.matches('.').count() > 1 {
-        return None;
-    }
-    let (h, m, s) = (hours.parse::<u64>().ok()?, minutes.parse::<u64>().ok()?, seconds.parse::<f64>().ok()?);
-    if m > 59 || !(0.0..60.0).contains(&s) {
-        return None;
-    }
-    let total = h as f64 * 3600.0 + m as f64 * 60.0 + s;
-    total.is_finite().then_some(total)
-}
+pub use crate::animated_gif_trimmer::parse_time;
 
 /// The extension the export must have: the source's for a stream copy, `.mp4` for a re-encode.
 pub fn output_extension(input: &Path, precise: bool) -> String {

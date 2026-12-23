@@ -376,7 +376,8 @@ impl VideoEditorWindow {
         }
     }
 
-    /// Clip `index` of `track` at `place`. While a drag cuts some of it off, that is `gone` and the rest `kept`, which is all of it otherwise.
+    /// Clip `index` of `track` at `place`. While a drag cuts some of it off, that is `gone` and the rest `kept`, which
+    /// is all of it otherwise.
     #[allow(clippy::too_many_arguments)]
     fn paint_clip(&self, track: &Track, index: usize, place: Bounds<Pixels>, kept: Bounds<Pixels>, gone: Option<Bounds<Pixels>>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
         let clip = &track.clips[index];

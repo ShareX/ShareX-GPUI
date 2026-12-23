@@ -420,6 +420,10 @@ fn drain(conn: &mut MaybeTls, response: &Head, head_request: bool) -> bool {
                     }
                 }
             }
+            // The size is what the proxy wrote: checked before it is added to anything.
+            if size > MAX_DRAIN {
+                return false;
+            }
             let need = at + line_end + 2 + size + 2;
             if need > MAX_DRAIN {
                 return false;
@@ -935,6 +939,19 @@ pub(crate) mod tests {
         });
         assert_eq!(send(&job(port, "chunk", "p"), Method::Get, "http://192.0.2.1:9/x", &[], Body::None).unwrap().text, "in");
         assert_eq!(lock(&seen).iter().map(|s| s.connection).collect::<Vec<_>>(), [0, 0]);
+    }
+
+    #[test]
+    fn a_407_with_an_impossible_chunk_size_is_answered_on_a_new_connection() {
+        let (port, seen) = fake_proxy(|seen: &Seen, _: &mut ()| match seen.authorization() {
+            None => (
+                "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"rig\"\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\nx".to_string(),
+                false,
+            ),
+            Some(_) => (ok("in"), false),
+        });
+        assert_eq!(send(&job(port, "huge", "p"), Method::Get, "http://192.0.2.1:9/x", &[], Body::None).unwrap().text, "in");
+        assert_eq!(lock(&seen).iter().map(|s| s.connection).collect::<Vec<_>>(), [0, 1]);
     }
 
     #[test]

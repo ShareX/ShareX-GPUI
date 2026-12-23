@@ -1,19 +1,19 @@
 //! The Gradient, Paint Bucket and Magic Eraser tools (`Tools/FillTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
+use super::brush::{blend_mode_option, pattern_combo, percent, set_blend_mode};
 use super::{
     EditorCommand, EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, constrain_45, dotnet_fixed, format_args,
     push_history, require_editable_layer,
 };
 use crate::blend::LayerBlendMode;
-use crate::color;
 use crate::geometry::Point;
 use crate::imaging::{color_math, flood_fill};
 use crate::layer_ops;
 use crate::resources::{GradientDefinition, GradientType};
+use crate::surface::{Mask, pixel};
 
 /// Each type's button: its option id and icon.
 fn gradient_button(t: GradientType) -> (&'static str, &'static str) {
@@ -34,13 +34,6 @@ fn gradient_type_name(t: GradientType) -> &'static str {
         GradientType::Reflected => s::Enum_GradientType_Reflected,
         GradientType::Diamond => s::Enum_GradientType_Diamond,
     })
-}
-
-use super::brush::{blend_mode_option, set_blend_mode};
-
-/// `OptionsBuilder.Percent`: the value times 100 in single precision, 0 to 100 %.
-fn percent(id: &'static str, label: sharex_l10n::Key, value: f32) -> ToolOption {
-    super::brush::percent(id, label, value, None)
 }
 
 /// The Gradient tool (`GradientTool`): drag to fill the layer, the layer mask or the quick mask with a gradient.
@@ -82,7 +75,7 @@ impl GradientTool {
             let rendered = layer_ops::render_gradient(gradient, self.start, self.end, w, h, self.dither);
             let quick = doc.quick_mask;
             let selection = if quick { None } else { doc.selection().cloned() };
-            let mut quick_target = quick.then(|| doc.selection().cloned().unwrap_or_else(|| crate::surface::Mask::new(w, h, 255)));
+            let mut quick_target = quick.then(|| doc.selection().cloned().unwrap_or_else(|| Mask::new(w, h, 255)));
             let target = match &mut quick_target {
                 Some(m) => m.make_mut(),
                 None => {
@@ -94,8 +87,7 @@ impl GradientTool {
             let data = target.data_mut();
             for y in 0..h {
                 for x in 0..w {
-                    let i = (y as usize * w as usize + x as usize) * 4;
-                    let (r, g, b, a) = color_math::unpack(color::load(&rendered.data()[i..i + 4]));
+                    let (r, g, b, a) = color_math::unpack(pixel(&rendered, x, y));
                     let v = color_math::luminance(r, g, b) * a * 255.0;
                     let weight = self.opacity * selection.as_ref().map_or(1.0, |m| m.get(x, y) as f32 / 255.0);
                     let m = &mut data[(y * tw + x) as usize];
@@ -112,11 +104,7 @@ impl GradientTool {
         let Some(layer) = require_editable_layer(host, self.name()) else { return };
         let doc = host.document_mut().unwrap();
         let rendered = layer_ops::render_gradient(gradient, self.start, self.end, w, h, self.dither);
-        let pixel = |x: i32, y: i32| {
-            let i = (y as usize * w as usize + x as usize) * 4;
-            color::load(&rendered.data()[i..i + 4])
-        };
-        let changed = layer_ops::composite_masked(doc, layer, pixel, None, self.opacity, self.blend_mode, None);
+        let changed = layer_ops::composite_masked(doc, layer, |x, y| pixel(&rendered, x, y), None, self.opacity, self.blend_mode, None);
         push_history(host, tr(s::Enum_FillKind_Gradient));
         host.invalidate_canvas(Some(changed));
     }
@@ -187,14 +175,13 @@ impl Tool for GradientTool {
         let presets = GradientDefinition::presets(host.foreground(), host.background());
         let current = host.gradient().name;
         let mut options = vec![
-            ToolOption::Combo {
-                id: "gradient",
-                label: Some(tr(s::FillTools_GradientColon).into()),
-                items: presets.iter().map(|g| g.display_name().to_string()).collect(),
-                selected: presets.iter().position(|g| g.name == current).unwrap_or(0),
-                width: 170.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "gradient",
+                Some(tr(s::FillTools_GradientColon)),
+                presets.iter().map(|g| g.display_name().to_string()).collect(),
+                presets.iter().position(|g| g.name == current).unwrap_or(0),
+                170.0,
+            ),
             ToolOption::button("edit", tr(s::FillTools_EditEllipsis)),
             ToolOption::Separator,
         ];
@@ -210,7 +197,7 @@ impl Tool for GradientTool {
         options.extend([
             ToolOption::Separator,
             blend_mode_option(self.blend_mode),
-            percent("opacity", s::EditorCommands_OpacityColon, self.opacity),
+            percent("opacity", s::EditorCommands_OpacityColon, self.opacity, None),
             ToolOption::check("reverse", s::AdjustmentEditor_Reverse, self.reverse),
             ToolOption::check("dither", s::FillTools_Dither, self.dither),
             ToolOption::check("transparency", s::FillTools_Transparency, self.transparency),
@@ -226,19 +213,19 @@ impl Tool for GradientTool {
                 }
             }
             ("edit", _) => host.run_command(EditorCommand::EditGradient),
-            (id, _) if GradientType::ALL.iter().any(|&t| gradient_button(t).0 == id) => {
-                self.gradient_type = *GradientType::ALL.iter().find(|&&t| gradient_button(t).0 == id).unwrap();
-                host.refresh_options();
-            }
             ("blend", OptionValue::Index(i)) => set_blend_mode(&mut self.blend_mode, i),
             ("opacity", OptionValue::Number(v)) => self.opacity = (v / 100.0) as f32,
             ("reverse", OptionValue::Bool(v)) => self.reverse = v,
             ("dither", OptionValue::Bool(v)) => self.dither = v,
             ("transparency", OptionValue::Bool(v)) => self.transparency = v,
-            _ => {}
+            (id, _) => {
+                if let Some(t) = GradientType::ALL.into_iter().find(|&t| gradient_button(t).0 == id) {
+                    self.gradient_type = t;
+                    host.refresh_options();
+                }
+            }
         }
     }
-
 }
 
 /// The Paint Bucket (`PaintBucketTool`): fills the similar colours around a click with the foreground or a pattern.
@@ -279,7 +266,7 @@ impl Tool for PaintBucketTool {
         let Some(layer) = require_editable_layer(host, self.name()) else { return };
         let doc = host.document().unwrap();
         let p = input.doc_pixel();
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !doc.bounds().contains(p) {
             return;
         }
         let sample = host.sample_image(self.all_layers);
@@ -302,24 +289,19 @@ impl Tool for PaintBucketTool {
     }
 
     fn options(&self, host: &dyn EditorHost) -> Vec<ToolOption> {
-        let mut options = vec![ToolOption::Combo {
-            id: "fill",
-            label: Some(tr(s::PropertiesPanel_FillColon).into()),
-            items: vec![tr(s::CanvasSizeDialog_Foreground).into(), tr(s::EditorCommands_Pattern).into()],
-            selected: self.use_pattern as usize,
-            width: 110.0,
-            tooltip: None,
-        }];
+        let mut options = vec![ToolOption::combo(
+            "fill",
+            Some(tr(s::PropertiesPanel_FillColon)),
+            vec![tr(s::CanvasSizeDialog_Foreground).into(), tr(s::EditorCommands_Pattern).into()],
+            self.use_pattern as usize,
+            110.0,
+        )];
         if self.use_pattern {
-            let patterns = host.patterns();
-            let current = host.pattern();
-            // `Equals`: the same pattern object.
-            let selected = current.and_then(|c| patterns.iter().position(|p| p.name == c.name && std::sync::Arc::ptr_eq(&p.tile, &c.tile))).unwrap_or(0);
-            options.push(ToolOption::Combo { id: "pattern", label: None, items: patterns.iter().map(|p| p.name.clone()).collect(), selected, width: 120.0, tooltip: None });
+            options.push(pattern_combo(host, None, 120.0));
         }
         options.extend([
             blend_mode_option(self.blend_mode),
-            percent("opacity", s::EditorCommands_OpacityColon, self.opacity),
+            percent("opacity", s::EditorCommands_OpacityColon, self.opacity, None),
             ToolOption::number("tolerance", tr(s::Tools_ToleranceColon).into(), 0.0, 255.0, self.tolerance as f64, "0", None),
             ToolOption::check("antialias", s::Tools_AntiAlias, self.anti_alias),
             ToolOption::check("contiguous", s::Tools_Contiguous, self.contiguous),
@@ -348,7 +330,6 @@ impl Tool for PaintBucketTool {
             _ => {}
         }
     }
-
 }
 
 /// The Magic Eraser (`MagicEraserTool`): erases the similar colours around a click.
@@ -384,7 +365,7 @@ impl Tool for MagicEraserTool {
         let Some(layer) = require_editable_layer(host, self.name()) else { return };
         let doc = host.document_mut().unwrap();
         let p = input.doc_pixel();
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !doc.bounds().contains(p) {
             return;
         }
         layer_ops::unlock_background(doc.find_layer_mut(layer).unwrap());
@@ -402,7 +383,7 @@ impl Tool for MagicEraserTool {
             ToolOption::check("antialias", s::Tools_AntiAlias, self.anti_alias),
             ToolOption::check("contiguous", s::Tools_Contiguous, self.contiguous),
             ToolOption::check("alllayers", s::Tools_SampleAllLayers, self.all_layers),
-            percent("opacity", s::EditorCommands_OpacityColon, self.opacity),
+            percent("opacity", s::EditorCommands_OpacityColon, self.opacity, None),
         ]
     }
 
@@ -416,5 +397,4 @@ impl Tool for MagicEraserTool {
             _ => {}
         }
     }
-
 }

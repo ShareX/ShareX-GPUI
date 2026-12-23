@@ -17,7 +17,6 @@ use crate::slots::{Slot, SlotStore};
 use crate::sys;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// What was put in a slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,7 +127,7 @@ fn find_slot_program(files: &[crate::manifest::ManifestFile]) -> Option<&crate::
 /// over a folder that is there fails on Windows. When the second rename fails, the old folder is put back, so
 /// that the slot is never left empty.
 fn swap_directory(staging: &Path, target: &Path, root: &Path) -> Result<()> {
-    let old = root.join(format!(".old-{}-{}", std::process::id(), unique_suffix()));
+    let old = root.join(format!(".old-{}", sys::unique_suffix()));
     let had_old = sys::symlink_metadata_or_none(target)?.is_some();
     if had_old {
         sys::rename(target, &old)?;
@@ -270,7 +269,7 @@ pub fn write_file_atomically(path: &Path, bytes: &[u8], mode: u32) -> Result<()>
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| UpdaterError::State(format!("{} has no name", path.display())))?;
-    let temp = folder.join(format!(".{name}.new-{}-{}", std::process::id(), unique_suffix()));
+    let temp = folder.join(format!(".{name}.new-{}", sys::unique_suffix()));
 
     let result = (|| -> Result<()> {
         let mut file = sys::create_file(&temp)?;
@@ -288,17 +287,6 @@ pub fn write_file_atomically(path: &Path, bytes: &[u8], mode: u32) -> Result<()>
         let _ = std::fs::remove_file(&temp);
     }
     result
-}
-
-/// A name that no other file of this process has.
-fn unique_suffix() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_nanos())
-        .unwrap_or_default();
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("{stamp}-{count}")
 }
 
 #[cfg(test)]

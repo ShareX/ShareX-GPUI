@@ -96,7 +96,7 @@ fn hyprland_line(info: &HotkeyInfo, cmd: &str) -> Option<String> {
     Some(format!("bind = {mods}, {key}, exec, {cmd}"))
 }
 
-fn compositor_label(compositor: &Compositor) -> &str {
+pub(crate) fn compositor_label(compositor: &Compositor) -> &str {
     match compositor {
         Compositor::Unknown => "Wayland",
         other => other.name(),
@@ -138,24 +138,12 @@ pub fn build_snippet(hotkeys: &[HotkeySettings], compositor: &Compositor) -> Str
                 }
             }
         }
-        Compositor::Gnome => {
-            lines.push("# GNOME Settings -> Keyboard -> Keyboard Shortcuts -> Custom Shortcuts".into());
-            if entries.is_empty() {
-                lines.push("# No hotkeys configured yet. Example:".into());
-                lines.push("# Name:     Capture region".into());
-                lines.push("# Command:  sharex-trigger -RectangleRegion".into());
-                lines.push("# Shortcut: Ctrl + Print Screen".into());
+        Compositor::Gnome | Compositor::Kde => {
+            lines.push(if *compositor == Compositor::Gnome {
+                "# GNOME Settings -> Keyboard -> Keyboard Shortcuts -> Custom Shortcuts".into()
             } else {
-                for hk in entries {
-                    lines.push(String::new());
-                    lines.push(format!("Name:     {}", display_label(hk)));
-                    lines.push(format!("Command:  {}", trigger_command(hk)));
-                    lines.push(format!("Shortcut: {}", hk.hotkey_info.display()));
-                }
-            }
-        }
-        Compositor::Kde => {
-            lines.push("# KDE System Settings -> Keyboard -> Shortcuts -> Add New -> Command or Script".into());
+                "# KDE System Settings -> Keyboard -> Shortcuts -> Add New -> Command or Script".into()
+            });
             if entries.is_empty() {
                 lines.push("# No hotkeys configured yet. Example:".into());
                 lines.push("# Name:     Capture region".into());

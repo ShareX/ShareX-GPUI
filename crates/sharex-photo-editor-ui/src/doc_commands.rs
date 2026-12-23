@@ -230,7 +230,17 @@ pub(crate) fn alloc_failed() -> &'static str {
 
 /// `EditorCommands_CouldNotActionReason` for a bitmap that can't be made, as a whole-document edit reports it.
 pub(crate) fn could_not(action: &str) -> String {
-    tr(s::EditorCommands_CouldNotActionReason).replacen("{0}", action, 1).replacen("{1}", alloc_failed(), 1)
+    could_not_because(action, alloc_failed())
+}
+
+/// `RunBusyAsync`'s report that the work named `action` failed (a busy text's dots left out).
+pub(crate) fn operation_failed(action: &str, reason: &str) -> String {
+    sharex_photo_editor::string_format(tr(s::PhotoEditorWindow_OperationFailed), &[action.trim_end_matches('.'), reason])
+}
+
+/// `EditorCommands_CouldNotActionReason` for `reason`.
+fn could_not_because(action: &str, reason: &str) -> String {
+    sharex_photo_editor::string_format(tr(s::EditorCommands_CouldNotActionReason), &[action, reason])
 }
 
 /// `PhotoEditorWindow_CouldNotComplete` for a bitmap that can't be made, as `Execute` reports a command that throws.
@@ -240,12 +250,12 @@ pub(crate) fn could_not_complete(id: &str) -> String {
 
 /// The text of a command that failed for `reason` (`PhotoEditorWindow_CouldNotComplete`).
 pub(crate) fn could_not_complete_because(id: &str, reason: &str) -> String {
-    let text = crate::commands::get(id).map(|c| c.text.replace("...", "")).unwrap_or_default();
+    let text = crate::commands::get(id).map_or_else(|| id.to_string(), |c| c.text.replace("...", ""));
     sharex_photo_editor::string_format(tr(s::PhotoEditorWindow_CouldNotComplete), &[&text, reason])
 }
 
 /// `string.Format` with one argument.
-fn format1(template: &str, arg: &str) -> String {
+pub(crate) fn format1(template: &str, arg: &str) -> String {
     sharex_photo_editor::string_format(template, &[arg])
 }
 
@@ -257,6 +267,25 @@ pub(crate) fn editable_raster(doc: &PhotoDocument, action: &str) -> Result<Layer
         Some(_) => Err(format1(tr(s::EditorCommands_CannotActionNotPixelLayer), action)),
         None => Err(format1(tr(s::EditorCommands_CannotActionNoActiveLayer), action)),
     }
+}
+
+/// [`editable_raster`] for command `id`, which edits the layer grown over the whole document: also the message for a
+/// growth no bitmap can hold.
+pub(crate) fn coverable_raster(doc: &PhotoDocument, action: &str, id: &str) -> Result<LayerId, String> {
+    let layer = editable_raster(doc, action)?;
+    if can_cover(doc, layer) { Ok(layer) } else { Err(could_not_complete(id)) }
+}
+
+/// `AddSmartFilter`: the filter `make` makes (given how many the object has) at the end of smart object `layer`'s,
+/// recorded; nothing for another layer.
+pub(crate) fn add_smart_filter(doc: &mut PhotoDocument, layer: LayerId, make: impl FnOnce(usize) -> sharex_photo_editor::kinds::SmartFilter) {
+    let Some(LayerContent::SmartObject(smart)) = doc.find_layer_mut(layer).map(|l| &mut l.content) else { return };
+    let filter = make(smart.filters.len());
+    let history = format1(tr(s::EditorCommands_SmartFilterHistory), &filter.name);
+    smart.filters.push(filter);
+    doc.notify_structure_changed();
+    doc.invalidate(None);
+    doc.commit(history);
 }
 
 /// `BeginSelectionEdit` and the edit: the layer covering the document, the selected area in surface pixels and the
@@ -311,7 +340,7 @@ impl PhotoEditorWindow {
             CommandOutcome::Message(key) => self.show_message(tr(key).to_string(), window, cx),
             CommandOutcome::Committed(_) => {
                 if let Some(entry) = self.active_entry() {
-                    redraw_after(&mut entry.doc, outcome);
+                    entry.doc.invalidate(None);
                 }
             }
             CommandOutcome::Nothing => {}
@@ -540,21 +569,12 @@ impl PhotoEditorWindow {
     fn adjust_directly(&mut self, id: &str, settings: AdjustmentSettings, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.active_entry() else { return };
         let doc = &mut entry.doc;
-        if let Some(layer) = doc.active_mut() {
-            if let LayerContent::SmartObject(smart) = &mut layer.content {
-                // `AddSmartFilter`.
-                let filter = smart_filters::create_adjustment(name, &settings, smart.filters.len());
-                let history = format1(tr(s::EditorCommands_SmartFilterHistory), &filter.name);
-                smart.filters.push(filter);
-                doc.notify_structure_changed();
-                doc.invalidate(None);
-                doc.commit(history);
-                cx.notify();
-                return;
-            }
+        if let Some(layer) = doc.active().filter(|l| matches!(l.content, LayerContent::SmartObject(_))).map(|l| l.id()) {
+            add_smart_filter(doc, layer, |count| smart_filters::create_adjustment(name, &settings, count));
+            cx.notify();
+            return;
         }
-        match editable_raster(doc, &name.to_lowercase()) {
-            Ok(layer) if !can_cover(doc, layer) => self.show_message(could_not_complete(id), window, cx),
+        match coverable_raster(doc, &name.to_lowercase(), id) {
             Ok(layer) => {
                 edit_in_selection(doc, layer, |pixmap, area, weight| adjustments::apply(&settings, pixmap, area, weight));
                 doc.commit(name);
@@ -568,8 +588,7 @@ impl PhotoEditorWindow {
     fn equalize(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.active_entry() else { return };
         let doc = &mut entry.doc;
-        match editable_raster(doc, tr(s::EditorCommands_ActionEqualize)) {
-            Ok(layer) if !can_cover(doc, layer) => self.show_message(could_not_complete(id), window, cx),
+        match coverable_raster(doc, tr(s::EditorCommands_ActionEqualize), id) {
             Ok(layer) => {
                 edit_in_selection(doc, layer, |pixmap, area, weight| adjustments::equalize(pixmap, area, weight));
                 doc.commit(tr(s::EditorCommands_Equalize));
@@ -620,7 +639,7 @@ impl PhotoEditorWindow {
             Ok(Ok(Some(after))) => EditResult::Done(Box::new(after)),
             Ok(Ok(None)) => EditResult::Nothing,
             Ok(Err(reason)) => EditResult::Failed(reason),
-            Err(panic) => EditResult::Failed(panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()),
+            Err(panic) => EditResult::Failed(sharex_panic::message(panic.as_ref())),
         };
         if pixels < BACKGROUND_EDIT_PIXELS {
             let result = run();
@@ -647,8 +666,7 @@ impl PhotoEditorWindow {
             EditResult::Done(after) => *after,
             EditResult::Nothing => return,
             EditResult::Failed(reason) => {
-                let message = tr(s::EditorCommands_CouldNotActionReason).replacen("{0}", action, 1).replacen("{1}", &reason, 1);
-                return self.show_message(message, window, cx);
+                return self.show_message(could_not_because(action, &reason), window, cx);
             }
         };
         let Some(entry) = self.active_entry().filter(|e| e.id == doc_id) else { return };
@@ -712,14 +730,6 @@ pub(crate) enum EditResult {
     Failed(String),
 }
 
-/// `Commit`'s `InvalidateCanvas`: a recorded change redraws the whole canvas (the core's commit records the state
-/// only).
-fn redraw_after(doc: &mut PhotoDocument, outcome: CommandOutcome) {
-    if matches!(outcome, CommandOutcome::Committed(_)) {
-        doc.invalidate(None);
-    }
-}
-
 /// `w.Commit(name)` for a command that edits the document here (the canvas is redrawn by [`PhotoEditorWindow`]'s
 /// `outcome`).
 fn commit(doc: &mut PhotoDocument, name: Key) -> CommandOutcome {
@@ -742,16 +752,6 @@ mod tests {
                 assert!(ports(&id), "{id}");
             }
         }
-    }
-
-    #[test]
-    fn a_recorded_layer_change_redraws_the_canvas() {
-        let mut doc = PhotoDocument::new(4, 3);
-        doc.new_layer();
-        let _ = doc.take_changes();
-        let outcome = doc.toggle_hide_layers();
-        redraw_after(&mut doc, outcome);
-        assert!(doc.take_changes().pixels.is_some());
     }
 
     #[test]

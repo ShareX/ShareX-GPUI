@@ -2,7 +2,7 @@
 //! orientation, anti-alias mode, font size, and turning the text into a shape layer or the work path. Rasterize Type Layer is
 //! `PhotoDocument::rasterize`.
 
-use sharex_l10n::{Key, photo_editor as s, tr};
+use sharex_l10n::photo_editor as s;
 use sharex_photo_editor::commands::CommandOutcome;
 use sharex_photo_editor::document::{ActivePath, PhotoDocument};
 use sharex_photo_editor::layer::Layer;
@@ -10,10 +10,7 @@ use sharex_photo_editor::shape::ShapeContent;
 use sharex_photo_editor::text::{TextAntiAlias, TextContent};
 use sharex_photo_editor::vector::{FillType, VectorPath};
 
-fn committed(doc: &mut PhotoDocument, name: Key) -> CommandOutcome {
-    doc.commit(tr(name));
-    CommandOutcome::Committed(name)
-}
+use crate::panel_commands::committed;
 
 /// The active layer's text, when it is a text layer.
 fn active_text(doc: &mut PhotoDocument) -> Option<&mut TextContent> {
@@ -99,10 +96,7 @@ fn replace_layer(doc: &mut PhotoDocument, old: sharex_photo_editor::layer::Layer
     let id = replacement.id();
     doc.remove_layer(old);
     doc.add_to_group(parent, replacement, Some(index));
-    doc.active_layer = Some(id);
-    doc.selected_layer_ids.clear();
-    doc.selected_layer_ids.insert(id);
-    doc.notify_structure_changed();
+    doc.select_only(id);
 }
 
 #[cfg(test)]
@@ -148,7 +142,7 @@ mod tests {
         assert_eq!(anti_alias(&doc), Some(TextAntiAlias::Smooth));
         set_anti_alias(&mut doc, TextAntiAlias::Crisp);
         assert_eq!(anti_alias(&doc), Some(TextAntiAlias::Crisp));
-        assert_eq!(doc.history().current().map(|e| e.name.as_str()), Some(tr(s::EditorCommands_AntiAlias)));
+        assert_eq!(doc.history().current().map(|e| e.name.as_str()), Some(sharex_l10n::tr(s::EditorCommands_AntiAlias)));
         // The same mode again is still a step, as C# commits it.
         let steps = doc.history().entries().len();
         set_anti_alias(&mut doc, TextAntiAlias::Crisp);

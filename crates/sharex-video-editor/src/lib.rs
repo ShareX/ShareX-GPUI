@@ -1,6 +1,7 @@
-//! The Video editor's core, without any window: the [`model`] of a project, its [`edit`]s and [`history`], reading media
-//! ([`probe`], [`source`]), the [`scene`] at a moment, the [`compositor`] that draws it and the [`mixer`] of its sound, the [`player`], the
-//! [`export`] and the project [`file`]. The Video trimmer plays a video as a project too, and keeps a [`trim::Span`] of it.
+//! The Video editor's core, without any window: the [`model`] of a project, its [`edit`]s and [`history`], reading
+//! media ([`probe`], [`source`]), the [`scene`] at a moment, the [`compositor`] that draws it and the [`mixer`] of its
+//! sound, the [`player`], the [`export`] and the project [`file`]. The Video trimmer plays a video as a project too,
+//! and keeps a [`trim::Span`] of it.
 
 pub mod compositor;
 mod drawing;

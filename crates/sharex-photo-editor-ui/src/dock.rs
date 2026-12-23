@@ -94,26 +94,26 @@ pub fn toggle(layout: &mut Vec<PanelGroupLayout>, id: &str) {
     }
 }
 
-/// `ClosePanel`: the panel out of its group (the group's first panel selected if it was), empty groups gone.
-pub fn close(layout: &mut Vec<PanelGroupLayout>, id: &str) {
-    for group in layout.iter_mut() {
+/// Takes the panel out of its group, whose first panel is selected if it was; the group stays, empty or not.
+fn take_out(layout: &mut [PanelGroupLayout], id: &str) {
+    for group in layout {
         group.panels.retain(|p| p != id);
         if group.selected.as_deref() == Some(id) {
             group.selected = group.panels.first().cloned();
         }
     }
+}
+
+/// `ClosePanel`: the panel out of its group (the group's first panel selected if it was), empty groups gone.
+pub fn close(layout: &mut Vec<PanelGroupLayout>, id: &str) {
+    take_out(layout, id);
     layout.retain(|g| !g.panels.is_empty());
 }
 
 /// `MovePanel`: the panel into group `target` (its index when the menu opened), or into a new group at the bottom;
 /// the groups left empty go after it's in, as in the reference, so the index still names the group.
 pub fn move_to(layout: &mut Vec<PanelGroupLayout>, id: &str, target: Option<usize>) {
-    for group in layout.iter_mut() {
-        group.panels.retain(|p| p != id);
-        if group.selected.as_deref() == Some(id) {
-            group.selected = group.panels.first().cloned();
-        }
-    }
+    take_out(layout, id);
     let index = match target.filter(|&t| t < layout.len()) {
         Some(t) => t,
         None => {
@@ -147,12 +147,17 @@ pub enum Row {
     Auto,
 }
 
-/// The row definitions now: as a splitter left them, else each group's (`Rebuild`: a collapsed group is automatic, an
-/// expanded one has its `Height` in stars, at least 0.2).
+/// A group's own row (`Rebuild`): a collapsed group is automatic, an expanded one has its `Height` in stars, at least
+/// 0.2.
+pub fn group_row(group: &PanelGroupLayout) -> Row {
+    if group.collapsed { Row::Auto } else { Row::Star(group.height.max(0.2)) }
+}
+
+/// The row definitions now: as a splitter left them, else each group's ([`group_row`]).
 pub fn start_rows(layout: &[PanelGroupLayout], live: Option<&[Row]>) -> Vec<Row> {
     match live {
         Some(rows) if rows.len() == layout.len() => rows.to_vec(),
-        _ => layout.iter().map(|g| if g.collapsed { Row::Auto } else { Row::Star(g.height.max(0.2)) }).collect(),
+        _ => layout.iter().map(group_row).collect(),
     }
 }
 

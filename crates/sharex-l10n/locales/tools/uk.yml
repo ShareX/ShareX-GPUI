@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Виберіть наявну папку виводу."
   VideoConverterViewModel_Select_input_dialog: "Вибрати відео або анімацію"
   VideoConverterViewModel_Select_output_dialog: "Вибрати папку виводу"
+  VideoConverterViewModel_Source_overwrite: "Вихідний файл не може бути вхідним файлом. Використайте іншу назву файлу або іншу теку."
   VideoConverterViewModel_Stopping: "Зупинення перетворення..."
   VideoConverterWindow_Average_bitrate: "Середній бітрейт"
   VideoConverterWindow_Browse: "Огляд..."

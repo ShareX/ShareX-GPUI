@@ -181,7 +181,7 @@ pub fn copy_file(path: &Path) -> anyhow::Result<()> {
 
 /// `CopyTextFromFile`.
 pub fn copy_text_from_file(path: &Path) -> anyhow::Result<()> {
-    copy_text(&std::fs::read_to_string(path)?)
+    copy_text(&crate::files::read_text(path)?)
 }
 
 /// The image formats the clipboard is read in by MIME type, best first: arboard reads only PNG, so a JPEG or WebP

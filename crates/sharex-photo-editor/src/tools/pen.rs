@@ -1,6 +1,5 @@
 //! The Pen, Freeform Pen and Curvature Pen tools (`Tools/PenTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -8,7 +7,7 @@ use super::path::{
     Freshness, HeldAnchor, HeldSub, PathToolMode, activate_work_path, add_anchor, delete_anchor, draw_path, make_corner, mode_combo, path_changed,
     path_mut, path_of, path_operation, path_operation_buttons, start_target, target, tolerance,
 };
-use super::path_edit::move_part;
+use super::path_edit::{hit_part, move_part};
 use super::{EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, constrain_45, push_history};
 use crate::geometry::{Point, PointI};
 use crate::imaging::retouch::LiveWire;
@@ -107,22 +106,10 @@ impl Tool for PenTool {
         if input.ctrl()
             && let (Some(t), Some(path)) = (t, &path)
         {
-            for (si, sub) in path.sub_paths.iter().enumerate() {
-                for (ai, a) in sub.anchors.iter().enumerate() {
-                    let part = if Point::distance(a.r#in, input.doc) < tol && a.has_in() {
-                        1
-                    } else if Point::distance(a.out, input.doc) < tol && a.has_out() {
-                        2
-                    } else if Point::distance(a.point, input.doc) < tol {
-                        0
-                    } else {
-                        continue;
-                    };
-                    self.direct_drag = true;
-                    self.direct_anchor = HeldAnchor::new(host.document().unwrap(), t, si, ai);
-                    self.direct_part = part;
-                    return;
-                }
+            if let Some((sub, anchor, part)) = hit_part(path, input.doc, tol, true) {
+                self.direct_drag = true;
+                self.direct_anchor = HeldAnchor::new(host.document().unwrap(), t, sub, anchor);
+                self.direct_part = part;
             }
             return;
         }
@@ -276,7 +263,6 @@ impl Tool for PenTool {
             }
         }
     }
-
 }
 
 /// The Freeform Pen (`FreeformPenTool`): a free-hand drag fitted with curves; Magnetic follows edges.
@@ -386,7 +372,6 @@ impl Tool for FreeformPenTool {
             }
         }
     }
-
 }
 
 /// The Curvature Pen (`CurvaturePenTool`): each click adds a point the curve passes through; a click on the first
@@ -524,5 +509,4 @@ impl Tool for CurvaturePenTool {
             }
         }
     }
-
 }

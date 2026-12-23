@@ -118,7 +118,7 @@ fn oauth2_loopback_browser_flow_pkce_refresh_and_userinfo() {
                 // Then deliver the real OAuth callback.
                 let cb = http_get_raw(&format!("{redirect_uri}?code=auth-code-789&state={state}"));
                 assert!(cb.starts_with("HTTP/1.1 200 OK"), "{cb}");
-                assert!(cb.contains("Authorization - ShareX"), "{cb}");
+                assert!(cb.contains("ShareX - Authorization"), "{cb}");
             });
         },
         Duration::from_secs(5),

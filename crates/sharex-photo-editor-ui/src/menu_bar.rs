@@ -3,7 +3,7 @@
 
 use sharex_core::files::file_name;
 use crate::commands::{self, Dynamic, MenuNode};
-use crate::window::{access_text, PhotoEditorWindow};
+use crate::window::{access_text, defer_in, PhotoEditorWindow};
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, WeakEntity, Window};
 use sharex_l10n::{photo_editor as s, tr};
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu, MenuLook, Toggle};
@@ -92,12 +92,8 @@ pub fn text_box_flyout_look(cx: &App) -> Rc<MenuLook> {
 fn run(view: &WeakEntity<PhotoEditorWindow>, window: AnyWindowHandle, id: String) -> impl Fn(&mut App) + 'static {
     let view = view.clone();
     move |cx| {
-        let (view, id) = (view.clone(), id.clone());
-        cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| {
-                let _ = view.update(cx, |v, cx| v.execute(&id, window, cx));
-            });
-        })
+        let id = id.clone();
+        defer_in(&view, window, cx, move |v, window, cx| v.execute(&id, window, cx));
     }
 }
 
@@ -147,12 +143,8 @@ fn dynamic_items(dynamic: Dynamic, editor: &PhotoEditorWindow, view: &WeakEntity
     let on = |f: Rc<dyn Fn(&mut PhotoEditorWindow, &mut Window, &mut Context<PhotoEditorWindow>)>| {
         let view = view.clone();
         move |cx: &mut App| {
-            let (view, f) = (view.clone(), f.clone());
-            cx.defer(move |cx| {
-                let _ = window.update(cx, |_, window, cx| {
-                    let _ = view.update(cx, |v, cx| f(v, window, cx));
-                });
-            })
+            let f = f.clone();
+            defer_in(&view, window, cx, move |v, window, cx| f(v, window, cx));
         }
     };
     match dynamic {
@@ -252,33 +244,15 @@ pub fn open(index: usize, first: Option<usize>, view: &Entity<PhotoEditorWindow>
     })
 }
 
+/// The US layout's digit and punctuation keys, each with its character with Shift.
+pub(crate) const US_SHIFTED: [(&str, &str); 21] = [
+    (";", ":"), ("'", "\""), (",", "<"), (".", ">"), ("/", "?"), ("[", "{"), ("]", "}"), ("\\", "|"), ("=", "+"), ("-", "_"), ("`", "~"),
+    ("1", "!"), ("2", "@"), ("3", "#"), ("4", "$"), ("5", "%"), ("6", "^"), ("7", "&"), ("8", "*"), ("9", "("), ("0", ")"),
+];
+
 /// A US layout key's character with Shift.
-fn us_shifted(c: char) -> Option<char> {
-    let shifted = match c {
-        ';' => ':',
-        '\'' => '"',
-        ',' => '<',
-        '.' => '>',
-        '/' => '?',
-        '[' => '{',
-        ']' => '}',
-        '\\' => '|',
-        '=' => '+',
-        '-' => '_',
-        '`' => '~',
-        '1' => '!',
-        '2' => '@',
-        '3' => '#',
-        '4' => '$',
-        '5' => '%',
-        '6' => '^',
-        '7' => '&',
-        '8' => '*',
-        '9' => '(',
-        '0' => ')',
-        _ => return None,
-    };
-    Some(shifted)
+fn us_shifted(key: &str) -> Option<&'static str> {
+    US_SHIFTED.iter().find(|(k, _)| *k == key).map(|(_, shifted)| *shifted)
 }
 
 /// The header's label without its access key marker.
@@ -310,8 +284,8 @@ fn exact_then_cmd<T>(
     find(&|g| is(g, keystroke)).or_else(|| command_as_ctrl(keystroke, macos).and_then(|k| find(&|g| is(g, &k))))
 }
 
-/// Whether a keystroke is a gesture, as [`command_for`] matches them. On macOS Cmd also works where the gesture says Ctrl (D161), as in the main window: Cmd is the macOS
-/// shortcut key, and the C# editors take only Control there.
+/// Whether a keystroke is a gesture, as [`command_for`] matches them. On macOS Cmd also works where the gesture says
+/// Ctrl (D161), as in the main window: Cmd is the macOS shortcut key, and the C# editors take only Control there.
 pub fn keystroke_matches(g: &commands::Gesture, keystroke: &gpui::Keystroke, cx: &App) -> bool {
     keystroke_is(g, keystroke, cx) || command_as_ctrl(keystroke, crate::sys::CMD_IS_CTRL).is_some_and(|k| keystroke_is(g, &k, cx))
 }
@@ -340,35 +314,29 @@ fn command_as_ctrl(keystroke: &gpui::Keystroke, macos: bool) -> Option<gpui::Key
 /// Whether a keystroke is a gesture exactly as pressed, with no Cmd-as-Ctrl reading: the layout's own keys only.
 pub(crate) fn keystroke_is(g: &commands::Gesture, keystroke: &gpui::Keystroke, cx: &App) -> bool {
     let m = &keystroke.modifiers;
-    let mapper = cx.keyboard_mapper().clone();
-    {
-        if commands::matches(g, &keystroke.key, m.control, m.shift, m.alt, m.platform) {
-            return true;
-        }
-        let key = commands::gpui_key(&g.key);
-        let mut chars = key.chars();
-        let Some(symbol) = (match (chars.next(), chars.next()) {
-            (Some(c), None) if !c.is_alphabetic() => Some(c),
-            _ => None,
-        }) else {
-            return false;
-        };
-        let gesture = gpui::Keystroke {
-            modifiers: gpui::Modifiers { control: g.ctrl, alt: g.alt, shift: g.shift, platform: g.meta, function: false },
-            key,
-            key_char: None,
-        };
-        let mapped = mapper.map_key_equivalent(gesture.clone(), true);
-        let inner = mapped.inner();
-        if inner.key == keystroke.key && inner.modifiers.control == m.control && inner.modifiers.shift == m.shift && inner.modifiers.alt == m.alt && inner.modifiers.platform == m.platform {
-            return true;
-        }
-        // Without a mapper of its own (X11 and Wayland, where the gesture comes back as it went in) the platform still
-        // reports the shifted character without Shift: the US layout's, as the gestures are written. (Other layouts
-        // there need the key code, which GPUI doesn't give.)
-        let unmapped = inner.key == gesture.key && inner.modifiers == gesture.modifiers;
-        unmapped && g.shift && us_shifted(symbol).is_some_and(|c| keystroke.key.chars().eq([c])) && !m.shift && m.control == g.ctrl && m.alt == g.alt && m.platform == g.meta
+    if commands::matches(g, &keystroke.key, m.control, m.shift, m.alt, m.platform) {
+        return true;
     }
+    let key = commands::gpui_key(&g.key);
+    let mut chars = key.chars();
+    if !matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_alphabetic()) {
+        return false;
+    }
+    let gesture = gpui::Keystroke {
+        modifiers: gpui::Modifiers { control: g.ctrl, alt: g.alt, shift: g.shift, platform: g.meta, function: false },
+        key,
+        key_char: None,
+    };
+    let mapped = cx.keyboard_mapper().map_key_equivalent(gesture.clone(), true);
+    let inner = mapped.inner();
+    if inner.key == keystroke.key && inner.modifiers.control == m.control && inner.modifiers.shift == m.shift && inner.modifiers.alt == m.alt && inner.modifiers.platform == m.platform {
+        return true;
+    }
+    // Without a mapper of its own (X11 and Wayland, where the gesture comes back as it went in) the platform still
+    // reports the shifted character without Shift: the US layout's, as the gestures are written. (Other layouts
+    // there need the key code, which GPUI doesn't give.)
+    let unmapped = inner.key == gesture.key && inner.modifiers == gesture.modifiers;
+    unmapped && g.shift && us_shifted(&gesture.key) == Some(keystroke.key.as_str()) && !m.shift && m.control == g.ctrl && m.alt == g.alt && m.platform == g.meta
 }
 
 #[cfg(test)]
@@ -450,9 +418,9 @@ mod tests {
 
     #[test]
     fn shifted_symbols_are_the_us_layout_ones() {
-        assert_eq!(us_shifted(';'), Some(':'));
-        assert_eq!(us_shifted('\\'), Some('|'));
-        assert_eq!(us_shifted('0'), Some(')'));
-        assert_eq!(us_shifted('a'), None);
+        assert_eq!(us_shifted(";"), Some(":"));
+        assert_eq!(us_shifted("\\"), Some("|"));
+        assert_eq!(us_shifted("0"), Some(")"));
+        assert_eq!(us_shifted("a"), None);
     }
 }

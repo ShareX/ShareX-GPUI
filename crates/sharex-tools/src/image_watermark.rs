@@ -154,8 +154,8 @@ pub struct ImageWatermarkPreview {
 }
 
 /// `ImageWatermarkService.CreatePreview`: the watermarked, encoded preview of one image, its size capped at
-/// [`MAX_PREVIEW_DIMENSION`](image_resizer::MAX_PREVIEW_DIMENSION), with the margin and text size scaled down with it. A file that cannot be loaded
-/// gives an empty preview, like legacy; an encode failure is returned.
+/// [`MAX_PREVIEW_DIMENSION`](image_resizer::MAX_PREVIEW_DIMENSION), with the margin and text size scaled down with it.
+/// A file that cannot be loaded gives an empty preview, like legacy; an encode failure is returned.
 pub fn create_preview(
     file_path: &Path,
     watermark_image_path: &Path,
@@ -252,18 +252,10 @@ where
 {
     let watermark_image = load_watermark_image(options, watermark_image_path);
     let mut output_files = Vec::new();
-    for file_path in image_files {
-        let file_path = file_path.as_ref();
-        if !file_path.is_file() {
-            continue;
-        }
-        let Some(source) = image_resizer::load_image(file_path) else {
-            continue;
-        };
-
+    for (file_path, source) in image_resizer::loadable_images(image_files) {
         let output = apply(&source, watermark_image.as_ref(), options);
         let output_path =
-            image_resizer::build_output_path(output_folder, output_file_name, &image_resizer::source_stem(file_path), format);
+            image_resizer::build_output_path(output_folder, output_file_name, &image_resizer::source_stem(&file_path), format);
         save(&output, &output_path, format, jpeg_quality, background_color)?;
         output_files.push(output_path);
     }
@@ -396,8 +388,6 @@ fn resize_nearest(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
     output.draw_pixmap(0, 0, pixmap.as_ref(), &paint, transform, None);
     from_pixmap(&output)
 }
-
-
 
 #[cfg(test)]
 mod tests {

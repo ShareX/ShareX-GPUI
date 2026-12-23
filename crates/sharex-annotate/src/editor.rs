@@ -7,6 +7,7 @@ use crate::geometry::{Point, Rect};
 use crate::model::*;
 use crate::options::EditorOptions;
 use image::RgbaImage;
+use sharex_theme::Rgba8;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -799,9 +800,14 @@ impl Editor {
     /// Pointer moved with the left button down.
     pub fn drag(&mut self, p: Point, mods: Modifiers) -> Changes {
         let image_rect = self.document.image_rect();
-        match self.interaction.clone() {
-            Interaction::Idle | Interaction::PlacingText => Changes::NONE,
+        // Taken out and put back rather than cloned: the snapshot in it holds every annotation.
+        match std::mem::replace(&mut self.interaction, Interaction::Idle) {
+            still @ (Interaction::Idle | Interaction::PlacingText) => {
+                self.interaction = still;
+                Changes::NONE
+            }
             Interaction::CropDrag { handle, start, original } => {
+                self.interaction = Interaction::CropDrag { handle, start, original };
                 self.pending_crop = Some(crate::crop::resize_bounds(handle, start, p, original, image_rect.width(), image_rect.height()));
                 Changes::CONTENT
             }
@@ -1095,8 +1101,6 @@ impl Editor {
     }
 }
 
-use sharex_theme::Rgba8;
-
 fn supports_rotation(a: &Annotation) -> bool {
     matches!(
         a.kind,
@@ -1375,7 +1379,7 @@ impl Editor {
         if !matches!(self.document.find(id).map(|a| &a.kind), Some(Kind::Text { .. } | Kind::SpeechBalloon { .. })) {
             return Changes::NONE;
         }
-        self.finish_pending();
+        self.cancel_interaction();
         let before = self.snapshot();
         self.start_text_edit(id, before);
         Changes::SELECTION
@@ -1390,10 +1394,6 @@ impl Editor {
         }
         self.selected = Some(id);
         self.text_edit = Some((id, before));
-    }
-
-    fn finish_pending(&mut self) {
-        self.cancel_interaction();
     }
 
     /// The body size that fits a speech balloon's text (`MeasureTextFitSize`).
@@ -1835,7 +1835,6 @@ mod tests {
         e.undo();
         assert!(e.document.annotations.is_empty());
     }
-
 
     #[test]
     fn a_text_being_created_has_no_handles_until_committed() {

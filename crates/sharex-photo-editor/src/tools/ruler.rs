@@ -1,6 +1,5 @@
 //! The Ruler tool (`Tools/RulerTool.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -25,24 +24,18 @@ impl RulerTool {
 
     /// The angle in degrees, counter-clockwise from the x axis (`Angle`).
     pub fn angle(&self) -> f32 {
-        match (self.a, self.b) {
-            (Some(a), Some(b)) => -(b.y - a.y).atan2(b.x - a.x) * 180.0 / std::f32::consts::PI,
-            _ => 0.0,
-        }
+        self.line().map_or(0.0, |(a, b)| -(b.y - a.y).atan2(b.x - a.x) * 180.0 / std::f32::consts::PI)
     }
 
     /// The length in document pixels (`Length`).
     pub fn length(&self) -> f32 {
-        match (self.a, self.b) {
-            (Some(a), Some(b)) => Point::distance(a, b),
-            _ => 0.0,
-        }
+        self.line().map_or(0.0, |(a, b)| Point::distance(a, b))
     }
 
     /// `Straighten`: rotates by the smallest amount that levels the line horizontally or vertically.
     fn straighten(&mut self, host: &mut dyn EditorHost) {
         let Some(doc) = host.document() else { return };
-        if self.a.is_none() || self.b.is_none() || self.length() < 1.0 {
+        if self.length() < 1.0 {
             return;
         }
         let mut correction = self.angle();
@@ -92,7 +85,7 @@ impl Tool for RulerTool {
         if self.dragging == 0 {
             return;
         }
-        let (Some(a), Some(b)) = (self.a, self.b) else { return };
+        let Some((a, b)) = self.line() else { return };
         let other = if self.dragging == 1 { b } else { a };
         let p = if input.shift() { constrain_45(other, input.doc) } else { input.doc };
         if self.dragging == 1 {
@@ -109,7 +102,7 @@ impl Tool for RulerTool {
     }
 
     fn draw_overlay(&self, _host: &dyn EditorHost, overlay: &mut Overlay) {
-        let (Some(a), Some(b)) = (self.a, self.b) else { return };
+        let Some((a, b)) = self.line() else { return };
         overlay.line(a, b, OverlayPen::White);
         overlay.handle(a, false, 6.0);
         overlay.handle(b, false, 6.0);
@@ -152,5 +145,4 @@ impl Tool for RulerTool {
             _ => {}
         }
     }
-
 }

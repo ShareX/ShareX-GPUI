@@ -221,6 +221,12 @@ impl std::fmt::Debug for AmazonS3Settings {
     }
 }
 
+impl AmazonS3Settings {
+    /// `MinMultipartConcurrency` and `MaxMultipartConcurrency`: how many parts of an upload are sent at a time.
+    pub const MIN_MULTIPART_CONCURRENCY: i32 = 1;
+    pub const MAX_MULTIPART_CONCURRENCY: i32 = 16;
+}
+
 impl Default for AmazonS3Settings {
     fn default() -> Self {
         Self {

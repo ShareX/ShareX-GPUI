@@ -101,14 +101,12 @@ impl Global for Theme {}
 
 impl Theme {
     pub fn new(kind: ThemeKind) -> Self {
-        let font_family = default_font_family();
-        let line_height = if font_family == "Segoe UI" { 2724.0 / 2048.0 } else { 1.21 };
         Self {
             palette: Palette::get(kind),
             icon_pack: IconPack::Modern,
             density: Density::default(),
-            font_family,
-            line_height,
+            font_family: default_font_family(),
+            line_height: default_line_height(),
             content_font_family: fonts::INTER,
             content_line_height: fonts::INTER_LINE_HEIGHT,
             font_size: sharex_theme::fonts::DEFAULT_SIZE,
@@ -180,9 +178,9 @@ pub fn open_detached<T: 'static>(opening: gpui::Task<anyhow::Result<T>>, what: &
 /// unkerned and 149.61 kerned, as in the reference, which puts the Capture menu at 279 instead of 278 (#1089).
 /// CoreText and cosmic-text kern by default, so asking for `kern` there changes nothing.
 ///
-/// So text is set in a font family only through [`fonts::TextFont::text_font`], a hand-built [`gpui::Font`] comes
-/// from [`fonts::font`], and a width measured before a window shapes the text comes from [`fonts::Shaper`] (`tests/kerning_guard.rs`
-/// keeps it so).
+/// So text is set in a font family only through [`fonts::TextFont::text_font`], a hand-built [`gpui::Font`] comes from
+/// [`fonts::font`], and a width measured before a window shapes the text comes from [`fonts::Shaper`]
+/// (`tests/kerning_guard.rs` keeps it so).
 pub mod fonts {
     use gpui::{App, Font, FontFeatureTag, FontFeatures, SharedString, Styled, TextRun, WindowTextSystem};
     use std::borrow::Cow;
@@ -323,12 +321,16 @@ pub mod fonts {
         }
         cx.set_global(Loaded);
     }
-
 }
 
 /// `ShareX.FontFamily.Default`: `Segoe UI, Inter`.
 fn default_font_family() -> &'static str {
     if cfg!(target_os = "windows") { "Segoe UI" } else { "Inter" }
+}
+
+/// The natural line spacing of [`default_font_family`] relative to its size: Segoe UI's (2210 + 514) / 2048, or Inter's.
+fn default_line_height() -> f32 {
+    if default_font_family() == "Segoe UI" { 2724.0 / 2048.0 } else { fonts::INTER_LINE_HEIGHT }
 }
 
 /// Text drawn like Avalonia's `ContentPresenter` and `TextPresenter` draw it: in Inter with Inter's line spacing

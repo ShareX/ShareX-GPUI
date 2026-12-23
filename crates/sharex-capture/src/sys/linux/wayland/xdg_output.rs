@@ -177,10 +177,7 @@ fn monitors_from_wl_outputs(outputs: &[RawWlOutput]) -> Vec<MonitorInfo> {
         if mode_w <= 0 || mode_h <= 0 {
             continue;
         }
-        let (width, height) = match out.transform {
-            Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270 => (mode_h as u32, mode_w as u32),
-            _ => (mode_w as u32, mode_h as u32),
-        };
+        let (width, height) = if super::ext_copy::is_turned(out.transform) { (mode_h as u32, mode_w as u32) } else { (mode_w as u32, mode_h as u32) };
         let scale = out.scale.max(1) as f32;
         let name = if !out.name.is_empty() {
             out.name.clone()

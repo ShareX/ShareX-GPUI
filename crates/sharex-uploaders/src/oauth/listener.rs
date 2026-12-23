@@ -18,7 +18,7 @@ const CALLBACK_PAGE_HTML: &str = r#"<!DOCTYPE html>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Authorization - ShareX</title>
+    <title>{title}</title>
     <style>
         body {
             background-color: #242424;
@@ -169,6 +169,7 @@ pub fn evaluate_request(head: &str, expected_state: &str, allowed_hosts: &[Strin
         // Nothing of an authorization response: a pre-connect, a refresh of an old tab or a probe.
         return RequestOutcome::Ignore(400);
     };
+    let not_succeeded = tr(s::OAuthListener_Authorization_did_not_succeed);
     let fail = |m: &str| RequestOutcome::Callback(Err(OAuthListenerError::AuthorizationFailed(m.to_string())));
     let state = state.unwrap_or("");
     if !crypto::constant_time_eq(state.as_bytes(), expected_state.as_bytes()) {
@@ -177,16 +178,16 @@ pub fn evaluate_request(head: &str, expected_state: &str, allowed_hosts: &[Strin
         return RequestOutcome::Ignore(400);
     }
     if malformed {
-        return fail("The sign-in callback was malformed.");
+        return fail(not_succeeded);
     }
     if let Some(e) = error.filter(|e| !e.is_empty()) {
         let detail = sanitize_provider_text(error_description.filter(|d| !d.is_empty()).unwrap_or(e));
         return fail(&detail);
     }
     match code.filter(|c| !c.is_empty()) {
-        Some(c) if c.len() > MAX_CODE_LEN => fail("The sign-in callback was malformed."),
+        Some(c) if c.len() > MAX_CODE_LEN => fail(not_succeeded),
         Some(c) => RequestOutcome::Callback(Ok(OAuthCallback { code: c.to_string(), state: state.to_string() })),
-        None => fail(tr(s::OAuthListener_Authorization_did_not_succeed)),
+        None => fail(not_succeeded),
     }
 }
 
@@ -336,7 +337,7 @@ fn respond(stream: &mut TcpStream, status: u16, page: Option<&str>) {
         431 => "Request Header Fields Too Large",
         _ => "Error",
     };
-    let body = page.map(|text| callback_page(text)).unwrap_or_default();
+    let body = page.map(callback_page).unwrap_or_default();
     let response = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -349,6 +350,7 @@ fn respond(stream: &mut TcpStream, status: u16, page: Option<&str>) {
 fn callback_page(text: &str) -> String {
     CALLBACK_PAGE_HTML
         .replace("{lang}", sharex_l10n::language())
+        .replace("{title}", &escape_html(tr(s::OAuthListenerWindow_ShareX_Authorization)))
         .replace("{0}", &escape_html(text))
         .replace("{1}", &escape_html(tr(s::OAuthListener_You_can_close_this_tab)))
 }
@@ -378,7 +380,7 @@ where
     if oauth2::exchange_code(job, errors, info, config, &callback.code, Some(&redirect_uri)) {
         Ok(())
     } else {
-        Err(OAuthListenerError::AuthorizationFailed("token exchange failed".into()))
+        Err(OAuthListenerError::AuthorizationFailed(tr(s::OAuthListener_Authorization_did_not_succeed).into()))
     }
 }
 

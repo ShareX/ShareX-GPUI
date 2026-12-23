@@ -1,6 +1,5 @@
 //! The anchor point, Path Selection and Direct Selection tools (`Tools/PathEditTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -8,11 +7,12 @@ use super::path::{
     Freshness, HeldAnchor, HeldSub, PathTarget, PathToolMode, activate_work_path, add_anchor, delete_anchor, draw_path, make_corner, path_changed,
     path_mut, path_of, path_operation, path_operation_buttons, peek_target, target, tolerance,
 };
-use super::{EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, base_key_down, drag_rect, push_history};
+use super::{EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, arrow_step, base_key_down, drag_rect, push_history};
 use crate::document::PhotoDocument;
 use crate::geometry::Point;
 use crate::layer::{LayerContent, LayerId};
-use crate::vector::{FillType, PathAnchor, SubPath, VectorPath};
+use crate::sk_path::{SkPath, Verb};
+use crate::vector::{FillType, PathAnchor, PathMaker, SubPath, VectorPath};
 
 /// `DirectSelectionTool.MovePart`: moves an anchor (part 0) or one of its handles (1 in, 2 out), keeping a smooth
 /// anchor's handles in line.
@@ -44,7 +44,7 @@ pub(crate) fn move_part(anchor: &mut PathAnchor, part: i32, position: Point, bre
 }
 
 /// The anchor part a press lands on, in C#'s order: each anchor's in handle, out handle, then the anchor.
-fn hit_part(path: &VectorPath, p: Point, tol: f32, with_point: bool) -> Option<(usize, usize, i32)> {
+pub(crate) fn hit_part(path: &VectorPath, p: Point, tol: f32, with_point: bool) -> Option<(usize, usize, i32)> {
     for (si, sub) in path.sub_paths.iter().enumerate() {
         for (ai, a) in sub.anchors.iter().enumerate() {
             if a.has_in() && Point::distance(a.r#in, p) < tol {
@@ -185,7 +185,6 @@ impl Tool for AnchorPointTool {
     fn draw_overlay(&self, host: &dyn EditorHost, overlay: &mut Overlay) {
         draw_path(host, overlay, None, &self.fresh);
     }
-
 }
 
 /// A boolean operation of Path Selection's Combine buttons (`SKPathOp`).
@@ -197,30 +196,16 @@ pub enum PathOp {
     Xor,
 }
 
-/// A sub-path as `VectorPath.ToSKPath` writes it (a line where neither end has a handle), then closed with a straight
-/// edge: linesweeper takes closed contours only, and Skia's PathOps fills an open one as closed with a line.
+/// One sub-path for linesweeper.
 fn to_bez(sub: &SubPath) -> kurbo::BezPath {
-    let mut path = kurbo::BezPath::new();
-    let p = |p: Point| kurbo::Point::new(p.x as f64, p.y as f64);
-    let Some(first) = sub.anchors.first() else { return path };
-    path.move_to(p(first.point));
-    for i in 0..sub.segment_count() {
-        let (_, c0, c1, p1) = sub.segment(i);
-        let (a, b) = (sub.anchors[i], sub.anchors[(i + 1) % sub.anchors.len()]);
-        if !a.has_out() && !b.has_in() {
-            path.line_to(p(p1));
-        } else {
-            path.curve_to(p(c0), p(c1), p(p1));
-        }
-    }
-    path.close_path();
-    path
+    let mut path = SkPath::new();
+    path.add_sub_path(sub);
+    sk_to_bez(&path)
 }
 
 /// A Skia path for linesweeper: conics as the cubic `FromSKPath` makes of them, and every contour closed (PathOps
 /// fills an open one as closed).
-pub(crate) fn sk_to_bez(path: &crate::sk_path::SkPath) -> kurbo::BezPath {
-    use crate::sk_path::Verb;
+pub(crate) fn sk_to_bez(path: &SkPath) -> kurbo::BezPath {
     let mut out = kurbo::BezPath::new();
     let p = |p: Point| kurbo::Point::new(p.x as f64, p.y as f64);
     let (mut last, mut open) = (Point::default(), false);
@@ -268,9 +253,13 @@ pub(crate) fn sk_to_bez(path: &crate::sk_path::SkPath) -> kurbo::BezPath {
 /// A path filled even-odd as linesweeper's non-zero contours (outer ones one way, holes the other), so an operation
 /// on it keeps its holes, as PathOps honours each operand's fill type. `None` when that fails.
 pub(crate) fn even_odd_to_nonzero(path: &kurbo::BezPath) -> Option<kurbo::BezPath> {
-    let contours = sharex_panic::catch_unwind(|| linesweeper::binary_op(path, &kurbo::BezPath::new(), linesweeper::FillRule::EvenOdd, linesweeper::BinaryOp::Union))
-        .ok()?
-        .ok()?;
+    binary_op(path, &kurbo::BezPath::new(), linesweeper::FillRule::EvenOdd, linesweeper::BinaryOp::Union)
+}
+
+/// An operation on two paths, all its contours as one path. `None` when it fails (a panic in the library counts as one
+/// too).
+fn binary_op(a: &kurbo::BezPath, b: &kurbo::BezPath, rule: linesweeper::FillRule, op: linesweeper::BinaryOp) -> Option<kurbo::BezPath> {
+    let contours = sharex_panic::catch_unwind(|| linesweeper::binary_op(a, b, rule, op)).ok()?.ok()?;
     let mut out = kurbo::BezPath::new();
     for contour in contours.contours() {
         out.extend(contour.path.elements().iter().copied());
@@ -281,65 +270,21 @@ pub(crate) fn even_odd_to_nonzero(path: &kurbo::BezPath) -> Option<kurbo::BezPat
 /// `VectorPath.FromSKPath` over a kurbo path: lines become corners, quadratics their cubic, and a closing anchor on
 /// the first one merges into it.
 pub(crate) fn from_bez(path: &kurbo::BezPath, fill_type: FillType) -> VectorPath {
-    let mut result = VectorPath { sub_paths: Vec::new(), fill_type };
     let pt = |p: kurbo::Point| Point::new(p.x as f32, p.y as f32);
-    let mut current: Option<usize> = None;
-    let mut last = Point::default();
+    let mut maker = PathMaker::new(fill_type);
     for el in path.elements() {
         match *el {
-            kurbo::PathEl::MoveTo(p) => {
-                result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(pt(p))], false));
-                current = Some(result.sub_paths.len() - 1);
-                last = pt(p);
-            }
-            kurbo::PathEl::LineTo(p) => {
-                let c = *current.get_or_insert_with(|| {
-                    result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(last)], false));
-                    result.sub_paths.len() - 1
-                });
-                result.sub_paths[c].anchors.push(PathAnchor::corner(pt(p)));
-                last = pt(p);
-            }
-            kurbo::PathEl::QuadTo(q, p) => {
-                let c = *current.get_or_insert_with(|| {
-                    result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(last)], false));
-                    result.sub_paths.len() - 1
-                });
-                let (q, p) = (pt(q), pt(p));
-                let c0 = last + Point::new((q.x - last.x) * 2.0 / 3.0, (q.y - last.y) * 2.0 / 3.0);
-                let c1 = p + Point::new((q.x - p.x) * 2.0 / 3.0, (q.y - p.y) * 2.0 / 3.0);
-                result.sub_paths[c].anchors.last_mut().unwrap().out = c0;
-                result.sub_paths[c].anchors.push(PathAnchor::new(p, c1, p, false));
-                last = p;
-            }
-            kurbo::PathEl::CurveTo(c0, c1, p) => {
-                let c = *current.get_or_insert_with(|| {
-                    result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(last)], false));
-                    result.sub_paths.len() - 1
-                });
-                result.sub_paths[c].anchors.last_mut().unwrap().out = pt(c0);
-                result.sub_paths[c].anchors.push(PathAnchor::new(pt(p), pt(c1), pt(p), false));
-                last = pt(p);
-            }
-            kurbo::PathEl::ClosePath => {
-                if let Some(c) = current.take() {
-                    let sub = &mut result.sub_paths[c];
-                    sub.closed = true;
-                    // Merge a duplicated closing anchor into the first anchor.
-                    let n = sub.anchors.len();
-                    if n > 1 && Point::distance(sub.anchors[0].point, sub.anchors[n - 1].point) < 0.01 {
-                        sub.anchors[0].r#in = sub.anchors[n - 1].r#in;
-                        sub.anchors.pop();
-                    }
-                }
-            }
+            kurbo::PathEl::MoveTo(p) => maker.move_to(pt(p)),
+            kurbo::PathEl::LineTo(p) => maker.line_to(pt(p)),
+            kurbo::PathEl::QuadTo(c, p) => maker.quad_to(pt(c), pt(p)),
+            kurbo::PathEl::CurveTo(c0, c1, p) => maker.cubic_to(pt(c0), pt(c1), pt(p)),
+            kurbo::PathEl::ClosePath => maker.close(),
         }
     }
-    result.sub_paths.retain(|s| !s.anchors.is_empty());
-    result
+    maker.finish()
 }
 
-/// `SKPath.Op`: `None` when the operation fails (a panic in the library counts as one too).
+/// `SKPath.Op`: `None` when the operation fails.
 pub(crate) fn path_op(a: &kurbo::BezPath, b: &kurbo::BezPath, op: PathOp) -> Option<kurbo::BezPath> {
     let op = match op {
         PathOp::Union => linesweeper::BinaryOp::Union,
@@ -347,12 +292,7 @@ pub(crate) fn path_op(a: &kurbo::BezPath, b: &kurbo::BezPath, op: PathOp) -> Opt
         PathOp::Intersect => linesweeper::BinaryOp::Intersection,
         PathOp::Xor => linesweeper::BinaryOp::Xor,
     };
-    let contours = sharex_panic::catch_unwind(|| linesweeper::binary_op(a, b, linesweeper::FillRule::NonZero, op)).ok()?.ok()?;
-    let mut out = kurbo::BezPath::new();
-    for contour in contours.contours() {
-        out.extend(contour.path.elements().iter().copied());
-    }
-    Some(out)
+    binary_op(a, b, linesweeper::FillRule::NonZero, op)
 }
 
 /// The Path Selection tool (`PathSelectionTool`): selects whole sub-paths (Shift adds, Alt copies) to move or
@@ -546,7 +486,6 @@ impl Tool for PathSelectionTool {
             }
         }
     }
-
 }
 
 /// The Direct Selection tool (`DirectSelectionTool`): selects anchors and handles (Shift adds, a drag on empty
@@ -734,15 +673,9 @@ impl Tool for DirectSelectionTool {
             push_history(host, tr(s::PathEditTools_DeleteAnchorPoint));
             return true;
         }
-        let step = if modifiers.shift { 10.0 } else { 1.0 };
-        let delta = match key {
-            Key::Left => Point::new(-step, 0.0),
-            Key::Right => Point::new(step, 0.0),
-            Key::Up => Point::new(0.0, -step),
-            Key::Down => Point::new(0.0, step),
-            _ => Point::default(),
-        };
-        if delta != Point::default() && !self.selected.is_empty() {
+        if let Some(delta) = arrow_step(key, modifiers)
+            && !self.selected.is_empty()
+        {
             self.move_selected(host, delta, false);
             path_changed(host);
             push_history(host, tr(s::PathEditTools_NudgeAnchor));
@@ -775,7 +708,6 @@ impl Tool for DirectSelectionTool {
     fn set_option(&mut self, host: &mut dyn EditorHost, id: &str, _value: OptionValue) {
         path_operation(host, id);
     }
-
 }
 
 #[cfg(test)]

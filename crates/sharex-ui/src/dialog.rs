@@ -17,6 +17,11 @@ pub fn button(id: impl Into<ElementId>, p: &Palette) -> gpui::Stateful<gpui::Div
     button_for(id, ButtonContent::Text, true, p)
 }
 
+/// A [`button`] with `label`, named after it, as the footers of the editor's dialogs have them (`Padding="20,0"`).
+pub fn footer_button(id: impl Into<ElementId>, label: &'static str, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    crate::a11y::name(button(id, p), label).px(px(20.0)).child(label)
+}
+
 /// A `Button.primary`: the accent fill with `Accent.Border`. Name it after its text, as [`button`].
 pub fn primary_button(id: impl Into<ElementId>, p: &Palette) -> gpui::Stateful<gpui::Div> {
     button_for(id, ButtonContent::Primary, true, p)

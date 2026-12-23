@@ -1,11 +1,10 @@
 //! What the selection tools share (`Tools/SelectionToolBase.cs`), and the marquee tools (`Tools/MarqueeTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::{Path, PathBuilder};
 
-use super::{EditorCommand, EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolId, ToolInput, ToolOption, dotnet_fixed, drag_rect, format_args, push_history};
+use super::{EditorCommand, EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolId, ToolInput, ToolOption, dotnet_fixed, drag_rect, format_args, push_history, sign};
 use crate::geometry::{Point, Rect, RectI};
 use crate::imaging::{SelectionMode, mask_ops};
 use crate::surface::Mask;
@@ -186,17 +185,6 @@ impl MarqueeStyle {
     }
 }
 
-/// `MathF.Sign`.
-fn sign(v: f32) -> f32 {
-    if v > 0.0 {
-        1.0
-    } else if v < 0.0 {
-        -1.0
-    } else {
-        0.0
-    }
-}
-
 /// The Rectangular and Elliptical Marquee tools (`MarqueeTool`).
 pub struct MarqueeTool {
     ellipse: bool,
@@ -334,14 +322,13 @@ impl Tool for MarqueeTool {
         };
         options.extend([
             ToolOption::Separator,
-            ToolOption::Combo {
-                id: "style",
-                label: Some(tr(s::MarqueeTools_StyleColon).into()),
-                items: MarqueeStyle::ALL.iter().map(|m| m.name().to_string()).collect(),
-                selected: MarqueeStyle::ALL.iter().position(|&m| m == self.style).unwrap(),
-                width: 110.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "style",
+                Some(tr(s::MarqueeTools_StyleColon)),
+                MarqueeStyle::ALL.iter().map(|m| m.name().to_string()).collect(),
+                MarqueeStyle::ALL.iter().position(|&m| m == self.style).unwrap(),
+                110.0,
+            ),
             size("width", s::CropTools_WColon, self.fixed_width),
             size("height", s::CropTools_HColon, self.fixed_height),
             ToolOption::Separator,
@@ -364,7 +351,6 @@ impl Tool for MarqueeTool {
             _ => {}
         }
     }
-
 }
 
 /// The Single Row and Single Column Marquee tools (`SingleLineMarqueeTool`): a one-pixel line across the document.
@@ -428,5 +414,4 @@ impl Tool for SingleLineMarqueeTool {
     fn set_option(&mut self, _host: &mut dyn EditorHost, id: &str, value: OptionValue) {
         self.base.set_common_option(id, &value);
     }
-
 }

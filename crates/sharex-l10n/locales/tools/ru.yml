@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Выберите существующую папку вывода."
   VideoConverterViewModel_Select_input_dialog: "Выбрать видео или анимацию"
   VideoConverterViewModel_Select_output_dialog: "Выбрать папку вывода"
+  VideoConverterViewModel_Source_overwrite: "Выходной файл не может совпадать с входным. Укажите другое имя файла или другую папку."
   VideoConverterViewModel_Stopping: "Остановка преобразования..."
   VideoConverterWindow_Average_bitrate: "Средний битрейт"
   VideoConverterWindow_Browse: "Обзор..."

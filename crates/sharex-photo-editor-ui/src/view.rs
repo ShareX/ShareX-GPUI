@@ -130,6 +130,11 @@ impl ViewState {
         self.doc_to_screen().invert().map(|m| m.transform(p)).unwrap_or(p)
     }
 
+    /// The middle of the viewport.
+    pub fn centre(&self) -> (f64, f64) {
+        (self.viewport.0 / 2.0, self.viewport.1 / 2.0)
+    }
+
     /// `ZoomAt`: zooms to `zoom` (clamped to 0.5% to 6400%) keeping the document point under `anchor` where it is.
     pub fn zoom_at(&mut self, zoom: f64, anchor: (f64, f64)) {
         let zoom = zoom.clamp(0.005, 64.0);

@@ -27,7 +27,6 @@ use std::time::{Duration, Instant};
 use suppaftp::types::FileType;
 use suppaftp::{FtpError, Mode, RustlsConnector, RustlsFtpStream, Status, TlsConnector};
 
-
 pub struct FtpTransfer {
     account: FtpAccount,
     options: TransferOptions,

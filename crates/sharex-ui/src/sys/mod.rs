@@ -237,9 +237,10 @@ pub(crate) fn wheel_amounts() -> (f32, f32) {
 }
 
 /// Whether the pointer has left `window`, by the window's own hover flag, which GPUI keeps from the system's enter and
-/// leave and redraws the window on. GPUI sends a `MouseExitEvent` too, but on X11 and Wayland an element's hover is tested again at the next frame against the last pointer position,
-/// still inside, so a hover over the whole window came back: a pinned image kept its toolbar after the pointer left
-/// on X11. On macOS `is_window_hovered` means active, so it can't be used there.
+/// leave and redraws the window on. GPUI sends a `MouseExitEvent` too, but on X11 and Wayland an element's hover is
+/// tested again at the next frame against the last pointer position, still inside, so a hover over the whole window
+/// came back: a pinned image kept its toolbar after the pointer left on X11. On macOS `is_window_hovered` means active,
+/// so it can't be used there.
 pub(crate) fn pointer_left_window(window: &gpui::Window) -> bool {
     cfg!(any(windows, target_os = "linux", target_os = "freebsd")) && !window.is_window_hovered()
 }
@@ -325,10 +326,11 @@ pub(crate) fn file_drag_source() -> Option<gpui::WindowId> {
 pub const FILE_THUMBNAILS: bool = cfg!(windows);
 
 /// The system's thumbnail of a file, asked for at `width` x `height` pixels, keeping its aspect ratio
-/// (`NativeMethods.GetFileThumbnail`). The shell may return it larger than asked (a portrait video asked for at
-/// 200 x 150 comes back 113 x 200), so fit the result to the box, as `CreatePreview` does after it. On Windows this is the shell's thumbnail, the picture Explorer shows for the
-/// file, or the file type's icon when it has none; its transparent parts come out black, as `FromHBitmap` makes it
-/// opaque. macOS, X11 and Wayland have none (the C# call is Windows-only), so this is `None` there.
+/// (`NativeMethods.GetFileThumbnail`). The shell may return it larger than asked (a portrait video asked for at 200 x
+/// 150 comes back 113 x 200), so fit the result to the box, as `CreatePreview` does after it. On Windows this is the
+/// shell's thumbnail, the picture Explorer shows for the file, or the file type's icon when it has none; its
+/// transparent parts come out black, as `FromHBitmap` makes it opaque. macOS, X11 and Wayland have none (the C# call is
+/// Windows-only), so this is `None` there.
 ///
 /// It blocks while the shell makes the thumbnail, which for a video it has not seen before means reading the file:
 /// call it off the UI thread.

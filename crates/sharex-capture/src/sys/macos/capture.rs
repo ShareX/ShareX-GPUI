@@ -177,7 +177,7 @@ fn to_points(rect: PixelRect, scale: f32) -> (f64, f64, f64, f64) {
 
 /// Premultiplied colours (the Window Server's) to straight ones, rounded to the nearest; transparent pixels become
 /// transparent black.
-fn unpremultiply(image: &mut RgbaImage) {
+pub(crate) fn unpremultiply(image: &mut RgbaImage) {
     for p in image.pixels_mut() {
         let a = u32::from(p[3]);
         match a {

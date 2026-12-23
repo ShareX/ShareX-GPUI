@@ -3,6 +3,7 @@
 
 use sharex_ui::border::DockedTopToolbar as _;
 use sharex_ui::border::ScaledBorder;
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
 use crate::state::AppState;
@@ -646,7 +647,7 @@ impl Render for HotkeySettingsWindow {
                 if *open == index {
                     // `PlacementMode.BottomEdgeAlignedLeft`: flush under the button, at its left edge (#1436; 36px
                     // left a 2px gap under the 34px button).
-                    task_cell = task_cell.child(div().absolute().top(gpui::relative(1.0)).left_0().child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(menu.clone())).with_priority(3)));
+                    task_cell = task_cell.child(Hanging::below(button_height, Align::Left).gap(0.0).place(menu.clone(), |placed| popup(placed).with_priority(3)));
                 }
             }
             let mut a11y = row_a11y(&hk.task_settings.display_name(), &hotkey_text, index, selected);
@@ -998,11 +999,7 @@ impl Render for HotkeySettingsWindow {
             .when_some(self.show_snippet.then_some(wayland_snippet).flatten(), |d, ctx| {
                 let snippet = crate::hotkey_snippets::build_snippet(&hotkeys, &ctx.compositor);
                 let snippet_for_copy = snippet.clone();
-                let compositor_label = match &ctx.compositor {
-                    sharex_session::Compositor::Unknown => "Wayland",
-                    other => other.name(),
-                };
-                let title = tr(m::HotkeySettingsWindow_CompositorHotkeySnippetFor).replace("{0}", compositor_label);
+                let title = tr(m::HotkeySettingsWindow_CompositorHotkeySnippetFor).replace("{0}", crate::hotkey_snippets::compositor_label(&ctx.compositor));
                 let snippet_scroll = sharex_ui::focus::keyed_scroll("hotkey-snippet", window, cx);
                 let e_copy = cx.entity();
                 let e_close = cx.entity();

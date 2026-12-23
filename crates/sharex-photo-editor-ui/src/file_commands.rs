@@ -4,14 +4,14 @@
 
 use sharex_core::files::file_name;
 use crate::dialogs;
+use crate::form::FormView;
 use crate::window::PhotoEditorWindow;
-use gpui::{AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, Styled, Subscription, Window, WindowHandle};
+use gpui::{Context, Window, WindowHandle};
 use sharex_l10n::{photo_editor as s, tr};
 use sharex_photo_editor::{image_io, PhotoDocument};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use sharex_ui::text_undo::SetText as _;
 use sharex_photo_editor::string_format as format;
 
 /// What a save calls when it's done: whether the document was saved.
@@ -186,13 +186,18 @@ impl PhotoEditorWindow {
         dialogs::show(
             handle.into(),
             tr(s::EditorCommands_ImageOptions).to_string(),
-            move |window, cx| QualityForm::new(for_form, window, cx).into(),
+            move |window, cx| {
+                FormView::build(window, cx, move |form, window, cx| {
+                    form.slider_truncating(tr(s::EditorCommands_QualityColon), 1, 100, for_form, window, cx);
+                })
+                .into()
+            },
             380.0,
             None,
             move |ok, cx| {
                 resume(handle, cx, move |v, window, cx| {
                     if ok {
-                        v.save_to(id, path, quality.get().clamp(1, 100) as u8, then, window, cx);
+                        v.save_to(id, path, quality.get() as u8, then, window, cx);
                     } else {
                         then(v, false, window, cx);
                     }
@@ -347,95 +352,6 @@ impl PhotoEditorWindow {
 /// `Path.GetFileNameWithoutExtension` of a title.
 fn file_stem(title: &str) -> String {
     Path::new(title).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| title.to_string())
-}
-
-/// `QualityDialogAsync`'s form: "Quality:" and `SliderNumber(1, 100, 90)`, a slider and a 58 wide number box kept in
-/// step, the slider rounding to whole numbers.
-pub struct QualityForm {
-    quality: Rc<Cell<i32>>,
-    input: Entity<gpui::component::input::InputState>,
-    slider_focus: gpui::FocusHandle,
-    slider: crate::controls::SliderState,
-    _change: Subscription,
-}
-
-impl QualityForm {
-    pub fn new(quality: Rc<Cell<i32>>, window: &mut Window, cx: &mut gpui::App) -> Entity<Self> {
-        cx.new(|cx| {
-            let input = cx.new(|cx| gpui::component::input::InputState::new(window, cx).default_value(quality.get().to_string()));
-            // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
-            sharex_ui::text_undo::number_box(&input, cx);
-            let q = quality.clone();
-            let change = cx.subscribe_in(&input, window, move |_, input, e: &gpui::component::input::InputEvent, window, cx| {
-                use gpui::component::input::InputEvent;
-                match e {
-                    InputEvent::Change => {
-                        if let Ok(v) = input.read(cx).value().trim().parse::<i32>() {
-                            q.set(v.clamp(1, 100));
-                            cx.notify();
-                        }
-                    }
-                    // `NumericUpDown` shows the value it took (clamped to its range) once it loses the focus. GPUI also
-                    // blurs when the window is deactivated, where Avalonia keeps the focus: the box is left as it is.
-                    InputEvent::Blur if !gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window) => {
-                        let shown = q.get().to_string();
-                        if input.read(cx).value().trim() != shown {
-                            input.set_text(shown, window, cx);
-                        }
-                    }
-                    // Enter goes on to the dialog, whose default button takes it.
-                    InputEvent::Blur | InputEvent::PressEnter { .. } | InputEvent::Focus => {}
-                }
-            });
-            QualityForm { quality, input, slider_focus: cx.focus_handle().tab_stop(true), slider: Default::default(), _change: change }
-        })
-    }
-}
-
-impl Render for QualityForm {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        sharex_ui::border::set_scale(window);
-        let value = self.quality.get();
-        let (q, input, view) = (self.quality.clone(), self.input.clone(), cx.entity().downgrade());
-        let slider = crate::controls::slider("pe-quality", &self.slider_focus, &self.slider, value as f32, 1.0, 100.0, move |v, window, cx| {
-            let v = v.round() as i32;
-            if v == q.get() {
-                return;
-            }
-            q.set(v);
-            input.set_text(v.to_string(), window, cx);
-            let _ = view.update(cx, |_, cx| cx.notify());
-        }, cx);
-        let input_focus = gpui::Focusable::focus_handle(self.input.read(cx), cx);
-        // Up and Down step by `Increment` 1 within the range, before the input's own keys.
-        let step = {
-            let (q, input) = (self.quality.clone(), self.input.clone());
-            cx.listener(move |_, e: &gpui::KeyDownEvent, window, cx| {
-                let delta = match e.keystroke.key.as_str() {
-                    "up" => 1,
-                    "down" => -1,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                let v = (q.get() + delta).clamp(1, 100);
-                // At the end of the range the spinner doesn't spin (`ValidSpinDirection`): the text stays as typed.
-                if v == q.get() {
-                    return;
-                }
-                q.set(v);
-                input.set_text(v.to_string(), window, cx);
-                cx.notify();
-            })
-        };
-        let number = crate::controls::field(&input_focus, window, cx).w(gpui::px(58.0)).capture_key_down(step).child(sharex_ui::text_menu::input(gpui::component::Sizable::with_size(sharex_ui::fields::input(&self.input), gpui::component::Size::XSmall), &self.input));
-        // `Form()`: an `Auto,*` grid 10 apart; the label, then the slider (6 in) and the number box 8 apart.
-        gpui::div()
-            .flex()
-            .items_center()
-            .gap(gpui::px(10.0))
-            .child(tr(s::EditorCommands_QualityColon).to_string())
-            .child(gpui::div().flex_1().flex().items_center().gap(gpui::px(8.0)).child(gpui::div().flex_1().min_w(gpui::px(100.0)).ml(gpui::px(6.0)).child(slider)).child(number))
-    }
 }
 
 #[cfg(test)]

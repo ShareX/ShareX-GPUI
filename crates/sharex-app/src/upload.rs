@@ -6,7 +6,7 @@
 
 use sharex_core::files::{file_name, file_stem};
 use crate::state::AppState;
-use crate::tasks::TaskItem;
+use crate::tasks::{is_working, TaskItem};
 use gpui::App;
 use sharex_core::settings::{ApplicationConfig, TaskSettings};
 use sharex_core::task_helpers::TaskMetadata;
@@ -40,8 +40,9 @@ pub fn destinations(task: &TaskSettings) -> Destinations {
     }
 }
 
-/// The uploader settings for a task: a task can override the custom uploader (`OverrideCustomUploader`) and the FTP account (`OverrideFTP`) to use,
-/// and hands its text format to the text uploaders (`WorkerTask.CreateTaskReferenceHelper`).
+/// The uploader settings for a task: a task can override the custom uploader (`OverrideCustomUploader`) and the FTP
+/// account (`OverrideFTP`) to use, and hands its text format to the text uploaders
+/// (`WorkerTask.CreateTaskReferenceHelper`).
 fn config_for(task: &TaskSettings, config: &UploadersConfig) -> UploadersConfig {
     let mut config = config.clone();
     config.task_text_format = task.advanced().text_format;
@@ -107,8 +108,6 @@ pub fn replace_upload_info(mut out: String, item: &TaskItem, result: &UploadResu
     if best.is_empty() {
         best = file_path.clone();
     }
-    let stem = |p: &str| file_stem(p);
-    let name = |p: &str| file_name(p);
     let folder = item.file_path.as_ref().and_then(|p| p.parent()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let thumb = item.thumbnail_file.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     for (k, v) in [
@@ -117,13 +116,13 @@ pub fn replace_upload_info(mut out: String, item: &TaskItem, result: &UploadResu
         ("$shorturl", result.shortened_url.clone()),
         ("$thumbnailurl", result.thumbnail_url.clone()),
         ("$deletionurl", result.deletion_url.clone()),
-        ("$filenamenoext", stem(&item.file_name)),
+        ("$filenamenoext", file_stem(&item.file_name)),
         ("$filename", item.file_name.clone()),
         ("$filepath", file_path),
         ("$folderpath", folder.clone()),
-        ("$foldername", name(&folder)),
-        ("$thumbnailfilenamenoext", stem(&thumb)),
-        ("$thumbnailfilename", name(&thumb)),
+        ("$foldername", file_name(&folder)),
+        ("$thumbnailfilenamenoext", file_stem(&thumb)),
+        ("$thumbnailfilename", file_name(&thumb)),
     ] {
         out = out.replace(k, &v);
     }
@@ -228,11 +227,6 @@ struct UploadQueue(std::collections::VecDeque<(u64, QueuedStart)>);
 type QueuedStart = Box<dyn FnOnce(&mut App)>;
 
 impl gpui::Global for UploadQueue {}
-
-/// Whether a task (preparing, working or stopping, not queued) counts against `UploadLimit` (`WorkerTask.IsWorking`).
-fn is_working(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
-}
 
 /// How many tasks may start now: all of them without a limit (`UploadLimit` 0), else what the running ones leave of it.
 fn free_slots(limit: i32, working: usize) -> usize {
@@ -446,11 +440,12 @@ fn before_upload(item_id: u64, payload: Payload, job: TaskJob, task: TaskSetting
 /// with its history, notification and the After upload window as for any other completed task. Its file is kept even
 /// with the after capture task "Delete file", which only follows a successful upload here (issue #135).
 fn skip_upload(item_id: u64, job: TaskJob, task: &TaskSettings, metadata: TaskMetadata, cx: &mut App) {
-    finish(item_id, skipped_upload_result(), 0, false, task.after_upload_job, task.advanced(), task.general(), job, None, String::new(), Vec::new(), metadata, cx);
+    finish(item_id, no_upload_result(), 0, false, task.after_upload_job, task.advanced(), task.general(), job, None, String::new(), Vec::new(), metadata, cx);
 }
 
-/// What a task whose upload was cancelled ends with: no URL, and none expected.
-fn skipped_upload_result() -> UploadResult {
+/// What a task that completes without uploading ends with (its upload was cancelled or refused, or it only downloads): no
+/// URL, none expected (`IsURLExpected = false`), and no error.
+fn no_upload_result() -> UploadResult {
     UploadResult { is_url_expected: false, ..Default::default() }
 }
 
@@ -600,20 +595,14 @@ fn begin(
             // A download that only saves (`TaskJob.Download`); one that uploads is downloaded in `download_then_upload`.
             Payload::Download { url, path, kind, .. } => {
                 let download_job = Job { progress: None, ..job.clone() };
-                // The file is read back to show a downloaded image as the task's thumbnail.
-                let read_back = kind == DataKind::Image;
-                let downloaded = sharex_uploaders::http::download_file(&download_job, &url, &path).and_then(|_| {
-                    sharex_core::files::mark_downloaded(&path, Some(&url));
-                    Ok(if read_back { std::fs::read(&path)? } else { Vec::new() })
-                });
-                match downloaded {
-                    Ok(data) => {
+                match sharex_uploaders::http::download_file(&download_job, &url, &path) {
+                    Ok(()) => {
+                        sharex_core::files::mark_downloaded(&path, Some(&url));
                         if kind == DataKind::Image {
-                            downloaded_image = image::load_from_memory(&data).ok().map(|i| Arc::new(i.to_rgba8()));
+                            downloaded_image = crate::upload_jobs::thumbnail_image(&path);
                         }
-                        // `DownloadFromURL(upload: false)`: the task ends with the saved file, and no URL is expected
-                        // (`IsURLExpected = false`).
-                        UploadResult { is_url_expected: false, ..Default::default() }
+                        // `DownloadFromURL(upload: false)`: the task ends with the saved file.
+                        no_upload_result()
                     }
                     Err(e) => download_failed(&e.to_string(), job.is_cancelled()),
                 }
@@ -841,37 +830,23 @@ pub(crate) fn with_disable_upload_policy_for_test<R>(policy: bool, f: impl FnOnc
 }
 
 /// `SystemOptions.DisableUpload` and `ApplicationConfig.DisableUpload`.
-pub(crate) fn disable_upload_flags(cx: &App) -> (bool, bool) {
+fn disable_upload_flags(cx: &App) -> (bool, bool) {
     (disable_upload_policy(), AppState::get(cx).config.disable_upload)
 }
 
 /// Whether the menus leave out their upload entries: the `DisableUpload` system policy (`MainMenuBuilder`'s
-/// `uploadsEnabled`), or the Disable upload setting (D149).
-pub(crate) fn upload_menus_hidden(cx: &App) -> bool {
+/// `uploadsEnabled`), or the Disable upload setting (D149). A window that uploads without a task offers it by the same
+/// rule.
+pub(crate) fn uploads_disabled(cx: &App) -> bool {
     let (system_disabled, setting_disabled) = disable_upload_flags(cx);
-    menus_hide_uploads(system_disabled, setting_disabled)
-}
-
-/// [`upload_menus_hidden`] for the policy and the setting.
-fn menus_hide_uploads(system_disabled: bool, setting_disabled: bool) -> bool {
-    system_disabled || setting_disabled
+    refusal(system_disabled, setting_disabled).is_some()
 }
 
 /// Whether Destination settings and Custom uploader settings are shown and can open: unless the `DisableUpload`
 /// system policy is on (`MainMenuBuilder`'s `uploadsEnabled`). Unlike the upload menus (D149), the Disable upload
 /// setting leaves them available so destinations and custom uploaders can be inspected and prepared (#1536).
-pub(crate) fn uploader_settings_enabled(cx: &App) -> bool {
-    let (system_disabled, setting_disabled) = disable_upload_flags(cx);
-    uploader_settings_allowed(system_disabled, setting_disabled)
-}
-
-pub(crate) fn uploader_settings_allowed(system_disabled: bool, _setting_disabled: bool) -> bool {
-    !system_disabled
-}
-
-/// Whether a window may offer an upload: neither flag is on.
-pub(crate) fn upload_offered(system_disabled: bool, setting_disabled: bool) -> bool {
-    !system_disabled && !setting_disabled
+pub(crate) fn uploader_settings_enabled() -> bool {
+    !disable_upload_policy()
 }
 
 /// `TaskHelpers.IsUploadAllowed`: returns `true` when uploads are allowed, or shows the refusal message box and
@@ -929,11 +904,6 @@ fn refusal_message_box(refusal: UploadRefusal) -> crate::message_box::MessageBox
     MessageBox::new(refusal.message(), "ShareX", Buttons::Ok).icon(Icon::Information)
 }
 
-/// The result a refused upload ends with: no URL, none expected, not an error (`IsURLExpected = false`).
-fn refused_upload_result() -> UploadResult {
-    UploadResult { is_url_expected: false, ..Default::default() }
-}
-
 /// `DoAfterUploadJobs` runs only when a URL was expected and the upload was not stopped or an error.
 fn runs_after_upload_jobs(cancelled: bool, result: &UploadResult, url: &str, job: TaskJob) -> bool {
     upload_succeeded(cancelled, result, url) && uploads(job) && result.is_url_expected
@@ -958,7 +928,7 @@ fn refuse_upload(item_id: u64, job: TaskJob, task: TaskSettings, metadata: TaskM
                 stop_before_upload(item_id, cx);
                 return;
             }
-            finish(item_id, refused_upload_result(), 0, false, after, advanced, general, job, None, String::new(), Vec::new(), metadata, cx);
+            finish(item_id, no_upload_result(), 0, false, after, advanced, general, job, None, String::new(), Vec::new(), metadata, cx);
         },
         cx,
     );
@@ -1340,25 +1310,6 @@ mod tests {
         assert_eq!(result.errors.len(), 2);
     }
 
-    /// Only the legacy selection (`FTPSelected*`) that an unmigrated built-in FTP destination reads; which instance a
-    /// migrated hotkey uploads to is decided by its route overrides (see the migration tests), not here.
-    #[test]
-    fn config_for_applies_a_task_ftp_override_to_the_legacy_selection() {
-        let config = UploadersConfig { ftp_account_list: vec![Default::default(), Default::default(), Default::default()], ftp_selected_image: 2, ..Default::default() };
-        let mut task = TaskSettings::default();
-        // Not overriding: the legacy choices stay.
-        assert_eq!(config_for(&task, &config).ftp_selected_image, 2);
-        task.override_ftp = true;
-        task.ftp_index = 1;
-        let c = config_for(&task, &config);
-        assert_eq!((c.ftp_selected_image, c.ftp_selected_text, c.ftp_selected_file), (1, 1, 1));
-        task.ftp_index = 7;
-        let c = config_for(&task, &config);
-        assert_eq!((c.ftp_selected_image, c.ftp_selected_text, c.ftp_selected_file), (0, 0, 0));
-        // No accounts: nothing to select.
-        assert_eq!(config_for(&task, &UploadersConfig::default()).ftp_selected_image, 0);
-    }
-
     /// #1761: `WorkerTask.CreateTaskReferenceHelper` hands the task's `AdvancedSettings.TextFormat` to the text uploaders.
     #[test]
     fn config_for_hands_over_the_task_text_format() {
@@ -1418,6 +1369,8 @@ mod tests {
         }
     }
 
+    /// Only the legacy selection (`FTPSelected*`) that an unmigrated built-in FTP destination reads; which instance a
+    /// migrated hotkey uploads to is decided by its route overrides (see the migration tests), not here.
     #[test]
     fn config_for_applies_ftp_override_with_zero_fallback_across_all_fields() {
         let config = UploadersConfig {
@@ -1584,7 +1537,7 @@ mod tests {
     #[test]
     fn a_cancelled_before_upload_completes_without_a_url() {
         // `cancelUpload`: `IsURLExpected = false`, so the task completes (and runs no after upload job that needs a URL).
-        let result = skipped_upload_result();
+        let result = no_upload_result();
         assert!(!result.is_error());
         assert!(upload_succeeded(false, &result, result.best_url()));
         assert!(result.best_url().is_empty());
@@ -1800,7 +1753,7 @@ mod tests {
 
     #[test]
     fn a_refused_upload_expects_no_url_and_runs_no_after_upload_work() {
-        let result = refused_upload_result();
+        let result = no_upload_result();
         assert!(!result.is_error());
         assert!(!result.is_url_expected);
         assert!(result.url.is_empty());
@@ -1817,28 +1770,18 @@ mod tests {
     }
 
     #[test]
-    fn either_disable_upload_flag_takes_the_upload_offer_away() {
-        assert!(upload_offered(false, false));
-        for (system, setting) in [(true, false), (false, true), (true, true)] {
-            assert!(!upload_offered(system, setting), "{system} {setting}");
-        }
-    }
-
-    #[test]
-    fn the_policy_and_the_setting_both_hide_the_upload_menus() {
-        assert!(!menus_hide_uploads(false, false));
-        // `SystemOptions.DisableUpload`, as in C#.
-        assert!(menus_hide_uploads(true, false));
+    fn the_policy_and_the_setting_both_take_uploads_away() {
+        assert_eq!(refusal(false, false), None);
+        // `SystemOptions.DisableUpload`, as in C#, which wins.
+        assert_eq!(refusal(true, false), Some(UploadRefusal::SystemPolicy));
+        assert_eq!(refusal(true, true), Some(UploadRefusal::SystemPolicy));
         // The Disable upload setting too, which C# leaves the menus showing for (D149).
-        assert!(menus_hide_uploads(false, true));
-        assert!(menus_hide_uploads(true, true));
+        assert_eq!(refusal(false, true), Some(UploadRefusal::Setting));
 
         // Destination settings and Custom uploader settings follow `SystemOptions.DisableUpload` only, so they still
         // open while the user's Disable upload setting is on (#1536).
-        assert!(uploader_settings_allowed(false, false));
-        assert!(uploader_settings_allowed(false, true));
-        assert!(!uploader_settings_allowed(true, false));
-        assert!(!uploader_settings_allowed(true, true));
+        with_disable_upload_policy_for_test(false, || assert!(uploader_settings_enabled()));
+        with_disable_upload_policy_for_test(true, || assert!(!uploader_settings_enabled()));
     }
 
     #[test]

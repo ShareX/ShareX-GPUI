@@ -92,8 +92,7 @@ pub fn measure(text: &SharedString, window: &mut Window, cx: &App) -> (f32, f32)
 pub fn measure_styled(text: &SharedString, style: &TooltipStyle, window: &mut Window, cx: &App) -> (f32, f32) {
     let theme = Theme::get(cx);
     let font = gpui::Font { weight: style.weight, ..crate::fonts::font(theme.font_family) };
-    let run = gpui::TextRun { len: text.len(), font, color: hsla(style.foreground), background_color: None, underline: None, strikethrough: None };
-    let width = f32::from(window.text_system().shape_line(text.clone(), px(style.text_size), &[run], None).width).ceil();
+    let width = crate::fonts::line_width(window.text_system(), text, &font, style.text_size).ceil();
     // The 1px border on each side, as `scaled_border` lays it out.
     let border = 2.0 * crate::border::width_at(1.0, window.scale_factor());
     let (pad_x, pad_y) = (style.padding[0] + style.padding[2] + border, style.padding[1] + style.padding[3] + border);
@@ -150,6 +149,25 @@ impl TooltipStyle {
     /// module's notes).
     pub fn with_weight(self, weight: FontWeight) -> Self {
         Self { weight, ..self }
+    }
+
+    /// The empty box of a tooltip in this style, its lines `line` high.
+    fn frame(&self, line: f32, theme: &Theme) -> gpui::Div {
+        let [left, top, right, bottom] = self.padding;
+        div()
+            .text_font(theme.font_family)
+            .text_size(px(self.text_size))
+            .line_height(px(line))
+            .font_weight(self.weight)
+            .bg(hsla(self.background))
+            .scaled_border(1.0)
+            .border_color(hsla(self.border))
+            .rounded(px(self.radius))
+            .pl(px(left))
+            .pt(px(top))
+            .pr(px(right))
+            .pb(px(bottom))
+            .max_w(px(self.max_width))
     }
 
     /// The theme's style for a tooltip on `on`: Regular on a `Button`, SemiBold on anything else.
@@ -211,15 +229,6 @@ impl Tooltip {
     pub fn content_styled(text: SharedString, style: TooltipStyle, _window: &mut Window, cx: &mut App) -> AnyView {
         cx.new(|_| Tooltip { text, style: Some(style), at_pointer: false, centered: false }).into()
     }
-}
-
-/// Where Avalonia puts a tooltip of `size` with `Placement="Right"` for a control at `anchor` (x, y, width, height):
-/// its left edge on the control's right edge and its middle on the control's, moved down by the `VerticalOffset`
-/// that still applies, [`POINTER_OFFSET`]. Measured on the C# Photo editor's Lasso tool (a 32x29 button): the
-/// 299x44 tooltip at the button's right edge, its top 2px above the button's middle.
-#[cfg(test)]
-fn right_placement(anchor: (f32, f32, f32, f32), size: (f32, f32)) -> (f32, f32) {
-    (anchor.0 + anchor.2, anchor.1 + anchor.3 / 2.0 - size.1 / 2.0 + POINTER_OFFSET)
 }
 
 /// How far [`right_of`]'s box starts right of GPUI's tooltip origin (the pointer plus its 1px gap), and how far down
@@ -287,20 +296,8 @@ impl Render for RightTip {
 pub fn titled_body(title: SharedString, hint: SharedString, style: &TooltipStyle, cx: &App) -> AnyElement {
     let theme = Theme::get(cx);
     let line = (style.text_size * theme.line_height).ceil();
-    div()
-        .text_font(theme.font_family)
-        .text_size(px(style.text_size))
-        .line_height(px(line))
-        .font_weight(style.weight)
-        .bg(hsla(style.background))
-        .scaled_border(1.0)
-        .border_color(hsla(style.border))
-        .rounded(px(style.radius))
-        .pl(px(style.padding[0]))
-        .pt(px(style.padding[1]))
-        .pr(px(style.padding[2]))
-        .pb(px(style.padding[3]))
-        .max_w(px(style.max_width))
+    style
+        .frame(line, theme)
         .child(
             div()
                 .max_w(px(300.0))
@@ -351,21 +348,9 @@ impl Render for Tooltip {
         let style = self.style.clone().unwrap_or_else(|| TooltipStyle::theme(theme));
         let (line, below) = text_lines(style.text_size * theme.line_height);
         let wrapped = wrapped_text_width(&self.text, &style, window, cx);
-        let boxed = div()
-            .text_font(theme.font_family)
-            .text_size(px(style.text_size))
-            .line_height(px(line))
-            .font_weight(style.weight)
+        let boxed = style
+            .frame(line, theme)
             .text_color(hsla(style.foreground))
-            .bg(hsla(style.background))
-            .scaled_border(1.0)
-            .border_color(hsla(style.border))
-            .rounded(px(style.radius))
-            .pl(px(style.padding[0]))
-            .pt(px(style.padding[1]))
-            .pr(px(style.padding[2]))
-            .pb(px(style.padding[3]))
-            .max_w(px(style.max_width))
             .child(div().pb(px(below)).when_some(wrapped, |d, w| d.w(px(w))).when(self.centered, |d| d.text_center()).child(self.text.clone()));
         let pad = POINTER_OFFSET - GPUI_POINTER_GAP;
         div().when(self.at_pointer, |d| d.py(px(pad))).child(boxed.when(self.at_pointer, |b| b.relative().left(px(-GPUI_POINTER_GAP))))
@@ -532,6 +517,14 @@ fn attach<E: StatefulInteractiveElement>(mut element: E, text: SharedString, loo
 mod tests {
     use super::*;
     use gpui::{point, InteractiveElement as _, Modifiers, MouseButton};
+
+    /// Where Avalonia puts a tooltip of `size` with `Placement="Right"` for a control at `anchor` (x, y, width, height):
+    /// its left edge on the control's right edge and its middle on the control's, moved down by the `VerticalOffset`
+    /// that still applies, [`POINTER_OFFSET`]. Measured on the C# Photo editor's Lasso tool (a 32x29 button): the
+    /// 299x44 tooltip at the button's right edge, its top 2px above the button's middle.
+    fn right_placement(anchor: (f32, f32, f32, f32), size: (f32, f32)) -> (f32, f32) {
+        (anchor.0 + anchor.2, anchor.1 + anchor.3 / 2.0 - size.1 / 2.0 + POINTER_OFFSET)
+    }
 
     thread_local! {
         /// Each tooltip [`attach`]'s builder made: `true` opened, `false` shut by a press.

@@ -172,15 +172,16 @@ fn run_worker(cmd_socket: &Path, event_socket: &Path, stopped: &AtomicBool) {
         reconnecting = true;
         let _ = stream.set_read_timeout(Some(EVENT_READ_TIMEOUT));
         let mut reader = BufReader::new(stream);
-        let mut line = String::new();
+        // Bytes, not text: a window title in an event need not be UTF-8, and a read that times out keeps what it got.
+        let mut line = Vec::new();
         let mut saw_event = false;
         while !stopped.load(Ordering::Acquire) {
-            match reader.read_line(&mut line) {
+            match reader.read_until(b'\n', &mut line) {
                 Ok(0) => break,
                 Ok(_) => {
                     saw_event = true;
                     backoff = INITIAL_RETRY_BACKOFF;
-                    if line.starts_with("configreloaded>>") && !stopped.load(Ordering::Acquire) {
+                    if line.starts_with(b"configreloaded>>") && !stopped.load(Ordering::Acquire) {
                         apply_layer_rule(cmd_socket);
                     }
                     line.clear();
@@ -254,6 +255,7 @@ mod tests {
         let cmd_listener = UnixListener::bind(&cmd_path).expect("mock cmd socket");
         let evt_listener = UnixListener::bind(&evt_path).expect("mock evt socket");
 
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
         let cmd_server = std::thread::spawn(move || {
             let mut seen = Vec::new();
             for stream in cmd_listener.incoming() {
@@ -267,13 +269,18 @@ mod tests {
                 let reply = if req.starts_with("/eval") { "unknown request" } else { "ok" };
                 stream.write_all(reply.as_bytes()).unwrap();
                 seen.push(req);
+                // Three requests when it starts and three after the reload.
+                if seen.len() == 6 {
+                    let _ = done_tx.send(());
+                }
             }
             seen
         });
         let evt_server = std::thread::spawn(move || {
             let mut stream = evt_listener.incoming().next().unwrap().unwrap();
             stream.write_all(b"workspace>>2\nconfigreloaded>>\n").unwrap();
-            std::thread::sleep(Duration::from_millis(50));
+            // Kept open until the worker stops, so it never connects again.
+            stream
         });
 
         let stopped = Arc::new(AtomicBool::new(false));
@@ -281,10 +288,11 @@ mod tests {
         let cmd_for_worker = cmd_path.clone();
         let evt_for_worker = evt_path.clone();
         let worker = std::thread::spawn(move || run_worker(&cmd_for_worker, &evt_for_worker, &worker_stopped));
-        evt_server.join().unwrap();
-        std::thread::sleep(Duration::from_millis(50));
+        let event_stream = evt_server.join().unwrap();
+        done_rx.recv_timeout(Duration::from_secs(10)).expect("expected initial + reload applies");
         stopped.store(true, Ordering::Release);
         worker.join().unwrap();
+        drop(event_stream);
         UnixStream::connect(&cmd_path).unwrap().write_all(b"stop").unwrap();
         let seen = cmd_server.join().unwrap();
         let _ = std::fs::remove_file(&cmd_path);

@@ -221,6 +221,10 @@ fn address_parsing_handles_display_names_multiple_and_rejects_injection() {
     assert!(parse_single_address("no-at-sign").is_err());
     assert!(parse_single_address("bad@addr.com\r\nRCPT TO:<evil@x.com>").is_err());
     assert!(parse_recipient_addresses("   ").is_err());
+    assert!(parse_recipient_addresses("a@example.com\r\nRCPT TO:<evil@x.com>").is_err());
+    // The error is what was typed, which the translated message shows.
+    assert_eq!(parse_recipient_addresses("a@example.com, no-at-sign").unwrap_err(), "\"no-at-sign\"");
+    assert_eq!(parse_single_address("Alice > <").unwrap_err(), "\"Alice > <\"");
 }
 
 #[test]

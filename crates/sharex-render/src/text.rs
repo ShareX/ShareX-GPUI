@@ -4,7 +4,7 @@
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Stretch, Style, SwashCache, SwashContent, Weight};
 use sharex_annotate::Rgba8;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use tiny_skia::{Pixmap, PremultipliedColorU8};
 
 /// Line height relative to the font size; Segoe UI's natural line spacing (ascent + descent + gap).
@@ -40,8 +40,8 @@ pub struct TextEngine {
 static ENGINE: OnceLock<Mutex<TextEngine>> = OnceLock::new();
 
 /// The shared text engine. Loading system fonts takes a moment, so it starts on first use.
-pub fn engine() -> &'static Mutex<TextEngine> {
-    ENGINE.get_or_init(|| {
+pub fn engine() -> MutexGuard<'static, TextEngine> {
+    let engine = ENGINE.get_or_init(|| {
         Mutex::new(TextEngine {
             fonts: FontSystem::new(),
             cache: SwashCache::new(),
@@ -49,13 +49,14 @@ pub fn engine() -> &'static Mutex<TextEngine> {
             resolved: HashMap::new(),
             measured: HashMap::new(),
         })
-    })
+    });
+    engine.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A copy of the system font database the shared engine loaded, so another crate (the Photo editor's text layers) can
 /// look fonts up without scanning and parsing every font file a second time (#701). The faces keep their ids.
 pub fn font_database() -> cosmic_text::fontdb::Database {
-    engine().lock().unwrap_or_else(|e| e.into_inner()).fonts.db().clone()
+    engine().fonts.db().clone()
 }
 
 /// Text to lay out.
@@ -123,9 +124,6 @@ fn resolve_face(
 
 impl TextEngine {
     fn resolved_face(&mut self, spec: &TextSpec) -> Option<ResolvedFace> {
-        if self.resolved.len() >= 256 {
-            self.resolved.clear();
-        }
         let key = (spec.family.to_string(), spec.bold, spec.italic);
         if let Some(cached) = self.resolved.get(&key) {
             return cached.clone();
@@ -144,6 +142,9 @@ impl TextEngine {
             let name = face.families.first()?.0.clone();
             Some((name, face.weight, face.style, face.stretch))
         });
+        if self.resolved.len() >= 256 {
+            self.resolved.clear();
+        }
         self.resolved.insert(key, found.clone());
         found
     }
@@ -262,6 +263,17 @@ pub enum LineAlign {
     Right,
 }
 
+impl LineAlign {
+    /// Where a line with `room` left beside it in its box starts.
+    fn offset(self, room: f32) -> f32 {
+        match self {
+            LineAlign::Left => 0.0,
+            LineAlign::Center => room / 2.0,
+            LineAlign::Right => room,
+        }
+    }
+}
+
 /// Laid-out text as glyph outlines.
 pub struct TextOutline {
     /// Outlines with the layout box's top-left at (0, 0), y down, in the spec's units.
@@ -295,11 +307,7 @@ impl TextEngine {
         let box_width = max_width.unwrap_or(text_width).max(text_width);
         let mut pb = tiny_skia::PathBuilder::new();
         for (line_y, line_w, glyphs) in &runs {
-            let dx = match align {
-                LineAlign::Left => 0.0,
-                LineAlign::Center => (box_width - line_w) / 2.0,
-                LineAlign::Right => box_width - line_w,
-            };
+            let dx = align.offset(box_width - line_w);
             for g in glyphs {
                 let physical = g.physical((0.0, 0.0), 1.0);
                 let Some(commands) = self.cache.get_outline_commands(&mut self.fonts, physical.cache_key) else { continue };
@@ -441,15 +449,10 @@ impl TextEngine {
         let line_height = spec.size * LINE_HEIGHT;
         let text_width = runs.iter().map(|r| r.2).fold(0.0f32, f32::max);
         let box_width = max_width.unwrap_or(text_width).max(text_width);
-        let dx = |w: f32| match align {
-            LineAlign::Left => 0.0,
-            LineAlign::Center => (box_width - w) / 2.0,
-            LineAlign::Right => box_width - w,
-        };
         let mut lines: Vec<CaretLine> = Vec::with_capacity(runs.len() + 1);
         for (k, (line_i, top, line_w, glyphs)) in runs.iter().enumerate() {
             let base = starts.get(*line_i).copied().unwrap_or(0);
-            let x0 = dx(*line_w);
+            let x0 = align.offset(box_width - line_w);
             let mut stops: Vec<(usize, f32)> = Vec::with_capacity(glyphs.len() * 2 + 1);
             for g in glyphs {
                 let (left, right) = (x0 + g.x, x0 + g.x + g.w);
@@ -469,7 +472,7 @@ impl TextEngine {
             lines.push(CaretLine { top: *top, height: line_height, start, end, stops });
         }
         if lines.is_empty() {
-            lines.push(CaretLine { top: 0.0, height: line_height, start: offset, end: offset, stops: vec![(offset, dx(0.0))] });
+            lines.push(CaretLine { top: 0.0, height: line_height, start: offset, end: offset, stops: vec![(offset, align.offset(box_width))] });
         }
         let space = self.measure(&TextSpec { text: " ", ..spec.clone() }).0;
         let height = line_count(runs.len()) as f32 * line_height;
@@ -482,7 +485,7 @@ impl TextEngine {
 pub fn font_families() -> &'static [String] {
     static FAMILIES: OnceLock<Vec<String>> = OnceLock::new();
     FAMILIES.get_or_init(|| {
-        let engine = engine().lock().unwrap_or_else(|e| e.into_inner());
+        let engine = engine();
         let mut names: Vec<String> = engine
             .fonts
             .db()
@@ -510,7 +513,7 @@ pub fn family_draws_own_name(family: &str) -> bool {
     if let Some(&known) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(family) {
         return known;
     }
-    let mut engine = engine().lock().unwrap_or_else(|e| e.into_inner());
+    let mut engine = engine();
     let id = engine
         .fonts
         .db()
@@ -621,7 +624,7 @@ mod tests {
     #[test]
     fn missing_family_shapes_and_draws_proportionally_in_engine() {
         assert!(!family_draws_own_name("Missing Test Font Family"));
-        let mut engine = engine().lock().unwrap_or_else(|e| e.into_inner());
+        let mut engine = engine();
         let has_proportional = engine
             .fonts
             .db()

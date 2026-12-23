@@ -291,24 +291,7 @@ impl MouseHighlighterSettings {
                     });
                 },
             ));
-            el = el.child(
-                div().absolute().top(px(36.0)).left_0().child(
-                    sharex_ui::dismiss::popup(
-                        gpui::anchored().snap_to_window_with_margin(px(4.0)).child(
-                            div()
-                                .id(SharedString::from(format!("{}-popup", target.key())))
-                                .occlude()
-                                .bg(hsla(p.control_background))
-                                .scaled_border(1.0)
-                                .border_color(hsla(p.border))
-                                .rounded(px(4.0))
-                                .p(px(8.0))
-                                .child(open.picker.clone()),
-                        ),
-                    )
-                    .with_priority(3),
-                ),
-            );
+            el = el.child(crate::tool_style::flyout(target.key(), 40.0, open.picker.clone(), p));
         }
         el.into_any_element()
     }

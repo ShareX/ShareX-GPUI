@@ -39,7 +39,7 @@
 
 use crate::image_converter::GifQuality;
 use crate::image_converter::gif::quantize;
-use crate::image_resizer::{copy_rect, is_pixel_copy, resample};
+use crate::image_resizer::{draw_image, mitchell_kernel, resample};
 use anyhow::{Context, Result, ensure};
 use image::{ImageFormat, RgbaImage};
 use std::fmt;
@@ -621,10 +621,10 @@ fn crop_and_resize(
     );
     let destination = (0, 0, width, height);
     let mut canvas = RgbaImage::new(width, height);
-    if copy_same_size && is_pixel_copy(source_rect, destination) {
-        copy_rect(source, source_rect, destination, &mut canvas);
+    if copy_same_size {
+        draw_image(source, source_rect, destination, &mut canvas);
     } else {
-        resample(source, source_rect, destination, &mut canvas);
+        resample(mitchell_kernel, source, source_rect, destination, &mut canvas);
     }
     canvas
 }
@@ -1113,7 +1113,7 @@ fn has_gif_extension(path: &Path) -> bool {
 /// Legacy compares `Path.GetFullPath` of both, ignoring case on every system, so on a case-sensitive disk
 /// `Anim.gif` beside `anim.gif` is refused too; that is kept on purpose. The same file reached another way
 /// (a link, a short name) counts as well.
-pub(crate) fn same_path(first: &Path, second: &Path) -> bool {
+pub fn same_path(first: &Path, second: &Path) -> bool {
     let full = |path: &Path| full_path(path).to_string_lossy().to_lowercase();
     if full(first) == full(second) {
         return true;

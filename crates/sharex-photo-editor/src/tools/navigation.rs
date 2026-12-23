@@ -1,6 +1,5 @@
 //! The Hand, Rotate View and Zoom tools (`Tools/NavigationTools.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -80,7 +79,6 @@ impl Tool for HandTool {
     fn set_option(&mut self, host: &mut dyn EditorHost, id: &str, _value: OptionValue) {
         view_button(host, id);
     }
-
 }
 
 /// The Rotate View tool (`RotateViewTool`): turns the view around its centre, in 15 degree steps with Shift.
@@ -172,7 +170,6 @@ impl Tool for RotateViewTool {
             _ => {}
         }
     }
-
 }
 
 /// The Zoom tool (`ZoomTool`): a click steps in (out with Alt); a drag zooms smoothly (scrubby zoom) or to the
@@ -307,5 +304,4 @@ impl Tool for ZoomTool {
             (other, _) => view_button(host, other),
         }
     }
-
 }

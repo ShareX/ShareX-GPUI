@@ -6,15 +6,15 @@ use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 use tiny_skia::Pixmap;
 
-use super::brush::{BrushBase, BrushKind, Painting};
+use super::brush::{BrushBase, BrushKind, Painting, clock_random, pattern_combo};
 use super::{BusyJob, BusyResult, EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption, dotnet_fixed, format_args, push_history, report_failure};
 use crate::blend::LayerBlendMode;
-use crate::color::{self, Color};
+use crate::color::Color;
 use crate::geometry::{Point, RectI};
 use crate::imaging::brush_engine::{BrushStroke, StrokeTarget};
-use crate::imaging::dotnet_random::DotnetRandom;
 use crate::imaging::{image_ops, inpainting, mask_ops, retouch};
 use crate::resources::BrushPreset;
+use crate::surface::{pixel, set_pixel};
 
 /// `SourceBrushToolBase.Sampler`: the sample image's pixel at a point the map gives for a document position.
 fn source_sampler(image: Arc<Pixmap>, offset: Point) -> Box<dyn Fn(i32, i32) -> u32> {
@@ -24,14 +24,13 @@ fn source_sampler(image: Arc<Pixmap>, offset: Point) -> Box<dyn Fn(i32, i32) -> 
 
 /// The Sample combo the source tools share (Current Layer, All Layers).
 fn sample_combo(all_layers: bool) -> ToolOption {
-    ToolOption::Combo {
-        id: "sample",
-        label: Some(tr(s::SamplingTools_SampleColon).into()),
-        items: vec![tr(s::SamplingTools_CurrentLayer).into(), tr(s::EditorCommands_AllLayers).into()],
-        selected: all_layers as usize,
-        width: 130.0,
-        tooltip: None,
-    }
+    ToolOption::combo(
+        "sample",
+        Some(tr(s::SamplingTools_SampleColon)),
+        vec![tr(s::SamplingTools_CurrentLayer).into(), tr(s::EditorCommands_AllLayers).into()],
+        all_layers as usize,
+        130.0,
+    )
 }
 
 /// The source point an Alt-click set, and the offset to it the stroke keeps (aligned) or takes anew.
@@ -168,8 +167,7 @@ impl BrushKind for PatternStampKind {
         let origin = if self.aligned { Point::default() } else { input.doc };
         let (ox, oy) = (origin.x as i32, origin.y as i32);
         if self.impressionist {
-            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as i32);
-            let random = std::cell::RefCell::new(DotnetRandom::new(seed));
+            let random = std::cell::RefCell::new(clock_random());
             stroke.source = Some(Box::new(move |x, y| {
                 let mut r = random.borrow_mut();
                 let jx = r.next_range(-3, 4);
@@ -182,17 +180,7 @@ impl BrushKind for PatternStampKind {
     }
     fn options(&self, base: &BrushBase, host: &dyn EditorHost) -> Vec<ToolOption> {
         let mut options = base.brush_options(true, true, true, true);
-        let patterns = host.patterns();
-        let current = host.pattern();
-        let selected = current.and_then(|c| patterns.iter().position(|p| p.name == c.name && Arc::ptr_eq(&p.tile, &c.tile))).unwrap_or(0);
-        options.push(ToolOption::Combo {
-            id: "pattern",
-            label: Some(tr(s::FillDialog_PatternColon).into()),
-            items: patterns.iter().map(|p| p.name.clone()).collect(),
-            selected,
-            width: 130.0,
-            tooltip: None,
-        });
+        options.push(pattern_combo(host, Some(tr(s::FillDialog_PatternColon)), 130.0));
         options.push(ToolOption::check("aligned", s::StampTools_Aligned, self.aligned));
         options.push(ToolOption::check("impressionist", s::StampTools_Impressionist, self.impressionist));
         options
@@ -279,12 +267,9 @@ impl BrushKind for HealingBrushKind {
                 retouch::poisson_blend(&mut original, pixels, &mask, Some(local));
                 // `DrawBitmap` with Src, clipped to the area: the blended pixels replace the painted ones.
                 let area = RectI::intersection(local, RectI::new(0, 0, pixels.width() as i32, pixels.height() as i32));
-                let w = pixels.width() as usize;
                 for y in area.top.max(0)..area.bottom {
                     for x in area.left.max(0)..area.right {
-                        let i = (y as usize * w + x as usize) * 4;
-                        let p = color::load(&original.data()[i..i + 4]);
-                        color::store(&mut pixels.data_mut()[i..i + 4], p);
+                        set_pixel(pixels, x, y, pixel(&original, x, y));
                     }
                 }
             });
@@ -444,14 +429,13 @@ impl BrushKind for SpotHealingKind {
                 })
                 .to_string()
             };
-            options.push(ToolOption::Combo {
-                id: "type",
-                label: Some(tr(s::StampTools_TypeColon).into()),
-                items: HEAL_TYPES.iter().map(|&t| name(t)).collect(),
-                selected: HEAL_TYPES.iter().position(|&t| t == self.heal_type).unwrap(),
-                width: 130.0,
-                tooltip: None,
-            });
+            options.push(ToolOption::combo(
+                "type",
+                Some(tr(s::StampTools_TypeColon)),
+                HEAL_TYPES.iter().map(|&t| name(t)).collect(),
+                HEAL_TYPES.iter().position(|&t| t == self.heal_type).unwrap(),
+                130.0,
+            ));
         }
         options.push(ToolOption::check("alllayers", s::Tools_SampleAllLayers, self.sample_all_layers));
         options

@@ -1,24 +1,19 @@
 //! The Move tool (`Tools/TransformTools.cs`' `MoveTool`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
 use super::{
-    EditorCommand, EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, base_key_down, dotnet_fixed,
+    EditorCommand, EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, ToolCursor, ToolId, ToolInput, ToolOption, arrow_step, base_key_down, dotnet_fixed,
     push_history,
 };
-use crate::blend::LayerBlendMode;
-use crate::color;
 use crate::commands::LayerAlignment;
 use crate::document::{PhotoDocument, format1};
-use crate::geometry::{Matrix, Point, PointI, Rect};
-use crate::imaging::image_ops;
+use crate::geometry::{Point, PointI, Rect};
+use crate::imaging::{image_ops, mask_ops};
 use crate::layer::{Layer, LayerContent, LayerId};
 use crate::layer_ops;
-use crate::skia::{self, SkBlend};
 use crate::surface::{Mask, Surface};
-use crate::transforms;
 
 /// The align buttons: icon, tooltip and alignment.
 const ALIGNMENTS: [(&str, sharex_l10n::Key, LayerAlignment); 6] = [
@@ -47,6 +42,13 @@ fn control_handles(b: Rect) -> [Point; 8] {
 
 fn union_bounds(doc: &PhotoDocument, layers: &[LayerId]) -> Rect {
     layers.iter().filter_map(|&id| doc.find_layer(id)).map(Layer::content_bounds).reduce(Rect::union).unwrap_or(Rect::EMPTY)
+}
+
+/// The layers that move together: every selected layer and the layers linked to them, without the locked ones; `active`
+/// when none is left.
+fn movable_targets(doc: &PhotoDocument, active: LayerId) -> Vec<LayerId> {
+    let targets: Vec<LayerId> = doc.move_targets().into_iter().filter(|&t| doc.find_layer(t).is_some_and(Layer::can_move)).collect();
+    if targets.is_empty() { vec![active] } else { targets }
 }
 
 /// The Move tool (`MoveTool`): moves the selected and linked layers, or the selected pixels on a floating layer
@@ -126,21 +128,10 @@ impl MoveTool {
         let background = host.background();
         let doc = host.document_mut().unwrap();
         let Some(selection) = doc.selection().cloned() else { return };
-        let lock_transparency = doc.find_layer(raster).is_some_and(|l| l.lock_transparency);
-        let (doc_bounds, bounds) = (doc.bounds(), doc.selection_bounds());
         let content = doc.raster_mut(raster).unwrap();
         self.before_lift = Some((content.surface.clone(), content.offset));
-        content.ensure_covers(doc_bounds);
-        let pixels = image_ops::extract_masked(content.surface.pixmap(), content.offset, &selection, bounds);
-        if !duplicate {
-            if lock_transparency {
-                let fill = color::from_color(background);
-                layer_ops::composite_solid_masked(doc, raster, fill, None, 1.0, LayerBlendMode::Normal, None);
-            } else {
-                layer_ops::erase_masked(doc, raster, Some(&selection), 1.0);
-            }
-        }
-        let floating = Layer::raster(tr(s::TransformTools_Floating), Surface::from_pixmap(pixels), PointI::new(bounds.left, bounds.top));
+        let (pixels, at) = layer_ops::lift_selected(doc, raster, &selection, !duplicate, background);
+        let floating = Layer::raster(tr(s::TransformTools_Floating), Surface::from_pixmap(pixels), at);
         self.floating = Some(floating.id());
         self.floating_source = Some(raster);
         self.selection_at_start = Some(selection);
@@ -181,19 +172,15 @@ impl MoveTool {
         }
         if let (Some(floating), Some(source)) = (self.floating, self.floating_source) {
             // Drop the floating pixels back into their layer.
-            let bounds = doc.bounds();
             let unmoved = self.before_lift.take().filter(|_| self.applied == Point::default() && !alt);
             if let Some((surface, offset)) = unmoved {
                 let content = doc.raster_mut(source).unwrap();
                 (content.surface, content.offset) = (surface, offset);
-            } else if let Some((pixels, offset)) = doc.find_layer(floating).and_then(|l| l.as_raster()).map(|r| (r.surface.clone(), r.offset)) {
-                let content = doc.raster_mut(source).unwrap();
-                content.ensure_covers(bounds);
-                let (dx, dy) = (offset.x - content.offset.x, offset.y - content.offset.y);
-                skia::draw(content.surface.make_mut(), pixels.pixmap(), dx, dy, SkBlend::SrcOver, 255);
+                doc.remove_layer(floating);
+                doc.active_layer = Some(source);
+            } else if !layer_ops::drop_floating(doc, floating, source) {
+                doc.active_layer = Some(source);
             }
-            doc.remove_layer(floating);
-            doc.active_layer = Some(source);
             self.floating = None;
             self.floating_source = None;
             self.selection_at_start = None;
@@ -276,10 +263,7 @@ impl Tool for MoveTool {
             self.layers.extend(self.floating);
         } else {
             // Every selected layer (and the layers linked to them) moves together.
-            let mut targets: Vec<LayerId> = doc.move_targets().into_iter().filter(|&t| doc.find_layer(t).is_some_and(Layer::can_move)).collect();
-            if targets.is_empty() {
-                targets.push(id);
-            }
+            let mut targets = movable_targets(doc, id);
             if input.alt() {
                 let doc = host.document_mut().unwrap();
                 let mut copies = Vec::new();
@@ -351,7 +335,7 @@ impl Tool for MoveTool {
         if self.floating.is_some()
             && let Some(selection) = &self.selection_at_start
         {
-            let moved = transforms::transform_mask(selection, &Matrix::translation(delta.x, delta.y), doc.width(), doc.height(), false);
+            let moved = mask_ops::translate(selection, delta.x as i32, delta.y as i32, doc.width(), doc.height());
             doc.set_selection_live(Some(moved));
         }
         let after = union_bounds(doc, &self.layers);
@@ -373,14 +357,7 @@ impl Tool for MoveTool {
         if !layer.can_move() {
             return base_key_down(self, host, key);
         }
-        let step = if modifiers.shift { 10.0 } else { 1.0 };
-        let delta = match key {
-            Key::Left => Point::new(-step, 0.0),
-            Key::Right => Point::new(step, 0.0),
-            Key::Up => Point::new(0.0, -step),
-            Key::Down => Point::new(0.0, step),
-            _ => return base_key_down(self, host, key),
-        };
+        let Some(delta) = arrow_step(key, modifiers) else { return base_key_down(self, host, key) };
         let id = layer.id();
         let doc = host.document().unwrap();
         if matches!(layer.content, LayerContent::Raster(_)) && doc.selection().is_some() && layer.can_edit_pixels() {
@@ -392,7 +369,7 @@ impl Tool for MoveTool {
             self.layers.clear();
             self.layers.extend(self.floating);
             let selection = doc.selection().cloned().unwrap();
-            let moved = transforms::transform_mask(&selection, &Matrix::translation(delta.x, delta.y), doc.width(), doc.height(), false);
+            let moved = mask_ops::translate(&selection, delta.x as i32, delta.y as i32, doc.width(), doc.height());
             self.selection_at_start = Some(selection);
             doc.set_selection_live(Some(moved));
             self.moving = true;
@@ -400,10 +377,7 @@ impl Tool for MoveTool {
             self.layers_generation = doc.layers_generation();
             self.finish(host, false);
         } else {
-            let mut targets: Vec<LayerId> = doc.move_targets().into_iter().filter(|&t| doc.find_layer(t).is_some_and(Layer::can_move)).collect();
-            if targets.is_empty() {
-                targets.push(id);
-            }
+            let targets = movable_targets(doc, id);
             let doc = host.document_mut().unwrap();
             for target in targets {
                 if let Some(layer) = doc.find_layer_mut(target) {
@@ -436,14 +410,13 @@ impl Tool for MoveTool {
                 value: settings.move_auto_select,
                 tooltip: Some(tr(s::TransformTools_AutoSelectTip).into()),
             },
-            ToolOption::Combo {
-                id: "autoselectgroups",
-                label: None,
-                items: vec![tr(s::LayerNames_NewTypeLayer).into(), tr(s::TransformTools_Group).into()],
-                selected: settings.move_auto_select_groups as usize,
-                width: 80.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "autoselectgroups",
+                None,
+                vec![tr(s::LayerNames_NewTypeLayer).into(), tr(s::TransformTools_Group).into()],
+                settings.move_auto_select_groups as usize,
+                80.0,
+            ),
             ToolOption::Check {
                 id: "controls",
                 text: tr(s::TransformTools_ShowTransformControls).into(),
@@ -478,7 +451,6 @@ impl Tool for MoveTool {
         }
         host.set_settings(settings);
     }
-
 }
 
 #[cfg(test)]

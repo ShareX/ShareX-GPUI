@@ -68,6 +68,11 @@ impl RectI {
         self.left < other.right && self.right > other.left && self.top < other.bottom && self.bottom > other.top
     }
 
+    /// Whether a pixel is inside.
+    pub fn contains(&self, p: PointI) -> bool {
+        p.x >= self.left && p.x < self.right && p.y >= self.top && p.y < self.bottom
+    }
+
     /// `SKRectI.Union`: the bounding rectangle, empty rectangles included.
     pub fn union(a: RectI, b: RectI) -> RectI {
         RectI::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom))
@@ -135,6 +140,16 @@ impl Rect {
 
     pub fn union(a: Rect, b: Rect) -> Rect {
         Rect::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom))
+    }
+
+    /// The corners clockwise from the top-left.
+    pub(crate) fn corners(&self) -> [Point; 4] {
+        [Point::new(self.left, self.top), Point::new(self.right, self.top), Point::new(self.right, self.bottom), Point::new(self.left, self.bottom)]
+    }
+
+    /// The bounds of `points`; the empty rectangle for none.
+    pub(crate) fn around(points: impl IntoIterator<Item = Point>) -> Rect {
+        points.into_iter().map(|p| Rect::new(p.x, p.y, p.x, p.y)).reduce(Rect::union).unwrap_or(Rect::EMPTY)
     }
 
     pub fn inflate(&mut self, dx: f32, dy: f32) {
@@ -336,27 +351,11 @@ impl Matrix {
     /// front of the horizon (`SkApplyPerspectiveClip::kYes`), so the bounds are those of the visible part (empty
     /// when none is).
     pub fn map_rect(&self, r: Rect) -> Rect {
-        let corners = [Point::new(r.left, r.top), Point::new(r.right, r.top), Point::new(r.right, r.bottom), Point::new(r.left, r.bottom)];
+        let corners = r.corners();
         if self.has_perspective() {
-            let pts: Vec<Point> = self.perspective_clip(&corners).into_iter().map(|p| self.map_point(p)).collect();
-            if pts.is_empty() {
-                return Rect::EMPTY;
-            }
-            return pts.iter().skip(1).fold(Rect::new(pts[0].x, pts[0].y, pts[0].x, pts[0].y), |b, p| {
-                Rect::new(b.left.min(p.x), b.top.min(p.y), b.right.max(p.x), b.bottom.max(p.y))
-            });
+            return Rect::around(self.perspective_clip(&corners).into_iter().map(|p| self.map_point(p)));
         }
-        let pts = corners.map(|p| self.map_point(p));
-        let (mut out, mut first) = (Rect::EMPTY, true);
-        for p in pts {
-            if first {
-                out = Rect::new(p.x, p.y, p.x, p.y);
-                first = false;
-            } else {
-                out = Rect::new(out.left.min(p.x), out.top.min(p.y), out.right.max(p.x), out.bottom.max(p.y));
-            }
-        }
-        out
+        Rect::around(corners.map(|p| self.map_point(p)))
     }
 
     /// `TryInvert`, with Skia's arithmetic (`SkMatrix::invertNonIdentity`): float reciprocals for scale and

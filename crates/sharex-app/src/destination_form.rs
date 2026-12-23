@@ -23,14 +23,19 @@ use std::collections::HashSet;
 /// Legacy looks the name up in the UploadersLib `Localization.Strings` catalog (the `uploaders` catalog here) and
 /// falls back to the formatted label the same way.
 pub fn format_label(raw: &str) -> String {
-    let formatted = split_word_boundaries(&split_acronym_from_word(&raw.replace('_', " ")))
-        .trim()
-        .to_string();
-    let name = format!("DestinationSettings_Field_{}", resource_name(&formatted));
-    match sharex_l10n::tr_name(sharex_l10n::uploaders::CATALOG, &name) {
-        Some(label) => label.to_string(),
-        None => formatted,
-    }
+    let formatted = split_words(raw);
+    catalog_label(&formatted).map_or(formatted, str::to_string)
+}
+
+/// The member name with spaces between its words.
+fn split_words(raw: &str) -> String {
+    split_word_boundaries(&split_acronym_from_word(&raw.replace('_', " "))).trim().to_string()
+}
+
+/// The `DestinationSettings_Field_*` string of a formatted label, in the current language.
+fn catalog_label(formatted: &str) -> Option<&'static str> {
+    let name = format!("DestinationSettings_Field_{}", resource_name(formatted));
+    sharex_l10n::tr_name(sharex_l10n::uploaders::CATALOG, &name)
 }
 
 /// Whether a settings member is a credential and must be edited in a password box (`IsSecret`, by name; the
@@ -39,15 +44,7 @@ pub fn format_label(raw: &str) -> String {
 /// ([`sharex_uploaders::instance_secrets::SECRET_KEYS`], which the secret store seals), ignoring case.
 /// `UserKey` and `Auth_token` are in that list too; the form never shows them ([`is_authentication_key`]).
 pub fn is_secret_key(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    sharex_uploaders::instance_secrets::SECRET_KEYS
-        .iter()
-        .any(|k| k.eq_ignore_ascii_case(name))
-        || lower.contains("password")
-        || lower.contains("secret")
-        || lower.ends_with("token")
-        || lower.ends_with("apikey")
-        || lower.ends_with("accesskey")
+    destination_pages::names_a_secret(name) || sharex_uploaders::instance_secrets::SECRET_KEYS.iter().any(|k| k.eq_ignore_ascii_case(name))
 }
 
 /// Whether a settings member is an authentication field the settings page never shows (`IsAuthenticationMember`'s
@@ -90,8 +87,16 @@ pub struct FormField {
     pub kind: FieldKind,
     /// The member's current value.
     pub value: serde_json::Value,
-    /// A tooltip description when the member has one; always `None` until descriptions are ported.
+    /// A tooltip description when the member has one.
     pub description: Option<String>,
+}
+
+impl FormField {
+    fn new(key: &str, label: String, kind: FieldKind, value: &serde_json::Value, description: Option<sharex_l10n::Key>) -> Self {
+        // A null member is shown as an empty text box.
+        let value = if value.is_null() { serde_json::Value::String(String::new()) } else { value.clone() };
+        Self { key: key.to_string(), label, kind, value, description: description.map(|key| sharex_l10n::tr(key).to_string()) }
+    }
 }
 
 /// Whether a `null` member is a struct-valued setting the form has no editor for (`*UserInfo`,
@@ -159,18 +164,7 @@ pub fn form_fields(settings: &serde_json::Value, order: &[&str]) -> (Vec<FormFie
             continue;
         }
         match field_kind(key, value) {
-            Some(kind) => fields.push(FormField {
-                key: key.to_string(),
-                label: format_label(key),
-                kind,
-                // A null member is shown as an empty text box.
-                value: if value.is_null() {
-                    serde_json::Value::String(String::new())
-                } else {
-                    value.clone()
-                },
-                description: None,
-            }),
+            Some(kind) => fields.push(FormField::new(key, format_label(key), kind, value, None)),
             None => unsupported.push(key.to_string()),
         }
     }
@@ -210,7 +204,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
         if !visited.insert(member.name) {
             continue;
         }
-        if destination_pages::is_authentication(member) || is_authentication_key(member.name) {
+        if destination_pages::is_authentication(member) {
             continue;
         }
         let Some(value) = obj.get(member.name) else {
@@ -226,7 +220,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                     if !child_visited.insert(child.name) {
                         continue;
                     }
-                    if destination_pages::is_authentication(child) || is_authentication_key(child.name) {
+                    if destination_pages::is_authentication(child) {
                         continue;
                     }
                     let Some(child_val) = child_obj.get(child.name) else {
@@ -234,17 +228,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                     };
                     let dotted = format!("{}.{}", member.name, child.name);
                     match member_field_kind(child, child_val) {
-                        Some(kind) => fields.push(FormField {
-                            key: dotted,
-                            label: format_label(child.name),
-                            kind,
-                            value: if child_val.is_null() {
-                                serde_json::Value::String(String::new())
-                            } else {
-                                child_val.clone()
-                            },
-                            description: child.description.map(|key| sharex_l10n::tr(key).to_string()),
-                        }),
+                        Some(kind) => fields.push(FormField::new(&dotted, format_label(child.name), kind, child_val, child.description)),
                         None => unsupported.push(dotted),
                     }
                 }
@@ -254,17 +238,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                     }
                     let dotted = format!("{}.{ck}", member.name);
                     match field_kind(ck, cv) {
-                        Some(kind) => fields.push(FormField {
-                            key: dotted,
-                            label: format_label(ck),
-                            kind,
-                            value: if cv.is_null() {
-                                serde_json::Value::String(String::new())
-                            } else {
-                                cv.clone()
-                            },
-                            description: None,
-                        }),
+                        Some(kind) => fields.push(FormField::new(&dotted, format_label(ck), kind, cv, None)),
                         None => unsupported.push(dotted),
                     }
                 }
@@ -276,17 +250,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
                     } else {
                         destination_pages::top_level_label(member.name, prefixes)
                     };
-                    fields.push(FormField {
-                        key: member.name.to_string(),
-                        label,
-                        kind,
-                        value: if value.is_null() {
-                            serde_json::Value::String(String::new())
-                        } else {
-                            value.clone()
-                        },
-                        description: member.description.map(|key| sharex_l10n::tr(key).to_string()),
-                    });
+                    fields.push(FormField::new(member.name, label, kind, value, member.description));
                 }
                 None => unsupported.push(member.name.to_string()),
             },
@@ -302,17 +266,7 @@ pub fn form_fields_for_uploader(settings: &serde_json::Value, uploader: &str) ->
             continue;
         }
         match field_kind(key, value) {
-            Some(kind) => fields.push(FormField {
-                key: key.to_string(),
-                label: format_label(key),
-                kind,
-                value: if value.is_null() {
-                    serde_json::Value::String(String::new())
-                } else {
-                    value.clone()
-                },
-                description: None,
-            }),
+            Some(kind) => fields.push(FormField::new(key, format_label(key), kind, value, None)),
             None => unsupported.push(key.to_string()),
         }
     }
@@ -630,6 +584,39 @@ mod tests {
             "the legacy field label is not in the uploaders catalog"
         );
         assert_eq!(format_label("AccessKeyID"), localized.unwrap());
+    }
+
+    /// A label or a drop-down entry without a string of its own would show in English in every language.
+    #[test]
+    fn every_label_and_choice_of_the_destination_pages_has_a_string() {
+        use destination_pages::{CATEGORIES, account_editors, is_authentication, page_members, page_skips, unprefixed};
+        let mut names: Vec<&str> = Vec::new();
+        let mut choices: Vec<&Choices> = Vec::new();
+        for def in CATEGORIES.iter().flat_map(|c| c.pages) {
+            for member in page_members(def).filter(|m| !is_authentication(m) && !page_skips(def.id, m.name)) {
+                names.push(unprefixed(member.name, def.prefixes));
+                let children: Vec<&Member> = match member.kind {
+                    Kind::Object(children) => children.iter().filter(|c| !is_authentication(c)).collect(),
+                    Kind::List(accounts) => account_editors(accounts, 0).iter().map(|e| e.member).collect(),
+                    _ => Vec::new(),
+                };
+                names.extend(children.iter().map(|c| c.name));
+                choices.extend(children.into_iter().chain([member]).filter_map(|m| if let Kind::Choice(c) = m.kind { Some(c) } else { None }));
+            }
+        }
+        #[cfg(feature = "routes-ui")]
+        names.extend(crate::destination_ftp_view::CARDS.iter().flat_map(|(_, rows)| rows.iter().map(|r| r.label)));
+        #[cfg(feature = "routes-ui")]
+        names.extend(crate::destination_s3_view::SETTINGS_CARD.iter().chain(crate::destination_s3_view::ADVANCED_CARD).map(|r| r.label));
+        let missing: std::collections::BTreeSet<String> =
+            names.into_iter().filter(|n| !n.is_empty()).map(split_words).filter(|label| catalog_label(label).is_none()).collect();
+        assert!(missing.is_empty(), "no DestinationSettings_Field_* string: {missing:?}");
+        for list in choices {
+            for (value, _) in list.values {
+                let name = format!("{}_{value}", list.type_name);
+                assert!(sharex_l10n::tr_name(sharex_l10n::uploaders::CATALOG, &name).is_some(), "no {name} string");
+            }
+        }
     }
 
     #[test]

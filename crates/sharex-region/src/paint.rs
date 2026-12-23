@@ -5,6 +5,7 @@
 use crate::selection::{CaptureRegion, RectD, RegionShape};
 use gpui::{fill, point, px, size, Bounds, Corners, CursorStyle, Hitbox, PathBuilder, Pixels, Point, RenderImage, Window};
 
+use sharex_editor::annotation_canvas::add_ellipse;
 use sharex_theme::Rgba8;
 use sharex_ui::hsla;
 use std::sync::Arc;
@@ -159,16 +160,11 @@ impl Frame {
 
     fn paint_outline(&self, outline: &Outline, window: &mut Window) {
         match outline {
-            Outline::Rect(b) => self.paint_ant_rect(*b, window),
+            // `DrawAntRectangle`: an accent outline with dashes of the halo color over it.
+            Outline::Rect(b) => paint_dashed_rect(*b, self.scale, hsla(self.accent), hsla(self.halo()), window),
             Outline::Ellipse(b) => {
-                let rx = b.size.width / 2.0;
-                let ry = b.size.height / 2.0;
-                let cy = b.origin.y + ry;
                 let build = |mut pb: PathBuilder| {
-                    pb.move_to(point(b.origin.x, cy));
-                    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x + b.size.width, cy));
-                    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x, cy));
-                    pb.close();
+                    add_ellipse(&mut pb, *b);
                     pb.build().ok()
                 };
                 self.stroke_ant(build, window);
@@ -192,45 +188,6 @@ impl Frame {
         let dash = px(5.0 / self.scale);
         if let Some(path) = build(PathBuilder::stroke(one).dash_array(&[dash, dash])) {
             window.paint_path(path, hsla(self.halo()));
-        }
-    }
-
-    /// `DrawAntRectangle`: a 1px accent outline on pixel centers with 5/5 dashes of the halo color over it.
-    fn paint_ant_rect(&self, a: Bounds<Pixels>, window: &mut Window) {
-        let one = self.one();
-        let accent = hsla(self.accent);
-        let halo = hsla(self.halo());
-        let (l, t) = (a.origin.x, a.origin.y);
-        let (r, b) = (a.origin.x + a.size.width - one, a.origin.y + a.size.height - one);
-        let w = a.size.width;
-        let h = a.size.height;
-        window.paint_quad(fill(Bounds::new(point(l, t), size(w, one)), accent));
-        window.paint_quad(fill(Bounds::new(point(l, b), size(w, one)), accent));
-        window.paint_quad(fill(Bounds::new(point(l, t), size(one, h)), accent));
-        window.paint_quad(fill(Bounds::new(point(r, t), size(one, h)), accent));
-        // Dashes, each line starting its own pattern at its start point.
-        let wd = f32::from(w) * self.scale;
-        let hd = f32::from(h) * self.scale;
-        self.paint_dashes(true, point(l, t), wd, halo, window);
-        self.paint_dashes(false, point(l, t), hd, halo, window);
-        self.paint_dashes(false, point(r, t), hd, halo, window);
-        self.paint_dashes(true, point(l, b), wd, halo, window);
-    }
-
-    /// 5/5 dashes along a 1px line of `length` device pixels.
-    fn paint_dashes(&self, horizontal: bool, start: Point<Pixels>, length: f32, color: gpui::Hsla, window: &mut Window) {
-        let dash: f32 = 5.0;
-        let one = self.one();
-        let mut d = 0.0;
-        while d < length {
-            let len = dash.min(length - d);
-            let b = if horizontal {
-                Bounds::new(point(start.x + px(d / self.scale), start.y), size(px(len / self.scale), one))
-            } else {
-                Bounds::new(point(start.x, start.y + px(d / self.scale)), size(one, px(len / self.scale)))
-            };
-            window.paint_quad(fill(b, color));
-            d += dash * 2.0;
         }
     }
 
@@ -267,12 +224,48 @@ impl Frame {
                 Bounds::new(point(px(x / s), px(start / s)), size(self.one(), px(len / s)))
             };
             window.paint_quad(fill(b, accent));
-            self.paint_dashes(horizontal, b.origin, len, halo, window);
+            paint_dashes(horizontal, b.origin, len, s, halo, window);
         };
         line(true, 0.0, x - gap);
         line(true, x + gap + 1.0, w);
         line(false, 0.0, y - gap);
         line(false, y + gap + 1.0, h);
+    }
+}
+
+/// A 1px outline on pixel centers in `line`, with 5/5 dashes of `dashes` over it; `scale` is the device pixels per logical
+/// one.
+pub fn paint_dashed_rect(a: Bounds<Pixels>, scale: f32, line: gpui::Hsla, dashes: gpui::Hsla, window: &mut Window) {
+    let one = px(1.0 / scale);
+    let (l, t) = (a.origin.x, a.origin.y);
+    let (r, b) = (a.origin.x + a.size.width - one, a.origin.y + a.size.height - one);
+    let (w, h) = (a.size.width, a.size.height);
+    window.paint_quad(fill(Bounds::new(point(l, t), size(w, one)), line));
+    window.paint_quad(fill(Bounds::new(point(l, b), size(w, one)), line));
+    window.paint_quad(fill(Bounds::new(point(l, t), size(one, h)), line));
+    window.paint_quad(fill(Bounds::new(point(r, t), size(one, h)), line));
+    // Dashes, each line starting its own pattern at its start point.
+    let (across, down) = (f32::from(w) * scale, f32::from(h) * scale);
+    paint_dashes(true, point(l, t), across, scale, dashes, window);
+    paint_dashes(false, point(l, t), down, scale, dashes, window);
+    paint_dashes(false, point(r, t), down, scale, dashes, window);
+    paint_dashes(true, point(l, b), across, scale, dashes, window);
+}
+
+/// 5/5 dashes along a 1px line of `length` device pixels.
+fn paint_dashes(horizontal: bool, start: Point<Pixels>, length: f32, scale: f32, color: gpui::Hsla, window: &mut Window) {
+    const DASH: f32 = 5.0;
+    let one = px(1.0 / scale);
+    let mut d = 0.0;
+    while d < length {
+        let (at, len) = (px(d / scale), px(DASH.min(length - d) / scale));
+        let b = if horizontal {
+            Bounds::new(point(start.x + at, start.y), size(len, one))
+        } else {
+            Bounds::new(point(start.x, start.y + at), size(one, len))
+        };
+        window.paint_quad(fill(b, color));
+        d += DASH * 2.0;
     }
 }
 
@@ -293,14 +286,7 @@ fn dim_path(dim: &DimPath) -> Option<gpui::Path> {
     for hole in &dim.holes {
         match hole {
             Hole::Rect(b) => pb.add_polygon(&corners(b), true),
-            Hole::Ellipse(b) => {
-                let (rx, ry) = (b.size.width / 2.0, b.size.height / 2.0);
-                let cy = b.origin.y + ry;
-                pb.move_to(point(b.origin.x, cy));
-                pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x + b.size.width, cy));
-                pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x, cy));
-                pb.close();
-            }
+            Hole::Ellipse(b) => add_ellipse(&mut pb, *b),
             Hole::Polygon(points) => pb.add_polygon(points, true),
         }
     }

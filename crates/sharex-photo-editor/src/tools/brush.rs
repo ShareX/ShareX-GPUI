@@ -5,6 +5,7 @@
 
 use std::any::Any;
 
+use sharex_imaging::effects::skia::DotNetRandom;
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -417,8 +418,7 @@ impl BrushBase {
                 .collect();
             overlay.polygon(&points, true, OverlayPen::Light);
         } else {
-            let radius = (self.size / 2.0) as f64 * overlay.zoom();
-            overlay.circle(p, radius, OverlayPen::White, None);
+            overlay.brush_circle(p, self.size);
         }
     }
 
@@ -481,14 +481,21 @@ impl BrushBase {
 
 pub(crate) fn blend_mode_option(value: LayerBlendMode) -> ToolOption {
     let modes = blend::paint_modes();
-    ToolOption::Combo {
-        id: "blend",
-        label: Some(tr(s::EditorCommands_ModeColon).into()),
-        items: modes.iter().map(|m| m.name().to_string()).collect(),
-        selected: modes.iter().position(|&m| m == value).unwrap_or(0),
-        width: 120.0,
-        tooltip: None,
-    }
+    ToolOption::combo(
+        "blend",
+        Some(tr(s::EditorCommands_ModeColon)),
+        modes.iter().map(|m| m.name().to_string()).collect(),
+        modes.iter().position(|&m| m == value).unwrap_or(0),
+        120.0,
+    )
+}
+
+/// The combo of the host's patterns, on the one it paints with.
+pub(crate) fn pattern_combo(host: &dyn EditorHost, label: Option<&str>, width: f64) -> ToolOption {
+    let patterns = host.patterns();
+    // `Equals`: the same pattern object.
+    let selected = host.pattern().and_then(|c| patterns.iter().position(|p| p.name == c.name && std::sync::Arc::ptr_eq(&p.tile, &c.tile))).unwrap_or(0);
+    ToolOption::combo("pattern", label, patterns.iter().map(|p| p.name.clone()).collect(), selected, width)
 }
 
 /// Sets `target` to the paint mode at `i` of the Mode combo, if there is one.
@@ -505,6 +512,11 @@ pub(crate) fn percent(id: &'static str, label: sharex_l10n::Key, value: f32, too
         *t = tooltip.map(|k| tr(k).to_string());
     }
     option
+}
+
+/// .NET's `new Random()`, which gives other numbers every time: seeded from the clock.
+pub(crate) fn clock_random() -> DotNetRandom {
+    DotNetRandom::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as i32))
 }
 
 pub(crate) fn airbrush_button(active: bool) -> ToolOption {
@@ -649,7 +661,6 @@ impl<K: BrushKind> Tool for Painting<K> {
             self.kind.set_option(&mut self.base, host, id, &value);
         }
     }
-
 }
 
 /// The Brush (`BrushTool`): paints the foreground colour.
@@ -792,22 +803,20 @@ impl BrushKind for ColorReplacementKind {
         };
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "replacemode",
-                label: Some(tr(s::EditorCommands_ModeColon).into()),
-                items: REPLACE_MODES.iter().map(|&m| mode_name(m)).collect(),
-                selected: REPLACE_MODES.iter().position(|&m| m == self.replace_mode).unwrap(),
-                width: 100.0,
-                tooltip: None,
-            },
-            ToolOption::Combo {
-                id: "sampling",
-                label: Some(tr(s::BrushTools_SamplingColon).into()),
-                items: vec![tr(s::Enum_Sampling_Continuous).into(), tr(s::Enum_Sampling_Once).into()],
-                selected: if self.continuous { 0 } else { 1 },
-                width: 120.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "replacemode",
+                Some(tr(s::EditorCommands_ModeColon)),
+                REPLACE_MODES.iter().map(|&m| mode_name(m)).collect(),
+                REPLACE_MODES.iter().position(|&m| m == self.replace_mode).unwrap(),
+                100.0,
+            ),
+            ToolOption::combo(
+                "sampling",
+                Some(tr(s::BrushTools_SamplingColon)),
+                vec![tr(s::Enum_Sampling_Continuous).into(), tr(s::Enum_Sampling_Once).into()],
+                if self.continuous { 0 } else { 1 },
+                120.0,
+            ),
             ToolOption::number("tolerance", tr(s::Tools_ToleranceColon).into(), 1.0, 100.0, self.tolerance as f64, "0", Some("%".into())),
         ]
     }
@@ -860,7 +869,7 @@ impl BrushKind for MixerKind {
     fn options(&self, base: &BrushBase, host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
             base.brush_picker(),
-            ToolOption::ColorButton { id: "load", tooltip: tr(s::BrushTools_LoadColorTip).into(), value: host.foreground(), allow_none: false, none: false },
+            ToolOption::color("load", s::BrushTools_LoadColorTip, host.foreground()),
             percent("wet", s::BrushTools_WetColon, self.wet, None),
             percent("loadamount", s::BrushTools_LoadColon, self.load, None),
             percent("mix", s::BrushTools_MixColon, self.mix, None),
@@ -959,14 +968,13 @@ impl BrushKind for AdjustmentBrushKind {
     fn options(&self, base: &BrushBase, _host: &dyn EditorHost) -> Vec<ToolOption> {
         vec![
             base.brush_picker(),
-            ToolOption::Combo {
-                id: "adjustment",
-                label: Some(tr(s::BrushTools_AdjustmentColon).into()),
-                items: ADJUSTMENT_KINDS.iter().map(|k| k.name().to_string()).collect(),
-                selected: ADJUSTMENT_KINDS.iter().position(|&k| k == self.adjustment).unwrap_or(0),
-                width: 150.0,
-                tooltip: None,
-            },
+            ToolOption::combo(
+                "adjustment",
+                Some(tr(s::BrushTools_AdjustmentColon)),
+                ADJUSTMENT_KINDS.iter().map(|k| k.name().to_string()).collect(),
+                ADJUSTMENT_KINDS.iter().position(|&k| k == self.adjustment).unwrap_or(0),
+                150.0,
+            ),
             ToolOption::number("amount", tr(s::BrushTools_AmountColon).into(), -3.0, 3.0, self.amount as f64, "0.00", None).with_increment(0.05),
             percent("opacity", s::EditorCommands_OpacityColon, base.opacity, None),
             percent("flow", s::Tools_FlowColon, base.flow, None),

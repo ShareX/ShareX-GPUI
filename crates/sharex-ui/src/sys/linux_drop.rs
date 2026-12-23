@@ -127,12 +127,7 @@ pub fn register_drop_target(window: &Window, cx: &mut App, on_event: Box<dyn Fn(
     if let Some(old) = TARGETS.with_borrow_mut(|t| t.insert(key, target)) {
         old.queue.close();
     }
-    cx.spawn(async move |cx| {
-        while let Some(event) = queue.next().await {
-            cx.update(|cx| on_event(event, cx));
-        }
-    })
-    .detach();
+    queue.serve(cx, on_event);
     true
 }
 

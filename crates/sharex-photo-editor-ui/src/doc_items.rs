@@ -45,8 +45,6 @@ pub(crate) struct ItemOptions {
 
 /// `Brushes.LightGray`.
 const LIGHT_GRAY: Rgba8 = Rgba8::rgb(0xD3D3D3);
-const BLACK: Color = Color { r: 0, g: 0, b: 0, a: 255 };
-const WHITE: Color = Color { r: 255, g: 255, b: 255, a: 255 };
 
 /// The path tools (`PathToolBase`'s subclasses), which draw the path themselves.
 fn is_path_tool(id: ToolId) -> bool {
@@ -68,7 +66,7 @@ fn note_box(at: ScreenPoint, width: f64, height: f64, fill: Color) -> [DocItem; 
     let corners = vec![at, ScreenPoint::new(at.x + width, at.y), ScreenPoint::new(at.x + width, at.y + height), ScreenPoint::new(at.x, at.y + height)];
     let mut outline = corners.clone();
     outline.push(at);
-    [DocItem::Overlay(OverlayItem::Area { figures: vec![corners], color: fill }), DocItem::Overlay(OverlayItem::Polyline { points: outline, color: BLACK, width: 1.0 })]
+    [DocItem::Overlay(OverlayItem::Area { figures: vec![corners], color: fill }), DocItem::Overlay(OverlayItem::Polyline { points: outline, color: Color::BLACK, width: 1.0 })]
 }
 
 /// `DrawEllipse(fill, new Pen(Brushes.White, 1), center, r, r)`: a count's marker.
@@ -79,7 +77,7 @@ fn count_dot(center: ScreenPoint, radius: f64, fill: Color) -> [DocItem; 2] {
             ScreenPoint::new(center.x + radius * a.cos(), center.y + radius * a.sin())
         })
         .collect();
-    [DocItem::Overlay(OverlayItem::Area { figures: vec![circle], color: fill }), DocItem::Overlay(OverlayItem::Ring { center, radius, color: WHITE, width: 1.0 })]
+    [DocItem::Overlay(OverlayItem::Area { figures: vec![circle], color: fill }), DocItem::Overlay(OverlayItem::Ring { center, radius, color: Color::WHITE, width: 1.0 })]
 }
 
 fn with_opacity(c: Rgba8, opacity: f32) -> Color {
@@ -174,7 +172,7 @@ pub(crate) fn build(doc: &PhotoDocument, view: &DocumentView, o: &ItemOptions) -
             for (x0, x1, y) in [(3.0, 13.0, 6.0), (3.0, 11.0, 10.0)] {
                 out.items.push(DocItem::Overlay(OverlayItem::Polyline {
                     points: vec![ScreenPoint::new(p.x + x0, p.y + y), ScreenPoint::new(p.x + x1, p.y + y)],
-                    color: BLACK,
+                    color: Color::BLACK,
                     width: 1.0,
                 }));
             }
@@ -205,10 +203,10 @@ pub(crate) fn build(doc: &PhotoDocument, view: &DocumentView, o: &ItemOptions) -
     // `DrawSamplers`.
     for (i, sampler) in doc.samplers.iter().enumerate() {
         let p = view.doc_to_screen(sampler.position);
-        out.items.push(DocItem::Overlay(OverlayItem::Ring { center: p, radius: 6.0, color: BLACK, width: 3.0 }));
-        out.items.push(DocItem::Overlay(OverlayItem::Ring { center: p, radius: 6.0, color: WHITE, width: 1.0 }));
-        out.items.push(DocItem::Overlay(OverlayItem::Polyline { points: vec![ScreenPoint::new(p.x - 10.0, p.y), ScreenPoint::new(p.x + 10.0, p.y)], color: WHITE, width: 1.0 }));
-        out.items.push(DocItem::Overlay(OverlayItem::Polyline { points: vec![ScreenPoint::new(p.x, p.y - 10.0), ScreenPoint::new(p.x, p.y + 10.0)], color: WHITE, width: 1.0 }));
+        out.items.push(DocItem::Overlay(OverlayItem::Ring { center: p, radius: 6.0, color: Color::BLACK, width: 3.0 }));
+        out.items.push(DocItem::Overlay(OverlayItem::Ring { center: p, radius: 6.0, color: Color::WHITE, width: 1.0 }));
+        out.items.push(DocItem::Overlay(OverlayItem::Polyline { points: vec![ScreenPoint::new(p.x - 10.0, p.y), ScreenPoint::new(p.x + 10.0, p.y)], color: Color::WHITE, width: 1.0 }));
+        out.items.push(DocItem::Overlay(OverlayItem::Polyline { points: vec![ScreenPoint::new(p.x, p.y - 10.0), ScreenPoint::new(p.x, p.y + 10.0)], color: Color::WHITE, width: 1.0 }));
         out.items.push(DocItem::Label { at: ScreenPoint::new(p.x + 8.0, p.y + 4.0), text: (i + 1).to_string(), size: 11.0, color: Rgba8::rgb(0xFFFFFF), bold: false, middle: false });
     }
 

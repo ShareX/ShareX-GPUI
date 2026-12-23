@@ -17,6 +17,7 @@ use sharex_annotate::crop::CropHandle;
 use sharex_annotate::{Changes, Editor, EditorOptions, EditorTool, Handle, PressResult, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_render::{EngineMeasure, Renderer, View};
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::controls::{v_separator, DropdownButton, IconButton};
 use sharex_ui::menu::MenuEntry;
 use sharex_ui::{hsla, icon, Theme};
@@ -288,7 +289,6 @@ pub(crate) enum InsertPlacement {
     CanvasExpandDown,
     CanvasExpandRight,
 }
-
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Placement {
@@ -911,6 +911,10 @@ impl EditorView {
             if self.canvas_fill_typing(window, cx) && e.keystroke.key != "escape" {
                 return;
             }
+            // Escape closes the color picker first.
+            if e.keystroke.key == "escape" && self.close_canvas_fill_picker(cx) {
+                return;
+            }
             match e.keystroke.key.as_str() {
                 "enter" => return self.confirm_canvas_size(window, cx),
                 "escape" => return self.cancel_canvas_size(window, cx),
@@ -919,6 +923,14 @@ impl EditorView {
         }
         // Keys typed into the color picker's hex field are not hotkeys; Escape still closes the popup.
         if toolbar::is_typing_color(self, window, cx) && e.keystroke.key != "escape" {
+            return;
+        }
+        // The Background panel's color picker: keys typed into its hex field are not hotkeys; Escape closes it.
+        if e.keystroke.key == "escape" {
+            if self.modal.is_none() && self.close_background_picker(cx) {
+                return;
+            }
+        } else if self.background_typing(window, cx) {
             return;
         }
         // The start screen: keys go to its URL box; Enter loads the URL, Escape closes the screen.
@@ -937,6 +949,7 @@ impl EditorView {
         if matches!(self.modal, Some(Modal::NewImage(_))) {
             match e.keystroke.key.as_str() {
                 "enter" => self.create_new_image(window, cx),
+                "escape" if self.close_new_image_picker(cx) => {}
                 "escape" => {
                     self.modal = None;
                     cx.notify();
@@ -1225,8 +1238,7 @@ impl EditorView {
             InsertPlacement::Center => {
                 // Centered on the visible part of the canvas.
                 let pl = self.placement;
-                let host_center = point(pl.host.origin.x + pl.host.size.width / 2.0, pl.host.origin.y + pl.host.size.height / 2.0);
-                let c = pl.to_image(host_center);
+                let c = pl.to_image(pl.host.center());
                 let c = sharex_annotate::Point::new(c.x.clamp(0.0, cw as f32), c.y.clamp(0.0, ch as f32));
                 sharex_annotate::Point::new(c.x - w as f32 / 2.0, c.y - h as f32 / 2.0)
             }
@@ -1276,7 +1288,7 @@ impl EditorView {
     /// Inserts an emoji at the center of the visible canvas and selects it (`InsertEmojiAnnotation`).
     fn insert_emoji(&mut self, unicode: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let pl = self.placement;
-        let center = pl.to_image(point(pl.host.origin.x + pl.host.size.width / 2.0, pl.host.origin.y + pl.host.size.height / 2.0));
+        let center = pl.to_image(pl.host.center());
         let changes = self.editor.insert_emoji(unicode, name, center);
         self.apply(changes, window, cx);
     }
@@ -1706,17 +1718,6 @@ impl CanvasFrame {
             }
 
             // The image.
-            for (tx, ty, tw, th, image) in &self.tiles {
-                let b = Bounds::new(
-                    point(pl.origin.x + px(*tx as f32 * pl.zoom), pl.origin.y + px(*ty as f32 * pl.zoom)),
-                    size(px(*tw as f32 * pl.zoom), px(*th as f32 * pl.zoom)),
-                );
-                if b.intersects(&clip) {
-                    let _ = window.paint_image(b, b, Corners::default(), image.clone(), 0, false);
-                }
-            }
-
-            // Annotations.
             let image_tiles: Vec<_> = self
                 .tiles
                 .iter()
@@ -1728,6 +1729,13 @@ impl CanvasFrame {
                     (b, image.clone())
                 })
                 .collect();
+            for (b, image) in &image_tiles {
+                if b.intersects(&clip) {
+                    let _ = window.paint_image(*b, *b, Corners::default(), image.clone(), 0, false);
+                }
+            }
+
+            // Annotations.
             self.layers.paint(window, |p| pl.to_window(p), &image_tiles);
         });
         if let Some((f, _)) = &frame {
@@ -1773,7 +1781,6 @@ impl CanvasFrame {
 }
 
 impl EditorView {
-
     fn bottom_toolbar(&mut self, viewport: gpui::Size<Pixels>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = Theme::get(cx).palette.clone();
         let zoom_text = format!("{} %", (self.zoom * 100.0).round() as i32);
@@ -1849,30 +1856,14 @@ impl EditorView {
                     cx.notify();
                 });
             }));
-            zoom = zoom.child(sharex_ui::dismiss::popup(
-                div()
-                    .absolute()
-                    .bottom(px(44.0))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                    div()
-                        .id("zoom-popup")
-                        .occlude()
-                        .bg(hsla(p.control_background))
-                        .border_1()
-                        .border_color(hsla(p.border))
-                        .rounded(px(4.0))
-                        .p(px(8.0))
-                        .child(list),
-                    )
-                    // `popup-surface zoom-upward`: fades in while it rises 8px over 0.18 s.
-                    .with_animation("zoom-popup-open", gpui::Animation::new(std::time::Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), |d, t| {
-                        d.bottom(px(36.0 + 8.0 * t)).opacity(t)
-                    }),
-            ));
+            let content = div()
+                .relative()
+                .child(div().id("zoom-popup").occlude().bg(hsla(p.control_background)).border_1().border_color(hsla(p.border)).rounded(px(4.0)).p(px(8.0)).child(list))
+                // `popup-surface zoom-upward`: fades in while it rises 8px over 0.18 s.
+                .with_animation("zoom-popup-open", gpui::Animation::new(std::time::Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), |d, t| {
+                    d.top(px(8.0 - 8.0 * t)).opacity(t)
+                });
+            zoom = zoom.child(Hanging::above(40.0, Align::Center).place(content, popup));
         }
 
         // The background and border are a layer under the buttons, not the row's own: GPUI paints a border over the
@@ -2064,7 +2055,8 @@ impl ToolbarHost for EditorView {
             .iter()
             .map(|p| {
                 let (view, path) = (view.clone(), PathBuf::from(p));
-                // A `TextBlock` header with `MaxWidth=300` and `TextTrimming.LeadingCharacterEllipsis` (`SyncRecentImageMenuItems`).
+                // A `TextBlock` header with `MaxWidth=300` and `TextTrimming.LeadingCharacterEllipsis`
+                // (`SyncRecentImageMenuItems`).
                 MenuEntry::item(None, p.clone(), None, move |w, cx| view.update(cx, |v, cx| v.open_recent(path.clone(), w, cx))).text_block_header(300.0)
             })
             .collect();
@@ -2208,7 +2200,7 @@ impl Render for EditorView {
             .bg(hsla(p.background_main))
             .child(canvas_el)
             .children(self.crop_chrome(&p, cx))
-            .children(self.canvas_size_panel(&p, cx))
+            .children(self.canvas_size_panel(&p, viewport, cx))
             .children(self.background_panel(&p, window, cx))
             .children(self.effect_panel(&p, window, cx))
             .children({
@@ -2256,7 +2248,7 @@ impl Render for EditorView {
             .children(self.effect_browser(&p, window, cx))
             .children(self.notification_element(&p, window.scale_factor(), cx))
             .children(self.context_menu_element(cx))
-            .children(self.modal_element(cx))
+            .children(self.modal_element(viewport, cx))
     }
 }
 
@@ -2372,10 +2364,7 @@ impl EditorView {
         );
         out
     }
-
 }
-
-
 
 impl EditorView {
     /// Ends a task-mode session: Continue runs the remaining tasks with the edited image, Cancel stops them.
@@ -2475,7 +2464,6 @@ fn task_buttons(continue_workflow: bool, cx: &mut Context<EditorView>) -> impl I
                 .on_click(cx.listener(|v, _, window, cx| v.continue_task(window, cx))),
         )
 }
-
 
 /// The crop adorner (`CropAdorner`, `CropAnnotation.CreateResizeHandle`), in overlay units that scale with the zoom:
 /// #8C000000 shade outside the crop, a white 2px dashed outline, rule-of-thirds guides (1px dashed #D2FFFFFF) once the
@@ -2874,21 +2862,7 @@ mod tests {
     /// Where the annotations' layer is painted, from the image's corner.
     fn layer_offset(view: &Entity<EditorView>, cx: &mut VisualTestContext) -> (f32, f32, f32) {
         view.update(cx, |v, _| {
-            let Some(layer) = v.layers.below_bounds() else {
-                // Seen once on a macOS CI run and never reproduced: say what the view was showing.
-                panic!(
-                    "the annotations have no layer: {} annotations, {:?}, image {}x{}, dirty {}, editing {:?}, interacting {:?}, effect panel {:?}, background panel {:?}",
-                    v.editor.document.annotations.len(),
-                    v.placement,
-                    v.editor.document.width(),
-                    v.editor.document.height(),
-                    v.layer_dirty,
-                    v.editor.editing_text(),
-                    v.editor.interacting_id(),
-                    v.anim.effect_panel,
-                    v.anim.background,
-                );
-            };
+            let layer = v.layers.below_bounds().expect("the annotations have a layer");
             let origin = v.placement.origin;
             (f32::from(layer.origin.x - origin.x), f32::from(layer.origin.y - origin.y), f32::from(origin.x))
         })
@@ -3004,7 +2978,8 @@ mod tests {
     fn the_annotations_follow_the_canvas_while_the_effect_panel_moves(cx: &mut gpui::TestAppContext) {
         let (view, cx) = editor(false, cx);
         let before = layer_offset(&view, cx);
-        let effect = sharex_imaging::effects::catalog().iter().find(|d| !d.immediate).expect("an effect with a panel");
+        // One that keeps the image's size: the preview of Auto crop turns the white image into a single pixel.
+        let effect = sharex_imaging::effects::find("brightness").expect("the brightness effect");
         // The effect's preview runs on a thread of its own: let the test scheduler wait for it instead of finding it
         // active mid-test.
         cx.executor().allow_parking();

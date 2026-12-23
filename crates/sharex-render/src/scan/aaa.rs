@@ -312,7 +312,6 @@ impl Blit<'_> {
 
 // --- Trapezoid rows --------------------------------------------------------------------------------------------------
 
-#[allow(clippy::too_many_arguments)]
 fn blit_single_alpha(b: &mut Blit, y: i32, x: i32, alpha: u8, full_alpha: u8, no_real: bool, safe: bool) {
     if b.is_mask() {
         if full_alpha == 0xFF && !no_real {
@@ -766,7 +765,6 @@ fn is_smooth_enough(l: &List, left: usize, rite: usize, mut curr: usize, stop_y:
     is_smooth_one(l, left, curr) && is_smooth_one(l, rite, next_curr)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_convex_edges(l: &mut List, b: &mut Blit, stop_y: i32, left_bound: Fixed, rite_bound: Fixed) {
     let mut left_e = l.e[HEAD].next;
     let mut rite_e = l.e[left_e].next;

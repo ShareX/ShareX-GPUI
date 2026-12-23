@@ -73,8 +73,6 @@ pub(crate) fn unlock(w: u32, h: u32, px: Vec<Px>) -> RgbaImage {
     RgbaImage::from_raw(w, h, px.into_iter().flat_map(skia_round_trip).collect()).expect("pixel count matches the size")
 }
 
-
-
 /// `SkiaImageHelpers.CreateBitmap(width, height)`: a transparent canvas (at least 1 x 1).
 fn canvas(w: i32, h: i32) -> Pixmap {
     crate::check_size(w as i64, h as i64);
@@ -627,7 +625,7 @@ fn rgb_split(image: &RgbaImage, red: (i32, i32), green: (i32, i32), blue: (i32, 
 fn draw_reflection(image: &RgbaImage, percentage: i32, max_alpha: i32, min_alpha: i32, offset: i32, skew: bool, skew_size: i32) -> RgbaImage {
     let mut reflection = add_reflection(image, percentage, max_alpha, min_alpha);
     if skew {
-        reflection = add_skew(&reflection, skew_size, 0);
+        reflection = crate::manipulations::add_skew(&reflection, skew_size, 0);
     }
     let h = image.height() as i32;
     let mut result = canvas(reflection.width() as i32, h + reflection.height() as i32 + offset);
@@ -657,63 +655,6 @@ fn add_reflection(image: &RgbaImage, percentage: i32, max_alpha: i32, min_alpha:
         }
     }
     unlock(w, height, px)
-}
-
-/// `SkiaImageHelpers.AddSkew(img, x, y)`: the image drawn into a parallelogram (`SkiaDrawing.DrawImage` with three
-/// points), nearest sampling, no antialiasing.
-fn add_skew(image: &RgbaImage, x: i32, y: i32) -> RgbaImage {
-    let (w, h) = (image.width() as i32, image.height() as i32);
-    // In i64 first, as `manipulations::add_skew` does: `w + x.abs()` wraps for a Skew size near `i32::MAX`, and
-    // Reflection's Skew size has no limit.
-    crate::check_size(w as i64 + (x as i64).abs(), h as i64 + (y as i64).abs());
-    let mut result = canvas(w + x.abs(), h + y.abs());
-    let (start_x, start_y) = (-x.min(0), -y.min(0));
-    let (end_x, end_y) = (x.max(0), y.max(0));
-    let p = [(start_x, start_y), (start_x + w - 1, end_y), (end_x, start_y + h - 1)];
-    let (wf, hf) = (w as f32, h as f32);
-    let transform = Transform::from_row(
-        (p[1].0 - p[0].0) as f32 / wf,
-        (p[1].1 - p[0].1) as f32 / wf,
-        (p[2].0 - p[0].0) as f32 / hf,
-        (p[2].1 - p[0].1) as f32 / hf,
-        p[0].0 as f32,
-        p[0].1 as f32,
-    );
-    // The parallelogram's pixels (non-antialiased), each sampled at its center through the inverse matrix as Skia
-    // computes it (`SkMatrix::invert`: double determinant, float results), nearest pixel, edges clamped.
-    let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, wf, hf) else { return from_pixmap(&result) };
-    let mut mask = tiny_skia::Mask::new(result.width(), result.height()).expect("non-empty size");
-    mask.fill_path(&PathBuilder::from_rect(rect), FillRule::Winding, false, transform);
-    let (sx, ky, kx, sy, tx, ty) = (transform.sx as f64, transform.ky as f64, transform.kx as f64, transform.sy as f64, transform.tx as f64, transform.ty as f64);
-    let det = sx * sy - kx * ky;
-    if det == 0.0 {
-        return from_pixmap(&result);
-    }
-    let inv_det = 1.0 / det;
-    let inv = [
-        (sy * inv_det) as f32,
-        (-kx * inv_det) as f32,
-        ((kx * ty - sy * tx) * inv_det) as f32,
-        (-ky * inv_det) as f32,
-        (sx * inv_det) as f32,
-        ((ky * tx - sx * ty) * inv_det) as f32,
-    ];
-    let src = lock(image);
-    let rw = result.width() as usize;
-    for (i, out) in result.pixels_mut().iter_mut().enumerate() {
-        if mask.data()[i] == 0 {
-            continue;
-        }
-        let (px, py) = ((i % rw) as f32 + 0.5, (i / rw) as f32 + 0.5);
-        // Skia biases nearest sampling down by one 16.16 step, so an exact pixel boundary picks the pixel above
-        // (`SkBitmapProcStateAutoMapper`).
-        let nearest = |v: f32, len: i32| ((v as f64 - 1.0 / 65536.0).floor() as f32).clamp(0.0, (len - 1) as f32) as usize;
-        let u = nearest(inv[0] * px + inv[1] * py + inv[2], w);
-        let v = nearest(inv[3] * px + inv[4] * py + inv[5], h);
-        let c = src[v * w as usize + u];
-        *out = tiny_skia::ColorU8::from_rgba(c[0], c[1], c[2], c[3]).premultiply();
-    }
-    from_pixmap(&result)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1032,7 +973,6 @@ mod tests {
         box_blur(&mut got, w, h, 6);
         assert!(got == expected);
     }
-
 
     fn opaque(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, y| image::Rgba([(x * 7 % 256) as u8, (y * 5 % 256) as u8, 90, 255]))

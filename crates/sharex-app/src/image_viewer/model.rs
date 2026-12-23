@@ -181,12 +181,18 @@ pub fn fit_down_only(image: (u32, u32), area: (f32, f32)) -> (f32, f32) {
 
 /// Where an image `size` long is laid out in a `space` long area (`HorizontalAlignment="Center"`): centred, starting
 /// on the device pixel Avalonia's layout rounding puts it on (rounded half to even), and ending on the nearest whole
-/// one. Returns the start and the length, in DIPs.
+/// one, where the reference keeps the fractional size and blends the far edge. Returns the start and the length, in DIPs.
 pub fn centred(space: f32, size: f32, scale_factor: f32) -> (f32, f32) {
+    centred_from(0.0, space, size, scale_factor)
+}
+
+/// [`centred`] in an area that starts at `origin` in the window, whose rounding is of the place in the window. Returns
+/// the start relative to the area.
+pub fn centred_from(origin: f32, space: f32, size: f32, scale_factor: f32) -> (f32, f32) {
     let s = if scale_factor > 0.0 { scale_factor } else { 1.0 };
-    let first = ((space - size) / 2.0 * s).round_ties_even();
+    let first = ((origin + (space - size) / 2.0) * s).round_ties_even();
     let last = (first + size * s).round_ties_even();
-    (first / s, (last - first) / s)
+    (first / s - origin, (last - first) / s)
 }
 
 /// The device pixels a still image is drawn from for `shown` device pixels on screen: as many as it covers, so the GPU

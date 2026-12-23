@@ -28,6 +28,7 @@ use sharex_l10n::{main as m, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::combo::{self, ComboKeys, ListKeys};
+use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::{accent_gradient, form, hsla, icon, Theme};
 use std::cell::{Cell, RefCell};
@@ -355,8 +356,6 @@ const SETTING_ROW_HEIGHT: f32 = 48.0;
 const GET_STARTED_HEIGHT: f32 = 36.0;
 /// The drop-down glyph's height: its path is 2010 x 1095 units, drawn 12px wide.
 const GLYPH_H: f32 = 12.0 * 1095.0 / 2010.0;
-/// The accent popup's height with the color picker in it, for choosing its side (measured: 386px).
-const ACCENT_POPUP_HEIGHT: f32 = 390.0;
 const LANGUAGE_POPUP: &str = "start-language";
 const ACCENT_POPUP: &str = "start-accent";
 
@@ -384,10 +383,6 @@ pub struct StartScreen {
     fit: Rc<RefCell<Fit>>,
     content_height: Rc<Cell<f32>>,
     footer_height: Rc<Cell<f32>>,
-    /// The space above and under the language box in the last frame, to open its list where it fits.
-    language_space: Rc<Cell<(f32, f32)>>,
-    /// The same for the accent color button, and the window's height.
-    accent_space: Rc<Cell<(f32, f32, f32)>>,
 }
 
 impl StartScreen {
@@ -408,8 +403,6 @@ impl StartScreen {
             fit: Rc::default(),
             content_height: Rc::default(),
             footer_height: Rc::default(),
-            language_space: Rc::new(Cell::new((0.0, f32::MAX))),
-            accent_space: Rc::new(Cell::new((0.0, f32::MAX, f32::MAX))),
         }
     }
 
@@ -510,7 +503,6 @@ impl StartScreen {
         }
         Some(image)
     }
-
 
     /// Fluent's `ComboBox` `DropDownGlyph`: a 12px wide chevron path in `ComboBoxDropDownGlyphForeground`
     /// (`TextFillColorSecondary`: white at 77% on dark, black at 62% on light).
@@ -660,53 +652,18 @@ impl StartScreen {
             // A disabled control takes no clicks: an empty layer over it eats them.
             picker = picker.child(div().id("start-accent-color-disabled").absolute().inset_0().occlude());
         }
-        let space = self.accent_space.clone();
-        picker = picker.child(
-            gpui::canvas(move |bounds, window, _| {
-                let height = f32::from(window.viewport_size().height);
-                space.set((f32::from(bounds.top()), height - f32::from(bounds.bottom()), height))
-            }, |_, _, _, _| {})
-                .absolute()
-                .inset_0(),
-        );
         if let Some((view, _)) = &self.picker {
-            // `Popup Placement="Bottom" VerticalOffset="4"`: `Background.Panel`, radius 8, padding 4. A `Popup` can leave
-            // the window; here it opens above the button when there is more room there (a window capped to a short
-            // screen).
-            let (above, below, height) = self.accent_space.get();
-            let down = below >= ACCENT_POPUP_HEIGHT || below >= above;
-            let beside = accent_popup_beside(above, below, height);
-            let anchor = div().absolute();
-            let anchor = if let Some(top) = beside {
-                anchor.left(px(68.0)).top(px(top))
-            } else if down {
-                anchor.left_0().top(px(44.0))
-            } else {
-                anchor.left_0().bottom(px(44.0))
-            };
-            // Where no side has room, it scrolls within the room it has.
-            let room = if beside.is_some() { ACCENT_POPUP_HEIGHT } else { (if down { below } else { above } - 8.0).max(120.0) };
-            let accent_scroll = sharex_ui::focus::keyed_scroll("start-accent-popup", window, cx);
-            picker = picker.child(
-                sharex_ui::dismiss::popup(
-                    anchor.child(
-                        div()
-                            .id("start-accent-popup")
-                            .occlude()
-                            .bg(hsla(p.background_panel))
-                            .scaled_border(1.0)
-                            .border_color(hsla(p.border))
-                            .rounded(px(8.0))
-                            .p(px(4.0))
-                            // Only then: a scrolling popup clips the picker's knobs at its edges.
-                            .when(room < ACCENT_POPUP_HEIGHT, |d| d.max_h(px(room)).overflow_y_scroll())
-                            .track_scroll(&accent_scroll)
-                            .child(view.clone())
-                            .vertical_scroll_bar_inside_border(&accent_scroll, 1.0, cx),
-                    ),
-                )
-                .with_priority(3),
-            );
+            // `Popup Placement="Bottom" VerticalOffset="4"`: `Background.Panel`, radius 8, padding 4.
+            let content = div()
+                .id("start-accent-popup")
+                .occlude()
+                .bg(hsla(p.background_panel))
+                .scaled_border(1.0)
+                .border_color(hsla(p.border))
+                .rounded(px(8.0))
+                .p(px(4.0))
+                .child(view.clone());
+            picker = picker.child(Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(3)));
         }
         let lh = Theme::get(cx).line_height;
         let check = check_box(tr(m::ApplicationSettingsWindow_FollowSystemAccentColor), follow, lh, p).on_click(cx.listener(move |_, _, _, cx| {
@@ -732,13 +689,7 @@ impl StartScreen {
     /// picks are not persisted. Returns whether the picker was open.
     fn close_picker(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((picker, _)) = self.picker.take() else { return false };
-        let (color, original) = {
-            let p = picker.read(cx);
-            (p.color(), p.original())
-        };
-        if color != original {
-            sharex_ui::color_picker::add_recent_color(color, cx);
-        }
+        sharex_ui::color_picker::remember_picked(&picker, cx);
         cx.notify();
         true
     }
@@ -830,10 +781,6 @@ impl StartScreen {
         self.choices(Choices::Spacing, "start-spacing", items, true, p, window, cx).gap(px(12.0)).into_any_element()
     }
 
-    fn language_mark(&mut self, language: SupportedLanguage, p: &Palette, window: &mut Window) -> AnyElement {
-        language_mark(language, p, window)
-    }
-
     fn language_row(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let names = crate::app_settings::language_names();
         let selected = AppState::get(cx).config.language.index();
@@ -861,7 +808,7 @@ impl StartScreen {
             let select = select.clone();
             move |i, w, cx| select(i, w, cx)
         });
-        let mark = self.language_mark(SupportedLanguage::ALL[selected], p, window);
+        let mark = language_mark(SupportedLanguage::ALL[selected], p, window);
         let lh = Theme::get(cx).line_height;
         let glyph = self.drop_down_glyph(p, window);
         let hover = hsla(p.control_background_hover);
@@ -901,43 +848,16 @@ impl StartScreen {
             }));
         // Named after the title in front of it (D034).
         let trigger = sharex_ui::a11y::name(combo::keyboard(trigger, &nav, keys, p, window, cx), remove_trailing_colon(tr(m::ApplicationSettingsWindow_LanguageLabel)).to_string());
-        let space = self.language_space.clone();
-        let mut el = div()
-            .relative()
-            .flex_none()
-            .child(trigger)
-            .child(
-                gpui::canvas(move |bounds, window, _| space.set((f32::from(bounds.top()), f32::from(window.viewport_size().height - bounds.bottom()))), |_, _, _, _| {})
-                    .absolute()
-                    .inset_0(),
-            );
+        let mut el = div().relative().flex_none().child(trigger);
         if self.language_open {
-            // A `Popup` can leave the window; here the list opens upward when it does not fit below, and is no taller
-            // than the room on that side.
-            let (above, below_space) = self.language_space.get();
-            let below = below_space >= 404.0 || below_space >= above;
-            let max_height = (if below { below_space } else { above } - 42.0).clamp(80.0, 400.0);
-            let list = self.language_list(names, selected, nav.read(cx).list(), max_height, p, select, window, cx);
-            let anchor = div().absolute().left_0().w(px(200.0));
-            let anchor = if below { anchor.top(px(38.0)) } else { anchor.bottom(px(38.0)) };
-            el = el.child(sharex_ui::dismiss::popup(anchor.child(list)).with_priority(3));
+            let list = self.language_list(names, selected, nav.read(cx).list(), p, select, window, cx);
+            el = combo::with_drop_down(el, list, 3);
         }
         el.into_any_element()
     }
 
     /// The open language list: `form::combo_list` with the flag of each language before its name.
-    #[allow(clippy::too_many_arguments)]
-    fn language_list(
-        &mut self,
-        names: Vec<SharedString>,
-        selected: usize,
-        keys: ListKeys,
-        max_height: f32,
-        p: &Palette,
-        select: combo::OnSelect,
-        window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn language_list(&self, names: Vec<SharedString>, selected: usize, keys: ListKeys, p: &Palette, select: combo::OnSelect, window: &Window, cx: &App) -> AnyElement {
         let hover = hsla(p.control_background_hover);
         // A `ListBox` of options, as `form::combo_list` is.
         let mut list = sharex_ui::a11y::list_box(div().id("start-language-list"), names.len()).occlude().track_scroll(&keys.scroll).flex().flex_col();
@@ -945,7 +865,7 @@ impl StartScreen {
             let f = select.clone();
             let is_selected = index == selected;
             let ring = keys.ring && keys.highlight == Some(index);
-            let mark = self.language_mark(SupportedLanguage::ALL[index], p, window);
+            let mark = language_mark(SupportedLanguage::ALL[index], p, window);
             list = list.child(
                 sharex_ui::a11y::OptionA11y::new(name.clone(), index, is_selected, keys.highlight == Some(index))
                     .apply(div().id(index))
@@ -970,13 +890,13 @@ impl StartScreen {
                     .on_click(move |_, w, cx| f(index, w, cx)),
             );
         }
-        list.vertical_scroll_bar_inside_border(&keys.scroll, 1.0, _cx)
+        list.vertical_scroll_bar_inside_border(&keys.scroll, 1.0, cx)
             .w_full()
-            .text_font(Theme::get(_cx).font_family)
+            .text_font(Theme::get(cx).font_family)
             .text_size(px(13.0))
-            .line_height(px((13.0 * Theme::get(_cx).line_height).ceil()))
+            .line_height(px((13.0 * Theme::get(cx).line_height).ceil()))
             .font_weight(FontWeight::SEMIBOLD)
-            .max_h(px(max_height))
+            .max_h(px(400.0))
             .overflow_y_scroll()
             .py(px(4.0))
             .bg(hsla(p.background_menu))
@@ -987,8 +907,8 @@ impl StartScreen {
             .into_any_element()
     }
 
-    /// `Grid.setting-row`: min height 48 (56 in the C# window), margin 16,0, the 22px icon (18px, `Accent.Icon`), the 14px title and the
-    /// control, 12 apart.
+    /// `Grid.setting-row`: min height 48 (56 in the C# window), margin 16,0, the 22px icon (18px, `Accent.Icon`), the
+    /// 14px title and the control, 12 apart.
     fn setting_row(icon_key: &'static str, title: SharedString, control: AnyElement, lh: f32, p: &Palette) -> gpui::Div {
         div()
             .min_h(px(SETTING_ROW_HEIGHT))
@@ -1148,19 +1068,6 @@ impl Render for StartScreen {
                 }))
             })
     }
-}
-
-/// The start screen is shorter than the C# one, so neither side of the accent button may have room for the whole
-/// picker (`above` and `below` the button, in a window `height` tall): then it opens to the right of the button,
-/// centred on it and moved up or down to stay 4px inside the window. Returns its top relative to the button's, or none
-/// to open above or below (a window shorter than the picker scrolls it there).
-fn accent_popup_beside(above: f32, below: f32, height: f32) -> Option<f32> {
-    if above >= ACCENT_POPUP_HEIGHT || below >= ACCENT_POPUP_HEIGHT || height < ACCENT_POPUP_HEIGHT + 8.0 {
-        return None;
-    }
-    let button = height - above - below;
-    let top = (above + (button - ACCENT_POPUP_HEIGHT) / 2.0).clamp(4.0, height - 4.0 - ACCENT_POPUP_HEIGHT);
-    Some(top - above)
 }
 
 /// A `CheckBox` whose content is a `TextBlock` (SemiBold, `Text.Secondary`, wrapping): the 20px box of
@@ -1347,18 +1254,6 @@ mod tests {
         assert!(!choice_a11y(Choices::Theme, 1, false, true).focused);
         let unfocused = choice_a11y(Choices::Theme, 2, true, false);
         assert!(unfocused.selected && !unfocused.focused);
-    }
-
-    #[test]
-    fn the_accent_picker_opens_beside_its_button_when_neither_side_fits() {
-        // The start screen at 100%: the button is 252..292 in a 658px window.
-        let top = accent_popup_beside(252.0, 366.0, 658.0).expect("beside");
-        assert!(252.0 + top >= 4.0 && 252.0 + top + ACCENT_POPUP_HEIGHT <= 654.0, "{top}");
-        // Room below or above: it opens there, as before.
-        assert_eq!(accent_popup_beside(252.0, 420.0, 712.0), None);
-        assert_eq!(accent_popup_beside(400.0, 100.0, 540.0), None);
-        // A window shorter than the picker: it scrolls above or below.
-        assert_eq!(accent_popup_beside(150.0, 200.0, 390.0), None);
     }
 
     #[test]

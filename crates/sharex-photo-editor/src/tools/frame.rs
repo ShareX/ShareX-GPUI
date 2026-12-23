@@ -1,6 +1,5 @@
 //! The Frame tool (`Tools/FrameTool.cs`).
 
-
 use sharex_l10n::photo_editor as s;
 use sharex_l10n::tr;
 
@@ -145,5 +144,4 @@ impl Tool for FrameTool {
             _ => {}
         }
     }
-
 }

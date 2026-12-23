@@ -74,7 +74,8 @@ pub(crate) struct DestinationUiState {
     s3_inputs: HashMap<&'static str, (Entity<gpui::component::input::InputState>, gpui::Subscription)>,
     /// Last stored values shown by [`DestinationUiState::s3_inputs`] for external sync.
     s3_synced: HashMap<&'static str, String>,
-    /// Initialized-once `Endpoints:` preset index (`DestinationSettingsPageBuilder.cs:232-241`), retained across manual `Endpoint:` edits.
+    /// Initialized-once `Endpoints:` preset index (`DestinationSettingsPageBuilder.cs:232-241`), retained across manual
+    /// `Endpoint:` edits.
     s3_endpoint_choice: Option<Option<usize>>,
     /// Which custom combo (`Endpoints`, `StorageClass`, `ImgurAlbum`) is currently dropped down.
     pub(crate) open_combo: Option<&'static str>,
@@ -280,8 +281,7 @@ fn editor_row(ui: &Entity<DestinationUiState>, editor: &Editor, account: Option<
             });
             if pages::is_secret(editor.member) { row.password() } else { row }
         }
-        Kind::Int { min, max } => number_row(label, min as f64, max as f64, kind, get_path, set_path),
-        Kind::Float => number_row(label, -1_000_000_000.0, 1_000_000_000.0, kind, get_path, set_path),
+        Kind::Int { .. } | Kind::Float => number_row(label, kind, get_path, set_path),
         Kind::Choice(choices) => {
             let get = get_path.clone();
             Row::combo(
@@ -325,12 +325,14 @@ fn editor_row(ui: &Entity<DestinationUiState>, editor: &Editor, account: Option<
 
 fn number_row(
     label: String,
-    min: f64,
-    max: f64,
     kind: Kind,
     get_path: impl Fn(&App) -> Option<Vec<Step>> + 'static,
     set_path: impl Fn(&App) -> Option<Vec<Step>> + 'static,
 ) -> Row {
+    let (min, max) = match kind {
+        Kind::Int { min, max } => (min as f64, max as f64),
+        _ => (-1_000_000_000.0, 1_000_000_000.0),
+    };
     Row::number(
         label,
         min,
@@ -894,23 +896,12 @@ fn s3_cards(ui: &Entity<DestinationUiState>) -> Vec<Card> {
             s3_storage_class_row(ui),
             s3_check_row("SignedPayload"),
             s3_check_row("UseMultipartUpload"),
-            Row::number(
+            number_row(
                 s3_label("MultipartConcurrency"),
-                1.0,
-                16.0,
-                |cx| pages::get_number(&AppState::get(cx).uploaders, &s3_path("MultipartConcurrency")),
-                move |value, cx| {
-                    if let Err(e) = pages::set_number(
-                        &mut AppState::get_mut(cx).uploaders,
-                        Kind::Int { min: 1, max: 16 },
-                        &s3_path("MultipartConcurrency"),
-                        value,
-                    ) {
-                        log::warn!("destination settings: {e}");
-                    }
-                },
+                pages::S3_CONCURRENCY,
+                |_| Some(s3_path("MultipartConcurrency")),
+                |_| Some(s3_path("MultipartConcurrency")),
             )
-            .default_increment()
             .enabled_when(|cx| s3_multipart_concurrency_enabled(&AppState::get(cx).uploaders.amazon_s3_settings)),
             s3_check_row("SetPublicACL"),
             s3_check_row("UsePathStyle"),
@@ -1040,7 +1031,7 @@ fn closing(ui: &Entity<DestinationUiState>, cx: &mut App) -> bool {
 
 /// Opens the Destination settings window, or activates it if it is open.
 pub fn open(cx: &mut App) {
-    if !crate::upload::uploader_settings_enabled(cx) {
+    if !crate::upload::uploader_settings_enabled() {
         return;
     }
     cx.default_global::<OpenWindow>();

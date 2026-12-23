@@ -178,8 +178,12 @@ fn success(ok: bool, failure: sharex_l10n::Key) -> Report {
 
 /// The first sanitized error of a request, else the C# failure text.
 fn failed(errors: Vec<String>, failure: sharex_l10n::Key) -> Report {
-    let text = errors.iter().find_map(|e| sanitize_status_text(e)).unwrap_or_else(|| tr(failure).into());
-    (text, Some(false))
+    (first_error(&errors, failure), Some(false))
+}
+
+/// The first of `errors` that can be shown, sanitized; `fallback` when none can.
+pub(crate) fn first_error(errors: &[String], fallback: sharex_l10n::Key) -> String {
+    errors.iter().find_map(|e| sanitize_status_text(e)).unwrap_or_else(|| tr(fallback).into())
 }
 
 /// Sanitizes an error string before showing it in a Destination Settings status row, stripping raw HTTP `error_report`
@@ -189,7 +193,7 @@ pub(crate) fn sanitize_status_error(raw: &str, fallback: sharex_l10n::Key) -> St
     sanitize_status_text(raw).unwrap_or_else(|| tr(fallback).into())
 }
 
-pub(crate) fn sanitize_status_text(raw: &str) -> Option<String> {
+fn sanitize_status_text(raw: &str) -> Option<String> {
     const MAX_CHARS: usize = 200;
     let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
     let report_header = format!("{}\n", tr(s::Uploader_Error_message));

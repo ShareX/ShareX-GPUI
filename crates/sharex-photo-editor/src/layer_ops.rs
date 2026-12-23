@@ -5,9 +5,10 @@ use sharex_l10n::photo_editor as s;
 use tiny_skia::{Path, Pixmap};
 
 use crate::blend::{LayerBlendMode, composite_pixel};
-use crate::color::{self, scale_pixel};
+use crate::color::{self, Color, scale_pixel};
 use crate::document::PhotoDocument;
-use crate::geometry::{Point, RectI};
+use crate::geometry::{Point, PointI, RectI};
+use crate::imaging::image_ops;
 use crate::layer::{Layer, LayerId};
 use crate::resources::{GradientDefinition, GradientType};
 use crate::surface::{self, Mask};
@@ -454,14 +455,42 @@ pub fn render_gradient(gradient: &GradientDefinition, start: Point, end: Point, 
     result
 }
 
+/// The selected pixels of a raster layer and where they lie in the document, for a floating layer. With `cut` they
+/// leave a hole: transparent, or `background` on a layer with locked transparency.
+pub(crate) fn lift_selected(doc: &mut PhotoDocument, layer: LayerId, selection: &Mask, cut: bool, background: Color) -> (Pixmap, PointI) {
+    let lock_transparency = doc.find_layer(layer).is_some_and(|l| l.lock_transparency);
+    let (document, bounds) = (doc.bounds(), doc.selection_bounds());
+    let raster = doc.raster_mut(layer).expect("a raster layer");
+    raster.ensure_covers(document);
+    let pixels = image_ops::extract_masked(raster.surface.pixmap(), raster.offset, selection, bounds);
+    if cut && lock_transparency {
+        composite_solid_masked(doc, layer, color::from_color(background), None, 1.0, LayerBlendMode::Normal, None);
+    } else if cut {
+        erase_masked(doc, layer, Some(selection), 1.0);
+    }
+    (pixels, PointI::new(bounds.left, bounds.top))
+}
+
+/// Merges a floating layer back into the raster layer its pixels came from, which becomes the active one. False,
+/// changing nothing, when the floating layer is gone.
+pub(crate) fn drop_floating(doc: &mut PhotoDocument, floating: LayerId, base: LayerId) -> bool {
+    let Some((pixels, offset)) = doc.find_layer(floating).and_then(|l| l.as_raster()).map(|r| (r.surface.clone(), r.offset)) else { return false };
+    let bounds = doc.bounds();
+    let raster = doc.raster_mut(base).expect("a raster layer");
+    raster.ensure_covers(bounds);
+    let (dx, dy) = (offset.x - raster.offset.x, offset.y - raster.offset.y);
+    crate::skia::draw(raster.surface.make_mut(), pixels.pixmap(), dx, dy, crate::skia::SkBlend::SrcOver, 255);
+    doc.remove_layer(floating);
+    doc.active_layer = Some(base);
+    true
+}
+
 /// Turns a locked Background layer into a normal layer, renaming "Background" to "Layer 0" (`UnlockBackground`).
 pub fn unlock_background(layer: &mut Layer) {
     if !layer.is_raster() || !layer.is_background {
         return;
     }
-    layer.is_background = false;
-    layer.lock_transparency = false;
-    layer.lock_position = false;
+    layer.set_background(false);
     if layer.name == sharex_l10n::tr(s::LayerNames_Background) {
         layer.name = sharex_l10n::tr(s::LayerNames_Layer0).to_string();
     }

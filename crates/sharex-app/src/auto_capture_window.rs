@@ -477,7 +477,7 @@ impl AutoCaptureWindow {
 }
 
 fn tool_panel(p: &Palette) -> gpui::Div {
-    div().bg(hsla(p.background_panel)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(14.0))
+    crate::tool_style::panel(p).p(px(14.0))
 }
 
 impl Render for AutoCaptureWindow {
@@ -600,7 +600,7 @@ impl Render for AutoCaptureWindow {
             }
             (false, _) => (tr(m::AutoCaptureWindow_Ready).to_owned(), 0, if self.stopped { GRAY } else { p.text_secondary }),
         };
-        let track = if p.is_dark() { Rgba8::argb(0x33FFFFFF) } else { Rgba8::argb(0x33000000) };
+        let track = p.list_medium();
         let footer = div()
             .flex_none()
             .bg(hsla(p.background_panel))

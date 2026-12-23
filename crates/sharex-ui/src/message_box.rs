@@ -10,13 +10,13 @@
 //!   icon, when there is one) above a toolbar-colored footer with the check box on the left and the buttons on the
 //!   right, in `GetButtonDefinitions`'s order, with the default button in the accent color.
 //! - It opens as the modal dialog of its owner (`ShowDialog(owner)`), centred on it: Windows disables the owner while
-//!   it is open, as Avalonia does, and elsewhere the owner ignores input itself (see [`blocks`] and
-//!   [`owner_blocker`]). Without an owner it is centred on the screen and, on Windows, macOS and X11, on top of everything. [`show_over_active`]
-//!   takes the active window as the owner, as `MessageBox.Show` without one does (`FindOwner`). On Windows no box has a
-//!   taskbar button (`ShowInTaskbar="False"`) and one without an owner is on top: it belongs to a hidden window, as in
-//!   Avalonia. On X11 it is off the taskbar and, without an owner, on top too, as Avalonia's X11 backend asks
-//!   (`_NET_WM_STATE_SKIP_TASKBAR`, `_ABOVE`, #1658), keeping its title bar. On macOS and Wayland the box is a normal
-//!   window with a taskbar button (the Dock on macOS); it is on top on macOS, and not on Wayland (D048).
+//!   it is open, as Avalonia does, and elsewhere the owner ignores input itself (see [`blocks`] and [`owner_blocker`]).
+//!   Without an owner it is centred on the screen and, on Windows, macOS and X11, on top of everything.
+//!   [`show_over_active`] takes the active window as the owner, as `MessageBox.Show` without one does (`FindOwner`). On
+//!   Windows no box has a taskbar button (`ShowInTaskbar="False"`) and one without an owner is on top: it belongs to a
+//!   hidden window, as in Avalonia. On X11 it is off the taskbar and, without an owner, on top too, as Avalonia's X11
+//!   backend asks (`_NET_WM_STATE_SKIP_TASKBAR`, `_ABOVE`, #1658), keeping its title bar. On macOS and Wayland the box
+//!   is a normal window with a taskbar button (the Dock on macOS); it is on top on macOS, and not on Wayland (D048).
 //! - The default button has the focus (without the focus adorner, as a focus set from code has none) and Enter presses
 //!   it; Escape and the window's close button answer the cancel result (`GetCancelResult`) and do nothing when the
 //!   buttons have none (Yes/No, Abort/Retry/Ignore). Alt plus the first letter or digit of a button or of the check
@@ -27,7 +27,7 @@ use crate::border::ScaledBorder;
 use crate::fonts::TextFont as _;
 use crate::native;
 use crate::scroll_bar::ScrollBarExt;
-use crate::size_to_content::{fit_window, measure, Fit, Placement};
+use crate::size_to_content::{fit_to_content, Fit, Placement};
 use crate::{hsla, icon, Theme};
 use gpui::{
     div, px, AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, FocusHandle,
@@ -38,7 +38,7 @@ use gpui::{
 use sharex_icons::app as i;
 use sharex_l10n::{ui as a, tr, Key};
 use sharex_theme::Rgba8;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -259,8 +259,7 @@ type OnClosed = Box<dyn FnOnce(DialogResult, bool, &mut App)>;
 /// What `FileHelpers.OpenFile` and `OpenFolderWithFile` show for a file that is gone: "File does not exist:" and the
 /// path, an information box captioned "ShareX".
 pub fn file_not_exist_box(path: &std::path::Path) -> MessageBox {
-    let text = format!("{}
-{}", sharex_l10n::tr(sharex_l10n::helpers::Helpers_OpenFile_File_not_exist_), path.display());
+    let text = format!("{}\n{}", sharex_l10n::tr(sharex_l10n::helpers::Helpers_OpenFile_File_not_exist_), path.display());
     MessageBox::new(text, "ShareX", Buttons::Ok).icon(Icon::Information)
 }
 
@@ -277,15 +276,16 @@ pub fn with_existing_file(path: &std::path::Path, open: impl FnOnce(&std::path::
 }
 
 /// `MessageBox.Show(text, caption, MessageBoxButtons.OK, MessageBoxIcon.Error)` with no owner window: centred on the
-/// screen and on top (on Windows, macOS and X11). `on_closed` runs once when the box closes, however it closes, or at once when it can't open, so
-/// whatever waits on it (the rest of the startup) always goes on.
+/// screen and on top (on Windows, macOS and X11). `on_closed` runs once when the box closes, however it closes, or at
+/// once when it can't open, so whatever waits on it (the rest of the startup) always goes on.
 pub fn show_error(text: String, caption: String, on_closed: impl FnOnce(&mut App) + 'static, cx: &mut App) {
     show(MessageBox::new(text, caption, Buttons::Ok).icon(Icon::Error), None, move |_, _, cx| on_closed(cx), cx);
 }
 
 /// `MessageBox.Show` without an owner: the owner is the active window (`FindOwner`: the last active, visible window
-/// that is not a message box), or there is none and the box is centred on the screen and, on Windows, macOS and X11, on top. For code that runs
-/// outside any window (a job, a setting's setter); a window's own code passes itself to [`show`].
+/// that is not a message box), or there is none and the box is centred on the screen and, on Windows, macOS and X11, on
+/// top. For code that runs outside any window (a job, a setting's setter); a window's own code passes itself to
+/// [`show`].
 pub fn show_over_active(mb: MessageBox, on_closed: impl FnOnce(DialogResult, bool, &mut App) + 'static, cx: &mut App) {
     let owner = cx.active_window().filter(|w| !open_boxes(cx).any(|b| b.window == *w));
     show_over(owner, mb, on_closed, cx);
@@ -311,9 +311,9 @@ pub fn show_over(owner: Option<AnyWindowHandle>, mb: MessageBox, on_closed: impl
     });
 }
 
-/// `MessageBox.Show`: opens the box over `owner` as its modal dialog, or centred on the screen and, on Windows, macOS and X11, on top of
-/// everything without one. `on_closed` gets the answer and whether the check box was ticked, after the box closed
-/// (`DialogResult::None` when it went without an answer or could not open).
+/// `MessageBox.Show`: opens the box over `owner` as its modal dialog, or centred on the screen and, on Windows, macOS
+/// and X11, on top of everything without one. `on_closed` gets the answer and whether the check box was ticked, after
+/// the box closed (`DialogResult::None` when it went without an answer or could not open).
 pub fn show(mb: MessageBox, owner: Option<&mut Window>, on_closed: impl FnOnce(DialogResult, bool, &mut App) + 'static, cx: &mut App) {
     let owner = owner.map(|w| Owner {
         handle: w.window_handle(),
@@ -345,9 +345,10 @@ pub fn show(mb: MessageBox, owner: Option<&mut Window>, on_closed: impl FnOnce(D
             }
         }
         native::hide_from_taskbar(window);
-        // `WindowStartupLocation.CenterScreen` and `Topmost` (on top on Windows, macOS and X11, not on Wayland, D048), so nothing hides it (startup waits on it).
-        // Activated, also where the C# box opens without the foreground (D227): GPUI shows the window before its owner and
-        // `Topmost` are set, so a box left inactive opened behind the active window, with no taskbar button to find it by.
+        // `WindowStartupLocation.CenterScreen` and `Topmost` (on top on Windows, macOS and X11, not on Wayland, D048),
+        // so nothing hides it (startup waits on it). Activated, also where the C# box opens without the foreground
+        // (D227): GPUI shows the window before its owner and `Topmost` are set, so a box left inactive opened behind
+        // the active window, with no taskbar button to find it by.
         if owner_info.is_none() {
             native::set_topmost(window, true);
             window.activate_window();
@@ -431,7 +432,6 @@ pub struct MessageBoxView {
     /// The access keys are underlined (after Alt was pressed, until the next click).
     show_access_keys: bool,
     fit: Rc<RefCell<Fit>>,
-    height: Rc<Cell<f32>>,
 }
 
 impl MessageBoxView {
@@ -458,7 +458,6 @@ impl MessageBoxView {
             disabled_owner: None,
             show_access_keys: false,
             fit: Rc::default(),
-            height: Rc::default(),
         }
     }
 
@@ -538,8 +537,6 @@ impl Render for MessageBoxView {
         let theme = Theme::get(cx).clone();
         let p = theme.palette.clone();
         let lh = theme.line_height;
-        let height = self.height.clone();
-        let fit = self.fit.clone();
         let placement = if self.owner.is_some() { Placement::CenterOwner(self.owner_rect) } else { Placement::CenterScreen };
         // Margins, paddings and spacings rounded to device pixels as Avalonia rounds them (22px at 125% is 28, not 27).
         let scale = window.scale_factor();
@@ -649,23 +646,9 @@ impl Render for MessageBoxView {
                     .relative()
                     .flex()
                     .flex_col()
-                    .child(measure(self.height.clone()))
+                    .child(fit_to_content(self.fit.clone(), placement))
                     .child(message)
-                    .child(footer)
-                    .child(
-                        gpui::canvas(
-                            move |_, window, _| {
-                                let h = height.get();
-                                let fit = fit.clone();
-                                if h > 0.0 && fit.borrow().needs(h, window) {
-                                    window.on_next_frame(move |window, cx| fit_window(&fit, h, placement, window, cx));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    ),
+                    .child(footer),
             )
     }
 }

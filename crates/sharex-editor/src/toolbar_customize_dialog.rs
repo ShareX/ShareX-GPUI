@@ -14,6 +14,7 @@ use gpui::{
 };
 use sharex_annotate::{Rgba8, ToolbarItemOptions};
 use sharex_l10n::{image_editor as s, tr};
+use sharex_ui::dialog::footer_button;
 use sharex_ui::numeric::{Decimal, NumberBox};
 use sharex_ui::scroll_bar::ScrollBarExt as _;
 use sharex_ui::text_undo::SetText as _;
@@ -581,22 +582,6 @@ impl Render for ToolbarCustomizationDialog {
         let p = Theme::get(cx).palette.clone();
         let caption = |text: String| div().text_size(px(12.0)).text_color(hsla(p.text_secondary)).child(sharex_ui::line_text::wrapping(text));
         let hover = hsla(p.control_background_hover);
-        let button = |id: &'static str, label: &'static str, h: f32| {
-            div()
-                .id(id)
-                .h(px(h))
-                .px(px(if h < 40.0 { 10.0 } else { 20.0 }))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(hsla(p.border))
-                .bg(hsla(p.control_background))
-                .hover(move |s| s.bg(hover))
-                .cursor_pointer()
-                .child(label)
-        };
 
         let toolbar_slots = self.model.toolbar_slots();
         // The row is shrunk to fit the strip when it is wider than the space, and never scaled up (C#'s `Viewbox`).
@@ -819,7 +804,7 @@ impl Render for ToolbarCustomizationDialog {
                     .items_center()
                     .gap(px(12.0))
                     .child(div().flex_1().text_size(px(15.0)).child(tr(s::ToolbarCustomizationDialogView_CustomizeToolbar)))
-                    .child(button("toolbar-reset", tr(s::ToolbarCustomizationDialogView_Resettoolbartodefault), 32.0).on_click(cx.listener(|this, _, _, cx| {
+                    .child(footer_button("toolbar-reset", tr(s::ToolbarCustomizationDialogView_Resettoolbartodefault), &p).min_h(px(32.0)).h(px(32.0)).px(px(10.0)).on_click(cx.listener(|this, _, _, cx| {
                         this.model.reset();
                         this.selected = this.model.items.iter().find(|i| i.visible).map_or(Selected::None, |i| Selected::Item(i.id.clone()));
                         this.capturing = None;
@@ -858,7 +843,7 @@ impl Render for ToolbarCustomizationDialog {
                     .gap(px(5.0))
                     .child(div().flex_1().text_color(hsla(Rgba8::rgb(0xE81123))).children(validation.map(sharex_ui::line_text::wrapping)))
                     .child(
-                        button("toolbar-ok", tr(s::ToolbarCustomizationDialogView_OK), 40.0)
+                        footer_button("toolbar-ok", tr(s::ToolbarCustomizationDialogView_OK), &p)
                             .when(!can_save, |d| d.opacity(0.35))
                             .when(can_save, |d| {
                                 d.on_click(cx.listener(|this, _, window, cx| {
@@ -867,7 +852,7 @@ impl Render for ToolbarCustomizationDialog {
                                 }))
                             }),
                     )
-                    .child(button("toolbar-cancel", tr(s::ToolbarCustomizationDialogView_Cancel), 40.0).on_click(move |_, window, cx| on_cancel(window, cx))),
+                    .child(footer_button("toolbar-cancel", tr(s::ToolbarCustomizationDialogView_Cancel), &p).on_click(move |_, window, cx| on_cancel(window, cx))),
             )
     }
 }

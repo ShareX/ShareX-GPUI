@@ -13,7 +13,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_COLOR_F, DWRITE_FACTORY_TYPE_ISOLATED, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_AXIS_TAG, DWRITE_FONT_AXIS_VALUE, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_METRICS, DWRITE_FONT_WEIGHT, DWRITE_GLYPH_METRICS, DWRITE_GLYPH_IMAGE_FORMATS_COLR, DWRITE_GLYPH_IMAGE_FORMATS_PNG,
     DWRITE_GLYPH_IMAGE_FORMATS_SVG, DWRITE_GLYPH_OFFSET, DWRITE_GLYPH_RUN,
-    DWRITE_GRID_FIT_MODE, DWRITE_GRID_FIT_MODE_DISABLED, DWRITE_GRID_FIT_MODE_ENABLED, DWRITE_MATRIX, DWRITE_MEASURING_MODE, DWRITE_MEASURING_MODE_GDI_CLASSIC,
+    DWRITE_GRID_FIT_MODE_ENABLED, DWRITE_MATRIX, DWRITE_MEASURING_MODE, DWRITE_MEASURING_MODE_GDI_CLASSIC,
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_RENDERING_MODE, DWRITE_RENDERING_MODE_ALIASED, DWRITE_RENDERING_MODE_NATURAL, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
     DWRITE_TEXT_ANTIALIAS_MODE, DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, DWRITE_TEXTURE_ALIASED_1x1,
     DWRITE_TEXTURE_CLEARTYPE_3x1, DWRITE_TEXTURE_TYPE, DWriteCreateFactory, IDWriteFactory, IDWriteFactory2, IDWriteFactory3, IDWriteFactory6, IDWriteFont,
@@ -249,7 +249,6 @@ pub(crate) struct Strike {
     measure_size: f32,
     rendering: DWRITE_RENDERING_MODE,
     measuring: DWRITE_MEASURING_MODE,
-    grid_fit: DWRITE_GRID_FIT_MODE,
     antialias: DWRITE_TEXT_ANTIALIAS_MODE,
     texture: DWRITE_TEXTURE_TYPE,
     glyph_count: u16,
@@ -320,7 +319,6 @@ impl Strike {
             measure_size: if spec.aliased { gdi } else { real },
             rendering,
             measuring,
-            grid_fit: DWRITE_GRID_FIT_MODE_ENABLED,
             antialias,
             texture,
             glyph_count,
@@ -401,12 +399,8 @@ impl Strike {
         GlyphImage::Outline
     }
 
-    /// `generateDWMetrics` and `getDWMaskBits` with one glyph run analysis, and the mask as Skia converts it:
-    /// aliased bits to BW, grey levels as they are, ClearType's three values averaged. `None` when the bounds are
-    /// empty.
-    fn mask(&self, glyph: u16, sub_x: f32, sub_y: f32, rendering: DWRITE_RENDERING_MODE, texture: DWRITE_TEXTURE_TYPE) -> Option<GlyphImage> {
-        let x = &self.xform;
-        let xform = DWRITE_MATRIX { m11: x[0], m12: x[1], m21: x[2], m22: x[3], dx: sub_x, dy: sub_y };
+    /// Hands `f` the run of one glyph at the render size, at its origin.
+    fn with_run<R>(&self, glyph: u16, f: impl FnOnce(&DWRITE_GLYPH_RUN) -> R) -> R {
         let advance = 0f32;
         let offset = DWRITE_GLYPH_OFFSET { advanceOffset: 0.0, ascenderOffset: 0.0 };
         let run = DWRITE_GLYPH_RUN {
@@ -419,17 +413,27 @@ impl Strike {
             isSideways: BOOL(0),
             bidiLevel: 0,
         };
-        let analysis = unsafe {
+        let result = f(&run);
+        drop(ManuallyDrop::into_inner(run.fontFace));
+        result
+    }
+
+    /// `generateDWMetrics` and `getDWMaskBits` with one glyph run analysis, and the mask as Skia converts it:
+    /// aliased bits to BW, grey levels as they are, ClearType's three values averaged. `None` when the bounds are
+    /// empty.
+    fn mask(&self, glyph: u16, sub_x: f32, sub_y: f32, rendering: DWRITE_RENDERING_MODE, texture: DWRITE_TEXTURE_TYPE) -> Option<GlyphImage> {
+        let x = &self.xform;
+        let xform = DWRITE_MATRIX { m11: x[0], m12: x[1], m21: x[2], m22: x[3], dx: sub_x, dy: sub_y };
+        let analysis = self.with_run(glyph, |run| unsafe {
             match &self.factory2 {
                 // `IDWriteFactory2::CreateGlyphRunAnalysis` is very bad at aliased glyphs, Skia notes, so it is only
-                // used for grey levels or without grid fitting.
-                Some(f2) if self.grid_fit == DWRITE_GRID_FIT_MODE_DISABLED || self.antialias == DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE => {
-                    f2.CreateGlyphRunAnalysis(&run, Some(&xform), rendering, self.measuring, self.grid_fit, self.antialias, 0.0, 0.0)
+                // used for grey levels. (Skia also uses it without grid fitting, which this hinting never turns off.)
+                Some(f2) if self.antialias == DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE => {
+                    f2.CreateGlyphRunAnalysis(run, Some(&xform), rendering, self.measuring, DWRITE_GRID_FIT_MODE_ENABLED, self.antialias, 0.0, 0.0)
                 }
-                _ => self.factory.CreateGlyphRunAnalysis(&run, 1.0, Some(&xform), rendering, self.measuring, 0.0, 0.0),
+                _ => self.factory.CreateGlyphRunAnalysis(run, 1.0, Some(&xform), rendering, self.measuring, 0.0, 0.0),
             }
-        };
-        drop(ManuallyDrop::into_inner(run.fontFace));
+        });
         let analysis = analysis.ok()?;
         let bounds = unsafe { analysis.GetAlphaTextureBounds(texture) }.ok()?;
         if bounds.left >= bounds.right || bounds.top >= bounds.bottom {
@@ -460,7 +464,7 @@ impl Strike {
             return None;
         }
         let _lock = dw_lock();
-        unsafe { outline_of(&self.face, |sink| self.face.GetGlyphRunOutline(self.render_size, &glyph, None, None, 1, false, false, sink)) }
+        unsafe { outline_of(|sink| self.face.GetGlyphRunOutline(self.render_size, &glyph, None, None, 1, false, false, sink)) }
     }
 
     /// A colour glyph's COLR layers as Skia draws them (`getColorGlyphRun` and `drawColorImage`): DirectWrite's
@@ -476,21 +480,7 @@ impl Strike {
         let _lock = dw_lock();
         let x = &self.xform;
         let xform = DWRITE_MATRIX { m11: x[0], m12: x[1], m21: x[2], m22: x[3], dx: 0.0, dy: 0.0 };
-        let advance = 0f32;
-        let offset = DWRITE_GLYPH_OFFSET { advanceOffset: 0.0, ascenderOffset: 0.0 };
-        let run = DWRITE_GLYPH_RUN {
-            fontFace: ManuallyDrop::new(Some(self.face.clone())),
-            fontEmSize: self.render_size,
-            glyphCount: 1,
-            glyphIndices: &glyph,
-            glyphAdvances: &advance,
-            glyphOffsets: &offset,
-            isSideways: BOOL(0),
-            bidiLevel: 0,
-        };
-        let layers = unsafe { factory2.TranslateColorGlyphRun(0.0, 0.0, &run, None, self.measuring, Some(&xform), 0) };
-        drop(ManuallyDrop::into_inner(run.fontFace));
-        let layers = layers.ok()?;
+        let layers = self.with_run(glyph, |run| unsafe { factory2.TranslateColorGlyphRun(0.0, 0.0, run, None, self.measuring, Some(&xform), 0) }).ok()?;
         let mut out = Vec::new();
         unsafe {
             // `generateColorMetrics` decides whether the glyph is a colour glyph: a failed `MoveNext` ends the layers,
@@ -505,7 +495,7 @@ impl Strike {
                 let indices = std::slice::from_raw_parts(r.glyphIndices, count as usize);
                 let advances = (!r.glyphAdvances.is_null()).then_some(r.glyphAdvances);
                 let offsets = (!r.glyphOffsets.is_null()).then_some(r.glyphOffsets);
-                let outline = outline_of(face, |sink| {
+                let outline = outline_of(|sink| {
                     face.GetGlyphRunOutline(r.fontEmSize, indices.as_ptr(), advances, offsets, count, r.isSideways.as_bool(), r.bidiLevel % 2 != 0, sink)
                 })?;
                 let color = match current.paletteIndex {
@@ -520,7 +510,7 @@ impl Strike {
 }
 
 /// An outline through Skia's geometry sink, from `draw` handed the sink.
-unsafe fn outline_of(_face: &IDWriteFontFace, draw: impl FnOnce(&ID2D1SimplifiedGeometrySink) -> windows::core::Result<()>) -> Option<(Vec<OutlineVerb>, bool)> {
+unsafe fn outline_of(draw: impl FnOnce(&ID2D1SimplifiedGeometrySink) -> windows::core::Result<()>) -> Option<(Vec<OutlineVerb>, bool)> {
     let sink: ID2D1SimplifiedGeometrySink = GeometrySink::default().into();
     draw(&sink).ok()?;
     let sink = unsafe { AsImpl::<GeometrySink>::as_impl(&sink) };

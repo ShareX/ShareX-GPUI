@@ -20,7 +20,7 @@
 use sharex_l10n::{Key, photo_editor as s};
 use tiny_skia::Pixmap;
 
-use crate::geometry::{Matrix, Point, Rect};
+use crate::geometry::{Matrix, Rect};
 use crate::skia;
 use crate::surface::MaskData;
 
@@ -926,7 +926,6 @@ impl Coverage {
     }
 }
 
-
 fn coverage(m: &Matrix, sw: i32, sh: i32, tw: i32, th: i32, aa: bool) -> Option<Coverage> {
     let v = &m.values;
     let persp = v[6] != 0.0 || v[7] != 0.0 || v[8] != 1.0;
@@ -1041,7 +1040,7 @@ fn anti_fill_rect(r: Rect, tw: i32, th: i32) -> Option<Coverage> {
 /// `SkPathPriv::PerspectiveClip`), and its bounds.
 fn device_polygon(m: &Matrix, sw: i32, sh: i32) -> (Vec<(f64, f64)>, [f64; 4]) {
     let (w, h) = (sw as f32, sh as f32);
-    let corners = [Point::new(0.0, 0.0), Point::new(w, 0.0), Point::new(w, h), Point::new(0.0, h)];
+    let corners = Rect::new(0.0, 0.0, w, h).corners();
     let mv = &m.values;
     let poly: Vec<(f64, f64)> = if m.has_perspective() {
         m.perspective_clip(&corners)
@@ -1098,21 +1097,20 @@ fn clip_axis(poly: &[(f64, f64)], axis: usize, value: f64, keep_above: bool) -> 
     out
 }
 
-/// Skia's edge walker (`SkEdge::setLine`, `walk_convex_edges`) over scanlines `shift` bits finer than pixels:
-/// vertices truncated to 26.6 fixed point, scanlines whose center is inside an edge's rounded span, x stepped in
-/// 16.16 and rounded half up. Calls `span(y, left, right)` for each run, in the finer units.
-fn walk_spans(poly: &[(f64, f64)], shift: i32, width: i32, height: i32, mut span: impl FnMut(i32, i32, i32)) {
+/// Aliased coverage by Skia's edge walker (`SkEdge::setLine`, `walk_convex_edges`): vertices truncated to 26.6 fixed
+/// point, scanlines whose center is inside an edge's rounded span, x stepped in 16.16 and rounded half up.
+fn edge_fill(poly: &[(f64, f64)], width: i32, height: i32) -> Option<Coverage> {
     struct Edge {
         x: i32,
         dx: i32,
         first: i32,
         last: i32,
     }
-    let scale = (1 << (shift + 6)) as f32;
+    let mut cov = Coverage::new(0, 0, width, height)?;
     let mut edges = Vec::new();
     for i in 0..poly.len() {
         let (p0, p1) = (poly[i], poly[(i + 1) % poly.len()]);
-        let fdot6 = |v: f64| (v as f32 * scale) as i32;
+        let fdot6 = |v: f64| (v as f32 * 64.0) as i32;
         let (mut x0, mut y0, mut x1, mut y1) = (fdot6(p0.0), fdot6(p0.1), fdot6(p1.0), fdot6(p1.1));
         if y0 > y1 {
             std::mem::swap(&mut x0, &mut x1);
@@ -1127,7 +1125,7 @@ fn walk_spans(poly: &[(f64, f64)], shift: i32, width: i32, height: i32, mut span
         let x = (x0 + ((slope * dy as i64) >> 16) as i32) << 10;
         edges.push(Edge { x, dx: slope as i32, first: top, last: bot - 1 });
     }
-    let (Some(first), Some(last)) = (edges.iter().map(|e| e.first).min(), edges.iter().map(|e| e.last).max()) else { return };
+    let (Some(first), Some(last)) = (edges.iter().map(|e| e.first).min(), edges.iter().map(|e| e.last).max()) else { return Some(cov) };
     let mut xs = Vec::new();
     for y in first.max(0)..(last + 1).min(height) {
         xs.clear();
@@ -1135,21 +1133,11 @@ fn walk_spans(poly: &[(f64, f64)], shift: i32, width: i32, height: i32, mut span
         xs.sort_unstable();
         for pair in xs.chunks_exact(2) {
             let (l, r) = (((pair[0] + 0x8000) >> 16).max(0), ((pair[1] + 0x8000) >> 16).min(width));
-            if l < r {
-                span(y, l, r);
+            for x in l..r {
+                cov.set(x, y, 255);
             }
         }
     }
-}
-
-/// Aliased coverage: the edge walker at pixel resolution.
-fn edge_fill(poly: &[(f64, f64)], tw: i32, th: i32) -> Option<Coverage> {
-    let mut cov = Coverage::new(0, 0, tw, th)?;
-    walk_spans(poly, 0, tw, th, |y, l, r| {
-        for x in l..r {
-            cov.set(x, y, 255);
-        }
-    });
     Some(cov)
 }
 

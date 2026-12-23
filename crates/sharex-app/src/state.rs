@@ -271,12 +271,23 @@ impl AppState {
     }
 }
 
+/// Where a task writes a file it can't do without (a recording, a downloaded URL, video thumbnails): its screenshots
+/// folder, or a temporary one in `-sandbox` mode, which leaves the user's personal folder untouched
+/// ([`sandbox_temp_folder`]).
+pub(crate) fn output_folder(paths: &sharex_core::AppPaths, config: &settings::ApplicationConfig, task: &TaskSettings, metadata: &sharex_core::task_helpers::TaskMetadata) -> PathBuf {
+    if paths.sandbox {
+        sandbox_temp_folder()
+    } else {
+        sharex_core::task_helpers::get_screenshots_folder(paths, config, task, metadata)
+    }
+}
+
 /// Temporary folder used in `-sandbox` mode for outputs that must be written to a file (such as screen recordings and
 /// URL downloads), keeping the user's personal folder untouched.
 ///
 /// Allocated once per process under `std::env::temp_dir()` with an unguessable 64-bit random suffix and owner-only
 /// permissions (`0700` on Unix), never following pre-existing files or symlinks.
-pub(crate) fn sandbox_temp_folder() -> PathBuf {
+fn sandbox_temp_folder() -> PathBuf {
     let create = || create_sandbox_temp_folder(&std::env::temp_dir());
     #[cfg(not(test))]
     {
@@ -395,7 +406,6 @@ mod tests {
 
         state.save_uploaders();
         assert!(state.save_failure.is_some(), "expected save_uploaders failure to surface");
-
     }
 
     #[test]
@@ -447,6 +457,5 @@ mod tests {
             let link_err = crate::sys::create_new_dir_owner_only(&link).unwrap_err();
             assert_eq!(link_err.kind(), std::io::ErrorKind::AlreadyExists);
         }
-
     }
 }

@@ -17,12 +17,12 @@
 //! The connection is not kept between captures: connecting takes under a millisecond, and a new one per capture
 //! needs no hotplug or threading handling.
 
+use super::ext_copy::{Rotation, rotation_for_transform};
 use crate::MonitorInfo;
 use anyhow::{Context, Result, bail, ensure};
 use image::{DynamicImage, RgbaImage};
 use libwayshot_xcap::WayshotConnection;
 use libwayshot_xcap::output::OutputInfo;
-use libwayshot_xcap::reexport::Transform;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::{Connection, Dispatch, QueueHandle};
@@ -78,7 +78,7 @@ pub(crate) fn capture_from_connection(conn: Connection, monitors: &[MonitorInfo]
 
 /// One output's frame, upright, as opaque RGBA.
 fn capture_output(wayshot: &WayshotConnection, output: &OutputInfo, include_cursor: bool) -> Result<RgbaImage> {
-    let Some(rotation) = rotation(output.transform) else { bail!("{}: unsupported transform {:?}", output.name, output.transform) };
+    let Some(rotation) = rotation_for_transform(output.transform) else { bail!("{}: unsupported transform {:?}", output.name, output.transform) };
     let copies = wayshot.capture_frame_copies(&[(output.clone(), None)], include_cursor).with_context(|| format!("capturing {}", output.name))?;
     let (copy, _guard, _) = copies.into_iter().next().context("no frame")?;
     let format = copy.frame_format;
@@ -98,33 +98,7 @@ fn capture_output(wayshot: &WayshotConnection, output: &OutputInfo, include_curs
     Ok(rotate(image, rotation))
 }
 
-/// What a frame needs to stand upright. Frames come in the output's own (landscape) orientation; the transform says
-/// how the compositor turns the desktop onto it, and the frame is turned back the way libwayshot does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Rotation {
-    None,
-    Clockwise90,
-    Clockwise180,
-    Clockwise270,
-    FlipHorizontal,
-    FlipVertical,
-}
-
-/// The rotation for a transform; `None` for the flipped 90 and 270 transforms, where the order of flip and rotation
-/// differs between tools, so those take the xcap path.
-fn rotation(transform: Transform) -> Option<Rotation> {
-    match transform {
-        Transform::Normal => Some(Rotation::None),
-        Transform::_90 => Some(Rotation::Clockwise90),
-        Transform::_180 => Some(Rotation::Clockwise180),
-        Transform::_270 => Some(Rotation::Clockwise270),
-        Transform::Flipped => Some(Rotation::FlipHorizontal),
-        // A horizontal flip and 180 degrees, in either order.
-        Transform::Flipped180 => Some(Rotation::FlipVertical),
-        _ => None,
-    }
-}
-
+/// The frame turned upright, the way libwayshot does.
 fn rotate(image: RgbaImage, rotation: Rotation) -> RgbaImage {
     use image::imageops;
     match rotation {
@@ -212,11 +186,6 @@ mod tests {
 
     #[test]
     fn transforms_turn_frames_upright() {
-        assert_eq!(rotation(Transform::Normal), Some(Rotation::None));
-        assert_eq!(rotation(Transform::_90), Some(Rotation::Clockwise90));
-        assert_eq!(rotation(Transform::_270), Some(Rotation::Clockwise270));
-        assert_eq!(rotation(Transform::Flipped90), None);
-        assert_eq!(rotation(Transform::Flipped270), None);
         // 0 1 2 / 3 4 5 turned clockwise is 3 0 / 4 1 / 5 2.
         let r = rotate(numbered(), Rotation::Clockwise90);
         assert_eq!(r.dimensions(), (2, 3));

@@ -208,8 +208,10 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
         sharex_ui::text_menu::set_flyout_look(window, cx, true, crate::menu_bar::text_box_flyout_look);
         // Cmd+W is its own Close (Ctrl+W, D161), which closes the document rather than the window (#1531).
         sharex_ui::close_shortcut::leave_to_window(window, cx);
-        let settings_panels = settings.panels.clone();
-        let (settings_foreground, settings_background) = (settings.foreground.clone(), settings.background.clone());
+        let color = |hex: &str, default| sharex_photo_editor::color::Color::parse_hex(hex).unwrap_or(default);
+        let foreground = color(&settings.foreground, sharex_photo_editor::color::Color::BLACK);
+        let background = color(&settings.background, sharex_photo_editor::color::Color::WHITE);
+        let dock = crate::dock_view::DockState::new(crate::dock::from_settings(&settings.panels));
         // `Settings.Swatches.AddRange(DefaultSwatches)` when the window opens with none.
         let mut settings = settings;
         if settings.swatches.is_empty() {
@@ -245,7 +247,7 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             menu_keys: crate::menu_keys::MenuBarKeyboard::new(crate::commands::MENU_HEADERS.len(), cx),
             spring_return: None,
             clipboard_request: 0,
-            dock: crate::dock_view::DockState::new(crate::dock::from_settings(&settings_panels)),
+            dock,
             layers: crate::layers_panel::LayersPanel::new(window, cx),
             side: Default::default(),
             colors: crate::color_panels::ColorPanels::new(window, cx),
@@ -258,8 +260,8 @@ pub(crate) fn open(services: PhotoEditorServices, task: Option<TaskSlot>, cx: &m
             last_filter: None,
             text_editing: None,
             brush_presets: sharex_photo_editor::resources::BrushPreset::defaults(),
-            foreground: sharex_photo_editor::color::Color::parse_hex(&settings_foreground).unwrap_or(sharex_photo_editor::color::Color::BLACK),
-            background: sharex_photo_editor::color::Color::parse_hex(&settings_background).unwrap_or(sharex_photo_editor::color::Color::WHITE),
+            foreground,
+            background,
             outline: None,
             ants: Default::default(),
             pending_selection: None,
@@ -321,9 +323,20 @@ impl Focusable for PhotoEditorWindow {
     }
 }
 
+/// Runs `f` on `view` in its window once what the app is doing now is over: a menu's or a slider's own update, which
+/// holds the window.
+pub(crate) fn defer_in<V: 'static>(view: &gpui::WeakEntity<V>, window: gpui::AnyWindowHandle, cx: &mut App, f: impl FnOnce(&mut V, &mut Window, &mut Context<V>) + 'static) {
+    let view = view.clone();
+    cx.defer(move |cx| {
+        let _ = window.update(cx, |_, window, cx| {
+            let _ = view.update(cx, |v, cx| f(v, window, cx));
+        });
+    });
+}
+
 impl PhotoEditorWindow {
     /// `BringToFront`: activates the window, restoring it when minimized.
-    pub(crate) fn bring_to_front(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+    pub(crate) fn bring_to_front(&mut self, window: &mut Window) {
         window.activate_window();
     }
 
@@ -345,7 +358,7 @@ impl PhotoEditorWindow {
 
     /// `EditorCommands.OpenBitmap` as `PhotoEditorIntegration.Show` calls it: titled "Screenshot" unless a title is
     /// given, keeping the title as the file path when it names a file.
-    pub(crate) fn open_image(&mut self, image: image::RgbaImage, title: Option<String>, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_image(&mut self, image: image::RgbaImage, title: Option<String>, cx: &mut Context<Self>) {
         let name = title.clone().unwrap_or_else(|| tr(s::EditorCommands_Screenshot).to_string());
         let file = title.as_deref().map(Path::new).filter(|p| p.is_file());
         let doc = documents::from_image(&image, &name, file);
@@ -353,8 +366,8 @@ impl PhotoEditorWindow {
     }
 
     /// The image of a task window (`TaskDocument = Document`).
-    pub(crate) fn open_task_image(&mut self, image: image::RgbaImage, title: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_image(image, title, window, cx);
+    pub(crate) fn open_task_image(&mut self, image: image::RgbaImage, title: Option<String>, cx: &mut Context<Self>) {
+        self.open_image(image, title, cx);
         if let Some(entry) = self.docs.last_mut() {
             entry.task = true;
         }
@@ -398,9 +411,7 @@ impl PhotoEditorWindow {
         if entry.task {
             self.task_result = Some(entry.flattened());
         }
-        for image in entry.display.take_all().into_iter().chain(entry.thumbs.take_all()).chain(entry.panel_thumbs.take_all()) {
-            let _ = window.drop_image(image);
-        }
+        entry.drop_images(window);
         if let Some((_, _, image)) = self.zoomed.take_if(|(k, _, _)| k.doc == entry.id) {
             let _ = window.drop_image(image);
         }
@@ -605,7 +616,12 @@ impl PhotoEditorWindow {
 
     /// `IsTextInput`: a text or number box has the keys, or a combo list is open.
     fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.layers.blend_open() || self.options_typing(window, cx) || self.properties_typing(window, cx)
+        self.typing_in_box(window, cx) || self.layers.blend_open()
+    }
+
+    /// [`Self::typing`] but for the blend list.
+    fn typing_in_box(&self, window: &Window, cx: &App) -> bool {
+        self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.options_typing(window, cx) || self.properties_typing(window, cx)
     }
 
     pub(crate) fn close_menu(&mut self, cx: &mut Context<Self>) {
@@ -768,9 +784,7 @@ impl PhotoEditorWindow {
             self.task_result = Some(entry.flattened());
         }
         for entry in &mut self.docs {
-            for image in entry.display.take_all().into_iter().chain(entry.thumbs.take_all()).chain(entry.panel_thumbs.take_all()) {
-                let _ = window.drop_image(image);
-            }
+            entry.drop_images(window);
         }
         self.docs.clear();
         self.active = None;
@@ -1182,7 +1196,7 @@ impl PhotoEditorWindow {
 
     /// The canvas with the rulers above and to its left (`canvasGrid`), and the corner between them.
     fn canvas_area(&mut self, rulers: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (overlay, outline) = self.tool_overlay(window, cx);
+        let (overlay, outline) = self.tool_overlay();
         let cursor = self.tool_cursor(outline);
         // `OverlayContext.AccentBrush` is the ShareX accent (`ShareX.Color.Accent.Start`), its labels `AccentTextBrush`.
         let palette = crate::controls::editor_palette(cx);
@@ -1411,7 +1425,7 @@ impl PhotoEditorWindow {
         }
         // `IsBusy`: while slow work runs, a key goes nowhere unless it is typed in a text or number box (`IsTextInput`
         // comes first, and there an access key still opens its menu, as in the reference).
-        let typing = self.layers.typing(window, cx) || self.colors.typing(window, cx) || self.zoom_box.typing(window, cx) || self.options_typing(window, cx) || self.properties_typing(window, cx);
+        let typing = self.typing_in_box(window, cx);
         if self.tools.busy && !typing {
             self.menu_keys.keys.window_took_key();
             cx.stop_propagation();
@@ -1876,8 +1890,8 @@ impl Render for PhotoEditorWindow {
                                 let _ = menu.update(cx, |v, cx| v.menu_press(e.position, window, cx));
                             }
                         });
-                        // While a tool (or a guide from a ruler) drags, it holds the pointer (C#'s capture): a second button's press
-                        // reaches nothing else, neither a tab nor a panel (#909).
+                        // While a tool (or a guide from a ruler) drags, it holds the pointer (C#'s capture): a second
+                        // button's press reaches nothing else, neither a tab nor a panel (#909).
                         window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
                             if phase == gpui::DispatchPhase::Capture && pressed.read_with(cx, |v, _| v.tools.pointer_down || v.pending_guide.is_some()).unwrap_or(false) {
                                 cx.stop_propagation();
@@ -1930,10 +1944,10 @@ impl Render for PhotoEditorWindow {
             .children(dock_menu)
             .children(tool_flyout)
             .children(options_popup)
-            // While a dialog is open, a press anywhere brings it to the front.
             // `RunBusyAsync`'s overlay takes every press while slow work runs: nothing may change the document under the
             // work.
             .when(self.tools.busy, |d| d.child(self.busy_overlay(window, cx)))
+            // While a dialog is open, a press anywhere brings it to the front.
             .children(crate::dialogs::owner_blocker(window.window_handle(), cx))
             .children(sharex_ui::message_box::owner_blocker(window.window_handle(), cx));
         sharex_ui::own_frame::frame(window, resizable, editor)

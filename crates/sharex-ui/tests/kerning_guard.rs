@@ -1,8 +1,8 @@
 //! Every text GPUI shapes is kerned, as the reference's HarfBuzz shapes it (#1089): GPUI's DirectWrite backend applies
-//! `kern` only when the font's features ask for it. So in a crate that draws with GPUI, a font family is set only through
-//! `sharex_ui::fonts::TextFont::text_font` (which sets the features with it), a `gpui::Font` is built only from
-//! `sharex_ui::fonts::font` (a view's render runs before its root's text style applies), and a width is never added up from glyph advances, which
-//! can't kern (`sharex_ui::fonts::Shaper` shapes before a window exists).
+//! `kern` only when the font's features ask for it. So in a crate that draws with GPUI, a font family is set only
+//! through `sharex_ui::fonts::TextFont::text_font` (which sets the features with it), a `gpui::Font` is built only from
+//! `sharex_ui::fonts::font` (a view's render runs before its root's text style applies), and a width is never added up
+//! from glyph advances, which can't kern (`sharex_ui::fonts::Shaper` shapes before a window exists).
 
 mod common;
 

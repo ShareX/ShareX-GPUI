@@ -36,7 +36,7 @@ impl TryFrom<String> for Color {
     type Error = String;
     fn try_from(s: String) -> Result<Self, String> {
         let bad = || format!("{s:?} is not a colour");
-        let hex = s.strip_prefix('#').filter(|h| h.len() == 8 && h.is_ascii()).ok_or_else(bad)?;
+        let hex = s.strip_prefix('#').filter(|h| h.len() == 8 && h.bytes().all(|b| b.is_ascii_hexdigit())).ok_or_else(bad)?;
         u32::from_str_radix(hex, 16).map(|v| Color(v.to_be_bytes())).map_err(|_| bad())
     }
 }

@@ -17,7 +17,7 @@ fn editor(cx: &mut gpui::TestAppContext) -> (WindowHandle<PhotoEditorWindow>, Vi
     let mut cx = VisualTestContext::from_window(window.into(), cx);
     window.update(&mut cx, |v, window, cx| {
         window.activate_window();
-        v.open_image(image, None, window, cx);
+        v.open_image(image, None, cx);
     }).unwrap();
     cx.run_until_parked();
     (window, cx)

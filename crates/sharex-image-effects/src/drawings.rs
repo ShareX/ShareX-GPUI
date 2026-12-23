@@ -823,13 +823,14 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            // On bytes: a character after `%` may be more than one byte.
-            if let Some(v) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        // On bytes: a character after `%` may be more than one byte.
+        let digit = |at: usize| bytes.get(at).and_then(|b| char::from(*b).to_digit(16));
+        if bytes[i] == b'%'
+            && let (Some(high), Some(low)) = (digit(i + 1), digit(i + 2))
+        {
+            out.push((high * 16 + low) as u8);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -870,31 +871,9 @@ fn has_link(path: &FsPath, is_folder: bool) -> bool {
     !is_folder && path.is_file() && is_link(path)
 }
 
-/// `SkiaImageHelpers.LoadImage`: the decoded image, turned as its EXIF orientation says when
-/// `HelpersOptions.RotateImageByExifOrientationData` is on (the default); `None` when it cannot be read.
+/// `SkiaImageHelpers.LoadImage`: `None` when the file cannot be read.
 fn load_image(path: &FsPath) -> Option<RgbaImage> {
-    use image::ImageDecoder;
-    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    let mut decoder = reader.into_decoder().ok()?;
-    // `from_decoder` skips the image crate's allocation limit, so a tiny file claiming a huge size would abort the
-    // process; such a file reads as unreadable, as the C# `LoadImage` returns null when decoding fails.
-    let (w, h) = decoder.dimensions();
-    if !crate::fits(w as i64, h as i64) || decoder.total_bytes() > (1u64 << 31) {
-        return None;
-    }
-    let orientation = if sharex_imaging::rotate_by_exif_orientation() {
-        decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms)
-    } else {
-        image::metadata::Orientation::NoTransforms
-    };
-    let icc_profile = decoder.icc_profile().ok().flatten();
-    let mut decoded = image::DynamicImage::from_decoder(decoder).ok()?;
-    decoded.apply_orientation(orientation);
-    let mut rgba = decoded.into_rgba8();
-    if let Some(icc) = icc_profile {
-        sharex_imaging::convert_icc_to_srgb(&mut rgba, &icc);
-    }
-    (rgba.width() > 0 && rgba.height() > 0).then_some(rgba)
+    sharex_imaging::load_image(path).ok().filter(|image| image.width() > 0 && image.height() > 0)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -905,8 +884,6 @@ fn empty(w: u32, h: u32) -> Pixmap {
     crate::check_size(w as i64, h as i64);
     Pixmap::new(w.max(1), h.max(1)).expect("non-empty size")
 }
-
-
 
 /// `canvas.DrawRect` of an integer rectangle (x, y, width, height) with `paint`.
 fn fill_rect(canvas: &mut Pixmap, (x, y, w, h): (i32, i32, i32, i32), paint: &tiny_skia::Paint) {

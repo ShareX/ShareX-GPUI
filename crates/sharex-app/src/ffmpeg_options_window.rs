@@ -1062,6 +1062,33 @@ impl FfmpegOptionsWindow {
         }
     }
 
+    /// Changes an option, shown in the command and saved.
+    fn set_option(&mut self, change: impl FnOnce(&mut FFmpegOptions), window: &mut Window, cx: &mut Context<Self>) {
+        change(&mut self.model.options);
+        self.sync_command_preview(window, cx);
+        self.emit_save(cx);
+    }
+
+    /// A combo box under its label, whose pick changes an option.
+    #[allow(clippy::too_many_arguments)]
+    fn option_combo(
+        &self,
+        combo_id: OpenCombo,
+        dom_id: &'static str,
+        label: &'static str,
+        items: Vec<SharedString>,
+        selected: usize,
+        enabled: bool,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        set: impl Fn(&mut FFmpegOptions, usize) + 'static,
+    ) -> gpui::Div {
+        let lh = Theme::get(cx).line_height;
+        let combo = self.render_combo(combo_id, dom_id, label, "", items, selected, enabled, p, window, cx, move |this, i, window, cx| this.set_option(|o| set(o, i), window, cx));
+        div().flex().flex_col().child(field_label(label, p, lh)).child(combo)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn render_combo(
         &self,
@@ -1514,10 +1541,7 @@ impl FfmpegOptionsWindow {
 
     fn render_video_tab(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let lh = Theme::get(cx).line_height;
-        let codec_items: Vec<SharedString> = FFmpegVideoCodec::ALL
-            .iter()
-            .map(|c| SharedString::from(video_codec_label(*c)))
-            .collect();
+        let codec_items = labels(FFmpegVideoCodec::ALL, video_codec_label);
         let (summary, hint) = video_codec_description(self.model.options.video_codec);
 
         let left_card = section_card(p, 12.0)
@@ -1535,13 +1559,7 @@ impl FfmpegOptionsWindow {
                 p,
                 window,
                 cx,
-                |this, idx, window, cx| {
-                    if let Some(&codec) = FFmpegVideoCodec::ALL.get(idx) {
-                        this.model.options.video_codec = codec;
-                        this.sync_command_preview(window, cx);
-                        this.emit_save(cx);
-                    }
-                },
+                |this, i, window, cx| this.set_option(|o| o.video_codec = FFmpegVideoCodec::ALL[i], window, cx),
             ))
             .child(
                 info_card(p, None)
@@ -1564,35 +1582,12 @@ impl FfmpegOptionsWindow {
 
         match panel_kind {
             VideoSettingsPanel::X264 => {
-                let presets: Vec<SharedString> = FFmpegPreset::ALL
-                    .iter()
-                    .map(|pr| SharedString::from(x264_preset_label(*pr)))
-                    .collect();
+                let presets = labels(FFmpegPreset::ALL, x264_preset_label);
                 right_card = right_card
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(field_label(tr(sc::FFmpegOptionsWindow_Preset), p, lh))
-                            .child(self.render_combo(
-                                OpenCombo::X264Preset,
-                                "ffmpeg-x264-preset",
-                                tr(sc::FFmpegOptionsWindow_Preset),
-                                "",
-                                presets,
-                                self.model.options.x264_preset.index(),
-                                true,
-                                p,
-                                window,
-                                cx,
-                                |this, idx, window, cx| {
-                                    if let Some(&preset) = FFmpegPreset::ALL.get(idx) {
-                                        this.model.options.x264_preset = preset;
-                                        this.sync_command_preview(window, cx);
-                                        this.emit_save(cx);
-                                    }
-                                },
-                            )),
+                        self.option_combo(OpenCombo::X264Preset, "ffmpeg-x264-preset", tr(sc::FFmpegOptionsWindow_Preset), presets, self.model.options.x264_preset.index(), true, p, window, cx, |o, i| {
+                            o.x264_preset = FFmpegPreset::ALL[i]
+                        }),
                     )
                     .when(self.model.show_slow_preset_warning(), |card| {
                         card.child(
@@ -1655,64 +1650,18 @@ impl FfmpegOptionsWindow {
                     .child(hint_text(tr(sc::FFmpegOptionsWindow_Variable_bitrate_hint), p, lh));
             }
             VideoSettingsPanel::Nvenc => {
-                let presets: Vec<SharedString> = FFmpegNVENCPreset::ALL
-                    .iter()
-                    .map(|pr| SharedString::from(nvenc_preset_label(*pr)))
-                    .collect();
-                let tunes: Vec<SharedString> = FFmpegNVENCTune::ALL
-                    .iter()
-                    .map(|t| SharedString::from(nvenc_tune_label(*t)))
-                    .collect();
+                let presets = labels(FFmpegNVENCPreset::ALL, nvenc_preset_label);
+                let tunes = labels(FFmpegNVENCTune::ALL, nvenc_tune_label);
                 right_card = right_card
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(field_label(tr(sc::FFmpegOptionsWindow_Preset), p, lh))
-                            .child(self.render_combo(
-                                OpenCombo::NvencPreset,
-                                "ffmpeg-nvenc-preset",
-                                tr(sc::FFmpegOptionsWindow_Preset),
-                                "",
-                                presets,
-                                self.model.options.nvenc_preset.index(),
-                                true,
-                                p,
-                                window,
-                                cx,
-                                |this, idx, window, cx| {
-                                    if let Some(&preset) = FFmpegNVENCPreset::ALL.get(idx) {
-                                        this.model.options.nvenc_preset = preset;
-                                        this.sync_command_preview(window, cx);
-                                        this.emit_save(cx);
-                                    }
-                                },
-                            )),
+                        self.option_combo(OpenCombo::NvencPreset, "ffmpeg-nvenc-preset", tr(sc::FFmpegOptionsWindow_Preset), presets, self.model.options.nvenc_preset.index(), true, p, window, cx, |o, i| {
+                            o.nvenc_preset = FFmpegNVENCPreset::ALL[i]
+                        }),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(field_label(tr(sc::FFmpegOptionsWindow_Tune), p, lh))
-                            .child(self.render_combo(
-                                OpenCombo::NvencTune,
-                                "ffmpeg-nvenc-tune",
-                                tr(sc::FFmpegOptionsWindow_Tune),
-                                "",
-                                tunes,
-                                self.model.options.nvenc_tune.index(),
-                                true,
-                                p,
-                                window,
-                                cx,
-                                |this, idx, window, cx| {
-                                    if let Some(&tune) = FFmpegNVENCTune::ALL.get(idx) {
-                                        this.model.options.nvenc_tune = tune;
-                                        this.sync_command_preview(window, cx);
-                                        this.emit_save(cx);
-                                    }
-                                },
-                            )),
+                        self.option_combo(OpenCombo::NvencTune, "ffmpeg-nvenc-tune", tr(sc::FFmpegOptionsWindow_Tune), tunes, self.model.options.nvenc_tune.index(), true, p, window, cx, |o, i| {
+                            o.nvenc_tune = FFmpegNVENCTune::ALL[i]
+                        }),
                     )
                     .child(
                         div()
@@ -1723,64 +1672,18 @@ impl FfmpegOptionsWindow {
                     );
             }
             VideoSettingsPanel::Gif => {
-                let stats_modes: Vec<SharedString> = FFmpegPaletteGenStatsMode::ALL
-                    .iter()
-                    .map(|m| SharedString::from(gif_stats_mode_label(*m)))
-                    .collect();
-                let dithers: Vec<SharedString> = FFmpegPaletteUseDither::ALL
-                    .iter()
-                    .map(|d| SharedString::from(gif_dither_label(*d)))
-                    .collect();
+                let stats_modes = labels(FFmpegPaletteGenStatsMode::ALL, gif_stats_mode_label);
+                let dithers = labels(FFmpegPaletteUseDither::ALL, gif_dither_label);
                 right_card = right_card
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(field_label(tr(sc::FFmpegOptionsWindow_Palette_mode), p, lh))
-                            .child(self.render_combo(
-                                OpenCombo::GifStatsMode,
-                                "ffmpeg-gif-stats-mode",
-                                tr(sc::FFmpegOptionsWindow_Palette_mode),
-                                "",
-                                stats_modes,
-                                self.model.options.gif_stats_mode.index(),
-                                true,
-                                p,
-                                window,
-                                cx,
-                                |this, idx, window, cx| {
-                                    if let Some(&mode) = FFmpegPaletteGenStatsMode::ALL.get(idx) {
-                                        this.model.options.gif_stats_mode = mode;
-                                        this.sync_command_preview(window, cx);
-                                        this.emit_save(cx);
-                                    }
-                                },
-                            )),
+                        self.option_combo(OpenCombo::GifStatsMode, "ffmpeg-gif-stats-mode", tr(sc::FFmpegOptionsWindow_Palette_mode), stats_modes, self.model.options.gif_stats_mode.index(), true, p, window, cx, |o, i| {
+                            o.gif_stats_mode = FFmpegPaletteGenStatsMode::ALL[i]
+                        }),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(field_label(tr(sc::FFmpegOptionsWindow_Dithering_mode), p, lh))
-                            .child(self.render_combo(
-                                OpenCombo::GifDither,
-                                "ffmpeg-gif-dither",
-                                tr(sc::FFmpegOptionsWindow_Dithering_mode),
-                                "",
-                                dithers,
-                                self.model.options.gif_dither.index(),
-                                true,
-                                p,
-                                window,
-                                cx,
-                                |this, idx, window, cx| {
-                                    if let Some(&dither) = FFmpegPaletteUseDither::ALL.get(idx) {
-                                        this.model.options.gif_dither = dither;
-                                        this.sync_command_preview(window, cx);
-                                        this.emit_save(cx);
-                                    }
-                                },
-                            )),
+                        self.option_combo(OpenCombo::GifDither, "ffmpeg-gif-dither", tr(sc::FFmpegOptionsWindow_Dithering_mode), dithers, self.model.options.gif_dither.index(), true, p, window, cx, |o, i| {
+                            o.gif_dither = FFmpegPaletteUseDither::ALL[i]
+                        }),
                     )
                     .when(self.model.show_gif_bayer_scale(), |card| {
                         card.child(
@@ -1794,64 +1697,18 @@ impl FfmpegOptionsWindow {
                     });
             }
             VideoSettingsPanel::Amf => {
-                let usages: Vec<SharedString> = FFmpegAMFUsage::ALL
-                    .iter()
-                    .map(|u| SharedString::from(amf_usage_label(*u)))
-                    .collect();
-                let qualities: Vec<SharedString> = FFmpegAMFQuality::ALL
-                    .iter()
-                    .map(|q| SharedString::from(amf_quality_label(*q)))
-                    .collect();
+                let usages = labels(FFmpegAMFUsage::ALL, amf_usage_label);
+                let qualities = labels(FFmpegAMFQuality::ALL, amf_quality_label);
                 right_card = right_card
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(field_label(tr(sc::FFmpegOptionsWindow_Usage), p, lh))
-                            .child(self.render_combo(
-                                OpenCombo::AmfUsage,
-                                "ffmpeg-amf-usage",
-                                tr(sc::FFmpegOptionsWindow_Usage),
-                                "",
-                                usages,
-                                self.model.options.amf_usage.index(),
-                                true,
-                                p,
-                                window,
-                                cx,
-                                |this, idx, window, cx| {
-                                    if let Some(&usage) = FFmpegAMFUsage::ALL.get(idx) {
-                                        this.model.options.amf_usage = usage;
-                                        this.sync_command_preview(window, cx);
-                                        this.emit_save(cx);
-                                    }
-                                },
-                            )),
+                        self.option_combo(OpenCombo::AmfUsage, "ffmpeg-amf-usage", tr(sc::FFmpegOptionsWindow_Usage), usages, self.model.options.amf_usage.index(), true, p, window, cx, |o, i| {
+                            o.amf_usage = FFmpegAMFUsage::ALL[i]
+                        }),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(field_label(tr(sc::FFmpegOptionsWindow_Quality), p, lh))
-                            .child(self.render_combo(
-                                OpenCombo::AmfQuality,
-                                "ffmpeg-amf-quality",
-                                tr(sc::FFmpegOptionsWindow_Quality),
-                                "",
-                                qualities,
-                                self.model.options.amf_quality.index(),
-                                true,
-                                p,
-                                window,
-                                cx,
-                                |this, idx, window, cx| {
-                                    if let Some(&q) = FFmpegAMFQuality::ALL.get(idx) {
-                                        this.model.options.amf_quality = q;
-                                        this.sync_command_preview(window, cx);
-                                        this.emit_save(cx);
-                                    }
-                                },
-                            )),
+                        self.option_combo(OpenCombo::AmfQuality, "ffmpeg-amf-quality", tr(sc::FFmpegOptionsWindow_Quality), qualities, self.model.options.amf_quality.index(), true, p, window, cx, |o, i| {
+                            o.amf_quality = FFmpegAMFQuality::ALL[i]
+                        }),
                     )
                     .child(
                         div()
@@ -1862,35 +1719,12 @@ impl FfmpegOptionsWindow {
                     );
             }
             VideoSettingsPanel::Qsv => {
-                let presets: Vec<SharedString> = FFmpegQSVPreset::ALL
-                    .iter()
-                    .map(|pr| SharedString::from(qsv_preset_label(*pr)))
-                    .collect();
+                let presets = labels(FFmpegQSVPreset::ALL, qsv_preset_label);
                 right_card = right_card
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(field_label(tr(sc::FFmpegOptionsWindow_Preset), p, lh))
-                            .child(self.render_combo(
-                                OpenCombo::QsvPreset,
-                                "ffmpeg-qsv-preset",
-                                tr(sc::FFmpegOptionsWindow_Preset),
-                                "",
-                                presets,
-                                self.model.options.qsv_preset.index(),
-                                true,
-                                p,
-                                window,
-                                cx,
-                                |this, idx, window, cx| {
-                                    if let Some(&preset) = FFmpegQSVPreset::ALL.get(idx) {
-                                        this.model.options.qsv_preset = preset;
-                                        this.sync_command_preview(window, cx);
-                                        this.emit_save(cx);
-                                    }
-                                },
-                            )),
+                        self.option_combo(OpenCombo::QsvPreset, "ffmpeg-qsv-preset", tr(sc::FFmpegOptionsWindow_Preset), presets, self.model.options.qsv_preset.index(), true, p, window, cx, |o, i| {
+                            o.qsv_preset = FFmpegQSVPreset::ALL[i]
+                        }),
                     )
                     .child(
                         div()
@@ -1936,10 +1770,7 @@ impl FfmpegOptionsWindow {
     fn render_audio_tab(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let lh = Theme::get(cx).line_height;
         let enabled = self.model.audio_enabled();
-        let codec_items: Vec<SharedString> = FFmpegAudioCodec::ALL
-            .iter()
-            .map(|c| SharedString::from(audio_codec_label(*c)))
-            .collect();
+        let codec_items = labels(FFmpegAudioCodec::ALL, audio_codec_label);
 
         let left_card = section_card(p, 12.0)
             .w(px(300.0))
@@ -1956,13 +1787,7 @@ impl FfmpegOptionsWindow {
                 p,
                 window,
                 cx,
-                |this, idx, window, cx| {
-                    if let Some(&codec) = FFmpegAudioCodec::ALL.get(idx) {
-                        this.model.options.audio_codec = codec;
-                        this.sync_command_preview(window, cx);
-                        this.emit_save(cx);
-                    }
-                },
+                |this, i, window, cx| this.set_option(|o| o.audio_codec = FFmpegAudioCodec::ALL[i], window, cx),
             ))
             .when(!enabled, |card| {
                 card.child(
@@ -1986,143 +1811,39 @@ impl FfmpegOptionsWindow {
 
         match self.model.audio_settings_panel() {
             AudioSettingsPanel::Aac => {
-                let items: Vec<SharedString> = AAC_BITRATES
-                    .iter()
-                    .map(|v| SharedString::from(v.to_string()))
-                    .collect();
-                let selected = AAC_BITRATES
-                    .iter()
-                    .position(|&v| v == self.model.options.aac_bitrate)
-                    .unwrap_or(2);
+                let items = AAC_BITRATES.iter().map(|v| SharedString::from(v.to_string())).collect();
+                let selected = AAC_BITRATES.iter().position(|&v| v == self.model.options.aac_bitrate).unwrap_or(2);
                 right_card = right_card.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(field_label(tr(sc::FFmpegOptionsWindow_Bitrate), p, lh))
-                        .child(self.render_combo(
-                            OpenCombo::AacBitrate,
-                            "ffmpeg-aac-bitrate",
-                            tr(sc::FFmpegOptionsWindow_Bitrate),
-                            "",
-                            items,
-                            selected,
-                            enabled,
-                            p,
-                            window,
-                            cx,
-                            |this, idx, window, cx| {
-                                if let Some(&v) = AAC_BITRATES.get(idx) {
-                                    this.model.options.aac_bitrate = v;
-                                    this.sync_command_preview(window, cx);
-                                    this.emit_save(cx);
-                                }
-                            },
-                        )),
+                    self.option_combo(OpenCombo::AacBitrate, "ffmpeg-aac-bitrate", tr(sc::FFmpegOptionsWindow_Bitrate), items, selected, enabled, p, window, cx, |o, i| {
+                            o.aac_bitrate = AAC_BITRATES[i]
+                        }),
                 );
             }
             AudioSettingsPanel::Opus => {
-                let items: Vec<SharedString> = OPUS_BITRATES
-                    .iter()
-                    .map(|v| SharedString::from(v.to_string()))
-                    .collect();
-                let selected = OPUS_BITRATES
-                    .iter()
-                    .position(|&v| v == self.model.options.opus_bitrate)
-                    .unwrap_or(3);
+                let items = OPUS_BITRATES.iter().map(|v| SharedString::from(v.to_string())).collect();
+                let selected = OPUS_BITRATES.iter().position(|&v| v == self.model.options.opus_bitrate).unwrap_or(3);
                 right_card = right_card.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(field_label(tr(sc::FFmpegOptionsWindow_Bitrate), p, lh))
-                        .child(self.render_combo(
-                            OpenCombo::OpusBitrate,
-                            "ffmpeg-opus-bitrate",
-                            tr(sc::FFmpegOptionsWindow_Bitrate),
-                            "",
-                            items,
-                            selected,
-                            enabled,
-                            p,
-                            window,
-                            cx,
-                            |this, idx, window, cx| {
-                                if let Some(&v) = OPUS_BITRATES.get(idx) {
-                                    this.model.options.opus_bitrate = v;
-                                    this.sync_command_preview(window, cx);
-                                    this.emit_save(cx);
-                                }
-                            },
-                        )),
+                    self.option_combo(OpenCombo::OpusBitrate, "ffmpeg-opus-bitrate", tr(sc::FFmpegOptionsWindow_Bitrate), items, selected, enabled, p, window, cx, |o, i| {
+                            o.opus_bitrate = OPUS_BITRATES[i]
+                        }),
                 );
             }
             AudioSettingsPanel::Vorbis => {
-                let items: Vec<SharedString> = VORBIS_QUALITIES
-                    .iter()
-                    .map(|v| SharedString::from(v.to_string()))
-                    .collect();
-                let selected = VORBIS_QUALITIES
-                    .iter()
-                    .position(|&v| v == self.model.options.vorbis_qscale)
-                    .unwrap_or(3);
+                let items = VORBIS_QUALITIES.iter().map(|v| SharedString::from(v.to_string())).collect();
+                let selected = VORBIS_QUALITIES.iter().position(|&v| v == self.model.options.vorbis_qscale).unwrap_or(3);
                 right_card = right_card.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(field_label(tr(sc::FFmpegOptionsWindow_Quality), p, lh))
-                        .child(self.render_combo(
-                            OpenCombo::VorbisQuality,
-                            "ffmpeg-vorbis-quality",
-                            tr(sc::FFmpegOptionsWindow_Quality),
-                            "",
-                            items,
-                            selected,
-                            enabled,
-                            p,
-                            window,
-                            cx,
-                            |this, idx, window, cx| {
-                                if let Some(&v) = VORBIS_QUALITIES.get(idx) {
-                                    this.model.options.vorbis_qscale = v;
-                                    this.sync_command_preview(window, cx);
-                                    this.emit_save(cx);
-                                }
-                            },
-                        )),
+                    self.option_combo(OpenCombo::VorbisQuality, "ffmpeg-vorbis-quality", tr(sc::FFmpegOptionsWindow_Quality), items, selected, enabled, p, window, cx, |o, i| {
+                            o.vorbis_qscale = VORBIS_QUALITIES[i]
+                        }),
                 );
             }
             AudioSettingsPanel::Mp3 => {
-                let items: Vec<SharedString> = MP3_QUALITIES
-                    .iter()
-                    .map(|v| SharedString::from(v.to_string()))
-                    .collect();
-                let selected = MP3_QUALITIES
-                    .iter()
-                    .position(|&v| v == self.model.options.mp3_qscale)
-                    .unwrap_or(5);
+                let items = MP3_QUALITIES.iter().map(|v| SharedString::from(v.to_string())).collect();
+                let selected = MP3_QUALITIES.iter().position(|&v| v == self.model.options.mp3_qscale).unwrap_or(5);
                 right_card = right_card.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(field_label(tr(sc::FFmpegOptionsWindow_Quality), p, lh))
-                        .child(self.render_combo(
-                            OpenCombo::Mp3Quality,
-                            "ffmpeg-mp3-quality",
-                            tr(sc::FFmpegOptionsWindow_Quality),
-                            "",
-                            items,
-                            selected,
-                            enabled,
-                            p,
-                            window,
-                            cx,
-                            |this, idx, window, cx| {
-                                if let Some(&v) = MP3_QUALITIES.get(idx) {
-                                    this.model.options.mp3_qscale = v;
-                                    this.sync_command_preview(window, cx);
-                                    this.emit_save(cx);
-                                }
-                            },
-                        ))
+                    self.option_combo(OpenCombo::Mp3Quality, "ffmpeg-mp3-quality", tr(sc::FFmpegOptionsWindow_Quality), items, selected, enabled, p, window, cx, |o, i| {
+                            o.mp3_qscale = MP3_QUALITIES[i]
+                        })
                         .child(
                             hint_text(tr(sc::FFmpegOptionsWindow_Lower_values_higher_quality), p, lh).mt(px(6.0)),
                         ),
@@ -2236,6 +1957,11 @@ impl FfmpegOptionsWindow {
             .child(command_card)
             .into_any_element()
     }
+}
+
+/// The items of a combo box over an enum's values.
+fn labels<T: Copy>(values: &[T], label: fn(T) -> &'static str) -> Vec<SharedString> {
+    values.iter().map(|v| SharedString::from(label(*v))).collect()
 }
 
 /// `Border.section-card` round a `StackPanel` whose `Spacing` is `spacing`.

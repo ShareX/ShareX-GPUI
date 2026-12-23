@@ -15,6 +15,7 @@ use sharex_core::ContentAlignment;
 use sharex_l10n::{tools as t, tr};
 use sharex_theme::Palette;
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
+use sharex_ui::dismiss::{popup_closed_by, Align, Hanging};
 use sharex_ui::text_undo::SetText as _;
 
 /// The border and background colors' picker: a bare `ColorView` in a `Button.Flyout`
@@ -338,28 +339,15 @@ impl OptionsWindow {
         {
             // No dismiss layer closes it, so a press the window cannot see closes it here.
             let view = cx.entity().downgrade();
-            el = el.child(
-                sharex_ui::dismiss::popup_closed_by(
-                    div().absolute().top(px(44.0)).right_0().child(
-                        div()
-                            .id(SharedString::from(format!("{id}-popup")))
-                            .occlude()
-                            .bg(hsla(p.control_background))
-                            .scaled_border(1.0)
-                            .border_color(hsla(p.border))
-                            .rounded(px(4.0))
-                            .p(px(8.0))
-                            .child(picker.clone()),
-                    ),
-                    move |_, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            this.picker = None;
-                            cx.notify();
-                        });
-                    },
-                )
-                .with_priority(3),
-            );
+            el = el.child(Hanging::below(40.0, Align::Right).place(crate::tool_style::flyout_box(id, picker.clone(), p), |placed| {
+                popup_closed_by(placed, move |_, cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        this.picker = None;
+                        cx.notify();
+                    });
+                })
+                .with_priority(3)
+            }));
         }
         el.into_any_element()
     }
@@ -405,11 +393,7 @@ impl OptionsWindow {
 
 /// `Border.tool-panel`: the panel background, a 1px border, radius 4 and padding 12; rows 10 apart.
 fn tool_panel(heading: &'static str, p: &Palette) -> gpui::Div {
-    div()
-        .bg(hsla(p.background_panel))
-        .scaled_border(1.0)
-        .border_color(hsla(p.border))
-        .rounded(px(4.0))
+    crate::tool_style::panel(p)
         .p(px(12.0))
         .flex()
         .flex_col()

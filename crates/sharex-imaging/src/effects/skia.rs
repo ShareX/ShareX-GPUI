@@ -8,7 +8,7 @@
 use super::helpers::*;
 pub use super::helpers::{check_size, filled_pixmap, fits, from_pixmap, par_rows_px, skia_round_trip, to_pixmap};
 use image::RgbaImage;
-use tiny_skia::{Pixmap, PremultipliedColorU8};
+use tiny_skia::{BlendMode, FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, PathSegment, Pixmap, PixmapMut, PixmapPaint, Point, PremultipliedColorU8, Rect, Stroke, Transform};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Gaussian blur (`SKImageFilter.CreateBlur`, `SKMaskFilter.CreateBlur`)
@@ -48,7 +48,7 @@ pub fn blur_pixmap(pixmap: &mut Pixmap, sigma_x: f32, sigma_y: f32) {
 pub fn draw_blurred(target: &mut Pixmap, image: &Pixmap, x: i32, y: i32, sigma: f32, mode: Blend, opacity: f32) {
     let r = blur_reach(sigma) as i32 + 1;
     let Some(mut layer) = Pixmap::new(image.width() + 2 * r as u32, image.height() + 2 * r as u32) else { return };
-    layer.draw_pixmap(r, r, image.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    layer.draw_pixmap(r, r, image.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     blur_pixmap(&mut layer, sigma, sigma);
     draw_layer(target, &layer, x - r, y - r, mode, opacity);
 }
@@ -72,7 +72,7 @@ pub fn blur_reach(sigma: f32) -> u32 {
 pub fn blur_clamped_padded(src: &RgbaImage, sigma: f32, padding: u32) -> RgbaImage {
     let padded = pad_clamp(src, padding);
     let blurred = blur(&padded, sigma, sigma);
-    crop_rect(&blurred, padding, padding, src.width(), src.height())
+    crop_rect(&blurred, padding as i32, padding as i32, src.width(), src.height())
 }
 
 /// `AnalogEffectHelper.CreateBlurredClamp(source, radius)`.
@@ -100,10 +100,11 @@ pub fn pad_clamp(src: &RgbaImage, padding: u32) -> RgbaImage {
 }
 
 /// The `w` x `h` part of `src` at (`x`, `y`), transparent where it is outside `src`.
-pub fn crop_rect(src: &RgbaImage, x: u32, y: u32, w: u32, h: u32) -> RgbaImage {
-    RgbaImage::from_fn(w.max(1), h.max(1), |cx, cy| {
-        let (sx, sy) = (x + cx, y + cy);
-        if sx < src.width() && sy < src.height() { *src.get_pixel(sx, sy) } else { image::Rgba([0, 0, 0, 0]) }
+pub fn crop_rect(src: &RgbaImage, x: i32, y: i32, w: u32, h: u32) -> RgbaImage {
+    RgbaImage::from_fn(w, h, |cx, cy| {
+        let (sx, sy) = (x + cx as i32, y + cy as i32);
+        let inside = sx >= 0 && sy >= 0 && (sx as u32) < src.width() && (sy as u32) < src.height();
+        if inside { *src.get_pixel(sx as u32, sy as u32) } else { image::Rgba(TRANSPARENT) }
     })
 }
 
@@ -304,7 +305,7 @@ pub enum Blend {
 }
 
 impl Blend {
-    pub fn tiny_skia(self) -> tiny_skia::BlendMode {
+    pub fn tiny_skia(self) -> BlendMode {
         use tiny_skia::BlendMode as B;
         match self {
             Self::Src => B::Source,
@@ -359,10 +360,11 @@ fn unpremul_f(o: [f32; 4]) -> Px {
 // ---------------------------------------------------------------------------------------------------------------------
 // Image filters
 
-/// `SKImageFilter.CreateMatrixConvolution` with a 3 x 3 kernel and its target at the center (`ConvolutionHelper.Apply3x3`).
-/// Skia applies the tile mode only to a crop rectangle, which the effects never pass, so pixels outside the image are
-/// transparent whatever tile mode the C# code names (measured against SkiaSharp). `bias` is in 0..255 units. With `convolve_alpha` the premultiplied channels and
-/// alpha are convolved; without, the unpremultiplied colors are and alpha stays.
+/// `SKImageFilter.CreateMatrixConvolution` with a 3 x 3 kernel and its target at the center
+/// (`ConvolutionHelper.Apply3x3`). Skia applies the tile mode only to a crop rectangle, which the effects never pass,
+/// so pixels outside the image are transparent whatever tile mode the C# code names (measured against SkiaSharp).
+/// `bias` is in 0..255 units. With `convolve_alpha` the premultiplied channels and alpha are convolved; without, the
+/// unpremultiplied colors are and alpha stays.
 pub fn convolve_3x3(src: &RgbaImage, kernel: &[f32; 9], gain: f32, bias: f32, convolve_alpha: bool) -> RgbaImage {
     let s = Src::new(src);
     let (w, h) = (s.w as i64, s.h as i64);
@@ -420,14 +422,26 @@ pub fn dilate(src: &RgbaImage, rx: u32, ry: u32) -> RgbaImage {
     let pass = |data: &[[u8; 4]], w: usize, h: usize, r: usize| -> Vec<[u8; 4]> {
         let mut out = vec![[0u8; 4]; w * h];
         par_bands(data, &mut out, w, h, |s, d| {
-            for x in 0..w {
-                let lo = x.saturating_sub(r);
-                let hi = (x + r).min(w - 1);
-                let mut v = s[lo];
-                for p in &s[lo + 1..=hi] {
-                    v = std::array::from_fn(|c| v[c].max(p[c]));
-                }
-                d[x] = v;
+            // The row in blocks as long as the window (van Herk): a window spans at most two of them, so its maximum is
+            // that of the end of one block and of the start of the next, whatever the radius.
+            let window = 2 * r + 1;
+            let max = |a: [u8; 4], b: [u8; 4]| -> [u8; 4] { std::array::from_fn(|c| a[c].max(b[c])) };
+            let (mut from_start, mut to_end) = (s.to_vec(), s.to_vec());
+            for x in (1..w).filter(|x| x % window != 0) {
+                from_start[x] = max(from_start[x], from_start[x - 1]);
+            }
+            for x in (0..w - 1).rev().filter(|x| (x + 1) % window != 0) {
+                to_end[x] = max(to_end[x], to_end[x + 1]);
+            }
+            for (x, out) in d.iter_mut().enumerate() {
+                let last = (x + r).min(w - 1);
+                *out = match x.checked_sub(r) {
+                    // Cut off by the left edge, the window starts with the first block and lies in it.
+                    None => from_start[last],
+                    // Cut off by the right edge, it can lie in one block without starting with it.
+                    Some(first) if first / window == last / window => to_end[first],
+                    Some(first) => max(to_end[first], from_start[last]),
+                };
             }
         });
         out
@@ -448,8 +462,8 @@ pub fn dilate(src: &RgbaImage, rx: u32, ry: u32) -> RgbaImage {
 /// Draws a premultiplied `layer` onto `target` at (`x`, `y`) with `mode` and `opacity` (a `SKPaint` with
 /// `BlendMode` and `Color.WithAlpha`).
 pub fn draw_layer(target: &mut Pixmap, layer: &Pixmap, x: i32, y: i32, mode: Blend, opacity: f32) {
-    let paint = tiny_skia::PixmapPaint { opacity: clamp01(opacity), blend_mode: mode.tiny_skia(), quality: tiny_skia::FilterQuality::Nearest };
-    target.draw_pixmap(x, y, layer.as_ref(), &paint, tiny_skia::Transform::identity(), None);
+    let paint = PixmapPaint { opacity: clamp01(opacity), blend_mode: mode.tiny_skia(), quality: FilterQuality::Nearest };
+    target.draw_pixmap(x, y, layer.as_ref(), &paint, Transform::identity(), None);
 }
 
 /// A tiny-skia color from a straight pixel.
@@ -458,8 +472,8 @@ pub fn color(c: Px) -> tiny_skia::Color {
 }
 
 /// A solid, antialiased paint of a straight color (`new SKPaint { Color = c, IsAntialias = true }`).
-pub fn paint(c: Px) -> tiny_skia::Paint<'static> {
-    let mut p = tiny_skia::Paint::default();
+pub fn paint(c: Px) -> Paint<'static> {
+    let mut p = Paint::default();
     p.set_color(color(c));
     p.anti_alias = true;
     p
@@ -477,23 +491,23 @@ pub fn with_alpha(c: Px, a: u8) -> Px {
 /// right point clockwise (y down), the bottom-right, bottom-left, top-left and top-right quarters. Skia keeps one
 /// quad per quarter when that is within a quarter pixel of the arc (`SkConic::computeQuadPOW2`), which tiny-skia
 /// never does (it splits every conic at least once), so small circles there are rounder and slightly smaller.
-pub fn circle_quarters(r: f32) -> [Vec<(tiny_skia::Point, tiny_skia::Point)>; 4] {
-    let mut quarters: [Vec<(tiny_skia::Point, tiny_skia::Point)>; 4] = Default::default();
+pub fn circle_quarters(r: f32) -> [Vec<(Point, Point)>; 4] {
+    let mut quarters: [Vec<(Point, Point)>; 4] = Default::default();
     let a = std::f32::consts::FRAC_1_SQRT_2 - 1.0;
     let k = a / (4.0 * (2.0 + a));
     let error = ((k * -r) * (k * -r) * 2.0).sqrt();
     if error <= 0.25 {
-        let p = |x: f32, y: f32| tiny_skia::Point::from_xy(x, y);
+        let p = |x: f32, y: f32| Point::from_xy(x, y);
         quarters[0].push((p(r, r), p(0.0, r)));
         quarters[1].push((p(-r, r), p(-r, 0.0)));
         quarters[2].push((p(-r, -r), p(0.0, -r)));
         quarters[3].push((p(r, -r), p(r, 0.0)));
         return quarters;
     }
-    let Some(oval) = tiny_skia::PathBuilder::from_circle(0.0, 0.0, r) else { return quarters };
+    let Some(oval) = PathBuilder::from_circle(0.0, 0.0, r) else { return quarters };
     let mut quarter = 0;
     for seg in oval.segments() {
-        if let tiny_skia::PathSegment::QuadTo(c, p) = seg {
+        if let PathSegment::QuadTo(c, p) = seg {
             quarters[quarter.min(3)].push((c, p));
             if (p.x.abs() < 1e-4 && p.y.abs() > 0.0) || (p.y.abs() < 1e-4 && p.x.abs() > 0.0) {
                 quarter += 1;
@@ -504,7 +518,7 @@ pub fn circle_quarters(r: f32) -> [Vec<(tiny_skia::Point, tiny_skia::Point)>; 4]
 }
 
 /// Adds a circle (`SKPath.AddCircle`, `canvas.DrawCircle`) flattened as Skia does.
-pub fn push_circle(pb: &mut tiny_skia::PathBuilder, cx: f32, cy: f32, r: f32) {
+pub fn push_circle(pb: &mut PathBuilder, cx: f32, cy: f32, r: f32) {
     if !(r > 0.0) {
         return;
     }
@@ -519,9 +533,9 @@ pub fn push_circle(pb: &mut tiny_skia::PathBuilder, cx: f32, cy: f32, r: f32) {
 
 /// Adds a rounded rectangle (`SKPath.AddRoundRect`, `canvas.DrawRoundRect`) with circular corners of `r`, flattened
 /// as Skia does.
-pub fn push_round_rect(pb: &mut tiny_skia::PathBuilder, x: f32, y: f32, w: f32, h: f32, r: f32) {
+pub fn push_round_rect(pb: &mut PathBuilder, x: f32, y: f32, w: f32, h: f32, r: f32) {
     let r = r.min(w * 0.5).min(h * 0.5);
-    let Some(rect) = tiny_skia::Rect::from_xywh(x, y, w, h) else { return };
+    let Some(rect) = Rect::from_xywh(x, y, w, h) else { return };
     if !(r > 0.0) {
         pb.push_rect(rect);
         return;
@@ -543,16 +557,16 @@ pub fn push_round_rect(pb: &mut tiny_skia::PathBuilder, x: f32, y: f32, w: f32, 
 
 /// A circle path (`SKPath.AddCircle`), flattened as Skia flattens it: use it instead of `PathBuilder::from_circle`,
 /// whose small circles come out rounder and smaller than Skia's.
-pub fn circle_path(cx: f32, cy: f32, r: f32) -> Option<tiny_skia::Path> {
-    let mut pb = tiny_skia::PathBuilder::new();
+pub fn circle_path(cx: f32, cy: f32, r: f32) -> Option<Path> {
+    let mut pb = PathBuilder::new();
     push_circle(&mut pb, cx, cy, r);
     pb.finish()
 }
 
 /// `canvas.DrawCircle(cx, cy, r, paint)` filled.
-pub fn fill_circle(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, paint: &tiny_skia::Paint) {
+pub fn fill_circle(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, paint: &Paint) {
     if let Some(path) = circle_path(cx, cy, r) {
-        pm.fill_path(&path, paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+        pm.fill_path(&path, paint, FillRule::Winding, Transform::identity(), None);
     }
 }
 
@@ -562,7 +576,7 @@ pub fn fill_circle(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, paint: &tiny_skia:
 /// Laid-out text as glyph outlines, from the editor's text engine (system fonts with fallback).
 pub struct TextPath {
     /// The outlines, with the layout box's top-left at (0, 0); `None` for blank text.
-    pub path: Option<tiny_skia::Path>,
+    pub path: Option<Path>,
     pub width: f32,
     pub height: f32,
     /// The first line's baseline, from the top of the box: `SKCanvas.DrawText` takes the baseline as its `y`.
@@ -572,7 +586,7 @@ pub struct TextPath {
 /// The outlines of `text` in `family` (empty: the default sans serif) at `size` pixels.
 pub fn text_path(text: &str, family: &str, size: f32, bold: bool, italic: bool) -> TextPath {
     let spec = sharex_render::text::TextSpec { text, family, size: size.max(1.0), bold, italic };
-    let mut engine = sharex_render::text::engine().lock().unwrap_or_else(|e| e.into_inner());
+    let mut engine = sharex_render::text::engine();
     let outline = engine.outline(&spec, None, sharex_render::text::LineAlign::Left);
     TextPath { path: outline.path, width: outline.width, height: outline.height, baseline: outline.baseline }
 }
@@ -580,7 +594,7 @@ pub fn text_path(text: &str, family: &str, size: f32, bold: bool, italic: bool) 
 /// `SKFont.MeasureText`: the advance width of `text`.
 pub fn measure_text(text: &str, family: &str, size: f32, bold: bool, italic: bool) -> f32 {
     let spec = sharex_render::text::TextSpec { text, family, size: size.max(1.0), bold, italic };
-    let mut engine = sharex_render::text::engine().lock().unwrap_or_else(|e| e.into_inner());
+    let mut engine = sharex_render::text::engine();
     engine.measure(&spec).0
 }
 
@@ -647,11 +661,11 @@ pub trait TextBackend: Send + Sync {
     fn measure(&self, font: &FontSpec, text: &str) -> f32;
     /// `SKFont.GetTextPath(text, (x, y))`: the glyph outlines with the first glyph's origin at (`x`, `y`) on the
     /// baseline; `None` for blank text.
-    fn path(&self, font: &FontSpec, text: &str, x: f32, y: f32) -> Option<tiny_skia::Path>;
+    fn path(&self, font: &FontSpec, text: &str, x: f32, y: f32) -> Option<Path>;
     /// `SKCanvas.DrawText(text, x, y, font, paint)` with an anti-aliased solid paint of `color` (straight alpha), the
     /// canvas's matrix `transform`: the first glyph's origin at (`x`, `y`) on the baseline.
     #[allow(clippy::too_many_arguments)]
-    fn draw(&self, target: &mut tiny_skia::PixmapMut<'_>, font: &FontSpec, text: &str, x: f32, y: f32, color: Px, transform: tiny_skia::Transform);
+    fn draw(&self, target: &mut PixmapMut<'_>, font: &FontSpec, text: &str, x: f32, y: f32, color: Px, transform: Transform);
 }
 
 static TEXT_BACKEND: std::sync::OnceLock<&'static dyn TextBackend> = std::sync::OnceLock::new();
@@ -670,19 +684,19 @@ pub fn text_backend() -> Option<&'static dyn TextBackend> {
 /// coverage: through the [`TextBackend`] when one is installed, otherwise by filling the shared text engine's outlines.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_text(
-    target: &mut tiny_skia::PixmapMut<'_>,
+    target: &mut PixmapMut<'_>,
     font: &FontSpec,
     text: &str,
     x: f32,
     y: f32,
     color: Px,
-    transform: tiny_skia::Transform,
-    clip: Option<&tiny_skia::Mask>,
+    transform: Transform,
+    clip: Option<&Mask>,
 ) {
     let Some(backend) = text_backend() else {
         let t = text_path(text, font.family, font.size, font.bold(), font.italic);
         if let Some(path) = &t.path {
-            target.fill_path(path, &paint(color), tiny_skia::FillRule::Winding, transform.pre_translate(x, y - t.baseline), clip);
+            target.fill_path(path, &paint(color), FillRule::Winding, transform.pre_translate(x, y - t.baseline), clip);
         }
         return;
     };
@@ -816,7 +830,7 @@ fn hue_of(r: f32, g: f32, b: f32, max: f32, delta: f32) -> f32 {
 /// `System.Random`. Seeded, it is .NET's subtractive generator (`Net5CompatSeedImpl`), so a seeded effect draws
 /// the same pattern as the C# editor. `Random.Shared` is unseeded there, so [`DotNetRandom::shared`] seeds from
 /// the clock.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DotNetRandom {
     seed_array: [i32; 56],
     inext: usize,
@@ -912,17 +926,18 @@ impl DotNetRandom {
         self.internal_sample()
     }
 
-    /// `Next(max)`: 0 to `max - 1` (0 when `max` is 0 or less).
+    /// `Next(max)`: 0 to `max - 1` (0 when `max` is 0, which takes a sample as in .NET, or less).
     pub fn next_max(&mut self, max: i32) -> i32 {
-        if max <= 0 {
+        if max < 0 {
             return 0;
         }
         (self.sample() * max as f64) as i32
     }
 
-    /// `Next(min, max)`: `min` to `max - 1` (`min` when `max <= min`).
+    /// `Next(min, max)`: `min` to `max - 1` (`min` when they are equal, which takes a sample as in .NET, or when `max`
+    /// is less).
     pub fn next_range(&mut self, min: i32, max: i32) -> i32 {
-        if max <= min {
+        if max < min {
             return min;
         }
         let range = max as i64 - min as i64;
@@ -938,10 +953,14 @@ impl DotNetRandom {
         self.sample()
     }
 
-    /// `NextSingle()`.
+    /// `NextSingle()`: a float in 0..1. A sample that rounds up to 1 is drawn again, as .NET does.
     pub fn next_single(&mut self) -> f32 {
-        let v = self.sample() as f32;
-        if v >= 1.0 { 0.999_999_94 } else { v }
+        loop {
+            let v = self.sample() as f32;
+            if v < 1.0 {
+                return v;
+            }
+        }
     }
 }
 
@@ -949,14 +968,14 @@ impl DotNetRandom {
 // Drawing on a canvas (`SKCanvas.DrawBitmap`, `DrawPath` with a stroke)
 
 /// `SKCanvas.DrawBitmap(source, x, y)`: the source drawn source-over at a whole-pixel offset.
-pub fn draw_bitmap(pixmap: &mut tiny_skia::Pixmap, source: &RgbaImage, x: i32, y: i32) {
+pub fn draw_bitmap(pixmap: &mut Pixmap, source: &RgbaImage, x: i32, y: i32) {
     draw_bitmap_mut(&mut pixmap.as_mut(), source, x, y);
 }
 
 /// [`draw_bitmap`] onto a pixmap view (a canvas's pixels, [`canvas_pixmap`]).
-pub fn draw_bitmap_mut(pixmap: &mut tiny_skia::PixmapMut, source: &RgbaImage, x: i32, y: i32) {
+pub fn draw_bitmap_mut(pixmap: &mut PixmapMut, source: &RgbaImage, x: i32, y: i32) {
     let src = to_pixmap(source);
-    pixmap.draw_pixmap(x, y, src.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    pixmap.draw_pixmap(x, y, src.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
 }
 
 /// `SKCanvas.ClipPath(path, Intersect, antialias: true)` then `DrawBitmap(source, 0, 0)` on a cleared canvas: the
@@ -965,7 +984,7 @@ pub fn draw_bitmap_mut(pixmap: &mut tiny_skia::PixmapMut, source: &RgbaImage, x:
 /// draws in floats: the colour stays and the alpha is `a * coverage / 255`, rounded half up.
 pub fn clip_bitmap(source: &RgbaImage, path: &sharex_render::sk_path::SkPath) -> RgbaImage {
     let (w, h) = (source.width(), source.height());
-    let mask = sharex_render::scan::clip_sk_path_mask(path, tiny_skia::FillRule::Winding, false, w, h);
+    let mask = sharex_render::scan::clip_sk_path_mask(path, FillRule::Winding, false, w, h);
     let straight = straight_store();
     let mut out = source.clone();
     for (p, &m) in out.pixels_mut().zip(&mask) {
@@ -978,24 +997,18 @@ pub fn clip_bitmap(source: &RgbaImage, path: &sharex_render::sk_path::SkPath) ->
             p.0 = if a == 0 { TRANSPARENT } else { [p.0[0], p.0[1], p.0[2], a] };
             continue;
         }
-        let pm = tiny_skia::ColorU8::from_rgba(p.0[0], p.0[1], p.0[2], p.0[3]).premultiply();
         let scale = m as u32 + 1;
         let ch = |v: u8| ((v as u32 * scale) >> 8) as u8;
-        p.0 = match tiny_skia::PremultipliedColorU8::from_rgba(ch(pm.red()), ch(pm.green()), ch(pm.blue()), ch(pm.alpha())) {
-            Some(c) => {
-                let d = c.demultiply();
-                [d.red(), d.green(), d.blue(), d.alpha()]
-            }
-            None => TRANSPARENT,
-        };
+        let [r, g, b, a] = premultiply(p.0).map(ch);
+        p.0 = PremultipliedColorU8::from_rgba(r, g, b, a).map_or(TRANSPARENT, demultiply);
     }
     out
 }
 
 /// A stroke of `path` with `width` and Skia's defaults (miter join, butt cap).
-pub fn stroke_path(pm: &mut Pixmap, path: &tiny_skia::Path, width: f32, paint: &tiny_skia::Paint) {
-    let stroke = tiny_skia::Stroke { width, ..Default::default() };
-    pm.stroke_path(path, paint, &stroke, tiny_skia::Transform::identity(), None);
+pub fn stroke_path(pm: &mut Pixmap, path: &Path, width: f32, paint: &Paint) {
+    let stroke = Stroke { width, ..Default::default() };
+    pm.stroke_path(path, paint, &stroke, Transform::identity(), None);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1094,7 +1107,7 @@ impl<'a> Sampler<'a> {
 }
 
 /// `SkiaDrawing.Fill(color)`: a solid-color paint with antialiasing on or off.
-pub fn solid(c: Px, anti_alias: bool) -> tiny_skia::Paint<'static> {
+pub fn solid(c: Px, anti_alias: bool) -> Paint<'static> {
     let mut p = paint(c);
     p.anti_alias = anti_alias;
     p
@@ -1103,6 +1116,23 @@ pub fn solid(c: Px, anti_alias: bool) -> tiny_skia::Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dilate_takes_the_maximum_of_the_whole_window() {
+        let image = RgbaImage::from_fn(23, 9, |x, y| {
+            let v = (x * 73 + y * 151 + x * y * 7) % 256;
+            image::Rgba([v as u8, 255 - v as u8, (v / 2) as u8, 255])
+        });
+        for (rx, ry) in [(0, 1), (1, 0), (2, 3), (5, 4), (11, 2), (30, 30)] {
+            let out = dilate(&image, rx, ry);
+            for (x, y, p) in out.enumerate_pixels() {
+                let (columns, rows) = (x.saturating_sub(rx)..=(x + rx).min(22), y.saturating_sub(ry)..=(y + ry).min(8));
+                let window = rows.flat_map(|sy| columns.clone().map(move |sx| (sx, sy)));
+                let expected = window.fold([0; 4], |m: Px, (sx, sy)| std::array::from_fn(|c| m[c].max(image.get_pixel(sx, sy).0[c])));
+                assert_eq!(p.0, expected, "radius {rx} x {ry} at {x}, {y}");
+            }
+        }
+    }
 
     #[test]
     fn a_large_blur_keeps_a_bright_line_bright() {
@@ -1119,7 +1149,6 @@ mod tests {
             assert_eq!(dst[src.len() / 2], [255, 128, 0, 255], "sigma {sigma}");
         }
     }
-
 
     #[test]
     fn seeded_random_matches_dotnet() {

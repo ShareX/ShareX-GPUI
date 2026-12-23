@@ -5,7 +5,7 @@ use gpui::{WindowKind, px};
 
 /// Whether the current session uses GPUI's Wayland backend (`WAYLAND_DISPLAY` non-empty).
 pub fn use_layer_shell() -> bool {
-    sharex_region::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref())
+    sharex_region::on_wayland()
 }
 
 /// Full-output overlay layer surface covering the whole monitor on `Layer::Overlay`.

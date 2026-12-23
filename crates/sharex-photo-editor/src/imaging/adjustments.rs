@@ -169,14 +169,8 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
                 let wh = clamp((l - 0.66) * 3.0, 0.0, 1.0);
                 let wm = 1.0 - ws - wh;
                 let d = |i: usize| (shadows[i] * ws + mid[i] * wm + high[i] * wh) * 0.4;
-                let (mut r, mut g, mut b) = (clamp(r + d(0), 0.0, 1.0), clamp(g + d(1), 0.0, 1.0), clamp(b + d(2), 0.0, 1.0));
-                if preserve {
-                    let d = l - cm::luminance(r, g, b);
-                    r += d;
-                    g += d;
-                    b += d;
-                }
-                (r, g, b)
+                let (r, g, b) = (clamp(r + d(0), 0.0, 1.0), clamp(g + d(1), 0.0, 1.0), clamp(b + d(2), 0.0, 1.0));
+                if preserve { with_luminance(r, g, b, l) } else { (r, g, b) }
             })
         }
         K::BlackAndWhite => {
@@ -189,8 +183,8 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
                 s.get("magentas", 80.0),
             ];
             let tint = s.get("tint", 0.0) > 0.0;
-            let tc = s.color;
-            let (th, ts, _) = cm::rgb_to_hsl(tc.r as f32 / 255.0, tc.g as f32 / 255.0, tc.b as f32 / 255.0);
+            let [tr, tg, tb, _] = s.color.to_f32();
+            let (th, ts, _) = cm::rgb_to_hsl(tr, tg, tb);
             Box::new(move |r, g, b| {
                 let (h, sat, _) = cm::rgb_to_hsl(r, g, b);
                 let min = min_nan(r, min_nan(g, b));
@@ -202,7 +196,7 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
                 let f = sector - sector.floor();
                 let wv = (weights[i0 as usize] * (1.0 - f) + weights[i1 as usize] * f) / 100.0;
                 let chroma = max_nan(r, max_nan(g, b)) - min;
-                let mut gray = clamp(min + chroma * wv * 1.0 + (lum - min) * 0.0, 0.0, 1.0);
+                let mut gray = clamp(min + chroma * wv, 0.0, 1.0);
                 if sat < 0.001 {
                     gray = lum;
                 }
@@ -210,21 +204,14 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
             })
         }
         K::PhotoFilter => {
-            let c = s.color;
             let density = s.get("density", 25.0) / 100.0;
             let preserve = s.get("preserve", 1.0) > 0.0;
-            let (cr, cg, cb) = (c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0);
+            let [cr, cg, cb, _] = s.color.to_f32();
             Box::new(move |r, g, b| {
                 let l = cm::luminance(r, g, b);
                 let f = |v: f32, c: f32| v + (v * c * 2.0 - v) * density * 0.5 + (c - v) * density * 0.25;
-                let (mut r, mut g, mut b) = (clamp(f(r, cr), 0.0, 1.0), clamp(f(g, cg), 0.0, 1.0), clamp(f(b, cb), 0.0, 1.0));
-                if preserve {
-                    let d = l - cm::luminance(r, g, b);
-                    r += d;
-                    g += d;
-                    b += d;
-                }
-                (r, g, b)
+                let (r, g, b) = (clamp(f(r, cr), 0.0, 1.0), clamp(f(g, cg), 0.0, 1.0), clamp(f(b, cb), 0.0, 1.0));
+                if preserve { with_luminance(r, g, b, l) } else { (r, g, b) }
             })
         }
         K::ChannelMixer => {
@@ -258,10 +245,10 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
         K::GradientMap => {
             let default = GradientDefinition::two_color(Color::BLACK, Color::WHITE, FOREGROUND_TO_BACKGROUND);
             let gradient = s.gradient.as_ref().unwrap_or(&default);
-            let lut: Vec<Color> = (0..256).map(|i| gradient.sample(i as f32 / 255.0)).collect();
+            let lut: Vec<[f32; 4]> = (0..256).map(|i| gradient.sample(i as f32 / 255.0).to_f32()).collect();
             Box::new(move |r, g, b| {
                 let c = lut[((cm::luminance(r, g, b) * 255.0) as i32).clamp(0, 255) as usize];
-                (c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0)
+                (c[0], c[1], c[2])
             })
         }
         K::SelectiveColor => {
@@ -324,6 +311,12 @@ pub fn create_function(s: &AdjustmentSettings) -> PixelFunction {
         K::MatchColor => color_match::create_function(s),
         K::HdrToning => identity(),
     }
+}
+
+/// Preserve Luminosity: a colour moved by the same amount in each channel to the luminance `l`.
+fn with_luminance(r: f32, g: f32, b: f32, l: f32) -> (f32, f32, f32) {
+    let d = l - cm::luminance(r, g, b);
+    (r + d, g + d, b + d)
 }
 
 fn identity() -> PixelFunction {

@@ -70,6 +70,16 @@ enum Clip {
     Aa { bounds: IntRect, alpha: Vec<u8> },
 }
 
+impl Clip {
+    /// The rectangle the clip lies in, and whether it is antialiased, so a draw goes through its blitter.
+    fn bounds(&self) -> (IntRect, bool) {
+        match self {
+            Clip::Rect(r) => (*r, false),
+            Clip::Aa { bounds, .. } => (*bounds, true),
+        }
+    }
+}
+
 /// A premultiplied RGBA bitmap with a clip stack (`SKCanvas` on an `SKBitmap`).
 #[derive(Clone, Debug)]
 pub struct Canvas {
@@ -239,9 +249,7 @@ fn pipeline_over_alpha(d: Pm, color: [u8; 4], aa: u8, paint_alpha: u8) -> Pm {
         let c = byte(aa);
         r = [0, 1, 2, 3].map(|i| (r[i] - dst[i]).mul_add(c, dst[i]));
     }
-    let scale = if r[3] > 0.0 { 1.0 / r[3] } else { 0.0 };
-    let out = [r[0] * scale, r[1] * scale, r[2] * scale, r[3]];
-    out.map(|v| (v.clamp(0.0, 1.0) * 255.0).round_ties_even() as u8)
+    store_unpremul(r)
 }
 
 /// The coverage, per pixel of a `width` x `height` device, of `path` stroked with an antialiased `stroke` as Skia
@@ -281,7 +289,6 @@ pub fn stroke_coverage(path: &SkPath, stroke: &tiny_skia::Stroke, coverage_as_al
 }
 
 /// `blitV(x, y, h, alpha)`: the column's pixels on a `dw` x `dh` device.
-#[allow(clippy::too_many_arguments)]
 fn push_v(out: &mut Vec<Write>, x: i32, y: i32, h: i32, alpha: u8, dw: i32, dh: i32) {
     if x >= 0 && x < dw {
         for yy in y.max(0)..(y + h).min(dh) {
@@ -291,7 +298,6 @@ fn push_v(out: &mut Vec<Write>, x: i32, y: i32, h: i32, alpha: u8, dw: i32, dh: 
 }
 
 /// A run of `w` pixels at one coverage (`blitH`, `blitAntiH`, a row of `blitRect`) on a `dw` x `dh` device.
-#[allow(clippy::too_many_arguments)]
 fn push_run(out: &mut Vec<Write>, x: i32, y: i32, w: i32, alpha: u8, dw: i32, dh: i32) {
     if y >= 0 && y < dh {
         for xx in x.max(0)..(x + w).min(dw) {
@@ -395,7 +401,6 @@ fn fill_rect_writes(l: f32, t: f32, r: f32, b: f32, anti_alias: bool, clip: IntR
 /// The writes of `SkScan::AntiFrameRect` for the rectangle `l`, `t`, `r`, `b` stroked `width` wide, in the order
 /// Skia makes them (`antifilldot8` without the inside, `fillcheckrect`, `innerstrokedot8`), only those on a
 /// `dw` x `dh` device.
-#[allow(clippy::too_many_arguments)]
 fn frame_rect_writes(l: f32, t: f32, r: f32, b: f32, width: f32, dw: i32, dh: i32) -> Vec<Write> {
     type FDot8 = i32;
     let to_fdot8 = |x: f32| (x * 256.0) as FDot8;
@@ -694,10 +699,7 @@ impl Canvas {
         }
         let (mw, mh) = (small.width() as i32, small.height() as i32);
         let at = |x: i32, y: i32| mask[(y * mw + x) as usize];
-        let (clip_rect, through_aa_clip) = match &self.clip {
-            Clip::Rect(r) => (*r, false),
-            Clip::Aa { bounds, .. } => (*bounds, true),
-        };
+        let (clip_rect, through_aa_clip) = self.clip.bounds();
         let Some(cr) = clip_rect.intersect(&outer) else { return true };
         let (cl, ct, crr, cb) = (cr.left(), cr.top(), cr.right(), cr.bottom());
         let mut writes = Vec::new();
@@ -879,10 +881,7 @@ impl Canvas {
         if w == 0 || h == 0 {
             return;
         }
-        let within = match &self.clip {
-            Clip::Rect(r) => *r,
-            Clip::Aa { bounds, .. } => *bounds,
-        };
+        let (within, _) = self.clip.bounds();
         let mask = scan::clip_sk_path_mask_within(path, rule, false, w, h, within);
         let (alpha, bounds) = match &self.clip {
             Clip::Rect(r) => {
@@ -935,10 +934,7 @@ impl Canvas {
         if color[3] == 0 || self.clipped_out() {
             return;
         }
-        let (clip_rect, through_aa_clip) = match &self.clip {
-            Clip::Rect(r) => (*r, false),
-            Clip::Aa { bounds, .. } => (*bounds, true),
-        };
+        let (clip_rect, through_aa_clip) = self.clip.bounds();
         let writes = scan::fill_sk_path_writes(path, rule, false, anti_alias, self.width, self.height, clip_rect, through_aa_clip);
         self.apply(&writes, color, through_aa_clip);
     }
@@ -1177,10 +1173,7 @@ impl Canvas {
         if self.clipped_out() {
             return;
         }
-        let (clip_rect, through_aa_clip) = match &self.clip {
-            Clip::Rect(r) => (*r, false),
-            Clip::Aa { bounds, .. } => (*bounds, true),
-        };
+        let (clip_rect, through_aa_clip) = self.clip.bounds();
         let writes = scan::fill_sk_path_writes(path, rule, false, anti_alias, self.width, self.height, clip_rect, through_aa_clip);
         self.apply_shader(&writes, through_aa_clip, shader, blend, 255);
     }
@@ -1194,10 +1187,7 @@ impl Canvas {
         if ![l, t, r, b].iter().all(|v| v.is_finite()) {
             return (Vec::new(), false);
         }
-        let (clip_rect, through_aa_clip) = match &self.clip {
-            Clip::Rect(r) => (*r, false),
-            Clip::Aa { bounds, .. } => (*bounds, true),
-        };
+        let (clip_rect, through_aa_clip) = self.clip.bounds();
         (fill_rect_writes(l, t, r, b, anti_alias, clip_rect, self.width as i32, self.height as i32), through_aa_clip)
     }
 
@@ -1251,7 +1241,6 @@ impl Canvas {
             self.fill_path_shader(&outline, FillRule::Winding, shader, blend, anti_alias);
         }
     }
-
 }
 
 #[cfg(test)]

@@ -390,6 +390,12 @@ impl ToolState {
     }
 }
 
+/// `ApplyLayout`: the toolbar's groups from the settings' layout and hidden tools.
+fn apply_layout(manager: &mut ToolManager, settings: &crate::settings::EditorSettings) {
+    let toolbar: Vec<Vec<String>> = settings.toolbar.iter().map(|g| g.tools.clone()).collect();
+    manager.apply_layout(&toolbar, &settings.hidden_tools);
+}
+
 /// A toolbar slot: its tools with their names, the one it shows and that one's hint.
 pub(crate) struct ToolbarGroup {
     pub tools: Vec<(ToolId, &'static str)>,
@@ -595,9 +601,8 @@ impl PhotoEditorWindow {
 
     /// `RebuildToolbar`: the toolbar's groups from the settings' layout and hidden tools (`ApplyLayout`).
     pub(crate) fn apply_toolbar_layout(&mut self) {
-        let toolbar: Vec<Vec<String>> = self.settings.toolbar.iter().map(|g| g.tools.clone()).collect();
         if let Some(m) = self.tools.manager.as_mut() {
-            m.apply_layout(&toolbar, &self.settings.hidden_tools);
+            apply_layout(m, &self.settings);
         }
     }
 
@@ -616,21 +621,19 @@ impl PhotoEditorWindow {
         if let Some(m) = manager.as_ref() {
             self.tools.active_tool = Some(m.active_id());
         }
-        let (manager, result) = {
+        let (manager, result, pending) = {
             let before = doc.map(|i| crate::text_editing::LayerFocus::of(&self.docs[i].doc));
             let mut host = Host { w: self, doc, views: &mut views, fx: &mut fx, before };
             let mut manager = manager.unwrap_or_else(|| {
                 // `new ToolManager(this)` then `ApplyLayout(Settings)`.
                 let mut m = ToolManager::new(&host);
-                let toolbar: Vec<Vec<String>> = host.w.settings.toolbar.iter().map(|g| g.tools.clone()).collect();
-                m.apply_layout(&toolbar, &host.w.settings.hidden_tools);
+                apply_layout(&mut m, &host.w.settings);
                 m
             });
             let result = f(&mut manager, &mut host);
             let pending = manager.active().has_pending_operation(&host);
-            (manager, (result, pending))
+            (manager, result, pending)
         };
-        let (result, pending) = result;
         self.tools.pending = pending;
         self.tools.manager = Some(manager);
         if let (Some(i), Some(core)) = (doc, views.as_ref()) {
@@ -681,7 +684,7 @@ impl PhotoEditorWindow {
         }
         let (_, fx) = self.run_tools(self.active, |_, h| h.end_text_editing(commit));
         if let Some(text) = fx.status {
-            let text = text.or_else(|| self.tools.manager.as_ref().map(|m| m.active().hint().to_string()));
+            let text = text.or_else(|| self.tool_hint());
             self.set_status(text, cx);
         }
         if fx.text_box.is_some() {
@@ -697,7 +700,7 @@ impl PhotoEditorWindow {
         }
         if let Some(text) = fx.status {
             // `SetStatus(null)` shows the tool's hint.
-            let text = text.or_else(|| self.tools.manager.as_ref().map(|m| m.active().hint().to_string()));
+            let text = text.or_else(|| self.tool_hint());
             self.set_status(text, cx);
         }
         for text in fx.messages {
@@ -795,10 +798,7 @@ impl PhotoEditorWindow {
                 let result = match outcome {
                     Ok(result) => result,
                     Err(e) => {
-                        let text = sharex_l10n::tr(sharex_l10n::photo_editor::PhotoEditorWindow_OperationFailed)
-                            .replacen("{0}", message.trim_end_matches('.'), 1)
-                            .replacen("{1}", &e.to_string(), 1);
-                        v.show_message(text, window, cx);
+                        v.show_message(crate::doc_commands::operation_failed(&message, &e.to_string()), window, cx);
                         cx.notify();
                         return;
                     }
@@ -978,13 +978,12 @@ impl PhotoEditorWindow {
     }
 
     /// The tool's overlay this frame (`Tools.Active.DrawOverlay`), and the brush outline's diameter on screen.
-    pub(crate) fn tool_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Vec<OverlayItem>, f64) {
+    pub(crate) fn tool_overlay(&mut self) -> (Vec<OverlayItem>, f64) {
         if self.active.is_none() || self.tools.manager.is_none() {
             return (Vec::new(), 0.0);
         }
-        // `render` synced the tool's document before drawing (a notify while drawing schedules no frame).
-        let _ = (window, cx);
-        // Built without the side effects of an event: nothing to apply.
+        // `render` synced the tool's document before drawing. Built without the side effects of an event: nothing to
+        // apply.
         let ((items, outline), _) = self.run_tools(self.active, |m, h| {
             let items = m.draw_overlay(h);
             let outline = m.active().brush_outline_size(&*h) as f64;

@@ -1,13 +1,14 @@
 //! Image converter (`legacy/ShareX.Tools/Tools/ImageConverter`): images to another format, with the
 //! encoder options the window offers and legacy's output naming.
 //!
-//! Port of `ImageConverterService` and the batch, naming and state rules of `ImageConverterViewModel`,
-//! without the window: the load with EXIF orientation, the encoder for every format (`PNG`, `JPEG`,
-//! `WebP`, `GIF`, `BMP`) with the quality, bit-depth, filter and subsampling options, the preview capped
-//! by [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), the [`FILE_NAME_TOKEN`](crate::image_resizer::FILE_NAME_TOKEN) output name with the
-//! format's extension, the same-folder default of `AddFiles`, `CanConvert`'s checks, and the `ConvertImages`
-//! batch rules: missing and undecodable files are skipped, the first encode or write error stops the
-//! run, and an existing output is overwritten, never given a unique name.
+//! Port of `ImageConverterService` and the batch, naming and state rules of `ImageConverterViewModel`, without the
+//! window: the load with EXIF orientation, the encoder for every format (`PNG`, `JPEG`, `WebP`, `GIF`, `BMP`) with the
+//! quality, bit-depth, filter and subsampling options, the preview capped by
+//! [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), the
+//! [`FILE_NAME_TOKEN`](crate::image_resizer::FILE_NAME_TOKEN) output name with the format's extension, the same-folder
+//! default of `AddFiles`, `CanConvert`'s checks, and the `ConvertImages` batch rules: missing and undecodable files are
+//! skipped, the first encode or write error stops the run, and an existing output is overwritten, never given a unique
+//! name.
 //!
 //! The GIF path is legacy's own, ported whole (`SkiaImageHelpers.Quantize` over `IndexedImage`): the
 //! adaptive palette of `AdaptiveGifQuantizer` (colour moments split by weighted score, large flat runs
@@ -38,10 +39,10 @@ use image::{
     DynamicImage, ExtendedColorType, ImageEncoder, Rgba, RgbaImage,
 };
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::image_resizer::{create_parent_folder, unpremultiply};
+use crate::image_resizer::{catmull_rom_kernel, create_parent_folder, loadable_images, resample};
 
 pub(crate) mod jpeg;
 
@@ -173,7 +174,7 @@ impl Default for GifQuality {
 pub enum PngBitDepth {
     /// Legacy's unreachable-from-the-window value: write the pixels as they come, alpha and all.
     Default,
-    /// A 24-bit PNG unless the image is opaque, in which case alpha is simply dropped.
+    /// A 32-bit PNG, or a 24-bit one when the image is opaque and has no alpha to lose.
     Automatic,
     /// Always a 32-bit PNG, keeping the alpha channel.
     Bit32,
@@ -390,8 +391,8 @@ impl Default for ConvertOptions {
 }
 
 /// `ImageConverterService.GetPreviewSize`: a size capped so its largest dimension is at most
-/// [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), keeping the aspect ratio, with each side at least 1 pixel. Halves round
-/// to the even side, like C#'s `Math.Round`.
+/// [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), keeping the aspect ratio, with each side at
+/// least 1 pixel. Halves round to the even side, like C#'s `Math.Round`.
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
     crate::image_resizer::preview_size(width, height)
 }
@@ -424,10 +425,8 @@ pub fn create_preview(file_path: &Path, options: &ConvertOptions) -> Result<Imag
     let (source_width, source_height) = source.dimensions();
     let (preview_width, preview_height) = preview_size(source_width, source_height);
     let preview = create_preview_bitmap(&source, preview_width, preview_height);
-    let mut bytes = Cursor::new(Vec::new());
-    encode(&preview, &mut bytes, options)?;
     Ok(ImageConverterPreview {
-        data: bytes.into_inner(),
+        data: encode_to_vec(&preview, options)?,
         width: source_width,
         height: source_height,
     })
@@ -438,10 +437,9 @@ pub fn create_preview(file_path: &Path, options: &ConvertOptions) -> Result<Imag
 /// (`FileMode.Create`). Legacy encodes to memory first and opens the file only to write it, so a
 /// failed encode leaves no half-written or empty file behind; this port does the same.
 pub fn save(image: &RgbaImage, file_path: &Path, options: &ConvertOptions) -> Result<()> {
-    let mut bytes = Cursor::new(Vec::new());
-    encode(image, &mut bytes, options)?;
+    let bytes = encode_to_vec(image, options)?;
     create_parent_folder(file_path)?;
-    fs::write(file_path, bytes.into_inner())
+    fs::write(file_path, bytes)
         .with_context(|| format!("failed to write {}", file_path.display()))
 }
 
@@ -462,20 +460,11 @@ where
     P: AsRef<Path>,
 {
     let mut output_files = Vec::new();
-    for file_path in image_files {
-        let file_path = file_path.as_ref();
-        if !file_path.is_file() {
-            continue;
-        }
-
-        let Some(source) = load_image(file_path) else {
-            continue;
-        };
-
+    for (file_path, source) in loadable_images(image_files) {
         let output_path = build_output_path(
             output_folder,
             output_file_name,
-            &source_stem(file_path),
+            &source_stem(&file_path),
             options.format,
         );
         save(&source, &output_path, options)?;
@@ -685,7 +674,7 @@ fn encode_bmp<W: Write>(image: &RgbaImage, depth: BmpBitDepth, writer: &mut W) -
     let compression: u32 = if alpha { 3 } else { 0 }; // BI_BITFIELDS for the alpha form.
     writer.write_all(&compression.to_le_bytes())?;
     writer.write_all(&(pixel_size as u32).to_le_bytes())?;
-    writer.write_all(&3780u32.to_le_bytes())?; // 72 DPI, legacy's 3780 pixels per metre.
+    writer.write_all(&3780u32.to_le_bytes())?; // 96 DPI, legacy's 3780 pixels per metre.
     writer.write_all(&3780u32.to_le_bytes())?;
     writer.write_all(&[0; 8])?; // Colours used and important.
     if alpha {
@@ -746,63 +735,9 @@ fn create_preview_bitmap(source: &RgbaImage, width: u32, height: u32) -> RgbaIma
         return canvas;
     }
 
-    let raw = source.as_raw();
-    let source_stride = source_width as usize * 4;
-
-    // A destination pixel centre j + 0.5 maps to source position (j + 0.5) * scale - 0.5, in pixel
-    // units, like Skia's rectangle mapping. The column taps are the same for every row.
-    let column_taps: Vec<_> = (0..width)
-        .map(|j| {
-            let position = (j as f32 + 0.5) * (source_width as f32 / width as f32) - 0.5;
-            sample_taps(position, source_width)
-        })
-        .collect();
-
-    for i in 0..height {
-        let position = (i as f32 + 0.5) * (source_height as f32 / height as f32) - 0.5;
-        let (row_taps, row_weights) = sample_taps(position, source_height);
-        for j in 0..width {
-            let (column_taps, column_weights) = column_taps[j as usize];
-            // Premultiplied colour, times 255, so unpremultiplying is one division per channel at the
-            // end.
-            let mut accumulator = [0.0_f32; 4];
-            for (row, row_weight) in row_taps.iter().zip(&row_weights) {
-                let row_start = *row as usize * source_stride;
-                for (column, column_weight) in column_taps.iter().zip(&column_weights) {
-                    let weight = row_weight * column_weight;
-                    let pixel = &raw[row_start + *column as usize * 4..][..4];
-                    let alpha = f32::from(pixel[3]);
-                    accumulator[3] += alpha * weight;
-                    for channel in 0..3 {
-                        accumulator[channel] += f32::from(pixel[channel]) * alpha * weight;
-                    }
-                }
-            }
-            canvas.put_pixel(j, i, unpremultiply(&accumulator));
-        }
-    }
+    let whole = (0.0, 0.0, source_width as f32, source_height as f32);
+    resample(catmull_rom_kernel, source, whole, (0, 0, width, height), &mut canvas);
     canvas
-}
-
-/// The four source pixels a cubic sample of `position` blends, and their weights: the pixels at
-/// `floor(position) - 1` to `floor(position) + 2`, clamped into `size`, weights normalised to 1.
-/// `position` is in source pixels, pixel centres at whole numbers, as Skia's rectangle sampling works.
-fn sample_taps(position: f32, size: u32) -> ([u32; 4], [f32; 4]) {
-    crate::image_resizer::sample_taps_with(catmull_rom_kernel, position, size)
-}
-
-/// The BC-spline cubic kernel at B = 0, C = 1/2: the exact sampling of `SKCubicResampler.CatmullRom`,
-/// which `CreatePreviewBitmap` holds. It passes through the source pixels and goes to zero two pixels
-/// out.
-fn catmull_rom_kernel(x: f32) -> f32 {
-    let a = x.abs();
-    if a < 1.0 {
-        1.5 * a.powi(3) - 2.5 * a.powi(2) + 1.0
-    } else if a < 2.0 {
-        -0.5 * a.powi(3) + 2.5 * a.powi(2) - 4.0 * a + 2.0
-    } else {
-        0.0
-    }
 }
 
 /// Legacy's GIF pipeline: the quantizers behind `SkiaImageHelpers.Quantize` and the GIF89a writer of
@@ -2194,7 +2129,7 @@ mod tests {
     }
 
     fn encode_to_cursor(image: &RgbaImage, options: &ConvertOptions) -> Vec<u8> {
-        let mut bytes = Cursor::new(Vec::new());
+        let mut bytes = std::io::Cursor::new(Vec::new());
         encode(image, &mut bytes, options).expect("encode");
         bytes.into_inner()
     }

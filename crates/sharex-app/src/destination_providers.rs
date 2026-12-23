@@ -3,7 +3,7 @@
 //! `BuildRemoteFolderCard`), and MEGA lazy folder tree (`BuildMegaFolderTreeCard`).
 
 use sharex_ui::border::ScaledBorder;
-use crate::destination_accounts::{self as accounts, sanitize_status_error};
+use crate::destination_accounts as accounts;
 use crate::destination_settings::{DestinationUiState, ListIndexCallback, custom_combo_row, hint_line, settings_list_box};
 use crate::state::AppState;
 use gpui::prelude::FluentBuilder;
@@ -162,10 +162,7 @@ fn refresh_imgur_albums(ui: &Entity<DestinationUiState>, cx: &mut App) {
         },
         move |(albums, errors, _), cx| {
             if !errors.is_empty() {
-                let text = errors
-                    .iter()
-                    .find_map(|e| accounts::sanitize_status_text(e))
-                    .unwrap_or_else(|| sanitize_status_error("", s::DestinationSettings_No_albums_loaded));
+                let text = accounts::first_error(&errors, s::DestinationSettings_No_albums_loaded);
                 ui_ref.update(cx, |ui, _| ui.imgur_status = Some(text));
                 return;
             }
@@ -364,10 +361,7 @@ impl RemoteFolderState {
     }
 
     pub(crate) fn apply_error(&mut self, errors: &[String]) {
-        self.status = errors
-            .iter()
-            .find_map(|e| accounts::sanitize_status_text(e))
-            .unwrap_or_else(|| sanitize_status_error("", s::DestinationSettings_Select_Refresh_to_load_folders));
+        self.status = accounts::first_error(errors, s::DestinationSettings_Select_Refresh_to_load_folders);
     }
 
     pub(crate) fn apply_not_connected(&mut self) {
@@ -760,15 +754,8 @@ fn toggle_mega_expand(ui: &Entity<DestinationUiState>, node_id: u64, expand: boo
     let Some(folder) = to_fetch else { return };
 
     let parent_arg = (!folder.id.trim().is_empty()).then_some(folder.id);
-    let (expected_gen, cancel) = ui.update(cx, |ui, _| {
-        let entry = ui.requests.entry("mega-folders").or_default();
-        (entry.0, entry.1.clone())
-    });
-    let job = sharex_uploaders::Job {
-        proxy: crate::upload::job_proxy(&AppState::get(cx).config),
-        cancel,
-        ..Default::default()
-    };
+    let expected_gen = ui.update(cx, |ui, _| ui.requests.entry("mega-folders").or_default().0);
+    let job = accounts::job(cx, ui, "mega-folders");
     let work = sharex_ui::large_stack::spawn("mega-folders", move || {
         mega::get_folders(&job, &session_id, &master_key, parent_arg.as_deref())
     });
