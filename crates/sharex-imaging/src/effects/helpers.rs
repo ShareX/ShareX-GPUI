@@ -623,17 +623,6 @@ pub fn luminance01(c: Px) -> f32 {
     luminance(c) / 255.0
 }
 
-/// `Math.Clamp(int)`.
-pub fn clamp_i(v: i32, min: i32, max: i32) -> i32 {
-    if v < min {
-        min
-    } else if v > max {
-        max
-    } else {
-        v
-    }
-}
-
 /// `AnalogEffectHelper.ApplyContrast`.
 pub fn apply_contrast(value: f32, contrast: f32) -> f32 {
     clamp01((value - 0.5) * contrast + 0.5)

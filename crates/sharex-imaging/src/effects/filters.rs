@@ -2260,9 +2260,9 @@ fn anime_speed_lines(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 fn art_deco_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     use sharex_render::sk_path::SkPath;
-    let border = clamp_i(v.int("border_size"), 20, 300);
+    let border = v.int("border_size").clamp(20, 300);
     let spacing = v.f32("fan_spacing").clamp(30.0, 200.0);
-    let rays = clamp_i(v.int("fan_rays"), 3, 12);
+    let rays = v.int("fan_rays").clamp(3, 12);
     let bg = v.color("bg_color");
     let accent = v.color("accent_color");
     let (sw, sh) = (source.width() as i32, source.height() as i32);
@@ -2380,7 +2380,7 @@ fn monochrome(dark_background: bool, luminance: f32, alpha: u8) -> Px {
 }
 
 fn apply(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let cell = clamp_i(v.int("cell_size"), 4, 24);
+    let cell = v.int("cell_size").clamp(4, 24);
     let contrast = v.f32("contrast").clamp(50.0, 200.0) / 100.0;
     let charset = normalize_character_set(v.text("character_set"));
     let invert = v.bool("invert");
@@ -2442,7 +2442,7 @@ fn apply(source: &RgbaImage, v: &Values) -> RgbaImage {
             if invert {
                 lum = 1.0 - lum;
             }
-            let index = clamp_i(round_half_even(lum * (n - 1) as f32) as i32, 0, n - 1) as usize;
+            let index = (round_half_even(lum * (n - 1) as f32) as i32).clamp(0, n - 1) as usize;
             if charset[index].is_whitespace() {
                 continue;
             }
@@ -2519,7 +2519,7 @@ fn bevel_sample_alpha(px: &[Px], w: usize, h: usize, x: f32, y: f32) -> f32 {
 }
 
 fn bevel(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let size = clamp_i(v.int("size"), 1, 40);
+    let size = v.int("size").clamp(1, 40);
     let strength = v.f32("strength").clamp(0.0, 100.0) / 100.0;
     let hi = v.color("highlight_color");
     let sh = v.color("shadow_color");
@@ -2531,7 +2531,7 @@ fn bevel(source: &RgbaImage, v: &Values) -> RgbaImage {
     let transparent = px.iter().any(|p| p[3] != 255);
     let angle = v.f32("light_angle") * std::f32::consts::PI / 180.0;
     let (dir_x, dir_y) = (angle.cos(), angle.sin());
-    let samples = clamp_i(size, 1, 12) as usize;
+    let samples = size.clamp(1, 12) as usize;
     let mut weight_sum = 0.0;
     let mut offsets = vec![0f32; samples];
     let mut weights = vec![0f32; samples];
@@ -2608,13 +2608,13 @@ fn bevel(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 fn block_glitch(source: &RgbaImage, v: &Values) -> RgbaImage {
     let (width, height) = (source.width() as i32, source.height() as i32);
-    let block_count = clamp_i(v.int("block_count"), 1, 240);
-    let min_w = clamp_i(v.int("min_block_width"), 4, 400);
-    let max_w = clamp_i(v.int("max_block_width"), min_w, 900);
-    let min_h = clamp_i(v.int("min_block_height"), 2, 200);
-    let max_h = clamp_i(v.int("max_block_height"), min_h, 500);
-    let max_shift = clamp_i(v.int("max_displacement"), 0, 500);
-    let channel_shift = clamp_i(v.int("channel_shift"), 0, 64);
+    let block_count = v.int("block_count").clamp(1, 240);
+    let min_w = v.int("min_block_width").clamp(4, 400);
+    let max_w = v.int("max_block_width").clamp(min_w, 900);
+    let min_h = v.int("min_block_height").clamp(2, 200);
+    let max_h = v.int("max_block_height").clamp(min_h, 500);
+    let max_shift = v.int("max_displacement").clamp(0, 500);
+    let channel_shift = v.int("channel_shift").clamp(0, 64);
     let noise = v.f32("noise_amount").clamp(0.0, 100.0) / 100.0;
 
     let src = skia_pixels(source);
@@ -2636,10 +2636,10 @@ fn block_glitch(source: &RgbaImage, v: &Values) -> RgbaImage {
         let blue_shift = random.next_range(-channel_shift, channel_shift + 1);
         for py in y..bottom {
             for px in x..right {
-                let sx = clamp_i(px + dx, 0, width - 1);
-                let sy = clamp_i(py + dy, 0, height - 1);
-                let sr = clamp_i(sx + red_shift, 0, width - 1);
-                let sb = clamp_i(sx - blue_shift, 0, width - 1);
+                let sx = (px + dx).clamp(0, width - 1);
+                let sy = (py + dy).clamp(0, height - 1);
+                let sr = (sx + red_shift).clamp(0, width - 1);
+                let sb = (sx - blue_shift).clamp(0, width - 1);
                 let base = src[(sy * width + sx) as usize];
                 let rc = src[(sy * width + sr) as usize];
                 let bc = src[(sy * width + sb) as usize];
@@ -2937,7 +2937,7 @@ fn blueprint_drawing(source: &RgbaImage, v: &Values, seed: i32) -> RgbaImage {
 
 fn brick_wall_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     const SEED: i32 = 3271;
-    let border = clamp_i(v.int("border_size"), 10, 300);
+    let border = v.int("border_size").clamp(10, 300);
     let mortar_t = v.f32("mortar_thickness").clamp(1.0, 20.0);
     let color_var = v.f32("color_variation").clamp(0.0, 100.0) / 100.0;
     let bevel = v.f32("bevel_strength").clamp(0.0, 100.0) / 100.0;
@@ -2998,10 +2998,10 @@ fn brick_wall_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Cartoon sticker cutout
 
 fn cartoon_sticker_cutout(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let levels = clamp_i(v.int("colorLevels"), 2, 20);
-    let threshold = clamp_i(v.int("edgeThreshold"), 5, 120);
+    let levels = v.int("colorLevels").clamp(2, 20);
+    let threshold = v.int("edgeThreshold").clamp(5, 120);
     let ink = v.f32("inkStrength").clamp(0.0, 100.0) / 100.0;
-    let radius = clamp_i(v.int("stickerBorder"), 0, 10);
+    let radius = v.int("stickerBorder").clamp(0, 10);
     let border_strength = v.f32("borderStrength").clamp(0.0, 100.0) / 100.0;
     let (w, h) = (source.width() as usize, source.height() as usize);
     let (right, bottom) = (w as i32 - 1, h as i32 - 1);
@@ -3034,12 +3034,12 @@ fn cartoon_sticker_cutout(source: &RgbaImage, v: &Values) -> RgbaImage {
             for (x, d) in row.iter_mut().enumerate() {
                 let mut max = 0u8;
                 'search: for ky in -radius..=radius {
-                    let sy = clamp_i(y as i32 + ky, 0, bottom) as usize;
+                    let sy = (y as i32 + ky).clamp(0, bottom) as usize;
                     for kx in -radius..=radius {
                         if kx * kx + ky * ky > r2 {
                             continue;
                         }
-                        let sx = clamp_i(x as i32 + kx, 0, right) as usize;
+                        let sx = (x as i32 + kx).clamp(0, right) as usize;
                         let value = edge_mask[sy * w + sx];
                         if value > max {
                             max = value;
@@ -3086,7 +3086,7 @@ fn cartoon_sticker_cutout(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 fn celtic_knot_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     use sharex_render::sk_path::SkPath;
-    let border = clamp_i(v.int("border_size"), 16, 200);
+    let border = v.int("border_size").clamp(16, 200);
     let strand_frac = v.f32("strand_width").clamp(10.0, 80.0) / 100.0;
     let knot = v.color("knot_color");
     let bg = v.color("bg_color");
@@ -3154,7 +3154,7 @@ fn celtic_knot_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 fn chain_link_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     use sharex_render::sk_path::SkPath;
-    let border = clamp_i(v.int("border_size"), 16, 250);
+    let border = v.int("border_size").clamp(16, 250);
     let cell = v.f32("cell_size").clamp(8.0, 60.0);
     let wire_w = v.f32("wire_width").clamp(1.0, 8.0);
     let wire = v.color("wire_color");
@@ -3345,7 +3345,7 @@ fn chrome_gradient(t: f32, reflectivity: f32) -> f32 {
 }
 
 fn chrome_metallic_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let border = clamp_i(v.int("border_size"), 4, 300);
+    let border = v.int("border_size").clamp(4, 300);
     let reflectivity = v.f32("reflectivity").clamp(0.0, 100.0) / 100.0;
     let bevel = v.f32("bevel_strength").clamp(0.0, 100.0) / 100.0;
     let tint = v.color("tint_color");
@@ -3423,7 +3423,7 @@ fn line(x1: f32, y1: f32, x2: f32, y2: f32) -> Option<tiny_skia::Path> {
 fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     use sharex_render::sk_path::SkPath;
     const SEED: i32 = 8157;
-    let border = clamp_i(v.int("border_size"), 20, 300);
+    let border = v.int("border_size").clamp(20, 300);
     let density = v.f32("trace_density").clamp(10.0, 100.0) / 100.0;
     let board = v.color("board_color");
     let trace = v.color("trace_color");
@@ -3515,18 +3515,18 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Claymation texture
 
 fn claymation_texture(source: &RgbaImage, v: &Values, seed: i32) -> RgbaImage {
-    let chunk = clamp_i(v.int("chunkSize"), 3, 18);
+    let chunk = v.int("chunkSize").clamp(3, 18);
     let smoothness = v.f32("smoothness").clamp(0.0, 100.0) / 100.0;
     let relief = v.f32("relief").clamp(0.0, 100.0) / 100.0;
     let saturation = v.f32("saturation").clamp(-100.0, 100.0) / 100.0;
     let grain = v.f32("textureGrain").clamp(0.0, 100.0) / 100.0;
     let (w, h) = (source.width() as usize, source.height() as usize);
     let (right, bottom) = (w as i32 - 1, h as i32 - 1);
-    let blur_radius = clamp_i(chunk / 4, 1, 4);
+    let blur_radius = (chunk / 4).clamp(1, 4);
     let smooth_mix = smoothness * 0.9;
     let sat_factor = 1.0 + saturation;
     let cell = chunk as f32 * 1.85;
-    let levels = clamp_i(20 - chunk, 5, 18);
+    let levels = (20 - chunk).clamp(5, 18);
     let step = 255.0 / (levels - 1) as f32;
     let quantize = |v: f32| round_half_even(v / step) * step;
     let px = skia_pixels(source);
@@ -3705,7 +3705,7 @@ fn clouds(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Color depth
 
 fn color_depth(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let bits = clamp_i(v.int("bitsPerChannel"), 1, 8);
+    let bits = v.int("bitsPerChannel").clamp(1, 8);
     if bits == 8 {
         return source.clone();
     }
@@ -3735,7 +3735,7 @@ fn color_halftone(source: &RgbaImage, v: &Values) -> RgbaImage {
         let gy = -size + j as i32 * size;
         for i in 0..gw {
             let gx = -size + i as i32 * size;
-            let sc = px[(clamp_i(gy, 0, h - 1) * w + clamp_i(gx, 0, w - 1)) as usize];
+            let sc = px[(gy.clamp(0, h - 1) * w + gx.clamp(0, w - 1)) as usize];
             let values = [
                 1.0 - sc[0] as f32 / 255.0,
                 1.0 - sc[1] as f32 / 255.0,
@@ -3922,7 +3922,7 @@ fn crosshatch(s: &RgbaImage, v: &Values) -> RgbaImage {
 
 fn crt(source: &RgbaImage, v: &Values) -> RgbaImage {
     let scanline = v.f32("scanlineStrength").clamp(0.0, 100.0) / 100.0;
-    let shift = clamp_i(v.int("rgbShift"), 0, 8);
+    let shift = v.int("rgbShift").clamp(0, 8);
     let noise = v.f32("noiseAmount").clamp(0.0, 100.0);
     let vignette = v.f32("vignetteStrength").clamp(0.0, 100.0) / 100.0;
     if scanline <= 0.0 && shift == 0 && noise <= 0.0 && vignette <= 0.0 {
@@ -3944,8 +3944,8 @@ fn crt(source: &RgbaImage, v: &Values) -> RgbaImage {
         let dy = (y as f32 - cy) * inv_cy;
         for (x, d) in row.iter_mut().enumerate() {
             let idx = base + x;
-            let xr = clamp_i(x as i32 + shift, 0, right) as usize;
-            let xb = clamp_i(x as i32 - shift, 0, right) as usize;
+            let xr = (x as i32 + shift).clamp(0, right) as usize;
+            let xb = (x as i32 - shift).clamp(0, right) as usize;
             let (sr, sg, sb) = (px[base + xr], px[idx], px[base + xb]);
             let (mr, mg, mb) = match x % 3 {
                 0 => (1.06, 0.97, 0.93),

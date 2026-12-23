@@ -426,7 +426,7 @@ fn border(source: &RgbaImage, v: &Values) -> RgbaImage {
 // Candy Cane Border
 
 fn candy_cane_border(source: &RgbaImage, v: &Values) -> RgbaImage {
-    let bw = clamp_i(v.int("border_width"), 1, 500);
+    let bw = v.int("border_width").clamp(1, 500);
     let sw = v.f32("stripe_width").clamp(1.0, 200.0);
     let gloss = v.f32("gloss").clamp(0.0, 100.0) / 100.0;
     let rounded = v.bool("rounded_corners");
