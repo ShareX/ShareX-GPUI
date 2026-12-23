@@ -20,7 +20,7 @@ pub(crate) use audio::{
 pub(crate) use camera::list_cameras;
 
 use crate::ffmpeg::RawFrameSource;
-use crate::sys::linux::audio::AudioCaptureStream;
+use crate::sys::linux::audio::{AudioCaptureStream, AudioRequest};
 use crate::sys::linux::camera::V4l2CameraCapture;
 use crate::sys::linux::encoder::LinuxEncoderSink;
 use crate::camera_overlay::{camera_overlay_rect, composite_camera_bgra};
@@ -37,7 +37,7 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use sharex_session::{Backend, Feature, Overrides, Sandbox, SessionProfile, SessionType};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -103,6 +103,24 @@ impl ActiveCapturer {
                 c.capture_frame(region, dst_w, dst_h, dst_bgra)?;
                 Ok(true)
             }
+        }
+    }
+}
+
+/// Tells the thread that opens a PipeWire stream, once, whether it started.
+#[derive(Clone)]
+struct StreamReady(Arc<Mutex<Option<mpsc::Sender<Result<()>>>>>);
+
+impl StreamReady {
+    fn new(sender: mpsc::Sender<Result<()>>) -> Self {
+        Self(Arc::new(Mutex::new(Some(sender))))
+    }
+
+    fn answer(&self, result: Result<()>) {
+        if let Ok(mut sender) = self.0.lock()
+            && let Some(sender) = sender.take()
+        {
+            let _ = sender.send(result);
         }
     }
 }
@@ -314,37 +332,29 @@ impl RecorderBackend for LinuxNativeRecorder {
         let mut audio_streams = Vec::new();
         if self.options.has_audio() {
             let audio_mixer = Arc::new(AudioMixer::new(Arc::clone(&self.clock)));
+            let mut open = |request: AudioRequest, name: &str| match AudioCaptureStream::start(request, Arc::clone(&audio_mixer)) {
+                Ok(stream) => audio_streams.push(stream),
+                Err(err) => self
+                    .callbacks
+                    .emit_diagnostic(format!("{name} capture unavailable ({err:#}); continuing without {}.", name.to_lowercase())),
+            };
             if self.options.capture_system_audio {
-                match AudioCaptureStream::start(
-                    AudioMixer::SOURCE_SYSTEM,
-                    true,
-                    self.options.system_audio_device_id.clone(),
-                    self.options.system_audio_gain,
-                    Arc::clone(&audio_mixer),
-                ) {
-                    Ok(stream) => audio_streams.push(stream),
-                    Err(err) => {
-                        self.callbacks.emit_diagnostic(format!(
-                            "System audio capture unavailable ({err}); continuing without system audio."
-                        ));
-                    }
-                }
+                let request = AudioRequest {
+                    source_index: AudioMixer::SOURCE_SYSTEM,
+                    is_system_loopback: true,
+                    device_id: self.options.system_audio_device_id.clone(),
+                    gain: self.options.system_audio_gain,
+                };
+                open(request, "System audio");
             }
             if self.options.capture_microphone {
-                match AudioCaptureStream::start(
-                    AudioMixer::SOURCE_MICROPHONE,
-                    false,
-                    self.options.microphone_device_id.clone(),
-                    self.options.microphone_gain,
-                    Arc::clone(&audio_mixer),
-                ) {
-                    Ok(stream) => audio_streams.push(stream),
-                    Err(err) => {
-                        self.callbacks.emit_diagnostic(format!(
-                            "Microphone capture unavailable ({err}); continuing without microphone."
-                        ));
-                    }
-                }
+                let request = AudioRequest {
+                    source_index: AudioMixer::SOURCE_MICROPHONE,
+                    is_system_loopback: false,
+                    device_id: self.options.microphone_device_id.clone(),
+                    gain: self.options.microphone_gain,
+                };
+                open(request, "Microphone");
             }
             if !audio_streams.is_empty() {
                 mixer = Some(audio_mixer);
