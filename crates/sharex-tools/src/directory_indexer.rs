@@ -471,11 +471,12 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     lines.push("<body>".to_string());
 
     // Path.GetFullPath(folderPath).TrimEnd('\\'): the tree is built from the absolute path, and
-    // DisplayPathLimited trims displayed paths to after the last backslash of that path, which
-    // on Unix (where '\\' is not a separator) is a no-op. Legacy behaves the same way.
+    // DisplayPathLimited trims displayed paths to after the last separator of that path. Legacy
+    // looks for a backslash on every system, so its setting does nothing on Linux and macOS.
     let full_path = get_full_path(folder_path);
     let full_path = trim_separators(&full_path);
-    let pre_path_trim = full_path.rfind('\\').map_or(0, |index| index + 1);
+    // The root of a drive or of the system has no name to begin at: its paths stay whole.
+    let pre_path_trim = full_path.rfind(std::path::is_separator).map(|index| index + 1).filter(|&at| at < full_path.len()).unwrap_or(0);
 
     let mut ancestors = Vec::new();
     let mut folder_info = get_folder_info(full_path, settings, 0, &mut ancestors)?;
@@ -494,10 +495,12 @@ fn index_html(folder_path: &str, settings: &IndexerSettings) -> Result<String> {
     Ok(lines.join("\n").trim().to_string())
 }
 
-/// `TrimEnd('\\')`, but the root of a drive keeps its separator: `C:` is the current folder of that drive.
+/// `TrimEnd('\\')` with this system's separators, but the root of a drive keeps its own (`C:` is the current folder of
+/// that drive), and so does the root of a Unix system.
 fn trim_separators(full_path: &str) -> &str {
-    let trimmed = full_path.trim_end_matches('\\');
-    if trimmed.ends_with(':') { &full_path[..full_path.len().min(trimmed.len() + 1)] } else { trimmed }
+    let trimmed = full_path.trim_end_matches(std::path::is_separator);
+    let is_root = trimmed.is_empty() || (cfg!(windows) && trimmed.ends_with(':'));
+    if is_root { &full_path[..full_path.len().min(trimmed.len() + 1)] } else { trimmed }
 }
 
 /// `IndexerHtml.IndexFolder`: the heading row, the border div, this folder's files as a list,
@@ -1467,11 +1470,18 @@ mod tests {
 
     /// `C:` alone is the current folder of the drive, so the root keeps its separator.
     #[test]
-    fn a_drive_root_keeps_its_separator() {
-        assert_eq!(trim_separators("C:\\"), "C:\\");
-        assert_eq!(trim_separators("C:\\a\\"), "C:\\a");
-        assert_eq!(trim_separators("C:\\a"), "C:\\a");
+    fn a_root_keeps_its_separator() {
+        assert_eq!(trim_separators("/"), "/");
         assert_eq!(trim_separators("/tmp/a"), "/tmp/a");
+        assert_eq!(trim_separators("/tmp/a/"), "/tmp/a");
+        if cfg!(windows) {
+            assert_eq!(trim_separators("C:\\"), "C:\\");
+            assert_eq!(trim_separators("C:\\a\\"), "C:\\a");
+            assert_eq!(trim_separators("C:\\a"), "C:\\a");
+        } else {
+            // A backslash is a character of the name there.
+            assert_eq!(trim_separators("/tmp/a\\"), "/tmp/a\\");
+        }
     }
 
     /// `File.ReadAllText(path, Encoding.UTF8)`: a style sheet in another encoding is still used.
@@ -1658,10 +1668,8 @@ mod tests {
             html_encode(&sub1_path)
         )));
 
-        // DisplayPathLimited trims to after the last '\\' of the root's full path, which on
-        // Unix (no backslash in the temp path) leaves the path unchanged and on Windows leaves
-        // the folder names. Compute it the way the indexer does, so the expectation is right
-        // on both.
+        // DisplayPathLimited trims to after the last separator of the root's full path, which
+        // leaves the paths from the root folder's name on.
         let settings = IndexerSettings {
             output: IndexerOutput::Html,
             add_footer: false,
@@ -1670,7 +1678,7 @@ mod tests {
             ..IndexerSettings::default()
         };
         let output = index(&full_root, &settings).unwrap();
-        let pre_path_trim = full_root.rfind('\\').map_or(0, |index| index + 1);
+        let pre_path_trim = full_root.len() - root.file_name().unwrap().len();
         assert!(output.contains(&format!(
             "<h1>{} <span class=\"FolderInfo\">700 B (3 files, 2 folders)</span></h1>",
             html_encode(&full_root[pre_path_trim..])
