@@ -1815,10 +1815,7 @@ impl EditorView {
             .min_width(80.0)
             .open(zoom_open)
             .tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_ZoomCtrlWheel)).into_owned())
-            .on_click(cx.listener(|v, _, _, cx| {
-                v.popup = if v.popup == Some(Popup::Zoom) { None } else { Some(Popup::Zoom) };
-                cx.notify();
-            })),
+            .on_click(cx.listener(|v, _, _, cx| v.toggle_popup(Popup::Zoom, cx))),
         );
         if zoom_open {
             // `ZoomPickerDropdown`'s popup: 32px buttons with centered 12px SemiBold text, a separator (margin 4,4) and Zoom
@@ -1857,10 +1854,7 @@ impl EditorView {
             // `IsLightDismissEnabled`: a press outside only closes the picker; the layer under it takes the press.
             let close = entity.downgrade();
             zoom = zoom.child(sharex_ui::dismiss::window_layer("zoom-dismiss", sharex_ui::dismiss::Kind::Popup, 0, viewport, move |_, cx| {
-                let _ = close.update(cx, |v, cx| {
-                    v.popup = None;
-                    cx.notify();
-                });
+                let _ = close.update(cx, |v, cx| v.set_popup(None, cx));
             }));
             let content = div()
                 .relative()

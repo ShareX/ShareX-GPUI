@@ -164,6 +164,11 @@ pub trait ToolbarHost: 'static + Sized {
     fn image_unreadable(&mut self, _path: &std::path::Path, _cx: &mut Context<Self>) {}
     fn popup(&self) -> Option<Popup>;
     fn set_popup(&mut self, popup: Option<Popup>, cx: &mut Context<Self>);
+    /// Opens `popup`, or closes it when it is open.
+    fn toggle_popup(&mut self, popup: Popup, cx: &mut Context<Self>) {
+        let next = if self.popup() == Some(popup) { None } else { Some(popup) };
+        self.set_popup(next, cx);
+    }
     /// File menu entries, when the host has a File menu.
     fn file_menu(&self, _cx: &mut Context<Self>) -> Vec<MenuEntry> {
         Vec::new()
@@ -200,10 +205,7 @@ pub trait ToolbarHost: 'static + Sized {
     fn execute_item(&mut self, kind: ItemKind, window: &mut Window, cx: &mut Context<Self>) {
         match kind {
             ItemKind::Builtin(ToolbarItem::Tool(t)) => self.activate_tool(t, window, cx),
-            ItemKind::Builtin(ToolbarItem::File) => {
-                let next = if self.popup() == Some(Popup::FileMenu) { None } else { Some(Popup::FileMenu) };
-                self.set_popup(next, cx);
-            }
+            ItemKind::Builtin(ToolbarItem::File) => self.toggle_popup(Popup::FileMenu, cx),
             ItemKind::Builtin(item) => self.toolbar_action(item, window, cx),
             ItemKind::Host(id) => self.activate_host_item(id, window, cx),
         }
@@ -380,11 +382,9 @@ pub fn is_typing_color<H: ToolbarHost>(host: &H, window: &Window, cx: &App) -> b
     host.color_picker().is_some_and(|o| o.picker.read(cx).is_typing(window, cx)) || host.font_picker().is_some_and(|o| o.picker.is_typing(window, cx))
 }
 
-fn toggle_popup<H: ToolbarHost>(popup: Popup) -> impl Fn(&mut H, &gpui::ClickEvent, &mut Window, &mut Context<H>) {
-    move |host, _, _, cx| {
-        let next = if host.popup() == Some(popup) { None } else { Some(popup) };
-        host.set_popup(next, cx);
-    }
+/// The click of a button that opens and closes `popup`.
+fn toggles<H: ToolbarHost>(popup: Popup) -> impl Fn(&mut H, &gpui::ClickEvent, &mut Window, &mut Context<H>) {
+    move |host, _, _, cx| host.toggle_popup(popup, cx)
 }
 
 /// The main toolbar row. `leading` is extra content before the tools (Region Capture's drag handle and
@@ -433,7 +433,7 @@ pub fn main_toolbar<H: ToolbarHost>(host: &H, leading: Option<AnyElement>, show_
                         .child(div().flex_1())
                         .child(icon(if open { sharex_icons::app::CHEVRON_UP } else { sharex_icons::app::CHEVRON_DOWN }, 10.0, p.text_secondary))
                         .when(!open, |d| d.tooltip(tooltip(item.tooltip())))
-                        .on_click(cx.listener(toggle_popup::<H>(Popup::FileMenu))),
+                        .on_click(cx.listener(toggles::<H>(Popup::FileMenu))),
                 );
                 if open {
                     let entries = host.file_menu(cx);
@@ -643,7 +643,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                 .toolbar_size(58.0)
                 .open(popup == Some(Popup::TextAlignment))
                 .tooltip(tr(s::AnnotationToolbar_Horizontalalignment))
-                .on_click(cx.listener(toggle_popup::<H>(Popup::TextAlignment))),
+                .on_click(cx.listener(toggles::<H>(Popup::TextAlignment))),
         );
         if popup == Some(Popup::TextAlignment) {
             // `TextHorizontalAlignmentPickerDropdown`: a list of the icon (16) and the name (14).
@@ -690,7 +690,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
             .toolbar_size(90.0)
             .open(popup == Some(Popup::CursorType))
             .tooltip(tr(s::AnnotationToolbar_Cursortype))
-            .on_click(cx.listener(toggle_popup::<H>(Popup::CursorType))),
+            .on_click(cx.listener(toggles::<H>(Popup::CursorType))),
         );
         if popup == Some(Popup::CursorType) {
             // C# lists the cursors in a plain `ItemsControl`; here the list scrolls once it is 420px tall, with the
@@ -780,7 +780,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
                 .toolbar_size(90.0)
                 .open(popup == Some(Popup::StepType))
                 .tooltip(tr(s::AnnotationToolbar_Steptype))
-                .on_click(cx.listener(toggle_popup::<H>(Popup::StepType))),
+                .on_click(cx.listener(toggles::<H>(Popup::StepType))),
         );
         if popup == Some(Popup::StepType) {
             let mut list = div().flex().flex_col();
@@ -815,7 +815,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
             .toolbar_size(60.0)
             .open(popup == Some(Popup::StepStart))
             .tooltip(tr(s::AnnotationToolbar_Startingnumber))
-            .on_click(cx.listener(toggle_popup::<H>(Popup::StepStart))),
+            .on_click(cx.listener(toggles::<H>(Popup::StepStart))),
         );
         if popup == Some(Popup::StepStart) {
             let mut list = div().flex().flex_col();
@@ -1147,7 +1147,7 @@ fn width_dropdown<H: ToolbarHost>(width: i32, open: bool, viewport: Viewport, p:
             .toolbar_size(60.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Thickness))
-            .on_click(cx.listener(toggle_popup::<H>(Popup::Width))),
+            .on_click(cx.listener(toggles::<H>(Popup::Width))),
     );
     if open {
         let mut grid = div().flex().flex_wrap().w(px(5.0 * 32.0));
@@ -1243,7 +1243,7 @@ fn border_style_dropdown<H: ToolbarHost>(style: BorderStyle, open: bool, viewpor
             .toolbar_size(92.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Borderstyle))
-            .on_click(cx.listener(toggle_popup::<H>(Popup::BorderStyle))),
+            .on_click(cx.listener(toggles::<H>(Popup::BorderStyle))),
     );
     if open {
         let mut list = div().flex().flex_col();
@@ -1296,7 +1296,7 @@ fn corner_radius_dropdown<H: ToolbarHost>(radius: i32, open: bool, viewport: Vie
             .toolbar_size(60.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Cornerradius))
-            .on_click(cx.listener(toggle_popup::<H>(Popup::CornerRadius))),
+            .on_click(cx.listener(toggles::<H>(Popup::CornerRadius))),
     );
     if open {
         let mut grid = div().flex().flex_wrap().w(px(5.0 * 36.0));
@@ -1350,7 +1350,7 @@ fn arrow_style_dropdown<H: ToolbarHost>(style: ArrowStyle, open: bool, viewport:
             .toolbar_size(80.0)
             .open(open)
             .tooltip(tr(s::AnnotationToolbar_Arrowstyle))
-            .on_click(cx.listener(toggle_popup::<H>(Popup::ArrowStyle))),
+            .on_click(cx.listener(toggles::<H>(Popup::ArrowStyle))),
     );
     if open {
         let mut list = div().flex().flex_col();
