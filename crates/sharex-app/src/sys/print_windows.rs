@@ -3,6 +3,7 @@
 //! a printer, and the rendered page drawn over the whole sheet with `StretchDIBits` (`WindowsPrintInterop.DrawImage`).
 
 use sharex_l10n::{helpers as s, tr};
+use super::PrintOutcome;
 use super::windows::{from_wide, wide};
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, GetLastError, GlobalFree, HGLOBAL};
 use windows_sys::Win32::Graphics::Gdi::DEVMODEW;
@@ -20,15 +21,6 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 
 /// Whether this system prints.
 pub const AVAILABLE: bool = true;
-
-/// How a print went.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PrintOutcome {
-    /// The page went to the printer; false when the print dialog was cancelled.
-    pub printed: bool,
-    /// The "Default printer override" names no printer, so the printer chosen otherwise was used.
-    pub invalid_override: bool,
-}
 
 /// Whether a printer of this name is installed (`PrinterSettings.IsValid`).
 fn printer_exists(name: &str) -> bool {

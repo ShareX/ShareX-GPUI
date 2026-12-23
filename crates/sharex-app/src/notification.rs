@@ -946,7 +946,7 @@ fn show_system(mut config: NotificationConfig, generation: u64, cx: &mut App) {
     }
     let responses = SYSTEM_RESPONSES.get().cloned();
     let sent = crate::sys::notify::send(
-        crate::sys::notify::DesktopNotification { app_name: "ShareX", title: &title, body: &body, actions: &actions, icon: icon.as_deref(), icon_name: installed.map(|i| i.0), desktop_entry: installed.map(|i| i.1) },
+        crate::sys::DesktopNotification { app_name: "ShareX", title: &title, body: &body, actions: &actions, icon: icon.as_deref(), icon_name: installed.map(|i| i.0), desktop_entry: installed.map(|i| i.1) },
         move |action| {
             if let Some(responses) = responses {
                 let _ = responses.try_send((tag, action));

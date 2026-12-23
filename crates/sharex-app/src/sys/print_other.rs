@@ -1,15 +1,10 @@
 //! Printing on Linux: not yet, as in the reference, whose `PrintHelper.Print` throws
 //! `PlatformNotSupportedException` there.
 
+use super::PrintOutcome;
+
 /// Whether this system prints.
 pub const AVAILABLE: bool = false;
-
-/// How a print went.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PrintOutcome {
-    pub printed: bool,
-    pub invalid_override: bool,
-}
 
 /// No printer here: the preview uses 8.5 x 11 inches.
 pub fn default_page_size() -> Option<(u32, u32)> {
