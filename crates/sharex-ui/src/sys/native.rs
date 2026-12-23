@@ -31,9 +31,13 @@ pub fn native_handle(window: &Window) -> isize {
     }
 }
 
-/// The id other applications know this window by: the `HWND` on Windows, the X window on X11; 0 elsewhere (macOS,
-/// Wayland), where no other application's window list names it.
+/// The id the system's window list knows this window by: the `HWND` on Windows, the X window on X11, the window's
+/// number on macOS; 0 on Wayland, where no window list names it.
 pub fn system_handle(window: &Window) -> isize {
+    #[cfg(target_os = "macos")]
+    if let Some(number) = super::macos_window::window_number(window) {
+        return number;
+    }
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw()) {
         Some(RawWindowHandle::Win32(h)) => h.hwnd.get(),

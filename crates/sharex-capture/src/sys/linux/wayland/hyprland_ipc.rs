@@ -48,7 +48,7 @@ pub(crate) struct Window {
     pub monitor_size: (f64, f64),
 }
 
-/// The windows on screen, most recently focused first. `None` outside Hyprland or when the socket does not answer.
+/// The windows on screen, topmost first. `None` outside Hyprland or when the socket does not answer.
 pub(crate) fn windows() -> Option<Vec<Window>> {
     parse_windows(&request("j/monitors")?, &request("j/clients")?)
 }
@@ -62,14 +62,15 @@ fn workspace_key(workspace: &Value) -> Option<String> {
     workspace["name"].as_str().filter(|n| !n.is_empty()).map(|n| format!("name:{n}"))
 }
 
-/// `ParseHyprlandClients` of the C# cross-platform app: mapped windows on a workspace that is on screen, ordered by
-/// `focusHistoryID` (the closest Hyprland has to Z order). Hidden ones (the other tabs of a group) are left out.
+/// `ParseHyprlandClients` of the C# cross-platform app: mapped windows on a workspace that is on screen, pinned ones
+/// first, then floating, then tiled, as Hyprland draws them, each by `focusHistoryID` (the closest it has to Z order):
+/// the focused tiled window can be under a floating one. Hidden ones (the other tabs of a group) are left out.
 fn parse_windows(monitors: &str, clients: &str) -> Option<Vec<Window>> {
     let monitors: Value = serde_json::from_str(monitors).ok()?;
     let clients: Value = serde_json::from_str(clients).ok()?;
     let monitors = monitors.as_array()?;
     let visible: Vec<String> = monitors.iter().flat_map(|m| [workspace_key(&m["activeWorkspace"]), workspace_key(&m["specialWorkspace"])]).flatten().collect();
-    let mut found: Vec<(i64, Window)> = clients
+    let mut found: Vec<((bool, bool, i64), Window)> = clients
         .as_array()?
         .iter()
         .filter_map(|c| {
@@ -80,10 +81,11 @@ fn parse_windows(monitors: &str, clients: &str) -> Option<Vec<Window>> {
             if !pinned && !workspace_key(&c["workspace"]).is_some_and(|w| visible.contains(&w)) {
                 return None;
             }
-            Some((c["focusHistoryID"].as_i64().unwrap_or(i64::MAX), on_monitor(c, monitors, true)?))
+            let floating = c["floating"].as_bool() == Some(true);
+            Some(((!pinned, !floating, c["focusHistoryID"].as_i64().unwrap_or(i64::MAX)), on_monitor(c, monitors, true)?))
         })
         .collect();
-    found.sort_by_key(|(focus, _)| *focus);
+    found.sort_by_key(|(order, _)| *order);
     Some(found.into_iter().map(|(_, w)| w).collect())
 }
 
@@ -274,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_the_windows_on_screen_most_recently_focused_first() {
+    fn lists_the_windows_on_screen_topmost_first() {
         let (shown, other) = (r#"{"name":"s4:4"}"#, r#"{"name":"s22:1"}"#);
         let clients = [
             client(shown, (0, 0), (10, 10), 3, ""),
@@ -285,7 +287,19 @@ mod tests {
             client(shown, (0, 0), (10, 10), 5, r#","mapped":false"#).replace(r#""mapped":true,"#, ""),
             client(shown, (5000, 0), (10, 10), 6, ""),
         ];
-        assert_eq!(titles(MONITORS, &clients), ["t1", "t2", "t3"]);
+        assert_eq!(titles(MONITORS, &clients), ["t2", "t1", "t3"]);
+    }
+
+    #[test]
+    fn pinned_and_floating_windows_are_above_tiled_ones() {
+        let shown = r#"{"name":"s4:4"}"#;
+        let clients = [
+            client(shown, (0, 0), (100, 100), 0, r#","floating":false"#),
+            client(shown, (0, 0), (100, 100), 2, r#","floating":true"#),
+            client(shown, (0, 0), (100, 100), 5, r#","floating":true,"pinned":true"#),
+            client(shown, (0, 0), (100, 100), 1, r#","floating":false"#),
+        ];
+        assert_eq!(titles(MONITORS, &clients), ["t5", "t2", "t0", "t1"]);
     }
 
     #[test]
