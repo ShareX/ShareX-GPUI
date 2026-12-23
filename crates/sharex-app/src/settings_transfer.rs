@@ -801,7 +801,8 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        // Reset takes no secret store, so the keyring entry cannot be touched by it; the destination's secret_ref is what keeps it reachable.
+        // Reset takes no secret store, so the keyring entry cannot be touched by it; the destination's secret_ref is
+        // what keeps it reachable.
         let routes_file = current.routes.path().to_path_buf();
         let before = std::fs::read(&routes_file).unwrap();
         let outcome = reset(&mut current).unwrap();

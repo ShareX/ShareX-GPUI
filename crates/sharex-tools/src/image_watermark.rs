@@ -154,8 +154,8 @@ pub struct ImageWatermarkPreview {
 }
 
 /// `ImageWatermarkService.CreatePreview`: the watermarked, encoded preview of one image, its size capped at
-/// [`MAX_PREVIEW_DIMENSION`](image_resizer::MAX_PREVIEW_DIMENSION), with the margin and text size scaled down with it. A file that cannot be loaded
-/// gives an empty preview, like legacy; an encode failure is returned.
+/// [`MAX_PREVIEW_DIMENSION`](image_resizer::MAX_PREVIEW_DIMENSION), with the margin and text size scaled down with it.
+/// A file that cannot be loaded gives an empty preview, like legacy; an encode failure is returned.
 pub fn create_preview(
     file_path: &Path,
     watermark_image_path: &Path,

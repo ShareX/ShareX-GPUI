@@ -1037,7 +1037,8 @@ impl Render for UpdateWindow {
 /// Puts the downloaded update in place and starts ShareX again. `false` when that failed: the version that is
 /// running keeps running.
 ///
-/// The bundle of macOS is put in place first, so that the program that starts again is the new one. The installer of Windows does it itself: it closes ShareX and starts it again when it is done.
+/// The bundle of macOS is put in place first, so that the program that starts again is the new one. The installer of
+/// Windows does it itself: it closes ShareX and starts it again when it is done.
 fn apply_update(staged: StagedUpdate, cx: &mut App) -> bool {
     match staged.action {
         StagedAction::RestartToSlot => restart_to_update(cx),

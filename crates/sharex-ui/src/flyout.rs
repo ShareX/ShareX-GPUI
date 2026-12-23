@@ -556,9 +556,9 @@ pub struct MenuLook {
 const PRESENTER_RADIUS: f32 = 5.0;
 
 /// The frame of a menu level. ShareX styles only the `ContextMenu` itself (radius 6, `ShareX.Brush.Border`). A
-/// `MenuFlyout` and every submenu, a `ContextMenu`'s too (the `MenuItem` template's `PART_Popup` border), keep
-/// Fluent's presenter frame: `OverlayCornerRadius` and the `MenuFlyoutPresenterBorderBrush` border ([`presenter_border`]). Measured on screen on the C# selectable text and scroll bar flyouts and on the Capture menu's Window
-/// submenu (#537).
+/// `MenuFlyout` and every submenu, a `ContextMenu`'s too (the `MenuItem` template's `PART_Popup` border), keep Fluent's
+/// presenter frame: `OverlayCornerRadius` and the `MenuFlyoutPresenterBorderBrush` border ([`presenter_border`]).
+/// Measured on screen on the C# selectable text and scroll bar flyouts and on the Capture menu's Window submenu (#537).
 pub(crate) fn chrome(menu_flyout: bool, depth: usize, p: &Palette) -> Chrome {
     if menu_flyout || depth > 0 {
         Chrome { radius: PRESENTER_RADIUS, border: presenter_border(p) }

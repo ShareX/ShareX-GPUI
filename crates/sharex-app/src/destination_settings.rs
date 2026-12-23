@@ -74,7 +74,8 @@ pub(crate) struct DestinationUiState {
     s3_inputs: HashMap<&'static str, (Entity<gpui::component::input::InputState>, gpui::Subscription)>,
     /// Last stored values shown by [`DestinationUiState::s3_inputs`] for external sync.
     s3_synced: HashMap<&'static str, String>,
-    /// Initialized-once `Endpoints:` preset index (`DestinationSettingsPageBuilder.cs:232-241`), retained across manual `Endpoint:` edits.
+    /// Initialized-once `Endpoints:` preset index (`DestinationSettingsPageBuilder.cs:232-241`), retained across manual
+    /// `Endpoint:` edits.
     s3_endpoint_choice: Option<Option<usize>>,
     /// Which custom combo (`Endpoints`, `StorageClass`, `ImgurAlbum`) is currently dropped down.
     pub(crate) open_combo: Option<&'static str>,

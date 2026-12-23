@@ -171,9 +171,10 @@ impl TimeZone {
         Self::resolve(id, None)
     }
 
-    /// `TimeZoneInfo.GetSystemTimeZones` as `(id, display name)`: on Windows the system's zones by their Windows
-    /// ids, sorted by base offset and then by display name ordinally, as .NET sorts them ("(UTC) Coordinated
-    /// Universal Time" for `UTC` under an English UI language); elsewhere the IANA zones of `chrono_tz`, sorted by standard offset and then id.
+    /// `TimeZoneInfo.GetSystemTimeZones` as `(id, display name)`: on Windows the system's zones by their Windows ids,
+    /// sorted by base offset and then by display name ordinally, as .NET sorts them ("(UTC) Coordinated Universal Time"
+    /// for `UTC` under an English UI language); elsewhere the IANA zones of `chrono_tz`, sorted by standard offset and
+    /// then id.
     pub fn system_time_zones() -> Vec<(String, String)> {
         static ZONES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
         ZONES

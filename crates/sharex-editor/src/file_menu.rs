@@ -212,7 +212,8 @@ impl EditorView {
             .border_1()
             .border_color(hsla(p.border))
             .rounded(px(4.0))
-            // No shadow: `NewImageDialogView` declares `BoxShadow="0 4 10 0 #40000000"`, but none shows around it in the modal host (measured on Windows, #1751).
+            // No shadow: `NewImageDialogView` declares `BoxShadow="0 4 10 0 #40000000"`, but none shows around it in
+            // the modal host (measured on Windows, #1751).
             .flex()
             .flex_col()
             .child(div().bg(hsla(p.background_toolbar)).border_b_1().border_color(hsla(p.border)).px(px(14.0)).py(px(8.0)).text_size(px(15.0)).child(tr(s::NewImageDialogView_Title)))

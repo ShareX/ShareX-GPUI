@@ -84,8 +84,9 @@ impl OpenOptions {
         self.start_folder.as_deref().filter(|f| f.is_dir())
     }
 
-    /// GPUI's options for the same picker, for GPUI's prompt, the fallback where the system's own dialog fails. GPUI shows `prompt` as the OK
-    /// button's text on Linux (the portal's accept label) and macOS (`NSOpenPanel.prompt`), as it did before.
+    /// GPUI's options for the same picker, for GPUI's prompt, the fallback where the system's own dialog fails. GPUI
+    /// shows `prompt` as the OK button's text on Linux (the portal's accept label) and macOS (`NSOpenPanel.prompt`), as
+    /// it did before.
     pub fn to_gpui(&self) -> PathPromptOptions {
         PathPromptOptions { files: !self.folders, directories: self.folders, multiple: self.multiple, prompt: self.title.clone() }
     }

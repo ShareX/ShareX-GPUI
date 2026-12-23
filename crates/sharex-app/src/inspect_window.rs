@@ -198,8 +198,8 @@ fn render_image(image: &image::RgbaImage) -> Arc<RenderImage> {
 }
 
 impl InspectWindow {
-    /// `ReloadWindowList`, at the start and when the list opens. The windows and their icons are read in the background, because asking
-    /// a busy window for its icon can wait up to a second.
+    /// `ReloadWindowList`, at the start and when the list opens. The windows and their icons are read in the
+    /// background, because asking a busy window for its icon can wait up to a second.
     fn reload_window_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_window_list(window);
         if !self.lists_windows {

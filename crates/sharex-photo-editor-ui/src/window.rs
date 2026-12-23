@@ -1876,8 +1876,8 @@ impl Render for PhotoEditorWindow {
                                 let _ = menu.update(cx, |v, cx| v.menu_press(e.position, window, cx));
                             }
                         });
-                        // While a tool (or a guide from a ruler) drags, it holds the pointer (C#'s capture): a second button's press
-                        // reaches nothing else, neither a tab nor a panel (#909).
+                        // While a tool (or a guide from a ruler) drags, it holds the pointer (C#'s capture): a second
+                        // button's press reaches nothing else, neither a tab nor a panel (#909).
                         window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
                             if phase == gpui::DispatchPhase::Capture && pressed.read_with(cx, |v, _| v.tools.pointer_down || v.pending_guide.is_some()).unwrap_or(false) {
                                 cx.stop_propagation();

@@ -359,10 +359,11 @@ fn unpremul_f(o: [f32; 4]) -> Px {
 // ---------------------------------------------------------------------------------------------------------------------
 // Image filters
 
-/// `SKImageFilter.CreateMatrixConvolution` with a 3 x 3 kernel and its target at the center (`ConvolutionHelper.Apply3x3`).
-/// Skia applies the tile mode only to a crop rectangle, which the effects never pass, so pixels outside the image are
-/// transparent whatever tile mode the C# code names (measured against SkiaSharp). `bias` is in 0..255 units. With `convolve_alpha` the premultiplied channels and
-/// alpha are convolved; without, the unpremultiplied colors are and alpha stays.
+/// `SKImageFilter.CreateMatrixConvolution` with a 3 x 3 kernel and its target at the center
+/// (`ConvolutionHelper.Apply3x3`). Skia applies the tile mode only to a crop rectangle, which the effects never pass,
+/// so pixels outside the image are transparent whatever tile mode the C# code names (measured against SkiaSharp).
+/// `bias` is in 0..255 units. With `convolve_alpha` the premultiplied channels and alpha are convolved; without, the
+/// unpremultiplied colors are and alpha stays.
 pub fn convolve_3x3(src: &RgbaImage, kernel: &[f32; 9], gain: f32, bias: f32, convolve_alpha: bool) -> RgbaImage {
     let s = Src::new(src);
     let (w, h) = (s.w as i64, s.h as i64);

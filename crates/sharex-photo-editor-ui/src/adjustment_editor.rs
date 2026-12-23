@@ -409,8 +409,9 @@ fn paint_histogram(values: &[i32; 256], bounds: gpui::Bounds<gpui::Pixels>, bar_
 /// The bars of `HistogramControl.Render` and `CurveControl.Render` in device pixels: bar `i` is `bar_width` wide from
 /// `i * width / 256`, as tall as its count over the third-highest (at most the box), and drawn antialiased as Skia
 /// fills a rectangle: a column the bar only partly covers, and the row its top ends in, take the covered fraction as
-/// alpha, and the pixel where both meet the smaller of the two (measured on the C# Levels dialog at 100%). The bars are drawn in order over each other (Levels' are 1.75 px wide at 100%, Curves' 1.5, so neighbours
-/// share a column). GPUI would snap a fractional quad to whole pixels instead.
+/// alpha, and the pixel where both meet the smaller of the two (measured on the C# Levels dialog at 100%). The bars are
+/// drawn in order over each other (Levels' are 1.75 px wide at 100%, Curves' 1.5, so neighbours share a column). GPUI
+/// would snap a fractional quad to whole pixels instead.
 fn histogram_cells(values: &[i32; 256], width: f32, height: f32, left: f32, bar_width: f32) -> Vec<HistogramCell> {
     let mut sorted = *values;
     sorted.sort_unstable_by(|a, b| b.cmp(a));

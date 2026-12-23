@@ -144,9 +144,9 @@ fn cover(kind: Kind, on_close: impl Fn(&mut Window, &mut App) + 'static) -> gpui
 /// `layer`, a popup drawn deferred, shown past its window where GPUI Fast and the platform can (Windows, X11, Wayland),
 /// as Avalonia's popups are windows of their own: a menu near the window's edge, or taller than the window, opens
 /// beyond it instead of being pushed in or scrolled. On Wayland the compositor places it and ShareX doesn't learn the
-/// screen, so a menu there still goes by the window's height and picks its submenus' side in the window. Its input, focus and accessibility stay the window's. A press the
-/// window cannot see then reaches only the layer's own listeners, so a layer drawn past the window closes itself on it
-/// ([`close_on_press_outside_window`]).
+/// screen, so a menu there still goes by the window's height and picks its submenus' side in the window. Its input,
+/// focus and accessibility stay the window's. A press the window cannot see then reaches only the layer's own
+/// listeners, so a layer drawn past the window closes itself on it ([`close_on_press_outside_window`]).
 pub fn beyond(layer: gpui::Deferred) -> gpui::Deferred {
     layer.beyond_window()
 }

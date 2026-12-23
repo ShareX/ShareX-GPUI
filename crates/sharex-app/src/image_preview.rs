@@ -1,7 +1,7 @@
 //! The image preview of the Before upload, After capture, After upload and Clipboard upload windows: the image on the
 //! image viewer's checkerboard, shown at its own size and shrunk to fit only when it is larger than the card, with the
-//! image's size in a badge at the bottom centre while the pointer is over it. A left press opens the image viewer; a right press over the image asks the window for its
-//! menu.
+//! image's size in a badge at the bottom centre while the pointer is over it. A left press opens the image viewer; a
+//! right press over the image asks the window for its menu.
 //!
 //! It fills the card it is put in (`absolute`, `inset_0`), so the window keeps its own card, size and empty state.
 

@@ -908,8 +908,8 @@ impl StartScreen {
             .into_any_element()
     }
 
-    /// `Grid.setting-row`: min height 48 (56 in the C# window), margin 16,0, the 22px icon (18px, `Accent.Icon`), the 14px title and the
-    /// control, 12 apart.
+    /// `Grid.setting-row`: min height 48 (56 in the C# window), margin 16,0, the 22px icon (18px, `Accent.Icon`), the
+    /// 14px title and the control, 12 apart.
     fn setting_row(icon_key: &'static str, title: SharedString, control: AnyElement, lh: f32, p: &Palette) -> gpui::Div {
         div()
             .min_h(px(SETTING_ROW_HEIGHT))

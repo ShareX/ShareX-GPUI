@@ -233,11 +233,11 @@ impl Header {
     }
 }
 
-/// What C# refreshes the Layers panel's header on, as the panel shows it: another document, a change in the history
-/// (a step, undo, redo, a state or snapshot restored) or the layers, the focus the panel shows (`SelectLayer`, a mask thumbnail, a tool that picks a layer), the dock's
-/// groups (`PanelDock.Rebuild`) and any other `RefreshPanels` or the panel's own `Refresh`
-/// ([`LayersPanel::header_refreshed`]). A change to the active layer's blend, opacity or fill alone isn't one: C# shows
-/// the header as it was until something refreshes it (the Layer Style dialog's live changes).
+/// What C# refreshes the Layers panel's header on, as the panel shows it: another document, a change in the history (a
+/// step, undo, redo, a state or snapshot restored) or the layers, the focus the panel shows (`SelectLayer`, a mask
+/// thumbnail, a tool that picks a layer), the dock's groups (`PanelDock.Rebuild`) and any other `RefreshPanels` or the
+/// panel's own `Refresh` ([`LayersPanel::header_refreshed`]). A change to the active layer's blend, opacity or fill
+/// alone isn't one: C# shows the header as it was until something refreshes it (the Layer Style dialog's live changes).
 #[derive(Clone, Debug, PartialEq)]
 struct HeaderMark {
     document: Option<u64>,

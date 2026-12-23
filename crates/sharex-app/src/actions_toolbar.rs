@@ -1,13 +1,12 @@
-//! The Actions toolbar (`ShareX/Presentation/ActionsToolbar/ActionsToolbarWindow.axaml`): a small borderless bar
-//! with a "ShareX" handle and one button per action in `ActionsToolbarList` (`HotkeyType.None` is a separator).
-//! Clicking a button runs its job (`TaskHelpers.ExecuteJob`). The handle moves the bar (unless the position is
-//! locked), closes it on a middle click and opens the toolbar menu on a right click: Close, Lock position, Stay on
-//! top, Open at ShareX startup and Edit... (`ActionsToolbarEditorWindow`, in `actions_toolbar_editor`). Files, images
-//! and text dropped on it are uploaded (images on Windows only so far, text on Windows, X11 and Wayland,
-//! `sharex_ui::drop_target`). It opens
-//! from the tray menu, the `ToggleActionsToolbar` hotkey and at startup (`ActionsToolbarRunAtStartup`), at its saved position when that is
-//! in a work area, otherwise in the bottom right corner of the work area under the pointer, and it is kept inside the
-//! work area of its monitor.
+//! The Actions toolbar (`ShareX/Presentation/ActionsToolbar/ActionsToolbarWindow.axaml`): a small borderless bar with a
+//! "ShareX" handle and one button per action in `ActionsToolbarList` (`HotkeyType.None` is a separator). Clicking a
+//! button runs its job (`TaskHelpers.ExecuteJob`). The handle moves the bar (unless the position is locked), closes it
+//! on a middle click and opens the toolbar menu on a right click: Close, Lock position, Stay on top, Open at ShareX
+//! startup and Edit... (`ActionsToolbarEditorWindow`, in `actions_toolbar_editor`). Files, images and text dropped on
+//! it are uploaded (images on Windows only so far, text on Windows, X11 and Wayland, `sharex_ui::drop_target`). It
+//! opens from the tray menu, the `ToggleActionsToolbar` hotkey and at startup (`ActionsToolbarRunAtStartup`), at its
+//! saved position when that is in a work area, otherwise in the bottom right corner of the work area under the pointer,
+//! and it is kept inside the work area of its monitor.
 //!
 //! The window is only as tall as the bar, so its tooltips and its menu open in their own popup windows: the tooltips
 //! in a small window that never takes the focus, the menu in the tray menu's window (`tray_menu::show_context_menu`).

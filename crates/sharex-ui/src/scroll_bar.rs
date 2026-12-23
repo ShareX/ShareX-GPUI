@@ -74,11 +74,11 @@ pub(crate) fn wheel_notches(delta: ScrollDelta, shift: bool, amounts: (f32, f32)
     }
 }
 
-/// Where a scroll viewer goes after a wheel step of `notches` ([`wheel_notches`]), from `offset` (GPUI's, 0 or less
-/// on each axis) when it scrolls at most `max` px each way (0 on an axis it doesn't scroll): `step` px a notch on each
-/// axis ([`notch_step`]), clamped to the content, as `ScrollContentPresenter` does. With Shift alone and no sideways step, the step goes
-/// sideways. `None` when the offset doesn't change: Avalonia leaves the event unhandled then, so the viewer around it
-/// scrolls instead (scroll chaining).
+/// Where a scroll viewer goes after a wheel step of `notches` ([`wheel_notches`]), from `offset` (GPUI's, 0 or less on
+/// each axis) when it scrolls at most `max` px each way (0 on an axis it doesn't scroll): `step` px a notch on each
+/// axis ([`notch_step`]), clamped to the content, as `ScrollContentPresenter` does. With Shift alone and no sideways
+/// step, the step goes sideways. `None` when the offset doesn't change: Avalonia leaves the event unhandled then, so
+/// the viewer around it scrolls instead (scroll chaining).
 pub(crate) fn wheel_offset(offset: (f32, f32), notches: (f64, f64), shift_only: bool, max: (f32, f32), step: (f32, f32)) -> Option<(f32, f32)> {
     let (dx, dy) = if shift_only && notches.0 == 0.0 { (notches.1, notches.0) } else { notches };
     let axis = |offset: f32, d: f64, max: f32, step: f32| {

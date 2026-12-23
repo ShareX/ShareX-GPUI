@@ -1,9 +1,10 @@
 //! Every scroll viewer moves 50px a wheel notch, as Avalonia's `ScrollContentPresenter` does, where GPUI moves three of
 //! its lines (#917): it has the shared bar (`sharex_ui::scroll_bar::vertical`, `both`, `horizontal`,
 //! `ScrollBarExt::vertical_scroll_bar`), or, where the C# `ScrollViewer` shows no bar, the step without one
-//! (`ScrollBar::wheel_only`, `ScrollBarExt::wheel_step`). A viewer is an element with `overflow_y_scroll`, `overflow_x_scroll` or `overflow_scroll`, or a
-//! `uniform_list`; its scroll handle is the one it tracks (`track_scroll`), and one of those calls must take the same
-//! handle in the same file. The Image editor's canvas has its own bars and wheel (`scroll_bars.rs`, zoom on Ctrl).
+//! (`ScrollBar::wheel_only`, `ScrollBarExt::wheel_step`). A viewer is an element with `overflow_y_scroll`,
+//! `overflow_x_scroll` or `overflow_scroll`, or a `uniform_list`; its scroll handle is the one it tracks
+//! (`track_scroll`), and one of those calls must take the same handle in the same file. The Image editor's canvas has
+//! its own bars and wheel (`scroll_bars.rs`, zoom on Ctrl).
 
 mod common;
 

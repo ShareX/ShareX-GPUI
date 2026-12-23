@@ -184,9 +184,9 @@ impl Screenshot {
 /// Converts xcap monitor coordinates `(x, y, width, height)` and `scale` into `(bounds, logical)`:
 /// - Windows: xcap returns physical pixels; `logical` divides by `scale`.
 /// - macOS: xcap returns logical points; `bounds` scales by `max_scale` so every monitor shares one pixel grid.
-/// - Linux (corrected afterwards, `sys::linux::geometry`): xcap divides XRandR physical pixels by `scale` in `Monitor::{x,y,width,height}` while `capture_image`
-///   captures the undivided physical pixels, so `bounds` multiplies back by `scale` and `logical` keeps xcap's
-///   logical coordinates instead of dividing by `scale` a second time.
+/// - Linux (corrected afterwards, `sys::linux::geometry`): xcap divides XRandR physical pixels by `scale` in
+///   `Monitor::{x,y,width,height}` while `capture_image` captures the undivided physical pixels, so `bounds` multiplies
+///   back by `scale` and `logical` keeps xcap's logical coordinates instead of dividing by `scale` a second time.
 fn monitor_geometry(os: &str, raw: (i32, i32, u32, u32), scale: f32, max_scale: f32) -> (PixelRect, (f32, f32, f32, f32)) {
     let (x, y, w, h) = raw;
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };

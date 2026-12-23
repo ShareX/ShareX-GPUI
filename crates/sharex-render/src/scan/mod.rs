@@ -3,8 +3,9 @@
 //! (`SkScan_SAAPath`) for the rest, both ported here, and its aliased fill without antialiasing (`SkScan::FillPath`).
 //!
 //! Ported from Skia (BSD-3-Clause, Copyright Google Inc. and The Android Open Source Project): `SkScan_AAAPath.cpp`,
-//! `SkAnalyticEdge.cpp`, `SkScan_SAAPath.cpp`, `SkScan_Path.cpp`, `SkEdge.cpp`, `SkEdgeBuilder.cpp`, `SkEdgeClipper.cpp`, `SkLineClipper.cpp`, `SkGeometry.cpp`,
-//! `SkPath.cpp` (convexity, `isRect`), `SkBlitter.cpp` and `SkTSort.h`, as of the m119 branch SkiaSharp 3.119 builds.
+//! `SkAnalyticEdge.cpp`, `SkScan_SAAPath.cpp`, `SkScan_Path.cpp`, `SkEdge.cpp`, `SkEdgeBuilder.cpp`,
+//! `SkEdgeClipper.cpp`, `SkLineClipper.cpp`, `SkGeometry.cpp`, `SkPath.cpp` (convexity, `isRect`), `SkBlitter.cpp` and
+//! `SkTSort.h`, as of the m119 branch SkiaSharp 3.119 builds.
 //!
 //! Hairlines (strokes of width 0) are drawn by the port of Skia's hairline rasterizers in `hair`.
 

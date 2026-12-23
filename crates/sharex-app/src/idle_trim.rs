@@ -4,8 +4,8 @@
 //! about 4.5 MB. Opening the main window after a trim showed no measurable delay (27 ms with or without).
 //!
 //! The trim runs [`IDLE_DELAY`] after ShareX last went idle: after it started without a window, a window closed, the
-//! main window hid in the tray, or the last task finished. A window shown, a task running or a recording when the time comes skips it; the
-//! next close schedules it again.
+//! main window hid in the tray, or the last task finished. A window shown, a task running or a recording when the time
+//! comes skips it; the next close schedules it again.
 //!
 //! A debug build never trims ([`ENABLED`]): its numbers aren't the ones a user sees, and a trimmed debug build pays
 //! for every page it touches again while someone is testing or debugging it.

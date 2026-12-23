@@ -259,7 +259,8 @@ impl Render for EmojiPicker {
             .border_1()
             .border_color(hsla(p.border))
             .rounded(px(4.0))
-            // No shadow: `EmojiPickerDialogView` declares `BoxShadow="0 6 18 0 #40000000"`, but none shows around it in the modal host (measured on Windows, #1751).
+            // No shadow: `EmojiPickerDialogView` declares `BoxShadow="0 6 18 0 #40000000"`, but none shows around it in
+            // the modal host (measured on Windows, #1751).
             .flex()
             .flex_col()
             .on_key_down(cx.listener(Self::on_key_down))

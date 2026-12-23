@@ -310,8 +310,8 @@ fn exact_then_cmd<T>(
     find(&|g| is(g, keystroke)).or_else(|| command_as_ctrl(keystroke, macos).and_then(|k| find(&|g| is(g, &k))))
 }
 
-/// Whether a keystroke is a gesture, as [`command_for`] matches them. On macOS Cmd also works where the gesture says Ctrl (D161), as in the main window: Cmd is the macOS
-/// shortcut key, and the C# editors take only Control there.
+/// Whether a keystroke is a gesture, as [`command_for`] matches them. On macOS Cmd also works where the gesture says
+/// Ctrl (D161), as in the main window: Cmd is the macOS shortcut key, and the C# editors take only Control there.
 pub fn keystroke_matches(g: &commands::Gesture, keystroke: &gpui::Keystroke, cx: &App) -> bool {
     keystroke_is(g, keystroke, cx) || command_as_ctrl(keystroke, crate::sys::CMD_IS_CTRL).is_some_and(|k| keystroke_is(g, &k, cx))
 }

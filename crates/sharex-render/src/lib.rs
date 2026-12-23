@@ -774,9 +774,9 @@ fn paint_figures(target: &mut Pixmap, figures: &[Figure], outlines: &[Option<Arc
 
 /// A stroke turned into the path tiny-skia's `stroke_path` fills (dashed, then stroked at the resolution of the
 /// transform's scale), so a shape and its shadow, whose transforms differ only by an offset, stroke it once, and a
-/// frame that draws it again takes it from the cache. Filling it draws exactly what `stroke_path` draws; stroking
-/// takes most of the time of drawing outlined text (43 characters at 48 px, 8 px outline: 0.75 of 1 ms, measured). A stroke under a pixel wide is drawn as a hairline, which isn't a fill, so
-/// it stays a stroke.
+/// frame that draws it again takes it from the cache. Filling it draws exactly what `stroke_path` draws; stroking takes
+/// most of the time of drawing outlined text (43 characters at 48 px, 8 px outline: 0.75 of 1 ms, measured). A stroke
+/// under a pixel wide is drawn as a hairline, which isn't a fill, so it stays a stroke.
 enum StrokeOutline {
     Fill(Path),
     Stroke,

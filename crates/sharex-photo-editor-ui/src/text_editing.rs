@@ -97,7 +97,8 @@ impl LayerFocus {
 /// header), until the focus changes: their controls act as C#'s do (the header's boxes on the active layer, its lock
 /// buttons on the layer they were drawn for, a row on its layer). The tab is C#'s `RefreshTabs`, which runs with
 /// `RefreshPanels`, a row clicked, a dock change with the Properties panel selected ([`dock_rebuilds_tabs`]) and when
-/// the zoom or the documents open change. The other panels show the document as it is, since their controls act on the active layer where C#'s act on the layer they were made for (D136).
+/// the zoom or the documents open change. The other panels show the document as it is, since their controls act on the
+/// active layer where C#'s act on the layer they were made for (D136).
 #[derive(Clone, Debug)]
 pub(crate) struct PanelFreeze {
     document: u64,
@@ -315,13 +316,13 @@ const KIT_MARGIN: f32 = 10.0;
 /// How wide the text area is in a box `width` wide (its text's room).
 ///
 /// The area pads its text by [`AREA_PADDING`] on each side, which its left margin takes back ([`area_margins`]) so the
-/// text sits where the box's does. A box sized to its text (`fits`: inline and not a paragraph, as `TextBox` sizes to its text) leaves less than
-/// [`KIT_MARGIN`] past the text, so GPUI Kit would scroll the text a little and show a thumb for that, where the
-/// reference's box never scrolls (#1254). There the area has [`KIT_MARGIN`] more room on its right, outside the box,
-/// which clips it: the text stays where it is and nothing scrolls. GPUI Kit lays out and scrolls a text area's lines
-/// from their start edge whatever the box's alignment (`TextAlign` applies to single-line inputs only), so the room
-/// goes on the right for centred and right-aligned text too. A paragraph's box wraps at its own width, and the box
-/// below vertical text is a fixed 260 that scrolls as the reference's does.
+/// text sits where the box's does. A box sized to its text (`fits`: inline and not a paragraph, as `TextBox` sizes to
+/// its text) leaves less than [`KIT_MARGIN`] past the text, so GPUI Kit would scroll the text a little and show a thumb
+/// for that, where the reference's box never scrolls (#1254). There the area has [`KIT_MARGIN`] more room on its right,
+/// outside the box, which clips it: the text stays where it is and nothing scrolls. GPUI Kit lays out and scrolls a
+/// text area's lines from their start edge whatever the box's alignment (`TextAlign` applies to single-line inputs
+/// only), so the room goes on the right for centred and right-aligned text too. A paragraph's box wraps at its own
+/// width, and the box below vertical text is a fixed 260 that scrolls as the reference's does.
 fn area_span(width: f32, fits: bool) -> f32 {
     let after = if fits { KIT_MARGIN } else { 0.0 };
     width + 2.0 * AREA_PADDING + after

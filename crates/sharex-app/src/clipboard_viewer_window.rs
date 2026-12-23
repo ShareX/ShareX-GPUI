@@ -98,8 +98,8 @@ impl ClipboardSnapshot {
         formats
     }
 
-    /// `ClipboardViewerData.GetPreview`: files one path to a line (joined by `Environment.NewLine`), an image as itself, anything else as text. A format
-    /// that is not there previews as empty text.
+    /// `ClipboardViewerData.GetPreview`: files one path to a line (joined by `Environment.NewLine`), an image as
+    /// itself, anything else as text. A format that is not there previews as empty text.
     pub fn preview(&self, format: &str) -> Preview {
         let text = match format {
             FORMAT_FILES if !self.files.is_empty() => self.files.iter().map(|f| f.to_string_lossy()).collect::<Vec<_>>().join(LINE_ENDING),

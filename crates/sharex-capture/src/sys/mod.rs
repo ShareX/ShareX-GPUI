@@ -59,8 +59,8 @@ pub(crate) mod macos_capture;
 #[path = "macos/hdr.rs"]
 pub(crate) mod macos_hdr;
 
-/// The ids of the app windows on screen (macOS layers from the normal one to below the Dock, #1509); `None` where every window xcap lists is one, or when
-/// the list can't be read.
+/// The ids of the app windows on screen (macOS layers from the normal one to below the Dock, #1509); `None` where every
+/// window xcap lists is one, or when the list can't be read.
 #[cfg(target_os = "macos")]
 pub(crate) fn app_window_ids() -> Option<std::collections::HashSet<u32>> {
     macos_windows::on_screen_app_window_ids()

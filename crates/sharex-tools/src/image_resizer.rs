@@ -542,10 +542,11 @@ pub(crate) fn draw_image(
     }
 }
 
-/// Draw `source_rect` (in source pixels; a Fill's edges can fall between pixels) onto `destination` of the
-/// canvas, sampled with `kernel` (Mitchell's for every resize): the `canvas.DrawImage(source, sourceRectangle, destinationRectangle)` of
-/// the legacy service, whose helper passes `HighQualitySampling`. Filtering runs on premultiplied colour,
-/// like Skia's premultiplied bitmaps, so transparent edges blend without halos.
+/// Draw `source_rect` (in source pixels; a Fill's edges can fall between pixels) onto `destination` of the canvas,
+/// sampled with `kernel` (Mitchell's for every resize): the
+/// `canvas.DrawImage(source, sourceRectangle, destinationRectangle)` of the legacy service, whose helper passes
+/// `HighQualitySampling`. Filtering runs on premultiplied colour, like Skia's premultiplied bitmaps, so transparent
+/// edges blend without halos.
 pub(crate) fn resample(
     kernel: fn(f32) -> f32,
     source: &RgbaImage,

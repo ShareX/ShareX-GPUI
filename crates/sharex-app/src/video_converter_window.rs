@@ -427,7 +427,8 @@ impl VideoConverterWindow {
             .into_any_element()
     }
 
-    /// A `TextBox` named `name`, with `placeholder` drawn as a [`fields::watermark`] (inside the box, so a disabled one dims it with the text).
+    /// A `TextBox` named `name`, with `placeholder` drawn as a [`fields::watermark`] (inside the box, so a disabled one
+    /// dims it with the text).
     fn text_input(&self, state: &Entity<InputState>, name: &'static str, placeholder: &'static str, enabled: bool, p: &Palette, cx: &App) -> gpui::AnyElement {
         fields::text_box(p)
             .flex_1()

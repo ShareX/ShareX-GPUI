@@ -352,8 +352,9 @@ pub fn find_cli_workflow(name: &str, state: &AppState) -> Option<TaskSettings> {
         .map(|h| h.task_settings.clone())
 }
 
-/// `TaskHelpers.ImportCustomUploader`'s confirmation: the destinations it would be active for (`images/texts/files/URLs`, translated),
-/// or `None` for an uploader with no destination type, which is only offered to be added.
+/// `TaskHelpers.ImportCustomUploader`'s confirmation: the destinations it would be active for
+/// (`images/texts/files/URLs`, translated), or `None` for an uploader with no destination type, which is only offered
+/// to be added.
 pub fn custom_uploader_destinations_text(dest: CustomUploaderDestinationType) -> Option<String> {
     use sharex_l10n::{main as m, tr};
     let mut list = Vec::new();

@@ -905,7 +905,8 @@ mod tests {
 
     #[test]
     fn small_conics_stay_one_quad() {
-        // A quarter circle of radius 4 is within a quarter pixel of one quad; one of radius 100 needs eight (an error of 6.07, quartered three times).
+        // A quarter circle of radius 4 is within a quarter pixel of one quad; one of radius 100 needs eight (an error
+        // of 6.07, quartered three times).
         let q = conic_to_quads([pt(4.0, 0.0), pt(4.0, 4.0), pt(0.0, 4.0)], ROOT2_OVER2);
         assert_eq!(q.len(), 1);
         let q = conic_to_quads([pt(100.0, 0.0), pt(100.0, 100.0), pt(0.0, 100.0)], ROOT2_OVER2);

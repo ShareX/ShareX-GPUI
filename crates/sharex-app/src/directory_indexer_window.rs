@@ -236,8 +236,9 @@ fn folder_name(folder: &str) -> String {
 }
 
 /// Writes the index where the save dialog pointed. A name typed without an extension gets the format's (legacy's
-/// `DefaultExtension`) where the dialog did not add it (a portal on Linux). The dialog only asked about overwriting the typed name, so that file
-/// is created only if it does not exist yet; otherwise the error names it and nothing is written.
+/// `DefaultExtension`) where the dialog did not add it (a portal on Linux). The dialog only asked about overwriting the
+/// typed name, so that file is created only if it does not exist yet; otherwise the error names it and nothing is
+/// written.
 pub fn save_index(path: &Path, extension: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     if path.extension().is_some() {

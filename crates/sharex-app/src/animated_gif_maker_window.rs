@@ -3,9 +3,9 @@
 //! arrows), the frame delay and loop options in the middle, the GIF playing on the right, and Create GIF below. The GIF
 //! itself is `sharex_tools::animated_gif_maker`.
 //!
-//! The image list is the Image resizer's (`image_list::ImageList`): the first image is selected once there is
-//! one, and Remove selects the first image again. The arrows move the selected image. The preview is rebuilt off the UI thread a moment after the images change, and plays with the
-//! frame delay, as many times as the loop options say.
+//! The image list is the Image resizer's (`image_list::ImageList`): the first image is selected once there is one, and
+//! Remove selects the first image again. The arrows move the selected image. The preview is rebuilt off the UI thread a
+//! moment after the images change, and plays with the frame delay, as many times as the loop options say.
 
 use sharex_core::files::file_stem;
 use sharex_ui::border::ScaledBorder;

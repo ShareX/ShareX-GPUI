@@ -178,9 +178,9 @@ pub fn open_detached<T: 'static>(opening: gpui::Task<anyhow::Result<T>>, what: &
 /// unkerned and 149.61 kerned, as in the reference, which puts the Capture menu at 279 instead of 278 (#1089).
 /// CoreText and cosmic-text kern by default, so asking for `kern` there changes nothing.
 ///
-/// So text is set in a font family only through [`fonts::TextFont::text_font`], a hand-built [`gpui::Font`] comes
-/// from [`fonts::font`], and a width measured before a window shapes the text comes from [`fonts::Shaper`] (`tests/kerning_guard.rs`
-/// keeps it so).
+/// So text is set in a font family only through [`fonts::TextFont::text_font`], a hand-built [`gpui::Font`] comes from
+/// [`fonts::font`], and a width measured before a window shapes the text comes from [`fonts::Shaper`]
+/// (`tests/kerning_guard.rs` keeps it so).
 pub mod fonts {
     use gpui::{App, Font, FontFeatureTag, FontFeatures, SharedString, Styled, TextRun, WindowTextSystem};
     use std::borrow::Cow;

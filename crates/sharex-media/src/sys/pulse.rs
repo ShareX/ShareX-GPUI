@@ -166,9 +166,9 @@ struct Timing {
 }
 
 /// Seconds of sound heard: what the server had taken, carried forward by the time since it said so while it plays (or,
-/// once it ran dry, up to what it had taken), less the output's latency; never more than was `written`. Negative until the first sample is heard, by how long that
-/// takes, so the time until a sample written now is heard (`written` less this) holds before the sound starts too.
-/// `None` for a report that makes no sense.
+/// once it ran dry, up to what it had taken), less the output's latency; never more than was `written`. Negative until
+/// the first sample is heard, by how long that takes, so the time until a sample written now is heard (`written` less
+/// this) holds before the sound starts too. `None` for a report that makes no sense.
 fn heard_from(t: Timing, written: f64) -> Option<f64> {
     let age = if t.age.is_finite() { t.age.clamp(0.0, MAX_EXTRAPOLATION) } else { 0.0 };
     let heard = match t.dry {

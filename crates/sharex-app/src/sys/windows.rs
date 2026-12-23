@@ -243,9 +243,9 @@ pub fn monitor_work_areas() -> Vec<(super::DesktopRect, super::DesktopRect)> {
 }
 
 /// Moves a popup over `rect` (desktop pixels: x, y, width, height; where it is when `None`) and shows it in front of
-/// everything, activated or not, by its native handle. Call it outside GPUI's updates (from a spawned task): GPUI updates the app from inside
-/// `SetWindowPos` when a window lands on another monitor (its display changed), which panics while the app is busy
-/// with an event. Returns whether it was handled.
+/// everything, activated or not, by its native handle. Call it outside GPUI's updates (from a spawned task): GPUI
+/// updates the app from inside `SetWindowPos` when a window lands on another monitor (its display changed), which
+/// panics while the app is busy with an event. Returns whether it was handled.
 pub fn show_popup_at(native_handle: isize, rect: Option<super::DesktopRect>, activate: bool) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IsWindow, SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,

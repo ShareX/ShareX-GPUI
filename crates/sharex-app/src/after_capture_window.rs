@@ -1131,7 +1131,8 @@ mod tests {
     #[test]
     fn the_body_starts_where_avalonia_rounds_its_origin() {
         let device = |(top, bottom): (f32, f32), scale: f32| ((top * scale).round(), (bottom * scale).round());
-        // Under an 81 device pixel header at 125%: 81 + 12.5 -> 94 (halves to even, delta 13), and round(10) + round(12) = 12 + 15 = 27 -> 14 bottom.
+        // Under an 81 device pixel header at 125%: 81 + 12.5 -> 94 (halves to even, delta 13), and round(10) +
+        // round(12) = 12 + 15 = 27 -> 14 bottom.
         assert_eq!(device(body_margins(81.0 / 1.25, 1.25), 1.25), (13.0, 14.0));
         assert_eq!(device(body_margins(66.0, 1.0), 1.0), (10.0, 12.0));
         assert_eq!(device(body_margins(108.0 / 1.5, 1.5), 1.5), (15.0, 18.0));

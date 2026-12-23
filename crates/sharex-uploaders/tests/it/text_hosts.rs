@@ -465,7 +465,8 @@ fn dispatch_and_instances_support_text_hosts() {
         file: "Dropbox".into(),
         url_shortener: "Isgd".into(),
     };
-    // Dispatch through `upload()`: Paste.ee without a key says so. With the built-in key this would upload to paste.ee itself, so it only runs in a build without it.
+    // Dispatch through `upload()`: Paste.ee without a key says so. With the built-in key this would upload to paste.ee
+    // itself, so it only runs in a build without it.
     if sharex_uploaders::api_keys::PASTE_EE_KEY.is_empty() {
         let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
         let res = upload(&Job::default(), &cfg, &dests, DataKind::Text, UploadData::from(b"hi".to_vec()), "a.txt", &interaction);

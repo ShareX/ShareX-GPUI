@@ -1392,8 +1392,9 @@ impl Render for MainWindow {
                     })
                 }))
             })
-            // `PlacementMode.Pointer`: the menu's top-left at the pointer; from the keyboard, below the task. A `ContextMenu`: a right press on another task
-            // closes it and selects that task, and its release opens that task's menu.
+            // `PlacementMode.Pointer`: the menu's top-left at the pointer; from the keyboard, below the task. A
+            // `ContextMenu`: a right press on another task closes it and selects that task, and its release opens that
+            // task's menu.
             .when_some(task_area_menu, |d, (place, menu)| {
                 d.child(dismiss_layer(DismissKind::ContextMenu, move |_, cx| {
                     entity.update(cx, |v, cx| {

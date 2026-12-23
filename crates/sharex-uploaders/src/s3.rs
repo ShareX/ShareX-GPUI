@@ -685,8 +685,9 @@ pub fn parse_list_objects_response(xml: &str) -> Option<S3ListPage> {
     Some(page)
 }
 
-/// Lists objects with `ListObjectsV2` (`AmazonS3.ListObjectsAsync`): every page, or until `max_keys` (`maxKeys`, which is also asked of the server) were listed. An
-/// empty `delimiter` lists everything under the prefix. A cancelled job ends it with an empty error.
+/// Lists objects with `ListObjectsV2` (`AmazonS3.ListObjectsAsync`): every page, or until `max_keys` (`maxKeys`, which
+/// is also asked of the server) were listed. An empty `delimiter` lists everything under the prefix. A cancelled job
+/// ends it with an empty error.
 pub fn list_objects_max(job: &Job, settings: &AmazonS3Settings, prefix: &str, delimiter: &str, max_keys: Option<u32>) -> Result<Vec<S3ObjectInfo>, String> {
     let (access_key, secret_key, _, _) = check_s3_config(settings)?;
     let prefix = normalize_object_key(prefix);

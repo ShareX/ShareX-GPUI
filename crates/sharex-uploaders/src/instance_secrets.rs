@@ -180,7 +180,8 @@ fn is_custom_map(name: &str) -> bool {
 
 /// Removes every credential from `settings` and returns them by path (non-empty ones only). The keys are removed, not
 /// blanked: a settings merge over the legacy config then keeps the legacy value. Use this for an instance that has no
-/// secret store (it falls back to the legacy account); a sealed instance's credentials go to its store with [`store_settings_secrets`].
+/// secret store (it falls back to the legacy account); a sealed instance's credentials go to its store with
+/// [`store_settings_secrets`].
 pub fn extract_instance_secrets(settings: &mut Value) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     walk(settings, "", false, &mut out);

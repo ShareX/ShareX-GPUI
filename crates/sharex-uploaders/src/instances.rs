@@ -805,8 +805,9 @@ pub struct MigrationResult {
 /// - Existing configurations route every image, text, and file upload identically to before.
 /// - No `Videos` route is created, so videos continue going to `Other files`.
 /// - List indexes (`Custom*Selected`, `LocalhostSelected*`) are turned into stable instance UUIDs once.
-/// - Out-of-bounds indexes or unknown destinations fall back to `Other files` and are explicitly listed in `report.unmapped`.
-///   That list ("Needs attention") also holds hotkey override notes (shortener, sharing service, screenshots folder) that are not destination routes.
+/// - Out-of-bounds indexes or unknown destinations fall back to `Other files` and are explicitly listed in
+///   `report.unmapped`. That list ("Needs attention") also holds hotkey override notes (shortener, sharing service,
+///   screenshots folder) that are not destination routes.
 pub fn migrate_from_legacy(
     app: &ApplicationConfig,
     hotkeys: &HotkeysConfig,

@@ -40,8 +40,9 @@ pub fn destinations(task: &TaskSettings) -> Destinations {
     }
 }
 
-/// The uploader settings for a task: a task can override the custom uploader (`OverrideCustomUploader`) and the FTP account (`OverrideFTP`) to use,
-/// and hands its text format to the text uploaders (`WorkerTask.CreateTaskReferenceHelper`).
+/// The uploader settings for a task: a task can override the custom uploader (`OverrideCustomUploader`) and the FTP
+/// account (`OverrideFTP`) to use, and hands its text format to the text uploaders
+/// (`WorkerTask.CreateTaskReferenceHelper`).
 fn config_for(task: &TaskSettings, config: &UploadersConfig) -> UploadersConfig {
     let mut config = config.clone();
     config.task_text_format = task.advanced().text_format;

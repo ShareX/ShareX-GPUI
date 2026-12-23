@@ -1,13 +1,14 @@
 //! Image converter (`legacy/ShareX.Tools/Tools/ImageConverter`): images to another format, with the
 //! encoder options the window offers and legacy's output naming.
 //!
-//! Port of `ImageConverterService` and the batch, naming and state rules of `ImageConverterViewModel`,
-//! without the window: the load with EXIF orientation, the encoder for every format (`PNG`, `JPEG`,
-//! `WebP`, `GIF`, `BMP`) with the quality, bit-depth, filter and subsampling options, the preview capped
-//! by [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), the [`FILE_NAME_TOKEN`](crate::image_resizer::FILE_NAME_TOKEN) output name with the
-//! format's extension, the same-folder default of `AddFiles`, `CanConvert`'s checks, and the `ConvertImages`
-//! batch rules: missing and undecodable files are skipped, the first encode or write error stops the
-//! run, and an existing output is overwritten, never given a unique name.
+//! Port of `ImageConverterService` and the batch, naming and state rules of `ImageConverterViewModel`, without the
+//! window: the load with EXIF orientation, the encoder for every format (`PNG`, `JPEG`, `WebP`, `GIF`, `BMP`) with the
+//! quality, bit-depth, filter and subsampling options, the preview capped by
+//! [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), the
+//! [`FILE_NAME_TOKEN`](crate::image_resizer::FILE_NAME_TOKEN) output name with the format's extension, the same-folder
+//! default of `AddFiles`, `CanConvert`'s checks, and the `ConvertImages` batch rules: missing and undecodable files are
+//! skipped, the first encode or write error stops the run, and an existing output is overwritten, never given a unique
+//! name.
 //!
 //! The GIF path is legacy's own, ported whole (`SkiaImageHelpers.Quantize` over `IndexedImage`): the
 //! adaptive palette of `AdaptiveGifQuantizer` (colour moments split by weighted score, large flat runs
@@ -390,8 +391,8 @@ impl Default for ConvertOptions {
 }
 
 /// `ImageConverterService.GetPreviewSize`: a size capped so its largest dimension is at most
-/// [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), keeping the aspect ratio, with each side at least 1 pixel. Halves round
-/// to the even side, like C#'s `Math.Round`.
+/// [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), keeping the aspect ratio, with each side at
+/// least 1 pixel. Halves round to the even side, like C#'s `Math.Round`.
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
     crate::image_resizer::preview_size(width, height)
 }

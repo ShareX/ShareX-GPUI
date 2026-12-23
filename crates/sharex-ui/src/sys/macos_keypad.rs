@@ -1,8 +1,8 @@
-//! Whether Shift is down, and the numeric keypad's operator keys, on macOS (#819). GPUI names them after the character they type ("+", "-", "*",
-//! "/"), as it names the main keyboard's keys, and its key event carries no key code. It dispatches the event while
-//! AppKit handles the key, so `[NSApp currentEvent]` is still that key event, and its virtual key code tells the keypad
-//! from the main keyboard (`kVK_ANSI_KeypadPlus` 69, `kVK_ANSI_KeypadMinus` 78, `kVK_ANSI_KeypadMultiply` 67,
-//! `kVK_ANSI_KeypadDivide` 75, from `HIToolbox/Events.h`).
+//! Whether Shift is down, and the numeric keypad's operator keys, on macOS (#819). GPUI names them after the character
+//! they type ("+", "-", "*", "/"), as it names the main keyboard's keys, and its key event carries no key code. It
+//! dispatches the event while AppKit handles the key, so `[NSApp currentEvent]` is still that key event, and its
+//! virtual key code tells the keypad from the main keyboard (`kVK_ANSI_KeypadPlus` 69, `kVK_ANSI_KeypadMinus` 78,
+//! `kVK_ANSI_KeypadMultiply` 67, `kVK_ANSI_KeypadDivide` 75, from `HIToolbox/Events.h`).
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};

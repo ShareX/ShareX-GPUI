@@ -416,7 +416,8 @@ fn frame_duration(frame: &image::Frame) -> u32 {
 
 /// Decodes the frames of an animated image one at a time, scaled to fit `max_size`, and sends each with how long it
 /// shows, looping, until the receiver is dropped. The channel queues one frame and a blocked send holds the next, so
-/// this decodes at most two frames ahead, and a send that finds the channel closed ends it as soon as the hover does. A file with a single frame sends nothing (`AnimatedImagePreview.PlayAsync`).
+/// this decodes at most two frames ahead, and a send that finds the channel closed ends it as soon as the hover does. A
+/// file with a single frame sends nothing (`AnimatedImagePreview.PlayAsync`).
 pub(crate) fn play_animation(path: PathBuf, max_size: u32, tx: async_channel::Sender<(Arc<RenderImage>, u32)>) {
     let send = |image: image::RgbaImage, ms: u32| {
         let (w, h) = preview_size(image.width(), image.height(), max_size, max_size);

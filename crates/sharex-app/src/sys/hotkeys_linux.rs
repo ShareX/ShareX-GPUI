@@ -653,7 +653,8 @@ mod live_tests {
     use sharex_core::HotkeyInfo;
     use sharex_core::input_key::InputKey;
 
-    /// Manual live test on a real Hyprland Wayland desktop (`cargo test -p sharex-app --lib live_portal_and_hyprland_sync -- --ignored --nocapture`).
+    /// Manual live test on a real Hyprland Wayland desktop
+    /// (`cargo test -p sharex-app --lib live_portal_and_hyprland_sync -- --ignored --nocapture`).
     #[test]
     #[ignore = "requires a live Hyprland Wayland session with xdg-desktop-portal-hyprland"]
     fn live_portal_and_hyprland_sync() {
