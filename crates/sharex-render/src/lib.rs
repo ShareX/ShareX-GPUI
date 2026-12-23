@@ -16,7 +16,7 @@ pub mod sk_stroke;
 mod sys;
 pub mod text;
 
-use effects::{blur_reach, crop, gaussian_blur, highlight, pixelate, pixelate_bounds, pixmap_from_rgba, radius_to_sigma};
+use effects::{blur_reach, crop, gaussian_blur, highlight, pixelate, pixelate_bounds, pixmap_from_image, radius_to_sigma};
 use image::RgbaImage;
 use sharex_annotate::{Annotation, Document, IntRect, Kind, Point, Rect, Rgba8, TextMeasure};
 use shapes::{outline, region_path, step_path, Figure};
@@ -227,6 +227,11 @@ impl std::hash::Hash for ImageKey {
     }
 }
 
+/// `image` as a premultiplied pixmap, a transparent pixel when there is no memory for it.
+fn pixmap_of(image: &RgbaImage) -> Pixmap {
+    pixmap_from_image(image).unwrap_or_else(|| Pixmap::new(1, 1).unwrap())
+}
+
 impl Renderer {
     pub fn new() -> Self {
         Self::default()
@@ -240,10 +245,7 @@ impl Renderer {
         {
             return p.clone();
         }
-        let pixmap = Arc::new(
-            pixmap_from_rgba(image.width().max(1), image.height().max(1), image.as_raw())
-                .unwrap_or_else(|| Pixmap::new(1, 1).unwrap()),
-        );
+        let pixmap = Arc::new(pixmap_of(image));
         self.source = Some((key, pixmap.clone()));
         self.blurred.clear();
         self.regions.clear();
@@ -626,14 +628,7 @@ impl Renderer {
                 draw_text(target, transform);
             }
             Kind::Image { image, .. } => {
-                let key = ImageKey::of(&image.0);
-                let pixmap = self
-                    .images
-                    .entry(key)
-                    .or_insert_with(|| {
-                        Arc::new(pixmap_from_rgba(image.width().max(1), image.height().max(1), image.0.as_raw()).unwrap_or_else(|| Pixmap::new(1, 1).unwrap()))
-                    })
-                    .clone();
+                let pixmap = self.images.entry(ImageKey::of(&image.0)).or_insert_with(|| Arc::new(pixmap_of(&image.0))).clone();
                 draw_stretched(target, &pixmap, rect, transform, self.exact);
             }
             // Drawn at the size it is shown into a square centered in the rectangle, so it is never stretched.

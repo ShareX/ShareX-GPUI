@@ -501,6 +501,11 @@ pub fn pixmap_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Pixmap> 
     Some(pixmap)
 }
 
+/// [`pixmap_from_rgba`] of an image, a transparent pixel for one without a size.
+pub fn pixmap_from_image(image: &image::RgbaImage) -> Option<Pixmap> {
+    pixmap_from_rgba(image.width().max(1), image.height().max(1), image.as_raw())
+}
+
 /// A premultiplied pixmap into straight-alpha RGBA bytes.
 pub fn rgba_from_pixmap(pixmap: &Pixmap) -> Vec<u8> {
     let (w, h) = (pixmap.width() as usize, pixmap.height() as usize);

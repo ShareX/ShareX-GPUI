@@ -7,7 +7,7 @@
 //! covers the image on the CPU, so moving a slider does not redraw and upload the whole output.
 
 use crate::{color, solid};
-use crate::effects::{gaussian_blur, par_bands, radius_to_sigma};
+use crate::effects::{gaussian_blur, par_bands, pixmap_from_image, radius_to_sigma};
 use image::RgbaImage;
 use sharex_annotate::{Rect, Rgba8};
 use std::sync::Arc;
@@ -326,7 +326,7 @@ fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, picture: Optio
 /// The background picture as a pixmap for [`paint_fill`], or `None` when the fill is something else.
 fn picture(s: &Settings) -> Option<Pixmap> {
     match &s.fill {
-        Fill::Image(img, _) => crate::effects::pixmap_from_rgba(img.width().max(1), img.height().max(1), img.as_raw()),
+        Fill::Image(img, _) => pixmap_from_image(img),
         _ => None,
     }
 }
@@ -471,7 +471,7 @@ pub fn compose(image: &RgbaImage, source: &RgbaImage, s: &Settings) -> RgbaImage
     // depends on another, so the result is the same as making them one after another.
     let parts = std::thread::scope(|scope| {
         let shadow = scope.spawn(|| shadow_layer(&layout, s));
-        let picture = scope.spawn(|| (crate::effects::pixmap_from_rgba(image.width().max(1), image.height().max(1), image.as_raw()), hole_mask(&layout, s)));
+        let picture = scope.spawn(|| (pixmap_from_image(image), hole_mask(&layout, s)));
         let under = under(&layout, s, corner, || join(shadow));
         under.map(|under| (under, join(picture)))
     });
