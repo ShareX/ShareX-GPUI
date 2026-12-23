@@ -130,6 +130,17 @@ impl PanelThumbs {
     }
 }
 
+/// Where the document lies in the Navigator's `area` (its top left) and its scale there: `Image` (`Stretch.Uniform`)
+/// fits the `picture` in the area, and the document fits in the picture.
+fn navigator_place(area: Bounds<Pixels>, picture: (u32, u32), view: &crate::view::ViewState) -> ((f64, f64), f64) {
+    let (w, h) = (f32::from(area.size.width), f32::from(area.size.height));
+    let fit = (w / picture.0 as f32).min(h / picture.1 as f32);
+    let (pw, ph) = (picture.0 as f32 * fit, picture.1 as f32 * fit);
+    let (x, y) = (f32::from(area.origin.x) + (w - pw) / 2.0, f32::from(area.origin.y) + (h - ph) / 2.0);
+    let scale = (pw as f64 / view.doc_width).min(ph as f64 / view.doc_height);
+    ((x as f64 + (pw as f64 - view.doc_width * scale) / 2.0, y as f64 + (ph as f64 - view.doc_height * scale) / 2.0), scale)
+}
+
 /// What the side panels keep between frames.
 #[derive(Default)]
 pub(crate) struct SidePanels {
@@ -492,8 +503,7 @@ impl PhotoEditorWindow {
         let view = self.active.map(|i| self.docs[i].view.clone());
         let host = self.side.nav_host.clone();
         let thumb_size = nav.as_ref().map(|n| n.1);
-        // The view's rectangle, from the picture's place in this frame's layout (`UpdateRect`): `Image`
-        // (`Stretch.Uniform`) fits the picture in the 170 high area, and the document fits in the picture.
+        // The view's rectangle, from the picture's place in this frame's layout (`UpdateRect`).
         let overlay = canvas(
             move |b, _, _| {
                 host.set(b);
@@ -501,13 +511,7 @@ impl PhotoEditorWindow {
             },
             move |_, b, window, _| {
                 let (Some((tw, th)), Some(v)) = (thumb_size, view.as_ref()) else { return };
-                let (hw, hh) = (f32::from(b.size.width), f32::from(b.size.height));
-                let fit = (hw / tw as f32).min(hh / th as f32);
-                let (iw, ih) = (tw as f32 * fit, th as f32 * fit);
-                let (ix, iy) = (f32::from(b.origin.x) + (hw - iw) / 2.0, f32::from(b.origin.y) + (hh - ih) / 2.0);
-                let scale = (iw as f64 / v.doc_width).min(ih as f64 / v.doc_height);
-                let ox = ix as f64 + (iw as f64 - v.doc_width * scale) / 2.0;
-                let oy = iy as f64 + (ih as f64 - v.doc_height * scale) / 2.0;
+                let ((ox, oy), scale) = navigator_place(b, (tw, th), v);
                 let a = v.screen_to_doc((0.0, 0.0));
                 let c2 = v.screen_to_doc(v.viewport);
                 let origin = gpui::point(px((ox + a.0.min(c2.0) * scale) as f32), px((oy + a.1.min(c2.1) * scale) as f32));
@@ -607,21 +611,14 @@ impl PhotoEditorWindow {
     /// `PanTo`: the view centred on the document point under `p` in the navigator's picture.
     fn navigator_pan_to(&mut self, p: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         let Some(i) = self.active else { return };
-        let Some((_, (tw, th))) = self.docs[i].panel_thumbs.navigator.clone() else { return };
-        let hb = self.side.nav_host.get();
-        let (hw, hh) = (f32::from(hb.size.width), f32::from(hb.size.height));
-        if hw <= 0.0 {
+        let Some(picture) = self.docs[i].panel_thumbs.navigator.as_ref().map(|n| n.1) else { return };
+        let area = self.side.nav_host.get();
+        if area.size.width <= px(0.0) {
             return;
         }
-        let fit = (hw / tw as f32).min(hh / th as f32);
-        let (iw, ih) = (tw as f32 * fit, th as f32 * fit);
-        let (ix, iy) = (f32::from(hb.origin.x) + (hw - iw) / 2.0, f32::from(hb.origin.y) + (hh - ih) / 2.0);
         let view = &mut self.docs[i].view;
-        let scale = (iw as f64 / view.doc_width).min(ih as f64 / view.doc_height);
-        let ox = (iw as f64 - view.doc_width * scale) / 2.0;
-        let oy = (ih as f64 - view.doc_height * scale) / 2.0;
-        let target = ((f32::from(p.x) - ix) as f64 - ox, (f32::from(p.y) - iy) as f64 - oy);
-        let target = (target.0 / scale, target.1 / scale);
+        let ((ox, oy), scale) = navigator_place(area, picture, view);
+        let target = ((f64::from(p.x) - ox) / scale, (f64::from(p.y) - oy) / scale);
         let screen = view.doc_to_screen_point(target);
         view.pan.0 += view.viewport.0 / 2.0 - screen.0;
         view.pan.1 += view.viewport.1 / 2.0 - screen.1;
