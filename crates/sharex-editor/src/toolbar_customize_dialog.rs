@@ -41,6 +41,9 @@ const STRIP_PADDING: f32 = 4.0;
 const WIDTH_BOX_WIDTH: f32 = 116.0;
 const WIDTH_BOX_HEIGHT: f32 = 40.0;
 
+/// The border of the place a dragged slot would drop on.
+const DROP_TARGET: Rgba8 = Rgba8::rgb(0x0078D7);
+
 /// A spacer slot's width on the mock toolbar: its content is `BaseSpacerSlotWidth` plus the spacer width
 /// (`SlotWidth`), inside the button's 1px border (`Width="NaN"`, so the button sizes to its content).
 fn spacer_slot_width(width: i32) -> f32 {
@@ -142,6 +145,13 @@ enum Selected {
     Spacer(String),
 }
 
+impl Selected {
+    /// The toolbar's first item, as the dialog opens.
+    fn first(model: &CustomizeModel) -> Self {
+        model.items.iter().find(|i| i.visible).map_or(Self::None, |i| Self::Item(i.id.clone()))
+    }
+}
+
 /// What is being dragged: a slot of the toolbar (its index) or of the palette.
 #[derive(Clone, Debug)]
 struct DragSlot {
@@ -191,7 +201,7 @@ impl ToolbarCustomizationDialog {
     /// `layout` is the toolbar to edit and `defaults` the toolbar Reset goes back to.
     pub fn new(layout: &ToolbarLayout, defaults: &ToolbarLayout, on_save: SaveCallback, on_cancel: CancelCallback, cx: &mut Context<Self>) -> Self {
         let model = CustomizeModel::new(layout, defaults);
-        let selected = model.items.iter().find(|i| i.visible).map_or(Selected::None, |i| Selected::Item(i.id.clone()));
+        let selected = Selected::first(&model);
         Self {
             model,
             selected,
@@ -387,7 +397,7 @@ impl ToolbarCustomizationDialog {
             }
             ("left" | "right", false, true) => {
                 if let Selected::Spacer(id) = self.selected.clone() {
-                    let w = self.model.item(&id).map_or(0, |i| i.spacer_width);
+                    let w = self.spacer_width(&id);
                     let step = if k.key == "left" { -SPACER_STEP } else { SPACER_STEP };
                     self.model.set_spacer_width(&id, w + step);
                     cx.notify();
@@ -414,7 +424,8 @@ impl ToolbarCustomizationDialog {
             (Slot::Spacer { .. }, Selected::Spacer(sel)) => self.slot_index(sel) == Some(index + 1),
             _ => false,
         };
-        let (width, content, tip): (f32, AnyElement, String) = match slot {
+        let width = slot_width(slot);
+        let (content, tip): (AnyElement, String) = match slot {
             Slot::Item(id) => {
                 let item = self.model.item(id);
                 let is_file = id == "File";
@@ -425,16 +436,16 @@ impl ToolbarCustomizationDialog {
                     .children(item.map(|i| icon(i.icon, shrunk(20.0, scale), p.text)))
                     .when(is_file, |d| d.child(icon(sharex_icons::app::CHEVRON_DOWN, shrunk(10.0, scale), p.text_secondary)))
                     .into_any_element();
-                (if is_file { 54.0 } else { 40.0 }, content, item.map(|i| tr(i.name).to_string()).unwrap_or_default())
+                (content, item.map(|i| tr(i.name).to_string()).unwrap_or_default())
             }
-            Slot::Spacer { width, line } => {
+            Slot::Spacer { line, .. } => {
                 let mark = if *line {
                     div().w(px(1.0)).h(px(shrunk(26.0, scale))).bg(hsla(p.separator))
                 } else {
                     // A blank spacer has no line on the real toolbar; a dashed one here keeps it easy to find.
                     dashed_mark(shrunk(26.0, scale), p.text_secondary)
                 };
-                (spacer_slot_width(*width), mark.into_any_element(), tr(s::ToolbarCustomizationDialogView_SpacerToolTip).to_string())
+                (mark.into_any_element(), tr(s::ToolbarCustomizationDialogView_SpacerToolTip).to_string())
             }
         };
         // A spacer's grip: the border colour while the pointer is over its slot, the accent while it is over the grip
@@ -505,7 +516,7 @@ impl ToolbarCustomizationDialog {
                 cx.notify();
             }))
             .on_drag(drag, |d: &DragSlot, _, _, cx| cx.new(|_| DragPreview(d.slot.clone())))
-            .drag_over::<DragSlot>(move |s, _, _, _| s.border_color(hsla(Rgba8::rgb(0x0078D7))))
+            .drag_over::<DragSlot>(move |s, _, _, _| s.border_color(hsla(DROP_TARGET)))
             .on_drop(cx.listener(move |this, d: &DragSlot, _, cx| this.drop_on_toolbar(d, Some(index), cx)))
             .into_any_element()
     }
@@ -622,7 +633,7 @@ impl Render for ToolbarCustomizationDialog {
             .flex()
             .items_center()
             .child(measure)
-            .drag_over::<DragSlot>(move |s, _, _, _| s.border_color(hsla(Rgba8::rgb(0x0078D7))).bg(hover))
+            .drag_over::<DragSlot>(move |s, _, _, _| s.border_color(hsla(DROP_TARGET)).bg(hover))
             .on_drop(cx.listener(|this, d: &DragSlot, _, cx| this.drop_on_toolbar(d, None, cx)))
             .child(row.flex_none());
 
@@ -643,11 +654,12 @@ impl Render for ToolbarCustomizationDialog {
             .border_1()
             .border_color(hsla(p.border))
             .bg(hsla(p.background_main))
-            .drag_over::<DragSlot>(move |s, _, _, _| s.border_color(hsla(Rgba8::rgb(0x0078D7))).bg(hover))
+            .drag_over::<DragSlot>(move |s, _, _, _| s.border_color(hsla(DROP_TARGET)).bg(hover))
             .on_drop(cx.listener(|this, d: &DragSlot, _, cx| this.drop_on_palette(d, cx)))
             .child(tiles);
 
         // The selected item's hotkeys, or the selected spacer's width.
+        let details_row = || div().border_t_1().border_color(hsla(p.border)).px(px(14.0)).py(px(10.0)).flex().items_center().gap(px(16.0));
         let details: Option<AnyElement> = match self.selected.clone() {
             Selected::Item(id) => self.model.item(&id).cloned().map(|item| {
                 let hotkey_box = |secondary: bool, value: String, cx: &mut Context<Self>| {
@@ -674,14 +686,7 @@ impl Render for ToolbarCustomizationDialog {
                                 .child(if item.hotkey_editable { sharex_ui::keys::shortcut_text(&value).into_owned() } else { String::new() }),
                         )
                 };
-                div()
-                    .border_t_1()
-                    .border_color(hsla(p.border))
-                    .px(px(14.0))
-                    .py(px(10.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(16.0))
+                details_row()
                     .child(div().flex_1().flex().items_center().gap(px(10.0)).child(icon(item.icon, 20.0, p.text)).child(tr(item.name)))
                     .child(div().flex().gap(px(8.0)).child(hotkey_box(false, item.hotkey.clone(), cx)).child(hotkey_box(true, item.secondary_hotkey.clone(), cx)))
                     .into_any_element()
@@ -689,14 +694,7 @@ impl Render for ToolbarCustomizationDialog {
             Selected::Spacer(id) => self.model.item(&id).cloned().map(|item| {
                 let name = if item.show_spacer_line { s::ToolbarCustomizationDialogView_Spacer } else { s::ToolbarCustomizationDialogView_BlankSpacer };
                 let width_box = self.width_box_element(&id, window, cx);
-                div()
-                    .border_t_1()
-                    .border_color(hsla(p.border))
-                    .px(px(14.0))
-                    .py(px(10.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(16.0))
+                details_row()
                     .child(div().flex_1().child(tr(name)))
                     .child(
                         div()
@@ -806,7 +804,7 @@ impl Render for ToolbarCustomizationDialog {
                     .child(div().flex_1().text_size(px(15.0)).child(tr(s::ToolbarCustomizationDialogView_CustomizeToolbar)))
                     .child(footer_button("toolbar-reset", tr(s::ToolbarCustomizationDialogView_Resettoolbartodefault), &p).min_h(px(32.0)).h(px(32.0)).px(px(10.0)).on_click(cx.listener(|this, _, _, cx| {
                         this.model.reset();
-                        this.selected = this.model.items.iter().find(|i| i.visible).map_or(Selected::None, |i| Selected::Item(i.id.clone()));
+                        this.selected = Selected::first(&this.model);
                         this.capturing = None;
                         cx.notify();
                     }))),
