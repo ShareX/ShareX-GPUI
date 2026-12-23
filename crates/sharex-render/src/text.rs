@@ -96,6 +96,11 @@ fn query_family(
     db.query(&Query { families: &[Family::Name(canonical)], weight, stretch: Stretch::Normal, style })
 }
 
+/// The font weight and style of bold and italic text.
+fn weight_and_style(bold: bool, italic: bool) -> (Weight, Style) {
+    (if bold { Weight::BOLD } else { Weight::NORMAL }, if italic { Style::Italic } else { Style::Normal })
+}
+
 /// Resolves the face `family` draws with in `db`: the requested family when installed and visible, else a proportional
 /// system sans-serif family (`fallbacks`, `Family::SansSerif`, then any proportional face in `db`), so a missing
 /// default like `"Segoe UI"` off Windows never falls through to `cosmic-text`'s monospaced fallback (`Menlo` on macOS).
@@ -108,8 +113,7 @@ fn resolve_face(
     fallbacks: &[&str],
 ) -> Option<cosmic_text::fontdb::ID> {
     use cosmic_text::fontdb::Query;
-    let weight = if bold { Weight::BOLD } else { Weight::NORMAL };
-    let style = if italic { Style::Italic } else { Style::Normal };
+    let (weight, style) = weight_and_style(bold, italic);
     query_family(db, family, weight, style, apple)
         .or_else(|| fallbacks.iter().find_map(|f| query_family(db, f, weight, style, apple)))
         .or_else(|| query_family(db, db.family_name(&Family::SansSerif), weight, style, apple))
@@ -154,15 +158,11 @@ impl TextEngine {
         let resolved = self.resolved_face(spec);
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, size * LINE_HEIGHT));
         let attrs = match &resolved {
-            Some((name, weight, style, stretch)) => Attrs::new()
-                .family(Family::Name(name))
-                .weight(*weight)
-                .style(*style)
-                .stretch(*stretch),
-            None => Attrs::new()
-                .family(Family::SansSerif)
-                .weight(if spec.bold { Weight::BOLD } else { Weight::NORMAL })
-                .style(if spec.italic { Style::Italic } else { Style::Normal }),
+            Some((name, weight, style, stretch)) => Attrs::new().family(Family::Name(name)).weight(*weight).style(*style).stretch(*stretch),
+            None => {
+                let (weight, style) = weight_and_style(spec.bold, spec.italic);
+                Attrs::new().family(Family::SansSerif).weight(weight).style(style)
+            }
         };
         buffer.set_size(max_width.map(|w| w * scale), None);
         buffer.set_text(spec.text, &attrs, Shaping::Advanced, None);
