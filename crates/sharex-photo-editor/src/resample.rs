@@ -20,7 +20,7 @@
 use sharex_l10n::{Key, photo_editor as s};
 use tiny_skia::Pixmap;
 
-use crate::geometry::{Matrix, Point, Rect};
+use crate::geometry::{Matrix, Rect};
 use crate::skia;
 use crate::surface::MaskData;
 
