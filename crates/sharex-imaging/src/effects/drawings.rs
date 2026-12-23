@@ -368,7 +368,7 @@ fn draw_background_image(source: &RgbaImage, v: &Values) -> RgbaImage {
         let y = if center { (h - height) / 2 } else { 0 };
         draw_image_rect(&mut canvas, &background, RectI::new(x, y, x + width, y + height), CATMULL_ROM, 255, Blend::SrcOver);
     }
-    draw_layer(&mut canvas, &to_pixmap(source), 0, 0, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, 0, 0);
     from_pixmap(&canvas)
 }
 
@@ -873,7 +873,7 @@ fn draw_particles(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
     }
     if background {
-        draw_layer(&mut canvas, &to_pixmap(source), 0, 0, Blend::SrcOver, 1.0);
+        draw_bitmap(&mut canvas, source, 0, 0);
     }
     from_pixmap(&canvas)
 }
@@ -1578,7 +1578,7 @@ fn start(source: &RgbaImage, background: bool) -> Pixmap {
 /// Draws the source over the drawings when they go behind it, and returns the image.
 fn finish(mut canvas: Pixmap, source: &RgbaImage, background: bool) -> RgbaImage {
     if background {
-        draw_layer(&mut canvas, &to_pixmap(source), 0, 0, Blend::SrcOver, 1.0);
+        draw_bitmap(&mut canvas, source, 0, 0);
     }
     from_pixmap(&canvas)
 }

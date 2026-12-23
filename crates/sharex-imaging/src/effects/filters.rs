@@ -5035,7 +5035,7 @@ fn glow(source: &RgbaImage, v: &Values) -> RgbaImage {
     let glow_color = with_alpha(v.color("color"), (255.0 * v.f32("strength") / 100.0) as u8);
     let tinted = map_pixels(source, |c| blend_color_filter_px(c, glow_color, Blend::SrcIn));
     draw_blurred(&mut canvas, &to_pixmap(&tinted), left + ox, top + oy, size as f32, Blend::SrcOver, 1.0);
-    draw_layer(&mut canvas, &to_pixmap(source), left, top, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, left, top);
     from_pixmap(&canvas)
 }
 
@@ -5909,7 +5909,7 @@ fn lava_molten_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         let stroke = tiny_skia::Stroke { width: 4.0, ..Default::default() };
         fill_blurred(&mut canvas, &path, Some(&stroke), glow, 6.0);
     }
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     from_pixmap(&canvas)
 }
 
@@ -6313,7 +6313,7 @@ fn marble_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         c
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     let b = border as f32;
     if let Some(r) = Rect::from_xywh(b - 0.75, b - 0.75, sw as f32 + 1.5, sh as f32 + 1.5) {
         let path = tiny_skia::PathBuilder::from_rect(r);
@@ -6531,7 +6531,7 @@ fn minecraft_grass(source: &RgbaImage, v: &Values) -> RgbaImage {
     let new_h = (sh + border_h - overlap).max(1);
     let mut canvas = Pixmap::new(sw as u32, new_h as u32).expect("non-empty size");
     let image_y = if top { border_h - overlap } else { 0 };
-    draw_layer(&mut canvas, &to_pixmap(source), 0, image_y, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, 0, image_y);
     let border_y = if top { 0 } else { sh - overlap };
     let cols = (sw + block - 1) / block;
     let fill = |canvas: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, c: Px| {
@@ -6741,7 +6741,7 @@ fn mosaic_tile_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         rgb01(c[0] as f32 / 255.0 - bevel + noise, c[1] as f32 / 255.0 - bevel + noise, c[2] as f32 / 255.0 - bevel + noise, 255)
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     let b = border as f32;
     if let Some(r) = Rect::from_xywh(b - grout_w * 0.5, b - grout_w * 0.5, sw as f32 + grout_w, sh as f32 + grout_w) {
         let mut p = paint(grout);
@@ -8064,7 +8064,7 @@ fn rainbow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         from_hsv(hue, sat, brightness * scale, 255)
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     if v.bool("inner_line") {
         let b = border as f32;
         stroke_frame(&mut canvas, b - 0.75, b - 0.75, sw as f32 + 1.5, sh as f32 + 1.5, 1.5, [255, 255, 255, 120], tiny_skia::Transform::identity());
@@ -8356,7 +8356,7 @@ fn rope_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), border, border, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, border, border);
     from_pixmap(&canvas)
 }
 
@@ -8472,7 +8472,7 @@ fn shadow(source: &RgbaImage, v: &Values) -> RgbaImage {
     let blurred = if sigma > 0.0 { blur(&padded, sigma, sigma) } else { padded };
     let tinted = map_pixels(&blurred, |p| blend_color_filter_px(p, shadow_color, Blend::SrcIn));
     draw_layer(&mut canvas, &to_pixmap(&tinted), shadow_x - reach, shadow_y - reach, Blend::SrcOver, 1.0);
-    draw_layer(&mut canvas, &to_pixmap(source), image_x, image_y, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, image_x, image_y);
     from_pixmap(&canvas)
 }
 
@@ -10324,7 +10324,7 @@ fn wooden_frame(source: &RgbaImage, v: &Values) -> RgbaImage {
         [to_byte(r), to_byte(g), to_byte(b), 255]
     });
     let mut canvas = to_pixmap(&frame);
-    draw_layer(&mut canvas, &to_pixmap(source), fw, fw, Blend::SrcOver, 1.0);
+    draw_bitmap(&mut canvas, source, fw, fw);
     from_pixmap(&canvas)
 }
 
