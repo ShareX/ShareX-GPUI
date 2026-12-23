@@ -72,6 +72,16 @@ fn run_chunks<T: Send>(items: &mut [T], chunk: usize, work: usize, f: impl Fn(us
     });
 }
 
+/// Writes an image's columns, as [`par_map`] makes them, into its row-major buffer.
+pub(crate) fn store_columns<T>(out: &mut [T], columns: Vec<Vec<T>>) {
+    let width = columns.len();
+    for (x, column) in columns.into_iter().enumerate() {
+        for (y, v) in column.into_iter().enumerate() {
+            out[y * width + x] = v;
+        }
+    }
+}
+
 /// Runs `f(i)` for every `i` in `0..count` on several threads and collects the results in order. `cost` is about how
 /// many values one item touches (a column's height), which decides whether threads are worth starting.
 pub(crate) fn par_map<R: Send>(count: usize, cost: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {

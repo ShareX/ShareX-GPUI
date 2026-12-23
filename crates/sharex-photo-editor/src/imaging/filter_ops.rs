@@ -13,7 +13,7 @@ use crate::geometry::{Matrix, RectI};
 use crate::imaging::adjustments::rows_per_chunk;
 use crate::imaging::color_math::{self as cm, clamp, max_nan};
 use sharex_imaging::effects::skia::DotNetRandom;
-use crate::imaging::{image_ops, par_chunks_mut, par_map};
+use crate::imaging::{image_ops, par_chunks_mut, par_map, store_columns};
 use crate::resample::{self, Sampling};
 use crate::skia::{self, SkBlend};
 use crate::surface::new_pixmap;
@@ -150,11 +150,7 @@ pub fn box_blur(source: &Pixmap, radius: i32) -> Pixmap {
         column
     });
     let mut result = Px::new(width, height);
-    for (x, column) in columns.into_iter().enumerate() {
-        for (y, v) in column.into_iter().enumerate() {
-            result.data[y * width as usize + x] = v;
-        }
-    }
+    store_columns(&mut result.data, columns);
     result.pixmap()
 }
 
@@ -854,11 +850,7 @@ pub fn morphology(source: &Pixmap, radius: i32, maximum: bool) -> Pixmap {
     let rows = pass(height, width, &|y, x| src.data[y * width + x]);
     let columns = pass(width, height, &|x, y| rows[y][x]);
     let mut result = Px::new(width as i32, height as i32);
-    for (x, column) in columns.into_iter().enumerate() {
-        for (y, v) in column.into_iter().enumerate() {
-            result.data[y * width + x] = v;
-        }
-    }
+    store_columns(&mut result.data, columns);
     result.pixmap()
 }
 
