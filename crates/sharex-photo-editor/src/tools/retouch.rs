@@ -9,28 +9,16 @@ use super::selection::poly;
 use super::{
     BusyJob, BusyResult, EditorHost, OptionValue, Overlay, OverlayPen, Tool, ToolId, ToolInput, ToolOption, drag_rect, push_history, report_failure, require_editable_layer,
 };
-use crate::color;
 use crate::geometry::{Point, PointI, Rect};
 use crate::imaging::{SelectionMode, color_math, image_ops, inpainting, mask_ops, retouch};
 use crate::layer::LayerId;
-use crate::surface::Mask;
+use crate::surface::{self, Mask};
 use crate::vector::FillType;
 
 /// `SelectionDragToolBase.Shifted`: the pixels moved by whole pixels, transparent where nothing lands.
 fn shifted(source: &Pixmap, dx: i32, dy: i32) -> Pixmap {
-    let (w, h) = (source.width() as i32, source.height() as i32);
-    let mut result = crate::surface::new_pixmap(w, h);
-    // The columns that land inside, copied a row at a time.
-    let (x0, x1) = (dx.max(0), (w + dx).min(w));
-    if x0 < x1 {
-        let stride = w as usize * 4;
-        let (src, dst) = (source.data(), result.data_mut());
-        for y in dy.max(0)..(h + dy).min(h) {
-            let (from, to) = ((y - dy) as usize * stride + (x0 - dx) as usize * 4, y as usize * stride + x0 as usize * 4);
-            let len = (x1 - x0) as usize * 4;
-            dst[to..to + len].copy_from_slice(&src[from..from + len]);
-        }
-    }
+    let mut result = surface::new_pixmap(source.width() as i32, source.height() as i32);
+    surface::copy_into(&mut result, source, dx, dy);
     result
 }
 
@@ -162,9 +150,8 @@ fn blend_transparent(target: &mut Pixmap, source: &Pixmap, mask: &Mask) {
             if m == 0 {
                 continue;
             }
-            let i = (y as usize * w as usize + x as usize) * 4;
-            let (t, s) = (color::load(&target.data()[i..i + 4]), color::load(&source.data()[i..i + 4]));
-            color::store(&mut target.data_mut()[i..i + 4], color_math::lerp_premul(t, s, m as f32 / 255.0 * 0.5));
+            let (t, s) = (surface::pixel(target, x, y), surface::pixel(source, x, y));
+            surface::set_pixel(target, x, y, color_math::lerp_premul(t, s, m as f32 / 255.0 * 0.5));
         }
     }
 }

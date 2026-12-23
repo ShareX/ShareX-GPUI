@@ -9,12 +9,13 @@ use tiny_skia::Pixmap;
 use super::brush::{BrushBase, BrushKind, Painting};
 use super::{BusyJob, BusyResult, EditorHost, OptionValue, Overlay, OverlayPen, ToolId, ToolInput, ToolOption, dotnet_fixed, format_args, push_history, report_failure};
 use crate::blend::LayerBlendMode;
-use crate::color::{self, Color};
+use crate::color::Color;
 use crate::geometry::{Point, RectI};
 use crate::imaging::brush_engine::{BrushStroke, StrokeTarget};
 use sharex_imaging::effects::skia::DotNetRandom;
 use crate::imaging::{image_ops, inpainting, mask_ops, retouch};
 use crate::resources::BrushPreset;
+use crate::surface::{pixel, set_pixel};
 
 /// `SourceBrushToolBase.Sampler`: the sample image's pixel at a point the map gives for a document position.
 fn source_sampler(image: Arc<Pixmap>, offset: Point) -> Box<dyn Fn(i32, i32) -> u32> {
@@ -271,12 +272,9 @@ impl BrushKind for HealingBrushKind {
                 retouch::poisson_blend(&mut original, pixels, &mask, Some(local));
                 // `DrawBitmap` with Src, clipped to the area: the blended pixels replace the painted ones.
                 let area = RectI::intersection(local, RectI::new(0, 0, pixels.width() as i32, pixels.height() as i32));
-                let w = pixels.width() as usize;
                 for y in area.top.max(0)..area.bottom {
                     for x in area.left.max(0)..area.right {
-                        let i = (y as usize * w + x as usize) * 4;
-                        let p = color::load(&original.data()[i..i + 4]);
-                        color::store(&mut pixels.data_mut()[i..i + 4], p);
+                        set_pixel(pixels, x, y, pixel(&original, x, y));
                     }
                 }
             });
