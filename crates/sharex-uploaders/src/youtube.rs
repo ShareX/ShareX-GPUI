@@ -95,12 +95,7 @@ pub fn default_options(file_name: &str, privacy: YouTubeVideoPrivacy) -> YouTube
     YouTubeVideoOptions { title, description: String::new(), visibility: privacy }
 }
 
-/// Builds the JSON metadata payload for a YouTube multipart/related upload.
-pub fn build_metadata(file_name: &str, privacy: YouTubeVideoPrivacy) -> String {
-    build_metadata_for(&default_options(file_name, privacy))
-}
-
-/// [`build_metadata`] with the title, description and visibility of `options`.
+/// `CreateMetadata`: the video resource with the title, description and visibility of `options`.
 pub fn build_metadata_for(options: &YouTubeVideoOptions) -> String {
     let payload = YouTubeVideoUpload {
         snippet: YouTubeVideoSnippet {

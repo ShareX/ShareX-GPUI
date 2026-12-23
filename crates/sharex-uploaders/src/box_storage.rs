@@ -37,11 +37,6 @@ pub fn authorization_url_with(client_id: &str, authorize_url: &str) -> String {
     )
 }
 
-/// Exchanges a Box authorization `code` for an access token via multipart form data (`Box.GetAccessTokenAsync`).
-pub fn exchange_code(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str) -> bool {
-    exchange_code_at(job, errors, info, code, TOKEN_URL)
-}
-
 /// Exchanges a Box authorization `code` against a configurable token endpoint, for tests.
 pub fn exchange_code_at(
     job: &Job,
@@ -254,17 +249,6 @@ pub fn upload_config_at(job: &Job, config: &UploadersConfig, data: UploadData, f
     crate::oauth::refreshed::upload_refreshing(crate::oauth::OAuthAccount::Box, config, |auth| {
         upload_at(job, config, auth, data, file_name, upload_base, api_base, token_url)
     })
-}
-
-/// Uploads to Box with an explicit mutable [`OAuth2Info`] so refreshed tokens can be persisted.
-pub fn upload_with_auth(
-    job: &Job,
-    config: &UploadersConfig,
-    auth: Option<&mut OAuth2Info>,
-    data: UploadData,
-    file_name: &str,
-) -> UploadResult {
-    upload_at(job, config, auth, data, file_name, UPLOAD_BASE, API_BASE, TOKEN_URL)
 }
 
 /// Uploads to Box against configurable upload, API, and token URLs, for tests.

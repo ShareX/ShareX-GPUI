@@ -101,11 +101,6 @@ pub fn authorization_url(info: &mut OAuth2Info) -> String {
     oauth2::build_authorization_url(info, &cfg, Some(CALLBACK_URL), None)
 }
 
-/// Exchanges an authorization `code` for an OAuth 2.0 token (`OneDrive.GetAccessTokenAsync`).
-pub fn exchange_code(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str) -> bool {
-    exchange_code_at(job, errors, info, code, TOKEN_ENDPOINT)
-}
-
 /// Exchanges an authorization `code` against a configurable token endpoint, for tests.
 pub fn exchange_code_at(
     job: &Job,
