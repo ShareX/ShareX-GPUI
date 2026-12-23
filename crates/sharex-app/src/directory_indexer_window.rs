@@ -521,6 +521,9 @@ impl DirectoryIndexerWindow {
     /// `IndexAsync`: indexes the folder off the UI thread; an error shows its message under the output.
     fn index(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_index() {
+            // A folder deleted since it was picked: Generate output turns off.
+            self.folder_exists = Path::new(&self.folder).is_dir();
+            cx.notify();
             return;
         }
         self.persist(cx);
@@ -709,7 +712,7 @@ impl DirectoryIndexerWindow {
         if self.output_open {
             // The popup is as wide as the box (82px on the reference). The reference's `ItemTemplate` sets
             // `FontWeight="Normal"`.
-            let list =form::combo_list_weighted("indexer-output-list", names, selected, 80.0, list_keys, gpui::FontWeight::NORMAL, p, move |i, w, cx| select(i, w, cx));
+            let list = form::combo_list_weighted("indexer-output-list", names, selected, 80.0, list_keys, gpui::FontWeight::NORMAL, p, move |i, w, cx| select(i, w, cx));
             el = sharex_ui::combo::with_drop_down(el, list, 3);
         }
         el
