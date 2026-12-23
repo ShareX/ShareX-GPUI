@@ -1,9 +1,8 @@
 //! macOS CoreAudio HAL endpoint enumeration, `CMSampleBuffer` -> [`AudioMixer`] bridge,
 //! and `AVCaptureSession` microphone capture fallback for macOS 13–14.
 
-use super::config::{
-    CaptureMedia, MacOsVersion, PcmFormatSpec, PcmSampleKind, convert_pcm_to_stereo_f32_48k,
-};
+use super::config::{CaptureMedia, PcmFormatSpec, PcmSampleKind, convert_pcm_to_stereo_f32_48k};
+use super::devices;
 use super::permission::ensure_capture_access;
 use crate::{AudioDevice, AudioMixer, RecordingClock};
 use anyhow::{Result, anyhow, bail};
@@ -13,13 +12,8 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_av_foundation::{
     AVCaptureAudioDataOutput, AVCaptureAudioDataOutputSampleBufferDelegate,
-    AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession, AVCaptureDeviceInput,
-    AVCaptureDevicePosition, AVCaptureDeviceType, AVCaptureDeviceTypeExternal,
-    AVCaptureDeviceTypeMicrophone, AVCaptureOutput, AVCaptureSession, AVMediaTypeAudio,
+    AVCaptureConnection, AVCaptureDeviceInput, AVCaptureOutput, AVCaptureSession, AVMediaTypeAudio,
 };
-// The names of macOS 13, where the ones above don't exist yet.
-#[allow(deprecated)]
-use objc2_av_foundation::{AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown};
 use objc2_core_audio::{
     AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
     AudioObjectPropertyAddress, AudioObjectPropertyScope, kAudioDevicePropertyDeviceUID,
@@ -37,18 +31,11 @@ use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_media::{
     CMAudioFormatDescriptionGetStreamBasicDescription, CMBlockBuffer, CMSampleBuffer,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSProcessInfo, NSString};
+use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use std::ffi::c_void;
 use std::mem::{align_of, size_of};
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::Arc;
-
-/// Returns the running macOS version via `NSProcessInfo.processInfo.operatingSystemVersion`.
-pub fn current_macos_version() -> MacOsVersion {
-    let info = NSProcessInfo::processInfo();
-    let ver = info.operatingSystemVersion();
-    MacOsVersion::new(ver.majorVersion, ver.minorVersion, ver.patchVersion)
-}
 
 /// Lists active CoreAudio output devices (system audio endpoints).
 pub fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
@@ -59,8 +46,10 @@ pub fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
 /// `AVCaptureDeviceDiscoverySession` when CoreAudio reports no input endpoints.
 pub fn list_microphones() -> Result<Vec<AudioDevice>> {
     let mut devices = enumerate_coreaudio_devices(kAudioObjectPropertyScopeInput);
-    if devices.is_empty() {
-        devices = enumerate_avcapture_microphones();
+    if devices.is_empty()
+        && let Some(media) = unsafe { AVMediaTypeAudio }
+    {
+        devices = devices::list_microphones(media).into_iter().map(|(id, name)| AudioDevice { id, name }).collect();
     }
     Ok(devices)
 }
@@ -81,17 +70,10 @@ pub fn default_microphone() -> Result<Option<AudioDevice>> {
     ) {
         return Ok(Some(dev));
     }
-    let media_type = unsafe { AVMediaTypeAudio };
-    if let Some(media) = media_type
-        && let Some(dev) = unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media) }
-    {
-        let id = unsafe { dev.uniqueID().to_string() };
-        let name = unsafe { dev.localizedName().to_string() };
-        if !id.is_empty() {
-            return Ok(Some(AudioDevice { id, name }));
-        }
-    }
-    Ok(None)
+    Ok(unsafe { AVMediaTypeAudio }
+        .and_then(|media| devices::chosen_or_default(None, media))
+        .and_then(|device| devices::id_and_name(&device))
+        .map(|(id, name)| AudioDevice { id, name }))
 }
 
 fn enumerate_coreaudio_devices(scope: AudioObjectPropertyScope) -> Vec<AudioDevice> {
@@ -245,44 +227,6 @@ fn read_device_cfstring(device_id: AudioObjectID, selector: u32) -> Option<Strin
     // SAFETY: CoreAudio `AudioObjectGetPropertyData` returns a +1 owned `CFStringRef`.
     let retained = unsafe { CFRetained::from_raw(nn) };
     Some(retained.to_string())
-}
-
-fn enumerate_avcapture_microphones() -> Vec<AudioDevice> {
-    let Some(media) = (unsafe { AVMediaTypeAudio }) else {
-        return Vec::new();
-    };
-    let ver = current_macos_version();
-    let types: Retained<NSArray<AVCaptureDeviceType>> = if ver.supports_modern_capture_device_types() {
-        let mic = unsafe { AVCaptureDeviceTypeMicrophone };
-        let ext = unsafe { AVCaptureDeviceTypeExternal };
-        NSArray::from_slice(&[mic, ext])
-    } else {
-        #[allow(deprecated)]
-        let mic = unsafe { AVCaptureDeviceTypeBuiltInMicrophone };
-        #[allow(deprecated)]
-        let ext = unsafe { AVCaptureDeviceTypeExternalUnknown };
-        NSArray::from_slice(&[mic, ext])
-    };
-
-    let session = unsafe {
-        AVCaptureDeviceDiscoverySession::discoverySessionWithDeviceTypes_mediaType_position(
-            &types,
-            Some(media),
-            AVCaptureDevicePosition::Unspecified,
-        )
-    };
-    let devices = unsafe { session.devices() };
-    let count = devices.count();
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
-        let dev = devices.objectAtIndex(i);
-        let id = unsafe { dev.uniqueID().to_string() };
-        let name = unsafe { dev.localizedName().to_string() };
-        if !id.is_empty() {
-            out.push(AudioDevice { id, name });
-        }
-    }
-    out
 }
 
 /// Extracts PCM samples from a CoreMedia audio `CMSampleBuffer` (from `SCStream` or
@@ -473,14 +417,8 @@ impl AvCaptureMicSession {
 
         ensure_capture_access(CaptureMedia::Microphone)?;
 
-        let device = if let Some(uid) = device_id.filter(|s| !s.trim().is_empty()) {
-            let ns_uid = NSString::from_str(uid);
-            unsafe { AVCaptureDevice::deviceWithUniqueID(&ns_uid) }
-                .or_else(|| unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media) })
-        } else {
-            unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media) }
-        }
-        .ok_or_else(|| anyhow!("No microphone device is available for capture."))?;
+        let device = devices::chosen_or_default(device_id, media)
+            .ok_or_else(|| anyhow!("No microphone device is available for capture."))?;
 
         let input = unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&device) }
             .map_err(|e| anyhow!("Opening microphone input failed: {}", e.localizedDescription()))?;
@@ -545,12 +483,11 @@ impl AvCaptureMicSession {
         })
     }
 
-    pub fn start(&mut self) -> Result<()> {
+    pub fn start(&mut self) {
         if !self.running {
             unsafe { self.session.startRunning() };
             self.running = true;
         }
-        Ok(())
     }
 
     pub fn stop(&mut self) {

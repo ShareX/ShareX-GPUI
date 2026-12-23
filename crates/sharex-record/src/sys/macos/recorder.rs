@@ -2,13 +2,14 @@
 //! CoreAudio/AVCapture audio + [`AudioMixer`], AVCapture camera PiP, [`AvAssetWriterEncoder`],
 //! and adaptive [`GifWriter`].
 
-use super::audio::{AvCaptureMicSession, current_macos_version, feed_audio_sample_buffer};
+use super::audio::{AvCaptureMicSession, feed_audio_sample_buffer};
 use super::camera::MacCameraCapture;
 use super::config::{
     CaptureMedia, DisplayRegionCrop, MacDisplayInfo, MacOsVersion, RegionCapturePlan, StreamConfigPlan,
     blit_bgra_tile, blit_nv12_tile, build_stream_config_plan, excluded_window_ids, normalize_output_dimensions,
     plan_region_capture,
 };
+use super::devices::current_macos_version;
 use super::permission::ensure_capture_access;
 use super::sck::{
     CaptureStream, SC_STREAM_OUTPUT_TYPE_AUDIO, SC_STREAM_OUTPUT_TYPE_MICROPHONE,
@@ -581,7 +582,7 @@ fn run_recording_loop(
             cam.start();
         }
         if let Some(mic) = session.mic_fallback.as_mut() {
-            mic.start()?;
+            mic.start();
         }
         for active in &mut session.streams {
             active.stream.start()?;

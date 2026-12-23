@@ -1,7 +1,7 @@
 //! Hardware-accelerated MP4 (`AVAssetWriter` + VideoToolbox H.264 + AAC 48 kHz) writer.
 
 use crate::{AudioMixer, RecordingOptions, VideoEncoderInfo};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
