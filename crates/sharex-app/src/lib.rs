@@ -120,7 +120,7 @@ pub mod video_editor;
 pub mod video_player_window;
 pub mod video_thumbnailer_window;
 pub mod trimmer_timeline;
-pub mod video_trimmer_window;
+pub mod video_trimmer;
 pub mod watch_folders;
 pub(crate) mod window_drag;
 pub mod tray;

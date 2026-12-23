@@ -4,6 +4,7 @@
 use crate::controls::{check_row, row, slider, tool_button, vsep};
 use crate::inspector::{percent, to_rgba8, whole, COMBO_WIDTH, FILL};
 use crate::stage::LEAST_ZOOM;
+use crate::host::VideoWindow as _;
 use crate::window::VideoEditorWindow;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
 use gpui::component::Sizable as _;
@@ -452,11 +453,11 @@ impl VideoEditorWindow {
 
     fn add_at_playhead(&mut self, content: &Content, cx: &mut Context<Self>) {
         // At the start again when the playhead is at the end, where nothing would show.
-        let (now, end) = (self.player.position(), self.project().duration());
+        let (now, end) = (self.viewer.player.position(), self.project().duration());
         let time = if now >= end { Time::ZERO } else { now };
         let id = self.edit(cx, |p| p.add_content(content.clone(), time));
         self.selection = vec![id];
-        self.player.pause();
+        self.viewer.player.pause();
         // Where it has come in, to see what was added.
         let shown = self.project().clip(id).map_or(time, |c| c.start + c.entry.map_or(Time::ZERO, |t| t.length));
         self.seek(shown, cx);

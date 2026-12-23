@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Выделять щелчки"
   ImportMedia: "Импорт медиафайлов..."
   KeepClipsTogether: "Держать клипы вместе"
-  LibrariesMissing: "Не удалось загрузить библиотеки FFmpeg, необходимые видеоредактору. Переустановите ShareX, чтобы восстановить их. {0}"
+  LibrariesMissing: "Не удалось загрузить библиотеки FFmpeg, необходимые ShareX. Переустановите ShareX, чтобы восстановить их. {0}"
   LockTrack: "Заблокировать"
   Media: "Медиафайлы"
   MediaFiles: "Медиафайлы"

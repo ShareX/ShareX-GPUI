@@ -1,20 +1,19 @@
 //! The stage: the project's picture, with handles on the selected clip, and the transport under it.
 
-use crate::controls::tool_button;
 use crate::layout;
-use crate::window::{play_tip, VideoEditorWindow};
+use crate::host::VideoWindow as _;
+use crate::viewer;
+use crate::window::VideoEditorWindow;
 use gpui::{
-    canvas, div, point, prelude::FluentBuilder, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Window,
+    canvas, point, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, StatefulInteractiveElement, Styled, Window,
 };
-use sharex_icons::app as i;
-use sharex_l10n::{tools as t, tr, video_editor as v};
-use sharex_theme::photo_editor::colors as c;
+use sharex_l10n::{tr, video_editor as v};
 use sharex_theme::{Palette, Rgba8};
-use sharex_ui::{hsla, icon, slider::Slider};
+use sharex_ui::hsla;
 use sharex_video_editor::model::{Clip, Content, Id, Placement, Region, Shape, ZOOMS};
 use sharex_video_editor::scene;
-use sharex_video_editor::time::{format_time, Time};
+use sharex_video_editor::time::Time;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -159,7 +158,7 @@ fn stretched(other: (f64, f64), at: (f64, f64), tip: bool, shortest: f64) -> ((f
 impl VideoEditorWindow {
     /// The time of the picture on the stage: the pointer's on the timeline, or the playhead's.
     fn shown_time(&self) -> Time {
-        self.peeked().unwrap_or_else(|| self.player.position()).min(self.project().duration() - Time(1))
+        self.peeked().unwrap_or_else(|| self.viewer.player.position()).min(self.project().duration() - Time(1))
     }
 
     /// The zoom left out of the picture: the selected one, whose frame the stage shows instead.
@@ -202,7 +201,7 @@ impl VideoEditorWindow {
         window.focus(&self.focus.clone(), cx);
         let near = |p: (f64, f64)| (p.0 - at.0).hypot(p.1 - at.1) <= f64::from(REACH);
         // The handles aren't shown while the project plays.
-        if let Some(before) = self.staged(area).filter(|_| !self.player.is_playing()) {
+        if let Some(before) = self.staged(area).filter(|_| !self.viewer.player.is_playing()) {
             let o = outline(&before, area);
             let grip = if o.turn.is_some_and(near) {
                 Some(Grip::Turn)
@@ -219,7 +218,7 @@ impl VideoEditorWindow {
                 return;
             }
         }
-        let bypass = self.bypassed().filter(|_| !self.player.is_playing());
+        let bypass = self.bypassed().filter(|_| !self.viewer.player.is_playing());
         let found = scene::hit_test(self.project(), self.shown_time(), (at.0 / area.0, at.1 / area.1), bypass);
         self.selection = found.into_iter().collect();
         if let Some(before) = self.staged(area) {
@@ -336,39 +335,21 @@ impl VideoEditorWindow {
     pub(crate) fn render_stage(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let canvas_size = (f64::from(self.project().canvas.width), f64::from(self.project().canvas.height));
         let empty = self.project().is_empty();
-        let picture = self.picture.clone().filter(|_| !empty);
-        let playing = self.player.is_playing();
+        let playing = self.viewer.player.is_playing();
         let guides = self.stage.guides;
         let area = self.stage.area.clone();
         let accent = p.accent_icon;
         let view = cx.entity().downgrade();
-        let error = self.player.error();
         let surface = canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
             move |bounds: Bounds<Pixels>, hitbox, window, cx| {
-                // The largest place of the canvas's shape, on whole pixels.
-                let scale = f64::from(window.scale_factor());
-                let room = (f64::from(bounds.size.width).max(16.0), f64::from(bounds.size.height).max(16.0));
-                let fit = (room.0 / canvas_size.0).min(room.1 / canvas_size.1);
-                let device = |v: f64| (v * fit * scale + 0.01).floor().max(2.0);
-                let pixels = (device(canvas_size.0), device(canvas_size.1));
-                let shown = (pixels.0 / scale, pixels.1 / scale);
-                let origin = |start: Pixels, room: Pixels, size: f64| px((((f64::from(start) + (f64::from(room) - size) / 2.0) * scale).round() / scale) as f32);
-                let at = point(origin(bounds.origin.x, bounds.size.width, shown.0), origin(bounds.origin.y, bounds.size.height, shown.1));
-                let whole = Bounds::new(at, size(px(shown.0 as f32), px(shown.1 as f32)));
+                let (whole, pixels) = viewer::place(bounds, canvas_size, f64::from(window.scale_factor()));
+                let shown = (f64::from(whole.size.width), f64::from(whole.size.height));
                 area.set(whole);
                 if empty {
                     return;
                 }
-                // Without a size the player draws nothing. No test here looks at its pictures, and its thread could still be in the
-                // graphics driver when the tests end, which crashed software drivers.
-                if !cfg!(test) {
-                    let _ = view.update(cx, |this, _| this.player.set_size((pixels.0 as u32, pixels.1 as u32)));
-                }
-                window.paint_quad(gpui::fill(whole, gpui::black()));
-                if let Some(image) = &picture {
-                    let _ = window.paint_image(whole, whole, Corners::default(), image.clone(), 0, false);
-                }
+                viewer::paint(&view, whole, pixels, window, cx);
                 let to = |(x, y): (f64, f64)| point(whole.origin.x + px(x as f32), whole.origin.y + px(y as f32));
                 for (guide, across) in [(guides.0, true), (guides.1, false)] {
                     if let Some(g) = guide {
@@ -429,77 +410,8 @@ impl VideoEditorWindow {
         )
         .absolute()
         .inset_0();
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .overflow_hidden()
-                    .bg(hsla(c::DEEP))
-                    .child(surface)
-                    .when(empty || error.is_some(), |d| {
-                        d.flex().items_center().justify_center().child(
-                            div()
-                                .max_w(px(460.0))
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .gap(px(12.0))
-                                .text_center()
-                                .child(icon(if error.is_some() { i::WARNING } else { i::CLAPPERBOARD }, 36.0, c::TEXT_DIM))
-                                .child(match error {
-                                    Some(e) => tr(v::PreviewFailed).replace("{0}", &e),
-                                    None => tr(v::StageEmpty).to_owned(),
-                                })
-                                .when(empty, |d| d.child(sharex_ui::focus::tab_stop(sharex_photo_editor_ui::controls::button("ve-stage-import", tr(v::ImportMedia), None), true, p).on_click(cx.listener(|this, _, w, cx| this.browse_media(w, cx))))),
-                        )
-                    }),
-            )
-            .child(self.transport(cx))
-    }
-
-    fn transport(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let any = !self.project().is_empty();
-        let playing = self.player.is_playing();
-        let volume = self.volume();
-        let clock = |time: Time, color: Rgba8| div().text_color(hsla(color)).child(format_time(time));
-        div()
-            .flex_none()
-            .h(px(crate::chrome::TRANSPORT_HEIGHT))
-            .px(px(10.0))
-            .flex()
-            .items_center()
-            .bg(hsla(c::CHROME))
-            .child(div().flex_1().flex().items_center().gap(px(6.0)).child(clock(self.player.position(), c::WHITE).text_size(px(13.0)).font_weight(gpui::FontWeight::SEMIBOLD)).child(div().text_color(hsla(c::TEXT_DISABLED)).child("/")).child(clock(self.project().duration(), c::TEXT_DIM)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.0))
-                    .child(tool_button("ve-start", i::ARROW_LEFT_TO_LINE, tr(v::GoToStart), any, false, cx.listener(|this, _, _, cx| this.seek(Time::ZERO, cx))))
-                    .child(tool_button("ve-back", i::STEP_BACK, tr(t::AnimatedGifTrimmer_PreviousFrame), any, false, cx.listener(|this, _, _, cx| this.step(-1, cx))))
-                    .child(tool_button("ve-play", if playing { i::PAUSE } else { i::PLAY }, play_tip(playing), any, false, cx.listener(|this, _, _, cx| this.toggle_play(cx))).size(36.0, 28.0).icon_size(20.0))
-                    .child(tool_button("ve-forward", i::STEP_FORWARD, tr(t::AnimatedGifTrimmer_NextFrame), any, false, cx.listener(|this, _, _, cx| this.step(1, cx))))
-                    .child(tool_button("ve-end", i::ARROW_RIGHT_TO_LINE, tr(v::GoToEnd), any, false, cx.listener(|this, _, _, cx| {
-                        let end = this.project().duration();
-                        this.seek(end, cx);
-                    }))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(4.0))
-                    .child(tool_button("ve-mute", if volume > 0.0 { i::VOLUME } else { i::MUTE }, tr(if volume > 0.0 { t::VideoPlayer_Mute } else { t::VideoPlayer_Unmute }), true, false, cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
-                    .child(Slider::new("ve-volume", volume, 0.0, 1.0).compact().step(0.01).small_change(0.05).large_change(0.2).width(84.0).name(tr(v::PreviewVolume)).on_change(sharex_ui::fields::by_value(cx, |this: &mut Self, v: f32, _, cx| this.set_volume(v, false, cx)))),
-            )
+        let import = sharex_ui::focus::tab_stop(sharex_photo_editor_ui::controls::button("ve-stage-import", tr(v::ImportMedia), None), true, p).on_click(cx.listener(|this, _, w, cx| this.browse_media(w, cx)));
+        viewer::stage(self, surface, (tr(v::StageEmpty), import.into_any_element()), cx)
     }
 }
 

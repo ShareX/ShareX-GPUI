@@ -1013,8 +1013,7 @@ impl MainWindow {
             // keep no settings of their own here, so the default task settings are used, as for the other commands.
             Command::TrimVideo => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.video_file) {
-                    let task = AppState::get(cx).default_task_settings();
-                    crate::video_trimmer_window::show(Some(file(t)), task, cx);
+                    crate::video_trimmer::open(Some(file(t)), None, cx);
                 }
             }
             // `UploadInfoManager.EditImageInPhotoEditor`: every selected image file, in one editor.

@@ -5,7 +5,7 @@ use crate::state::AppState;
 use gpui::App;
 use sharex_core::settings::task::TaskSettings;
 use sharex_core::task_helpers::TaskMetadata;
-use sharex_video_editor_ui::VideoEditorServices;
+use sharex_video_editor_ui::{ExportServices, VideoEditorServices};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -16,7 +16,6 @@ pub fn open(files: Vec<PathBuf>, task: Option<TaskSettings>, cx: &mut App) {
         let state = AppState::get(cx);
         let task = task.unwrap_or_else(|| state.default_task_settings());
         let folder = sharex_core::task_helpers::get_screenshots_folder(&state.paths, &state.config, &task, &TaskMetadata::default());
-        let sound = task.clone();
         let services = VideoEditorServices {
             default_folder: Some(folder),
             import_folder: Some(Rc::new(|cx| {
@@ -31,12 +30,21 @@ pub fn open(files: Vec<PathBuf>, task: Option<TaskSettings>, cx: &mut App) {
                     state.save();
                 }
             })),
-            upload_file: Some(Rc::new(move |path, cx| crate::upload_jobs::upload_file(path, task.clone(), cx))),
-            on_exported: Some(Rc::new(move |_| crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &sound))),
+            export: export_services(&task),
             pointer_folder: crate::screen_recording::pointer_log::folder(&state.paths),
             title_icon: Some(Rc::new(crate::app_icon::render_image)),
             screen,
         };
         crate::photo_editor::open_in_front(cx, |cx| sharex_video_editor_ui::show(services, files, cx));
     });
+}
+
+/// What the Video editor and the Video trimmer do with an exported file: upload it with `task`'s settings, and play the
+/// sound of a finished task.
+pub(crate) fn export_services(task: &TaskSettings) -> ExportServices {
+    let (upload, sound) = (task.clone(), task.clone());
+    ExportServices {
+        upload_file: Some(Rc::new(move |path, cx| crate::upload_jobs::upload_file(path, upload.clone(), cx))),
+        on_exported: Some(Rc::new(move |_| crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &sound))),
+    }
 }

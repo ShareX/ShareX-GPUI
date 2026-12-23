@@ -50,6 +50,14 @@ pub fn probe(path: &Path) -> Result<Media> {
     Ok(media)
 }
 
+/// How much later than the file its pictures begin. The FFmpeg program counts from where the first of the streams does.
+pub fn lead_in(path: &Path) -> Result<Time> {
+    let input = Input::open(path)?;
+    let video = input.best(Kind::Video).context("the file has no picture")?;
+    let start = Time::from_base(video.start, video.time_base).seconds();
+    Ok(Time::from_seconds(input.start().map_or(0.0, |first| start - first)).max(Time::ZERO))
+}
+
 /// A video's size upright and with square pixels.
 pub(crate) fn shown_size(s: &Stream) -> (u32, u32) {
     let width = (f64::from(s.width) * s.sample_aspect.as_f64()).round().clamp(1.0, 65_535.0) as u32;

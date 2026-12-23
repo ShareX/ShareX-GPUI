@@ -1,13 +1,16 @@
 //! The window around the editor's panels, with the Photo editor's chrome: the title bar with the menus and the export, the
 //! gutters that size the panels and the status bar.
 
-use crate::controls::{accent_button, palette};
+use crate::controls::palette;
 use crate::inspector::rate_text;
+use crate::frame;
+use crate::host::VideoWindow as _;
+use crate::viewer::TRANSPORT_HEIGHT;
 use crate::window::VideoEditorWindow;
 use gpui::{
-    canvas, div, img, prelude::FluentBuilder, px, AnyElement, App, AppContext, Bounds, Context, CursorStyle, DispatchPhase, Entity, FocusHandle, FontWeight, ImageSource,
+    canvas, div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Bounds, Context, CursorStyle, DispatchPhase, Entity, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, SharedString,
-    StatefulInteractiveElement, Styled, Window, WindowControlArea,
+    StatefulInteractiveElement, Styled, Window,
 };
 use sharex_icons::app as i;
 use sharex_l10n::{image_editor as im, photo_editor as ph, tr, video_editor as v};
@@ -15,7 +18,7 @@ use sharex_photo_editor_ui::chrome as pe;
 use sharex_photo_editor_ui::menu_keys::{self, KeyTurn, Look, MenuBarHost, MenuBarKeyboard, MenuInUse};
 use sharex_theme::photo_editor::{colors as c, metrics as m};
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu, Toggle};
-use sharex_ui::{hsla, message_box, own_frame};
+use sharex_ui::{hsla, message_box};
 use sharex_video_editor::edit::Edge;
 use sharex_video_editor::model::TrackKind;
 use sharex_video_editor::time::{format_time, Time};
@@ -24,8 +27,6 @@ use std::rc::Rc;
 
 /// The space between the panels.
 pub const GUTTER: f32 = 4.0;
-/// The transport under the stage.
-pub const TRANSPORT_HEIGHT: f32 = 36.0;
 /// The least the stage gets.
 const STAGE_LEAST: (f32, f32) = (320.0, 140.0);
 
@@ -377,71 +378,29 @@ impl VideoEditorWindow {
 
     // The bars.
 
-    /// The icon and the menus on the left, the project's name in the middle, and the export before the caption buttons.
-    /// Everything else moves the window.
+    /// The title bar with the menus, the project's name and the export.
     pub(crate) fn title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let drag = || own_frame::drag_area(div().h_full());
-        let maximized = window.is_maximized();
-        let icon = self.services.title_icon.as_ref().and_then(|f| f((m::TITLE_ICON_SIZE * window.scale_factor()).round() as u32));
         let empty = self.project().is_empty();
         let p = palette(cx);
-        let left = div()
-            .flex_1()
-            .flex_basis(px(0.0))
-            .h_full()
-            .flex()
-            .items_center()
-            .child(drag().w(px(pe::SYSTEM_BUTTONS_INSET)).flex_none())
-            .child(drag().flex_none().flex().items_center().pl(px(m::TITLE_ICON_MARGIN_LEFT)).pr(px(m::TITLE_ICON_MARGIN_RIGHT)).child(match icon {
-                Some(icon) => img(ImageSource::Render(icon)).size(px(m::TITLE_ICON_SIZE)).into_any_element(),
-                None => div().size(px(m::TITLE_ICON_SIZE)).into_any_element(),
-            }))
-            .child(self.menu_bar(window, cx))
-            .child(drag().flex_1());
+        let menus = self.menu_bar(window, cx);
         let name = format!("{}{}", self.name(), if self.history.is_saved() { "" } else { "*" });
-        let title = own_frame::drag_area(
-            div()
-                .flex_shrink(1.0)
-                .min_w_0()
-                .h_full()
-                .px(px(m::TITLE_TEXT_MARGIN))
-                .flex()
-                .items_center()
-                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(hsla(c::TEXT_DIM)).child(name)),
-        );
-        let export = accent_button("ve-export", tr(ph::EditorCommands_Export), !empty, &p)
-            .mr(px(8.0))
-            .child(sharex_ui::icon(i::FILE_VIDEO, 13.0, p.accent_foreground))
-            .child(tr(ph::EditorCommands_Export))
+        let export = frame::main_button("ve-export", tr(ph::EditorCommands_Export), i::FILE_VIDEO, !empty, &p)
+            .mr(px(10.0))
             .when(!empty, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))));
-        let right = div().flex_1().flex_basis(px(0.0)).h_full().flex().items_center().child(drag().flex_1()).child(export).when(pe::DRAWS_CAPTION_BUTTONS, |d| {
-            let (tip, glyph) = if maximized { (ph::TitleBar_Restore, pe::RESTORE_GLYPH) } else { (ph::TitleBar_Maximize, pe::MAXIMIZE_GLYPH) };
-            d.child(pe::caption_button("ve-minimize", tr(ph::TitleBar_Minimize), pe::MINIMIZE_GLYPH, WindowControlArea::Min, false).on_click(|_, window, _| window.minimize_window()))
-                .child(pe::caption_button("ve-maximize", tr(tip), glyph, WindowControlArea::Max, false).on_click(|_, window, _| window.zoom_window()))
-                .child(pe::caption_button("ve-close", tr(ph::EditorCommands_Close), pe::CLOSE_GLYPH, WindowControlArea::Close, true).on_click(cx.listener(|this, _, window, cx| this.close(window, cx))))
-        });
-        div().id("ve-title-bar").flex_none().h(px(m::TITLE_BAR_HEIGHT)).w_full().flex().items_center().bg(hsla(c::CHROME)).child(left).child(title).child(right)
+        frame::title_bar(self.services.title_icon.as_ref(), menus.into_any_element(), name, export.into_any_element(), Self::close, window, cx)
     }
 
     /// The picture's size and rate, the project's length and what the mouse and the keys do.
     pub(crate) fn status_bar(&self) -> impl IntoElement + use<> {
         let canvas = &self.project().canvas;
-        let item = |text: String| div().flex_none().whitespace_nowrap().child(text);
-        div()
-            .flex_none()
-            .mt(px(m::STATUS_MARGIN_TOP))
-            .h(px(m::STATUS_HEIGHT))
-            .px(px(8.0))
-            .bg(hsla(c::CHROME))
-            .flex()
-            .items_center()
-            .gap(px(20.0))
-            .text_size(px(m::SMALL_FONT_SIZE))
-            .text_color(hsla(c::TEXT_DIM))
-            .child(item(format!("{} × {}", canvas.width, canvas.height)).text_color(hsla(c::TEXT)))
-            .child(item(format!("{}: {}", tr(v::FrameRate), rate_text(canvas.rate))))
-            .child(item(format!("{}: {}", tr(v::Duration), format_time(self.project().duration().max(Time::ZERO)))))
-            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(sharex_ui::keys::shortcut_text(tr(v::StatusHint)).into_owned()))
+        frame::status_bar(
+            vec![
+                format!("{} × {}", canvas.width, canvas.height),
+                format!("{}: {}", tr(v::FrameRate), rate_text(canvas.rate)),
+                format!("{}: {}", tr(v::Duration), format_time(self.project().duration().max(Time::ZERO))),
+            ],
+            tr(v::StatusHint),
+        )
     }
 
     // The gutters.
@@ -498,32 +457,6 @@ impl VideoEditorWindow {
         }
         cx.notify();
     }
-}
-
-/// The frame of a dialog over the editor.
-pub fn dialog(title: &'static str, width: f32, body: impl IntoElement, close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
-    use sharex_ui::border::ScaledBorder;
-    div()
-        .w(px(width))
-        .bg(hsla(c::CHROME))
-        .scaled_border(1.0)
-        .border_color(hsla(c::DIVIDER))
-        .rounded(px(5.0))
-        .overflow_hidden()
-        .shadow_lg()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .h(px(32.0))
-                .pl(px(14.0))
-                .bg(hsla(crate::controls::STRIP))
-                .flex()
-                .items_center()
-                .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(hsla(c::HEADER_TEXT)).child(title))
-                .child(pe::caption_button("ve-dialog-close", tr(ph::EditorCommands_Close), pe::CLOSE_GLYPH, WindowControlArea::Drag, true).on_click(move |_, window, cx| close(window, cx))),
-        )
-        .child(body)
 }
 
 #[cfg(test)]

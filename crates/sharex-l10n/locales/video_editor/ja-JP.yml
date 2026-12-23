@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "クリックを強調表示"
   ImportMedia: "メディアを読み込む..."
   KeepClipsTogether: "クリップを詰めて並べる"
-  LibrariesMissing: "動画エディターに必要な FFmpeg ライブラリを読み込めませんでした。ShareX を再インストールすると復元できます。{0}"
+  LibrariesMissing: "ShareX に必要な FFmpeg ライブラリを読み込めませんでした。ShareX を再インストールすると復元できます。{0}"
   LockTrack: "ロック"
   Media: "メディア"
   MediaFiles: "メディアファイル"

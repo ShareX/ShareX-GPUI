@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Evidențiază clicurile"
   ImportMedia: "Importă media..."
   KeepClipsTogether: "Ține clipurile împreună"
-  LibrariesMissing: "Bibliotecile FFmpeg necesare editorului video nu au putut fi încărcate. Reinstalați ShareX pentru a le restaura. {0}"
+  LibrariesMissing: "Bibliotecile FFmpeg necesare pentru ShareX nu au putut fi încărcate. Reinstalați ShareX pentru a le restaura. {0}"
   LockTrack: "Blochează"
   Media: "Media"
   MediaFiles: "Fișiere media"

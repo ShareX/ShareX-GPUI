@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "突出显示点击"
   ImportMedia: "导入媒体..."
   KeepClipsTogether: "保持片段相连"
-  LibrariesMissing: "无法加载视频编辑器所需的 FFmpeg 库。请重新安装 ShareX 以恢复它们。{0}"
+  LibrariesMissing: "无法加载 ShareX 所需的 FFmpeg 库。请重新安装 ShareX 以恢复它们。{0}"
   LockTrack: "锁定"
   Media: "媒体"
   MediaFiles: "媒体文件"

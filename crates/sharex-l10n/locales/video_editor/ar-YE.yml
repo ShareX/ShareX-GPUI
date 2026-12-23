@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "تمييز النقرات"
   ImportMedia: "استيراد الوسائط..."
   KeepClipsTogether: "إبقاء المقاطع متلاصقة"
-  LibrariesMissing: "تعذّر تحميل مكتبات FFmpeg التي يحتاجها محرر الفيديو. أعد تثبيت ShareX لاستعادتها. {0}"
+  LibrariesMissing: "تعذّر تحميل مكتبات FFmpeg التي يحتاجها ShareX. أعد تثبيت ShareX لاستعادتها. {0}"
   LockTrack: "قفل"
   Media: "الوسائط"
   MediaFiles: "ملفات الوسائط"

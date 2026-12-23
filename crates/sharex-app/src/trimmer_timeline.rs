@@ -1,7 +1,6 @@
-//! The trimmers' timeline (`VideoTrimmerTimeline` and `AnimatedGifTrimmerTimeline`, which draw and drag alike): a
-//! filmstrip of twelve frames, the parts cut off shaded, the selection framed in the accent with a halo, its two
-//! handles, and the playhead. A press near a handle on the track drags it, anywhere else the playhead; the drag goes
-//! on outside the control. Keys are the host's: the video moves in seconds, the GIF in frames.
+//! The Animated GIF trimmer's timeline (`AnimatedGifTrimmerTimeline`): a filmstrip of twelve frames, the parts cut off
+//! shaded, the selection framed in the accent with a halo, its two handles, and the playhead. A press near a handle on
+//! the track drags it, anywhere else the playhead; the drag goes on outside the control. Keys are the host's.
 
 use gpui::{
     canvas, div, point, px, size, AnyElement, Bounds, Context, Corners, DispatchPhase, Edges, FocusHandle, Hitbox, HitboxBehavior,

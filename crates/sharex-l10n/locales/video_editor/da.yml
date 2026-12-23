@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Fremhæv klik"
   ImportMedia: "Importér medier..."
   KeepClipsTogether: "Hold klip samlet"
-  LibrariesMissing: "De FFmpeg-biblioteker, som videoredigeringen kræver, kunne ikke indlæses. Geninstaller ShareX for at gendanne dem. {0}"
+  LibrariesMissing: "De FFmpeg-biblioteker, som ShareX kræver, kunne ikke indlæses. Geninstaller ShareX for at gendanne dem. {0}"
   LockTrack: "Lås"
   Media: "Medier"
   MediaFiles: "Mediefiler"

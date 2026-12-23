@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Sorot klik"
   ImportMedia: "Impor media..."
   KeepClipsTogether: "Rapatkan klip"
-  LibrariesMissing: "Pustaka FFmpeg yang dibutuhkan editor video tidak dapat dimuat. Instal ulang ShareX untuk memulihkannya. {0}"
+  LibrariesMissing: "Pustaka FFmpeg yang dibutuhkan ShareX tidak dapat dimuat. Instal ulang ShareX untuk memulihkannya. {0}"
   LockTrack: "Kunci"
   Media: "Media"
   MediaFiles: "Berkas media"

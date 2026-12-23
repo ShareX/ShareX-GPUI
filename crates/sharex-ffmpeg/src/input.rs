@@ -71,6 +71,13 @@ impl Input {
         &self.streams
     }
 
+    /// When the first of the streams begins, in seconds: what the FFmpeg program counts a place in the file from.
+    pub fn start(&self) -> Option<f64> {
+        // SAFETY: an open context.
+        let start = unsafe { self.context.as_ref().start_time };
+        (start != NO_PTS).then(|| start as f64 / f64::from(sys::AV_TIME_BASE))
+    }
+
     /// The stream FFmpeg takes for the file's main one of `kind`, cover pictures left out.
     pub fn best(&self, kind: Kind) -> Option<&Stream> {
         let media = match kind {

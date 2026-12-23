@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "הדגשת לחיצות"
   ImportMedia: "ייבוא מדיה..."
   KeepClipsTogether: "שמירת הקליפים צמודים"
-  LibrariesMissing: "לא ניתן לטעון את ספריות FFmpeg שעורך הווידאו זקוק להן. יש להתקין מחדש את ShareX כדי לשחזר אותן. {0}"
+  LibrariesMissing: "לא ניתן לטעון את ספריות FFmpeg ש-ShareX זקוק להן. יש להתקין מחדש את ShareX כדי לשחזר אותן. {0}"
   LockTrack: "נעילה"
   Media: "מדיה"
   MediaFiles: "קובצי מדיה"

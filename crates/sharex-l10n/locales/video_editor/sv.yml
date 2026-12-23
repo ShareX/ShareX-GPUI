@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Markera klick"
   ImportMedia: "Importera media..."
   KeepClipsTogether: "Håll ihop klippen"
-  LibrariesMissing: "FFmpeg-biblioteken som videoredigeraren behöver kunde inte läsas in. Installera om ShareX för att återställa dem. {0}"
+  LibrariesMissing: "FFmpeg-biblioteken som ShareX behöver kunde inte läsas in. Installera om ShareX för att återställa dem. {0}"
   LockTrack: "Lås"
   Media: "Media"
   MediaFiles: "Mediefiler"

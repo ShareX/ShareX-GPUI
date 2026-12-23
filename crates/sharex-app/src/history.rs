@@ -45,10 +45,7 @@ fn services(cx: &App) -> HistoryServices {
         })),
         edit_video: Some(Rc::new(|path, cx| crate::video_editor::open(vec![path.to_path_buf()], None, cx))),
         // `OpenVideoTrimmer(inputFilePath: filePath)`: the default task settings.
-        trim_video: Some(Rc::new(|path, cx| {
-            let task = AppState::get(cx).default_task_settings();
-            crate::video_trimmer_window::show(Some(path.to_path_buf()), task, cx);
-        })),
+        trim_video: Some(Rc::new(|path, cx| crate::video_trimmer::open(Some(path.to_path_buf()), None, cx))),
         pin_to_screen: Some(Rc::new(|path, cx| {
             let task = AppState::get(cx).default_task_settings();
             crate::pin_to_screen::pin_file(path, &task, cx);

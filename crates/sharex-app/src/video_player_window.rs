@@ -187,7 +187,7 @@ impl VideoPlayerWindow {
         self.loading = false;
         self.position = 0.0;
         self.playing = false;
-        self.status = crate::video_trimmer_window::playback_error(&message);
+        self.status = playback_error(&message);
         cx.notify();
     }
 
@@ -309,7 +309,7 @@ impl VideoPlayerWindow {
             return;
         }
         self.dialog_open = true;
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::trimmer_video_types()).title(tr(t::VideoTrimmer_Open)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::video_player_types()).title(tr(t::VideoTrimmer_Open)), cx);
         cx.spawn_in(window, async move |this, cx| {
             let path = match receiver.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
@@ -558,6 +558,19 @@ impl Render for VideoPlayerWindow {
     }
 }
 
+/// `VideoTrimmer_PlaybackError` with the player's reason. The reference text names
+/// Windows and its media components, which is right on Windows only: Linux and macOS play through FFmpeg, and elsewhere
+/// there is no player yet (D129). The reason is a clause (`video playback is not available on this system yet`) after the text's
+/// full stop, so it starts a sentence of its own.
+fn playback_error(message: &str) -> String {
+    let text = match std::env::consts::OS {
+        "windows" => tr(t::VideoTrimmer_PlaybackError),
+        "linux" | "macos" => tr(t::VideoTrimmer_PlaybackErrorFFmpeg),
+        _ => tr(t::VideoTrimmer_PlaybackErrorOther),
+    };
+    text.replace("{0}", &sharex_core::text::sentence(message))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -576,5 +589,13 @@ mod tests {
         assert_eq!((x.round(), y, w.round(), h), (56.0, 0.0, 889.0, 500.0));
         assert_eq!(fit((400.0, 400.0), (100.0, 50.0)), (0.0, 100.0, 400.0, 200.0));
         assert_eq!(fit((0.0, 400.0), (100.0, 50.0)), (0.0, 0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn the_playback_error_names_windows_only_on_windows() {
+        let text = playback_error("the reason");
+        assert!(text.ends_with(". The reason"), "{text}");
+        assert_eq!(text.contains("Windows"), std::env::consts::OS == "windows", "{text}");
+        assert_eq!(text.contains("FFmpeg"), matches!(std::env::consts::OS, "linux" | "macos"), "{text}");
     }
 }

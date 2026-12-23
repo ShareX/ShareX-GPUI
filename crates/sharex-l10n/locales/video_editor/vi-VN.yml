@@ -29,7 +29,7 @@ video_editor:
   HighlightClicks: "Làm nổi bật lượt nhấp"
   ImportMedia: "Nhập phương tiện..."
   KeepClipsTogether: "Giữ các clip liền nhau"
-  LibrariesMissing: "Không thể tải các thư viện FFmpeg mà trình chỉnh sửa video cần. Hãy cài đặt lại ShareX để khôi phục. {0}"
+  LibrariesMissing: "Không thể tải các thư viện FFmpeg mà ShareX cần. Hãy cài đặt lại ShareX để khôi phục. {0}"
   LockTrack: "Khóa"
   Media: "Phương tiện"
   MediaFiles: "Tệp phương tiện"
