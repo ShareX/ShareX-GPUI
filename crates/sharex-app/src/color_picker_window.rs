@@ -12,7 +12,7 @@ use crate::state::AppState;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, AppContext, BorderStyle, Bounds, ClickEvent, Context, Corners, DispatchPhase, Entity,
-    FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    FocusHandle, FontWeight, Hitbox, HitboxBehavior, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
 };
 use sharex_core::settings::{ScreenColorPickerOptions, TaskSettings};
@@ -493,8 +493,8 @@ impl ColorPickerWindow {
         let (style, color) = (self.style, self.color);
         let entity = cx.entity();
         canvas(
-            |_, _, _| {},
-            move |bounds: Bounds<Pixels>, _, window, cx| {
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |bounds: Bounds<Pixels>, hitbox: Hitbox, window, cx| {
                 let o = bounds.origin;
                 let ((bx, bw), (sx, sw)) = model::regions(f64::from(AREA_WIDTH));
                 let h = AREA_HEIGHT;
@@ -534,7 +534,7 @@ impl ColorPickerWindow {
                 let local = move |p: gpui::Point<Pixels>| (f64::from(f32::from(p.x - o.x)), f64::from(f32::from(p.y - o.y)));
                 let v = entity.clone();
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
+                    if phase != DispatchPhase::Bubble || e.button != MouseButton::Left || !hitbox.is_hovered(window) {
                         return;
                     }
                     let p = local(e.position);
