@@ -19,7 +19,7 @@ pub use preview::resize_mitchell as resize_preview;
 use gpui::App;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub type FileAction = Rc<dyn Fn(&Path, &mut App)>;
@@ -41,6 +41,22 @@ pub struct HistoryServices {
     pub show_images: Option<Rc<dyn Fn(Vec<PathBuf>, usize, &mut App)>>,
     /// Downloads a remote image URL on a background thread for the History preview pane (`UpdatePreviewAsync`).
     pub download_image: Option<ImageDownloader>,
+}
+
+/// Tells background work to stop once this is dropped: the work checks the flag now and then.
+pub(crate) struct StopOnDrop(Arc<AtomicBool>);
+
+impl StopOnDrop {
+    pub(crate) fn new() -> (Self, Arc<AtomicBool>) {
+        let stop = Arc::new(AtomicBool::new(false));
+        (Self(stop.clone()), stop)
+    }
+}
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 pub(crate) fn is_image(path: &str) -> bool {

@@ -5,7 +5,7 @@
 use sharex_ui::border::ScaledBorder;
 use crate::history_window::{HistoryView, WindowSettings};
 use crate::widgets::empty_state;
-use crate::{file_exists, is_image, is_text, is_video};
+use crate::{file_exists, is_image, is_text, is_video, StopOnDrop};
 use gpui::{
     div, prelude::FluentBuilder, px, uniform_list, AnyElement, Context, FontWeight, InteractiveElement, IntoElement, Modifiers,
     MouseButton, MouseDownEvent, ParentElement, Pixels, RenderImage, ScrollStrategy, StatefulInteractiveElement, Styled, StyledImage, Window,
@@ -20,6 +20,7 @@ use sharex_ui::layout_round::{round, round_up};
 use sharex_ui::{hsla, icon, Theme};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Thumbnails decoded at the same time.
@@ -45,6 +46,8 @@ enum Thumb {
 pub(crate) struct Grid {
     /// How many of the filtered items are shown (`LoadNextBatch`).
     pub loaded_count: usize,
+    /// The filter is looking for missing files in the background.
+    filtering: Option<StopOnDrop>,
     pub columns: usize,
     thumbs: HashMap<i64, Thumb>,
     queue: VecDeque<(i64, u64, PathBuf, Source, u32, u32)>,
@@ -212,13 +215,14 @@ fn key_start(first_selected: Option<usize>, cursor: Option<usize>, shift: bool) 
     cursor.filter(|_| shift).or(first_selected).unwrap_or(0)
 }
 
-/// `ApplyFilterAsync` of the Image history window.
-fn image_filter(items: &[HistoryItem], search: &str, settings: &ImageHistorySettings, favorites: bool) -> Vec<usize> {
+/// `ApplyFilterAsync` of the Image history window. It ends early when `stop` is set.
+fn image_filter(items: &[HistoryItem], search: &str, settings: &ImageHistorySettings, favorites: bool, stop: &AtomicBool) -> Vec<usize> {
     let search = search.trim();
     let pattern = (!search.is_empty()).then(|| Wildcard::new(search));
     items
         .iter()
         .enumerate()
+        .take_while(|_| !stop.load(Ordering::Relaxed))
         .filter(|(_, item)| {
             if item.file_path.trim().is_empty() || (favorites && !item.favorite()) {
                 return false;
@@ -334,13 +338,40 @@ impl HistoryView {
         }
     }
 
+    /// Filters the items and starts the grid over with them. Hiding missing files asks the disk about every item, which
+    /// takes long on a share that is gone, so that is done in the background and the grid keeps its cards until then.
     pub(crate) fn apply_image_filter(&mut self, cx: &mut Context<Self>) {
-        // `ResetLoadedEntries` cancels the marquee.
-        self.cancel_marquee(cx);
         let settings = self.image_settings();
         let search = self.search.read(cx).value().to_string();
-        self.filtered = image_filter(&self.items, &search, &settings, self.settings.favorites);
+        let favorites = self.settings.favorites;
+        let Some(grid) = self.grid.as_mut() else { return };
+        let (guard, stop) = StopOnDrop::new();
+        if !settings.filter_missing_files {
+            let filtered = image_filter(&self.items, &search, &settings, favorites, &stop);
+            return self.show_filtered(filtered, cx);
+        }
+        grid.filtering = Some(guard);
+        let items = self.items.clone();
+        let task = sharex_ui::large_stack::spawn("history-image-filter", move || image_filter(&items, &search, &settings, favorites, &stop));
+        self.filter_task = Some(cx.spawn(async move |this, cx| {
+            let filtered = task.await.unwrap_or_else(|e| {
+                log::error!("{e}");
+                Vec::new()
+            });
+            let _ = this.update(cx, |this, cx| this.show_filtered(filtered, cx));
+        }));
+        cx.notify();
+    }
+
+    /// Starts the grid over with the items that passed the filter (`ResetLoadedEntries`).
+    fn show_filtered(&mut self, filtered: Vec<usize>, cx: &mut Context<Self>) {
+        self.cancel_marquee(cx);
+        self.selection.clear();
+        self.cursor = None;
+        self.anchor = None;
+        self.filtered = filtered;
         if let Some(grid) = self.grid.as_mut() {
+            grid.filtering = None;
             for (_, thumb) in grid.thumbs.drain() {
                 if let Thumb::Ready(img, _, _) = thumb {
                     self.stale_images.push(img);
@@ -351,6 +382,7 @@ impl HistoryView {
         }
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.load_next_batch(cx);
+        cx.notify();
     }
 
     /// Shows the next batch of items (`LoadNextBatch`).
@@ -816,7 +848,8 @@ impl HistoryView {
         let list = uniform_list("image-history", rows, cx.processor(|this, range, window, cx| this.cards(range, window, cx))).track_scroll(&self.scroll).size_full();
         let list = sharex_ui::scroll_bar::reserve(list, &self.scroll, cx);
         let empty_text = if self.items.is_empty() { tr(s::HistoryWindows_No_image_history_items) } else { tr(s::ImageHistoryWindow_NoItemsMatchCurrentFilter) };
-        let empty = self.loaded && self.filtered.is_empty();
+        let loading = !self.loaded || (self.filtered.is_empty() && self.grid.as_ref().is_some_and(|g| g.filtering.is_some()));
+        let empty = !loading && self.filtered.is_empty();
         // `MarqueeOutline`: a 1px accent border with no fill or rounding, over the viewport's area it covers.
         let outline = self.grid.as_ref().and_then(|g| g.marquee).filter(|m| m.shown).and_then(|m| m.area).map(|area| {
             div().absolute().left(px(area.x)).top(px(area.y)).w(px(area.w)).h(px(area.h)).scaled_border(1.0).border_color(hsla(p.accent_border))
@@ -847,7 +880,7 @@ impl HistoryView {
                     .child(sharex_ui::scroll_bar::vertical(&self.scroll))
                     .children(outline)
                     .children(self.pointer.as_ref().map(sharex_ui::list_item::exit_tracker))
-                    .when(!self.loaded, |d| d.child(empty_state(i::LOADING, 44.0, p.accent_icon, tr(s::HistoryWindows_Loading), &p)))
+                    .when(loading, |d| d.child(empty_state(i::LOADING, 44.0, p.accent_icon, tr(s::HistoryWindows_Loading), &p)))
                     .when(empty, |d| d.child(empty_state(i::IMAGES, 44.0, p.text_secondary, empty_text, &p))),
             )
     }
@@ -874,10 +907,13 @@ mod tests {
             HistoryItem { file_name: "c.png".into(), ..Default::default() },
         ];
         let mut s = ImageHistorySettings::default();
-        assert_eq!(image_filter(&items, "", &s, false), vec![0]);
+        let stop = AtomicBool::new(false);
+        assert_eq!(image_filter(&items, "", &s, false, &stop), vec![0]);
         s.image_only = false;
-        assert_eq!(image_filter(&items, "", &s, false), vec![0, 1]);
-        assert_eq!(image_filter(&items, " b ", &s, false), vec![1]);
+        assert_eq!(image_filter(&items, "", &s, false, &stop), vec![0, 1]);
+        assert_eq!(image_filter(&items, " b ", &s, false, &stop), vec![1]);
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(image_filter(&items, "", &s, false, &stop), Vec::<usize>::new());
     }
 
     const SHELL_THEN_DECODE: Source = Source { shell: true, decode: true };

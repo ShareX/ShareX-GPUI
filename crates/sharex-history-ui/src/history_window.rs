@@ -7,7 +7,7 @@ use sharex_ui::fonts::TextFont as _;
 use crate::columns::{ColumnLayout, HistoryColumn, MIN_COLUMN_WIDTH};
 use crate::dialogs::Modal;
 use crate::widgets::{by_value, checkered, combo, empty_state, toolbar_button, watermark};
-use crate::{file_exists, is_image, HistoryServices};
+use crate::{file_exists, is_image, HistoryServices, StopOnDrop};
 use chrono::{Datelike, Local, NaiveDate};
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
@@ -29,7 +29,7 @@ use sharex_ui::{accent_gradient, hsla, icon, Theme};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use sharex_ui::text_undo::SetText as _;
@@ -78,22 +78,8 @@ struct Preview {
     id: Option<i64>,
     image: Option<(Arc<RenderImage>, u32, u32)>,
     loading: Option<Task<()>>,
-    cancel: Option<Arc<AtomicBool>>,
-}
-
-impl Preview {
-    fn cancel_loading(&mut self) {
-        if let Some(cancel) = self.cancel.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
-        self.loading = None;
-    }
-}
-
-impl Drop for Preview {
-    fn drop(&mut self) {
-        self.cancel_loading();
-    }
+    /// Stops the download of a remote image.
+    cancel: Option<StopOnDrop>,
 }
 
 pub struct HistoryView {
@@ -114,8 +100,8 @@ pub struct HistoryView {
     /// The list's (or the grid's) own focus: a `ListBox`, one tab stop whose arrow keys move the cursor.
     pub(crate) list_focus: FocusHandle,
 
-    /// Every item, newest first.
-    pub(crate) items: Vec<HistoryItem>,
+    /// Every item, newest first; shared with the work done on them in the background.
+    pub(crate) items: Arc<Vec<HistoryItem>>,
     /// The indexes in `items` of the items that pass the filter.
     pub(crate) filtered: Vec<usize>,
     pub(crate) loaded: bool,
@@ -162,7 +148,7 @@ pub struct HistoryView {
     /// The row (Image history: the card) under the pointer and the one a left press is held on, by row or card index as
     /// the elements' ids are (#697, #745); set at each render.
     pub(crate) pointer: Option<gpui::Entity<sharex_ui::list_item::ListPointer>>,
-    filter_task: Option<Task<()>>,
+    pub(crate) filter_task: Option<Task<()>>,
     suppress_filter: bool,
     title: String,
     _subscriptions: Vec<Subscription>,
@@ -396,7 +382,7 @@ impl HistoryView {
             window_handle: window.window_handle(),
             focus: cx.focus_handle(),
             list_focus: cx.focus_handle().tab_stop(true),
-            items: Vec::new(),
+            items: Arc::default(),
             filtered: Vec::new(),
             loaded: false,
             types: Vec::new(),
@@ -502,7 +488,8 @@ impl HistoryView {
                 this.types = sharex_history::filter::distinct_sorted(items.iter().map(|i| i.kind.as_str()));
                 this.hosts = sharex_history::filter::distinct_sorted(items.iter().map(|i| i.host.as_str()));
                 this.process_names = sharex_history::filter::process_names(&items);
-                this.items = items;
+                this.items = Arc::new(items);
+                this.clear_filtered();
                 this.loaded = true;
                 this.apply_filter(cx);
             });
@@ -562,6 +549,14 @@ impl HistoryView {
         }
         self.update_preview(cx);
         cx.notify();
+    }
+
+    /// Forgets which items are shown, once their places in `items` have changed.
+    fn clear_filtered(&mut self) {
+        self.filtered.clear();
+        if let Some(grid) = self.grid.as_mut() {
+            grid.loaded_count = 0;
+        }
     }
 
     pub(crate) fn item_by_id(&self, id: i64) -> Option<&HistoryItem> {
@@ -648,14 +643,15 @@ impl HistoryView {
         if let Some((img, _, _)) = self.preview.image.take() {
             self.stale_images.push(img);
         }
-        self.preview.cancel_loading();
+        self.preview.cancel = None;
+        self.preview.loading = None;
         let Some(item) = item else { return };
         let task = match preview_source(&item) {
             Some(PreviewSource::LocalFile(path)) => sharex_ui::large_stack::spawn_fallible("history-preview-file", move || load_preview(&path)),
             Some(PreviewSource::RemoteUrl(url)) => {
                 let Some(download) = self.services.download_image.clone() else { return };
-                let cancel = Arc::new(AtomicBool::new(false));
-                self.preview.cancel = Some(cancel.clone());
+                let (guard, cancel) = StopOnDrop::new();
+                self.preview.cancel = Some(guard);
                 sharex_ui::large_stack::spawn_fallible("history-preview-url", move || {
                     let bytes = download(&url, cancel.clone())?;
                     if cancel.load(Ordering::Relaxed) {
@@ -697,7 +693,7 @@ impl HistoryView {
         }
         // By id, once: a search per item is 250M comparisons for Favorite on 5k of 50k items.
         let mut edited: std::collections::HashMap<i64, HistoryItem> = items.into_iter().map(|i| (i.id, i)).collect();
-        for slot in &mut self.items {
+        for slot in Arc::make_mut(&mut self.items) {
             if let Some(item) = edited.remove(&slot.id) {
                 *slot = item;
             }
@@ -731,7 +727,8 @@ impl HistoryView {
             errors.push(format!("{e:#}"));
         }
         show_errors(&errors, cx);
-        self.items.retain(|i| !set.contains(&i.id));
+        Arc::make_mut(&mut self.items).retain(|i| !set.contains(&i.id));
+        self.clear_filtered();
         self.process_names = sharex_history::filter::process_names(&self.items);
         self.apply_filter(cx);
     }
@@ -2102,26 +2099,24 @@ mod tests {
 
         let empty = HistoryItem::default();
         assert_eq!(preview_source(&empty), None);
-
     }
 
     #[test]
     fn preview_cancels_in_flight_token_on_cancel_and_drop() {
         use super::Preview;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::Arc;
+        use crate::StopOnDrop;
+        use std::sync::atomic::Ordering;
 
-        let cancel1 = Arc::new(AtomicBool::new(false));
-        let mut preview = Preview::default();
-        preview.cancel = Some(cancel1.clone());
-        preview.cancel_loading();
-        assert!(cancel1.load(Ordering::Relaxed));
-        assert!(preview.cancel.is_none());
+        let (guard, stop) = StopOnDrop::new();
+        let mut preview = Preview { cancel: Some(guard), ..Default::default() };
+        assert!(!stop.load(Ordering::Relaxed));
+        preview.cancel = None;
+        assert!(stop.load(Ordering::Relaxed));
 
-        let cancel2 = Arc::new(AtomicBool::new(false));
-        preview.cancel = Some(cancel2.clone());
+        let (guard, stop) = StopOnDrop::new();
+        preview.cancel = Some(guard);
         drop(preview);
-        assert!(cancel2.load(Ordering::Relaxed));
+        assert!(stop.load(Ordering::Relaxed));
     }
 
     #[test]
