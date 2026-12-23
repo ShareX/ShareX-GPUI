@@ -468,6 +468,7 @@ impl Render for ImageEffectsWindow {
                     });
                 }))
             })
+            .children(sharex_ui::message_box::owner_blocker(window.window_handle(), cx))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.on_drop(paths, window, cx)))
     }
 }
