@@ -19,7 +19,9 @@ pub struct Pen {
 }
 
 impl Pen {
-    pub fn new(width: f32, cap: LineCap, join: LineJoin, border: BorderStyle) -> Self {
+    /// The pen of a border `width` wide, its ends round where the style's dashes are.
+    pub fn new(width: f32, join: LineJoin, border: BorderStyle) -> Self {
+        let cap = if border.round_cap() { LineCap::Round } else { LineCap::Butt };
         let pattern = border.dash_pattern();
         let dash = (!pattern.is_empty()).then(|| pattern.iter().map(|d| d * width).collect());
         Pen { width, cap, join, dash }
@@ -104,18 +106,18 @@ pub fn outline(a: &Annotation) -> Option<(Vec<Figure>, Pen)> {
         Kind::Rectangle { corner_radius, border_style } => {
             let r = deflated(a.rect(), w);
             let path = rounded_rect(r, corner_radius.max(0.0))?;
-            let pen = Pen::new(w, cap_for(*border_style), LineJoin::Miter, *border_style);
+            let pen = Pen::new(w, LineJoin::Miter, *border_style);
             Some((vec![Figure { path, filled: true }], pen))
         }
         Kind::Ellipse { border_style } => {
             let r = deflated(a.rect(), w);
             let path = ellipse(r).or_else(|| line_path(r.top_left(), r.bottom_right()))?;
-            let pen = Pen::new(w, cap_for(*border_style), LineJoin::Miter, *border_style);
+            let pen = Pen::new(w, LineJoin::Miter, *border_style);
             Some((vec![Figure { path, filled: true }], pen))
         }
         Kind::Line { border_style, .. } => {
             let path = segment_path(a)?;
-            let pen = Pen::new(w, cap_for(*border_style), LineJoin::Round, *border_style);
+            let pen = Pen::new(w, LineJoin::Round, *border_style);
             Some((vec![Figure { path, filled: false }], pen))
         }
         Kind::Arrow { style, rounded_corners, .. } => {
@@ -131,15 +133,11 @@ pub fn outline(a: &Annotation) -> Option<(Vec<Figure>, Pen)> {
             {
                 figures.push(head);
             }
-            let pen = Pen::new(w, cap_for(*border_style), LineJoin::Round, *border_style);
+            let pen = Pen::new(w, LineJoin::Round, *border_style);
             Some((figures, pen))
         }
         _ => None,
     }
-}
-
-fn cap_for(border: BorderStyle) -> LineCap {
-    if border.round_cap() { LineCap::Round } else { LineCap::Butt }
 }
 
 fn line_path(a: Point, b: Point) -> Option<Path> {

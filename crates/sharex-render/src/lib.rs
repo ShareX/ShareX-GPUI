@@ -513,9 +513,8 @@ impl Renderer {
                 if a.stroke_color.a > 0 && a.stroke_width > 0.0 {
                     let w = a.stroke_width;
                     let inner = rect.inflate(-w / 2.0, -w / 2.0);
-                    let path = if *ellipse { shapes::ellipse(inner) } else { shapes::rounded_rect(inner, 0.0) };
-                    if let Some(path) = path {
-                        let pen = shapes::Pen::new(w, if border_style.round_cap() { tiny_skia::LineCap::Round } else { tiny_skia::LineCap::Butt }, tiny_skia::LineJoin::Miter, *border_style);
+                    if let Some(path) = region_path(inner, *ellipse) {
+                        let pen = shapes::Pen::new(w, tiny_skia::LineJoin::Miter, *border_style);
                         target.stroke_path(&path, &solid(a.stroke_color), &pen.to_stroke(), transform, None);
                     }
                 }
