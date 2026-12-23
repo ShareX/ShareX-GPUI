@@ -782,7 +782,7 @@ mod tests {
 
     #[test]
     fn only_gpuis_two_vsync_lines_are_dropped() {
-        let file = r"C:\Users\a\.cargo\git\checkouts\gpui-fast-8f7c0c5b1187de47\cc49f0b\sharex\gpui-fast-windows\..\..\crates\gpui_platform_windows\src\platform.rs";
+        let file = r"C:\Users\a\.cargo\git\checkouts\gpui-fast-8f7c0c5b1187de47\4ac3f02\sharex\gpui-fast-windows\..\..\crates\gpui_platform_windows\src\platform.rs";
         let message = "Invalid window handle. (0x80070578)";
         assert!(super::is_gpui_vsync_noise(Some(file), Some(517), message));
         assert!(super::is_gpui_vsync_noise(Some(&file.replace('\\', "/")), Some(540), message));

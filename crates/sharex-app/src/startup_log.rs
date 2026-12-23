@@ -356,15 +356,17 @@ mod tests {
         assert_eq!(revs[0], revs[1], "both gpui-fast crates come from the same ShareX/gpui-fast commit");
         assert_eq!(revs[0].len(), 40, "a full commit id: {}", revs[0]);
 
-        // Three more crates are ShareX's copies from the same commit: GPUI Fast's macOS platform (#1908 popup panel level,
+        // Four more crates are ShareX's copies from the same commit: GPUI Fast's macOS platform (#1908 popup panel level,
         // #1921 stale pointer replay during native file drags), its Windows platform (upstream longbridge/gpui-fast#268:
-        // without it a window that asked for a frame while it could not be presented is never drawn again) and AccessKit's
-        // AT-SPI layer, which GPUI Fast's Linux crate reaches through `accesskit_unix` (#1226: without it combo boxes and
+        // without it a window that asked for a frame while it could not be presented is never drawn again), its WGPU
+        // renderer (upstream longbridge/gpui-fast#266: without it a second menu crashes ShareX where popups only support
+        // `Fifo`) and AccessKit's AT-SPI layer, which GPUI Fast's Linux crate reaches through `accesskit_unix` (#1226: without it combo boxes and
         // submenus lose their expanded state and value on Linux). The lock may hold other versions of AccessKit's crate, so
         // only 0.21 is checked.
         for (name, version, issue) in [
             ("gpui-fast-macos", GPUI_VERSION, "#1908, #1921"),
             ("gpui-fast-windows", GPUI_VERSION, "longbridge/gpui-fast#268"),
+            ("gpui-fast-wgpu", GPUI_VERSION, "longbridge/gpui-fast#266"),
             ("accesskit_atspi_common", "0.21.2", "#1226"),
         ] {
             let line = version.rsplit_once('.').map_or(version, |(minor, _)| minor);
