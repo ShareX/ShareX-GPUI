@@ -8,6 +8,7 @@ use sharex_ui::border::ScaledBorder;
 use super::thumbnails::{can_be_animated, play_animation, ClickCommand};
 use sharex_ui::to_render_image;
 use super::MainWindow;
+use crate::image_viewer::model::{centred_from, fit_down_only};
 use crate::state::AppState;
 use crate::tasks::TaskItem;
 use gpui::{
@@ -76,27 +77,6 @@ pub(super) fn image_box(location: ImagePreviewLocation, pane: f32, area: (f32, f
         ImagePreviewLocation::Bottom => (area.0 - inset, pane - frame - inset),
     };
     (w.max(0.0), h.max(0.0))
-}
-
-/// The size an image shows at in a `box_w` x `box_h` box with `Stretch="Uniform" StretchDirection="DownOnly"`: as
-/// large as fits, but never larger than the image (one pixel to a 96 DPI unit, as Avalonia sizes a bitmap).
-pub(super) fn fit_down_only(image_w: u32, image_h: u32, box_w: f32, box_h: f32) -> (f32, f32) {
-    if image_w == 0 || image_h == 0 {
-        return (0.0, 0.0);
-    }
-    let scale = (box_w / image_w as f32).min(box_h / image_h as f32).clamp(0.0, 1.0);
-    (image_w as f32 * scale, image_h as f32 * scale)
-}
-
-/// Where an image `size` long goes in a box `space` long that starts at `origin` (window pixels): centred, starting on
-/// the whole device pixel Avalonia's layout rounding puts it on (its position in the window, rounded half to even). The
-/// reference keeps the fractional size and blends the far edge; this ends on the nearest whole pixel instead. Returns
-/// the start, relative to the box, and the length.
-pub(super) fn snap(origin: f32, space: f32, size: f32, scale: f32) -> (f32, f32) {
-    let scale = if scale > 0.0 { scale } else { 1.0 };
-    let first = ((origin + (space - size) / 2.0) * scale).round_ties_even();
-    let last = (first + size * scale).round_ties_even();
-    (first / scale - origin, (last - first) / scale)
 }
 
 /// The device pixels the still image is resampled to so the GPU does not shrink it
@@ -252,10 +232,10 @@ impl MainWindow {
         {
             let pane = self.preview_pane_size(location, cx) as f32;
             let (bw, bh) = image_box(location, pane, area);
-            let (fw, fh) = fit_down_only(still.width(), still.height(), bw, bh);
+            let (fw, fh) = fit_down_only(still.dimensions(), (bw, bh));
             let scale = window.scale_factor();
             let (ox, oy) = self.preview.box_origin.unwrap_or_default();
-            let shown = (snap(ox, bw, fw, scale).1, snap(oy, bh, fh, scale).1);
+            let shown = (centred_from(ox, bw, fw, scale).1, centred_from(oy, bh, fh, scale).1);
             let target = resample_size(still.width(), still.height(), shown, scale);
             if self.preview.shown.as_ref().is_none_or(|s| s.pixels != target) {
                 self.resample_preview(still, target, cx);
@@ -465,11 +445,11 @@ impl MainWindow {
         let shown = match (&self.preview.frame, &self.preview.shown, &self.preview.still) {
             (Some(frame), _, _) => {
                 let s = frame.size(0);
-                let fit = fit_down_only(s.width.0 as u32, s.height.0 as u32, bw, bh);
+                let fit = fit_down_only((s.width.0 as u32, s.height.0 as u32), (bw, bh));
                 Some((frame.clone(), fit))
             }
             // Fitted for the still image, so a stale resample stretches to the new size until the next one is ready.
-            (None, Some(shown), Some(still)) => Some((shown.image.clone(), fit_down_only(still.width(), still.height(), bw, bh))),
+            (None, Some(shown), Some(still)) => Some((shown.image.clone(), fit_down_only(still.dimensions(), (bw, bh)))),
             _ => None,
         };
         let entity = cx.entity();
@@ -488,8 +468,8 @@ impl MainWindow {
                 },
                 move |bounds, _, window, _| {
                     let scale = window.scale_factor();
-                    let (x, w) = snap(f32::from(bounds.origin.x), f32::from(bounds.size.width), fw, scale);
-                    let (y, h) = snap(f32::from(bounds.origin.y), f32::from(bounds.size.height), fh, scale);
+                    let (x, w) = centred_from(f32::from(bounds.origin.x), f32::from(bounds.size.width), fw, scale);
+                    let (y, h) = centred_from(f32::from(bounds.origin.y), f32::from(bounds.size.height), fh, scale);
                     let target = Bounds::new(bounds.origin + point(px(x), px(y)), gpui::size(px(w), px(h)));
                     let _ = window.paint_image(target, target, Corners::default(), image.clone(), 0, false);
                     if let Some(painted) = &painted {
@@ -652,25 +632,25 @@ mod tests {
     #[test]
     fn images_fit_without_growing() {
         // Shrunk to fit, keeping the aspect ratio.
-        assert_eq!(fit_down_only(1920, 1080, 285.0, 386.0), (285.0, 160.3125));
-        assert_eq!(fit_down_only(1000, 2000, 285.0, 386.0), (193.0, 386.0));
+        assert_eq!(fit_down_only((1920, 1080), (285.0, 386.0)), (285.0, 160.3125));
+        assert_eq!(fit_down_only((1000, 2000), (285.0, 386.0)), (193.0, 386.0));
         // A small image keeps its size.
-        assert_eq!(fit_down_only(100, 50, 285.0, 386.0), (100.0, 50.0));
-        assert_eq!(fit_down_only(0, 50, 285.0, 386.0), (0.0, 0.0));
-        assert_eq!(fit_down_only(100, 50, 0.0, 0.0), (0.0, 0.0));
+        assert_eq!(fit_down_only((100, 50), (285.0, 386.0)), (100.0, 50.0));
+        assert_eq!(fit_down_only((0, 50), (285.0, 386.0)), (0.0, 0.0));
+        assert_eq!(fit_down_only((100, 50), (0.0, 0.0)), (0.0, 0.0));
     }
 
     #[test]
     fn images_are_placed_on_whole_pixels_as_avalonia_rounds_them() {
         // Centred, with each edge's window position rounded half to even: measured on the C# app at 100%.
-        assert_eq!(snap(599.0, 285.0, 200.0, 1.0), (43.0, 200.0));
-        assert_eq!(snap(47.0, 657.0, 480.0, 1.0), (89.0, 480.0));
-        assert_eq!(snap(429.0, 455.0, 48.0, 1.0), (203.0, 48.0));
+        assert_eq!(centred_from(599.0, 285.0, 200.0, 1.0), (43.0, 200.0));
+        assert_eq!(centred_from(47.0, 657.0, 480.0, 1.0), (89.0, 480.0));
+        assert_eq!(centred_from(429.0, 455.0, 48.0, 1.0), (203.0, 48.0));
         // The start rounds and the size follows it: 242.67 starts at 243 and its 626.67 pixels end at 869.67.
-        assert_eq!(snap(47.0, 657.0, 178.125, 1.0), (239.0, 178.0));
-        assert_eq!(snap(228.0, 656.0, 640.0 * 235.0 / 240.0, 1.0), (15.0, 627.0));
+        assert_eq!(centred_from(47.0, 657.0, 178.125, 1.0), (239.0, 178.0));
+        assert_eq!(centred_from(228.0, 656.0, 640.0 * 235.0 / 240.0, 1.0), (15.0, 627.0));
         // At 150% the edges go on device pixels.
-        let (start, len) = snap(10.0, 100.0, 50.0, 1.5);
+        let (start, len) = centred_from(10.0, 100.0, 50.0, 1.5);
         assert_eq!((((10.0 + start) * 1.5).round(), (len * 1.5).round()), (52.0, 75.0));
     }
 
