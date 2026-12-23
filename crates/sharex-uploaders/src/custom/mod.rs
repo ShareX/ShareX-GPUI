@@ -518,6 +518,10 @@ impl CustomUploaderItem {
             let url = self.request_url(input, interaction)?;
             let headers = self.parse_map(&self.headers, input, interaction)?;
             let body = match (self.body, &file) {
+                // `CustomTextUploader`: a text goes in the arguments when there is no name to send it as a file under.
+                (CustomUploaderBody::MultipartFormData, Some(_)) if self.file_form_name.is_empty() && !input.input.is_empty() => {
+                    Body::Multipart(Multipart::new(self.parse_map(&self.arguments, input, interaction)?))
+                }
                 (CustomUploaderBody::MultipartFormData, Some(data)) => {
                     if self.file_form_name.is_empty() {
                         return Err(tr(s::CustomUploaderItem_File_form_name_must_be_configured).into());
