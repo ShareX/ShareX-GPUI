@@ -309,7 +309,7 @@ impl PhotoEditorWindow {
                             return;
                         }
                         v.brushes.list_row = Some(next);
-                        v.reveal_preset_row(next, window);
+                        v.reveal_preset_row(next);
                         v.put_preset(next, window, cx);
                     }))
                     .into_any_element()
@@ -319,7 +319,7 @@ impl PhotoEditorWindow {
     }
 
     /// Brings preset row `row` into view: in the list now, and in the panel once the rows are laid out.
-    fn reveal_preset_row(&mut self, row: usize, _window: &mut Window) {
+    fn reveal_preset_row(&mut self, row: usize) {
         self.brushes.list_scroll.scroll_to_item(row);
         self.brushes.reveal.set(Some(row));
     }

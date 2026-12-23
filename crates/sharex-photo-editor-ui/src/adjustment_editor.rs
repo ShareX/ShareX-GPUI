@@ -869,7 +869,6 @@ fn match_statistics(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
                 changed(cx);
                 return;
             };
-            let for_changed = changed.clone();
             let layer = layer_choice.get().checked_sub(1).and_then(|i| layers.get(i)).map(|(id, _)| *id);
             let (settings, changed, preview, size, use_source, form_view) = (settings.clone(), changed.clone(), preview.clone(), size.clone(), use_source.clone(), cx.entity().downgrade());
             // The Properties panel's editor edits the layer's own settings in C#, so `hasSource` is already cleared on
@@ -890,7 +889,7 @@ fn match_statistics(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
                     .flatten();
                 // The document was closed since the list was made: no source, as with None.
                 let Some((statistics, thumbnail)) = measured else {
-                    for_changed(cx);
+                    changed(cx);
                     return;
                 };
                 if let Some(statistics) = statistics {
