@@ -337,7 +337,7 @@ impl SlotStore {
         };
         if pending.attempts >= pending.max_attempts {
             // The new version failed twice: it is not offered again, and the old slot is started.
-            if !state.failed_versions.iter().any(|failed| failed == &pending.version) {
+            if !state.is_failed_version(&pending.version) {
                 state.failed_versions.push(pending.version);
             }
             state.pending = None;
