@@ -531,7 +531,6 @@ fn sanitize_header_value(value: &str) -> String {
         .to_string()
 }
 
-/// Encodes non-ASCII header text using RFC 2047 UTF-8 Base64 encoded-words.
 /// `name <address>` with a name that is not ASCII encoded; the rest as it is written.
 fn encode_address(address: &str) -> String {
     match address.rfind('<') {
@@ -545,6 +544,7 @@ fn encode_address(address: &str) -> String {
     }
 }
 
+/// Encodes non-ASCII header text using RFC 2047 UTF-8 Base64 encoded-words.
 fn encode_header_word(value: &str) -> String {
     if value.is_ascii() {
         return value.to_string();
