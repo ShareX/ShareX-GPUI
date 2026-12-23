@@ -10,12 +10,11 @@ use super::{
 };
 use crate::commands::LayerAlignment;
 use crate::document::{PhotoDocument, format1};
-use crate::geometry::{Matrix, Point, PointI, Rect};
-use crate::imaging::image_ops;
+use crate::geometry::{Point, PointI, Rect};
+use crate::imaging::{image_ops, mask_ops};
 use crate::layer::{Layer, LayerContent, LayerId};
 use crate::layer_ops;
 use crate::surface::{Mask, Surface};
-use crate::transforms;
 
 /// The align buttons: icon, tooltip and alignment.
 const ALIGNMENTS: [(&str, sharex_l10n::Key, LayerAlignment); 6] = [
@@ -337,7 +336,7 @@ impl Tool for MoveTool {
         if self.floating.is_some()
             && let Some(selection) = &self.selection_at_start
         {
-            let moved = transforms::transform_mask(selection, &Matrix::translation(delta.x, delta.y), doc.width(), doc.height(), false);
+            let moved = mask_ops::translate(selection, delta.x as i32, delta.y as i32, doc.width(), doc.height());
             doc.set_selection_live(Some(moved));
         }
         let after = union_bounds(doc, &self.layers);
@@ -371,7 +370,7 @@ impl Tool for MoveTool {
             self.layers.clear();
             self.layers.extend(self.floating);
             let selection = doc.selection().cloned().unwrap();
-            let moved = transforms::transform_mask(&selection, &Matrix::translation(delta.x, delta.y), doc.width(), doc.height(), false);
+            let moved = mask_ops::translate(&selection, delta.x as i32, delta.y as i32, doc.width(), doc.height());
             self.selection_at_start = Some(selection);
             doc.set_selection_live(Some(moved));
             self.moving = true;
