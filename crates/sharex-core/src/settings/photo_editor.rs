@@ -307,13 +307,17 @@ impl EditorSettings {
         self
     }
 
-    /// `AddRecentFile`: moves `path` to the top of the recent files (paths compared without case), keeping 15.
+    /// `AddRecentFile`: moves `path` to the top of the recent files ([`same_file_name`]), keeping 15.
     pub fn add_recent_file(&mut self, path: &str) {
-        let lower = path.to_lowercase();
-        self.recent_files.retain(|p| p.to_lowercase() != lower);
+        self.recent_files.retain(|p| !same_file_name(p, path));
         self.recent_files.insert(0, path.to_string());
         self.recent_files.truncate(MAX_RECENT_FILES);
     }
+}
+
+/// Whether two paths name the same file: without regard to case where the file system has none (Windows and macOS).
+pub fn same_file_name(a: &str, b: &str) -> bool {
+    if cfg!(any(windows, target_os = "macos")) { a.to_lowercase() == b.to_lowercase() } else { a == b }
 }
 
 #[cfg(test)]
