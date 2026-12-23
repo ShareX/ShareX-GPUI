@@ -64,11 +64,7 @@ pub fn show(task: TaskSettings, cx: &mut App) {
     let mut options = stored_options(&task, cx);
     {
         let state = AppState::get(cx);
-        let folder = if state.paths.sandbox {
-            crate::state::sandbox_temp_folder()
-        } else {
-            sharex_core::task_helpers::get_screenshots_folder(&state.paths, &state.config, &task, &Default::default())
-        };
+        let folder = crate::state::output_folder(&state.paths, &state.config, &task, &Default::default());
         options.default_output_directory = folder.to_string_lossy().into_owned();
     }
     save_options(&task, &options, cx);

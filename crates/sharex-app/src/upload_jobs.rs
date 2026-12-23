@@ -577,20 +577,6 @@ fn text_save_target(
     Some(task_helpers::handle_exists_file(folder.join(file_name), task.image().file_exist_action))
 }
 
-/// Destination folder for URL downloads (`DownloadFile` / `DownloadAndUploadFile`): uses a temporary sandbox directory
-/// in `-sandbox` mode so nothing is written into the user's personal folder.
-fn download_target_folder(
-    paths: &sharex_core::AppPaths,
-    config: &sharex_core::settings::ApplicationConfig,
-    task: &TaskSettings,
-) -> PathBuf {
-    if paths.sandbox {
-        crate::state::sandbox_temp_folder()
-    } else {
-        task_helpers::get_screenshots_folder(paths, config, task, &TaskMetadata::default())
-    }
-}
-
 /// `DoTextJobs`: saves the text to `path` (`TaskInfo.FilePath`, which also names the task after it), then uploads it.
 fn save_text_and_upload(id: u64, text: String, path: Option<PathBuf>, task: TaskSettings, cx: &mut App) {
     let mut file_path = None;
@@ -706,7 +692,7 @@ fn download_url(url: String, upload: bool, task: TaskSettings, cx: &mut App) {
         let file_name = downloaded_file_name(server_name, file_name);
         let requested = cx.update(|cx| {
             let state = AppState::get(cx);
-            download_target_folder(&state.paths, &state.config, &task).join(&file_name)
+            crate::state::output_folder(&state.paths, &state.config, &task, &TaskMetadata::default()).join(&file_name)
         });
         // "Ask what to do" waits for the File exists window here, with the row still "Starting".
         let path = crate::file_exist_window::handle_exists_file(requested, task.image().file_exist_action, cx).await;
@@ -1153,12 +1139,12 @@ mod tests {
 
         let sandbox_paths = sharex_core::AppPaths { personal_folder: personal.clone(), portable: false, sandbox: true };
         assert_eq!(text_save_target(&sandbox_paths, &config, &task, "note.txt"), None);
-        let dl_sandbox = download_target_folder(&sandbox_paths, &config, &task);
+        let dl_sandbox = crate::state::output_folder(&sandbox_paths, &config, &task, &TaskMetadata::default());
         assert!(!dl_sandbox.starts_with(&personal), "sandbox download folder {} must not be inside {}", dl_sandbox.display(), personal.display());
 
         let normal_paths = sharex_core::AppPaths { sandbox: false, ..sandbox_paths };
         assert!(matches!(text_save_target(&normal_paths, &config, &task, "note.txt"), Some(ExistingFile::Use(p)) if p.starts_with(personal.join("Screenshots"))));
-        let dl_normal = download_target_folder(&normal_paths, &config, &task);
+        let dl_normal = crate::state::output_folder(&normal_paths, &config, &task, &TaskMetadata::default());
         assert!(dl_normal.starts_with(personal.join("Screenshots")));
         assert!(!personal.exists(), "sandbox checks must not create personal_folder");
     }

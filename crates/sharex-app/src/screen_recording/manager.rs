@@ -6,7 +6,7 @@ use super::record_window::{
 };
 use super::setup_bar::{self, ScreenRecorderBarWindow};
 use crate::state::AppState;
-use gpui::{App, Global, WindowHandle};
+use gpui::{App, Context, Global, Window, WindowHandle};
 use sharex_core::drawing::DRect;
 use sharex_core::enums::{FFmpegVideoCodec, ScreenRecordOutput, ScreenRecordStartMethod};
 use sharex_core::settings::{FFmpegOptions, TaskSettings, TaskSettingsCapture};
@@ -219,37 +219,14 @@ where
             }
 
             let (cb_tx, cb_rx) = mpsc::channel::<RunnerEvent>();
-            let callbacks = RecorderCallbacks {
-                on_diagnostic: Some({
-                    let tx = cb_tx.clone();
-                    Arc::new(move |msg| {
-                        let _ = tx.send(RunnerEvent::Diagnostic(msg));
-                    })
-                }),
-                on_encoding_progress: Some({
-                    let tx = cb_tx.clone();
-                    Arc::new(move |pct| {
-                        let _ = tx.send(RunnerEvent::EncodingProgress(pct));
-                    })
-                }),
-            };
-
-            let mut recorder = match (self.factory)(options.clone(), callbacks) {
+            let mut recorder = match (self.factory)(options.clone(), callbacks_to(cb_tx.clone())) {
                 Ok(r) => r,
-                Err(e) => {
-                    let _ = std::fs::remove_file(&temp_path);
-                    let outcome = RecordingSessionOutcome::Failed(format!("{e:#}"));
-                    emit(RunnerEvent::Finished(outcome.clone()));
-                    return outcome;
-                }
+                Err(e) => return failed(&temp_path, &e, &mut emit),
             };
 
             emit(RunnerEvent::State(ScreenRecordState::BeforeStart));
             if let Err(e) = recorder.prepare() {
-                let _ = std::fs::remove_file(&temp_path);
-                let outcome = RecordingSessionOutcome::Failed(format!("{e:#}"));
-                emit(RunnerEvent::Finished(outcome.clone()));
-                return outcome;
+                return failed(&temp_path, &e, &mut emit);
             }
 
             // Start delay countdown.
@@ -297,8 +274,7 @@ where
                 recorder.request_abort();
                 let _ = std::fs::remove_file(&temp_path);
                 emit(RunnerEvent::State(ScreenRecordState::RecordingEnd));
-                emit(RunnerEvent::Finished(RecordingSessionOutcome::Aborted));
-                return RecordingSessionOutcome::Aborted;
+                return finished(RecordingSessionOutcome::Aborted, &mut emit);
             }
             if restart_requested {
                 recorder.request_abort();
@@ -312,44 +288,19 @@ where
             {
                 let mut moved_opts = options;
                 moved_opts.target = RecordingTarget::Region(current_region);
-                let callbacks2 = RecorderCallbacks {
-                    on_diagnostic: Some({
-                        let tx = cb_tx.clone();
-                        Arc::new(move |msg| {
-                            let _ = tx.send(RunnerEvent::Diagnostic(msg));
-                        })
-                    }),
-                    on_encoding_progress: Some({
-                        let tx = cb_tx;
-                        Arc::new(move |pct| {
-                            let _ = tx.send(RunnerEvent::EncodingProgress(pct));
-                        })
-                    }),
-                };
-                recorder = match (self.factory)(moved_opts, callbacks2) {
+                recorder = match (self.factory)(moved_opts, callbacks_to(cb_tx)) {
                     Ok(r) => r,
-                    Err(e) => {
-                        let _ = std::fs::remove_file(&temp_path);
-                        let outcome = RecordingSessionOutcome::Failed(format!("{e:#}"));
-                        emit(RunnerEvent::Finished(outcome.clone()));
-                        return outcome;
-                    }
+                    Err(e) => return failed(&temp_path, &e, &mut emit),
                 };
                 if let Err(e) = recorder.prepare() {
-                    let _ = std::fs::remove_file(&temp_path);
-                    let outcome = RecordingSessionOutcome::Failed(format!("{e:#}"));
-                    emit(RunnerEvent::Finished(outcome.clone()));
-                    return outcome;
+                    return failed(&temp_path, &e, &mut emit);
                 }
             }
 
             emit(RunnerEvent::State(ScreenRecordState::AfterStart));
             if let Err(e) = recorder.start() {
-                let _ = std::fs::remove_file(&temp_path);
                 emit(RunnerEvent::State(ScreenRecordState::RecordingEnd));
-                let outcome = RecordingSessionOutcome::Failed(format!("{e:#}"));
-                emit(RunnerEvent::Finished(outcome.clone()));
-                return outcome;
+                return failed(&temp_path, &e, &mut emit);
             }
             emit(RunnerEvent::State(ScreenRecordState::AfterRecordingStart));
 
@@ -482,38 +433,52 @@ where
 
             if aborted || waited.aborted {
                 let _ = std::fs::remove_file(&temp_path);
-                emit(RunnerEvent::Finished(RecordingSessionOutcome::Aborted));
-                return RecordingSessionOutcome::Aborted;
+                return finished(RecordingSessionOutcome::Aborted, &mut emit);
             }
 
-            match waited.result {
+            return match waited.result {
                 Ok(mut result) => {
                     if let Err(e) = commit_temp_output(
                         &temp_path,
                         &self.config.final_output_path,
                         self.config.replace_existing,
                     ) {
-                        let outcome = RecordingSessionOutcome::Failed(format!("{e:#}"));
-                        emit(RunnerEvent::Finished(outcome.clone()));
-                        return outcome;
+                        // The recording stays under its temporary name, which the message gives.
+                        return finished(RecordingSessionOutcome::Failed(format!("{e:#}")), &mut emit);
                     }
                     result.output_path = self.config.final_output_path.clone();
-                    let outcome = RecordingSessionOutcome::Completed {
-                        path: self.config.final_output_path.clone(),
-                        result,
-                    };
-                    emit(RunnerEvent::Finished(outcome.clone()));
-                    return outcome;
+                    let path = self.config.final_output_path;
+                    finished(RecordingSessionOutcome::Completed { path, result }, &mut emit)
                 }
-                Err(e) => {
-                    let _ = std::fs::remove_file(&temp_path);
-                    let outcome = RecordingSessionOutcome::Failed(format!("{e:#}"));
-                    emit(RunnerEvent::Finished(outcome.clone()));
-                    return outcome;
-                }
-            }
+                Err(e) => failed(&temp_path, &e, &mut emit),
+            };
         }
     }
+}
+
+/// The callbacks of a recorder that send what it reports to `tx`.
+fn callbacks_to(tx: mpsc::Sender<RunnerEvent>) -> RecorderCallbacks {
+    let progress = tx.clone();
+    RecorderCallbacks {
+        on_diagnostic: Some(Arc::new(move |msg| {
+            let _ = tx.send(RunnerEvent::Diagnostic(msg));
+        })),
+        on_encoding_progress: Some(Arc::new(move |pct| {
+            let _ = progress.send(RunnerEvent::EncodingProgress(pct));
+        })),
+    }
+}
+
+/// Ends a session with `outcome`.
+fn finished(outcome: RecordingSessionOutcome, emit: &mut impl FnMut(RunnerEvent)) -> RecordingSessionOutcome {
+    emit(RunnerEvent::Finished(outcome.clone()));
+    outcome
+}
+
+/// Ends a session that failed with `error`, without the file it had begun.
+fn failed(temp_path: &Path, error: &anyhow::Error, emit: &mut impl FnMut(RunnerEvent)) -> RecordingSessionOutcome {
+    let _ = std::fs::remove_file(temp_path);
+    finished(RecordingSessionOutcome::Failed(format!("{error:#}")), emit)
 }
 
 /// What [`wait_forwarding_events`] returns: the recorder's result, and whether an Abort command
@@ -591,18 +556,19 @@ enum ActivePhase {
     /// The region is being selected, or the recording is being prepared once it is chosen.
     SelectingRegion,
     SetupBar(WindowHandle<ScreenRecorderBarWindow>),
-    Recording {
-        window: WindowHandle<ScreenRecordWindow>,
-        cmd_tx: mpsc::Sender<RunnerCommand>,
-    },
+    Recording(WindowHandle<ScreenRecordWindow>),
 }
 
 impl Global for ScreenRecordGlobal {}
 
+fn set_phase(phase: ActivePhase, cx: &mut App) {
+    cx.default_global::<ScreenRecordGlobal>().phase = phase;
+}
+
 /// `ScreenRecordManager.IsRecording`: the setup bar is open or the recording runs. Selecting the region does not
 /// count yet, as C# sets it once the region is chosen.
 pub fn is_recording_active(cx: &App) -> bool {
-    cx.try_global::<ScreenRecordGlobal>().is_some_and(|g| matches!(g.phase, ActivePhase::SetupBar(_) | ActivePhase::Recording { .. }))
+    cx.try_global::<ScreenRecordGlobal>().is_some_and(|g| matches!(g.phase, ActivePhase::SetupBar(_) | ActivePhase::Recording(_)))
 }
 
 /// Toggle entrypoint matching `ScreenRecordManager.StartStopRecording`.
@@ -622,82 +588,49 @@ fn start_stop_recording_now(
     task: TaskSettings,
     cx: &mut App,
 ) {
-    let existing = cx.try_global::<ScreenRecordGlobal>().map(|g| match &g.phase {
-        ActivePhase::Idle => 0u8,
-        ActivePhase::SelectingRegion => 1,
-        ActivePhase::SetupBar(_) => 2,
-        ActivePhase::Recording { .. } => 3,
-    });
-    match existing.unwrap_or(0) {
-        1 => return,
-        2 => {
-            if let ActivePhase::SetupBar(bar) = cx.default_global::<ScreenRecordGlobal>().phase {
-                let _ = bar.update(cx, |view, window, cx| view.request_record(window, cx));
-            }
-            return;
+    match cx.default_global::<ScreenRecordGlobal>().phase {
+        ActivePhase::Idle => start_recording(output, start_method, task, cx),
+        ActivePhase::SelectingRegion => {}
+        ActivePhase::SetupBar(bar) => {
+            let _ = bar.update(cx, |view, window, cx| view.request_record(window, cx));
         }
-        3 => {
-            if let ActivePhase::Recording { window, .. } =
-                &cx.default_global::<ScreenRecordGlobal>().phase
-            {
-                let window = *window;
-                let _ = window.update(cx, |view, _, cx| view.start_stop(cx));
-            }
-            return;
+        ActivePhase::Recording(window) => {
+            let _ = window.update(cx, |view, _, cx| view.start_stop(cx));
         }
-        _ => {}
     }
-
-    start_recording(output, start_method, task, cx);
 }
 
 /// `ScreenRecordManager.StopRecording`.
 pub fn stop_recording(cx: &mut App) {
-    let phase = std::mem::take(&mut cx.default_global::<ScreenRecordGlobal>().phase);
-    match phase {
-        ActivePhase::SetupBar(bar) => {
-            let _ = bar.update(cx, |view, window, cx| view.cancel(window, cx));
-        }
-        ActivePhase::Recording { window, cmd_tx } => {
-            cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Recording {
-                window,
-                cmd_tx,
-            };
-            let _ = window.update(cx, |view, _, cx| view.stop(cx));
-        }
-        other => {
-            cx.default_global::<ScreenRecordGlobal>().phase = other;
-        }
-    }
+    end_recording(cx, |view, _, cx| view.stop(cx));
 }
 
 /// `ScreenRecordManager.PauseScreenRecording`.
 pub fn pause_resume_recording(cx: &mut App) {
-    if let ActivePhase::Recording { window, .. } = &cx.default_global::<ScreenRecordGlobal>().phase
-    {
-        let window = *window;
+    if let ActivePhase::Recording(window) = cx.default_global::<ScreenRecordGlobal>().phase {
         let _ = window.update(cx, |view, _, cx| view.pause_resume(cx));
     }
 }
 
 /// `ScreenRecordManager.AbortRecording`.
 pub fn abort_recording(cx: &mut App) {
-    let phase = std::mem::take(&mut cx.default_global::<ScreenRecordGlobal>().phase);
-    match phase {
+    end_recording(cx, |view, window, cx| view.abort_immediately(window, cx));
+}
+
+/// Cancels the setup bar, or runs `end` on the window of the recording.
+fn end_recording(cx: &mut App, end: impl FnOnce(&mut ScreenRecordWindow, &mut Window, &mut Context<ScreenRecordWindow>)) {
+    let phase = &mut cx.default_global::<ScreenRecordGlobal>().phase;
+    match *phase {
         ActivePhase::SetupBar(bar) => {
+            *phase = ActivePhase::Idle;
             let _ = bar.update(cx, |view, window, cx| view.cancel(window, cx));
         }
-        ActivePhase::Recording { window, cmd_tx } => {
-            cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Recording {
-                window,
-                cmd_tx,
-            };
-            let _ = window.update(cx, |view, win, cx| view.abort_immediately(win, cx));
+        ActivePhase::Recording(window) => {
+            let _ = window.update(cx, |view, window, cx| end(view, window, cx));
         }
-        // Nothing is recording yet (C# returns unless `IsRecording`): keep the phase, so a second record hotkey
-        // still sees the open selection.
-        ActivePhase::SelectingRegion => cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SelectingRegion,
-        ActivePhase::Idle => {}
+        // Nothing is recording yet (C# returns unless `IsRecording`): a second record hotkey still sees the open
+        // selection.
+        ActivePhase::SelectingRegion | ActivePhase::Idle => {}
     }
 }
 
@@ -753,12 +686,12 @@ fn start_recording(
 
     match start_method {
         ScreenRecordStartMethod::Region => {
-            cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SelectingRegion;
+            set_phase(ActivePhase::SelectingRegion, cx);
             let screenshot = match crate::jobs::capture_screen(&task) {
                 Ok(s) => s,
                 Err(e) => {
                     crate::jobs::capture_failed(&e, &task, cx);
-                    cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                    set_phase(ActivePhase::Idle, cx);
                     return;
                 }
             };
@@ -799,14 +732,14 @@ fn start_recording(
                             );
                         }
                         _ => {
-                            cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                            set_phase(ActivePhase::Idle, cx);
                         }
                     }
                 },
             );
             if let Err(e) = res {
                 crate::jobs::capture_failed(&e, &task, cx);
-                cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                set_phase(ActivePhase::Idle, cx);
             }
         }
         ScreenRecordStartMethod::ActiveWindow => {
@@ -886,7 +819,7 @@ fn continue_after_selection(
     let even_size = is_even_size_required(use_native, is_gif, &capture.ffmpeg_options);
     let screen_bounds = virtual_screen_bounds();
     let Some(region) = clamp_and_round_region(raw_region, screen_bounds, even_size) else {
-        cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+        set_phase(ActivePhase::Idle, cx);
         return;
     };
 
@@ -894,17 +827,17 @@ fn continue_after_selection(
         let use_gif_fps = is_gif
             || (!use_native && capture.ffmpeg_options.video_codec == FFmpegVideoCodec::gif);
         // Listing the devices and opening the bar take a moment, in which another record hotkey must not start over.
-        cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SelectingRegion;
+        set_phase(ActivePhase::SelectingRegion, cx);
         let opening = setup_bar::open(&task, region, capture_window, use_gif_fps, use_native, cx);
         // GPUI opens the bar asynchronously; its phase starts once it is open.
         sharex_ui::when_open(opening, cx, move |opened, cx| match opened {
             Ok((handle, rx)) => {
-                cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SetupBar(handle);
+                set_phase(ActivePhase::SetupBar(handle), cx);
                 cx.spawn(async move |cx| {
                     let result = rx.recv().await.ok();
                     cx.update(|cx| {
                         let Some(res) = result else {
-                            cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                            set_phase(ActivePhase::Idle, cx);
                             return;
                         };
                         {
@@ -913,7 +846,7 @@ fn continue_after_selection(
                             state.save();
                         }
                         if !res.record {
-                            cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                            set_phase(ActivePhase::Idle, cx);
                             return;
                         }
                         begin_live_recording(
@@ -931,7 +864,7 @@ fn continue_after_selection(
             }
             Err(e) => {
                 log::error!("opening screen recorder bar failed: {e:#}");
-                cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                set_phase(ActivePhase::Idle, cx);
                 sharex_ui::message_box::show_error(format!("{e:#}"), "ShareX".into(), |_| {}, cx);
             }
         });
@@ -948,21 +881,6 @@ fn continue_after_selection(
     }
 }
 
-/// Output folder for a screen recording: uses a temporary sandbox directory in `-sandbox` mode so
-/// recordings never write into the user's personal folder.
-fn recording_output_folder(
-    paths: &sharex_core::AppPaths,
-    config: &sharex_core::settings::ApplicationConfig,
-    task: &TaskSettings,
-    metadata: &TaskMetadata,
-) -> PathBuf {
-    if paths.sandbox {
-        crate::state::sandbox_temp_folder()
-    } else {
-        task_helpers::get_screenshots_folder(paths, config, task, metadata)
-    }
-}
-
 fn begin_live_recording(
     output: ScreenRecordOutput,
     start_method: ScreenRecordStartMethod,
@@ -974,7 +892,7 @@ fn begin_live_recording(
 ) {
     // Until the recording window opens (the file-exists question may wait first), record hotkeys see a recording
     // being set up, not the setup bar that has already closed, nor nothing that would start a second one.
-    cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SelectingRegion;
+    set_phase(ActivePhase::SelectingRegion, cx);
     let is_gif = output == ScreenRecordOutput::GIF;
     let capture = task.capture();
     let use_native = capture.screen_record_use_native;
@@ -984,7 +902,7 @@ fn begin_live_recording(
     let (requested_path, file_exist_action) = {
         let state = AppState::get_mut(cx);
         state.config.screen_record_region = DRect::from(region);
-        let folder = recording_output_folder(
+        let folder = crate::state::output_folder(
             &state.paths,
             &state.config,
             &task,
@@ -1002,7 +920,7 @@ fn begin_live_recording(
                 .await;
         cx.update(|cx| {
             let Some(final_path) = resolved_path else {
-                cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                set_phase(ActivePhase::Idle, cx);
                 return;
             };
             let replace_existing = overwrite_candidate && final_path == requested_path;
@@ -1051,7 +969,6 @@ fn launch_recording_window_and_runner(
     }
 
     let (cmd_tx, cmd_rx) = mpsc::channel::<RunnerCommand>();
-    let cmd_tx_for_ui = cmd_tx.clone();
     let activate = start_method == ScreenRecordStartMethod::Region;
 
     let opening = ScreenRecordWindow::open(
@@ -1068,7 +985,7 @@ fn launch_recording_window_and_runner(
                     RecordControlAction::Abort => RunnerCommand::Abort,
                     RecordControlAction::Restart => RunnerCommand::Restart,
                 };
-                let _ = cmd_tx_for_ui.send(cmd);
+                let _ = cmd_tx.send(cmd);
             }
         }),
         cx,
@@ -1079,16 +996,13 @@ fn launch_recording_window_and_runner(
             Ok(w) => w,
             Err(e) => {
                 log::error!("opening ScreenRecordWindow failed: {e:#}");
-                cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                set_phase(ActivePhase::Idle, cx);
                 sharex_ui::message_box::show_error(format!("{e:#}"), "ShareX".into(), |_| {}, cx);
                 return;
             }
         };
 
-        cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Recording {
-            window: record_window,
-            cmd_tx,
-        };
+        set_phase(ActivePhase::Recording(record_window), cx);
 
         // `MouseHighlighterManager.BeginRecordingAsync` with the task's options while it records: the user's own
         // highlighting, on or off, is left as it is for after the recording. Platforms without a highlighter backend
@@ -1186,11 +1100,11 @@ fn launch_recording_window_and_runner(
                                 finish_recording_handoff(path, metadata.clone(), task.clone(), cx);
                             }
                             RecordingSessionOutcome::Aborted => {
-                                cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                                set_phase(ActivePhase::Idle, cx);
                             }
                             RecordingSessionOutcome::Failed(err) => {
                                 log::error!("screen recording failed: {err}");
-                                cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                                set_phase(ActivePhase::Idle, cx);
                                 sharex_ui::message_box::show_error(err, "ShareX".into(), |_| {}, cx);
                             }
                         }
@@ -1210,7 +1124,7 @@ fn launch_recording_window_and_runner(
                         view.remove_tray();
                         win.remove_window();
                     });
-                    cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                    set_phase(ActivePhase::Idle, cx);
                     match start_error {
                         Some(e) => {
                             log::error!("the screen recorder thread could not start: {e}");
@@ -1253,7 +1167,7 @@ fn finish_recording_handoff(
     {
         // Release active recording lock before the quick task menu opens, since cancelling
         // that popup menu does not invoke its continuation callback.
-        cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+        set_phase(ActivePhase::Idle, cx);
         crate::quick_task_menu::show(
             task,
             move |task, cx| finish_after_quick_task_menu(path, metadata, task, cx),
@@ -1278,7 +1192,7 @@ fn finish_after_quick_task_menu(
             path.clone(),
             task,
             move |result, cx| {
-                cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+                set_phase(ActivePhase::Idle, cx);
                 if let Some((task, custom_name)) = result {
                     let final_path = maybe_rename_recording(path, &custom_name);
                     crate::tasks::run_file_job(final_path, metadata, task, cx);
@@ -1288,7 +1202,7 @@ fn finish_after_quick_task_menu(
         );
         return;
     }
-    cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
+    set_phase(ActivePhase::Idle, cx);
     crate::tasks::run_file_job(path, metadata, task, cx);
 }
 
@@ -2403,11 +2317,11 @@ mod tests {
         let metadata = TaskMetadata::default();
 
         let sandbox_paths = sharex_core::AppPaths { personal_folder: personal.clone(), portable: false, sandbox: true };
-        let sandbox_dir = recording_output_folder(&sandbox_paths, &config, &task, &metadata);
+        let sandbox_dir = crate::state::output_folder(&sandbox_paths, &config, &task, &metadata);
         assert!(!sandbox_dir.starts_with(&personal), "sandbox recording folder {} must not be inside {}", sandbox_dir.display(), personal.display());
 
         let normal_paths = sharex_core::AppPaths { sandbox: false, ..sandbox_paths };
-        let normal_dir = recording_output_folder(&normal_paths, &config, &task, &metadata);
+        let normal_dir = crate::state::output_folder(&normal_paths, &config, &task, &metadata);
         assert!(normal_dir.starts_with(personal.join("Screenshots")));
         assert!(!personal.exists());
     }
