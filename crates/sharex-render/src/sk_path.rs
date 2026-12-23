@@ -117,6 +117,14 @@ pub(crate) fn build_unit_arc(start: Point, stop: Point, ccw: bool, user: &Affine
     out
 }
 
+/// The last point `verbs` store.
+fn last_point_of(verbs: &[Verb]) -> Option<Point> {
+    verbs.iter().rev().find_map(|v| match *v {
+        Verb::Move(p) | Verb::Line(p) | Verb::Quad(_, p) | Verb::Conic(_, p, _) | Verb::Cubic(_, _, p) => Some(p),
+        Verb::Close => None,
+    })
+}
+
 /// `sk_float_midpoint`: the midpoint in doubles.
 fn midpoint(a: f32, b: f32) -> f32 {
     ((a as f64 + b as f64) * 0.5) as f32
@@ -321,10 +329,7 @@ impl SkPath {
 
     /// The last point the path stores (`getLastPt`).
     pub(crate) fn last_point(&self) -> Option<Point> {
-        self.verbs.iter().rev().find_map(|v| match *v {
-            Verb::Move(p) | Verb::Line(p) | Verb::Quad(_, p) | Verb::Conic(_, p, _) | Verb::Cubic(_, _, p) => Some(p),
-            Verb::Close => None,
-        })
+        last_point_of(&self.verbs)
     }
 
     /// `setLastPt`: the last point the path stores moved to (`x`, `y`), or a move there on a path without points.
@@ -386,28 +391,23 @@ impl SkPath {
         let verbs = &other.verbs;
         for i in (0..verbs.len()).rev() {
             // The point the verb starts from: the last point stored before it.
-            let start = || {
-                verbs[..i].iter().rev().find_map(|v| match *v {
-                    Verb::Move(p) | Verb::Line(p) | Verb::Quad(_, p) | Verb::Conic(_, p, _) | Verb::Cubic(_, _, p) => Some(p),
-                    Verb::Close => None,
-                })
-            };
+            let start = || last_point_of(&verbs[..i]).unwrap_or_default();
             match verbs[i] {
                 Verb::Move(_) => return,
                 Verb::Line(_) => {
-                    let s = start().unwrap_or_default();
+                    let s = start();
                     self.line_to(s.x, s.y);
                 }
                 Verb::Quad(c, _) => {
-                    let s = start().unwrap_or_default();
+                    let s = start();
                     self.quad_to(c.x, c.y, s.x, s.y);
                 }
                 Verb::Conic(c, _, w) => {
-                    let s = start().unwrap_or_default();
+                    let s = start();
                     self.conic_to(c.x, c.y, s.x, s.y, w);
                 }
                 Verb::Cubic(c1, c2, _) => {
-                    let s = start().unwrap_or_default();
+                    let s = start();
                     self.cubic_to(c2.x, c2.y, c1.x, c1.y, s.x, s.y);
                 }
                 Verb::Close => {}
@@ -612,20 +612,7 @@ impl SkPath {
 
     /// The path moved by (`dx`, `dy`) (`SkPath::transform` by a translation).
     pub fn translated(&self, dx: f32, dy: f32) -> SkPath {
-        let m = |p: Point| pt(p.x + dx, p.y + dy);
-        let verbs = self
-            .verbs
-            .iter()
-            .map(|v| match *v {
-                Verb::Move(p) => Verb::Move(m(p)),
-                Verb::Line(p) => Verb::Line(m(p)),
-                Verb::Quad(c, p) => Verb::Quad(m(c), m(p)),
-                Verb::Conic(c, p, w) => Verb::Conic(m(c), m(p), w),
-                Verb::Cubic(a, b, p) => Verb::Cubic(m(a), m(b), m(p)),
-                Verb::Close => Verb::Close,
-            })
-            .collect();
-        SkPath { verbs, last_move: self.last_move.map(m), needs_move: self.needs_move }
+        self.map(|p| pt(p.x + dx, p.y + dy))
     }
 
     /// The path through an affine matrix (`SkPath::transform`, as `SkCanvas` maps a path to the device): each point
@@ -634,7 +621,11 @@ impl SkPath {
         if ts.is_identity() {
             return self.clone();
         }
-        let m = |p: Point| pt(p.x * ts.sx + p.y * ts.kx + ts.tx, p.y * ts.sy + p.x * ts.ky + ts.ty);
+        self.map(|p| pt(p.x * ts.sx + p.y * ts.kx + ts.tx, p.y * ts.sy + p.x * ts.ky + ts.ty))
+    }
+
+    /// The path with each point moved by `m`, conic weights kept.
+    fn map(&self, m: impl Fn(Point) -> Point) -> SkPath {
         let verbs = self
             .verbs
             .iter()
@@ -647,7 +638,7 @@ impl SkPath {
                 Verb::Close => Verb::Close,
             })
             .collect();
-        SkPath { verbs, last_move: self.last_move.map(m), needs_move: self.needs_move }
+        SkPath { verbs, last_move: self.last_move.map(&m), needs_move: self.needs_move }
     }
 
     /// `SkPath::countPoints`: a move's point, a line's end, a quad's and a conic's two and a cubic's three.
