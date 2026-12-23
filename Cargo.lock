@@ -8419,6 +8419,7 @@ version = "0.4.1"
 name = "sharex-photo-editor"
 version = "0.4.1"
 dependencies = [
+ "base64 0.23.1",
  "cosmic-text",
  "freetype-sys",
  "image",
