@@ -195,44 +195,12 @@ fn freehand_head(points: &[Point], width: f32) -> Option<Figure> {
             break;
         }
     }
-    let cap = cap_points(tip, tip - from, half)?;
-    Some(Figure { path: cap_figure(tip, &cap)?, filled: true })
+    curved_head(tip, tip - from, half)
 }
 
-struct CapPoints {
-    left: Point,
-    right: Point,
-    back_control: Point,
-}
-
-/// `ArrowAnnotation.ComputeArrowCapPointsFromTangent`.
-fn cap_points(tip: Point, tangent: Point, half_width: f32) -> Option<CapPoints> {
-    let len = tangent.length();
-    if len <= 0.0 {
-        return None;
-    }
-    let u = tangent * (1.0 / len);
-    let perp = Point::new(-u.y, u.x);
-    let head_length = half_width * 3.0;
-    let base = tip - u * head_length;
-    Some(CapPoints {
-        left: base + perp * half_width,
-        right: base - perp * half_width,
-        back_control: tip - u * (half_width * 2.0),
-    })
-}
-
-fn cap_figure(tip: Point, cap: &CapPoints) -> Option<Path> {
-    let mut pb = PathBuilder::new();
-    pb.move_to(tip.x, tip.y);
-    pb.line_to(cap.left.x, cap.left.y);
-    pb.quad_to(cap.back_control.x, cap.back_control.y, cap.right.x, cap.right.y);
-    pb.close();
-    pb.finish()
-}
-
-/// Head with straight back (`Basic` and `Line` styles): left and right base points.
-fn straight_head(tip: Point, tangent: Point, half_width: f32) -> Option<(Point, Point)> {
+/// The left and right base points of a head `half_width` wide each side and three times that long
+/// (`ArrowAnnotation.ComputeArrowCapPointsFromTangent`), `None` without a direction.
+fn head_base(tip: Point, tangent: Point, half_width: f32) -> Option<(Point, Point)> {
     let len = tangent.length();
     if len <= 0.0 {
         return None;
@@ -241,6 +209,25 @@ fn straight_head(tip: Point, tangent: Point, half_width: f32) -> Option<(Point, 
     let perp = Point::new(-u.y, u.x);
     let base = tip - u * (half_width * 3.0);
     Some((base + perp * half_width, base - perp * half_width))
+}
+
+/// A filled head whose back curves in toward the tip.
+fn curved_head(tip: Point, tangent: Point, half_width: f32) -> Option<Figure> {
+    let (left, right) = head_base(tip, tangent, half_width)?;
+    let control = tip - tangent * (1.0 / tangent.length()) * (half_width * 2.0);
+    let mut pb = PathBuilder::new();
+    pb.move_to(tip.x, tip.y);
+    pb.line_to(left.x, left.y);
+    pb.quad_to(control.x, control.y, right.x, right.y);
+    pb.close();
+    Some(Figure { path: pb.finish()?, filled: true })
+}
+
+/// A filled figure through `points`.
+fn polygon(points: &[Point]) -> Option<Figure> {
+    let mut pb = PathBuilder::new();
+    push_polygon(&mut pb, points);
+    Some(Figure { path: pb.finish()?, filled: true })
 }
 
 fn tangent_at_end(a: &Annotation) -> Point {
@@ -255,57 +242,27 @@ fn tangent_at_start(a: &Annotation) -> Point {
 
 fn arrow_figures(a: &Annotation, style: ArrowStyle, head: f32) -> Vec<Figure> {
     let (start, end) = (a.start, a.end);
-    let shaft = |figures: &mut Vec<Figure>| {
-        if let Some(path) = segment_path(a) {
-            figures.push(Figure { path, filled: false });
-        }
-    };
+    if start.distance(end) <= 0.0 {
+        return dot(start).map(|path| Figure { path, filled: true }).into_iter().collect();
+    }
     let mut figures = Vec::new();
-    let degenerate = start.distance(end) <= 0.0;
-    if degenerate {
-        if let Some(path) = dot(start) {
-            figures.push(Figure { path, filled: true });
-        }
-        return figures;
+    if style != ArrowStyle::Modern {
+        figures.extend(segment_path(a).map(|path| Figure { path, filled: false }));
     }
     match style {
-        ArrowStyle::Classic | ArrowStyle::Double => {
-            shaft(&mut figures);
-            if style == ArrowStyle::Double
-                && let Some(cap) = cap_points(start, Point::ZERO - tangent_at_start(a), head)
-                && let Some(path) = cap_figure(start, &cap)
-            {
-                figures.push(Figure { path, filled: true });
-            }
-            if let Some(cap) = cap_points(end, tangent_at_end(a), head)
-                && let Some(path) = cap_figure(end, &cap)
-            {
-                figures.push(Figure { path, filled: true });
-            }
+        ArrowStyle::Classic => figures.extend(curved_head(end, tangent_at_end(a), head)),
+        ArrowStyle::Double => {
+            figures.extend(curved_head(start, Point::ZERO - tangent_at_start(a), head));
+            figures.extend(curved_head(end, tangent_at_end(a), head));
         }
-        ArrowStyle::Basic => {
-            shaft(&mut figures);
-            if let Some((l, r)) = straight_head(end, tangent_at_end(a), head) {
-                let mut pb = PathBuilder::new();
-                pb.move_to(end.x, end.y);
-                pb.line_to(l.x, l.y);
-                pb.line_to(r.x, r.y);
-                pb.close();
-                if let Some(path) = pb.finish() {
-                    figures.push(Figure { path, filled: true });
-                }
-            }
-        }
+        ArrowStyle::Basic => figures.extend(head_base(end, tangent_at_end(a), head).and_then(|(l, r)| polygon(&[end, l, r]))),
         ArrowStyle::Line => {
-            shaft(&mut figures);
-            if let Some((l, r)) = straight_head(end, tangent_at_end(a), head) {
+            if let Some((l, r)) = head_base(end, tangent_at_end(a), head) {
                 let mut pb = PathBuilder::new();
                 pb.move_to(l.x, l.y);
                 pb.line_to(end.x, end.y);
                 pb.line_to(r.x, r.y);
-                if let Some(path) = pb.finish() {
-                    figures.push(Figure { path, filled: false });
-                }
+                figures.extend(pb.finish().map(|path| Figure { path, filled: false }));
             }
         }
         ArrowStyle::Modern => {
@@ -318,22 +275,7 @@ fn arrow_figures(a: &Annotation, style: ArrowStyle, head: f32) -> Vec<Figure> {
             let wing = base_width * (std::f32::consts::PI / 5.14).tan();
             let shaft_width = base_width * 0.25;
             let base = end - u * head_height;
-            let mut pb = PathBuilder::new();
-            pb.move_to(start.x, start.y);
-            let p = |q: Point| (q.x, q.y);
-            let (x, y) = p(base + perp * shaft_width);
-            pb.line_to(x, y);
-            let (x, y) = p(base + perp * wing);
-            pb.line_to(x, y);
-            pb.line_to(end.x, end.y);
-            let (x, y) = p(base - perp * wing);
-            pb.line_to(x, y);
-            let (x, y) = p(base - perp * shaft_width);
-            pb.line_to(x, y);
-            pb.close();
-            if let Some(path) = pb.finish() {
-                figures.push(Figure { path, filled: true });
-            }
+            figures.extend(polygon(&[start, base + perp * shaft_width, base + perp * wing, end, base - perp * wing, base - perp * shaft_width]));
         }
     }
     figures
