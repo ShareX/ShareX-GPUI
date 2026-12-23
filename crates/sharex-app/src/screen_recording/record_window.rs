@@ -13,7 +13,7 @@ use super::region_border::{
 use crate::actions_toolbar::{self, Rect};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, Context,
-    CursorStyle, FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    CursorStyle, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton,
     MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, SharedString,
     StatefulInteractiveElement, Styled, Window, WindowBackgroundAppearance, WindowBounds,
     WindowHandle, WindowKind, WindowOptions,
@@ -641,49 +641,11 @@ impl ScreenRecordWindow {
             let on_actions_layer = on_actions.clone();
             Some(cx.open_window(layer_options, move |window, cx| {
                 window.set_window_title(&title_layer);
-                let mut record_win = ScreenRecordWindow {
-                    state: state_layer,
-                    geometry,
-                    layer_monitor: Some(lm),
-                    last_input_rect: None,
-                    shown_region: None,
-                    on_actions: on_actions_layer,
-                    dragging: None,
-                    focus: cx.focus_handle(),
-                    tray: None,
-                    tray_state: RecordTray::new(),
-                    tray_shown: None,
-                };
-                let initial_tb = record_win.layer_toolbar_bounds(&lm);
-                record_win.last_input_rect = Some(initial_tb);
-                crate::sys::layer_record::set_input_region(window, Some(&[initial_tb]));
-                let view = cx.new(|cx| {
-                    record_win.focus = cx.focus_handle();
-                    if activate {
-                        window.focus(&record_win.focus, cx);
-                    }
-                    cx.spawn(async move |this, cx| loop {
-                        cx.background_executor().timer(Duration::from_millis(50)).await;
-                        let alive = this.update(cx, |_, cx| cx.notify()).is_ok();
-                        if !alive {
-                            break;
-                        }
-                    })
-                    .detach();
-                    record_win
-                });
-                let weak = view.downgrade();
-                window.on_window_should_close(cx, move |_, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        if !matches!(
-                            this.state.status,
-                            ScreenRecordingStatus::Stopped | ScreenRecordingStatus::Aborted
-                        ) {
-                            let actions = this.state.confirm_abort();
-                            (this.on_actions)(actions, cx);
-                        }
-                    });
-                    true
+                let view = Self::view(state_layer, geometry, Some(lm), on_actions_layer, activate, window, cx);
+                view.update(cx, |this, _| {
+                    let toolbar = this.layer_toolbar_bounds(&lm);
+                    this.last_input_rect = Some(toolbar);
+                    crate::sys::layer_record::set_input_region(window, Some(&[toolbar]));
                 });
                 view
             }))
@@ -747,49 +709,7 @@ impl ScreenRecordWindow {
             // its own; elsewhere it activates as the C# window does.
             crate::sys::keep_keyboard_off(window);
 
-            let view = cx.new(|cx| {
-                let focus = cx.focus_handle();
-                if activate {
-                    window.focus(&focus, cx);
-                }
-                // Refresh timer display at ~20 Hz (50 ms matching `_refreshTimer`).
-                cx.spawn(async move |this, cx| loop {
-                    cx.background_executor().timer(Duration::from_millis(50)).await;
-                    let alive = this.update(cx, |_, cx| cx.notify()).is_ok();
-                    if !alive {
-                        break;
-                    }
-                })
-                .detach();
-                ScreenRecordWindow {
-                    state,
-                    geometry,
-                    layer_monitor: None,
-                    last_input_rect: None,
-                    shown_region: None,
-                    on_actions,
-                    dragging: None,
-                    focus,
-                    tray: None,
-                    tray_state: RecordTray::new(),
-                    tray_shown: None,
-                }
-            });
-
-            let weak = view.downgrade();
-            window.on_window_should_close(cx, move |_, cx| {
-                let _ = weak.update(cx, |this, cx| {
-                    if !matches!(
-                        this.state.status,
-                        ScreenRecordingStatus::Stopped | ScreenRecordingStatus::Aborted
-                    ) {
-                        let actions = this.state.confirm_abort();
-                        (this.on_actions)(actions, cx);
-                    }
-                });
-                true
-            });
-            view
+            Self::view(state, geometry, None, on_actions, activate, window, cx)
         });
         // The layer surface first where there is one; a compositor that turns it down gets the popup.
         cx.spawn(async move |cx| {
@@ -807,6 +727,64 @@ impl ScreenRecordWindow {
             cx.update(|cx| show_tray(handle, cx));
             Ok(handle)
         })
+    }
+
+    /// The view of the window just opened, on a layer surface over `layer_monitor` or in a popup. Closing the window aborts
+    /// a recording that has not ended.
+    fn view(
+        state: RecordControlState,
+        geometry: RecordWindowGeometry,
+        layer_monitor: Option<LayerMonitor>,
+        on_actions: SharedOnRecordActions,
+        activate: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        let view = cx.new(|cx| {
+            let focus = cx.focus_handle();
+            if activate {
+                window.focus(&focus, cx);
+            }
+            // The running timer is drawn at ~20 Hz (50 ms matching `_refreshTimer`).
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(50)).await;
+                    let shown = this.update(cx, |this: &mut Self, cx| {
+                        if this.state.show_timer && this.state.timer_started_at.is_some() {
+                            cx.notify();
+                        }
+                    });
+                    if shown.is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            Self {
+                state,
+                geometry,
+                layer_monitor,
+                last_input_rect: None,
+                shown_region: None,
+                on_actions,
+                dragging: None,
+                focus,
+                tray: None,
+                tray_state: RecordTray::new(),
+                tray_shown: None,
+            }
+        });
+        let weak = view.downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                if !matches!(this.state.status, ScreenRecordingStatus::Stopped | ScreenRecordingStatus::Aborted) {
+                    let actions = this.state.confirm_abort();
+                    (this.on_actions)(actions, cx);
+                }
+            });
+            true
+        });
+        view
     }
 
     pub fn start_stop(&mut self, cx: &mut Context<Self>) {
