@@ -8,7 +8,7 @@ use sharex_ui::tooltip::TooltipExt as _;
 use gpui::{
     div, img, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, Context, CursorStyle, FocusHandle,
     FontWeight, Global, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Render, RenderImage, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement, Styled,
+    ParentElement, Render, RenderImage, ScrollEvent, SharedString, StatefulInteractiveElement, Styled,
     Window, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowDecorations, WindowHandle,
 };
 use image::RgbaImage;
@@ -540,10 +540,7 @@ impl PinnedImage {
         if self.minimized {
             return;
         }
-        let dy = match e.delta {
-            ScrollDelta::Pixels(p) => f32::from(p.y),
-            ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => l.y,
-        };
+        let dy = sharex_ui::wheel::vertical(e.delta);
         let direction = if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { return };
         let m = e.modifiers;
         if sharex_ui::keys::ctrl_held(&m) {

@@ -19,7 +19,7 @@ use gpui::{
     canvas, div, point, px, size, AnyWindowHandle, App, AppContext, Bounds, Context, Corners, CursorStyle,
     DispatchPhase, Entity, FocusHandle, HitboxBehavior, InteractiveElement, IntoElement, KeyDownEvent,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
-    ParentElement, Pixels, Point, Render, RenderImage, ScrollDelta, ScrollEvent, StatefulInteractiveElement, Styled,
+    ParentElement, Pixels, Point, Render, RenderImage, ScrollEvent, StatefulInteractiveElement, Styled,
     Window, WindowHandle, WindowId,
 };
 use image::RgbaImage;
@@ -1054,10 +1054,7 @@ impl RegionCapture {
         if !self.region_tool || !self.options.show_magnifier || self.ruler {
             return;
         }
-        let dy = match e.delta {
-            ScrollDelta::Pixels(p) => f32::from(p.y),
-            ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => l.y,
-        };
+        let dy = sharex_ui::wheel::vertical(e.delta);
         if dy == 0.0 {
             return;
         }
@@ -1962,10 +1959,7 @@ impl RegionCapture {
 
     /// Ctrl + mouse wheel over the toolbar makes it bigger or smaller, and keeps the size for the next capture.
     fn on_toolbar_scroll(&mut self, e: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let dy = match e.delta {
-            ScrollDelta::Pixels(p) => f32::from(p.y),
-            ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => l.y,
-        };
+        let dy = sharex_ui::wheel::vertical(e.delta);
         if !e.modifiers.control || dy == 0.0 {
             return;
         }

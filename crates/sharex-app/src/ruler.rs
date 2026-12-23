@@ -11,7 +11,7 @@ use gpui::{
     canvas, div, point, px, size, App, AppContext, BorderStyle, Bounds, ClipboardItem, Context,
     DispatchPhase, Entity, FontWeight, Hitbox, HitboxBehavior, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    Render, ScrollDelta, ScrollEvent, SharedString, Styled, TextAlign, Window,
+    Render, ScrollEvent, SharedString, Styled, TextAlign, Window,
 };
 use sharex_capture::MonitorInfo;
 use crate::screen_overlay::{self, OverlayView, OverlayWindows};
@@ -195,10 +195,7 @@ impl RulerOverlay {
     }
 
     fn on_scroll(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let dy = match e.delta {
-            ScrollDelta::Pixels(p) => f32::from(p.y),
-            ScrollDelta::Lines(l) | ScrollDelta::Pages(l) => l.y,
-        };
+        let dy = sharex_ui::wheel::vertical(e.delta);
         let Some(p) = self.to_screen(window, e.position) else { return };
         if dy == 0.0 {
             return;

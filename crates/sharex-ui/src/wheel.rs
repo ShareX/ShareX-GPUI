@@ -36,6 +36,15 @@ pub fn notches_with(delta: gpui::ScrollDelta, shift: bool, amounts: (f32, f32)) 
     }
 }
 
+/// How far `delta` goes up (positive) or down, in whatever it is counted in: for a wheel that only does one step up or
+/// down, however fast it is turned.
+pub fn vertical(delta: gpui::ScrollDelta) -> f32 {
+    match delta {
+        gpui::ScrollDelta::Pixels(p) => f32::from(p.y),
+        gpui::ScrollDelta::Lines(p) | gpui::ScrollDelta::Pages(p) => p.y,
+    }
+}
+
 /// The zoom after a trackpad pinch step of `delta` (GPUI's `PinchEvent::delta`, macOS's magnification: 0.1 is 10%
 /// more) from `zoom` (#1522). The editors clamp it to their own range.
 pub fn pinch_zoom(zoom: f64, delta: f32) -> f64 {
