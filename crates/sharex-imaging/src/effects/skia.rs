@@ -33,13 +33,8 @@ pub fn blur(src: &RgbaImage, sigma_x: f32, sigma_y: f32) -> RgbaImage {
 /// or `SKImageFilter.CreateBlur` is drawn into before it is composited.
 pub fn blur_pixmap(pixmap: &mut Pixmap, sigma_x: f32, sigma_y: f32) {
     let (w, h) = (pixmap.width() as usize, pixmap.height() as usize);
-    // SAFETY: `PremultipliedColorU8` is four `u8`s (`repr(transparent)` over `[u8; 4]` in tiny-skia), so the pixel
-    // buffer can be viewed as `[u8; 4]` values; blurring premultiplied values keeps every channel at or below alpha.
-    let data: &mut [[u8; 4]] = unsafe {
-        let px = pixmap.pixels_mut();
-        std::slice::from_raw_parts_mut(px.as_mut_ptr() as *mut [u8; 4], px.len())
-    };
-    blur_premultiplied(data, w, h, sigma_x, sigma_y);
+    // Blurring premultiplied values keeps every channel at or below alpha.
+    blur_premultiplied(pixmap.data_mut().as_chunks_mut().0, w, h, sigma_x, sigma_y);
 }
 
 /// Draws `image` at (`x`, `y`) through `SKImageFilter.CreateBlur(sigma, sigma)` (or a shape layer through

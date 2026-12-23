@@ -94,10 +94,7 @@ pub struct Src<'a> {
 
 impl<'a> Src<'a> {
     pub fn new(image: &'a RgbaImage) -> Self {
-        let raw: &[u8] = image.as_raw();
-        // SAFETY: `[u8; 4]` has the size and alignment of four bytes, and the buffer is width * height * 4 long.
-        let px = unsafe { std::slice::from_raw_parts(raw.as_ptr() as *const Px, raw.len() / 4) };
-        Self { px, w: image.width() as usize, h: image.height() as usize }
+        Self { px: image.as_raw().as_chunks().0, w: image.width() as usize, h: image.height() as usize }
     }
 
     #[inline]
