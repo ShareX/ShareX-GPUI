@@ -623,8 +623,9 @@ fn begin(
         if !job.is_cancelled() && !result.url.is_empty() && !shorten_only && !share_only {
             if upload_settings.url_regex_replace {
                 // `Regex.Replace`: the pattern and the replacement are .NET's (`$1_thumb` is group 1, then `_thumb`).
-                if let Ok(url) = sharex_uploaders::custom::dotnet_regex_replace(&result.url, &upload_settings.url_regex_replace_pattern, &upload_settings.url_regex_replace_replacement) {
-                    result.url = url;
+                match sharex_uploaders::custom::dotnet_regex_replace(&result.url, &upload_settings.url_regex_replace_pattern, &upload_settings.url_regex_replace_replacement) {
+                    Ok(url) => result.url = url,
+                    Err(e) => log::error!("the URL regex replacement was not applied: {e}"),
                 }
             }
             if advanced.result_force_https {
