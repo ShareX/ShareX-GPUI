@@ -580,20 +580,8 @@ impl TextContent {
     }
 }
 
-/// Fills a path drawn through a matrix: tiny-skia's transform for an affine matrix; with perspective, the path's points
-/// mapped (`map_perspective`).
-pub(crate) fn fill_through(target: &mut Pixmap, path: &Path, paint: &tiny_skia::Paint, matrix: &Matrix) {
-    match matrix.to_transform() {
-        Some(t) => target.fill_path(path, paint, tiny_skia::FillRule::Winding, t, None),
-        None => {
-            if let Some(mapped) = map_perspective(path, matrix) {
-                target.fill_path(&mapped, paint, tiny_skia::FillRule::Winding, Transform::identity(), None);
-            }
-        }
-    }
-}
-
-/// [`fill_through`] with `path` already centered at `(0, 0)` and positioned at baseline `at`.
+/// Fills a path, moved from `(0, 0)` to `at`, through a matrix: tiny-skia's transform for an affine matrix; with
+/// perspective, the path's points mapped (`map_perspective`).
 pub(crate) fn fill_through_at(target: &mut tiny_skia::PixmapMut<'_>, path: &Path, at: Point, paint: &tiny_skia::Paint, matrix: &Matrix) {
     match matrix.to_transform() {
         Some(t) => target.fill_path(path, paint, tiny_skia::FillRule::Winding, t.pre_translate(at.x, at.y), None),
@@ -614,7 +602,7 @@ fn stroke_through(target: &mut Pixmap, path: &Path, paint: &tiny_skia::Paint, st
         Some(t) => target.stroke_path(path, paint, stroke, t, None),
         None => {
             if let Some(outline) = path.stroke(stroke, 1.0) {
-                fill_through(target, &outline, paint, matrix);
+                fill_through_at(&mut target.as_mut(), &outline, Point::default(), paint, matrix);
             }
         }
     }
