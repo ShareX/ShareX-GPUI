@@ -12,7 +12,7 @@ use super::{EditorHost, Key, Modifiers, OptionValue, Overlay, OverlayPen, Tool, 
 use crate::document::PhotoDocument;
 use crate::geometry::Point;
 use crate::layer::{LayerContent, LayerId};
-use crate::vector::{FillType, PathAnchor, SubPath, VectorPath};
+use crate::vector::{FillType, PathAnchor, PathMaker, SubPath, VectorPath};
 
 /// `DirectSelectionTool.MovePart`: moves an anchor (part 0) or one of its handles (1 in, 2 out), keeping a smooth
 /// anchor's handles in line.
@@ -281,62 +281,18 @@ pub(crate) fn even_odd_to_nonzero(path: &kurbo::BezPath) -> Option<kurbo::BezPat
 /// `VectorPath.FromSKPath` over a kurbo path: lines become corners, quadratics their cubic, and a closing anchor on
 /// the first one merges into it.
 pub(crate) fn from_bez(path: &kurbo::BezPath, fill_type: FillType) -> VectorPath {
-    let mut result = VectorPath { sub_paths: Vec::new(), fill_type };
     let pt = |p: kurbo::Point| Point::new(p.x as f32, p.y as f32);
-    let mut current: Option<usize> = None;
-    let mut last = Point::default();
+    let mut maker = PathMaker::new(fill_type);
     for el in path.elements() {
         match *el {
-            kurbo::PathEl::MoveTo(p) => {
-                result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(pt(p))], false));
-                current = Some(result.sub_paths.len() - 1);
-                last = pt(p);
-            }
-            kurbo::PathEl::LineTo(p) => {
-                let c = *current.get_or_insert_with(|| {
-                    result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(last)], false));
-                    result.sub_paths.len() - 1
-                });
-                result.sub_paths[c].anchors.push(PathAnchor::corner(pt(p)));
-                last = pt(p);
-            }
-            kurbo::PathEl::QuadTo(q, p) => {
-                let c = *current.get_or_insert_with(|| {
-                    result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(last)], false));
-                    result.sub_paths.len() - 1
-                });
-                let (q, p) = (pt(q), pt(p));
-                let c0 = last + Point::new((q.x - last.x) * 2.0 / 3.0, (q.y - last.y) * 2.0 / 3.0);
-                let c1 = p + Point::new((q.x - p.x) * 2.0 / 3.0, (q.y - p.y) * 2.0 / 3.0);
-                result.sub_paths[c].anchors.last_mut().unwrap().out = c0;
-                result.sub_paths[c].anchors.push(PathAnchor::new(p, c1, p, false));
-                last = p;
-            }
-            kurbo::PathEl::CurveTo(c0, c1, p) => {
-                let c = *current.get_or_insert_with(|| {
-                    result.sub_paths.push(SubPath::new(vec![PathAnchor::corner(last)], false));
-                    result.sub_paths.len() - 1
-                });
-                result.sub_paths[c].anchors.last_mut().unwrap().out = pt(c0);
-                result.sub_paths[c].anchors.push(PathAnchor::new(pt(p), pt(c1), pt(p), false));
-                last = pt(p);
-            }
-            kurbo::PathEl::ClosePath => {
-                if let Some(c) = current.take() {
-                    let sub = &mut result.sub_paths[c];
-                    sub.closed = true;
-                    // Merge a duplicated closing anchor into the first anchor.
-                    let n = sub.anchors.len();
-                    if n > 1 && Point::distance(sub.anchors[0].point, sub.anchors[n - 1].point) < 0.01 {
-                        sub.anchors[0].r#in = sub.anchors[n - 1].r#in;
-                        sub.anchors.pop();
-                    }
-                }
-            }
+            kurbo::PathEl::MoveTo(p) => maker.move_to(pt(p)),
+            kurbo::PathEl::LineTo(p) => maker.line_to(pt(p)),
+            kurbo::PathEl::QuadTo(c, p) => maker.quad_to(pt(c), pt(p)),
+            kurbo::PathEl::CurveTo(c0, c1, p) => maker.cubic_to(pt(c0), pt(c1), pt(p)),
+            kurbo::PathEl::ClosePath => maker.close(),
         }
     }
-    result.sub_paths.retain(|s| !s.anchors.is_empty());
-    result
+    maker.finish()
 }
 
 /// `SKPath.Op`: `None` when the operation fails (a panic in the library counts as one too).
