@@ -17,7 +17,7 @@ use sharex_ui::border::ScaledBorder as _;
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::{content_text, hsla, Theme};
 
-use crate::migration_report::dialog_button;
+use crate::dialog_style::dialog_button;
 
 /// `Width="500"`, `SizeToContent="Height"`: the height it opens at before it is fitted to the card and the button.
 const WIDTH: f32 = 500.0;
@@ -105,7 +105,7 @@ impl OAuthListenerWindow {
         if !self.done.replace(true) {
             (self.on_cancel)(cx);
         }
-        crate::migration_report::close(window, cx);
+        crate::dialog_style::close(window, cx);
     }
 }
 
@@ -113,7 +113,7 @@ impl Render for OAuthListenerWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
         if self.cancelled.load(Ordering::Relaxed) && !self.done.replace(true) {
-            crate::migration_report::close(window, cx);
+            crate::dialog_style::close(window, cx);
         }
         let theme = Theme::get(cx);
         let (p, font_family, line_height) = (theme.palette.clone(), theme.font_family, theme.line_height);

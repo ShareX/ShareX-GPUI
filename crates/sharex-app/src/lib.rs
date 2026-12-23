@@ -34,6 +34,7 @@ mod destination_s3_view;
 mod destination_settings_form_view;
 pub mod display_diagnostics;
 pub mod display_diagnostics_window;
+mod dialog_style;
 pub mod directory_indexer_window;
 pub mod drag_drop_upload;
 pub mod error_window;
@@ -70,6 +71,7 @@ pub mod main_window;
 pub mod menus;
 pub mod message_box;
 pub mod metadata_window;
+#[cfg(feature = "routes-ui")]
 pub mod migration_report;
 pub mod monitor_test_window;
 pub mod mouse_highlighter;

@@ -2,7 +2,7 @@
 //! (`TextUploadWindow`) and the clipboard content viewer (`ClipboardUploadWindow`). They share one layout: a
 //! toolbar-colored header with an icon tile, a card holding the input or preview, and Cancel and the action button.
 
-use crate::migration_report::{card, close, dialog_button, line_box, line_box_at};
+use crate::dialog_style::{card, close, dialog_button, line_box, line_box_at};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::image_preview::{image_preview, PreviewImage};

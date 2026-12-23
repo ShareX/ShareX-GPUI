@@ -18,7 +18,7 @@ use sharex_ui::controls::button_frame;
 use sharex_ui::{accent_gradient, hsla, icon, Theme};
 use sharex_uploaders::http::ResponseInfo;
 use sharex_uploaders::UploadResult;
-use crate::migration_report::line_box;
+use crate::dialog_style::line_box;
 use sharex_ui::text_undo::SetText as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -38,7 +38,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::migration_report::{close, dialog_button};
+use crate::dialog_style::{close, dialog_button};
 use crate::state::AppState;
 use sharex_ui::size_to_content::{fit_window, measure, text_block, Fit, Placement};
 use std::cell::{Cell, RefCell};

@@ -472,7 +472,7 @@ impl MonitorTestWindow {
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .child(div().flex_none().size(px(24.0)).rounded(px(4.0)).scaled_border(1.0).border_color(hsla(p.border)).bg(hsla(rgba8([color[0], color[1], color[2], color[3]]))))
+                .child(div().flex_none().size(px(24.0)).rounded(px(4.0)).scaled_border(1.0).border_color(hsla(p.border)).bg(hsla(rgba8(color))))
                 .child(div().font_weight(FontWeight::NORMAL).child(mt::hex(color)))
                 .on_click(cx.listener(move |this, _, window, cx| this.toggle_picker(target, window, cx))),
         );
