@@ -9,19 +9,78 @@ use std::collections::HashSet;
 
 pub const MAX_D3D11_TEXTURE_DIM: u32 = 16_384;
 
-pub const H264_MAX_WIDTH: u32 = 4096;
-pub const H264_MAX_HEIGHT: u32 = 2304;
-/// H.264 Level 5.2 MaxFS (36,864 macroblocks).
-pub const H264_MAX_PIXELS: u64 = (H264_MAX_WIDTH as u64) * (H264_MAX_HEIGHT as u64);
-/// H.264 Level 5.2 MaxMBPS.
-pub const H264_MAX_PIXELS_PER_SECOND: u64 = 2_073_600 * 256;
+/// What an encoder takes: its largest frame, by side and by area, and how many pixels a second.
+#[derive(Clone, Copy, Debug)]
+pub struct EncoderLimits {
+    pub max_width: u32,
+    pub max_height: u32,
+    pub max_pixels: u64,
+    pub max_pixels_per_second: u64,
+}
 
-pub const HEVC_MAX_WIDTH: u32 = 8192;
-pub const HEVC_MAX_HEIGHT: u32 = 4352;
-/// HEVC Level 6.2 MaxLumaPS.
-pub const HEVC_MAX_PIXELS: u64 = (HEVC_MAX_WIDTH as u64) * (HEVC_MAX_HEIGHT as u64);
-/// HEVC Level 6.2 MaxLumaSR.
-pub const HEVC_MAX_PIXELS_PER_SECOND: u64 = 4_278_190_080;
+impl EncoderLimits {
+    /// H.264 Level 5.2: MaxFS (36,864 macroblocks) and MaxMBPS.
+    pub const H264: Self = Self::h264_within(4096, 2304);
+
+    /// HEVC Level 6.2: MaxLumaPS and MaxLumaSR.
+    pub const HEVC: Self = Self {
+        max_width: 8192,
+        max_height: 4352,
+        max_pixels: 8192 * 4352,
+        max_pixels_per_second: 4_278_190_080,
+    };
+
+    /// [`Self::H264`] with a smaller frame.
+    const fn h264_within(max_width: u32, max_height: u32) -> Self {
+        Self {
+            max_width,
+            max_height,
+            max_pixels: max_width as u64 * max_height as u64,
+            max_pixels_per_second: 2_073_600 * 256,
+        }
+    }
+
+    fn max_pixels_at(self, fps: u32) -> u64 {
+        self.max_pixels.min(self.max_pixels_per_second / fps.max(1) as u64)
+    }
+
+    /// Downscales to these limits while preserving aspect ratio, to multiples of `alignment`.
+    pub fn fit_size(self, width: u32, height: u32, fps: u32, alignment: u32) -> (u32, u32) {
+        let alignment = alignment.max(2);
+        let max_pixels = self.max_pixels_at(fps);
+        let area = (width.max(1) as u64) * (height.max(1) as u64);
+        let scale = 1.0_f64
+            .min(self.max_width as f64 / width.max(1) as f64)
+            .min(self.max_height as f64 / height.max(1) as f64)
+            .min((max_pixels as f64 / area as f64).sqrt());
+        if scale >= 1.0 && width.is_multiple_of(alignment) && height.is_multiple_of(alignment) {
+            return (width, height);
+        }
+        let mask = !(alignment - 1);
+        let mut fitted_w = (((width as f64 * scale) as u32) & mask).max(alignment);
+        let mut fitted_h = (((height as f64 * scale) as u32) & mask).max(alignment);
+        while (fitted_w as u64) * (fitted_h as u64) > max_pixels && (fitted_w > alignment || fitted_h > alignment) {
+            if fitted_w >= fitted_h && fitted_w > alignment {
+                fitted_w -= alignment;
+            } else if fitted_h > alignment {
+                fitted_h -= alignment;
+            }
+        }
+        (fitted_w, fitted_h)
+    }
+
+    /// Pads tiny regions to hardware minimums and rounds up to 16-pixel macroblock alignment within these limits.
+    pub fn align_and_pad(self, width: u32, height: u32, fps: u32) -> (u32, u32) {
+        let aligned = |size: u32, max: u32, min: u32| (size.saturating_add(15).min(max) & !15).max(min);
+        let width = aligned(width, self.max_width, MIN_ENCODER_WIDTH);
+        let height = aligned(height, self.max_height, MIN_ENCODER_HEIGHT);
+        if (width as u64) * (height as u64) <= self.max_pixels_at(fps) {
+            return (width, height);
+        }
+        let (width, height) = self.fit_size(width, height, fps, 16);
+        (width.max(MIN_ENCODER_WIDTH), height.max(MIN_ENCODER_HEIGHT))
+    }
+}
 
 /// Multiple of 16; satisfies NVENC (145), AMD AMF (128), Intel QSV, and MS H.264 minimums.
 pub const MIN_ENCODER_WIDTH: u32 = 160;
@@ -295,78 +354,6 @@ pub struct EncoderAttempt {
     pub enable_hardware_transforms: bool,
 }
 
-/// Downscales to the encoder's frame and macroblock-rate limits while preserving aspect ratio.
-#[allow(clippy::too_many_arguments)]
-pub fn fit_size(
-    width: u32,
-    height: u32,
-    max_width: u32,
-    max_height: u32,
-    max_pixels: u64,
-    fps: u32,
-    max_pixels_per_second: u64,
-    alignment: u32,
-) -> (u32, u32) {
-    let alignment = alignment.max(2);
-    let effective_max_pixels = max_pixels.min(max_pixels_per_second / fps.max(1) as u64);
-    let area = (width.max(1) as u64) * (height.max(1) as u64);
-    let scale = 1.0_f64
-        .min((max_width as f64 / width.max(1) as f64).min(max_height as f64 / height.max(1) as f64))
-        .min((effective_max_pixels as f64 / area as f64).sqrt());
-    if scale >= 1.0 && width.is_multiple_of(alignment) && height.is_multiple_of(alignment) {
-        return (width, height);
-    }
-    let mask = !(alignment - 1);
-    let mut fitted_w = (((width as f64 * scale) as u32) & mask).max(alignment);
-    let mut fitted_h = (((height as f64 * scale) as u32) & mask).max(alignment);
-    while (fitted_w as u64) * (fitted_h as u64) > effective_max_pixels
-        && (fitted_w > alignment || fitted_h > alignment)
-    {
-        if fitted_w >= fitted_h && fitted_w > alignment {
-            fitted_w -= alignment;
-        } else if fitted_h > alignment {
-            fitted_h -= alignment;
-        }
-    }
-    (fitted_w, fitted_h)
-}
-
-/// Pads tiny regions to hardware minimums and rounds up to 16-pixel macroblock alignment within limits.
-pub fn align_and_pad(
-    width: u32,
-    height: u32,
-    max_width: u32,
-    max_height: u32,
-    max_pixels: u64,
-    fps: u32,
-    max_pixels_per_second: u64,
-) -> (u32, u32) {
-    let mut aligned_w = ((width.saturating_add(15)) & !15).max(MIN_ENCODER_WIDTH);
-    let mut aligned_h = ((height.saturating_add(15)) & !15).max(MIN_ENCODER_HEIGHT);
-    if aligned_w > max_width {
-        aligned_w = (max_width & !15).max(MIN_ENCODER_WIDTH);
-    }
-    if aligned_h > max_height {
-        aligned_h = (max_height & !15).max(MIN_ENCODER_HEIGHT);
-    }
-    let effective_max_pixels = max_pixels.min(max_pixels_per_second / fps.max(1) as u64);
-    if (aligned_w as u64) * (aligned_h as u64) > effective_max_pixels {
-        let (fw, fh) = fit_size(
-            aligned_w,
-            aligned_h,
-            max_width,
-            max_height,
-            max_pixels,
-            fps,
-            max_pixels_per_second,
-            16,
-        );
-        aligned_w = fw.max(MIN_ENCODER_WIDTH);
-        aligned_h = fh.max(MIN_ENCODER_HEIGHT);
-    }
-    (aligned_w, aligned_h)
-}
-
 /// Builds the ordered Media Foundation H.264/HEVC negotiation ladder (`MediaFoundationWriter.BuildAttempts`).
 pub fn build_encoder_attempts(
     width: u32,
@@ -398,30 +385,13 @@ pub fn build_encoder_attempts(
         }
     };
 
-    let (h264_w, h264_h) = fit_size(
-        width,
-        height,
-        H264_MAX_WIDTH,
-        H264_MAX_HEIGHT,
-        H264_MAX_PIXELS,
-        fps,
-        H264_MAX_PIXELS_PER_SECOND,
-        2,
-    );
+    let h264 = EncoderLimits::H264;
+    let (h264_w, h264_h) = h264.fit_size(width, height, fps, 2);
     let exceeds_h264 = h264_w != width || h264_h != height;
 
     // 1. Exceeds H.264 Level 5.2: try HEVC at full resolution/FPS first.
     if exceeds_h264 {
-        let (hevc_w, hevc_h) = fit_size(
-            width,
-            height,
-            HEVC_MAX_WIDTH,
-            HEVC_MAX_HEIGHT,
-            HEVC_MAX_PIXELS,
-            fps,
-            HEVC_MAX_PIXELS_PER_SECOND,
-            2,
-        );
+        let (hevc_w, hevc_h) = EncoderLimits::HEVC.fit_size(width, height, fps, 2);
         add(EncoderCodec::Hevc, hevc_w, hevc_h, fps, bitrate, true, true);
         add(EncoderCodec::Hevc, hevc_w, hevc_h, fps, bitrate, false, true);
     }
@@ -431,15 +401,7 @@ pub fn build_encoder_attempts(
     add(EncoderCodec::H264, h264_w, h264_h, fps, bitrate, false, true);
 
     // 3. Pad small regions to hardware minimums (160x128) and align to 16-pixel macroblock boundaries.
-    let (aligned_w, aligned_h) = align_and_pad(
-        h264_w,
-        h264_h,
-        H264_MAX_WIDTH,
-        H264_MAX_HEIGHT,
-        H264_MAX_PIXELS,
-        fps,
-        H264_MAX_PIXELS_PER_SECOND,
-    );
+    let (aligned_w, aligned_h) = h264.align_and_pad(h264_w, h264_h, fps);
     add(EncoderCodec::H264, aligned_w, aligned_h, fps, bitrate, true, true);
     add(EncoderCodec::H264, aligned_w, aligned_h, fps, bitrate, false, true);
 
@@ -467,138 +429,39 @@ pub fn build_encoder_attempts(
 
     // 6. Cap FPS at 60 for encoders rejecting >60 FPS.
     if fps > 60 {
-        let (w60, h60) = fit_size(
-            width,
-            height,
-            H264_MAX_WIDTH,
-            H264_MAX_HEIGHT,
-            H264_MAX_PIXELS,
-            60,
-            H264_MAX_PIXELS_PER_SECOND,
-            2,
-        );
-        let (aw60, ah60) = align_and_pad(
-            w60,
-            h60,
-            H264_MAX_WIDTH,
-            H264_MAX_HEIGHT,
-            H264_MAX_PIXELS,
-            60,
-            H264_MAX_PIXELS_PER_SECOND,
-        );
+        let (w60, h60) = h264.fit_size(width, height, 60, 2);
+        let (aw60, ah60) = h264.align_and_pad(w60, h60, 60);
         add(EncoderCodec::H264, w60, h60, 60, compat, true, true);
         add(EncoderCodec::H264, aw60, ah60, 60, compat, false, true);
     }
 
     // 7. Step down to 4K UHD (3840x2160) and 1080p (1920x1088).
     let fallback_fps = fps.min(60);
-    for (cap_w, cap_h) in [(3840u32, 2160u32), (1920u32, 1088u32)] {
-        let cap_px = (cap_w as u64) * (cap_h as u64);
-        let (cw, ch) = fit_size(
-            width,
-            height,
-            cap_w,
-            cap_h,
-            cap_px,
-            fallback_fps,
-            H264_MAX_PIXELS_PER_SECOND,
-            2,
-        );
-        let (acw, ach) = align_and_pad(
-            cw,
-            ch,
-            cap_w,
-            cap_h,
-            cap_px,
-            fallback_fps,
-            H264_MAX_PIXELS_PER_SECOND,
-        );
-        add(EncoderCodec::H264, acw, ach, fallback_fps, compat, false, true);
+    let padded_within = |limits: EncoderLimits, rate: u32| {
+        let (w, h) = limits.fit_size(width, height, rate, 2);
+        limits.align_and_pad(w, h, rate)
+    };
+    let full_hd = EncoderLimits::h264_within(1920, 1088);
+    let baseline = bitrate.min(BASELINE_COMPATIBILITY_BITRATE);
+    for limits in [EncoderLimits::h264_within(3840, 2160), full_hd] {
+        let (w, h) = padded_within(limits, fallback_fps);
+        add(EncoderCodec::H264, w, h, fallback_fps, compat, false, true);
     }
     if fallback_fps > 30 {
-        let (cw30, ch30) = fit_size(
-            width,
-            height,
-            1920,
-            1088,
-            1920 * 1088,
-            30,
-            H264_MAX_PIXELS_PER_SECOND,
-            2,
-        );
-        let (acw30, ach30) = align_and_pad(
-            cw30,
-            ch30,
-            1920,
-            1088,
-            1920 * 1088,
-            30,
-            H264_MAX_PIXELS_PER_SECOND,
-        );
-        add(
-            EncoderCodec::H264,
-            acw30,
-            ach30,
-            30,
-            bitrate.min(BASELINE_COMPATIBILITY_BITRATE),
-            false,
-            true,
-        );
+        let (w, h) = padded_within(full_hd, 30);
+        add(EncoderCodec::H264, w, h, 30, baseline, false, true);
     }
 
     // 8. Software H.264 MFT fallback ONLY when `!require_hardware_encoder`.
     if !require_hardware_encoder {
-        let (sw_w, sw_h) = fit_size(
-            width,
-            height,
-            H264_MAX_WIDTH,
-            H264_MAX_HEIGHT,
-            H264_MAX_PIXELS,
-            fallback_fps,
-            H264_MAX_PIXELS_PER_SECOND,
-            2,
-        );
-        let (asw_w, asw_h) = align_and_pad(
-            sw_w,
-            sw_h,
-            H264_MAX_WIDTH,
-            H264_MAX_HEIGHT,
-            H264_MAX_PIXELS,
-            fallback_fps,
-            H264_MAX_PIXELS_PER_SECOND,
-        );
-        add(EncoderCodec::H264, sw_w, sw_h, fallback_fps, compat, true, false);
-        add(EncoderCodec::H264, asw_w, asw_h, fallback_fps, compat, false, false);
+        let (w, h) = h264.fit_size(width, height, fallback_fps, 2);
+        add(EncoderCodec::H264, w, h, fallback_fps, compat, true, false);
+        let (w, h) = h264.align_and_pad(w, h, fallback_fps);
+        add(EncoderCodec::H264, w, h, fallback_fps, compat, false, false);
 
         let fps30 = fps.min(30);
-        let (sw1080_w, sw1080_h) = fit_size(
-            width,
-            height,
-            1920,
-            1088,
-            1920 * 1088,
-            fps30,
-            H264_MAX_PIXELS_PER_SECOND,
-            2,
-        );
-        let (asw1080_w, asw1080_h) = align_and_pad(
-            sw1080_w,
-            sw1080_h,
-            1920,
-            1088,
-            1920 * 1088,
-            fps30,
-            H264_MAX_PIXELS_PER_SECOND,
-        );
-        add(
-            EncoderCodec::H264,
-            asw1080_w,
-            asw1080_h,
-            fps30,
-            bitrate.min(BASELINE_COMPATIBILITY_BITRATE),
-            false,
-            false,
-        );
+        let (w, h) = padded_within(full_hd, fps30);
+        add(EncoderCodec::H264, w, h, fps30, baseline, false, false);
     }
 
     attempts
@@ -791,7 +654,7 @@ mod tests {
         assert!(
             ultrawide
                 .iter()
-                .any(|a| a.codec == EncoderCodec::H264 && a.width <= H264_MAX_WIDTH)
+                .any(|a| a.codec == EncoderCodec::H264 && a.width <= EncoderLimits::H264.max_width)
         );
 
         // Tiny 64x64 region gets padded attempt >= 160x128 for hardware minimums.
