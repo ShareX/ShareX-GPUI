@@ -2,7 +2,7 @@
 //! frame, its colours and its transitions.
 
 use crate::controls::{check_row, row, slider, tool_button, vsep};
-use crate::inspector::{percent, to_rgba8, COMBO_WIDTH, FILL};
+use crate::inspector::{percent, to_rgba8, whole, COMBO_WIDTH, FILL};
 use crate::stage::LEAST_ZOOM;
 use crate::window::VideoEditorWindow;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
@@ -128,7 +128,7 @@ pub fn addable() -> Vec<(Content, &'static str, &'static str)> {
 
 /// Parts of the canvas's height as pixels of a 1080 line video, which is what people know.
 fn pixels(v: f64) -> String {
-    format!("{:.0}", v * 1080.0)
+    whole(v * 1080.0).to_string()
 }
 
 impl VideoEditorWindow {
@@ -393,7 +393,7 @@ impl VideoEditorWindow {
             .child(self.clip_slider(id, slider("ve-border", tr(fx::ImageEffect_DrawBorder), look.border, (0.0, 0.05), 0.0005, 0.0, pixels(look.border)), cx, |c, v| c.look.border = v))
             .when(look.border > 0.0, |d| d.child(row(tr(im::MainViewModel_BackgroundModeColor), color)));
         let g = clip.color;
-        let level = |id: &'static str, label, value: f64| slider(id, tr(label), value, (-1.0, 1.0), 0.01, 0.0, format!("{:+.0}", value * 100.0));
+        let level = |id: &'static str, label, value: f64| slider(id, tr(label), value, (-1.0, 1.0), 0.01, 0.0, if whole(value * 100.0) == 0.0 { "0".into() } else { format!("{:+}", whole(value * 100.0)) });
         let reset = tool_button("ve-reset-color", i::RESET, tr(ph::ColorPickerDialog_Reset), g != Default::default(), false, cx.listener(move |this, _, _, cx| this.change_clip(id, cx, |c| c.color = Default::default())));
         let colors = self
             .section("ve-sec-colors", tr(v::Colors), cx)

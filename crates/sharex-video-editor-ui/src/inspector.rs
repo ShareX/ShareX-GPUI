@@ -23,8 +23,13 @@ pub const COMBO_WIDTH: f32 = 140.0;
 const SIZES: [(u32, u32, &str); 6] = [(1920, 1080, "16:9"), (1080, 1920, "9:16"), (1080, 1080, "1:1"), (1080, 1350, "4:5"), (1440, 1080, "4:3"), (2520, 1080, "21:9")];
 const RATES: [(i32, i32, &str); 7] = [(24, 1, "24"), (25, 1, "25"), (30000, 1001, "29.97"), (30, 1, "30"), (50, 1, "50"), (60000, 1001, "59.94"), (60, 1, "60")];
 
+/// `v` rounded, and never the `-0` that a number a little below zero is written as.
+pub fn whole(v: f64) -> f64 {
+    v.round() + 0.0
+}
+
 pub fn percent(v: f64) -> String {
-    format!("{:.0}%", v * 100.0)
+    format!("{}%", whole(v * 100.0))
 }
 
 pub fn rate_text(rate: FrameRate) -> String {
@@ -144,7 +149,7 @@ impl VideoEditorWindow {
                     .child(self.clip_slider(id, slider("ve-scale", tr(t::ImageWatermarkWindow_Scale), b.scale, SCALES, 0.01, 1.0, percent(b.scale)), cx, |c, v| c.placement.scale = v))
                     .child(self.clip_slider(id, slider("ve-x", "X", b.x, (-FARTHEST, FARTHEST), 0.005, 0.0, percent(b.x)), cx, |c, v| c.placement.x = v))
                     .child(self.clip_slider(id, slider("ve-y", "Y", b.y, (-FARTHEST, FARTHEST), 0.005, 0.0, percent(b.y)), cx, |c, v| c.placement.y = v))
-                    .child(self.clip_slider(id, slider("ve-rotation", tr(t::ImageWatermarkWindow_Rotation), b.rotation, (-180.0, 180.0), 1.0, 0.0, format!("{:.0}°", b.rotation)), cx, |c, v| c.placement.rotation = v))
+                    .child(self.clip_slider(id, slider("ve-rotation", tr(t::ImageWatermarkWindow_Rotation), b.rotation, (-180.0, 180.0), 1.0, 0.0, format!("{}°", whole(b.rotation))), cx, |c, v| c.placement.rotation = v))
                     .child(self.clip_slider(id, slider("ve-opacity", tr(im::AnnotationToolbar_Opacity), b.opacity, (0.0, 1.0), 0.01, 1.0, percent(b.opacity)), cx, |c, v| c.placement.opacity = v))
                     .into_any_element(),
             );
@@ -321,7 +326,7 @@ impl VideoEditorWindow {
                 rows.push(row(tr(v::Colors), buttons).into_any_element());
                 rows.push(
                     slide(
-                        Slide { id: "ve-gradient-angle", label: tr(fx::ImageEffectProperty_Angle).into(), value: angle, range: (0.0, 360.0), step: 5.0, rest: 45.0, text: format!("{angle:.0}°") },
+                        Slide { id: "ve-gradient-angle", label: tr(fx::ImageEffectProperty_Angle).into(), value: angle, range: (0.0, 360.0), step: 5.0, rest: 45.0, text: format!("{}°", whole(angle)) },
                         sharex_ui::fields::by_value(cx, move |this: &mut Self, value: f64, _, cx| set(this, cx, &|_, _, angle| *angle = value)),
                         self.committer(cx),
                     )
@@ -406,5 +411,16 @@ impl VideoEditorWindow {
     /// The name of the media a clip plays, for lists.
     pub(crate) fn clip_name(&self, clip: &Clip) -> String {
         crate::properties::content_label(&clip.content).map(|(name, _)| name).or_else(|| self.project().media_of(clip).map(|m| m.name())).unwrap_or_else(|| tr(mn::DestinationRoutesWindow_KindFile).to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_minus_zero() {
+        assert_eq!([-0.004, -0.0, 0.0, 0.5, -1.0].map(percent), ["0%", "0%", "0%", "50%", "-100%"]);
+        assert_eq!(format!("{}°", whole(-0.3)), "0°");
     }
 }
