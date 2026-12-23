@@ -463,11 +463,17 @@ pub fn process_text_upload(text: String, task: TaskSettings, cx: &mut App) {
         share_url(url.to_string(), task, cx);
         return;
     }
-    if upload.clipboard_upload_auto_index_folder && text.len() <= 260 && Path::new(&text).is_dir() {
+    if upload.clipboard_upload_auto_index_folder && is_folder_path(&text) {
         crate::directory_indexer_window::index_folder(PathBuf::from(text), task, cx);
         return;
     }
     upload_text(text, task, true, cx);
+}
+
+/// Whether the text is the path of a folder: at most 260 characters, which .NET counts in UTF-16 units. In bytes, a path
+/// in a script that takes three of them a letter was too long from 87 letters on, and was uploaded as text.
+fn is_folder_path(text: &str) -> bool {
+    text.encode_utf16().nth(260).is_none() && Path::new(text).is_dir()
 }
 
 /// `UploadManager.UploadText` and `DoTextJobs`: the text, saved as a file first with `TextTaskSaveAsFile`.
@@ -853,6 +859,20 @@ mod tests {
         assert!(is_url(" http://x.io "));
         assert!(!is_url("https://a b"));
         assert!(!is_url("example.com"));
+    }
+
+    #[test]
+    fn a_folder_path_is_measured_in_characters() {
+        let dir = sharex_test_support::temp_dir("folder-path");
+        // Over 260 bytes and well under 260 characters.
+        let folder = dir.join("\u{753b}".repeat(50)).join("\u{50cf}".repeat(50));
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = folder.to_string_lossy().into_owned();
+        assert!(text.len() > 260);
+        assert!(is_folder_path(&text));
+        assert!(!is_folder_path(&format!("{text}-missing")));
+        assert!(!is_folder_path(&"a".repeat(261)));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
