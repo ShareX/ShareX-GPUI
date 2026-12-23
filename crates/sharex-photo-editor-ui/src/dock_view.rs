@@ -117,17 +117,12 @@ impl DockState {
         self.center_width.clone()
     }
 
-    /// A row as drawn: as a splitter left it, else from its group (`Height` stars, at least 0.2; collapsed:
-    /// automatic).
+    /// A row as drawn: as a splitter left it, else its group's.
     fn row(&self, index: usize) -> dock::Row {
         if let Some(r) = self.live.as_ref().and_then(|l| l.get(index)) {
             return *r;
         }
-        match self.layout.get(index) {
-            Some(g) if g.collapsed => dock::Row::Auto,
-            Some(g) => dock::Row::Star(g.height.max(0.2)),
-            None => dock::Row::Auto,
-        }
+        self.layout.get(index).map_or(dock::Row::Auto, dock::group_row)
     }
 
     /// Starts moving the row splitter `above` (`InitializeData`).
