@@ -1719,13 +1719,7 @@ pub fn encode_two_pass_gif(
 ) -> Result<()> {
     crate::create_parent_dir(output)?;
     let args = build_two_pass_gif_args(input, output, ffmpeg);
-    let _ = run_ffmpeg_to_completion(
-        ffmpeg_path,
-        &args,
-        true,
-        callbacks,
-        abort_flag,
-    )?;
+    run_ffmpeg_to_completion(ffmpeg_path, &args, true, callbacks, abort_flag)?;
     Ok(())
 }
 
@@ -1745,28 +1739,14 @@ pub fn encode_two_pass_video(
     crate::create_parent_dir(&resolved_output)?;
     let cmd = FfmpegCommandOptions {
         is_recording: false,
-        is_lossless: false,
         input_path: Some(input.to_path_buf()),
         output_path: resolved_output.clone(),
-        fps: fps.max(1),
-        capture_area: PixelRect::default(),
-        duration_secs: 0.0,
-        draw_cursor: false,
-        platform: CapturePlatform::current(),
-        monitor_index: 0,
-        screens: Vec::new(),
-        x11_display: None,
-        rawvideo_pixel_format: "bgra".into(),
+        fps,
         ffmpeg: ffmpeg.clone(),
+        ..FfmpegCommandOptions::default()
     };
     let args = build_ffmpeg_args(&cmd, false)?;
-    let _ = run_ffmpeg_to_completion(
-        ffmpeg_path,
-        &args,
-        true,
-        callbacks,
-        abort_flag,
-    )?;
+    run_ffmpeg_to_completion(ffmpeg_path, &args, true, callbacks, abort_flag)?;
     Ok(resolved_output)
 }
 
@@ -2244,20 +2224,17 @@ impl FfmpegRecorder {
         };
         let seg_path = self.next_segment_path();
         let cmd = FfmpegCommandOptions {
-            is_recording: true,
             is_lossless: self.two_pass,
-            input_path: None,
             output_path: seg_path.clone(),
             fps: self.options.frames_per_second,
             capture_area: self.capture_rect(),
             duration_secs: remaining_duration,
             draw_cursor: self.options.include_cursor,
             platform: self.platform,
-            monitor_index: 0,
             screens: crate::sys::desktop_screens(),
             x11_display: self.x11_display.clone(),
-            rawvideo_pixel_format: "bgra".into(),
             ffmpeg: self.ffmpeg.clone(),
+            ..FfmpegCommandOptions::default()
         };
         #[cfg(target_os = "windows")]
         if self.ffmpeg.video_source.eq_ignore_ascii_case(FFmpegOptions::DEVICE_SCREEN_CAPTURE_RECORDER)
@@ -2647,20 +2624,11 @@ mod tests {
 
     fn base_cmd(platform: CapturePlatform) -> FfmpegCommandOptions {
         FfmpegCommandOptions {
-            is_recording: true,
-            is_lossless: false,
-            input_path: None,
             output_path: PathBuf::from("/tmp/out.mp4"),
-            fps: 30,
             capture_area: PixelRect::new(10, 20, 1281, 721),
-            duration_secs: 0.0,
-            draw_cursor: true,
             platform,
-            monitor_index: 0,
-            screens: Vec::new(),
             x11_display: Some(":0.0".into()),
-            rawvideo_pixel_format: "bgra".into(),
-            ffmpeg: FFmpegOptions::default(),
+            ..FfmpegCommandOptions::default()
         }
     }
 
