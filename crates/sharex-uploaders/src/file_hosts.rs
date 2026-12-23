@@ -221,7 +221,7 @@ pub fn mediafire_at(
         result.errors.push(tr(s::MediaFire_Invalid_response).into());
         return result;
     };
-    let Some(mut signature_key) = token_inner.get("secret_key").and_then(Value::as_i64) else {
+    let Some(mut signature_key) = int_at(&token_inner, "secret_key") else {
         result.errors.push(tr(s::MediaFire_Invalid_response).into());
         return result;
     };
@@ -247,7 +247,7 @@ pub fn mediafire_at(
         signature_key = mediafire_next_key(signature_key);
     }
     let doupload = upload_inner.get("doupload");
-    let upload_result_code = doupload.and_then(|d| d.get("result")).and_then(Value::as_i64);
+    let upload_result_code = doupload.and_then(|d| int_at(d, "result"));
     let upload_key = doupload.and_then(|d| d.get("key")).and_then(Value::as_str).map(str::to_string);
     let Some(upload_key) = upload_key.filter(|_| upload_result_code == Some(0)) else {
         result.errors.push(tr(s::MediaFire_Invalid_response).into());
@@ -296,17 +296,17 @@ pub fn mediafire_at(
             result.is_success = false;
             return result;
         };
-        let Some(du_result) = du.get("result").and_then(Value::as_i64) else {
+        let Some(du_result) = int_at(du, "result") else {
             result.errors.push(tr(s::MediaFire_Invalid_response).into());
             result.is_success = false;
             return result;
         };
-        let Some(status) = du.get("status").and_then(Value::as_i64) else {
+        let Some(status) = int_at(du, "status") else {
             result.errors.push(tr(s::MediaFire_Invalid_response).into());
             result.is_success = false;
             return result;
         };
-        let fileerror = du.get("fileerror").and_then(Value::as_i64);
+        let fileerror = int_at(du, "fileerror");
         if du_result != 0 || fileerror.is_some() {
             let desc = du
                 .get("description")
@@ -338,6 +338,12 @@ pub fn mediafire_at(
             return result;
         }
     }
+}
+
+/// A whole number of a MediaFire answer, which may send it as text (`int?`, which Newtonsoft reads from either).
+fn int_at(value: &Value, key: &str) -> Option<i64> {
+    let value = value.get(key)?;
+    value.as_i64().or_else(|| value.as_str()?.trim().parse().ok())
 }
 
 fn mediafire_extract_response(text: &str, errors: &mut Vec<String>) -> Option<Value> {
