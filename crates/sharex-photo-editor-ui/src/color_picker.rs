@@ -507,6 +507,8 @@ impl ColorPickerView {
     }
 
     /// `ApplyHex` of the text typed since it last applied.
+    /// Applies the hex being typed. A press that picks another color calls it first: the box only loses the focus after
+    /// the press, and would put its hex over the pick.
     fn apply_pending_hex(&mut self) {
         let Some(text) = self.pending_hex.borrow_mut().take() else { return };
         if self.picker.borrow_mut().apply_hex(&text) {
@@ -734,6 +736,7 @@ impl Render for ColorPickerView {
                     .border_color(hsla(marker)),
             )
             .on_any_mouse_down(cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                v.apply_pending_hex();
                 v.drag = Some(true);
                 v.drag_origin = Some(field_origin.get());
                 v.drag_to(true, e.position, cx);
@@ -776,6 +779,7 @@ impl Render for ColorPickerView {
             .child(arrow(false).left_0())
             .child(arrow(true).left(px(STRIP_ARROW + STRIP_WIDTH as f32)))
             .on_any_mouse_down(cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                v.apply_pending_hex();
                 v.drag = Some(false);
                 v.drag_origin = Some(strip_origin.get());
                 v.drag_to(false, e.position, cx);
@@ -861,6 +865,7 @@ impl Render for ColorPickerView {
                             .cursor_pointer()
                             .tip_styled(tr(s::ColorPickerDialog_RestoreCurrentTip), crate::window::tooltip_style())
                             .on_any_mouse_down(cx.listener(move |v, _, _, cx| {
+                                v.apply_pending_hex();
                                 v.picker.borrow_mut().set_color(current);
                                 v.shown = None;
                                 cx.notify();
@@ -886,6 +891,7 @@ impl Render for ColorPickerView {
                         .bg(to_hsla(Color::rgba(web.r, web.g, web.b, 255)))
                         .cursor_pointer()
                         .on_any_mouse_down(cx.listener(move |v, _, _, cx| {
+                            v.apply_pending_hex();
                             v.picker.borrow_mut().from_rgb(web.r as f32, web.g as f32, web.b as f32);
                             v.shown = None;
                             cx.notify();
