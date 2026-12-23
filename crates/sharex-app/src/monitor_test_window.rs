@@ -83,10 +83,7 @@ pub fn show(cx: &mut App) {
     };
     let style = overlay_style(std::env::consts::OS, wayland);
     // A layer surface covers the output's logical size (never 0x0). Without a monitor the display's own bounds stand in.
-    let layer_bounds = monitor.map_or(bounds, |m| {
-        let (x, y, w, h) = m.logical;
-        Bounds::new(point(px(x), px(y)), size(px(w.max(1.0)), px(h.max(1.0))))
-    });
+    let layer_bounds = monitor.map_or(bounds, crate::screen_overlay::layer_bounds);
     let title = SharedString::from(tr(s::MonitorTestWindow_ShareX_Monitor_Test));
     let display_id = display.map(|d| d.id());
     // `WindowDecorations="None"`, `ShowInTaskbar="False"`, `CanResize="False"`, `Topmost="True"`, sized to the monitor.

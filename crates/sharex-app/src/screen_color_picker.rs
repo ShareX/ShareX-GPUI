@@ -8,21 +8,18 @@
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
-use crate::ruler::layer_bounds;
+use crate::screen_overlay::{self, OverlayView, OverlayWindows};
 use gpui::{
-    canvas, div, point, px, size, AnyWindowHandle, App, AppContext, BorderStyle, Bounds, ClipboardItem, Context,
-    DispatchPhase, Entity, FocusHandle, FontWeight, Hitbox, HitboxBehavior, InteractiveElement, IntoElement,
+    canvas, div, point, px, size, App, AppContext, BorderStyle, Bounds, ClipboardItem, Context,
+    DispatchPhase, Entity, FontWeight, Hitbox, HitboxBehavior, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render,
-    SharedString, Styled, Window, WindowBackgroundAppearance, WindowHandle, WindowId,
+    SharedString, Styled, Window,
 };
-use sharex_capture::MonitorInfo;
 use sharex_core::settings::{ScreenColorPickerOptions, TaskSettings};
 use sharex_l10n::{main as m, tr};
-use sharex_region::overlay::{displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, monitors_in_gpui_units, overlay_bounds, overlay_open_order, overlay_style, overlay_takes_keys, overlay_window_options, on_wayland, OverlayStyle};
 use sharex_theme::Rgba8;
 use sharex_tools::screen_color_picker::{self as picker, FrozenScreen, PickResult, MAGNIFIER_PIXEL_COUNT};
 use sharex_ui::{hsla, Theme};
-use std::collections::HashMap;
 
 /// `MagnifierPanel`: 136 x 136, the image 135 x 135 (9 per screen pixel) in its top-left corner after layout rounding.
 const MAGNIFIER_PANEL: f32 = 136.0;
@@ -58,10 +55,7 @@ impl gpui::Global for PickerOpen {}
 struct ScreenColorPicker {
     screen: FrozenScreen,
     options: ScreenColorPickerOptions,
-    monitors: Vec<MonitorInfo>,
-    /// Which monitor each window covers.
-    slots: HashMap<WindowId, (usize, AnyWindowHandle)>,
-    focus: FocusHandle,
+    windows: OverlayWindows,
     /// The desktop pixel under the pointer, once known.
     pointer: Option<(i32, i32)>,
     /// `_currentColor` and the magnifier's pixels at the pointer.
@@ -69,27 +63,9 @@ struct ScreenColorPicker {
     magnifier: Vec<[u8; 3]>,
     action: PointerAction,
     done: Option<Done>,
-    closing: bool,
-    close_watch: Option<gpui::Subscription>,
-    /// A Wayland layer surface is in use: window points map to capture pixels through the window's real size.
-    layer: bool,
-    /// The keyboard the focused window took on X11, given back as the picker closes.
-    keyboard: Option<sharex_ui::native::TakenKeyboard>,
 }
 
 impl ScreenColorPicker {
-    fn window_scale(&self, window: &Window, monitor: usize) -> f32 {
-        if self.layer { image_scale(window, self.monitors[monitor].bounds.width) } else { self.monitors[monitor].pixels_per_point() }
-    }
-
-    /// The desktop pixel under a window point.
-    fn to_screen(&self, window: &Window, p: gpui::Point<Pixels>) -> Option<(i32, i32)> {
-        let (monitor, _) = self.slots.get(&window.window_handle().window_id())?;
-        let b = self.monitors[*monitor].bounds;
-        let s = self.window_scale(window, *monitor);
-        Some((b.x + (f32::from(p.x) * s + 0.001).floor() as i32, b.y + (f32::from(p.y) * s + 0.001).floor() as i32))
-    }
-
     /// `UpdatePicker`: the color, magnifier and info text at a desktop pixel.
     fn update_picker(&mut self, p: (i32, i32)) {
         self.pointer = Some(p);
@@ -104,35 +80,24 @@ impl ScreenColorPicker {
 
     /// `Complete`: hands the result over once and closes every window.
     fn complete(&mut self, result: Option<PickResult>, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.closing, true) {
-            return;
-        }
-        self.close_watch.take();
-        let handles: Vec<AnyWindowHandle> = self.slots.values().map(|(_, h)| *h).collect();
         let done = self.done.take();
-        let keyboard = self.keyboard.take();
-        cx.defer(move |cx| {
+        // The result is delivered before the windows close: GPUI's Wayland `write_to_clipboard` needs one of the app's
+        // windows focused, and closing them first drops that focus before `done` copies.
+        let deliver = move |cx: &mut App| {
             cx.default_global::<PickerOpen>().0 = false;
-            // Deliver the result before closing the overlays: GPUI's Wayland `write_to_clipboard` needs one of the
-            // app's windows focused, and closing the overlays first drops that focus before `done` copies.
             if let Some(done) = done {
                 done(result, cx);
             }
-            for h in handles {
-                let _ = h.update(cx, |_, window, _| window.remove_window());
-            }
-            if let Some(keyboard) = keyboard {
-                keyboard.give_back();
-            }
-        });
+        };
+        self.windows.close(deliver, cx);
     }
 
     fn on_mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(p) = self.to_screen(window, e.position) else { return };
+        let Some(p) = self.windows.to_screen(window, e.position) else { return };
         self.update_picker(p);
         match e.button {
             MouseButton::Left => {
-                window.focus(&self.focus, cx);
+                window.focus(&self.windows.focus, cx);
                 self.action = match self.color {
                     Some(color) => PointerAction::Select { color, position: p },
                     None => PointerAction::Cancel,
@@ -146,10 +111,10 @@ impl ScreenColorPicker {
 
     fn on_mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         // With several monitors only the pointer's window should take the keys.
-        if !self.focus.is_focused(window) {
-            window.focus(&self.focus, cx);
+        if !self.windows.focus.is_focused(window) {
+            window.focus(&self.windows.focus, cx);
         }
-        if let Some(p) = self.to_screen(window, e.position)
+        if let Some(p) = self.windows.to_screen(window, e.position)
             && self.pointer != Some(p)
         {
             self.update_picker(p);
@@ -284,14 +249,14 @@ impl Render for ScreenColorPicker {
         let shadow_scale = window.scale_factor();
         let entity: Entity<Self> = cx.entity();
         let theme = Theme::get(cx).clone();
-        let preview = self.slots.get(&window.window_handle().window_id()).and_then(|(monitor, _)| {
-            let b = self.monitors[*monitor].bounds;
+        let preview = self.windows.monitor(window).and_then(|monitor| {
+            let b = self.windows.monitors[monitor].bounds;
             let (x, y) = self.pointer?;
             let color = self.color?;
             if !b.contains(x, y) {
                 return None;
             }
-            let scale = self.window_scale(window, *monitor);
+            let scale = self.windows.scale(window, monitor);
             let local = ((x - b.x) as f64 / scale as f64, (y - b.y) as f64 / scale as f64);
             let position = (x, y);
             let text = picker::info_text(&self.options.info_text, color, position);
@@ -332,12 +297,24 @@ impl Render for ScreenColorPicker {
         .inset_0();
         div()
             .id("screen-color-picker")
-            .track_focus(&self.focus)
+            .track_focus(&self.windows.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
             .relative()
             .child(surface)
             .children(preview.map(|p| preview_element(p, &theme, shadow_scale)))
+    }
+}
+
+impl OverlayView for ScreenColorPicker {
+    const NAME: &'static str = "screen color picker";
+
+    fn windows(&mut self) -> &mut OverlayWindows {
+        &mut self.windows
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.complete(None, cx);
     }
 }
 
@@ -373,153 +350,18 @@ fn try_open(options: ScreenColorPickerOptions, done: Done, cx: &mut App) -> Resu
         Ok(s) => s,
         Err(e) => return Err((e, done)),
     };
-    let mut monitors = screenshot.monitors;
-    monitors_in_gpui_units(&mut monitors, cx);
+    let windows = OverlayWindows::new(screenshot.monitors, cx);
     let screen = FrozenScreen::new(screenshot.image, screenshot.origin);
-    let pointer = sharex_capture::cursor_position();
-    let focused = pointer.and_then(|(x, y)| monitors.iter().position(|m| m.bounds.contains(x, y))).unwrap_or(0);
-    let wayland = on_wayland();
-    let mut style = overlay_style(std::env::consts::OS, wayland);
-    let x_screens = displays_are_x_screens(std::env::consts::OS, wayland);
-    let state = cx.new(|cx| {
-        let mut this = ScreenColorPicker {
-            screen,
-            options,
-            monitors: monitors.clone(),
-            slots: HashMap::new(),
-            focus: cx.focus_handle(),
-            pointer: None,
-            color: None,
-            magnifier: Vec::new(),
-            action: PointerAction::None,
-            done: Some(done),
-            closing: false,
-            close_watch: None,
-            layer: style == OverlayStyle::LayerShell,
-            keyboard: None,
-        };
+    let view = cx.new(|_| {
+        let mut this = ScreenColorPicker { screen, options, windows, pointer: None, color: None, magnifier: Vec::new(), action: PointerAction::None, done: Some(done) };
         // `OnLoaded`: the preview at the pointer straight away.
-        if let Some(p) = pointer {
+        if let Some(p) = sharex_capture::cursor_position() {
             this.update_picker(p);
         }
         this
     });
-    let displays = cx.displays();
-    let matched = match_monitors(&monitors, &displays);
-    let title = tr(m::ScreenColorPicker);
-    // Each overlay: its monitor, the bounds of a window and of a layer surface, its display and whether it is the one
-    // under the pointer, which takes the keyboard.
-    let overlays: Vec<Overlay> = overlay_open_order(style, monitors.len(), focused)
-        .into_iter()
-        .map(|index| {
-            let monitor = &monitors[index];
-            let display = matched[index].map(|i| &displays[i]);
-            let bounds = overlay_bounds(monitor.logical, display.map(|d| d.bounds()), x_screens);
-            Overlay { index, bounds, layer_bounds: layer_bounds(monitor), display_id: display.map(|d| d.id()), focus: index == focused }
-        })
-        .collect();
-    let open = move |style: OverlayStyle, o: &Overlay, state: &Entity<ScreenColorPicker>, cx: &mut App| -> gpui::Task<anyhow::Result<WindowHandle<ScreenColorPicker>>> {
-        let mut options = overlay_window_options(style, if style == OverlayStyle::LayerShell { o.layer_bounds } else { o.bounds }, o.display_id, o.focus);
-        options.window_background = WindowBackgroundAppearance::Transparent;
-        let s = state.clone();
-        let (focus, index) = (o.focus, o.index);
-        cx.open_window(options, move |window, cx| {
-            // The slot before the window's first frame, which GPUI draws as it opens: without it that frame has no
-            // preview or magnifier and nothing asks for the next.
-            let any = window.window_handle();
-            s.update(cx, |st, _| {
-                st.slots.insert(any.window_id(), (index, any));
-            });
-            // macOS: the whole display, menu bar included, not the part below it (#1505).
-            sharex_ui::native::cover_screen(window, cx);
-            window.set_window_title(title);
-            if overlay_takes_keys(style, focus) {
-                let handle = s.read(cx).focus.clone();
-                window.focus(&handle, cx);
-            }
-            if focus {
-                let keyboard = sharex_ui::native::take_overlay_keyboard(window, cx);
-                s.update(cx, |st, _| st.keyboard = keyboard);
-            }
-            s.clone()
-        })
-    };
-    // An overlay joined the pick as it opened; one that opened after the pick ended (Escape on an overlay already open,
-    // or a failed open) closes again, with the keyboard it may have taken. A failed open cancels the pick, so `done`
-    // gets `None`. False once it has ended.
-    let add = |opened: anyhow::Result<WindowHandle<ScreenColorPicker>>, state: &Entity<ScreenColorPicker>, cx: &mut App| -> bool {
-        match opened {
-            Ok(handle) if state.read(cx).closing => {
-                let keyboard = state.update(cx, |st, _| {
-                    st.slots.remove(&handle.window_id());
-                    st.keyboard.take()
-                });
-                if let Some(keyboard) = keyboard {
-                    keyboard.give_back();
-                }
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
-                false
-            }
-            Ok(_) => true,
-            Err(e) => {
-                log::error!("screen color picker: {e:#}");
-                state.update(cx, |st, cx| st.complete(None, cx));
-                false
-            }
-        }
-    };
-    // GPUI opens a window asynchronously. The first overlay opens alone, as it shows whether layer surfaces work here;
-    // the others then open together.
-    cx.spawn(async move |cx| {
-        let mut overlays = overlays.into_iter();
-        let Some(first) = overlays.next() else { return };
-        let mut opened = cx.update(|cx| open(style, &first, &state, cx)).await;
-        if let Err(e) = &opened
-            && style == OverlayStyle::LayerShell
-            && layer_shell_unsupported(e)
-        {
-            // A compositor without wlr-layer-shell (GNOME): normal windows over each monitor.
-            log::warn!("screen color picker: layer-shell overlay unavailable ({e}); falling back to normal windows");
-            style = OverlayStyle::Windowed;
-            opened = cx.update(|cx| {
-                state.update(cx, |st, _| st.layer = false);
-                open(style, &first, &state, cx)
-            })
-            .await;
-        }
-        if !cx.update(|cx| add(opened, &state, cx)) {
-            return;
-        }
-        let rest: Vec<_> = cx.update(|cx| overlays.map(|o| open(style, &o, &state, cx)).collect());
-        // Every task is awaited, so that a window that opened after the pick ended is closed too.
-        for task in rest {
-            let opened = task.await;
-            cx.update(|cx| add(opened, &state, cx));
-        }
-        cx.update(|cx| {
-            // A window closed by someone else (a compositor dropping a layer surface) cancels the pick.
-            let watched = state.downgrade();
-            let subscription = cx.on_window_closed(move |cx, id| {
-                let _ = watched.update(cx, |st, cx| {
-                    if !st.closing && st.slots.contains_key(&id) {
-                        st.complete(None, cx);
-                    }
-                });
-            });
-            state.update(cx, |st, _| st.close_watch = Some(subscription));
-        });
-    })
-    .detach();
+    screen_overlay::open(view, tr(m::ScreenColorPicker), cx);
     Ok(())
-}
-
-/// Where one of the picker's overlays opens.
-struct Overlay {
-    index: usize,
-    bounds: Bounds<Pixels>,
-    layer_bounds: Bounds<Pixels>,
-    display_id: Option<gpui::DisplayId>,
-    focus: bool,
 }
 
 /// `TaskHelpers.OpenScreenColorPicker`: picks a color with the task's options, copies its text (`Format`, or
@@ -583,9 +425,7 @@ mod tests {
                         let picker = cx.new(|cx| ScreenColorPicker {
                             screen: FrozenScreen::new(image::RgbaImage::new(1, 1), (0, 0)),
                             options: ScreenColorPickerOptions::default(),
-                            monitors: Vec::new(),
-                            slots: HashMap::new(),
-                            focus: cx.focus_handle(),
+                            windows: OverlayWindows::new(Vec::new(), cx),
                             pointer: None,
                             color: None,
                             magnifier: Vec::new(),
@@ -594,10 +434,6 @@ mod tests {
                                 let open = cx.default_global::<PickerOpen>().0;
                                 calls_done.borrow_mut().push((result, open));
                             })),
-                            closing: false,
-                            close_watch: None,
-                            layer: false,
-                            keyboard: None,
                         });
                         picker.update(cx, |this, cx| {
                             this.complete(incoming, cx);
