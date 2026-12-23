@@ -683,4 +683,4 @@ uploaders:
   YouTubeVideoPrivacy_Unlisted: "ไม่แสดงในรายการ"
   YouTube_Upload_failed: "การอัปโหลดล้มเหลว: {0}"
   YouTube_Upload_rejected: "การอัปโหลดถูกปฏิเสธ: {0}"
-  Yourls_Credentials_missing: "ลายเซ็น หรือ ชื่อผู้ใช้/รหัสผ่าน หายไป."
+  Yourls_Credentials_missing: "ไม่มีลายเซ็นหรือชื่อผู้ใช้/รหัสผ่าน"

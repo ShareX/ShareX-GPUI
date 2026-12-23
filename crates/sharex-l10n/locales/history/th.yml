@@ -123,7 +123,7 @@ history:
   HistoryWindows_Type: "ชนิด"
   HistoryWindows_URL: "URL"
   HistoryWindows_Upload_file: "อัปโหลดไฟล์"
-  ImageHistoryWindow_ConfirmOpenFileFormat: "คุณต้องการ เปิด นี้ ไฟล์?\n\n{0}"
+  ImageHistoryWindow_ConfirmOpenFileFormat: "คุณต้องการเปิดไฟล์นี้หรือไม่?\n\n{0}"
   ImageHistoryWindow_ItemsFormat: "{0:N0} รายการ"
   ImageHistoryWindow_NoItemsMatchCurrentFilter: "ไม่มีรายการที่ตรงกับตัวกรองปัจจุบัน"
   ImageHistoryWindow_OpenFile: "เปิดไฟล์หรือไม่"

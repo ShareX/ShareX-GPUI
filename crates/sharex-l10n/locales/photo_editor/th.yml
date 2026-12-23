@@ -333,7 +333,7 @@ photo_editor:
   EditorCommands_ClearLayerStyle: "ล้างสไตล์เลเยอร์"
   EditorCommands_ClearRecentFileList: "ล้างรายการไฟล์ล่าสุด"
   EditorCommands_Clipboard: "คลิปบอร์ด"
-  EditorCommands_ClipboardHasNoImage: "คลิปบอร์ด ไม่ มี รูปภาพ."
+  EditorCommands_ClipboardHasNoImage: "ไม่มีรูปภาพในคลิปบอร์ด"
   EditorCommands_Clockwise: "ตามเข็มนาฬิกา"
   EditorCommands_Close: "ปิด"
   EditorCommands_CloseAll: "ปิดทั้งหมด"
