@@ -86,26 +86,22 @@ fn take_focus<V: Focusable>(view: &gpui::Entity<V>, window: &mut gpui::Window, c
     view.update(cx, |_, cx| sharex_ui::focus::keep_focus(&handle, window, cx));
 }
 
-/// Opens the editor on `image` in its own window; the task gives the window once it is open (`sharex_ui::when_open`).
-pub fn open_editor_window(
+/// Opens an editor window on `image`: `setup` finishes the view before its first frame, and `closed` runs when the window
+/// is closed by the user, once nothing keeps it open.
+fn open_editor(
     image: image::RgbaImage,
-    path: Option<PathBuf>,
     options: EditorOptions,
     config: EditorConfig,
     screen: Option<TargetScreen>,
     cx: &mut App,
+    setup: impl FnOnce(&mut EditorView, &mut gpui::Context<EditorView>) + 'static,
+    closed: impl Fn(&gpui::Entity<EditorView>, &mut App) + 'static,
 ) -> gpui::Task<anyhow::Result<gpui::AnyWindowHandle>> {
     let (window_options, state) = editor_window_options(&options, screen, cx);
     let opening = gpui::open_window(window_options, cx, move |window, cx| {
         let view = cx.new(|cx| {
             let mut v = EditorView::new(image, options, config, cx);
-            if let Some(p) = &path {
-                v.remember_recent(p);
-            }
-            v.file_path = path;
-            if v.config.show_start_screen {
-                v.open_start_screen(cx);
-            }
+            setup(&mut v, cx);
             if v.config.open_background_panel {
                 v.toggle_background_panel(cx);
             }
@@ -116,10 +112,37 @@ pub fn open_editor_window(
         take_focus(&view, window, cx);
         // Closing with unsaved changes asks first (`RequestClose`).
         let v = view.clone();
-        window.on_window_should_close(cx, move |window, cx| v.update(cx, |v, cx| v.should_close(window, cx)));
+        window.on_window_should_close(cx, move |window, cx| {
+            let close = v.update(cx, |v, cx| v.should_close(window, cx));
+            if close {
+                closed(&v, cx);
+            }
+            close
+        });
         view
     });
     cx.spawn(async move |_| opening.await.map(|(window, _)| window))
+}
+
+/// Opens the editor on `image` in its own window; the task gives the window once it is open (`sharex_ui::when_open`).
+pub fn open_editor_window(
+    image: image::RgbaImage,
+    path: Option<PathBuf>,
+    options: EditorOptions,
+    config: EditorConfig,
+    screen: Option<TargetScreen>,
+    cx: &mut App,
+) -> gpui::Task<anyhow::Result<gpui::AnyWindowHandle>> {
+    let setup = move |v: &mut EditorView, cx: &mut gpui::Context<EditorView>| {
+        if let Some(p) = &path {
+            v.remember_recent(p);
+        }
+        v.file_path = path;
+        if v.config.show_start_screen {
+            v.open_start_screen(cx);
+        }
+    };
+    open_editor(image, options, config, screen, cx, setup, |_, _| {})
 }
 
 /// Opens the editor for an after capture task (`TaskHelpers.AnnotateImage`): Continue or Enter calls `done` with
@@ -134,32 +157,12 @@ pub fn open_editor_task(
     cx: &mut App,
     done: impl FnOnce(Option<image::RgbaImage>, &mut App) + 'static,
 ) -> gpui::Task<anyhow::Result<gpui::AnyWindowHandle>> {
-    let (window_options, state) = editor_window_options(&options, screen, cx);
-    let opening = gpui::open_window(window_options, cx, move |window, cx| {
-        let view = cx.new(|cx| {
-            let mut v = EditorView::new(image, options, config, cx);
-            v.task = Some(Box::new(done));
-            if v.config.open_background_panel {
-                v.toggle_background_panel(cx);
-            }
-            v
-        });
-        window.set_window_title(&view.read(cx).title());
-        EditorView::watch_window_state(&view, state.maximized, window, cx);
-        take_focus(&view, window, cx);
-        let v = view.clone();
-        window.on_window_should_close(cx, move |window, cx| {
-            if !v.update(cx, |v, cx| v.should_close(window, cx)) {
-                return false;
-            }
-            if let Some(done) = v.update(cx, |v, _| v.task.take()) {
-                cx.defer(move |cx| done(None, cx));
-            }
-            true
-        });
-        view
-    });
-    cx.spawn(async move |_| opening.await.map(|(window, _)| window))
+    let cancel = |v: &gpui::Entity<EditorView>, cx: &mut App| {
+        if let Some(done) = v.update(cx, |v, _| v.task.take()) {
+            cx.defer(move |cx| done(None, cx));
+        }
+    };
+    open_editor(image, options, config, screen, cx, move |v, _| v.task = Some(Box::new(done)), cancel)
 }
 
 /// Opens the toolbar customization dialog in its own window (`ShowToolbarEditor` of the task settings): `layout` is
