@@ -491,13 +491,12 @@ impl VideoTrimmerWindow {
     fn time_field(&self, edge: Edge, name: &'static str, window: &Window, cx: &App) -> impl IntoElement + use<> {
         let state = self.time_box(edge);
         let enabled = !self.project.is_empty();
-        let input = sharex_ui::a11y::text_input(sharex_ui::fields::input(state).disabled(!enabled).with_size(InputSize::XSmall), name);
         div().flex_none().flex().items_center().gap(px(6.0)).child(div().text_color(hsla(c::TEXT_DIM)).child(name)).child(
             controls::field(&state.focus_handle(cx), window, cx)
                 .debug_selector(move || format!("vt-time-{edge:?}"))
                 .w(px(98.0))
                 .when(!enabled, |d| d.opacity(0.5))
-                .child(sharex_ui::text_menu::input(input, state)),
+                .child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(sharex_ui::fields::input(state).disabled(!enabled).with_size(InputSize::XSmall), name), state)),
         )
     }
 
