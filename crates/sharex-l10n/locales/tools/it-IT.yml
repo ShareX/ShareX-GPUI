@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Seleziona una cartella di output esistente."
   VideoConverterViewModel_Select_input_dialog: "Seleziona video o animazione"
   VideoConverterViewModel_Select_output_dialog: "Seleziona cartella di output"
+  VideoConverterViewModel_Source_overwrite: "Il file di output non può essere il file di input. Usa un nome di file o una cartella diversi."
   VideoConverterViewModel_Stopping: "Arresto della conversione..."
   VideoConverterWindow_Average_bitrate: "Bitrate medio"
   VideoConverterWindow_Browse: "Sfoglia..."

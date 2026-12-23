@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "اختر مجلد مخرجات موجودًا."
   VideoConverterViewModel_Select_input_dialog: "اختيار فيديو أو رسم متحرك"
   VideoConverterViewModel_Select_output_dialog: "اختيار مجلد المخرجات"
+  VideoConverterViewModel_Source_overwrite: "لا يمكن أن يكون ملف المخرجات هو ملف الإدخال نفسه. استخدم اسم ملف أو مجلدًا مختلفًا."
   VideoConverterViewModel_Stopping: "جارٍ إيقاف التحويل..."
   VideoConverterWindow_Average_bitrate: "متوسط معدل البت"
   VideoConverterWindow_Browse: "استعراض..."

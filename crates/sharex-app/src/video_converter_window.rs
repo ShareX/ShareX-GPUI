@@ -253,6 +253,12 @@ impl VideoConverterWindow {
             self.status = tr(t::VideoConverterViewModel_Enter_output_name).to_owned();
             return cx.notify();
         };
+        // Not in ShareX, where FFmpeg refuses only a path spelled just like the input's and empties the input when it is
+        // spelled another way.
+        if sharex_tools::animated_gif_trimmer::same_path(&input, &output) {
+            self.status = tr(t::VideoConverterViewModel_Source_overwrite).to_owned();
+            return cx.notify();
+        }
         let settings = vc::Settings {
             input,
             codec: self.codec(),

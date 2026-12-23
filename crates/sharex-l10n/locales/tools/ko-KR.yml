@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "기존 출력 폴더를 선택하세요."
   VideoConverterViewModel_Select_input_dialog: "비디오 또는 애니메이션 선택"
   VideoConverterViewModel_Select_output_dialog: "출력 폴더 선택"
+  VideoConverterViewModel_Source_overwrite: "출력 파일은 입력 파일과 같을 수 없습니다. 다른 파일 이름이나 폴더를 사용하세요."
   VideoConverterViewModel_Stopping: "변환 중지 중..."
   VideoConverterWindow_Average_bitrate: "평균 비트레이트"
   VideoConverterWindow_Browse: "찾아보기..."

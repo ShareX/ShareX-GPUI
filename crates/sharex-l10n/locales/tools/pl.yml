@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Wybierz istniejący folder wyjściowy."
   VideoConverterViewModel_Select_input_dialog: "Wybierz film lub animację"
   VideoConverterViewModel_Select_output_dialog: "Wybierz folder wyjściowy"
+  VideoConverterViewModel_Source_overwrite: "Plik wyjściowy nie może być plikiem wejściowym. Użyj innej nazwy pliku lub innego folderu."
   VideoConverterViewModel_Stopping: "Zatrzymywanie konwersji..."
   VideoConverterWindow_Average_bitrate: "Średnia przepływność"
   VideoConverterWindow_Browse: "Przeglądaj..."

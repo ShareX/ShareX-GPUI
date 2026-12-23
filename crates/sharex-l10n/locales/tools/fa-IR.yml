@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "یک پوشه خروجی موجود انتخاب کنید."
   VideoConverterViewModel_Select_input_dialog: "انتخاب ویدئو یا پویانمایی"
   VideoConverterViewModel_Select_output_dialog: "انتخاب پوشه خروجی"
+  VideoConverterViewModel_Source_overwrite: "فایل خروجی نمی‌تواند همان فایل ورودی باشد. از نام فایل یا پوشهٔ دیگری استفاده کنید."
   VideoConverterViewModel_Stopping: "در حال توقف تبدیل..."
   VideoConverterWindow_Average_bitrate: "میانگین نرخ بیت"
   VideoConverterWindow_Browse: "مرور..."

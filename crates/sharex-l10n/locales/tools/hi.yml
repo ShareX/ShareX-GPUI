@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "मौजूदा आउटपुट फ़ोल्डर चुनें।"
   VideoConverterViewModel_Select_input_dialog: "वीडियो या एनिमेशन चुनें"
   VideoConverterViewModel_Select_output_dialog: "आउटपुट फ़ोल्डर चुनें"
+  VideoConverterViewModel_Source_overwrite: "आउटपुट फ़ाइल और इनपुट फ़ाइल एक ही नहीं हो सकतीं। कोई दूसरा फ़ाइल नाम या फ़ोल्डर इस्तेमाल करें।"
   VideoConverterViewModel_Stopping: "रूपांतरण रोका जा रहा है..."
   VideoConverterWindow_Average_bitrate: "औसत बिटरेट"
   VideoConverterWindow_Browse: "ब्राउज़ करें..."

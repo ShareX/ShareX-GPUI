@@ -640,6 +640,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Select an existing output folder."
   VideoConverterViewModel_Select_input_dialog: "Select video or animation"
   VideoConverterViewModel_Select_output_dialog: "Select output folder"
+  VideoConverterViewModel_Source_overwrite: "The output file cannot be the input file. Use a different file name or folder."
   VideoConverterViewModel_Stopping: "Stopping conversion..."
   VideoConverterWindow_Average_bitrate: "Average bitrate"
   VideoConverterWindow_Browse: "Browse..."

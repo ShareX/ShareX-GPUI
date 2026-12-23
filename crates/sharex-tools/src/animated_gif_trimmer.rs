@@ -1113,7 +1113,7 @@ fn has_gif_extension(path: &Path) -> bool {
 /// Legacy compares `Path.GetFullPath` of both, ignoring case on every system, so on a case-sensitive disk
 /// `Anim.gif` beside `anim.gif` is refused too; that is kept on purpose. The same file reached another way
 /// (a link, a short name) counts as well.
-pub(crate) fn same_path(first: &Path, second: &Path) -> bool {
+pub fn same_path(first: &Path, second: &Path) -> bool {
     let full = |path: &Path| full_path(path).to_string_lossy().to_lowercase();
     if full(first) == full(second) {
         return true;

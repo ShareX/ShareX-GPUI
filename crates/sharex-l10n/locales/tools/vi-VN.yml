@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Chọn một thư mục đầu ra hiện có."
   VideoConverterViewModel_Select_input_dialog: "Chọn video hoặc hoạt ảnh"
   VideoConverterViewModel_Select_output_dialog: "Chọn thư mục đầu ra"
+  VideoConverterViewModel_Source_overwrite: "Tệp đầu ra không thể là tệp đầu vào. Hãy dùng tên tệp hoặc thư mục khác."
   VideoConverterViewModel_Stopping: "Đang dừng chuyển đổi..."
   VideoConverterWindow_Average_bitrate: "Tốc độ bit trung bình"
   VideoConverterWindow_Browse: "Duyệt..."

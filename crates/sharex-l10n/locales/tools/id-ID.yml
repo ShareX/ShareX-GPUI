@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "Pilih folder keluaran yang ada."
   VideoConverterViewModel_Select_input_dialog: "Pilih video atau animasi"
   VideoConverterViewModel_Select_output_dialog: "Pilih folder keluaran"
+  VideoConverterViewModel_Source_overwrite: "File keluaran tidak boleh sama dengan file masukan. Gunakan nama file atau folder lain."
   VideoConverterViewModel_Stopping: "Menghentikan konversi..."
   VideoConverterWindow_Average_bitrate: "Bitrate rata-rata"
   VideoConverterWindow_Browse: "Telusuri..."

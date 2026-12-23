@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "既存の出力フォルダーを選択してください。"
   VideoConverterViewModel_Select_input_dialog: "動画またはアニメーションを選択"
   VideoConverterViewModel_Select_output_dialog: "出力フォルダーを選択"
+  VideoConverterViewModel_Source_overwrite: "出力ファイルを入力ファイルと同じにすることはできません。別のファイル名またはフォルダーを使用してください。"
   VideoConverterViewModel_Stopping: "変換を停止しています..."
   VideoConverterWindow_Average_bitrate: "平均ビットレート"
   VideoConverterWindow_Browse: "参照..."

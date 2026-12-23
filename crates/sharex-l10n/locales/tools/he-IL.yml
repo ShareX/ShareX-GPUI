@@ -638,6 +638,7 @@ tools:
   VideoConverterViewModel_Select_existing_output: "בחר תיקיית פלט קיימת."
   VideoConverterViewModel_Select_input_dialog: "בחר סרטון או הנפשה"
   VideoConverterViewModel_Select_output_dialog: "בחר תיקיית פלט"
+  VideoConverterViewModel_Source_overwrite: "קובץ הפלט לא יכול להיות קובץ הקלט. השתמש בשם קובץ אחר או בתיקייה אחרת."
   VideoConverterViewModel_Stopping: "עוצר את ההמרה..."
   VideoConverterWindow_Average_bitrate: "קצב סיביות ממוצע"
   VideoConverterWindow_Browse: "עיון..."
