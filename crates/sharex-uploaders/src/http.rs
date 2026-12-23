@@ -1067,9 +1067,27 @@ fn response_headers(response: &ureq::Response) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Sends one request on a thread of its own, so that a cancelled job ends at once: ureq blocks while a write or the
+/// server's answer takes its time, without a way to interrupt it. The thread left behind ends with its connection.
 fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, follow: bool, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
     let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(url));
     let client = agent(proxy_url.as_deref(), follow, timeout)?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let (request_job, url, headers) = (job.clone(), url.to_string(), headers.to_vec());
+    std::thread::Builder::new().name("http-request".into()).spawn(move || {
+        let _ = sender.send(send_blocking(&client, &request_job, method, &url, &headers, body));
+    })?;
+    loop {
+        match receiver.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if job.is_cancelled() => anyhow::bail!("cancelled"),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => anyhow::bail!("the request ended without an answer"),
+        }
+    }
+}
+
+fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body) -> anyhow::Result<ResponseInfo> {
     if let Some(relay) = &client.relay {
         // An earlier request's failure is not this one's.
         relay.take_failure();
@@ -1742,6 +1760,11 @@ mod tests {
         assert!(!no_proxy_list_bypasses("10.0.0.0/8", "192.0.2.1", None));
         assert!(no_proxy_list_bypasses("[::1]/128", "::1", None));
         assert!(!no_proxy_list_bypasses("2001:db8::/32", "2001:db9::1", None));
+        // The digits after an IPv6 address's last colon are part of it, not a port.
+        assert!(no_proxy_list_bypasses("2001:db8::5", "2001:db8::5", Some(443)));
+        assert!(no_proxy_list_bypasses("[2001:db8::5]", "2001:db8::5", Some(443)));
+        assert!(no_proxy_list_bypasses("[2001:db8::5]:8080", "2001:db8::5", Some(8080)));
+        assert!(!no_proxy_list_bypasses("[2001:db8::5]:8080", "2001:db8::5", Some(443)));
     }
 
     #[test]
