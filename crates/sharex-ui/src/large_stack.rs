@@ -11,7 +11,6 @@
 //! worker thread. Both thread-creation failures and panics inside `work` resolve the returned future cleanly so
 //! awaiting UI tasks never hang.
 
-use std::any::Any;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
