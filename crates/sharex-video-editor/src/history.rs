@@ -111,7 +111,7 @@ impl History {
     }
 
     pub fn is_saved(&self) -> bool {
-        *self.saved == *self.present
+        Arc::ptr_eq(&self.saved, &self.present) || *self.saved == *self.present
     }
 
     pub fn mark_saved(&mut self) {
