@@ -268,9 +268,13 @@ pub(crate) fn sk_to_bez(path: &crate::sk_path::SkPath) -> kurbo::BezPath {
 /// A path filled even-odd as linesweeper's non-zero contours (outer ones one way, holes the other), so an operation
 /// on it keeps its holes, as PathOps honours each operand's fill type. `None` when that fails.
 pub(crate) fn even_odd_to_nonzero(path: &kurbo::BezPath) -> Option<kurbo::BezPath> {
-    let contours = sharex_panic::catch_unwind(|| linesweeper::binary_op(path, &kurbo::BezPath::new(), linesweeper::FillRule::EvenOdd, linesweeper::BinaryOp::Union))
-        .ok()?
-        .ok()?;
+    binary_op(path, &kurbo::BezPath::new(), linesweeper::FillRule::EvenOdd, linesweeper::BinaryOp::Union)
+}
+
+/// An operation on two paths, all its contours as one path. `None` when it fails (a panic in the library counts as one
+/// too).
+fn binary_op(a: &kurbo::BezPath, b: &kurbo::BezPath, rule: linesweeper::FillRule, op: linesweeper::BinaryOp) -> Option<kurbo::BezPath> {
+    let contours = sharex_panic::catch_unwind(|| linesweeper::binary_op(a, b, rule, op)).ok()?.ok()?;
     let mut out = kurbo::BezPath::new();
     for contour in contours.contours() {
         out.extend(contour.path.elements().iter().copied());
@@ -295,7 +299,7 @@ pub(crate) fn from_bez(path: &kurbo::BezPath, fill_type: FillType) -> VectorPath
     maker.finish()
 }
 
-/// `SKPath.Op`: `None` when the operation fails (a panic in the library counts as one too).
+/// `SKPath.Op`: `None` when the operation fails.
 pub(crate) fn path_op(a: &kurbo::BezPath, b: &kurbo::BezPath, op: PathOp) -> Option<kurbo::BezPath> {
     let op = match op {
         PathOp::Union => linesweeper::BinaryOp::Union,
@@ -303,12 +307,7 @@ pub(crate) fn path_op(a: &kurbo::BezPath, b: &kurbo::BezPath, op: PathOp) -> Opt
         PathOp::Intersect => linesweeper::BinaryOp::Intersection,
         PathOp::Xor => linesweeper::BinaryOp::Xor,
     };
-    let contours = sharex_panic::catch_unwind(|| linesweeper::binary_op(a, b, linesweeper::FillRule::NonZero, op)).ok()?.ok()?;
-    let mut out = kurbo::BezPath::new();
-    for contour in contours.contours() {
-        out.extend(contour.path.elements().iter().copied());
-    }
-    Some(out)
+    binary_op(a, b, linesweeper::FillRule::NonZero, op)
 }
 
 /// The Path Selection tool (`PathSelectionTool`): selects whole sub-paths (Shift adds, Alt copies) to move or
