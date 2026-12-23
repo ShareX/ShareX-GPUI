@@ -51,7 +51,7 @@ impl Tool for MagicWandTool {
             return;
         }
         let p = input.doc_pixel();
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !doc.bounds().contains(p) {
             return;
         }
         let mode = self.base.resolve_mode(input);

@@ -64,8 +64,7 @@ impl EyedropperTool {
     /// The colour under a document pixel (`SampleAt`): from the canvas's composite for all layers, else from the
     /// host's sample image. `None` outside the document.
     pub fn sample_at(&self, host: &dyn EditorHost, p: PointI) -> Option<Color> {
-        let doc = host.document()?;
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !host.document()?.bounds().contains(p) {
             return None;
         }
         if self.all_layers
@@ -79,8 +78,7 @@ impl EyedropperTool {
 
     /// [`EyedropperTool::sample_at`] for the current layer, from the sample image taken once this drag.
     fn sample_held(&mut self, host: &dyn EditorHost, p: PointI) -> Option<Color> {
-        let doc = host.document()?;
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !host.document()?.bounds().contains(p) {
             return None;
         }
         let sample = self.held.get_or_insert_with(|| host.sample_image(false));

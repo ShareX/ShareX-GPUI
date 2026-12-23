@@ -68,6 +68,11 @@ impl RectI {
         self.left < other.right && self.right > other.left && self.top < other.bottom && self.bottom > other.top
     }
 
+    /// Whether a pixel is inside.
+    pub fn contains(&self, p: PointI) -> bool {
+        p.x >= self.left && p.x < self.right && p.y >= self.top && p.y < self.bottom
+    }
+
     /// `SKRectI.Union`: the bounding rectangle, empty rectangles included.
     pub fn union(a: RectI, b: RectI) -> RectI {
         RectI::new(a.left.min(b.left), a.top.min(b.top), a.right.max(b.right), a.bottom.max(b.bottom))

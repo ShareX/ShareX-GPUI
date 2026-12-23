@@ -281,7 +281,7 @@ impl Tool for SliceSelectTool {
             }
         }
         let p = input.doc_pixel();
-        let hit = doc.slices.iter().rposition(|s| p.x >= s.bounds.left && p.x < s.bounds.right && p.y >= s.bounds.top && p.y < s.bounds.bottom);
+        let hit = doc.slices.iter().rposition(|s| s.bounds.contains(p));
         self.select(doc, hit);
         host.refresh_options();
         host.invalidate_overlay();
@@ -372,9 +372,9 @@ impl Tool for SliceSelectTool {
     }
 
     fn options(&self, host: &dyn EditorHost) -> Vec<ToolOption> {
-        let Some(doc) = host.document() else { return vec![ToolOption::Label { text: tr(s::SliceTools_NoSliceSelected).into(), tooltip: None }] };
-        let Some(i) = self.selected(doc) else { return vec![ToolOption::Label { text: tr(s::SliceTools_NoSliceSelected).into(), tooltip: None }] };
-        let slice = &doc.slices[i];
+        let Some(slice) = host.document().and_then(|doc| Some(&doc.slices[self.selected(doc)?])) else {
+            return vec![ToolOption::Label { text: tr(s::SliceTools_NoSliceSelected).into(), tooltip: None }];
+        };
         vec![
             ToolOption::Text { id: "name", label: Some(tr(s::EditorCommands_NameColon).into()), value: slice.name.clone(), width: 160.0 },
             ToolOption::Text { id: "url", label: Some("URL:".into()), value: slice.url.clone(), width: 160.0 },

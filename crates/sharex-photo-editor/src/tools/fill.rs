@@ -268,7 +268,7 @@ impl Tool for PaintBucketTool {
         let Some(layer) = require_editable_layer(host, self.name()) else { return };
         let doc = host.document().unwrap();
         let p = input.doc_pixel();
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !doc.bounds().contains(p) {
             return;
         }
         let sample = host.sample_image(self.all_layers);
@@ -372,7 +372,7 @@ impl Tool for MagicEraserTool {
         let Some(layer) = require_editable_layer(host, self.name()) else { return };
         let doc = host.document_mut().unwrap();
         let p = input.doc_pixel();
-        if p.x < 0 || p.y < 0 || p.x >= doc.width() || p.y >= doc.height() {
+        if !doc.bounds().contains(p) {
             return;
         }
         layer_ops::unlock_background(doc.find_layer_mut(layer).unwrap());
