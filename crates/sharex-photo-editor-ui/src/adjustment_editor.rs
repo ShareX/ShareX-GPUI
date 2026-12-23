@@ -1486,15 +1486,8 @@ impl PhotoEditorWindow {
                         return;
                     }
                     let _ = handle.update(cx, |v, _, cx| {
-                        let Some(entry) = v.docs.iter_mut().find(|e| Some(e.id) == doc_id) else { return };
-                        let doc = &mut entry.doc;
-                        let Some(LayerContent::SmartObject(smart)) = layer_id.and_then(|id| doc.find_layer_mut(id)).map(|l| &mut l.content) else { return };
-                        let filter = sharex_photo_editor::imaging::smart_filters::create_adjustment(&name, &settings.borrow(), smart.filters.len());
-                        let history = tr(s::EditorCommands_SmartFilterHistory).replacen("{0}", &filter.name, 1);
-                        smart.filters.push(filter);
-                        doc.notify_structure_changed();
-                        doc.invalidate(None);
-                        doc.commit(&history);
+                        let (Some(entry), Some(layer)) = (v.docs.iter_mut().find(|e| Some(e.id) == doc_id), layer_id) else { return };
+                        crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| sharex_photo_editor::imaging::smart_filters::create_adjustment(&name, &settings.borrow(), count));
                         cx.notify();
                     });
                 },

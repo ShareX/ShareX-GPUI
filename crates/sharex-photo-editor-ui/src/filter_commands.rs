@@ -290,14 +290,7 @@ impl PhotoEditorWindow {
     /// `AddSmartFilter(w, smart, SmartFilterFactory.CreateLibrary(...))`.
     fn add_library_smart_filter(&mut self, doc_id: u64, layer: sharex_photo_editor::layer::LayerId, ty: &'static LibraryType, name: &str, values: &Values, cx: &mut Context<Self>) {
         let Some(entry) = self.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-        let doc = &mut entry.doc;
-        let Some(LayerContent::SmartObject(smart)) = doc.find_layer_mut(layer).map(|l| &mut l.content) else { return };
-        let smart_filter = library_effects::create_library(ty, name, values, smart.filters.len());
-        let history = tr(s::EditorCommands_SmartFilterHistory).replacen("{0}", &smart_filter.name, 1);
-        smart.filters.push(smart_filter);
-        doc.notify_structure_changed();
-        doc.invalidate(None);
-        doc.commit(&history);
+        crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| library_effects::create_library(ty, name, values, count));
         cx.notify();
     }
 
@@ -433,14 +426,7 @@ impl PhotoEditorWindow {
     /// `AddSmartFilter`: the filter on smart object `layer` of document `doc_id`, recorded there.
     fn add_smart_filter(&mut self, doc_id: u64, layer: sharex_photo_editor::layer::LayerId, filter: &'static FilterDefinition, values: &FilterValues, context: FilterContext, cx: &mut Context<Self>) {
         let Some(entry) = self.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-        let doc = &mut entry.doc;
-        let Some(LayerContent::SmartObject(smart)) = doc.find_layer_mut(layer).map(|l| &mut l.content) else { return };
-        let smart_filter = smart_filters::create_filter(filter, values, &context, smart.filters.len());
-        let history = tr(s::EditorCommands_SmartFilterHistory).replacen("{0}", &smart_filter.name, 1);
-        smart.filters.push(smart_filter);
-        doc.notify_structure_changed();
-        doc.invalidate(None);
-        doc.commit(&history);
+        crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| smart_filters::create_filter(filter, values, &context, count));
         cx.notify();
     }
 

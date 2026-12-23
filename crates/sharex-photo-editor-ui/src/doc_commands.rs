@@ -271,6 +271,18 @@ pub(crate) fn coverable_raster(doc: &PhotoDocument, action: &str, id: &str) -> R
     if can_cover(doc, layer) { Ok(layer) } else { Err(could_not_complete(id)) }
 }
 
+/// `AddSmartFilter`: the filter `make` makes (given how many the object has) at the end of smart object `layer`'s,
+/// recorded; nothing for another layer.
+pub(crate) fn add_smart_filter(doc: &mut PhotoDocument, layer: LayerId, make: impl FnOnce(usize) -> sharex_photo_editor::kinds::SmartFilter) {
+    let Some(LayerContent::SmartObject(smart)) = doc.find_layer_mut(layer).map(|l| &mut l.content) else { return };
+    let filter = make(smart.filters.len());
+    let history = format1(tr(s::EditorCommands_SmartFilterHistory), &filter.name);
+    smart.filters.push(filter);
+    doc.notify_structure_changed();
+    doc.invalidate(None);
+    doc.commit(history);
+}
+
 /// `BeginSelectionEdit` and the edit: the layer covering the document, the selected area in surface pixels and the
 /// selection's weight, given to `edit`.
 fn edit_in_selection(doc: &mut PhotoDocument, layer: LayerId, edit: impl FnOnce(&mut tiny_skia::Pixmap, RectI, Option<adjustments::Weight>)) {
@@ -552,18 +564,10 @@ impl PhotoEditorWindow {
     fn adjust_directly(&mut self, id: &str, settings: AdjustmentSettings, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.active_entry() else { return };
         let doc = &mut entry.doc;
-        if let Some(layer) = doc.active_mut() {
-            if let LayerContent::SmartObject(smart) = &mut layer.content {
-                // `AddSmartFilter`.
-                let filter = smart_filters::create_adjustment(name, &settings, smart.filters.len());
-                let history = format1(tr(s::EditorCommands_SmartFilterHistory), &filter.name);
-                smart.filters.push(filter);
-                doc.notify_structure_changed();
-                doc.invalidate(None);
-                doc.commit(history);
-                cx.notify();
-                return;
-            }
+        if let Some(layer) = doc.active().filter(|l| matches!(l.content, LayerContent::SmartObject(_))).map(|l| l.id()) {
+            add_smart_filter(doc, layer, |count| smart_filters::create_adjustment(name, &settings, count));
+            cx.notify();
+            return;
         }
         match coverable_raster(doc, &name.to_lowercase(), id) {
             Ok(layer) => {
