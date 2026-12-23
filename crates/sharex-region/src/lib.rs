@@ -419,6 +419,12 @@ impl RegionCapture {
         self.selected_window = window;
     }
 
+    /// Selects the hovered window, control or monitor.
+    fn select_hovered(&mut self) {
+        let region = CaptureRegion::new(self.hover_shape(), self.hover);
+        self.set_selection(region, self.hover_window.clone());
+    }
+
     fn clear_selection(&mut self) {
         self.interaction = Interaction::None;
         self.reset_creation_modifiers();
@@ -564,9 +570,7 @@ impl RegionCapture {
     /// `TryCompleteSelection`: the selection and added regions, or the hovered window when nothing is selected.
     fn try_complete_selection(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.has_any_region() && self.region_tool && self.hover.is_valid() {
-            let region = CaptureRegion::new(self.hover_shape(), self.hover);
-            let window = self.hover_window.clone();
-            self.set_selection(region, window);
+            self.select_hovered();
         }
         if !self.has_any_region() {
             return false;
@@ -759,9 +763,7 @@ impl RegionCapture {
             self.interaction = Interaction::Moving;
         } else if self.hover.is_valid() {
             self.add_selection_to_regions();
-            let region = CaptureRegion::new(self.hover_shape(), self.hover);
-            let w = self.hover_window.clone();
-            self.set_selection(region, w);
+            self.select_hovered();
             self.interaction_start = self.selection.clone();
             self.interaction = Interaction::PendingHover;
         } else {
@@ -1036,9 +1038,7 @@ impl RegionCapture {
         }
         if !self.has_valid_selection() {
             if self.hover.is_valid() {
-                let region = CaptureRegion::new(self.hover_shape(), self.hover);
-                let w = self.hover_window.clone();
-                self.set_selection(region, w);
+                self.select_hovered();
             } else {
                 self.clear_selection();
             }
