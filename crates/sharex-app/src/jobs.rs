@@ -1,9 +1,11 @@
 //! Running jobs (`TaskHelpers.ExecuteJob`): what hotkeys, workflows, menus and the tray start.
 
+use crate::screen_recording::start_stop_recording;
 use crate::state::AppState;
 use crate::tasks;
 use gpui::App;
 use sharex_capture::{PixelRect, Screenshot};
+use sharex_core::enums::{ScreenRecordOutput as Output, ScreenRecordStartMethod as Start};
 use sharex_core::settings::TaskSettings;
 use sharex_core::task_helpers::TaskMetadata;
 use sharex_core::HotkeyType;
@@ -56,54 +58,14 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         HotkeyType::AutoCapture => crate::auto_capture_window::show(task, cx),
         HotkeyType::StartAutoCapture => crate::auto_capture_window::start(task, cx),
         HotkeyType::StopAutoCapture => crate::auto_capture_window::stop(cx),
-        HotkeyType::ScreenRecorder => crate::screen_recording::start_stop_recording(
-            sharex_core::enums::ScreenRecordOutput::FFmpeg,
-            sharex_core::enums::ScreenRecordStartMethod::Region,
-            task,
-            cx,
-        ),
-        HotkeyType::ScreenRecorderActiveWindow => crate::screen_recording::start_stop_recording(
-            sharex_core::enums::ScreenRecordOutput::FFmpeg,
-            sharex_core::enums::ScreenRecordStartMethod::ActiveWindow,
-            task,
-            cx,
-        ),
-        HotkeyType::ScreenRecorderCustomRegion => crate::screen_recording::start_stop_recording(
-            sharex_core::enums::ScreenRecordOutput::FFmpeg,
-            sharex_core::enums::ScreenRecordStartMethod::CustomRegion,
-            task,
-            cx,
-        ),
-        HotkeyType::StartScreenRecorder => crate::screen_recording::start_stop_recording(
-            sharex_core::enums::ScreenRecordOutput::FFmpeg,
-            sharex_core::enums::ScreenRecordStartMethod::LastRegion,
-            task,
-            cx,
-        ),
-        HotkeyType::ScreenRecorderGIF => crate::screen_recording::start_stop_recording(
-            sharex_core::enums::ScreenRecordOutput::GIF,
-            sharex_core::enums::ScreenRecordStartMethod::Region,
-            task,
-            cx,
-        ),
-        HotkeyType::ScreenRecorderGIFActiveWindow => crate::screen_recording::start_stop_recording(
-            sharex_core::enums::ScreenRecordOutput::GIF,
-            sharex_core::enums::ScreenRecordStartMethod::ActiveWindow,
-            task,
-            cx,
-        ),
-        HotkeyType::ScreenRecorderGIFCustomRegion => crate::screen_recording::start_stop_recording(
-            sharex_core::enums::ScreenRecordOutput::GIF,
-            sharex_core::enums::ScreenRecordStartMethod::CustomRegion,
-            task,
-            cx,
-        ),
-        HotkeyType::StartScreenRecorderGIF => crate::screen_recording::start_stop_recording(
-            sharex_core::enums::ScreenRecordOutput::GIF,
-            sharex_core::enums::ScreenRecordStartMethod::LastRegion,
-            task,
-            cx,
-        ),
+        HotkeyType::ScreenRecorder => start_stop_recording(Output::FFmpeg, Start::Region, task, cx),
+        HotkeyType::ScreenRecorderActiveWindow => start_stop_recording(Output::FFmpeg, Start::ActiveWindow, task, cx),
+        HotkeyType::ScreenRecorderCustomRegion => start_stop_recording(Output::FFmpeg, Start::CustomRegion, task, cx),
+        HotkeyType::StartScreenRecorder => start_stop_recording(Output::FFmpeg, Start::LastRegion, task, cx),
+        HotkeyType::ScreenRecorderGIF => start_stop_recording(Output::GIF, Start::Region, task, cx),
+        HotkeyType::ScreenRecorderGIFActiveWindow => start_stop_recording(Output::GIF, Start::ActiveWindow, task, cx),
+        HotkeyType::ScreenRecorderGIFCustomRegion => start_stop_recording(Output::GIF, Start::CustomRegion, task, cx),
+        HotkeyType::StartScreenRecorderGIF => start_stop_recording(Output::GIF, Start::LastRegion, task, cx),
         HotkeyType::StopScreenRecording => crate::screen_recording::stop_recording(cx),
         HotkeyType::PauseScreenRecording => crate::screen_recording::pause_resume_recording(cx),
         HotkeyType::AbortScreenRecording => crate::screen_recording::abort_recording(cx),
