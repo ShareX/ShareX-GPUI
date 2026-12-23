@@ -477,7 +477,7 @@ impl AutoCaptureWindow {
 }
 
 fn tool_panel(p: &Palette) -> gpui::Div {
-    div().bg(hsla(p.background_panel)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(14.0))
+    crate::tool_style::panel(p).p(px(14.0))
 }
 
 impl Render for AutoCaptureWindow {

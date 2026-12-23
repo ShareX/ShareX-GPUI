@@ -681,11 +681,7 @@ impl ResponseWindow {
 }
 
 fn content_card(p: &Palette) -> gpui::Div {
-    div()
-        .bg(hsla(p.background_panel))
-        .scaled_border(1.0)
-        .border_color(hsla(p.border))
-        .rounded(px(6.0))
+    crate::tool_style::panel_card(p)
 }
 
 /// Cascadia Mono's line spacing relative to its size: (ascender 1900 + descender 480) / 2048. A `TextBox` spaces its

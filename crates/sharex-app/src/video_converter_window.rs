@@ -5,7 +5,6 @@
 //! (`VideoConverterOptions`), saved as they change. Closing the window stops a conversion (`Dispose`).
 
 use sharex_core::files::file_stem;
-use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::state::AppState;
 use gpui::component::input::{Input, InputEvent, InputState};
@@ -436,7 +435,7 @@ impl VideoConverterWindow {
 }
 
 fn panel(p: &Palette, padding: f32) -> gpui::Div {
-    div().bg(hsla(p.background_panel)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(padding))
+    crate::tool_style::panel(p).p(px(padding))
 }
 
 /// `TextBlock.section-heading` of this window: 15px, the text colour, 10 below.

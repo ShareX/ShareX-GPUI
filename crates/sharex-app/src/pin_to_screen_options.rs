@@ -393,11 +393,7 @@ impl OptionsWindow {
 
 /// `Border.tool-panel`: the panel background, a 1px border, radius 4 and padding 12; rows 10 apart.
 fn tool_panel(heading: &'static str, p: &Palette) -> gpui::Div {
-    div()
-        .bg(hsla(p.background_panel))
-        .scaled_border(1.0)
-        .border_color(hsla(p.border))
-        .rounded(px(4.0))
+    crate::tool_style::panel(p)
         .p(px(12.0))
         .flex()
         .flex_col()

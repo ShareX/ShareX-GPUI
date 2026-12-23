@@ -2,7 +2,6 @@
 //! text encoded as a QR code that follows the window's size, scanned from the screen, a region or an image file, and
 //! copied, saved or uploaded. Generating and scanning are `sharex_tools::qr_code`, off the UI thread.
 
-use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::state::AppState;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
@@ -369,7 +368,7 @@ fn svg(image: &RgbaImage) -> String {
 
 /// `Border.tool-panel` with `Padding="16"`.
 fn tool_panel(p: &Palette) -> gpui::Div {
-    div().bg(hsla(p.background_panel)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(16.0))
+    crate::tool_style::panel(p).p(px(16.0))
 }
 
 /// `OnKeyDown`: a plain Escape that no control used (86dbdb889) closes the window. The window shows nothing over its

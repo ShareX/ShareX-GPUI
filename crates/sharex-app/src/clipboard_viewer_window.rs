@@ -439,7 +439,7 @@ impl ClipboardViewerWindow {
 
     /// `Border.tool-panel`.
     fn tool_panel(p: &Palette) -> gpui::Div {
-        div().bg(hsla(p.background_panel)).scaled_border(1.0).border_color(hsla(p.border)).rounded(px(4.0)).p(px(12.0))
+        crate::tool_style::panel(p).p(px(12.0))
     }
 
     /// The empty state of a panel: an icon over a line of text.
