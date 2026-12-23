@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "小檔案"
   ReduceNoise: "降低雜訊"
   Roundness: "圓度"
+  SecondsShort: "{0} 秒"
   SelectAllClips: "全選"
   ShelfEmpty: "將影片、音訊和圖片拖放到這裡，或按一下瀏覽"
   ShowFile: "在資料夾中顯示"

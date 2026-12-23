@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Klein bestand"
   ReduceNoise: "Ruis verminderen"
   Roundness: "Rondheid"
+  SecondsShort: "{0} s"
   SelectAllClips: "Alles selecteren"
   ShelfEmpty: "Sleep video's, audio en afbeeldingen hierheen of klik om te bladeren"
   ShowFile: "Tonen in map"

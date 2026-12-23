@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Небольшой файл"
   ReduceNoise: "Уменьшить шум"
   Roundness: "Скругление"
+  SecondsShort: "{0} с"
   SelectAllClips: "Выделить всё"
   ShelfEmpty: "Перетащите сюда видео, звук и изображения или нажмите для выбора"
   ShowFile: "Показать в папке"

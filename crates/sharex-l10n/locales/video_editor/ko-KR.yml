@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "작은 파일"
   ReduceNoise: "잡음 줄이기"
   Roundness: "둥글기"
+  SecondsShort: "{0}초"
   SelectAllClips: "모두 선택"
   ShelfEmpty: "비디오, 오디오, 이미지를 여기에 놓거나 클릭하여 찾아보세요"
   ShowFile: "폴더에서 보기"

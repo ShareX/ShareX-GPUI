@@ -1323,6 +1323,35 @@ mod tests {
     }
 
     #[gpui::test]
+    fn what_a_drag_cuts_off_stays_until_it_ends(cx: &mut gpui::TestAppContext) {
+        let (view, _, cx) = editor(cx);
+        view.update(cx, |v, _| v.timeline.snapping = false);
+        let whole = vec![vec![(0.0, 4.0), (4.0, 4.0)]];
+        // The start of the second clip and the end of the first, both a second inwards.
+        for (grab, by, after) in [(4.03, 100.0, vec![vec![(0.0, 4.0), (4.0, 2.97)]]), (3.97, -100.0, vec![vec![(0.0, 2.97), (2.97, 4.0)]])] {
+            let (from, cut) = (at(&view, 0, grab, cx), at(&view, 0, 4.0, cx));
+            let to = |part: f32| from + point(px(by * part), px(0.0));
+            let hold = |place: Point<Pixels>, cx: &mut VisualTestContext| {
+                cx.simulate_mouse_move(place, Some(MouseButton::Left), Modifiers::none());
+                draw(cx);
+            };
+            cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+            hold(to(1.0), cx);
+            assert_eq!(spans(&view, cx), whole);
+            cx.simulate_mouse_up(to(1.0), MouseButton::Left, Modifiers::none());
+            assert_eq!(spans(&view, cx), after);
+            // It is one step, and none when the end came back.
+            cx.simulate_keystrokes("secondary-z");
+            assert_eq!(spans(&view, cx), whole);
+            cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+            hold(to(1.0), cx);
+            hold(cut, cx);
+            cx.simulate_mouse_up(cut, MouseButton::Left, Modifiers::none());
+            assert_eq!((spans(&view, cx), view.update(cx, |v, _| v.history.can_redo())), (whole.clone(), true));
+        }
+    }
+
+    #[gpui::test]
     fn thumbnails_go_with_their_file(cx: &mut gpui::TestAppContext) {
         let (view, _, cx) = editor(cx);
         let picture = |index| {

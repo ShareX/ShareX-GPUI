@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "छोटी फ़ाइल"
   ReduceNoise: "शोर कम करें"
   Roundness: "गोलाई"
+  SecondsShort: "{0} सेकंड"
   SelectAllClips: "सभी चुनें"
   ShelfEmpty: "वीडियो, ऑडियो और छवियाँ यहाँ छोड़ें, या ब्राउज़ करने के लिए क्लिक करें"
   ShowFile: "फ़ोल्डर में दिखाएँ"

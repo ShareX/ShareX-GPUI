@@ -29,13 +29,17 @@ const LANE: Rgba8 = Rgba8::rgb(0x2D2D2D);
 const RULER: Rgba8 = Rgba8::rgb(0x2C2C2C);
 /// The bar at the top of a clip with its name.
 const NAME_HEIGHT: f32 = 17.0;
+/// Over what a drag cuts off a clip, and the label with how long that is.
+const CUT: Rgba8 = Rgba8::argb(0xD0481C20);
+const CUT_LABEL: Rgba8 = Rgba8::rgb(0xD92D2D);
 
 #[derive(Clone, Copy, Debug)]
 enum Drag {
     Playhead,
     /// A clip, held this far from its start.
     Clip { clip: Id, hold: Time, from: Point<Pixels>, moving: bool },
-    Edge { clip: Id, edge: Edge, from: Point<Pixels>, moving: bool },
+    /// An end of a clip, to go to `to`. What that cuts off stays on its track until the drag ends, `cut` long.
+    Edge { clip: Id, edge: Edge, from: Point<Pixels>, moving: bool, to: Time, cut: Time },
     /// The window on the overview, held this far from its left end.
     Overview { hold: f32 },
 }
@@ -142,7 +146,7 @@ impl VideoEditorWindow {
                     let start = self.project().clip(clip).map_or(Time::ZERO, |c| c.start);
                     let hold = self.timeline.view.time(x) - start;
                     self.timeline.drag = Some(match edge {
-                        Some(edge) => Drag::Edge { clip, edge, from: e.position, moving: false },
+                        Some(edge) => Drag::Edge { clip, edge, from: e.position, moving: false, to: Time::ZERO, cut: Time::ZERO },
                         None => Drag::Clip { clip, hold, from: e.position, moving: false },
                     });
                 }
@@ -167,21 +171,23 @@ impl VideoEditorWindow {
         let still = |from: Point<Pixels>| f32::from(at.x - from.x).abs().max(f32::from(at.y - from.y).abs()) < 4.0;
         match self.timeline.drag {
             Some(Drag::Playhead) => self.playhead_to(x, cx),
-            Some(Drag::Edge { clip, edge, from, moving }) => {
+            Some(Drag::Edge { clip, edge, from, moving, .. }) => {
                 if !moving && still(from) {
                     return;
                 }
-                self.timeline.drag = Some(Drag::Edge { clip, edge, from, moving: true });
                 let time = view.time(x);
                 // Every move starts over from the project before the drag, so it can go back and forth.
                 let before = self.history.before_open("trim").clone();
                 let caught = if snapping { layout::snap(&before, &view, playhead, &[clip], &[time]) } else { None };
                 self.timeline.caught = caught.map(|(_, to)| to);
-                let time = caught.map_or(time, |(_, to)| to);
-                self.edit_open("trim", cx, |p| {
-                    *p = (*before).clone();
-                    p.trim(clip, edge, time);
-                });
+                let to = caught.map_or(time, |(_, to)| to);
+                let mut after = (*before).clone();
+                after.trim(clip, edge, to);
+                let length = |p: &Project| p.clip(clip).map_or(Time::ZERO, |c| c.length);
+                let cut = (length(&before) - length(&after)).max(Time::ZERO);
+                self.timeline.drag = Some(Drag::Edge { clip, edge, from, moving: true, to, cut });
+                // On a packed track the clips would close up under the pointer, so a cut is only shown until the drag ends.
+                self.edit_open("trim", cx, |p| *p = if cut > Time::ZERO { (*before).clone() } else { after });
             }
             Some(Drag::Clip { clip, hold, from, moving }) => {
                 if !moving && still(from) {
@@ -253,6 +259,14 @@ impl VideoEditorWindow {
         self.hover_time().filter(|_| !self.player.is_playing())
     }
 
+    /// How much the drag going on cuts off `clip`, and at which end.
+    fn cut_of(&self, clip: Id) -> Option<(Edge, Time)> {
+        match self.timeline.drag {
+            Some(Drag::Edge { clip: dragged, edge, cut, .. }) if dragged == clip && cut > Time::ZERO => Some((edge, cut)),
+            _ => None,
+        }
+    }
+
     fn move_dragged(&mut self, clip: Id, start: Time, x: f32, y: f32, cx: &mut Context<Self>) {
         let (view, snapping, playhead) = (self.timeline.view, self.timeline.snapping, self.player.position());
         let before = self.history.before_open("move").clone();
@@ -284,6 +298,11 @@ impl VideoEditorWindow {
             self.selection = vec![clip];
             let (x, _) = self.on_tracks(from);
             self.playhead_to(x, cx);
+        }
+        if let Drag::Edge { clip, edge, to, cut, .. } = drag
+            && cut > Time::ZERO
+        {
+            self.edit_open("trim", cx, |p| p.trim(clip, edge, to));
         }
         self.finish_edit(cx);
     }
@@ -675,6 +694,49 @@ fn text(text: impl Into<SharedString>, at: Point<Pixels>, height: f32, size_: f3
     let _ = line.paint(at, px(height), gpui::TextAlign::Left, None, window, cx);
 }
 
+/// How long a cut is: `0.27s`, `1.6s`, and from a minute on `01:05.20`.
+fn cut_label(length: Time) -> String {
+    let seconds = length.seconds();
+    if seconds >= 60.0 {
+        return format_time(length);
+    }
+    // Single frames count in a short one.
+    let number = if seconds < 1.0 { format!("{seconds:.2}") } else { format!("{seconds:.1}") };
+    tr(v::SecondsShort).replace("{0}", &number)
+}
+
+/// A clip's place in two: what stays of it, and the `cut` pixels that go at `edge`.
+fn split_place(place: Bounds<Pixels>, edge: Edge, cut: Pixels) -> (Bounds<Pixels>, Bounds<Pixels>) {
+    // A frame is left of a clip, however narrow.
+    let cut = cut.min(place.size.width - px(2.0)).max(px(0.0));
+    let part = |x: Pixels, width: Pixels| Bounds::new(point(x, place.origin.y), size(width, place.size.height));
+    let rest = place.size.width - cut;
+    match edge {
+        Edge::Start => (part(place.left() + cut, rest), part(place.left(), cut)),
+        Edge::End => (part(place.left(), rest), part(place.left() + rest, cut)),
+    }
+}
+
+/// How long the part being cut off is, in the middle of what can be seen of it. It goes over the clips beside a part too
+/// narrow for it.
+fn paint_cut_label(length: Time, gone: Bounds<Pixels>, tracks: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    const HEIGHT: f32 = 17.0;
+    let shown = gone.intersect(&tracks);
+    if shown.size.width <= px(0.0) || shown.size.height <= px(0.0) {
+        return;
+    }
+    let label = SharedString::from(cut_label(length));
+    let mut font = sharex_ui::fonts::font(Theme::get(cx).font_family);
+    font.weight = gpui::FontWeight::SEMIBOLD;
+    let run = TextRun { len: label.len(), font, color: hsla(c::WHITE), background_color: None, underline: None, strikethrough: None };
+    let line = window.text_system().shape_line(label, px(11.0), &[run], None);
+    let width = line.width + px(12.0);
+    let x = (shown.center().x - width / 2.0).min(tracks.right() - width - px(2.0)).max(tracks.left() + px(2.0));
+    let pill = Bounds::new(point(x, gone.center().y - px(HEIGHT / 2.0)), size(width, px(HEIGHT)));
+    window.paint_quad(gpui::fill(pill, hsla(CUT_LABEL)).corner_radii(Corners::all(px(5.0))));
+    let _ = line.paint(point(x + px(6.0), pill.origin.y), px(HEIGHT), gpui::TextAlign::Left, None, window, cx);
+}
+
 /// A time on the ruler: `1:05`, and with frames when they are what is counted.
 fn ruler_label(time: Time, frames: Option<i64>) -> String {
     let full = format_time(time);
@@ -691,6 +753,7 @@ impl VideoEditorWindow {
         let view = self.timeline.view;
         self.paint_ruler(bounds, window, cx);
         window.with_content_mask(Some(gpui::ContentMask { bounds: tracks }), |window| {
+            let mut label = None;
             for (track, (top, height)) in self.project().tracks.iter().zip(layout::rows(self.project())) {
                 let row = Bounds::new(point(tracks.origin.x, tracks.origin.y + px(top - view.scroll_y)), size(tracks.size.width, px(height)));
                 window.paint_quad(gpui::fill(row, hsla(LANE)));
@@ -701,8 +764,14 @@ impl VideoEditorWindow {
                     }
                     // A hairline between two clips that touch.
                     let place = Bounds::new(point(tracks.origin.x + px(from), row.origin.y), size(px((to - from - 1.0).max(2.0)), px(height)));
-                    self.paint_clip(track, clip, place, tracks, p, window, cx);
+                    let cut = self.cut_of(clip.id).map(|(edge, length)| (length, split_place(place, edge, px((length.seconds() * view.zoom) as f32))));
+                    let (kept, gone) = cut.map_or((place, None), |(_, (kept, gone))| (kept, Some(gone)));
+                    self.paint_clip(track, clip, place, kept, gone, tracks, p, window, cx);
+                    label = label.or(cut.map(|(length, (_, gone))| (length, gone)));
                 }
+            }
+            if let Some((length, gone)) = label {
+                paint_cut_label(length, gone, tracks, window, cx);
             }
         });
         // What a drag caught on, then the playhead over everything.
@@ -750,7 +819,9 @@ impl VideoEditorWindow {
         }
     }
 
-    fn paint_clip(&self, track: &Track, clip: &Clip, place: Bounds<Pixels>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
+    /// A clip at `place`. While a drag cuts some of it off, that is `gone` and the rest `kept`, which is all of it otherwise.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_clip(&self, track: &Track, clip: &Clip, place: Bounds<Pixels>, kept: Bounds<Pixels>, gone: Option<Bounds<Pixels>>, tracks: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
         let media = self.project().media_of(clip);
         let kind = clip_kind(self.project(), track, clip);
         let selected = self.selection.contains(&clip.id);
@@ -792,11 +863,14 @@ impl VideoEditorWindow {
                     window.paint_path(path, hsla(c::DEEP.with_alpha(0x90)));
                 }
             }
-            if place.size.width > px(26.0) {
+            if let Some(gone) = gone {
+                window.paint_quad(gpui::fill(gone, hsla(CUT)));
+            }
+            if kept.size.width > px(26.0) {
                 let color = Rgba8::argb(0xE8FFFFFF);
                 let speed = clip.source().map(|s| s.speed).filter(|s| *s != 1.0).map(|s| format!("{s}×  ")).unwrap_or_default();
                 // The name stays in sight while its clip runs out on the left.
-                let x = place.origin.x.max(tracks.origin.x) + px(7.0);
+                let x = kept.origin.x.max(tracks.origin.x) + px(7.0);
                 text(format!("{speed}{}", self.clip_name(clip)), point(x, place.origin.y), NAME_HEIGHT, 11.0, hsla(color), window, cx);
             }
         });
@@ -804,11 +878,11 @@ impl VideoEditorWindow {
             window.paint_quad(gpui::fill(place, hsla(c::DEEP.with_alpha(0x90))).corner_radii(Corners::all(radius)));
         }
         if selected {
-            window.paint_quad(gpui::quad(place, Corners::all(radius), gpui::transparent_black(), Edges::all(px(1.5)), hsla(p.accent_icon), gpui::BorderStyle::Solid));
+            window.paint_quad(gpui::quad(kept, Corners::all(radius), gpui::transparent_black(), Edges::all(px(1.5)), hsla(p.accent_icon), gpui::BorderStyle::Solid));
             // Grips where the clip can be trimmed.
-            if !track.locked && place.size.width > px(24.0) {
-                for x in [place.left() + px(3.5), place.right() - px(5.5)] {
-                    let grip = Bounds::new(point(x, place.center().y - px(8.0)), size(px(2.0), px(16.0)));
+            if !track.locked && kept.size.width > px(24.0) {
+                for x in [kept.left() + px(3.5), kept.right() - px(5.5)] {
+                    let grip = Bounds::new(point(x, kept.center().y - px(8.0)), size(px(2.0), px(16.0)));
                     window.paint_quad(gpui::fill(grip, hsla(p.accent_icon)).corner_radii(Corners::all(px(1.0))));
                 }
             }
@@ -857,6 +931,22 @@ impl VideoEditorWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_says_how_long_it_is() {
+        for (seconds, label) in [(1.0 / 30.0, "0.03s"), (0.5, "0.50s"), (1.6, "1.6s"), (59.0, "59.0s"), (65.2, "01:05.20")] {
+            assert_eq!(cut_label(Time::from_seconds(seconds)), label);
+        }
+    }
+
+    #[test]
+    fn a_cut_divides_the_place_of_its_clip() {
+        let part = |x: f32, width: f32| Bounds::new(point(px(x), px(5.0)), size(px(width), px(58.0)));
+        assert_eq!(split_place(part(100.0, 200.0), Edge::Start, px(50.0)), (part(150.0, 150.0), part(100.0, 50.0)));
+        assert_eq!(split_place(part(100.0, 200.0), Edge::End, px(50.0)), (part(100.0, 150.0), part(250.0, 50.0)));
+        // Something is always left to see.
+        assert_eq!(split_place(part(100.0, 200.0), Edge::Start, px(200.0)), (part(298.0, 2.0), part(100.0, 198.0)));
+    }
 
     #[test]
     fn ruler_labels_count_seconds_or_frames() {

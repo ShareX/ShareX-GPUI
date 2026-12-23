@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "ไฟล์ขนาดเล็ก"
   ReduceNoise: "ลดเสียงรบกวน"
   Roundness: "ความโค้งมน"
+  SecondsShort: "{0} วินาที"
   SelectAllClips: "เลือกทั้งหมด"
   ShelfEmpty: "วางวิดีโอ เสียง และรูปภาพที่นี่ หรือคลิกเพื่อเลือก"
   ShowFile: "แสดงในโฟลเดอร์"

@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "קובץ קטן"
   ReduceNoise: "הפחתת רעש"
   Roundness: "עיגול"
+  SecondsShort: "{0} שנ׳"
   SelectAllClips: "בחירת הכול"
   ShelfEmpty: "יש לשחרר כאן סרטונים, שמע ותמונות, או ללחוץ לעיון"
   ShowFile: "הצגה בתיקייה"

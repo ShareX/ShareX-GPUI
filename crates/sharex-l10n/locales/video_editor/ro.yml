@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "Fișier mic"
   ReduceNoise: "Reduce zgomotul"
   Roundness: "Rotunjire"
+  SecondsShort: "{0} s"
   SelectAllClips: "Selectează tot"
   ShelfEmpty: "Plasați aici videoclipuri, sunete și imagini sau faceți clic pentru a răsfoi"
   ShowFile: "Arată în folder"

@@ -50,6 +50,7 @@ video_editor:
   QualitySmall: "ملف صغير"
   ReduceNoise: "تقليل الضوضاء"
   Roundness: "الاستدارة"
+  SecondsShort: "{0} ث"
   SelectAllClips: "تحديد الكل"
   ShelfEmpty: "أفلت مقاطع الفيديو والصوت والصور هنا، أو انقر للاستعراض"
   ShowFile: "إظهار في المجلد"
