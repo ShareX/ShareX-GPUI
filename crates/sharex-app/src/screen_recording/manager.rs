@@ -1204,7 +1204,7 @@ fn launch_recording_window_and_runner(
             }
             // The recorder thread did not start, or ended without saying how: nothing is recording any more.
             if !finished {
-                let _ = cx.update(|cx| {
+                cx.update(|cx| {
                     stop_recording_highlighter(cx);
                     let _ = record_window.update(cx, |view, win, _| {
                         view.remove_tray();
@@ -1652,7 +1652,7 @@ mod tests {
             ffmpeg_path: None,
         };
         let session = RecordingSession::new(config, move |opts, cbs| {
-            targets_clone.lock().unwrap().push(opts.target.clone());
+            targets_clone.lock().unwrap().push(opts.target);
             Ok(Box::new(FakeRecorder::new(opts, cbs)?))
         });
 

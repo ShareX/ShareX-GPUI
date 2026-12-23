@@ -10100,7 +10100,7 @@ fn wave_edge(source: &RgbaImage, v: &Values) -> RgbaImage {
     let v_waves = (((h / range + 1) / 2) * 2).max(2) - 1;
     let h_range = w / h_waves;
     let v_range = h / v_waves;
-    let step = (range / depth).max(1).min(10) as usize;
+    let step = (range / depth).clamp(1, 10) as usize;
     let mut points: Vec<(f32, f32)> = Vec::new();
     if top {
         let start = if left { depth } else { 0 };
