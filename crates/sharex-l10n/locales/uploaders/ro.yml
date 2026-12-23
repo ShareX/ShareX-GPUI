@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Expirare"
   DestinationSettings_Field_Expiry_Time: "Timp de expirare"
   DestinationSettings_Field_Exposure: "Vizibilitate"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Acceptă certificatul FTPS nevalid"
   DestinationSettings_Field_FTPS_Certificate_Location: "Locația certificatului FTPS"
   DestinationSettings_Field_FTPS_Encryption: "Criptare FTPS"
   DestinationSettings_Field_File_ID_Length: "Lungimea ID-ului fișierului"

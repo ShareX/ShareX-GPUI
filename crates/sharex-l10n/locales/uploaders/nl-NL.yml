@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Vervaldatum"
   DestinationSettings_Field_Expiry_Time: "Vervaltijd"
   DestinationSettings_Field_Exposure: "Zichtbaarheid"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Ongeldig FTPS-certificaat accepteren"
   DestinationSettings_Field_FTPS_Certificate_Location: "Locatie van FTPS-certificaat"
   DestinationSettings_Field_FTPS_Encryption: "FTPS-versleuteling"
   DestinationSettings_Field_File_ID_Length: "Lengte van bestands-id"

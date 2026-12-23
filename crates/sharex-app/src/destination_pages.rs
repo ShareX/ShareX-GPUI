@@ -386,6 +386,8 @@ static FTP_ACCOUNT: &[Member] = &[
     tip(m("HttpHomePathNoExtension", Kind::Bool), s::DestinationSettingsTip_HttpHomePathNoExtension),
     tip(m("FTPSEncryption", Kind::Choice(&FTPS_ENCRYPTION)), s::DestinationSettingsTip_Ftp_FTPSEncryption),
     tip(m("FTPSCertificateLocation", Kind::Text), s::DestinationSettingsTip_Ftp_FTPSCertificateLocation),
+    // Not in C#, which accepts any certificate when no file is set; the error for a refused one names this option.
+    tip(m("FTPSAcceptInvalidCertificate", Kind::Bool), sharex_l10n::main::DestinationSettingsFtp_AcceptInvalidWarning),
     tip(m("Keypath", Kind::Text), s::DestinationSettingsTip_Ftp_Keypath),
     tip(enc("Passphrase"), s::DestinationSettingsTip_Ftp_Passphrase),
 ];

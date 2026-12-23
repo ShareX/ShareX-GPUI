@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "有効期限"
   DestinationSettings_Field_Expiry_Time: "有効期間"
   DestinationSettings_Field_Exposure: "公開範囲"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "無効な FTPS 証明書を受け入れる"
   DestinationSettings_Field_FTPS_Certificate_Location: "FTPS 証明書の場所"
   DestinationSettings_Field_FTPS_Encryption: "FTPS 暗号化"
   DestinationSettings_Field_File_ID_Length: "ファイル ID の長さ"

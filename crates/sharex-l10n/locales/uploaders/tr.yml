@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Süre sonu"
   DestinationSettings_Field_Expiry_Time: "Geçerlilik süresi"
   DestinationSettings_Field_Exposure: "Görünürlük"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Geçersiz FTPS sertifikasını kabul et"
   DestinationSettings_Field_FTPS_Certificate_Location: "FTPS sertifikasının konumu"
   DestinationSettings_Field_FTPS_Encryption: "FTPS şifrelemesi"
   DestinationSettings_Field_File_ID_Length: "Dosya kimliği uzunluğu"

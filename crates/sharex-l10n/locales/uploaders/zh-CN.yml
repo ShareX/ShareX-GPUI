@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "过期时间"
   DestinationSettings_Field_Expiry_Time: "过期时间"
   DestinationSettings_Field_Exposure: "可见性"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "接受无效的 FTPS 证书"
   DestinationSettings_Field_FTPS_Certificate_Location: "FTPS 证书位置"
   DestinationSettings_Field_FTPS_Encryption: "FTPS 加密"
   DestinationSettings_Field_File_ID_Length: "文件 ID 长度"

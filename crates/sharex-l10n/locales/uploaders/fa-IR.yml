@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "انقضا"
   DestinationSettings_Field_Expiry_Time: "زمان انقضا"
   DestinationSettings_Field_Exposure: "نمایانی"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "پذیرش گواهی نامعتبر FTPS"
   DestinationSettings_Field_FTPS_Certificate_Location: "محل گواهی FTPS"
   DestinationSettings_Field_FTPS_Encryption: "رمزگذاری FTPS"
   DestinationSettings_Field_File_ID_Length: "طول شناسه فایل"

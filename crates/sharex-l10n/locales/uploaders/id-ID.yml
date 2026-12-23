@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Kedaluwarsa"
   DestinationSettings_Field_Expiry_Time: "Waktu kedaluwarsa"
   DestinationSettings_Field_Exposure: "Visibilitas"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Terima sertifikat FTPS yang tidak valid"
   DestinationSettings_Field_FTPS_Certificate_Location: "Lokasi sertifikat FTPS"
   DestinationSettings_Field_FTPS_Encryption: "Enkripsi FTPS"
   DestinationSettings_Field_File_ID_Length: "Panjang ID file"

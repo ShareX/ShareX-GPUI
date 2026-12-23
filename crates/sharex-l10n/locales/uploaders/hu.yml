@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Lejárat"
   DestinationSettings_Field_Expiry_Time: "Lejárati idő"
   DestinationSettings_Field_Exposure: "Láthatóság"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Érvénytelen FTPS-tanúsítvány elfogadása"
   DestinationSettings_Field_FTPS_Certificate_Location: "FTPS-tanúsítvány helye"
   DestinationSettings_Field_FTPS_Encryption: "FTPS-titkosítás"
   DestinationSettings_Field_File_ID_Length: "Fájlazonosító hossza"

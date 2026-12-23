@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Udløbsdato"
   DestinationSettings_Field_Expiry_Time: "Gyldighedsperiode"
   DestinationSettings_Field_Exposure: "Eksponering"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Accepter ugyldigt FTPS-certifikat"
   DestinationSettings_Field_FTPS_Certificate_Location: "Placering af FTPS-certifikat"
   DestinationSettings_Field_FTPS_Encryption: "FTPS-kryptering"
   DestinationSettings_Field_File_ID_Length: "Fil-id-længde"

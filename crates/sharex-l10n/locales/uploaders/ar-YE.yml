@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "انتهاء الصلاحية"
   DestinationSettings_Field_Expiry_Time: "وقت انتهاء الصلاحية"
   DestinationSettings_Field_Exposure: "الظهور"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "قبول شهادة FTPS غير صالحة"
   DestinationSettings_Field_FTPS_Certificate_Location: "موقع شهادة FTPS"
   DestinationSettings_Field_FTPS_Encryption: "تشفير FTPS"
   DestinationSettings_Field_File_ID_Length: "طول معرّف الملف"

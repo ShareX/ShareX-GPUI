@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "समाप्ति"
   DestinationSettings_Field_Expiry_Time: "समाप्ति समय"
   DestinationSettings_Field_Exposure: "दृश्यता"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "अमान्य FTPS प्रमाणपत्र स्वीकार करें"
   DestinationSettings_Field_FTPS_Certificate_Location: "FTPS प्रमाणपत्र का स्थान"
   DestinationSettings_Field_FTPS_Encryption: "FTPS एन्क्रिप्शन"
   DestinationSettings_Field_File_ID_Length: "फ़ाइल आईडी की लंबाई"

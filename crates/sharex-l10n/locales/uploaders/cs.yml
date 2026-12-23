@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Vypršení platnosti"
   DestinationSettings_Field_Expiry_Time: "Doba vypršení platnosti"
   DestinationSettings_Field_Exposure: "Viditelnost"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Přijmout neplatný certifikát FTPS"
   DestinationSettings_Field_FTPS_Certificate_Location: "Umístění certifikátu FTPS"
   DestinationSettings_Field_FTPS_Encryption: "Šifrování FTPS"
   DestinationSettings_Field_File_ID_Length: "Délka ID souboru"

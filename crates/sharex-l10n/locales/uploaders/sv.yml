@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Förfallodatum"
   DestinationSettings_Field_Expiry_Time: "Giltighetstid"
   DestinationSettings_Field_Exposure: "Exponering"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Acceptera ogiltigt FTPS-certifikat"
   DestinationSettings_Field_FTPS_Certificate_Location: "Plats för FTPS-certifikat"
   DestinationSettings_Field_FTPS_Encryption: "FTPS-kryptering"
   DestinationSettings_Field_File_ID_Length: "Längd på fil-ID"

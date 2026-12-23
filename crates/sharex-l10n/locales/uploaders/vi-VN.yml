@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Hết hạn"
   DestinationSettings_Field_Expiry_Time: "Thời gian hết hạn"
   DestinationSettings_Field_Exposure: "Khả năng hiển thị"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Chấp nhận chứng chỉ FTPS không hợp lệ"
   DestinationSettings_Field_FTPS_Certificate_Location: "Vị trí chứng chỉ FTPS"
   DestinationSettings_Field_FTPS_Encryption: "Mã hóa FTPS"
   DestinationSettings_Field_File_ID_Length: "Độ dài ID tệp"

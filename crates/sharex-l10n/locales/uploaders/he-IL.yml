@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "תפוגה"
   DestinationSettings_Field_Expiry_Time: "זמן תפוגה"
   DestinationSettings_Field_Exposure: "חשיפה"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "קבלת אישור FTPS לא תקין"
   DestinationSettings_Field_FTPS_Certificate_Location: "מיקום אישור FTPS"
   DestinationSettings_Field_FTPS_Encryption: "הצפנת FTPS"
   DestinationSettings_Field_File_ID_Length: "אורך מזהה הקובץ"

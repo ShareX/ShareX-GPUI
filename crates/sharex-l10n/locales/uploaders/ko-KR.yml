@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "만료"
   DestinationSettings_Field_Expiry_Time: "만료 시간"
   DestinationSettings_Field_Exposure: "공개 범위"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "유효하지 않은 FTPS 인증서 허용"
   DestinationSettings_Field_FTPS_Certificate_Location: "FTPS 인증서 위치"
   DestinationSettings_Field_FTPS_Encryption: "FTPS 암호화"
   DestinationSettings_Field_File_ID_Length: "파일 ID 길이"

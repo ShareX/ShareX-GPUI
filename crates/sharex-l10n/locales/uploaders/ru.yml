@@ -171,6 +171,7 @@ uploaders:
   DestinationSettings_Field_Expiration: "Срок действия"
   DestinationSettings_Field_Expiry_Time: "Время истечения"
   DestinationSettings_Field_Exposure: "Видимость"
+  DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "Принимать недействительный сертификат FTPS"
   DestinationSettings_Field_FTPS_Certificate_Location: "Расположение сертификата FTPS"
   DestinationSettings_Field_FTPS_Encryption: "Шифрование FTPS"
   DestinationSettings_Field_File_ID_Length: "Длина идентификатора файла"
