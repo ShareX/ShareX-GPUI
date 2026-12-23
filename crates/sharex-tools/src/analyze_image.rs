@@ -145,18 +145,33 @@ fn openai_url(custom_url: &str, path: &str) -> String {
     if url.ends_with(path) { url.to_string() } else { combine_url(url, path) }
 }
 
+/// The effort "minimal" stands for with an OpenAI `model`, as a value it doesn't know is an error: gpt-5 takes "minimal"
+/// itself, gpt-5.x "none" in its place, and "low" is the least that every model from gpt-6 on takes.
+fn least_effort(model: &str) -> &'static str {
+    let model = model.to_ascii_lowercase();
+    let Some(version) = model.strip_prefix("gpt-") else { return "minimal" };
+    let major: u32 = version.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    match major {
+        6.. => "low",
+        5 if version.starts_with("5.") => "none",
+        _ => "minimal",
+    }
+}
+
+/// The most tokens OpenRouter's answer takes. A model that reasons spends them on that first: with C#'s 1024 it could
+/// use them all up and answer nothing.
+const OPENROUTER_MAX_TOKENS: u32 = 8192;
+
 /// `IAIProvider.AnalyzeImage`: the request that asks about `image` (from [`encoded_image`]) with `prompt`, an empty
 /// prompt asking the default question (`default_prompt`, "What is in this image?").
 pub fn analyze_request(provider: Provider, s: &Settings, prompt: &str, default_prompt: &str, image: &EncodedImage) -> Request {
     let input = if prompt.is_empty() { default_prompt } else { prompt };
     match provider {
         Provider::OpenAI => {
-            // gpt-5.x models take "none" where gpt-5 took "minimal"; no effort is "minimal", no verbosity "medium".
-            let mut effort = if s.openai_reasoning_effort.is_empty() { "minimal" } else { s.openai_reasoning_effort.as_str() };
+            // No effort is "minimal", no verbosity "medium".
+            let effort = if s.openai_reasoning_effort.is_empty() { "minimal" } else { s.openai_reasoning_effort.as_str() };
             let verbosity = if s.openai_verbosity.is_empty() { "medium" } else { s.openai_verbosity.as_str() };
-            if s.openai_model.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("gpt-5.")) && effort.eq_ignore_ascii_case("minimal") {
-                effort = "none";
-            }
+            let effort = if effort.eq_ignore_ascii_case("minimal") { least_effort(&s.openai_model) } else { effort };
             let body = json!({
                 "model": s.openai_model,
                 "reasoning": { "effort": effort },
@@ -199,7 +214,7 @@ pub fn analyze_request(provider: Provider, s: &Settings, prompt: &str, default_p
                     { "type": "text", "text": input },
                     { "type": "image_url", "image_url": { "url": image.data_uri() } },
                 ]}],
-                "max_tokens": 1024,
+                "max_tokens": OPENROUTER_MAX_TOKENS,
             });
             Request { url: "https://openrouter.ai/api/v1/chat/completions".into(), headers: vec![bearer(&s.openrouter_api_key)], body: Some(body.to_string()) }
         }
@@ -347,12 +362,13 @@ pub fn api_key_page(provider: Provider) -> &'static str {
     }
 }
 
-/// The models the options window offers before any are loaded, the saved one added when it isn't among them.
+/// The models the options window offers before any are loaded, the saved one added when it isn't among them. All read
+/// images, and the defaults of `AIOptions` are among them. Current as of December 2026.
 pub fn suggested_models(provider: Provider, current: &str) -> Vec<String> {
     let base: &[&str] = match provider {
-        Provider::OpenAI | Provider::OpenAILegacy => &["gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano"],
-        Provider::Gemini => &["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro"],
-        Provider::OpenRouter => &["openai/gpt-4o", "anthropic/claude-3.5-sonnet", "google/gemini-pro-1.5"],
+        Provider::OpenAI | Provider::OpenAILegacy => &["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
+        Provider::Gemini => &["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
+        Provider::OpenRouter => &["openai/gpt-6.2-sol", "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6", "google/gemini-4-neon", "google/gemini-3.8-flash"],
     };
     let mut models: Vec<String> = base.iter().map(|m| m.to_string()).collect();
     if !current.trim().is_empty() && !models.iter().any(|m| m == current) {
@@ -449,6 +465,23 @@ mod tests {
     }
 
     #[test]
+    fn the_least_effort_is_one_the_model_takes() {
+        for (model, effort) in [
+            ("gpt-5", "minimal"),
+            ("gpt-5-mini", "minimal"),
+            ("gpt-5.2", "none"),
+            ("gpt-6-luna", "low"),
+            ("GPT-6.3-astra", "low"),
+            ("gpt-10", "low"),
+            ("gpt-4o", "minimal"),
+            ("my-model", "minimal"),
+            ("", "minimal"),
+        ] {
+            assert_eq!(least_effort(model), effort, "{model}");
+        }
+    }
+
+    #[test]
     fn the_other_providers_requests() {
         let legacy = analyze_request(Provider::OpenAILegacy, &settings(Provider::OpenAILegacy), "Describe", "", &encoded("image/jpeg", "QUJD"));
         assert_eq!(legacy.url, "https://api.openai.com/v1/chat/completions");
@@ -465,7 +498,7 @@ mod tests {
 
         let router = analyze_request(Provider::OpenRouter, &settings(Provider::OpenRouter), "Describe", "", &encoded("image/png", "QUJD"));
         let v: Value = serde_json::from_str(router.body.as_deref().unwrap()).unwrap();
-        assert_eq!(v["max_tokens"], 1024);
+        assert_eq!(v["max_tokens"], 8192);
         assert_eq!(v["messages"][0]["content"][1]["image_url"]["url"], "data:image/png;base64,QUJD");
     }
 
@@ -503,7 +536,7 @@ mod tests {
         assert_eq!(connection_failure(401, "Unauthorized", ""), "Unauthorized");
         assert_eq!(connection_failure(500, "", &"x".repeat(250)), format!("500: {}...", "x".repeat(200)));
         assert_eq!(suggested_models(Provider::Gemini, "gemini-1.5-flash-latest").last().unwrap(), "gemini-1.5-flash-latest");
-        assert_eq!(suggested_models(Provider::OpenAI, "gpt-5-mini").len(), 5);
+        assert_eq!(suggested_models(Provider::OpenAI, "gpt-6.1-terra").len(), 4);
     }
 
     #[test]
