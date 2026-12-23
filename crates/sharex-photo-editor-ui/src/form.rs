@@ -681,8 +681,7 @@ pub(crate) fn slider_step(v: f64, step: f64) -> f64 {
 /// too. DirectWrite's (GPUI's) are a fraction wider, enough to round a column up a pixel more than the reference's.
 /// Where cosmic-text doesn't have the font it falls back to another and is far off; GPUI's width stays then.
 fn label_width(label: SharedString, font: &gpui::Font, size: Pixels, window: &mut Window) -> f32 {
-    let run = gpui::TextRun { len: label.len(), font: font.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    let gpui_width = f32::from(window.text_system().shape_line(label.clone(), size, &[run], None).width);
+    let gpui_width = sharex_ui::fonts::line_width(window.text_system(), &label, font, f32::from(size));
     let bold = font.weight >= gpui::FontWeight::SEMIBOLD;
     let spec = sharex_render::text::TextSpec { text: &label, family: &font.family, size: f32::from(size), bold, italic: false };
     let shaped = sharex_render::text::engine().measure(&spec).0;

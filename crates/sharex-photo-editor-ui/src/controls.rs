@@ -488,6 +488,11 @@ pub(crate) fn accent_border(cx: &App) -> Rgba8 {
     editor_palette(cx).accent_border
 }
 
+/// The width of `text` in the editor's 12px font.
+pub(crate) fn text_width(text: &str, family: &'static str, window: &gpui::Window) -> f32 {
+    sharex_ui::fonts::line_width(window.text_system(), text, &sharex_ui::fonts::font(family), sharex_theme::photo_editor::metrics::FONT_SIZE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

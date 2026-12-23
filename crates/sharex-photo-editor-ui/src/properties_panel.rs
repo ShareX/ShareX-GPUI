@@ -655,7 +655,7 @@ impl PhotoEditorWindow {
         let label = tr(s::PropertiesPanel_StrokeColon);
         let slider = self.property_slider("pe-prop-frame-stroke", label, stroke as f64, window, cx);
         let family = sharex_ui::Theme::get(cx).font_family;
-        let width = crate::brush_picker::text_width(label, family, window).ceil();
+        let width = controls::text_width(label, family, window).ceil();
         // A `Form()` row: the label column, 10, then the slider and its box.
         items.push(div().flex().items_center().gap(px(10.0)).child(div().flex_none().w(px(width)).child(label)).child(div().flex_1().child(slider)).into_any_element());
     }
@@ -786,7 +786,7 @@ impl PhotoEditorWindow {
 /// label spans both columns (`AddFull`).
 fn form(rows: Vec<(Option<&str>, AnyElement)>, window: &mut Window, cx: &gpui::App) -> AnyElement {
     let family = sharex_ui::Theme::get(cx).font_family;
-    let width = rows.iter().filter_map(|(l, _)| *l).map(|l| crate::brush_picker::text_width(l, family, window)).fold(0.0, f32::max).ceil();
+    let width = rows.iter().filter_map(|(l, _)| *l).map(|l| controls::text_width(l, family, window)).fold(0.0, f32::max).ceil();
     let rows = rows.into_iter().map(|(label, control)| match label {
         Some(label) => div().flex().items_center().gap(px(10.0)).child(div().flex_none().w(px(width)).child(label.to_owned())).child(div().flex_1().min_w_0().flex().flex_col().justify_center().child(control)).into_any_element(),
         None => control,

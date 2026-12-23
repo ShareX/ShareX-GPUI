@@ -142,7 +142,7 @@ impl PhotoEditorWindow {
             self.brushes.end_drags();
         }
         let family = sharex_ui::Theme::get(cx).font_family;
-        let label_width = ROWS.iter().map(|(_, l, ..)| crate::brush_picker::text_width(tr(*l), family, window)).fold(0.0, f32::max).ceil();
+        let label_width = ROWS.iter().map(|(_, l, ..)| controls::text_width(tr(*l), family, window)).fold(0.0, f32::max).ceil();
         let rows: Vec<AnyElement> = (0..ROWS.len())
             .map(|i| {
                 let (id, label, min, max) = ROWS[i];
