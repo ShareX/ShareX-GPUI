@@ -365,11 +365,7 @@ fn fluent_combo_glyph(color: Rgba8) -> impl IntoElement {
             let top = (12.0 - 1095.0 * scale) / 2.0 - 0.5;
             let (x0, y0) = (f32::from(bounds.origin.x) + 0.5, f32::from(bounds.origin.y));
             let points = POINTS.map(|(x, y)| gpui::point(px(x0 + (x - 19.0) * scale), px(y0 + top + (y - 486.0) * scale)));
-            let mut path = gpui::PathBuilder::fill();
-            path.add_polygon(&points, true);
-            if let Ok(path) = path.build() {
-                window.paint_path(path, hsla(color));
-            }
+            sharex_ui::hairline::fill_polygon(window, &points, hsla(color));
         },
     )
     .size(px(12.0))

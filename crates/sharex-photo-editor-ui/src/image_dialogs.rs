@@ -271,11 +271,7 @@ fn arrow(degrees: f64) -> impl IntoElement {
                 let (dx, dy) = (x - 6.0, y - 6.0);
                 gpui::point(b.origin.x + px(6.0 + dx * cos - dy * sin), b.origin.y + px(6.0 + dx * sin + dy * cos))
             });
-            let mut path = gpui::PathBuilder::fill();
-            path.add_polygon(&points, true);
-            if let Ok(path) = path.build() {
-                window.paint_path(path, hsla(c::TEXT));
-            }
+            sharex_ui::hairline::fill_polygon(window, &points, hsla(c::TEXT));
         },
     )
     .w(px(12.0))

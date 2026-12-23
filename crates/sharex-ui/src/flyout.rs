@@ -1628,11 +1628,7 @@ impl FlyoutMenu {
                     let rect = Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(w), px(h)));
                     window.paint_quad(gpui::fill(rect, hsla(background)).corner_radii(px(scroll::RADIUS)));
                 }
-                let mut path = gpui::PathBuilder::fill();
-                path.add_polygon(&points.map(|(x, y)| gpui::point(px(x), px(y))), true);
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, hsla(colors.chevron));
-                }
+                crate::hairline::fill_polygon(window, &points.map(|(x, y)| gpui::point(px(x), px(y))), hsla(colors.chevron));
                 if passive {
                     return;
                 }

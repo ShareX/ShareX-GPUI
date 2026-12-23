@@ -813,11 +813,7 @@ fn mega_tree_chevron(color: Rgba8, depth: usize, expanded: bool) -> impl IntoEle
             } else {
                 TREE_CHEVRON_COLLAPSED.map(|(px_x, px_y)| gpui::point(px(x + offset + px_x * scale), px(y + px_y * scale)))
             };
-            let mut path = gpui::PathBuilder::fill();
-            path.add_polygon(&pts, true);
-            if let Ok(path) = path.build() {
-                window.paint_path(path, hsla(color));
-            }
+            sharex_ui::hairline::fill_polygon(window, &pts, hsla(color));
         },
     )
     .absolute()

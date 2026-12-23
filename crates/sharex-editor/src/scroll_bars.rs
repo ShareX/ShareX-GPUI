@@ -168,11 +168,7 @@ impl Bar {
                     Axis::Vertical => [point(px(c), px(tip)), point(px(c + half), px(base)), point(px(c - half), px(base))],
                     Axis::Horizontal => [point(px(tip), px(c)), point(px(base), px(c + half)), point(px(base), px(c - half))],
                 };
-                let mut pb = gpui::PathBuilder::fill();
-                pb.add_polygon(&pts, true);
-                if let Ok(path) = pb.build() {
-                    window.paint_path(path, thumb);
-                }
+                sharex_ui::hairline::fill_polygon(window, &pts, thumb);
             }
         }
     }

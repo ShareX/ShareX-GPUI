@@ -923,11 +923,7 @@ fn spinner_glyph(up: bool, color: Rgba8) -> impl IntoElement {
         move |bounds, _, window, _| {
             let (x, y) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
             let points = spinner_points(up).map(|(px_, py_)| gpui::point(px(x + px_), px(y + py_)));
-            let mut path = gpui::PathBuilder::fill();
-            path.add_polygon(&points, true);
-            if let Ok(path) = path.build() {
-                window.paint_path(path, hsla(color));
-            }
+            crate::hairline::fill_polygon(window, &points, hsla(color));
         },
     )
     .w(px(16.0))

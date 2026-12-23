@@ -761,11 +761,7 @@ impl Render for ColorPickerView {
                     } else {
                         [(x0, y0), (x0 + STRIP_ARROW, y0 + 5.0), (x0, y0 + 10.0)]
                     };
-                    let mut path = gpui::PathBuilder::fill();
-                    path.add_polygon(&points.map(|(x, y)| gpui::point(px(x), px(y))), true);
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, hsla(c::WHITE));
-                    }
+                    sharex_ui::hairline::fill_polygon(window, &points.map(|(x, y)| gpui::point(px(x), px(y))), hsla(c::WHITE));
                 },
             )
             .absolute()

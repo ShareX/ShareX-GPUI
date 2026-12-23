@@ -1,7 +1,7 @@
 //! Lines a pen one pixel wide draws, for the canvases that draw grids, guides and rulers (the Photo and Pixel
-//! editors).
+//! editors), and filled polygons.
 
-use gpui::{fill, point, px, size, Bounds, Window};
+use gpui::{fill, point, px, size, Bounds, Hsla, PathBuilder, Pixels, Point, Window};
 use sharex_theme::Rgba8;
 
 /// A 1px line centred on `center` (window coordinates across the line) from `start` for `length` along it, as
@@ -22,6 +22,15 @@ pub fn line(window: &mut Window, vertical: bool, center: f32, start: f32, length
             Bounds::new(point(px(start), across), size(px(length), width))
         };
         window.paint_quad(fill(b, crate::hsla(c)));
+    }
+}
+
+/// Fills the polygon with these corners, in window coordinates.
+pub fn fill_polygon(window: &mut Window, corners: &[Point<Pixels>], color: impl Into<Hsla>) {
+    let mut path = PathBuilder::fill();
+    path.add_polygon(corners, true);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color.into());
     }
 }
 
