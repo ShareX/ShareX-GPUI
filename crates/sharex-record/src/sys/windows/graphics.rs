@@ -122,25 +122,7 @@ impl GraphicsDevice {
         format: DXGI_FORMAT,
         bind_flags: u32,
     ) -> Result<ID3D11Texture2D> {
-        let desc = D3D11_TEXTURE2D_DESC {
-            Width: width,
-            Height: height,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: format,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: bind_flags,
-            CPUAccessFlags: 0,
-            MiscFlags: 0,
-        };
-        let mut texture: Option<ID3D11Texture2D> = None;
-        unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut texture)) }
-            .context("CreateTexture2D failed")?;
-        texture.context("CreateTexture2D returned null texture")
+        create_texture(&self.device, width, height, format, bind_flags)
     }
 
     pub(crate) fn create_staging_bgra(&self, width: u32, height: u32) -> Result<ID3D11Texture2D> {
@@ -164,6 +146,71 @@ impl GraphicsDevice {
             .context("CreateTexture2D (staging) failed")?;
         texture.context("CreateTexture2D (staging) returned null texture")
     }
+}
+
+/// A texture on the GPU, of one image, that only the GPU reads and writes.
+pub(crate) fn create_texture(
+    device: &ID3D11Device,
+    width: u32,
+    height: u32,
+    format: DXGI_FORMAT,
+    bind_flags: u32,
+) -> Result<ID3D11Texture2D> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: bind_flags,
+        CPUAccessFlags: 0,
+        MiscFlags: 0,
+    };
+    let mut texture: Option<ID3D11Texture2D> = None;
+    unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }
+        .context("CreateTexture2D failed")?;
+    texture.context("CreateTexture2D returned null texture")
+}
+
+/// A view of the image `(mip, slice)` of `texture` for a video processor to read.
+pub(crate) fn video_input_view(
+    device: &ID3D11VideoDevice,
+    enumerator: &ID3D11VideoProcessorEnumerator,
+    texture: &ID3D11Texture2D,
+    (mip, slice): (u32, u32),
+) -> windows_core::Result<ID3D11VideoProcessorInputView> {
+    let desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+        FourCC: 0,
+        ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+        Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
+            Texture2D: D3D11_TEX2D_VPIV { MipSlice: mip, ArraySlice: slice },
+        },
+    };
+    let mut view = None;
+    unsafe { device.CreateVideoProcessorInputView(texture, enumerator, &desc, Some(&mut view)) }?;
+    Ok(view.expect("a created view is returned"))
+}
+
+/// A view of `texture` for a video processor to write.
+pub(crate) fn video_output_view(
+    device: &ID3D11VideoDevice,
+    enumerator: &ID3D11VideoProcessorEnumerator,
+    texture: &ID3D11Texture2D,
+) -> windows_core::Result<ID3D11VideoProcessorOutputView> {
+    let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+        ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+        Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
+            Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
+        },
+    };
+    let mut view = None;
+    unsafe { device.CreateVideoProcessorOutputView(texture, enumerator, &desc, Some(&mut view)) }?;
+    Ok(view.expect("a created view is returned"))
 }
 
 /// The adapter and output that scan out `monitor`, or none when DXGI lists no output for it.
@@ -763,27 +810,8 @@ impl GpuVideoProcessor {
             let processor = unsafe { video_device.CreateVideoProcessor(&enumerator, 0) }
                 .context("CreateVideoProcessor failed")?;
 
-            let iv_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
-                FourCC: 0,
-                ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
-                Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
-                    Texture2D: D3D11_TEX2D_VPIV {
-                        MipSlice: 0,
-                        ArraySlice: 0,
-                    },
-                },
-            };
-            let mut input = None;
-            unsafe {
-                video_device.CreateVideoProcessorInputView(
-                    &canvas,
-                    &enumerator,
-                    &iv_desc,
-                    Some(&mut input),
-                )
-            }
-            .context("CreateVideoProcessorInputView(canvas) failed")?;
-            let input = input.unwrap();
+            let input = video_input_view(&video_device, &enumerator, &canvas, (0, 0))
+                .context("CreateVideoProcessorInputView(canvas) failed")?;
 
             let in_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
                 _bitfield: video_processor_color_space_bits(0, 1, 2),
@@ -888,68 +916,17 @@ impl GpuVideoProcessor {
             .nv12
             .as_ref()
             .context("NV12 pipeline not initialized")?;
-        let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
-            ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
-            Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
-                Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
-            },
-        };
-        let mut view = None;
-        unsafe {
-            nv12.video_device.CreateVideoProcessorOutputView(
-                texture,
-                &nv12.enumerator,
-                &desc,
-                Some(&mut view),
-            )
-        }
-        .context("CreateVideoProcessorOutputView failed")?;
-        view.context("CreateVideoProcessorOutputView returned null")
+        video_output_view(&nv12.video_device, &nv12.enumerator, texture).context("CreateVideoProcessorOutputView failed")
     }
 
     fn ensure_composite_texture(&mut self) -> Result<&ID3D11Texture2D> {
         if self.composite.is_none() {
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: self.width,
-                Height: self.height,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                Usage: D3D11_USAGE_DEFAULT,
-                BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
-                CPUAccessFlags: 0,
-                MiscFlags: 0,
-            };
-            let mut tex = None;
-            unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut tex)) }
+            let tex = create_texture(&self.device, self.width, self.height, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET.0 as u32)
                 .context("creating composite BGRA texture")?;
-            let tex = tex.unwrap();
             if let Some(nv12) = &self.nv12 {
-                let iv_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
-                    FourCC: 0,
-                    ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
-                    Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
-                        Texture2D: D3D11_TEX2D_VPIV {
-                            MipSlice: 0,
-                            ArraySlice: 0,
-                        },
-                    },
-                };
-                let mut input = None;
-                unsafe {
-                    nv12.video_device.CreateVideoProcessorInputView(
-                        &tex,
-                        &nv12.enumerator,
-                        &iv_desc,
-                        Some(&mut input),
-                    )
-                }
-                .context("CreateVideoProcessorInputView(composite) failed")?;
-                self.composite_input = input;
+                let input = video_input_view(&nv12.video_device, &nv12.enumerator, &tex, (0, 0))
+                    .context("CreateVideoProcessorInputView(composite) failed")?;
+                self.composite_input = Some(input);
             }
             self.composite = Some(tex);
         }
@@ -1000,26 +977,7 @@ impl GpuVideoProcessor {
                 let try_multi = {
                     let nv12 = self.nv12.as_ref().context("NV12 pipeline not initialized")?;
                     if self.camera_input.is_none() {
-                        let iv_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
-                            FourCC: 0,
-                            ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
-                            Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
-                                Texture2D: D3D11_TEX2D_VPIV {
-                                    MipSlice: 0,
-                                    ArraySlice: 0,
-                                },
-                            },
-                        };
-                        let mut view = None;
-                        unsafe {
-                            nv12.video_device.CreateVideoProcessorInputView(
-                                &overlay_tex,
-                                &nv12.enumerator,
-                                &iv_desc,
-                                Some(&mut view),
-                            )
-                        }
-                        .map(|_| {
+                        video_input_view(&nv12.video_device, &nv12.enumerator, &overlay_tex, (0, 0)).map(|view| {
                             let cam_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
                                 _bitfield: video_processor_color_space_bits(0, 0, 2),
                             };
@@ -1070,7 +1028,7 @@ impl GpuVideoProcessor {
                                     Some(&dst_r),
                                 );
                             }
-                            self.camera_input = view;
+                            self.camera_input = Some(view);
                         })
                     } else {
                         Ok(())
