@@ -491,7 +491,7 @@ impl PhotoEditorWindow {
                     .rounded(px(2.0))
                     .scaled_border(1.0)
                     .border_color(hsla(Rgba8::rgb(0x9A9A9A)))
-                    .when(!none, |d| d.bg(hsla(Rgba8 { r: value.r, g: value.g, b: value.b, a: value.a })))
+                    .when(!none, |d| d.bg(hsla(controls::color8(value))))
                     .when(none, |d| d.bg(hsla(Rgba8::rgb(0xFFFFFF))).child(no_color_stripe()));
                 let button = sharex_ui::a11y::button(div().id(ElementId::Name(format!("pe-opt-{id}").into())), tip.clone())
                     .flex_none()

@@ -355,11 +355,12 @@ impl PhotoEditorWindow {
                     form.slider_decimal(tr(s::EditorCommands_FuzzinessColon), 1.0, 200.0, fuzziness, 1.0, "0", window, cx);
                     // `TextBlock { FontSize = 11, TextWrapping = Wrap }` across the form.
                     let tip = tr(s::EditorCommands_ColorRangeTip);
-                    // A `TextBlock`: at least its line, rounded up to device pixels (19 at 125%, where GPUI's line rounds to 18).
-    form.full(move |_, _, cx| {
-        let line = crate::controls::up(11.0 * sharex_ui::Theme::get(cx).line_height);
-        div().w_full().text_size(px(11.0)).min_h(line).child(sharex_ui::line_text::wrapping(tip)).into_any_element()
-    });
+                    // A `TextBlock`: at least its line, rounded up to device pixels (19 at 125%, where GPUI's line
+                    // rounds to 18).
+                    form.full(move |_, _, cx| {
+                        let line = crate::controls::up(11.0 * sharex_ui::Theme::get(cx).line_height);
+                        div().w_full().text_size(px(11.0)).min_h(line).child(sharex_ui::line_text::wrapping(tip)).into_any_element()
+                    });
                 })
                 .into()
             },

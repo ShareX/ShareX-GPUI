@@ -1047,7 +1047,7 @@ fn sample_at(source: &tiny_skia::Pixmap, x: f32, y: f32, width: f32, height: f32
 /// A 40 x 18 swatch with a grey outline (`ReplaceColorEditor.Swatch`), rounded up as a desired size is (23 device
 /// pixels high at 125%).
 fn swatch(color: Color) -> gpui::Div {
-    div().flex_none().w(crate::controls::up(40.0)).h(crate::controls::up(18.0)).scaled_border(1.0).border_color(hsla(sharex_theme::Rgba8::rgb(0x808080))).bg(hsla(sharex_theme::Rgba8 { r: color.r, g: color.g, b: color.b, a: color.a }))
+    div().flex_none().w(crate::controls::up(40.0)).h(crate::controls::up(18.0)).scaled_border(1.0).border_color(hsla(sharex_theme::Rgba8::rgb(0x808080))).bg(hsla(crate::controls::color8(color)))
 }
 
 /// `ReplaceColorEditor`: the sampling tools and colour, Fuzziness, the preview of the selection or the image (which
