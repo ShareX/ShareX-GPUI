@@ -482,21 +482,42 @@ impl TextContent {
     }
 
     /// Renders the text content into its own tightly bounded bitmap without touching [`text_cache`].
+    #[cfg(test)]
     pub(crate) fn render_uncached(&self) -> (RectI, Pixmap) {
-        let bounds = self.bitmap_bounds();
+        self.render_part(self.bitmap_bounds())
+    }
+
+    /// Renders the part of the text content inside `bounds`.
+    fn render_part(&self, bounds: RectI) -> (RectI, Pixmap) {
         let mut cache = new_pixmap(bounds.width(), bounds.height());
         let transform = Matrix::concat(&Matrix::translation(-bounds.left as f32, -bounds.top as f32), &self.transform_around_block());
         self.draw_text(&mut cache, &transform);
         (bounds, cache)
     }
 
+    /// The rendered bitmap and the document area it covers: all of the text from the cache ([`Self::rendered_bitmap`]), or
+    /// only its part in `area` when a bitmap of all of it would be too large to make or to keep. `None` when none of it
+    /// is in `area`.
+    pub(crate) fn rendered_in(&self, area: RectI) -> Option<(RectI, Arc<Pixmap>)> {
+        let bounds = self.bitmap_bounds();
+        if !bounds.intersects_with(area) {
+            return None;
+        }
+        let bytes = (i64::from(bounds.right) - i64::from(bounds.left)) * (i64::from(bounds.bottom) - i64::from(bounds.top)) * 4;
+        if bytes <= MAX_TEXT_CACHE_BYTES as i64 {
+            return Some(self.rendered_bitmap());
+        }
+        let (part, pixmap) = self.render_part(RectI::intersection(bounds, area));
+        Some((part, Arc::new(pixmap)))
+    }
+
     /// Returns the cached bounds and rendered bitmap, rasterizing and caching on a miss (mirrors C#'s `TextLayer._cache`).
-    pub(crate) fn rendered_bitmap(&self) -> (RectI, Arc<Pixmap>) {
+    fn rendered_bitmap(&self) -> (RectI, Arc<Pixmap>) {
         let key = TextRenderKey::from_content(self);
         if let Some(result) = text_cache().lock().unwrap().hit(&key) {
             return result;
         }
-        let (bounds, bitmap) = self.render_uncached();
+        let (bounds, bitmap) = self.render_part(self.bitmap_bounds());
         let bytes = bitmap.data().len();
         let pixmap = Arc::new(bitmap);
         if bytes <= MAX_TEXT_CACHE_BYTES {
@@ -519,7 +540,8 @@ impl TextContent {
     /// A perspective transform (from Perspective Crop) maps the glyph outlines' points, curves split into short lines
     /// first, as Skia subdivides curves it draws through perspective.
     pub fn render(&self, target: &mut Pixmap, dx: i32, dy: i32) {
-        let (bounds, cache) = self.rendered_bitmap();
+        let area = RectI::from_xywh(-dx, -dy, target.width() as i32, target.height() as i32);
+        let Some((bounds, cache)) = self.rendered_in(area) else { return };
         // The cached bitmap is drawn with Source Over onto transparent content, which is a copy.
         copy_into(target, &cache, bounds.left + dx, bounds.top + dy);
     }
