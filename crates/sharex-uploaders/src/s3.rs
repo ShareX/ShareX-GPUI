@@ -491,7 +491,8 @@ fn upload_multipart(
 
     // 2. Upload the parts, `MultipartConcurrency` at a time (`UploadPartsAsync`).
     let part_count = data.len().div_ceil(part_size) as usize;
-    let workers = usize::try_from(settings.multipart_concurrency).unwrap_or(1).clamp(1, 16).min(part_count);
+    let concurrency = settings.multipart_concurrency.clamp(AmazonS3Settings::MIN_MULTIPART_CONCURRENCY, AmazonS3Settings::MAX_MULTIPART_CONCURRENCY);
+    let workers = (concurrency as usize).min(part_count);
     // The progress is of the whole file, the parts together.
     let progress = Arc::new(Mutex::new(http::ProgressManager::new(data.len(), Instant::now())));
     let next_part = AtomicUsize::new(0);

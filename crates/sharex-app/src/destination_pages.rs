@@ -14,7 +14,7 @@ use serde_json::Value;
 use sharex_icons::app as i;
 use sharex_l10n::uploaders as s;
 use sharex_uploaders::UploadersConfig;
-use sharex_uploaders::config::ImgFishSettings;
+use sharex_uploaders::config::{AmazonS3Settings, ImgFishSettings};
 use sharex_uploaders::legacy_secrets as legacy;
 
 /// What a property holds, which decides its editor (`CreateEditor`).
@@ -419,6 +419,8 @@ static PLIK: &[Member] = &[
 ];
 static KUTT: &[Member] = &[m("Host", Kind::Text), enc("APIKey"), enc("Password"), m("Reuse", Kind::Bool), m("Domain", Kind::Text)];
 static IMG_FISH: &[Member] = &[enc("APIKey"), m("FileIDLength", Kind::Int { min: ImgFishSettings::MIN_FILE_ID_LENGTH as i64, max: ImgFishSettings::MAX_FILE_ID_LENGTH as i64 })];
+pub(crate) const S3_CONCURRENCY: Kind =
+    Kind::Int { min: AmazonS3Settings::MIN_MULTIPART_CONCURRENCY as i64, max: AmazonS3Settings::MAX_MULTIPART_CONCURRENCY as i64 };
 static AMAZON_S3: &[Member] = &[
     m("AccessKeyID", Kind::Text),
     enc("SecretAccessKey"),
@@ -433,7 +435,7 @@ static AMAZON_S3: &[Member] = &[
     m("SetPublicACL", Kind::Bool),
     m("SignedPayload", Kind::Bool),
     m("UseMultipartUpload", Kind::Bool),
-    m("MultipartConcurrency", Kind::Int { min: 1, max: 16 }),
+    m("MultipartConcurrency", S3_CONCURRENCY),
     m("RemoveExtensionImage", Kind::Bool),
     m("RemoveExtensionVideo", Kind::Bool),
     m("RemoveExtensionText", Kind::Bool),

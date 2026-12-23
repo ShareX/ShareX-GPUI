@@ -33,9 +33,8 @@ use sharex_ui::text_undo::SetText as _;
 pub(crate) const UPLOADER_ID: &str = "AmazonS3";
 /// The page title (the destination's display name).
 pub(crate) const PAGE_TITLE: &str = "Amazon S3";
-/// `AmazonS3Settings.MinMultipartConcurrency` and `MaxMultipartConcurrency` (legacy `AmazonS3Settings`).
-pub(crate) const MIN_MULTIPART_CONCURRENCY: i64 = 1;
-pub(crate) const MAX_MULTIPART_CONCURRENCY: i64 = 16;
+const MIN_MULTIPART_CONCURRENCY: i64 = AmazonS3Settings::MIN_MULTIPART_CONCURRENCY as i64;
+const MAX_MULTIPART_CONCURRENCY: i64 = AmazonS3Settings::MAX_MULTIPART_CONCURRENCY as i64;
 
 use crate::destination_settings::{AWS_IAM_CREDENTIALS_URL as IAM_URL, AWS_S3_CONSOLE_URL as S3_CONSOLE_URL, AWS_S3_STORAGE_CLASSES_URL as STORAGE_CLASSES_URL};
 

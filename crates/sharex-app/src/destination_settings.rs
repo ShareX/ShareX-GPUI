@@ -280,8 +280,7 @@ fn editor_row(ui: &Entity<DestinationUiState>, editor: &Editor, account: Option<
             });
             if pages::is_secret(editor.member) { row.password() } else { row }
         }
-        Kind::Int { min, max } => number_row(label, min as f64, max as f64, kind, get_path, set_path),
-        Kind::Float => number_row(label, -1_000_000_000.0, 1_000_000_000.0, kind, get_path, set_path),
+        Kind::Int { .. } | Kind::Float => number_row(label, kind, get_path, set_path),
         Kind::Choice(choices) => {
             let get = get_path.clone();
             Row::combo(
@@ -325,12 +324,14 @@ fn editor_row(ui: &Entity<DestinationUiState>, editor: &Editor, account: Option<
 
 fn number_row(
     label: String,
-    min: f64,
-    max: f64,
     kind: Kind,
     get_path: impl Fn(&App) -> Option<Vec<Step>> + 'static,
     set_path: impl Fn(&App) -> Option<Vec<Step>> + 'static,
 ) -> Row {
+    let (min, max) = match kind {
+        Kind::Int { min, max } => (min as f64, max as f64),
+        _ => (-1_000_000_000.0, 1_000_000_000.0),
+    };
     Row::number(
         label,
         min,
@@ -894,23 +895,12 @@ fn s3_cards(ui: &Entity<DestinationUiState>) -> Vec<Card> {
             s3_storage_class_row(ui),
             s3_check_row("SignedPayload"),
             s3_check_row("UseMultipartUpload"),
-            Row::number(
+            number_row(
                 s3_label("MultipartConcurrency"),
-                1.0,
-                16.0,
-                |cx| pages::get_number(&AppState::get(cx).uploaders, &s3_path("MultipartConcurrency")),
-                move |value, cx| {
-                    if let Err(e) = pages::set_number(
-                        &mut AppState::get_mut(cx).uploaders,
-                        Kind::Int { min: 1, max: 16 },
-                        &s3_path("MultipartConcurrency"),
-                        value,
-                    ) {
-                        log::warn!("destination settings: {e}");
-                    }
-                },
+                pages::S3_CONCURRENCY,
+                |_| Some(s3_path("MultipartConcurrency")),
+                |_| Some(s3_path("MultipartConcurrency")),
             )
-            .default_increment()
             .enabled_when(|cx| s3_multipart_concurrency_enabled(&AppState::get(cx).uploaders.amazon_s3_settings)),
             s3_check_row("SetPublicACL"),
             s3_check_row("UsePathStyle"),
