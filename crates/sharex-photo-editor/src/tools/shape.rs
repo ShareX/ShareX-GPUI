@@ -151,6 +151,11 @@ pub fn custom_shape_name(index: usize) -> String {
     }
 }
 
+/// Scales a path from the shapes' 100 x 100 box into the bounds.
+fn fit_box(path: &mut SkPath, bounds: Rect) {
+    path.transform(&Matrix::scale(bounds.width() / 100.0, bounds.height() / 100.0).post_concat(&Matrix::translation(bounds.left, bounds.top)));
+}
+
 /// Custom shape `index` (the last one past the end) scaled into the bounds (`CreatePath`).
 pub fn custom_shape_path(index: usize, bounds: Rect) -> SkPath {
     let index = index.min(custom_shape_count() - 1);
@@ -158,7 +163,7 @@ pub fn custom_shape_path(index: usize, bounds: Rect) -> SkPath {
         Some(shape) => shape.create_path(bounds),
         None => {
             let mut path = defined()[index - CUSTOM_SHAPES.len()].1.clone();
-            path.transform(&Matrix::scale(bounds.width() / 100.0, bounds.height() / 100.0).post_concat(&Matrix::translation(bounds.left, bounds.top)));
+            fit_box(&mut path, bounds);
             path
         }
     }
@@ -188,7 +193,7 @@ impl CustomShape {
     /// `CreatePath`: the shape's path scaled into the bounds.
     pub fn create_path(&self, bounds: Rect) -> SkPath {
         let mut path = SkPath::parse_svg(self.svg).unwrap_or_default();
-        path.transform(&Matrix::scale(bounds.width() / 100.0, bounds.height() / 100.0).post_concat(&Matrix::translation(bounds.left, bounds.top)));
+        fit_box(&mut path, bounds);
         path
     }
 }
