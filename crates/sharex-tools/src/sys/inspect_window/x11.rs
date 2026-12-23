@@ -12,9 +12,10 @@
 //! only the X clients. Here a Wayland display only makes every call find nothing.
 
 use crate::inspect_window::{Handle, ListedWindow, Rect, StyleRows, WindowDetails};
+use crate::ruler::Point;
 use image::RgbaImage;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, MapState, PropMode, Window};
+use x11rb::protocol::xproto::{Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetGeometryReply, MapState, PropMode, TranslateCoordinatesReply, Window};
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
@@ -122,7 +123,7 @@ impl X {
     fn client_rect(&self, window: Window) -> Option<Rect> {
         let g = self.conn.get_geometry(window).ok()?.reply().ok()?;
         let t = self.conn.translate_coordinates(window, self.root, 0, 0).ok()?.reply().ok()?;
-        Some(Rect { x: t.dst_x as i32, y: t.dst_y as i32, width: g.width as i32, height: g.height as i32 })
+        Some(client_area(&g, &t))
     }
 
     /// The window with the frame its window manager draws around it (`_NET_FRAME_EXTENTS`).
@@ -152,7 +153,7 @@ impl X {
                 let viewable = attributes?.reply().ok()?.map_state == MapState::VIEWABLE;
                 let (g, t) = (geometry?.reply().ok()?, origin?.reply().ok()?);
                 let extents: Vec<u32> = extents.and_then(|e| e.reply().ok()).and_then(|r| r.value32().map(|v| v.collect())).unwrap_or_default();
-                let client = Rect { x: t.dst_x as i32, y: t.dst_y as i32, width: g.width as i32, height: g.height as i32 };
+                let client = client_area(&g, &t);
                 viewable.then(|| (w, frame_rect(client, &extents)))
             })
             .collect()
@@ -206,7 +207,7 @@ pub fn visible_windows(ignored: Handle) -> Vec<ListedWindow> {
 /// override-redirect windows, which the window manager doesn't list.
 pub fn window_at_point(px: i32, py: i32, _top_level: bool, ignored: Handle) -> Handle {
     let Some(x) = X::connect() else { return 0 };
-    let found = x.shown_frames(&x.clients()).into_iter().find(|(_, frame)| contains(*frame, px, py)).map_or(0, |(w, _)| handle_of(w));
+    let found = x.shown_frames(&x.clients()).into_iter().find(|(_, frame)| frame.contains(Point::new(px, py))).map_or(0, |(w, _)| handle_of(w));
     if found == ignored { 0 } else { found }
 }
 
@@ -317,6 +318,11 @@ fn split_wm_class(bytes: &[u8]) -> (String, String) {
     (parts.next().unwrap_or_default(), parts.next().unwrap_or_default())
 }
 
+/// The rectangle of a window's size `g` with its top-left corner moved to `t` in root window pixels.
+fn client_area(g: &GetGeometryReply, t: &TranslateCoordinatesReply) -> Rect {
+    Rect::new(t.dst_x.into(), t.dst_y.into(), g.width.into(), g.height.into())
+}
+
 /// The client rectangle grown by `_NET_FRAME_EXTENTS` (left, right, top, bottom).
 fn frame_rect(client: Rect, extents: &[u32]) -> Rect {
     let [left, right, top, bottom] = match extents {
@@ -324,10 +330,6 @@ fn frame_rect(client: Rect, extents: &[u32]) -> Rect {
         _ => [0; 4],
     };
     Rect { x: client.x - left, y: client.y - top, width: client.width + left + right, height: client.height + top + bottom }
-}
-
-fn contains(r: Rect, x: i32, y: i32) -> bool {
-    x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height
 }
 
 /// `_NET_WM_WINDOW_OPACITY` runs from 0 to 0xFFFFFFFF.
@@ -393,8 +395,8 @@ mod tests {
         let frame = frame_rect(client, &[2, 3, 24, 4]);
         assert_eq!(frame, Rect { x: 98, y: 26, width: 405, height: 328 });
         assert_eq!(frame_rect(client, &[]), client);
-        assert!(contains(frame, 98, 26) && contains(frame, 502, 353));
-        assert!(!contains(frame, 503, 100) && !contains(frame, 97, 100));
+        assert!(frame.contains(Point::new(98, 26)) && frame.contains(Point::new(502, 353)));
+        assert!(!frame.contains(Point::new(503, 100)) && !frame.contains(Point::new(97, 100)));
     }
 
     #[test]
