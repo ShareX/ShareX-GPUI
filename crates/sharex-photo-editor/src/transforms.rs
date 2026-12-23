@@ -11,7 +11,6 @@ use crate::color::{self, Color};
 use crate::document::PhotoDocument;
 use crate::geometry::{Matrix, Point, PointI, Rect, RectI, Size, round_i};
 use crate::imaging::image_ops::create_bitmap;
-use crate::items::Guide;
 use crate::layer::{Layer, LayerContent, RasterContent, LayerId};
 use crate::resample::{self, ResampleMethod, Sampling};
 use crate::surface::{Mask, Surface};
@@ -467,9 +466,9 @@ pub fn resize_image(doc: &mut PhotoDocument, width: i32, height: i32, resample: 
         doc.set_selection_live(Some(scaled));
     }
     map_items(doc, &matrix, width, height);
-    let guides: Vec<Guide> =
-        doc.guides.iter().map(|g| Guide { position: g.position * if g.horizontal { sy } else { sx }, ..*g }).collect();
-    doc.guides = guides;
+    for guide in &mut doc.guides {
+        guide.position *= if guide.horizontal { sy } else { sx };
+    }
     doc.slices.clear();
     doc.resize_canvas(width, height);
     if let Some(dpi) = resolution {
