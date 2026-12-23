@@ -7,6 +7,8 @@ use roxmltree::{Document, Node};
 enum Step {
     Child(String, Vec<Predicate>),
     Descendant(String, Vec<Predicate>),
+    /// What `//` before an attribute or a text selects from.
+    SelfAndDescendants,
     Attribute(String),
     Text,
 }
@@ -110,8 +112,14 @@ fn parse(path: &str) -> Result<Vec<Step>, String> {
         let part = &rest[..end];
         rest = &rest[end..];
         if let Some(a) = part.strip_prefix('@') {
+            if descendant {
+                steps.push(Step::SelfAndDescendants);
+            }
             steps.push(Step::Attribute(a.to_string()));
         } else if part == "text()" {
+            if descendant {
+                steps.push(Step::SelfAndDescendants);
+            }
             steps.push(Step::Text);
         } else {
             let (name, predicates) = part.split_at(part.find('[').unwrap_or(part.len()));
@@ -151,8 +159,17 @@ pub fn select(xml: &str, path: &str) -> Result<Option<String>, String> {
                 nodes.sort_by_key(|n| n.id().get_usize());
                 nodes.dedup_by_key(|n| n.id());
             }
-            Step::Attribute(a) => return Ok(nodes.first().and_then(|n| n.attribute(a.as_str())).map(str::to_string)),
-            Step::Text => return Ok(nodes.first().map(|n| n.children().filter(|c| c.is_text()).filter_map(|c| c.text()).collect())),
+            Step::SelfAndDescendants => {
+                nodes = nodes.iter().flat_map(|n| n.descendants()).collect();
+                nodes.sort_by_key(|n| n.id().get_usize());
+                nodes.dedup_by_key(|n| n.id());
+            }
+            // The first one the path selects, which an earlier element need not have.
+            Step::Attribute(a) => return Ok(nodes.iter().find_map(|n| n.attribute(a.as_str())).map(str::to_string)),
+            Step::Text => {
+                let text = |n: &Node| -> String { n.children().filter(|c| c.is_text()).filter_map(|c| c.text()).collect() };
+                return Ok(nodes.iter().find(|n| n.children().any(|c| c.is_text())).map(text));
+            }
         }
     }
     Ok(nodes.first().map(string_value))
@@ -169,6 +186,12 @@ mod tests {
         assert_eq!(select(xml, "//u").unwrap(), Some("a".into()));
         assert_eq!(select(xml, "/r/f[2]/@id").unwrap(), Some("2".into()));
         assert_eq!(select(xml, "/r/x").unwrap(), None);
+        // The first attribute or text the path selects, not the first element's.
+        let xml = r#"<r><file/><file url="u">t</file></r>"#;
+        assert_eq!(select(xml, "//file/@url").unwrap(), Some("u".into()));
+        assert_eq!(select(xml, "//@url").unwrap(), Some("u".into()));
+        assert_eq!(select(xml, "//file/text()").unwrap(), Some("t".into()));
+        assert_eq!(select(xml, "//text()").unwrap(), Some("t".into()));
     }
     #[test]
     fn predicates() {
