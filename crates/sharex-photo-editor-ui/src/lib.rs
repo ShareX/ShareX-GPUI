@@ -75,7 +75,7 @@ pub mod chrome {
 }
 
 pub use settings::EditorSettings;
-pub use window::PhotoEditorWindow;
+pub use window::{save_open_settings, PhotoEditorWindow};
 
 use gpui::{App, Global, RenderImage, WindowHandle};
 use std::path::PathBuf;

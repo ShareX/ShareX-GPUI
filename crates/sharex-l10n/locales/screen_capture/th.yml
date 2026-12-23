@@ -2,7 +2,7 @@ screen_capture:
   FFmpegOptionsWindow_AMF_balanced: "สมดุล"
   FFmpegOptionsWindow_AMF_generic_transcoding: "การแปลงรหัสทั่วไป"
   FFmpegOptionsWindow_AMF_high_quality_transcoding: "การแปลงรหัสคุณภาพสูง"
-  FFmpegOptionsWindow_AMF_low_latency_high_quality_transcoding: "เวลาแฝงต่ำ, คุณภาพสูง การแปลงรหัส"
+  FFmpegOptionsWindow_AMF_low_latency_high_quality_transcoding: "การแปลงรหัสเวลาแฝงต่ำคุณภาพสูง"
   FFmpegOptionsWindow_AMF_low_latency_transcoding: "แปลงรหัสแบบหน่วงต่ำ"
   FFmpegOptionsWindow_AMF_prefer_quality: "เน้นคุณภาพ"
   FFmpegOptionsWindow_AMF_prefer_speed: "เน้นความเร็ว"

@@ -52,10 +52,10 @@ impl fmt::Display for LutError {
 
 impl std::error::Error for LutError {}
 
-/// A table decoded for sampling (the C# `_table` cache): one `f32` per stored value.
+/// A table to sample from. It reads the stored values in place: decoding a 129³ one took 25 MB on every drawing.
 #[derive(Clone, Debug)]
 pub struct LutSampler {
-    table: Vec<f32>,
+    data: std::sync::Arc<[u8]>,
     size: i32,
     domain_min: [f32; 3],
     domain_max: [f32; 3],
@@ -179,7 +179,7 @@ impl ColorLut {
         Ok(create(size, &values, [0.0; 3], [1.0; 3]))
     }
 
-    /// The table decoded for [`LutSampler::sample`]. `None` when the data does not hold `size³` triples (C# would
+    /// The table for [`LutSampler::sample`]. `None` when the data does not hold `size³` triples (C# would
     /// read past its array).
     pub fn sampler(&self) -> Option<LutSampler> {
         let n = usize::try_from(self.size).ok()?;
@@ -187,15 +187,14 @@ impl ColorLut {
         if self.size < 2 || self.data.len() < needed {
             return None;
         }
-        let table = self.data.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]) as f32 / 65535.0).collect();
-        Some(LutSampler { table, size: self.size, domain_min: self.domain_min, domain_max: self.domain_max })
+        Some(LutSampler { data: self.data.clone(), size: self.size, domain_min: self.domain_min, domain_max: self.domain_max })
     }
 }
 
 impl LutSampler {
     /// `ColorLut.Sample`: maps a colour through the table with trilinear interpolation.
     pub fn sample(&self, r: f32, g: f32, b: f32) -> (f32, f32, f32) {
-        let table = &self.table;
+        let table = |i: usize| u16::from_le_bytes([self.data[i * 2], self.data[i * 2 + 1]]) as f32 / 65535.0;
         let size = self.size as usize;
         let last = self.size - 1;
         let (x, y, z) = (self.grid_position(r, 0), self.grid_position(g, 1), self.grid_position(b, 2));
@@ -205,10 +204,10 @@ impl LutSampler {
         let (dy, dz) = (size * 3, size * size * 3);
         let channel = |c: usize| {
             let i = origin + c;
-            let v00 = table[i] + (table[i + 3] - table[i]) * fx;
-            let v10 = table[i + dy] + (table[i + dy + 3] - table[i + dy]) * fx;
-            let v01 = table[i + dz] + (table[i + dz + 3] - table[i + dz]) * fx;
-            let v11 = table[i + dz + dy] + (table[i + dz + dy + 3] - table[i + dz + dy]) * fx;
+            let v00 = table(i) + (table(i + 3) - table(i)) * fx;
+            let v10 = table(i + dy) + (table(i + dy + 3) - table(i + dy)) * fx;
+            let v01 = table(i + dz) + (table(i + dz + 3) - table(i + dz)) * fx;
+            let v11 = table(i + dz + dy) + (table(i + dz + dy + 3) - table(i + dz + dy)) * fx;
             let v0 = v00 + (v10 - v00) * fy;
             let v1 = v01 + (v11 - v01) * fy;
             v0 + (v1 - v0) * fz

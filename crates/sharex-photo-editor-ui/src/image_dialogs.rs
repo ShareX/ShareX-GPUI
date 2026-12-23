@@ -297,7 +297,7 @@ impl PhotoEditorWindow {
         self.clipboard_request += 1;
         let request = self.clipboard_request;
         cx.spawn_in(window, async move |this, cx| {
-            let size = crate::clipboard_edits::read_system_image().await.map_or((0, 0), |i| (i.width() as i32, i.height() as i32));
+            let size = sharex_core::clipboard_read::read_image().await.map_or((0, 0), |i| (i.width() as i32, i.height() as i32));
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.clipboard_request == request && !Self::dialog_open(window, cx) {
                     this.new_document_dialog(size, window, cx);

@@ -125,10 +125,10 @@ pub fn window_title(doc: Option<&PhotoDocument>) -> String {
     }
 }
 
-/// `OpenFile`'s first step: a file that is already open (paths compared without case) is activated instead.
+/// `OpenFile`'s first step: a file that is already open is activated instead.
 pub fn find_open(entries: &[DocumentEntry], path: &Path) -> Option<usize> {
-    let wanted = path.to_string_lossy().to_lowercase();
-    entries.iter().position(|e| e.doc.file_path.as_ref().is_some_and(|p| p.to_string_lossy().to_lowercase() == wanted))
+    let same = |p: &Path| sharex_core::settings::photo_editor::same_file_name(&p.to_string_lossy(), &path.to_string_lossy());
+    entries.iter().position(|e| e.doc.file_path.as_deref().is_some_and(same))
 }
 
 /// `OpenFile`'s open: the document, or the message to show (`ImageIO_CouldNotOpenReason` for an unexpected failure).

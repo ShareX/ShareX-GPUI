@@ -328,6 +328,7 @@ impl PhotoEditorWindow {
                 entry.doc.new_adjustment_layer(kind, foreground, background);
                 entry.doc.invalidate(None);
                 crate::dock::show(&mut self.dock.layout, "properties");
+                self.dock.changed();
             }
             cx.notify();
             return;

@@ -42,11 +42,15 @@ pub(crate) struct PreviewSession {
     finished: bool,
 }
 
-/// `Compute`: the region of `backup` through `filter`, or nothing when the result isn't the region's size.
-fn compute(backup: &Pixmap, region: RectI, filter: &Filter) -> Option<Pixmap> {
+/// `Compute`: the region of `backup` through `filter`. A result of another size is drawn over the whole region.
+fn compute(backup: &Pixmap, region: RectI, filter: &Filter) -> Pixmap {
     let input = sharex_photo_editor::surface::crop(backup, region);
     let output = filter(&input);
-    (output.width() == input.width() && output.height() == input.height()).then_some(output)
+    let (w, h) = (input.width(), input.height());
+    if (output.width(), output.height()) == (w, h) {
+        return output;
+    }
+    sharex_photo_editor::transforms::resize_image_pixels(&output, w as i32, h as i32, sharex_photo_editor::ResampleMethod::NearestNeighbor)
 }
 
 /// `WriteBack`'s blend of one pixel: the filtered value weighted by the selection, its alpha the original's under a
@@ -123,7 +127,7 @@ impl PhotoEditorWindow {
         let Some(session) = self.preview_session.as_mut() else { return };
         session.version += 1;
         let (id, version, backup, region) = (session.id, session.version, session.backup.clone(), session.region);
-        let task = sharex_ui::large_stack::spawn_opt("photo-editor-filter-preview", move || compute(&backup, region, &filter));
+        let task = sharex_ui::large_stack::spawn_opt("photo-editor-filter-preview", move || Some(compute(&backup, region, &filter)));
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |v, cx| {
@@ -200,7 +204,7 @@ impl PhotoEditorWindow {
         session.version += 1;
         let (backup, region, doc_id) = (session.backup.clone(), session.region, session.doc);
         let _ = self.begin_busy(&format!("{history}..."), window, cx);
-        let task = sharex_ui::large_stack::spawn_opt("photo-editor-filter-apply", move || compute(&backup, region, &filter));
+        let task = sharex_ui::large_stack::spawn_opt("photo-editor-filter-apply", move || Some(compute(&backup, region, &filter)));
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |v, cx| {

@@ -9,7 +9,7 @@ use crate::surface::{self, PixelRect};
 use crate::toolbar::ToolbarHost;
 use sharex_render::{Renderer, View};
 use std::sync::Arc;
-use gpui::{AppContext as _, Context, SharedString};
+use gpui::{Context, SharedString};
 use sharex_l10n::{image_editor as s, tr};
 use sharex_ui::hsla;
 pub use uuid::Uuid;
@@ -163,7 +163,7 @@ pub fn pick_image_file<H: 'static>(
         // Decoded off the UI thread.
         let decoded = {
             let path = path.clone();
-            cx.background_spawn(async move { sharex_imaging::load_image(&path) }).await
+            sharex_ui::large_stack::spawn_fallible("editor-insert-image", move || sharex_imaging::load_image(&path)).await
         };
         match decoded {
             Ok(image) => {

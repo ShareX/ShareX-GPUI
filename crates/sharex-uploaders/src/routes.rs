@@ -1187,7 +1187,7 @@ pub fn upload_resolved_with_secrets(
             let (instance_cfg, custom_idx) = match crate::instance_secrets::try_apply_instance_to_config_with_secrets(config, inst, secrets) {
                 Ok(applied) => applied,
                 // The pre-flight read the credentials a moment ago; if they cannot be read now, send nothing.
-                Err(e) => return UploadResult::error(format!("{e} Nothing was sent.")),
+                Err(e) => return UploadResult::error(tr(s::LegacySecrets_Nothing_sent).replace("{0}", &e)),
             };
             // `try_apply_instance_to_config_with_secrets` refused a credential still encrypted by legacy ShareX, so
             // nothing below (not even a token refresh) sends one.
@@ -1214,8 +1214,13 @@ pub fn upload_resolved_with_secrets(
                 // instance usually uploads with the built-in account's token, which goes back as for a built-in
                 // upload (#1799); the caller's compare-and-swap stores it only while the built-in account still holds
                 // the token the upload started from, so an unsealed instance's own token never reaches the file.
-                if inst.secret_ref.is_some() {
-                    result.refreshed_oauth = None;
+                // One the upload refreshed itself is stored there now.
+                if inst.secret_ref.is_some()
+                    && let Some(refreshed) = result.refreshed_oauth.take()
+                    && let Some(store) = secrets
+                    && let Err(e) = crate::instance_oauth::store_refreshed(store, inst, &refreshed)
+                {
+                    log::warn!("{e}");
                 }
                 if let Some(w) = refresh_warning {
                     // A successful upload must stay a success (the CLI treats any error text as a failure and would
@@ -1246,7 +1251,15 @@ fn upload_custom_index(
     // An uploader that takes images and text sends an image as an image, as `category_label` and `can_take_extension`
     // route it, and anything else as text.
     let is_image = std::path::Path::new(file_name).extension().and_then(|e| e.to_str()).is_some_and(is_override_image_ext);
-    let kind = if destination_type.contains(CustomUploaderDestinationType::FileUploader) || destination_type.is_empty() {
+    // A body without a place for a file takes the text itself.
+    let takes_file = config
+        .custom_uploaders_list
+        .get(index)
+        .is_none_or(|u| matches!(u.body, crate::custom::CustomUploaderBody::MultipartFormData | crate::custom::CustomUploaderBody::Binary));
+    let takes_text = destination_type.is_empty() || destination_type.contains(CustomUploaderDestinationType::TextUploader);
+    let kind = if !takes_file && takes_text && sharex_core::files::is_text_file(std::path::Path::new(file_name)) {
+        CustomUploaderDestinationType::TextUploader
+    } else if destination_type.contains(CustomUploaderDestinationType::FileUploader) || destination_type.is_empty() {
         CustomUploaderDestinationType::FileUploader
     } else if destination_type.contains(CustomUploaderDestinationType::ImageUploader) && is_image {
         CustomUploaderDestinationType::ImageUploader
@@ -1373,14 +1386,17 @@ pub fn upload_routed_for_task_with_secrets(
         RouteOutcome::Resolved(res) => res,
     };
 
+    // FTP and Shared folder pick their account by the data type (`FTPSelectedImage`, `FTPSelectedText`,
+    // `FTPSelectedFile`).
+    let kind_config = crate::remote::config_for_kind(config, kind);
     let mut target = res.target.clone();
     let mut final_res = res.clone();
-    if let Err(reason) = crate::instance_validate::validate_target_config(config, routes, secrets, &target) {
+    if let Err(reason) = crate::instance_validate::validate_target_config(&kind_config, routes, secrets, &target) {
         // A destination picked for this one upload is the user's choice: report it, never swap it.
         let picked = if matches!(res.source, RouteSource::ExplicitOverride) {
             None
         } else {
-            offer_picker(config, routes, secrets, &res, file_name, &reason, interaction)
+            offer_picker(&kind_config, routes, secrets, &res, file_name, &reason, interaction)
         };
         match picked {
             Some(chosen) => {
@@ -1403,8 +1419,6 @@ pub fn upload_routed_for_task_with_secrets(
         }
     }
 
-    // FTP picks its account by the data type (`FTPSelectedImage`, `FTPSelectedText`, `FTPSelectedFile`).
-    let kind_config = crate::remote::config_for_kind(config, kind);
     let mut result = upload_resolved_with_secrets(job, &kind_config, routes, secrets, &target, data, file_name, interaction);
     if !result.errors.is_empty() {
         let host = target.display_name();

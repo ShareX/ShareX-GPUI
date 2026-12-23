@@ -148,7 +148,7 @@ helpers:
   HotkeyType_DragDropUpload: "Træk-og-slip-upload"
   HotkeyType_ExitShareX: "Afslut ShareX"
   HotkeyType_FileUpload: "Upload fil"
-  HotkeyType_FolderUpload: "Uploadmappe"
+  HotkeyType_FolderUpload: "Upload mappe"
   HotkeyType_HashCheck: "Kontrolsumsværktøj"
   HotkeyType_IconConverter: "Ikonkonvertering"
   HotkeyType_ImageBeautifier: "Billedforskønner"

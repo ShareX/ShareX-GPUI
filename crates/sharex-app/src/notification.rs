@@ -564,42 +564,6 @@ pub fn match_display(logical: (f32, f32, f32, f32), displays: &[Bounds<Pixels>])
     }
 }
 
-/// [`match_display`], then, for a Wayland session where a fractional scale makes GPUI's display sizes and origins
-/// differ from the monitors' logical rects (and GPUI's Wayland display list is in `HashMap` order): the unique display
-/// with the monitor's origin, then, when there are as many displays as monitors, pairing monitors and displays by rank
-/// sorted by `(x, y)` with a stable tie-break by `(width, height)`.
-pub fn match_display_tolerant(index: usize, monitors: &[(f32, f32, f32, f32)], displays: &[Bounds<Pixels>]) -> Option<usize> {
-    let logical = *monitors.get(index)?;
-    if let Some(found) = match_display(logical, displays) {
-        return Some(found);
-    }
-    let near = |a: Pixels, b: f32| (f32::from(a) - b).abs() < 2.0;
-    let mut same_origin = displays.iter().enumerate().filter(|(_, b)| near(b.origin.x, logical.0) && near(b.origin.y, logical.1));
-    if let (Some((i, _)), None) = (same_origin.next(), same_origin.next()) {
-        return Some(i);
-    }
-    if monitors.len() != displays.len() {
-        return None;
-    }
-    let mut mon_order: Vec<usize> = (0..monitors.len()).collect();
-    mon_order.sort_by(|&a, &b| {
-        let (ax, ay, aw, ah) = monitors[a];
-        let (bx, by, bw, bh) = monitors[b];
-        ax.total_cmp(&bx).then_with(|| ay.total_cmp(&by)).then_with(|| aw.total_cmp(&bw)).then_with(|| ah.total_cmp(&bh))
-    });
-    let mut disp_order: Vec<usize> = (0..displays.len()).collect();
-    disp_order.sort_by(|&a, &b| {
-        let (da, db) = (&displays[a], &displays[b]);
-        f32::from(da.origin.x)
-            .total_cmp(&f32::from(db.origin.x))
-            .then_with(|| f32::from(da.origin.y).total_cmp(&f32::from(db.origin.y)))
-            .then_with(|| f32::from(da.size.width).total_cmp(&f32::from(db.size.width)))
-            .then_with(|| f32::from(da.size.height).total_cmp(&f32::from(db.size.height)))
-    });
-    let rank = mon_order.iter().position(|&m| m == index)?;
-    disp_order.get(rank).copied()
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Showing
 
@@ -905,12 +869,6 @@ pub fn toast_presentation(os: &str, wayland: bool, planned: Option<sharex_sessio
     }
 }
 
-/// Whether GPUI opens its windows on Wayland: its Linux backend picks Wayland when `WAYLAND_DISPLAY` is set and not
-/// empty, else X11, and ignores `XDG_SESSION_TYPE` (the same rule as Region Capture's).
-pub fn session_is_wayland(wayland_display: Option<&str>) -> bool {
-    wayland_display.is_some_and(|d| !d.is_empty())
-}
-
 /// The presentation the session and the environment give, decided once.
 fn base_presentation() -> ToastPresentation {
     use sharex_session::Feature;
@@ -926,7 +884,7 @@ fn base_presentation() -> ToastPresentation {
         let planned = plan.get(Feature::Notifications).first().copied();
         // An override counts when the plan took it (it leaves the one backend), not when it named something unknown.
         let forced = overrides.forced.contains_key(&Feature::Notifications) && plan.get(Feature::Notifications).len() == 1;
-        let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+        let wayland = sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
         let presentation = toast_presentation(os, wayland, planned, forced);
         log::info!("notifications: {} ({presentation:?})", planned.map(sharex_session::Backend::name).unwrap_or("none"));
         presentation
@@ -1010,7 +968,7 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
     }
     let file = config.file_path.clone().filter(|p| !p.as_os_str().is_empty());
     let in_memory = config.has_image_in_memory().then(|| config.image.clone()).flatten();
-    let log_err = |r: anyhow::Result<()>| {
+    let log_err = move |r: anyhow::Result<()>| {
         if let Err(e) = r {
             log::error!("notification action {} failed: {e:#}", action.name());
         }
@@ -1023,7 +981,7 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
         },
         ToastClickAction::CopyImageToClipboard => match (in_memory, file) {
             (Some(image), _) => log_err(sharex_core::clipboard::copy_image(&image)),
-            (None, Some(path)) => log_err(sharex_core::clipboard::copy_image_from_file(&path)),
+            (None, Some(path)) => sharex_history_ui::copy_image_from_file(&path, cx, move |r, _| log_err(r)),
             _ => {}
         },
         ToastClickAction::CopyFile => {
@@ -1093,19 +1051,12 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
 /// (Yes with "Don't remind me again" turns it off).
 fn delete_file(path: std::path::PathBuf, cx: &mut App) {
     let delete = move |cx: &mut App| {
-        if !path.is_file() {
-            return;
-        }
-        match crate::sys::recycle::send_to_recycle_bin(&path) {
-            Ok(()) => log::info!("File sent to the trash: {}", path.display()),
-            Err(e) => {
-                log::warn!("{} was not deleted: {e}", path.display());
-                // Windows shows the shell's own dialog.
-                if !cfg!(windows) {
-                    crate::message_box::show_over_active(crate::main_window::task_menu::delete_failed_message(&[path]), |_, _, _| {}, cx);
-                }
+        crate::main_window::task_menu::recycle_files(vec![path], cx, |failed, cx| {
+            // Windows shows the shell's own dialog.
+            if !cfg!(windows) && !failed.is_empty() {
+                crate::message_box::show_over_active(crate::main_window::task_menu::delete_failed_message(&failed), |_, _, _| {}, cx);
             }
-        }
+        });
     };
     if !AppState::get(cx).config.show_file_delete_confirmation {
         delete(cx);
@@ -1485,13 +1436,11 @@ fn placement(config: &NotificationConfig, cx: &App) -> Placement {
     if let Some(index) = target_monitor(&choices, config.monitor, &config.monitor_device_name)
         && let Some(monitor) = monitors.get(index)
     {
-        let logicals: Vec<_> = monitors.iter().map(|m| m.logical).collect();
-        let bounds: Vec<_> = displays.iter().map(|d| d.bounds()).collect();
         let ids: Vec<u64> = displays.iter().map(|d| u64::from(d.id())).collect();
         let display = display_by_id(monitor.id, &ids, crate::sys::DISPLAY_IDS_ARE_CAPTURE_IDS)
-            .or_else(|| match_display_tolerant(index, &logicals, &bounds))
+            .or_else(|| sharex_region::overlay::match_monitors(&monitors, &displays).get(index).copied().flatten())
             .map(|i| &displays[i]);
-        let x_screens = sharex_region::overlay::displays_are_x_screens(std::env::consts::OS, session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref()));
+        let x_screens = sharex_region::overlay::displays_are_x_screens(std::env::consts::OS, sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref()));
         let area = toast_area(crate::platform::logical_work_area(monitor), monitor.logical, display.map(|d| d.visible_bounds()), x_screens);
         return Placement { area, display: display.map(|d| d.id()), scale: monitor.scale_factor.max(0.1), desktop_scale: Some(desktop_scale(monitor)) };
     }
@@ -2487,13 +2436,6 @@ mod tests {
     }
 
     #[test]
-    fn wayland_is_what_gpui_picks() {
-        assert!(session_is_wayland(Some("wayland-1")));
-        assert!(!session_is_wayland(Some("")));
-        assert!(!session_is_wayland(None));
-    }
-
-    #[test]
     fn layer_anchors_follow_the_placement() {
         use ContentAlignment::*;
         let w = (428.0, 128.0);
@@ -2535,44 +2477,6 @@ mod tests {
         assert_eq!(fallback_action(true, false), (true, false));
         assert_eq!(fallback_action(false, false), (false, false));
         assert_eq!(fallback_action(false, true), (false, false));
-    }
-
-    #[test]
-    fn a_display_is_found_under_a_fractional_scale() {
-        let b = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
-        // 3840x2160 at 1.25: the monitor is 3072x1728 logical, `wl_output` says 1920x1080 (as in Region Capture).
-        let monitors = [(0.0, 0.0, 3072.0, 1728.0), (3072.0, 0.0, 1280.0, 720.0)];
-        let displays = [b(0.0, 0.0, 1920.0, 1080.0), b(3072.0, 0.0, 1280.0, 720.0)];
-        assert_eq!(match_display_tolerant(0, &monitors, &displays), Some(0));
-        assert_eq!(match_display_tolerant(1, &monitors, &displays), Some(1));
-
-        // Reversed display order (Wayland `HashMap` order) with scaled non-zero origin on the second monitor:
-        // rank pairing by (x, y) pairs each monitor with its own display instead of colliding on index 1.
-        let scaled_monitors = [(0.0, 0.0, 3072.0, 1728.0), (1966.08, 0.0, 1228.8, 691.2)];
-        let reversed = [b(3072.0, 0.0, 1920.0, 1080.0), b(0.0, 0.0, 1920.0, 1080.0)];
-        assert_eq!(match_display_tolerant(0, &scaled_monitors, &reversed), Some(1));
-        assert_eq!(match_display_tolerant(1, &scaled_monitors, &reversed), Some(0));
-
-        // Two monitors with different scales (1.25x on the left, 1.5x on the right), displays in reversed order:
-        // neither size nor the second monitor's origin matches directly, so rank pairing resolves both.
-        let mixed_monitors = [(0.0, 0.0, 3072.0, 1728.0), (2048.0, 0.0, 1706.7, 960.0)];
-        let mixed_displays = [b(1536.0, 0.0, 1280.0, 720.0), b(0.0, 0.0, 1920.0, 1080.0)];
-        assert_eq!(match_display_tolerant(0, &mixed_monitors, &mixed_displays), Some(1));
-        assert_eq!(match_display_tolerant(1, &mixed_monitors, &mixed_displays), Some(0));
-
-        // Equal origins tie-break by size.
-        let stacked_monitors = [(0.0, 0.0, 2560.0, 1440.0), (0.0, 0.0, 1920.0, 1080.0)];
-        let stacked_displays = [b(0.0, 0.0, 960.0, 540.0), b(0.0, 0.0, 1280.0, 720.0)];
-        assert_eq!(match_display_tolerant(0, &stacked_monitors, &stacked_displays), Some(1));
-        assert_eq!(match_display_tolerant(1, &stacked_monitors, &stacked_displays), Some(0));
-
-        // No origin matches: rank pairing works when counts agree, and returns None when counts differ.
-        let moved = [b(10.0, 10.0, 800.0, 600.0), b(900.0, 10.0, 800.0, 600.0)];
-        let two_monitors = [(100.0, 0.0, 800.0, 600.0), (5000.0, 0.0, 800.0, 600.0)];
-        assert_eq!(match_display_tolerant(1, &two_monitors, &moved), Some(1));
-        let three_monitors = [(100.0, 0.0, 800.0, 600.0), (5000.0, 0.0, 800.0, 600.0), (9000.0, 0.0, 800.0, 600.0)];
-        assert_eq!(match_display_tolerant(0, &three_monitors, &moved), None);
-        assert_eq!(match_display_tolerant(1, &three_monitors, &moved), None);
     }
 
     #[test]

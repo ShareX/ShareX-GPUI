@@ -927,7 +927,7 @@ main:
   ScreenRecorderBar_StartDelay_5Seconds: "5초"
   ScreenRecorderBar_SystemAudio: "시스템 오디오"
   ScreenRecorderBar_Volume: "녹음 볼륨 (%)"
-  ScreenshotDelay0S: "스크린샷 delay: {0}s"
+  ScreenshotDelay0S: "스크린샷 지연: {0}초"
   SettingManager_BackupDuplicateEntry: "{0}이(가) 백업에 두 번 이상 들어 있습니다."
   SettingManager_BackupEntryDamaged: "백업에서 {0}을(를) 읽을 수 없습니다 ({1})."
   SettingManager_BackupEntryLargerThanDeclared: "헤더에 표시된 크기보다 큽니다"

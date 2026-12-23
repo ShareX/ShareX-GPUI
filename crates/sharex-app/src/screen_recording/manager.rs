@@ -818,13 +818,18 @@ fn start_recording(
             } else {
                 window.bounds
             };
+            // `if (!CaptureClientArea) captureWindow = handle`: the native recorder records the window itself, wherever it
+            // goes. Not on Wayland, where a window is only recorded after picking it in the portal's dialog.
+            let wayland = sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+            let capture = task.capture();
+            let capture_window = (capture.screen_record_use_native && !capture.capture_client_area && !wayland && window.handle != 0).then_some(window.handle);
             let meta = TaskMetadata {
                 window_title: Some(window.title),
                 process_name: Some(window.app_name),
                 ..Default::default()
             };
             let pr = PixelRect::new(rect.x, rect.y, rect.width, rect.height);
-            continue_after_selection(output, start_method, task, pr, None, meta, cx);
+            continue_after_selection(output, start_method, task, pr, capture_window, meta, cx);
         }
         ScreenRecordStartMethod::CustomRegion => {
             let r = task.capture().capture_custom_region;
@@ -888,6 +893,8 @@ fn continue_after_selection(
     if capture.screen_record_show_bar {
         let use_gif_fps = is_gif
             || (!use_native && capture.ffmpeg_options.video_codec == FFmpegVideoCodec::gif);
+        // Listing the devices and opening the bar take a moment, in which another record hotkey must not start over.
+        cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::SelectingRegion;
         let opening = setup_bar::open(&task, region, capture_window, use_gif_fps, use_native, cx);
         // GPUI opens the bar asynchronously; its phase starts once it is open.
         sharex_ui::when_open(opening, cx, move |opened, cx| match opened {

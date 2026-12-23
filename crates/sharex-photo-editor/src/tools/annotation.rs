@@ -165,6 +165,8 @@ impl Tool for NoteTool {
 #[derive(Default)]
 pub struct CountTool {
     dragging: Option<usize>,
+    /// Whether the drag moved it.
+    moved: bool,
 }
 
 impl Tool for CountTool {
@@ -194,6 +196,7 @@ impl Tool for CountTool {
                 host.invalidate_overlay();
             } else {
                 self.dragging = Some(i);
+                self.moved = false;
             }
             return;
         }
@@ -207,13 +210,14 @@ impl Tool for CountTool {
 
     fn pointer_move(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
         let Some(i) = self.dragging else { return };
+        self.moved = true;
         let Some(count) = host.document_mut().and_then(|d| d.counts.get_mut(i)) else { return };
         count.position = input.doc;
         host.invalidate_overlay();
     }
 
     fn pointer_up(&mut self, host: &mut dyn EditorHost, _input: &ToolInput) {
-        if self.dragging.take().is_none() {
+        if self.dragging.take().is_none() || !self.moved {
             return;
         }
         push_history(host, tr(s::AnnotationTools_MoveCount));
@@ -257,23 +261,27 @@ impl Tool for CountTool {
                 let color = color_math::from_hsv((n * 67 % 360) as f32, 0.8, 0.95, 255);
                 doc.count_groups.push(CountGroup { name: format1(tr(s::AnnotationTools_CountGroupNumber), n + 1), color, ..CountGroup::default() });
                 doc.active_count_group = doc.count_groups.len() as i32 - 1;
+                doc.is_dirty = true;
                 host.refresh_options();
             }
             ("color", OptionValue::Color(Some(c))) => {
                 if let Some(g) = doc.count_groups.get_mut(group_index) {
                     g.color = c;
+                    doc.is_dirty = true;
                 }
                 host.invalidate_overlay();
             }
             ("marker", OptionValue::Number(v)) => {
                 if let Some(g) = doc.count_groups.get_mut(group_index) {
                     g.marker_size = v as f32;
+                    doc.is_dirty = true;
                 }
                 host.invalidate_overlay();
             }
             ("label", OptionValue::Number(v)) => {
                 if let Some(g) = doc.count_groups.get_mut(group_index) {
                     g.label_size = v as f32;
+                    doc.is_dirty = true;
                 }
                 host.invalidate_overlay();
             }

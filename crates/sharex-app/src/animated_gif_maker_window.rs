@@ -326,12 +326,22 @@ impl AnimatedGifMakerWindow {
             return;
         }
         let first = self.list.images[0].clone();
-        let dir = first.parent().map(Path::to_path_buf).unwrap_or_default();
-        // `FileTypeChoices`: GIF images.
-        let receiver = sharex_ui::save_dialog::prompt_for_new_path(&dir, Some(&suggested_name(&first)), &[sharex_ui::save_dialog::FileType::new(tr(s::AnimatedGifMakerWindow_GIF_images), &["gif"])], cx);
+        let mut dir = first.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut name = suggested_name(&first);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(path))) = receiver.await else { return };
-            let output = path.with_extension("gif");
+            let output = loop {
+                // `FileTypeChoices`: GIF images.
+                let types = [sharex_ui::save_dialog::FileType::new(tr(s::AnimatedGifMakerWindow_GIF_images), &["gif"])];
+                let Ok(receiver) = this.update(cx, |_, cx| sharex_ui::save_dialog::prompt_for_new_path(&dir, Some(&name), &types, cx)) else { return };
+                let Ok(Ok(Some(path))) = receiver.await else { return };
+                let output = gif_path(&path);
+                // The dialog asked about replacing `path` only: it opens again on the name with the extension.
+                if output == path || !output.exists() {
+                    break output;
+                }
+                dir = output.parent().map(Path::to_path_buf).unwrap_or_default();
+                name = output.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            };
             let Ok((files, delay, loop_animation, repeat)) = this.update(cx, |this, cx| {
                 this.busy = true;
                 this.message = tr(s::AnimatedGifMakerViewModel_Creating).to_string();
@@ -581,9 +591,19 @@ impl AnimatedGifMakerWindow {
                     .relative()
                     .child(body)
                     // The indeterminate bar while the frames are made.
-                    .when(self.preview_loading, |d| d.child(div().absolute().top_0().left_0().right_0().h(px(4.0)).bg(hsla(p.accent_start)))),
+                    .when(self.preview_loading, |d| d.child(sharex_ui::progress::busy_bar("gif-maker-preview-loading", p).absolute().top_0().left_0().right_0())),
             )
     }
+}
+
+/// `path` with `.gif` after its name, unless it ends with it already.
+fn gif_path(path: &Path) -> PathBuf {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif")) {
+        return path.to_path_buf();
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(".gif");
+    PathBuf::from(name)
 }
 
 fn row_label_owned(text: String, p: &Palette) -> gpui::Div {

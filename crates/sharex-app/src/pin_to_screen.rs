@@ -183,7 +183,7 @@ pub fn pin(image: RgbaImage, location: Option<(i32, i32)>, task: &TaskSettings, 
     let scaling = sharex_region::overlay::gpui_monitors()
         .ok()
         .and_then(|ms| ms.into_iter().find(|m| m.bounds.contains(anchor.0, anchor.1)))
-        .map_or(1.0, |m| m.scale_factor);
+        .map_or(1.0, |m| crate::notification::desktop_scale(&m));
     let view = PinnedImage::new(image, options, save_options, scaling);
     let (w, h) = view.window_size(scaling);
     let (x, y) = match (location, work_area) {
@@ -196,9 +196,10 @@ pub fn pin(image: RgbaImage, location: Option<(i32, i32)>, task: &TaskSettings, 
     };
     // On Windows the window opens on the monitor that holds most of the image: moving it there from another monitor
     // inside `open_window` would abort ShareX (#416).
-    let (bounds, display_id) = crate::sys::window_placement((x, y, w, h), cx).unwrap_or_else(|| {
-        (Bounds::new(point(px(x as f32 / scaling), px(y as f32 / scaling)), size(px(w as f32 / scaling), px(h as f32 / scaling))), None)
-    });
+    let window_size = size(px(w as f32 / scaling), px(h as f32 / scaling));
+    let (bounds, display_id) = crate::sys::window_placement((x, y, w, h), cx)
+        .or_else(|| crate::actions_toolbar::placement((x, y), window_size, cx))
+        .unwrap_or_else(|| (Bounds::new(point(px(x as f32 / scaling), px(y as f32 / scaling)), window_size), None));
     let options = gpui::WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id,
@@ -731,7 +732,7 @@ pub fn pin_image(image: RgbaImage, task: &TaskSettings, cx: &mut App) {
 pub fn pin_file(path: &Path, task: &TaskSettings, cx: &mut App) {
     let (path, task) = (path.to_path_buf(), task.clone());
     let file = path.clone();
-    let loading = cx.background_executor().spawn(async move { sharex_imaging::load_image(&file) });
+    let loading = sharex_ui::large_stack::spawn_fallible("pin-load", move || sharex_imaging::load_image(&file));
     cx.spawn(async move |cx| {
         let loaded = loading.await;
         cx.update(|cx| match loaded {
@@ -762,18 +763,16 @@ pub fn pin_from_screen_until(task: TaskSettings, done: Option<crate::jobs::JobDo
     );
 }
 
-/// `ClipboardHelpers.TryGetImage`.
-pub(crate) fn clipboard_image() -> Option<RgbaImage> {
-    let img = arboard::Clipboard::new().ok()?.get_image().ok()?;
-    RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())
-}
-
 /// `TaskHelpers.PinToScreenFromClipboard`.
 pub fn pin_from_clipboard(task: TaskSettings, cx: &mut App) {
-    match clipboard_image() {
-        Some(image) => pin_image(image, &task, cx),
-        None => crate::main_window::show_message(tr(m::ClipboardDoesNotContainAnImage), cx),
-    }
+    cx.spawn(async move |cx| {
+        let image = sharex_core::clipboard_read::read_image().await;
+        cx.update(|cx| match image {
+            Some(image) => pin_image(image, &task, cx),
+            None => crate::main_window::show_message(tr(m::ClipboardDoesNotContainAnImage), cx),
+        });
+    })
+    .detach();
 }
 
 /// Asks for an image file (`SkiaImageHelpers.LoadImageWithFileDialog`); `None` when none was chosen.
@@ -868,13 +867,21 @@ impl StartupWindow {
     }
 
     fn from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match clipboard_image() {
-            Some(image) => self.pin(image, None, window, cx),
-            None => {
-                self.error = Some(tr(t::PinToScreenStartupViewModel_Clipboard_no_image).to_string());
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let image = sharex_core::clipboard_read::read_image().await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match image {
+                    Some(image) => this.pin(image, None, window, cx),
+                    None => this.error = Some(tr(t::PinToScreenStartupViewModel_Clipboard_no_image).to_string()),
+                }
                 cx.notify();
-            }
-        }
+            });
+        })
+        .detach();
     }
 
     fn from_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -885,11 +892,10 @@ impl StartupWindow {
         let handle = window.window_handle();
         choose_image_file(cx, move |path, cx| {
             // Read off the UI thread; the window stays busy until then.
-            let loading = cx.background_executor().spawn(async move {
-                match path {
-                    None => Err(tr(t::PinToScreenStartupViewModel_No_image_selected).to_string()),
-                    Some(path) => sharex_imaging::load_image(&path)
-                        .map_err(|e| tr(t::PinToScreenStartupViewModel_Unable_load_image).replace("{0}", &format!("{e:#}"))),
+            let loading = sharex_ui::large_stack::spawn_fallible("pin-load", move || match path {
+                None => Err(tr(t::PinToScreenStartupViewModel_No_image_selected).to_string()),
+                Some(path) => {
+                    sharex_imaging::load_image(&path).map_err(|e| tr(t::PinToScreenStartupViewModel_Unable_load_image).replace("{0}", &format!("{e:#}")))
                 }
             });
             cx.spawn(async move |cx| {

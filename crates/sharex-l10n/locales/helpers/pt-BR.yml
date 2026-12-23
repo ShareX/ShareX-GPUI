@@ -1,6 +1,6 @@
 helpers:
   ActionsCodeMenuEntry_FilePath_File_path: "Local do arquivo"
-  ActionsCodeMenuEntry_OutputFilePath_File_path_without_extension____Output_file_name_extension_: "Local do arquivo sem extensão"
+  ActionsCodeMenuEntry_OutputFilePath_File_path_without_extension____Output_file_name_extension_: "Caminho do arquivo com a extensão do arquivo de saída"
   AfterCaptureTasks_AddImageEffects: "Adicionar efeitos de imagem / marca d'água"
   AfterCaptureTasks_AnalyzeImage: "Analisar imagem"
   AfterCaptureTasks_AnnotateImage: "Abrir imagem no editor"

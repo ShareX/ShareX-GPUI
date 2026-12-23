@@ -313,6 +313,7 @@ impl PhotoEditorWindow {
 
     /// The command itself (`command.Execute(this)`).
     fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_property_change();
         if let Some((get, set)) = toggle(id) {
             let on = get(&self.settings);
             set(&mut self.settings, !on);
@@ -584,6 +585,8 @@ impl PhotoEditorWindow {
         self.screen_mode = self.screen_mode.next();
         self.apply_visibility();
         match self.screen_mode {
+            // The system can have made it full screen already.
+            ScreenMode::Full if window.is_fullscreen() => {}
             ScreenMode::Full => window.toggle_fullscreen(),
             ScreenMode::FullWithMenu => {
                 if !window.is_maximized() {
@@ -623,7 +626,8 @@ impl PhotoEditorWindow {
         self.clipboard_request += 1;
         let request = self.clipboard_request;
         cx.spawn_in(window, async move |this, cx| {
-            let image = crate::clipboard_edits::read_system_image().await;
+            let image = sharex_core::clipboard_read::read_image().await;
+            Self::until_free(&this, cx).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if !sharex_core::clipboard_read::is_current(request, this.clipboard_request, &(), &()) {
                     return;
@@ -651,7 +655,7 @@ impl PhotoEditorWindow {
                 request(
                     Box::new(move |image, cx| {
                         let _ = handle.update(cx, |v, window, cx| {
-                            crate::sys::show(window);
+                            window.activate_window();
                             if let Some(image) = image {
                                 v.open_image(image, Some(tr(s::EditorCommands_Screenshot).to_string()), window, cx);
                             }

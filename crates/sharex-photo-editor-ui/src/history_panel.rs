@@ -260,6 +260,7 @@ impl PhotoEditorWindow {
             .child(div().ml(px(4.0)).opacity(dim).whitespace_nowrap().child(name))
             // `PointerPressed`: any button.
             .on_any_mouse_down(cx.listener(move |v, _, window, cx| {
+                v.flush_property_change();
                 if let Some(i) = v.active {
                     let entry = &mut v.docs[i];
                     match target {

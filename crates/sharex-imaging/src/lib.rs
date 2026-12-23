@@ -29,6 +29,17 @@ pub fn load_image(path: &Path) -> Result<RgbaImage> {
     decode_oriented(reader, rotate_by_exif_orientation()).with_context(|| format!("decoding {}", path.display()))
 }
 
+/// The size [`load_image`] gives the image of a file, read without decoding its pixels.
+pub fn image_size(path: &Path) -> Result<(u32, u32)> {
+    use image::metadata::Orientation::{Rotate270, Rotate270FlipH, Rotate90, Rotate90FlipH};
+    use image::ImageDecoder;
+    let reader = image::ImageReader::open(path).with_context(|| format!("opening {}", path.display()))?.with_guessed_format()?;
+    let mut decoder = reader.into_decoder()?;
+    let (w, h) = decoder.dimensions();
+    let turned = rotate_by_exif_orientation() && matches!(decoder.orientation(), Ok(Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH));
+    Ok(if turned { (h, w) } else { (w, h) })
+}
+
 /// `Environment.MachineName`: on Windows the computer's NetBIOS name (`COMPUTERNAME`), elsewhere the host name up to
 /// its first dot, as .NET reads it there. Empty when it can't be read. It is in this crate for the Text effect's
 /// computer name; `sharex_core::sys` gives it to the rest of ShareX.

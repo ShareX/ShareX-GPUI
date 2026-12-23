@@ -258,6 +258,8 @@ pub struct QuickSelectionTool {
     sample: Option<Pixmap>,
     mode: SelectionMode,
     start_selection: Option<Mask>,
+    /// The document's state generation when the drag began: an undo or redo during it restores another state.
+    generation: u64,
     hover: Option<Point>,
     pub size: f32,
     pub sample_all_layers: bool,
@@ -273,6 +275,7 @@ impl Default for QuickSelectionTool {
             sample: None,
             mode: SelectionMode::Replace,
             start_selection: None,
+            generation: 0,
             hover: None,
             size: 30.0,
             sample_all_layers: true,
@@ -282,6 +285,14 @@ impl Default for QuickSelectionTool {
 }
 
 impl QuickSelectionTool {
+    /// Drops a drag an undo or redo has replaced the document's state under (see `generation`).
+    fn drop_stale(&mut self, host: &dyn EditorHost) {
+        if host.document().is_none_or(|d| d.state_generation() != self.generation) {
+            self.sample = None;
+            self.edges = None;
+        }
+    }
+
     fn grow(&self, host: &mut dyn EditorHost) {
         let (Some(sample), Some(edges)) = (&self.sample, &self.edges) else { return };
         let Some(doc) = host.document_mut() else { return };
@@ -331,6 +342,7 @@ impl Tool for QuickSelectionTool {
             self.base.mode
         };
         self.start_selection = doc.selection().cloned();
+        self.generation = doc.state_generation();
         let sample = host.sample_image(self.sample_all_layers);
         self.edges = Some(LiveWire::new(&sample));
         self.sample = Some(sample);
@@ -341,6 +353,7 @@ impl Tool for QuickSelectionTool {
 
     fn pointer_move(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
         self.hover = Some(input.doc);
+        self.drop_stale(host);
         if self.sample.is_none() {
             host.invalidate_overlay();
             return;
@@ -353,6 +366,7 @@ impl Tool for QuickSelectionTool {
     }
 
     fn pointer_up(&mut self, host: &mut dyn EditorHost, _input: &ToolInput) {
+        self.drop_stale(host);
         if self.sample.take().is_none() {
             return;
         }

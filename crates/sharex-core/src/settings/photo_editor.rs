@@ -307,13 +307,17 @@ impl EditorSettings {
         self
     }
 
-    /// `AddRecentFile`: moves `path` to the top of the recent files (paths compared without case), keeping 15.
+    /// `AddRecentFile`: moves `path` to the top of the recent files ([`same_file_name`]), keeping 15.
     pub fn add_recent_file(&mut self, path: &str) {
-        let lower = path.to_lowercase();
-        self.recent_files.retain(|p| p.to_lowercase() != lower);
+        self.recent_files.retain(|p| !same_file_name(p, path));
         self.recent_files.insert(0, path.to_string());
         self.recent_files.truncate(MAX_RECENT_FILES);
     }
+}
+
+/// Whether two paths name the same file: without regard to case where the file system has none (Windows and macOS).
+pub fn same_file_name(a: &str, b: &str) -> bool {
+    if cfg!(any(windows, target_os = "macos")) { a.to_lowercase() == b.to_lowercase() } else { a == b }
 }
 
 #[cfg(test)]
@@ -392,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn recent_files_move_to_the_top_without_case_and_keep_fifteen() {
+    fn recent_files_move_to_the_top_and_keep_fifteen() {
         let mut s = EditorSettings::default();
         for i in 0..20 {
             s.add_recent_file(&format!("C:\\f{i}.png"));
@@ -401,7 +405,11 @@ mod tests {
         s.add_recent_file("c:\\F10.PNG");
         assert_eq!(s.recent_files[0], "c:\\F10.PNG");
         assert_eq!(s.recent_files.len(), 15);
-        assert_eq!(s.recent_files.iter().filter(|p| p.to_lowercase() == "c:\\f10.png").count(), 1);
+        // The same file where the file system has no case (Windows and macOS), another one on Linux.
+        let same = if cfg!(any(windows, target_os = "macos")) { 1 } else { 2 };
+        assert_eq!(s.recent_files.iter().filter(|p| p.to_lowercase() == "c:\\f10.png").count(), same);
+        s.add_recent_file("c:\\F10.PNG");
+        assert_eq!(s.recent_files.iter().filter(|p| *p == "c:\\F10.PNG").count(), 1);
     }
 
     #[test]

@@ -52,11 +52,6 @@ pub fn authorization_url_with(client_id: &str, authorize_url: &str, redirect_uri
     )
 }
 
-/// Exchanges a GitHub OAuth authorization `code` for an access token (`GitHubGist.GetAccessTokenAsync`).
-pub fn exchange_code(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str) -> bool {
-    exchange_code_at(job, errors, info, code, ACCESS_TOKEN_URL)
-}
-
 pub fn exchange_code_at(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str, token_url: &str) -> bool {
     let form = Multipart::new(vec![
         ("client_id".into(), info.client_id.clone()),

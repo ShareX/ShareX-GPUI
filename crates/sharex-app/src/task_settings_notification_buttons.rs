@@ -235,11 +235,18 @@ fn editor_overlay(t: Target, state: &Entity<NotificationButtonsState>, window: &
             .relative()
             .child(gpui::canvas(move |b, _, _| add_bounds.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
             .when(can_add, |d| {
+                // `PlacementMode.BottomEdgeAlignedLeft`: under the button's left edge (2 below it, measured).
+                let under = move || add_anchor.get().map(|b| point(b.left(), b.bottom() + px(1.0)));
+                let (key_state, key_under) = (add_state.clone(), under.clone());
                 d.on_mouse_down(gpui::MouseButton::Left, move |e, _, cx| {
                     cx.stop_propagation();
-                    // `PlacementMode.BottomEdgeAlignedLeft`: under the button's left edge (2 below it, measured).
-                    let at = add_anchor.get().map(|b| point(b.left(), b.bottom() + px(1.0))).unwrap_or(e.position);
-                    open_add_menu(&add_state, at, cx);
+                    open_add_menu(&add_state, under().unwrap_or(e.position), cx);
+                })
+                // Enter and Space; the pointer opened it as it went down.
+                .on_click(move |e, _, cx| {
+                    if let (gpui::ClickEvent::Keyboard(_), Some(at)) = (e, key_under()) {
+                        open_add_menu(&key_state, at, cx);
+                    }
                 })
             }))
         .child(icon_text_button("notification-buttons-remove", i::TRASH, tr(m::TaskSettingsWindow_Remove), can_remove, &p).when(can_remove, |d| {
@@ -273,7 +280,18 @@ fn editor_overlay(t: Target, state: &Entity<NotificationButtonsState>, window: &
     // `ListBox.settings-list.action-list`: each button's icon (16, accent, in a 26 column) and its action.
     let hover = hsla(p.control_background_hover);
     let scroll = sharex_ui::focus::keyed_scroll("notification-buttons-list", window, cx);
-    let mut list = sharex_ui::a11y::list_box(div().id("notification-buttons-list"), items.len())
+    // One tab stop: Up, Down, Home and End move the selection.
+    let list_focus = sharex_ui::focus::list_focus("notification-buttons-list", window, cx);
+    let ring = sharex_ui::focus::keyboard_focused(&list_focus, window, cx);
+    let current = sharex_ui::focus::keyboard_item(selected, items.len());
+    let list = sharex_ui::a11y::list_box(div().id("notification-buttons-list"), items.len());
+    let mut list = sharex_ui::focus::list_keys(list, &list_focus, items.len(), current, sharex_ui::focus::ListKind::Vertical, {
+        let (state, scroll) = (state.clone(), scroll.clone());
+        move |index, _, cx| {
+            scroll.scroll_to_item(index);
+            update_editor(&state, cx, |e| e.selected = Some(index));
+        }
+    })
         .size_full()
         .overflow_y_scroll()
         .track_scroll(&scroll)
@@ -288,9 +306,9 @@ fn editor_overlay(t: Target, state: &Entity<NotificationButtonsState>, window: &
         let fg = if is_selected { p.accent_foreground } else { p.text };
         let icon_color = if is_selected { p.accent_foreground } else { p.accent_icon };
         let name = title(item.action);
-        let select_state = state.clone();
+        let (select_state, focus) = (state.clone(), list_focus.clone());
         list = list.child(
-            sharex_ui::a11y::OptionA11y::new(SharedString::from(name.clone()), index, is_selected, false)
+            sharex_ui::a11y::OptionA11y::new(SharedString::from(name.clone()), index, is_selected, focus.is_focused(window) && current == Some(index))
                 .apply(div().id(("notification-button", index)))
                 // Edge to edge, 28 high, square, the icon's column 8 in (measured on the reference).
                 .px(px(8.0))
@@ -302,7 +320,12 @@ fn editor_overlay(t: Target, state: &Entity<NotificationButtonsState>, window: &
                 .when(!is_selected, |d| d.hover(move |s| s.bg(hover)))
                 .child(div().w(px(26.0)).flex_none().flex().justify_center().child(icon(crate::notification::default_icon(item.action), 16.0, icon_color)))
                 .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::NORMAL).text_color(hsla(fg)).child(name))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| update_editor(&select_state, cx, |e| e.selected = Some(index))),
+                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                    sharex_ui::focus::list_clicked(&focus, index, current, window, cx);
+                    update_editor(&select_state, cx, |e| e.selected = Some(index));
+                })
+                .relative()
+                .when(ring && current == Some(index), |d| d.child(sharex_ui::combo::focus_ring(&p))),
         );
     }
     let list = list.vertical_scroll_bar_inside_border(&scroll, 1.0, cx);

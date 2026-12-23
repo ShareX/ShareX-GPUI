@@ -12,7 +12,7 @@ use crate::state::AppState;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, AppContext, BorderStyle, Bounds, ClickEvent, Context, Corners, DispatchPhase, Entity,
-    FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    FocusHandle, FontWeight, Hitbox, HitboxBehavior, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
 };
 use sharex_core::settings::{ScreenColorPickerOptions, TaskSettings};
@@ -321,13 +321,14 @@ impl ColorPickerWindow {
         self.input(field).read(cx).value().to_string()
     }
 
-    /// `SetColor`: the color, every box but `except` (the one being typed in), and the previews.
+    /// `SetColor`: the color, every box and the previews.
     fn set_color(&mut self, color: [u8; 4], window: &mut Window, cx: &mut Context<Self>) {
         self.color = color;
         self.sync_fields(None, window, cx);
         cx.notify();
     }
 
+    /// Shows the color in every box but `except`, the one being typed in.
     fn sync_fields(&mut self, except: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
         for (field, state) in self.inputs.clone() {
             if Some(field) == except {
@@ -493,8 +494,8 @@ impl ColorPickerWindow {
         let (style, color) = (self.style, self.color);
         let entity = cx.entity();
         canvas(
-            |_, _, _| {},
-            move |bounds: Bounds<Pixels>, _, window, cx| {
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |bounds: Bounds<Pixels>, hitbox: Hitbox, window, cx| {
                 let o = bounds.origin;
                 let ((bx, bw), (sx, sw)) = model::regions(f64::from(AREA_WIDTH));
                 let h = AREA_HEIGHT;
@@ -534,7 +535,7 @@ impl ColorPickerWindow {
                 let local = move |p: gpui::Point<Pixels>| (f64::from(f32::from(p.x - o.x)), f64::from(f32::from(p.y - o.y)));
                 let v = entity.clone();
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
+                    if phase != DispatchPhase::Bubble || e.button != MouseButton::Left || !hitbox.is_hovered(window) {
                         return;
                     }
                     let p = local(e.position);

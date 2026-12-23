@@ -155,6 +155,8 @@ impl PhotoDocument {
     pub fn group_layers(&mut self) -> CommandOutcome {
         let layers: Vec<LayerId> =
             self.selected_layers().into_iter().filter(|&id| self.find_layer(id).is_some_and(|l| !l.is_background)).collect();
+        // One whose group is among them moves with it.
+        let layers: Vec<LayerId> = layers.iter().copied().filter(|&l| !layers.iter().any(|&o| o != l && self.is_descendant(l, o))).collect();
         if layers.is_empty() {
             return CommandOutcome::Nothing;
         }
@@ -170,9 +172,7 @@ impl PhotoDocument {
         for id in sorted {
             self.move_to_group(id, group_id, None);
         }
-        self.active_layer = Some(group_id);
-        self.selected_layer_ids.clear();
-        self.selected_layer_ids.insert(group_id);
+        self.select_only(group_id);
         self.committed(s::EditorCommands_GroupLayers)
     }
 
@@ -188,7 +188,10 @@ impl PhotoDocument {
             index += 1;
         }
         self.detach(group);
-        self.active_layer = self.children_of(parent).get(index.saturating_sub(1)).map(|l| l.id());
+        match self.children_of(parent).get(index.saturating_sub(1)).map(|l| l.id()) {
+            Some(id) => self.select_only(id),
+            None => self.active_layer = None,
+        }
         self.committed(s::EditorCommands_UngroupLayers)
     }
 
@@ -351,7 +354,12 @@ impl PhotoDocument {
             // The panel lists layers top down, so "above" is a higher index.
             self.add_to_group(parent, moving, Some(if position == DropPosition::Above { index + 1 } else { index }));
         }
-        self.active_layer = Some(layer);
+        // A layer moved with others selected keeps them selected.
+        if self.selected_layer_ids.contains(&layer) {
+            self.active_layer = Some(layer);
+        } else {
+            self.select_only(layer);
+        }
         self.committed(s::EditorCommands_MoveLayer)
     }
 
@@ -428,9 +436,13 @@ impl PhotoDocument {
         let mut below_normal = below.clone();
         below_normal.blend_mode = LayerBlendMode::Normal;
         below_normal.opacity = 1.0;
+        below_normal.visible = true;
+        let clipped = below.is_clipped && top_layer.is_clipped;
         let mut merged = self.merge_layers(&[&below_normal, self.find_layer(top).expect("layer")], &below.name);
         merged.blend_mode = if below.blend_mode == LayerBlendMode::PassThrough { LayerBlendMode::Normal } else { below.blend_mode };
         merged.opacity = below.opacity;
+        merged.visible = below.visible;
+        merged.is_clipped = clipped;
         merged.is_background = below.is_background;
         merged.lock_position = below.is_background;
         merged.lock_transparency = below.is_background;
@@ -458,7 +470,7 @@ impl PhotoDocument {
         }
         let merged_id = merged.id();
         self.add_to_group(root, merged, Some(index));
-        self.active_layer = Some(merged_id);
+        self.select_only(merged_id);
         self.committed(s::EditorCommands_MergeVisible)
     }
 
@@ -468,7 +480,7 @@ impl PhotoDocument {
         let layer = Layer::raster(name, Surface::from_pixmap(compositor::flatten(self)), PointI::default());
         let id = layer.id();
         self.root_children_mut().push(layer);
-        self.active_layer = Some(id);
+        self.select_only(id);
         self.committed(s::EditorCommands_StampVisible)
     }
 
@@ -506,7 +518,7 @@ impl PhotoDocument {
         self.remove_layer(id);
         let root = self.root.id();
         self.add_to_group(root, layer, Some(0));
-        self.active_layer = Some(new_id);
+        self.select_only(new_id);
         self.committed(s::EditorCommands_BackgroundFromLayer)
     }
 
@@ -580,6 +592,7 @@ impl PhotoDocument {
         smart.opacity = layer.opacity;
         smart.blend_mode = if layer.blend_mode == LayerBlendMode::PassThrough { LayerBlendMode::Normal } else { layer.blend_mode };
         smart.mask = layer.mask.clone();
+        smart.mask_enabled = layer.mask_enabled;
         smart.visible = layer.visible;
         smart.is_clipped = layer.is_clipped;
         let id = layer.id();

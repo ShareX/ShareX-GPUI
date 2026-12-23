@@ -62,6 +62,9 @@ pub struct MoveTool {
     floating: Option<LayerId>,
     floating_source: Option<LayerId>,
     selection_at_start: Option<Mask>,
+    /// The source layer's pixels and offset before the lift, put back when nothing moved: dropping the floating pixels
+    /// into the hole again would thin a soft selection edge.
+    before_lift: Option<(Surface, PointI)>,
     /// The document's layer tree generation at the press: C#'s drag holds the layer objects, which an undo takes out
     /// of the document, so it then changes nothing the user sees.
     layers_generation: u64,
@@ -126,6 +129,7 @@ impl MoveTool {
         let lock_transparency = doc.find_layer(raster).is_some_and(|l| l.lock_transparency);
         let (doc_bounds, bounds) = (doc.bounds(), doc.selection_bounds());
         let content = doc.raster_mut(raster).unwrap();
+        self.before_lift = Some((content.surface.clone(), content.offset));
         content.ensure_covers(doc_bounds);
         let pixels = image_ops::extract_masked(content.surface.pixmap(), content.offset, &selection, bounds);
         if !duplicate {
@@ -182,7 +186,11 @@ impl MoveTool {
         if let (Some(floating), Some(source)) = (self.floating, self.floating_source) {
             // Drop the floating pixels back into their layer.
             let bounds = doc.bounds();
-            if let Some((pixels, offset)) = doc.find_layer(floating).and_then(|l| l.as_raster()).map(|r| (r.surface.clone(), r.offset)) {
+            let unmoved = self.before_lift.take().filter(|_| self.applied == Point::default() && !alt);
+            if let Some((surface, offset)) = unmoved {
+                let content = doc.raster_mut(source).unwrap();
+                (content.surface, content.offset) = (surface, offset);
+            } else if let Some((pixels, offset)) = doc.find_layer(floating).and_then(|l| l.as_raster()).map(|r| (r.surface.clone(), r.offset)) {
                 let content = doc.raster_mut(source).unwrap();
                 content.ensure_covers(bounds);
                 let (dx, dy) = (offset.x - content.offset.x, offset.y - content.offset.y);
@@ -252,9 +260,7 @@ impl Tool for MoveTool {
                         picked = parent;
                     }
                 }
-                doc.active_layer = Some(picked);
-                doc.selected_layer_ids.clear();
-                doc.selected_layer_ids.insert(picked);
+                doc.select_only(picked);
                 host.refresh_panels();
             }
         }

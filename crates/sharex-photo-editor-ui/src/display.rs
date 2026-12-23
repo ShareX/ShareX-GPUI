@@ -195,7 +195,7 @@ impl Display {
     /// (x, y, width, height in device pixels of the canvas) takes the document pixel under its centre, through
     /// `screen_to_doc` (canvas device pixels to document coordinates). GPUI's images are always sampled linearly, so this
     /// one is made at device size and drawn one to one.
-    pub fn nearest_image(&self, options: &DisplayOptions, screen_to_doc: impl Fn(f64, f64) -> (f64, f64), rect: (i32, i32, u32, u32)) -> Option<Arc<RenderImage>> {
+    pub fn nearest_image(&self, options: &DisplayOptions, screen_to_doc: impl Fn(f64, f64) -> (f64, f64) + Sync, rect: (i32, i32, u32, u32)) -> Option<Arc<RenderImage>> {
         let composite = self.composite.as_ref()?;
         let (x0, y0, w, h) = rect;
         if w == 0 || h == 0 {
@@ -205,21 +205,33 @@ impl Display {
         let stride = composite.width() as usize * 4;
         let data = composite.data();
         let plain = options.is_plain();
-        let mut out = vec![0u8; (w * h * 4) as usize];
-        for (row, line) in out.chunks_exact_mut(w as usize * 4).enumerate() {
-            let sy = (y0 + row as i32) as f64 + 0.5;
-            for (col, dst) in line.chunks_exact_mut(4).enumerate() {
-                let (dx, dy) = screen_to_doc((x0 + col as i32) as f64 + 0.5, sy);
-                let (x, y) = (dx.floor() as i32, dy.floor() as i32);
-                if x < 0 || y < 0 || x >= cw || y >= ch {
-                    continue;
+        let line_len = w as usize * 4;
+        let draw = |first: usize, lines: &mut [u8]| {
+            for (row, line) in lines.chunks_exact_mut(line_len).enumerate() {
+                let sy = (y0 + (first + row) as i32) as f64 + 0.5;
+                for (col, dst) in line.chunks_exact_mut(4).enumerate() {
+                    let (dx, dy) = screen_to_doc((x0 + col as i32) as f64 + 0.5, sy);
+                    let (x, y) = (dx.floor() as i32, dy.floor() as i32);
+                    if x < 0 || y < 0 || x >= cw || y >= ch {
+                        continue;
+                    }
+                    let i = y as usize * stride + x as usize * 4;
+                    let p = color::load(&data[i..i + 4]);
+                    let p = if plain { p } else { display_pixel(p, x, y, options) };
+                    dst.copy_from_slice(&straight_bgra(p));
                 }
-                let i = y as usize * stride + x as usize * 4;
-                let p = color::load(&data[i..i + 4]);
-                let p = if plain { p } else { display_pixel(p, x, y, options) };
-                dst.copy_from_slice(&straight_bgra(p));
             }
-        }
+        };
+        // Each pixel is on its own, so bands of rows on separate threads give the same picture.
+        let threads = sharex_photo_editor::imaging::cpu_threads().clamp(1, 16);
+        let band = (h as usize).div_ceil(threads).max(64);
+        let mut out = vec![0u8; line_len * h as usize];
+        std::thread::scope(|scope| {
+            for (i, lines) in out.chunks_mut(line_len * band).enumerate() {
+                let draw = &draw;
+                scope.spawn(move || draw(i * band, lines));
+            }
+        });
         let buffer = image::RgbaImage::from_raw(w, h, out)?;
         Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
     }

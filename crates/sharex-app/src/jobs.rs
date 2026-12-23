@@ -447,8 +447,8 @@ pub(crate) fn capture_screen(task: &TaskSettings) -> anyhow::Result<Screenshot> 
     Ok(screenshot)
 }
 
-fn capture_screen_for_region(task: &TaskSettings) -> anyhow::Result<Screenshot> {
-    let mut screenshot = sharex_capture::capture_all_for_region(task.capture().show_cursor)?;
+fn capture_screen_for_region(task: &TaskSettings, show_cursor: bool) -> anyhow::Result<Screenshot> {
+    let mut screenshot = sharex_capture::capture_all_for_region(show_cursor)?;
     if task.capture().hdr_screenshot_color_correction {
         screenshot.correct_hdr();
     }
@@ -549,7 +549,7 @@ fn run_capture(kind: CaptureKind, mut task: TaskSettings, restore_main_window: b
         task.after_capture_job.set(sharex_core::AfterCaptureTasks::AddImageEffects, false);
     }
     let interactive = opens_overlay(&kind, cx);
-    let mut screenshot = match if interactive { capture_screen_for_region(&task) } else { capture_screen(&task) } {
+    let mut screenshot = match if interactive { capture_screen_for_region(&task, task.capture().show_cursor) } else { capture_screen(&task) } {
         Ok(s) => s,
         Err(e) => {
             log::error!("capture failed: {e:#}");
@@ -903,7 +903,7 @@ fn annotate_image_from_file_with_options(path: &std::path::Path, task: Option<Ta
 fn open_editor_on_file(path: &std::path::Path, task: Option<TaskSettings>, options: sharex_annotate::EditorOptions, background: bool, cx: &mut App) {
     let path = path.to_path_buf();
     let file = path.clone();
-    let loading = cx.background_executor().spawn(async move { sharex_imaging::load_image(&file) });
+    let loading = sharex_ui::large_stack::spawn_fallible("image-editor-load", move || sharex_imaging::load_image(&file));
     cx.spawn(async move |cx| {
         let loaded = loading.await;
         cx.update(|cx| match loaded {
@@ -1018,7 +1018,13 @@ fn transparent_region_in(task: TaskSettings, restore_main_window: bool, cx: &mut
     } else {
         all
     };
-    let Some(screen) = screen else { return };
+    let Some(screen) = screen else {
+        log::error!("transparent region capture failed: no monitors");
+        if restore_main_window {
+            crate::main_window::restore_after_capture(true, cx);
+        }
+        return;
+    };
     let result = sharex_region::select_transparent_region(screen, rc.active_monitor_mode, cx, move |rect, cx| {
         let Some(rect) = rect else {
             if restore_main_window {
@@ -1133,7 +1139,7 @@ pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
                 };
                 // Encoded and written off the UI thread, as Save as does: a 4K JPEG takes about 290 ms to encode
                 // (measured, dev profile).
-                let work = cx.background_executor().spawn(async move { save_image_creating_folder(&image, &path).map(|()| path) });
+                let work = sharex_ui::large_stack::spawn_fallible("image-editor-save", move || save_image_creating_folder(&image, &path).map(|()| path));
                 cx.spawn(async move |cx| {
                     let saved = work.await.map_err(|e| log::error!("saving the image failed: {e:#}")).ok();
                     cx.update(|cx| done(saved, cx));
@@ -1189,7 +1195,7 @@ fn editor_save_image_dialog(image: image::RgbaImage, path: std::path::PathBuf, d
         // Encoded and written off the UI thread: a 4K JPEG takes about 290 ms to encode (measured, dev profile).
         let saved = match chosen {
             Some(path) => {
-                let work = cx.background_executor().spawn(async move { save_image_creating_folder(&image, &path).map(|()| path) });
+                let work = sharex_ui::large_stack::spawn_fallible("image-editor-save", move || save_image_creating_folder(&image, &path).map(|()| path));
                 work.await.map_err(|e| log::error!("saving the image failed: {e:#}")).ok()
             }
             None => None,
@@ -1228,14 +1234,14 @@ pub fn select_region(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::Rg
 }
 
 fn select_region_now(task: &TaskSettings, done: Box<dyn FnOnce(Option<(image::RgbaImage, (i32, i32))>, &mut App)>, cx: &mut App) {
-    let screenshot = match capture_screen(task) {
+    // `RegionCaptureTasks.CaptureAsync`: no annotation tools, and no cursor in a picture that is read or pinned.
+    let screenshot = match capture_screen_for_region(task, false) {
         Ok(s) => s,
         Err(e) => {
             log::error!("capture failed: {e:#}");
             return done(None, cx);
         }
     };
-    // `RegionCaptureTasks.CaptureAsync`: no annotation tools, and no cursor in a picture that is read or pinned.
     let mut options = region_options(&task.capture().region_capture_options);
     options.enable_annotations = false;
     let screenshot = restrict_to_active_monitor(screenshot, &options);

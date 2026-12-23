@@ -32,24 +32,6 @@ impl StrokePosition {
     }
 }
 
-/// Stroke ends (`SKStrokeCap`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum StrokeCap {
-    #[default]
-    Butt,
-    Round,
-    Square,
-}
-
-/// Stroke corners (`SKStrokeJoin`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum StrokeJoin {
-    #[default]
-    Miter,
-    Round,
-    Bevel,
-}
-
 /// A shape layer's content (`ShapeLayer`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShapeContent {
@@ -59,8 +41,6 @@ pub struct ShapeContent {
     pub stroke_width: f32,
     pub stroke_alignment: StrokePosition,
     pub dashed: bool,
-    pub stroke_cap: StrokeCap,
-    pub stroke_join: StrokeJoin,
 }
 
 impl ShapeContent {
@@ -73,8 +53,6 @@ impl ShapeContent {
             stroke_width: 3.0,
             stroke_alignment: StrokePosition::Center,
             dashed: false,
-            stroke_cap: StrokeCap::Butt,
-            stroke_join: StrokeJoin::Miter,
         }
     }
 
@@ -102,16 +80,8 @@ impl ShapeContent {
             let width = if self.stroke_alignment == StrokePosition::Center { self.stroke_width } else { self.stroke_width * 2.0 };
             let stroke = Stroke {
                 width,
-                line_cap: match self.stroke_cap {
-                    StrokeCap::Butt => LineCap::Butt,
-                    StrokeCap::Round => LineCap::Round,
-                    StrokeCap::Square => LineCap::Square,
-                },
-                line_join: match self.stroke_join {
-                    StrokeJoin::Miter => LineJoin::Miter,
-                    StrokeJoin::Round => LineJoin::Round,
-                    StrokeJoin::Bevel => LineJoin::Bevel,
-                },
+                line_cap: LineCap::Butt,
+                line_join: LineJoin::Miter,
                 dash: if self.dashed { StrokeDash::new(vec![width * 2.0, width * 2.0], 0.0) } else { None },
                 ..Stroke::default()
             };

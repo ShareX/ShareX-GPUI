@@ -56,11 +56,6 @@ pub fn authorization_url(client_id: &str) -> String {
     )
 }
 
-/// Exchanges a Dropbox authorization `code` for an access token (`Dropbox.GetAccessTokenAsync`).
-pub fn exchange_code(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str) -> bool {
-    exchange_code_at(job, errors, info, code, API_BASE)
-}
-
 pub fn exchange_code_at(job: &Job, errors: &mut Vec<String>, info: &mut OAuth2Info, code: &str, api_base: &str) -> bool {
     let form = Multipart::new(vec![
         ("client_id".into(), info.client_id.clone()),

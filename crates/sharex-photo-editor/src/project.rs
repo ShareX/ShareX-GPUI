@@ -159,10 +159,10 @@ pub fn write_to<W: Write + Seek>(doc: &PhotoDocument, writer: W) -> Result<(), P
     let document = Json::Obj(d);
     // `System.Text.Json` refuses to write these, so C# fails to save such a document.
     if document.has_non_finite() {
-        return Err(invalid("The document holds a number that is not finite (NaN or infinity)."));
+        return Err(invalid(sharex_l10n::tr(s::ProjectSerializer_NumberNotFinite)));
     }
     if document.depth() > json::MAX_DEPTH {
-        return Err(invalid("The document's layers are nested too deeply to save."));
+        return Err(invalid(sharex_l10n::tr(s::ProjectSerializer_NestedTooDeeply)));
     }
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(6));
     w.zip.start_file("document.json", options).map_err(zip_error)?;
@@ -583,18 +583,19 @@ pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectErro
     if dto.as_object().is_none() {
         return Err(invalid("The project file is damaged."));
     }
-    let mut r = Reader { zip };
+    let mut r = Reader { zip, size: (0, 0) };
     if r.int(&dto, "Version", 0)? > FORMAT_VERSION {
         return Err(ProjectError::NewerVersion);
     }
     let (width, height) = (r.int(&dto, "Width", 0)?, r.int(&dto, "Height", 0)?);
     // A size no image could have (the decoders' limit) fails here, before every document-sized pixmap: allocating
     // one would abort the app.
-    if (width.max(1) as u64).saturating_mul(height.max(1) as u64).saturating_mul(4) > crate::codec::MAX_DECODE_BYTES {
+    if width > i32::MAX / 4 || (width.max(1) as u64).saturating_mul(height.max(1) as u64).saturating_mul(4) > crate::codec::MAX_DECODE_BYTES {
         return Err(invalid("The project file is damaged."));
     }
     let resolution = num(&dto, "Resolution", 0.0)?;
     let mut doc = PhotoDocument::with_options(width, height, resolution, false, None);
+    r.size = (doc.width(), doc.height());
     let root = doc.root().id();
     for layer in objects(&dto, "Layers")? {
         let layer = r.layer(layer)?;
@@ -663,6 +664,8 @@ pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectErro
 
 struct Reader<R: Read + Seek> {
     zip: zip::ZipArchive<R>,
+    /// The document's size, which every mask has.
+    size: (i32, i32),
 }
 
 impl<R: Read + Seek> Reader<R> {
@@ -683,7 +686,10 @@ impl<R: Read + Seek> Reader<R> {
 
     /// `ReadMask`: a grey PNG back to a mask by luminance (`ImageOps.ToMask(gray, false)`).
     fn mask(&mut self, name: &str) -> Result<Mask, ProjectError> {
-        Ok(Mask::from_pixmap(&self.png(name)?, false))
+        let mask = Mask::from_pixmap(&self.png(name)?, false);
+        let (w, h) = self.size;
+        // One of another size (a damaged file) would be read past its end.
+        Ok(if (mask.width(), mask.height()) == (w, h) { mask } else { crate::imaging::mask_ops::reframe(&mask, w, h, 0, 0, 0) })
     }
 
     /// `FromDto`: a layer and its children; the common properties are always restored, so a group keeps its

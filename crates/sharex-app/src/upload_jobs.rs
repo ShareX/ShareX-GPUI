@@ -98,7 +98,10 @@ fn upload_file_unprocessed(path: PathBuf, task: TaskSettings, cx: &mut App) {
         // `DoThreadJob` clears the clipboard before the file jobs, so a path they copy stays.
         crate::tasks::auto_clear_clipboard(&task);
         crate::tasks::file_upload_jobs(path, task.clone(), kind == DataKind::Image, cx, move |path, cx| {
-            // Gone when it was removed from the list meanwhile.
+            // Removed from the list or stopped meanwhile.
+            if !crate::upload::still_wanted(id, cx) {
+                return;
+            }
             let Some(item) = AppState::get(cx).tasks.iter().find(|t| t.id == id).cloned() else { return };
             match path {
                 Some(path) => upload_existing_file(path, Some(original), Some(id), task, cx),
@@ -152,13 +155,17 @@ fn upload_existing_file(path: PathBuf, original: Option<PathBuf>, listed: Option
     let source = path.clone();
     let reading = sharex_ui::large_stack::spawn("file-upload-read", move || {
         let data = UploadData::from_file(&source)?;
-        // Images get a thumbnail in the task list.
-        let image = (kind == DataKind::Image).then(|| thumbnail_image(&source)).flatten();
+        // Images get a thumbnail in the task list. It is read from the file there, except an image under an extension
+        // that isn't an image's.
+        let image = (kind == DataKind::Image && !sharex_core::files::is_image_file(&source)).then(|| thumbnail_image(&source)).flatten();
         Ok::<_, std::io::Error>((data, image))
     });
     cx.spawn(async move |cx| {
         let read = reading.await.map_err(std::io::Error::from).and_then(|r| r);
         cx.update(|cx| {
+            if !crate::upload::still_wanted(id, cx) {
+                return;
+            }
             let state = AppState::get_mut(cx);
             let Some(at) = state.tasks.iter().position(|t| t.id == id) else { return };
             match read {
@@ -369,21 +376,38 @@ pub fn is_url(text: &str) -> bool {
     (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("ftp://")) && !t.contains(char::is_whitespace) && t.len() > 8
 }
 
-/// `UploadManager.ClipboardUpload`: the clipboard's image, else its text, else its files, in that order as C# and the
-/// clipboard upload window read them.
+/// What the clipboard has to upload.
+pub enum ClipboardContent {
+    Image(image::RgbaImage),
+    Text(String),
+    Files(Vec<PathBuf>),
+}
+
+/// The clipboard's image, else its text, else its files, in that order as C# reads them; `None` for an empty clipboard.
+/// Off Windows files come first: Finder and the GTK file managers put a copied file's name or path beside it as text.
+/// It is read on a thread of its own, as the clipboard's owner can take its time.
+pub async fn read_clipboard() -> Option<ClipboardContent> {
+    sharex_core::clipboard_read::read_bounded(|| {
+        let files = || arboard::Clipboard::new().ok()?.get().file_list().ok().filter(|f| !f.is_empty()).map(ClipboardContent::Files);
+        let image = || sharex_core::clipboard_read::image_blocking().map(ClipboardContent::Image);
+        let text = || arboard::Clipboard::new().ok()?.get_text().ok().filter(|t| !t.is_empty()).map(ClipboardContent::Text);
+        if cfg!(windows) { image().or_else(text).or_else(files) } else { files().or_else(image).or_else(text) }
+    })
+    .await
+}
+
+/// `UploadManager.ClipboardUpload`: uploads what [`read_clipboard`] finds.
 pub fn clipboard_upload(task: TaskSettings, cx: &mut App) {
-    let Ok(mut clipboard) = arboard::Clipboard::new() else { return };
-    if let Ok(img) = clipboard.get_image() {
-        if let Some(image) = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned()) {
-            process_image_upload(image, task, cx);
-        }
-    } else if let Some(text) = clipboard.get_text().ok().filter(|t| !t.is_empty()) {
-        process_text_upload(text, task, cx);
-    } else if let Ok(files) = clipboard.get().file_list()
-        && !files.is_empty()
-    {
-        upload_files(files, task, cx);
-    }
+    cx.spawn(async move |cx| {
+        let content = read_clipboard().await;
+        cx.update(|cx| match content {
+            Some(ClipboardContent::Image(image)) => process_image_upload(image, task, cx),
+            Some(ClipboardContent::Text(text)) => process_text_upload(text, task, cx),
+            Some(ClipboardContent::Files(files)) => upload_files(files, task, cx),
+            None => {}
+        });
+    })
+    .detach();
 }
 
 /// `ProcessImageUpload`: the after capture tasks run only with `ProcessImagesDuringClipboardUpload`.

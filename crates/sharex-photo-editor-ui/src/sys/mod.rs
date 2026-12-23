@@ -11,7 +11,7 @@ pub const CMD_IS_CTRL: bool = cfg!(target_os = "macos");
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{restore, show};
+pub use windows::restore;
 
 /// Gives a maximized window its normal size and place back (`WindowState.Normal`). GPUI's zoom toggles outside
 /// Windows.
@@ -20,12 +20,6 @@ pub fn restore(window: &mut gpui::Window) {
     if window.is_maximized() {
         window.zoom_window();
     }
-}
-
-/// Shows a minimized window again and brings it to the front.
-#[cfg(not(windows))]
-pub fn show(window: &mut gpui::Window) {
-    window.activate_window();
 }
 
 /// Room on the left of the title bar for the system's window buttons (macOS's traffic lights).

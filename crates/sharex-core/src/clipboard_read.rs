@@ -106,6 +106,23 @@ pub async fn read_gated<T: Send + 'static>(gate: &Arc<ReaderGate>, timeout: Dura
     receiver.recv().await.ok().flatten()
 }
 
+/// The system clipboard's image (straight RGBA), if it holds one: arboard's, else on Wayland the one in a format arboard
+/// can't read. It blocks while the clipboard's owner transfers the data (a Wayland owner that keeps the pipe open stalls
+/// it), so it runs only on a reader thread ([`read_image`]). A bitmap of no or an absurd size is no image.
+pub fn image_blocking() -> Option<image::RgbaImage> {
+    arboard::Clipboard::new()
+        .ok()
+        .and_then(|mut c| c.get_image().ok())
+        .and_then(|i| rgba_from_raw(i.width, i.height, i.bytes.into_owned()))
+        .or_else(crate::clipboard::read_image_by_mime)
+}
+
+/// [`image_blocking`] through [`read_bounded`], so it blocks neither the UI thread nor one of GPUI's executor's
+/// threads; `None` on a timeout.
+pub async fn read_image() -> Option<image::RgbaImage> {
+    read_bounded(image_blocking).await
+}
+
 /// Reads at most `max` bytes of `reader`, and `None` when there are more (rejected, not cut short) or the read fails.
 pub fn read_capped(reader: impl Read, max: u64) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();

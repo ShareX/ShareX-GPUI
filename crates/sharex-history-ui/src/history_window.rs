@@ -1041,7 +1041,7 @@ impl HistoryView {
                 true
             }
             "c" if m.alt => {
-                crate::menu::copy_image(self);
+                crate::menu::copy_image(self, cx);
                 true
             }
             k if sharex_ui::keys::delete_key(k, &m) => {

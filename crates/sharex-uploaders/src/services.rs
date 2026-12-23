@@ -336,6 +336,18 @@ fn expand_folder(path: &str) -> String {
     sharex_core::paths::expand_folder_variables(path)
 }
 
+/// A folder as what follows `file://` in its URL, as `new Uri(folder).AbsoluteUri` has it: `/C:/Shots`, `/home/me`, and
+/// `server/share` for a network share.
+fn local_file_path(folder: &str) -> String {
+    let folder = folder.replace('\\', "/");
+    if let Some(share) = folder.strip_prefix("//") {
+        return url::url_encode(share, true);
+    }
+    let path = format!("/{}", folder.trim_start_matches('/'));
+    let encoded = url::url_encode(&path, true);
+    if path.as_bytes().get(2) == Some(&b':') { encoded.replacen("%3A", ":", 1) } else { encoded }
+}
+
 impl LocalhostAccount {
     fn root(&self) -> &str {
         self.localhost_root.as_deref().unwrap_or("")
@@ -350,6 +362,8 @@ impl LocalhostAccount {
             "https" => "https://",
             "file" => "file://",
             "ftp" => "ftp://",
+            "ftps" => "ftps://",
+            "sftp" => "sftp://",
             _ => "http://",
         }
     }
@@ -376,8 +390,7 @@ impl LocalhostAccount {
         let home = url::remove_prefix(&home);
         let home = sharex_core::name_parser::NameParser::parse_with(sharex_core::name_parser::NameParserType::Url, &home.replace("%host", &expand_folder(self.root())));
         let (mut path, protocol) = if home.is_empty() {
-            let local = url::url_encode(&expand_folder(self.root()).replace('\\', "/"), true);
-            (local, "file://")
+            (local_file_path(&expand_folder(self.root())), "file://")
         } else {
             (url::url_encode(&home, true), self.remote_protocol())
         };
@@ -672,6 +685,12 @@ pub fn custom(
     let shortener = kind == CustomUploaderDestinationType::URLShortener || kind == CustomUploaderDestinationType::URLSharingService;
     if shortener {
         result.url = input.to_string();
+    }
+    // `CustomImageUploader` and `CustomFileUploader`: only these bodies hold a file.
+    let file = kind == CustomUploaderDestinationType::ImageUploader || kind == CustomUploaderDestinationType::FileUploader;
+    if file && !matches!(item.body, crate::custom::CustomUploaderBody::MultipartFormData | crate::custom::CustomUploaderBody::Binary) {
+        result.errors.push(tr(s::CustomUploader_Unsupported_request_format).replace("{0}", item.body.name()));
+        return result;
     }
     let input = Input { file_name, input };
     if let Some(response) = item.send(job, &input, data, interaction, &mut result) {

@@ -148,7 +148,7 @@ helpers:
   HotkeyType_DragDropUpload: "Dra-och-släpp-uppladdning"
   HotkeyType_ExitShareX: "Avsluta ShareX"
   HotkeyType_FileUpload: "Ladda upp fil"
-  HotkeyType_FolderUpload: "Uppladdningsmapp"
+  HotkeyType_FolderUpload: "Ladda upp mapp"
   HotkeyType_HashCheck: "Kontrollsummeverktyg"
   HotkeyType_IconConverter: "Ikonkonverterare"
   HotkeyType_ImageBeautifier: "Bildförskönare"

@@ -8,7 +8,7 @@ use super::{ComboId, EffectsModel, ImageEffectsWindow, Mode, IMAGE_EFFECTS_PAGE}
 use crate::tool_style::{section_heading, tool_panel};
 use crate::image_resizer_window::image_bounds;
 use gpui::{
-    canvas, div, point, prelude::FluentBuilder, px, relative, size, Animation, AnimationExt, App, Bounds, ClickEvent, Context, Corners,
+    canvas, div, point, prelude::FluentBuilder, px, relative, size, App, Bounds, ClickEvent, Context, Corners,
     ExternalPaths, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
@@ -19,7 +19,6 @@ use sharex_ui::combo;
 use sharex_ui::flyout::dismiss_layer;
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::{dialog, fields, hsla, Theme};
-use std::time::Duration;
 
 /// `Button.picker-button`: 36 x 36 with a 16px icon, named after its tooltip.
 fn picker_button(id: &'static str, icon_key: &'static str, tip: &'static str, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
@@ -328,15 +327,7 @@ impl ImageEffectsWindow {
             .inset_0(),
         );
         if self.busy {
-            body = body.child(
-                div().absolute().top_0().left_0().right_0().h(px(4.0)).overflow_hidden().child(
-                    div().absolute().top_0().h_full().w(relative(0.4)).bg(sharex_ui::accent_gradient(p)).with_animation(
-                        "effects-preview-busy",
-                        Animation::new(Duration::from_millis(1500)).repeat(),
-                        |d, t| d.left(relative(-0.4 + 1.4 * t)),
-                    ),
-                ),
-            );
+            body = body.child(sharex_ui::progress::busy_bar("effects-preview-busy", p).absolute().top_0().left_0().right_0());
         }
         if !self.error.trim().is_empty() {
             body = body.child(

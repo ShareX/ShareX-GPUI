@@ -32,7 +32,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use sharex_ui::text_undo::SetText as _;
 
-const SECTIONS: [(&str, &str); 5] = [("Overview", i::DASHBOARD), ("Request", i::SEND), ("Body", i::BRACES), ("Response", i::REPLY), ("Test", i::FLASK)];
+/// The icons of the sections: Overview, Request, Body, Response and Test (`section_title` has their names).
+const SECTIONS: [&str; 5] = [i::DASHBOARD, i::SEND, i::BRACES, i::REPLY, i::FLASK];
 const METHODS: [HttpMethod; 5] = [HttpMethod::GET, HttpMethod::POST, HttpMethod::PUT, HttpMethod::PATCH, HttpMethod::DELETE];
 const BODIES: [CustomUploaderBody; 6] =
     [CustomUploaderBody::None, CustomUploaderBody::MultipartFormData, CustomUploaderBody::FormURLEncoded, CustomUploaderBody::JSON, CustomUploaderBody::XML, CustomUploaderBody::Binary];
@@ -368,6 +369,17 @@ pub fn open(cx: &mut App) {
         })
     });
     opening.detached(result, "custom uploader settings window", cx);
+}
+
+/// The uploaders were replaced (a settings import or reset): an open window shows the ones there are now, or its boxes
+/// would write the old uploader over the new one at its place in the list.
+pub(crate) fn reload(cx: &mut App) {
+    let Some(handle) = cx.try_global::<OpenWindow>().and_then(|w| w.0) else { return };
+    let _ = handle.update(cx, |view, window, cx| {
+        view.modal = None;
+        let initial = initial_selection(uploaders(cx).len(), AppState::get(cx).uploaders.custom_image_uploader_selected);
+        view.select(initial, window, cx);
+    });
 }
 
 /// The uploader the window opens on: the image uploader's, within the list; none when the list is empty.
@@ -1838,7 +1850,7 @@ impl Render for CustomUploaderSettings {
                 let tabs = sharex_ui::a11y::list_box(div().id("uploader-sections"), SECTIONS.len());
                 let pointer = sharex_ui::list_item::pointer("uploader-sections", |k| k.parse().is_ok_and(|n: usize| n < SECTIONS.len()), window, cx);
                 let mut tabs = sharex_ui::focus::list_keys(tabs, &focus, SECTIONS.len(), active, sharex_ui::focus::ListKind::Horizontal, select).flex().gap(px(3.0)).child(sharex_ui::list_item::exit_tracker(&pointer));
-                for (n, (_, icon_key)) in SECTIONS.iter().enumerate() {
+                for (n, icon_key) in SECTIONS.iter().enumerate() {
                     let selected = self.section == n;
                     let focus = focus.clone();
                     let fg = if selected { p.accent_foreground } else { p.text };

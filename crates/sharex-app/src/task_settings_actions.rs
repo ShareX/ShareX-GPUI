@@ -228,7 +228,29 @@ fn list(t: Target, state: &Entity<ActionsState>, window: &mut Window, cx: &mut A
     let p = Theme::get(cx).palette.clone();
     let hover = hsla(p.control_background_hover);
     let scroll = sharex_ui::focus::keyed_scroll("task-actions-list", window, cx);
-    let mut list = sharex_ui::a11y::list_box(div().id("task-actions-list"), items.len())
+    // One tab stop: Up, Down, Home and End move the selection.
+    let focus = sharex_ui::focus::list_focus("task-actions-list", window, cx);
+    let ring = sharex_ui::focus::keyboard_focused(&focus, window, cx);
+    let current = sharex_ui::focus::keyboard_item(selected, items.len());
+    let select: Rc<dyn Fn(usize, &mut Window, &mut App)> = Rc::new({
+        let (state, scroll) = (state.clone(), scroll.clone());
+        move |index, _, cx| {
+            if !enabled {
+                return;
+            }
+            scroll.scroll_to_item(index);
+            state.update(cx, |s, cx| {
+                s.selected = Some(index);
+                cx.notify();
+            });
+            cx.refresh_windows();
+        }
+    });
+    let list = sharex_ui::a11y::list_box(div().id("task-actions-list"), items.len());
+    let mut list = sharex_ui::focus::list_keys(list, &focus, items.len(), current, sharex_ui::focus::ListKind::Vertical, {
+        let select = select.clone();
+        move |index, window, cx| select(index, window, cx)
+    })
         .min_h(px(230.0))
         .max_h(px(320.0))
         .overflow_y_scroll()
@@ -271,9 +293,9 @@ fn list(t: Target, state: &Entity<ActionsState>, window: &mut Window, cx: &mut A
                 })
             })
             .tip_if_enabled(enabled, tr(m::TaskSettingsWindow_EnableAction));
-        let select_state = state.clone();
+        let (select, focus) = (select.clone(), focus.clone());
         list = list.child(
-            sharex_ui::a11y::OptionA11y::new(SharedString::from(action.name.clone()), index, is_selected, false)
+            sharex_ui::a11y::OptionA11y::new(SharedString::from(action.name.clone()), index, is_selected, focus.is_focused(window) && current == Some(index))
                 .apply(div().id(("task-action", index)))
                 .mx(px(2.0))
                 .px(px(6.0))
@@ -291,14 +313,13 @@ fn list(t: Target, state: &Entity<ActionsState>, window: &mut Window, cx: &mut A
                 .child(div().flex_none().text_color(hsla(fg)).child(action.name.clone()))
                 .child(div().flex_1().min_w_0().truncate().text_color(hsla(secondary)).child(format!("— {}", action.path)))
                 .when(enabled, |d| {
-                    d.on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                        select_state.update(cx, |s, cx| {
-                            s.selected = Some(index);
-                            cx.notify();
-                        });
-                        cx.refresh_windows();
+                    d.on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                        sharex_ui::focus::list_clicked(&focus, index, current, window, cx);
+                        select(index, window, cx);
                     })
-                }),
+                })
+                .relative()
+                .when(ring && current == Some(index), |d| d.child(sharex_ui::combo::focus_ring(&p))),
         );
     }
     let list = list.vertical_scroll_bar_inside_border(&scroll, 1.0, cx);

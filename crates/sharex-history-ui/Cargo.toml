@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 gpui.workspace = true
 sharex-core.workspace = true
+sharex-imaging.workspace = true
 sharex-history.workspace = true
 sharex-icons.workspace = true
 sharex-l10n.workspace = true

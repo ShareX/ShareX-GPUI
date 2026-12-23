@@ -278,18 +278,7 @@ fn rotated_ants(edges: &SelectionEdges, view: &ViewState, width: u32, height: u3
     paint.set_color(Color::WHITE);
     pixmap.stroke_path(&path, &paint, &white, to_image, None);
     let (w, h) = (pixmap.width(), pixmap.height());
-    Some((x0, y0, w, h, to_render_image(&pixmap)?))
-}
-
-/// A premultiplied pixmap as the straight BGRA GPUI takes.
-fn to_render_image(pixmap: &tiny_skia::Pixmap) -> Option<Arc<RenderImage>> {
-    let mut data = Vec::with_capacity(pixmap.data().len());
-    for p in pixmap.pixels() {
-        let c = p.demultiply();
-        data.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
-    }
-    let buffer = image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), data)?;
-    Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
+    Some((x0, y0, w, h, crate::thumbnails::to_image(&pixmap)))
 }
 
 /// The ants overlay's tiles (left, top, width, height in device pixels, and the image) where the outline's ink is.
@@ -340,9 +329,7 @@ fn ants_tiles(edges: &SelectionEdges, view: &ViewState, width: u32, height: u32,
                 }
             }
         }
-        if let Some(image) = to_render_image(&pixmap) {
-            out.push((x, y, w, h, image));
-        }
+        out.push((x, y, w, h, crate::thumbnails::to_image(&pixmap)));
     }
     out
 }

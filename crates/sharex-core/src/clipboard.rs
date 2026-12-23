@@ -179,13 +179,6 @@ pub fn copy_file(path: &Path) -> anyhow::Result<()> {
     copy_files(&[path])
 }
 
-/// `CopyImageFromFile`: the image is loaded as `SkiaImageHelpers.LoadImage` does (turned by its EXIF orientation when
-/// that setting is on).
-pub fn copy_image_from_file(path: &Path) -> anyhow::Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy());
-    copy_image_named(&sharex_imaging::load_image(path)?, name.as_deref())
-}
-
 /// `CopyTextFromFile`.
 pub fn copy_text_from_file(path: &Path) -> anyhow::Result<()> {
     copy_text(&std::fs::read_to_string(path)?)

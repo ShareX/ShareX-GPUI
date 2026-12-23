@@ -742,10 +742,10 @@ impl ScrollingCaptureWindow {
             .child(icon(i::SETTINGS, 20.0, p.accent_icon))
             .child(div().text_size(px(15.0)).text_color(hsla(p.text)).child(tr(s::ScrollingCaptureWindow_Options_heading)));
         // `Border OptionsOverlay`: the modal tint over the window, a 500 wide `tool-panel` with padding 18 in its middle.
-        div()
-            .id("scroll-options-overlay")
+        sharex_ui::focus::modal_scope(div().id("scroll-options-overlay"))
             .absolute()
             .inset_0()
+            .occlude()
             .bg(hsla(p.overlay_modal))
             .flex()
             .items_center()

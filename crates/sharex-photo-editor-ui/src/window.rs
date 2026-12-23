@@ -373,6 +373,7 @@ impl PhotoEditorWindow {
     pub(crate) fn activate(&mut self, index: usize, cx: &mut Context<Self>) {
         // `if (IsTextEditing) EndTextEditing(true)`, first.
         self.finish_text_editing(true, cx);
+        self.flush_property_change();
         if self.active == Some(index) || index >= self.docs.len() {
             return;
         }
@@ -749,6 +750,7 @@ impl PhotoEditorWindow {
         }
         // A text being typed belongs to its document before the document is asked about or handed back.
         self.end_text_editing_now(true, window, cx);
+        self.flush_property_change();
         // `OnClosing`: changed documents are asked about first, one by one; the window closes once they all closed.
         if !self.closing_confirmed && self.docs.iter().any(|e| e.doc.is_dirty && !e.task) {
             self.close_all(
@@ -1473,10 +1475,9 @@ impl PhotoEditorWindow {
     /// window's tunnel handler has the main menu's keys, whether the menu was opened with a click or from the keyboard
     /// (#1216: Ctrl+S saves, Ctrl+Z undoes and a tool's letter selects the tool with the File menu open, and the menu
     /// stays open). What it leaves goes on to the menu. The menu keeps its navigation keys
-    /// ([`crate::menu_keys::key_turn`], #872). A context menu keeps its keys, as C#'s does.
+    /// ([`crate::menu_keys::main_menu_keeps`], #872). A context menu keeps its keys, as C#'s does.
     fn main_menu_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        use crate::menu_keys::{KeyTurn, MenuInUse, key_turn};
-        if self.open_menu.is_none() || key_turn(MenuInUse::Main, false, &e.keystroke) != KeyTurn::Window {
+        if self.open_menu.is_none() || crate::menu_keys::main_menu_keeps(&e.keystroke) {
             return;
         }
         // `run_shortcut` swallows every key while slow work runs (`IsBusy`) or a press is dragged, as the tunnel does.
@@ -1584,7 +1585,10 @@ impl crate::menu_keys::MenuBarHost for PhotoEditorWindow {
     fn show_menu(&mut self, index: usize, first: bool, window: &mut Window, cx: &mut Context<Self>) {
         // A tab menu of the dock goes as a main menu opens (the access keys reach the window past it).
         self.dock.menu = None;
-        self.menu_recent = self.settings.recent_files.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()).take(15).collect();
+        // File, the only menu with recent files.
+        if index == 0 {
+            self.menu_recent = self.settings.recent_files.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()).take(15).collect();
+        }
         let view = cx.entity();
         let first = if first { crate::menu_bar::first_enabled(index, self, &view.downgrade(), window.window_handle()) } else { None };
         let menu = crate::menu_bar::open(index, first, &view, window, cx);
@@ -1618,6 +1622,16 @@ fn is_tool_shortcut(k: &gpui::Keystroke, hidden: &[String]) -> bool {
             .any(|t| sharex_photo_editor::tools::shortcut(*t) == Some(letter))
 }
 
+/// Hands the settings of the open editors to the host, as each does when it closes: for an exit, which closes the
+/// windows without asking them.
+pub fn save_open_settings(cx: &mut gpui::App) {
+    for window in cx.windows() {
+        if let Some(handle) = window.downcast::<PhotoEditorWindow>() {
+            let _ = handle.update(cx, |v, window, cx| v.save_settings(window, cx));
+        }
+    }
+}
+
 impl Render for PhotoEditorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
@@ -1628,6 +1642,10 @@ impl Render for PhotoEditorWindow {
             self.sync_tool_document(window, cx);
         }
         self.update_active(window);
+        // Its key-up went to the window that is active now.
+        if !window.is_window_active() {
+            self.space_held = false;
+        }
         // A tool change resets the options bar's controls first (its popups and boxes go with the old tool), before
         // the bars and the dock make the new tool's.
         let tool = self.active_tool();

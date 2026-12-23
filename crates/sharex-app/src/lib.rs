@@ -778,8 +778,6 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     .detach();
     // `MainForm` answers `WM_QUERYENDSESSION` for `ENDSESSION_CLOSEAPP` with `RegisterApplicationRestart("-silent")`.
     sys::register_restart_after_update_or_reboot();
-    // A window the system closes is removed the way GPUI closes one itself (#1039).
-
     // The personal folder errors come before any other window (`PersonalPathManager.Initialize`). Then the start
     // screen, and ShareX starts when it closes (`Program.cs`).
     message_box::show_startup_errors(
@@ -1024,6 +1022,7 @@ pub fn exit(cx: &mut App) {
 fn close_sequence(cx: &mut App) {
     log::info!("ShareX closing.");
     upload::stop_all(cx);
+    sharex_photo_editor_ui::save_open_settings(cx);
     AppState::get_mut(cx).save();
     tasks::finish_history_writes();
 }
@@ -1116,13 +1115,18 @@ fn init_screen_color_picker(cx: &mut App) {
 /// replacing any temporary list used while the start screen was open.
 fn bind_recent_colors(cx: &mut App) {
     use sharex_ui::color_picker::RecentColors;
-    let colors = AppState::get(cx).config.recent_colors.iter().map(|c| c.0).collect();
-    cx.set_global(RecentColors(colors));
+    load_recent_colors(cx);
     cx.observe_global::<RecentColors>(|cx| {
         let colors = cx.global::<RecentColors>().0.iter().map(|c| sharex_core::drawing::DColor(*c)).collect();
         AppState::get_mut(cx).config.recent_colors = colors;
     })
     .detach();
+}
+
+/// Gives the color pickers the recent colors in the settings.
+pub(crate) fn load_recent_colors(cx: &mut App) {
+    let colors = AppState::get(cx).config.recent_colors.iter().map(|c| c.0).collect();
+    cx.set_global(sharex_ui::color_picker::RecentColors(colors));
 }
 
 /// `HelpersOptions.BrowserPath = settings.BrowserPath` (`ApplicationSettingsRuntime.ApplyCore`): links open in the

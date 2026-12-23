@@ -367,7 +367,8 @@ impl ShapeTool {
                 let mut arrow = |tip: Point, dir: Point| {
                     let back = tip - Point::new(dir.x * head, dir.y * head);
                     let side = Point::new(-dir.y * head / 2.0, dir.x * head / 2.0);
-                    path.add_poly(&[tip, back + side, back - side], true);
+                    // In the line's direction, as the two overlap and the path is filled by winding.
+                    path.add_poly(&[tip, back - side, back + side], true);
                 };
                 if self.arrow_end {
                     arrow(b, u);

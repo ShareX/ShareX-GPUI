@@ -22,7 +22,7 @@ impl MainWindow {
     fn on_drop_event(&mut self, event: DropEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             DropEvent::Enter(kind) => {
-                let kind = (!window.has_active_prompt()).then_some(kind);
+                let kind = (!super::drop_blocked(window, cx)).then_some(kind);
                 if self.dropping != kind {
                     // An open flyout would cover the overlay.
                     if kind.is_some() {
@@ -45,7 +45,7 @@ impl MainWindow {
             DropEvent::Drop(data) => {
                 self.dropping = None;
                 cx.notify();
-                if window.has_active_prompt() {
+                if super::drop_blocked(window, cx) {
                     return;
                 }
                 if let Some(upload) = data.into_upload() {

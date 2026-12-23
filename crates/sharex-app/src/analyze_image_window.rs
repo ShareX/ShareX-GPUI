@@ -10,7 +10,7 @@ use crate::tool_style::{section_heading, tool_panel};
 use crate::state::AppState;
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
 use gpui::{
-    div, point, prelude::FluentBuilder, px, relative, size, Animation, AnimationExt, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity,
+    div, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, ClickEvent, Context, Corners, Entity,
     ExternalPaths, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render, RenderImage,
     SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
 };
@@ -165,6 +165,8 @@ pub struct AnalyzeImageWindow {
     preset: Option<usize>,
     preset_open: bool,
     busy: bool,
+    /// Whether a file is being read.
+    loading: bool,
     elapsed: String,
     error: String,
     /// The options dialog, while it is open (`ShowDialog`).
@@ -199,21 +201,22 @@ impl AnalyzeImageWindow {
             preset: None,
             preset_open: false,
             busy: false,
+            loading: false,
             elapsed: String::new(),
             error: String::new(),
             options_open: false,
             focus: cx.focus_handle(),
             _subs: subs,
         };
+        // `OnOpened` → `InitializeAsync`, once the window is up and its file is read.
         match initial {
-            InitialInput::None => {}
-            InitialInput::File(path) => {
-                this.load_file(&path, cx);
+            InitialInput::File(path) => this.load_file(path, |this, _, window, cx| this.initialize(window, cx), window, cx),
+            InitialInput::None => cx.defer_in(window, |this, window, cx| this.initialize(window, cx)),
+            InitialInput::Image(image) => {
+                this.set_image(None, image, cx);
+                cx.defer_in(window, |this, window, cx| this.initialize(window, cx));
             }
-            InitialInput::Image(image) => this.set_image(None, image, cx),
         }
-        // `OnOpened` → `InitializeAsync`, once the window is up.
-        cx.defer_in(window, |this, window, cx| this.initialize(window, cx));
         this
     }
 
@@ -242,7 +245,7 @@ impl AnalyzeImageWindow {
 
     /// `IsIdle`; the window also waits for its options dialog, which only Windows can make modal.
     fn idle(&self) -> bool {
-        !self.busy && !self.options_open
+        !self.busy && !self.loading && !self.options_open
     }
 
     /// `ImageDescription`: the file's name, or "Captured region".
@@ -254,28 +257,42 @@ impl AnalyzeImageWindow {
     }
 
     fn set_image(&mut self, path: Option<PathBuf>, image: RgbaImage, cx: &mut Context<Self>) {
-        let image = Arc::new(image);
-        let render = sharex_ui::to_render_image((*image).clone());
-        if let Some(old) = self.image.replace(Loaded { path, image, render }) {
+        let render = crate::image_preview::preview_texture(&image);
+        self.set_loaded(Loaded { path, image: Arc::new(image), render }, cx);
+    }
+
+    fn set_loaded(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
+        if let Some(old) = self.image.replace(loaded) {
             self.stale.push(old.render);
         }
         self.error.clear();
         cx.notify();
     }
 
-    /// `LoadImage(filePath)`: the preview, or the error of a file that isn't an image.
-    fn load_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) -> bool {
-        match sharex_imaging::load_image(path) {
-            Ok(image) => {
-                self.set_image(Some(path.to_path_buf()), image, cx);
-                true
-            }
-            Err(e) => {
-                self.error = e.to_string();
+    /// `LoadImage(filePath)`: the preview, or the error of a file that isn't an image. It is read off the UI thread, as
+    /// a large image takes a while; `then` runs after it, with whether there is an image.
+    fn load_file(&mut self, path: PathBuf, then: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static, window: &mut Window, cx: &mut Context<Self>) {
+        self.loading = true;
+        cx.notify();
+        let work = sharex_ui::large_stack::spawn_fallible("analyze-image-load", move || {
+            let image = sharex_imaging::load_image(&path)?;
+            let render = crate::image_preview::preview_texture(&image);
+            anyhow::Ok(Loaded { path: Some(path), image: Arc::new(image), render })
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.loading = false;
+                let ok = loaded.is_ok();
+                match loaded {
+                    Ok(loaded) => this.set_loaded(loaded, cx),
+                    Err(e) => this.error = e.to_string(),
+                }
+                then(this, ok, window, cx);
                 cx.notify();
-                false
-            }
-        }
+            });
+        })
+        .detach();
     }
 
     /// `CaptureRegionAsync`: the window is minimized for the capture (`Task.Delay(250)`), then restored and
@@ -322,8 +339,13 @@ impl AnalyzeImageWindow {
             {
                 let _ = this.update_in(cx, |this, window, cx| {
                     // Nothing changes under an analysis that started while the picker was open.
-                    if this.idle() && this.load_file(&path, cx) {
-                        this.analyze(window, cx);
+                    if this.idle() {
+                        let analyze = |this: &mut Self, ok: bool, window: &mut Window, cx: &mut Context<Self>| {
+                            if ok {
+                                this.analyze(window, cx);
+                            }
+                        };
+                        this.load_file(path, analyze, window, cx);
                     }
                 });
             }
@@ -423,7 +445,8 @@ impl AnalyzeImageWindow {
         }
         let this = cx.entity().downgrade();
         let task = self.task.clone();
-        let opened = crate::analyze_image_options::show(
+        self.options_open = true;
+        crate::analyze_image_options::show(
             stored_options(&self.task, cx),
             window,
             move |saved, cx| {
@@ -443,7 +466,6 @@ impl AnalyzeImageWindow {
             },
             cx,
         );
-        self.options_open = opened;
     }
 
     fn select_preset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -458,12 +480,12 @@ impl AnalyzeImageWindow {
         cx.notify();
     }
 
-    fn drop_files(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+    fn drop_files(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         if !self.idle() {
             return;
         }
         if let Some(path) = paths.paths().first().filter(|p| p.is_file()).cloned() {
-            self.load_file(&path, cx);
+            self.load_file(path, |_, _, _, _| {}, window, cx);
         }
     }
 
@@ -599,17 +621,6 @@ fn text_width(text: &str, weight: FontWeight, window: &Window, cx: &App) -> f32 
     sharex_ui::fields::text_width(text, Theme::get(cx).font_family, weight, 13.0, window)
 }
 
-/// `ProgressBar Height="4" IsIndeterminate="True"`.
-fn busy_bar(p: &Palette) -> impl IntoElement {
-    div().h(px(4.0)).flex_none().relative().overflow_hidden().child(
-        div().absolute().top_0().h_full().w(relative(0.4)).bg(sharex_ui::accent_gradient(p)).with_animation(
-            "analyze-image-busy",
-            Animation::new(Duration::from_millis(1500)).repeat(),
-            |d, t| d.left(relative(-0.4 + 1.4 * t)),
-        ),
-    )
-}
-
 impl Render for AnalyzeImageWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
@@ -708,7 +719,7 @@ impl Render for AnalyzeImageWindow {
             .flex()
             .flex_col()
             .child(result_header)
-            .when(self.busy, |d| d.child(busy_bar(&p)))
+            .when(self.busy || self.loading, |d| d.child(sharex_ui::progress::busy_bar("analyze-image-busy", &p)))
             .child(result_area)
             .child(footer);
         div()
@@ -723,7 +734,7 @@ impl Render for AnalyzeImageWindow {
                 }
             }))
             // `DragDrop.AllowDrop`: a dropped file is loaded (not analyzed).
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.drop_files(paths, cx)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.drop_files(paths, window, cx)))
             .size_full()
             .text_font(theme.font_family)
             .text_size(px(13.0))

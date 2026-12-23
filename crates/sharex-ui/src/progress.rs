@@ -8,7 +8,7 @@
 //! least 200 wide (`MinWidth`), whatever width it is given.
 
 use crate::hsla;
-use gpui::{div, px, IntoElement, ParentElement, Styled, Window};
+use gpui::{div, px, relative, Animation, AnimationExt, Div, ElementId, IntoElement, ParentElement, Styled, Window};
 use sharex_theme::Palette;
 use std::time::Duration;
 
@@ -92,6 +92,18 @@ pub fn indeterminate_bar_width(elapsed: Duration, width: f32, height: f32, p: &P
         .bg(hsla(p.list_medium()))
         .overflow_hidden()
         .children(bars)
+}
+
+/// `ProgressBar Height="4" IsIndeterminate="True"` across its parent, without a track: a gradient bar that slides from
+/// left to right for as long as it is drawn. `id` names its animation.
+pub fn busy_bar(id: impl Into<ElementId>, p: &Palette) -> Div {
+    div().h(px(4.0)).flex_none().relative().overflow_hidden().child(
+        div().absolute().top_0().h_full().w(relative(0.4)).bg(crate::accent_gradient(p)).with_animation(
+            id,
+            Animation::new(Duration::from_millis(1500)).repeat(),
+            |d, t| d.left(relative(-0.4 + 1.4 * t)),
+        ),
+    )
 }
 
 #[cfg(test)]

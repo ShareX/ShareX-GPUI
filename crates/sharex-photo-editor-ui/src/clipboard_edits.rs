@@ -49,24 +49,6 @@ pub(crate) fn signature(width: u32, height: u32, middle: [u8; 4]) -> u64 {
     h.finish().max(1)
 }
 
-/// The system clipboard's image (straight RGBA), if it holds one (`TryGetClipboardImage`): arboard's, else on Wayland
-/// the one in a format arboard can't read. It blocks while the clipboard's owner transfers the data (a Wayland owner
-/// that keeps the pipe open stalls it), so it runs only on a reader thread ([`read_system_image`]). A bitmap of no or an
-/// absurd size is no image.
-fn system_image() -> Option<image::RgbaImage> {
-    arboard::Clipboard::new()
-        .ok()
-        .and_then(|mut c| c.get_image().ok())
-        .and_then(|i| sharex_core::clipboard_read::rgba_from_raw(i.width, i.height, i.bytes.into_owned()))
-        .or_else(sharex_core::clipboard::read_image_by_mime)
-}
-
-/// [`system_image`] on a dedicated, time-bound reader thread (`sharex_core::clipboard_read`), so it neither blocks the
-/// UI thread nor holds one of GPUI's shared executor's threads; `None` on a timeout.
-pub(crate) async fn read_system_image() -> Option<image::RgbaImage> {
-    sharex_core::clipboard_read::read_bounded(system_image).await
-}
-
 /// Waits until the signature of copy number `copy` is read (see [`Clip::reading`]), for at most [`SIGNATURE_WAIT`];
 /// it stops waiting when another copy was made, which makes `copy` stale.
 async fn signature_settled(copy: u64, executor: &gpui::BackgroundExecutor) {
@@ -168,7 +150,7 @@ impl PhotoEditorWindow {
         if reading != 0 {
             // Not tied to this window: the copy stands after the window closes, and so does its signature.
             cx.spawn(async move |_, _| {
-                let signature = read_system_image().await.map_or(0, |image| image_signature(&image));
+                let signature = sharex_core::clipboard_read::read_image().await.map_or(0, |image| image_signature(&image));
                 CLIP.with(|c| {
                     let mut c = c.borrow_mut();
                     if c.reading == reading {
@@ -201,7 +183,8 @@ impl PhotoEditorWindow {
             if COPIES.get() != copy {
                 return;
             }
-            let system = read_system_image().await;
+            let system = sharex_core::clipboard_read::read_image().await;
+            Self::until_free(&this, cx).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if COPIES.get() == copy && is_current(request, this.clipboard_request, &target, &this.active_doc_id()) {
                     this.paste_image(system, in_place, into, window, cx);
@@ -209,6 +192,13 @@ impl PhotoEditorWindow {
             });
         })
         .detach();
+    }
+
+    /// Waits until no dialog is open over the editor and no slow work runs, which would overwrite an edit made meanwhile.
+    pub(crate) async fn until_free(this: &gpui::WeakEntity<Self>, cx: &mut gpui::AsyncWindowContext) {
+        while this.update_in(cx, |v, window, cx| Self::dialog_open(window, cx) || v.tools.busy).unwrap_or(false) {
+            cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+        }
     }
 
     /// [`paste`](Self::paste) once the system clipboard's image (if any) is read.

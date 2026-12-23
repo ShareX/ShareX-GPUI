@@ -1037,10 +1037,9 @@ fn run(command: Command, focus: FocusHandle, restore: Option<Option<FocusHandle>
     });
 }
 
-/// Where an open flyout is in this frame, for a menu of size `menu`: a point, and the menu's corner or edge placed on
-/// it (its top left, or the middle of its top edge below a box). A code menu follows its box.
-/// Where the menu goes, for a box at `frame` (its frame, else its bounds) whose text is at `text_area`, in `area`
-/// ([`right_edge_aligned_top`]).
+/// Where a menu of size `menu` goes: a point, and the menu's corner or edge placed on it (its top left, or the middle of
+/// its top edge below a box), for a box at `frame` (its frame, else its bounds) whose text is at `text_area`, in `area`
+/// ([`right_edge_aligned_top`]). A code menu follows its box.
 fn menu_position(place: Place, frame: Option<Bounds<Pixels>>, text_area: Option<Bounds<Pixels>>, menu: Size<Pixels>, area: Bounds<Pixels>) -> (Point<Pixels>, gpui::Anchor) {
     let target = match place {
         Place::At(at) => return (at, gpui::Anchor::TopLeft),

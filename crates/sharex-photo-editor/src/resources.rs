@@ -426,7 +426,8 @@ pub(crate) fn fill_dithered(target: &mut Pixmap, rect: Rect, offset: Transform, 
             if alpha <= 0.0 {
                 continue;
             }
-            let dither = dither_offset(x, y);
+            // By the document's pixel, so that a redrawn part matches the rest.
+            let dither = dither_offset(x - ox as i32, y - oy as i32);
             let channel = |v: f32| (v * c[3] * 255.0 + dither).round().clamp(0.0, alpha) as u32;
             let (sa, sr, sg, sb) = (alpha as u32, channel(c[0]), channel(c[1]), channel(c[2]));
             let i = x as usize * 4;

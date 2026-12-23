@@ -200,6 +200,7 @@ fn hotkeys_changed(cx: &mut App) {
 
 impl HotkeySettingsWindow {
     fn open_task_menu(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.stop_capture(None, cx);
         let entity = cx.entity();
         let close = entity.clone();
         // A plain `ContextMenu` (`OnTaskSelectorClick`), not the main window's compact menus: 34px items with padding
@@ -243,6 +244,7 @@ impl HotkeySettingsWindow {
             self.stop_capture(None, cx);
             return;
         }
+        self.stop_capture(None, cx);
         self.capturing = Some(index);
         self.seen_while_capturing = None;
         if let Some(h) = AppState::get_mut(cx).hotkeys.hotkeys.get_mut(index) {
@@ -851,6 +853,7 @@ impl Render for HotkeySettingsWindow {
                     // The grid keeps its 5px row spacing around the hidden banner row.
                     .when(!disabled && !show_trigger_banner, |d| d.child(div().relative().mt(px(row_gaps[0])).h(px(0.0)).child(grid_rows.probe(1, false))))
                     .when(disabled, |d| {
+                        let entity = cx.entity();
                         d.child(
                             div().relative().mt(px(row_gaps[0])).child(grid_rows.probe(1, false)).child(
                             div()
@@ -868,8 +871,9 @@ impl Render for HotkeySettingsWindow {
                                 .child(div().flex_1().child(tr(m::HotkeySettingsWindow_GlobalHotkeysAreCurrentlyDisabled)))
                                 // This window's `Button.compact` is 34 tall with padding 9,4 (the settings windows' is 32, 10,4).
                                 .child(
-                                    sharex_ui::form::compact_button("enable-hotkeys", tr(m::HotkeySettingsWindow_EnableHotkeys), true, &p, |_, cx| {
+                                    sharex_ui::form::compact_button("enable-hotkeys", tr(m::HotkeySettingsWindow_EnableHotkeys), true, &p, move |_, cx| {
                                         // `EnableHotkeys`: `TaskHelpers.ToggleHotkeys(false)`, which registers them again.
+                                        entity.update(cx, |v, cx| v.stop_capture(None, cx));
                                         crate::hotkeys::set_disabled(false, cx);
                                     })
                                     .h(px(button_height))

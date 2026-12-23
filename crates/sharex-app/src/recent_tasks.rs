@@ -133,7 +133,10 @@ fn store(cx: &mut App) {
 /// `InitItems`, at startup: the saved list, and with "Show in main window" its tasks listed there as history.
 pub fn init(cx: &mut App) {
     let max = max_count(cx);
-    let items: VecDeque<RecentTask> = saved(cx).into_iter().take(max).collect();
+    // Oldest first, so the ones over the maximum are at the front.
+    let saved = saved(cx);
+    let over = saved.len().saturating_sub(max);
+    let items: VecDeque<RecentTask> = saved.into_iter().skip(over).collect();
     let state = AppState::get(cx);
     // `UpdateMainWindowList` and `AddRecentTasksToMainWindow`: only into an empty list.
     let list = state.config.recent_tasks_save && state.config.recent_tasks_show_in_main_window && state.tasks.is_empty();

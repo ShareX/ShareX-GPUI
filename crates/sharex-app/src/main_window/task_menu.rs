@@ -648,9 +648,11 @@ fn file_exists(p: &Path) -> bool {
     p.is_file()
 }
 
-fn log_err<T>(r: anyhow::Result<T>) {
-    if let Err(e) = r {
-        log::error!("{e:#}");
+/// Plays the ActionCompleted sound after a copy that worked, as every Copy command of `UploadInfoManager` does.
+fn copied(r: anyhow::Result<()>, cx: &mut App) {
+    match r {
+        Ok(()) => crate::sound::play_default(sharex_core::NotificationSound::ActionCompleted, cx),
+        Err(e) => log::error!("{e:#}"),
     }
 }
 
@@ -1116,46 +1118,46 @@ impl MainWindow {
             // The first task's file, image, text or thumbnail.
             CopyItem::File => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.file_exists) {
-                    log_err(sharex_core::clipboard::copy_file(&path(t)));
+                    copied(sharex_core::clipboard::copy_file(&path(t)), cx);
                 }
                 return;
             }
             CopyItem::Image => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    log_err(sharex_core::clipboard::copy_image_from_file(&path(t)));
+                    sharex_history_ui::copy_image_from_file(&path(t), cx, copied);
                 }
                 return;
             }
             CopyItem::ImageDimensions => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    match image::image_dimensions(path(t)) {
-                        Ok((w, h)) if w > 0 && h > 0 => log_err(sharex_core::clipboard::copy_text(&format!("{w} x {h}"))),
+                    match sharex_imaging::image_size(&path(t)) {
+                        Ok((w, h)) if w > 0 && h > 0 => copied(sharex_core::clipboard::copy_text(&format!("{w} x {h}")), cx),
                         Ok(_) => {}
-                        Err(e) => log::warn!("cannot read the size of {}: {e}", path(t).display()),
+                        Err(e) => log::warn!("cannot read the size of {}: {e:#}", path(t).display()),
                     }
                 }
                 return;
             }
             CopyItem::Text => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.text_file) {
-                    log_err(sharex_core::clipboard::copy_text_from_file(&path(t)));
+                    copied(sharex_core::clipboard::copy_text_from_file(&path(t)), cx);
                 }
                 return;
             }
             CopyItem::ThumbnailFile | CopyItem::ThumbnailImage => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.thumbnail_file_exists) {
                     let thumbnail = t.thumbnail_file.clone().unwrap_or_default();
-                    log_err(if what == CopyItem::ThumbnailFile {
-                        sharex_core::clipboard::copy_file(&thumbnail)
+                    if what == CopyItem::ThumbnailFile {
+                        copied(sharex_core::clipboard::copy_file(&thumbnail), cx);
                     } else {
-                        sharex_core::clipboard::copy_image_from_file(&thumbnail)
-                    });
+                        sharex_history_ui::copy_image_from_file(&thumbnail, cx, copied);
+                    }
                 }
                 return;
             }
         };
         if let Some(text) = join_texts(&lines) {
-            log_err(sharex_core::clipboard::copy_text(&text));
+            copied(sharex_core::clipboard::copy_text(&text), cx);
         }
     }
 
@@ -1166,27 +1168,15 @@ impl MainWindow {
         let ids: Vec<u64> = tasks.iter().map(|t| t.id).collect();
         let files: Vec<(u64, PathBuf)> = tasks.iter().filter_map(|t| t.file_path.clone().map(|f| (t.id, f))).collect();
         let delete = move |cx: &mut App| {
-            // `FileHelpers.DeleteFile(path, sendToRecycleBin: true)`: only a file that is there.
-            let mut failed: Vec<(u64, PathBuf)> = Vec::new();
-            for (id, f) in &files {
-                if !f.is_file() {
-                    continue;
+            let paths = files.iter().map(|(_, f)| f.clone()).collect();
+            recycle_files(paths, cx, move |failed, cx| {
+                let failed_ids: Vec<u64> = files.iter().filter(|(_, f)| failed.contains(f)).map(|(id, _)| *id).collect();
+                remove_tasks(&ids_to_remove(&ids, &failed_ids, cfg!(windows)), cx);
+                // Windows shows the shell's own dialog, so the reference needs no second box there.
+                if !cfg!(windows) && !failed.is_empty() {
+                    crate::message_box::show(delete_failed_message(&failed), None, |_, _, _| {}, cx);
                 }
-                match crate::sys::recycle::send_to_recycle_bin(f) {
-                    Ok(()) => log::info!("File sent to the trash: {}", f.display()),
-                    Err(e) => {
-                        log::warn!("{} was not deleted: {e}", f.display());
-                        failed.push((*id, f.clone()));
-                    }
-                }
-            }
-            let failed_ids: Vec<u64> = failed.iter().map(|(id, _)| *id).collect();
-            remove_tasks(&ids_to_remove(&ids, &failed_ids, cfg!(windows)), cx);
-            // Windows shows the shell's own dialog, so the reference needs no second box there.
-            if !cfg!(windows) && !failed.is_empty() {
-                let paths: Vec<PathBuf> = failed.into_iter().map(|(_, f)| f).collect();
-                crate::message_box::show(delete_failed_message(&paths), None, |_, _, _| {}, cx);
-            }
+            });
         };
         if !AppState::get(cx).config.show_file_delete_confirmation {
             delete(cx);
@@ -1209,6 +1199,35 @@ impl MainWindow {
             cx,
         );
     }
+}
+
+/// `FileHelpers.DeleteFile(path, sendToRecycleBin: true)` for each of `files` that is there; `done` gets the ones that
+/// could not be deleted. On Windows it runs at once, as the shell shows its own dialogs; elsewhere, where each file
+/// starts a tool and waits for it, off the UI thread.
+pub(crate) fn recycle_files(files: Vec<PathBuf>, cx: &mut App, done: impl FnOnce(Vec<PathBuf>, &mut App) + 'static) {
+    let recycle = move || -> Vec<PathBuf> {
+        let mut failed = Vec::new();
+        for file in files.into_iter().filter(|f| f.is_file()) {
+            match crate::sys::recycle::send_to_recycle_bin(&file) {
+                Ok(()) => log::info!("File sent to the trash: {}", file.display()),
+                Err(e) => {
+                    log::warn!("{} was not deleted: {e}", file.display());
+                    failed.push(file);
+                }
+            }
+        }
+        failed
+    };
+    if cfg!(windows) {
+        let failed = recycle();
+        return done(failed, cx);
+    }
+    let work = cx.background_executor().spawn(async move { recycle() });
+    cx.spawn(async move |cx| {
+        let failed = work.await;
+        cx.update(|cx| done(failed, cx));
+    })
+    .detach();
 }
 
 /// What a menu entry runs: a command, for the selection when the menu opened.

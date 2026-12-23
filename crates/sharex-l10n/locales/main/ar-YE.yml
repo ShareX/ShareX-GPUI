@@ -951,7 +951,7 @@ main:
   Settings_UnreadableSettingsFile: "تعذّر على ShareX قراءة ملف الإعدادات {0}، لذا استخدم نسخته الاحتياطية أو الإعدادات الافتراضية بدلًا منه."
   Settings_UnreadableSettingsFileKept: "تم الاحتفاظ بنسخة من الملف باسم {0}."
   ShareXCannotBeClosedWhileScreenRecordingIsActive: "لا يمكن إغلاق البرنامج أثناء تسجيل الشاشة.\n\nهل تريد إلغاء تسجيل الشاشة الحاليّ؟"
-  ShareXIsMinimizedToTheSystemTray: "تم تصغير  ShareX إلى منطقة الإشعارات."
+  ShareXIsMinimizedToTheSystemTray: "تم تصغير ShareX إلى منطقة الإشعارات."
   ShortenURLWindow_Cancel: "إلغاء"
   ShortenURLWindow_Heading: "تقصير عنوان URL"
   ShortenURLWindow_Shorten: "تقصير"

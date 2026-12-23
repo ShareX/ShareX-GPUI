@@ -186,13 +186,15 @@ impl Tool for EyedropperTool {
 pub struct ColorSamplerTool {
     /// The index of the sampler being dragged.
     dragging: Option<usize>,
+    /// Whether the drag moved it.
+    moved: bool,
     /// The Info panel's sample size (the tool keeps it, as C# does).
     pub sample_size: i32,
 }
 
 impl Default for ColorSamplerTool {
     fn default() -> Self {
-        Self { dragging: None, sample_size: 1 }
+        Self { dragging: None, moved: false, sample_size: 1 }
     }
 }
 
@@ -231,6 +233,7 @@ impl Tool for ColorSamplerTool {
                 host.invalidate_overlay();
             } else {
                 self.dragging = Some(i);
+                self.moved = false;
             }
             return;
         }
@@ -245,6 +248,7 @@ impl Tool for ColorSamplerTool {
 
     fn pointer_move(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
         let Some(i) = self.dragging else { return };
+        self.moved = true;
         let Some(sampler) = host.document_mut().and_then(|d| d.samplers.get_mut(i)) else { return };
         sampler.position = pixel_centre(input.doc);
         host.invalidate_overlay();
@@ -252,7 +256,7 @@ impl Tool for ColorSamplerTool {
     }
 
     fn pointer_up(&mut self, host: &mut dyn EditorHost, _input: &ToolInput) {
-        if self.dragging.take().is_none() {
+        if self.dragging.take().is_none() || !self.moved {
             return;
         }
         push_history(host, tr(s::SamplingTools_MoveColorSampler));

@@ -165,24 +165,15 @@ pub fn generate_url(settings: &AmazonS3Settings, upload_path: &str) -> String {
     if endpoint.is_empty() || bucket.is_empty() {
         return String::new();
     }
-    let encoded_path = url::url_encode_path(upload_path);
-    let base = if settings.use_custom_cname {
-        if let Some(domain) = settings.custom_domain.as_deref().filter(|d| !d.is_empty()) {
-            url::fix_prefix(domain)
-        } else {
-            url::fix_prefix(&url::combine(endpoint, bucket))
-        }
-    } else {
-        url::fix_prefix(&url::combine(endpoint, bucket))
-    };
-    url::combine(&base, &encoded_path)
+    url::combine(&object_base_url(settings), &url::url_encode_path(upload_path))
 }
 
-/// `AmazonS3.GetObjectBaseURL`: the custom domain with a custom CNAME, else the endpoint and bucket, with a scheme.
+/// `AmazonS3.GetObjectBaseURL`: the custom domain with a custom CNAME, with its custom uploader syntax
+/// (`{random:cdn1.example.com|cdn2.example.com}`), else the endpoint and bucket, with a scheme.
 fn object_base_url(settings: &AmazonS3Settings) -> String {
     let domain = settings.custom_domain.as_deref().filter(|d| settings.use_custom_cname && !d.is_empty());
     let url = match domain {
-        Some(domain) => domain.to_string(),
+        Some(domain) => crate::custom::syntax::Parser::default().parse(domain).unwrap_or_else(|_| domain.to_string()),
         None => url::combine(settings.endpoint.as_deref().unwrap_or(""), settings.bucket.as_deref().unwrap_or("")),
     };
     url::fix_prefix(&url)

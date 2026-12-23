@@ -10,7 +10,7 @@ use crate::tool_style::{path_text, section_heading, tool_panel};
 use crate::image_thumbnailer_window::stepped_dimension;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
-    canvas, div, fill, point, prelude::FluentBuilder, px, relative, size, Animation, AnimationExt, App, AppContext,
+    canvas, div, fill, point, prelude::FluentBuilder, px, relative, size, App, AppContext,
     Bounds, ClickEvent, Context, Corners, Entity, ExternalPaths, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, KeyDownEvent, Modifiers, ParentElement, Pixels, Render, RenderImage, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
@@ -795,15 +795,7 @@ impl ImageResizerWindow {
         let mut body = div().flex_1().min_h_0().relative();
         if self.preview_loading {
             // `ProgressBar IsIndeterminate="True" Height="4"` over the top of the preview.
-            body = body.child(
-                div().absolute().top_0().left_0().right_0().h(px(4.0)).overflow_hidden().child(
-                    div().absolute().top_0().h_full().w(relative(0.4)).bg(sharex_ui::accent_gradient(p)).with_animation(
-                        "resize-preview-loading",
-                        Animation::new(Duration::from_millis(1500)).repeat(),
-                        |d, t| d.left(relative(-0.4 + 1.4 * t)),
-                    ),
-                ),
-            );
+            body = body.child(sharex_ui::progress::busy_bar("resize-preview-loading", p).absolute().top_0().left_0().right_0());
         }
         if let Some((image, w, h, source)) = self.preview.clone() {
             let (w, h) = (w as f32, h as f32);

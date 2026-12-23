@@ -414,9 +414,8 @@ impl ListRows {
 /// The height of a one-line `TextBlock` of `size` px in ShareX's TextBlock font (`ShareX.FontFamily.Default`):
 /// Avalonia measures the line at the font's own spacing and rounds it up to whole pixels.
 fn text_block_line(size: f32) -> f32 {
-    let spacing = if crate::default_font_family() == "Segoe UI" { 2724.0 / 2048.0 } else { crate::fonts::INTER_LINE_HEIGHT };
     // A hair under, so a size whose line is a whole number of pixels doesn't round up past it.
-    (size * spacing - 0.001).ceil()
+    (text_block_line_exact(size) - 0.001).ceil()
 }
 
 /// [`text_block_line`] at the scale of the window being drawn ([`crate::border::scale`]), rounded up to whole device

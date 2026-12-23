@@ -1,6 +1,6 @@
 //! The Error window (`ShareX.HelpersLib/Presentation/Error/ErrorWindow.axaml` and `ErrorWindowIntegration`): a
 //! heading, the error's title in a card, the error text in a read-only monospaced text box, and Send bug report,
-//! Open log file and Close (or Continue and Quit after an unhandled exception) below.
+//! Open log file and Close below.
 //!
 //! Like `ErrorWindowIntegration.Show`, each call opens a new window (`window.Show()`, not a dialog): 760x560,
 //! min 620x440, `Topmost`, centred on the screen, with the text box focused and its caret at the end. Enter presses

@@ -332,6 +332,10 @@ fn reload(cx: &mut App) {
     crate::watch_folders::sync(cx);
     // `ReloadCoreAsync` runs `UpdateHotkeysAsync`, which warns about the hotkeys that failed again.
     crate::hotkeys::show_failed(cx);
+    crate::load_recent_colors(cx);
+    // An open Image effects window loads the presets again rather than writing its own back.
+    crate::image_effects_window::presets_changed();
+    crate::custom_uploader_settings::reload(cx);
     crate::main_window::refresh(cx);
     super::set_personal_path_text(sharex_core::paths::read_personal_path_config(&sharex_core::paths::personal_path_config_file()), cx);
     super::select_first_page(cx);

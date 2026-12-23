@@ -72,15 +72,6 @@ pub struct GoogleDriveFile {
     pub description: String,
 }
 
-/// `GoogleDriveFileList`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GoogleDriveFileList {
-    pub files: Vec<GoogleDriveFile>,
-    #[serde(rename = "nextPageToken")]
-    pub next_page_token: String,
-}
-
 /// Builds the JSON metadata payload for a Google Drive multipart upload (`GoogleDrive.GetMetadata`).
 pub fn get_metadata(name: &str, parent_id: &str, drive_id: &str) -> String {
     let effective_parent = if parent_id.is_empty() { drive_id } else { parent_id };
@@ -110,19 +101,6 @@ pub fn direct_link_url(web_content_link: &str) -> String {
         .filter(|(k, _)| !k.eq_ignore_ascii_case("export"))
         .collect();
     url::with_query(left_part, &kept)
-}
-
-/// Grants permissions on a Google Drive file (`GoogleDrive.SetPermissionsAsync`).
-pub fn set_permissions(
-    job: &Job,
-    errors: &mut Vec<String>,
-    auth: &mut OAuth2Info,
-    file_id: &str,
-    role: GoogleDrivePermissionRole,
-    perm_type: GoogleDrivePermissionType,
-    allow_file_discovery: bool,
-) -> bool {
-    set_permissions_at(job, errors, auth, file_id, role, perm_type, allow_file_discovery, API_BASE)
 }
 
 /// Grants permissions on a Google Drive file against a configurable API base URL, for tests.
@@ -155,75 +133,6 @@ pub fn set_permissions_at(
     .into_bytes();
     http::request(job, errors, Method::Post, &endpoint, &[bearer], Body::json(body))
         .is_some_and(|r| r.is_success())
-}
-
-/// Lists all folders in Google Drive (or a specific Shared Drive) (`GoogleDrive.GetFoldersAsync`).
-pub fn get_folders(
-    job: &Job,
-    errors: &mut Vec<String>,
-    auth: &mut OAuth2Info,
-    drive_id: &str,
-    trashed: bool,
-    writer: bool,
-) -> Option<Vec<GoogleDriveFile>> {
-    get_folders_at(job, errors, auth, drive_id, trashed, writer, API_BASE)
-}
-
-/// Lists folders against a configurable API base URL, for tests.
-pub fn get_folders_at(
-    job: &Job,
-    errors: &mut Vec<String>,
-    auth: &mut OAuth2Info,
-    drive_id: &str,
-    trashed: bool,
-    writer: bool,
-    api_base: &str,
-) -> Option<Vec<GoogleDriveFile>> {
-    let oauth_cfg = oauth2::google_oauth2_config_at(SCOPE, api_base);
-    let bearer = oauth2::authorized_bearer(job, errors, Some(auth), &oauth_cfg, "Google Drive")?;
-
-    let mut query = String::from("mimeType = 'application/vnd.google-apps.folder'");
-    if !trashed {
-        query.push_str(" and trashed = false");
-    }
-    if writer && drive_id.is_empty() {
-        query.push_str(" and 'me' in writers");
-    }
-
-    let mut base_args = vec![
-        ("q".to_string(), query),
-        ("fields".to_string(), "nextPageToken,files(id,name,description)".to_string()),
-    ];
-    if !drive_id.is_empty() {
-        base_args.push(("driveId".to_string(), drive_id.to_string()));
-        base_args.push(("corpora".to_string(), "drive".to_string()));
-        base_args.push(("supportsAllDrives".to_string(), "true".to_string()));
-        base_args.push(("includeItemsFromAllDrives".to_string(), "true".to_string()));
-    }
-
-    let endpoint = format!("{}/drive/v3/files", api_base.trim_end_matches('/'));
-    let mut folders = Vec::new();
-    let mut page_token = String::new();
-    loop {
-        let mut args = base_args.clone();
-        args.push(("pageToken".to_string(), page_token));
-        let req_url = url::with_query(&endpoint, &args);
-        let Some(resp) = http::request(job, errors, Method::Get, &req_url, std::slice::from_ref(&bearer), Body::None) else {
-            break;
-        };
-        if !resp.is_success() {
-            break;
-        }
-        let Ok(file_list) = serde_json::from_str::<GoogleDriveFileList>(&resp.text) else {
-            break;
-        };
-        folders.extend(file_list.files);
-        page_token = file_list.next_page_token;
-        if page_token.is_empty() {
-            break;
-        }
-    }
-    Some(folders)
 }
 
 /// Uploads `data` as `file_name` to Google Drive (`GoogleDrive.UploadCoreAsync`).

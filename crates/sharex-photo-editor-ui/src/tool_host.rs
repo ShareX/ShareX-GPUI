@@ -850,7 +850,7 @@ impl PhotoEditorWindow {
     }
 
     /// `CreateInput`: the pointer on the canvas, in screen units and in the document (snapped).
-    fn tool_input(&mut self, position: gpui::Point<gpui::Pixels>, buttons: (bool, bool), pressed: bool, m: &gpui::Modifiers, click_count: usize) -> Option<ToolInput> {
+    fn tool_input(&mut self, position: gpui::Point<gpui::Pixels>, left_button: bool, pressed: bool, m: &gpui::Modifiers, click_count: usize) -> Option<ToolInput> {
         let i = self.active?;
         let g = self.canvas_geometry();
         let screen = ((f32::from(position.x) - g.0) as f64, (f32::from(position.y) - g.1) as f64);
@@ -861,8 +861,7 @@ impl PhotoEditorWindow {
             doc,
             screen: ScreenPoint::new(screen.0, screen.1),
             pressure: 1.0,
-            left_button: buttons.0,
-            right_button: buttons.1,
+            left_button,
             is_pressed: pressed,
             modifiers: modifiers(m),
             click_count: click_count as i32,
@@ -909,7 +908,7 @@ impl PhotoEditorWindow {
         if self.tools.busy {
             return;
         }
-        let Some(input) = self.tool_input(e.position, (true, false), true, &e.modifiers, e.click_count) else { return };
+        let Some(input) = self.tool_input(e.position, true, true, &e.modifiers, e.click_count) else { return };
         self.tools.pointer_down = true;
         self.with_tools(window, cx, |m, h| m.pointer_down(h, &input));
         self.cursor_info = crate::documents::cursor_info((input.doc.x as f64, input.doc.y as f64));
@@ -926,7 +925,7 @@ impl PhotoEditorWindow {
             return;
         }
         let down = self.tools.pointer_down;
-        let Some(input) = self.tool_input(e.position, (down, e.pressed_button == Some(MouseButton::Right)), down, &e.modifiers, 1) else { return };
+        let Some(input) = self.tool_input(e.position, down, down, &e.modifiers, 1) else { return };
         self.with_tools(window, cx, |m, h| m.pointer_move(h, &input));
         // `UpdateStatusForPointer` with the snapped point.
         self.cursor_info = crate::documents::cursor_info((input.doc.x as f64, input.doc.y as f64));
@@ -938,7 +937,7 @@ impl PhotoEditorWindow {
         if !std::mem::replace(&mut self.tools.pointer_down, false) {
             return;
         }
-        let Some(input) = self.tool_input(e.position, (true, false), false, &e.modifiers, 1) else { return };
+        let Some(input) = self.tool_input(e.position, true, false, &e.modifiers, 1) else { return };
         self.with_tools(window, cx, |m, h| m.pointer_up(h, &input));
     }
 
@@ -987,7 +986,6 @@ impl PhotoEditorWindow {
         let _ = (window, cx);
         // Built without the side effects of an event: nothing to apply.
         let ((items, outline), _) = self.run_tools(self.active, |m, h| {
-            m.prepare_overlay(h);
             let items = m.draw_overlay(h);
             let outline = m.active().brush_outline_size(&*h) as f64;
             (items, outline)

@@ -19,6 +19,21 @@ use crate::imaging::{color_math, image_ops};
 use crate::layer::LayerId;
 use crate::resources::BrushPreset;
 
+/// Whether the History source can be painted from: it is set and has the document's size (not from before a crop). Says
+/// so otherwise.
+fn history_source_fits(host: &mut dyn EditorHost) -> bool {
+    let Some(doc) = host.document() else { return false };
+    let Some(source) = doc.history().source() else {
+        host.show_message(tr(s::HistoryBrushTools_SetSourceFirst).into());
+        return false;
+    };
+    if source.state().width() != doc.width() || source.state().height() != doc.height() {
+        host.show_message(tr(s::HistoryBrushTools_CanvasSizeMismatch).into());
+        return false;
+    }
+    true
+}
+
 /// `HistoryBrushTool.HistorySampler`: the history source's pixels, of the same layer in that state if it has one,
 /// otherwise of the whole flattened state, by document position.
 pub fn history_sampler(doc: &PhotoDocument, layer: Option<LayerId>) -> Option<Box<dyn Fn(i32, i32) -> u32>> {
@@ -77,6 +92,9 @@ impl BrushKind for EraserKind {
         if self.erase_mode == EraserMode::Block { (16.0 / zoom(host)) as f32 } else { base.size }
     }
 
+    fn can_start(&mut self, _base: &mut BrushBase, host: &mut dyn EditorHost, input: &ToolInput) -> bool {
+        !(self.erase_to_history || input.alt()) || history_source_fits(host)
+    }
     fn configure_stroke(&mut self, base: &BrushBase, host: &mut dyn EditorHost, stroke: &mut BrushStroke, input: &ToolInput) {
         if self.erase_mode == EraserMode::Block {
             stroke.size = (16.0 / zoom(host)) as f32;
@@ -592,16 +610,7 @@ impl BrushKind for HistoryBrushKind {
         tr(s::HistoryBrushTools_HistoryBrushHint)
     }
     fn can_start(&mut self, _base: &mut BrushBase, host: &mut dyn EditorHost, _input: &ToolInput) -> bool {
-        let Some(doc) = host.document() else { return false };
-        let Some(source) = doc.history().source() else {
-            host.show_message(tr(s::HistoryBrushTools_SetSourceFirst).into());
-            return false;
-        };
-        if source.state().width() != doc.width() || source.state().height() != doc.height() {
-            host.show_message(tr(s::HistoryBrushTools_CanvasSizeMismatch).into());
-            return false;
-        }
-        true
+        history_source_fits(host)
     }
     fn configure_stroke(&mut self, base: &BrushBase, host: &mut dyn EditorHost, stroke: &mut BrushStroke, _input: &ToolInput) {
         let Some(doc) = host.document() else { return };
@@ -738,11 +747,7 @@ impl BrushKind for ArtHistoryBrushKind {
         false
     }
     fn can_start(&mut self, _base: &mut BrushBase, host: &mut dyn EditorHost, _input: &ToolInput) -> bool {
-        if host.document().is_some_and(|d| d.history().source().is_some()) {
-            return true;
-        }
-        host.show_message(tr(s::HistoryBrushTools_SetSourceFirst).into());
-        false
+        history_source_fits(host)
     }
     fn configure_stroke(&mut self, base: &BrushBase, host: &mut dyn EditorHost, stroke: &mut BrushStroke, _input: &ToolInput) {
         let Some(doc) = host.document() else { return };

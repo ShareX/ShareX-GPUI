@@ -8295,6 +8295,7 @@ dependencies = [
  "sharex-core",
  "sharex-history",
  "sharex-icons",
+ "sharex-imaging",
  "sharex-l10n",
  "sharex-test-support",
  "sharex-theme",

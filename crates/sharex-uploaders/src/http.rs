@@ -539,19 +539,23 @@ fn no_proxy_list_bypasses(list: &str, host: &str, port: Option<u16>) -> bool {
         if entry.is_empty() {
             return false;
         }
-        // A bracketed IPv6 entry keeps whatever port or range follows the brackets.
-        let entry = match entry.strip_prefix('[') {
+        // An entry may name one port of its host. An IPv6 address, which has colons of its own, names it after its
+        // brackets, as it does a range.
+        let is_port = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit());
+        let (entry, entry_port) = match entry.strip_prefix('[') {
             Some(inner) => match inner.split_once(']') {
-                Some((address, rest)) => format!("{address}{rest}"),
-                None => inner.to_string(),
+                Some((address, rest)) => match rest.strip_prefix(':').filter(|p| is_port(p)) {
+                    Some(p) => (address.to_string(), p.parse::<u16>().ok()),
+                    None => (format!("{address}{rest}"), None),
+                },
+                None => (inner.to_string(), None),
             },
-            None => entry.to_string(),
+            None => match entry.split_once(':').filter(|(_, p)| is_port(p)) {
+                Some((e, p)) => (e.to_string(), p.parse::<u16>().ok()),
+                None => (entry.to_string(), None),
+            },
         };
-        // An entry may name one port of its host.
-        let (entry, entry_port) = match entry.rsplit_once(':') {
-            Some((e, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (e, p.parse::<u16>().ok()),
-            _ => (entry.as_str(), None),
-        };
+        let entry = entry.as_str();
         if entry_port.is_some() && entry_port != port {
             return false;
         }
@@ -1031,7 +1035,7 @@ pub fn send_with_timeout(job: &Job, method: Method, url: &str, headers: &[(Strin
             anyhow::bail!("cancelled");
         }
         let Some(location) = info.header("location") else { break };
-        // curl's rules, which ureq's own loop follows too: 301/302/303 become GET, 307/308 keep
+        // The rules of ureq's own loop: 301/302/303 become GET, 307/308 keep
         // only the methods that carry no body, and the body is dropped either way, never resent.
         let next = match info.status {
             301..=303 => Method::Get,
@@ -1063,12 +1067,34 @@ fn response_headers(response: &ureq::Response) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Sends one request on a thread of its own, so that a cancelled job ends at once: ureq blocks while a write or the
+/// server's answer takes its time, without a way to interrupt it. The thread left behind ends with its connection.
 fn send_once(job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body, follow: bool, timeout: Option<Duration>) -> anyhow::Result<ResponseInfo> {
     let proxy_url = job.proxy.as_ref().and_then(|p| p.url_for(url));
     let client = agent(proxy_url.as_deref(), follow, timeout)?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let (request_job, url, headers) = (job.clone(), url.to_string(), headers.to_vec());
+    std::thread::Builder::new().name("http-request".into()).spawn(move || {
+        let _ = sender.send(send_blocking(&client, &request_job, method, &url, &headers, body));
+    })?;
+    loop {
+        match receiver.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if job.is_cancelled() => anyhow::bail!("cancelled"),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => anyhow::bail!("the request ended without an answer"),
+        }
+    }
+}
+
+fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers: &[(String, String)], body: Body) -> anyhow::Result<ResponseInfo> {
     if let Some(relay) = &client.relay {
         // An earlier request's failure is not this one's.
         relay.take_failure();
+    }
+    // ureq refuses such a header too, but its error has the whole value, a password or key, and errors are logged.
+    if let Some((name, _)) = headers.iter().find(|(_, v)| !v.bytes().all(|b| b == b'\t' || (0x20..0x7F).contains(&b))) {
+        anyhow::bail!(tr(s::Http_Invalid_header_value).replace("{0}", name));
     }
     let mut request = client.agent.request(method.as_str(), url);
     let mut cookie_header = None;
@@ -1734,6 +1760,11 @@ mod tests {
         assert!(!no_proxy_list_bypasses("10.0.0.0/8", "192.0.2.1", None));
         assert!(no_proxy_list_bypasses("[::1]/128", "::1", None));
         assert!(!no_proxy_list_bypasses("2001:db8::/32", "2001:db9::1", None));
+        // The digits after an IPv6 address's last colon are part of it, not a port.
+        assert!(no_proxy_list_bypasses("2001:db8::5", "2001:db8::5", Some(443)));
+        assert!(no_proxy_list_bypasses("[2001:db8::5]", "2001:db8::5", Some(443)));
+        assert!(no_proxy_list_bypasses("[2001:db8::5]:8080", "2001:db8::5", Some(8080)));
+        assert!(!no_proxy_list_bypasses("[2001:db8::5]:8080", "2001:db8::5", Some(443)));
     }
 
     #[test]

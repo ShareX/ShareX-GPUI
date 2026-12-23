@@ -432,7 +432,7 @@ impl Tool for PathSelectionTool {
         // Clicking a shape layer's path on the canvas activates that layer.
         if !on_path && let Some(hit) = shape_under(host, input.doc, tol, true) {
             let doc = host.document_mut().unwrap();
-            doc.active_layer = Some(hit);
+            doc.select_only(hit);
             doc.active_path = None;
             host.refresh_panels();
             t = Some(PathTarget::Shape(hit));
@@ -627,7 +627,7 @@ impl Tool for DirectSelectionTool {
             Some(t) => t,
             None => {
                 let Some(hit) = shape_under(host, input.doc, tol, false) else { return };
-                host.document_mut().unwrap().active_layer = Some(hit);
+                host.document_mut().unwrap().select_only(hit);
                 host.refresh_panels();
                 PathTarget::Shape(hit)
             }

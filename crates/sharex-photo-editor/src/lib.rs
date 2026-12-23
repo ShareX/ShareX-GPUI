@@ -72,7 +72,7 @@ pub use tools::format_args as string_format;
 pub use resources::{BrushPreset, BrushTipShape, GradientDefinition, GradientStop, GradientType, PatternDefinition};
 pub use style::LayerStyle;
 pub use transforms::CanvasAnchor;
-pub use shape::{ShapeContent, StrokeCap, StrokeJoin, StrokePosition};
+pub use shape::{ShapeContent, StrokePosition};
 pub use surface::{Mask, Surface};
 pub use text::{TextAlignment, TextAntiAlias, TextContent};
 pub use vector::{FillType, NamedPath, PathAnchor, SubPath, VectorPath};
