@@ -28,8 +28,8 @@ use sharex_ui::text_undo::SetText as _;
 type OnClosed = Rc<dyn Fn(Option<AIOptions>, &mut App)>;
 
 /// Opens the dialog over `owner` with a copy of `options`; `on_closed` gets the saved options, or `None` when it was
-/// cancelled or closed, or when it could not open. Returns whether it is opening: the window opens asynchronously.
-pub fn show(options: AIOptions, owner: &mut Window, on_closed: impl Fn(Option<AIOptions>, &mut App) + 'static, cx: &mut App) -> bool {
+/// cancelled or closed, or when it could not open. The window opens asynchronously.
+pub fn show(options: AIOptions, owner: &mut Window, on_closed: impl Fn(Option<AIOptions>, &mut App) + 'static, cx: &mut App) {
     // Width 650, Height 590, MinWidth 580, MinHeight 540, CenterOwner.
     let dialog_size = size(px(650.0), px(590.0));
     let display = owner.display(cx).map(|d| d.id());
@@ -85,7 +85,6 @@ pub fn show(options: AIOptions, owner: &mut Window, on_closed: impl Fn(Option<AI
             failed(None, cx);
         }
     });
-    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

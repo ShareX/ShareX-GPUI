@@ -15,7 +15,7 @@ use gpui::{
 };
 use sharex_core::drawing::DRect;
 use sharex_core::settings::TaskSettings;
-use sharex_core::{AfterCaptureTasks, TaskStatus};
+use sharex_core::AfterCaptureTasks;
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr};
 use sharex_theme::{Palette, Rgba8};
@@ -343,7 +343,7 @@ impl AutoCaptureWindow {
         if !self.running {
             return;
         }
-        let busy = AppState::get(cx).tasks.iter().any(|t| matches!(t.status, TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping));
+        let busy = AppState::get(cx).tasks.iter().any(|t| crate::tasks::is_busy(t.status));
         if self.wait_uploads && busy {
             self.schedule(Duration::from_secs(1), cx);
             return;

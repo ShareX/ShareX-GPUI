@@ -56,9 +56,9 @@ fn provider_request_key(page: &str) -> Option<&'static str> {
     }
 }
 
-const AWS_IAM_CREDENTIALS_URL: &str = "https://console.aws.amazon.com/iam/home?#security_credential";
-const AWS_S3_CONSOLE_URL: &str = "https://console.aws.amazon.com/s3/home";
-const AWS_S3_STORAGE_CLASSES_URL: &str = "https://aws.amazon.com/s3/storage-classes/";
+pub(crate) const AWS_IAM_CREDENTIALS_URL: &str = "https://console.aws.amazon.com/iam/home?#security_credential";
+pub(crate) const AWS_S3_CONSOLE_URL: &str = "https://console.aws.amazon.com/s3/home";
+pub(crate) const AWS_S3_STORAGE_CLASSES_URL: &str = "https://aws.amazon.com/s3/storage-classes/";
 
 type RemoteStorageCallback = Rc<dyn Fn(&'static str, &mut gpui::Window, &mut App)>;
 pub(crate) type ListIndexCallback = Rc<dyn Fn(usize, &mut App)>;

@@ -37,9 +37,7 @@ pub(crate) const PAGE_TITLE: &str = "Amazon S3";
 pub(crate) const MIN_MULTIPART_CONCURRENCY: i64 = 1;
 pub(crate) const MAX_MULTIPART_CONCURRENCY: i64 = 16;
 
-const IAM_URL: &str = "https://console.aws.amazon.com/iam/home?#security_credential";
-const S3_CONSOLE_URL: &str = "https://console.aws.amazon.com/s3/home";
-const STORAGE_CLASSES_URL: &str = "https://aws.amazon.com/s3/storage-classes/";
+use crate::destination_settings::{AWS_IAM_CREDENTIALS_URL as IAM_URL, AWS_S3_CONSOLE_URL as S3_CONSOLE_URL, AWS_S3_STORAGE_CLASSES_URL as STORAGE_CLASSES_URL};
 
 /// Whether an instance of `uploader` gets this page.
 pub(crate) fn is_s3(uploader: &str) -> bool {

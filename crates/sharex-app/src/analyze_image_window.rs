@@ -445,7 +445,8 @@ impl AnalyzeImageWindow {
         }
         let this = cx.entity().downgrade();
         let task = self.task.clone();
-        let opened = crate::analyze_image_options::show(
+        self.options_open = true;
+        crate::analyze_image_options::show(
             stored_options(&self.task, cx),
             window,
             move |saved, cx| {
@@ -465,7 +466,6 @@ impl AnalyzeImageWindow {
             },
             cx,
         );
-        self.options_open = opened;
     }
 
     fn select_preset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {

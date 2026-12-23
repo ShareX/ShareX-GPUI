@@ -321,13 +321,14 @@ impl ColorPickerWindow {
         self.input(field).read(cx).value().to_string()
     }
 
-    /// `SetColor`: the color, every box but `except` (the one being typed in), and the previews.
+    /// `SetColor`: the color, every box and the previews.
     fn set_color(&mut self, color: [u8; 4], window: &mut Window, cx: &mut Context<Self>) {
         self.color = color;
         self.sync_fields(None, window, cx);
         cx.notify();
     }
 
+    /// Shows the color in every box but `except`, the one being typed in.
     fn sync_fields(&mut self, except: Option<Field>, window: &mut Window, cx: &mut Context<Self>) {
         for (field, state) in self.inputs.clone() {
             if Some(field) == except {
