@@ -8,10 +8,10 @@ use crate::source::{read_image, VideoSource};
 use crate::time::Time;
 use anyhow::{Context, Result};
 use sharex_ffmpeg::{sys, DecodeOptions, Decoder, Input, Kind, Packet, Resampler, Scaler};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The pictures' height in pixels.
 pub const PICTURE_HEIGHT: u32 = 72;
@@ -29,27 +29,41 @@ pub enum Preview {
 
 type Deliver = Arc<dyn Fn(Preview) + Send + Sync>;
 
+/// The files whose previews are asked for. It is empty once the window is gone.
+#[derive(Default)]
+struct Asked(Mutex<HashSet<PathBuf>>);
+
+impl Asked {
+    fn files(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        self.files().contains(path)
+    }
+}
+
 /// Makes previews until it is dropped.
 pub struct Previews {
     pictures: Sender<Media>,
     sound: Sender<Media>,
-    stop: Arc<AtomicBool>,
+    asked: Arc<Asked>,
 }
 
 impl Previews {
     /// `deliver` runs on the preview threads.
     pub fn new(deliver: impl Fn(Preview) + Send + Sync + 'static) -> Self {
         let deliver: Deliver = Arc::new(deliver);
-        let stop = Arc::new(AtomicBool::new(false));
-        let run = |name: &str, make: fn(&Media, &Deliver, &AtomicBool) -> Result<()>| {
+        let asked = Arc::new(Asked::default());
+        let run = |name: &str, make: fn(&Media, &Deliver, &Asked) -> Result<()>| {
             let (tx, rx): (Sender<Media>, Receiver<Media>) = channel();
-            let (deliver, stop) = (deliver.clone(), stop.clone());
+            let (deliver, asked) = (deliver.clone(), asked.clone());
             let started = std::thread::Builder::new().name(name.into()).stack_size(8 << 20).spawn(move || {
                 for media in rx {
-                    if stop.load(Ordering::Relaxed) {
-                        return;
+                    if !asked.has(&media.path) {
+                        continue;
                     }
-                    if let Err(e) = make(&media, &deliver, &stop) {
+                    if let Err(e) = make(&media, &deliver, &asked) {
                         log::debug!("no preview of {}: {e:#}", media.path.display());
                     }
                 }
@@ -59,11 +73,12 @@ impl Previews {
             }
             tx
         };
-        Self { pictures: run("video-editor-thumbnails", pictures), sound: run("video-editor-levels", levels), stop }
+        Self { pictures: run("video-editor-thumbnails", pictures), sound: run("video-editor-levels", levels), asked }
     }
 
     /// Asks for the previews of a file. Ask once for each.
     pub fn request(&self, media: &Media) {
+        self.asked.files().insert(media.path.clone());
         if media.is_visual() {
             let _ = self.pictures.send(media.clone());
         }
@@ -71,11 +86,16 @@ impl Previews {
             let _ = self.sound.send(media.clone());
         }
     }
+
+    /// Stops making the previews of a file that isn't needed any more, so those of others don't wait for them.
+    pub fn forget(&self, path: &Path) {
+        self.asked.files().remove(path);
+    }
 }
 
 impl Drop for Previews {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.asked.files().clear();
     }
 }
 
@@ -91,7 +111,7 @@ fn picture_order(count: i64) -> impl Iterator<Item = i64> {
     (0..count).step_by(ROUGH as usize).chain((0..count).filter(|i| i % ROUGH != 0))
 }
 
-fn pictures(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
+fn pictures(media: &Media, deliver: &Deliver, asked: &Asked) -> Result<()> {
     let height = PICTURE_HEIGHT.min(media.height.max(1));
     let width = (u64::from(media.width) * u64::from(height) / u64::from(media.height.max(1))).clamp(1, 1024) as u32;
     let send = |step, index, bgra| deliver(Preview::Picture { path: media.path.clone(), step, index, image: Image { width, height, bgra } });
@@ -109,7 +129,7 @@ fn pictures(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
     let step = picture_step(media.duration);
     let count = (media.duration.0 / step.0 + 1).max(1);
     for index in picture_order(count) {
-        if stop.load(Ordering::Relaxed) {
+        if !asked.has(&media.path) {
             return Ok(());
         }
         let picture = source.picture_at(Time(step.0 * index))?;
@@ -133,7 +153,7 @@ fn turned(bgra: Vec<u8>, size: (u32, u32), turns: u32) -> Vec<u8> {
     }
 }
 
-fn levels(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
+fn levels(media: &Media, deliver: &Deliver, asked: &Asked) -> Result<()> {
     let mut input = Input::open(&media.path)?;
     let stream = input.best(Kind::Audio).context("no sound")?.clone();
     // How much later than the pictures the sound begins, in samples; negative when it begins before.
@@ -149,7 +169,10 @@ fn levels(media: &Media, deliver: &Deliver, stop: &AtomicBool) -> Result<()> {
     let mut sent = 0;
     let send = |levels: &Vec<u8>| deliver(Preview::Levels { path: media.path.clone(), levels: Arc::new(levels.clone()) });
     let mut more = true;
-    while more && !stop.load(Ordering::Relaxed) {
+    while more {
+        if !asked.has(&media.path) {
+            return Ok(());
+        }
         more = input.read(&mut packet)?;
         if more && packet.stream() != stream.index {
             continue;
@@ -194,6 +217,33 @@ mod tests {
             assert!(all.into_iter().eq(0..count), "{count}");
         }
         assert_eq!(picture_order(20).take(4).collect::<Vec<_>>(), [0, 8, 16, 1]);
+    }
+
+    #[test]
+    fn a_forgotten_file_is_left() {
+        if sharex_ffmpeg::init().is_err() {
+            return;
+        }
+        let folder = sharex_test_support::temp_dir("forgotten-preview");
+        let path = folder.join("a.wav");
+        // A tenth of a second of silence: 16 bits, one channel, 8000 a second.
+        let data = 1600u32;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data");
+        wav.extend(data.to_le_bytes());
+        wav.resize(wav.len() + data as usize, 0);
+        std::fs::write(&path, wav).unwrap();
+        let media = crate::probe::probe(&path).unwrap();
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let deliver: Deliver = Arc::new(move |p| drop(tx.lock().unwrap().send(p).is_ok()));
+        let asked = Asked::default();
+        levels(&media, &deliver, &asked).unwrap();
+        assert!(rx.try_recv().is_err(), "nobody asks for it");
+        asked.files().insert(path);
+        levels(&media, &deliver, &asked).unwrap();
+        assert!(matches!(rx.try_recv(), Ok(Preview::Levels { .. })));
     }
 
     #[test]

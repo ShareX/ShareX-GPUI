@@ -243,7 +243,9 @@ impl VideoEditorWindow {
     /// one back asks again.
     fn sync_previews(&mut self, project: &Project, cx: &mut Context<Self>) {
         let used: HashSet<&PathBuf> = project.media.iter().map(|m| &m.path).collect();
-        self.asked.retain(|path| used.contains(path));
+        for path in self.asked.extract_if(|path| !used.contains(path)) {
+            self.previews.forget(&path);
+        }
         self.levels.retain(|path, _| used.contains(path));
         for (_, strip) in self.strips.extract_if(|path, _| !used.contains(path)) {
             for (image, _) in strip.pictures.into_iter().flatten() {
