@@ -1023,6 +1023,8 @@ struct Picker {
     /// The keyboard the focused picker took on X11 (an override-redirect window nobody gives it, so Esc would reach the
     /// window that had it, the main window, whose Esc closes it), given back as the pickers close.
     keyboard: Option<sharex_ui::native::TakenKeyboard>,
+    /// Ends the pick when the system closes one of the pickers.
+    close_watch: Option<gpui::Subscription>,
 }
 
 /// The overlay's shade: the window and its grid each paint `#19000000`.
@@ -1168,6 +1170,7 @@ fn pick_point(
         done: Some(Box::new(done)),
         backdrops,
         keyboard: None,
+        close_watch: None,
     });
     let displays = cx.displays();
     let mut opening = Vec::new();
@@ -1237,6 +1240,19 @@ fn pick_point(
                 }
             });
         }
+        cx.update(|cx| {
+            // The system can close one picker by itself (Alt+F4, monitor unplugged): the pick is cancelled, or the
+            // Inspect window would stay hidden. `complete` takes `done` first, so its own closes are ignored.
+            let watched = state.downgrade();
+            let subscription = cx.on_window_closed(move |cx, id| {
+                let _ = watched.update(cx, |st, cx| {
+                    if st.slots.contains_key(&id) {
+                        st.complete(None, cx);
+                    }
+                });
+            });
+            state.update(cx, |st, _| st.close_watch = Some(subscription));
+        });
     })
     .detach();
 }
