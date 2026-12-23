@@ -8,7 +8,8 @@
 //! compositor (`XDG_ACTIVATION_TOKEN`, Wayland, #1427), so the running instance can bring its window forward with it. The
 //! field is optional in both directions (an old client sends none, an old server ignores it), and the server takes only a
 //! plausible one ([`is_valid_activation_token`]); anything else is dropped, never refused and never logged. The channel is private to the user (socket 0600 in a 0700 directory, a pipe with a DACL for the user's
-//! SID) and named after the user and the personal folder, so a portable install and a normal install run side by side.
+//! SID) and named after the user, the app ([`APP_ID`]) and the personal folder, so a portable install and a normal install
+//! run side by side, and so do two ShareX apps that share a personal folder.
 
 pub mod sys;
 
@@ -20,6 +21,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// Which ShareX app this is, part of [`instance_key`]. ShareX apps may share a personal folder; each has its own channel.
+/// Changing it cuts off triggers and launches of other versions from a running instance.
+pub const APP_ID: &str = "sharex-gpui";
 /// How long the whole exchange may take, for either side.
 pub const TIMEOUT: Duration = Duration::from_secs(2);
 /// Maximum wait for transient `WouldBlock` when connecting as a client-only trigger.
@@ -49,18 +53,18 @@ impl Location {
 /// Derives the single-instance channel location for a personal folder and sandbox mode.
 pub fn location_for(personal_folder: &Path, sandbox: bool) -> std::io::Result<Location> {
     let dir = sys::default_dir()?;
-    Ok(Location { dir, key: instance_key(&sys::user_id(), personal_folder, sandbox) })
+    Ok(Location { dir, key: instance_key(&sys::user_id(), APP_ID, personal_folder, sandbox) })
 }
 
-/// Names the channel after the user and the data folder, so another user, a portable install and a sandboxed run each get
-/// their own. `user` is [`sys::user_id`] (the effective uid, the token's SID). FNV-1a 64 bit: stable across Rust versions,
-/// short enough for a socket path.
-pub fn instance_key(user: &str, personal_folder: &Path, sandbox: bool) -> String {
+/// Names the channel after the user, the app and the data folder, so another user, another ShareX app on the same folder, a
+/// portable install and a sandboxed run each get their own. `user` is [`sys::user_id`] (the effective uid, the token's SID).
+/// FNV-1a 64 bit: stable across Rust versions, short enough for a socket path.
+pub fn instance_key(user: &str, app_id: &str, personal_folder: &Path, sandbox: bool) -> String {
     let folder = personal_folder.to_string_lossy();
     // Windows paths do not differ by case.
     let folder = if cfg!(windows) { folder.to_lowercase() } else { folder.into_owned() };
     let mut hash: u64 = 0xcbf29ce484222325;
-    for byte in user.bytes().chain([0]).chain(folder.bytes()).chain([0, sandbox as u8]) {
+    for byte in user.bytes().chain([0]).chain(app_id.bytes()).chain([0]).chain(folder.bytes()).chain([0, sandbox as u8]) {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x100000001b3);
     }
@@ -461,7 +465,7 @@ mod tests {
     /// A channel in a temp directory (kept alive by the guard) with a key unique to the test.
     fn loc(name: &str) -> (Location, TestDir) {
         let dir = test_dir(name);
-        let key = instance_key("tester", &PathBuf::from(format!("/tmp/{name}-{}", std::process::id())), false);
+        let key = instance_key("tester", APP_ID, &PathBuf::from(format!("/tmp/{name}-{}", std::process::id())), false);
         (Location { dir: dir.path().join("sharex"), key }, dir)
     }
 
@@ -491,16 +495,18 @@ mod tests {
     }
 
     #[test]
-    fn key_depends_on_user_folder_and_sandbox_and_is_stable() {
-        let a = instance_key("1000", Path::new("/home/mike/.config/ShareX"), false);
+    fn key_depends_on_user_app_folder_and_sandbox_and_is_stable() {
+        let a = instance_key("1000", APP_ID, Path::new("/home/mike/.config/ShareX"), false);
         assert_eq!(a.len(), 16);
-        assert_eq!(a, instance_key("1000", Path::new("/home/mike/.config/ShareX"), false));
-        assert_ne!(a, instance_key("1000", Path::new("/opt/ShareX/ShareX"), false), "portable differs");
-        assert_ne!(a, instance_key("1001", Path::new("/home/mike/.config/ShareX"), false));
-        assert_ne!(a, instance_key("1000", Path::new("/home/mike/.config/ShareX"), true));
-        // Pinned (FNV-1a of "\0\0\0" for empty inputs), so the name does not change between releases by accident. The inputs
+        assert_eq!(a, instance_key("1000", APP_ID, Path::new("/home/mike/.config/ShareX"), false));
+        assert_ne!(a, instance_key("1000", APP_ID, Path::new("/opt/ShareX/ShareX"), false), "portable differs");
+        assert_ne!(a, instance_key("1001", APP_ID, Path::new("/home/mike/.config/ShareX"), false));
+        assert_ne!(a, instance_key("1000", APP_ID, Path::new("/home/mike/.config/ShareX"), true));
+        // Another ShareX app on the same folder runs next to this one (#60).
+        assert_ne!(a, instance_key("1000", "sharex-canary", Path::new("/home/mike/.config/ShareX"), false));
+        // Pinned (FNV-1a of "\0\0\0\0" for empty inputs), so the name does not change between releases by accident. The inputs
         // are the effective uid (Unix) or the token's SID (Windows), not $USER, so a renamed or spoofed name changes nothing.
-        assert_eq!(instance_key("", Path::new(""), false), "d94d12186c0f2fb7");
+        assert_eq!(instance_key("", "", Path::new(""), false), "4d25767f9dce13f5");
     }
 
     #[test]
