@@ -51,9 +51,9 @@ mod tests {
 
     #[test]
     fn premultiplied_colours_come_back_straight() {
-        let mut px = [64, 32, 0, 128, 10, 20, 30, 255, 5, 5, 5, 0];
-        unpremultiply(&mut px);
-        assert_eq!(px, [128, 64, 0, 128, 10, 20, 30, 255, 5, 5, 5, 0]);
+        let mut image = RgbaImage::from_raw(3, 1, vec![64, 32, 0, 128, 10, 20, 30, 255, 5, 5, 5, 0]).expect("three pixels");
+        crate::sys::macos_capture::unpremultiply(&mut image);
+        assert_eq!(image.into_raw(), [128, 64, 0, 128, 10, 20, 30, 255, 0, 0, 0, 0]);
     }
 
     /// The real cursor: on a Mac with a display it is there, at the desktop's scale, with some opaque pixels.
