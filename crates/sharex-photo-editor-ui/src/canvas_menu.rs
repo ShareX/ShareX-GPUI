@@ -67,7 +67,7 @@ impl PhotoEditorWindow {
             .iter()
             .filter_map(|id| match id {
                 None => Some(FlyoutEntry::Separator),
-                Some(id) => item(id).map(|(text, enabled)| FlyoutEntry::item(text, "", self.run_later(id, window)).enabled(enabled)),
+                Some(id) => item(id).map(|(text, enabled)| FlyoutEntry::item(text, "", Self::run_later(id, window)).enabled(enabled)),
             })
             .collect();
         self.open_flyout(at, entries, true, cx);

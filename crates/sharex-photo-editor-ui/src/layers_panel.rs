@@ -802,7 +802,7 @@ impl PhotoEditorWindow {
                             });
                             window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                                 if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                    let _ = released.update(cx, |v, cx| v.end_layer_drag(true, window, cx));
+                                    let _ = released.update(cx, |v, cx| v.end_layer_drag(window, cx));
                                 }
                             });
                         },
@@ -902,10 +902,10 @@ impl PhotoEditorWindow {
 
     /// `row.PointerReleased`: a drag to the delete button deletes the selected layers (the dragged one is among
     /// them), one to a row moves the layer there.
-    fn end_layer_drag(&mut self, released: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn end_layer_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(drag) = self.layers.drag.take() else { return };
         cx.notify();
-        if !released || !drag.dragging || self.active_doc_id() != Some(drag.doc) {
+        if !drag.dragging || self.active_doc_id() != Some(drag.doc) {
             return;
         }
         let Some(entry) = self.active_entry() else { return };
@@ -942,7 +942,7 @@ impl PhotoEditorWindow {
                 None => FlyoutEntry::Separator,
                 Some((text, id)) => {
                     let enabled = self.can_execute(id);
-                    FlyoutEntry::item(tr(text).to_string(), "", self.run_later(id, window)).enabled(enabled)
+                    FlyoutEntry::item(tr(text).to_string(), "", Self::run_later(id, window)).enabled(enabled)
                 }
             })
             .collect();
@@ -958,7 +958,7 @@ impl PhotoEditorWindow {
             ("layer.fill.gradient", s::EditorCommands_GradientEllipsis),
             ("layer.fill.pattern", s::EditorCommands_PatternEllipsis),
         ] {
-            entries.push(FlyoutEntry::item(tr(text).to_string(), "", self.run_later(id, window)).enabled(self.can_execute(id)));
+            entries.push(FlyoutEntry::item(tr(text).to_string(), "", Self::run_later(id, window)).enabled(self.can_execute(id)));
         }
         entries.push(FlyoutEntry::Separator);
         for (n, group) in crate::commands::ADJUSTMENT_LAYER_GROUPS.iter().enumerate() {
@@ -968,7 +968,7 @@ impl PhotoEditorWindow {
             for kind in group.iter() {
                 let id = format!("layer.adjust.{}", crate::commands::kind_id(*kind));
                 let enabled = self.can_execute(&id);
-                entries.push(FlyoutEntry::item(format!("{}...", kind.name()), "", self.run_later_from_panel(&id, window)).enabled(enabled));
+                entries.push(FlyoutEntry::item(format!("{}...", kind.name()), "", Self::run_later_from_panel(&id, window)).enabled(enabled));
             }
         }
         let b = self.layers.adjust.get();
@@ -976,12 +976,12 @@ impl PhotoEditorWindow {
     }
 
     /// An item's action: the command runs after the menu has closed.
-    pub(crate) fn run_later(&self, id: &str, window: &Window) -> impl Fn(&mut gpui::App) + 'static {
+    pub(crate) fn run_later(id: &str, window: &Window) -> impl Fn(&mut gpui::App) + 'static {
         Self::later(id, window, false)
     }
 
     /// [`Self::run_later`] for an item that calls its command itself ([`PhotoEditorWindow::run_from_panel`]).
-    fn run_later_from_panel(&self, id: &str, window: &Window) -> impl Fn(&mut gpui::App) + 'static {
+    fn run_later_from_panel(id: &str, window: &Window) -> impl Fn(&mut gpui::App) + 'static {
         Self::later(id, window, true)
     }
 
