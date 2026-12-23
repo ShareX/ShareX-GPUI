@@ -701,11 +701,7 @@ impl GifTrimmerWindow {
         let crop = self.state.as_ref().map(GifTrimmerState::crop);
         let editable = self.can_edit();
         let accent = p.accent_start;
-        let halo = if sharex_theme::accent::contrast_ratio(accent, Rgba8::BLACK) >= sharex_theme::accent::contrast_ratio(accent, Rgba8::WHITE) {
-            Rgba8::BLACK
-        } else {
-            Rgba8::WHITE
-        };
+        let halo = sharex_theme::accent::halo_color(accent);
         let view = cx.entity().downgrade();
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),

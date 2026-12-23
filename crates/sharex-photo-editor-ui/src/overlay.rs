@@ -5,7 +5,7 @@
 use gpui::{point, px, size, App, Bounds, Corners, Pixels, Point, SharedString, TextRun, Window};
 use sharex_photo_editor::tools::view::ScreenPoint;
 use sharex_photo_editor::tools::{OverlayFill, OverlayItem, OverlayPen, ScreenFigure, ScreenSegment};
-use sharex_theme::accent::contrast_ratio;
+use sharex_theme::accent::{contrast_ratio, halo_color};
 use sharex_theme::Rgba8;
 use sharex_ui::hsla;
 
@@ -44,8 +44,7 @@ fn pen(p: &OverlayPen, accent: Rgba8) -> Pen {
 
 /// `AccentPalette.GetHaloColor`: black or white, whichever contrasts more with the colour.
 pub fn halo_is_black(c: Rgba8) -> bool {
-    let opaque = Rgba8 { a: 255, ..c };
-    contrast_ratio(opaque, BLACK) >= contrast_ratio(opaque, WHITE)
+    halo_color(c) == BLACK
 }
 
 /// `GetHaloPen`: the dark pen under light strokes, the light one under dark strokes.

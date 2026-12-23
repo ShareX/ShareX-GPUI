@@ -11,6 +11,7 @@ use gpui::{
 use sharex_annotate::canvas_resize::{self, Edges};
 use sharex_annotate::{Changes, Rect, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
+use sharex_theme::accent::{contrast_ratio, halo_color};
 use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::hsla;
@@ -40,24 +41,6 @@ pub(crate) struct CanvasResizePaint {
     fill: Rgba8,
     accent: Rgba8,
     checker: (Rgba8, Rgba8),
-}
-
-/// WCAG contrast ratio of two colors.
-fn contrast(a: Rgba8, b: Rgba8) -> f32 {
-    let lum = |c: Rgba8| {
-        let ch = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
-    };
-    let (x, y) = (lum(a), lum(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
-}
-
-/// Black or white, whichever stands out more from `c` (`AccentPalette.GetHaloColor`).
-fn halo(c: Rgba8) -> Rgba8 {
-    if contrast(c, Rgba8::BLACK) >= contrast(c, Rgba8::WHITE) { Rgba8::BLACK } else { Rgba8::WHITE }
 }
 
 fn cursor(e: Edges) -> CursorStyle {
@@ -428,27 +411,15 @@ pub(crate) fn paint(state: &CanvasResizePaint, image: (f32, f32), to_window: imp
         window.paint_quad(fill(to(r), hsla(Rgba8::argb(0x8C000000))));
     }
     let frame = to(state.frame);
-    let halo_color = halo(state.accent);
+    let halo = halo_color(state.accent);
     let outer = Bounds::new(frame.origin - point(px(1.0), px(1.0)), frame.size + size(px(2.0), px(2.0)));
-    window.paint_quad(gpui::quad(outer, Corners::default(), gpui::transparent_black(), GEdges::all(px(4.0)), hsla(halo_color), BorderStyle::Solid));
+    window.paint_quad(gpui::quad(outer, Corners::default(), gpui::transparent_black(), GEdges::all(px(4.0)), hsla(halo), BorderStyle::Solid));
     window.paint_quad(gpui::quad(frame, Corners::default(), gpui::transparent_black(), GEdges::all(px(2.0)), hsla(state.accent), BorderStyle::Solid));
     // Handles stay white unless the accent would not stand out from white.
-    let handle_fill = if contrast(state.accent, Rgba8::WHITE) >= 3.0 { Rgba8::WHITE } else { halo_color };
+    let handle_fill = if contrast_ratio(state.accent, Rgba8::WHITE) >= 3.0 { Rgba8::WHITE } else { halo };
     for e in Edges::HANDLES {
         let c = to_window(e.handle_position(state.frame));
         let b = Bounds::new(point(c.x - px(HANDLE_SIZE / 2.0), c.y - px(HANDLE_SIZE / 2.0)), size(px(HANDLE_SIZE), px(HANDLE_SIZE)));
         window.paint_quad(gpui::quad(b, Corners::all(px(2.0)), hsla(handle_fill), GEdges::all(px(2.0)), hsla(state.accent), BorderStyle::Solid));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn halo_and_contrast() {
-        assert_eq!(halo(Rgba8::rgb(0x0078D7)), Rgba8::BLACK);
-        assert_eq!(halo(Rgba8::rgb(0x202020)), Rgba8::WHITE);
-        assert!((contrast(Rgba8::BLACK, Rgba8::WHITE) - 21.0).abs() < 0.01);
     }
 }

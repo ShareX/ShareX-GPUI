@@ -50,7 +50,7 @@ struct Colors {
 impl Colors {
     fn new(accent: Rgba8) -> Self {
         let accent = Rgba8 { a: 255, ..accent };
-        let halo = if contrast_ratio(accent, Rgba8::BLACK) >= contrast_ratio(accent, Rgba8::WHITE) { Rgba8::BLACK } else { Rgba8::WHITE };
+        let halo = accent::halo_color(accent);
         let (light, dark) = (accent::LIGHT_TEXT, accent::DARK_TEXT);
         let text = if contrast_ratio(light, accent) >= contrast_ratio(dark, accent) { light } else { dark };
         Self { accent, shadow: Rgba8 { a: 125, ..halo }, text }
