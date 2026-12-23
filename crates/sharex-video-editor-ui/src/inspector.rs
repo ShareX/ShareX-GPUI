@@ -13,7 +13,7 @@ use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerKind};
 use sharex_ui::hsla;
-use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Content, Id, MediaKind, MAX_VOLUME};
+use sharex_video_editor::model::{Backdrop, Canvas, Clip, Color, Content, Id, Insets, MediaKind, MAX_VOLUME};
 use sharex_video_editor::time::{format_time, FrameRate, Time};
 
 /// The width of a list that fills its place.
@@ -146,27 +146,25 @@ impl VideoEditorWindow {
         }
         if on_picture && media.is_some() {
             cards.extend(self.look_cards(id, &clip, p, cx));
-            let crop = clip.placement.crop;
-            cards.push(
-                self.section("ve-sec-crop", tr(ph::EditorCommands_Crop), cx)
-                    .child(self.clip_slider(id, slider("ve-crop-left", tr(ph::Enum_CanvasAnchor_Left), crop.left, (0.0, 0.9), 0.005, 0.0, percent(crop.left)), cx, |c, v| {
-                        c.placement.crop.left = v.min(0.98 - c.placement.crop.right);
-                        c.placement.crop = c.placement.crop.valid();
-                    }))
-                    .child(self.clip_slider(id, slider("ve-crop-top", tr(ph::Enum_CanvasAnchor_Top), crop.top, (0.0, 0.9), 0.005, 0.0, percent(crop.top)), cx, |c, v| {
-                        c.placement.crop.top = v.min(0.98 - c.placement.crop.bottom);
-                        c.placement.crop = c.placement.crop.valid();
-                    }))
-                    .child(self.clip_slider(id, slider("ve-crop-right", tr(ph::Enum_CanvasAnchor_Right), crop.right, (0.0, 0.9), 0.005, 0.0, percent(crop.right)), cx, |c, v| {
-                        c.placement.crop.right = v.min(0.98 - c.placement.crop.left);
-                        c.placement.crop = c.placement.crop.valid();
-                    }))
-                    .child(self.clip_slider(id, slider("ve-crop-bottom", tr(ph::Enum_CanvasAnchor_Bottom), crop.bottom, (0.0, 0.9), 0.005, 0.0, percent(crop.bottom)), cx, |c, v| {
-                        c.placement.crop.bottom = v.min(0.98 - c.placement.crop.top);
-                        c.placement.crop = c.placement.crop.valid();
-                    }))
-                    .into_any_element(),
-            );
+            // What is cut off a side, which leaves something between it and the side across.
+            type Sides = fn(&mut Insets) -> (&mut f64, f64);
+            let sides: [(&'static str, _, Sides); 4] = [
+                ("ve-crop-left", ph::Enum_CanvasAnchor_Left, |c| (&mut c.left, c.right)),
+                ("ve-crop-top", ph::Enum_CanvasAnchor_Top, |c| (&mut c.top, c.bottom)),
+                ("ve-crop-right", ph::Enum_CanvasAnchor_Right, |c| (&mut c.right, c.left)),
+                ("ve-crop-bottom", ph::Enum_CanvasAnchor_Bottom, |c| (&mut c.bottom, c.top)),
+            ];
+            let mut crop = clip.placement.crop;
+            let sliders = sides.map(|(name, label, sides)| {
+                let now = *sides(&mut crop).0;
+                self.clip_slider(id, slider(name, tr(label), now, (0.0, 0.9), 0.005, 0.0, percent(now)), cx, move |c, v| {
+                    let crop = &mut c.placement.crop;
+                    let (cut, across) = sides(crop);
+                    *cut = v.min(0.98 - across);
+                    *crop = crop.valid();
+                })
+            });
+            cards.push(self.section("ve-sec-crop", tr(ph::EditorCommands_Crop), cx).children(sliders).into_any_element());
         }
 
         if media.is_some_and(|m| m.has_audio) {
