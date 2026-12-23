@@ -321,6 +321,17 @@ impl Focusable for PhotoEditorWindow {
     }
 }
 
+/// Runs `f` on `view` in its window once what the app is doing now is over: a menu's or a slider's own update, which
+/// holds the window.
+pub(crate) fn defer_in<V: 'static>(view: &gpui::WeakEntity<V>, window: gpui::AnyWindowHandle, cx: &mut App, f: impl FnOnce(&mut V, &mut Window, &mut Context<V>) + 'static) {
+    let view = view.clone();
+    cx.defer(move |cx| {
+        let _ = window.update(cx, |_, window, cx| {
+            let _ = view.update(cx, |v, cx| f(v, window, cx));
+        });
+    });
+}
+
 impl PhotoEditorWindow {
     /// `BringToFront`: activates the window, restoring it when minimized.
     pub(crate) fn bring_to_front(&mut self, window: &mut Window, _cx: &mut Context<Self>) {

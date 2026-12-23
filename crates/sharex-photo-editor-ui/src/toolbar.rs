@@ -17,7 +17,7 @@ use sharex_theme::Rgba8;
 use sharex_ui::scroll_bar::ScrollBarExt as _;
 use sharex_ui::{hsla, icon};
 
-use crate::window::{BarTip, PhotoEditorWindow};
+use crate::window::{defer_in, BarTip, PhotoEditorWindow};
 
 /// A tool button's cell (`ButtonWidth`, `ButtonHeight`: the wrap panel's item size) and the button in it.
 const CELL: (f32, f32) = (34.0, 31.0);
@@ -350,14 +350,9 @@ impl PhotoEditorWindow {
                             let key = sharex_photo_editor::tools::shortcut(tool).map(|k| k.to_string()).unwrap_or_default();
                             sharex_ui::flyout::FlyoutEntry::item(name, tool_icon(tool), move |cx| {
                                 // The menu's window is being updated while the item runs.
-                                let weak = weak.clone();
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        let _ = weak.update(cx, |v, cx| {
-                                            v.toolbar.flyout = None;
-                                            v.select_tool(tool, window, cx);
-                                        });
-                                    });
+                                defer_in(&weak, handle, cx, move |v, window, cx| {
+                                    v.toolbar.flyout = None;
+                                    v.select_tool(tool, window, cx);
                                 });
                             })
                             .gesture(key)

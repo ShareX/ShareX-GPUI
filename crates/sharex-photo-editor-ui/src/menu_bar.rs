@@ -3,7 +3,7 @@
 
 use sharex_core::files::file_name;
 use crate::commands::{self, Dynamic, MenuNode};
-use crate::window::{access_text, PhotoEditorWindow};
+use crate::window::{access_text, defer_in, PhotoEditorWindow};
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, WeakEntity, Window};
 use sharex_l10n::{photo_editor as s, tr};
 use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu, MenuLook, Toggle};
@@ -92,12 +92,8 @@ pub fn text_box_flyout_look(cx: &App) -> Rc<MenuLook> {
 fn run(view: &WeakEntity<PhotoEditorWindow>, window: AnyWindowHandle, id: String) -> impl Fn(&mut App) + 'static {
     let view = view.clone();
     move |cx| {
-        let (view, id) = (view.clone(), id.clone());
-        cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| {
-                let _ = view.update(cx, |v, cx| v.execute(&id, window, cx));
-            });
-        })
+        let id = id.clone();
+        defer_in(&view, window, cx, move |v, window, cx| v.execute(&id, window, cx));
     }
 }
 
@@ -147,12 +143,8 @@ fn dynamic_items(dynamic: Dynamic, editor: &PhotoEditorWindow, view: &WeakEntity
     let on = |f: Rc<dyn Fn(&mut PhotoEditorWindow, &mut Window, &mut Context<PhotoEditorWindow>)>| {
         let view = view.clone();
         move |cx: &mut App| {
-            let (view, f) = (view.clone(), f.clone());
-            cx.defer(move |cx| {
-                let _ = window.update(cx, |_, window, cx| {
-                    let _ = view.update(cx, |v, cx| f(v, window, cx));
-                });
-            })
+            let f = f.clone();
+            defer_in(&view, window, cx, move |v, window, cx| f(v, window, cx));
         }
     };
     match dynamic {

@@ -163,12 +163,7 @@ impl PhotoEditorWindow {
                 let view = cx.entity().downgrade();
                 let handle = window.window_handle();
                 let toggle = std::rc::Rc::new(move |value: bool, cx: &mut gpui::App| {
-                    let view = view.clone();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = view.update(cx, |v, cx| v.edit_panel_brush(window, cx, |b| set(b, value)));
-                        });
-                    });
+                    crate::window::defer_in(&view, handle, cx, move |v, window, cx| v.edit_panel_brush(window, cx, |b| set(b, value)));
                 });
                 let on_click = toggle.clone();
                 let check = controls::check_box(id, label.to_owned(), on, move |value, _, cx| on_click(value, cx));

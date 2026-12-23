@@ -710,14 +710,9 @@ pub fn bar_key(key: sharex_ui::flyout::BarKey) -> Key {
 /// The hook for a menu bar's open menu: the key goes to the window's state after the menu's own update.
 pub fn menu_hook<H: MenuBarHost>(view: gpui::WeakEntity<H>, handle: gpui::AnyWindowHandle) -> impl Fn(sharex_ui::flyout::BarKey, bool, &mut Window, &mut App) + 'static {
     move |key, from_row, _, cx| {
-        let view = view.clone();
-        cx.defer(move |cx| {
-            let _ = handle.update(cx, |_, window, cx| {
-                let _ = view.update(cx, |v, cx| {
-                    let requests = v.menu_bar_keyboard().keys.menu_key(bar_key(key), from_row);
-                    apply(v, requests, window, cx);
-                });
-            });
+        crate::window::defer_in(&view, handle, cx, move |v, window, cx| {
+            let requests = v.menu_bar_keyboard().keys.menu_key(bar_key(key), from_row);
+            apply(v, requests, window, cx);
         });
     }
 }

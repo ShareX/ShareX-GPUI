@@ -491,16 +491,12 @@ fn open_dock_menu<V: DockHost>(v: &mut V, group: usize, id: String, at: Point<Pi
     let act = |f: Rc<dyn Fn(&mut DockState)>| {
         let view = view.clone();
         move |cx: &mut gpui::App| {
-            let (view, f) = (view.clone(), f.clone());
-            cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, _, cx| {
-                    let _ = view.update(cx, |v, cx| {
-                        let dock = v.dock();
-                        f(dock);
-                        dock.changed();
-                        cx.notify();
-                    });
-                });
+            let f = f.clone();
+            crate::window::defer_in(&view, handle, cx, move |v, _, cx| {
+                let dock = v.dock();
+                f(dock);
+                dock.changed();
+                cx.notify();
             });
         }
     };
