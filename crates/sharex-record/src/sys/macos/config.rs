@@ -291,15 +291,19 @@ pub fn blit_bgra_tile(
 ) {
     let copy_w = src_width.min(dst_width.saturating_sub(dest_x)) as usize;
     let copy_h = src_height.min(dst_height.saturating_sub(dest_y)) as usize;
-    let row_bytes = copy_w * 4;
-    if row_bytes == 0 || copy_h == 0 {
+    let start = dest_y as usize * dst_stride + dest_x as usize * 4;
+    copy_rows(dst, dst_stride, start, src, src_stride, copy_w * 4, copy_h);
+}
+
+/// Copies the first `row_bytes` of `rows` rows of `src` into `dst` from `start` on, leaving out the rows that don't fit.
+fn copy_rows(dst: &mut [u8], dst_stride: usize, start: usize, src: &[u8], src_stride: usize, row_bytes: usize, rows: usize) {
+    if row_bytes == 0 {
         return;
     }
-    for row in 0..copy_h {
-        let s_off = row * src_stride;
-        let d_off = (dest_y as usize + row) * dst_stride + (dest_x as usize) * 4;
-        if s_off + row_bytes <= src.len() && d_off + row_bytes <= dst.len() {
-            dst[d_off..d_off + row_bytes].copy_from_slice(&src[s_off..s_off + row_bytes]);
+    for row in 0..rows {
+        let (from, to) = (row * src_stride, start + row * dst_stride);
+        if let (Some(src), Some(dst)) = (src.get(from..from + row_bytes), dst.get_mut(to..to + row_bytes)) {
+            dst.copy_from_slice(src);
         }
     }
 }
@@ -324,31 +328,12 @@ pub fn blit_nv12_tile(
 ) {
     let copy_w = src_width.min(dst_width.saturating_sub(dest_x)) as usize;
     let copy_h = src_height.min(dst_height.saturating_sub(dest_y)) as usize;
-    if copy_w == 0 || copy_h == 0 {
-        return;
-    }
-
-    for row in 0..copy_h {
-        let s_off = row * src_y_stride;
-        let d_off = (dest_y as usize + row) * dst_y_stride + dest_x as usize;
-        if s_off + copy_w <= src_y_plane.len() && d_off + copy_w <= dst_y_plane.len() {
-            dst_y_plane[d_off..d_off + copy_w].copy_from_slice(&src_y_plane[s_off..s_off + copy_w]);
-        }
-    }
+    let start = dest_y as usize * dst_y_stride + dest_x as usize;
+    copy_rows(dst_y_plane, dst_y_stride, start, src_y_plane, src_y_stride, copy_w, copy_h);
 
     // Subsampled 4:2:0 chroma plane: 2 bytes (U, V) per 2x2 luma block.
-    let uv_x = (dest_x as usize / 2) * 2;
-    let uv_y = dest_y as usize / 2;
-    let uv_row_bytes = (copy_w / 2) * 2;
-    let uv_rows = copy_h / 2;
-    for row in 0..uv_rows {
-        let s_off = row * src_uv_stride;
-        let d_off = (uv_y + row) * dst_uv_stride + uv_x;
-        if s_off + uv_row_bytes <= src_uv_plane.len() && d_off + uv_row_bytes <= dst_uv_plane.len() {
-            dst_uv_plane[d_off..d_off + uv_row_bytes]
-                .copy_from_slice(&src_uv_plane[s_off..s_off + uv_row_bytes]);
-        }
-    }
+    let start = dest_y as usize / 2 * dst_uv_stride + dest_x as usize / 2 * 2;
+    copy_rows(dst_uv_plane, dst_uv_stride, start, src_uv_plane, src_uv_stride, copy_w / 2 * 2, copy_h / 2);
 }
 
 /// Input PCM sample encoding from CoreAudio / ScreenCaptureKit / AVCapture.
