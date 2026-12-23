@@ -497,9 +497,8 @@ pub fn capture_all() -> Result<Screenshot> {
 
 /// [`capture_all`], with the compositor drawing the cursor into the pixels when `include_cursor` is set. Only a
 /// Wayland compositor with `ext-image-copy-capture` or `wlr-screencopy` does (`PaintCursors` / `overlay_cursor`,
-/// #1594); everywhere else the cursor is not in
-/// the pixels, and [`cursor_image`] has it for the caller to draw (Windows, X11) or there is none (macOS, other
-/// compositors).
+/// #1594); everywhere else the cursor is not in the pixels, and [`cursor_image`] has it for the caller to draw
+/// (Windows, X11, macOS) or there is none (other compositors).
 pub fn capture_all_with_cursor(include_cursor: bool) -> Result<Screenshot> {
     capture_all_impl(include_cursor, false, true)
 }
