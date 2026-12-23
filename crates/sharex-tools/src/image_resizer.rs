@@ -248,11 +248,7 @@ pub(crate) fn resize_any_size(
     }
 
     let mut canvas = RgbaImage::new(width, height); // Transparent, like SkiaImageHelpers.CreateBitmap.
-    if is_pixel_copy(source_rect, destination) {
-        copy_rect(source, source_rect, destination, &mut canvas);
-    } else {
-        resample(source, source_rect, destination, &mut canvas);
-    }
+    draw_image(source, source_rect, destination, &mut canvas);
     Ok(canvas)
 }
 
@@ -318,9 +314,7 @@ pub fn create_preview(
 
     let (preview_width, preview_height) = preview_size(width, height);
     let output = resize(&source, preview_width, preview_height, mode)?;
-    let mut bytes = Cursor::new(Vec::new());
-    encode(&output, &mut bytes, format, jpeg_quality, background_color)?;
-    Ok(bytes.into_inner())
+    encode_to_vec(&output, format, jpeg_quality, background_color)
 }
 
 /// `ResizeImages`' name building: replace every [`FILE_NAME_TOKEN`] in the template with the source image's
@@ -469,15 +463,28 @@ pub(crate) fn mitchell_kernel(x: f32) -> f32 {
     k / 6.0
 }
 
-/// The four source pixels a Mitchell sample of `position` blends, and their weights: the pixels at
-/// `floor(position) - 1` to `floor(position) + 2`, clamped into `size`, weights normalised to 1. `position`
-/// is in source pixels, pixel centres at whole numbers, as Skia's rectangle sampling works.
-pub(crate) fn sample_taps(position: f32, size: u32) -> ([u32; 4], [f32; 4]) {
-    sample_taps_with(mitchell_kernel, position, size)
+/// The BC-spline cubic kernel of Catmull and Rom at B = 0, C = 1/2: the exact sampling of
+/// `SKCubicResampler.CatmullRom`, which legacy holds for the converter's previews and for icons. It passes through
+/// the source pixels and goes to zero two pixels out, so an image drawn at its own size stays as it is.
+pub(crate) fn catmull_rom_kernel(x: f32) -> f32 {
+    let a = x.abs();
+    if a < 1.0 {
+        1.5 * a.powi(3) - 2.5 * a.powi(2) + 1.0
+    } else if a < 2.0 {
+        -0.5 * a.powi(3) + 2.5 * a.powi(2) - 4.0 * a + 2.0
+    } else {
+        0.0
+    }
 }
 
-/// [`sample_taps`] with another four-tap `kernel`; the weights are normalised to 1 the same way.
-pub(crate) fn sample_taps_with(kernel: fn(f32) -> f32, position: f32, size: u32) -> ([u32; 4], [f32; 4]) {
+/// The four source pixels a sample blends along one axis, and their weights.
+pub(crate) type Taps = ([u32; 4], [f32; 4]);
+
+/// The four source pixels a sample of `position` with `kernel` blends, and their weights: the pixels at
+/// `floor(position) - 1` to `floor(position) + 2`, clamped into `size`, weights normalised to 1. `position`
+/// is in source pixels, pixel centres at whole numbers, as Skia's rectangle sampling works. Clamped taps are
+/// normalised, where Skia keeps their raw weights.
+pub(crate) fn sample_taps(kernel: fn(f32) -> f32, position: f32, size: u32) -> Taps {
     let base = position.floor();
     let fraction = position - base;
     let mut taps = [0_u32; 4];
@@ -494,11 +501,48 @@ pub(crate) fn sample_taps_with(kernel: fn(f32) -> f32, position: f32, size: u32)
     (taps, weights)
 }
 
+/// The source pixels at `columns` and `rows`, blended by their weights: premultiplied colour times 255, so
+/// [`unpremultiply`] takes one division per channel.
+pub(crate) fn blend_taps(source: &RgbaImage, columns: &Taps, rows: &Taps) -> [f32; 4] {
+    let raw = source.as_raw();
+    let row_stride = source.width() as usize * 4;
+    let mut accumulator = [0.0_f32; 4];
+    for (row, row_weight) in rows.0.iter().zip(&rows.1) {
+        let row_start = *row as usize * row_stride;
+        for (column, column_weight) in columns.0.iter().zip(&columns.1) {
+            let weight = row_weight * column_weight;
+            let pixel = &raw[row_start + *column as usize * 4..][..4];
+            let alpha = f32::from(pixel[3]);
+            accumulator[3] += alpha * weight;
+            for channel in 0..3 {
+                accumulator[channel] += f32::from(pixel[channel]) * alpha * weight;
+            }
+        }
+    }
+    accumulator
+}
+
+/// `SkiaImageHelpers.DrawImage`: `source_rect` copied to `destination` when nothing is scaled or moved between
+/// pixels, else resampled with the Mitchell kernel.
+pub(crate) fn draw_image(
+    source: &RgbaImage,
+    source_rect: (f32, f32, f32, f32),
+    destination: (u32, u32, u32, u32),
+    canvas: &mut RgbaImage,
+) {
+    if is_pixel_copy(source_rect, destination) {
+        copy_rect(source, source_rect, destination, canvas);
+    } else {
+        resample(mitchell_kernel, source, source_rect, destination, canvas);
+    }
+}
+
 /// Draw `source_rect` (in source pixels; a Fill's edges can fall between pixels) onto `destination` of the
-/// canvas with Mitchell sampling: the `canvas.DrawImage(source, sourceRectangle, destinationRectangle)` of
+/// canvas, sampled with `kernel` (Mitchell's for every resize): the `canvas.DrawImage(source, sourceRectangle, destinationRectangle)` of
 /// the legacy service, whose helper passes `HighQualitySampling`. Filtering runs on premultiplied colour,
 /// like Skia's premultiplied bitmaps, so transparent edges blend without halos.
 pub(crate) fn resample(
+    kernel: fn(f32) -> f32,
     source: &RgbaImage,
     source_rect: (f32, f32, f32, f32),
     destination: (u32, u32, u32, u32),
@@ -507,37 +551,21 @@ pub(crate) fn resample(
     let (source_width, source_height) = source.dimensions();
     let (left, top, right, bottom) = source_rect;
     let (x, y, width, height) = destination;
-    let raw = source.as_raw();
-    let row_stride = source_width as usize * 4;
 
     // A destination pixel centre j + 0.5 maps to source position left + (j + 0.5) * scale, in pixel
     // units, like Skia's rectangle mapping. The column taps are the same for every row.
     let column_taps: Vec<_> = (0..width)
         .map(|j| {
             let position = left + (j as f32 + 0.5) * ((right - left) / width as f32) - 0.5;
-            sample_taps(position, source_width)
+            sample_taps(kernel, position, source_width)
         })
         .collect();
 
     for i in 0..height {
         let position = top + (i as f32 + 0.5) * ((bottom - top) / height as f32) - 0.5;
-        let (row_taps, row_weights) = sample_taps(position, source_height);
+        let row_taps = sample_taps(kernel, position, source_height);
         for j in 0..width {
-            let (column_taps, column_weights) = column_taps[j as usize];
-            // Premultiplied colour, times 255, so unpremultiplying is one division per channel at the end.
-            let mut accumulator = [0.0_f32; 4];
-            for (row, row_weight) in row_taps.iter().zip(&row_weights) {
-                let row_start = *row as usize * row_stride;
-                for (column, column_weight) in column_taps.iter().zip(&column_weights) {
-                    let weight = row_weight * column_weight;
-                    let pixel = &raw[row_start + *column as usize * 4..][..4];
-                    let alpha = f32::from(pixel[3]);
-                    accumulator[3] += alpha * weight;
-                    for channel in 0..3 {
-                        accumulator[channel] += f32::from(pixel[channel]) * alpha * weight;
-                    }
-                }
-            }
+            let accumulator = blend_taps(source, &column_taps[j as usize], &row_taps);
             canvas.put_pixel(x + j, y + i, unpremultiply(&accumulator));
         }
     }
@@ -565,7 +593,7 @@ pub(crate) fn unpremultiply(accumulator: &[f32; 4]) -> Rgba<u8> {
 /// whole-pixel positions, is copied rather than resampled, because Mitchell blends neighbouring pixels even
 /// at the original size. The legacy check also requires an identity matrix and whole-pixel destination
 /// edges, both always true here.
-pub(crate) fn is_pixel_copy(
+fn is_pixel_copy(
     source_rect: (f32, f32, f32, f32),
     destination: (u32, u32, u32, u32),
 ) -> bool {
@@ -578,7 +606,7 @@ pub(crate) fn is_pixel_copy(
 }
 
 /// Copy the whole-pixel `source_rect` of `source` onto `destination` of the canvas, a row at a time.
-pub(crate) fn copy_rect(
+fn copy_rect(
     source: &RgbaImage,
     source_rect: (f32, f32, f32, f32),
     destination: (u32, u32, u32, u32),

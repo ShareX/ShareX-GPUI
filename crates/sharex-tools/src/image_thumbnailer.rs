@@ -23,8 +23,7 @@
 
 use crate::image_converter::jpeg;
 use crate::image_resizer::{
-    MAX_DIMENSION, copy_rect, fill_background, is_pixel_copy, load_image, output_path, resample,
-    source_stem,
+    MAX_DIMENSION, draw_image, fill_background, load_image, output_path, source_stem,
 };
 use anyhow::{Context, Result, bail};
 use image::{Rgba, RgbaImage};
@@ -108,11 +107,7 @@ pub fn create_thumbnail(source: &RgbaImage, width: u32, height: u32) -> Result<R
     // The whole size is the destination rectangle of the legacy draw.
     let destination = (0, 0, width, height);
     let mut canvas = RgbaImage::new(width, height); // Transparent, like SkiaImageHelpers.CreateBitmap.
-    if is_pixel_copy(source_rect, destination) {
-        copy_rect(source, source_rect, destination, &mut canvas);
-    } else {
-        resample(source, source_rect, destination, &mut canvas);
-    }
+    draw_image(source, source_rect, destination, &mut canvas);
     Ok(canvas)
 }
 
