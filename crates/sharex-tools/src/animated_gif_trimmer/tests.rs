@@ -201,7 +201,7 @@ fn leftover_temporary_files(folder: &Path) -> Vec<String> {
     fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with(".sharex-gif-trim-"))
+        .filter(|name| name.starts_with(".sharex-gif-"))
         .collect()
 }
 

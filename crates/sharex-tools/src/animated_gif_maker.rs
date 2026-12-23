@@ -155,7 +155,7 @@ mod tests {
             assert_eq!(frame.delay().numer_denom_ms(), (250, 1));
         }
         // No temporary file is left.
-        assert_eq!(fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count(), 0);
+        assert_eq!(fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with(".sharex-gif-")).count(), 0);
     }
 
     #[test]
