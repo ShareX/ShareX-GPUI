@@ -209,10 +209,7 @@ impl EditorView {
                     .on_click(choose(InsertPlacement::CanvasExpandRight, cx)),
             );
         let close = move |_: &mut Window, cx: &mut App| {
-            view.update(cx, |v, cx| {
-                v.modal = None;
-                cx.notify();
-            })
+            view.update(cx, |v, cx| v.close_modal(cx))
         };
         let close = std::rc::Rc::new(close);
         let c1 = close.clone();
@@ -259,8 +256,7 @@ impl EditorView {
         if !matches!(self.modal, Some(Modal::ConfirmExit)) {
             return;
         }
-        self.modal = None;
-        cx.notify();
+        self.close_modal(cx);
         match answer {
             ExitAnswer::Yes => self.save_then_close(window, cx),
             ExitAnswer::No => self.close_now(window, cx),
@@ -304,17 +300,11 @@ impl EditorView {
                     .gap(px(5.0))
                     .child(footer_button("confirm-yes", tr(s::ConfirmationDialogView_Yes), p).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::Yes, window, cx))))
                     .child(footer_button("confirm-no", tr(s::ConfirmationDialogView_No), p).on_click(cx.listener(|this, _, window, cx| this.answer_exit(ExitAnswer::No, window, cx))))
-                    .child(footer_button("confirm-cancel", tr(s::ConfirmationDialogView_Cancel), p).on_click(cx.listener(|this, _, _, cx| {
-                        this.modal = None;
-                        cx.notify();
-                    }))),
+                    .child(footer_button("confirm-cancel", tr(s::ConfirmationDialogView_Cancel), p).on_click(cx.listener(|this, _, _, cx| this.close_modal(cx)))),
             );
         let view = cx.entity();
         sharex_ui::dialog::modal(dialog, p, move |_, cx| {
-            view.update(cx, |v, cx| {
-                v.modal = None;
-                cx.notify();
-            })
+            view.update(cx, |v, cx| v.close_modal(cx))
         })
         .into_any_element()
     }

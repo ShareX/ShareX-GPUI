@@ -267,18 +267,12 @@ impl EditorView {
                     .justify_end()
                     .gap(px(5.0))
                     .child(footer_button("new-image-ok", tr(s::NewImageDialogView_OK), p).on_click(cx.listener(|this, _, window, cx| this.create_new_image(window, cx))))
-                    .child(footer_button("new-image-cancel", tr(s::NewImageDialogView_Cancel), p).on_click(cx.listener(|this, _, _, cx| {
-                        this.modal = None;
-                        cx.notify();
-                    }))),
+                    .child(footer_button("new-image-cancel", tr(s::NewImageDialogView_Cancel), p).on_click(cx.listener(|this, _, _, cx| this.close_modal(cx)))),
             );
         let view = cx.entity();
         Some(
             sharex_ui::dialog::modal(dialog, p, move |_, cx| {
-                view.update(cx, |v, cx| {
-                    v.modal = None;
-                    cx.notify();
-                })
+                view.update(cx, |v, cx| v.close_modal(cx))
             })
             .into_any_element(),
         )

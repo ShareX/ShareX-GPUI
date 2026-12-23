@@ -205,8 +205,7 @@ impl EditorView {
                 this.open_new_image_dialog(window, cx);
             })))
             .child(action("start-open", sharex_icons::app::FOLDER_OPEN, s::StartScreenDialogView_OpenImageFile).on_click(cx.listener(|this, _, window, cx| {
-                this.modal = None;
-                cx.notify();
+                this.close_modal(cx);
                 this.open(window, cx);
             })))
             .child(action("start-clipboard", sharex_icons::app::CLIPBOARD_PASTE, s::StartScreenDialogView_LoadImageFromClipboard).on_click(cx.listener(|this, _, window, cx| this.start_from_clipboard(window, cx))))
@@ -360,10 +359,7 @@ impl EditorView {
                             .justify_center()
                             .cursor_pointer()
                             .child(icon(sharex_icons::app::CLOSE, 16.0, p.text))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.modal = None;
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
                     ),
             )
             .child(div().flex().child(left).child(right));

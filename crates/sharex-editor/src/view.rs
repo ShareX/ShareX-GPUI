@@ -894,8 +894,7 @@ impl EditorView {
             let k = &e.keystroke;
             let m = &k.modifiers;
             if k.key == "escape" {
-                self.modal = None;
-                cx.notify();
+                self.close_modal(cx);
             } else if !(m.control || m.alt || m.platform || m.function) && !e.is_held {
                 let answer = crate::overlays::exit_answer_for_key(&k.key, k.key_char.as_deref(), tr(s::ConfirmationDialogView_Yes), tr(s::ConfirmationDialogView_No));
                 if let Some(answer) = answer {
@@ -944,10 +943,7 @@ impl EditorView {
         if matches!(self.modal, Some(Modal::StartScreen(_))) {
             match e.keystroke.key.as_str() {
                 "enter" => self.start_enter(window, cx),
-                "escape" => {
-                    self.modal = None;
-                    cx.notify();
-                }
+                "escape" => self.close_modal(cx),
                 _ => {}
             }
             return;
@@ -957,10 +953,7 @@ impl EditorView {
             match e.keystroke.key.as_str() {
                 "enter" => self.create_new_image(window, cx),
                 "escape" if self.close_new_image_picker(cx) => {}
-                "escape" => {
-                    self.modal = None;
-                    cx.notify();
-                }
+                "escape" => self.close_modal(cx),
                 _ => {}
             }
             return;
@@ -1488,6 +1481,12 @@ impl EditorView {
         } else {
             self.close_now(window, cx);
         }
+    }
+
+    /// Closes the open dialog, changing nothing.
+    pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
+        self.modal = None;
+        cx.notify();
     }
 
     /// Opens the exit confirmation. It takes the keyboard from any box or popup, as C#'s takes it for its Yes button,
