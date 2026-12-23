@@ -1,7 +1,7 @@
 //! The window around the editor's panels, with the Photo editor's chrome: the title bar with the menus and the export, the
 //! gutters that size the panels and the status bar.
 
-use crate::controls::{accent_button, palette};
+use crate::controls::palette;
 use crate::inspector::rate_text;
 use crate::frame;
 use crate::host::VideoWindow as _;
@@ -384,10 +384,8 @@ impl VideoEditorWindow {
         let p = palette(cx);
         let menus = self.menu_bar(window, cx);
         let name = format!("{}{}", self.name(), if self.history.is_saved() { "" } else { "*" });
-        let export = accent_button("ve-export", tr(ph::EditorCommands_Export), !empty, &p)
-            .mr(px(8.0))
-            .child(sharex_ui::icon(i::FILE_VIDEO, 13.0, p.accent_foreground))
-            .child(tr(ph::EditorCommands_Export))
+        let export = frame::main_button("ve-export", tr(ph::EditorCommands_Export), i::FILE_VIDEO, !empty, &p)
+            .mr(px(10.0))
             .when(!empty, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))));
         frame::title_bar(self.services.title_icon.as_ref(), menus.into_any_element(), name, export.into_any_element(), Self::close, window, cx)
     }

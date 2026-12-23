@@ -6,8 +6,9 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions,
 };
 use sharex_l10n::{photo_editor as ph, tr};
-use sharex_photo_editor_ui::chrome as pe;
+use sharex_photo_editor_ui::{chrome as pe, controls};
 use sharex_theme::photo_editor::{colors as c, metrics as m};
+use sharex_theme::Palette;
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::window_place::{self, TargetScreen};
@@ -92,6 +93,36 @@ pub fn title_bar<V: Render>(
             .child(pe::caption_button("ve-close", tr(ph::EditorCommands_Close), pe::CLOSE_GLYPH, WindowControlArea::Close, true).on_click(cx.listener(move |this, _, window, cx| close(this, window, cx))))
     });
     div().id("ve-title-bar").flex_none().h(px(m::TITLE_BAR_HEIGHT)).w_full().flex().items_center().bg(hsla(c::CHROME)).child(left).child(title).child(right)
+}
+
+/// A button of the title bar, outlined like the other buttons.
+pub fn title_button(id: &'static str, name: &'static str, icon: &'static str, p: &Palette) -> Stateful<Div> {
+    let button = controls::button_frame(id, name, None).gap(px(6.0)).child(sharex_ui::icon(icon, 14.0, c::TEXT)).child(name);
+    sharex_ui::focus::tab_stop(button, true, p)
+}
+
+/// The button of the title bar for what the window is for: tinted in the accent, so it is found at once, also while there
+/// is nothing to do yet.
+pub fn main_button(id: &'static str, name: &'static str, icon: &'static str, enabled: bool, p: &Palette) -> Stateful<Div> {
+    let accent = p.accent_icon;
+    let button = sharex_ui::a11y::button(div().id(id), name)
+        .flex_none()
+        .h(px(24.0))
+        .px(px(14.0))
+        .gap(px(7.0))
+        .flex()
+        .items_center()
+        .whitespace_nowrap()
+        .rounded(px(4.0))
+        .scaled_border(1.0)
+        .border_color(hsla(accent))
+        .bg(hsla(accent.with_alpha(0x48)))
+        .text_color(hsla(c::WHITE))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(sharex_ui::icon(icon, 14.0, c::WHITE))
+        .child(name)
+        .map(|d| if enabled { d.hover(|s| s.bg(hsla(accent.with_alpha(0x78)))).active(|s| s.bg(hsla(accent.with_alpha(0x98)))) } else { d.opacity(0.4) });
+    sharex_ui::focus::tab_stop(button, enabled, p)
 }
 
 /// Facts, the first of them brighter, then what the mouse and the keys do.

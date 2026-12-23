@@ -3,7 +3,7 @@
 //! The video plays as a project with one clip, which never changes; the kept part is a [`Span`] of it. The export is the
 //! FFmpeg program (`sharex_tools::video_trimmer`), a lossless copy or an exact re-encode.
 
-use crate::controls::{accent_button, palette, tool_button, vsep};
+use crate::controls::{palette, tool_button, vsep};
 use crate::exporting::{ExportDialog, ExportServices, Exports};
 use crate::frame;
 use crate::host::{VideoWindow, Viewer};
@@ -448,12 +448,10 @@ impl VideoTrimmerWindow {
     // The window's parts.
 
     fn title_bar(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let open = sharex_ui::focus::tab_stop(controls::button("vt-open", tr(t::VideoTrimmer_Open), None), true, p).flex_none().ml(px(8.0)).on_click(cx.listener(|this, _, w, cx| this.browse(w, cx)));
+        let open = frame::title_button("vt-open", tr(t::VideoTrimmer_Open), i::FOLDER_OPEN, p).ml(px(8.0)).on_click(cx.listener(|this, _, w, cx| this.browse(w, cx)));
         let ready = self.can_export();
-        let export = accent_button("vt-export", tr(ph::EditorCommands_Export), ready, p)
-            .mr(px(8.0))
-            .child(sharex_ui::icon(i::SCISSORS, 13.0, p.accent_foreground))
-            .child(tr(ph::EditorCommands_Export))
+        let export = frame::main_button("vt-export", tr(ph::EditorCommands_Export), i::FILE_VIDEO, ready, p)
+            .mr(px(10.0))
             .when(ready, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))));
         let name = self.path.as_deref().and_then(Path::file_name).map_or_else(|| tr(t::VideoTrimmer_Title).to_owned(), |n| n.to_string_lossy().into_owned());
         frame::title_bar(self.services.title_icon.as_ref(), open.into_any_element(), name, export.into_any_element(), Self::close, window, cx)
