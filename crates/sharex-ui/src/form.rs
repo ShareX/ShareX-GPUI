@@ -427,8 +427,7 @@ pub fn text_block_line_scaled(size: f32) -> f32 {
 /// A one-line `TextBlock`'s height of `size` px in ShareX's TextBlock font before Avalonia rounds it up: Segoe UI 14
 /// is 18.62.
 pub fn text_block_line_exact(size: f32) -> f32 {
-    let spacing = if crate::default_font_family() == "Segoe UI" { 2724.0 / 2048.0 } else { crate::fonts::INTER_LINE_HEIGHT };
-    size * spacing
+    size * crate::default_line_height()
 }
 
 /// The size of the text in a drop-down list (`ShareX.FontSize.Default`).

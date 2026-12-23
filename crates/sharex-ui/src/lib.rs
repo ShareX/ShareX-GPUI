@@ -101,14 +101,12 @@ impl Global for Theme {}
 
 impl Theme {
     pub fn new(kind: ThemeKind) -> Self {
-        let font_family = default_font_family();
-        let line_height = if font_family == "Segoe UI" { 2724.0 / 2048.0 } else { 1.21 };
         Self {
             palette: Palette::get(kind),
             icon_pack: IconPack::Modern,
             density: Density::default(),
-            font_family,
-            line_height,
+            font_family: default_font_family(),
+            line_height: default_line_height(),
             content_font_family: fonts::INTER,
             content_line_height: fonts::INTER_LINE_HEIGHT,
             font_size: sharex_theme::fonts::DEFAULT_SIZE,
@@ -329,6 +327,11 @@ pub mod fonts {
 /// `ShareX.FontFamily.Default`: `Segoe UI, Inter`.
 fn default_font_family() -> &'static str {
     if cfg!(target_os = "windows") { "Segoe UI" } else { "Inter" }
+}
+
+/// The natural line spacing of [`default_font_family`] relative to its size: Segoe UI's (2210 + 514) / 2048, or Inter's.
+fn default_line_height() -> f32 {
+    if default_font_family() == "Segoe UI" { 2724.0 / 2048.0 } else { fonts::INTER_LINE_HEIGHT }
 }
 
 /// Text drawn like Avalonia's `ContentPresenter` and `TextPresenter` draw it: in Inter with Inter's line spacing
