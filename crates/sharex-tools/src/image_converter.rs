@@ -1873,6 +1873,12 @@ pub(crate) mod gif {
             children: [Option<usize>; 8],
         }
 
+        /// Which child of a node at `level` holds the colour of `pixel`: the level's bit of each channel, blue highest.
+        fn child_index(pixel: &Rgba<u8>, level: u32) -> usize {
+            let bit = |channel: usize| usize::from(pixel.0[channel] >> (7 - level) & 1);
+            bit(0) | bit(1) << 1 | bit(2) << 2
+        }
+
         /// The octree, with the reducible-node lists per level that `Reduce` draws from.
         struct Octree {
             nodes: Vec<OctreeNode>,
@@ -1931,17 +1937,12 @@ pub(crate) mod gif {
                     return;
                 }
 
-                // The child index is the level's three sign bits, blue highest.
-                let mask = 0x80u32 >> level;
-                let shift = 7 - level;
-                let index = ((u32::from(pixel.0[0]) & mask) >> (shift - 2))
-                    | ((u32::from(pixel.0[1]) & mask) >> (shift - 1))
-                    | ((u32::from(pixel.0[2]) & mask) >> shift);
-                let child = match self.nodes[node_index].children[index as usize] {
+                let index = child_index(pixel, level);
+                let child = match self.nodes[node_index].children[index] {
                     Some(child) => child,
                     None => {
                         let child = self.create_node(level + 1);
-                        self.nodes[node_index].children[index as usize] = Some(child);
+                        self.nodes[node_index].children[index] = Some(child);
                         child
                     }
                 };
@@ -2058,12 +2059,7 @@ pub(crate) mod gif {
                     if node.leaf {
                         return Ok(node.palette_index);
                     }
-                    let mask = 0x80u32 >> level;
-                    let shift = 7 - level;
-                    let index = ((u32::from(pixel.0[0]) & mask) >> (shift - 2))
-                        | ((u32::from(pixel.0[1]) & mask) >> (shift - 1))
-                        | ((u32::from(pixel.0[2]) & mask) >> shift);
-                    match node.children[index as usize] {
+                    match node.children[child_index(pixel, level)] {
                         Some(child) => {
                             node_index = child;
                             level += 1;
