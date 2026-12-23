@@ -568,6 +568,15 @@ impl Font {
         hdmx(face, ppem, glyph).unwrap_or_else(|| (design * ppem as f32 / face.units_per_em() as f32).round())
     }
 
+    /// The advances of the glyphs in `glyphs`: the measuring strike's, looked up at once, or the font's own at `scale`.
+    fn advances<'a>(&'a self, face: &'a Face, measurer: Option<&MeasureStrike>, glyphs: &HashMap<char, GlyphId>, scale: f32) -> impl Fn(GlyphId) -> f32 + 'a {
+        let measured = measurer.map(|m| (m.resolve_advances(glyphs.values().map(|g| g.0)), m.scale));
+        move |glyph| match &measured {
+            Some((advances, back)) => advances.get(&glyph.0).copied().unwrap_or(0.0) * back,
+            None => self.advance(face, glyph, scale),
+        }
+    }
+
     /// The strike Skia measures this font with, where it measures through the system's scaler context.
     pub(crate) fn measurer(&self) -> Option<MeasureStrike> {
         crate::glyphs::measure_strike(self)
@@ -639,8 +648,7 @@ impl Font {
         self.with_face(|face| {
             let s = self.scale(face);
             let glyph_map = self.resolve_glyphs(face, text.chars().filter(|c| tracking.is_none() || c.len_utf16() != 2));
-            let m = measurer.as_ref();
-            let adv_map = m.map(|m| m.resolve_advances(glyph_map.values().map(|g| g.0)));
+            let advance = self.advances(face, measurer.as_ref(), &glyph_map, s);
             let origin_paths = self.cached_origin_glyph_paths(paths.as_ref(), face, glyph_map.values().copied(), bold_width);
             let mut x = origin.x;
             for c in text.chars() {
@@ -655,11 +663,7 @@ impl Font {
                 if let Some(Some(path)) = origin_paths.get(&glyph.0) {
                     f(path, Point::new(x, origin.y));
                 }
-                let adv = match (m, &adv_map) {
-                    (Some(m), Some(map)) => map.get(&glyph.0).copied().unwrap_or(0.0) * m.scale,
-                    _ => self.advance(face, glyph, s),
-                };
-                x += adv + tracking.unwrap_or(0.0);
+                x += advance(glyph) + tracking.unwrap_or(0.0);
             }
         });
     }
@@ -683,9 +687,8 @@ impl Font {
     pub(crate) fn glyph_run(&self, face: &Face, text: &str, origin: Point, tracking: Option<f32>) -> Vec<(GlyphId, Point, Point)> {
         let s = self.scale(face);
         let measurer = self.measurer();
-        let m = measurer.as_ref();
         let glyph_map = self.resolve_glyphs(face, text.chars().filter(|c| tracking.is_none() || c.len_utf16() != 2));
-        let adv_map = m.map(|m| m.resolve_advances(glyph_map.values().map(|g| g.0)));
+        let advance = self.advances(face, measurer.as_ref(), &glyph_map, s);
         let mut glyphs = Vec::with_capacity(text.len());
         match tracking {
             None => {
@@ -693,10 +696,7 @@ impl Font {
                 for c in text.chars() {
                     let glyph = glyph_map.get(&c).copied().unwrap_or(GlyphId(0));
                     glyphs.push((glyph, origin, Point::new(x, 0.0)));
-                    x += match (m, &adv_map) {
-                        (Some(m), Some(map)) => map.get(&glyph.0).copied().unwrap_or(0.0) * m.scale,
-                        _ => self.advance(face, glyph, s),
-                    };
+                    x += advance(glyph);
                 }
             }
             Some(extra) => {
@@ -709,11 +709,7 @@ impl Font {
                     }
                     let glyph = glyph_map.get(&c).copied().unwrap_or(GlyphId(0));
                     glyphs.push((glyph, Point::new(x, origin.y), Point::new(0.0, 0.0)));
-                    let adv = match (m, &adv_map) {
-                        (Some(m), Some(map)) => map.get(&glyph.0).copied().unwrap_or(0.0) * m.scale,
-                        _ => self.advance(face, glyph, s),
-                    };
-                    x += adv + extra;
+                    x += advance(glyph) + extra;
                 }
             }
         }
