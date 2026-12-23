@@ -711,18 +711,6 @@ fn toolbar_button(id: &'static str, icon_key: &'static str, label: &'static str,
         ))
 }
 
-/// Fluent's `ListBoxItem` fills unselected; ShareX draws the selected one in the accent.
-fn list_item_brushes(p: &Palette) -> sharex_theme::ListItemBrushes {
-    sharex_theme::ListItemBrushes {
-        rest: Rgba8::TRANSPARENT,
-        pointer_over: Rgba8 { a: 0x19, ..p.text_strong },
-        pressed: p.list_medium(),
-        selected: p.accent_start,
-        selected_pointer_over: p.accent_start,
-        selected_pressed: p.accent_start,
-    }
-}
-
 /// The `34,*,140,190` columns 8 apart, of the heading and of every row.
 fn columns(icon_cell: AnyElement, name: AnyElement, size: AnyElement, modified: AnyElement) -> gpui::Div {
     div()
@@ -955,7 +943,7 @@ impl RemoteStorageBrowserWindow {
     /// The items; only the rows in view are built, as a folder can hold thousands.
     fn rows(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let count = self.model.items.len();
-        let brushes = list_item_brushes(p);
+        let brushes = crate::clipboard_viewer_window::list_box_item_brushes(p);
         let pointer = sharex_ui::list_item::pointer("rs-items", |k| k.parse::<usize>().is_ok_and(|i| i < count), window, cx);
         let (row_pointer, row_palette) = (pointer.clone(), p.clone());
         let list = gpui::uniform_list(

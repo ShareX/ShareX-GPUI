@@ -8,7 +8,7 @@
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::tooltip::TooltipExt as _;
 use super::selection::NavKey;
-use super::thumbnails::{focus_brushes, result_url, title};
+use super::thumbnails::{details, result_url, title};
 use super::MainWindow;
 use crate::state::AppState;
 use crate::tasks::TaskItem;
@@ -141,14 +141,6 @@ pub(super) fn status_text(task: &TaskItem) -> String {
     tr(key).to_string()
 }
 
-/// `TaskInfo.ToString`: the result URL, else the file path.
-fn info_text(task: &TaskItem) -> String {
-    match result_url(task) {
-        Some(url) => url.to_string(),
-        None => task.file_path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
-    }
-}
-
 /// `RefreshListColumns`: updates `cells` for the task's current state.
 pub(super) fn refresh_cells(cells: &mut RowCells, task: &TaskItem, binary_units: bool) {
     let status = task.status;
@@ -165,7 +157,7 @@ pub(super) fn refresh_cells(cells: &mut RowCells, task: &TaskItem, binary_units:
         cells.status = tr(m::TaskListView_History).to_string();
         // `TaskEndTime.ToString()`: a history task's time is the one it was listed with.
         cells.progress = sharex_core::locale::date_time(&task.started.naive_local());
-        cells.url = info_text(task);
+        cells.url = details(task);
         return;
     }
 
@@ -194,7 +186,7 @@ pub(super) fn refresh_cells(cells: &mut RowCells, task: &TaskItem, binary_units:
 
     match status {
         TaskStatus::Failed => cells.url.clear(),
-        TaskStatus::Completed | TaskStatus::Stopped => cells.url = info_text(task),
+        TaskStatus::Completed | TaskStatus::Stopped => cells.url = details(task),
         _ => {}
     }
 }
@@ -510,7 +502,7 @@ impl MainWindow {
 /// Fluent's focus adorner on a row focused from the keyboard: a 2px primary border over the row's edge with a 1px
 /// secondary border inside it.
 fn row_focus_adorner(p: &sharex_theme::Palette) -> impl IntoElement {
-    let (primary, secondary) = focus_brushes(p);
+    let (primary, secondary) = sharex_ui::focus::focus_colors(p);
     div().absolute().inset_0().scaled_border(2.0).border_color(hsla(primary)).child(div().size_full().scaled_border(1.0).border_color(hsla(secondary)))
 }
 

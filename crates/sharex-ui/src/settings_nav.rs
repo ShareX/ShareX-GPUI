@@ -110,6 +110,7 @@ pub(crate) enum TreeKey {
 ///   do nothing anywhere else: an expanded parent's children have none, and a child's parent is expanded.
 /// - The keypad's / (`Key.Divide`, collapse the subtree) collapses an expanded parent, and on a child its parent (the
 ///   key bubbles to it); on a collapsed parent at the top, or a page without children there, it does nothing.
+///
 /// The main keyboard's +, -, * and / do nothing (`Key.OemPlus` and the rest).
 pub(crate) fn tree_key(key: &str, levels: &[u8], focused: usize, pressed: bool, expanded: impl Fn(usize) -> bool) -> TreeKey {
     let parent_of = parent(levels, focused);

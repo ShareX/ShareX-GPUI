@@ -405,14 +405,20 @@ fn before_upload(item_id: u64, payload: Payload, job: TaskJob, task: TaskSetting
     }
     crate::main_window::refresh(cx);
     let (file_name, image) = AppState::get(cx).tasks.iter().find(|t| t.id == item_id).map(|t| (t.file_name.clone(), t.image.clone())).unwrap_or_default();
-    // `Info.Metadata.Image`, else the task's image file (`LoadImage(FilePath)`).
-    let image = image.or_else(|| {
-        let path = file_path.as_ref().filter(|p| sharex_core::files::is_image_file(p))?;
-        sharex_imaging::load_image(path).ok().map(Arc::new)
-    });
-    let answer = window::ask(window::Info { data, file_name, image }, task.clone(), cx);
+    // `Info.Metadata.Image`, else the task's image file (`LoadImage(FilePath)`), read off the UI thread.
+    let file = file_path.clone().filter(|p| image.is_none() && sharex_core::files::is_image_file(p));
+    let loading = file.map(|path| cx.background_executor().spawn(async move { sharex_imaging::load_image(&path).ok().map(Arc::new) }));
     cx.spawn(async move |cx| {
-        let picked = answer.recv().await.ok().flatten();
+        let image = match loading {
+            Some(loading) => loading.await,
+            None => image,
+        };
+        // No window for a task that was stopped while its image was read.
+        let answer = cx.update(|cx| (!stop_requested(item_id, cx)).then(|| window::ask(window::Info { data, file_name, image }, task.clone(), cx)));
+        let picked = match answer {
+            Some(answer) => answer.recv().await.ok().flatten(),
+            None => None,
+        };
         cx.update(|cx| match picked {
             _ if stop_requested(item_id, cx) => stop_before_upload(item_id, cx),
             Some(window::Picked { task, target }) => begin(item_id, payload, job, task, file_path, metadata, target, cx),

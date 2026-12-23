@@ -116,7 +116,8 @@ pub(super) fn result_url(task: &TaskItem) -> Option<&str> {
     [&task.shortened_url, &task.url].into_iter().flatten().map(String::as_str).find(|u| !u.is_empty())
 }
 
-/// The title's tooltip (`ThumbnailItemViewModel.Details`, `TaskInfo.ToString`): the result URL, else the file path.
+/// The title's tooltip and the task list's URL (`ThumbnailItemViewModel.Details`, `TaskInfo.ToString`): the result URL,
+/// else the file path.
 pub(super) fn details(task: &TaskItem) -> String {
     match result_url(task) {
         Some(url) => url.to_string(),
@@ -866,7 +867,7 @@ impl MainWindow {
 
         let hover_bg = hsla(p.control_background_hover);
         let pointer_over = self.thumbnails.pointer.as_ref().is_some_and(|pointer| sharex_ui::list_item::is_pointer_over(&id.to_string(), pointer, window, cx));
-        let focus_border = hsla(focus_brushes(&p).0);
+        let focus_border = hsla(sharex_ui::focus::focus_colors(&p).0);
         let hover_border = if keyboard_focused { focus_border } else { hsla(p.accent_border) };
         let task_for_click = task.clone();
         // `TaskTile`: a list item named after its file, focused when the arrow keys move to it (`FocusTaskItem`).
@@ -933,21 +934,11 @@ impl MainWindow {
     }
 }
 
-/// `SystemControlFocusVisualPrimaryBrush` and `SystemControlFocusVisualSecondaryBrush`, measured on the C# app in the
-/// dark theme; the light ones are Fluent's light resources.
-pub(super) fn focus_brushes(p: &sharex_theme::Palette) -> (Rgba8, Rgba8) {
-    if p.is_dark() {
-        (Rgba8::rgb(0xFFFFFF), Rgba8::argb(0x99000000))
-    } else {
-        (Rgba8::rgb(0x000000), Rgba8::argb(0x99FFFFFF))
-    }
-}
-
 /// The inside of Fluent's focus adorner on a card focused from the keyboard. The adorner is a square 2px primary
 /// border over the card's edge with a 1px secondary border inside it: the card's own 1px border takes the primary
 /// brush and square corners (GPUI paints a border over the children), and this ring, inside it, draws the rest.
 fn focus_adorner(p: &sharex_theme::Palette) -> impl IntoElement {
-    let (primary, secondary) = focus_brushes(p);
+    let (primary, secondary) = sharex_ui::focus::focus_colors(p);
     div().absolute().inset_0().scaled_border(1.0).border_color(hsla(primary)).child(div().size_full().scaled_border(1.0).border_color(hsla(secondary)))
 }
 
