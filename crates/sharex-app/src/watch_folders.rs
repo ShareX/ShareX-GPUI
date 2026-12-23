@@ -11,7 +11,7 @@ use notify::{EventKind, RecursiveMode, Watcher};
 use sharex_core::settings::TaskSettings;
 use sharex_core::task_helpers::{self, ExistingFile, TaskMetadata};
 use sharex_core::watch_folder::{self, DuplicateEvents, WatchFolderSettings};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Whose settings a folder belongs to.
@@ -194,7 +194,26 @@ fn ready(task: TaskSettings, folder: WatchFolderSettings, path: PathBuf, cx: &mu
     }
 }
 
-/// `File.Move` (a copy and a delete across volumes), then the upload of the moved file. The move runs off the UI
+/// `File.Move`: a rename, or a copy and a delete across volumes. As with `MoveFileEx`, a file that was copied but can't be
+/// deleted counts as moved, so that it is still uploaded; a copy that failed leaves nothing behind.
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    let existed = to.exists();
+    if let Err(e) = std::fs::copy(from, to) {
+        if !existed {
+            let _ = std::fs::remove_file(to);
+        }
+        return Err(e);
+    }
+    if let Err(e) = std::fs::remove_file(from) {
+        log::warn!("{} was copied to {} but can't be deleted: {e}", from.display(), to.display());
+    }
+    Ok(())
+}
+
+/// `File.Move` ([`move_file`]), then the upload of the moved file. The move runs off the UI
 /// thread: across volumes it copies the whole file, which can be a video of gigabytes.
 fn move_and_upload(from: PathBuf, to: PathBuf, task: TaskSettings, cx: &mut App) {
     let target = to.clone();
@@ -202,8 +221,7 @@ fn move_and_upload(from: PathBuf, to: PathBuf, task: TaskSettings, cx: &mut App)
         if let Some(dir) = target.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let moved = std::fs::rename(&from, &target).or_else(|_| std::fs::copy(&from, &target).and_then(|_| std::fs::remove_file(&from)));
-        moved.map_err(|e| (from, e))
+        move_file(&from, &target).map_err(|e| (from, e))
     });
     cx.spawn(async move |cx| {
         let moved = moving.await;
@@ -247,5 +265,19 @@ mod tests {
         let folder = WatchFolderSettings { move_files_to_screenshots_folder: true, ..Default::default() };
         assert!(should_move_to_screenshots_folder(&folder, false));
         assert!(!should_move_to_screenshots_folder(&folder, true));
+    }
+
+    #[test]
+    fn a_file_is_moved_and_a_failed_move_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("sharex-watch-move-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to, other) = (dir.join("from.txt"), dir.join("to.txt"), dir.join("other.txt"));
+        std::fs::write(&from, "text").unwrap();
+        move_file(&from, &to).unwrap();
+        assert!(!from.exists());
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "text");
+        assert!(move_file(&from, &other).is_err());
+        assert!(!other.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
