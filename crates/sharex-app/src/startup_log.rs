@@ -213,7 +213,7 @@ pub(crate) fn startup_version(portable: bool) -> String {
 pub(crate) fn write(paths: &AppPaths, detection_method: Option<String>) {
     let startup = Startup {
         version: startup_version(paths.portable),
-        build: if cfg!(debug_assertions) { "Debug" } else { "Release" },
+        build: crate::main_window::build_name(),
         command_line: command_line(std::env::args_os()),
         personal_path: format!("{}{}", paths.personal_folder.display(), if paths.sandbox { " (sandbox)" } else { "" }),
         detection_method,
