@@ -17,7 +17,7 @@
 
 use super::builder::{sect_with_horizontal, sect_with_vertical};
 use super::fixed::{FDot6, Fixed, FIXED_HALF, clz, fdot6_round, fdot6_to_fixed, fixed_ceil_to_int, fixed_div, fixed_floor_to_int, left_shift, scalar_to_fdot6};
-use super::geometry::{chop_cubic_at_many, find_cubic_max_curvature, pt};
+use super::geometry::{chop_cubic_at_many, find_cubic_max_curvature, pt, set_length};
 use super::target::Target;
 use crate::sk_path::{SkPath, Verb, conic_to_quads};
 use tiny_skia::{LineCap, Point};
@@ -712,14 +712,6 @@ fn haircubic(pts: &[Point; 4], mut clip: Option<IRect>, cull: Option<&Cull>, pro
     }
 }
 
-/// `SkPoint::normalize` (`set_point_length` in doubles): `None` for a vector that can't be normalized.
-fn normalize(x: f32, y: f32) -> Option<Point> {
-    let (xx, yy) = (x as f64, y as f64);
-    let scale = 1.0 / (xx * xx + yy * yy).sqrt();
-    let (nx, ny) = ((x as f64 * scale) as f32, (y as f64 * scale) as f32);
-    (nx.is_finite() && ny.is_finite() && !(nx == 0.0 && ny == 0.0)).then(|| pt(nx, ny))
-}
-
 /// A verb's kind for `extend_pts` (`SkPath::Verb`, with `kDone_Verb` past the end).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
@@ -767,7 +759,7 @@ fn extend_pts(cap: LineCap, prev: Kind, next: Kind, pts: &mut [Point]) {
             controls = n - 1;
             pt(1.0, 0.0)
         } else {
-            normalize(tangent.x, tangent.y).unwrap_or(pt(0.0, 0.0))
+            set_length(tangent.x, tangent.y, 1.0).unwrap_or_default()
         };
         let mut i = 0;
         loop {
@@ -799,7 +791,7 @@ fn extend_pts(cap: LineCap, prev: Kind, next: Kind, pts: &mut [Point]) {
             controls = n - 1;
             pt(-1.0, 0.0)
         } else {
-            normalize(tangent.x, tangent.y).unwrap_or(pt(0.0, 0.0))
+            set_length(tangent.x, tangent.y, 1.0).unwrap_or_default()
         };
         let mut i = n - 1;
         loop {

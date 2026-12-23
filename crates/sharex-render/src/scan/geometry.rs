@@ -7,6 +7,19 @@ pub fn pt(x: f32, y: f32) -> Point {
     Point::from_xy(x, y)
 }
 
+/// `set_point_length` (`SkPoint::setLength`, `setNormalize`): the vector scaled to `length` in doubles, or `None`
+/// (Skia sets it to zero) when the result isn't finite or is zero.
+pub(crate) fn set_length(x: f32, y: f32, length: f32) -> Option<Point> {
+    let (xx, yy) = (x as f64, y as f64);
+    let dmag = (xx * xx + yy * yy).sqrt();
+    let dscale = length as f64 / dmag;
+    let (x, y) = ((x as f64 * dscale) as f32, (y as f64 * dscale) as f32);
+    if !x.is_finite() || !y.is_finite() || (x == 0.0 && y == 0.0) {
+        return None;
+    }
+    Some(pt(x, y))
+}
+
 fn is_not_monotonic(a: f32, b: f32, c: f32) -> bool {
     let ab = a - b;
     let mut bc = b - c;

@@ -13,7 +13,7 @@
 
 use tiny_skia::{LineCap, LineJoin, Point, Stroke};
 
-use crate::scan::geometry::{chop_cubic_at, find_cubic_max_curvature, pt, unit_quad_roots};
+use crate::scan::geometry::{chop_cubic_at, find_cubic_max_curvature, pt, set_length, unit_quad_roots};
 use crate::sk_path::{build_unit_arc, Affine, SkPath, Verb, NEARLY_ZERO, ROOT2_OVER2};
 
 fn add(a: Point, b: Point) -> Point {
@@ -66,19 +66,6 @@ fn can_normalize(dx: f32, dy: f32) -> bool {
 /// `!SkPointPriv::CanNormalize(v)`.
 fn degenerate_vector(v: Point) -> bool {
     !can_normalize(v.x, v.y)
-}
-
-/// `set_point_length` (`SkPoint::setLength`, `setNormalize`): the vector scaled to `length` in doubles, or `None`
-/// (Skia sets it to zero) when the result isn't finite or is zero.
-fn set_length(x: f32, y: f32, length: f32) -> Option<Point> {
-    let (xx, yy) = (x as f64, y as f64);
-    let dmag = (xx * xx + yy * yy).sqrt();
-    let dscale = length as f64 / dmag;
-    let (x, y) = ((x as f64 * dscale) as f32, (y as f64 * dscale) as f32);
-    if !x.is_finite() || !y.is_finite() || (x == 0.0 && y == 0.0) {
-        return None;
-    }
-    Some(pt(x, y))
 }
 
 /// `set_normal_unitnormal(before, after, scale, radius)`: the unit normal (the direction rotated counter-clockwise)
