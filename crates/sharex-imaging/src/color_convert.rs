@@ -173,10 +173,15 @@ pub fn from_decimal(dec: i32) -> [u8; 4] {
     [(dec >> 16 & 0xFF) as u8, (dec >> 8 & 0xFF) as u8, (dec & 0xFF) as u8, 255]
 }
 
+/// `text` without its leading `#` or `0x`, when it has one.
+fn without_hex_prefix(text: &str) -> &str {
+    ["#", "0x", "0X"].iter().find_map(|p| text.strip_prefix(p)).unwrap_or(text)
+}
+
 /// `ColorHelpers.HexToColor`: an optional `#` or `0x`, then 6 digits for RGB or 8 for RGBA and ARGB. `None` for the
 /// wrong length (`Color.Empty`) or a character that is not hexadecimal (where C# throws).
 pub fn from_hex(text: &str, format: ColorFormat) -> Option<[u8; 4]> {
-    let hex = text.strip_prefix('#').or_else(|| text.get(..2).filter(|p| p.eq_ignore_ascii_case("0x")).map(|_| &text[2..])).unwrap_or(text);
+    let hex = without_hex_prefix(text);
     let len = if format == ColorFormat::Rgb { 6 } else { 8 };
     if hex.len() != len || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -196,7 +201,7 @@ pub fn parse_color(text: &str) -> Option<[u8; 4]> {
     if text.is_empty() || text.chars().count() > 20 {
         return None;
     }
-    let hex = text.strip_prefix('#').or_else(|| text.get(..2).filter(|p| *p == "0x" || *p == "0X").map(|_| &text[2..])).unwrap_or(text);
+    let hex = without_hex_prefix(text);
     if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return from_hex(hex, ColorFormat::Rgb);
     }
