@@ -4,7 +4,7 @@
 Usage: affected-packages.py <base-commit> <head-commit>
 
 Prints `--workspace` when a change can reach every package (the root Cargo.toml or Cargo.lock, the toolchain or cargo
-config, or the CI files). Other files outside a package are ignored. Otherwise prints `-p <name>` for each package
+config, or the CI files). Other files outside a package are ignored, except those a package's tests read. Otherwise prints `-p <name>` for each package
 that changed plus every workspace package that depends on one of them, directly or not (normal, dev and build
 dependencies). Prints nothing when no package changed.
 """
@@ -27,6 +27,8 @@ GLOBAL_FILES = {
     "crates/profile_dirs.rs",
 }
 GLOBAL_DIRS = (".cargo/",)
+# Files outside a package that a package's tests read.
+READ_BY = {"scripts/api-keys-env.ps1": "sharex-uploaders"}
 
 
 def run(*args: str) -> str:
@@ -49,7 +51,7 @@ def main() -> int:
         if path in GLOBAL_FILES or path.startswith(GLOBAL_DIRS):
             print("--workspace")
             return 0
-        owner = next((name for d, name in dirs.items() if path.startswith(d + "/")), None)
+        owner = READ_BY.get(path) or next((name for d, name in dirs.items() if path.startswith(d + "/")), None)
         if owner is not None:
             touched.add(owner)
 
