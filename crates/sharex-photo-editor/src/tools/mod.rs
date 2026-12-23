@@ -558,6 +558,11 @@ impl<'a> Overlay<'a> {
         self.items.push(OverlayItem::Circle { center, radius, pen, fill });
     }
 
+    /// The outline of a round brush `size` document pixels wide.
+    pub fn brush_circle(&mut self, center: Point, size: f32) {
+        self.circle(center, (size / 2.0) as f64 * self.zoom(), OverlayPen::White, None);
+    }
+
     /// `Text` with C#'s default offset of 8, 8.
     pub fn text(&mut self, at: Point, text: String, background: Option<OverlayFill>) {
         let at = self.to_screen(at);

@@ -374,8 +374,7 @@ impl Tool for QuickSelectionTool {
 
     fn draw_overlay(&self, _host: &dyn EditorHost, overlay: &mut Overlay) {
         if let Some(p) = self.hover {
-            let radius = (self.size / 2.0) as f64 * overlay.zoom();
-            overlay.circle(p, radius, OverlayPen::White, None);
+            overlay.brush_circle(p, self.size);
         }
     }
 
@@ -523,8 +522,7 @@ impl Tool for SelectionBrushTool {
 
     fn draw_overlay(&self, _host: &dyn EditorHost, overlay: &mut Overlay) {
         if let Some(p) = self.hover {
-            let radius = (self.size / 2.0) as f64 * overlay.zoom();
-            overlay.circle(p, radius, OverlayPen::White, None);
+            overlay.brush_circle(p, self.size);
         }
     }
 
