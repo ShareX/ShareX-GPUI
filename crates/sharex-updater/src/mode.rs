@@ -231,7 +231,7 @@ fn folder_of(path: &Path) -> Option<PathBuf> {
 }
 
 /// The bundle of a program of macOS: the folder with the .app suffix that holds it.
-fn bundle_of(path: &Path) -> Option<PathBuf> {
+pub(crate) fn bundle_of(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .find(|ancestor| {
             ancestor

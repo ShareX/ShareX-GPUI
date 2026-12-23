@@ -759,7 +759,7 @@ mod tests {
         let staging = crate::extract::create_staging_dir(store.root()).expect("the staging folder is made");
         std::fs::write(staging.join("sharex"), b"half").expect("a file is unpacked");
         std::fs::create_dir(store.root().join(".old-1-2")).expect("the old slot is there");
-        let state = store.root().join(temp_state_name());
+        let state = store.root().join(format!(".{STATE_FILE}.new-{}", sys::unique_suffix()));
         std::fs::write(&state, b"{").expect("a state is half written");
         std::fs::write(store.root().join("notes.txt"), b"mine").expect("another file is there");
 
