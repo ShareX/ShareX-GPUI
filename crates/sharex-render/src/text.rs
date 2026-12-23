@@ -124,9 +124,6 @@ fn resolve_face(
 
 impl TextEngine {
     fn resolved_face(&mut self, spec: &TextSpec) -> Option<ResolvedFace> {
-        if self.resolved.len() >= 256 {
-            self.resolved.clear();
-        }
         let key = (spec.family.to_string(), spec.bold, spec.italic);
         if let Some(cached) = self.resolved.get(&key) {
             return cached.clone();
@@ -145,6 +142,9 @@ impl TextEngine {
             let name = face.families.first()?.0.clone();
             Some((name, face.weight, face.style, face.stretch))
         });
+        if self.resolved.len() >= 256 {
+            self.resolved.clear();
+        }
         self.resolved.insert(key, found.clone());
         found
     }
