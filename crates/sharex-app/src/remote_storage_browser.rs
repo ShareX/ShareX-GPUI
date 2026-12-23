@@ -502,18 +502,11 @@ impl RemoteStorageBrowserWindow {
                     window,
                     cx,
                     move |p, job| {
-                        let mut file = std::fs::File::create(&target).map_err(|e| RemoteStorageError::Failed(e.to_string()))?;
-                        let result = p.download(job, &item, &mut file);
-                        drop(file);
-                        match &result {
-                            // The storage may hold files that others put there, so the saved file is marked as a
-                            // download, with the item's public URL when it has one.
-                            Ok(()) => sharex_core::files::mark_downloaded(&target, p.url(&item).as_deref()),
-                            Err(_) => {
-                                let _ = std::fs::remove_file(&target);
-                            }
-                        }
-                        result
+                        download_to(&target, |file| p.download(job, &item, file))?;
+                        // The storage may hold files that others put there, so the saved file is marked as a
+                        // download, with the item's public URL when it has one.
+                        sharex_core::files::mark_downloaded(&target, p.url(&item).as_deref());
+                        Ok(())
                     },
                     Some(status),
                     |_, (), _, _| {},
@@ -683,6 +676,23 @@ impl RemoteStorageBrowserWindow {
         self.menu = Some((position, menu));
         cx.notify();
     }
+}
+
+/// Saves what `download` writes as `target`. It goes to a file beside it first, so that a download that fails leaves the
+/// file it was going to replace as it was.
+fn download_to(target: &std::path::Path, download: impl FnOnce(&mut std::fs::File) -> Result<(), RemoteStorageError>) -> Result<(), RemoteStorageError> {
+    let failed = |e: std::io::Error| RemoteStorageError::Failed(e.to_string());
+    let mut partial = target.as_os_str().to_owned();
+    partial.push(format!(".{}.part", std::process::id()));
+    let partial = PathBuf::from(partial);
+    let mut file = std::fs::File::create(&partial).map_err(failed)?;
+    let result = download(&mut file);
+    drop(file);
+    let result = result.and_then(|()| std::fs::rename(&partial, target).map_err(failed));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    result
 }
 
 /// The icon size of a `Button.toolbar-button` (`ControlStyles.axaml`: `FontSize="18"`).
@@ -1114,5 +1124,32 @@ impl Render for RemoteStorageBrowserWindow {
                 .child(sharex_ui::dismiss::popup(gpui::anchored().position(position).snap_to_window_with_margin(px(4.0)).child(menu)).with_priority(3))
             })
             .children(sharex_ui::message_box::owner_blocker(window.window_handle(), cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write as _;
+
+    #[test]
+    fn a_failed_download_leaves_the_file_it_would_replace() {
+        let dir = crate::test_support::temp_dir("remote-download");
+        let target = dir.join("photo.png");
+        std::fs::write(&target, b"old").unwrap();
+        let failed = download_to(&target, |file| {
+            file.write_all(b"half").unwrap();
+            Err(RemoteStorageError::Cancelled)
+        });
+        assert_eq!(failed, Err(RemoteStorageError::Cancelled));
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        let saved = download_to(&target, |file| {
+            file.write_all(b"new").unwrap();
+            Ok(())
+        });
+        assert_eq!(saved, Ok(()));
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no partial file stays behind");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
