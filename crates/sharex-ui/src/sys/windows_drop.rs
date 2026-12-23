@@ -431,11 +431,6 @@ pub fn register_drop_target(window: &Window, cx: &mut App, on_event: Box<dyn Fn(
         }
     }
     drop(target);
-    cx.spawn(async move |cx| {
-        while let Some(event) = queue.next().await {
-            cx.update(|cx| on_event(event, cx));
-        }
-    })
-    .detach();
+    queue.serve(cx, move |event, cx| on_event(event, cx));
     true
 }
