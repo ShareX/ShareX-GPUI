@@ -1,10 +1,12 @@
 //! Media Foundation webcam capture (`IMFSourceReader`) and GPU D3D11 camera PiP overlay compositor.
 
 use super::devices::{create_attributes, create_device_manager, enum_video_device_activates, mf_get_string};
-use super::graphics::{CameraCircleShader, GraphicsDevice, create_texture, video_input_view, video_output_view};
+use super::graphics::{
+    CameraCircleShader, GraphicsDevice, color_space, create_texture, video_content, video_input_view, video_output_view,
+    whole_rect,
+};
 use super::layout::{
-    compute_camera_source_rect, score_camera_mode,
-    unpack_mf_ratio, video_processor_color_space_bits,
+    compute_camera_source_rect, score_camera_mode, unpack_mf_ratio,
 };
 use crate::camera_overlay::camera_overlay_rect;
 use crate::{CameraCaptureInfo, PixelRect, RecordingOptions};
@@ -16,14 +18,13 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_OPAQUE,
-    D3D11_VIDEO_PROCESSOR_COLOR_SPACE, D3D11_VIDEO_PROCESSOR_CONTENT_DESC,
     D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT,
-    D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_PLAYBACK_NORMAL, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_VIDEO_PROCESSOR_STREAM, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
     ID3D11VideoContext, ID3D11VideoDevice, ID3D11VideoProcessor, ID3D11VideoProcessorEnumerator,
     ID3D11VideoProcessorOutputView,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_YUY2, DXGI_RATIONAL,
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_YUY2,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMFAttributes, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaBuffer,
@@ -459,22 +460,7 @@ impl CameraOverlay {
 
         let video_device: ID3D11VideoDevice = graphics.device.cast()?;
         let video_context: ID3D11VideoContext = graphics.context.cast()?;
-        let desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
-            InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
-            InputFrameRate: DXGI_RATIONAL {
-                Numerator: options.camera_frames_per_second,
-                Denominator: 1,
-            },
-            InputWidth: info.width,
-            InputHeight: info.height,
-            OutputFrameRate: DXGI_RATIONAL {
-                Numerator: options.camera_frames_per_second,
-                Denominator: 1,
-            },
-            OutputWidth: bounds.width,
-            OutputHeight: bounds.height,
-            Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
-        };
+        let desc = video_content((info.width, info.height), (bounds.width, bounds.height), options.camera_frames_per_second);
         let enumerator = unsafe { video_device.CreateVideoProcessorEnumerator(&desc) }
             .context("creating camera video processor enumerator")?;
         let in_support = unsafe { enumerator.CheckVideoProcessorFormat(format) }?;
@@ -507,16 +493,8 @@ impl CameraOverlay {
         let output = video_output_view(&video_device, &enumerator, &texture).context("creating camera output view")?;
 
         // Media Foundation and D3D11 assign opposite numeric values to full/limited nominal range.
-        let in_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
-            _bitfield: video_processor_color_space_bits(
-                0,
-                if yuv_matrix == 1 { 1 } else { 0 },
-                if nominal_range == 1 { 2 } else { 1 },
-            ),
-        };
-        let out_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
-            _bitfield: video_processor_color_space_bits(0, 0, 2),
-        };
+        let in_cs = color_space(0, u32::from(yuv_matrix == 1), if nominal_range == 1 { 2 } else { 1 });
+        let out_cs = color_space(0, 0, 2);
         let src_crop = compute_camera_source_rect(info.width, info.height, circular, align_x, align_y);
         let src_rect = RECT {
             left: src_crop.x,
@@ -524,12 +502,7 @@ impl CameraOverlay {
             right: src_crop.right(),
             bottom: src_crop.bottom(),
         };
-        let dst_rect = RECT {
-            left: 0,
-            top: 0,
-            right: bounds.width as i32,
-            bottom: bounds.height as i32,
-        };
+        let dst_rect = whole_rect(bounds.width, bounds.height);
         unsafe {
             video_context.VideoProcessorSetStreamFrameFormat(
                 &processor,
@@ -725,21 +698,11 @@ impl CameraOverlay {
         if abs_pitch < self.row_bytes || (self.format == DXGI_FORMAT_NV12 && pitch < 0) {
             bail!("The camera delivered an unsupported video stride.");
         }
-        let h = self.info.height as usize;
-        for row in 0..h {
-            let src_ptr = unsafe { top.offset((row as isize) * (pitch as isize)) };
-            let src = unsafe { std::slice::from_raw_parts(src_ptr, self.row_bytes) };
-            let dst = &mut self.upload_bytes[row * self.row_bytes..(row + 1) * self.row_bytes];
+        // NV12's chroma plane is half as high and follows the luma plane.
+        for (row, dst) in self.upload_bytes.chunks_exact_mut(self.row_bytes).enumerate() {
+            // SAFETY: the buffer has a row for each of the image's, `pitch` bytes apart.
+            let src = unsafe { std::slice::from_raw_parts(top.offset(row as isize * pitch as isize), self.row_bytes) };
             dst.copy_from_slice(src);
-        }
-        if self.format == DXGI_FORMAT_NV12 {
-            for row in 0..(h / 2) {
-                let src_ptr = unsafe { top.offset(((h + row) as isize) * (pitch as isize)) };
-                let src = unsafe { std::slice::from_raw_parts(src_ptr, self.row_bytes) };
-                let dst = &mut self.upload_bytes
-                    [(h + row) * self.row_bytes..(h + row + 1) * self.row_bytes];
-                dst.copy_from_slice(src);
-            }
         }
         Ok(())
     }
