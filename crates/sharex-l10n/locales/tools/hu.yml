@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "Időtartam:"
   VideoTrimmer_EmptyOutput: "Az FFmpeg nem hozott létre kimeneti videót."
   VideoTrimmer_End: "Vég:"
+  VideoTrimmer_Hint: "Húzza a végeket a levágáshoz. Az I és az O a lejátszófejhez állítja a kezdetet és a véget, a Space lejátszik."
   VideoTrimmer_InvalidVideo: "Válasszon ismert, véges hosszúságú videót."
   VideoTrimmer_Lossless: "Veszteségmentes"
   VideoTrimmer_Open: "Videó megnyitása..."

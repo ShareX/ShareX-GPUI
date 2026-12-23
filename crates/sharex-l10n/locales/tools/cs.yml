@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "Délka:"
   VideoTrimmer_EmptyOutput: "FFmpeg nevytvořil výstupní video."
   VideoTrimmer_End: "Konec:"
+  VideoTrimmer_Hint: "Tažením konců oříznete. I a O nastaví začátek a konec na přehrávací hlavu, Space přehraje."
   VideoTrimmer_InvalidVideo: "Vyberte video se známou konečnou délkou."
   VideoTrimmer_Lossless: "Bezeztrátový"
   VideoTrimmer_Open: "Otevřít video..."

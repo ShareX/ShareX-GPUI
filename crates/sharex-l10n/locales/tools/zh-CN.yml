@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "时长："
   VideoTrimmer_EmptyOutput: "FFmpeg 未生成输出视频。"
   VideoTrimmer_End: "结束："
+  VideoTrimmer_Hint: "拖动两端可修剪。I 和 O 将开始和结束位置设为播放头，Space 播放。"
   VideoTrimmer_InvalidVideo: "请选择时长已知且有限的视频。"
   VideoTrimmer_Lossless: "无损"
   VideoTrimmer_Open: "打开视频..."

@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "Durată:"
   VideoTrimmer_EmptyOutput: "FFmpeg nu a produs un videoclip de ieșire."
   VideoTrimmer_End: "Sfârșit:"
+  VideoTrimmer_Hint: "Trageți capetele pentru a tăia. I și O setează începutul și sfârșitul la capul de redare, Space redă."
   VideoTrimmer_InvalidVideo: "Selectează un videoclip cu durată cunoscută și finită."
   VideoTrimmer_Lossless: "Fără pierderi"
   VideoTrimmer_Open: "Deschide videoclipul..."

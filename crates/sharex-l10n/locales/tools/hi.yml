@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "अवधि:"
   VideoTrimmer_EmptyOutput: "FFmpeg ने आउटपुट वीडियो नहीं बनाया।"
   VideoTrimmer_End: "अंत:"
+  VideoTrimmer_Hint: "ट्रिम करने के लिए सिरे खींचें। I और O आरंभ और अंत को प्लेहेड पर सेट करते हैं, Space चलाता है।"
   VideoTrimmer_InvalidVideo: "ज्ञात और सीमित अवधि वाला वीडियो चुनें।"
   VideoTrimmer_Lossless: "हानिरहित"
   VideoTrimmer_Open: "वीडियो खोलें..."

@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "المدة:"
   VideoTrimmer_EmptyOutput: "لم يُنشئ FFmpeg فيديو إخراج."
   VideoTrimmer_End: "النهاية:"
+  VideoTrimmer_Hint: "اسحب الطرفين للقص. I وO لتعيين البداية والنهاية عند رأس التشغيل، وSpace للتشغيل."
   VideoTrimmer_InvalidVideo: "حدد فيديو ذا مدة معروفة ومحدودة."
   VideoTrimmer_Lossless: "بلا فقدان"
   VideoTrimmer_Open: "فتح فيديو..."

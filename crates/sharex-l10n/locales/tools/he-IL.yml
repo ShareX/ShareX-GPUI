@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "משך:"
   VideoTrimmer_EmptyOutput: "FFmpeg לא יצר וידאו פלט."
   VideoTrimmer_End: "סיום:"
+  VideoTrimmer_Hint: "יש לגרור את הקצוות כדי לחתוך. I ו-O מגדירים את ההתחלה והסיום בראש הנגינה, Space מנגן."
   VideoTrimmer_InvalidVideo: "בחר וידאו בעל משך ידוע וסופי."
   VideoTrimmer_Lossless: "ללא אובדן"
   VideoTrimmer_Open: "פתיחת וידאו..."

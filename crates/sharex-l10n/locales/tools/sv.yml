@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "Längd:"
   VideoTrimmer_EmptyOutput: "FFmpeg skapade ingen utdatavideo."
   VideoTrimmer_End: "Slut:"
+  VideoTrimmer_Hint: "Dra i ändarna för att trimma. I och O sätter start och slut vid spelhuvudet, Space spelar upp."
   VideoTrimmer_InvalidVideo: "Välj en video med en känd, ändlig längd."
   VideoTrimmer_Lossless: "Förlustfri"
   VideoTrimmer_Open: "Öppna video..."

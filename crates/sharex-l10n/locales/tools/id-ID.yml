@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "Durasi:"
   VideoTrimmer_EmptyOutput: "FFmpeg tidak menghasilkan video keluaran."
   VideoTrimmer_End: "Selesai:"
+  VideoTrimmer_Hint: "Seret kedua ujung untuk memangkas. I dan O mengatur awal dan akhir ke posisi putar, Space memutar."
   VideoTrimmer_InvalidVideo: "Pilih video dengan durasi terbatas yang diketahui."
   VideoTrimmer_Lossless: "Tanpa kehilangan"
   VideoTrimmer_Open: "Buka video..."

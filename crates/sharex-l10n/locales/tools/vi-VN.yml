@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "Thời lượng:"
   VideoTrimmer_EmptyOutput: "FFmpeg không tạo video đầu ra."
   VideoTrimmer_End: "Kết thúc:"
+  VideoTrimmer_Hint: "Kéo hai đầu để cắt. I và O đặt điểm bắt đầu và kết thúc tại đầu phát, Space phát."
   VideoTrimmer_InvalidVideo: "Chọn video có thời lượng xác định và hữu hạn."
   VideoTrimmer_Lossless: "Không mất dữ liệu"
   VideoTrimmer_Open: "Mở video..."

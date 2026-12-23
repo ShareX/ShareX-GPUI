@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "Czas trwania:"
   VideoTrimmer_EmptyOutput: "FFmpeg nie utworzył wyjściowego wideo."
   VideoTrimmer_End: "Koniec:"
+  VideoTrimmer_Hint: "Przeciągnij końce, aby przyciąć. I i O ustawiają początek i koniec na głowicy odtwarzania, Space odtwarza."
   VideoTrimmer_InvalidVideo: "Wybierz wideo o znanym, skończonym czasie trwania."
   VideoTrimmer_Lossless: "Bezstratny"
   VideoTrimmer_Open: "Otwórz wideo..."

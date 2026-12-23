@@ -1,4 +1,4 @@
-//! What is around every window: the options they open with, the title bar and the frame of a dialog.
+//! What is around every window: the options they open with, the title bar, the status bar and the frame of a dialog.
 
 use crate::TitleIcon;
 use gpui::{
@@ -123,6 +123,24 @@ pub fn main_button(id: &'static str, name: &'static str, icon: &'static str, ena
         .child(name)
         .map(|d| if enabled { d.hover(|s| s.bg(hsla(accent.with_alpha(0x78)))).active(|s| s.bg(hsla(accent.with_alpha(0x98)))) } else { d.opacity(0.4) });
     sharex_ui::focus::tab_stop(button, enabled, p)
+}
+
+/// Facts, the first of them brighter, then what the mouse and the keys do.
+pub fn status_bar(facts: Vec<String>, hint: &str) -> impl IntoElement + use<> {
+    let facts = facts.into_iter().enumerate().map(|(n, fact)| div().flex_none().whitespace_nowrap().when(n == 0, |d| d.text_color(hsla(c::TEXT))).child(fact).into_any_element());
+    div()
+        .flex_none()
+        .mt(px(m::STATUS_MARGIN_TOP))
+        .h(px(m::STATUS_HEIGHT))
+        .px(px(8.0))
+        .bg(hsla(c::CHROME))
+        .flex()
+        .items_center()
+        .gap(px(20.0))
+        .text_size(px(m::SMALL_FONT_SIZE))
+        .text_color(hsla(c::TEXT_DIM))
+        .children(facts.collect::<Vec<AnyElement>>())
+        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(sharex_ui::keys::shortcut_text(hint).into_owned()))
 }
 
 /// The frame of a dialog over a window.

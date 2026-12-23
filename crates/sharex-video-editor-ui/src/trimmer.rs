@@ -7,6 +7,7 @@ use crate::controls::{palette, tool_button, vsep};
 use crate::exporting::{ExportDialog, ExportServices, Exports};
 use crate::frame;
 use crate::host::{PlaysVideo, VideoWindow, Viewer};
+use crate::inspector::rate_text;
 use crate::layout::{self, View};
 use crate::media::MediaPreviews;
 use crate::single::{self, OneVideo, Opened};
@@ -398,6 +399,13 @@ impl VideoTrimmerWindow {
             )
             .child(timeline::view_controls(self, cx).flex_none())
     }
+
+    /// The video's size and rate, and what the mouse and the keys do.
+    fn status_bar(&self) -> impl IntoElement + use<> {
+        let project = &self.video.project;
+        let facts = project.media.first().map(|m| vec![format!("{} × {}", m.width, m.height), format!("{}: {}", tr(v::FrameRate), rate_text(project.canvas.rate))]);
+        frame::status_bar(facts.unwrap_or_default(), tr(t::VideoTrimmer_Hint))
+    }
 }
 
 impl PlaysVideo for VideoTrimmerWindow {
@@ -669,6 +677,7 @@ impl Render for VideoTrimmerWindow {
                     )
                     .child(timeline::overview(self, &p, cx)),
             )
+            .child(self.status_bar())
             .children(export)
             .children(blocker);
         // The frame the window draws itself on Linux.

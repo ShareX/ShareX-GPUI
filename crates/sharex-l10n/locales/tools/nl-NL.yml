@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "Duur:"
   VideoTrimmer_EmptyOutput: "FFmpeg heeft geen uitvoervideo gemaakt."
   VideoTrimmer_End: "Einde:"
+  VideoTrimmer_Hint: "Sleep de uiteinden om bij te snijden. I en O zetten het begin en einde op de afspeelkop, Space speelt af."
   VideoTrimmer_InvalidVideo: "Selecteer een video met een bekende, eindige duur."
   VideoTrimmer_Lossless: "Verliesvrij"
   VideoTrimmer_Open: "Video openen..."

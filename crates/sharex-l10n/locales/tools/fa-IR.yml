@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "مدت:"
   VideoTrimmer_EmptyOutput: "FFmpeg ویدئوی خروجی ایجاد نکرد."
   VideoTrimmer_End: "پایان:"
+  VideoTrimmer_Hint: "برای برش، دو سر را بکشید. I و O شروع و پایان را روی نشانگر پخش تنظیم می‌کنند و Space پخش می‌کند."
   VideoTrimmer_InvalidVideo: "ویدئویی با مدت‌زمان مشخص و محدود انتخاب کنید."
   VideoTrimmer_Lossless: "بدون افت کیفیت"
   VideoTrimmer_Open: "باز کردن ویدئو..."

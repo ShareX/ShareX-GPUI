@@ -707,6 +707,7 @@ tools:
   VideoTrimmer_Duration: "長さ:"
   VideoTrimmer_EmptyOutput: "FFmpeg は出力動画を生成しませんでした。"
   VideoTrimmer_End: "終了:"
+  VideoTrimmer_Hint: "両端をドラッグでトリミング。I と O で開始と終了を再生ヘッドに設定、Space で再生。"
   VideoTrimmer_InvalidVideo: "長さが判明している有効な動画を選択してください。"
   VideoTrimmer_Lossless: "ロスレス"
   VideoTrimmer_Open: "動画を開く..."
