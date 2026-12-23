@@ -240,9 +240,19 @@ pub(crate) fn strip_invalid_file_name_chars(name: &str) -> String {
         .collect()
 }
 
-/// A slice's file name without its extension: its name cleaned, or `slice_01` and on when it has none.
-pub(crate) fn slice_file_name(name: &str, index: usize) -> String {
-    if name.trim().is_empty() { format!("slice_{index:02}") } else { strip_invalid_file_name_chars(name) }
+/// A slice's file name without its extension: its name cleaned, or `slice_01` and on when that leaves nothing. A name
+/// another slice of this export has (ignoring case, as file systems do) takes a number after it, where C# writes the
+/// one file over the other. `used` holds the names given so far.
+pub(crate) fn slice_file_name(name: &str, index: usize, used: &mut std::collections::HashSet<String>) -> String {
+    let clean = strip_invalid_file_name_chars(name);
+    let base = if clean.trim().is_empty() { format!("slice_{index:02}") } else { clean };
+    let mut unique = base.clone();
+    let mut n = 2;
+    while !used.insert(unique.to_lowercase()) {
+        unique = format!("{base}_{n}");
+        n += 1;
+    }
+    unique
 }
 
 /// A row across the form with dimmed text (`TextBlock { Opacity = 0.8 }`).
@@ -734,6 +744,7 @@ impl PhotoEditorWindow {
             let doc = &v.docs[i].doc;
             let flat = compositor::flatten(doc);
             let mut index = 1;
+            let mut names = std::collections::HashSet::new();
             let mut result = Ok(());
             for slice in &doc.slices {
                 let bounds = sharex_photo_editor::geometry::RectI::intersection(slice.bounds, doc.bounds());
@@ -741,7 +752,7 @@ impl PhotoEditorWindow {
                     continue;
                 }
                 let part = sharex_photo_editor::surface::crop(&flat, bounds);
-                let path = folder.join(format!("{}.png", slice_file_name(&slice.name, index)));
+                let path = folder.join(format!("{}.png", slice_file_name(&slice.name, index, &mut names)));
                 if let Err(e) = image_io::save_bitmap(&part, &path, 90, false) {
                     result = Err(e.to_string());
                     break;
@@ -977,8 +988,9 @@ mod tests {
         let windows = std::path::MAIN_SEPARATOR == '\\';
         assert_eq!(strip_invalid_file_name_chars("a/b"), "ab");
         assert_eq!(strip_invalid_file_name_chars("a:b*c"), if windows { "abc" } else { "a:b*c" });
-        assert_eq!(slice_file_name("  ", 3), "slice_03");
-        assert_eq!(slice_file_name("Header", 3), "Header");
+        let mut used = std::collections::HashSet::new();
+        let names = ["  ", "Header", "header", "Header_2", "Header", "/", "slice_03"].map(|name| slice_file_name(name, 3, &mut used));
+        assert_eq!(names, ["slice_03", "Header", "header_2", "Header_2_2", "Header_3", "slice_03_2", "slice_03_3"]);
     }
 
 }
