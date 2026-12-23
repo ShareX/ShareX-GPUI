@@ -244,7 +244,7 @@ struct Place {
 
 /// `anchor` is Continue's centre in the menu; across, it is the middle of the width the menu gets on the pointer's monitor.
 fn place(menu: &Entity<FlyoutMenu>, size: gpui::Size<Pixels>, anchor: gpui::Point<Pixels>, cx: &App) -> Option<Place> {
-    // Windows reads the pointer in the capture crate, X11 in the UI crate's connection; Wayland has neither.
+    // The capture crate reads the pointer, and on X11 the UI crate's connection too; Wayland has neither.
     let cursor = sharex_capture::cursor_position().or_else(sharex_ui::native::pointer_position)?;
     let screens = crate::actions_toolbar::screens();
     let screen = crate::actions_toolbar::screen_at(&screens, cursor)?;

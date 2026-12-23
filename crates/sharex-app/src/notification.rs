@@ -869,12 +869,6 @@ pub fn toast_presentation(os: &str, wayland: bool, planned: Option<sharex_sessio
     }
 }
 
-/// Whether GPUI opens its windows on Wayland: its Linux backend picks Wayland when `WAYLAND_DISPLAY` is set and not
-/// empty, else X11, and ignores `XDG_SESSION_TYPE` (the same rule as Region Capture's).
-pub fn session_is_wayland(wayland_display: Option<&str>) -> bool {
-    wayland_display.is_some_and(|d| !d.is_empty())
-}
-
 /// The presentation the session and the environment give, decided once.
 fn base_presentation() -> ToastPresentation {
     use sharex_session::Feature;
@@ -890,7 +884,7 @@ fn base_presentation() -> ToastPresentation {
         let planned = plan.get(Feature::Notifications).first().copied();
         // An override counts when the plan took it (it leaves the one backend), not when it named something unknown.
         let forced = overrides.forced.contains_key(&Feature::Notifications) && plan.get(Feature::Notifications).len() == 1;
-        let wayland = session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
+        let wayland = sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref());
         let presentation = toast_presentation(os, wayland, planned, forced);
         log::info!("notifications: {} ({presentation:?})", planned.map(sharex_session::Backend::name).unwrap_or("none"));
         presentation
@@ -1453,7 +1447,7 @@ fn placement(config: &NotificationConfig, cx: &App) -> Placement {
         let display = display_by_id(monitor.id, &ids, crate::sys::DISPLAY_IDS_ARE_CAPTURE_IDS)
             .or_else(|| sharex_region::overlay::match_monitors(&monitors, &displays).get(index).copied().flatten())
             .map(|i| &displays[i]);
-        let x_screens = sharex_region::overlay::displays_are_x_screens(std::env::consts::OS, session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref()));
+        let x_screens = sharex_region::overlay::displays_are_x_screens(std::env::consts::OS, sharex_region::overlay::session_is_wayland(std::env::var("WAYLAND_DISPLAY").ok().as_deref()));
         let area = toast_area(crate::platform::logical_work_area(monitor), monitor.logical, display.map(|d| d.visible_bounds()), x_screens);
         return Placement { area, display: display.map(|d| d.id()), scale: monitor.scale_factor.max(0.1), desktop_scale: Some(desktop_scale(monitor)) };
     }
@@ -2446,13 +2440,6 @@ mod tests {
         assert_eq!(toast_presentation("linux", false, Some(InApp), true), Window);
         // Other systems follow the window.
         assert_eq!(toast_presentation("freebsd", true, Some(Desktop), false), Window);
-    }
-
-    #[test]
-    fn wayland_is_what_gpui_picks() {
-        assert!(session_is_wayland(Some("wayland-1")));
-        assert!(!session_is_wayland(Some("")));
-        assert!(!session_is_wayland(None));
     }
 
     #[test]
