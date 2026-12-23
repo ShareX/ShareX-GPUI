@@ -3241,12 +3241,7 @@ fn chalk_drawing(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     let mut rng: i32 = 12345;
     let noise: Vec<f32> = (0..w * h)
-        .map(|_| {
-            rng ^= rng << 13;
-            rng ^= rng >> 17;
-            rng ^= rng << 5;
-            (rng & 0x7FFF_FFFF) as f32 / i32::MAX as f32
-        })
+        .map(|_| next_float(&mut rng))
         .collect();
 
     let (board, chalk) = (v.color("board_color"), v.color("chalk_color"));
@@ -9672,10 +9667,8 @@ fn voronoi_mosaic(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mut seeds = Vec::with_capacity(cell_count);
     let mut state = 42i32;
     for _ in 0..cell_count {
-        state = xorshift(state);
-        let x = (state & 0x7FFF_FFFF) as f32 / i32::MAX as f32 * w as f32;
-        state = xorshift(state);
-        let y = (state & 0x7FFF_FFFF) as f32 / i32::MAX as f32 * h as f32;
+        let x = next_float(&mut state) * w as f32;
+        let y = next_float(&mut state) * h as f32;
         seeds.push((x, y));
     }
     let cell_size = ((w * h) as f32 / cell_count as f32).sqrt() * 2.0;
@@ -10243,10 +10236,7 @@ fn woodcut_print(source: &RgbaImage, v: &Values) -> RgbaImage {
     let phases: Option<Vec<f32>> = (grain_weight > 0.001).then(|| {
         let mut rng = 7919i32;
         (0..h)
-            .map(|_| {
-                rng = xorshift(rng);
-                (rng & 0x7FFF_FFFF) as f32 / i32::MAX as f32 * std::f32::consts::PI * 2.0
-            })
+            .map(|_| next_float(&mut rng) * std::f32::consts::PI * 2.0)
             .collect()
     });
     let ink = v.color("ink_color");
@@ -10785,15 +10775,6 @@ fn crop_rect_signed(src: &RgbaImage, x: i32, y: i32, w: u32, h: u32) -> RgbaImag
         }
     })
 }
-
-    /// The xorshift step the Voronoi mosaic and woodcut print effects draw their pseudo-random numbers with (C#
-    /// `int` shifts: arithmetic right shift, bits shifted out on the left dropped).
-    fn xorshift(mut state: i32) -> i32 {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        state
-    }
 
     /// The source pixel as C# reads it from `SKBitmap.Pixels`: no color under zero alpha.
     #[inline]

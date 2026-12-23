@@ -1011,12 +1011,10 @@ fn tile_shuffle(source: &RgbaImage, columns: i32, rows: i32, seed: i32, gap: f32
     let gap = gap.clamp(0.0, 50.0);
     let total = (cols * rows) as usize;
     let mut indices: Vec<usize> = (0..total).collect();
-    // Fisher-Yates driven by the C# xorshift on a 32-bit signed int.
+    // Fisher-Yates.
     let mut rng: i32 = if seed == 0 { 1 } else { seed };
     for i in (1..total).rev() {
-        rng ^= rng.wrapping_shl(13);
-        rng ^= rng >> 17;
-        rng ^= rng.wrapping_shl(5);
+        xorshift(&mut rng);
         let j = ((rng & 0x7FFF_FFFF) as u32 % (i as u32 + 1)) as usize;
         indices.swap(i, j);
     }

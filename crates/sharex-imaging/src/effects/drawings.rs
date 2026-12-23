@@ -622,14 +622,6 @@ fn fake_cursor(source: &RgbaImage, v: &Values) -> RgbaImage {
 // ---------------------------------------------------------------------------------------------------------------------
 // Fake Hair
 
-/// The xorshift `FakeHairImageEffect.NextFloat` draws from.
-fn next_float(state: &mut i32) -> f32 {
-    *state ^= *state << 13;
-    *state ^= *state >> 17;
-    *state ^= *state << 5;
-    (*state & 0x7FFF_FFFF) as f32 / i32::MAX as f32
-}
-
 fn fake_hair(s: &RgbaImage, v: &Values) -> RgbaImage {
     // Seeded from `Environment.TickCount` in C#: a new pattern every time.
     let ticks = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as i32);

@@ -634,6 +634,20 @@ pub fn screen(base: f32, blend: f32) -> f32 {
     1.0 - (1.0 - b) * (1.0 - s)
 }
 
+/// The xorshift step several effects draw their pseudo-random numbers with (C# `int` shifts: arithmetic right shift,
+/// bits shifted out on the left dropped).
+pub fn xorshift(state: &mut i32) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+}
+
+/// The next number of an [`xorshift`] generator, from 0 to 1.
+pub fn next_float(state: &mut i32) -> f32 {
+    xorshift(state);
+    (*state & 0x7FFF_FFFF) as f32 / i32::MAX as f32
+}
+
 /// `Environment.ExpandEnvironmentVariables`: each `%NAME%` of a variable that exists is replaced by its value; other
 /// text, and `%NAME%` of a variable that does not exist, is kept as it is (the closing `%` may open the next name).
 pub fn expand_environment(text: &str) -> String {
