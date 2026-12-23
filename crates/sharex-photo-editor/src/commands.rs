@@ -155,6 +155,8 @@ impl PhotoDocument {
     pub fn group_layers(&mut self) -> CommandOutcome {
         let layers: Vec<LayerId> =
             self.selected_layers().into_iter().filter(|&id| self.find_layer(id).is_some_and(|l| !l.is_background)).collect();
+        // One whose group is among them moves with it.
+        let layers: Vec<LayerId> = layers.iter().copied().filter(|&l| !layers.iter().any(|&o| o != l && self.is_descendant(l, o))).collect();
         if layers.is_empty() {
             return CommandOutcome::Nothing;
         }
