@@ -421,7 +421,7 @@ pub fn resize_image(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
         });
         return from_pixels(width, height, out);
     }
-    let out = resize_catmull_rom(&premultiplied(Src::new(source).px), sw, sh, width as usize, height as usize);
+    let out = resize_catmull_rom(&Src::new(source).px.iter().map(|&c| premultiply(c)).collect::<Vec<_>>(), sw, sh, width as usize, height as usize);
     from_pixels(width, height, out.into_iter().map(unpremultiply).collect())
 }
 
@@ -1168,9 +1168,9 @@ fn remove_background(source: &RgbaImage, v: &Values) -> RgbaImage {
     let process_scale = (MAX_PROCESS_DIMENSION / width.max(height) as f32).min(1.0);
     let pw = (round_half_even(width as f32 * process_scale) as usize).max(1);
     let ph = (round_half_even(height as f32 * process_scale) as usize).max(1);
-    let premul = premultiplied(source_px);
     let working: Vec<Px> = if process_scale < 0.999 {
-        resize_catmull_rom(&premul, width, height, pw, ph).into_iter().map(unpremultiply).collect()
+        let premultiplied: Vec<Px> = source_px.iter().map(|&c| premultiply(c)).collect();
+        resize_catmull_rom(&premultiplied, width, height, pw, ph).into_iter().map(unpremultiply).collect()
     } else {
         source_px.iter().map(|&c| skia_px(c)).collect()
     };
@@ -1407,16 +1407,6 @@ fn center_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
     let dx = (x - cx) / (w * 0.5).max(1.0);
     let dy = (y - cy) / (h * 0.5).max(1.0);
     1.0 - smooth_step(0.22, 1.0, (dx * dx + dy * dy).sqrt())
-}
-
-/// The straight pixels premultiplied, as Skia stores them.
-fn premultiplied(px: &[Px]) -> Vec<[u8; 4]> {
-    px.iter()
-        .map(|&c| {
-            let p = tiny_skia::ColorU8::from_rgba(c[0], c[1], c[2], c[3]).premultiply();
-            [p.red(), p.green(), p.blue(), p.alpha()]
-        })
-        .collect()
 }
 
 /// A premultiplied pixel read back straight (`SKBitmap.Pixels`): each channel divided by alpha in float, rounded.

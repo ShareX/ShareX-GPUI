@@ -221,6 +221,18 @@ pub fn transparent(w: u32, h: u32) -> RgbaImage {
     RgbaImage::new(w.max(1), h.max(1))
 }
 
+/// A straight pixel premultiplied, as Skia stores it.
+pub fn premultiply(c: Px) -> [u8; 4] {
+    let p = ColorU8::from_rgba(c[0], c[1], c[2], c[3]).premultiply();
+    [p.red(), p.green(), p.blue(), p.alpha()]
+}
+
+/// A premultiplied pixel read back straight, as tiny-skia rounds it.
+pub fn demultiply(p: PremultipliedColorU8) -> Px {
+    let c = p.demultiply();
+    [c.red(), c.green(), c.blue(), c.alpha()]
+}
+
 /// A premultiplied copy for drawing with tiny-skia.
 pub fn to_pixmap(image: &RgbaImage) -> Pixmap {
     let mut pixmap = Pixmap::new(image.width().max(1), image.height().max(1)).expect("non-empty size");
@@ -287,14 +299,7 @@ pub fn skia_round_trip(c: Px) -> Px {
 
 /// A straight-alpha copy of a tiny-skia pixmap.
 pub fn from_pixmap(pixmap: &Pixmap) -> RgbaImage {
-    let px = pixmap
-        .pixels()
-        .iter()
-        .map(|p: &PremultipliedColorU8| {
-            let c = p.demultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
+    let px = pixmap.pixels().iter().map(|&p| demultiply(p)).collect();
     from_pixels(pixmap.width(), pixmap.height(), px)
 }
 
@@ -317,13 +322,7 @@ pub fn canvas_from_image(image: &RgbaImage) -> Canvas {
         canvas.pixels_mut().copy_from_slice(&skia_pixels(image));
         return canvas;
     }
-    let px = image
-        .pixels()
-        .map(|p| {
-            let c = ColorU8::from_rgba(p.0[0], p.0[1], p.0[2], p.0[3]).premultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
+    let px = image.pixels().map(|p| premultiply(p.0)).collect();
     Canvas::from_pixels(w, h, px)
 }
 
@@ -343,13 +342,7 @@ pub fn from_canvas(canvas: &Canvas) -> RgbaImage {
     let px = canvas
         .pixels()
         .iter()
-        .map(|&[r, g, b, a]| match PremultipliedColorU8::from_rgba(r, g, b, a) {
-            Some(p) => {
-                let c = p.demultiply();
-                [c.red(), c.green(), c.blue(), c.alpha()]
-            }
-            None => TRANSPARENT,
-        })
+        .map(|&[r, g, b, a]| PremultipliedColorU8::from_rgba(r, g, b, a).map_or(TRANSPARENT, demultiply))
         .collect();
     from_pixels(canvas.width(), canvas.height(), px)
 }

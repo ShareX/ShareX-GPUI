@@ -8,7 +8,7 @@
 use super::helpers::*;
 pub use super::helpers::{check_size, filled_pixmap, fits, from_pixmap, par_rows_px, skia_round_trip, to_pixmap};
 use image::RgbaImage;
-use tiny_skia::{BlendMode, ColorU8, FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, PathSegment, Pixmap, PixmapMut, PixmapPaint, Point, PremultipliedColorU8, Rect, Stroke, Transform};
+use tiny_skia::{BlendMode, FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, PathSegment, Pixmap, PixmapMut, PixmapPaint, Point, PremultipliedColorU8, Rect, Stroke, Transform};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Gaussian blur (`SKImageFilter.CreateBlur`, `SKMaskFilter.CreateBlur`)
@@ -984,16 +984,10 @@ pub fn clip_bitmap(source: &RgbaImage, path: &sharex_render::sk_path::SkPath) ->
             p.0 = if a == 0 { TRANSPARENT } else { [p.0[0], p.0[1], p.0[2], a] };
             continue;
         }
-        let pm = ColorU8::from_rgba(p.0[0], p.0[1], p.0[2], p.0[3]).premultiply();
         let scale = m as u32 + 1;
         let ch = |v: u8| ((v as u32 * scale) >> 8) as u8;
-        p.0 = match PremultipliedColorU8::from_rgba(ch(pm.red()), ch(pm.green()), ch(pm.blue()), ch(pm.alpha())) {
-            Some(c) => {
-                let d = c.demultiply();
-                [d.red(), d.green(), d.blue(), d.alpha()]
-            }
-            None => TRANSPARENT,
-        };
+        let [r, g, b, a] = premultiply(p.0).map(ch);
+        p.0 = PremultipliedColorU8::from_rgba(r, g, b, a).map_or(TRANSPARENT, demultiply);
     }
     out
 }
