@@ -1214,8 +1214,13 @@ pub fn upload_resolved_with_secrets(
                 // instance usually uploads with the built-in account's token, which goes back as for a built-in
                 // upload (#1799); the caller's compare-and-swap stores it only while the built-in account still holds
                 // the token the upload started from, so an unsealed instance's own token never reaches the file.
-                if inst.secret_ref.is_some() {
-                    result.refreshed_oauth = None;
+                // One the upload refreshed itself is stored there now.
+                if inst.secret_ref.is_some()
+                    && let Some(refreshed) = result.refreshed_oauth.take()
+                    && let Some(store) = secrets
+                    && let Err(e) = crate::instance_oauth::store_refreshed(store, inst, &refreshed)
+                {
+                    log::warn!("{e}");
                 }
                 if let Some(w) = refresh_warning {
                     // A successful upload must stay a success (the CLI treats any error text as a failure and would

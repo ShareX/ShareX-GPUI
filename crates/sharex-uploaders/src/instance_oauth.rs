@@ -729,6 +729,15 @@ pub fn refresh_before_upload_at(
     Ok(RefreshReport { refreshed: true, warning })
 }
 
+/// Stores the token an upload of `instance` refreshed by itself, if its entry still holds the one the upload started from.
+pub(crate) fn store_refreshed(store: &dyn SecretStore, instance: &DestinationInstance, refreshed: &crate::oauth::RefreshedOAuth) -> Result<bool, String> {
+    let (Some(secret_ref), Some(key)) = (instance.secret_ref.as_deref(), oauth2_account_key_for(&instance.uploader)) else { return Ok(false) };
+    let started = refreshed.initial_token.as_ref().map(|t| t.refresh_token.as_str()).unwrap_or_default();
+    let info = OAuth2Info { token: Some(refreshed.token.clone()), ..Default::default() };
+    persist_token(store, secret_ref, key, started, &info)
+        .map_err(|e| tr(s::DestinationInstance_Refreshed_not_stored).replace("{0}", &instance.name).replace("{1}", &e))
+}
+
 /// Writes the token fields of `info` into the entry at `secret_ref`, and only those three fields, if the entry still holds
 /// the refresh token this refresh started from. `Ok(false)`: the entry changed (a newer sign-in or sign-out) or is gone
 /// (the instance was removed), so nothing is written and no entry is created.
