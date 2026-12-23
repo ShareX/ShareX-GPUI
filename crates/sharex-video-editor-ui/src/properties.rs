@@ -85,18 +85,19 @@ pub fn content_label(content: &Content) -> Option<(String, &'static str)> {
             let line = text.text.split_whitespace().collect::<Vec<_>>().join(" ");
             (if line.is_empty() { tr(im::ToolbarCustomizationItemViewModel_Text).to_owned() } else { line }, ie_icons::TEXT)
         }
-        Content::Shape(s) => (
-            shape_name(s.kind).to_owned(),
-            match s.kind {
-                ShapeKind::Rectangle => ie_icons::RECTANGLE,
-                ShapeKind::Ellipse => ie_icons::ELLIPSE,
-                ShapeKind::Arrow => ie_icons::ARROW,
-                ShapeKind::Line => ie_icons::LINE,
-            },
-        ),
+        Content::Shape(s) => (shape_name(s.kind).to_owned(), shape_icon(s.kind)),
         Content::Region(r) => (region_name(r.kind).to_owned(), region_icon(r.kind)),
         Content::Zoom(_) => (tr(v::Zoom).to_owned(), i::ZOOM_IN),
     })
+}
+
+fn shape_icon(kind: ShapeKind) -> &'static str {
+    match kind {
+        ShapeKind::Rectangle => ie_icons::RECTANGLE,
+        ShapeKind::Ellipse => ie_icons::ELLIPSE,
+        ShapeKind::Arrow => ie_icons::ARROW,
+        ShapeKind::Line => ie_icons::LINE,
+    }
 }
 
 fn region_icon(kind: RegionKind) -> &'static str {
@@ -110,19 +111,18 @@ fn region_icon(kind: RegionKind) -> &'static str {
 /// What the rail offers to add, with its name and icon.
 pub fn addable() -> Vec<(Content, &'static str, &'static str)> {
     let text = Text { text: tr(v::TextPlaceholder).to_owned(), ..Default::default() };
-    let arrow = Shape { kind: ShapeKind::Arrow, width: 0.35, stroke: 0.012, ..Default::default() };
-    let region = |kind| Content::Region(Region { kind, ..Default::default() });
-    let spotlight = Region { kind: RegionKind::Spotlight, round: 0.2, feather: 0.1, ..Default::default() };
+    let shape = |kind| (Content::Shape(Shape::new(kind)), shape_name(kind), shape_icon(kind));
+    let region = |kind| (Content::Region(Region::new(kind)), region_name(kind), region_icon(kind));
     vec![
         (Content::Text(text), tr(im::ToolbarCustomizationItemViewModel_Text), ie_icons::TEXT),
         (Content::Zoom(Zoom::default()), tr(v::Zoom), i::ZOOM_IN),
-        (Content::Shape(arrow), shape_name(ShapeKind::Arrow), ie_icons::ARROW),
-        (Content::Shape(Shape { kind: ShapeKind::Line, width: 0.35, stroke: 0.012, ..Default::default() }), shape_name(ShapeKind::Line), ie_icons::LINE),
-        (Content::Shape(Shape::default()), shape_name(ShapeKind::Rectangle), ie_icons::RECTANGLE),
-        (Content::Shape(Shape { kind: ShapeKind::Ellipse, ..Default::default() }), shape_name(ShapeKind::Ellipse), ie_icons::ELLIPSE),
-        (region(RegionKind::Blur), region_name(RegionKind::Blur), ie_icons::BLUR),
-        (region(RegionKind::Pixelate), region_name(RegionKind::Pixelate), ie_icons::PIXELATE),
-        (Content::Region(spotlight), region_name(RegionKind::Spotlight), ie_icons::SPOTLIGHT),
+        shape(ShapeKind::Arrow),
+        shape(ShapeKind::Line),
+        shape(ShapeKind::Rectangle),
+        shape(ShapeKind::Ellipse),
+        region(RegionKind::Blur),
+        region(RegionKind::Pixelate),
+        region(RegionKind::Spotlight),
     ]
 }
 
@@ -273,9 +273,10 @@ impl VideoEditorWindow {
         };
         let line = self.color_button("ve-stroke-color", to_rgba8(shape.stroke_color), true, p, cx, move |this, c, cx| set_color(this, "stroke", cx, &|s| s.stroke_color = to_color(c)));
         let fill = self.color_button("ve-fill-color", to_rgba8(shape.fill), true, p, cx, move |this, c, cx| set_color(this, "fill", cx, &|s| s.fill = to_color(c)));
+        let new = Shape::new(shape.kind);
         self.section("ve-sec-shape", shape_name(shape.kind), cx)
             .child(row(tr(hi::HistoryWindows_Type), kind))
-            .child(self.clip_slider(id, slider("ve-stroke", tr(im::AnnotationToolbar_Thickness), shape.stroke, (0.0, 0.05), 0.0005, 0.009, pixels(shape.stroke)), cx, edit(|s, v| s.stroke = v)))
+            .child(self.clip_slider(id, slider("ve-stroke", tr(im::AnnotationToolbar_Thickness), shape.stroke, (0.0, 0.05), 0.0005, new.stroke, pixels(shape.stroke)), cx, edit(|s, v| s.stroke = v)))
             .child(row(tr(im::MainViewModel_BackgroundModeColor), line))
             .when(!shape.kind.is_line(), |d| d.child(row(tr(v::Fill), fill)))
             .when(shape.kind == ShapeKind::Rectangle, |d| {
@@ -307,11 +308,12 @@ impl VideoEditorWindow {
                 }
             });
         });
+        let new = Region::new(region.kind);
         self.section("ve-sec-region", region_name(region.kind), cx)
             .child(row(tr(hi::HistoryWindows_Type), kind))
-            .child(self.clip_slider(id, slider("ve-strength", tr(fx::ImageEffectProperty_Strength), region.strength, (0.0, 1.0), 0.01, 0.5, percent(region.strength)), cx, edit(|r, v| r.strength = v)))
-            .child(self.clip_slider(id, slider("ve-feather", tr(v::Softness), region.feather, (0.0, 1.0), 0.01, 0.05, percent(region.feather)), cx, edit(|r, v| r.feather = v)))
-            .child(self.clip_slider(id, slider("ve-round", tr(v::Roundness), region.round, (0.0, 1.0), 0.01, 0.1, percent(region.round)), cx, edit(|r, v| r.round = v)))
+            .child(self.clip_slider(id, slider("ve-strength", tr(fx::ImageEffectProperty_Strength), region.strength, (0.0, 1.0), 0.01, new.strength, percent(region.strength)), cx, edit(|r, v| r.strength = v)))
+            .child(self.clip_slider(id, slider("ve-feather", tr(v::Softness), region.feather, (0.0, 1.0), 0.01, new.feather, percent(region.feather)), cx, edit(|r, v| r.feather = v)))
+            .child(self.clip_slider(id, slider("ve-round", tr(v::Roundness), region.round, (0.0, 1.0), 0.01, new.round, percent(region.round)), cx, edit(|r, v| r.round = v)))
             .into_any_element()
     }
 
