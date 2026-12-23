@@ -2172,6 +2172,89 @@ impl FfmpegRecorder {
         Ok(())
     }
 
+    fn check_abort(&self) -> Result<()> {
+        if self.abort_requested.load(Ordering::Acquire) {
+            bail!("Recording aborted.");
+        }
+        Ok(())
+    }
+
+    /// Ends the last segment and makes the output file out of the segments. The caller removes the temp files, and the
+    /// output too after an error.
+    fn finish_recording(&mut self) -> Result<RecordingResult> {
+        if !self.started {
+            bail!("Recording stopped before capture began.");
+        }
+
+        let last_segment = self.active_process.take().map(|(proc, seg_path)| {
+            let already_stopping = self.stop_requested.load(Ordering::Acquire);
+            (proc.finish(already_stopping, None, Some(&self.abort_requested), Some(&self.stop_requested)), seg_path)
+        });
+        self.clock.stop();
+        self.recording = false;
+        self.paused = false;
+        match last_segment {
+            Some((Ok(summary), seg_path)) => self.keep_segment(summary, seg_path),
+            // The segments before it are whole: a recording that was paused keeps them.
+            Some((Err(err), _)) if !self.completed_segments.is_empty() && !self.abort_requested.load(Ordering::Acquire) => {
+                self.callbacks.emit_diagnostic(format!("{err:#}"));
+            }
+            Some((Err(err), _)) => return Err(err),
+            None => {}
+        }
+        self.check_abort()?;
+
+        let merged_path = match self.completed_segments.as_slice() {
+            [] => match &self.capture_lost {
+                Some(err) => bail!("{err}"),
+                None => bail!("FFmpeg did not produce a recording output file."),
+            },
+            [only] => only.clone(),
+            _ => {
+                let merged = self.temp_sibling("merged");
+                concat_videos(&self.ffmpeg_path, &self.completed_segments, &merged, true, Some(&self.abort_requested))?;
+                merged
+            }
+        };
+        // An abort while the segments were joined: nothing is kept.
+        self.check_abort()?;
+
+        let output_path = &self.options.output_path;
+        if self.two_pass {
+            if self.ffmpeg.video_codec == FFmpegVideoCodec::gif {
+                encode_two_pass_gif(
+                    &self.ffmpeg_path,
+                    &merged_path,
+                    output_path,
+                    &self.ffmpeg,
+                    &self.callbacks,
+                    Some(&self.abort_requested),
+                )?;
+            } else {
+                self.options.output_path = encode_two_pass_video(
+                    &self.ffmpeg_path,
+                    &merged_path,
+                    output_path,
+                    self.options.frames_per_second,
+                    &self.ffmpeg,
+                    &self.callbacks,
+                    Some(&self.abort_requested),
+                )?;
+            }
+        } else if let Err(err) = std::fs::rename(&merged_path, output_path) {
+            std::fs::copy(&merged_path, output_path).with_context(|| format!("Failed to finalize output ({err})"))?;
+        }
+
+        Ok(RecordingResult {
+            output_path: self.options.output_path.clone(),
+            duration: self.clock.elapsed(),
+            video_frames: self.total_video_frames,
+            dropped_video_frames: 0,
+            audio_discontinuities: 0,
+            encoder: self.encoder_info(),
+        })
+    }
+
     fn cleanup_temp_files(&mut self, remove_output: bool) {
         for file in self.temp_files.drain(..) {
             if file != self.options.output_path {
@@ -2299,133 +2382,10 @@ impl RecorderBackend for FfmpegRecorder {
         if !self.prepared {
             bail!("The recorder has not been prepared.");
         }
-        if !self.started {
-            self.finished = true;
-            self.cleanup_temp_files(true);
-            bail!("Recording stopped before capture began.");
-        }
-
-        if let Some((proc, seg_path)) = self.active_process.take() {
-            let already_stopping = self.stop_requested.load(Ordering::Acquire);
-            let res = proc.finish(
-                already_stopping,
-                None,
-                Some(&self.abort_requested),
-                Some(&self.stop_requested),
-            );
-            match res {
-                Ok(summary) => self.keep_segment(summary, seg_path),
-                // The segments before it are whole: a recording that was paused keeps them.
-                Err(err) if !self.completed_segments.is_empty() && !self.abort_requested.load(Ordering::Acquire) => {
-                    self.callbacks.emit_diagnostic(format!("{err:#}"));
-                }
-                Err(err) => {
-                    self.clock.stop();
-                    self.recording = false;
-                    self.paused = false;
-                    self.finished = true;
-                    self.cleanup_temp_files(true);
-                    return Err(err);
-                }
-            }
-        }
-
-        self.clock.stop();
-        self.recording = false;
-        self.paused = false;
-
-        if self.abort_requested.load(Ordering::Acquire) {
-            self.finished = true;
-            self.cleanup_temp_files(true);
-            bail!("Recording aborted.");
-        }
-
-        if self.completed_segments.is_empty() {
-            self.finished = true;
-            self.cleanup_temp_files(true);
-            match &self.capture_lost {
-                Some(err) => bail!("{err}"),
-                None => bail!("FFmpeg did not produce a recording output file."),
-            }
-        }
-
-        let merged_path = if self.completed_segments.len() == 1 {
-            self.completed_segments[0].clone()
-        } else {
-            let merged = self.temp_sibling("merged");
-            if let Err(err) = concat_videos(
-                &self.ffmpeg_path,
-                &self.completed_segments,
-                &merged,
-                true,
-                Some(&self.abort_requested),
-            ) {
-                self.finished = true;
-                self.cleanup_temp_files(true);
-                return Err(err);
-            }
-            merged
-        };
-
-        // An abort while the segments were joined: nothing is kept.
-        if self.abort_requested.load(Ordering::Acquire) {
-            self.finished = true;
-            let _ = std::fs::remove_file(&merged_path);
-            self.cleanup_temp_files(true);
-            bail!("Recording aborted.");
-        }
-
-        if self.two_pass {
-            let encode_res: Result<()> = if self.ffmpeg.video_codec == FFmpegVideoCodec::gif {
-                encode_two_pass_gif(
-                    &self.ffmpeg_path,
-                    &merged_path,
-                    &self.options.output_path,
-                    &self.ffmpeg,
-                    &self.callbacks,
-                    Some(&self.abort_requested),
-                )
-            } else {
-                encode_two_pass_video(
-                    &self.ffmpeg_path,
-                    &merged_path,
-                    &self.options.output_path,
-                    self.options.frames_per_second,
-                    &self.ffmpeg,
-                    &self.callbacks,
-                    Some(&self.abort_requested),
-                )
-                .map(|written_path| {
-                    self.options.output_path = written_path;
-                })
-            };
-            if let Err(err) = encode_res {
-                self.finished = true;
-                self.cleanup_temp_files(true);
-                return Err(err);
-            }
-        } else if merged_path != self.options.output_path {
-            if self.options.output_path.exists() {
-                let _ = std::fs::remove_file(&self.options.output_path);
-            }
-            if let Err(err) = std::fs::rename(&merged_path, &self.options.output_path) {
-                std::fs::copy(&merged_path, &self.options.output_path)
-                    .with_context(|| format!("Failed to finalize output ({err})"))?;
-                let _ = std::fs::remove_file(&merged_path);
-            }
-        }
-
+        let result = self.finish_recording();
         self.finished = true;
-        self.cleanup_temp_files(false);
-
-        Ok(RecordingResult {
-            output_path: self.options.output_path.clone(),
-            duration: self.clock.elapsed(),
-            video_frames: self.total_video_frames,
-            dropped_video_frames: 0,
-            audio_discontinuities: 0,
-            encoder: self.encoder_info(),
-        })
+        self.cleanup_temp_files(result.is_err());
+        result
     }
 
     fn is_recording(&self) -> bool {
