@@ -159,12 +159,6 @@ impl DropBitmap {
                 limits.max_image_width = Some(MAX_DROP_DIMENSION);
                 limits.max_image_height = Some(MAX_DROP_DIMENSION);
                 limits.max_alloc = Some(MAX_DROP_ALLOC);
-                let mut dim_reader = image::ImageReader::new(Cursor::new(&self.bytes)).with_guessed_format().ok()?;
-                dim_reader.limits(limits.clone());
-                let (w, h) = dim_reader.into_dimensions().ok()?;
-                if w == 0 || h == 0 || u64::from(w) * u64::from(h) * 4 > MAX_DROP_ALLOC {
-                    return None;
-                }
                 let mut reader = image::ImageReader::new(Cursor::new(&self.bytes)).with_guessed_format().ok()?;
                 reader.limits(limits);
                 let decoded = reader.decode().ok()?;
