@@ -344,7 +344,6 @@ fn read(data: &IDataObject) -> DropData {
     DropData { files, virtual_files, bitmap, text: read_text(data) }
 }
 
-#[allow(non_snake_case)]
 impl IDropTarget_Impl for DropTarget_Impl {
     fn DragEnter(&self, data: Ref<IDataObject>, _keys: MODIFIERKEYS_FLAGS, point: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
         let inner = self.inner();

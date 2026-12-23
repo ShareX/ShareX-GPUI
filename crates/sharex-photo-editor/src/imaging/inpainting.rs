@@ -329,7 +329,6 @@ fn needs_patch(level: &Level, x: i32, y: i32, r: i32) -> bool {
 
 /// The mean squared difference between the patches at `(px, py)` and `(sx, sy)`, or `f32::MAX` once a row takes it
 /// past `limit`.
-#[allow(clippy::too_many_arguments)]
 fn distance(level: &Level, px: i32, py: i32, sx: i32, sy: i32, r: i32, limit: f32) -> f32 {
     let (mut sum, mut count) = (0f32, 0);
     let (img, w, h) = (&level.img, level.w, level.h);

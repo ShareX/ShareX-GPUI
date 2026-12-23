@@ -229,7 +229,6 @@ impl FormView {
     /// `AddRow(label, SliderNumber(min, max, value))`: a slider (at least 100, 6 in) and a 58 wide number box, 8 apart,
     /// kept in step. The value is taken with `(int)v`, as the `DialogBuilder.SliderNumber` callers that cut it off do
     /// (Export As's qualities, New Guide Layout's columns and rows): typed fractions are cut off.
-    #[allow(clippy::too_many_arguments)]
     pub fn slider_truncating(&mut self, label: impl Into<SharedString>, min: i32, max: i32, value: Rc<Cell<i32>>, window: &mut Window, cx: &mut Context<FormView>) -> usize {
         let number = self.number(NumberValue::Whole(value), (min as f64, max as f64), 1.0, 58.0, window, cx);
         self.slider(label.into(), number, cx)

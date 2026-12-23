@@ -10492,7 +10492,6 @@ fn canvas_stroke_rect(canvas: &mut Canvas, x: f32, y: f32, w: f32, h: f32, width
 /// `SKCanvas.DrawRect(rect, paint)` on a canvas with a stroke paint of `width`, miter joins and no antialiasing,
 /// the rectangle `l`, `t`, `r`, `b` in device space: `SkScan::FrameRect`, four rectangles each rounded to whole
 /// pixels (`SkScan::FillRect`), or the outer one when the stroke covers the inside.
-#[allow(clippy::too_many_arguments)]
 fn canvas_frame_rect_aliased(canvas: &mut Canvas, l: f32, t: f32, r: f32, b: f32, width: f32, color: Px) {
     if width.is_nan() || width < 0.0 {
         return;

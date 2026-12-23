@@ -289,7 +289,6 @@ pub fn stroke_coverage(path: &SkPath, stroke: &tiny_skia::Stroke, coverage_as_al
 }
 
 /// `blitV(x, y, h, alpha)`: the column's pixels on a `dw` x `dh` device.
-#[allow(clippy::too_many_arguments)]
 fn push_v(out: &mut Vec<Write>, x: i32, y: i32, h: i32, alpha: u8, dw: i32, dh: i32) {
     if x >= 0 && x < dw {
         for yy in y.max(0)..(y + h).min(dh) {
@@ -299,7 +298,6 @@ fn push_v(out: &mut Vec<Write>, x: i32, y: i32, h: i32, alpha: u8, dw: i32, dh: 
 }
 
 /// A run of `w` pixels at one coverage (`blitH`, `blitAntiH`, a row of `blitRect`) on a `dw` x `dh` device.
-#[allow(clippy::too_many_arguments)]
 fn push_run(out: &mut Vec<Write>, x: i32, y: i32, w: i32, alpha: u8, dw: i32, dh: i32) {
     if y >= 0 && y < dh {
         for xx in x.max(0)..(x + w).min(dw) {
@@ -403,7 +401,6 @@ fn fill_rect_writes(l: f32, t: f32, r: f32, b: f32, anti_alias: bool, clip: IntR
 /// The writes of `SkScan::AntiFrameRect` for the rectangle `l`, `t`, `r`, `b` stroked `width` wide, in the order
 /// Skia makes them (`antifilldot8` without the inside, `fillcheckrect`, `innerstrokedot8`), only those on a
 /// `dw` x `dh` device.
-#[allow(clippy::too_many_arguments)]
 fn frame_rect_writes(l: f32, t: f32, r: f32, b: f32, width: f32, dw: i32, dh: i32) -> Vec<Write> {
     type FDot8 = i32;
     let to_fdot8 = |x: f32| (x * 256.0) as FDot8;

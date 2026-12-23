@@ -186,7 +186,6 @@ fn draw_run_from_paths(target: &mut PixmapMut<'_>, font: &Font, paths: &PathStri
 /// glyphs in a strike scaled by it (`MakeMask(Scale(maxScale))`), positioned as the direct mask drawing positions
 /// them through the perspective matrix; and draws each one's ARGB image with `drawBitmap` at its source position plus
 /// its offset over the scale, scaled back by `1 / maxScale`, bilinear, with the text paint.
-#[allow(clippy::too_many_arguments)]
 fn draw_bitmap_run_in_perspective(target: &mut PixmapMut<'_>, font: &Font, text: &str, origin: Point, tracking: Option<f32>, color: Color, ctm: &Matrix) {
     let Some(face) = font.glyphs else { return };
     let Some(unscaled) = Strike::find(face, font, &Matrix::IDENTITY) else { return };
@@ -264,7 +263,6 @@ pub(crate) enum PathGlyph {
 /// (`drawColorImage` at 64 px without subpixel offsets) under `ctm`, `m` and `fSkXform`, each concatenated as SkM44
 /// does, then moved to the layer's origin (`setGlobalCTM`). The layer is drawn back with the paint's alpha.
 /// `Some(None)` when nothing is drawn, `None` where a layer would need the perspective clip.
-#[allow(clippy::too_many_arguments)]
 fn color_drawable(layers: &[ColorLayer], xform: [f32; 4], m: &Matrix, ctm: &Matrix, target: (u32, u32), color: Color, aliased: bool) -> Option<Option<ColorImage>> {
     use crate::glyph_paths::{DevicePath, m44_concat, transform};
     let x = xform_matrix(xform);
