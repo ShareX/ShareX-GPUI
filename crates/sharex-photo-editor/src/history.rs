@@ -187,6 +187,14 @@ impl History {
         HistoryEntry::new(self.next_id, name, state)
     }
 
+    /// Discards the oldest state; the history brush then paints from the first snapshot if that was its source.
+    fn drop_oldest(&mut self) {
+        let oldest = self.entries.remove(0);
+        if self.source == Some(oldest.id) {
+            self.source = self.snapshots.first().map(|e| e.id);
+        }
+    }
+
     /// Discards the states after the current one, the redo chain (`DiscardRedo`).
     pub fn discard_redo(&mut self) {
         if !self.can_redo() {
@@ -238,18 +246,11 @@ impl PhotoDocument {
         let entry = h.entry(name.into(), state);
         h.entries.push(entry);
         while h.entries.len() > h.max_states {
-            let oldest = h.entries.remove(0);
-            if h.source == Some(oldest.id) {
-                h.source = h.snapshots.first().map(|e| e.id);
-            }
+            h.drop_oldest();
         }
         // Each state shares unchanged pixels, but edited layers are copied, so large documents grow quickly.
         while self.history.entries.len() > MIN_STATES && self.history_bytes() > self.history.memory_budget {
-            let h = &mut self.history;
-            let oldest = h.entries.remove(0);
-            if h.source == Some(oldest.id) {
-                h.source = h.snapshots.first().map(|e| e.id);
-            }
+            self.history.drop_oldest();
         }
         self.history.index = self.history.entries.len() as i32 - 1;
         self.is_dirty = true;
