@@ -726,9 +726,9 @@ pub fn split_cli_args(input: &str) -> Vec<String> {
 }
 
 /// Formats an argument vector into a human-readable command preview string.
-pub fn format_cli_args(args: &[String]) -> String {
+pub fn format_cli_args<S: AsRef<str>>(args: &[S]) -> String {
     args.iter()
-        .map(|arg| format_cli_token(arg))
+        .map(|arg| format_cli_token(arg.as_ref()))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -1999,22 +1999,9 @@ fn signal_stdin_stop(shared_stdin: &Arc<Mutex<Option<ChildStdin>>>, rawvideo_mod
     }
 }
 
-/// The log line for running `ffmpeg_path` with `args`, as C# logs it: `CLI: "<path>" <arguments>`, an argument with
-/// a space or a quote in it (or an empty one) in double quotes with its quotes escaped, as the C# argument string has
-/// them.
+/// The log line for running `ffmpeg_path` with `args`, as C# logs it: `CLI: "<path>" <arguments>`.
 fn cli_log_line<S: AsRef<str>>(ffmpeg_path: &Path, args: &[S]) -> String {
-    let quoted: Vec<String> = args
-        .iter()
-        .map(|a| {
-            let a = a.as_ref();
-            if a.is_empty() || a.contains([' ', '\t', '"']) {
-                format!("\"{}\"", a.replace('"', "\\\""))
-            } else {
-                a.to_string()
-            }
-        })
-        .collect();
-    format!("CLI: \"{}\" {}", ffmpeg_path.display(), quoted.join(" "))
+    format!("CLI: \"{}\" {}", ffmpeg_path.display(), format_cli_args(args))
 }
 
 fn run_ffmpeg_to_completion(
