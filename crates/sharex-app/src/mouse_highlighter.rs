@@ -146,6 +146,8 @@ pub fn toggle(options: &MouseHighlighterOptions, cx: &mut App) {
         log::warn!("could not start mouse highlighting: {e:#}");
         start_failed(&e, cx);
     }
+    // `StateChanged`: the settings window's button follows.
+    cx.refresh_windows();
 }
 
 /// `BeginRecordingAsync`: a screen recording holds the highlighter with `options` until [`end_recording`]. A failure to
@@ -195,6 +197,7 @@ fn apply_state(cx: &mut App) -> anyhow::Result<()> {
                 // `StopOnError`: both the user's highlighting and the recording's hold end.
                 log::warn!("mouse highlighting failed: {e:#}");
                 stop(cx);
+                cx.refresh_windows();
                 start_failed(&e, cx);
                 return false;
             }
