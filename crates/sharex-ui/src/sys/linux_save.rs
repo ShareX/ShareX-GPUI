@@ -13,25 +13,37 @@ use std::path::Path;
 
 pub(crate) fn prompt_for_new_path(directory: &Path, suggested_name: Option<&str>, types: &[FileType], title: Option<&str>, cx: &gpui::App) -> SaveReceiver {
     let (sender, receiver) = futures_channel::oneshot::channel();
-    let directory = directory.to_path_buf();
-    let suggested_name = suggested_name.map(str::to_owned);
+    let mut directory = directory.to_path_buf();
+    let mut suggested_name = suggested_name.map(str::to_owned);
     let types = types.to_vec();
     let title = title.unwrap_or(sharex_l10n::tr(sharex_l10n::ui::FileDialog_Save_file)).to_owned();
     let owner = cx.active_window();
     cx.spawn(async move |cx| {
-        let parent = owner_identifier(owner, cx).await;
-        let start = initial_type(&types, suggested_name.as_deref());
-        let result = match ask(parent, &title, &directory, suggested_name.as_deref(), &types, start).await {
-            Ok(Some(uri)) => match file_uri_path(&uri) {
-                Some(path) => Ok(Some(with_default_extension(path, types.get(start)))),
-                None => Err(anyhow::anyhow!("the save dialog answered with a location that is not a local file: {uri}")),
-            },
-            Ok(None) => Ok(None),
-            Err(e) => {
-                log::warn!("the desktop portal's save dialog failed, using GPUI's: {e}");
-                let fallback = cx.update(|cx| cx.prompt_for_new_path(&directory, suggested_name.as_deref()));
-                fallback.await.unwrap_or_else(|_| Err(anyhow::anyhow!("the save dialog closed without an answer")))
-            }
+        let result = loop {
+            let parent = owner_identifier(owner, cx).await;
+            let start = initial_type(&types, suggested_name.as_deref());
+            break match ask(parent, &title, &directory, suggested_name.as_deref(), &types, start).await {
+                Ok(Some(uri)) => match file_uri_path(&uri) {
+                    Some(path) => {
+                        let named = with_default_extension(path.clone(), types.get(start));
+                        // The portal asked about replacing `path` only: the dialog opens again on the whole name, so that
+                        // it asks about the file that would be replaced.
+                        if named != path && named.exists() {
+                            directory = named.parent().map(Path::to_path_buf).unwrap_or_default();
+                            suggested_name = named.file_name().map(|n| n.to_string_lossy().into_owned());
+                            continue;
+                        }
+                        Ok(Some(named))
+                    }
+                    None => Err(anyhow::anyhow!("the save dialog answered with a location that is not a local file: {uri}")),
+                },
+                Ok(None) => Ok(None),
+                Err(e) => {
+                    log::warn!("the desktop portal's save dialog failed, using GPUI's: {e}");
+                    let fallback = cx.update(|cx| cx.prompt_for_new_path(&directory, suggested_name.as_deref()));
+                    fallback.await.unwrap_or_else(|_| Err(anyhow::anyhow!("the save dialog closed without an answer")))
+                }
+            };
         };
         let _ = sender.send(result);
     })
