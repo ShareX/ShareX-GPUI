@@ -8,5 +8,5 @@ pub(crate) use windows::gpu_session;
 
 #[cfg(not(windows))]
 pub(crate) fn gpu_session(_environment: &ort::environment::Environment, _path: &std::path::Path) -> anyhow::Result<(ort::session::Session, String)> {
-    anyhow::bail!("DirectML is not available on this system.")
+    anyhow::bail!("{}", sharex_l10n::tr(sharex_l10n::tools::BackgroundRemovalService_Gpu_unavailable))
 }

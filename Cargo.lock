@@ -8170,6 +8170,7 @@ dependencies = [
  "image",
  "log",
  "ort",
+ "sharex-l10n",
  "sharex-onnx",
  "sharex-test-support",
  "windows 0.101.0",

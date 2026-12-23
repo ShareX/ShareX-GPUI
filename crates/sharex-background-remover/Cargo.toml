@@ -10,6 +10,7 @@ anyhow.workspace = true
 image.workspace = true
 ort.workspace = true
 sharex-onnx.workspace = true
+sharex-l10n.workspace = true
 log.workspace = true
 
 # The GPU device: DirectML, as the C# app's `Microsoft.ML.OnnxRuntime.DirectML`, on the adapter with the most

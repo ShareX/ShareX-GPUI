@@ -16,6 +16,7 @@ use anyhow::{anyhow, bail};
 use image::RgbaImage;
 use ort::session::Session;
 use ort::value::Tensor;
+use sharex_l10n::{tools as t, tr};
 
 use pixels::Premul;
 
@@ -146,7 +147,7 @@ impl Service {
             bail!("Selected image is empty.");
         }
         if !model.path.is_file() {
-            bail!("The background removal model file is missing.");
+            bail!("{}", tr(t::BackgroundRemovalService_Model_missing));
         }
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         let setup = Instant::now();
@@ -195,15 +196,20 @@ fn create_session(path: &Path, device: Device) -> anyhow::Result<(Session, Strin
     }
 }
 
+/// A model that isn't one for background removal: the message for the user, with what is wrong with it for the log.
+fn unusable_model(why: impl std::fmt::Display) -> anyhow::Error {
+    anyhow!("{why}").context(tr(t::BackgroundRemovalService_Model_unusable))
+}
+
 /// `RunModel`.
 fn run_model(session: &mut Session, source: &RgbaImage) -> anyhow::Result<Removal> {
-    let input = session.inputs().first().ok_or_else(|| anyhow!("The ONNX model does not expose an input tensor."))?;
+    let input = session.inputs().first().ok_or_else(|| unusable_model("it has no input tensor"))?;
     let dimensions: Vec<i64> = input.dtype().tensor_shape().map(|s| s.iter().copied().collect()).unwrap_or_default();
     let (width, height, channels_last) = pixels::input_shape(&dimensions);
     // A model in the models folder may declare any input size; one no real model has would be allocated as it is,
     // several times over, and abort the app instead of failing the removal.
     if width.saturating_mul(height) > MAX_INPUT_PIXELS {
-        bail!("The ONNX model asks for an input of {width} x {height} pixels, more than this app can prepare.");
+        return Err(unusable_model(format_args!("it asks for an input of {width} x {height} pixels")));
     }
 
     let phase = Instant::now();
@@ -216,19 +222,19 @@ fn run_model(session: &mut Session, source: &RgbaImage) -> anyhow::Result<Remova
 
     let phase = Instant::now();
     let outputs = session.run(ort::inputs![tensor])?;
-    let output = outputs.values().next().ok_or_else(|| anyhow!("The ONNX model did not return a usable output tensor."))?;
-    let (shape, values) = output.try_extract_tensor::<f32>().map_err(|_| anyhow!("The ONNX model did not return a usable output tensor."))?;
+    let output = outputs.values().next().ok_or_else(|| unusable_model("it returned no output tensor"))?;
+    let (shape, values) = output.try_extract_tensor::<f32>().map_err(unusable_model)?;
     let inference_ms = phase.elapsed().as_millis();
 
     let phase = Instant::now();
     let (mask_width, mask_height) = pixels::output_size(shape);
     if mask_width <= 0 || mask_height <= 0 {
-        bail!("The ONNX model returned an invalid mask size.");
+        return Err(unusable_model(format_args!("it returned a mask of {mask_width} x {mask_height} pixels")));
     }
     let (mask_width, mask_height) = (mask_width as usize, mask_height as usize);
     let count = mask_width * mask_height;
     if values.len() < count {
-        bail!("The ONNX model returned an incomplete mask.");
+        return Err(unusable_model("it returned an incomplete mask"));
     }
     let mask = Premul::from_alpha(mask_width, mask_height, &pixels::mask_alpha(&values[..count]));
     let mask = pixels::resize(&mask, premul.width, premul.height);
@@ -270,7 +276,7 @@ mod tests {
         let service = Service::new();
         let model = Model { path: std::env::temp_dir().join("sharex-no-such-model.onnx"), file_name: "x.onnx".into(), file_size: 0 };
         let image = RgbaImage::new(4, 4);
-        assert_eq!(service.remove_background(&image, &model, Device::CPU).unwrap_err().to_string(), "The background removal model file is missing.");
+        assert_eq!(service.remove_background(&image, &model, Device::CPU).unwrap_err().to_string(), tr(t::BackgroundRemovalService_Model_missing));
         assert_eq!(service.remove_background(&RgbaImage::new(0, 0), &model, Device::CPU).unwrap_err().to_string(), "Selected image is empty.");
         // Nothing loaded: nothing to drop.
         service.unload();

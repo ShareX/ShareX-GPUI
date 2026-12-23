@@ -21,7 +21,7 @@ use sharex_background_remover::{Device, Model, Service};
 use sharex_core::settings::task::{BackgroundRemovalDevice, BackgroundRemoverOptions};
 use sharex_core::settings::TaskSettings;
 use sharex_icons::app as i;
-use sharex_l10n::{tools as t, tr};
+use sharex_l10n::{image_editor as ie, tools as t, tr};
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::controls::{button_frame, button_icon, button_text, ButtonContent};
@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 const GUIDE_URL: &str = "https://getsharex.com/docs/background-remover";
 /// `DefaultNotificationDuration`.
 const NOTIFICATION_DURATION: Duration = Duration::from_millis(2400);
+/// How long an error stays: a reason takes longer to read than "Image saved.".
+const ERROR_DURATION: Duration = Duration::from_secs(8);
 
 /// `TaskHelpers.OpenBackgroundRemover`: a new window with the task's options and the models folder.
 pub fn show(task: &TaskSettings, cx: &mut App) {
@@ -272,7 +274,10 @@ impl BackgroundRemoverWindow {
                 this.loading = false;
                 match loaded {
                     Ok(image) => this.set_source(image, path, cx),
-                    Err(e) => log::warn!("loading {} failed: {e:#}", path.display()),
+                    Err(e) => {
+                        log::warn!("loading {} failed: {e:#}", path.display());
+                        this.show_error(ie::EditorView_FailedToLoadImageFileFormat, &e, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -347,7 +352,10 @@ impl BackgroundRemoverWindow {
                             removal.postprocessing_ms
                         );
                     }
-                    Err(e) => log::warn!("Background removal failed: {e:#}"),
+                    Err(e) => {
+                        log::warn!("Background removal failed: {e:#}");
+                        this.show_error(t::BackgroundRemoverViewModel_Removal_failed, &e, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -424,7 +432,10 @@ impl BackgroundRemoverWindow {
                 this.saving = false;
                 match saved {
                     Ok(path) => this.show_notification(tr(t::BackgroundRemoverViewModel_Image_saved_file_path).replace("{0}", &path.display().to_string()), icon, cx),
-                    Err(e) => log::warn!("saving the background removal result failed: {e:#}"),
+                    Err(e) => {
+                        log::warn!("saving the background removal result failed: {e:#}");
+                        this.show_error(ie::EditorView_FailedToSaveImageFileFormat, &e, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -432,14 +443,23 @@ impl BackgroundRemoverWindow {
         .detach();
     }
 
+    /// Says what failed (`key`, with the reason in its `{0}`) in the notification, which stays longer than a success.
+    fn show_error(&mut self, key: sharex_l10n::Key, error: &anyhow::Error, cx: &mut Context<Self>) {
+        self.show_notification_for(tr(key).replace("{0}", &error.to_string()), i::WARNING, ERROR_DURATION, cx);
+    }
+
     /// `ShowNotificationAsync`: 2.4 s, longer while the pointer is over it; a newer one replaces it.
     fn show_notification(&mut self, text: String, icon: &'static str, cx: &mut Context<Self>) {
+        self.show_notification_for(text, icon, NOTIFICATION_DURATION, cx);
+    }
+
+    fn show_notification_for(&mut self, text: String, icon: &'static str, duration: Duration, cx: &mut Context<Self>) {
         self.notification_version += 1;
         let version = self.notification_version;
         self.notification = Some(Notification { text, icon, version });
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTIFICATION_DURATION).await;
+            cx.background_executor().timer(duration).await;
             loop {
                 let hovered = this.update(cx, |this, _| this.notification_version == version && this.notification_hovered).unwrap_or(false);
                 if !hovered {
