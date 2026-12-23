@@ -85,7 +85,7 @@ impl Status {
             video_file: existing.is_some_and(is_video_file),
             text_file: existing.is_some_and(is_text_file),
             gif_file: existing.is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))),
-            working: super::thumbnails::is_working(task.status),
+            working: crate::tasks::is_working(task.status),
             error: match &task.upload_result {
                 Some(r) => r.is_error(),
                 None => task.error.is_some(),

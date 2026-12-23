@@ -6,7 +6,7 @@
 
 use sharex_core::files::{file_name, file_stem};
 use crate::state::AppState;
-use crate::tasks::TaskItem;
+use crate::tasks::{is_working, TaskItem};
 use gpui::App;
 use sharex_core::settings::{ApplicationConfig, TaskSettings};
 use sharex_core::task_helpers::TaskMetadata;
@@ -226,11 +226,6 @@ struct UploadQueue(std::collections::VecDeque<(u64, QueuedStart)>);
 type QueuedStart = Box<dyn FnOnce(&mut App)>;
 
 impl gpui::Global for UploadQueue {}
-
-/// Whether a task (preparing, working or stopping, not queued) counts against `UploadLimit` (`WorkerTask.IsWorking`).
-fn is_working(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
-}
 
 /// How many tasks may start now: all of them without a limit (`UploadLimit` 0), else what the running ones leave of it.
 fn free_slots(limit: i32, working: usize) -> usize {

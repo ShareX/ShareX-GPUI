@@ -901,7 +901,13 @@ pub fn any_busy(cx: &App) -> bool {
 
 /// Whether a task with `status` still counts as busy (`WorkerTask.IsBusy`): queued, preparing, working or stopping.
 pub(crate) fn is_busy(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::InQueue | TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
+    status == TaskStatus::InQueue || is_working(status)
+}
+
+/// Whether a task with `status` is under way and counts against `UploadLimit` (`WorkerTask.IsWorking`): preparing,
+/// working or stopping, not queued.
+pub(crate) fn is_working(status: TaskStatus) -> bool {
+    matches!(status, TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
 }
 
 /// `StartupOptions.AutoClose`, from the command line ShareX started with.

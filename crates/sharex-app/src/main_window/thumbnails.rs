@@ -13,7 +13,7 @@ use sharex_ui::tooltip::TooltipExt as _;
 use super::selection::NavKey;
 use super::MainWindow;
 use crate::state::AppState;
-use crate::tasks::TaskItem;
+use crate::tasks::{is_working, TaskItem};
 use gpui::{
     canvas, div, img, prelude::FluentBuilder, px, uniform_list, AnyElement, App, Context, ImageSource, InteractiveElement, IntoElement,
     MouseButton, MouseDownEvent, ObjectFit, ParentElement, RenderImage, ScrollStrategy, StatefulInteractiveElement, Styled,
@@ -151,11 +151,6 @@ pub(super) fn show_play_icon(task: &TaskItem, has_thumbnail: bool) -> bool {
 /// Where the play icon's circle goes in a `tw` x `th` thumbnail: centred on whole device pixels.
 pub(super) fn play_icon_origin(tw: u32, th: u32, scale: f32) -> (f32, f32) {
     (centered_offset(tw as f32, PLAY_ICON_SIZE, scale), centered_offset(th as f32, PLAY_ICON_SIZE, scale))
-}
-
-/// `WorkerTask.IsWorking`.
-pub(super) fn is_working(status: TaskStatus) -> bool {
-    matches!(status, TaskStatus::Preparing | TaskStatus::Working | TaskStatus::Stopping)
 }
 
 /// The upload progress from 0 to 1 while it is shown (`IsProgressVisible`: working, with progress reported).
