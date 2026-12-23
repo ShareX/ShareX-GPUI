@@ -1278,14 +1278,27 @@ impl EditorView {
         self.apply(changes, window, cx);
     }
 
-    /// Files dropped on the editor: the first image is inserted.
+    /// Files dropped on the editor: the first image, read off the UI thread, is inserted.
     fn on_drop_paths(&mut self, paths: &gpui::ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
-        for path in paths.paths() {
-            if let Ok(image) = sharex_imaging::load_image(path) {
-                self.insert_external_image(image, Some(path.to_string_lossy().into_owned()), window, cx);
-                return;
-            }
-        }
+        let paths = paths.paths().to_vec();
+        let Some(first) = paths.first().cloned() else { return };
+        let decoded = sharex_ui::large_stack::spawn_opt("editor-dropped-image", move || {
+            paths.into_iter().find_map(|path| match sharex_imaging::load_image(&path) {
+                Ok(image) => Some((image, path)),
+                Err(e) => {
+                    log::warn!("cannot open the dropped file {}: {e:#}", path.display());
+                    None
+                }
+            })
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let decoded = decoded.await;
+            let _ = this.update_in(cx, |v, window, cx| match decoded {
+                Some((image, path)) => v.insert_external_image(image, Some(path.to_string_lossy().into_owned()), window, cx),
+                None => v.image_unreadable(&first, cx),
+            });
+        })
+        .detach();
     }
 
     pub fn save(&mut self, save_as: bool, window: &mut Window, cx: &mut Context<Self>) {

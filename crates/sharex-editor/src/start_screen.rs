@@ -323,6 +323,13 @@ impl EditorView {
 
         let dialog = div()
             .id("start-screen")
+            // A file dropped on the start screen is opened, as there is no image to insert it in yet (`OnDrop`).
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                let paths = paths.paths();
+                if let Some(path) = paths.iter().find(|p| sharex_core::files::is_image_file(p)).or(paths.first()) {
+                    this.start_open_recent(path.clone(), window, cx);
+                }
+            }))
             .w(px(750.0))
             .bg(hsla(p.background_panel))
             .border_1()
