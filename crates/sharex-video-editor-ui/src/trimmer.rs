@@ -601,7 +601,8 @@ impl Exports for VideoTrimmerWindow {
         let Some(input) = self.video.path.clone().filter(|_| self.can_export()) else { return };
         let find = self.services.ffmpeg.clone();
         let Some(program) = find(cx) else { return };
-        let precise = self.precise;
+        // As asked for now: another video can be opened before the place is chosen.
+        let (precise, (start, end, duration)) = (self.precise, self.file_times());
         let folder = input.parent().map(Path::to_path_buf).unwrap_or_default();
         let name = ffmpeg::suggested_name(&input, precise);
         let extension = Path::new(&name).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
@@ -610,7 +611,6 @@ impl Exports for VideoTrimmerWindow {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(path))) = receiver.await {
                 let _ = this.update(cx, |this, cx| {
-                    let (start, end, duration) = this.file_times();
                     this.run_export(path, cx, move |path, cancel, mut progress| {
                         match ffmpeg::trim(&program, &input, path, start, end, duration, precise, cancel.clone(), |percent| progress(percent / 100.0)) {
                             Ok(ffmpeg::Outcome::Saved) => Ok(Outcome::Saved),
