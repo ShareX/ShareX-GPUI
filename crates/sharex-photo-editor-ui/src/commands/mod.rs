@@ -249,41 +249,20 @@ pub fn first(text: &str) -> Option<Gesture> {
 /// `KeyGesture.ToString("p")` with Avalonia's common key overrides (Windows and Linux): Ctrl, Shift, Alt, Meta, then
 /// the key.
 pub fn display(g: &Gesture) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    if g.ctrl {
-        parts.push("Ctrl");
-    }
-    if g.shift {
-        parts.push("Shift");
-    }
-    if g.alt {
-        parts.push("Alt");
-    }
-    if g.meta {
-        parts.push("Cmd");
-    }
-    let key = format_key(&g.key);
-    parts.push(&key);
-    parts.join("+")
+    with_modifiers(g, &format_key(&g.key))
 }
 
 /// `KeyGesture.ToString()` (the invariant format): the modifiers, then the key by its `Key` name, as a gesture is
 /// stored in the settings and read back by [`parse`].
 pub fn invariant(g: &Gesture) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    if g.ctrl {
-        parts.push("Ctrl");
-    }
-    if g.shift {
-        parts.push("Shift");
-    }
-    if g.alt {
-        parts.push("Alt");
-    }
-    if g.meta {
-        parts.push("Cmd");
-    }
-    parts.push(&g.key);
+    with_modifiers(g, &g.key)
+}
+
+/// `key` after the gesture's modifiers, in Avalonia's order.
+fn with_modifiers(g: &Gesture, key: &str) -> String {
+    let modifiers = [(g.ctrl, "Ctrl"), (g.shift, "Shift"), (g.alt, "Alt"), (g.meta, "Cmd")];
+    let mut parts: Vec<&str> = modifiers.into_iter().filter(|(held, _)| *held).map(|(_, name)| name).collect();
+    parts.push(key);
     parts.join("+")
 }
 
@@ -439,7 +418,7 @@ pub fn main_menu() -> Vec<MenuNode> {
     let mut menus = Vec::new();
     let mut file = ids(&["file.new", "file.open"]);
     file.push(MenuNode::Submenu { header: crate::window::access_text(tr(s::EditorCommands_OpenRecent)).0, children: Vec::new(), dynamic: Some(Dynamic::RecentFiles) });
-    file.extend([S]);
+    file.push(S);
     file.extend(ids(&["file.newFromClipboard", "file.newFromRegion", "file.newFromScreen"]));
     file.push(S);
     file.extend(ids(&["file.close", "file.closeAll", "file.save", "file.saveAs", "file.saveCopy", "file.revert"]));
