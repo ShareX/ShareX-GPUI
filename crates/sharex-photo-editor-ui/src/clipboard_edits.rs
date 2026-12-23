@@ -15,7 +15,7 @@ use sharex_photo_editor::{compositor, layer_ops, LayerBlendMode, PhotoDocument};
 
 use sharex_core::clipboard_read::{is_current, own_copy_matches};
 
-use crate::doc_commands::{can_cover, could_not_complete, could_not_complete_because, editable_raster};
+use crate::doc_commands::{could_not_complete_because, coverable_raster};
 use crate::window::PhotoEditorWindow;
 
 /// The editor's own clipboard (`_clipboard`, `_clipboardOrigin`, `_clipboardLayers`, `_clipboardHash`), shared by
@@ -291,8 +291,7 @@ impl PhotoEditorWindow {
         if !doc.active().is_some_and(|l| l.is_raster()) && doc.selection().is_none() {
             return self.execute("layer.delete", window, cx);
         }
-        let layer = match editable_raster(doc, tr(s::EditorCommands_ActionClear)) {
-            Ok(layer) if !can_cover(doc, layer) => return self.show_message(could_not_complete(id), window, cx),
+        let layer = match coverable_raster(doc, tr(s::EditorCommands_ActionClear), id) {
             Ok(layer) => layer,
             Err(message) => return self.show_message(message, window, cx),
         };

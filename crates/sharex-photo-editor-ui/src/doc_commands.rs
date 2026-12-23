@@ -264,6 +264,13 @@ pub(crate) fn editable_raster(doc: &PhotoDocument, action: &str) -> Result<Layer
     }
 }
 
+/// [`editable_raster`] for command `id`, which edits the layer grown over the whole document: also the message for a
+/// growth no bitmap can hold.
+pub(crate) fn coverable_raster(doc: &PhotoDocument, action: &str, id: &str) -> Result<LayerId, String> {
+    let layer = editable_raster(doc, action)?;
+    if can_cover(doc, layer) { Ok(layer) } else { Err(could_not_complete(id)) }
+}
+
 /// `BeginSelectionEdit` and the edit: the layer covering the document, the selected area in surface pixels and the
 /// selection's weight, given to `edit`.
 fn edit_in_selection(doc: &mut PhotoDocument, layer: LayerId, edit: impl FnOnce(&mut tiny_skia::Pixmap, RectI, Option<adjustments::Weight>)) {
@@ -558,8 +565,7 @@ impl PhotoEditorWindow {
                 return;
             }
         }
-        match editable_raster(doc, &name.to_lowercase()) {
-            Ok(layer) if !can_cover(doc, layer) => self.show_message(could_not_complete(id), window, cx),
+        match coverable_raster(doc, &name.to_lowercase(), id) {
             Ok(layer) => {
                 edit_in_selection(doc, layer, |pixmap, area, weight| adjustments::apply(&settings, pixmap, area, weight));
                 doc.commit(name);
@@ -573,8 +579,7 @@ impl PhotoEditorWindow {
     fn equalize(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.active_entry() else { return };
         let doc = &mut entry.doc;
-        match editable_raster(doc, tr(s::EditorCommands_ActionEqualize)) {
-            Ok(layer) if !can_cover(doc, layer) => self.show_message(could_not_complete(id), window, cx),
+        match coverable_raster(doc, tr(s::EditorCommands_ActionEqualize), id) {
             Ok(layer) => {
                 edit_in_selection(doc, layer, |pixmap, area, weight| adjustments::equalize(pixmap, area, weight));
                 doc.commit(tr(s::EditorCommands_Equalize));
