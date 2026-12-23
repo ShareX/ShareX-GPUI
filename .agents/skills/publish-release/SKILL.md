@@ -1,6 +1,6 @@
 ---
 name: publish-release
-description: Publish a requested ShareX release from ShareX-GPUI: update the changelog with sharex-changelog, bump Cargo.toml version, tag vX.Y.Z, monitor CI, verify ShareX-named release assets and the release manifest, apply channel policy, and publish the changelog. Local builds or packaging do not authorize publishing.
+description: Publish a requested ShareX release from ShareX-GPUI. Update the changelog with sharex-changelog, bump Cargo.toml version, tag vX.Y.Z, monitor CI, verify ShareX-named release assets and the release manifest, apply channel policy, and publish the changelog. Local builds or packaging do not authorize publishing.
 ---
 
 # ShareX Publish Release
