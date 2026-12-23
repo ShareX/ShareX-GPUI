@@ -263,6 +263,17 @@ pub enum LineAlign {
     Right,
 }
 
+impl LineAlign {
+    /// Where a line with `room` left beside it in its box starts.
+    fn offset(self, room: f32) -> f32 {
+        match self {
+            LineAlign::Left => 0.0,
+            LineAlign::Center => room / 2.0,
+            LineAlign::Right => room,
+        }
+    }
+}
+
 /// Laid-out text as glyph outlines.
 pub struct TextOutline {
     /// Outlines with the layout box's top-left at (0, 0), y down, in the spec's units.
@@ -296,11 +307,7 @@ impl TextEngine {
         let box_width = max_width.unwrap_or(text_width).max(text_width);
         let mut pb = tiny_skia::PathBuilder::new();
         for (line_y, line_w, glyphs) in &runs {
-            let dx = match align {
-                LineAlign::Left => 0.0,
-                LineAlign::Center => (box_width - line_w) / 2.0,
-                LineAlign::Right => box_width - line_w,
-            };
+            let dx = align.offset(box_width - line_w);
             for g in glyphs {
                 let physical = g.physical((0.0, 0.0), 1.0);
                 let Some(commands) = self.cache.get_outline_commands(&mut self.fonts, physical.cache_key) else { continue };
@@ -442,15 +449,10 @@ impl TextEngine {
         let line_height = spec.size * LINE_HEIGHT;
         let text_width = runs.iter().map(|r| r.2).fold(0.0f32, f32::max);
         let box_width = max_width.unwrap_or(text_width).max(text_width);
-        let dx = |w: f32| match align {
-            LineAlign::Left => 0.0,
-            LineAlign::Center => (box_width - w) / 2.0,
-            LineAlign::Right => box_width - w,
-        };
         let mut lines: Vec<CaretLine> = Vec::with_capacity(runs.len() + 1);
         for (k, (line_i, top, line_w, glyphs)) in runs.iter().enumerate() {
             let base = starts.get(*line_i).copied().unwrap_or(0);
-            let x0 = dx(*line_w);
+            let x0 = align.offset(box_width - line_w);
             let mut stops: Vec<(usize, f32)> = Vec::with_capacity(glyphs.len() * 2 + 1);
             for g in glyphs {
                 let (left, right) = (x0 + g.x, x0 + g.x + g.w);
@@ -470,7 +472,7 @@ impl TextEngine {
             lines.push(CaretLine { top: *top, height: line_height, start, end, stops });
         }
         if lines.is_empty() {
-            lines.push(CaretLine { top: 0.0, height: line_height, start: offset, end: offset, stops: vec![(offset, dx(0.0))] });
+            lines.push(CaretLine { top: 0.0, height: line_height, start: offset, end: offset, stops: vec![(offset, align.offset(box_width))] });
         }
         let space = self.measure(&TextSpec { text: " ", ..spec.clone() }).0;
         let height = line_count(runs.len()) as f32 * line_height;
