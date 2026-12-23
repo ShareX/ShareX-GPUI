@@ -138,10 +138,15 @@ fn bearer(key: &str) -> (String, String) {
     ("Authorization".to_string(), format!("Bearer {}", key.trim()))
 }
 
-/// The provider's endpoint for `path` under the custom base URL or `https://api.openai.com`, unless the custom URL
-/// already ends with it.
+/// The custom base URL, without the space or line end it was pasted with, or `https://api.openai.com` when there is none.
+fn openai_base(custom_url: &str) -> &str {
+    let url = custom_url.trim();
+    if url.is_empty() { "https://api.openai.com" } else { url }
+}
+
+/// The provider's endpoint for `path` under [`openai_base`], unless the custom URL already ends with it.
 fn openai_url(custom_url: &str, path: &str) -> String {
-    let url = if custom_url.is_empty() { "https://api.openai.com" } else { custom_url };
+    let url = openai_base(custom_url);
     if url.ends_with(path) { url.to_string() } else { combine_url(url, path) }
 }
 
@@ -311,8 +316,7 @@ pub fn models_request(s: &Settings) -> Result<Request, MissingKey> {
             if s.openai_api_key.trim().is_empty() {
                 return Err(MissingKey::OpenAI);
             }
-            let base = if s.openai_custom_url.trim().is_empty() { "https://api.openai.com" } else { s.openai_custom_url.as_str() };
-            Ok(Request { url: combine_url(base, "v1/models"), headers: vec![bearer(&s.openai_api_key)], body: None })
+            Ok(Request { url: combine_url(openai_base(&s.openai_custom_url), "v1/models"), headers: vec![bearer(&s.openai_api_key)], body: None })
         }
         Some(Provider::Gemini) => {
             if s.gemini_api_key.trim().is_empty() {
@@ -403,6 +407,14 @@ pub fn crlf(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_custom_url_is_read_without_its_spaces() {
+        assert_eq!(openai_url(" ", "/v1/responses"), "https://api.openai.com/v1/responses");
+        assert_eq!(openai_url("http://localhost:1234 \n", "/v1/responses"), "http://localhost:1234/v1/responses");
+        let s = Settings { openai_custom_url: " http://localhost:1234/".into(), ..settings(Provider::OpenAI) };
+        assert_eq!(models_request(&s).unwrap().url, "http://localhost:1234/v1/models");
+    }
 
     fn settings(provider: Provider) -> Settings {
         Settings {
