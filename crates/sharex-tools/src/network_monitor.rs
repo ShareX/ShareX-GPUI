@@ -42,14 +42,9 @@ pub const TARGETS: [Target; 4] = [
     Target { name: Some("Quad9 (9.9.9.9)"), endpoints: &[QUAD9] },
 ];
 
-/// `NetworkMonitorViewModel.Intervals`: the Check every combo box.
-pub const INTERVALS: [(&str, Duration); 5] = [
-    ("1 s", Duration::from_secs(1)),
-    ("2 s", Duration::from_secs(2)),
-    ("5 s", Duration::from_secs(5)),
-    ("10 s", Duration::from_secs(10)),
-    ("30 s", Duration::from_secs(30)),
-];
+/// `NetworkMonitorViewModel.Intervals`: the Check every combo box, which the window words.
+pub const INTERVALS: [Duration; 5] =
+    [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10), Duration::from_secs(30)];
 
 /// The interval selected when the window opens (2 s).
 pub const DEFAULT_INTERVAL: usize = 1;
