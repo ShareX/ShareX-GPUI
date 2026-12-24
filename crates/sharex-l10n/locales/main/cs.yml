@@ -1203,7 +1203,7 @@ main:
   TaskSettingsWindow_QuickCapture: "Rychlé zachycení"
   TaskSettingsWindow_QuickCrop: "Rychlé oříznutí"
   TaskSettingsWindow_RecordLosslesslyFirstThenApplyEncodingOptions: "Nejprve nahrát bezeztrátově, poté použít možnosti kódování"
-  TaskSettingsWindow_Recording: "Nahrávání"
+  TaskSettingsWindow_Recording: "Nahrávání obrazovky"
   TaskSettingsWindow_RegionCapture: "Zachycení oblasti"
   TaskSettingsWindow_RegionCaptureDisableAnnotation: "Zakázat poznámky při zachycení oblasti"
   TaskSettingsWindow_RememberWindowState: "Zapamatovat stav okna"

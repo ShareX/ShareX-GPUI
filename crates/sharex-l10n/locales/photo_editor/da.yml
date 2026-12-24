@@ -644,7 +644,7 @@ photo_editor:
   EditorCommands_ShiftEdgeColon: "Forskyd kant:"
   EditorCommands_Show: "Vis"
   EditorCommands_Similar: "Lignende"
-  EditorCommands_Skew: "Forskydning"
+  EditorCommands_Skew: "Skråning"
   EditorCommands_SkinTones: "Hudtoner"
   EditorCommands_Slices: "Udsnit"
   EditorCommands_SmartFilterHistory: "{0} (smart filter)"

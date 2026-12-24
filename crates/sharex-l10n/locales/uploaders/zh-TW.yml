@@ -115,7 +115,7 @@ uploaders:
   DestinationSettings_Device_count_plural: "已載入 {0} 部裝置"
   DestinationSettings_Device_count_singular: "已載入 {0} 部裝置"
   DestinationSettings_Disconnect: "斷線"
-  DestinationSettings_Duplicate: "複製"
+  DestinationSettings_Duplicate: "建立複本"
   DestinationSettings_Email_or_username: "電子郵件/使用者名："
   DestinationSettings_Enter_credentials_to_retrieve_API_key: "输入帳戶凭據以取得 API 金鑰"
   DestinationSettings_Enter_current_two_factor_authentication_code: "輸入您目前的雙重要素驗證碼"

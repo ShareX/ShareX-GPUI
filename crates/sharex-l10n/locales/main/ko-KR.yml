@@ -1266,7 +1266,7 @@ main:
   TaskSettingsWindow_TimeZoneLabel: "시간대:"
   TaskSettingsWindow_ToastMonitorNotConnected0: "모니터 {0} (연결되지 않음)"
   TaskSettingsWindow_ToastMonitorScreen0123: "모니터 {0}: {1} ({2}, 위치 {3})"
-  TaskSettingsWindow_ToastNotification: "알림"
+  TaskSettingsWindow_ToastNotification: "토스트 알림"
   TaskSettingsWindow_ToolbarButtonSizePixels: "도구 모음 단추 크기(픽셀):"
   TaskSettingsWindow_Tools: "도구"
   TaskSettingsWindow_URLReplacement: "URL 바꾸기"

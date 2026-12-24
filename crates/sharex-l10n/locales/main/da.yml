@@ -1203,7 +1203,7 @@ main:
   TaskSettingsWindow_QuickCapture: "Hurtig optagelse"
   TaskSettingsWindow_QuickCrop: "Hurtig beskæring"
   TaskSettingsWindow_RecordLosslesslyFirstThenApplyEncodingOptions: "Optag først tabsfrit, og anvend derefter kodningsindstillingerne"
-  TaskSettingsWindow_Recording: "Optagelse"
+  TaskSettingsWindow_Recording: "Skærmoptagelse"
   TaskSettingsWindow_RegionCapture: "Områdeoptagelse"
   TaskSettingsWindow_RegionCaptureDisableAnnotation: "Deaktivér noter ved områdeoptagelse"
   TaskSettingsWindow_RememberWindowState: "Husk vinduets tilstand"

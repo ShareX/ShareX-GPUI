@@ -1266,7 +1266,7 @@ main:
   TaskSettingsWindow_TimeZoneLabel: "タイムゾーン:"
   TaskSettingsWindow_ToastMonitorNotConnected0: "モニター {0} (未接続)"
   TaskSettingsWindow_ToastMonitorScreen0123: "モニター {0}: {1} ({2}、位置 {3})"
-  TaskSettingsWindow_ToastNotification: "通知"
+  TaskSettingsWindow_ToastNotification: "トースト通知"
   TaskSettingsWindow_ToolbarButtonSizePixels: "ツールバーボタンのサイズ (ピクセル):"
   TaskSettingsWindow_Tools: "ツール"
   TaskSettingsWindow_URLReplacement: "URL の置換"

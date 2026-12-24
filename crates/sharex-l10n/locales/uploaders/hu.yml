@@ -115,7 +115,7 @@ uploaders:
   DestinationSettings_Device_count_plural: "{0} eszköz betöltve"
   DestinationSettings_Device_count_singular: "{0} eszköz betöltve"
   DestinationSettings_Disconnect: "Kapcsolat bontása"
-  DestinationSettings_Duplicate: "Másolat készítése"
+  DestinationSettings_Duplicate: "Kettőzés"
   DestinationSettings_Email_or_username: "E-mail / felhasználónév:"
   DestinationSettings_Enter_credentials_to_retrieve_API_key: "Adja meg a fiók hitelesítő adatait az API-kulcs lekéréséhez"
   DestinationSettings_Enter_current_two_factor_authentication_code: "Adja meg az aktuális kétlépcsős hitelesítési kódját"

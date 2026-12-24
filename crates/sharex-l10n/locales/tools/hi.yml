@@ -424,7 +424,7 @@ tools:
   MonitorTestWindow_Grayscale: "ग्रेस्केल"
   MonitorTestWindow_Green: "हरा"
   MonitorTestWindow_Monitor_test: "मॉनिटर परीक्षण"
-  MonitorTestWindow_Motion: "गति"
+  MonitorTestWindow_Motion: "गतिविधि"
   MonitorTestWindow_Pattern: "पैटर्न"
   MonitorTestWindow_RGB: "RGB"
   MonitorTestWindow_Red: "लाल"

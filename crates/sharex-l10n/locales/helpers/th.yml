@@ -93,7 +93,7 @@ helpers:
   ColorPickerWindow_Red: "แดง"
   ColorPickerWindow_Saturation: "ความอิ่มตัวของสี"
   ColorPickerWindow_Saturation_percent: "ความอิ่มตัวของสี %"
-  ColorPickerWindow_Shades: "เฉดสี"
+  ColorPickerWindow_Shades: "ระดับเฉดสี"
   ColorPickerWindow_Standard_colors: "สีมาตรฐาน"
   ColorPickerWindow_Title: "ShareX - ตัวเลือกสี"
   ColorPickerWindow_Yellow_percent: "เหลือง %"

@@ -93,7 +93,7 @@ helpers:
   ColorPickerWindow_Red: "Đỏ"
   ColorPickerWindow_Saturation: "Độ bão hòa"
   ColorPickerWindow_Saturation_percent: "Độ bão hòa %"
-  ColorPickerWindow_Shades: "Sắc độ"
+  ColorPickerWindow_Shades: "Sắc thái"
   ColorPickerWindow_Standard_colors: "Màu tiêu chuẩn"
   ColorPickerWindow_Title: "ShareX - Bộ chọn màu"
   ColorPickerWindow_Yellow_percent: "Vàng %"

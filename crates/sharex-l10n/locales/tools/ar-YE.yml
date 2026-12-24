@@ -360,7 +360,7 @@ tools:
   InspectWindowViewModel_Window_type: "نوع النافذة"
   InspectWindowWindow_Always_on_top: "دائمًا في المقدمة"
   InspectWindowWindow_Copy_all: "نسخ الكل"
-  InspectWindowWindow_Opacity: "التعتيم"
+  InspectWindowWindow_Opacity: "العتامة"
   InspectWindowWindow_Pick_a_target_to_inspect_its_window_properties: "اختر هدفًا لفحص خصائص نافذته"
   InspectWindowWindow_Pick_control: "اختيار عنصر تحكم"
   InspectWindowWindow_Pick_window: "اختيار نافذة"

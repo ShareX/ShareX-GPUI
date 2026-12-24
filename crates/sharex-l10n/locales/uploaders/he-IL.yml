@@ -177,7 +177,7 @@ uploaders:
   DestinationSettings_Field_File_ID_Length: "אורך מזהה הקובץ"
   DestinationSettings_Field_Files: "קבצים"
   DestinationSettings_Field_Folder_ID: "מזהה תיקייה"
-  DestinationSettings_Field_Format: "תבנית"
+  DestinationSettings_Field_Format: "פורמט"
   DestinationSettings_Field_From: "מאת"
   DestinationSettings_Field_Has_Comment: "כולל הערה"
   DestinationSettings_Field_Hidden: "מוסתר"

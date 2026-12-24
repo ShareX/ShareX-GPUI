@@ -153,7 +153,7 @@ history:
   StatsWindow_Morning: "Ранок"
   StatsWindow_Night: "Ніч"
   StatsWindow_NoData: "Даних ще немає"
-  StatsWindow_NoHistory: "Поки нічого рахувати. Знімки та завантаження з’являться тут, щойно їх буде збережено в історії."
+  StatsWindow_NoHistory: "Поки нічого рахувати. Знімки та вивантаження з’являться тут, щойно їх буде збережено в історії."
   StatsWindow_NoneInPrevious7Days: "за попередні 7 днів нічого"
   StatsWindow_NonePrevious7DaysEither: "за попередні 7 днів теж нічого"
   StatsWindow_NothingYet: "поки нічого"

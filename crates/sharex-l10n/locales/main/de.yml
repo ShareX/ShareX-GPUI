@@ -1203,7 +1203,7 @@ main:
   TaskSettingsWindow_QuickCapture: "Schnellaufnahme"
   TaskSettingsWindow_QuickCrop: "Schnell zuschneiden"
   TaskSettingsWindow_RecordLosslesslyFirstThenApplyEncodingOptions: "Zuerst verlustfrei aufnehmen, dann Kodierungsoptionen anwenden"
-  TaskSettingsWindow_Recording: "Aufnahme"
+  TaskSettingsWindow_Recording: "Bildschirmaufnahme"
   TaskSettingsWindow_RegionCapture: "Bereichsaufnahme"
   TaskSettingsWindow_RegionCaptureDisableAnnotation: "Anmerkungen bei Bereichsaufnahmen deaktivieren"
   TaskSettingsWindow_RememberWindowState: "Fensterstatus merken"

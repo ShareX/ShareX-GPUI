@@ -1266,7 +1266,7 @@ main:
   TaskSettingsWindow_TimeZoneLabel: "Múi giờ:"
   TaskSettingsWindow_ToastMonitorNotConnected0: "Màn hình {0} (chưa kết nối)"
   TaskSettingsWindow_ToastMonitorScreen0123: "Màn hình {0}: {1} ({2} tại {3})"
-  TaskSettingsWindow_ToastNotification: "Thông báo"
+  TaskSettingsWindow_ToastNotification: "Thông báo bật lên"
   TaskSettingsWindow_ToolbarButtonSizePixels: "Kích thước nút thanh công cụ (pixel):"
   TaskSettingsWindow_Tools: "Công cụ"
   TaskSettingsWindow_URLReplacement: "Thay thế URL"

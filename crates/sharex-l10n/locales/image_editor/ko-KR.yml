@@ -125,7 +125,7 @@ image_editor:
   EditorView_Sendtoback: "맨 뒤로 보내기"
   EditorView_ShadowRadius: "그림자 반경"
   EditorView_SmartPadding: "스마트 여백"
-  EditorView_Undo: "되돌리기"
+  EditorView_Undo: "실행 취소"
   EditorView_UploadimageCtrlU: "이미지 업로드 (Ctrl+U)"
   EditorView_UrlDoesNotPointToValidImage: "URL이 올바른 이미지를 가리키지 않습니다."
   EditorView_ZoomCtrlWheel: "확대/축소 (Ctrl + 휠)"

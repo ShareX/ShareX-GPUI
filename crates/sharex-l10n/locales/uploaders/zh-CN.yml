@@ -115,7 +115,7 @@ uploaders:
   DestinationSettings_Device_count_plural: "已加载 {0} 台设备"
   DestinationSettings_Device_count_singular: "已加载 {0} 台设备"
   DestinationSettings_Disconnect: "断开连接"
-  DestinationSettings_Duplicate: "复制"
+  DestinationSettings_Duplicate: "创建副本"
   DestinationSettings_Email_or_username: "电子邮件/用户名："
   DestinationSettings_Enter_credentials_to_retrieve_API_key: "输入帐户凭据以获取 API 密钥"
   DestinationSettings_Enter_current_two_factor_authentication_code: "输入您当前的双重身份验证码"

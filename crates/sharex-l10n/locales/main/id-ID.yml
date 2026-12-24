@@ -1266,7 +1266,7 @@ main:
   TaskSettingsWindow_TimeZoneLabel: "Zona waktu:"
   TaskSettingsWindow_ToastMonitorNotConnected0: "Monitor {0} (tidak terhubung)"
   TaskSettingsWindow_ToastMonitorScreen0123: "Monitor {0}: {1} ({2} di {3})"
-  TaskSettingsWindow_ToastNotification: "Notifikasi"
+  TaskSettingsWindow_ToastNotification: "Notifikasi toast"
   TaskSettingsWindow_ToolbarButtonSizePixels: "Ukuran tombol bilah alat (piksel):"
   TaskSettingsWindow_Tools: "Alat"
   TaskSettingsWindow_URLReplacement: "Penggantian URL"

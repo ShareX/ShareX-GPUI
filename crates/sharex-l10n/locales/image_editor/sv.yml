@@ -467,7 +467,7 @@ image_editor:
   ToolbarCustomizationItemViewModel_FavoriteImageEffectsRightClick: "{0}\nFavoritbildeffekter (högerklick)"
   ToolbarCustomizationItemViewModel_File: "Arkiv"
   ToolbarCustomizationItemViewModel_Freehand: "Frihand"
-  ToolbarCustomizationItemViewModel_Highlight: "Markera"
+  ToolbarCustomizationItemViewModel_Highlight: "Framhäv"
   ToolbarCustomizationItemViewModel_Image: "Bild"
   ToolbarCustomizationItemViewModel_ImageEffects: "Bildeffekter"
   ToolbarCustomizationItemViewModel_Line: "Linje"

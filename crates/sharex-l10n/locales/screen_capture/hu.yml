@@ -160,7 +160,7 @@ screen_capture:
   ScrollingCaptureWindow_Capture_failed: "A rögzítés sikertelen"
   ScrollingCaptureWindow_Capture_partially_successful: "A rögzítés részben sikerült"
   ScrollingCaptureWindow_Capture_successful: "A rögzítés sikeres"
-  ScrollingCaptureWindow_Capturing: "Rögzítés..."
+  ScrollingCaptureWindow_Capturing: "Rögzítés folyamatban..."
   ScrollingCaptureWindow_Copy: "Másolás"
   ScrollingCaptureWindow_Help: "Görgetéses képernyőkép súgója"
   ScrollingCaptureWindow_Milliseconds: "ms"
