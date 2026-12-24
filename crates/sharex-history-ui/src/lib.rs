@@ -9,6 +9,8 @@ mod stats_window;
 mod menu;
 mod preview;
 mod widgets;
+#[cfg(test)]
+mod window_tests;
 
 pub use menu::copy_image_from_file;
 pub use history_window::{open_history_window, open_image_history_window, HistoryView, WindowSettings};
