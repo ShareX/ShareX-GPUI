@@ -624,6 +624,8 @@ pub fn pages(cx: &App) -> Vec<Page> {
                     tr(m::ApplicationSettingsWindow_AdvancedApplication),
                     vec![
                         check!(m::ApplicationSettingsWindow_BinaryUnits, binary_units),
+                        // Kept for round-tripping only: the main window shows the most recent task first with it on or off,
+                        // as the C# app does.
                         check!(m::ApplicationSettingsWindow_ShowMostRecentTaskFirst, show_most_recent_task_first),
                         check!(m::ApplicationSettingsWindow_WorkflowsOnlyShowEdited, workflows_only_show_edited),
                         check!(m::ApplicationSettingsWindow_TrayAutoExpandCaptureMenu, tray_auto_expand_capture_menu),
