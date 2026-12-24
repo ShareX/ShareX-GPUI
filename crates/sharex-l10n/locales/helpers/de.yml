@@ -246,7 +246,7 @@ helpers:
   PNGBitDepth_Default: "Standard"
   PrintForm_LoadSettings_Print: "Drucken"
   PrintHelper_Dialog_failed: "Der Druckdialog ist fehlgeschlagen ({0})."
-  PrintHelper_Invalid_printer_message: "Der Drucker «{0}« ist nicht vorhanden. Der Windows-Standarddrucker wird verwendet. Sie können den bevorzugten Standarddrucker in den Anwendungseinstellungen festlegen."
+  PrintHelper_Invalid_printer_message: "Der Drucker „{0}“ ist nicht vorhanden. Der Windows-Standarddrucker wird verwendet. Sie können den bevorzugten Standarddrucker in den Anwendungseinstellungen festlegen."
   PrintHelper_Invalid_printer_name: "Ungültiger Druckername"
   PrintHelper_Job_failed: "Der Druckauftrag ist fehlgeschlagen oder wurde abgebrochen."
   PrintHelper_Job_not_started: "Der Druckauftrag konnte nicht gestartet werden."
