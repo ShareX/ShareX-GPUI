@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Încărcare din clipboard"
   TaskSettingsWindow_Close: "Închide"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Închide fereastra OCR după deschiderea legăturii serviciului"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Bară de instrumente compactă pentru editorul de imagini"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Bară de instrumente compactă pentru captura regiunii"
   TaskSettingsWindow_ConfigureWithEllipsis: "Configurează..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Creează miniatura numai dacă imaginea depășește dimensiunea miniaturii"

@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "클립보드 업로드"
   TaskSettingsWindow_Close: "닫기"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "서비스 링크를 연 후 OCR 창 닫기"
+  TaskSettingsWindow_CompactImageEditorToolbar: "이미지 편집기 도구 모음을 작게 표시"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "영역 캡처 도구 모음을 작게 표시"
   TaskSettingsWindow_ConfigureWithEllipsis: "구성..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "이미지가 썸네일 크기보다 큰 경우에만 썸네일 만들기"

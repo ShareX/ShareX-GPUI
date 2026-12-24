@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "بارگذاری کلیپ‌بورد"
   TaskSettingsWindow_Close: "بستن"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "بستن پنجره OCR پس از باز کردن پیوند سرویس"
+  TaskSettingsWindow_CompactImageEditorToolbar: "نوار ابزار فشرده ویرایشگر عکس"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "نوار ابزار فشرده ثبت ناحیه"
   TaskSettingsWindow_ConfigureWithEllipsis: "پیکربندی..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "ساخت تصویر بندانگشتی فقط اگر تصویر بزرگ‌تر از اندازه بندانگشتی باشد"

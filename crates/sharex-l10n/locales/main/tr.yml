@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Panodan yükleme"
   TaskSettingsWindow_Close: "Kapat"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Hizmet bağlantısını açtıktan sonra OCR penceresini kapat"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Kompakt resim düzenleyici araç çubuğu"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Kompakt bölge yakalama araç çubuğu"
   TaskSettingsWindow_ConfigureWithEllipsis: "Yapılandır..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Yalnızca görsel küçük resim boyutundan büyükse küçük resim oluştur"

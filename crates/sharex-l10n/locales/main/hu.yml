@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Vágólap feltöltése"
   TaskSettingsWindow_Close: "Bezárás"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "OCR-ablak bezárása a szolgáltatáshivatkozás megnyitása után"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Kompakt képszerkesztő eszköztár"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Kompakt területrögzítési eszköztár"
   TaskSettingsWindow_ConfigureWithEllipsis: "Beállítás..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Bélyegkép létrehozása csak akkor, ha a kép nagyobb a bélyegkép méreténél"

@@ -1688,7 +1688,7 @@ impl Render for RegionCapture {
 
         let toolbar = monitor_has_toolbar(self, window).then(|| {
             let leading = self.toolbar_leading(&p, cx);
-            let main = toolbar::main_toolbar(self, Some(leading), false, window, cx);
+            let main = toolbar::main_toolbar(self, Some(leading), false, None, window, cx);
             let options = if self.region_tool { None } else { toolbar::options_toolbar(self, window, cx) };
             // Anchored by its top centre, so it stays put when the options row changes its width.
             let m = &self.monitors[monitor_index].bounds;

@@ -187,6 +187,8 @@ pub trait ToolbarHost: 'static + Sized {
         Vec::new()
     }
 
+    /// Opens or closes the popup with the tool options that don't fit in the toolbar's own row ([`InlineOptions`]).
+    fn toggle_tool_options(&mut self, _cx: &mut Context<Self>) {}
     /// A host-specific action for toolbar items that are not tools (canvas size, background, effects).
     fn toolbar_action(&mut self, _item: ToolbarItem, _window: &mut Window, _cx: &mut Context<Self>) {}
     /// A host item (`HostToolbarItemRequested`), such as Region Capture's region shapes.
@@ -394,9 +396,17 @@ fn toggles<H: ToolbarHost>(popup: Popup) -> impl Fn(&mut H, &gpui::ClickEvent, &
     move |host, _, _, cx| host.toggle_popup(popup, cx)
 }
 
+/// The tool options at the end of the main toolbar ([`crate::compact_toolbar`]).
+pub struct InlineOptions {
+    /// Gets the width of the toolbar's own items.
+    pub items_width: std::rc::Rc<std::cell::Cell<f32>>,
+    /// The options don't fit: a button opens them in a popup, which is open or not.
+    pub overflow: Option<bool>,
+}
+
 /// The main toolbar row. `leading` is extra content before the tools (Region Capture's drag handle and
-/// region tool).
-pub fn main_toolbar<H: ToolbarHost>(host: &H, leading: Option<AnyElement>, show_file_menu: bool, window: &mut Window, cx: &mut Context<H>) -> impl IntoElement + use<H> {
+/// region tool). With `inline` the tool options are part of it.
+pub fn main_toolbar<H: ToolbarHost>(host: &H, leading: Option<AnyElement>, show_file_menu: bool, inline: Option<InlineOptions>, window: &mut Window, cx: &mut Context<H>) -> impl IntoElement + use<H> {
     let theme = Theme::get(cx).clone();
     let p = &theme.palette;
     let m = host.toolbar_metrics();
@@ -431,12 +441,13 @@ pub fn main_toolbar<H: ToolbarHost>(host: &H, leading: Option<AnyElement>, show_
                 let mut wrapper = div().relative().child(
                     // Like the other dropdowns: the chevron turns up, and no hover or tooltip while the menu is open.
                     button_frame_with("file-menu", p, false, false, !open)
-                        .h(px(40.0))
-                        .min_w(px(54.0))
-                        .px(px(6.0))
+                        .h(px(m.button()))
+                        .min_w(px(m.s(if m.compact { 40.0 } else { 54.0 })))
+                        .px(px(m.s(if m.compact { 4.0 } else { 6.0 })))
+                        .when(m.compact, |d| d.rounded(px(m.s(2.0))))
                         .flex()
                         .items_center()
-                        .child(icon(item.icon, 24.0, p.text))
+                        .child(icon(item.icon, m.s(if m.compact { 16.0 } else { 24.0 }), p.text))
                         .child(div().flex_1())
                         .child(icon(if open { sharex_icons::app::CHEVRON_UP } else { sharex_icons::app::CHEVRON_DOWN }, 10.0, p.text_secondary))
                         .when(!open, |d| d.tooltip(tooltip(item.tooltip())))
@@ -446,7 +457,7 @@ pub fn main_toolbar<H: ToolbarHost>(host: &H, leading: Option<AnyElement>, show_
                     let entries = host.file_menu(cx);
                     // Under the button; the menu is a layer of its own that keeps itself on the screen, past the
                     // window's edge where it can ([`Menu`]), as C#'s popup does.
-                    wrapper = wrapper.child(div().absolute().top(px(44.0)).left_0().child(
+                    wrapper = wrapper.child(div().absolute().top(px(m.button() + 4.0)).left_0().child(
                         Menu::new("file-menu-popup", entries, MenuStyle::Flyout).uniform_padding().on_dismiss(move |_, cx| {
                             entity.update(cx, |h, cx| h.set_popup(None, cx));
                         }),
@@ -497,9 +508,40 @@ pub fn main_toolbar<H: ToolbarHost>(host: &H, leading: Option<AnyElement>, show_
     // the window, its row scrolling sideways past that ([`scrolling_row`]).
     let radius = px(m.radius());
     let max_width = window.viewport_size().width;
+    let mut overflow = None;
+    if let Some(inline) = inline {
+        let measured = inline.items_width;
+        let items = row.on_children_prepainted(move |children, window, _| {
+            let width = children.iter().copied().reduce(|a, b| a.union(&b)).map_or(0.0, |b| f32::from(b.size.width));
+            if measured.replace(width) != width {
+                // Whether the options fit is found out again with it.
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        });
+        row = div().flex().flex_row().gap(px(m.gap())).items_stretch().child(items);
+        let separator = || div().flex().flex_none().self_stretch().mx(px(m.s(2.0))).py(px(m.s(3.0))).child(v_separator(p));
+        if let Some(options) = options_row(host, false, window, cx) {
+            match inline.overflow {
+                None => row = row.child(separator()).child(options),
+                Some(open) => {
+                    let tool = tools::item_for_tool(effective_tool(host.editor()));
+                    let button = DropdownButton::new("tool-options-overflow", icon(tool.icon, m.icon(), p.accent_icon))
+                        .toolbar_size(0.0)
+                        .min_width(m.s(40.0))
+                        .chevron_margin(4.0, 0.0)
+                        .open(open)
+                        .tooltip(tr(tool.name))
+                        .on_click(cx.listener(|host: &mut H, _, _, cx| host.toggle_tool_options(cx)));
+                    // Beside the scrolling row, so it stays in view when that scrolls.
+                    overflow = Some(div().flex().flex_none().gap(px(m.gap())).child(separator()).child(button));
+                }
+            }
+        }
+    }
     let row = scrolling_row("main-toolbar-row", row, window, cx);
     div()
         .id("main-toolbar")
+        .flex()
         .max_w(max_width)
         .occlude()
         .bg(hsla(p.background_toolbar))
@@ -509,14 +551,15 @@ pub fn main_toolbar<H: ToolbarHost>(host: &H, leading: Option<AnyElement>, show_
         .rounded_br(radius)
         .when(m.all_corners, |d| d.rounded_tl(radius).rounded_tr(radius))
         .p(px(m.padding()))
-        .child(row)
+        .child(div().min_w_0().child(row))
+        .children(overflow)
 }
 
 /// A toolbar's `row` in its sideways `ScrollViewer` (`HorizontalScrollBarVisibility="Auto"`, the vertical bar
 /// disabled), as both C# toolbars hold theirs: in a toolbar narrower than its row (a window narrower than the toolbar),
 /// the row starts at its left end and scrolls, with Fluent's horizontal bar over its bottom edge, where it was centred
 /// and cut off at both ends (#1663). The toolbar's popups are deferred, so the viewer doesn't clip them.
-fn scrolling_row(id: &'static str, row: gpui::Div, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
+pub(crate) fn scrolling_row(id: &'static str, row: gpui::Div, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
     let scroll = sharex_ui::focus::keyed_scroll(id, window, cx);
     div()
         .id(id)
@@ -540,6 +583,36 @@ thread_local! {
 
 /// The tool options row, or `None` when the tool has no options.
 pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut Context<H>) -> Option<impl IntoElement + use<H>> {
+    let row = options_row(host, true, window, cx)?;
+    let viewport = window.viewport_size();
+    let p = Theme::get(cx).palette.clone();
+    let m = host.toolbar_metrics();
+    // `Border#ToolOptionsBorder`: attached under the main toolbar (margin -1 top), border 1,0,1,1, radius 0,0,4,4,
+    // padding 4,0,4,4; at most as wide as the window, its row scrolling sideways past that ([`scrolling_row`]).
+    let row = scrolling_row("tool-options-row", row, window, cx);
+    Some(
+        div()
+            .id("tool-options")
+            .max_w(viewport.width)
+            .occlude()
+            .mt(px(-1.0))
+            .bg(hsla(p.background_toolbar))
+            .border_l_1()
+            .border_r_1()
+            .border_b_1()
+            .border_color(hsla(p.border))
+            .rounded_bl(px(m.radius()))
+            .rounded_br(px(m.radius()))
+            .pl(px(m.padding()))
+            .pr(px(m.padding()))
+            .pb(px(m.padding()))
+            .child(row),
+    )
+}
+
+/// The controls of the tool options, or `None` when the tool has none. `indicator` puts the active tool's icon before
+/// them.
+pub(crate) fn options_row<H: ToolbarHost>(host: &H, indicator: bool, window: &mut Window, cx: &mut Context<H>) -> Option<gpui::Div> {
     let viewport = window.viewport_size();
     let theme = Theme::get(cx).clone();
     let p = theme.palette;
@@ -560,16 +633,18 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
     let mut row = div().flex().flex_row().gap(px(m.gap())).items_center();
 
     // `Border.option-indicator`: the active tool's icon in the accent color.
-    row = row.child(
-        div()
-            .id("option-indicator")
-            .size(px(m.button()))
-            .flex()
-            .items_center()
-            .justify_center()
-            .tooltip(tooltip(tr(tools::item_for_tool(tool).name).to_string()))
-            .child(icon(tools::item_for_tool(tool).icon, m.s(if m.compact { 16.0 } else { 24.0 }), p.accent_icon)),
-    );
+    if indicator {
+        row = row.child(
+            div()
+                .id("option-indicator")
+                .size(px(m.button()))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(tooltip(tr(tools::item_for_tool(tool).name).to_string()))
+                .child(icon(tools::item_for_tool(tool).icon, m.s(if m.compact { 16.0 } else { 24.0 }), p.accent_icon)),
+        );
+    }
 
     if vis.strength
         && let Some((value, max)) = o.strength_for(tool)
@@ -983,28 +1058,7 @@ pub fn options_toolbar<H: ToolbarHost>(host: &H, window: &mut Window, cx: &mut C
         }
         row = row.child(wrapper);
     }
-
-    // `Border#ToolOptionsBorder`: attached under the main toolbar (margin -1 top), border 1,0,1,1, radius 0,0,4,4,
-    // padding 4,0,4,4; at most as wide as the window, its row scrolling sideways past that ([`scrolling_row`]).
-    let row = scrolling_row("tool-options-row", row, window, cx);
-    Some(
-        div()
-            .id("tool-options")
-            .max_w(viewport.width)
-            .occlude()
-            .mt(px(-1.0))
-            .bg(hsla(p.background_toolbar))
-            .border_l_1()
-            .border_r_1()
-            .border_b_1()
-            .border_color(hsla(p.border))
-            .rounded_bl(px(m.radius()))
-            .rounded_br(px(m.radius()))
-            .pl(px(m.padding()))
-            .pr(px(m.padding()))
-            .pb(px(m.padding()))
-            .child(row),
-    )
+    Some(row)
 }
 
 /// The selected annotation the options row shows and changes, or `None` when it shows the tool's own options.

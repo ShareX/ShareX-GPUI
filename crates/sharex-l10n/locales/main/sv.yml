@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Uppladdning av Urklipp"
   TaskSettingsWindow_Close: "Stäng"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Stäng OCR-fönstret efter att en tjänstlänk har öppnats"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Kompakt verktygsfält för bildredigeraren"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Kompakt verktygsfält för områdesbildtagning"
   TaskSettingsWindow_ConfigureWithEllipsis: "Konfigurera..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Skapa endast en miniatyr om bilden är större än miniatyrstorleken"

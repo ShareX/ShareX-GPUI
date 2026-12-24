@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Téléverser le presse-papiers"
   TaskSettingsWindow_Close: "Fermer"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Fermer la fenêtre OCR après l’ouverture du lien du service"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Barre d'outils compacte de l'éditeur d'image"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Barre d’outils compacte de capture de région"
   TaskSettingsWindow_ConfigureWithEllipsis: "Configurer..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Créer une miniature uniquement si l’image dépasse la taille de la miniature"

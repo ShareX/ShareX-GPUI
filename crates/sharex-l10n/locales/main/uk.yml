@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Вивантаження з буфера обміну"
   TaskSettingsWindow_Close: "Закрити"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Закривати вікно OCR після відкриття посилання служби"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Компактна панель інструментів редактора зображень"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Компактна панель інструментів захоплення області"
   TaskSettingsWindow_ConfigureWithEllipsis: "Налаштувати..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Створювати мініатюру лише тоді, коли зображення більше розміру мініатюри"

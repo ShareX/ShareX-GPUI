@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "העלאה מהלוח"
   TaskSettingsWindow_Close: "סגור"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "סגירת חלון OCR לאחר פתיחת קישור השירות"
+  TaskSettingsWindow_CompactImageEditorToolbar: "סרגל כלים קומפקטי לעורך התמונה"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "סרגל כלים קומפקטי ללכידת אזור"
   TaskSettingsWindow_ConfigureWithEllipsis: "הגדרה..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "יצירת תמונה ממוזערת רק אם התמונה גדולה מגודל התמונה הממוזערת"

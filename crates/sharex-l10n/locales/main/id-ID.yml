@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Unggah papan klip"
   TaskSettingsWindow_Close: "Tutup"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Tutup jendela OCR setelah membuka tautan layanan"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Bilah alat editor gambar yang ringkas"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Bilah alat tangkap wilayah yang ringkas"
   TaskSettingsWindow_ConfigureWithEllipsis: "Konfigurasikan..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Buat gambar mini hanya jika gambar lebih besar dari ukuran gambar mini"

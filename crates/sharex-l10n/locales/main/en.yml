@@ -1064,6 +1064,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Clipboard upload"
   TaskSettingsWindow_Close: "Close"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Close OCR window after opening service link"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Compact image editor toolbar"
   # Checkbox that makes the region capture toolbar use the smaller, denser layout of ShareX version 21.
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Compact region capture toolbar"
   TaskSettingsWindow_ConfigureWithEllipsis: "Configure..."

@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Zwischenablage hochladen"
   TaskSettingsWindow_Close: "Schließen"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "OCR-Fenster nach dem Öffnen des Dienstlinks schließen"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Kompakte Symbolleiste für den Bildeditor"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Kompakte Symbolleiste für Bereichsaufnahme"
   TaskSettingsWindow_ConfigureWithEllipsis: "Konfigurieren..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Miniaturbild nur erstellen, wenn das Bild größer als die Miniaturbildgröße ist"

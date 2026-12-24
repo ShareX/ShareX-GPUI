@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "การอัปโหลดคลิปบอร์ด"
   TaskSettingsWindow_Close: "ปิด"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "ปิดหน้าต่าง OCR หลังเปิดลิงก์บริการ"
+  TaskSettingsWindow_CompactImageEditorToolbar: "แถบเครื่องมือตัวแก้ไขรูปภาพแบบกะทัดรัด"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "แถบเครื่องมือจับภาพพื้นที่แบบกะทัดรัด"
   TaskSettingsWindow_ConfigureWithEllipsis: "กำหนดค่า..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "สร้างภาพขนาดย่อเฉพาะเมื่อรูปภาพใหญ่กว่าขนาดภาพขนาดย่อ"

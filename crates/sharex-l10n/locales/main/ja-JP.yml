@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "クリップボードのアップロード"
   TaskSettingsWindow_Close: "閉じる"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "サービスリンクを開いた後に OCR ウィンドウを閉じる"
+  TaskSettingsWindow_CompactImageEditorToolbar: "画像エディターのツールバーをコンパクトにする"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "領域キャプチャのツールバーをコンパクトにする"
   TaskSettingsWindow_ConfigureWithEllipsis: "設定..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "画像がサムネイルサイズより大きい場合のみサムネイルを作成"
