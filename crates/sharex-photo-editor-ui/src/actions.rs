@@ -312,6 +312,12 @@ impl PhotoEditorWindow {
     /// The command itself (`command.Execute(this)`).
     fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_property_change();
+        // A Free Transform still open is applied before a command that works on the document. Undo cancels it itself.
+        let keeps_transform = ["view.", "window.", "color."].iter().any(|p| id.starts_with(p))
+            || matches!(id, "edit.undo" | "edit.redo" | "edit.stepBackward" | "edit.stepForward" | "edit.preferences" | "edit.shortcuts" | "edit.toolbar");
+        if !keeps_transform && self.tools.pending && self.tools_manager().is_some_and(|m| m.active_id() == sharex_photo_editor::tools::ToolId::FreeTransform) {
+            self.with_tools(window, cx, |m, h| m.commit_transform(h));
+        }
         if let Some((get, set)) = toggle(id) {
             let on = get(&self.settings);
             set(&mut self.settings, !on);

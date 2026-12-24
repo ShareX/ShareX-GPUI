@@ -137,18 +137,25 @@ impl Project {
     /// Gives the project another sample rate, with every time on a sample of it.
     pub fn set_rate(&mut self, rate: u32) {
         self.rate = rate;
-        let sample = self.sample().0;
-        let snap = |t: Time| Time((t.0 + sample / 2).div_euclid(sample) * sample);
-        for track in &mut self.tracks {
-            for clip in &mut track.clips {
-                // Edges that touch stay together, as both go to the same sample.
-                let end = snap(clip.end());
-                clip.start = snap(clip.start);
-                clip.length = (end - clip.start).max(Time(sample));
-                clip.settle_fades();
-            }
+        let mut tracks = std::mem::take(&mut self.tracks);
+        tracks.iter_mut().for_each(|t| self.snap_clips(&mut t.clips));
+        self.tracks = tracks;
+        let mut markers = std::mem::take(&mut self.markers);
+        markers.iter_mut().for_each(|m| m.time = self.snap(m.time));
+        self.markers = markers;
+    }
+
+    /// Puts both ends of a track's clips on samples. Edges that touch stay together, as both go to the same sample.
+    fn snap_clips(&self, clips: &mut [Clip]) {
+        let mut free = Time::ZERO;
+        for clip in clips {
+            let end = self.snap(clip.end());
+            // A clip shorter than a sample becomes one, which moves the start of the clip that touches it.
+            clip.start = self.snap(clip.start).max(free);
+            clip.length = (end - clip.start).max(self.sample());
+            clip.settle_fades();
+            free = clip.end();
         }
-        self.markers.iter_mut().for_each(|m| m.time = snap(m.time));
     }
 
     // Clips.
@@ -344,6 +351,8 @@ impl Project {
         let time = self.snap(time.max(Time::ZERO));
         let first = track.and_then(|id| self.tracks.iter().position(|t| t.id == id)).unwrap_or(0);
         let ids: Vec<(Id, Id)> = piece.sources.iter().map(|s| (s.id, self.add_source(s.clone()))).collect();
+        // It can come from a project with another sample rate.
+        let length = self.snap(piece.length);
         let mut made = Vec::new();
         for (n, row) in piece.rows.iter().enumerate() {
             if first + n >= self.tracks.len() {
@@ -355,24 +364,20 @@ impl Project {
             }
             self.isolate(time, time, &[track]);
             let mut row = row.clone();
+            self.snap_clips(&mut row);
             for clip in &mut row {
                 clip.id = self.new_id();
                 let known = |source: Id| ids.iter().find(|(from, _)| *from == source).map(|(_, to)| *to);
                 clip.source = known(clip.source).unwrap_or(clip.source);
                 // Noise from a file that isn't copied along is found in the sound again.
                 clip.effects.iter_mut().for_each(|e| e.noise = e.noise.and_then(|n| Some(NoiseSample { source: known(n.source)?, ..n })));
-                // It can come from a project with another sample rate.
-                let end = self.snap(clip.end());
-                clip.start = self.snap(clip.start);
-                clip.length = (end - clip.start).max(self.sample());
                 clip.start += time;
-                clip.settle_fades();
                 made.push(clip.id);
             }
             let clips = &mut self.tracks[first + n].clips;
             let at = clips.partition_point(|c| c.start < time);
             if let Some(next) = clips.get(at).map(|c| c.start) {
-                let end = (time + piece.length).max(row.last().map_or(time, Clip::end));
+                let end = (time + length).max(row.last().map_or(time, Clip::end));
                 let by = (end - next).max(Time::ZERO);
                 clips[at..].iter_mut().for_each(|c| c.start += by);
             }
@@ -749,6 +754,29 @@ mod tests {
         assert_eq!((q.sources.len(), spans(&q, 0), spans(&q, 1)), (2, vec![(0.5, 1.0, 0.0)], vec![(0.5, 1.0, 0.0)]));
         assert_eq!(p.copy(&Selection::None), None);
         assert_eq!(p.copy(&range(50.0, 60.0, &tracks)), None);
+    }
+
+    #[test]
+    fn a_clip_of_one_sample_stays_apart_at_a_lower_rate() {
+        let (mut p, _, _) = project(&["a"]);
+        p.set_rate(96_000);
+        p.split(p.time_of(384_000), &[]);
+        p.split(p.time_of(384_001), &[]);
+        assert_eq!(p.tracks[0].clips.len(), 3);
+        p.set_rate(44_100);
+        assert!(p.is_valid());
+    }
+
+    #[test]
+    fn a_paste_at_another_rate_keeps_what_follows_on_a_sample() {
+        let (mut p, tracks, _) = project(&["a"]);
+        let first = p.time_of(1);
+        let piece = p.copy(&Selection::Range { from: Time::ZERO, to: p.time_of(4801), tracks: tracks.clone() }).unwrap();
+        p.set_rate(44_100);
+        assert_ne!(p.snap(first), first);
+        p.paste(&piece, None, Time::ZERO);
+        assert_eq!(p.tracks[0].clips.len(), 2);
+        assert!(p.clips().all(|c| p.snap(c.start) == c.start && p.snap(c.length) == c.length));
     }
 
     #[test]

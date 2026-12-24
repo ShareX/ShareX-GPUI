@@ -198,6 +198,29 @@ fn a_preview_turned_off_while_it_runs_leaves_the_original_pixels(cx: &mut gpui::
 }
 
 #[gpui::test]
+fn a_command_applies_the_open_transform_first(cx: &mut gpui::TestAppContext) {
+    use sharex_photo_editor::tools::{OptionValue, ToolId, TransformMode};
+    let (window, mut cx) = editor(cx);
+    let cx = &mut cx;
+    let state = |cx: &mut VisualTestContext| read(window, cx, |v| (v.active_tool(), v.docs[0].doc.history().entries().len(), v.docs[0].doc.all_layers().len()));
+    let (before, _, _) = state(cx);
+    window.update(cx, |v, window, cx| {
+        let doc = &mut v.docs[0].doc;
+        let layer = doc.active_layer.unwrap();
+        // The Background can't be transformed.
+        let layer = doc.find_layer_mut(layer).unwrap();
+        (layer.is_background, layer.lock_position) = (false, false);
+        v.begin_transform(TransformMode::Free, None, window, cx);
+        v.with_tools(window, cx, |m, h| m.active().options(h));
+        v.with_tools(window, cx, |m, h| m.set_option(h, "angle", OptionValue::Number(30.0)));
+        v.execute("view.zoomIn", window, cx);
+    }).unwrap();
+    assert_eq!(state(cx), (ToolId::FreeTransform, 1, 1), "a view command leaves it open");
+    window.update(cx, |v, window, cx| v.execute("layer.duplicate", window, cx)).unwrap();
+    assert_eq!(state(cx), (before, 3, 2), "the transform, then the command");
+}
+
+#[gpui::test]
 fn alt_let_go_under_a_dialog_gives_the_painting_tool_back(cx: &mut gpui::TestAppContext) {
     use sharex_photo_editor::tools::ToolId;
     let (window, mut cx) = editor(cx);

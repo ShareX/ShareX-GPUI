@@ -303,6 +303,8 @@ pub struct PathSelectionTool {
     last: Point,
     dragging: bool,
     moved: bool,
+    /// The sub-path an Alt press copied and its copy, until the copy is moved.
+    copied: Option<(HeldSub, HeldSub)>,
     fresh: Freshness,
 }
 
@@ -381,13 +383,16 @@ impl Tool for PathSelectionTool {
         if !input.shift() {
             self.selected.clear();
         }
+        self.copied = None;
         if let (Some(t), Some(mut sub)) = (t, sub) {
             if input.alt() {
+                let original = HeldSub::new(host.document().unwrap(), t, sub);
                 let p = path_mut(host, t).unwrap();
                 // `SubPath.Clone()`: new objects, so new ids.
                 let copy = p.sub_paths[sub].duplicate();
                 p.sub_paths.push(copy);
                 sub = p.sub_paths.len() - 1;
+                self.copied = original.zip(HeldSub::new(host.document().unwrap(), t, sub));
             }
             let doc = host.document().unwrap();
             let already = self.selected.iter().any(|h| h.locate(doc) == Some((t, sub)));
@@ -415,6 +420,7 @@ impl Tool for PathSelectionTool {
             });
         }
         self.moved = true;
+        self.copied = None;
         path_changed(host);
     }
 
@@ -422,6 +428,16 @@ impl Tool for PathSelectionTool {
         self.dragging = false;
         if std::mem::take(&mut self.moved) {
             push_history(host, tr(s::PathEditTools_MovePath));
+        }
+        // An Alt click without a drag: C# leaves the copy unseen on top of the original, with no history step.
+        if let Some((original, copy)) = self.copied.take()
+            && let Some((t, sub)) = host.document().and_then(|d| copy.locate(d))
+            && let Some(p) = path_mut(host, t)
+        {
+            p.sub_paths.remove(sub);
+            self.selected.retain(|h| h.id != copy.id && h.id != original.id);
+            self.selected.push(original);
+            path_changed(host);
         }
     }
 
@@ -712,9 +728,33 @@ impl Tool for DirectSelectionTool {
 
 #[cfg(test)]
 mod tests {
-    use super::{PathOp, even_odd_to_nonzero, from_bez, path_op};
+    use super::{PathOp, PathSelectionTool, even_odd_to_nonzero, from_bez, path_op};
+    use crate::document::ActivePath;
     use crate::geometry::Point;
-    use crate::vector::FillType;
+    use crate::tools::test_host::{TestHost, at};
+    use crate::tools::{Modifiers, Tool, ToolInput};
+    use crate::vector::{FillType, PathAnchor, SubPath, VectorPath};
+
+    #[test]
+    fn an_alt_click_on_a_path_copies_it_only_when_it_is_dragged() {
+        let mut host = TestHost::new(tiny_skia::Pixmap::new(40, 40).unwrap());
+        let anchors = [(5.0, 5.0), (30.0, 5.0), (30.0, 30.0)].map(|(x, y)| PathAnchor::corner(Point::new(x, y)));
+        host.doc.work_path = Some(VectorPath { sub_paths: vec![SubPath::new(anchors.to_vec(), true)], ..VectorPath::default() });
+        host.doc.active_path = Some(ActivePath::Work);
+        host.doc.commit("Path");
+        let mut tool = PathSelectionTool::default();
+        let alt = |x, y| ToolInput { modifiers: Modifiers { alt: true, ..Modifiers::default() }, ..at(x, y) };
+        let count = |host: &TestHost| (host.doc.work_path.as_ref().unwrap().sub_paths.len(), host.doc.history().entries().len());
+
+        tool.pointer_down(&mut host, &alt(15.0, 5.0));
+        tool.pointer_up(&mut host, &alt(15.0, 5.0));
+        assert_eq!(count(&host), (1, 2), "no copy left on top of the path");
+        assert_eq!(tool.selected.len(), 1);
+        tool.pointer_down(&mut host, &alt(15.0, 5.0));
+        tool.pointer_move(&mut host, &alt(18.0, 9.0));
+        tool.pointer_up(&mut host, &alt(18.0, 9.0));
+        assert_eq!(count(&host), (2, 3));
+    }
 
     fn square(path: &mut kurbo::BezPath, x0: f64, y0: f64, x1: f64, y1: f64) {
         path.move_to((x0, y0));
