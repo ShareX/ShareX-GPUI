@@ -13,6 +13,8 @@
 use anyhow::{Context, Result, bail};
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU16, Ordering as Atomic};
 
 const COLOR_BITS: usize = 6;
 const COLOR_SIDE: usize = 1 << COLOR_BITS;
@@ -456,18 +458,23 @@ struct ColorNode {
 
 const AXIS_WEIGHT: [i32; 3] = [2, 4, 3];
 
-/// Maps frames to a fixed palette with Sierra Lite dithering (`GifPaletteMapper`).
+/// The dithering errors of the row being mapped and of the one below, kept from frame to frame for their memory.
+#[derive(Default)]
+pub(crate) struct DitherRows {
+    errors: Vec<i32>,
+    below: Vec<i32>,
+}
+
+/// Maps frames to a fixed palette with Sierra Lite dithering (`GifPaletteMapper`). Several threads can map a frame each.
 pub(crate) struct GifPaletteMapper {
     palette: Vec<[u8; 3]>,
     exact: ColorTable,
     nodes: Vec<ColorNode>,
     root: i32,
-    /// Nearest palette index for every 24-bit color already searched, valid where `known` is set.
+    /// Nearest palette index plus one for every 24-bit color already searched, 0 for the others.
     /// The C# mapper caches 2^20 hashed slots; a full table never repeats a search on a busy screen.
-    nearest: Vec<u8>,
-    known: Vec<u64>,
-    errors: Vec<i32>,
-    below: Vec<i32>,
+    /// Made for the first pixel without an exact color, so exact-palette recordings use no memory for it.
+    nearest: OnceLock<Box<[AtomicU16]>>,
 }
 
 impl GifPaletteMapper {
@@ -481,11 +488,7 @@ impl GifPaletteMapper {
             exact,
             nodes: Vec::with_capacity(palette.len()),
             root: -1,
-            // Allocated lazily on the first non-exact pixel so exact-palette recordings use 0 bytes.
-            nearest: Vec::new(),
-            known: Vec::new(),
-            errors: Vec::new(),
-            below: Vec::new(),
+            nearest: OnceLock::new(),
             palette,
         };
         let mut order: Vec<u8> = (0..mapper.palette.len()).map(|i| i as u8).collect();
@@ -541,20 +544,17 @@ impl GifPaletteMapper {
     }
 
     #[inline]
-    fn nearest(&mut self, r: i32, g: i32, b: i32) -> u8 {
-        if self.nearest.is_empty() {
-            self.nearest = vec![0; 1 << 24];
-            self.known = vec![0; 1 << 18];
-        }
-        let color = ((r as u32) << 16) | ((g as u32) << 8) | b as u32;
-        let (word, bit) = (color as usize >> 6, 1u64 << (color & 63));
-        if self.known[word] & bit != 0 {
-            return self.nearest[color as usize];
+    fn nearest(&self, r: i32, g: i32, b: i32) -> u8 {
+        let table = self.nearest.get_or_init(|| (0..1 << 24).map(|_| AtomicU16::new(0)).collect());
+        // Two threads that search the same color at once find the same index, so no order between them matters.
+        let slot = &table[((r as usize) << 16) | ((g as usize) << 8) | b as usize];
+        let known = slot.load(Atomic::Relaxed);
+        if known != 0 {
+            return (known - 1) as u8;
         }
         let mut best = (i32::MAX, 0u8);
         self.search(self.root, [r, g, b], &mut best);
-        self.known[word] |= bit;
-        self.nearest[color as usize] = best.1;
+        slot.store(best.1 as u16 + 1, Atomic::Relaxed);
         best.1
     }
 
@@ -583,7 +583,7 @@ impl GifPaletteMapper {
     /// Maps a tightly packed BGRA frame (alpha ignored) to palette indices in `out`.
     /// A mismatched frame or output size is a bug in the caller and returns an error, so `out`
     /// is never left holding the previous frame's indices.
-    pub(crate) fn quantize(&mut self, bgra: &[u8], width: usize, height: usize, out: &mut [u8]) -> Result<()> {
+    pub(crate) fn quantize(&self, bgra: &[u8], width: usize, height: usize, rows: &mut DitherRows, out: &mut [u8]) -> Result<()> {
         let pixels = frame_pixels(bgra, width, height)?;
         if out.len() < pixels.len() {
             bail!("GIF index buffer holds {} pixels, expected {}.", out.len(), pixels.len());
@@ -592,12 +592,11 @@ impl GifPaletteMapper {
             .checked_add(2)
             .and_then(|n| n.checked_mul(3))
             .context("GIF frame width overflow")?;
-        self.errors.clear();
-        self.errors.resize(len, 0);
-        self.below.clear();
-        self.below.resize(len, 0);
-        let mut errors = std::mem::take(&mut self.errors);
-        let mut below = std::mem::take(&mut self.below);
+        let DitherRows { errors, below } = rows;
+        errors.clear();
+        errors.resize(len, 0);
+        below.clear();
+        below.resize(len, 0);
         for y in 0..height {
             let row = y * width;
             // Exact colors repeat in long runs on screen; reuse the last lookup for them.
@@ -633,11 +632,9 @@ impl GifPaletteMapper {
                     below[e + ch] += err;
                 }
             }
-            std::mem::swap(&mut errors, &mut below);
+            std::mem::swap(errors, below);
             below.fill(0);
         }
-        self.errors = errors;
-        self.below = below;
         Ok(())
     }
 }
@@ -670,13 +667,13 @@ mod tests {
         let bgra = bgra_from_rgb(&colors);
         let mut q = AdaptiveGifQuantizer::new();
         q.add_frame(&bgra, 4, 1).unwrap();
-        let mut mapper = q.build();
+        let mapper = q.build();
         assert_eq!(mapper.palette, vec![[10, 10, 200], [10, 200, 10], [200, 10, 10]]);
         let mut out = vec![0u8; 4];
-        mapper.quantize(&bgra, 4, 1, &mut out).unwrap();
+        mapper.quantize(&bgra, 4, 1, &mut DitherRows::default(), &mut out).unwrap();
         assert_eq!(out, vec![2, 1, 0, 2]);
         assert!(
-            mapper.nearest.is_empty() && mapper.known.is_empty(),
+            mapper.nearest.get().is_none(),
             "exact-palette recordings must not allocate the 2^24 nearest-color table"
         );
     }
@@ -698,11 +695,11 @@ mod tests {
         let bgra = bgra_from_rgb(&colors);
         let mut q = AdaptiveGifQuantizer::new();
         q.add_frame(&bgra, w, h).unwrap();
-        let mut mapper = q.build();
+        let mapper = q.build();
         assert_eq!(mapper.palette_len(), 256);
         assert_eq!(mapper.palette[0], [123, 124, 125], "the flat color is preserved first");
         let mut out = vec![0u8; w * h];
-        mapper.quantize(&bgra, w, h, &mut out).unwrap();
+        mapper.quantize(&bgra, w, h, &mut DitherRows::default(), &mut out).unwrap();
         for y in 0..h {
             for x in w / 2..w {
                 assert_eq!(out[y * w + x], 0, "flat pixels are never dithered");
@@ -729,12 +726,12 @@ mod tests {
         assert!(q.add_frame(&bgra, 3, 1).is_err(), "frame shorter than its size");
         assert!(q.add_frame(&bgra, usize::MAX, 2).is_err(), "size overflow");
         q.add_frame(&bgra, 2, 1).unwrap();
-        let mut mapper = q.build();
-        let mut out = vec![9u8; 2];
-        assert!(mapper.quantize(&bgra, 3, 1, &mut out).is_err(), "frame shorter than its size");
-        assert!(mapper.quantize(&bgra, 2, 1, &mut out[..1]).is_err(), "index buffer too small");
+        let mapper = q.build();
+        let (mut rows, mut out) = (DitherRows::default(), vec![9u8; 2]);
+        assert!(mapper.quantize(&bgra, 3, 1, &mut rows, &mut out).is_err(), "frame shorter than its size");
+        assert!(mapper.quantize(&bgra, 2, 1, &mut rows, &mut out[..1]).is_err(), "index buffer too small");
         assert_eq!(out, vec![9, 9], "a rejected frame writes no indices");
-        mapper.quantize(&bgra, 2, 1, &mut out).unwrap();
+        mapper.quantize(&bgra, 2, 1, &mut rows, &mut out).unwrap();
         assert_ne!(out, vec![9, 9]);
     }
 
@@ -743,7 +740,7 @@ mod tests {
         let palette: Vec<[u8; 3]> = (0..200u32)
             .map(|i| [(i * 37 % 256) as u8, (i * 91 % 256) as u8, (i * 53 % 256) as u8])
             .collect();
-        let mut mapper = GifPaletteMapper::new(palette.clone());
+        let mapper = GifPaletteMapper::new(palette.clone());
         for s in 0..5000u32 {
             let c = s.wrapping_mul(2_654_435_761);
             let (r, g, b) = ((c >> 24) as i32, ((c >> 12) & 255) as i32, (c & 255) as i32);
