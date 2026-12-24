@@ -154,6 +154,27 @@ pub fn slider_y(style: DrawStyle, height: f64, selected: [u8; 4]) -> f64 {
     (1.0 - v) * height
 }
 
+/// How many colors [`shades`] and [`harmony`] give: the same number on both sides of the middle one.
+pub const RELATED: usize = 11;
+
+/// `color` from dark to light, itself in the middle: mixed with black before it and with white after it.
+pub fn shades(color: [u8; 4]) -> [[u8; 4]; RELATED] {
+    let middle = RELATED / 2;
+    std::array::from_fn(|n| {
+        let (toward, steps) = if n < middle { (0.0, middle - n) } else { (255.0, n - middle) };
+        let share = steps as f64 / (middle + 1) as f64;
+        let mix = |v: u8| (f64::from(v) + (toward - f64::from(v)) * share).round() as u8;
+        [mix(color[0]), mix(color[1]), mix(color[2]), color[3]]
+    })
+}
+
+/// The other hues of the color wheel in steps of 30 degrees from `color`, as light and strong as it is: the complementary
+/// color in the middle, and those beside `color` on the wheel at the ends.
+pub fn harmony(color: [u8; 4]) -> [[u8; 4]; RELATED] {
+    let hsb = Hsb::from_rgba(color);
+    std::array::from_fn(|n| from_hsv(hsb.hue + (n + 1) as f64 / 12.0, hsb.saturation, hsb.brightness, color[3]))
+}
+
 /// `AddRecentColor`: to the front, without a duplicate, at most [`RECENT_COLORS_MAX`].
 pub fn add_recent_color(recent: &mut Vec<[u8; 4]>, color: [u8; 4]) {
     recent.retain(|c| *c != color);
@@ -216,6 +237,14 @@ mod tests {
                 assert_eq!(at(3, 2), pixel_color(style, slider, 3.0 / 4.0, 2.0 / 3.0, sel), "{style:?} {slider}");
             }
         }
+    }
+
+    #[test]
+    fn related_colors_are_around_the_middle() {
+        let shades = shades([255, 0, 120, 200]);
+        assert_eq!((shades[0], shades[5], shades[10]), ([43, 0, 20, 200], [255, 0, 120, 200], [255, 213, 233, 200]));
+        let harmony = harmony([255, 0, 0, 200]);
+        assert_eq!((harmony[3], harmony[5], harmony[7]), ([0, 255, 0, 200], [0, 255, 255, 200], [0, 0, 255, 200]));
     }
 
     #[test]

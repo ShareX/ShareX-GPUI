@@ -1,12 +1,14 @@
 //! The Color picker window (`ShareX.HelpersLib.ColorPickerWindow`, `AdvancedColorPickerControl`), opened by Tools >
 //! Color picker and its hotkey (`TaskHelpers.ShowColorPickerDialog`): the color box and slider in six modes with the
-//! alpha beside them, the color as hex, RGB, HSB, CMYK and decimal, each with a button that copies it, the current and
-//! previous colors, the recent and standard colors, and picking from the screen or the clipboard. The logic is
-//! `sharex_tools::color_picker` and `sharex_imaging::color_convert`.
+//! recent or standard colors under them, and beside them the current and previous colors, the alpha, the shades and the
+//! hues that go with the color, and the color as hex, RGB, HSB, CMYK and decimal, each with a button that copies it.
+//! Colors are also picked from the screen or the clipboard. The logic is `sharex_tools::color_picker` and
+//! `sharex_imaging::color_convert`.
 //!
 //! The layout is ShareX's own, in the look of the Video and Audio editors (`sharex_media_ui`), dark whatever ShareX's
 //! theme is.
 
+use crate::state::AppState;
 use gpui::component::input::{InputEvent, InputState};
 use gpui::component::{Sizable as _, Size as InputSize};
 use gpui::{
@@ -19,7 +21,7 @@ use sharex_icons::app as i;
 use sharex_imaging::color::color_name;
 use sharex_imaging::color_convert::{self as cc, Cmyk, ColorFormat, Hsb};
 use sharex_l10n::{helpers as h, tr};
-use sharex_media_ui::controls::{palette, panel_strip, tool_button, STRIP_HEIGHT};
+use sharex_media_ui::controls::{palette, tool_button, STRIP, STRIP_HEIGHT};
 use sharex_media_ui::frame;
 use sharex_photo_editor_ui::{chrome as pe, controls};
 use sharex_theme::photo_editor::{colors as c, metrics as m};
@@ -32,28 +34,25 @@ use sharex_ui::tooltip::TooltipExt as _;
 use sharex_ui::{hsla, icon, own_frame, Theme};
 use std::sync::Arc;
 
-/// The color box and the slider beside it ([`model::regions`]): the box is a square.
-const AREA_WIDTH: f32 = 334.0;
+/// The color box and the slider beside it ([`model::regions`]).
+const AREA_WIDTH: f32 = 366.0;
 const AREA_HEIGHT: f32 = 300.0;
-/// The alpha's strip on the right of them.
-const ALPHA_X: f32 = AREA_WIDTH + 10.0;
-const ALPHA_WIDTH: f32 = 22.0;
-const LEFT_WIDTH: f32 = ALPHA_X + ALPHA_WIDTH;
 
-/// Around what is in a panel, as wide as the space beside the name in a [`panel_strip`].
+/// Around what is in a panel, as wide as the space beside the name in a tab.
 const PADDING: f32 = 10.0;
 /// Between the panels.
 const GUTTER: f32 = 4.0;
-/// Between the color area and the values, which are over a palette's panel each.
-const COLUMN_GAP: f32 = 2.0 * PADDING + GUTTER;
 /// The height of the boxes and the buttons beside them.
 const FIELD_HEIGHT: f32 = 26.0;
 /// Between the color area and what is under it.
 const AREA_GAP: f32 = 12.0;
-const PREVIEW_HEIGHT: f32 = 118.0;
+const PREVIEW_HEIGHT: f32 = 116.0;
 /// The names in front of the values.
 const LABEL_WIDTH: f32 = 60.0;
-/// A color of the palettes, which are two rows of 16 each: as wide as the color area.
+/// The alpha's strip, and the height of the other strips of colors too.
+const ALPHA_WIDTH: f32 = 244.0;
+const COLORS_HEIGHT: f32 = 16.0;
+/// A color of the palettes, which have two rows of 16: as wide as the color area.
 const SWATCH: f32 = 21.0;
 const SWATCH_GAP: f32 = 2.0;
 const SWATCHES_IN_ROW: usize = 16;
@@ -62,8 +61,10 @@ const LINE: f32 = 1.0;
 
 const TOP_HEIGHT: f32 = AREA_HEIGHT + AREA_GAP + FIELD_HEIGHT + 2.0 * PADDING;
 const PALETTE_HEIGHT: f32 = STRIP_HEIGHT + 2.0 * SWATCH + SWATCH_GAP + 2.0 * PADDING;
+/// The panels on the left, and the one on the right.
+const PANEL_WIDTH: f32 = AREA_WIDTH + 2.0 * PADDING;
 /// The window, which keeps its size.
-const WIDTH: f32 = 2.0 * LEFT_WIDTH + COLUMN_GAP + 2.0 * PADDING;
+const WIDTH: f32 = 2.0 * PANEL_WIDTH + GUTTER;
 const HEIGHT: f32 = m::TITLE_BAR_HEIGHT + LINE + TOP_HEIGHT + GUTTER + PALETTE_HEIGHT;
 
 /// How long a copy button shows that it copied.
@@ -72,6 +73,8 @@ const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1200);
 /// `TaskHelpers.ShowColorPickerDialog`: a new Color picker window with the task's options.
 pub fn show(task: &TaskSettings, cx: &mut App) {
     let tools = task.tools();
+    let task = task.clone();
+    let recent_selected = tools.color_picker_options.recent_colors_selected;
     let screen_options = tools.screen_color_picker_options;
     let title = tr(h::ColorPickerWindow_Title);
     let wanted = size(px(WIDTH), px(HEIGHT));
@@ -80,7 +83,7 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
         window.set_window_title(title);
         // The text boxes' own menus have the look of the others.
         sharex_ui::text_menu::set_flyout_look(window, cx, true, pe::text_box_flyout_look);
-        cx.new(|cx| ColorPickerWindow::new(screen_options, window, cx))
+        cx.new(|cx| ColorPickerWindow::new(task, recent_selected, screen_options, window, cx))
     });
     sharex_ui::open_detached(opened, "color picker", cx);
 }
@@ -219,7 +222,7 @@ fn copy_text(item: usize, c: [u8; 4]) -> String {
     }
 }
 
-/// The part of the color area that a press is on.
+/// What a press can drag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     Box,
@@ -235,16 +238,74 @@ fn part_at(p: (f64, f64)) -> Option<Part> {
         None
     } else if within(bx, bw) {
         Some(Part::Box)
-    } else if within(sx, sw) {
-        Some(Part::Slider)
     } else {
-        within(f64::from(ALPHA_X), f64::from(ALPHA_WIDTH)).then_some(Part::Alpha)
+        within(sx, sw).then_some(Part::Slider)
     }
 }
 
-/// The alpha at `y` of its strip: opaque at the top.
-fn alpha_at(y: f64) -> u8 {
-    ((1.0 - y / f64::from(AREA_HEIGHT - 1.0)).clamp(0.0, 1.0) * 255.0).round() as u8
+/// The alpha at `x` of its strip: opaque at the right end.
+fn alpha_at(x: f64) -> u8 {
+    ((x / f64::from(ALPHA_WIDTH - 1.0)).clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// The marker of a strip: a white frame that a dark line sets off.
+fn paint_marker(frame: Bounds<Pixels>, window: &mut Window) {
+    let outline = |b: Bounds<Pixels>, radius: f32, width: f32, color: Rgba8, window: &mut Window| {
+        window.paint_quad(gpui::quad(b, px(radius), gpui::transparent_black(), Edges::all(px(width)), hsla(color), BorderStyle::Solid));
+    };
+    outline(frame.dilate(px(1.0)), 4.0, 4.0, Rgba8::BLACK.with_alpha(0xA0), window);
+    outline(frame, 3.0, 2.0, Rgba8::WHITE, window);
+}
+
+/// The dark line around what a color is picked from.
+fn paint_outline(b: Bounds<Pixels>, window: &mut Window) {
+    window.paint_quad(gpui::quad(b.dilate(px(1.0)), px(0.0), gpui::transparent_black(), px(1.0), hsla(c::GUTTER), BorderStyle::Solid));
+}
+
+/// Hears the pointer for the parts at `part_at`, in the coordinates of what is drawn at `origin`: a press picks a color,
+/// and is captured while it drags (`e.Pointer.Capture(this)`).
+fn drags(entity: &Entity<ColorPickerWindow>, hitbox: Hitbox, origin: gpui::Point<Pixels>, part_at: fn((f64, f64)) -> Option<Part>, owns: fn(Part) -> bool, window: &mut Window) {
+    let local = move |p: gpui::Point<Pixels>| (f64::from(f32::from(p.x - origin.x)), f64::from(f32::from(p.y - origin.y)));
+    let v = entity.clone();
+    window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble || e.button != MouseButton::Left || !hitbox.is_hovered(window) {
+            return;
+        }
+        let p = local(e.position);
+        let Some(part) = part_at(p) else { return };
+        v.update(cx, |this, cx| {
+            this.drag = Some(part);
+            this.area_pointer(part, p, window, cx);
+        });
+        cx.stop_propagation();
+    });
+    let v = entity.clone();
+    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble {
+            return;
+        }
+        v.update(cx, |this, cx| {
+            if let Some(part) = this.drag.filter(|part| owns(*part)) {
+                if e.pressed_button == Some(MouseButton::Left) {
+                    this.area_pointer(part, local(e.position), window, cx);
+                } else {
+                    this.drag = None;
+                }
+            }
+        });
+    });
+    let v = entity.clone();
+    window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
+            return;
+        }
+        v.update(cx, |this, cx| {
+            if let Some(part) = this.drag.filter(|part| owns(*part)) {
+                this.drag = None;
+                this.area_pointer(part, local(e.position), window, cx);
+            }
+        });
+    });
 }
 
 /// The color of text over `color` on the dark checkerboard.
@@ -273,6 +334,23 @@ fn paint_checkerboard(b: Bounds<Pixels>, base: Rgba8, alt: Rgba8, window: &mut W
             window.paint_quad(gpui::fill(cell, hsla(alt)));
         }
     }
+}
+
+/// A row of the values, with its name in front.
+fn row(name: &'static str) -> gpui::Div {
+    let label = div()
+        .id(name)
+        .flex_none()
+        .w(px(LABEL_WIDTH))
+        .pr(px(6.0))
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .text_color(hsla(c::TEXT_DIM))
+        // The whole name, as it may be cut.
+        .tip_styled(name, pe::tooltip_style())
+        .child(name);
+    div().h(px(FIELD_HEIGHT)).flex().items_center().child(label)
 }
 
 fn rgba8(c: [u8; 4]) -> Rgba8 {
@@ -307,6 +385,9 @@ fn render_image(width: u32, height: u32, rgba: Vec<u8>) -> Arc<RenderImage> {
 }
 
 pub struct ColorPickerWindow {
+    /// The task it was opened for.
+    task: TaskSettings,
+    recent_selected: bool,
     color: [u8; 4],
     previous: [u8; 4],
     has_previous: bool,
@@ -326,7 +407,7 @@ pub struct ColorPickerWindow {
 }
 
 impl ColorPickerWindow {
-    fn new(screen_options: ScreenColorPickerOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(task: TaskSettings, recent_selected: bool, screen_options: ScreenColorPickerOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut inputs = Vec::new();
         let mut subscriptions = Vec::new();
         for field in Field::ALL {
@@ -349,6 +430,8 @@ impl ColorPickerWindow {
             inputs.push((field, state));
         }
         let mut this = Self {
+            task,
+            recent_selected,
             color: [255, 0, 0, 255],
             previous: [255, 0, 0, 255],
             has_previous: false,
@@ -482,6 +565,14 @@ impl ColorPickerWindow {
         .detach();
     }
 
+    fn set_palette(&mut self, recent: bool, cx: &mut Context<Self>) {
+        self.recent_selected = recent;
+        // `_options.RecentColorsSelected`: kept in the Color picker options the task uses (`ToolsSettingsReference`).
+        let tools = AppState::get_mut(cx).tools_owner_mut(&self.task).tools_settings.get_or_insert_with(Default::default);
+        tools.color_picker_options.recent_colors_selected = recent;
+        cx.notify();
+    }
+
     fn copy(&mut self, item: usize, cx: &mut Context<Self>) {
         // `CopyAsync`.
         add_recent_color(self.color, cx);
@@ -506,7 +597,7 @@ impl ColorPickerWindow {
     fn area_pointer(&mut self, part: Part, p: (f64, f64), window: &mut Window, cx: &mut Context<Self>) {
         let [r, g, b, _] = self.color;
         let c = match part {
-            Part::Alpha => [r, g, b, alpha_at(p.1)],
+            Part::Alpha => [r, g, b, alpha_at(p.0)],
             _ => model::color_at(self.style, part == Part::Slider, p, (f64::from(AREA_WIDTH), f64::from(AREA_HEIGHT)), self.color),
         };
         if c != self.color {
@@ -529,11 +620,10 @@ impl ColorPickerWindow {
         (a.color_box.clone(), a.slider.clone())
     }
 
-    /// `AdvancedColorPickerControl`, and the alpha's strip.
-    fn area(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// `AdvancedColorPickerControl`.
+    fn area(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (color_box, slider_image) = self.area_images();
         let (style, color) = (self.style, self.color);
-        let (base, alt) = (p.checker_base, p.checker_alt);
         let entity = cx.entity();
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -541,16 +631,11 @@ impl ColorPickerWindow {
                 let o = bounds.origin;
                 let ((bx, bw), (sx, sw)) = model::regions(f64::from(AREA_WIDTH));
                 let h = AREA_HEIGHT;
-                let rect = |x: f32, w: f32| Bounds::new(point(o.x + px(x), o.y), size(px(w), px(h)));
-                let (box_rect, slider_rect, alpha_rect) = (rect(bx as f32, bw as f32), rect(sx as f32, sw as f32), rect(ALPHA_X, ALPHA_WIDTH));
-                let _ = window.paint_image(box_rect, box_rect, Corners::default(), color_box.clone(), 0, false);
-                let _ = window.paint_image(slider_rect, slider_rect, Corners::default(), slider_image.clone(), 0, false);
-                paint_checkerboard(alpha_rect, base, alt, window);
-                let opaque = rgba8(color).with_alpha(255);
-                let fade = gpui::linear_gradient(180.0, gpui::linear_color_stop(hsla(opaque), 0.0), gpui::linear_color_stop(hsla(opaque.with_alpha(0)), 1.0));
-                window.paint_quad(gpui::fill(alpha_rect, fade));
-                for r in [box_rect, slider_rect, alpha_rect] {
-                    window.paint_quad(gpui::quad(r.dilate(px(1.0)), px(0.0), gpui::transparent_black(), px(1.0), hsla(c::GUTTER), BorderStyle::Solid));
+                let rect = |x: f64, w: f64| Bounds::new(point(o.x + px(x as f32), o.y), size(px(w as f32), px(h)));
+                let (box_rect, slider_rect) = (rect(bx, bw), rect(sx, sw));
+                for (r, image) in [(box_rect, &color_box), (slider_rect, &slider_image)] {
+                    let _ = window.paint_image(r, r, Corners::default(), image.clone(), 0, false);
+                    paint_outline(r, window);
                 }
                 // The box marker: the color itself in a white ring, which a dark line sets off from the box.
                 let (mx, my) = model::box_point(style, (f64::from(AREA_WIDTH), f64::from(h)), color);
@@ -560,64 +645,37 @@ impl ColorPickerWindow {
                 };
                 disc(8.5, Rgba8::BLACK.with_alpha(0xA0), window);
                 disc(7.5, Rgba8::WHITE, window);
-                disc(5.5, opaque, window);
-                // The strips' markers: a white frame around the strip, set off the same way.
-                let marker = |strip: Bounds<Pixels>, y: f64, window: &mut Window| {
-                    let frame = Bounds::new(point(strip.origin.x - px(3.0), o.y + px(y.round() as f32 - 4.0)), size(strip.size.width + px(6.0), px(8.0)));
-                    let outline = |b: Bounds<Pixels>, radius: f32, width: f32, color: Rgba8, window: &mut Window| {
-                        window.paint_quad(gpui::quad(b, px(radius), gpui::transparent_black(), Edges::all(px(width)), hsla(color), BorderStyle::Solid));
-                    };
-                    outline(frame.dilate(px(1.0)), 4.0, 4.0, Rgba8::BLACK.with_alpha(0xA0), window);
-                    outline(frame, 3.0, 2.0, Rgba8::WHITE, window);
-                };
-                marker(slider_rect, model::slider_y(style, f64::from(h), color), window);
-                marker(alpha_rect, (1.0 - f64::from(color[3]) / 255.0) * f64::from(h), window);
-                // The pointer, captured while a press drags (`e.Pointer.Capture(this)`).
-                let local = move |p: gpui::Point<Pixels>| (f64::from(f32::from(p.x - o.x)), f64::from(f32::from(p.y - o.y)));
-                let v = entity.clone();
-                window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble || e.button != MouseButton::Left || !hitbox.is_hovered(window) {
-                        return;
-                    }
-                    let p = local(e.position);
-                    let Some(part) = part_at(p) else { return };
-                    v.update(cx, |this, cx| {
-                        this.drag = Some(part);
-                        this.area_pointer(part, p, window, cx);
-                    });
-                    cx.stop_propagation();
-                });
-                let v = entity.clone();
-                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    v.update(cx, |this, cx| {
-                        if let Some(part) = this.drag {
-                            if e.pressed_button == Some(MouseButton::Left) {
-                                this.area_pointer(part, local(e.position), window, cx);
-                            } else {
-                                this.drag = None;
-                            }
-                        }
-                    });
-                });
-                let v = entity;
-                window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
-                        return;
-                    }
-                    v.update(cx, |this, cx| {
-                        if let Some(part) = this.drag.take() {
-                            this.area_pointer(part, local(e.position), window, cx);
-                        }
-                    });
-                });
+                disc(5.5, rgba8(color).with_alpha(255), window);
+                let y = model::slider_y(style, f64::from(h), color).round() as f32;
+                paint_marker(Bounds::new(point(slider_rect.origin.x - px(3.0), o.y + px(y - 4.0)), size(slider_rect.size.width + px(6.0), px(8.0))), window);
+                drags(&entity, hitbox, o, part_at, |part| part != Part::Alpha, window);
             },
         )
-        .w(px(LEFT_WIDTH))
+        .w(px(AREA_WIDTH))
         .h(px(AREA_HEIGHT))
         .flex_none()
+    }
+
+    /// The alpha: its strip and its box.
+    fn alpha_row(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+        let color = self.color;
+        let (base, alt) = (p.checker_base, p.checker_alt);
+        let entity = cx.entity();
+        let strip = canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |bounds: Bounds<Pixels>, hitbox: Hitbox, window, _| {
+                let strip = Bounds::new(bounds.origin + point(px(0.0), (bounds.size.height - px(COLORS_HEIGHT)) / 2.0), size(bounds.size.width, px(COLORS_HEIGHT)));
+                let opaque = rgba8(color).with_alpha(255);
+                paint_checkerboard(strip, base, alt, window);
+                let fade = gpui::linear_gradient(90.0, gpui::linear_color_stop(hsla(opaque.with_alpha(0)), 0.0), gpui::linear_color_stop(hsla(opaque), 1.0));
+                window.paint_quad(gpui::fill(strip, fade));
+                paint_outline(strip, window);
+                let x = (f32::from(color[3]) / 255.0 * ALPHA_WIDTH).round();
+                paint_marker(Bounds::new(strip.origin + point(px(x - 4.0), px(-3.0)), size(px(8.0), strip.size.height + px(6.0))), window);
+                drags(&entity, hitbox, bounds.origin, |_| Some(Part::Alpha), |part| part == Part::Alpha, window);
+            },
+        );
+        row(Field::Alpha.label()).child(strip.flex_none().w(px(ALPHA_WIDTH)).h_full()).child(self.field(Field::Alpha, None, window, cx).ml(px(10.0)).flex_1().min_w_0())
     }
 
     /// What the slider changes, by the letters of the color models: the box shows the other two.
@@ -676,24 +734,7 @@ impl ColorPickerWindow {
         let mut letters = name.chars();
         let boxes = fields.iter().map(|f| self.field(*f, if fields.len() > 1 { letters.next() } else { None }, window, cx).flex_1().min_w_0());
         let boxes = div().flex_1().min_w_0().flex().gap(px(6.0)).children(boxes.collect::<Vec<_>>());
-        div()
-            .h(px(FIELD_HEIGHT))
-            .flex()
-            .items_center()
-            .child(
-                div()
-                    .id(name)
-                    .flex_none()
-                    .w(px(LABEL_WIDTH))
-                    .pr(px(6.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_color(hsla(c::TEXT_DIM))
-                    // The whole name, as it may be cut.
-                    .tip_styled(name, pe::tooltip_style())
-                    .child(name),
-            )
+        row(name)
             .child(boxes)
             .child(div().flex_none().ml(px(4.0)).child(tool_button(("color-copy", item), self.copy_icon(item), copy, true, false, cx.listener(move |this, _, _, cx| this.copy(item, cx))).size(28.0, FIELD_HEIGHT).icon_size(15.0)))
     }
@@ -726,37 +767,69 @@ impl ColorPickerWindow {
         div().flex_none().h(px(PREVIEW_HEIGHT)).scaled_border(1.0).border_color(hsla(c::GUTTER)).flex().child(current).child(previous)
     }
 
-    /// A panel with colors to pick from.
-    fn palette_panel(&self, id: &'static str, name: &'static str, colors: &[[u8; 4]], cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let swatch = |n: usize| {
-            let place = div().id((id, n)).flex_none().size(px(SWATCH)).rounded(px(3.0)).scaled_border(1.0);
-            // The places that are still free show where the next colors go.
-            let Some(color) = colors.get(n).copied() else { return place.border_color(hsla(c::HOVER)) };
-            let hex = field_text(Field::Hex, color);
-            let on = color == self.color;
-            sharex_ui::a11y::button(place, hex.clone())
-                .cursor_pointer()
-                .border_color(hsla(if on { c::WHITE } else { c::GUTTER }))
-                .hover(|s| s.border_color(hsla(c::WHITE)))
-                .bg(hsla(rgba8(color)))
-                .tip_styled(format!("{}\n{hex}", color_name([color[0], color[1], color[2]])), pe::tooltip_style())
-                .on_click(cx.listener(move |this, _, window, cx| this.pick(color, window, cx)))
-        };
-        let rows = (0..model::RECENT_COLORS_MAX.div_ceil(SWATCHES_IN_ROW)).map(|row| div().flex().gap(px(SWATCH_GAP)).children((0..SWATCHES_IN_ROW).map(|n| swatch(row * SWATCHES_IN_ROW + n)).collect::<Vec<_>>()));
-        let rows = div().debug_selector(move || id.into()).flex().flex_col().gap(px(SWATCH_GAP)).children(rows.collect::<Vec<_>>());
-        div().flex_none().w(px(LEFT_WIDTH + 2.0 * PADDING)).h_full().flex().flex_col().bg(hsla(c::CHROME)).child(panel_strip(name, None)).child(div().p(px(PADDING)).child(rows))
+    /// A color to pick.
+    fn swatch(&self, id: (&'static str, usize), color: [u8; 4], cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let hex = field_text(Field::Hex, color);
+        sharex_ui::a11y::button(div().id(id), hex.clone())
+            .cursor_pointer()
+            .rounded(px(3.0))
+            .scaled_border(1.0)
+            .border_color(hsla(if color == self.color { c::WHITE } else { c::GUTTER }))
+            .hover(|s| s.border_color(hsla(c::WHITE)))
+            .bg(hsla(rgba8(color)))
+            .tip_styled(format!("{}\n{hex}", color_name([color[0], color[1], color[2]])), pe::tooltip_style())
+            .on_click(cx.listener(move |this, _, window, cx| this.pick(color, window, cx)))
     }
 
-    fn palettes(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let standard = cc::STANDARD_COLORS.map(|[r, g, b]| [r, g, b, 255]);
-        div()
-            .flex_none()
-            .h(px(PALETTE_HEIGHT))
-            .mt(px(GUTTER))
+    /// Colors made from the current one, side by side in one strip. They keep its alpha but are shown without it.
+    fn related_row(&self, id: &'static str, name: &'static str, colors: [[u8; 4]; model::RELATED], cx: &mut Context<Self>) -> gpui::Div {
+        let parts = colors.into_iter().enumerate().map(|(n, color)| {
+            let shown = rgba8(color).with_alpha(255);
+            let edge = if color == self.color { c::WHITE } else { shown };
+            self.swatch((id, n), color, cx).rounded(px(0.0)).bg(hsla(shown)).border_color(hsla(edge)).flex_1().h_full()
+        });
+        let outline = canvas(|_, _, _| {}, |b, _, window, _| paint_outline(b, window)).absolute().inset_0();
+        row(name).child(div().relative().flex_1().min_w_0().h(px(COLORS_HEIGHT)).flex().child(outline).children(parts.collect::<Vec<_>>()))
+    }
+
+    /// A tab of the palettes.
+    fn palette_tab(&self, id: &'static str, name: &'static str, recent: bool, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let on = self.recent_selected == recent;
+        let tab = sharex_ui::a11y::radio_button(div().id(id), name, on)
+            .h_full()
+            .px(px(PADDING))
             .flex()
-            .gap(px(GUTTER))
-            .child(self.palette_panel("palette-standard", tr(h::ColorPickerWindow_Standard_colors), &standard, cx))
-            .child(self.palette_panel("palette-recent", tr(h::ColorPickerWindow_Recent_colors), &recent_colors(cx), cx))
+            .items_center()
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .font_weight(FontWeight::SEMIBOLD)
+            .map(|d| if on { d.bg(hsla(c::CHROME)).text_color(hsla(c::WHITE)) } else { d.text_color(hsla(c::TEXT_DIM)).hover(|s| s.text_color(hsla(c::TEXT))) })
+            .child(name);
+        sharex_ui::focus::tab_stop(tab, true, p).on_click(cx.listener(move |this, _, _, cx| this.set_palette(recent, cx)))
+    }
+
+    /// The panel with the recent or the standard colors.
+    fn palettes(&self, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = if self.recent_selected { recent_colors(cx) } else { cc::STANDARD_COLORS.map(|[r, g, b]| [r, g, b, 255]).to_vec() };
+        let place = |n: usize| {
+            let place = match colors.get(n) {
+                Some(color) => self.swatch(("palette-color", n), *color, cx),
+                // The places that are still free show where the next colors go.
+                None => div().id(("palette-color", n)).rounded(px(3.0)).scaled_border(1.0).border_color(hsla(c::HOVER)),
+            };
+            place.flex_none().size(px(SWATCH))
+        };
+        let mut places = (0..model::RECENT_COLORS_MAX).map(place).collect::<Vec<_>>().into_iter();
+        let rows = (0..model::RECENT_COLORS_MAX.div_ceil(SWATCHES_IN_ROW)).map(|_| div().flex().gap(px(SWATCH_GAP)).children(places.by_ref().take(SWATCHES_IN_ROW).collect::<Vec<_>>()));
+        let rows = div().debug_selector(|| "palette-colors".into()).flex().flex_col().gap(px(SWATCH_GAP)).children(rows.collect::<Vec<_>>());
+        let tabs = div()
+            .flex_none()
+            .h(px(STRIP_HEIGHT))
+            .flex()
+            .bg(hsla(STRIP))
+            .child(self.palette_tab("palette-recent", tr(h::ColorPickerWindow_Recent_colors), true, p, cx))
+            .child(self.palette_tab("palette-standard", tr(h::ColorPickerWindow_Standard_colors), false, p, cx));
+        div().flex_none().h(px(PALETTE_HEIGHT)).flex().flex_col().bg(hsla(c::CHROME)).child(tabs).child(div().p(px(PADDING)).child(rows))
     }
 
     fn on_key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -783,20 +856,24 @@ impl Render for ColorPickerWindow {
         let actions = div().flex_none().flex().items_center().gap(px(6.0)).mr(px(10.0)).child(paste).child(pick);
         let title_bar = frame::fixed_title_bar(Some(&title_icon), tr(h::ColorPickerWindow_Title).to_owned(), actions.into_any_element(), Self::close, window, cx);
 
-        let alpha = div()
+        let mode = div()
+            .h(px(FIELD_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(8.0))
-            .child(div().text_color(hsla(c::TEXT_DIM)).child(Field::Alpha.label()))
-            .child(self.field(Field::Alpha, None, window, cx).w(px(ALPHA_WIDTH + 32.0)));
+            .justify_between()
+            .child(div().text_color(hsla(c::TEXT_DIM)).child(tr(h::ColorPickerWindow_Color_mode)))
+            .child(self.mode_buttons(&p, cx));
         let area = div()
             .flex_none()
-            .w(px(LEFT_WIDTH))
+            .h(px(TOP_HEIGHT))
+            .p(px(PADDING))
             .flex()
             .flex_col()
             .gap(px(AREA_GAP))
-            .child(div().debug_selector(|| "color-area".into()).flex_none().child(self.area(&p, cx)))
-            .child(div().h(px(FIELD_HEIGHT)).flex().items_center().justify_between().child(self.mode_buttons(&p, cx)).child(alpha));
+            .bg(hsla(c::CHROME))
+            .child(div().debug_selector(|| "color-area".into()).flex_none().child(self.area(cx)))
+            .child(mode);
+        let left = div().flex_none().w(px(PANEL_WIDTH)).flex().flex_col().gap(px(GUTTER)).child(area).child(self.palettes(&p, cx));
 
         let rgb = [Field::Red, Field::Green, Field::Blue];
         let hsb = [Field::Hue, Field::Saturation, Field::Brightness];
@@ -805,6 +882,9 @@ impl Render for ColorPickerWindow {
             .flex()
             .flex_col()
             .gap(px(8.0))
+            .child(self.alpha_row(&p, window, cx))
+            .child(self.related_row("color-shade", tr(h::ColorPickerWindow_Shades), model::shades(self.color), cx))
+            .child(self.related_row("color-harmony", tr(h::ColorPickerWindow_Harmony), model::harmony(self.color), cx))
             .child(self.value_row(Field::Hex.label(), &[Field::Hex], 2, tr(h::ColorPickerWindow_Copy_hexadecimal), window, cx))
             .child(self.value_row(tr(h::ColorPickerWindow_RGB), &rgb, 1, tr(h::ColorPickerWindow_Copy_RGB), window, cx))
             .child(self.value_row(tr(h::ColorPickerWindow_HSB), &hsb, 3, tr(h::ColorPickerWindow_Copy_HSB), window, cx))
@@ -817,14 +897,13 @@ impl Render for ColorPickerWindow {
             .child(icon(self.copy_icon(0), 15.0, c::TEXT))
             .child(tr(h::ColorPickerWindow_Copy_all_details));
         let copy_all = sharex_ui::focus::tab_stop(copy_all, true, &p).on_click(cx.listener(|this, _, _, cx| this.copy(0, cx)));
-        let values = div().flex_1().min_w_0().flex().flex_col().justify_between().child(self.preview(&p, cx)).child(rows).child(copy_all);
+        let right = div().flex_1().min_w_0().p(px(PADDING)).flex().flex_col().justify_between().bg(hsla(c::CHROME)).child(self.preview(&p, cx)).child(rows).child(copy_all);
 
         let root = div().id("color-picker").track_focus(&self.focus).map(sharex_ui::focus::tab_navigation);
         let picker = frame::root(root, &theme)
             .on_key_down(cx.listener(Self::on_key_down))
             .child(title_bar)
-            .child(div().flex_none().h(px(TOP_HEIGHT)).mt(px(LINE)).p(px(PADDING)).flex().gap(px(COLUMN_GAP)).bg(hsla(c::CHROME)).child(area).child(values))
-            .child(self.palettes(cx));
+            .child(div().flex_1().min_h_0().mt(px(LINE)).flex().gap(px(GUTTER)).child(left).child(right));
         // The frame the window draws itself on Linux.
         own_frame::frame(window, false, picker)
     }
@@ -890,28 +969,25 @@ mod tests {
             // As many as there can be: two full rows.
             cx.set_global(RecentColors((0..32).map(Rgba8::rgb).collect()));
         });
-        let (_, cx) = cx.add_window_view(|window, cx| ColorPickerWindow::new(Default::default(), window, cx));
+        let (_, cx) = cx.add_window_view(|window, cx| ColorPickerWindow::new(TaskSettings::default(), true, Default::default(), window, cx));
         // The client area starts inside the frame, where the window draws one.
         let ring = px(cx.update(|window, _| own_frame::ring(window)));
         cx.simulate_resize(size(px(WIDTH) + ring * 2.0, px(HEIGHT) + ring * 2.0));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let mut bounds = |id| cx.debug_bounds(id).unwrap();
         let (copy, area) = (bounds("color-copy-all"), bounds("color-area"));
-        assert_eq!(copy.bottom(), ring + px(m::TITLE_BAR_HEIGHT + LINE + TOP_HEIGHT - PADDING));
-        assert_eq!(copy.right(), ring + px(WIDTH - PADDING));
-        assert_eq!((area.size.width, area.size.height), (px(LEFT_WIDTH), px(AREA_HEIGHT)));
-        assert_eq!(bounds("palette-standard").right(), area.right());
-        let colors = bounds("palette-recent");
-        assert_eq!((colors.bottom(), colors.right()), (ring + px(HEIGHT - PADDING), ring + px(WIDTH - PADDING)));
+        assert_eq!((copy.bottom(), copy.right()), (ring + px(HEIGHT - PADDING), ring + px(WIDTH - PADDING)));
+        assert_eq!((area.size.width, area.size.height), (px(AREA_WIDTH), px(AREA_HEIGHT)));
+        let colors = bounds("palette-colors");
+        assert_eq!((colors.bottom(), colors.right()), (ring + px(HEIGHT - PADDING), area.right()));
     }
 
     #[test]
     fn a_press_finds_its_part_of_the_area() {
-        assert_eq!(part_at((299.0, 299.0)), Some(Part::Box));
-        assert_eq!(part_at((312.0, 0.0)), Some(Part::Slider));
-        assert_eq!(part_at((344.0, 10.0)), Some(Part::Alpha));
-        assert_eq!((part_at((305.0, 10.0)), part_at((338.0, 10.0)), part_at((10.0, 300.0))), (None, None, None));
-        assert_eq!((alpha_at(-20.0), alpha_at(149.5), alpha_at(299.0), alpha_at(500.0)), (255, 128, 0, 0));
+        assert_eq!(part_at((331.0, 299.0)), Some(Part::Box));
+        assert_eq!(part_at((344.0, 0.0)), Some(Part::Slider));
+        assert_eq!((part_at((338.0, 10.0)), part_at((10.0, 300.0))), (None, None));
+        assert_eq!((alpha_at(-20.0), alpha_at(121.5), alpha_at(243.0), alpha_at(500.0)), (0, 128, 255, 255));
     }
 
     #[test]
