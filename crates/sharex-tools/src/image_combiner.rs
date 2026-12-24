@@ -152,7 +152,11 @@ fn draw_over(dst: &mut RgbaImage, src: &RgbaImage, x: i64, y: i64) {
 
 /// `CombineImages(IEnumerable<string>, ...)`: decode each file, skip the ones that fail, and combine the rest.
 pub fn combine_files(files: &[impl AsRef<Path>], options: &CombineOptions) -> Option<RgbaImage> {
-    let images: Vec<RgbaImage> = files.iter().filter_map(|f| crate::image_resizer::load_image(f.as_ref())).collect();
+    let load = |files: &[_]| {
+        let files: Vec<&Path> = files.iter().map(AsRef::as_ref).collect();
+        crate::batch::map_at_once(files, crate::image_resizer::load_image)
+    };
+    let images: Vec<RgbaImage> = files.chunks(crate::batch::MAX_AT_ONCE).flat_map(load).flatten().collect();
     combine(&images, options)
 }
 

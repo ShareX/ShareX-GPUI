@@ -1,5 +1,5 @@
 //! Work on several pictures at once: the frames of the GIF maker and the GIF trimmer, which each have a palette of
-//! their own, and the files of the image converter, resizer, watermark and thumbnailer.
+//! their own, and the files of the image converter, resizer, watermark, thumbnailer and combiner.
 
 use anyhow::Result;
 use image::RgbaImage;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 /// Most pictures worked on at once.
-const MAX_AT_ONCE: usize = 8;
+pub(crate) const MAX_AT_ONCE: usize = 8;
 /// The memory the pictures worked on at once may take.
 const MAX_BYTES: usize = 256 * 1024 * 1024;
 /// As the threads the tools run on have (`sharex_ui::large_stack::STACK_SIZE`): image decoders need it.
