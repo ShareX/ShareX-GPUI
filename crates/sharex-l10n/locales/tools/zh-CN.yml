@@ -585,7 +585,7 @@ tools:
   QRCodeWindow_Scan_region: "扫描区域..."
   QRCodeWindow_Scan_screen: "扫描屏幕"
   QRCodeWindow_Select_image_dialog: "选择包含二维码的图像"
-  QRCodeWindow_ShareX_QR_Code: "ShareX -二维码"
+  QRCodeWindow_ShareX_QR_Code: "ShareX - 二维码"
   QRCodeWindow_Upload: "上传"
   QRCodeWindow_px: "像素"
   RemoteStorageBrowser_Cancel: "取消"
