@@ -59,7 +59,7 @@ fn write(path: &Path) {
         }
         // The AAC encoder takes each channel in a plane of its own.
         let mut split = Frame::audio(sys::AV_SAMPLE_FMT_FLTP, RATE, size).unwrap();
-        split.fill_planar(frame.stereo().unwrap());
+        split.fill(frame.stereo().unwrap());
         split.set_pts((block * size) as i64);
         audio.encode(Some(&split), &mut output, a).unwrap();
     }

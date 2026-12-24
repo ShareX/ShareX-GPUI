@@ -107,7 +107,7 @@ impl Video {
             for start in (0..total).step_by(size) {
                 let samples: Vec<f32> = (start..start + size).flat_map(|i| [(i as f32 / RATE as f32 * *tone * std::f32::consts::TAU).sin() * 0.5; 2]).collect();
                 let mut frame = Frame::audio(sys::AV_SAMPLE_FMT_FLTP, RATE, size).unwrap();
-                frame.fill_planar(&samples);
+                frame.fill(&samples);
                 frame.set_pts(self.sound_from + start as i64);
                 encoder.encode(Some(&frame), &mut output, *stream).unwrap();
             }
