@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, Weak};
+use std::time::Duration;
 
 /// Samples that the finest level of a waveform sums up.
 const BIN: usize = 256;
@@ -168,11 +169,20 @@ impl Sound {
 
     /// Waits until all of it is there. Gives why it can't be read, if so.
     pub fn wait(&self) -> Result<(), String> {
+        self.wait_while(&|| true).unwrap_or(Ok(()))
+    }
+
+    /// [`Self::wait`], but only for as long as it is `wanted`: `None` when it isn't any more.
+    pub fn wait_while(&self, wanted: &dyn Fn() -> bool) -> Option<Result<(), String>> {
         let mut state = lock(&self.state);
         while !state.done {
-            state = self.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
+            // Whoever stops wanting it doesn't wake this.
+            state = self.changed.wait_timeout(state, Duration::from_millis(50)).unwrap_or_else(PoisonError::into_inner).0;
+            if !state.done && !wanted() {
+                return None;
+            }
         }
-        state.error.clone().map_or(Ok(()), Err)
+        Some(state.error.clone().map_or(Ok(()), Err))
     }
 
     /// Fills `out`, interleaved stereo, from sample `from` on, with silence where there is nothing or it can't be read.

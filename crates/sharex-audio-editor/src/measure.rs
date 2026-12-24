@@ -3,7 +3,7 @@
 //! the effect.
 
 use crate::effects::{Effect, Learner, NoiseSample};
-use crate::engine::Engine;
+use crate::engine::{Engine, Stopped};
 use crate::library::Library;
 use crate::loudness::Meter;
 use crate::model::{Clip, Id, Project, Track};
@@ -110,9 +110,9 @@ fn of_all(project: &Project, index: usize) -> Option<Question> {
 }
 
 /// Listens to the sound of a question. `None` when `wanted` says that nobody wants to know any more.
-fn answer(question: &Question, library: &Arc<Library>, measures: &Arc<Measures>, wanted: impl Fn() -> bool) -> Result<Option<Answer>, Refused> {
+fn answer(question: &Question, library: &Arc<Library>, measures: &Arc<Measures>, wanted: &dyn Fn() -> bool) -> Result<Option<Answer>, Refused> {
     let project = Arc::new(question.project.clone());
-    let mut engine = Engine::new(library.clone(), measures.clone(), true);
+    let mut engine = Engine::exact(library.clone(), measures.clone(), wanted);
     let end = project.sample_at(project.duration());
     let (mut peak, mut meter, mut learner) = (0f32, Meter::new(project.rate), Learner::new(project.rate));
     let mut block = vec![0.0; 8192 * 2];
@@ -123,7 +123,11 @@ fn answer(question: &Question, library: &Arc<Library>, measures: &Arc<Measures>,
         }
         let frames = 8192.min((end - at) as usize);
         let part = &mut block[..frames * 2];
-        engine.render(&project, at, part)?;
+        match engine.render(&project, at, part) {
+            Ok(()) => {}
+            Err(Stopped::Unwanted) => return Ok(None),
+            Err(Stopped::Refused(why)) => return Err(why),
+        }
         match question.what {
             What::Peak => peak = part.iter().fold(peak, |m, s| m.max(s.abs())),
             What::Loudness => meter.add(part),
@@ -182,7 +186,7 @@ impl Measures {
                     let state = this.lock();
                     !state.quit && state.wanted.contains(&next)
                 };
-                let found = answer(&next, &library, &this, wanted);
+                let found = answer(&next, &library, &this, &wanted);
                 let mut state = this.lock();
                 state.wanted.retain(|q| *q != next);
                 match found {
@@ -220,12 +224,12 @@ impl Measures {
         self.lock().find(question)
     }
 
-    /// Finds an answer out right here when it isn't known.
-    pub fn find_out(self: &Arc<Self>, question: &Arc<Question>, library: &Arc<Library>) -> Result<Answer, Refused> {
+    /// Finds an answer out right here when it isn't known, for as long as it is `wanted`.
+    pub fn find_out(self: &Arc<Self>, question: &Arc<Question>, library: &Arc<Library>, wanted: &dyn Fn() -> bool) -> Result<Answer, Stopped> {
         if let Some(known) = self.get(question) {
             return Ok(known);
         }
-        let found = answer(question, library, self, || true)?.unwrap_or(Answer::Level(0.0));
+        let found = answer(question, library, self, wanted)?.ok_or(Stopped::Unwanted)?;
         self.lock().keep(question.clone(), found.clone());
         Ok(found)
     }

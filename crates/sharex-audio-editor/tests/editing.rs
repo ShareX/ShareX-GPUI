@@ -71,7 +71,7 @@ fn edited(name: &str) -> Edited {
 
 fn render(library: &Arc<Library>, project: &Project, block: usize) -> Vec<f32> {
     assert!(project.is_valid());
-    let mut engine = Engine::new(library.clone(), Default::default(), true);
+    let mut engine = Engine::exact(library.clone(), Default::default(), &|| true);
     let mut out = vec![0.0; project.sample_at(project.duration()) as usize * 2];
     let project = &Arc::new(project.clone());
     for (n, part) in out.chunks_mut(block * 2).enumerate() {
@@ -173,7 +173,7 @@ fn a_changed_volume_is_a_slope() {
         return;
     }
     let mut e = edited("slope");
-    let mut engine = Engine::new(e.library.clone(), Default::default(), true);
+    let mut engine = Engine::exact(e.library.clone(), Default::default(), &|| true);
     let mut out = vec![0.0; 9600 * 2];
     let (first, second) = out.split_at_mut(4800 * 2);
     engine.render(&Arc::new(e.project.clone()), 0, first).unwrap();
