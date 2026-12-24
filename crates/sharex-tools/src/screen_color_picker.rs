@@ -67,10 +67,12 @@ pub fn info_text(format: &str, color: [u8; 3], position: (i32, i32)) -> String {
 }
 
 /// `TaskHelpers.OpenScreenColorPicker`: the text copied after a pick, from `FormatCtrl` when Ctrl was held, else
-/// `Format`; `None` when that format is empty, and then nothing is copied or shown.
+/// `Format`; `None` when that format is empty, and then nothing is copied or shown. Its lines end as the system's do
+/// (`Environment.NewLine`), for the programs that show a lone line feed as no line end.
 pub fn copy_text(format: &str, format_ctrl: &str, result: &PickResult) -> Option<String> {
     let input = if result.control { format_ctrl } else { format };
-    (!input.is_empty()).then(|| pixel_info(input, result.color, result.position.0, result.position.1))
+    let text = (!input.is_empty()).then(|| pixel_info(input, result.color, result.position.0, result.position.1))?;
+    Some(if cfg!(windows) { text.replace("\r\n", "\n").replace('\n', "\r\n") } else { text })
 }
 
 /// `MovePreviewNextToCursor`: the preview's top-left corner, `PREVIEW_OFFSET` right of and below the pointer, on the
@@ -130,6 +132,7 @@ mod tests {
         assert_eq!(copy_text("$HEX", "$r255, $g255, $b255", &r).as_deref(), Some("255, 128, 0"));
         assert_eq!(copy_text("$HEX", "", &r), None);
         assert_eq!(copy_text("$x,$y", "$x,$y", &r).as_deref(), Some("12,-3"));
+        assert_eq!(copy_text("$x$n$y", "$x$n$y", &r).as_deref(), Some(if cfg!(windows) { "12\r\n-3" } else { "12\n-3" }));
     }
 
     #[test]
