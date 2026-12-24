@@ -5,6 +5,7 @@ use crate::library::{Library, Sound};
 use crate::measure::{Answer, Measures, Question, Scope};
 use crate::model::{gain, Clip, Id, Project, Track};
 use crate::stretch::{resample, Stretch};
+use anyhow::Context;
 use sharex_media::save::Refused;
 use sharex_media::time::Time;
 use std::collections::HashMap;
@@ -71,8 +72,8 @@ const DECLICK: f64 = 0.0025;
 pub struct Engine {
     library: Arc<Library>,
     measures: Arc<Measures>,
-    /// Waits for sound that isn't decoded yet and for what effects have to know, and stops at sound that can't be read,
-    /// instead of leaving it out.
+    /// Waits for sound that isn't decoded yet and for what effects have to know, and stops at sound that can't be read or
+    /// stretched, instead of leaving it out.
     exact: bool,
     /// The project that the questions are about.
     project: Option<Arc<Project>>,
@@ -205,13 +206,19 @@ impl Engine {
             let (begins, ends) = (clip.offset <= Time::ZERO, clip.offset + clip.span() + project.sample() >= source.duration);
             let (begins, ends) = if clip.reversed { (ends, begins) } else { (begins, ends) };
             let part = Heard { clip, sound: &sound, length, joined: (before.is_some(), after.is_some()), cuts: (before.is_none() && !begins, after.is_none() && !ends) };
-            self.add_clip(project, &part, before, answers, first - begin, &mut out[(first - start) as usize * 2..(last - start) as usize * 2]);
+            if let Err(e) = self.add_clip(project, &part, before, answers, first - begin, &mut out[(first - start) as usize * 2..(last - start) as usize * 2]) {
+                let (path, reason) = (source.path.clone(), format!("{e:#}"));
+                if self.exact {
+                    return Err(Refused::Unreadable(path, reason));
+                }
+                self.broken.insert(path, reason);
+            }
         }
         Ok(any)
     }
 
-    /// Adds a clip from its sample `at` on to `out`.
-    fn add_clip(&mut self, project: &Project, heard: &Heard, before: Option<&Clip>, answers: &HashMap<(Scope, Id), Answer>, at: i64, out: &mut [f32]) {
+    /// Adds a clip from its sample `at` on to `out`. What can't be read or stretched is silent.
+    fn add_clip(&mut self, project: &Project, heard: &Heard, before: Option<&Clip>, answers: &HashMap<(Scope, Id), Answer>, at: i64, out: &mut [f32]) -> anyhow::Result<()> {
         let (clip, length) = (heard.clip, heard.length);
         if self.voices.get(&clip.id).is_none_or(|v| v.next != at) {
             // The clip that this one goes on from hands over its voice: a split leaves nothing to hear.
@@ -229,13 +236,16 @@ impl Engine {
             });
             self.voices.insert(clip.id, handed.unwrap_or_default());
         }
-        let Some(voice) = self.voices.get_mut(&clip.id) else { return };
+        let Some(voice) = self.voices.get_mut(&clip.id) else { return Ok(()) };
         let Voice { stretch, part, next_stretched, chain, sound, scratch, .. } = voice;
         sound.resize(out.len(), 0.0);
         let mut stretcher = Stretcher { stretch, part, next: next_stretched, scratch };
         let answer = |e: Id| answers.get(&(Scope::Clip(clip.id), e)).cloned();
+        let mut played = Ok(());
         let _ = chain.read::<()>(project.rate, &clip.effects, answer, at, sound, |at, out| {
-            stretcher.play(project, heard, at, out);
+            if let Err(e) = stretcher.play(project, heard, at, out) {
+                played = Err(e);
+            }
             Ok(())
         });
         voice.next = at + (out.len() / 2) as i64;
@@ -251,6 +261,7 @@ impl Engine {
             out[0] += sample[0] * gain;
             out[1] += sample[1] * gain;
         }
+        played
     }
 
     /// How loud the last block was.
@@ -274,20 +285,17 @@ struct Stretcher<'a> {
 
 impl Stretcher<'_> {
     /// Fills `out` with the clip from its sample `at` on, before its effects. Outside of the clip there is silence, or the
-    /// clip that goes on there, which plays the same file on.
-    fn play(&mut self, project: &Project, heard: &Heard, at: i64, out: &mut [f32]) {
+    /// clip that goes on there, which plays the same file on. After an error there is silence too.
+    fn play(&mut self, project: &Project, heard: &Heard, at: i64, out: &mut [f32]) -> anyhow::Result<()> {
         out.fill(0.0);
         let first = if heard.joined.0 { at } else { at.max(0) };
         let end = at + (out.len() / 2) as i64;
         let last = if heard.joined.1 { end } else { end.min(heard.length) };
         if first >= last {
-            return;
+            return Ok(());
         }
         let out = &mut out[(first - at) as usize * 2..(last - at) as usize * 2];
-        if let Err(e) = self.read(project, heard, first, out) {
-            log::warn!("a clip can't be stretched: {e:#}");
-            out.fill(0.0);
-        }
+        self.read(project, heard, first, out).inspect_err(|_| out.fill(0.0))?;
         let soft = (f64::from(project.rate) * DECLICK) as i64;
         let near = |n: i64| (heard.cuts.0 && n < soft) || (heard.cuts.1 && heard.length - 1 - n < soft);
         if near(first) || near(last - 1) {
@@ -297,17 +305,21 @@ impl Stretcher<'_> {
                 *s = [s[0] * gain, s[1] * gain];
             }
         }
+        Ok(())
     }
 
     fn read(&mut self, project: &Project, heard: &Heard, at: i64, out: &mut [f32]) -> anyhow::Result<()> {
         let (clip, sound) = (heard.clip, heard.sound);
         let origin = origin(project, clip);
-        let read = |from: i64, out: &mut [f32]| {
-            if !clip.reversed {
-                return sound.read(origin + from, out);
+        let mut done = Ok(());
+        let mut read = |from: i64, out: &mut [f32]| {
+            let begins = if clip.reversed { origin - from - (out.len() / 2) as i64 } else { origin + from };
+            if let Err(e) = sound.read(begins, out) {
+                done = Err(e);
             }
-            sound.read(origin - from - (out.len() / 2) as i64, out);
-            out.as_chunks_mut::<2>().0.reverse();
+            if clip.reversed {
+                out.as_chunks_mut::<2>().0.reverse();
+            }
         };
         if clip.speed == 1.0 && clip.pitch == 0.0 {
             read(at, out);
@@ -328,7 +340,7 @@ impl Stretcher<'_> {
             stretch.read(out, read)?;
             *self.next = at + (out.len() / 2) as i64;
         }
-        Ok(())
+        done.context("the decoded sound can't be read")
     }
 }
 

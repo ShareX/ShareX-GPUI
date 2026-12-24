@@ -361,9 +361,12 @@ fn play(shared: &Shared, engine: &mut Engine, epoch: u64, rate: u32, open: fn(u3
         while state.runs.get(1).is_some_and(|r| r.0 <= heard) {
             state.runs.pop_front();
         }
-        let new = engine.broken().iter().any(|(path, _)| !state.broken.contains_key(path));
-        if new {
-            state.broken.extend(engine.broken().iter().map(|(p, e)| (p.clone(), e.clone())));
+        let new: Vec<_> = engine.broken().iter().filter(|(path, _)| !state.broken.contains_key(*path)).map(|(p, e)| (p.clone(), e.clone())).collect();
+        if !new.is_empty() {
+            for (path, reason) in &new {
+                log::warn!("the sound of {} can't be played: {reason}", path.display());
+            }
+            state.broken.extend(new);
             drop(state);
             (shared.notify)();
         }

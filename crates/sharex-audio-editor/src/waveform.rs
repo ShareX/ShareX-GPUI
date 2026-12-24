@@ -102,7 +102,7 @@ fn columns(clip: &Clip, sound: &Sound, project: &Project, channel: usize, first:
         let from = left.floor() as i64 - 1;
         let count = (width as f64 * source_step).ceil() as usize + 4;
         let mut samples = vec![0.0; count * 2];
-        sound.read(from, &mut samples);
+        let _ = sound.read(from, &mut samples);
         let have = sound.frames();
         let value = |i: usize| samples[i.min(count - 1) * 2 + channel];
         (0..width)
@@ -152,7 +152,7 @@ fn dots(pixels: &mut [u8], (width, height): (usize, usize), clip: &Clip, sound: 
     let to = ((first + width as f64 * step) as i64 + 1).min(length);
     let mut one = [0.0; 2];
     for n in from..to {
-        sound.read(source_at(project, clip, n as f64).round() as i64, &mut one);
+        let _ = sound.read(source_at(project, clip, n as f64).round() as i64, &mut one);
         let (x, y) = ((n as f64 - first) / step, y(n, one[channel]));
         for x in (x - 1.5).round().max(0.0) as usize..((x + 1.5).round().max(0.0) as usize).min(width) {
             span(pixels, width, x, ((y - 1.5).max(0.0), (y + 1.5).min(height as f32)), color);

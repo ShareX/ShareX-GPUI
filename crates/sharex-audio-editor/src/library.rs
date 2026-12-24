@@ -175,14 +175,14 @@ impl Sound {
         state.error.clone().map_or(Ok(()), Err)
     }
 
-    /// Fills `out`, interleaved stereo, from sample `from` on, with silence where there is nothing.
-    pub fn read(&self, from: i64, out: &mut [f32]) {
+    /// Fills `out`, interleaved stereo, from sample `from` on, with silence where there is nothing or it can't be read.
+    pub fn read(&self, from: i64, out: &mut [f32]) -> io::Result<()> {
         out.fill(0.0);
-        let Some(file) = &self.file else { return };
+        let Some(file) = &self.file else { return Ok(()) };
         let wanted = (out.len() / 2) as i64;
         let (first, last) = (from.max(0), (from + wanted).min(self.frames()));
         if first >= last {
-            return;
+            return Ok(());
         }
         let place = (first - from) as usize * 2..(last - from) as usize * 2;
         let part = &mut out[place];
@@ -198,10 +198,7 @@ impl Sound {
             }
             read
         };
-        if let Err(e) = read {
-            log::warn!("decoded sound can't be read: {e}");
-            part.fill(0.0);
-        }
+        read.inspect_err(|_| part.fill(0.0))
     }
 
     /// The pauses in a part of it, in samples: at least `least` long, and much quieter than the loudest of the part. A
@@ -435,14 +432,14 @@ mod tests {
             }
             assert_eq!(sound.frames(), 1000);
             let mut out = [9.0; 8];
-            sound.read(500, &mut out);
+            sound.read(500, &mut out).unwrap();
             assert_eq!(out, if channels == 1 { [500.0, 500.0, 501.0, 501.0, 502.0, 502.0, 503.0, 503.0] } else { [1000.0, 1001.0, 1002.0, 1003.0, 1004.0, 1005.0, 1006.0, 1007.0] });
-            sound.read(-2, &mut out);
+            sound.read(-2, &mut out).unwrap();
             assert_eq!(out[..4], [0.0; 4]);
             assert_eq!(out[6], f32::from(channels));
-            sound.read(998, &mut out);
+            sound.read(998, &mut out).unwrap();
             assert_eq!(out[4..], [0.0; 4]);
-            sound.read(5000, &mut out);
+            sound.read(5000, &mut out).unwrap();
             assert_eq!(out, [0.0; 8]);
         }
     }
