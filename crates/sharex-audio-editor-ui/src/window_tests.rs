@@ -407,6 +407,43 @@ fn a_recording_comes_onto_a_track_of_its_own(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn what_plays_along_stays_in_time_with_a_recording(cx: &mut TestAppContext) {
+    if sharex_ffmpeg_missing() {
+        return;
+    }
+    let (view, _, cx) = editor(cx);
+    let track = view.update(cx, |v, _| v.project().tracks[0].id);
+    let path = sharex_test_support::temp_dir("audio-window-along").join("Recording 1.flac");
+    let recorder = sharex_audio_editor::recorder::Recorder::test_tone(path, 20);
+    view.update(cx, |v, cx| {
+        v.toggle_loop(cx);
+        // The others end while it goes on.
+        v.begin(recorder, s(3.8), cx);
+    });
+    let start = std::time::Instant::now();
+    let mut played = false;
+    while view.update(cx, |v, _| v.recording.is_some()) {
+        // Neither a part of the time nor a click starts them somewhere else.
+        view.update(cx, |v, cx| {
+            v.select(Selection::Range { from: s(1.0), to: s(2.0), tracks: vec![track] }, cx);
+            v.seek(s(1.0), cx);
+            v.toggle_loop(cx);
+        });
+        draw(cx);
+        played |= view.update(cx, |v, _| v.player.is_playing());
+        if played && view.update(cx, |v, _| v.recording.is_some()) {
+            assert!(position(&view, cx) >= s(3.8), "{:?}", position(&view, cx));
+        }
+        assert!(start.elapsed().as_secs() < 20);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    assert!(played);
+    assert!(view.update(cx, |v, _| v.player.is_looping() && !v.player.is_playing()));
+    assert_eq!(position(&view, cx), s(3.8));
+}
+
+#[gpui::test]
 fn an_effect_on_a_range_makes_it_a_clip(cx: &mut TestAppContext) {
     let (view, [a, _], cx) = editor(cx);
     let (from, to) = (at(&view, 0, 1.0, BODY, cx), at(&view, 0, 2.0, BODY, cx));
