@@ -27,9 +27,10 @@ struct Tray {
 
 impl Global for Tray {}
 
-/// The tray icon image: the ShareX icon's 32px frame.
+/// The tray icon image, at the size the tray draws (`WindowsTrayIcon.SetIcon`): the icon has a small frame of its own,
+/// which is sharper than a larger one shrunk by Windows.
 fn icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
-    let image = crate::app_icon::image(32)?;
+    let image = crate::app_icon::image(tray_image_size())?;
     let (w, h) = image.dimensions();
     Some((image.into_raw(), w, h))
 }
