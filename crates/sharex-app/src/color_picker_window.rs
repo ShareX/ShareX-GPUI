@@ -891,10 +891,10 @@ mod tests {
             cx.set_global(RecentColors((0..32).map(Rgba8::rgb).collect()));
         });
         let (_, cx) = cx.add_window_view(|window, cx| ColorPickerWindow::new(Default::default(), window, cx));
-        cx.simulate_resize(own_frame::outer_size(size(px(WIDTH), px(HEIGHT))));
+        // The client area starts inside the frame, where the window draws one.
+        let ring = px(cx.update(|window, _| own_frame::ring(window)));
+        cx.simulate_resize(size(px(WIDTH) + ring * 2.0, px(HEIGHT) + ring * 2.0));
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        // The client area starts inside the frame that the window draws on Linux.
-        let ring = (own_frame::outer_size(size(px(WIDTH), px(HEIGHT))).height - px(HEIGHT)) / 2.0;
         let mut bounds = |id| cx.debug_bounds(id).unwrap();
         let (copy, area) = (bounds("color-copy-all"), bounds("color-area"));
         assert_eq!(copy.bottom(), ring + px(m::TITLE_BAR_HEIGHT + LINE + TOP_HEIGHT - PADDING));
