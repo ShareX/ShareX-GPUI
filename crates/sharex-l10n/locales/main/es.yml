@@ -1339,7 +1339,7 @@ main:
   UploadTask_ThreadDoWork_URL_is_empty_: "URL está vacía."
   WorkerTask_AllFilesFilter: "Todos los archivos (*.*)"
   WorkerTask_ErrorTitle: "Error de {0}"
-  WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "La configuración de {0} no es válida o falta. Revise la ventana \"Configuración de destino\" para configurarla."
+  WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "La configuración de {0} no es válida o falta. Revise la ventana \"Configuración de destinos\" para configurarla."
   WouldYouLikeToEnableImageEffects: "¿Desea activar los efectos de imagen?\n\nPuede desactivarlos más tarde desde el menú \"Tareas posteriores a la captura\"."
   WouldYouLikeToRetryClipboardUpload: "¿Quiere reintentar la subida del portapapeles?"
   YourAntiVirusSoftwareOrTheControlledFolderAccessFeatureInWindowsCouldBeBlockingShareX: "Su software antivirus o la función de acceso controlado a carpetas de Windows podría estar bloqueando ShareX."

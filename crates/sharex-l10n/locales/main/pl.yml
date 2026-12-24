@@ -1339,7 +1339,7 @@ main:
   UploadTask_ThreadDoWork_URL_is_empty_: "Link jest pusty."
   WorkerTask_AllFilesFilter: "Wszystkie pliki (*.*)"
   WorkerTask_ErrorTitle: "Błąd: {0}"
-  WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "Konfiguracja {0} jest nieprawidłowa lub jej brakuje. Sprawdź okno „Ustawienia miejsca docelowego”, aby je skonfigurować."
+  WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "Konfiguracja {0} jest nieprawidłowa lub jej brakuje. Sprawdź okno „Ustawienia miejsc docelowych”, aby je skonfigurować."
   WouldYouLikeToEnableImageEffects: "Czy chcesz włączyć efekty obrazu?\n\nMożesz je później wyłączyć w menu \"Zadania po przechwyceniu\"."
   WouldYouLikeToRetryClipboardUpload: "Czy chcesz ponowić próbę przesłania schowka?"
   YourAntiVirusSoftwareOrTheControlledFolderAccessFeatureInWindowsCouldBeBlockingShareX: "Twoje oprogramowanie antywirusowe lub funkcja kontrolowanego dostępu do folderów w systemie Windows może blokować ShareX."

@@ -204,11 +204,12 @@ fn record(shared: &Shared, path: &Path, open: impl FnOnce() -> Result<Box<dyn Ca
     let finished = writer.finish(&mut output).and_then(|()| Ok(output.finish()?));
     match (result, written) {
         (Err(e), true) => finished.map(|()| Some(format!("{e:#}"))),
-        (Err(e), false) => {
+        (Ok(reason), true) => finished.map(|()| reason),
+        // Nothing came in: a file without sound is no use to anyone.
+        (result, false) => {
             let _ = std::fs::remove_file(path);
-            Err(e)
+            result
         }
-        (Ok(reason), _) => finished.map(|()| reason),
     }
 }
 
@@ -265,5 +266,25 @@ mod tests {
         let recorder = Recorder::run(folder.join("b.flac"), || anyhow::bail!("no microphone"), || {});
         assert_eq!(wait(&recorder, ended), Phase::Failed("no microphone".into()));
         assert!(!folder.join("b.flac").exists());
+    }
+
+    #[test]
+    fn a_recording_without_sound_leaves_no_file() {
+        struct Silent;
+        impl Capture for Silent {
+            fn read(&mut self, _: &mut Vec<f32>) {}
+            fn failure(&self) -> Option<String> {
+                None
+            }
+            fn finish(self: Box<Self>, _: &mut Vec<f32>) {}
+        }
+        if sharex_ffmpeg::init().is_err() {
+            return;
+        }
+        let path = sharex_test_support::temp_dir("audio-record-nothing").join("a.flac");
+        let recorder = Recorder::run(path.clone(), || Ok(Box::new(Silent)), || {});
+        recorder.stop();
+        assert!(matches!(wait(&recorder, ended), Phase::Failed(_)));
+        assert!(!path.exists());
     }
 }

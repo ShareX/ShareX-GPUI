@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "Hozzáadás... Leállítás"
+  GradientOptionsPanel_Add_stop: "Színpont hozzáadása"
   GradientOptionsPanel_Color_stops: "Színpontok"
   GradientOptionsPanel_Direction: "Irány"
   GradientOptionsPanel_Remove: "Eltávolítás"

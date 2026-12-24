@@ -9,7 +9,6 @@ license.workspace = true
 gpui.workspace = true
 sharex-media-ui.workspace = true
 sharex-video-editor.workspace = true
-sharex-ffmpeg.workspace = true
 sharex-core.workspace = true
 sharex-icons.workspace = true
 sharex-l10n.workspace = true

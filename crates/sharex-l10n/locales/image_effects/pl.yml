@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "Dodaj... Zatrzymaj"
+  GradientOptionsPanel_Add_stop: "Dodaj punkt"
   GradientOptionsPanel_Color_stops: "Punkty koloru"
   GradientOptionsPanel_Direction: "Kierunek"
   GradientOptionsPanel_Remove: "Usuń"

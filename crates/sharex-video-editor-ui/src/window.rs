@@ -527,9 +527,9 @@ impl Render for VideoEditorWindow {
                     this.open_files(paths.paths().to_vec(), w, cx);
                 }
             }))
-            // The keys go to the editor again after a press on a button.
+            // The keys go to the editor again after a press on a button, but not after one in the text box.
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                if this.export.is_none() && this.lists.menu.is_none() && this.main_menu.open.is_none() && this.lists.open_combo.is_none() && this.picker.is_none() {
+                if this.export.is_none() && this.lists.menu.is_none() && this.main_menu.open.is_none() && this.lists.open_combo.is_none() && this.picker.is_none() && !this.types_text(window, cx) {
                     window.focus(&this.focus.clone(), cx);
                 }
             }))
@@ -1245,6 +1245,11 @@ mod tests {
         let state = view.update(cx, |v, _| v.text_box.as_ref().unwrap().state.clone());
         cx.update(|window, cx| window.focus(&gpui::Focusable::focus_handle(&state, cx), cx));
         draw(cx);
+        // A click in the box leaves the keyboard there.
+        let inside = cx.debug_bounds("ve-text").unwrap().center();
+        cx.simulate_click(inside, gpui::Modifiers::default());
+        draw(cx);
+        assert!(cx.update(|window, cx| gpui::Focusable::focus_handle(&state, cx).is_focused(window)), "the box keeps the keyboard");
         // The editor's keys are letters here.
         cx.simulate_keystrokes("end");
         cx.simulate_input("s n");

@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "הוסף עצור"
+  GradientOptionsPanel_Add_stop: "הוסף נקודת עצירה"
   GradientOptionsPanel_Color_stops: "נקודות עצירה של צבע"
   GradientOptionsPanel_Direction: "כיוון"
   GradientOptionsPanel_Remove: "הסר"

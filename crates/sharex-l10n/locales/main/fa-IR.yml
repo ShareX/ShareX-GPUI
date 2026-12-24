@@ -223,7 +223,7 @@ main:
   ApplicationSettingsWindow_ShowTaskBar: "نمایش نوار ابزار وظایف"
   ApplicationSettingsWindow_ShowTitle: "نمایش عنوان"
   ApplicationSettingsWindow_ShowTrayIcon: "نشان دادن آیکن در نوار وظیفه"
-  ApplicationSettingsWindow_ShowUploadWithShareXButtonInWindowsExplorerContextMenu: "شیرایکس را در راست کلیک پنجره ویندوز اکسپلورر اضافه کن"
+  ApplicationSettingsWindow_ShowUploadWithShareXButtonInWindowsExplorerContextMenu: "نمایش دکمه \"آپلود با ShareX\" در منوی راست‌کلیک ویندوز اکسپلورر"
   ApplicationSettingsWindow_SimultaneousUploadLimitLabel: "محدودیت آپلود همزمان:"
   ApplicationSettingsWindow_Spacing: "فاصله"
   ApplicationSettingsWindow_SpacingCompact: "فشرده"

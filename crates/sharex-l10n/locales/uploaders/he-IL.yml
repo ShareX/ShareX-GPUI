@@ -45,7 +45,7 @@ uploaders:
   CustomUploaderBody_None: "ללא גוף"
   CustomUploaderBody_XML: "XML (application/xml)"
   CustomUploaderItem_File_form_name_must_be_configured: "יש להגדיר את \"שם טופס הקובץ\"."
-  CustomUploaderItem_Request_URL_must_be_configured: "יש להגדיר \"קישור בקשה\"."
+  CustomUploaderItem_Request_URL_must_be_configured: "יש להגדיר \"כתובת URL של הבקשה\"."
   CustomUploaderItem_Unable_to_parse_response: "לא ניתן לנתח את תוכן התגובה שהחזיר המארח ({0})."
   CustomUploaderItem_Unsupported_custom_uploader: "מעלה מותאם אישית שאינו נתמך"
   CustomUploaderParser_Function_name_cannot_be_empty: "שם הפונקציה אינו יכול להיות ריק."

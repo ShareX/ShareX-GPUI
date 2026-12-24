@@ -19,7 +19,7 @@ helpers:
   AfterCaptureTasks_SaveThumbnailImageToFile: "Salva miniatura dell'immagine su file"
   AfterCaptureTasks_ScanQRCode: "Scansiona codice QR"
   AfterCaptureTasks_SendImageToPrinter: "Stampa Immagine"
-  AfterCaptureTasks_ShowAfterCaptureWindow: "Mostra Finestra \"Dopo la Cattura\""
+  AfterCaptureTasks_ShowAfterCaptureWindow: "Mostra Finestra \"Dopo l’acquisizione\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "Mostra Finestra \"Prima del Caricamento\""
   AfterCaptureTasks_ShowInExplorer: "Mostra File in Explorer"
   AfterCaptureTasks_ShowInExplorer_macOS: "Mostra file nel Finder"

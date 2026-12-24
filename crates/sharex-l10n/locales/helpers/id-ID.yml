@@ -19,7 +19,7 @@ helpers:
   AfterCaptureTasks_SaveThumbnailImageToFile: "Simpan gambar thumbnail ke file"
   AfterCaptureTasks_ScanQRCode: "Pindai kode QR"
   AfterCaptureTasks_SendImageToPrinter: "Cetak gambar"
-  AfterCaptureTasks_ShowAfterCaptureWindow: "Tampilkan jendela \"Setelah mengambil\""
+  AfterCaptureTasks_ShowAfterCaptureWindow: "Tampilkan jendela \"Setelah menangkap\""
   AfterCaptureTasks_ShowBeforeUploadWindow: "Tampilkan jendela \"Sebelum mengunggah\""
   AfterCaptureTasks_ShowInExplorer: "Tampilkan file di explorer"
   AfterCaptureTasks_ShowInExplorer_macOS: "Tampilkan file di Finder"

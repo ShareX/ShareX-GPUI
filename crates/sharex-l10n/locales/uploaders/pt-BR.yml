@@ -45,7 +45,7 @@ uploaders:
   CustomUploaderBody_None: "Sem corpo"
   CustomUploaderBody_XML: "XML (application/xml)"
   CustomUploaderItem_File_form_name_must_be_configured: "O \"nome do formulário do arquivo\" deve ser configurado."
-  CustomUploaderItem_Request_URL_must_be_configured: "\"Solicitar URL\" deve ser configurado."
+  CustomUploaderItem_Request_URL_must_be_configured: "\"URL da solicitação\" deve ser configurado."
   CustomUploaderItem_Unable_to_parse_response: "Não foi possível analisar o conteúdo da resposta devolvida pelo anfitrião ({0})."
   CustomUploaderItem_Unsupported_custom_uploader: "Carregador personalizado não suportado"
   CustomUploaderParser_Function_name_cannot_be_empty: "O nome da função não pode estar vazio."

@@ -44,7 +44,7 @@ uploaders:
   CustomUploaderBody_MultipartFormData: "양식 데이터 (multipart/form-data)"
   CustomUploaderBody_None: "본문 없음"
   CustomUploaderBody_XML: "XML (application/xml)"
-  CustomUploaderItem_File_form_name_must_be_configured: "\"파일 폼 항목명\" 항목을 설정해야 합니다."
+  CustomUploaderItem_File_form_name_must_be_configured: "\"파일 폼 이름\" 항목을 설정해야 합니다."
   CustomUploaderItem_Request_URL_must_be_configured: "\"요청 URL\" 항목을 설정해야 합니다."
   CustomUploaderItem_Unable_to_parse_response: "호스트({0})에서 반환된 응답 내용을 구문 분석할 수 없습니다."
   CustomUploaderItem_Unsupported_custom_uploader: "지원되지 않는 사용자 지정 업로더"

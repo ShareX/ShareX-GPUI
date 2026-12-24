@@ -100,6 +100,22 @@ fn a_part_is_selected_and_taken_out(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_track_may_go_while_a_part_of_it_is_selected(cx: &mut TestAppContext) {
+    let (view, _, cx) = editor(cx);
+    let (from, to) = (at(&view, 1, 1.0, BODY, cx), at(&view, 1, 2.0, BODY, cx));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+    // As an undo does, by the keys while the button is held.
+    for left in [1, 0] {
+        view.update(cx, |v, cx| v.edit(cx, |p| p.remove_track(p.tracks[left].id)));
+        cx.simulate_mouse_move(from, Some(MouseButton::Left), Modifiers::default());
+        draw(cx);
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    assert_eq!(selected(&view, cx), Selection::None);
+}
+
+#[gpui::test]
 fn the_selected_part_can_be_changed(cx: &mut TestAppContext) {
     let (view, _, cx) = editor(cx);
     let (from, to) = (at(&view, 0, 1.0, BODY, cx), at(&view, 0, 2.0, BODY, cx));

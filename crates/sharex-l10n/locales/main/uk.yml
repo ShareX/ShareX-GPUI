@@ -223,7 +223,7 @@ main:
   ApplicationSettingsWindow_ShowTaskBar: "Показувати панель інструментів завдань"
   ApplicationSettingsWindow_ShowTitle: "Показувати заголовок"
   ApplicationSettingsWindow_ShowTrayIcon: "Показувати піктограму в області сповіщень"
-  ApplicationSettingsWindow_ShowUploadWithShareXButtonInWindowsExplorerContextMenu: "Показувати кнопку „Вивантажити із ShareX“ у контекстному меню Провідника Windows"
+  ApplicationSettingsWindow_ShowUploadWithShareXButtonInWindowsExplorerContextMenu: "Показувати кнопку „Вивантажити з ShareX“ у контекстному меню Провідника Windows"
   ApplicationSettingsWindow_SimultaneousUploadLimitLabel: "Межа одночасних відвантажень:"
   ApplicationSettingsWindow_Spacing: "Інтервал"
   ApplicationSettingsWindow_SpacingCompact: "Компактний"

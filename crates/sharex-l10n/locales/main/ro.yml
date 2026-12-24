@@ -223,7 +223,7 @@ main:
   ApplicationSettingsWindow_ShowTaskBar: "Afișează bara de instrumente a sarcinilor"
   ApplicationSettingsWindow_ShowTitle: "Arată titlul"
   ApplicationSettingsWindow_ShowTrayIcon: "Afișare pictogramă în bară"
-  ApplicationSettingsWindow_ShowUploadWithShareXButtonInWindowsExplorerContextMenu: "Afișați butonul \"Încărcare cu ShareX\" în meniul contextual din Windows Explorer"
+  ApplicationSettingsWindow_ShowUploadWithShareXButtonInWindowsExplorerContextMenu: "Afișați butonul \"Încărcați cu ShareX\" în meniul contextual din Windows Explorer"
   ApplicationSettingsWindow_SimultaneousUploadLimitLabel: "Limita de încărcare simultană:"
   ApplicationSettingsWindow_Spacing: "Spațiere"
   ApplicationSettingsWindow_SpacingCompact: "Compact"

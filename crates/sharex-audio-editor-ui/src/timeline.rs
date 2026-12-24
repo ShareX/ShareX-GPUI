@@ -338,9 +338,10 @@ impl AudioEditorWindow {
                 }
                 self.timeline.drag = Some(Drag::Range { anchor, row: first, from, moving: true, clip });
                 let time = self.time_at(x, true, &[]);
-                let tracks = self.project().tracks[first.min(row)..=first.max(row)].iter().map(|t| t.id).collect();
+                // An undo by the keys meanwhile can have taken the track it began on.
+                let tracks: Vec<Id> = self.project().tracks.iter().take(first.max(row) + 1).skip(first.min(row)).map(|t| t.id).collect();
                 let range = Selection::Range { from: anchor.min(time), to: anchor.max(time), tracks };
-                self.select(if anchor == time { Selection::None } else { range }, cx);
+                self.select(if anchor == time || self.project().tracks.is_empty() { Selection::None } else { range }, cx);
             }
             Some(Drag::Clips { clip, row: first, from, moving }) => {
                 if !moving && still(from) {
