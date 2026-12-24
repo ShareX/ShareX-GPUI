@@ -9,21 +9,40 @@ fn folded(text: &str) -> impl Iterator<Item = char> + '_ {
     text.chars().flat_map(char::to_lowercase).map(|c| if c == 'ς' { 'σ' } else { c })
 }
 
+/// Puts [`folded`] `text` into `buffer`, most of which is ASCII and needs no look at each character.
+fn fold_into(text: &str, buffer: &mut String) {
+    buffer.clear();
+    if text.is_ascii() {
+        buffer.push_str(text);
+        buffer.make_ascii_lowercase();
+    } else {
+        buffer.extend(folded(text));
+    }
+}
+
 /// A case-insensitive wildcard pattern (`?` is any character, `*` any run of characters) that matches anywhere
 /// in a text, like ShareX's escaped `Regex` built from the search text.
 #[derive(Clone, Debug)]
 pub struct Wildcard {
     pattern: Vec<char>,
+    /// The pattern when it has no wildcard: looking for it is several times as quick.
+    plain: Option<String>,
 }
 
 impl Wildcard {
     pub fn new(pattern: &str) -> Self {
-        Self { pattern: folded(pattern).collect() }
+        let plain = (!pattern.contains(['*', '?'])).then(|| folded(pattern).collect());
+        Self { pattern: folded(pattern).collect(), plain }
     }
 
     /// Runs for every item on each search keystroke, so it lowercases the text a character at a time and reuses two
     /// rows instead of allocating per character.
     pub fn is_match(&self, text: &str) -> bool {
+        if let Some(plain) = &self.plain {
+            let mut lowered = String::with_capacity(text.len());
+            fold_into(text, &mut lowered);
+            return lowered.contains(plain.as_str());
+        }
         // The pattern may start at any position: match `*pattern` against every suffix's prefix, which is
         // `*pattern*` against the whole text.
         let p = &self.pattern;
@@ -84,9 +103,7 @@ impl HistoryFilter {
         let lowered = std::cell::RefCell::new(String::new());
         let contains = |text: &str, needle: &str| {
             let mut buffer = lowered.borrow_mut();
-            buffer.clear();
-            buffer.extend(folded(text));
-
+            fold_into(text, &mut buffer);
             buffer.contains(needle)
         };
         let matches = |item: &HistoryItem| -> bool {
@@ -149,7 +166,8 @@ mod tests {
         assert!(Wildcard::new("s*png").is_match("Sample_01.png"));
         assert!(Wildcard::new("_0?.").is_match("Sample_01.png"));
         assert!(!Wildcard::new("_0?.j").is_match("Sample_01.png"));
-        assert!(Wildcard::new("").is_match("x"));
+        assert!(Wildcard::new("").is_match("x") && Wildcard::new("").is_match(""));
+        assert!(!Wildcard::new("sample_02").is_match("Sample_01.png"));
         assert!(Wildcard::new("*").is_match(""));
         // The last sigma of a Greek word is written another way in lower case.
         for pattern in ["ΟΔΟΣ", "οδος", "ΟΔΟΣ*png"] {
