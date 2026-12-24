@@ -82,17 +82,31 @@ pub struct EditorConfig {
 /// Hands the edited image to the host (pin, print, upload).
 pub type ImageAction = std::rc::Rc<dyn Fn(image::RgbaImage, &mut App)>;
 
+/// Has the host copy the edited image, and says whether it did.
+pub type CopyAction = std::rc::Rc<dyn Fn(image::RgbaImage, &mut App) -> bool>;
+
 /// Asks the host for a screenshot; it calls back with the image, or `None` when the capture was cancelled.
 pub type CaptureRequest = std::rc::Rc<dyn Fn(Box<dyn FnOnce(Option<image::RgbaImage>, &mut App)>, &mut App)>;
 
-/// `SaveImageRequested`: the host saves the image, to the editor's file or, without one, where it chooses, then calls
-/// back with where, or `None` when nothing was saved. It calls back later, never from inside the call, so it can encode
-/// and write off the UI thread.
-pub type SaveRequest = std::rc::Rc<dyn Fn(image::RgbaImage, Option<PathBuf>, Box<dyn FnOnce(Option<PathBuf>, &mut App)>, &mut App)>;
+/// How a save by the host ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveOutcome {
+    Saved(PathBuf),
+    /// The dialog was cancelled, or the host doesn't save.
+    NotSaved,
+    /// The host has told the user why.
+    Failed,
+}
 
-/// `SaveImageAsRequested`: the host asks where to save (its own dialog) and saves there, then calls back with the
-/// path, or `None` when the dialog was cancelled or the save failed.
-pub type SaveAsRequest = std::rc::Rc<dyn Fn(image::RgbaImage, Option<PathBuf>, Box<dyn FnOnce(Option<PathBuf>, &mut App)>, &mut App)>;
+/// Hears how a save by the host ended.
+pub type SaveDone = Box<dyn FnOnce(SaveOutcome, &mut App)>;
+
+/// `SaveImageRequested`: the host saves the image, to the editor's file or, without one, where it chooses, then calls
+/// back. It calls back later, never from inside the call, so it can encode and write off the UI thread.
+pub type SaveRequest = std::rc::Rc<dyn Fn(image::RgbaImage, Option<PathBuf>, SaveDone, &mut App)>;
+
+/// `SaveImageAsRequested`: the host asks where to save (its own dialog) and saves there, then calls back.
+pub type SaveAsRequest = SaveRequest;
 
 /// The services of `ImageEditorCallbacks`: each is offered (its button or menu item enabled or shown) only when the
 /// host gives it. Copy, save and save as fall back to the editor's own without the host's.
@@ -104,7 +118,7 @@ pub struct HostServices {
     pub capture_region: Option<CaptureRequest>,
     pub capture_fullscreen: Option<CaptureRequest>,
     /// `CopyImageRequested`: the host's copy, with its clipboard settings.
-    pub copy: Option<ImageAction>,
+    pub copy: Option<CopyAction>,
     pub save: Option<SaveRequest>,
     pub save_as: Option<SaveAsRequest>,
 }
@@ -1123,15 +1137,19 @@ impl EditorView {
     }
 
     /// `Copy`: the image to the clipboard, by the host's copy when it gives one (`HasHostCopyHandler`, as the rest of
-    /// ShareX copies images), then the notification and, with Auto close editor on task, the editor closes.
+    /// ShareX copies images), then the notification and, with Auto close editor on task, the editor closes. When it can't
+    /// be copied the notification says that, and the editor stays open.
     pub fn copy_to_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let image = self.exported();
-        if let Some(copy) = self.config.services.copy.clone() {
-            copy(image, cx);
-        } else if let Err(e) = arboard::Clipboard::new().and_then(|mut c| {
-            c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() })
-        }) {
-            log::error!("copy failed: {e}");
+        let copied = if let Some(copy) = self.config.services.copy.clone() {
+            copy(image, cx)
+        } else {
+            arboard::Clipboard::new()
+                .and_then(|mut c| c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() }))
+                .inspect_err(|e| log::error!("copy failed: {e}"))
+                .is_ok()
+        };
+        if !copied {
             self.notify(None, tr(s::EditorView_FailedToCopyImageToClipboard), cx);
             return;
         }
@@ -1351,7 +1369,8 @@ impl EditorView {
     fn save_then(&mut self, save_as: bool, close: bool, window: &mut Window, cx: &mut Context<Self>) {
         // `HasHostSaveHandler`: the host saves, to the file or, without one, a new file in its screenshots folder.
         // After a Save or Save as the user asked for (not the exit confirmation's, `close`), the editor closes with Auto
-        // close editor on task, whether or not anything was saved (`CloseAfterTaskActionIfEnabled`).
+        // close editor on task, also when nothing was saved (`CloseAfterTaskActionIfEnabled`). Unlike in C#, it stays
+        // open when the save failed: what was drawn would be lost.
         if !save_as && let Some(save) = self.config.services.save.clone() {
             if self.saving {
                 return;
@@ -1361,17 +1380,17 @@ impl EditorView {
             let edits = (self.loads, self.editor.edit_count());
             let this = cx.entity().downgrade();
             let handle = window.window_handle();
-            let done = Box::new(move |saved: Option<PathBuf>, cx: &mut App| {
+            let done = Box::new(move |outcome: SaveOutcome, cx: &mut App| {
                 let _ = handle.update(cx, |_, window, cx| {
                     this.update(cx, |v, cx| {
                         v.saving = false;
-                        let was_saved = saved.is_some();
-                        if let Some(path) = saved {
+                        let (was_saved, failed) = (matches!(outcome, SaveOutcome::Saved(_)), outcome == SaveOutcome::Failed);
+                        if let SaveOutcome::Saved(path) = outcome {
                             v.saved_to(path, edits, window, cx);
                         }
                         match close {
                             // Another image was opened while this one was saving: it isn't closed with it.
-                            _ if edits.0 != v.loads => {}
+                            _ if edits.0 != v.loads || failed => {}
                             // What was edited meanwhile isn't saved: the editor stays open with it.
                             true if was_saved && !v.is_dirty() => v.close_now(window, cx),
                             true => {}
@@ -1388,13 +1407,14 @@ impl EditorView {
             let edits = (self.loads, self.editor.edit_count());
             let this = cx.entity().downgrade();
             let handle = window.window_handle();
-            let done = Box::new(move |path: Option<PathBuf>, cx: &mut App| {
+            let done = Box::new(move |outcome: SaveOutcome, cx: &mut App| {
                 let _ = handle.update(cx, |_, window, cx| {
                     this.update(cx, |v, cx| {
-                        if let Some(path) = path {
+                        let failed = outcome == SaveOutcome::Failed;
+                        if let SaveOutcome::Saved(path) = outcome {
                             v.saved_to(path, edits, window, cx);
                         }
-                        if edits.0 == v.loads {
+                        if edits.0 == v.loads && !failed {
                             v.close_after_task_action(window, cx);
                         }
                     })
@@ -2957,9 +2977,8 @@ mod tests {
     #[gpui::test]
     fn a_save_that_ends_after_another_image_was_opened_leaves_it_alone(cx: &mut gpui::TestAppContext) {
         let (view, cx) = editor(false, cx);
-        type Done = Box<dyn FnOnce(Option<PathBuf>, &mut App)>;
-        let done: std::rc::Rc<std::cell::RefCell<Option<Done>>> = Default::default();
-        let save = |done: &std::rc::Rc<std::cell::RefCell<Option<Done>>>| -> SaveRequest {
+        let done: std::rc::Rc<std::cell::RefCell<Option<SaveDone>>> = Default::default();
+        let save = |done: &std::rc::Rc<std::cell::RefCell<Option<SaveDone>>>| -> SaveRequest {
             let done = done.clone();
             std::rc::Rc::new(move |_, _, saved, _| *done.borrow_mut() = Some(saved))
         };
@@ -2969,15 +2988,55 @@ mod tests {
             v.load(image::RgbaImage::new(90, 70), Some("second.png".into()), window, cx);
         });
         let first = done.borrow_mut().take().expect("the host was asked to save");
-        cx.update(|_, cx| cx.defer(move |cx| first(Some("first.png".into()), cx)));
+        cx.update(|_, cx| cx.defer(move |cx| first(SaveOutcome::Saved("first.png".into()), cx)));
         view.update_in(cx, |v, window, cx| {
             assert_eq!(v.file_path.as_deref(), Some(std::path::Path::new("second.png")));
             assert!(!v.saving);
             v.save(false, window, cx);
         });
         let second = done.borrow_mut().take().expect("the host was asked to save");
-        cx.update(|_, cx| cx.defer(move |cx| second(Some("saved.png".into()), cx)));
+        cx.update(|_, cx| cx.defer(move |cx| second(SaveOutcome::Saved("saved.png".into()), cx)));
         assert_eq!(view.read_with(cx, |v, _| v.file_path.clone()), Some("saved.png".into()));
+    }
+
+    /// Auto close editor on task closes the editor after a save or a cancelled dialog, but not with an image that could
+    /// not be saved.
+    #[gpui::test]
+    fn a_failed_save_keeps_the_editor_open(cx: &mut gpui::TestAppContext) {
+        for save_as in [false, true] {
+            for (outcome, closes) in [(SaveOutcome::Failed, false), (SaveOutcome::NotSaved, true), (SaveOutcome::Saved("saved.png".into()), true)] {
+                let (view, cx) = editor(false, cx);
+                let ended = outcome.clone();
+                view.update_in(cx, |v, window, cx| {
+                    v.editor.options.auto_close_editor_on_task = true;
+                    let request: SaveRequest = std::rc::Rc::new(move |_, _, done, cx| {
+                        let outcome = ended.clone();
+                        cx.defer(move |cx| done(outcome, cx));
+                    });
+                    v.config.services.save = Some(request.clone());
+                    v.config.services.save_as = Some(request);
+                    v.save(save_as, window, cx);
+                });
+                assert_eq!(view.read_with(cx, |v, _| v.close_confirmed), closes, "{outcome:?}, save as: {save_as}");
+            }
+        }
+    }
+
+    /// The same for an image that could not be copied, which the notification says.
+    #[gpui::test]
+    fn a_failed_copy_keeps_the_editor_open_and_says_so(cx: &mut gpui::TestAppContext) {
+        for (copied, auto_close) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (view, cx) = editor(false, cx);
+            view.update_in(cx, |v, window, cx| {
+                v.editor.options.auto_close_editor_on_task = auto_close;
+                v.config.services.copy = Some(std::rc::Rc::new(move |_, _| copied));
+                v.copy_to_clipboard(window, cx);
+                assert_eq!(v.close_confirmed, copied && auto_close);
+                let text = v.notification.as_ref().map(|n| n.text.to_string());
+                let wanted = if copied { s::MainViewModel_ImageCopiedToClipboard } else { s::EditorView_FailedToCopyImageToClipboard };
+                assert_eq!(text, (!v.close_confirmed).then(|| tr(wanted).to_string()));
+            });
+        }
     }
 
     #[gpui::test]
@@ -3228,7 +3287,7 @@ mod tests {
             // The host's save fails, so the editor stays open after Yes.
             v.config.services.save = Some(std::rc::Rc::new(move |_, _, done, cx| {
                 counted.set(counted.get() + 1);
-                cx.defer(move |cx| done(None, cx));
+                cx.defer(move |cx| done(SaveOutcome::Failed, cx));
             }));
         });
         open_prompt(cx);

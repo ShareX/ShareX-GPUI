@@ -67,7 +67,6 @@ pub use slice::{SliceSelectTool, SliceTool};
 pub use type_tool::{TextEditing, TypeTool, finish_mask_editing, is_type_mask_tool, type_settings};
 pub use view::{DocumentView, ScreenPoint};
 
-use crate::blend::LayerBlendMode;
 use crate::color::Color;
 pub(crate) use crate::document::format1;
 use crate::document::PhotoDocument;
@@ -196,8 +195,6 @@ pub enum ToolCursor {
     Eyedropper,
     Pen,
     Bucket,
-    NotAllowed,
-    SizeAll,
     Rotate,
 }
 
@@ -687,7 +684,6 @@ pub enum OptionValue {
     Text(String),
     /// A colour, or `None` for "no colour".
     Color(Option<Color>),
-    Blend(LayerBlendMode),
     Selection(SelectionMode),
     Brush(BrushPreset),
     /// A button was clicked.

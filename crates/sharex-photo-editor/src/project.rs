@@ -6,6 +6,7 @@
 //! points, sizes, rectangles and matrices as float arrays, null members left out), and the PNGs hold the same pixels
 //! (`codec`). Opening rounds translucent colours through premultiplication as SkiaSharp does.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::io::{Read, Seek, Write};
 use std::path::Path;
@@ -20,6 +21,7 @@ use crate::codec;
 use crate::color::Color;
 use crate::document::PhotoDocument;
 use crate::geometry::{Matrix, Point, PointI, Rect, RectI, Size};
+use crate::imaging::par_map;
 use crate::items::{AlphaChannel, ColorSamplerPoint, CountGroup, CountItem, Guide, NoteItem, SliceItem};
 use crate::json::{self, Json};
 use crate::kinds::{FillContent, FillKind, FrameContent, SmartFilterRecipe, SmartObjectContent};
@@ -37,6 +39,9 @@ pub const FORMAT_VERSION: i32 = 1;
 
 /// The project file's extension (`ImageIO.ProjectExtension`).
 pub const PROJECT_EXTENSION: &str = ".sxpe";
+
+/// How many images are encoded or decoded at once, each on a thread of its own: more would take a lot of memory.
+const IMAGES_AT_ONCE: usize = 8;
 
 /// Why a project could not be saved or opened.
 #[derive(Debug)]
@@ -103,16 +108,10 @@ pub fn save(doc: &PhotoDocument, path: &Path) -> Result<(), ProjectError> {
 
 /// Writes a document as a project archive.
 pub fn write_to<W: Write + Seek>(doc: &PhotoDocument, writer: W) -> Result<(), ProjectError> {
-    let mut w = Writer { zip: zip::ZipWriter::new(writer), counter: 0 };
-    let layers: Vec<Json> = doc.root().children().iter().map(|l| w.layer(l)).collect::<Result<_, _>>()?;
-    let selection = match doc.selection() {
-        Some(mask) => Some(w.mask(mask, "selection")?),
-        None => None,
-    };
-    let mut channels = Vec::new();
-    for c in &doc.channels {
-        channels.push(Json::Obj(vec![("Name".into(), Json::str(&c.name)), ("File".into(), Json::str(w.mask(&c.mask, "channels")?))]));
-    }
+    let mut images = Images::default();
+    let layers: Vec<Json> = doc.root().children().iter().map(|l| images.layer(l)).collect();
+    let selection = doc.selection().map(|mask| images.mask(mask, "selection"));
+    let channels = doc.channels.iter().map(|c| Json::Obj(vec![("Name".into(), Json::str(&c.name)), ("File".into(), Json::str(images.mask(&c.mask, "channels")))])).collect();
     let all = doc.all_layers();
     let active = doc.active_layer.and_then(|id| all.iter().position(|l| l.id() == id)).map_or(-1, |i| i as i64);
     let mut d: Vec<(String, Json)> = vec![
@@ -152,10 +151,12 @@ pub fn write_to<W: Write + Seek>(doc: &PhotoDocument, writer: W) -> Result<(), P
     if document.depth() > json::MAX_DEPTH {
         return Err(invalid(sharex_l10n::tr(s::ProjectSerializer_NestedTooDeeply)));
     }
+    let mut zip = zip::ZipWriter::new(writer);
+    images.write(&mut zip)?;
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(6));
-    w.zip.start_file("document.json", options).map_err(zip_error)?;
-    w.zip.write_all(document.to_indented().as_bytes())?;
-    w.zip.finish().map_err(zip_error)?;
+    zip.start_file("document.json", options).map_err(zip_error)?;
+    zip.write_all(document.to_indented().as_bytes())?;
+    zip.finish().map_err(zip_error)?;
     Ok(())
 }
 
@@ -166,44 +167,75 @@ fn zip_error(e: zip::result::ZipError) -> ProjectError {
     }
 }
 
-struct Writer<W: Write + Seek> {
-    zip: zip::ZipWriter<W>,
-    counter: u32,
+/// An image of the project, written as a PNG.
+enum Image<'a> {
+    Pixels(&'a Pixmap),
+    /// Written as an opaque grey image (`ImageOps.MaskToGray`).
+    Mask(&'a Mask),
 }
 
-impl<W: Write + Seek> Writer<W> {
-    /// `WritePng`: the next numbered PNG in a folder (`layers/0000.png`), compressed fast.
-    fn png(&mut self, pixmap: &Pixmap, folder: &str) -> Result<String, ProjectError> {
-        let name = format!("{folder}/{:04}.png", self.counter);
-        self.counter += 1;
-        let bytes = codec::encode_png(pixmap).map_err(invalid)?;
+impl Image<'_> {
+    fn encode(&self) -> Result<Vec<u8>, String> {
+        match self {
+            Image::Pixels(pixmap) => codec::encode_png(pixmap),
+            Image::Mask(mask) => codec::encode_png(&crate::imaging::image_ops::mask_to_gray(mask)),
+        }
+    }
+
+    fn pixel_count(&self) -> usize {
+        match self {
+            Image::Pixels(pixmap) => pixmap.pixels().len(),
+            Image::Mask(mask) => mask.data().len(),
+        }
+    }
+}
+
+/// The project's images with their names in the archive, in the order they are written.
+#[derive(Default)]
+struct Images<'a>(Vec<(String, Image<'a>)>);
+
+impl<'a> Images<'a> {
+    /// `WritePng`: the next numbered PNG in a folder (`layers/0000.png`).
+    fn add(&mut self, image: Image<'a>, folder: &str) -> String {
+        let name = format!("{folder}/{:04}.png", self.0.len());
+        self.0.push((name.clone(), image));
+        name
+    }
+
+    fn png(&mut self, pixmap: &'a Pixmap, folder: &str) -> String {
+        self.add(Image::Pixels(pixmap), folder)
+    }
+
+    fn mask(&mut self, mask: &'a Mask, folder: &str) -> String {
+        self.add(Image::Mask(mask), folder)
+    }
+
+    /// Writes the images, compressed fast.
+    fn write<W: Write + Seek>(&self, zip: &mut zip::ZipWriter<W>) -> Result<(), ProjectError> {
         let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(1));
-        self.zip.start_file(&name, options).map_err(zip_error)?;
-        self.zip.write_all(&bytes)?;
-        Ok(name)
+        for images in self.0.chunks(IMAGES_AT_ONCE) {
+            let pixels = images.iter().map(|(_, image)| image.pixel_count()).max().unwrap_or(0);
+            for ((name, _), bytes) in images.iter().zip(par_map(images.len(), pixels, |i| images[i].1.encode())) {
+                zip.start_file(name, options).map_err(zip_error)?;
+                zip.write_all(&bytes.map_err(invalid)?)?;
+            }
+        }
+        Ok(())
     }
 
-    /// `WriteMask`: the mask as an opaque grey image (`ImageOps.MaskToGray`).
-    fn mask(&mut self, mask: &Mask, folder: &str) -> Result<String, ProjectError> {
-        self.png(&crate::imaging::image_ops::mask_to_gray(mask), folder)
-    }
-
-    /// `ToDto`: a layer's members in `LayerDto`'s order, its files written as they come up.
-    fn layer(&mut self, layer: &Layer) -> Result<Json, ProjectError> {
-        let mask = match &layer.mask {
-            Some(m) => Some(self.mask(m, "masks")?),
-            None => None,
-        };
+    /// `ToDto`: a layer's members in `LayerDto`'s order, its files added as they come up.
+    fn layer(&mut self, layer: &'a Layer) -> Json {
+        let mask = layer.mask.as_ref().map(|m| self.mask(m, "masks"));
         let mut dto = LayerDto::new(layer, mask);
         match &layer.content {
             LayerContent::Raster(r) => {
-                dto.pixels = Some(self.png(r.surface.pixmap(), "layers")?);
+                dto.pixels = Some(self.png(r.surface.pixmap(), "layers"));
                 dto.offset = r.offset;
             }
             LayerContent::Text(t) => dto.text = Some(t),
             LayerContent::Shape(sh) => dto.shape = Some(sh),
             LayerContent::Group(g) => {
-                dto.children = Some(g.children.iter().map(|c| self.layer(c)).collect::<Result<_, _>>()?);
+                dto.children = Some(g.children.iter().map(|c| self.layer(c)).collect());
                 dto.expanded = g.expanded;
                 dto.artboard = g.artboard_bounds;
                 dto.artboard_background = Some(g.artboard_background);
@@ -216,11 +248,11 @@ impl<W: Write + Seek> Writer<W> {
                 dto.pattern_scale = f.pattern_scale;
                 if let Some(p) = &f.pattern {
                     dto.pattern_name = Some(p.name.clone());
-                    dto.pattern = Some(self.png(&p.tile, "patterns")?);
+                    dto.pattern = Some(self.png(&p.tile, "patterns"));
                 }
             }
             LayerContent::SmartObject(so) => {
-                dto.source = Some(self.png(so.source.pixmap(), "smart")?);
+                dto.source = Some(self.png(so.source.pixmap(), "smart"));
                 dto.transform = Some(so.transform);
                 dto.smart_filters = Some(
                     so.filters
@@ -240,11 +272,11 @@ impl<W: Write + Seek> Writer<W> {
                 dto.stroke_color = Some(fr.stroke_color);
                 dto.stroke_width = fr.stroke_width;
                 if let Some(c) = &fr.content {
-                    dto.content = Some(self.png(c.pixmap(), "frames")?);
+                    dto.content = Some(self.png(c.pixmap(), "frames"));
                 }
             }
         }
-        Ok(dto.into_json())
+        dto.into_json()
     }
 }
 
@@ -571,7 +603,7 @@ pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectErro
     if dto.as_object().is_none() {
         return Err(invalid("The project file is damaged."));
     }
-    let mut r = Reader { zip, size: (0, 0) };
+    let mut r = Reader::new(zip, &dto);
     if int(&dto, "Version", 0)? > FORMAT_VERSION {
         return Err(ProjectError::NewerVersion);
     }
@@ -654,15 +686,59 @@ struct Reader<R: Read + Seek> {
     zip: zip::ZipArchive<R>,
     /// The document's size, which every mask has.
     size: (i32, i32),
+    /// The images `document.json` names and that were not decoded yet, in the order it names them.
+    names: Vec<String>,
+    /// Images decoded before they were asked for.
+    decoded: HashMap<String, Result<Pixmap, ProjectError>>,
 }
 
 impl<R: Read + Seek> Reader<R> {
-    /// `ReadPng`: a PNG from the archive, premultiplied as `SKBitmap.Decode` does.
+    fn new(zip: zip::ZipArchive<R>, document: &Json) -> Self {
+        fn collect(json: &Json, files: &mut HashSet<String>, names: &mut Vec<String>) {
+            match json {
+                // Each file once: one that several layers name is decoded again for the others.
+                Json::Str(text) if files.remove(text.as_str()) => names.push(text.clone()),
+                Json::Arr(items) => items.iter().for_each(|item| collect(item, files, names)),
+                Json::Obj(members) => members.iter().for_each(|(_, value)| collect(value, files, names)),
+                _ => {}
+            }
+        }
+        let mut files = zip.file_names().flatten().filter(|name| name.ends_with(".png")).map(|name| name.into_owned()).collect();
+        let mut names = Vec::new();
+        collect(document, &mut files, &mut names);
+        Self { zip, size: (0, 0), names, decoded: HashMap::new() }
+    }
+
+    /// `ReadPng`: a PNG from the archive, premultiplied as `SKBitmap.Decode` does. The next ones the document names are
+    /// decoded along with it.
     fn png(&mut self, name: &str) -> Result<Pixmap, ProjectError> {
+        if let Some(decoded) = self.decoded.remove(name) {
+            return decoded;
+        }
+        let mut names = vec![name.to_owned()];
+        if let Some(at) = self.names.iter().position(|n| n == name) {
+            let end = (at + IMAGES_AT_ONCE).min(self.names.len());
+            names = self.names.drain(at..end).collect();
+        }
+        let files: Vec<_> = names.iter().map(|name| self.file(name)).collect();
+        let bytes = files.iter().flatten().map(Vec::len).max().unwrap_or(0);
+        // A compressed image has many more pixels than bytes.
+        let images = par_map(files.len(), bytes.saturating_mul(16), |i| {
+            let bytes = files[i].as_ref().ok()?;
+            Some(codec::decode_premultiplied(bytes).map_err(|_| invalid(format!("Could not decode {}.", names[i]))))
+        });
+        for ((name, file), image) in names.into_iter().zip(files).zip(images) {
+            let image = file.and_then(|_| image.expect("a file that was read is decoded"));
+            self.decoded.insert(name, image);
+        }
+        self.decoded.remove(name).expect("the image asked for is one of them")
+    }
+
+    /// The bytes of a file in the archive.
+    fn file(&mut self, name: &str) -> Result<Vec<u8>, ProjectError> {
         let entry = self.zip.by_name(name).map_err(|_| invalid(format!("The project file is missing {name}.")))?;
         let size = entry.size();
-        let bytes = read_entry(entry, size, name)?;
-        codec::decode_premultiplied(&bytes).map_err(|_| invalid(format!("Could not decode {name}.")))
+        read_entry(entry, size, name)
     }
 
     /// `ReadMask`: a grey PNG back to a mask by luminance (`ImageOps.ToMask(gray, false)`).
@@ -1193,6 +1269,54 @@ mod tests {
         let read = read_from(buf).unwrap();
         assert_eq!(read.selection().unwrap().data(), mask.data());
         assert_eq!(read.active().unwrap().mask.as_ref().unwrap().data(), mask.data());
+    }
+
+    /// More images than are encoded and decoded at once, of layers, masks, a selection and channels.
+    #[test]
+    fn many_images_read_back_where_they_were() {
+        let picture = |i: u8| {
+            let mut pixmap = Pixmap::new(300, 200).unwrap();
+            pixmap.fill(tiny_skia::Color::from_rgba8(i * 10, 255 - i * 10, 7, 255));
+            pixmap
+        };
+        let mask = |i: u8| Mask::from_data(300, 200, vec![i; 300 * 200]);
+        let mut doc = PhotoDocument::new(300, 200);
+        for i in 0..20u8 {
+            let mut layer = Layer::raster(i.to_string(), Surface::from_pixmap(picture(i)), PointI::new(0, 0));
+            layer.mask = (i % 3 == 0).then(|| mask(i + 100));
+            doc.add_layer(layer, None);
+        }
+        doc.set_selection_live(Some(mask(50)));
+        doc.channels.push(AlphaChannel { name: "channel".into(), mask: mask(60), visible: false });
+        let mut buf = std::io::Cursor::new(Vec::new());
+        write_to(&doc, &mut buf).unwrap();
+        let read = read_from(&mut buf).unwrap();
+        for i in 0..20u8 {
+            let layer = read.all_layers().into_iter().find(|l| l.name == i.to_string()).unwrap();
+            assert_eq!(layer.as_raster().unwrap().surface.pixmap().data(), picture(i).data(), "layer {i}");
+            assert_eq!(layer.mask.as_ref().map(|m| m.data().to_vec()), (i % 3 == 0).then(|| mask(i + 100).data().to_vec()), "mask {i}");
+        }
+        assert_eq!(read.selection().unwrap().data(), mask(50).data());
+        assert_eq!(read.channels[0].mask.data(), mask(60).data());
+    }
+
+    /// Several layers may name the same file, and one the archive lacks is an error that says which.
+    #[test]
+    fn a_shared_image_opens_for_every_layer_and_a_missing_one_is_named() {
+        let layer = |file: &str| format!("{{\"Kind\": \"Raster\", \"Name\": \"layers/a.png\", \"Pixels\": \"{file}\"}}");
+        let open = |files: &[&str]| {
+            let json = format!("{{\"Version\": 1, \"Width\": 4, \"Height\": 4, \"Layers\": [{}]}}", files.iter().map(|f| layer(f)).collect::<Vec<_>>().join(", "));
+            let mut zip = zip::ZipWriter::new_append(archive(&json)).unwrap();
+            zip.start_file("layers/a.png", SimpleFileOptions::default()).unwrap();
+            zip.write_all(&codec::encode_png(&Pixmap::new(4, 4).unwrap()).unwrap()).unwrap();
+            zip.start_file("layers/bad.png", SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"bad").unwrap();
+            read_from(zip.finish().unwrap())
+        };
+        assert_eq!(open(&["layers/a.png"; 12]).unwrap().all_layers().len(), 12);
+        for bad in ["layers/bad.png", "layers/none.png"] {
+            assert!(matches!(open(&["layers/a.png", bad]), Err(ProjectError::Invalid(m)) if m.contains(bad)), "{bad}");
+        }
     }
 
     fn archive(json: &str) -> std::io::Cursor<Vec<u8>> {

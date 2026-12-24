@@ -3,7 +3,7 @@
 use sharex_audio_editor::edit::Target;
 use sharex_audio_editor::effects::{Kind, NoiseSample};
 use sharex_audio_editor::engine::Engine;
-use sharex_audio_editor::export::{export, Depth, ExportSettings, Format};
+use sharex_audio_editor::export::{export, Depth, ExportSettings, Format, Refused};
 use sharex_audio_editor::library::{Library, Sound};
 use sharex_audio_editor::measure::Measures;
 use sharex_audio_editor::model::{Id, Project, Source};
@@ -220,6 +220,25 @@ fn an_effect_is_heard_while_it_plays() {
     assert!(player.position() > Time::ZERO);
 }
 
+/// A clip that can't be stretched is silent and named while it is played, and ends an export.
+#[test]
+fn a_clip_that_cannot_be_stretched_is_not_left_out_of_an_export() {
+    let mut e = edited(&tone(300.0, 0.2, 1.0));
+    let clip = e.project.tracks.iter_mut().flat_map(|t| &mut t.clips).find(|c| c.id == e.clip).unwrap();
+    // Higher than anything takes.
+    clip.pitch = 1000.0;
+    let project = Arc::new(e.project.clone());
+    let mut out = vec![1.0; 9600];
+
+    let mut played = Engine::new(e.library.clone(), e.measures.clone(), false);
+    played.render(&project, 0, &mut out).unwrap();
+    assert!(out.iter().all(|s| *s == 0.0));
+    assert!(played.broken().contains_key(std::path::Path::new("made.wav")));
+
+    let mut exported = Engine::new(e.library.clone(), e.measures.clone(), true);
+    assert!(matches!(exported.render(&project, 0, &mut out), Err(Refused::Unreadable(path, _)) if path == std::path::Path::new("made.wav")));
+}
+
 #[test]
 fn what_is_exported_is_what_is_heard() {
     if sharex_ffmpeg::init().is_err() {
@@ -237,7 +256,7 @@ fn what_is_exported_is_what_is_heard() {
     saved.wait().unwrap();
     let heard = e.heard(4096);
     let mut back = vec![0.0; heard.len()];
-    saved.read(0, &mut back);
+    saved.read(0, &mut back).unwrap();
     assert_eq!(saved.frames() as usize * 2, heard.len(), "with the end of the reverb");
     assert!(furthest(&back, &heard) < 1e-3, "{}", furthest(&back, &heard));
 }

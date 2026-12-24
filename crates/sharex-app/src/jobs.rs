@@ -9,6 +9,7 @@ use sharex_core::enums::{ScreenRecordOutput as Output, ScreenRecordStartMethod a
 use sharex_core::settings::{ApplicationConfig, TaskSettings};
 use sharex_core::task_helpers::TaskMetadata;
 use sharex_core::HotkeyType;
+use sharex_editor::{SaveDone, SaveOutcome};
 use sharex_l10n::{main as m, tr};
 use std::time::Duration;
 
@@ -1118,9 +1119,7 @@ pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
         print: crate::sys::print::AVAILABLE.then(|| -> sharex_editor::ImageAction { std::rc::Rc::new(|image, cx| crate::print::print_image(std::sync::Arc::new(image), cx)) }),
         copy: Some(std::rc::Rc::new(|image, _| {
             // `CopyImageOnUiThread`: ShareX's copy, with the clipboard settings.
-            if let Err(e) = sharex_core::clipboard::copy_image(&image) {
-                log::error!("copying the image failed: {e:#}");
-            }
+            sharex_core::clipboard::copy_image(&image).inspect_err(|e| log::error!("copying the image failed: {e:#}")).is_ok()
         })),
         save: Some({
             let task = task.clone();
@@ -1130,17 +1129,14 @@ pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
                     Some(path) => path,
                     None if AppState::get(cx).paths.sandbox => {
                         log::info!("Sandbox mode: skipped saving editor image to the screenshots folder");
-                        cx.defer(move |cx| done(None, cx));
+                        cx.defer(move |cx| done(SaveOutcome::NotSaved, cx));
                         return;
                     }
                     None => editor_new_file_path(&task, cx),
                 };
-                // Encoded and written off the UI thread, as Save as does: a 4K JPEG takes about 290 ms to encode
-                // (measured, dev profile).
-                let work = sharex_ui::large_stack::spawn_fallible("image-editor-save", move || save_image_creating_folder(&image, &path).map(|()| path));
                 cx.spawn(async move |cx| {
-                    let saved = work.await.map_err(|e| log::error!("saving the image failed: {e:#}")).ok();
-                    cx.update(|cx| done(saved, cx));
+                    let outcome = editor_save_image(image, path, cx).await;
+                    cx.update(|cx| done(outcome, cx));
                 })
                 .detach();
             })
@@ -1177,10 +1173,25 @@ fn save_image_creating_folder(image: &image::RgbaImage, path: &std::path::Path) 
     sharex_imaging::save_image(image, path)
 }
 
+/// Saves the editor's image off the UI thread (a 4K JPEG takes about 290 ms to encode; measured, dev profile), and shows
+/// an error box when that fails (`e.ShowError()`).
+async fn editor_save_image(image: image::RgbaImage, path: std::path::PathBuf, cx: &mut gpui::AsyncApp) -> SaveOutcome {
+    let work = sharex_ui::large_stack::spawn_fallible("image-editor-save", move || save_image_creating_folder(&image, &path).map(|()| path));
+    match work.await {
+        Ok(path) => SaveOutcome::Saved(path),
+        Err(e) => {
+            log::error!("saving the image failed: {e:#}");
+            let text = tr(sharex_l10n::image_editor::EditorView_FailedToSaveImageFileFormat).replace("{0}", &format!("{e:#}"));
+            cx.update(|cx| crate::message_box::show_over_active(crate::message_box::MessageBox::error(text), |_, _, _| {}, cx));
+            SaveOutcome::Failed
+        }
+    }
+}
+
 /// `SkiaImageHelpers.SaveImageFileDialog(img, filePath)`: every image format, starting in the last folder an image was
 /// saved to (`LastSaveDirectory`) or the file's own, with its name; the image is saved in the format the chosen name
-/// says. `done` gets the path, or `None` when the dialog was cancelled or the save failed.
-fn editor_save_image_dialog(image: image::RgbaImage, path: std::path::PathBuf, done: Box<dyn FnOnce(Option<std::path::PathBuf>, &mut App)>, cx: &mut App) {
+/// says.
+fn editor_save_image_dialog(image: image::RgbaImage, path: std::path::PathBuf, done: SaveDone, cx: &mut App) {
     let sandbox = AppState::get(cx).paths.sandbox;
     let folder = sharex_core::paths::last_save_directory().or_else(|| path.parent().map(std::path::Path::to_path_buf)).unwrap_or_default();
     if !sandbox {
@@ -1190,18 +1201,16 @@ fn editor_save_image_dialog(image: image::RgbaImage, path: std::path::PathBuf, d
     let receiver = sharex_ui::save_dialog::prompt_for_new_path(&folder, name.as_deref(), &sharex_ui::save_dialog::image_types(), cx);
     cx.spawn(async move |cx| {
         let chosen = receiver.await.ok().and_then(Result::ok).flatten();
-        // Encoded and written off the UI thread: a 4K JPEG takes about 290 ms to encode (measured, dev profile).
-        let saved = match chosen {
-            Some(path) => {
-                let work = sharex_ui::large_stack::spawn_fallible("image-editor-save", move || save_image_creating_folder(&image, &path).map(|()| path));
-                work.await.map_err(|e| log::error!("saving the image failed: {e:#}")).ok()
-            }
-            None => None,
+        let outcome = match chosen {
+            Some(path) => editor_save_image(image, path, cx).await,
+            None => SaveOutcome::NotSaved,
         };
-        if let Some(folder) = saved.as_deref().and_then(std::path::Path::parent) {
+        if let SaveOutcome::Saved(path) = &outcome
+            && let Some(folder) = path.parent()
+        {
             sharex_core::paths::set_last_save_directory(folder);
         }
-        cx.update(|cx| done(saved, cx));
+        cx.update(|cx| done(outcome, cx));
     })
     .detach();
 }

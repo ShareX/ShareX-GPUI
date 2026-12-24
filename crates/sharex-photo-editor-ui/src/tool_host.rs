@@ -372,12 +372,11 @@ pub fn cursor_style(cursor: ToolCursor, outline_on_screen: f64, space_held: bool
     }
     match cursor {
         ToolCursor::Arrow => CursorStyle::Arrow,
-        ToolCursor::Move | ToolCursor::SizeAll => sharex_ui::cursor::size_all(),
+        ToolCursor::Move => sharex_ui::cursor::size_all(),
         ToolCursor::Hand | ToolCursor::Rotate => CursorStyle::PointingHand,
         // `StandardCursorType.DragMove`.
         ToolCursor::Grab => sharex_ui::cursor::size_all(),
         ToolCursor::Text => CursorStyle::IBeam,
-        ToolCursor::NotAllowed => CursorStyle::OperationNotAllowed,
         _ => sharex_ui::cursor::system_crosshair(),
     }
 }

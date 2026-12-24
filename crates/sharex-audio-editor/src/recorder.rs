@@ -250,8 +250,8 @@ mod tests {
         read.wait().unwrap();
         assert_eq!(read.frames(), recorder.sound().frames());
         let (mut a, mut b) = (vec![0.0; 2000], vec![0.0; 2000]);
-        read.read(5000, &mut a);
-        recorder.sound().read(5000, &mut b);
+        read.read(5000, &mut a).unwrap();
+        recorder.sound().read(5000, &mut b).unwrap();
         assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-6));
     }
 

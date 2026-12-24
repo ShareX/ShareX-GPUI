@@ -1467,7 +1467,6 @@ pub fn is_recording_started_line(line: &str) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct FfmpegProgressParser {
     pub total_duration: Option<Duration>,
-    pub current_time: Option<Duration>,
     pub last_percent: Option<u8>,
     pub video_frames: u64,
     pub started: bool,
@@ -1491,7 +1490,6 @@ impl FfmpegProgressParser {
             return None;
         }
         if let Some(time) = parse_ffmpeg_time(line) {
-            self.current_time = Some(time);
             if let Some(total) = self.total_duration
                 && !total.is_zero()
             {

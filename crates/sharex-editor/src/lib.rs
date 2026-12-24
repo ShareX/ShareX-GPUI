@@ -28,7 +28,7 @@ pub mod emoji_picker;
 pub mod top_toolbar;
 pub mod window_state;
 
-pub use view::{CaptureRequest, EditorConfig, EditorView, HostServices, ImageAction, OptionsCallback};
+pub use view::{CaptureRequest, EditorConfig, EditorView, HostServices, ImageAction, OptionsCallback, SaveAsRequest, SaveDone, SaveOutcome, SaveRequest};
 
 use gpui::{px, size, App, AppContext, Bounds, Focusable, TitlebarOptions, WindowBounds, WindowOptions};
 use sharex_annotate::EditorOptions;

@@ -239,7 +239,7 @@ fn every_format_is_written() {
             let sound = e.library.get(&source, RATE as u32);
             sound.wait().unwrap();
             let mut heard = vec![0.0; RATE / 2 * 2];
-            sound.read(RATE as i64 / 4, &mut heard);
+            sound.read(RATE as i64 / 4, &mut heard).unwrap();
             // Both channels as one are as loud as two tones added up.
             let wanted = if mono { 0.25 } else { 0.3536 };
             assert!((loudness(&heard) - wanted).abs() < 0.02, "{format:?} {mono}: {}", loudness(&heard));
@@ -259,7 +259,7 @@ fn an_untouched_file_is_saved_as_it_was() {
     let sound = e.library.get(&probe(&path).unwrap().0, RATE as u32);
     sound.wait().unwrap();
     let mut back = vec![0.0; e.samples.len()];
-    sound.read(0, &mut back);
+    sound.read(0, &mut back).unwrap();
     assert_eq!((sound.frames() as usize, back), (e.samples.len() / 2, e.samples));
 }
 
