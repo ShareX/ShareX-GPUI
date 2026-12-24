@@ -174,9 +174,14 @@ jobs:
           packages="${ARGS:---workspace}"
           status=0
           # $packages is split on purpose: it holds several arguments.
-          cargo test $packages --tests --bins --locked --profile ci --no-fail-fast || status=$?
+          cargo test $packages --tests --bins --locked --profile ci --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log" || status=$?
           if [ "$packages" = "--workspace" ] || [[ " $packages " == *" -p sharex-app "* ]]; then
-            cargo test -p sharex-app --features routes-ui --lib --locked --profile ci --no-fail-fast || status=$?
+            cargo test -p sharex-app --features routes-ui --lib --locked --profile ci --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/test.log" || status=$?
+          fi
+          # The failures again, at the end of the log: the output of the tests after them hides them otherwise.
+          if [ "$status" -ne 0 ]; then
+            echo "What failed:"
+            awk '/^failures:/ { on = 1 } /^test result:/ { on = 0 } on || /^error/' "$RUNNER_TEMP/test.log"
           fi
           exit $status
 
