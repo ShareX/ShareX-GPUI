@@ -39,6 +39,7 @@ impl EditorView {
     /// Shows the start screen (`OnStartScreenRequested`).
     pub(crate) fn open_start_screen(&mut self, cx: &mut Context<Self>) {
         self.modal = Some(Modal::StartScreen(StartScreen::default()));
+        self.skip_auto_copy();
         cx.notify();
     }
 
