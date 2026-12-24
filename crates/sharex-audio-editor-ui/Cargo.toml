@@ -9,7 +9,6 @@ license.workspace = true
 gpui.workspace = true
 sharex-audio-editor.workspace = true
 sharex-media-ui.workspace = true
-sharex-core.workspace = true
 sharex-icons.workspace = true
 sharex-l10n.workspace = true
 sharex-photo-editor-ui.workspace = true
