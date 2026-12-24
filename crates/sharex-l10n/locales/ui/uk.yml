@@ -9,7 +9,7 @@ ui:
   MessageBox_Continue: "Продовжити"
   MessageBox_Ignore: "Пропустити"
   MessageBox_No: "Ні"
-  MessageBox_OK: "ОК"
+  MessageBox_OK: "OK"
   MessageBox_Retry: "Повторити"
   MessageBox_Try_again: "Спробувати ще раз"
   MessageBox_Yes: "Так"

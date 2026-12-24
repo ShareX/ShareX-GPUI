@@ -39,7 +39,7 @@ video_editor:
   NewProject: "Dự án mới"
   NewerProject: "Dự án này được tạo bằng phiên bản ShareX mới hơn."
   OpenProject: "Mở dự án..."
-  OutlineColor: "Màu viền"
+  OutlineColor: "Màu đường viền"
   Placement: "Vị trí"
   PlayClickSound: "Phát âm thanh nhấp chuột"
   PreviewFailed: "Không thể hiển thị bản xem trước: {0}"

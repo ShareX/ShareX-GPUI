@@ -1310,7 +1310,7 @@ main:
   TaskSettingsWindow_YouCanEnableOrDisableActionsFromAfterCaptureTasksPerformActions: "คุณสามารถเปิดหรือปิดการดำเนินการได้จาก งานหลังจับภาพ → ดำเนินการ"
   TaskSettingsWindow_YouCanEnableOrDisableImageEffectsFromAfterCaptureTasksAddImageEffects: "คุณสามารถเปิดหรือปิดเอฟเฟกต์รูปภาพได้จาก งานหลังจับภาพ → เพิ่มเอฟเฟกต์รูปภาพ"
   TaskSettingsWindow_ZoomToFitOnOpen: "ซูมให้พอดีเมื่อเปิด"
-  ThisFeatureWillNotWorkWhenDisableUploadOptionIsEnabled: "คุณลักษณะนี้จะไม่ทำงานเมื่อเปิดตัวเลือก \"DisableUpload\""
+  ThisFeatureWillNotWorkWhenDisableUploadOptionIsEnabled: "คุณลักษณะนี้จะไม่ทำงานเมื่อเปิดตัวเลือก \"ปิดใช้งานการอัปโหลด\""
   ThumbnailItemViewModel_UntitledTask: "งานไม่มีชื่อ"
   URLUploadWindow_Cancel: "ยกเลิก"
   URLUploadWindow_Heading: "URL อัปโหลด"

@@ -1785,10 +1785,10 @@ mod tests {
     }
 
     #[test]
-    fn the_refusal_message_is_the_csharp_box() {
+    fn the_refusal_message_names_the_option() {
         use crate::message_box::{Buttons, Icon};
         let setting = refusal_message_box(UploadRefusal::Setting);
-        assert_eq!(setting.text, "This feature will not work when \"DisableUpload\" option is enabled!");
+        assert_eq!(setting.text, "This feature will not work when \"Disable uploads\" option is enabled!");
         assert_eq!(setting.caption, "ShareX");
         assert_eq!(setting.buttons, Buttons::Ok);
         assert_eq!(setting.icon, Icon::Information);

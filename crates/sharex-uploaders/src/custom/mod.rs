@@ -523,6 +523,10 @@ impl CustomUploaderItem {
         let built = (|| -> Result<(String, Vec<(String, String)>, Body), String> {
             let url = self.request_url(input, interaction)?;
             let headers = self.parse_map(&self.headers, input, interaction)?;
+            // The uploader's own Content-Type header is the body's type. Not for a multipart body, whose type names the
+            // boundary between its parts.
+            let own = headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("content-type") && !v.is_empty()).map(|(_, v)| v.clone());
+            let content_type = || own.clone().or_else(|| self.content_type().map(str::to_string));
             let body = match (self.body, &file) {
                 // `CustomTextUploader`: a text goes in the arguments when there is no name to send it as a file under.
                 (CustomUploaderBody::MultipartFormData, Some(_)) if self.file_form_name.is_empty() && !input.input.is_empty() => {
@@ -535,12 +539,12 @@ impl CustomUploaderItem {
                     Body::Multipart(Multipart::new(self.parse_map(&self.arguments, input, interaction)?).file(&self.file_form_name, input.file_name, data.clone()))
                 }
                 (CustomUploaderBody::MultipartFormData, None) => Body::Multipart(Multipart::new(self.parse_map(&self.arguments, input, interaction)?)),
-                (CustomUploaderBody::Binary, Some(data)) => Body::Stream { data: data.clone(), content_type: Some(http::mime_type(input.file_name)) },
+                (CustomUploaderBody::Binary, Some(data)) => Body::Stream { data: data.clone(), content_type: Some(own.clone().unwrap_or_else(|| http::mime_type(input.file_name))) },
                 (CustomUploaderBody::FormURLEncoded, _) => {
                     let args = self.parse_map(&self.arguments, input, interaction)?;
-                    Body::Bytes(url::query_string(&args, false).into_bytes(), self.content_type().map(str::to_string))
+                    Body::Bytes(url::query_string(&args, false).into_bytes(), content_type())
                 }
-                (CustomUploaderBody::JSON | CustomUploaderBody::XML, _) => Body::Bytes(self.body_data(input).into_bytes(), self.content_type().map(str::to_string)),
+                (CustomUploaderBody::JSON | CustomUploaderBody::XML, _) => Body::Bytes(self.body_data(input).into_bytes(), content_type()),
                 (CustomUploaderBody::None, _) => Body::None,
                 (body, _) => return Err(tr(s::CustomUploader_Unsupported_request_format).replace("{0}", body.name())),
             };

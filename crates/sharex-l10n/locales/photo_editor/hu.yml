@@ -875,7 +875,7 @@ photo_editor:
   Filters_PolarCoordinates: "Polárkoordináták"
   Filters_RadialBlur: "Sugaras elmosás"
   Filters_ReduceNoise: "Zajcsökkentés"
-  Filters_Ripple: "Hullám"
+  Filters_Ripple: "Fodrozódás"
   Filters_Sharpen: "Élesítés"
   Filters_SharpenEdges: "Élek élesítése"
   Filters_SharpenMore: "Erősebb élesítés"

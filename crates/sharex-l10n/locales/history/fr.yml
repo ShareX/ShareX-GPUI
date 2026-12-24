@@ -122,7 +122,7 @@ history:
   HistoryWindows_TrimVideo: "Découper la vidéo..."
   HistoryWindows_Type: "Type"
   HistoryWindows_URL: "URL"
-  HistoryWindows_Upload_file: "Mise en ligne d'un fichier"
+  HistoryWindows_Upload_file: "Téléverser le fichier"
   ImageHistoryWindow_ConfirmOpenFileFormat: "Souhaitez-vous ouvrir ce fichier ?\n\n{0}"
   ImageHistoryWindow_ItemsFormat: "{0:N0} éléments"
   ImageHistoryWindow_NoItemsMatchCurrentFilter: "Aucun élément ne correspond au filtre actuel"

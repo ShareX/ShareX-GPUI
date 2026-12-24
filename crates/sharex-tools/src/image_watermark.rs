@@ -7,10 +7,9 @@
 //! JPEG flattening, the preview size cap and the output naming are the image resizer's, which legacy shares
 //! through `SkiaImageHelpers` and the same view model code.
 //!
-//! Legacy draws every bitmap with `SKCanvas.DrawImage` and no sampling options, which in SkiaSharp 3 is
-//! nearest-neighbour: the preview downscale, the image watermark's scale and the rotation. This port does the
-//! same with tiny-skia's nearest filter, so pixels match in shape; the last bit of a blended pixel follows
-//! tiny-skia's arithmetic, not Skia's.
+//! Legacy draws every scaled or turned bitmap with `SkiaImageHelpers.DrawImage`, whose sampling is Mitchell's bicubic
+//! filter: the preview downscale, the image watermark's scale and the rotation. So does this port; the last bit of a
+//! blended pixel follows tiny-skia's arithmetic, not Skia's.
 //!
 //! Text goes through the editor's text engine (`sharex_render::text`, system fonts with fallback), where
 //! legacy picks a fallback font per character itself because Skia does not. Both draw characters the default
@@ -173,7 +172,7 @@ pub fn create_preview(
     let (width, height) = source.dimensions();
     let (preview_width, preview_height) = image_resizer::preview_size(width, height);
     let preview_scale = f64::from(preview_width) / f64::from(width.max(1));
-    let preview_source = resize_nearest(&source, preview_width, preview_height);
+    let preview_source = scaled(&source, preview_width, preview_height);
     let watermark_image = load_watermark_image(options, watermark_image_path);
     let preview_options = ImageWatermarkOptions {
         margin: (round_to_even(f64::from(options.margin) * preview_scale) as i32).max(0),
@@ -309,14 +308,8 @@ fn create_image_watermark(image: &RgbaImage, canvas: (u32, u32), options: &Image
     let height = (round_to_even(f64::from(image_height) * scale) as u32).max(1);
 
     let mut watermark = Pixmap::new(width, height)?;
-    let source = to_pixmap(image);
-    let paint = PixmapPaint {
-        opacity: f32::from(opacity_alpha(options.opacity)) / 255.0,
-        quality: FilterQuality::Nearest,
-        ..Default::default()
-    };
-    let transform = Transform::from_scale(width as f32 / image_width as f32, height as f32 / image_height as f32);
-    watermark.draw_pixmap(0, 0, source.as_ref(), &paint, transform, None);
+    let paint = PixmapPaint { opacity: f32::from(opacity_alpha(options.opacity)) / 255.0, ..Default::default() };
+    watermark.draw_pixmap(0, 0, to_pixmap(&scaled(image, width, height)).as_ref(), &paint, Transform::identity(), None);
     Some(watermark)
 }
 
@@ -338,7 +331,8 @@ fn rotate(source: &Pixmap, angle: f32) -> Pixmap {
     let transform = Transform::from_translate(width as f32 / 2.0, height as f32 / 2.0)
         .pre_rotate(angle)
         .pre_translate(-(source.width() as f32) / 2.0, -(source.height() as f32) / 2.0);
-    let paint = PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
+    // tiny-skia's bicubic filter is Mitchell's.
+    let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..Default::default() };
     output.draw_pixmap(0, 0, source.as_ref(), &paint, transform, None);
     output
 }
@@ -369,20 +363,12 @@ pub fn location(canvas: (u32, u32), watermark: (u32, u32), position: ImageWaterm
     }
 }
 
-/// `SkiaImageHelpers.Resize`: the whole source drawn over `width` x `height` with `DrawImage`'s default,
-/// nearest-neighbour sampling.
-fn resize_nearest(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
-    if source.dimensions() == (width, height) {
-        return source.clone();
-    }
-    let Some(mut output) = Pixmap::new(width.max(1), height.max(1)) else {
-        return source.clone();
-    };
-    let pixmap = to_pixmap(source);
-    let transform = Transform::from_scale(width as f32 / source.width().max(1) as f32, height as f32 / source.height().max(1) as f32);
-    let paint = PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
-    output.draw_pixmap(0, 0, pixmap.as_ref(), &paint, transform, None);
-    from_pixmap(&output)
+/// `SkiaImageHelpers.Resize`: the whole source drawn over `width` x `height`, a copy when that is its size.
+fn scaled(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    let mut output = RgbaImage::new(width.max(1), height.max(1));
+    let (whole, destination) = ((0.0, 0.0, source.width() as f32, source.height() as f32), (0, 0, output.width(), output.height()));
+    image_resizer::draw_image(source, whole, destination, &mut output);
+    output
 }
 
 #[cfg(test)]
@@ -474,6 +460,17 @@ mod tests {
         assert_eq!(green, 0);
         assert!((126..=129).contains(&red), "red {red}");
         assert!((126..=129).contains(&blue), "blue {blue}");
+    }
+
+    /// A scaled image is blended smoothly: a fine pattern becomes its average, not one of its two colors.
+    #[test]
+    fn a_scaled_watermark_is_smooth() {
+        let stripes = RgbaImage::from_fn(100, 100, |x, _| if x % 2 == 0 { Rgba([0, 0, 0, 255]) } else { Rgba([255, 255, 255, 255]) });
+        let options = ImageWatermarkOptions { watermark_type: ImageWatermarkType::Image, image_scale: 50, opacity: 100, margin: 0, ..Default::default() };
+        let output = apply(&solid(100, 100, Rgba([9, 9, 9, 255])), Some(&stripes), &options);
+        let pixel = output.get_pixel(75, 75).0;
+        assert!((100..=155).contains(&pixel[0]), "{pixel:?}");
+        assert_eq!(output.get_pixel(25, 25).0, [9, 9, 9, 255]);
     }
 
     #[test]

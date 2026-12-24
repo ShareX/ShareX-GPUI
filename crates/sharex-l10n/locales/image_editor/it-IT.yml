@@ -214,7 +214,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Grana della pellicola"
   EffectBrowserPanel_Effect_film_strip_frame: "Cornice a pellicola"
   EffectBrowserPanel_Effect_fisheye_lens: "Obiettivo fisheye"
-  EffectBrowserPanel_Effect_flip: "Capovolgi"
+  EffectBrowserPanel_Effect_flip: "Ribalta"
   EffectBrowserPanel_Effect_flip_horizontal: "Rifletti orizzontalmente"
   EffectBrowserPanel_Effect_flip_vertical: "Rifletti verticalmente"
   EffectBrowserPanel_Effect_fold_crease_warp: "Deformazione da piega"

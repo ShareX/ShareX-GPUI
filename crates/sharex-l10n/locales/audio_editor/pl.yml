@@ -7,7 +7,7 @@ audio_editor:
   AudioFiles: "Pliki dźwiękowe"
   AudioProjects: "Projekty dźwiękowe"
   Balance: "Balans"
-  BitDepth: "Głębia bitowa"
+  BitDepth: "Głębia kolorów"
   Bits: "{0} bitów"
   BitsFloat: "{0} bity zmiennoprzecinkowe"
   Decibels: "{0} dB"

@@ -96,7 +96,7 @@ image_editor:
   EditorView_Cut: "剪下"
   EditorView_Delete: "刪除"
   EditorView_Deleteall: "刪除全部"
-  EditorView_Duplicate: "複製"
+  EditorView_Duplicate: "建立複本"
   EditorView_Editbackgroundcolor: "編輯背景色彩"
   EditorView_Editgradientcolor1: "編輯漸層色彩 1"
   EditorView_Editgradientcolor2: "編輯漸層色彩 2"

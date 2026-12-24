@@ -96,7 +96,7 @@ image_editor:
   EditorView_Cut: "גזור"
   EditorView_Delete: "מחק"
   EditorView_Deleteall: "מחק הכל"
-  EditorView_Duplicate: "שכפול"
+  EditorView_Duplicate: "שכפל"
   EditorView_Editbackgroundcolor: "עריכת צבע הרקע"
   EditorView_Editgradientcolor1: "עריכת צבע מעבר 1"
   EditorView_Editgradientcolor2: "עריכת צבע מעבר 2"

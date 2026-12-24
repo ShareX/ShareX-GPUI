@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "Colore del pulsante principale:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "Mostra il mirino al rilascio del pulsante principale"
   MouseHighlighter_Radius: "Raggio (px):"
-  MouseHighlighter_RecordingHelp: "Per evidenziare i clic nelle registrazioni, abilitare l'opzione evidenziatore del mouse in Impostazioni attività → Acquisisci → Registratore schermo."
+  MouseHighlighter_RecordingHelp: "Per evidenziare i clic nelle registrazioni, abilitare l'opzione evidenziatore del mouse in Impostazioni attività → Acquisizione → Registratore schermo."
   MouseHighlighter_ReleaseCrosshairs: "Mostra il mirino al rilascio del pulsante secondario"
   MouseHighlighter_Ripple: "Ondulazione"
   MouseHighlighter_RippleDuration: "Durata dell'ondulazione (ms):"

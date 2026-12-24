@@ -7,7 +7,7 @@ audio_editor:
   AudioFiles: "Звукові файли"
   AudioProjects: "Звукові проєкти"
   Balance: "Баланс"
-  BitDepth: "Розрядність"
+  BitDepth: "Глибина кольору"
   Bits: "{0} біт"
   BitsFloat: "{0} біти з рухомою комою"
   Decibels: "{0} дБ"

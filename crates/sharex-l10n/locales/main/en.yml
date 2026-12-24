@@ -1337,7 +1337,7 @@ main:
   TaskSettingsWindow_YouCanEnableOrDisableActionsFromAfterCaptureTasksPerformActions: "You can enable or disable actions from After capture tasks → Perform actions."
   TaskSettingsWindow_YouCanEnableOrDisableImageEffectsFromAfterCaptureTasksAddImageEffects: "You can enable or disable image effects from After capture tasks → Add image effects."
   TaskSettingsWindow_ZoomToFitOnOpen: "Zoom to fit on open"
-  ThisFeatureWillNotWorkWhenDisableUploadOptionIsEnabled: "This feature will not work when \"DisableUpload\" option is enabled!"
+  ThisFeatureWillNotWorkWhenDisableUploadOptionIsEnabled: "This feature will not work when \"Disable uploads\" option is enabled!"
   ThumbnailItemViewModel_UntitledTask: "Untitled task"
   URLUploadWindow_Cancel: "Cancel"
   URLUploadWindow_Heading: "URL upload"

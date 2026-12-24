@@ -39,7 +39,7 @@ video_editor:
   NewProject: "Nuovo progetto"
   NewerProject: "Questo progetto è stato creato con una versione più recente di ShareX."
   OpenProject: "Apri progetto..."
-  OutlineColor: "Colore del contorno"
+  OutlineColor: "Colore contorno"
   Placement: "Posizionamento"
   PlayClickSound: "Riproduci suono del clic"
   PreviewFailed: "Impossibile mostrare l'anteprima: {0}"

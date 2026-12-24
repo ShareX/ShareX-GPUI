@@ -644,7 +644,7 @@ photo_editor:
   EditorCommands_ShiftEdgeColon: "Posunout okraj:"
   EditorCommands_Show: "Zobrazit"
   EditorCommands_Similar: "Podobné"
-  EditorCommands_Skew: "Zkosení"
+  EditorCommands_Skew: "Zešikmení"
   EditorCommands_SkinTones: "Pleťové tóny"
   EditorCommands_Slices: "Řezy"
   EditorCommands_SmartFilterHistory: "{0} (inteligentní filtr)"

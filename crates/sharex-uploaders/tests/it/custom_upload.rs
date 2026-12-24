@@ -242,6 +242,39 @@ fn custom_url_sharing_service_sends_request_and_handles_missing_config() {
     assert!(missing.errors_text().contains("Destination settings"));
 }
 
+/// The uploader's own `Content-Type` header is the type of its body, but not of a multipart one, which needs its boundary.
+#[test]
+fn the_uploaders_content_type_header_is_the_bodys() {
+    for (body, own, expected) in [
+        (CustomUploaderBody::JSON, "application/vnd.api+json", "application/vnd.api+json"),
+        (CustomUploaderBody::JSON, "", "application/json"),
+        (CustomUploaderBody::Binary, "application/x-shot", "application/x-shot"),
+        (CustomUploaderBody::MultipartFormData, "multipart/form-data", "multipart/form-data; boundary="),
+    ] {
+        let (address, received) = serve_once("{}");
+        let mut config = UploadersConfig::default();
+        config.custom_uploaders_list.push(CustomUploaderItem {
+            version: "18.0.0".into(),
+            destination_type: CustomUploaderDestinationType::TextUploader,
+            request_url: format!("{address}/up"),
+            headers: Some(IndexMap::from([("content-type".to_string(), own.to_string()), ("content-length".to_string(), "1".to_string())])),
+            body,
+            file_form_name: "file".into(),
+            data: "{}".into(),
+            ..Default::default()
+        });
+        let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
+        let result = sharex_uploaders::upload_text_to(&Job::default(), &config, "CustomTextUploader", UploadData::from(b"x".to_vec()), "x", "a.txt", &interaction);
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
+        let head = request.split("\r\n\r\n").next().unwrap();
+        let types: Vec<&str> = head.lines().filter(|l| l.to_ascii_lowercase().starts_with("content-type:")).collect();
+        assert_eq!(types.len(), 1, "{expected}");
+        assert!(types[0].contains(expected), "{expected}");
+        assert_eq!(head.to_ascii_lowercase().matches("\r\ncontent-length:").count(), 1, "{expected}");
+    }
+}
+
 #[test]
 fn pushbullet_url_sharing_sends_basic_auth_link_push() {
     let (address, received) = serve_once(r#"{"iden":"push123"}"#);

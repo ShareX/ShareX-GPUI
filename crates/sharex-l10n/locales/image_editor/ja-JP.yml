@@ -243,7 +243,7 @@ image_editor:
   EffectBrowserPanel_Effect_infrared_false_color: "赤外線疑似カラー"
   EffectBrowserPanel_Effect_ink_splatter_drips: "インク飛沫 + 液だれ"
   EffectBrowserPanel_Effect_inner_shadow: "内側の影"
-  EffectBrowserPanel_Effect_invert: "反転"
+  EffectBrowserPanel_Effect_invert: "色を反転"
   EffectBrowserPanel_Effect_jpeg_artifact: "JPEGアーティファクト"
   EffectBrowserPanel_Effect_kaleidoscope: "万華鏡"
   EffectBrowserPanel_Effect_lava_molten_border: "溶岩の枠"

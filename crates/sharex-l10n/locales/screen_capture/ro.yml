@@ -105,7 +105,7 @@ screen_capture:
   FFmpegOptionsWindow_Preset_very_slow: "Foarte lent"
   FFmpegOptionsWindow_Quality: "Calitate"
   FFmpegOptionsWindow_Refresh_devices: "Reîmprospătați dispozitivele"
-  FFmpegOptionsWindow_Reset: "Resetare"
+  FFmpegOptionsWindow_Reset: "Resetează"
   FFmpegOptionsWindow_Reset_all_options: "Resetați toate opțiunile?"
   FFmpegOptionsWindow_Reset_encoding_options: "Resetați opțiunile de codare"
   FFmpegOptionsWindow_Reset_options: "Resetați opțiunile"

@@ -122,7 +122,7 @@ history:
   HistoryWindows_TrimVideo: "Cắt video..."
   HistoryWindows_Type: "Loại"
   HistoryWindows_URL: "URL"
-  HistoryWindows_Upload_file: "Tải lên tệp tin"
+  HistoryWindows_Upload_file: "Tải tệp lên"
   ImageHistoryWindow_ConfirmOpenFileFormat: "Bạn có muốn mở tệp này không?\n\n{0}"
   ImageHistoryWindow_ItemsFormat: "{0:N0} mục"
   ImageHistoryWindow_NoItemsMatchCurrentFilter: "Không có mục nào khớp với bộ lọc hiện tại"

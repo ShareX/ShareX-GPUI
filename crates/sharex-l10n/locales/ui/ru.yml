@@ -5,7 +5,7 @@ ui:
   FileDialog_Open_folder: "Открыть папку"
   FileDialog_Save_file: "Сохранить файл"
   MessageBox_Abort: "Прервать"
-  MessageBox_Cancel: "Отменить"
+  MessageBox_Cancel: "Отмена"
   MessageBox_Continue: "Продолжить"
   MessageBox_Ignore: "Пропустить"
   MessageBox_No: "Нет"

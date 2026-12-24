@@ -5,7 +5,7 @@ ui:
   FileDialog_Open_folder: "Map openen"
   FileDialog_Save_file: "Bestand opslaan"
   MessageBox_Abort: "Afbreken"
-  MessageBox_Cancel: "Annuleer"
+  MessageBox_Cancel: "Annuleren"
   MessageBox_Continue: "Doorgaan"
   MessageBox_Ignore: "Negeren"
   MessageBox_No: "Nee"

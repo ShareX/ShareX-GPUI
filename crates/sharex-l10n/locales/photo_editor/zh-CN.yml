@@ -652,7 +652,7 @@ photo_editor:
   EditorCommands_Smooth: "平滑"
   EditorCommands_SmoothColon: "平滑："
   EditorCommands_SmoothEllipsis: "平滑..."
-  EditorCommands_Snap: "对齐"
+  EditorCommands_Snap: "吸附"
   EditorCommands_SnapTo: "对齐到"
   EditorCommands_SolidColor: "纯色"
   EditorCommands_SolidColorEllipsis: "纯色..."

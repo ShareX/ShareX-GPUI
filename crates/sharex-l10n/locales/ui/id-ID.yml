@@ -9,7 +9,7 @@ ui:
   MessageBox_Continue: "Lanjutkan"
   MessageBox_Ignore: "Abaikan"
   MessageBox_No: "Tidak"
-  MessageBox_OK: "Oke"
+  MessageBox_OK: "OK"
   MessageBox_Retry: "Coba lagi"
   MessageBox_Try_again: "Coba lagi"
   MessageBox_Yes: "Ya"

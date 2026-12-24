@@ -214,7 +214,7 @@ image_editor:
   EffectBrowserPanel_Effect_film_grain: "Granulație de film"
   EffectBrowserPanel_Effect_film_strip_frame: "Ramă din bandă de film"
   EffectBrowserPanel_Effect_fisheye_lens: "Obiectiv ochi de pește"
-  EffectBrowserPanel_Effect_flip: "Oglindire"
+  EffectBrowserPanel_Effect_flip: "Răsturnare"
   EffectBrowserPanel_Effect_flip_horizontal: "Întoarce orizontal"
   EffectBrowserPanel_Effect_flip_vertical: "Întoarce vertical"
   EffectBrowserPanel_Effect_fold_crease_warp: "Deformare de pliu"

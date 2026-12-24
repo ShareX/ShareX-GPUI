@@ -369,7 +369,7 @@ photo_editor:
   EditorCommands_CounterClockwise: "Sentido anti-horário"
   EditorCommands_CreateClippingMask: "Criar máscara de corte"
   EditorCommands_CreateWorkPath: "Criar demarcador de trabalho"
-  EditorCommands_Crop: "Recortar"
+  EditorCommands_Crop: "Cortar"
   EditorCommands_Cut: "Recortar"
   EditorCommands_CycleScreenMode: "Alternar modo de tela"
   EditorCommands_DecreaseFontSize: "Diminuir tamanho da fonte"
