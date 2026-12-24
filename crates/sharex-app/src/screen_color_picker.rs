@@ -1,7 +1,8 @@
-//! Screen color picker (`ShareX.AvaloniaUI.Windows.ScreenColorPickerWindow`): a transparent window over each monitor
-//! with the crosshair cursor and, next to the pointer, a preview of the magnified pixels, the color and its info text.
-//! A left click picks the color (Ctrl held when the button goes up picks with `FormatCtrl`), a right click or Escape
-//! cancels. The colors come from a copy of the screen taken when the picker opens ([`sharex_tools::screen_color_picker`]).
+//! Screen color picker (`ShareX.AvaloniaUI.Windows.ScreenColorPickerWindow`): a window over each monitor with the
+//! crosshair cursor and, next to the pointer, a preview of the magnified pixels, the color and its info text. A left
+//! click picks the color (Ctrl held when the button goes up picks with `FormatCtrl`), a right click or Escape cancels.
+//! The windows show a copy of the screen taken when the picker opens, so that videos and animations stand still, and
+//! the colors come from the same copy ([`sharex_tools::screen_color_picker`]).
 //!
 //! Used by the Screen color picker job (`TaskHelpers.OpenScreenColorPicker`: copy the color's text and say so) and by
 //! the color pickers' screen button (`ColorPickerPanel.OnScreenColorPickerClick`).
@@ -10,16 +11,18 @@ use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use crate::screen_overlay::{self, OverlayView, OverlayWindows};
 use gpui::{
-    canvas, div, point, px, size, App, AppContext, BorderStyle, Bounds, ClipboardItem, Context,
+    canvas, div, point, px, size, App, AppContext, BorderStyle, Bounds, ClipboardItem, Context, Corners,
     DispatchPhase, Entity, FontWeight, Hitbox, HitboxBehavior, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render,
-    SharedString, Styled, Window,
+    RenderImage, SharedString, Styled, Window,
 };
+use sharex_capture::{PixelRect, Screenshot};
 use sharex_core::settings::{ScreenColorPickerOptions, TaskSettings};
 use sharex_l10n::{main as m, tr};
 use sharex_theme::Rgba8;
 use sharex_tools::screen_color_picker::{self as picker, FrozenScreen, PickResult, MAGNIFIER_PIXEL_COUNT};
 use sharex_ui::{hsla, Theme};
+use std::sync::Arc;
 
 /// `MagnifierPanel`: 136 x 136, the image 135 x 135 (9 per screen pixel) in its top-left corner after layout rounding.
 const MAGNIFIER_PANEL: f32 = 136.0;
@@ -54,6 +57,8 @@ impl gpui::Global for PickerOpen {}
 
 struct ScreenColorPicker {
     screen: FrozenScreen,
+    /// The same copy as the windows draw it. Each window has its own textures of them, which close with it.
+    tiles: Vec<FrozenTile>,
     options: ScreenColorPickerOptions,
     windows: OverlayWindows,
     /// The desktop pixel under the pointer, once known.
@@ -141,7 +146,21 @@ impl ScreenColorPicker {
     }
 }
 
-/// What one window draws: the preview, when the pointer is on its monitor.
+/// A piece of the screen copy: its place on the desktop and its pixels.
+struct FrozenTile {
+    area: PixelRect,
+    image: Arc<RenderImage>,
+}
+
+/// The screen copy whose top-left pixel is at `origin` on the desktop, as images for the windows.
+fn frozen_tiles(image: &image::RgbaImage, origin: (i32, i32)) -> Vec<FrozenTile> {
+    sharex_editor::surface::tiles(image)
+        .into_iter()
+        .map(|t| FrozenTile { area: PixelRect { x: origin.0 + t.x as i32, y: origin.1 + t.y as i32, width: t.width, height: t.height }, image: t.image })
+        .collect()
+}
+
+/// What one window draws over the screen: the preview, when the pointer is on its monitor.
 struct Preview {
     /// Top-left corner in window pixels.
     at: (f32, f32),
@@ -265,11 +284,14 @@ impl Render for ScreenColorPicker {
             let at = picker::preview_position(local, (w as f64, h as f64), (f32::from(viewport.width) as f64, f32::from(viewport.height) as f64));
             Some(Preview { at: (at.0 as f32, at.1 as f32), color, magnifier: self.options.show_magnifier.then(|| self.magnifier.clone()), text })
         });
+        let frozen: Vec<(Bounds<Pixels>, Arc<RenderImage>)> =
+            self.tiles.iter().filter_map(|t| Some((self.windows.to_window(window, t.area)?, t.image.clone()))).collect();
         let surface = canvas(
             move |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |bounds, hitbox: Hitbox, window, _| {
-                // Fully transparent pixels let clicks through to the windows below, so keep an invisible alpha of 1.
-                window.paint_quad(gpui::fill(bounds, hsla(Rgba8::BLACK.with_alpha(1))));
+            move |_, hitbox: Hitbox, window, _| {
+                for (b, image) in frozen {
+                    let _ = window.paint_image(b, b, Corners::default(), image, 0, false);
+                }
                 // `CursorAssetLoader.GetCrosshairCursor`: ShareX's crosshair where the platform layer has it.
                 window.set_cursor_style(gpui::CursorStyle::Crosshair, &hitbox);
                 let v = entity.clone();
@@ -301,6 +323,8 @@ impl Render for ScreenColorPicker {
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
             .relative()
+            .overflow_hidden()
+            .bg(gpui::black())
             .child(surface)
             .children(preview.map(|p| preview_element(p, &theme, shadow_scale)))
     }
@@ -308,6 +332,7 @@ impl Render for ScreenColorPicker {
 
 impl OverlayView for ScreenColorPicker {
     const NAME: &'static str = "screen color picker";
+    const SHOWS_SCREEN: bool = true;
 
     fn windows(&mut self) -> &mut OverlayWindows {
         &mut self.windows
@@ -350,10 +375,17 @@ fn try_open(options: ScreenColorPickerOptions, done: Done, cx: &mut App) -> Resu
         Ok(s) => s,
         Err(e) => return Err((e, done)),
     };
+    show(screenshot, options, done, cx);
+    Ok(())
+}
+
+/// Opens the picker over `screenshot`.
+fn show(screenshot: Screenshot, options: ScreenColorPickerOptions, done: Done, cx: &mut App) {
     let windows = OverlayWindows::new(screenshot.monitors, cx);
+    let tiles = frozen_tiles(&screenshot.image, screenshot.origin);
     let screen = FrozenScreen::new(screenshot.image, screenshot.origin);
     let view = cx.new(|_| {
-        let mut this = ScreenColorPicker { screen, options, windows, pointer: None, color: None, magnifier: Vec::new(), action: PointerAction::None, done: Some(done) };
+        let mut this = ScreenColorPicker { screen, tiles, options, windows, pointer: None, color: None, magnifier: Vec::new(), action: PointerAction::None, done: Some(done) };
         // `OnLoaded`: the preview at the pointer straight away.
         if let Some(p) = sharex_capture::cursor_position() {
             this.update_picker(p);
@@ -361,7 +393,6 @@ fn try_open(options: ScreenColorPickerOptions, done: Done, cx: &mut App) -> Resu
         this
     });
     screen_overlay::open(view, tr(m::ScreenColorPicker), cx);
-    Ok(())
 }
 
 /// `TaskHelpers.OpenScreenColorPicker`: picks a color with the task's options, copies its text (`Format`, or
@@ -388,6 +419,7 @@ pub fn pick_for_color_picker(cx: &mut App, done: impl FnOnce(Option<Rgba8>, &mut
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharex_capture::MonitorInfo;
 
     #[test]
     fn the_preview_is_sized_as_avalonia_lays_it_out() {
@@ -407,6 +439,71 @@ mod tests {
         assert_eq!(middle + MAGNIFIER_CELL, CENTER_FRAME_AT + CENTER_FRAME - 1.0);
     }
 
+    /// A screen of two monitors, the second left of the first and above it, each pixel telling where it is.
+    fn screenshot() -> Screenshot {
+        let monitor = |id, x, y, width: u32, height: u32| MonitorInfo {
+            id,
+            name: String::new(),
+            primary: x == 0,
+            bounds: PixelRect { x, y, width, height },
+            scale_factor: 1.0,
+            logical: (x as f32, y as f32, width as f32, height as f32),
+        };
+        Screenshot {
+            image: image::RgbaImage::from_fn(700, 250, |x, y| image::Rgba([(x % 256) as u8, y as u8, (x / 256) as u8, 255])),
+            bgra: None,
+            origin: (-300, -50),
+            monitors: vec![monitor(1, 0, 0, 400, 200), monitor(2, -300, -50, 300, 200)],
+            windows: Vec::new(),
+            pointer: None,
+        }
+    }
+
+    #[test]
+    fn the_windows_show_the_pixels_that_are_picked() {
+        let shot = screenshot();
+        let tiles = frozen_tiles(&shot.image, shot.origin);
+        let screen = FrozenScreen::new(shot.image, shot.origin);
+        for (x, y) in [(-300, -50), (-1, 149), (0, 0), (137, 42), (399, 199)] {
+            let tile = tiles.iter().find(|t| t.area.contains(x, y)).unwrap();
+            let at = ((y - tile.area.y) as usize * tile.area.width as usize + (x - tile.area.x) as usize) * 4;
+            let bgra = &tile.image.as_bytes(0).unwrap()[at..at + 4];
+            assert_eq!(screen.color_at(x, y), Some([bgra[2], bgra[1], bgra[0]]), "at {x}, {y}");
+            assert_eq!(bgra[3], 255);
+        }
+    }
+
+    #[gpui::test]
+    fn the_screen_copy_goes_as_the_picker_closes(cx: &mut gpui::TestAppContext) {
+        let result = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let delivered = result.clone();
+        cx.update(|cx| {
+            gpui::init(cx);
+            Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            show(screenshot(), ScreenColorPickerOptions::default(), Box::new(move |r, _| *delivered.borrow_mut() = Some(r)), cx);
+        });
+        cx.run_until_parked();
+        let windows: Vec<_> = cx.windows().into_iter().map(|w| w.downcast::<ScreenColorPicker>().unwrap()).collect();
+        assert_eq!(windows.len(), 2);
+        let mut images = Vec::new();
+        for w in &windows {
+            w.update(cx, |this, window, _| {
+                // The monitor's part of the copy is at the window's corner.
+                let monitor = this.windows.monitors[this.windows.monitor(window).unwrap()].bounds;
+                assert_eq!(this.windows.to_window(window, monitor).unwrap().origin, point(px(0.0), px(0.0)));
+                images = this.tiles.iter().map(|t| Arc::downgrade(&t.image)).collect();
+            })
+            .unwrap();
+        }
+        assert!(!images.is_empty() && images.iter().all(|i| i.strong_count() > 0));
+        windows[0].update(cx, |this, _, cx| this.cancel(cx)).unwrap();
+        drop(windows);
+        cx.run_until_parked();
+        assert_eq!(*result.borrow(), Some(None));
+        assert!(cx.windows().is_empty());
+        assert!(images.iter().all(|i| i.strong_count() == 0));
+    }
+
     #[test]
     fn complete_delivers_result_once_and_clears_picker_open() {
         for incoming in [
@@ -424,6 +521,7 @@ mod tests {
                         let calls_done = calls_run.clone();
                         let picker = cx.new(|cx| ScreenColorPicker {
                             screen: FrozenScreen::new(image::RgbaImage::new(1, 1), (0, 0)),
+                            tiles: Vec::new(),
                             options: ScreenColorPickerOptions::default(),
                             windows: OverlayWindows::new(Vec::new(), cx),
                             pointer: None,
