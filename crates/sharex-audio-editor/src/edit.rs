@@ -232,6 +232,11 @@ impl Project {
     /// Takes the selection away. What comes after it on its tracks closes up when `close`, and otherwise stays, with
     /// silence before it.
     pub fn delete(&mut self, selection: &Selection, close: bool) {
+        // What closes up goes by as much as was cut out, which is whole samples.
+        let selection = &match selection {
+            Selection::Range { from, to, tracks } => Selection::Range { from: self.snap(*from), to: self.snap(*to), tracks: tracks.clone() },
+            other => other.clone(),
+        };
         if let Selection::Range { from, to, tracks } = selection
             && close
             && self.are_all(tracks)
@@ -494,7 +499,7 @@ impl Project {
         };
         let sample = self.sample().0;
         for id in clips {
-            let range = selection.range();
+            let range = selection.range().map(|(from, to)| (self.snap(from), self.snap(to)));
             let Some(clip) = self.clip_mut(id) else { continue };
             let length = match (range, edge) {
                 (None, _) => usual.min(Time(clip.length.0 / 2 / sample * sample)),
@@ -694,6 +699,21 @@ mod tests {
             assert!((length - 7.5).abs() < 1e-3, "{reversed} {speed}: {length}");
             assert_eq!(p.clips().count(), if reversed { 3 } else { 4 }, "one of them is at the end of what is played backwards");
             assert_eq!(left.len(), 1);
+        }
+    }
+
+    #[test]
+    fn pauses_between_two_samples_leave_no_gap() {
+        // At this speed the pauses of the file begin and end between the samples of the timeline.
+        for speed in [0.7, 1.3, 3.1] {
+            let (mut p, _, clips) = project(&["a"]);
+            p.set_speed(clips[0], speed);
+            p.take_out(clips[0], &[(s(1.000_1), s(2.000_3)), (s(3.000_7), s(4.000_9)), (s(5.001_1), s(6.001_3))]);
+            assert!(p.is_valid());
+            for pair in p.tracks[0].clips.windows(2) {
+                assert_eq!(pair[0].end(), pair[1].start, "{speed}");
+                assert_eq!(p.snap(pair[1].start), pair[1].start, "{speed}");
+            }
         }
     }
 
