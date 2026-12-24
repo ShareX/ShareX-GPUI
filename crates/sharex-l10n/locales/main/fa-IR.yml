@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "سازنده GIF متحرک..."
   MainMenuBuilder_AnimatedGifTrimmer: "برش‌دهندهٔ GIF متحرک..."
   MainMenuBuilder_ApplicationSettings: "تنظیمات برنامه..."
+  MainMenuBuilder_AudioEditor: "ویرایشگر صدا..."
   MainMenuBuilder_AutoCapture: "ضبط خودکار..."
   MainMenuBuilder_BackgroundRemover: "حذف‌کننده پس‌زمینه..."
   MainMenuBuilder_BorderlessWindow: "پنجره بدون حاشیه..."

@@ -13,7 +13,7 @@ use gpui::{App, AppContext, Bounds, Context, IntoElement, Pixels, Point, Styled,
 use sharex_core::destinations::{FILE_DESTINATIONS, URL_SHARING_SERVICES, URL_SHORTENERS};
 use sharex_core::external_program::ExternalProgram;
 use crate::upload_info::{is_image_url, pattern};
-use sharex_core::files::{is_image_file, is_text_file, is_video_file};
+use sharex_core::files::{is_audio_file, is_image_file, is_text_file, is_video_file};
 use sharex_core::name_parser::NameParser;
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr};
@@ -39,6 +39,7 @@ pub(super) struct Status {
     pub thumbnail_file_exists: bool,
     pub image_file: bool,
     pub video_file: bool,
+    pub audio_file: bool,
     pub text_file: bool,
     /// The file exists and ends in `.gif` (`TrimAnimatedGif`).
     pub gif_file: bool,
@@ -83,6 +84,7 @@ impl Status {
             thumbnail_file_exists: thumbnail.is_some_and(exists),
             image_file: existing.is_some_and(is_image_file),
             video_file: existing.is_some_and(is_video_file),
+            audio_file: existing.is_some_and(is_audio_file),
             text_file: existing.is_some_and(is_text_file),
             gif_file: existing.is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))),
             working: crate::tasks::is_working(task.status),
@@ -154,6 +156,7 @@ pub(super) enum Command {
     PhotoEditor,
     ResizeImage,
     EditVideo,
+    EditAudio,
     TrimVideo,
     TrimGif,
     BeautifyImage,
@@ -299,6 +302,7 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(idle && any_image, item(Command::PhotoEditor, tr(m::MainWindow_EditImageInPhotoEditor), i::LAYERS));
     add(idle && any_image, item(Command::ResizeImage, tr(m::MainWindow_ResizeImage), i::RESIZE));
     add(idle && s.video_file, item(Command::EditVideo, tr(sharex_l10n::video_editor::EditVideo), i::FILM));
+    add(idle && s.audio_file, item(Command::EditAudio, tr(sharex_l10n::audio_editor::EditAudio), i::AUDIO));
     add(idle && s.video_file, item(Command::TrimVideo, tr(m::MainWindow_TrimVideo), i::SCISSORS));
     add(idle && s.gif_file, item(Command::TrimGif, tr(m::MainWindow_TrimAnimatedGif), i::SCISSORS));
     add(idle && s.image_file, item(Command::BeautifyImage, tr(m::MainWindow_BeautifyImage), i::IMAGE_BEAUTIFIER));
@@ -1003,6 +1007,13 @@ impl MainWindow {
                 let files: Vec<PathBuf> = tasks.iter().zip(&statuses).filter(|(_, s)| s.video_file).map(|(t, _)| file(t)).collect();
                 if !files.is_empty() {
                     crate::video_editor::open(files, None, cx);
+                }
+            }
+            // Every selected sound file, each on a track.
+            Command::EditAudio => {
+                let files: Vec<PathBuf> = tasks.iter().zip(&statuses).filter(|(_, s)| s.audio_file).map(|(t, _)| file(t)).collect();
+                if !files.is_empty() {
+                    crate::audio_editor::open(files, None, cx);
                 }
             }
             // `UploadInfoManager.TrimVideo`: `OpenVideoTrimmer` with the first selected task's video file. The tasks

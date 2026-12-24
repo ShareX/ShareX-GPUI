@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "همیشه بالا قرار دادن پنجره فعال"
   HotkeyType_AnalyzeImage: "تحلیل تصویر"
   HotkeyType_AnimatedGifTrimmer: "برش‌دهندهٔ GIF متحرک"
+  HotkeyType_AudioEditor: "ویرایشگر صدا"
   HotkeyType_AutoCapture: "ضبط خودکار"
   HotkeyType_BackgroundRemover: "حذف‌کننده پس‌زمینه"
   HotkeyType_BorderlessWindow: "پنجره بدون حاشیه"

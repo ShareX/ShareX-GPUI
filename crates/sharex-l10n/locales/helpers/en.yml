@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Make active window top most"
   HotkeyType_AnalyzeImage: "Analyze image"
   HotkeyType_AnimatedGifTrimmer: "Animated GIF trimmer"
+  HotkeyType_AudioEditor: "Audio editor"
   HotkeyType_AutoCapture: "Auto capture"
   HotkeyType_BackgroundRemover: "Background remover"
   HotkeyType_BorderlessWindow: "Borderless window"

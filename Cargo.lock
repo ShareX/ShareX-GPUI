@@ -8129,6 +8129,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "sharex-annotate",
+ "sharex-audio-editor-ui",
  "sharex-background-remover",
  "sharex-capture",
  "sharex-core",
@@ -8177,6 +8178,28 @@ dependencies = [
  "sharex-record",
  "sharex-test-support",
  "tempfile",
+]
+
+[[package]]
+name = "sharex-audio-editor-ui"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "chrono",
+ "gpui-kit",
+ "image",
+ "log",
+ "sharex-audio-editor",
+ "sharex-core",
+ "sharex-icons",
+ "sharex-l10n",
+ "sharex-media-ui",
+ "sharex-photo-editor-ui",
+ "sharex-record",
+ "sharex-test-support",
+ "sharex-theme",
+ "sharex-ui",
 ]
 
 [[package]]

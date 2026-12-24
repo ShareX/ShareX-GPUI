@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Tvůrce animovaných GIFů..."
   MainMenuBuilder_AnimatedGifTrimmer: "Ořezávač animovaných GIFů..."
   MainMenuBuilder_ApplicationSettings: "Nastavení aplikace..."
+  MainMenuBuilder_AudioEditor: "Editor zvuku..."
   MainMenuBuilder_AutoCapture: "Automatické zachytávání..."
   MainMenuBuilder_BackgroundRemover: "Odstranění pozadí..."
   MainMenuBuilder_BorderlessWindow: "Okno bez ohraničení..."

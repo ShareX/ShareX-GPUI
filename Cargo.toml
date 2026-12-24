@@ -49,6 +49,7 @@ sharex-photo-editor-ui = { path = "crates/sharex-photo-editor-ui" }
 sharex-video-editor = { path = "crates/sharex-video-editor" }
 sharex-video-editor-ui = { path = "crates/sharex-video-editor-ui" }
 sharex-audio-editor = { path = "crates/sharex-audio-editor" }
+sharex-audio-editor-ui = { path = "crates/sharex-audio-editor-ui" }
 sharex-panic = { path = "crates/sharex-panic" }
 
 # Imaging.

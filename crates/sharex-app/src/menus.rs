@@ -353,6 +353,7 @@ pub fn job_icon(job: HotkeyType) -> &'static str {
         VideoTrimmer => i::SCISSORS,
         AnimatedGifTrimmer => i::SCISSORS_FRAME,
         VideoEditor => i::FILM,
+        AudioEditor => i::AUDIO,
         VideoThumbnailer => i::CLAPPERBOARD,
         AnalyzeImage => i::ROBOT,
         OCR => i::TEXT_RECOGNITION,
@@ -439,6 +440,7 @@ fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
             vec![
                 t!(MainMenuBuilder_AnimatedGifMaker, i::ANIMATED_GIF_MAKER, crate::animated_gif_maker_window::show),
                 t!(MainMenuBuilder_AnimatedGifTrimmer, i::SCISSORS_FRAME, job(HotkeyType::AnimatedGifTrimmer)),
+                new(t!(MainMenuBuilder_AudioEditor, i::AUDIO, job(HotkeyType::AudioEditor))),
                 t!(MainMenuBuilder_VideoConverter, i::VIDEO_CONVERTER, job(HotkeyType::VideoConverter)),
                 new(t!(MainMenuBuilder_VideoEditor, i::FILM, job(HotkeyType::VideoEditor))),
                 new(t!(MainMenuBuilder_VideoPlayer, i::CIRCLE_PLAY, |cx| crate::video_player::open(None, cx))),

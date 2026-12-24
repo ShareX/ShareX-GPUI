@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Nastavit aktivní okno vždy navrchu"
   HotkeyType_AnalyzeImage: "Analyzovat obrázek"
   HotkeyType_AnimatedGifTrimmer: "Ořezávač animovaných GIFů"
+  HotkeyType_AudioEditor: "Editor zvuku"
   HotkeyType_AutoCapture: "Automatické zachytávání"
   HotkeyType_BackgroundRemover: "Odstranění pozadí"
   HotkeyType_BorderlessWindow: "Okno bez ohraničení"

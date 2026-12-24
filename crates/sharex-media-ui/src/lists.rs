@@ -23,7 +23,7 @@ pub trait HasLists: Render + Sized {
     fn lists_mut(&mut self) -> &mut Lists;
 
     /// A menu item that does something in this window.
-    fn entry(&self, label: &'static str, icon: &'static str, gesture: &'static str, window: &Window, cx: &mut Context<Self>, act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> FlyoutEntry {
+    fn entry(&self, label: impl Into<SharedString>, icon: &'static str, gesture: &'static str, window: &Window, cx: &mut Context<Self>, act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> FlyoutEntry {
         let (view, handle, act) = (cx.entity().downgrade(), window.window_handle(), Rc::new(act));
         let entry = FlyoutEntry::item(label, icon, move |cx| {
             let (view, act) = (view.clone(), act.clone());

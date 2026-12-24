@@ -11,5 +11,6 @@ pub mod model;
 pub mod player;
 pub mod recorder;
 mod stretch;
+pub mod waveform;
 
-pub use sharex_media::{history, time};
+pub use sharex_media::{files, history, time};

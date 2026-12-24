@@ -12,6 +12,8 @@ pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "webm", "mkv", "avi", "vob", "ogv", "ogg", "mov", "qt", "wmv", "m4p", "m4v", "mpg",
     "mp2", "mpeg", "mpe", "mpv", "m2v", "flv", "f4v",
 ];
+/// Files with only sound. Not in ShareX's `FileHelpers`; the Audio editor also takes the sound of videos.
+pub const AUDIO_EXTENSIONS: &[&str] = &["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "wma"];
 
 fn has_extension(path: &Path, list: &[&str]) -> bool {
     path.extension()
@@ -51,6 +53,10 @@ pub fn is_text_file(path: &Path) -> bool {
 
 pub fn is_video_file(path: &Path) -> bool {
     has_extension(path, VIDEO_EXTENSIONS)
+}
+
+pub fn is_audio_file(path: &Path) -> bool {
+    has_extension(path, AUDIO_EXTENSIONS)
 }
 
 /// `Path.GetFileName`, as text: the last part of the path, or empty when it has none. A name that is not Unicode keeps

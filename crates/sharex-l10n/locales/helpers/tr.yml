@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Aktif pencereyi en üstte tut"
   HotkeyType_AnalyzeImage: "Görüntüyü analiz et"
   HotkeyType_AnimatedGifTrimmer: "Animasyonlu GIF kırpıcı"
+  HotkeyType_AudioEditor: "Ses düzenleyici"
   HotkeyType_AutoCapture: "Otomatik yakala"
   HotkeyType_BackgroundRemover: "Arka plan kaldırıcı"
   HotkeyType_BorderlessWindow: "Kenarsız pencere"

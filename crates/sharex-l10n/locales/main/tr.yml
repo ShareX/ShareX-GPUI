@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Animasyonlu GIF oluşturucu..."
   MainMenuBuilder_AnimatedGifTrimmer: "Animasyonlu GIF kırpıcı..."
   MainMenuBuilder_ApplicationSettings: "Uygulama ayarları..."
+  MainMenuBuilder_AudioEditor: "Ses düzenleyici..."
   MainMenuBuilder_AutoCapture: "Otomatik yakalama..."
   MainMenuBuilder_BackgroundRemover: "Arka plan kaldırıcı..."
   MainMenuBuilder_BorderlessWindow: "Kenarsız pencere..."

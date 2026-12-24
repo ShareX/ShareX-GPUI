@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Giữ cửa sổ đang hoạt động luôn ở trên cùng"
   HotkeyType_AnalyzeImage: "Phân tích ảnh"
   HotkeyType_AnimatedGifTrimmer: "Công cụ cắt GIF động"
+  HotkeyType_AudioEditor: "Trình chỉnh sửa âm thanh"
   HotkeyType_AutoCapture: "Tự động chụp"
   HotkeyType_BackgroundRemover: "Xóa nền"
   HotkeyType_BorderlessWindow: "Cửa sổ không viền"

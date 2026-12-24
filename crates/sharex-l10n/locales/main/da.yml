@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Værktøj til animerede GIF'er..."
   MainMenuBuilder_AnimatedGifTrimmer: "Beskæring af animerede GIF-filer..."
   MainMenuBuilder_ApplicationSettings: "Programindstillinger..."
+  MainMenuBuilder_AudioEditor: "Lydredigering..."
   MainMenuBuilder_AutoCapture: "Automatisk optagelse..."
   MainMenuBuilder_BackgroundRemover: "Fjern baggrund..."
   MainMenuBuilder_BorderlessWindow: "Vindue uden kant..."

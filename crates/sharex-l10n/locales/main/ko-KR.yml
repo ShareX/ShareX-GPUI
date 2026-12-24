@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "움직이는 GIF 만들기..."
   MainMenuBuilder_AnimatedGifTrimmer: "애니메이션 GIF 자르기..."
   MainMenuBuilder_ApplicationSettings: "응용 프로그램 설정..."
+  MainMenuBuilder_AudioEditor: "오디오 편집기..."
   MainMenuBuilder_AutoCapture: "자동 촬영..."
   MainMenuBuilder_BackgroundRemover: "배경 제거..."
   MainMenuBuilder_BorderlessWindow: "테두리 없는 창..."

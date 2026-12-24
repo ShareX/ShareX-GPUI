@@ -3,7 +3,7 @@
 
 use sharex_core::files::{file_name, file_stem};
 use crate::history_window::HistoryView;
-use crate::{file_exists, is_image, is_text, is_video};
+use crate::{file_exists, is_audio, is_image, is_text, is_video};
 use gpui::{App, Context, WeakEntity, Window};
 use sharex_history::HistoryItem;
 use sharex_icons::app as i;
@@ -123,6 +123,7 @@ pub(crate) enum Handoff {
     EditImage,
     EditImageInPhotoEditor,
     EditVideo,
+    EditAudio,
     TrimVideo,
     TrimAnimatedGif,
     PinToScreen,
@@ -130,12 +131,13 @@ pub(crate) enum Handoff {
 }
 
 impl Handoff {
-    pub(crate) const ALL: [Handoff; 9] = [
+    pub(crate) const ALL: [Handoff; 10] = [
         Handoff::ShowImagePreview,
         Handoff::UploadFile,
         Handoff::EditImage,
         Handoff::EditImageInPhotoEditor,
         Handoff::EditVideo,
+        Handoff::EditAudio,
         Handoff::TrimVideo,
         Handoff::TrimAnimatedGif,
         Handoff::PinToScreen,
@@ -149,6 +151,7 @@ impl Handoff {
             Handoff::EditImage => s::HistoryWindows_Edit_image,
             Handoff::EditImageInPhotoEditor => s::HistoryWindows_EditImageInPhotoEditor,
             Handoff::EditVideo => sharex_l10n::video_editor::EditVideo,
+            Handoff::EditAudio => sharex_l10n::audio_editor::EditAudio,
             Handoff::TrimVideo => s::HistoryWindows_TrimVideo,
             Handoff::TrimAnimatedGif => s::HistoryWindows_TrimAnimatedGif,
             Handoff::PinToScreen => s::HistoryWindows_Pin_to_screen,
@@ -163,6 +166,7 @@ impl Handoff {
             Handoff::EditImage => i::IMAGE_EDITOR,
             Handoff::EditImageInPhotoEditor => i::LAYERS,
             Handoff::EditVideo => i::FILM,
+            Handoff::EditAudio => i::AUDIO,
             Handoff::TrimVideo | Handoff::TrimAnimatedGif => i::SCISSORS,
             Handoff::PinToScreen => i::PIN,
             Handoff::AnalyzeImage => i::INSPECT_WINDOW,
@@ -204,6 +208,7 @@ impl Handoff {
             Handoff::EditImage => svc.edit_image.clone(),
             Handoff::EditImageInPhotoEditor => svc.edit_image_in_photo_editor.clone(),
             Handoff::EditVideo => svc.edit_video.clone(),
+            Handoff::EditAudio => svc.edit_audio.clone(),
             Handoff::TrimVideo => svc.trim_video.clone(),
             Handoff::TrimAnimatedGif => svc.trim_animated_gif.clone(),
             Handoff::PinToScreen => svc.pin_to_screen.clone(),
@@ -218,6 +223,7 @@ impl Handoff {
             && match self {
                 Handoff::UploadFile => true,
                 Handoff::EditVideo | Handoff::TrimVideo => is_video(path),
+                Handoff::EditAudio => is_audio(path),
                 Handoff::TrimAnimatedGif => Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("gif")),
                 _ => is_image(path),
             }
@@ -409,6 +415,7 @@ mod tests {
             edit_image: noop(),
             edit_image_in_photo_editor: noop(),
             edit_video: noop(),
+            edit_audio: noop(),
             trim_video: noop(),
             trim_animated_gif: noop(),
             pin_to_screen: noop(),
@@ -418,7 +425,7 @@ mod tests {
         }
     }
 
-    /// A throwaway history folder: an image, an animated GIF, a video and a text file, and a path that is missing.
+    /// A throwaway history folder: an image, an animated GIF, a video, a sound and a text file, and a path that is missing.
     struct Files {
         dir: PathBuf,
     }
@@ -426,7 +433,7 @@ mod tests {
     impl Files {
         fn new(name: &str) -> Self {
             let dir = sharex_test_support::temp_dir(format!("history-handoff-{name}"));
-            for f in ["shot.png", "anim.GIF", "clip.mp4", "notes.txt"] {
+            for f in ["shot.png", "anim.GIF", "clip.mp4", "song.mp3", "notes.txt"] {
                 std::fs::write(dir.join(f), b"x").unwrap();
             }
             Files { dir }
@@ -451,6 +458,7 @@ mod tests {
         assert_eq!(shown("shot.png"), vec![ShowImagePreview, UploadFile, EditImage, EditImageInPhotoEditor, PinToScreen, AnalyzeImage]);
         assert_eq!(shown("anim.GIF"), vec![ShowImagePreview, UploadFile, EditImage, EditImageInPhotoEditor, TrimAnimatedGif, PinToScreen, AnalyzeImage]);
         assert_eq!(shown("clip.mp4"), vec![UploadFile, EditVideo, TrimVideo]);
+        assert_eq!(shown("song.mp3"), vec![UploadFile, EditAudio]);
         assert_eq!(shown("notes.txt"), vec![UploadFile]);
         assert_eq!(shown("missing.png"), Vec::<Handoff>::new());
         // A URL-only entry has no file path.
@@ -495,13 +503,13 @@ mod tests {
     #[test]
     fn shortcuts_and_icons_match_the_reference_menu() {
         let gestures: Vec<_> = Handoff::ALL.iter().map(|h| h.gesture()).collect();
-        assert_eq!(gestures, vec![None, Some("Ctrl+U"), Some("Ctrl+E"), None, None, None, None, Some("Ctrl+P"), None]);
+        assert_eq!(gestures, vec![None, Some("Ctrl+U"), Some("Ctrl+E"), None, None, None, None, None, Some("Ctrl+P"), None]);
         assert_eq!(Handoff::for_ctrl_key("u"), Some(UploadFile));
         assert_eq!(Handoff::for_ctrl_key("e"), Some(EditImage));
         assert_eq!(Handoff::for_ctrl_key("p"), Some(PinToScreen));
         assert_eq!(Handoff::for_ctrl_key("t"), None);
         use sharex_icons::app as i;
         let icons: Vec<_> = Handoff::ALL.iter().map(|h| h.icon()).collect();
-        assert_eq!(icons, vec![i::EYE, i::UPLOAD, i::IMAGE_EDITOR, i::LAYERS, i::FILM, i::SCISSORS, i::SCISSORS, i::PIN, i::INSPECT_WINDOW]);
+        assert_eq!(icons, vec![i::EYE, i::UPLOAD, i::IMAGE_EDITOR, i::LAYERS, i::FILM, i::AUDIO, i::SCISSORS, i::SCISSORS, i::PIN, i::INSPECT_WINDOW]);
     }
 }

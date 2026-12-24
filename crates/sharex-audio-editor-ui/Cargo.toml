@@ -1,0 +1,27 @@
+[package]
+name = "sharex-audio-editor-ui"
+description = "The Audio editor window: the tracks with their waveforms, the transport and meters under them and the properties beside them, on the sharex-audio-editor core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+sharex-audio-editor.workspace = true
+sharex-media-ui.workspace = true
+sharex-core.workspace = true
+sharex-icons.workspace = true
+sharex-l10n.workspace = true
+sharex-photo-editor-ui.workspace = true
+sharex-record.workspace = true
+sharex-theme.workspace = true
+sharex-ui.workspace = true
+image.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+log.workspace = true
+async-channel = "2"
+
+[dev-dependencies]
+sharex-test-support.workspace = true
+gpui = { workspace = true, features = ["test-support"] }

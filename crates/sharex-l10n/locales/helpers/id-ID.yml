@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Jadikan jendela aktif selalu di atas"
   HotkeyType_AnalyzeImage: "Analisis gambar"
   HotkeyType_AnimatedGifTrimmer: "Pemangkas GIF animasi"
+  HotkeyType_AudioEditor: "Editor audio"
   HotkeyType_AutoCapture: "Otomatis ambil"
   HotkeyType_BackgroundRemover: "Penghapus latar belakang"
   HotkeyType_BorderlessWindow: "Jendela tanpa bingkai"

@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "إبقاء النافذة النشطة في المقدمة"
   HotkeyType_AnalyzeImage: "تحليل الصورة"
   HotkeyType_AnimatedGifTrimmer: "أداة قص صور GIF المتحركة"
+  HotkeyType_AudioEditor: "محرر الصوت"
   HotkeyType_AutoCapture: "التقاط تلقائي"
   HotkeyType_BackgroundRemover: "مزيل الخلفية"
   HotkeyType_BorderlessWindow: "نافذة بلا إطار"

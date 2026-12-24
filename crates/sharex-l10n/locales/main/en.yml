@@ -699,6 +699,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Animated GIF maker..."
   MainMenuBuilder_AnimatedGifTrimmer: "Animated GIF trimmer..."
   MainMenuBuilder_ApplicationSettings: "Application settings..."
+  MainMenuBuilder_AudioEditor: "Audio editor..."
   MainMenuBuilder_AutoCapture: "Auto capture..."
   MainMenuBuilder_BackgroundRemover: "Background remover..."
   MainMenuBuilder_BorderlessWindow: "Borderless window..."

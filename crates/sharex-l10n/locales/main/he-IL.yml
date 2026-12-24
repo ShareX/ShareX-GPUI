@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "יוצר GIF מונפש..."
   MainMenuBuilder_AnimatedGifTrimmer: "כלי חיתוך GIF מונפש..."
   MainMenuBuilder_ApplicationSettings: "הגדרות יישום..."
+  MainMenuBuilder_AudioEditor: "עורך שמע..."
   MainMenuBuilder_AutoCapture: "צילום מסך אוטומטי..."
   MainMenuBuilder_BackgroundRemover: "מסיר רקע..."
   MainMenuBuilder_BorderlessWindow: "חלון ללא מסגרת..."

@@ -78,6 +78,12 @@ impl Recorder {
         Self { shared }
     }
 
+    /// One that records a tone for so many tenths of a second and then stops by itself, for tests.
+    #[doc(hidden)]
+    pub fn test_tone(path: PathBuf, tenths: usize) -> Self {
+        Self::run(path, move || Ok(Box::new(Tone { given: 0, most: Some(tenths), reason: None })), || {})
+    }
+
     pub fn phase(&self) -> Phase {
         lock(&self.shared.phase).clone()
     }
@@ -108,6 +114,10 @@ impl Drop for Recorder {
 trait Capture {
     fn read(&mut self, out: &mut Vec<f32>);
     fn failure(&self) -> Option<String>;
+    /// Whether there is nothing more to come.
+    fn is_over(&self) -> bool {
+        self.failure().is_some()
+    }
     fn finish(self: Box<Self>, out: &mut Vec<f32>);
 }
 
@@ -122,6 +132,32 @@ impl Capture for SoundCapture {
 
     fn finish(self: Box<Self>, out: &mut Vec<f32>) {
         (*self).finish(out);
+    }
+}
+
+/// Gives a tenth of a second of a tone at a time, and ends after `most` of them, with a reason or as if it was stopped.
+struct Tone {
+    given: usize,
+    most: Option<usize>,
+    reason: Option<&'static str>,
+}
+
+impl Capture for Tone {
+    fn read(&mut self, out: &mut Vec<f32>) {
+        out.extend((self.given * 4800..(self.given + 1) * 4800).flat_map(|i| [(i as f32 * 0.05).sin() * 1.5; 2]));
+        self.given += 1;
+    }
+
+    fn is_over(&self) -> bool {
+        self.most.is_some_and(|n| self.given >= n)
+    }
+
+    fn failure(&self) -> Option<String> {
+        self.reason.filter(|_| self.is_over()).map(Into::into)
+    }
+
+    fn finish(mut self: Box<Self>, out: &mut Vec<f32>) {
+        self.read(out);
     }
 }
 
@@ -151,7 +187,7 @@ fn record(shared: &Shared, path: &Path, open: impl FnOnce() -> Result<Box<dyn Ca
         };
         loop {
             let reason = capture.failure();
-            if reason.is_some() || shared.stop.load(Ordering::Acquire) {
+            if capture.is_over() || shared.stop.load(Ordering::Acquire) {
                 capture.finish(&mut samples);
                 keep(&mut samples)?;
                 return Ok(reason);
@@ -180,24 +216,6 @@ fn record(shared: &Shared, path: &Path, open: impl FnOnce() -> Result<Box<dyn Ca
 mod tests {
     use super::*;
 
-    /// Gives a tenth of a second of a tone at a time, and then fails when it should.
-    struct Tone(usize, Option<usize>);
-
-    impl Capture for Tone {
-        fn read(&mut self, out: &mut Vec<f32>) {
-            out.extend((self.0 * 4800..(self.0 + 1) * 4800).flat_map(|i| [(i as f32 * 0.05).sin() * 1.5; 2]));
-            self.0 += 1;
-        }
-
-        fn failure(&self) -> Option<String> {
-            self.1.filter(|n| self.0 >= *n).map(|_| "unplugged".into())
-        }
-
-        fn finish(mut self: Box<Self>, out: &mut Vec<f32>) {
-            self.read(out);
-        }
-    }
-
     fn wait(recorder: &Recorder, until: impl Fn(&Phase) -> bool) -> Phase {
         let start = Instant::now();
         loop {
@@ -221,7 +239,7 @@ mod tests {
         }
         let folder = sharex_test_support::temp_dir("audio-record");
         let path = folder.join("new").join("a.flac");
-        let recorder = Recorder::run(path.clone(), || Ok(Box::new(Tone(0, None))), || {});
+        let recorder = Recorder::run(path.clone(), || Ok(Box::new(Tone { given: 0, most: None, reason: None })), || {});
         wait(&recorder, |_| recorder.sound().frames() >= 9600);
         assert!(recorder.level()[0] > 0.9);
         recorder.stop();
@@ -242,7 +260,7 @@ mod tests {
             return;
         }
         let folder = sharex_test_support::temp_dir("audio-record-lost");
-        let recorder = Recorder::run(folder.join("a.flac"), || Ok(Box::new(Tone(0, Some(2)))), || {});
+        let recorder = Recorder::run(folder.join("a.flac"), || Ok(Box::new(Tone { given: 0, most: Some(2), reason: Some("unplugged") })), || {});
         assert!(matches!(wait(&recorder, ended), Phase::Done(_, Some(reason)) if reason == "unplugged"));
         let recorder = Recorder::run(folder.join("b.flac"), || anyhow::bail!("no microphone"), || {});
         assert_eq!(wait(&recorder, ended), Phase::Failed("no microphone".into()));
