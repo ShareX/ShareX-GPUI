@@ -756,6 +756,11 @@ pub fn show_tip(text: &str, title: &str, duration: Option<u32>, cx: &mut App) {
     show(config, cx);
 }
 
+/// An error for the user as a notification, so that it shows with the main window hidden too.
+pub fn show_error(text: &str, cx: &mut App) {
+    show_tip(text, &sharex_title(tr(m::Error)), Some(5000), cx);
+}
+
 /// A task's tip, when the task shows notifications (`ShowToastNotificationAfterTaskCompleted`).
 pub fn show_task_tip(general: &TaskSettingsGeneral, text: &str, title: &str, duration: Option<u32>, cx: &mut App) {
     if general.show_toast_notification_after_task_completed {

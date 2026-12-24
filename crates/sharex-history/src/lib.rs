@@ -9,6 +9,7 @@ use std::path::Path;
 
 pub mod dashboard;
 pub mod filter;
+pub mod json_file;
 pub mod stats;
 
 pub use filter::{HistoryFilter, Wildcard};

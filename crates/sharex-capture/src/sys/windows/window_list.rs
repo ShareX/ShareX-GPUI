@@ -207,6 +207,12 @@ pub fn window_info(handle: u64) -> Option<(WindowInfo, PixelRect)> {
     Some((WindowInfo { title: text(hwnd), app_name: process_name(window_pid), pid: window_pid, bounds, handle, kind: WindowKind::Window }, client))
 }
 
+/// Whether a window is there, visible and not minimized.
+pub fn is_shown(handle: u64) -> bool {
+    let hwnd = handle as HWND;
+    unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+}
+
 /// `NativeMethods.SetTaskbarVisibilityIfIntersect(false, rect)`: hides the taskbar (`Shell_TrayWnd`) when it overlaps
 /// `rect`. Whether it was hidden, for [`show_taskbar`] afterwards.
 pub fn hide_taskbar_if_intersects(rect: PixelRect) -> bool {

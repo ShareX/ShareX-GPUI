@@ -29,6 +29,7 @@ use sharex_annotate::{Changes, Editor, EditorOptions, EditorTool, PressResult, R
 use sharex_capture::{MonitorInfo, PixelRect, Screenshot, WindowInfo, WindowKind};
 use sharex_editor::annotation_canvas::{self, DoubleClick, HoverOutline};
 use sharex_editor::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget};
+use sharex_editor::shortcuts;
 use sharex_editor::surface::{self, ImageTile};
 use sharex_editor::toolbar::{self, Popup, ToolbarHost, ToolbarMetrics};
 use sharex_editor::toolbar_items::{HostItem, ItemKind, ToolbarLayout};
@@ -1164,13 +1165,9 @@ impl RegionCapture {
             cx.notify();
             return;
         }
-        if ctrl && !self.region_tool {
-            let c = match key {
-                "z" => self.editor.undo(),
-                "y" => self.editor.redo(),
-                _ => Changes::NONE,
-            };
-            self.apply(c, window, cx);
+        // The editor's shortcuts, after the toolbar's own (`EditorView.OnKeyDown`, which gets the window's keys).
+        let annotates = self.options.enable_annotations && !self.ruler;
+        if annotates && ctrl && (self.try_toolbar_hotkey(k, window, cx) || shortcuts::annotation_shortcut(self, k, window, cx)) {
             return;
         }
         if key == "enter" && self.popup.is_none() && !self.ruler {
@@ -1214,10 +1211,13 @@ impl RegionCapture {
                 }
                 _ => {}
             }
-        } else if key == "delete" {
-            let c = self.editor.delete_selected();
-            self.apply(c, window, cx);
-            return;
+        } else if annotates {
+            if !shortcuts::edits_selection(key) && self.try_toolbar_hotkey(k, window, cx) {
+                return;
+            }
+            if shortcuts::annotation_shortcut(self, k, window, cx) {
+                return;
+            }
         }
         // The classic ruler has no toolbar, so its shortcuts (other region shapes) do nothing.
         if !self.ruler {
@@ -1470,6 +1470,18 @@ impl RegionCapture {
 }
 
 impl ToolbarHost for RegionCapture {
+    fn insert_pasted_image(&mut self, image: RgbaImage, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.insert_image_at_cursor_monitor(image, path, window, cx);
+    }
+
+    fn paste_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = self.editor.paste_annotation();
+        if changes.any() {
+            // Leaves the region tool, under which the pasted annotation could not be moved.
+            self.activate_annotation_tool(window, cx);
+        }
+    }
+
     fn editor(&self) -> &Editor {
         &self.editor
     }
@@ -1551,7 +1563,7 @@ impl ToolbarHost for RegionCapture {
             self.apply(changes, window, cx);
             if self.emoji_picker.is_none() {
                 annotation_canvas::pick_image_file(window, cx, |this: &mut Self, image, path, window, cx| {
-                    this.insert_image_at_cursor_monitor(image, path, window, cx);
+                    this.insert_image_at_cursor_monitor(image, Some(path), window, cx);
                 });
             }
             return;
@@ -2366,7 +2378,7 @@ impl RegionCapture {
 
     /// Inserts a picked image centered on the monitor under the pointer, with no placement dialog
     /// (`InsertExternalImageAsync` in workspace host mode, `GetCursorScreenCenter`).
-    fn insert_image_at_cursor_monitor(&mut self, image: RgbaImage, path: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn insert_image_at_cursor_monitor(&mut self, image: RgbaImage, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let monitor = sharex_capture::cursor_position()
             .and_then(|p| self.monitor_at(p))
             .or_else(|| self.slot(window).map(|s| s.monitor))
@@ -2376,7 +2388,7 @@ impl RegionCapture {
             m.x as f32 + (m.width as f32 - image.width() as f32) / 2.0,
             m.y as f32 + (m.height as f32 - image.height() as f32) / 2.0,
         );
-        let changes = self.editor.insert_image(image, top_left, EditorTool::Image, Some(path));
+        let changes = self.editor.insert_image(image, top_left, EditorTool::Image, path);
         self.apply(changes, window, cx);
         // The editor switched to the Select tool; leave the region tool for it.
         self.activate_annotation_tool(window, cx);
@@ -2643,6 +2655,33 @@ mod window_click_tests {
         release(overlay, (699.0, 449.0), cx);
         let captured = captured.borrow().clone().flatten().unwrap();
         assert_eq!((captured.0, captured.2), (PixelRect { x: 600, y: 400, width: 100, height: 50 }, None));
+    }
+
+    /// The Image editor's shortcuts edit the shapes drawn here too.
+    #[gpui::test]
+    fn the_editors_shortcuts_edit_the_shapes(cx: &mut TestAppContext) {
+        let (overlay, _) = open(RegionOptions::default(), cx);
+        overlay
+            .update(cx, |s, window, cx| {
+                s.keyboard_enabled = true;
+                s.editor.set_tool(EditorTool::Rectangle);
+                s.activate_annotation_tool(window, cx);
+                s.editor.press(sharex_annotate::Point::new(50.0, 50.0), Default::default());
+                s.editor.drag(sharex_annotate::Point::new(150.0, 120.0), Default::default());
+                s.editor.release(sharex_annotate::Point::new(150.0, 120.0), Default::default());
+                let mut key = |s: &mut RegionCapture, keys: &'static str| {
+                    let keystroke = gpui::Keystroke::parse(keys).unwrap();
+                    s.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+                    (s.editor.document.annotations.len(), s.editor.selected().map(|a| a.start.x))
+                };
+                assert_eq!(key(s, "right"), (1, Some(51.0)));
+                assert_eq!(key(s, "shift-left"), (1, Some(41.0)));
+                assert_eq!(key(s, "ctrl-d"), (2, Some(61.0)));
+                assert_eq!(key(s, "ctrl-z").0, 1);
+                assert_eq!(key(s, "ctrl-shift-z").0, 2);
+                assert_eq!(key(s, "shift-delete").0, 0);
+            })
+            .unwrap();
     }
 
     #[gpui::test]

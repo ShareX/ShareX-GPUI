@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 saniye"
   ScreenRecorderBar_StartDelay_5Seconds: "5 saniye"
   ScreenRecorderBar_SystemAudio: "Sistem sesi"
+  ScreenRecorderBar_TargetUnavailable: "Kayıt için seçilen pencere artık kullanılamıyor."
   ScreenRecorderBar_Volume: "Kayıt ses düzeyi (%)"
   ScreenshotDelay0S: "Ekran görüntüsü gecikmesi: {0}sn"
   SettingManager_BackupDuplicateEntry: "{0} yedekte birden fazla kez bulunuyor."

@@ -145,6 +145,7 @@ fn ocr_silently(image: RgbaImage, file_path: Option<PathBuf>, task: TaskSettings
                     return;
                 }
             };
+            let mut saved = true;
             if text.is_empty() {
                 let _ = sharex_core::clipboard::clear();
             } else {
@@ -152,10 +153,12 @@ fn ocr_silently(image: RgbaImage, file_path: Option<PathBuf>, task: TaskSettings
                     log::error!("copying the OCR text failed: {e:#}");
                 }
                 if let Some(path) = &file_path {
-                    save_text_beside(path, &text);
+                    saved = save_text_beside(path, &text, cx);
                 }
             }
-            crate::sound::play_general(sharex_core::NotificationSound::ActionCompleted, &task.general());
+            if saved {
+                crate::sound::play_general(sharex_core::NotificationSound::ActionCompleted, &task.general());
+            }
             if let Some(done) = on_closed {
                 done(text, cx);
             }
@@ -164,11 +167,15 @@ fn ocr_silently(image: RgbaImage, file_path: Option<PathBuf>, task: TaskSettings
     .detach();
 }
 
-fn save_text_beside(image_path: &std::path::Path, text: &str) {
+/// Saves the text beside the image, or shows the error box (`e.ShowError(false)`) and gives false.
+fn save_text_beside(image_path: &std::path::Path, text: &str, cx: &mut App) -> bool {
     let path = ocr::text_file_path(image_path);
-    if let Err(e) = ocr::save_text(&path, text) {
+    let saved = ocr::save_text(&path, text);
+    if let Err(e) = &saved {
         log::error!("saving the OCR text to {} failed: {e:#}", path.display());
+        crate::message_box::show_over_active(crate::message_box::MessageBox::error(format!("{}\n\n{e:#}", path.display())), |_, _, _| {}, cx);
     }
+    saved.is_ok()
 }
 
 /// `CaptureSettingsReference.OCROptions` as they are now where the task keeps them: the hotkey's own capture settings or
@@ -513,7 +520,7 @@ impl OcrWindow {
         if !result.is_empty()
             && let Some(path) = &self.file_path
         {
-            save_text_beside(path, &result);
+            save_text_beside(path, &result, cx);
         }
         if let Some(done) = self.on_closed.take() {
             done(result, cx);

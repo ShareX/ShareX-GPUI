@@ -215,7 +215,7 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// `File.Move` ([`move_file`]), then the upload of the moved file. The move runs off the UI
 /// thread: across volumes it copies the whole file, which can be a video of gigabytes.
-fn move_and_upload(from: PathBuf, to: PathBuf, task: TaskSettings, cx: &mut App) {
+pub(crate) fn move_and_upload(from: PathBuf, to: PathBuf, task: TaskSettings, cx: &mut App) {
     let target = to.clone();
     let moving = cx.background_executor().spawn(async move {
         if let Some(dir) = target.parent() {
@@ -227,7 +227,11 @@ fn move_and_upload(from: PathBuf, to: PathBuf, task: TaskSettings, cx: &mut App)
         let moved = moving.await;
         cx.update(|cx| match moved {
             Ok(()) => crate::upload_jobs::upload_file(to, task, cx),
-            Err((from, e)) => log::warn!("moving {} to the screenshots folder failed: {e}", from.display()),
+            Err((from, e)) => {
+                log::warn!("moving {} to the screenshots folder failed: {e}", from.display());
+                // The file is not uploaded, so the user has to know.
+                crate::notification::show_error(&format!("{}\n\n{e}", from.display()), cx);
+            }
         });
     })
     .detach();

@@ -8,11 +8,13 @@ use crate::dock;
 use crate::dock_view::{DockHost, DockState, DockTexts};
 use crate::window::PhotoEditorWindow;
 use gpui::prelude::FluentBuilder;
-use gpui::{div, px, AnyElement, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window};
+use gpui::{div, px, AnyElement, AppContext as _, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Window};
 use sharex_icons::photo_editor as icons;
 use sharex_l10n::{photo_editor as s, tr};
 use sharex_theme::photo_editor::colors as c;
+use sharex_photo_editor::history::EntryId;
 use sharex_theme::Rgba8;
+use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
 use sharex_ui::{hsla, icon};
 
 /// `Brushes.Gray`: the line under the History panel's snapshots.
@@ -240,8 +242,9 @@ impl PhotoEditorWindow {
             .when(is_source, |d| d.child(icon(icons::HISTORY_BRUSH, 16.0, c::TEXT)))
             .tip_styled(tr(s::HistoryPanel_HistoryBrushSourceTip), crate::window::tooltip_style())
             // `PointerPressed` with any button, handled: the row under it doesn't hear it.
-            .on_any_mouse_down(cx.listener(move |v, _, _, cx| {
+            .on_any_mouse_down(cx.listener(move |v, e: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
+                v.dock.snapshot_press = target.menu(e.button);
                 if let Some(i) = v.active {
                     v.docs[i].doc.history_mut().set_source(Some(target.id()));
                 }
@@ -259,7 +262,8 @@ impl PhotoEditorWindow {
             .child(div().opacity(if future { 0.45 } else { 0.85 }).child(icon(key, 16.0, c::TEXT)))
             .child(div().ml(px(4.0)).opacity(dim).whitespace_nowrap().child(name))
             // `PointerPressed`: any button.
-            .on_any_mouse_down(cx.listener(move |v, _, window, cx| {
+            .on_any_mouse_down(cx.listener(move |v, e: &MouseDownEvent, window, cx| {
+                v.dock.snapshot_press = target.menu(e.button);
                 v.flush_property_change();
                 if let Some(i) = v.active {
                     let entry = &mut v.docs[i];
@@ -273,6 +277,64 @@ impl PhotoEditorWindow {
             }))
             .into_any_element()
     }
+
+    /// A right release anywhere (`ContextRequested` on the row that took the press, which may have scrolled away as it
+    /// restored its snapshot): the snapshot's menu, Rename Snapshot... and Delete Snapshot (`row.ContextMenu`).
+    pub(crate) fn snapshot_right_release(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.dock.snapshot_press.take() else { return };
+        let Some(doc) = self.active.map(|i| self.docs[i].id) else { return };
+        let view = cx.entity().downgrade();
+        let close = view.clone();
+        let handle = window.window_handle();
+        let look = crate::menu_bar::menu_look(cx);
+        let menu = cx.new(move |_| {
+            FlyoutMenu::new(
+                "pe-history-snapshot-menu",
+                move |_| {
+                    let (rename, delete) = (view.clone(), view.clone());
+                    vec![
+                        FlyoutEntry::item(tr(s::HistoryPanel_RenameSnapshotEllipsis), "", move |cx| {
+                            crate::window::defer_in(&rename, handle, cx, move |v, window, cx| v.rename_snapshot(doc, id, window, cx));
+                        }),
+                        FlyoutEntry::item(tr(s::HistoryPanel_DeleteSnapshot), "", move |cx| {
+                            crate::window::defer_in(&delete, handle, cx, move |v, _, cx| {
+                                if let Some(doc) = v.doc_if(doc) {
+                                    doc.history_mut().delete_snapshot(id);
+                                }
+                                cx.notify();
+                            });
+                        }),
+                    ]
+                },
+                move |_, cx| {
+                    let _ = close.update(cx, |v, cx| {
+                        v.dock.menu = None;
+                        cx.notify();
+                    });
+                },
+            )
+            .look(look)
+            .priority(4)
+        });
+        self.dock.menu = Some((at, menu));
+        self.dock.menu_is_flyout = false;
+        cx.notify();
+    }
+
+    /// Asks for a snapshot's new name (`DialogBuilder.PromptAsync`).
+    fn rename_snapshot(&mut self, doc: u64, id: EntryId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.doc_if(doc).and_then(|d| d.history().snapshots().iter().find(|s| s.id() == id).map(|s| s.name.clone())) else { return };
+        let Some(handle) = PhotoEditorWindow::handle(window) else { return };
+        let renamed = move |name, cx: &mut gpui::App| {
+            let _ = handle.update(cx, |v, _, cx| {
+                if let Some(doc) = v.doc_if(doc) {
+                    doc.history_mut().rename_snapshot(id, name);
+                }
+                cx.notify();
+            });
+        };
+        crate::dialogs::prompt_name(window.window_handle(), tr(s::HistoryPanel_RenameSnapshot), name, renamed, cx);
+    }
 }
 
 /// What a History row stands for.
@@ -283,6 +345,14 @@ enum HistoryTarget {
 }
 
 impl HistoryTarget {
+    /// The snapshot whose menu a press with `button` asks for.
+    fn menu(self, button: MouseButton) -> Option<EntryId> {
+        match self {
+            HistoryTarget::Snapshot(_, id) if button == MouseButton::Right => Some(id),
+            _ => None,
+        }
+    }
+
     fn id(self) -> sharex_photo_editor::history::EntryId {
         match self {
             HistoryTarget::Snapshot(_, id) | HistoryTarget::Entry(_, id) => id,

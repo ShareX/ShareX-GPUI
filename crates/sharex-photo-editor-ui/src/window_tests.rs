@@ -237,3 +237,40 @@ fn alt_let_go_under_a_dialog_gives_the_painting_tool_back(cx: &mut gpui::TestApp
     cx.run_until_parked();
     assert_eq!(read(window, cx, |v| v.active_tool()), ToolId::Brush);
 }
+
+#[gpui::test]
+fn a_right_click_on_a_snapshot_deletes_it(cx: &mut gpui::TestAppContext) {
+    let (window, mut cx) = editor(cx);
+    let cx = &mut cx;
+    window.update(cx, |v, _, cx| {
+        let group = v.dock.layout.iter_mut().find(|g| g.panels.iter().any(|p| p == "history")).unwrap();
+        (group.selected, group.collapsed) = (Some("history".into()), false);
+        v.dock.changed();
+        v.docs[0].doc.create_snapshot(None);
+        cx.notify();
+    }).unwrap();
+    cx.run_until_parked();
+    let names = |cx: &mut VisualTestContext| read(window, cx, |v| v.docs[0].doc.history().snapshots().iter().map(|s| s.name.clone()).collect::<Vec<_>>());
+    let menu = |cx: &mut VisualTestContext| read(window, cx, |v| v.dock.menu.is_some());
+    let before = names(cx);
+    assert_eq!(before.len(), 2);
+    let list = read(window, cx, |v| v.dock.history_scroll.bounds());
+    let row = |n: f32| point(list.origin.x + px(80.0), list.origin.y + px(15.0 + 30.0 * n));
+    let right_click = |cx: &mut VisualTestContext, at| {
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    };
+
+    right_click(cx, row(1.0));
+    assert!(menu(cx));
+    cx.simulate_keystrokes("down down enter");
+    assert!(!menu(cx));
+    assert_eq!(names(cx), before[..1]);
+
+    // A state has no menu.
+    window.update(cx, |v, _, _| v.dock.history_scroll.scroll_to_bottom()).unwrap();
+    cx.run_until_parked();
+    let bottom = point(row(0.0).x, list.bottom() - px(5.0));
+    right_click(cx, bottom);
+    assert!(!menu(cx));
+}

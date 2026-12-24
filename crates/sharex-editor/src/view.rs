@@ -239,6 +239,10 @@ pub struct EditorView {
     bg_layout: Option<sharex_render::background::Layout>,
     /// The edit count when the image was opened or last saved, for the exit confirmation.
     saved_edits: u64,
+    /// The image as "Auto copy image to clipboard" last saw it (how many were loaded, and the edit count), and the copy
+    /// of it that is still to come.
+    auto_copy_seen: Option<(u64, u64)>,
+    auto_copy: Option<gpui::Task<()>>,
     /// The host is saving: another Save waits for it instead of writing the same file at the same time.
     saving: bool,
     /// How many images were loaded, to tell whether a save that ends later was of the image shown now.
@@ -387,6 +391,8 @@ impl EditorView {
             anim: PanelTransitions::default(),
             bg_layout: None,
             saved_edits: 0,
+            auto_copy_seen: None,
+            auto_copy: None,
             saving: false,
             loads: 0,
             close_confirmed: false,
@@ -999,31 +1005,19 @@ impl EditorView {
         let shift = k.modifiers.shift;
         let key = k.key.as_str();
         // A tool's own hotkey goes before the editor's shortcuts, all but the keys that act on the selection.
-        let reserved = matches!(key, "delete" | "up" | "down" | "left" | "right" | "escape" | "enter");
+        let reserved = crate::shortcuts::edits_selection(key) || matches!(key, "escape" | "enter");
         if self.modal.is_none() && !reserved && self.try_toolbar_hotkey(k, window, cx) {
             return;
         }
+        if self.modal.is_none() && crate::shortcuts::annotation_shortcut(self, k, window, cx) {
+            if matches!(key, "up" | "down" | "left" | "right") {
+                self.auto_expand_selected(window, cx);
+            }
+            return;
+        }
         let changes = match (ctrl, shift, key) {
-            (true, false, "z") => self.editor.undo(),
-            (true, false, "y") | (true, true, "z") => self.editor.redo(),
-            (false, false, "delete") => self.editor.delete_selected(),
-            (false, true, "delete") => self.editor.clear_annotations(),
-            (true, false, "d") => self.editor.duplicate_selected(),
-            (false, false, "home") => self.editor.reorder_selected(true, true),
-            (false, false, "end") => self.editor.reorder_selected(false, true),
-            (false, false, "pageup") => self.editor.reorder_selected(true, false),
-            (false, false, "pagedown") => self.editor.reorder_selected(false, false),
             (true, false, "c") => {
                 self.copy_to_clipboard(window, cx);
-                Changes::NONE
-            }
-            (true, true, "c") => {
-                self.copy_annotation();
-                Changes::NONE
-            }
-            (true, false, "x") => self.editor.cut_selected(),
-            (true, false, "v") => {
-                self.paste(window, cx);
                 Changes::NONE
             }
             (true, true, "f") => {
@@ -1102,19 +1096,6 @@ impl EditorView {
                 self.popup = None;
                 changes
             }
-            (false, s, "up" | "down" | "left" | "right") => {
-                let step = if s { 10.0 } else { 1.0 };
-                let (dx, dy) = match key {
-                    "up" => (0.0, -step),
-                    "down" => (0.0, step),
-                    "left" => (-step, 0.0),
-                    _ => (step, 0.0),
-                };
-                let changes = self.editor.nudge_selected(dx, dy);
-                self.apply(changes, window, cx);
-                self.auto_expand_selected(window, cx);
-                Changes::NONE
-            }
             _ => {
                 if self.modal.is_none() {
                     self.try_toolbar_hotkey(k, window, cx);
@@ -1140,21 +1121,50 @@ impl EditorView {
     /// ShareX copies images), then the notification and, with Auto close editor on task, the editor closes. When it can't
     /// be copied the notification says that, and the editor stays open.
     pub fn copy_to_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let image = self.exported();
-        let copied = if let Some(copy) = self.config.services.copy.clone() {
-            copy(image, cx)
-        } else {
-            arboard::Clipboard::new()
-                .and_then(|mut c| c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() }))
-                .inspect_err(|e| log::error!("copy failed: {e}"))
-                .is_ok()
-        };
-        if !copied {
+        if !self.copy_exported(cx) {
             self.notify(None, tr(s::EditorView_FailedToCopyImageToClipboard), cx);
             return;
         }
         self.task_action_notification(sharex_icons::app::CLIPBOARD, tr(s::MainViewModel_ImageCopiedToClipboard), cx);
         self.close_after_task_action(window, cx);
+    }
+
+    /// Copies the image (`RequestCopyToClipboardAsync`), and says whether it did.
+    fn copy_exported(&mut self, cx: &mut Context<Self>) -> bool {
+        let image = self.exported();
+        if let Some(copy) = self.config.services.copy.clone() {
+            return copy(image, cx);
+        }
+        arboard::Clipboard::new()
+            .and_then(|mut c| c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() }))
+            .inspect_err(|e| log::error!("copy failed: {e}"))
+            .is_ok()
+    }
+
+    /// The image as it is needs no automatic copy: the blank one under the start screen (`HasPreviewImage` is false).
+    pub(crate) fn skip_auto_copy(&mut self) {
+        self.auto_copy_seen = Some((self.loads, self.editor.edit_count()));
+    }
+
+    /// "Auto copy image to clipboard" (`QueueAutoCopyImageToClipboard`): the image is copied as it opens and after each
+    /// edit, once the edits pause, so a held key or a dragged slider doesn't copy it at every step.
+    fn queue_auto_copy(&mut self, cx: &mut Context<Self>) {
+        let state = (self.loads, self.editor.edit_count());
+        if !self.editor.options.auto_copy_image_to_clipboard || self.auto_copy_seen == Some(state) {
+            return;
+        }
+        self.auto_copy_seen = Some(state);
+        self.auto_copy = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+            let _ = this.update(cx, |v, cx| v.finish_auto_copy(cx));
+        }));
+    }
+
+    /// Makes the automatic copy that is still to come, if there is one.
+    fn finish_auto_copy(&mut self, cx: &mut Context<Self>) {
+        if self.auto_copy.take().is_some() {
+            self.copy_exported(cx);
+        }
     }
 
     /// Shows a toast for 2.4 seconds, kept open while hovered (`MainViewModel.ShowNotification`).
@@ -1211,32 +1221,6 @@ impl EditorView {
         self.popup = None;
         self.context_menu = Some(position);
         cx.notify();
-    }
-
-    pub fn cut_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let changes = self.editor.cut_selected();
-        self.apply(changes, window, cx);
-    }
-
-    pub fn copy_annotation(&mut self) {
-        self.editor.copy_selected();
-    }
-
-    /// Ctrl+V: image files or an image on the system clipboard first, then a copied annotation
-    /// (`OnPasteRequested`).
-    pub fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            if let Some((image, file)) = crate::start_screen::clipboard_image_file(&mut clipboard) {
-                self.insert_external_image(image, Some(file.to_string_lossy().into_owned()), window, cx);
-                return;
-            }
-            if let Some(image) = crate::start_screen::clipboard_image(&mut clipboard) {
-                self.insert_external_image(image, None, window, cx);
-                return;
-            }
-        }
-        let changes = self.editor.paste_annotation();
-        self.apply(changes, window, cx);
     }
 
     pub fn flatten_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1940,6 +1924,10 @@ impl EditorView {
 }
 
 impl ToolbarHost for EditorView {
+    fn insert_pasted_image(&mut self, image: image::RgbaImage, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.insert_external_image(image, path, window, cx);
+    }
+
     fn editor(&self) -> &Editor {
         &self.editor
     }
@@ -2138,6 +2126,7 @@ impl Render for EditorView {
         if self.anim.background.animating() || self.anim.effect_panel.animating() || self.anim.browser.animating() || self.anim.toolbars.animating() {
             window.request_animation_frame();
         }
+        self.queue_auto_copy(cx);
         self.sync_dpi_scale(window);
         self.apply_pending_zoom_to_fit(window);
         let pl = self.layout(window);
@@ -2695,7 +2684,8 @@ impl EditorView {
     }
 
     /// Gives the options to the host (`EditorConfig::on_options`), once, when the editor closes.
-    pub(crate) fn hand_back_options(&mut self, window: &Window, cx: &mut App) {
+    pub(crate) fn hand_back_options(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.finish_auto_copy(cx);
         if let Some(f) = self.config.on_options.take() {
             self.save_window_state(window);
             f(&self.editor.options, cx);
@@ -2821,6 +2811,67 @@ mod tests {
             toolbar::apply_color(v, Popup::ShadowColor, Rgba8::BLACK, None);
             assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, color: Rgba8::BLACK, ..own }));
         });
+    }
+
+    #[gpui::test]
+    fn the_shortcuts_edit_the_selected_shape_unless_a_dialog_is_open(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            let mut key = |v: &mut EditorView, keys: &'static str| {
+                let keystroke = gpui::Keystroke::parse(keys).unwrap();
+                v.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+                (v.editor.document.annotations.len(), v.editor.selected().map(|a| a.start.x))
+            };
+            assert_eq!(key(v, "shift-right"), (1, Some(60.0)));
+            assert_eq!(key(v, "ctrl-shift-c"), (1, Some(60.0)));
+            assert_eq!(key(v, "ctrl-x"), (0, None));
+            assert_eq!(key(v, "ctrl-z").0, 1);
+            v.modal = Some(Modal::StartScreen(Default::default()));
+            assert_eq!(key(v, "shift-delete").0, 1);
+            v.modal = None;
+            assert_eq!(key(v, "shift-delete").0, 0);
+            v.paste_annotation(window, cx);
+            assert_eq!(v.editor.selected().map(|a| a.start.x), Some(80.0));
+        });
+    }
+
+    #[gpui::test]
+    fn auto_copy_copies_the_opened_image_and_each_edit(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        let copies = std::rc::Rc::new(std::cell::Cell::new(0));
+        view.update(cx, |v, _| {
+            let count = copies.clone();
+            v.config.services.copy = Some(std::rc::Rc::new(move |_, _| {
+                count.set(count.get() + 1);
+                true
+            }));
+        });
+        let copies_after = |edit: &dyn Fn(&mut EditorView, &mut Window, &mut Context<EditorView>), cx: &mut VisualTestContext| {
+            view.update_in(cx, |v, window, cx| {
+                edit(v, window, cx);
+                cx.notify();
+            });
+            draw_frame(cx);
+            cx.executor().advance_clock(Duration::from_millis(200));
+            cx.run_until_parked();
+            copies.get()
+        };
+        assert_eq!(copies_after(&|_, _, _| {}, cx), 0, "the option is off");
+        assert_eq!(copies_after(&|v, _, _| v.editor.options.auto_copy_image_to_clipboard = true, cx), 1);
+        assert_eq!(copies_after(&|_, _, _| {}, cx), 1, "nothing changed");
+        let nudges = |v: &mut EditorView, _: &mut Window, _: &mut Context<EditorView>| {
+            v.editor.nudge_selected(1.0, 0.0);
+            v.editor.nudge_selected(1.0, 0.0);
+        };
+        assert_eq!(copies_after(&nudges, cx), 2);
+        assert_eq!(copies_after(&|v, _, _| assert!(v.editor.undo().any()), cx), 3);
+        // Closed before the copy was made: it is made then.
+        view.update_in(cx, |v, window, cx| {
+            v.editor.undo();
+            v.queue_auto_copy(cx);
+            v.hand_back_options(window, cx);
+        });
+        assert_eq!(copies.get(), 4);
     }
 
     /// The timer of a toast closed by a click doesn't close the next one early.

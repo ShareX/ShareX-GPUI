@@ -106,6 +106,38 @@ fn upload() -> crate::before_upload_window::Info {
     crate::before_upload_window::Info { data: crate::before_upload_window::DataType::Image, file_name: "picture.png".into(), image: Some(Arc::new(image())) }
 }
 
+/// A folder where a file is to be written, which fails.
+fn folder_in_the_way(name: &str) -> PathBuf {
+    let folder = crate::test_support::temp_dir("window-tests-folder").join(name);
+    std::fs::create_dir(&folder).unwrap();
+    folder
+}
+
+/// The image editor's host says why a picture could not be saved.
+fn editor_save_fails(cx: &mut App) {
+    let save = crate::jobs::editor_services(&TaskSettings::default()).save.unwrap();
+    let done = Box::new(|outcome, _: &mut App| assert_eq!(outcome, sharex_editor::SaveOutcome::Failed));
+    save(image(), Some(folder_in_the_way("picture.png")), done, cx);
+}
+
+/// Adds two tasks to a history that can't be written: a notification says so, and the second replaces it.
+#[cfg(any(windows, target_os = "macos"))]
+fn history_write_fails(cx: &mut App) {
+    let state = AppState::get_mut(cx);
+    state.paths = AppPaths { personal_folder: crate::test_support::temp_dir("window-tests-history").to_path_buf(), portable: false, sandbox: false };
+    std::fs::create_dir(state.paths.history_file()).unwrap();
+    for _ in 0..2 {
+        crate::tasks::add_to_history(&task(None), "Image", "Imgur", &Default::default(), cx);
+    }
+}
+
+/// A file from a watched folder that can't be moved to the screenshots folder: a notification says so.
+#[cfg(any(windows, target_os = "macos"))]
+fn watched_file_not_moved(cx: &mut App) {
+    let folder = crate::test_support::temp_dir("window-tests-watch");
+    crate::watch_folders::move_and_upload(folder.join("gone.png"), folder.join("moved.png"), TaskSettings::default(), cx);
+}
+
 /// The main window with tasks of every kind, in the list or as thumbnails.
 fn main_window(view: TaskViewMode, cx: &mut App) {
     let state = AppState::get_mut(cx);
@@ -167,6 +199,7 @@ windows! {
     after_capture_file: |cx| crate::after_capture_window::show_file(picture(), TaskSettings::default(), |_, _| {}, cx);
     before_upload: |cx| drop(crate::before_upload_window::ask(upload(), TaskSettings::default(), cx));
     after_upload: |cx| crate::after_upload_window::show(task(None), Some(1200), false, cx);
+    editor_save_error: editor_save_fails;
     file_exists: |cx| drop(crate::file_exist_window::ask(picture(), cx));
     hash_checker_file: |cx| crate::hash_checker_window::show(Some(picture()), &TaskSettings::default(), cx);
     image_combiner_files: |cx| crate::image_combiner_window::show(vec![picture(), picture()], TaskSettings::default(), cx);
@@ -183,6 +216,14 @@ windows! {
 }
 
 // Closing these ends ShareX or finishes its first start, so they are only opened and drawn.
+// Elsewhere a notification can be the desktop's own, which is no window here.
+#[cfg(any(windows, target_os = "macos"))]
+windows! {
+    closes: true;
+    history_notification: history_write_fails;
+    watch_folder_notification: watched_file_not_moved;
+}
+
 windows! {
     closes: false;
     main_empty: |cx| crate::main_window::open(cx).unwrap();

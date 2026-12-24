@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 秒"
   ScreenRecorderBar_StartDelay_5Seconds: "5 秒"
   ScreenRecorderBar_SystemAudio: "システム音声"
+  ScreenRecorderBar_TargetUnavailable: "録画対象として選択したウィンドウは利用できなくなりました。"
   ScreenRecorderBar_Volume: "録音音量 (%)"
   ScreenshotDelay0S: "スクリーンショットを{0}秒後に起動する"
   SettingManager_BackupDuplicateEntry: "{0} がバックアップ内に複数あります。"

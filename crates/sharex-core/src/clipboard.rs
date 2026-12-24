@@ -62,9 +62,19 @@ pub fn copy_image_named(image: &image::RgbaImage, file_name: Option<&str>) -> an
     {
         use image::ImageEncoder as _;
         let alternative = ALTERNATIVE_COPY_IMAGE.load(Ordering::Relaxed);
-        let dib = if alternative && !COPY_IMAGE_FILL_BACKGROUND.load(Ordering::Relaxed) { alpha_dib(image) } else { opaque_dib(image) };
-        let mut png = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut png).write_image(image.as_raw(), image.width(), image.height(), image::ExtendedColorType::Rgba8)?;
+        let keep_alpha = alternative && !COPY_IMAGE_FILL_BACKGROUND.load(Ordering::Relaxed);
+        // Both formats at once: this mostly runs on the UI thread, right after a capture.
+        let (dib, png) = std::thread::scope(|scope| {
+            let png = scope.spawn(|| {
+                let mut png = Vec::new();
+                image::codecs::png::PngEncoder::new(&mut png)
+                    .write_image(image.as_raw(), image.width(), image.height(), image::ExtendedColorType::Rgba8)
+                    .map(|()| png)
+            });
+            let dib = if keep_alpha { alpha_dib(image) } else { opaque_dib(image) };
+            (dib, png.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+        });
+        let png = png?;
         let html = image_html(file_name, alternative);
         // Held so this copy never runs while arboard's handle uses the clipboard.
         let _guard = clipboard_lock();

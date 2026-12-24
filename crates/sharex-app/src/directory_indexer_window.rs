@@ -87,8 +87,8 @@ pub fn index_folder_dialog(cx: &mut App) {
 }
 
 /// `UploadManager.IndexFolder(folderPath)`: indexes the folder off the UI thread with the task's indexer settings and
-/// uploads the output as text, named with the output format's extension. A folder that does not exist is ignored; an
-/// indexing error is logged.
+/// uploads the output as text, named with the output format's extension. A folder that does not exist is ignored; a
+/// notification shows an indexing error, which the C# app only logs.
 pub fn index_folder(folder: PathBuf, task: TaskSettings, cx: &mut App) {
     if !folder.is_dir() {
         return;
@@ -103,7 +103,10 @@ pub fn index_folder(folder: PathBuf, task: TaskSettings, cx: &mut App) {
                 cx.update(|cx| crate::upload_jobs::upload_text_with_extension(source, task, extension(output), cx));
             }
             Ok(_) => {}
-            Err(e) => log::warn!("indexing {} failed: {e:#}", folder.display()),
+            Err(e) => {
+                log::warn!("indexing {} failed: {e:#}", folder.display());
+                cx.update(|cx| crate::notification::show_error(&format!("{}\n\n{e:#}", folder.display()), cx));
+            }
         }
     })
     .detach();

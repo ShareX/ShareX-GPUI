@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 सेकंड"
   ScreenRecorderBar_StartDelay_5Seconds: "5 सेकंड"
   ScreenRecorderBar_SystemAudio: "सिस्टम ऑडियो"
+  ScreenRecorderBar_TargetUnavailable: "रिकॉर्डिंग के लिए चुनी गई विंडो अब उपलब्ध नहीं है।"
   ScreenRecorderBar_Volume: "रिकॉर्डिंग की आवाज़ (%)"
   ScreenshotDelay0S: "स्क्रीनशॉट विलंब: {0} सेकंड"
   SettingManager_BackupDuplicateEntry: "{0} बैकअप में एक से अधिक बार है।"

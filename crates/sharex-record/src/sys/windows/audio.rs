@@ -45,6 +45,8 @@ pub(crate) struct WasapiCapture {
     start_event: Arc<WinEvent>,
     failure: Arc<Mutex<Option<String>>>,
     thread: Option<JoinHandle<()>>,
+    /// How many of the devices asked for opened.
+    pub(crate) sources: usize,
 }
 
 impl WasapiCapture {
@@ -52,7 +54,7 @@ impl WasapiCapture {
         let stop_event = Arc::new(WinEvent::new(true)?);
         let start_event = Arc::new(WinEvent::new(true)?);
         let failure: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-        let (prep_tx, prep_rx) = mpsc::sync_channel::<Result<()>>(1);
+        let (prep_tx, prep_rx) = mpsc::sync_channel::<Result<usize>>(1);
 
         let cfg = WasapiConfig {
             capture_system_audio: options.capture_system_audio,
@@ -78,9 +80,13 @@ impl WasapiCapture {
             start_event,
             failure,
             thread: Some(handle),
+            sources: 0,
         };
         match prep_rx.recv() {
-            Ok(Ok(())) => Ok(cap),
+            Ok(Ok(sources)) => {
+                cap.sources = sources;
+                Ok(cap)
+            }
             Ok(Err(e)) => {
                 cap.stop_and_join();
                 Err(e)
@@ -139,7 +145,7 @@ fn run_wasapi_thread(
     stop_event: Arc<WinEvent>,
     start_event: Arc<WinEvent>,
     failure: Arc<Mutex<Option<String>>>,
-    prep_tx: mpsc::SyncSender<Result<()>>,
+    prep_tx: mpsc::SyncSender<Result<usize>>,
 ) {
     let mut prep_tx = Some(prep_tx);
     let result = (|| -> Result<()> {
@@ -176,7 +182,7 @@ fn run_wasapi_thread(
         }
 
         if let Some(tx) = prep_tx.take() {
-            let _ = tx.send(Ok(()));
+            let _ = tx.send(Ok(endpoints.len()));
         }
 
         let wait_start = [stop_event.raw(), start_event.raw()];

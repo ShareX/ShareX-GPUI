@@ -758,6 +758,7 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     // The settings files that could not be read are shown with the personal folder errors, before any window.
     let mut startup_errors = startup.errors;
     startup_errors.extend(state.take_unreadable_settings());
+    startup_errors.extend(migrate_history(&state.paths));
     // `CleanupManager.CleanupAsync`: the oldest settings backups and log files, off the start's path.
     let (cleanup_paths, cleanup_config) = (state.paths.clone(), state.config.clone());
     sharex_ui::large_stack::spawn("startup-cleanup", move || {
@@ -799,6 +800,27 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
         },
         cx,
     );
+}
+
+/// `SettingManager.MigrateHistoryFile`: the history of a ShareX version from before the database moves into it, before
+/// anything is added to it.
+fn migrate_history(paths: &AppPaths) -> Option<sharex_core::paths::StartupError> {
+    if paths.sandbox {
+        return None;
+    }
+    let file = paths.old_history_file();
+    match sharex_history::json_file::migrate(&file, &paths.history_file(), &paths.backup_folder()) {
+        Ok(moved) => {
+            if moved {
+                log::info!("the history file {} moved into {}", file.display(), paths.history_file().display());
+            }
+            None
+        }
+        Err(e) => {
+            log::error!("migrating the history file failed: {e:#}");
+            Some(sharex_core::paths::StartupError::Migration { error: format!("{e:#}") })
+        }
+    }
 }
 
 /// What a launch that handed its arguments to the running instance still does: nothing, unless the personal folder

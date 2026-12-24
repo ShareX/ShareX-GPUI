@@ -648,7 +648,7 @@ pub enum StartupError {
     /// `FileHelpers.CreateDirectory` in `MigrateConfig` could not create `Documents/ShareX`. The C# app shows this
     /// and carries on, so the move that follows fails too.
     CreateDirectory { error: String },
-    /// `MigrateConfig` failed (`exception.ShowError()`).
+    /// `MigrateConfig` or `MigrateHistoryFile` failed (`exception.ShowError()`).
     Migration { error: String },
     /// `EnsurePersonalFolder`: the personal folder could not be created, and the default folder is used instead.
     PersonalFolder {
@@ -1000,6 +1000,11 @@ impl AppPaths {
 
     pub fn history_file(&self) -> PathBuf {
         self.personal_folder.join("History.db")
+    }
+
+    /// The history of ShareX versions before the database (`HistoryFilePathOld`).
+    pub fn old_history_file(&self) -> PathBuf {
+        self.personal_folder.join("History.json")
     }
 
     pub fn application_config_file(&self) -> PathBuf {

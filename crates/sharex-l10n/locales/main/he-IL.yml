@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 שניות"
   ScreenRecorderBar_StartDelay_5Seconds: "5 שניות"
   ScreenRecorderBar_SystemAudio: "שמע המערכת"
+  ScreenRecorderBar_TargetUnavailable: "החלון שנבחר להקלטה אינו זמין עוד."
   ScreenRecorderBar_Volume: "עוצמת הקול בהקלטה (%)"
   ScreenshotDelay0S: "השהייה בצילום מסך: {0} שניות"
   SettingManager_BackupDuplicateEntry: "{0} מופיע בגיבוי יותר מפעם אחת."

@@ -162,6 +162,13 @@ pub trait ToolbarHost: 'static + Sized {
     /// The image file `path` picked for the canvas could not be read (already logged). Region capture has nowhere to
     /// show it: a box can open behind its overlay.
     fn image_unreadable(&mut self, _path: &std::path::Path, _cx: &mut Context<Self>) {}
+    /// Inserts an image pasted from the clipboard; `path` is the copied file it was read from.
+    fn insert_pasted_image(&mut self, image: image::RgbaImage, path: Option<String>, window: &mut Window, cx: &mut Context<Self>);
+    /// Pastes the annotation copied last (`PasteInternalShape`).
+    fn paste_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = self.editor_mut().paste_annotation();
+        self.apply(changes, window, cx);
+    }
     fn popup(&self) -> Option<Popup>;
     fn set_popup(&mut self, popup: Option<Popup>, cx: &mut Context<Self>);
     /// Opens `popup`, or closes it when it is open.

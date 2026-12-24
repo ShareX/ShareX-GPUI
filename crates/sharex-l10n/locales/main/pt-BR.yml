@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 segundos"
   ScreenRecorderBar_StartDelay_5Seconds: "5 segundos"
   ScreenRecorderBar_SystemAudio: "Áudio do sistema"
+  ScreenRecorderBar_TargetUnavailable: "A janela selecionada para gravar não está mais disponível."
   ScreenRecorderBar_Volume: "Volume da gravação (%)"
   ScreenshotDelay0S: "Atraso na captura de tela: {0}s"
   SettingManager_BackupDuplicateEntry: "{0} aparece mais de uma vez no backup."

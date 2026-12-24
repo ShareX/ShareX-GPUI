@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 วินาที"
   ScreenRecorderBar_StartDelay_5Seconds: "5 วินาที"
   ScreenRecorderBar_SystemAudio: "เสียงระบบ"
+  ScreenRecorderBar_TargetUnavailable: "หน้าต่างที่เลือกสำหรับบันทึกไม่พร้อมใช้งานแล้ว"
   ScreenRecorderBar_Volume: "ระดับเสียงในบันทึก (%)"
   ScreenshotDelay0S: "หน่วงเวลาจับภาพหน้าจอ: {0} วินาที"
   SettingManager_BackupDuplicateEntry: "มี {0} ในข้อมูลสำรองมากกว่าหนึ่งครั้ง"

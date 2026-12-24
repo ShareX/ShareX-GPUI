@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 ثانیه"
   ScreenRecorderBar_StartDelay_5Seconds: "5 ثانیه"
   ScreenRecorderBar_SystemAudio: "صدای سیستم"
+  ScreenRecorderBar_TargetUnavailable: "پنجرهٔ انتخاب‌شده برای ضبط دیگر در دسترس نیست."
   ScreenRecorderBar_Volume: "بلندی صدای ضبط (%)"
   ScreenshotDelay0S: "تاخیر ضبط: {0} ثانیه"
   SettingManager_BackupDuplicateEntry: "{0} بیش از یک بار در پشتیبان وجود دارد."
