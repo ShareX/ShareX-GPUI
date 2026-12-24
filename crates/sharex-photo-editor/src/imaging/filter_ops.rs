@@ -635,20 +635,29 @@ pub fn pointillize(source: &Pixmap, size: i32, background: Color, seed: i32) -> 
     let (width, height) = (source.width() as i32, source.height() as i32);
     let mut result = new_pixmap(width, height);
     let fill = background.premultiplied();
-    fill_pixmap(&mut result, fill);
     let mut random = DotNetRandom::new(seed);
     let count = width * height / (size * size / 2).max(1);
-    for _ in 0..count {
-        let x = random.next_max(width);
-        let y = random.next_max(height);
-        let c = skia_unpremultiply(cells.at(x, y));
-        let mut paint = tiny_skia::Paint::default();
-        paint.set_color_rgba8(c.r, c.g, c.b, c.a);
-        paint.anti_alias = true;
-        if let Some(circle) = tiny_skia::PathBuilder::from_circle(x as f32, y as f32, size as f32 / 2.0) {
-            result.fill_path(&circle, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+    let dots: Vec<(i32, i32)> = (0..count).map(|_| (random.next_max(width), random.next_max(height))).collect();
+    // Each band of the image draws, in the same order, the dots that reach into it, on a canvas with room for the
+    // whole of them: a dot cut at the band's edge would get another outline than its other half.
+    let stride = width as usize * 4;
+    let rows_per_band = (height as usize / 64).max(16).max(size as usize);
+    par_chunks_mut(result.data_mut(), stride * rows_per_band, |start, rows| {
+        let (first, end) = ((start / stride) as i32, ((start + rows.len()) / stride) as i32);
+        let (top, bottom) = ((first - size).max(0), (end + size).min(height));
+        let mut canvas = new_pixmap(width, bottom - top);
+        fill_pixmap(&mut canvas, fill);
+        for &(x, y) in dots.iter().filter(|(_, y)| y + size / 2 + 1 >= first && y - size / 2 - 1 < end) {
+            let c = skia_unpremultiply(cells.at(x, y));
+            let mut paint = tiny_skia::Paint::default();
+            paint.set_color_rgba8(c.r, c.g, c.b, c.a);
+            paint.anti_alias = true;
+            if let Some(circle) = tiny_skia::PathBuilder::from_circle(x as f32, (y - top) as f32, size as f32 / 2.0) {
+                canvas.fill_path(&circle, &paint, tiny_skia::FillRule::Winding, tiny_skia::Transform::identity(), None);
+            }
         }
-    }
+        rows.copy_from_slice(&canvas.data()[(first - top) as usize * stride..][..rows.len()]);
+    });
     result
 }
 

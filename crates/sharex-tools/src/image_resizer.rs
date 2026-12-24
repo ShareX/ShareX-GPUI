@@ -309,7 +309,11 @@ pub fn save(
     jpeg_quality: u8,
     background_color: Rgba<u8>,
 ) -> Result<()> {
-    let bytes = encode_to_vec(image, format, jpeg_quality, background_color)?;
+    write_file(file_path, &encode_to_vec(image, format, jpeg_quality, background_color)?)
+}
+
+/// Writes `bytes` over anything already at `file_path`, in a folder created when it is missing.
+pub(crate) fn write_file(file_path: &Path, bytes: &[u8]) -> Result<()> {
     create_parent_folder(file_path)?;
     fs::write(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
 }
@@ -401,20 +405,6 @@ pub fn can_resize(
         && !output_file_name.trim().is_empty()
 }
 
-/// The images of a batch one after another, decoded as they are reached. A file that is missing or cannot be decoded
-/// is left out, like the `File.Exists` and `LoadImage` checks of every tool's legacy loop.
-pub(crate) fn loadable_images<I, P>(image_files: I) -> impl Iterator<Item = (PathBuf, RgbaImage)>
-where
-    I: IntoIterator<Item = P>,
-    P: AsRef<Path>,
-{
-    image_files.into_iter().filter_map(|file_path| {
-        let file_path = file_path.as_ref();
-        let source = file_path.is_file().then(|| load_image(file_path)).flatten()?;
-        Some((file_path.to_path_buf(), source))
-    })
-}
-
 /// `ImageResizerViewModel.ResizeImages`: resize every loadable image in `image_files` and save it to
 /// `output_folder` under the filled-in `output_file_name`, returning the files written, in order. A file
 /// that is missing or cannot be decoded is skipped, like the `File.Exists` and `LoadImage` checks of the
@@ -436,26 +426,18 @@ where
     I: IntoIterator<Item = P>,
     P: AsRef<Path>,
 {
-    let mut output_files = Vec::new();
-    for (file_path, source) in loadable_images(image_files) {
+    let make = |file_path: &Path, source: RgbaImage| {
         let output = resize(&source, width, height, mode)?;
         let output_path = build_output_path(
             output_folder,
             output_file_name,
-            &source_stem(&file_path),
+            &source_stem(file_path),
             format,
         );
-        save(
-            &output,
-            &output_path,
-            format,
-            jpeg_quality,
-            background_color,
-        )?;
-        output_files.push(output_path);
-    }
-
-    Ok(output_files)
+        Ok((output_path, encode_to_vec(&output, format, jpeg_quality, background_color)?))
+    };
+    let output_bytes = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+    crate::batch::save_images(image_files, output_bytes, make, write_file)
 }
 
 /// C#'s `Math.Round(double)`: round to the nearest integer, halves to the nearest even integer.
@@ -696,7 +678,7 @@ fn encode<W: Write>(
 
 /// `FileHelpers.CreateDirectoryFromFilePath`: create the folder of `file_path` if it is missing. A file with
 /// no folder (a bare name) is left alone, like the empty-directory guard of the legacy helper.
-pub(crate) fn create_parent_folder(file_path: &Path) -> Result<()> {
+fn create_parent_folder(file_path: &Path) -> Result<()> {
     if let Some(parent) = file_path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

@@ -3694,49 +3694,45 @@ fn color_halftone(source: &RgbaImage, v: &Values) -> RgbaImage {
     let px = skia_pixels(source);
     // The C# rotates each channel's grid but then samples and draws at the unrotated grid point, so all four share
     // one axis-aligned grid: gx, gy = -size, 0, size, ... below w + 2 size and h + 2 size.
-    let count = |len: i32| ((len + size * 2 - 1 + size) / size).max(0) as usize;
+    let count = |len: i32| (len + size * 2 - 1 + size) / size;
     let (gw, gh) = (count(w), count(h));
-    // Dot radii per grid point and channel (cyan, magenta, yellow, key), 0 when no dot is drawn.
-    let mut radii = vec![[0f32; 4]; gw * gh];
-    for j in 0..gh {
-        let gy = -size + j as i32 * size;
-        for i in 0..gw {
-            let gx = -size + i as i32 * size;
-            let sc = px[(gy.clamp(0, h - 1) * w + gx.clamp(0, w - 1)) as usize];
-            let values = [
-                1.0 - sc[0] as f32 / 255.0,
-                1.0 - sc[1] as f32 / 255.0,
-                1.0 - sc[2] as f32 / 255.0,
-                1.0 - luminance01(sc),
-            ];
-            for (r, value) in radii[j * gw + i].iter_mut().zip(values) {
-                let dot = size as f32 * 0.5 * value;
-                *r = if dot > 0.5 { dot } else { 0.0 };
-            }
-        }
-    }
+    // The dots of a grid row, with the radius of each channel (cyan, magenta, yellow, key), 0 when no dot is drawn.
+    let radii = |gy: i32| {
+        let row = &px[(gy.clamp(0, h - 1) * w) as usize..][..w as usize];
+        (0..gw).map(move |i| {
+            let gx = -size + i * size;
+            let sc = row[gx.clamp(0, w - 1) as usize];
+            let values = [1.0 - sc[0] as f32 / 255.0, 1.0 - sc[1] as f32 / 255.0, 1.0 - sc[2] as f32 / 255.0, 1.0 - luminance01(sc)];
+            let radii = values.map(|value| size as f32 * 0.5 * value).map(|dot| if dot > 0.5 { dot } else { 0.0 });
+            (gx, radii)
+        })
+    };
     // Each channel's dots drawn antialiased with Multiply onto white, channel after channel, as Skia draws them. The
-    // dots of one channel are at most as wide as the grid step, so they never overlap and go in one path.
+    // dots of one channel are at most as wide as the grid step, so they never overlap and go in one path. Each band
+    // of the image draws the grid rows that reach into it.
     const COLORS: [Px; 4] = [[0, 255, 255, 255], [255, 0, 255, 255], [255, 255, 0, 255], [0, 0, 0, 255]];
-    let mut canvas = filled_pixmap(w as u32, h as u32, [255, 255, 255, 255]);
-    for (ch, color) in COLORS.iter().enumerate() {
-        let mut pb = PathBuilder::new();
-        for j in 0..gh {
-            let gy = (-size + j as i32 * size) as f32;
-            for i in 0..gw {
-                let r = radii[j * gw + i][ch];
-                if r > 0.0 {
-                    push_circle(&mut pb, (-size + i as i32 * size) as f32, gy, r);
-                }
+    par_bands(w as usize, h as usize, size as usize * 4, |y0, rows| {
+        let band = (rows.len() / w as usize) as i32;
+        let y0 = y0 as i32;
+        let dots: Vec<(i32, i32, [f32; 4])> = (0..gh)
+            .map(|j| -size + j * size)
+            .filter(|gy| gy + size > y0 && gy - size < y0 + band)
+            .flat_map(|gy| radii(gy).map(move |(gx, radii)| (gx, gy - y0, radii)))
+            .collect();
+        rows.fill([255; 4]);
+        let mut canvas = tiny_skia::PixmapMut::from_bytes(rows.as_flattened_mut(), w as u32, band as u32).expect("a band of whole rows");
+        for (ch, color) in COLORS.iter().enumerate() {
+            let mut pb = PathBuilder::new();
+            for (x, y, radii) in &dots {
+                push_circle(&mut pb, *x as f32, *y as f32, radii[ch]);
+            }
+            if let Some(path) = pb.finish() {
+                let mut p = paint(*color);
+                p.blend_mode = tiny_skia::BlendMode::Multiply;
+                canvas.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
             }
         }
-        if let Some(path) = pb.finish() {
-            let mut p = paint(*color);
-            p.blend_mode = tiny_skia::BlendMode::Multiply;
-            canvas.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
-        }
-    }
-    from_pixmap(&canvas)
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

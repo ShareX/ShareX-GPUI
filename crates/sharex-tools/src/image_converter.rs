@@ -38,11 +38,10 @@ use image::codecs::webp::WebPEncoder;
 use image::{
     DynamicImage, ExtendedColorType, ImageEncoder, Rgba, RgbaImage,
 };
-use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::image_resizer::{catmull_rom_kernel, create_parent_folder, loadable_images, resample};
+use crate::image_resizer::{catmull_rom_kernel, resample, write_file};
 
 /// Legacy's converter has its own copies of these, which do what the resizer's do.
 pub use crate::image_resizer::{default_output_folder, load_image, preview_size, source_stem};
@@ -433,10 +432,7 @@ pub fn create_preview(file_path: &Path, options: &ConvertOptions) -> Result<Imag
 /// (`FileMode.Create`). Legacy encodes to memory first and opens the file only to write it, so a
 /// failed encode leaves no half-written or empty file behind; this port does the same.
 pub fn save(image: &RgbaImage, file_path: &Path, options: &ConvertOptions) -> Result<()> {
-    let bytes = encode_to_vec(image, options)?;
-    create_parent_folder(file_path)?;
-    fs::write(file_path, bytes)
-        .with_context(|| format!("failed to write {}", file_path.display()))
+    write_file(file_path, &encode_to_vec(image, options)?)
 }
 
 /// `ImageConverterViewModel.ConvertImages`: convert every loadable image in `image_files` and write it
@@ -455,19 +451,16 @@ where
     I: IntoIterator<Item = P>,
     P: AsRef<Path>,
 {
-    let mut output_files = Vec::new();
-    for (file_path, source) in loadable_images(image_files) {
+    let convert = |file_path: &Path, source: RgbaImage| {
         let output_path = build_output_path(
             output_folder,
             output_file_name,
-            &source_stem(&file_path),
+            &source_stem(file_path),
             options.format,
         );
-        save(&source, &output_path, options)?;
-        output_files.push(output_path);
-    }
-
-    Ok(output_files)
+        Ok((output_path, encode_to_vec(&source, options)?))
+    };
+    crate::batch::save_images(image_files, 0, convert, write_file)
 }
 
 /// The pure part of `ImageConverterViewModel.CanConvert`: at least one image, an existing output
@@ -2052,6 +2045,7 @@ mod tests {
     use crate::test_support::{solid, temp_folder};
     use image::{ColorType, GenericImageView};
     use std::collections::HashSet;
+    use std::fs;
 
     const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
     const BLUE: Rgba<u8> = Rgba([0, 0, 255, 255]);

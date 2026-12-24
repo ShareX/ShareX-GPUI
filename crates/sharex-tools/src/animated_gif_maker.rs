@@ -6,6 +6,7 @@
 //! over it once complete.
 
 use crate::animated_gif_trimmer::TemporaryFile;
+use crate::batch::{frames_at_once, map_at_once};
 use crate::image_converter::GifQuality;
 use crate::image_converter::gif::quantize;
 use crate::image_resizer::{self, ImageResizeMode};
@@ -54,12 +55,35 @@ pub fn create_preview_frames(files: &[impl AsRef<Path>]) -> Result<Vec<RgbaImage
     validate(files)?;
     let first = load(files[0].as_ref())?;
     let canvas = preview_size(first.width(), first.height());
+    let at_once = frames_at_once(first.dimensions());
     let mut frames = Vec::with_capacity(files.len());
-    frames.push(fit(first, canvas)?);
-    for file in &files[1..] {
-        frames.push(fit(load(file.as_ref())?, canvas)?);
+    let mut sources = sources(first, files);
+    while frames.len() < files.len() {
+        for frame in map_at_once(sources.by_ref().take(at_once).collect(), |source| fit(source.load()?, canvas)) {
+            frames.push(frame?);
+        }
     }
     Ok(frames)
+}
+
+/// A frame's image: the first one is loaded before the others, for its size.
+enum Source<'a> {
+    Loaded(RgbaImage),
+    File(&'a Path),
+}
+
+impl Source<'_> {
+    fn load(self) -> Result<RgbaImage> {
+        match self {
+            Source::Loaded(image) => Ok(image),
+            Source::File(path) => load(path),
+        }
+    }
+}
+
+/// The images of `files`, the first of which is `first`.
+fn sources<'a>(first: RgbaImage, files: &'a [impl AsRef<Path>]) -> impl Iterator<Item = Source<'a>> {
+    std::iter::once(Source::Loaded(first)).chain(files[1..].iter().map(|file| Source::File(file.as_ref())))
 }
 
 /// `Create`: writes the GIF to `output`, every frame `delay` milliseconds, looping `repeat_count` more times (0 for
@@ -82,20 +106,25 @@ fn write(file: &File, files: &[impl AsRef<Path>], delay: u32, loop_animation: bo
     let first = load(files[0].as_ref())?;
     let canvas = first.dimensions();
     let mut writer = BufWriter::new(file);
-    let mut add = |frame: RgbaImage, first_frame: bool| -> Result<()> {
-        let indexed = quantize(&fit(frame, canvas)?, GifQuality::Adaptive)?;
-        if first_frame {
-            indexed.write_header(&mut writer)?;
+    let encode = |(index, source): (usize, Source)| -> Result<Vec<u8>> {
+        let indexed = quantize(&fit(source.load()?, canvas)?, GifQuality::Adaptive)?;
+        let mut bytes = Vec::new();
+        if index == 0 {
+            indexed.write_header(&mut bytes)?;
             // `CreateApplicationExtensionBlock(Repeat)` only when looping.
             if loop_animation {
-                writer.write_all(&crate::animated_gif_trimmer::netscape_loop_extension(repeat_count as u16))?;
+                bytes.extend(crate::animated_gif_trimmer::netscape_loop_extension(repeat_count as u16));
             }
         }
-        indexed.write_frame(&mut writer, delay)
+        indexed.write_frame(&mut bytes, delay)?;
+        Ok(bytes)
     };
-    add(first, true)?;
-    for file in &files[1..] {
-        add(load(file.as_ref())?, false)?;
+    let at_once = frames_at_once(canvas);
+    let mut sources = sources(first, files).enumerate();
+    for _ in (0..files.len()).step_by(at_once) {
+        for frame in map_at_once(sources.by_ref().take(at_once).collect(), encode) {
+            writer.write_all(&frame?)?;
+        }
     }
     writer.write_all(&[0x3B])?;
     writer.flush()?;
@@ -156,6 +185,27 @@ mod tests {
         }
         // No temporary file is left.
         assert_eq!(fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with(".sharex-gif-")).count(), 0);
+    }
+
+    /// More images than are worked on at once: every one is in the preview and in the file, in order.
+    #[test]
+    fn many_images_keep_their_order() {
+        let dir = temp_dir("many");
+        let colors: Vec<[u8; 4]> = (0..19u8).map(|i| [i * 13, 255 - i * 13, 40, 255]).collect();
+        let files: Vec<_> = colors.iter().enumerate().map(|(i, &c)| png(&dir, &format!("{i}.png"), 6, 4, c)).collect();
+        let preview = create_preview_frames(&files).unwrap();
+        assert_eq!(preview.iter().map(|f| f.get_pixel(3, 2).0).collect::<Vec<_>>(), colors);
+        let out = dir.join("many.gif");
+        create(&out, &files, 100, true, 0).unwrap();
+        let data = fs::read(&out).unwrap();
+        let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(&data)).unwrap().into_frames().collect_frames().unwrap();
+        assert_eq!(frames.iter().map(|f| f.buffer().get_pixel(3, 2).0).collect::<Vec<_>>(), colors);
+        // One that can't be loaded is named, and nothing is written.
+        let mut broken = files;
+        broken[12] = dir.join("missing.png");
+        let out = dir.join("broken.gif");
+        assert!(create(&out, &broken, 100, true, 0).unwrap_err().to_string().contains("missing.png"));
+        assert!(!out.exists());
     }
 
     #[test]

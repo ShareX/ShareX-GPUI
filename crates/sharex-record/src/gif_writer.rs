@@ -7,13 +7,14 @@
 //! C# writer does: once to build one adaptive palette for the whole recording ([`quantizer`]),
 //! then to map each frame to it, skip frames whose indices did not change (their time goes to the
 //! previous frame), and write only the changed rectangle, with unchanged pixels transparent
-//! and the canvas kept between frames. Delays are cumulative centiseconds (>= 10 ms), and
+//! and the canvas kept between frames. Several frames are mapped and compressed at once, each on
+//! its own thread; the file is the same as from one thread. Delays are cumulative centiseconds (>= 10 ms), and
 //! progress is reported `0..=100` (20% analysis, 80% encoding) with abort support.
 
 mod quantizer;
 
 use crate::VideoEncoderInfo;
-use quantizer::AdaptiveGifQuantizer;
+use quantizer::{AdaptiveGifQuantizer, DitherRows, GifPaletteMapper};
 use anyhow::{Context, Result, bail};
 use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
@@ -227,18 +228,11 @@ impl GifWriter {
             }
         };
 
-        // Reuse one pooled capture buffer for decoding and free the rest before encoding starts.
-        let mut bgra = {
-            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
-            let reused = pool.pop();
-            pool.clear();
-            pool.shrink_to_fit();
-            reused
-        }
-        .unwrap_or_else(|| vec![0u8; self.frame_bytes]);
-        if bgra.len() != self.frame_bytes {
-            bgra.resize(self.frame_bytes, 0);
-        }
+        // Reuse pooled capture buffers for decoding and free the rest before encoding starts.
+        let mut buffers = std::mem::take(&mut *self.pool.lock().unwrap_or_else(|e| e.into_inner()));
+        buffers.truncate(frames_at_once(self.width as usize * self.height as usize));
+        let mut bgra = buffers.pop().unwrap_or_default();
+        bgra.resize(self.frame_bytes, 0);
 
         let encode_result = (|| -> Result<()> {
             let (width, height) = (self.width as usize, self.height as usize);
@@ -258,7 +252,7 @@ impl GifWriter {
             }
             drop(reader);
             drop(decoder);
-            let mut mapper = quantizer.build();
+            let mapper = quantizer.build();
 
             file.seek(SeekFrom::Start(0))?;
             let mut reader = BufReader::with_capacity(256 * 1024, &mut file);
@@ -274,42 +268,56 @@ impl GifWriter {
             encoder.set_repeat(gif::Repeat::Infinite)?;
 
             let pixel_count = width * height;
-            let mut image = vec![0u8; pixel_count];
+            let at_once = (frames_at_once(pixel_count) as u64).min(frame_count) as usize;
+            let mut batch: Vec<MappedFrame> = std::iter::once(bgra)
+                .chain(buffers)
+                .chain(std::iter::repeat_with(Vec::new))
+                .take(at_once)
+                .map(|bgra| MappedFrame::new(bgra, pixel_count))
+                .collect();
+            // The indices of the frame before the batch.
             let mut previous: Option<Vec<u8>> = None;
             let mut pending: Option<PatchFrame> = None;
             let mut written_cs: i64 = 0;
-            for index in 0..frame_count {
+            let mut done: u64 = 0;
+            while done < frame_count {
+                let count = (frame_count - done).min(at_once as u64) as usize;
+                for frame in &mut batch[..count] {
+                    if aborted() {
+                        bail!("GIF encoding aborted.");
+                    }
+                    frame.timestamp_ns = decoder.read_frame(&mut reader, &mut frame.bgra)?;
+                }
+                run_strips(batch[..count].iter_mut().collect(), |frame| frame.map(&mapper, width, height));
+                for frame in &mut batch[..count] {
+                    std::mem::replace(&mut frame.mapped, Ok(()))?;
+                }
                 if aborted() {
                     bail!("GIF encoding aborted.");
                 }
-                let timestamp_ns = decoder.read_frame(&mut reader, &mut bgra)?;
-                mapper.quantize(&bgra, width, height, &mut image)?;
-                // Shared palette indices identify all changed pixels, including restored background.
-                // Skip duplicate frames and encode the rectangle containing the changes.
-                let bounds = match &previous {
-                    None => Some(Rect { x: 0, y: 0, width, height }),
-                    Some(prev) => changed_bounds(prev, &image, width),
-                };
-                if let Some(bounds) = bounds {
-                    if let Some(frame) = pending.take() {
-                        write_patch(&mut encoder, &frame, timestamp_ns, &mut written_cs)?;
+                let mut patches: Vec<Option<PatchFrame>> = (0..count).map(|_| None).collect();
+                run_strips(patches.iter_mut().enumerate().collect(), |(i, patch)| {
+                    let before = if i == 0 { previous.as_deref() } else { Some(&batch[i - 1].image[..]) };
+                    *patch = PatchFrame::new(&batch[i].image, before, width, height, mapper.palette_len());
+                });
+                for (frame, patch) in batch.iter().zip(patches) {
+                    if let Some(patch) = patch
+                        && let Some(frame_before) = pending.replace(patch)
+                    {
+                        write_patch(&mut encoder, &frame_before, frame.timestamp_ns, &mut written_cs)?;
                     }
-                    pending = Some(crop_frame(&image, previous.as_deref(), width, bounds, mapper.palette_len()));
+                    done += 1;
+                    if done < frame_count {
+                        report((20 + (done as u128 * 80) / frame_count as u128) as u8);
+                    }
                 }
-                match &mut previous {
-                    Some(prev) => std::mem::swap(prev, &mut image),
-                    None => previous = Some(std::mem::replace(&mut image, vec![0u8; pixel_count])),
-                }
-                if index + 1 < frame_count {
-                    report((20 + ((index + 1) as u128 * 80) / frame_count as u128) as u8);
-                }
+                std::mem::swap(previous.get_or_insert_with(|| vec![0u8; pixel_count]), &mut batch[count - 1].image);
             }
             // Free the mapper (and its nearest-color table) and frame buffers before final flush.
             drop(mapper);
             drop(reader);
             drop(decoder);
-            drop(bgra);
-            drop(image);
+            drop(batch);
             drop(previous);
 
             if aborted() {
@@ -386,6 +394,23 @@ const MIN_CACHE_STRIP_PIXELS: usize = 512 * 1024;
 /// Pixels `index` of `strips` covers in a frame of `pixel_count` pixels.
 fn cache_strip(index: usize, strips: usize, pixel_count: usize) -> std::ops::Range<usize> {
     index * pixel_count / strips..(index + 1) * pixel_count / strips
+}
+
+/// Most frames mapped and compressed at once.
+const MAX_FRAMES_AT_ONCE: usize = 8;
+/// The memory the frames mapped at once may take.
+const MAX_BATCH_BYTES: usize = 256 * 1024 * 1024;
+/// Frames of fewer pixels are mapped one after another: starting threads would take longer.
+const MIN_PARALLEL_PIXELS: usize = 32 * 1024;
+
+/// How many frames of `pixel_count` pixels are mapped and compressed at once.
+fn frames_at_once(pixel_count: usize) -> usize {
+    if pixel_count < MIN_PARALLEL_PIXELS {
+        return 1;
+    }
+    let cores = thread::available_parallelism().map_or(1, |n| n.get());
+    // The BGRA pixels, their indices and those of the changed rectangle.
+    (MAX_BATCH_BYTES / (pixel_count * 6)).clamp(1, MAX_FRAMES_AT_ONCE.min(cores))
 }
 
 /// Runs `job` on every item, on scoped threads when there is more than one.
@@ -586,11 +611,48 @@ struct Rect {
     height: usize,
 }
 
-/// A frame's changed rectangle in palette indices, with the index that marks unchanged pixels.
+/// A frame read from the cache and its palette indices.
+struct MappedFrame {
+    bgra: Vec<u8>,
+    timestamp_ns: i64,
+    image: Vec<u8>,
+    rows: DitherRows,
+    /// Whether [`Self::map`] worked.
+    mapped: Result<()>,
+}
+
+impl MappedFrame {
+    fn new(mut bgra: Vec<u8>, pixel_count: usize) -> Self {
+        bgra.resize(pixel_count * 4, 0);
+        Self { bgra, timestamp_ns: 0, image: vec![0; pixel_count], rows: DitherRows::default(), mapped: Ok(()) }
+    }
+
+    fn map(&mut self, mapper: &GifPaletteMapper, width: usize, height: usize) {
+        self.mapped = mapper.quantize(&self.bgra, width, height, &mut self.rows, &mut self.image);
+    }
+}
+
+/// A frame's changed rectangle, with the index that marks unchanged pixels.
 struct PatchFrame {
     bounds: Rect,
-    pixels: Vec<u8>,
+    /// The palette indices, LZW compressed.
+    data: Vec<u8>,
     transparent: Option<u8>,
+}
+
+impl PatchFrame {
+    /// What `image` changes in the frame before it, `None` when that is nothing. Shared palette indices identify all
+    /// changed pixels, including restored background.
+    fn new(image: &[u8], previous: Option<&[u8]>, width: usize, height: usize, palette_len: usize) -> Option<Self> {
+        let bounds = match previous {
+            None => Rect { x: 0, y: 0, width, height },
+            Some(previous) => changed_bounds(previous, image, width)?,
+        };
+        let (pixels, transparent) = crop_frame(image, previous, width, bounds, palette_len);
+        let mut frame = gif::Frame { buffer: Cow::Owned(pixels), ..gif::Frame::default() };
+        frame.make_lzw_pre_encoded();
+        Some(Self { bounds, data: frame.buffer.into_owned(), transparent })
+    }
 }
 
 /// The rectangle containing every index that differs from `previous` (`GetChangedBounds`).
@@ -620,7 +682,7 @@ fn changed_bounds(previous: &[u8], image: &[u8], width: usize) -> Option<Rect> {
 }
 
 /// Crops `image` to `bounds`; pixels equal to `previous` become a borrowed transparent index (`CropFrame`).
-fn crop_frame(image: &[u8], previous: Option<&[u8]>, width: usize, bounds: Rect, palette_len: usize) -> PatchFrame {
+fn crop_frame(image: &[u8], previous: Option<&[u8]>, width: usize, bounds: Rect, palette_len: usize) -> (Vec<u8>, Option<u8>) {
     let palette_len = palette_len.min(256);
     let rows = bounds.y..bounds.y + bounds.height;
     let span = |y: usize| y * width + bounds.x..y * width + bounds.x + bounds.width;
@@ -657,7 +719,7 @@ fn crop_frame(image: &[u8], previous: Option<&[u8]>, width: usize, bounds: Rect,
             _ => pixels.extend_from_slice(&image[span(y)]),
         }
     }
-    PatchFrame { bounds, pixels, transparent }
+    (pixels, transparent)
 }
 
 /// Writes `frame` until `until_ns`, keeping the composed canvas for the next partial frame (`WriteFrame`).
@@ -684,10 +746,10 @@ fn write_patch<W: Write>(
             top,
             width,
             height,
-            buffer: Cow::Borrowed(&frame.pixels),
+            buffer: Cow::Borrowed(&frame.data),
             ..gif::Frame::default()
         };
-        encoder.write_frame(&gif_frame)?;
+        encoder.write_lzw_pre_encoded_frame(&gif_frame)?;
         *written_cs += delay_cs;
     }
     Ok(())
@@ -1232,6 +1294,39 @@ mod tests {
         assert_eq!(decoded_long[2].delay_cs, (70_000 - 10 - u16::MAX as u32) as u16);
         assert_eq!(decoded_long[2].dispose, gif::DisposalMethod::Keep);
         assert_eq!(decoded_long[2].canvas, source_rgb(&b));
+    }
+
+    #[test]
+    fn frames_mapped_at_once_keep_their_order_and_what_they_change() {
+        let dir = test_dir("batches");
+        let (w, h) = (256u32, 160u32);
+        assert!((w * h) as usize >= MIN_PARALLEL_PIXELS);
+        // At least three batches, with frames that repeat the one before them on both sides of a batch's end.
+        let places: Vec<usize> = (0..MAX_FRAMES_AT_ONCE * 2 + 3).map(|i| if matches!(i, 7 | 8 | 12) { 6 } else { i }).collect();
+        let picture = |i: usize| {
+            let mut px = solid_bgra(w, h, w as usize * 4, 30, 20, 10, 255);
+            for y in 40..60 {
+                for x in i * 9..i * 9 + 20 {
+                    px[(y * w as usize + x) * 4..][..3].copy_from_slice(&[0, 200, i as u8 * 5]);
+                }
+            }
+            px
+        };
+        let frames: Vec<_> = places.iter().enumerate().map(|(i, &place)| (picture(place), i as i64 * 100_000_000)).collect();
+        let (output, _) = encode(&dir, w, h, &frames, places.len() as i64 * 100_000_000);
+        let (_, _, decoded) = decode(&output);
+
+        let mut shown = Vec::new();
+        for frame in &decoded {
+            assert_eq!(frame.delay_cs % 10, 0);
+            shown.extend(std::iter::repeat_n(&frame.canvas, frame.delay_cs as usize / 10));
+        }
+        assert_eq!(shown.len(), frames.len());
+        for (i, (canvas, (bgra, _))) in shown.iter().zip(&frames).enumerate() {
+            assert!(**canvas == source_rgb(bgra), "frame {i}");
+        }
+        // 7 and 8 repeat 6, and 12 moves the box back there.
+        assert_eq!(decoded.len(), frames.len() - 2);
     }
 
     #[test]
