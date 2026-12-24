@@ -1068,12 +1068,14 @@ impl Pages {
         let preview = |window: bool| {
             let previews = previews.clone();
             Row::labeled(tr(m::TaskSettingsWindow_Preview), move |_, cx| {
-                let upload = t.shown(cx).upload();
+                let task = t.shown(cx);
+                let (upload, advanced) = (task.upload(), task.advanced());
                 let auto_increment_number = AppState::get(cx).config.name_parser_auto_increment_number;
                 let key = NamePreviewKey {
                     pattern: if window { upload.name_format_pattern_active_window.clone() } else { upload.name_format_pattern.clone() },
                     auto_increment_number,
                     time_zone: upload.use_custom_time_zone.then(|| upload.custom_time_zone.clone()),
+                    max_lengths: (advanced.name_pattern_max_length, advanced.name_pattern_max_title_length),
                 };
                 let name = {
                     let mut previews = previews.borrow_mut();
@@ -1081,7 +1083,7 @@ impl Pages {
                     match slot {
                         Some((cached, name)) if *cached == key => name.clone(),
                         _ => {
-                            let name = SharedString::from(build_file_naming_preview_parser(&upload, auto_increment_number, window).parse(&key.pattern));
+                            let name = SharedString::from(build_file_naming_preview_parser(&upload, &advanced, auto_increment_number, window).parse(&key.pattern));
                             *slot = Some((key, name.clone()));
                             name
                         }
@@ -1883,6 +1885,8 @@ struct NamePreviewKey {
     pattern: String,
     auto_increment_number: i64,
     time_zone: Option<name_parser::TimeZone>,
+    /// Of the name and of the window's title in it.
+    max_lengths: (i32, i32),
 }
 
 impl TaskSettingsUiState {
@@ -2274,13 +2278,20 @@ fn time_zone_index(ids: &[String], tz: &name_parser::TimeZone) -> usize {
         .unwrap_or(0)
 }
 
-fn build_file_naming_preview_parser(upload: &sharex_core::settings::TaskSettingsUpload, auto_increment_number: i64, window: bool) -> name_parser::NameParser {
+fn build_file_naming_preview_parser(
+    upload: &sharex_core::settings::TaskSettingsUpload,
+    advanced: &sharex_core::settings::TaskSettingsAdvanced,
+    auto_increment_number: i64,
+    window: bool,
+) -> name_parser::NameParser {
     let mut parser = name_parser::NameParser::new(name_parser::NameParserType::FileName);
     parser.auto_increment_number = auto_increment_number;
     parser.image_width = 1920;
     parser.image_height = 1080;
     parser.custom_time_zone = upload.use_custom_time_zone.then(|| upload.custom_time_zone.clone());
-    parser.allow_file_read = false;
+    parser.max_name_length = advanced.name_pattern_max_length.max(0) as usize;
+    parser.max_title_length = advanced.name_pattern_max_title_length.max(0) as usize;
+    parser.preview = true;
     if window {
         parser.window_text = Some(tr(m::TaskSettingsWindow_WindowTitle).to_string());
         parser.process_name = Some("ShareX".into());
@@ -3065,20 +3076,27 @@ mod tests {
     fn file_naming_preview_parser_wires_custom_time_zone() {
         let instant = chrono::Utc.with_ymd_and_hms(2026, 7, 15, 12, 0, 0).unwrap().with_timezone(&chrono::Local);
         let mut upload = sharex_core::settings::TaskSettingsUpload::default();
+        let mut advanced = sharex_core::settings::TaskSettingsAdvanced::default();
         upload.custom_time_zone = name_parser::TimeZone::parse("Asia/Tokyo");
         upload.use_custom_time_zone = false;
 
-        let p_off = build_file_naming_preview_parser(&upload, 5, false);
+        let p_off = build_file_naming_preview_parser(&upload, &advanced, 5, false);
         assert_eq!(p_off.custom_time_zone, None);
         assert_eq!(p_off.window_text, None);
         assert_eq!(p_off.process_name, None);
 
         upload.use_custom_time_zone = true;
-        let mut p_on = build_file_naming_preview_parser(&upload, 5, true);
+        let mut p_on = build_file_naming_preview_parser(&upload, &advanced, 5, true);
         assert_eq!(p_on.custom_time_zone, Some(name_parser::TimeZone::parse("Asia/Tokyo")));
         assert_eq!(p_on.process_name.as_deref(), Some("ShareX"));
         assert!(p_on.window_text.is_some());
         assert_eq!(p_on.parse_at("%pn_%y-%mo-%d_%h-%mi", instant), "ShareX_2026-07-15_21-00");
+
+        // The name is as long as the one of a file.
+        (advanced.name_pattern_max_length, advanced.name_pattern_max_title_length) = (8, 3);
+        let mut limited = build_file_naming_preview_parser(&upload, &advanced, 5, true);
+        limited.window_text = Some("A window".into());
+        assert_eq!(limited.parse("%t-%pn"), "A_w-Shar");
     }
 
     #[test]

@@ -107,6 +107,8 @@ mod tool_preview;
 mod tool_style;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod window_tests;
 pub mod print;
 pub mod print_window;
 pub mod sound;

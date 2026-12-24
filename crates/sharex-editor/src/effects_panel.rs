@@ -254,6 +254,9 @@ impl EditorView {
     pub(crate) fn choose_effect(&mut self, def: &'static EffectDefinition, window: &mut Window, cx: &mut Context<Self>) {
         push_recent(&mut self.editor.options.recent_effects, def.id);
         self.close_effect_browser(window, cx);
+        // The favorites menu opens with an effect panel open: its preview is taken back first, or the new effect would
+        // start from it.
+        self.cancel_effect(window, cx);
         if def.immediate {
             self.run_effect(def, &def.defaults(), None, window, cx);
             return;

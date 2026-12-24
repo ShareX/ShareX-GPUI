@@ -2900,6 +2900,32 @@ mod tests {
         });
     }
 
+    /// The favorites menu can start an effect while another one's panel is open: the first one's preview was never
+    /// applied, so the second starts from the original.
+    #[gpui::test]
+    fn an_effect_chosen_over_an_open_one_starts_from_the_original(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        cx.executor().allow_parking();
+        let original = view.update(cx, |v, _| v.editor.document.image.clone());
+        let find = |id| sharex_imaging::effects::find(id).unwrap();
+        view.update_in(cx, |v, window, cx| {
+            v.choose_effect(find("brightness"), window, cx);
+            v.set_effect_value(0, sharex_imaging::effects::Value::Number(-50.0), false, window, cx);
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while view.update(cx, |v, _| Arc::ptr_eq(&v.editor.document.image, &original)) {
+            assert!(std::time::Instant::now() < deadline, "no preview");
+            std::thread::sleep(Duration::from_millis(2));
+            cx.run_until_parked();
+        }
+        view.update_in(cx, |v, window, cx| {
+            v.choose_effect(find("contrast"), window, cx);
+            assert!(Arc::ptr_eq(&v.editor.document.image, &original));
+            v.cancel_effect(window, cx);
+            assert!(Arc::ptr_eq(&v.editor.document.image, &original));
+        });
+    }
+
     /// The closed hand shows from the press of the middle button to its release, seen or not (`StopPanning`).
     #[gpui::test]
     fn a_pan_ends_with_its_button(cx: &mut gpui::TestAppContext) {

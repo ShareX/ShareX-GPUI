@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Нет"
   MyMessageBox_MyMessageBox_OK: "ОК"
   MyMessageBox_MyMessageBox_Yes: "Да"
+  NameParser_Valid_text_file_required: "Требуется допустимый путь к текстовому файлу."
   OutputBoxWindow_Close: "Закрыть"
   OutputBoxWindow_Copy_all: "Копировать всё"
   OutputBoxWindow_Default_title: "Вывод"

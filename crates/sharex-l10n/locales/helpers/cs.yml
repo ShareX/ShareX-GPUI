@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Ne"
   MyMessageBox_MyMessageBox_OK: "OK"
   MyMessageBox_MyMessageBox_Yes: "Ano"
+  NameParser_Valid_text_file_required: "Je vyžadována platná cesta k textovému souboru."
   OutputBoxWindow_Close: "Zavřít"
   OutputBoxWindow_Copy_all: "Kopírovat vše"
   OutputBoxWindow_Default_title: "Výstup"

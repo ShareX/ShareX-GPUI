@@ -944,6 +944,9 @@ pub struct NameParser {
     pub custom_time_zone: Option<TimeZone>,
     /// `%rf` reads files: only for trusted patterns.
     pub allow_file_read: bool,
+    /// The name is only shown in the settings: a `%rf` file that can't be read is a message in it
+    /// (`NameParser.IsPreviewMode`).
+    pub preview: bool,
 }
 
 impl NameParser {
@@ -1100,7 +1103,11 @@ impl NameParser {
             let path = std::path::PathBuf::from(args.first().cloned().unwrap_or_default());
             let text = if crate::files::is_text_file(&path) { crate::files::read_text(&path).ok() } else { None };
             // Each occurrence gets a line of its own (`ReplaceAll` with `GetRandomLineFromFile`).
-            s = replace_all(&s, &t, || text.as_deref().map(random_line).unwrap_or_default());
+            s = replace_all(&s, &t, || match &text {
+                Some(text) => random_line(text),
+                None if self.preview => sharex_l10n::tr(sharex_l10n::helpers::NameParser_Valid_text_file_required).to_string(),
+                None => String::new(),
+            });
         }
         let repeats: [(&str, &dyn Fn() -> String); 6] = [
             ("%rna", &|| random_char(BASE56).to_string()),
@@ -1241,6 +1248,16 @@ mod tests {
         assert_eq!(p.parse("%i{-1}"), "10");
         assert_eq!(p.parse("%iAa{-1}_%ib{16,-1}_%ix{-5}"), "B_b_b");
         assert_eq!(p.parse("%rn{2000000000}").len(), 4096);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_a_message_in_a_preview() {
+        let message = sharex_l10n::tr(sharex_l10n::helpers::NameParser_Valid_text_file_required);
+        let mut p = NameParser::new(NameParserType::Text);
+        assert_eq!(p.parse("a%rf{missing.txt}"), "a");
+        p.preview = true;
+        assert_eq!(p.parse("a%rf{missing.txt}"), format!("a{message}"));
+        assert_eq!(p.parse("a%rf{image.png}"), format!("a{message}"));
     }
 
     #[test]

@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "لا"
   MyMessageBox_MyMessageBox_OK: "حسنًا"
   MyMessageBox_MyMessageBox_Yes: "نعم"
+  NameParser_Valid_text_file_required: "يلزم مسار ملف نصي صالح."
   OutputBoxWindow_Close: "إغلاق"
   OutputBoxWindow_Copy_all: "نسخ الكل"
   OutputBoxWindow_Default_title: "إخراج"

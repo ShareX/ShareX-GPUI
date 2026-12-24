@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "לא"
   MyMessageBox_MyMessageBox_OK: "אישור"
   MyMessageBox_MyMessageBox_Yes: "כן"
+  NameParser_Valid_text_file_required: "נדרש נתיב חוקי לקובץ טקסט."
   OutputBoxWindow_Close: "סגירה"
   OutputBoxWindow_Copy_all: "העתקת הכול"
   OutputBoxWindow_Default_title: "פלט"

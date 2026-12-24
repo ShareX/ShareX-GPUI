@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "否"
   MyMessageBox_MyMessageBox_OK: "确定"
   MyMessageBox_MyMessageBox_Yes: "是"
+  NameParser_Valid_text_file_required: "需要有效的文本文件路径。"
   OutputBoxWindow_Close: "关闭"
   OutputBoxWindow_Copy_all: "全部复制"
   OutputBoxWindow_Default_title: "输出"

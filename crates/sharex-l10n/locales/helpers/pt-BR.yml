@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Não"
   MyMessageBox_MyMessageBox_OK: "OK"
   MyMessageBox_MyMessageBox_Yes: "Sim"
+  NameParser_Valid_text_file_required: "É necessário um caminho válido para um arquivo de texto."
   OutputBoxWindow_Close: "Fechar"
   OutputBoxWindow_Copy_all: "Copiar tudo"
   OutputBoxWindow_Default_title: "Saída"
