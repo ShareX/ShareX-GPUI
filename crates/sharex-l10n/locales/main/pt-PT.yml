@@ -785,7 +785,7 @@ main:
   MainWindow_AddImageEffects: "Adicionar efeitos de imagem..."
   MainWindow_AlwaysOnTop: "Sempre no topo"
   MainWindow_AnalyzeImage: "Analisar imagem..."
-  MainWindow_BeautifyImage: "Beautify imagem..."
+  MainWindow_BeautifyImage: "Embelezar imagem..."
   MainWindow_ClearSearch: "Limpar pesquisa"
   MainWindow_ClearTaskList: "Limpar lista de tarefas"
   MainWindow_ClearThumbnailView: "Limpar vista de miniaturas"

@@ -337,7 +337,7 @@ helpers:
   ThumbnailViewClickAction_OpenImageViewer: "Открыть просмотр изображений"
   ThumbnailViewClickAction_OpenURL: "Открыть ссылку"
   ThumbnailViewClickAction_Select: "Выбрать"
-  ToastClickAction_AnnotateImage: "Пометить изображение"
+  ToastClickAction_AnnotateImage: "Редактировать изображение"
   ToastClickAction_CloseNotification: "Закрыть уведомление"
   ToastClickAction_CopyFile: "Скопировать файл"
   ToastClickAction_CopyFilePath: "Скопировать путь к файлу"

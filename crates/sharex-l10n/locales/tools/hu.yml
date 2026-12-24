@@ -609,7 +609,7 @@ tools:
   RemoteStorageBrowser_NameAlreadyExists: "Már létezik „{0}” nevű elem."
   RemoteStorageBrowser_NewFolder: "Új mappa"
   RemoteStorageBrowser_NoMatchingItems: "Nincs egyező elem."
-  RemoteStorageBrowser_OpenUrl: "Megnyitás URL"
+  RemoteStorageBrowser_OpenUrl: "URL megnyitása"
   RemoteStorageBrowser_OperationFailed: "A távoli tárhely művelete sikertelen."
   RemoteStorageBrowser_Provider: "Szolgáltató:"
   RemoteStorageBrowser_Refresh: "Frissítés"

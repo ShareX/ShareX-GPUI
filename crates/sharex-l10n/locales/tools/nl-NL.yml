@@ -609,7 +609,7 @@ tools:
   RemoteStorageBrowser_NameAlreadyExists: "Er bestaat al een item met de naam ‘{0}’."
   RemoteStorageBrowser_NewFolder: "Nieuwe map"
   RemoteStorageBrowser_NoMatchingItems: "Geen overeenkomende items."
-  RemoteStorageBrowser_OpenUrl: "Open link"
+  RemoteStorageBrowser_OpenUrl: "URL openen"
   RemoteStorageBrowser_OperationFailed: "De bewerking voor externe opslag is mislukt."
   RemoteStorageBrowser_Provider: "Aanbieder:"
   RemoteStorageBrowser_Refresh: "Vernieuwen"

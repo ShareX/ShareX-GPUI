@@ -343,7 +343,7 @@ helpers:
   ToastClickAction_CopyFilePath: "Copiați calea fișierului"
   ToastClickAction_CopyImageToClipboard: "Copiere imagine"
   ToastClickAction_CopyUrl: "Copiați link-ul"
-  ToastClickAction_DeleteFile: "Șterge fișier locally"
+  ToastClickAction_DeleteFile: "Șterge fișierul local"
   ToastClickAction_OpenFile: "Deschideți fișierul"
   ToastClickAction_OpenFolder: "Deschideți folderul"
   ToastClickAction_OpenUrl: "Deschideți link-ul"

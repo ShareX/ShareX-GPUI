@@ -797,7 +797,7 @@ main:
   MainWindow_DeleteItemRemotelyConfirmation: "确实要远程删除此项目吗？"
   MainWindow_DeleteSelectedFile: "删除所选文件..."
   MainWindow_DeleteSelectedItem: "删除所选项目"
-  MainWindow_DeletionUrl: "\"删除网址\""
+  MainWindow_DeletionUrl: "删除网址"
   MainWindow_DownloadSelectedUrl: "下载所选 URL"
   MainWindow_EditImage: "编辑图像..."
   MainWindow_EditImageInPhotoEditor: "在照片编辑器中编辑..."

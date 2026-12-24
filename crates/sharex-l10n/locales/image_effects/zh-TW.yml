@@ -327,7 +327,7 @@ image_effects:
   ImageEffectsWindow_Enter_preset_name: "建立套件前請輸入預設名稱。"
   ImageEffectsWindow_Image_effects_page: "影像效果頁面..."
   ImageEffectsWindow_Invalid_number: "輸入字串「{0}」的格式不正確。"
-  ImageEffectsWindow_Load_from_clipboard: "載入從剪貼簿"
+  ImageEffectsWindow_Load_from_clipboard: "從剪貼簿載入"
   ImageEffectsWindow_Move_down: "下移"
   ImageEffectsWindow_Move_up: "上移"
   ImageEffectsWindow_New_preset: "新增預設"

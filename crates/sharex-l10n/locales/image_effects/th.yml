@@ -196,7 +196,7 @@ image_effects:
   ImageEffectProperty_OffsetRed: "ระยะเลื่อนสีแดง"
   ImageEffectProperty_Opacity: "ความทึบ"
   ImageEffectProperty_Outline: "เส้นรอบนอก"
-  ImageEffectProperty_OutlineColor: "ออกสีเส้น"
+  ImageEffectProperty_OutlineColor: "สีเส้นขอบ"
   ImageEffectProperty_OutlineGradient: "ไล่ระดับสีของเส้นขอบ"
   ImageEffectProperty_OutlineOnly: "เฉพาะเส้นขอบ"
   ImageEffectProperty_OutlineSize: "ขนาดเส้นขอบ"
