@@ -224,8 +224,6 @@ pub mod sound;
 /// How a print went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PrintOutcome {
-    /// The page went to the printer; false when the print dialog was cancelled.
-    pub printed: bool,
     /// The "Default printer override" names no printer, so the printer chosen otherwise was used.
     pub invalid_override: bool,
 }

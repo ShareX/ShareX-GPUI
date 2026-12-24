@@ -211,7 +211,7 @@ pub fn print_page(_owner: isize, show_dialog: bool, printer_override: &str, rend
         // With the panel already closed, this is a job that failed, or was cancelled in its progress panel.
         return Err(tr(s::PrintHelper_Job_failed).into());
     }
-    Ok(PrintOutcome { printed, invalid_override })
+    Ok(PrintOutcome { invalid_override })
 }
 
 /// The page as a BMP, opaque so the image is three bytes a pixel.

@@ -54,9 +54,7 @@ pub struct Launch {
     pub version: String,
     /// The program of the slot.
     pub exe_path: PathBuf,
-    /// Whether the program ended well, so that the slot may become the active one.
-    pub healthy: bool,
-    /// The code the program ended with.
+    /// The code the program ended with: 0 when it ended well.
     pub code: i32,
 }
 
@@ -163,8 +161,7 @@ pub fn launch(root: &Path, launcher: &Path, arguments: &[String]) -> Result<Laun
 
     // A program that ended well proved that its slot is good: reload the state first so a newer update staged
     // while this process ran is never overwritten with stale boot-time state.
-    let healthy = code == 0;
-    if healthy {
+    if code == 0 {
         let mut current = store.load()?;
         if current
             .pending
@@ -179,7 +176,6 @@ pub fn launch(root: &Path, launcher: &Path, arguments: &[String]) -> Result<Laun
         slot,
         version,
         exe_path: executable,
-        healthy,
         code,
     })
 }
@@ -248,7 +244,6 @@ fn launch_beside(
         slot,
         version,
         exe_path: executable,
-        healthy: code == 0,
         code,
     })
 }

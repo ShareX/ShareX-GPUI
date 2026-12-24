@@ -177,13 +177,12 @@ pub fn print_page(owner: isize, show_dialog: bool, printer_override: &str, rende
     if dc.0.is_null() {
         return Err(tr(s::PrintHelper_Printer_not_opened).into());
     }
-    outcome.printed = draw_page(&dc, to_file, render)?;
+    draw_page(&dc, to_file, render)?;
     Ok(outcome)
 }
 
-/// Prints the page as one job. False when the user cancelled it: "Print to file" asks for the file's name as the job
-/// starts.
-fn draw_page(dc: &Dc, to_file: bool, render: &dyn Fn((u32, u32)) -> image::RgbaImage) -> Result<bool, String> {
+/// Prints the page as one job, unless the user cancels it: "Print to file" asks for the file's name as the job starts.
+fn draw_page(dc: &Dc, to_file: bool, render: &dyn Fn((u32, u32)) -> image::RgbaImage) -> Result<(), String> {
     let dc = dc.0;
     let (width, height, dpi_x, dpi_y) = unsafe {
         (GetDeviceCaps(dc, PHYSICALWIDTH as i32), GetDeviceCaps(dc, PHYSICALHEIGHT as i32), GetDeviceCaps(dc, LOGPIXELSX as i32), GetDeviceCaps(dc, LOGPIXELSY as i32))
@@ -218,7 +217,7 @@ fn draw_page(dc: &Dc, to_file: bool, render: &dyn Fn((u32, u32)) -> image::RgbaI
     unsafe {
         if StartDocW(dc, &doc) <= 0 {
             if GetLastError() == ERROR_CANCELLED {
-                return Ok(false);
+                return Ok(());
             }
             return Err(tr(s::PrintHelper_Job_not_started).into());
         }
@@ -243,7 +242,7 @@ fn draw_page(dc: &Dc, to_file: bool, render: &dyn Fn((u32, u32)) -> image::RgbaI
             return Err(tr(s::PrintHelper_Job_failed).into());
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// The default printer's sheet in hundredths of an inch (`DefaultPageSettings.Bounds`), for the preview.
