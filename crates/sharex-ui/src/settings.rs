@@ -882,6 +882,11 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The pages' ids in the navigation's order, for the windows' tests.
+    pub fn page_ids(&self, cx: &App) -> Vec<&'static str> {
+        (self.pages)(cx).iter().map(|p| p.id).collect()
+    }
+
     pub fn select(&mut self, id: &'static str, cx: &mut Context<Self>) {
         let target = self.redirect.as_ref().map_or(id, |r| r(id));
         let changed = target != self.selected;
