@@ -63,8 +63,10 @@ pub fn show(task: &TaskSettings, cx: &mut App) {
     sharex_ui::open_detached(opened, "Borderless window tool", cx);
 }
 
-/// `MakeActiveWindowBorderless`: the foreground window, with the task's Keep taskbar visible.
-pub fn toggle_active_window(task: &TaskSettings) {
+/// `MakeActiveWindowBorderless`: the foreground window, with the task's Keep taskbar visible, or the error box
+/// (`Exception.ShowError`) when that fails, as for a window of a program run as administrator, which the C# app doesn't
+/// notice.
+pub fn toggle_active_window(task: &TaskSettings, cx: &mut App) {
     let Some(backend) = bw::backend() else {
         log::warn!("making a window borderless is not available on this platform");
         return;
@@ -74,7 +76,10 @@ pub fn toggle_active_window(task: &TaskSettings) {
         match bw::manager().toggle(backend, h, task.tools().borderless_window_settings.exclude_taskbar_area) {
             // `MakeActiveWindowBorderless`: the ActionCompleted sound after the toggle.
             Ok(_) => crate::sound::play(sharex_core::NotificationSound::ActionCompleted, task),
-            Err(e) => log::error!("making the active window borderless failed: {e:#}"),
+            Err(e) => {
+                log::error!("making the active window borderless failed: {e:#}");
+                crate::message_box::show_over_active(crate::message_box::MessageBox::error(format!("{e:#}")), |_, _, _| {}, cx);
+            }
         }
     }
 }

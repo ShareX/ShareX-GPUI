@@ -89,7 +89,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         // `OpenBackgroundRemover` with the task's tools settings.
         HotkeyType::BackgroundRemover => crate::background_remover_window::show(&task, cx),
         HotkeyType::BorderlessWindow => crate::borderless_window_window::show(&task, cx),
-        HotkeyType::ActiveWindowBorderless => crate::borderless_window_window::toggle_active_window(&task),
+        HotkeyType::ActiveWindowBorderless => crate::borderless_window_window::toggle_active_window(&task, cx),
         // `OpenQRCode`, or the scan of a file passed in (`OpenQRCodeScanFromImageFile`).
         HotkeyType::QRCode => match file_path.clone() {
             Some(path) => crate::qr_code_window::show(crate::qr_code_window::Start::ImageFile(path), cx),
