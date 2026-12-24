@@ -257,6 +257,8 @@ impl HotkeySettingsWindow {
         crate::hotkeys::unregister_all(cx);
         cx.notify();
         #[cfg(windows)]
+        let messages = win_keys::KeyMessages::listen();
+        #[cfg(windows)]
         cx.spawn(async move |this, cx| {
             let mut previous = win_keys::pressed_key();
             loop {
@@ -267,10 +269,11 @@ impl HotkeySettingsWindow {
                 }
                 let state = win_keys::modifiers();
                 let pressed = win_keys::pressed_key();
-                let new_key = pressed.filter(|k| Some(*k) != previous);
+                // A key that went down and up between two polls is only in the window's messages.
+                let new_key = pressed.filter(|k| Some(*k) != previous).map(|key| (key, state)).or(messages.take());
                 previous = pressed;
                 let _ = this.update(cx, |v, cx| {
-                    if let Some(key) = new_key {
+                    if let Some((key, state)) = new_key {
                         // `OnHotkeyKeyDown` checks only the key: Escape clears the hotkey whatever the modifiers.
                         if key == 27 {
                             v.clear_and_stop_capture(Some(key), cx);
@@ -1131,24 +1134,109 @@ fn gpui_key_code(key: &str) -> Option<i32> {
     Some(code)
 }
 
+/// The Windows key reader: the keys held now, polled, and the presses in the window's messages ([`KeyMessages`]).
+/// Polling alone misses a key that is up again before the next poll. Pause always is (the keyboard sends its press and
+/// release together), and so are keys some keyboards send from an Fn layer, often Scroll Lock and Print Screen.
+/// GPUI has no name for those three, so its key events don't report them either.
 #[cfg(windows)]
 mod win_keys {
-    unsafe extern "system" {
-        fn GetAsyncKeyState(key: i32) -> i16;
-    }
+    use std::cell::Cell;
+    use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION, HHOOK, MSG, PM_REMOVE, WH_GETMESSAGE, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP,
+    };
+
+    /// `Keys.Cancel`, which Windows reports for Ctrl+Pause.
+    const CANCEL: i32 = 3;
+    const PAUSE: i32 = 19;
+
+    /// Ctrl, Shift, Alt, Windows.
+    type Modifiers = (bool, bool, bool, bool);
 
     fn down(vk: i32) -> bool {
         (unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000) != 0
     }
 
-    /// Ctrl, Shift, Alt, Windows.
-    pub fn modifiers() -> (bool, bool, bool, bool) {
+    fn modifiers_from(down: impl Fn(i32) -> bool) -> Modifiers {
         (down(0x11), down(0x10), down(0x12), down(0x5B) || down(0x5C))
+    }
+
+    pub fn modifiers() -> Modifiers {
+        modifiers_from(down)
+    }
+
+    /// Whether a key code is a key a hotkey can end with: not a modifier or a mouse button.
+    fn is_key(vk: i32) -> bool {
+        matches!(vk, 0x08..0xFF) && !matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
     }
 
     /// The pressed key that is not a modifier or a mouse button.
     pub fn pressed_key() -> Option<i32> {
-        (0x08..0xFF).find(|vk| !matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5) && down(*vk))
+        (0x08..0xFF).find(|vk| is_key(*vk) && down(*vk))
+    }
+
+    thread_local! {
+        /// The first key press the hook saw since [`KeyMessages::take`].
+        static PRESS: Cell<Option<(i32, Modifiers)>> = const { Cell::new(None) };
+    }
+
+    /// The key a keyboard message presses. Key repeats are not presses. Print Screen counts when it comes up: Windows
+    /// sends no message when it goes down.
+    pub(super) fn message_key(message: u32, vk: i32, lparam: LPARAM) -> Option<i32> {
+        let pressed = match message {
+            WM_KEYDOWN | WM_SYSKEYDOWN => lparam & (1 << 30) == 0,
+            WM_KEYUP | WM_SYSKEYUP => vk == super::InputKey::PRINT_SCREEN,
+            _ => false,
+        };
+        let key = if vk == CANCEL { PAUSE } else { vk };
+        // An input method takes the key as `VK_PROCESSKEY` (229), and typed text can come as `VK_PACKET` (231): neither
+        // says which key it was.
+        (pressed && is_key(key) && !matches!(key, 229 | 231)).then_some(key)
+    }
+
+    /// `WH_GETMESSAGE`: sees each message as the thread takes it from its queue.
+    unsafe extern "system" fn on_message(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 && wparam as u32 & PM_REMOVE != 0 && lparam != 0 {
+            // SAFETY: for `HC_ACTION`, `lparam` points to the message for the length of the call.
+            let message = unsafe { &*(lparam as *const MSG) };
+            if let Some(key) = message_key(message.message, message.wParam as i32, message.lParam) {
+                // The keys as they were at this message, however late it is read.
+                let modifiers = modifiers_from(|vk| unsafe { GetKeyState(vk) } < 0);
+                let _ = PRESS.try_with(|press| press.set(press.get().or(Some((key, modifiers)))));
+            }
+        }
+        unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+    }
+
+    /// Reads the key presses sent to this thread's windows until it is dropped.
+    pub struct KeyMessages(HHOOK);
+
+    impl KeyMessages {
+        pub fn listen() -> Self {
+            PRESS.set(None);
+            // SAFETY: a hook on this thread only, with a procedure that lives as long as the program.
+            let hook = unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_message), std::ptr::null_mut(), GetCurrentThreadId()) };
+            if hook.is_null() {
+                log::warn!("hotkey capture cannot read key messages: {}", std::io::Error::last_os_error());
+            }
+            Self(hook)
+        }
+
+        /// The first key pressed since the last call, with the modifiers held then.
+        pub fn take(&self) -> Option<(i32, Modifiers)> {
+            PRESS.take()
+        }
+    }
+
+    impl Drop for KeyMessages {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { UnhookWindowsHookEx(self.0) };
+            }
+        }
     }
 }
 
@@ -1195,6 +1283,54 @@ mod tests {
         for key in ["print", "sys_req"] {
             assert_eq!(super::gpui_key_code(key), Some(super::InputKey::PRINT_SCREEN));
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn key_messages_give_the_keys_polling_misses() {
+        use super::win_keys::message_key;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP};
+        let (repeat, up) = (1 << 30, 0b11 << 30);
+        assert_eq!(message_key(WM_KEYDOWN, 19, 0), Some(19));
+        assert_eq!(message_key(WM_KEYDOWN, 145, 0), Some(145));
+        assert_eq!(message_key(WM_SYSKEYDOWN, 145, 0), Some(145));
+        // Ctrl+Pause comes as Cancel, and is still the Pause key.
+        assert_eq!(message_key(WM_KEYDOWN, 3, 0), Some(19));
+        // Print Screen has a message only when it comes up; every other key counts when it goes down.
+        assert_eq!(message_key(WM_KEYUP, 44, up), Some(44));
+        assert_eq!(message_key(WM_SYSKEYUP, 44, up), Some(44));
+        assert_eq!(message_key(WM_KEYUP, 19, up), None);
+        // Repeats, modifiers, keys taken by an input method and other messages.
+        assert_eq!(message_key(WM_KEYDOWN, 145, repeat), None);
+        for vk in [16, 17, 18, 91, 92, 160, 165, 229, 231] {
+            assert_eq!(message_key(WM_KEYDOWN, vk, 0), None, "{vk}");
+        }
+        assert_eq!(message_key(WM_CHAR, 65, 0), None);
+    }
+
+    /// A press and release that are both over before anything polls the keyboard.
+    #[cfg(windows)]
+    #[test]
+    fn a_press_already_over_is_read_from_the_messages() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PeekMessageW, PostThreadMessageW, MSG, PM_NOREMOVE, PM_REMOVE, WM_KEYDOWN, WM_KEYUP};
+        let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        let mut msg: MSG = unsafe { std::mem::zeroed() };
+        let mut peek = |remove| unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, remove) != 0 };
+        // The first call gives the thread its message queue.
+        peek(PM_NOREMOVE);
+        let messages = super::win_keys::KeyMessages::listen();
+        for key in [19, 145] {
+            assert_ne!(unsafe { PostThreadMessageW(thread, WM_KEYDOWN, key, 1) }, 0);
+            assert_ne!(unsafe { PostThreadMessageW(thread, WM_KEYUP, key, 0b11 << 30) }, 0);
+            while peek(PM_REMOVE) {}
+            assert_eq!(messages.take().map(|(key, _)| key), Some(key as i32));
+            assert_eq!(messages.take(), None);
+        }
+        // Dropped, it reads no more.
+        drop(messages);
+        assert_ne!(unsafe { PostThreadMessageW(thread, WM_KEYDOWN, 19, 1) }, 0);
+        while peek(PM_REMOVE) {}
+        assert_eq!(super::win_keys::KeyMessages::listen().take(), None);
     }
 
     /// Cmd+W while a row takes a hotkey sets it; held down, its repeats don't close the window until it comes up.
