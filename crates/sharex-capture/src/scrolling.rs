@@ -185,7 +185,7 @@ impl Stitcher {
                     self.best_match_index = match_index;
                     self.best_ignore_bottom_offset = ignore_bottom_offset;
                 }
-                let kept = result_height - ignore_bottom_offset;
+                let kept = result_height.saturating_sub(ignore_bottom_offset);
                 let stride = width * 4;
                 let mut data = combined.take().map_or_else(Vec::new, RgbaImage::into_raw);
                 data.truncate(kept * stride);
