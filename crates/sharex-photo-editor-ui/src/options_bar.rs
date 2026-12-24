@@ -851,7 +851,6 @@ impl PhotoEditorWindow {
     fn option_combo(&mut self, id: &'static str, caption: Option<String>, items: Vec<String>, selected: usize, width: f64, tip: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = matches!(self.options.popup, Some(Popup::Combo(o)) if o == id);
         let names: Vec<SharedString> = items.iter().map(|i| SharedString::from(i.clone())).collect();
-        let text = names.get(selected).cloned().unwrap_or_default();
         let set_open = sharex_ui::fields::by_value(cx, move |v: &mut Self, open: bool, _, cx| {
             if open && v.tools.busy {
                 return;
@@ -871,7 +870,6 @@ impl PhotoEditorWindow {
             name: caption.or_else(|| tip.clone()).unwrap_or_default().into(),
             items: names,
             selected: Some(selected),
-            text,
             open,
             enabled: true,
             min_width: 0.0,

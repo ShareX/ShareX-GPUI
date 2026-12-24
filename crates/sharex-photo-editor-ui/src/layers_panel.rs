@@ -632,7 +632,6 @@ impl PhotoEditorWindow {
         let mode = self.layers.header.blend;
         let items = blend_items();
         let selected = mode.and_then(|m| items.iter().position(|i| *i == m));
-        let text = mode.map(|m| tr(m.name_key()).to_string()).unwrap_or_default();
         let names: Vec<gpui::SharedString> = items.iter().map(|m| tr(m.name_key()).into()).collect();
         let set_open = sharex_ui::fields::by_value(cx, |v: &mut Self, open: bool, _, cx| {
             v.layers.blend_open = open;
@@ -652,7 +651,6 @@ impl PhotoEditorWindow {
             name: tr(s::LayerStyleDialog_BlendModeColon).into(),
             items: names,
             selected,
-            text: text.into(),
             open: self.layers.blend_open,
             enabled,
             min_width: 110.0,

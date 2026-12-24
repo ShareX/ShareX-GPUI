@@ -604,7 +604,6 @@ impl FormView {
                     name,
                     items: combo.items.clone(),
                     selected: Some(selected),
-                    text: combo.items.get(selected).cloned().unwrap_or_default(),
                     open: self.open_combo == Some(index),
                     enabled,
                     min_width: combo.min_width,

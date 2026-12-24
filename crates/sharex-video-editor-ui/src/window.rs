@@ -524,8 +524,7 @@ impl VideoEditorWindow {
             this.open_combo = open.then_some(id);
             cx.notify();
         });
-        let text = selected.and_then(|i| items.get(i)).cloned().unwrap_or_default();
-        let combo = pe::Combo { key: id.into(), name: name.into(), items, selected, text, open: self.open_combo == Some(id), enabled: true, min_width: width };
+        let combo = pe::Combo { key: id.into(), name: name.into(), items, selected, open: self.open_combo == Some(id), enabled: true, min_width: width };
         let drawn = self.combo_widths.borrow_mut().entry(id).or_default().clone();
         let combo = pe::combo(combo, drawn, Rc::new(set_open), Rc::new(move |i, w: &mut Window, cx: &mut App| select(i, w, cx)), window, cx);
         div()

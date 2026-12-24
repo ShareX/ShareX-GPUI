@@ -742,13 +742,11 @@ impl PhotoEditorWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let width = self.properties.combos.entry(key).or_default().clone();
-        let text = items.get(selected).cloned().unwrap_or_default();
         let spec = crate::combo_list::Combo {
             key: key.into(),
             name: name.into(),
             items,
             selected: Some(selected),
-            text,
             open: self.properties.open_combo == Some(key),
             enabled: !self.tools.busy,
             // `DialogBuilder.Combo`: `MinWidth = 160`, stretched.

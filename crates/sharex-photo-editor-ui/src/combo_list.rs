@@ -27,7 +27,6 @@ pub struct Combo {
     pub name: SharedString,
     pub items: Vec<SharedString>,
     pub selected: Option<usize>,
-    pub text: SharedString,
     pub open: bool,
     pub enabled: bool,
     pub min_width: f32,
@@ -75,8 +74,9 @@ pub(crate) fn element(
 /// window, a dialog's form). `set_open` opens and closes it, `select` takes a picked item's index; `width` keeps the
 /// box's drawn width for the list. The caller sizes the returned element.
 pub fn combo<V: 'static>(spec: Combo, width: Rc<Cell<f32>>, set_open: SetOpen, select: Select, window: &mut Window, cx: &mut Context<V>) -> gpui::Div {
-    let Combo { key, name, items, selected, text, open, enabled, min_width } = spec;
+    let Combo { key, name, items, selected, open, enabled, min_width } = spec;
     let open = open && enabled;
+    let text = selected.and_then(|i| items.get(i)).cloned().unwrap_or_default();
     // The editor is always dark: its own palette, whatever ShareX's theme is.
     let mut palette = crate::controls::editor_palette(cx);
     let (accent, accent_text) = (palette.accent, palette.accent_foreground);
