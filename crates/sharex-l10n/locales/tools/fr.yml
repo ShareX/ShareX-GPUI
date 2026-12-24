@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "Couleur du bouton principal :"
   MouseHighlighter_PrimaryReleaseCrosshairs: "Afficher le réticule lors du relâchement du bouton principal"
   MouseHighlighter_Radius: "Rayon (px) :"
-  MouseHighlighter_RecordingHelp: "Pour mettre en évidence les clics dans les enregistrements, activez l'option de surligneur de la souris dans Paramètres des tâches → Capture → Enregistreur d'écran."
+  MouseHighlighter_RecordingHelp: "Pour mettre en évidence les clics dans les enregistrements, activez l'option de surligneur de la souris dans Paramètres des tâches → Capture → Enregistreur d’écran."
   MouseHighlighter_ReleaseCrosshairs: "Afficher le réticule lors du relâchement du bouton secondaire"
   MouseHighlighter_Ripple: "Ondulation"
   MouseHighlighter_RippleDuration: "Durée d'ondulation (ms) :"

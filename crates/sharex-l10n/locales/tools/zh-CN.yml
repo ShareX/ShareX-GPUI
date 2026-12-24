@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "主按钮颜色："
   MouseHighlighter_PrimaryReleaseCrosshairs: "在主按钮释放时显示十字准线"
   MouseHighlighter_Radius: "半径（像素）："
-  MouseHighlighter_RecordingHelp: "要突出显示录制中的点击，请在任务设置 → 捕获 → 屏幕录像机中启用鼠标突出显示选项。"
+  MouseHighlighter_RecordingHelp: "要突出显示录制中的点击，请在任务设置 → 捕获 → 屏幕录制器中启用鼠标突出显示选项。"
   MouseHighlighter_ReleaseCrosshairs: "释放辅助按钮时显示十字准线"
   MouseHighlighter_Ripple: "波纹"
   MouseHighlighter_RippleDuration: "纹波持续时间（毫秒）："

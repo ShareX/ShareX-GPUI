@@ -28,7 +28,7 @@ helpers:
   AfterUploadTasks_CopyURLToClipboard: "Copiar URL para a área de transferência"
   AfterUploadTasks_OpenURL: "Abrir URL"
   AfterUploadTasks_ShareURL: "Compartilhar URL"
-  AfterUploadTasks_ShowAfterUploadWindow: "Mostrar janela \"Após o upload\""
+  AfterUploadTasks_ShowAfterUploadWindow: "Mostrar janela \"Após o envio\""
   AfterUploadTasks_ShowQRCode: "Mostrar janela de código QR"
   AfterUploadTasks_UseURLShortener: "Encurtar URL"
   BMPBitDepth_Automatic: "Detectar automaticamente"

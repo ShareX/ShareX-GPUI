@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "Birincil düğme rengi:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "Birincil düğmeyi serbest bırakırken artı işaretlerini göster"
   MouseHighlighter_Radius: "Yarıçap (px):"
-  MouseHighlighter_RecordingHelp: "Kayıtlardaki tıklamaları vurgulamak için Görev ayarları → Yakala → Ekran kaydedici bölümünde fare vurgulayıcı seçeneğini etkinleştirin."
+  MouseHighlighter_RecordingHelp: "Kayıtlardaki tıklamaları vurgulamak için Görev ayarları → Yakalama → Ekran kaydedici bölümünde fare vurgulayıcı seçeneğini etkinleştirin."
   MouseHighlighter_ReleaseCrosshairs: "İkincil düğmeyi serbest bırakırken artı işaretlerini göster"
   MouseHighlighter_Ripple: "Dalgalanma"
   MouseHighlighter_RippleDuration: "Dalgalanma süresi (ms):"

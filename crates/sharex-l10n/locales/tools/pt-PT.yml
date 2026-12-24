@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "Cor principal do botão:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "Mostrar mira ao largar o botão principal"
   MouseHighlighter_Radius: "Raio (px):"
-  MouseHighlighter_RecordingHelp: "Para destacar os cliques nas gravações, ative a opção de realce do rato em Definições de tarefas → Capturar → Gravador de ecrã."
+  MouseHighlighter_RecordingHelp: "Para destacar os cliques nas gravações, ative a opção de realce do rato em Definições de tarefas → Captura → Gravador de ecrã."
   MouseHighlighter_ReleaseCrosshairs: "Mostrar mira ao largar o botão secundário"
   MouseHighlighter_Ripple: "Ondulação"
   MouseHighlighter_RippleDuration: "Duração da ondulação (ms):"

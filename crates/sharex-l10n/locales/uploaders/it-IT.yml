@@ -434,7 +434,7 @@ uploaders:
   Mega_Invalid_pow_challenge: "MEGA ha restituito una sfida proof-of-work non valida."
   Mega_Invalid_pow_token: "MEGA ha restituito un token proof-of-work non valido."
   Mega_Invalid_upload_token: "MEGA ha restituito un token di caricamento non valido ({0} byte)."
-  Mega_Login_required: "È necessario accedere a MEGA. Accedi dalle impostazioni di destinazione."
+  Mega_Login_required: "È necessario accedere a MEGA. Accedi dalle impostazioni destinazioni."
   Mega_No_completion_handle: "MEGA non ha restituito un handle di completamento del caricamento."
   Mega_No_master_key: "La risposta di accesso di MEGA non includeva una chiave master crittografata."
   Mega_No_node_handle: "MEGA ha creato il file ma non ha restituito il suo handle del nodo."

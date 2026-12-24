@@ -152,7 +152,7 @@ helpers:
   HotkeyType_ColorPicker: "Selector de color"
   HotkeyType_CustomRegion: "Capturar región preconfigurada"
   HotkeyType_CustomWindow: "Capturar ventana preconfigurada"
-  HotkeyType_DisableHotkeys: "Deshabilitar/habilitar teclas de acceso rápido"
+  HotkeyType_DisableHotkeys: "Desactivar/activar los atajos de teclado"
   HotkeyType_DragDropUpload: "Subir arrastrando y soltando"
   HotkeyType_ExitShareX: "Salir de ShareX"
   HotkeyType_FileUpload: "Subir archivo"

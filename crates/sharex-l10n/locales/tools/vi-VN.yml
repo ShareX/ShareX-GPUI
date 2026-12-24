@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "Màu nút chính:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "Hiển thị dấu thập khi nhả nút chính"
   MouseHighlighter_Radius: "Bán kính (px):"
-  MouseHighlighter_RecordingHelp: "Để đánh dấu các lần nhấp chuột trong bản ghi, hãy bật tùy chọn công cụ đánh dấu chuột trong Cài đặt tác vụ → Chụp → Trình ghi màn hình."
+  MouseHighlighter_RecordingHelp: "Để đánh dấu các lần nhấp chuột trong bản ghi, hãy bật tùy chọn công cụ đánh dấu chuột trong Cài đặt tác vụ → Chụp → Trình quay màn hình."
   MouseHighlighter_ReleaseCrosshairs: "Hiển thị dấu thập khi nhả nút phụ"
   MouseHighlighter_Ripple: "gợn sóng"
   MouseHighlighter_RippleDuration: "Thời lượng gợn sóng (ms):"

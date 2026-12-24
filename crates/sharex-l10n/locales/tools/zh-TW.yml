@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "主按鈕顏色："
   MouseHighlighter_PrimaryReleaseCrosshairs: "在主按鈕釋放時顯示十字準線"
   MouseHighlighter_Radius: "半徑（像素）："
-  MouseHighlighter_RecordingHelp: "若要反白顯示錄製中的點擊，請在任務設定 → 擷取 → 螢幕錄影機中啟用滑鼠反白選項。"
+  MouseHighlighter_RecordingHelp: "若要反白顯示錄製中的點擊，請在工作設定 → 擷取 → 螢幕錄製器中啟用滑鼠反白選項。"
   MouseHighlighter_ReleaseCrosshairs: "釋放輔助按鈕時顯示十字準線"
   MouseHighlighter_Ripple: "波紋"
   MouseHighlighter_RippleDuration: "紋波持續時間（毫秒）："

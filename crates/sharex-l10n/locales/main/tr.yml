@@ -1310,7 +1310,7 @@ main:
   TaskSettingsWindow_YouCanEnableOrDisableActionsFromAfterCaptureTasksPerformActions: "Eylemleri Yakalama sonrası görevler → Eylemleri gerçekleştir bölümünden etkinleştirebilir veya devre dışı bırakabilirsiniz."
   TaskSettingsWindow_YouCanEnableOrDisableImageEffectsFromAfterCaptureTasksAddImageEffects: "Görsel efektlerini Yakalama sonrası görevler → Görsel efektleri ekle bölümünden etkinleştirebilir veya devre dışı bırakabilirsiniz."
   TaskSettingsWindow_ZoomToFitOnOpen: "Açılışta sığdırmak için yakınlaştır"
-  ThisFeatureWillNotWorkWhenDisableUploadOptionIsEnabled: "\"Yüklemeyi Devre Dışı Bırak\" seçeneği etkinleştirildiğinde bu özellik çalışmayacaktır!"
+  ThisFeatureWillNotWorkWhenDisableUploadOptionIsEnabled: "\"Yüklemeleri devre dışı bırak\" seçeneği etkinleştirildiğinde bu özellik çalışmayacaktır!"
   ThumbnailItemViewModel_UntitledTask: "Adsız görev"
   URLUploadWindow_Cancel: "İptal"
   URLUploadWindow_Heading: "URL yükleme"

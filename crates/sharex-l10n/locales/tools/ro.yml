@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "Culoarea butonului principal:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "Afișați punctele de reticulare la eliberarea butonului principal"
   MouseHighlighter_Radius: "Raza (px):"
-  MouseHighlighter_RecordingHelp: "Pentru a evidenția clicurile din înregistrări, activați opțiunea de evidențiere a mouse-ului în Setări sarcini → Captură → Înregistrare ecran."
+  MouseHighlighter_RecordingHelp: "Pentru a evidenția clicurile din înregistrări, activați opțiunea de evidențiere a mouse-ului în Setări sarcini → Captură → Înregistrator de ecran."
   MouseHighlighter_ReleaseCrosshairs: "Afișați punctele de reticulare la eliberarea butonului secundar"
   MouseHighlighter_Ripple: "Undă"
   MouseHighlighter_RippleDuration: "Durata ondulației (ms):"

@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "प्राथमिक बटन का रंग:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "प्राथमिक बटन रिलीज़ पर क्रॉसहेयर दिखाएँ"
   MouseHighlighter_Radius: "त्रिज्या (पीएक्स):"
-  MouseHighlighter_RecordingHelp: "रिकॉर्डिंग में क्लिक को हाइलाइट करने के लिए, टास्क सेटिंग्स → कैप्चर → स्क्रीन रिकॉर्डर में माउस हाइलाइटर विकल्प को सक्षम करें।"
+  MouseHighlighter_RecordingHelp: "रिकॉर्डिंग में क्लिक को हाइलाइट करने के लिए, कार्य सेटिंग → कैप्चर करें → स्क्रीन रिकॉर्डर में माउस हाइलाइटर विकल्प को सक्षम करें।"
   MouseHighlighter_ReleaseCrosshairs: "सेकेंडरी बटन रिलीज़ पर क्रॉसहेयर दिखाएँ"
   MouseHighlighter_Ripple: "लहर"
   MouseHighlighter_RippleDuration: "तरंग अवधि (एमएस):"

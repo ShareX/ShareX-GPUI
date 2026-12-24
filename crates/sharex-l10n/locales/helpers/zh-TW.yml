@@ -152,7 +152,7 @@ helpers:
   HotkeyType_ColorPicker: "檢色器"
   HotkeyType_CustomRegion: "擷取預先定義區域"
   HotkeyType_CustomWindow: "擷取預設的視窗"
-  HotkeyType_DisableHotkeys: "停用/啟用快捷鍵"
+  HotkeyType_DisableHotkeys: "停用/啟用快速鍵"
   HotkeyType_DragDropUpload: "拖放上傳"
   HotkeyType_ExitShareX: "退出 ShareX"
   HotkeyType_FileUpload: "上傳檔案"

@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "主なボタンの色:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "主ボタンを放したときに十字線を表示する"
   MouseHighlighter_Radius: "半径 (ピクセル):"
-  MouseHighlighter_RecordingHelp: "録画内のクリックを強調表示するには、[タスク設定] → [キャプチャ] → [スクリーン レコーダー] でマウス ハイライト オプションを有効にします。"
+  MouseHighlighter_RecordingHelp: "録画内のクリックを強調表示するには、[タスク設定] → [キャプチャ] → [画面録画] でマウス ハイライト オプションを有効にします。"
   MouseHighlighter_ReleaseCrosshairs: "二次ボタンを離したときに十字線を表示する"
   MouseHighlighter_Ripple: "リップル"
   MouseHighlighter_RippleDuration: "リップル持続時間 (ms):"

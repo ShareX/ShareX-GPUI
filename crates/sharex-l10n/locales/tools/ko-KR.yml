@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "기본 버튼 색상:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "기본 버튼을 놓으면 십자선 표시"
   MouseHighlighter_Radius: "반경(px):"
-  MouseHighlighter_RecordingHelp: "녹화에서 클릭을 강조 표시하려면 작업 설정 → 캡처 → 화면 녹화에서 마우스 강조 표시 옵션을 활성화하세요."
+  MouseHighlighter_RecordingHelp: "녹화에서 클릭을 강조 표시하려면 작업 설정 → 캡처 → 화면 녹화기에서 마우스 강조 표시 옵션을 활성화하세요."
   MouseHighlighter_ReleaseCrosshairs: "보조 버튼을 놓으면 십자선 표시"
   MouseHighlighter_Ripple: "리플"
   MouseHighlighter_RippleDuration: "리플 기간(ms):"

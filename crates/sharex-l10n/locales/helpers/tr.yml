@@ -28,7 +28,7 @@ helpers:
   AfterUploadTasks_CopyURLToClipboard: "Adresi panoya kopyala"
   AfterUploadTasks_OpenURL: "Adresi aç"
   AfterUploadTasks_ShareURL: "Adresi paylaş"
-  AfterUploadTasks_ShowAfterUploadWindow: "\"Yüklemeden sonra\" penceresini göster"
+  AfterUploadTasks_ShowAfterUploadWindow: "\"Yükleme sonrası\" penceresini göster"
   AfterUploadTasks_ShowQRCode: "QR kod penceresini göster"
   AfterUploadTasks_UseURLShortener: "Adresi kısalt"
   BMPBitDepth_Automatic: "Otomatik olarak tespit et"

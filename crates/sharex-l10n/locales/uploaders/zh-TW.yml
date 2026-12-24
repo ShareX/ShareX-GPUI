@@ -87,7 +87,7 @@ uploaders:
   DestinationSettingsTip_Localhost_RemoteProtocol: "選擇瀏覽器存取時使用的適當通訊協定。共用資料夾請使用 'file'。如果 HttpHomePath 為空，RemoteProtocol 一律為 'file'。"
   DestinationSettingsTip_Localhost_SubFolderPath: "Localhost 子資料夾路徑，例如 screenshots，%y = 年，%mo = 月。如果 HttpHomePath 不是以 @ 開頭，SubFolderPath 會自動附加到 HttpHomePath"
   DestinationSettingsTip_Port: "連接埠號碼"
-  DestinationSettingsWindow_ShareX_Destination_settings: "ShareX - 目標設定"
+  DestinationSettingsWindow_ShareX_Destination_settings: "ShareX - 目的地設定"
   DestinationSettings_API_key: "API 金鑰:"
   DestinationSettings_API_key_retrieved: "已取得 API 金鑰"
   DestinationSettings_Account: "帳戶"

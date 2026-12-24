@@ -444,7 +444,7 @@ tools:
   MouseHighlighter_PrimaryColor: "رنگ دکمه اصلی:"
   MouseHighlighter_PrimaryReleaseCrosshairs: "نمایش خطوط متقاطع در آزاد کردن دکمه اصلی"
   MouseHighlighter_Radius: "شعاع (px):"
-  MouseHighlighter_RecordingHelp: "برای برجسته کردن کلیک‌ها در ضبط‌ها، گزینه برجسته‌کننده ماوس را در تنظیمات وظیفه → ضبط → ضبط کننده صفحه فعال کنید."
+  MouseHighlighter_RecordingHelp: "برای برجسته کردن کلیک‌ها در ضبط‌ها، گزینه برجسته‌کننده ماوس را در تنظیمات وظیفه → ثبت → ضبط‌کننده صفحه فعال کنید."
   MouseHighlighter_ReleaseCrosshairs: "نمایش خطوط متقاطع در آزاد کردن دکمه ثانویه"
   MouseHighlighter_Ripple: "ریپل"
   MouseHighlighter_RippleDuration: "مدت زمان ریپل (ms):"

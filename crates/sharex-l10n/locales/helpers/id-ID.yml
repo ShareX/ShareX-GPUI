@@ -152,7 +152,7 @@ helpers:
   HotkeyType_ColorPicker: "Pemilih warna"
   HotkeyType_CustomRegion: "Jepret area yang dikonfigurasi sebelumnya"
   HotkeyType_CustomWindow: "Tangkap jendela yang telah dikonfigurasi"
-  HotkeyType_DisableHotkeys: "Nonaktif/Aktifkan tombol cepat"
+  HotkeyType_DisableHotkeys: "Nonaktif/Aktifkan tombol pintas"
   HotkeyType_DragDropUpload: "Unggah seret dan jatuhkan"
   HotkeyType_ExitShareX: "Keluar ShareX"
   HotkeyType_FileUpload: "Unggah file"

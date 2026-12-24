@@ -28,7 +28,7 @@ helpers:
   AfterUploadTasks_CopyURLToClipboard: "Link naar klembord kopiëren"
   AfterUploadTasks_OpenURL: "URL openen"
   AfterUploadTasks_ShareURL: "Link delen"
-  AfterUploadTasks_ShowAfterUploadWindow: "Venster \"Na het uploaden\" weergeven"
+  AfterUploadTasks_ShowAfterUploadWindow: "Venster \"Na uploaden\" weergeven"
   AfterUploadTasks_ShowQRCode: "QR-codevenster weergeven"
   AfterUploadTasks_UseURLShortener: "URL verkorten"
   BMPBitDepth_Automatic: "Automatisch detect"

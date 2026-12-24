@@ -152,7 +152,7 @@ helpers:
   HotkeyType_ColorPicker: "Farbauswähler"
   HotkeyType_CustomRegion: "Vordefinierten Bereich aufnehmen"
   HotkeyType_CustomWindow: "Vorkonfiguriertes Fenster aufnehmen"
-  HotkeyType_DisableHotkeys: "Deaktiviere/Aktiviere Hotkeys"
+  HotkeyType_DisableHotkeys: "Tastenkürzel deaktivieren/aktivieren"
   HotkeyType_DragDropUpload: "Drag-and-drop hochladen"
   HotkeyType_ExitShareX: "ShareX beenden"
   HotkeyType_FileUpload: "Datei hochladen"
