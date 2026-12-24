@@ -98,6 +98,8 @@ pub fn layer_area(editor: &Editor, annotations: &[&Annotation]) -> Option<Rect> 
             let stroke = match &a.kind {
                 // The head reaches out from the end by half its width, and its miters past that.
                 Kind::Arrow { style, .. } => a.stroke_width * (style.head_width_multiplier() * 1.06 + 1.5),
+                // The tip of a long tail is a narrow corner: its miter reaches out by up to half the miter limit of 10.
+                Kind::SpeechBalloon { tail_enabled: true, .. } => a.stroke_width * 5.0,
                 _ => a.stroke_width * 3.0,
             };
             let pad = stroke + a.shadow.map_or(0.0, |s| s.blur_radius * 3.0 + s.offset_x.abs().max(s.offset_y.abs())) + 4.0;
@@ -349,6 +351,26 @@ mod tests {
             let whole = render_annotations_in(&mut r, &e, &e.document.annotations.iter().collect::<Vec<_>>(), 400, 300, View::identity(), [0.0, 0.0, 400.0, 300.0]).unwrap();
             let layer = render_layer(&mut r, &e, 400, 300, View::identity()).unwrap();
             assert_eq!(layer.1, whole.1, "{style:?}");
+        }
+    }
+
+    #[test]
+    fn a_thick_balloon_tail_is_drawn_whole() {
+        // Tails from about as long as the body to several times as long: narrower and narrower tips.
+        for tip in [260.0, 330.0, 400.0, 470.0] {
+            let mut e = Editor::new(image::RgbaImage::new(400, 700), EditorOptions::default());
+            let style = e.options.text_style_for(EditorTool::SpeechBalloon);
+            let kind = Kind::SpeechBalloon { text: String::new(), style, corner_radius: 0.0, tail: Some(P::new(200.0, tip)), tail_placed: true, tail_enabled: true };
+            let mut a = Annotation::new(EditorTool::SpeechBalloon, kind, P::new(100.0, 40.0));
+            a.end = P::new(300.0, 140.0);
+            a.stroke_width = 20.0;
+            a.stroke_color = Rgba8::rgb(0xFF0000);
+            a.shadow = None;
+            e.document.annotations.push(a);
+            let mut r = Renderer::new();
+            let whole = render_annotations_in(&mut r, &e, &e.document.annotations.iter().collect::<Vec<_>>(), 400, 700, View::identity(), [0.0, 0.0, 400.0, 700.0]).unwrap();
+            let layer = render_layer(&mut r, &e, 400, 700, View::identity()).unwrap();
+            assert_eq!(layer.1, whole.1, "tail to {tip}");
         }
     }
 
