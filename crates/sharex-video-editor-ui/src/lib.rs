@@ -12,10 +12,7 @@
 //! video, and changes only the part of it that is kept. The player ([`playing`]) has no timeline, and can fill the screen.
 
 mod chrome;
-mod controls;
 mod export_dialog;
-mod exporting;
-mod frame;
 mod host;
 mod inspector;
 mod layout;
@@ -31,6 +28,8 @@ mod trimmer;
 mod viewer;
 mod window;
 
+use sharex_media_ui::{controls, exporting, frame};
+
 pub use exporting::ExportServices;
 pub use playing::{show as show_player, VideoPlayerServices, VideoPlayerWindow};
 pub use trimmer::{show as show_trimmer, VideoTrimmerServices, VideoTrimmerWindow};
@@ -40,7 +39,7 @@ use gpui::App;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-pub type TitleIcon = Rc<dyn Fn(u32) -> Option<std::sync::Arc<gpui::RenderImage>>>;
+pub use sharex_media_ui::TitleIcon;
 pub type ImportFolder = Rc<dyn Fn(PathBuf, &mut App)>;
 
 /// What the application gives the editor.

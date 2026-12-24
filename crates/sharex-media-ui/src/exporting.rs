@@ -1,14 +1,13 @@
-//! The export of both windows, in a dialog over them: what is asked first, then the progress and how it went.
+//! The export, in a dialog over the window: what is asked first, then the progress and how it went.
 
 use crate::controls::accent_button;
-use crate::host::VideoWindow;
-use gpui::{div, prelude::FluentBuilder, px, relative, AnyElement, App, Context, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window};
+use gpui::{div, prelude::FluentBuilder, px, relative, AnyElement, App, Context, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Window};
 use sharex_icons::app as i;
 use sharex_l10n::{main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
 use sharex_theme::Palette;
+use sharex_media::save::{Outcome, Refused};
+use sharex_media::time::{format_time, Time};
 use sharex_ui::{dialog, hsla};
-use sharex_video_editor::export::Outcome;
-use sharex_video_editor::time::{format_time, Time};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,7 +44,18 @@ pub struct ExportServices {
 /// Tells how far an export is, 0 to 1.
 pub type Progress = Box<dyn FnMut(f64) + Send>;
 
-pub(crate) trait Exports: VideoWindow {
+/// The words for an export that went wrong.
+pub fn export_message(e: &anyhow::Error) -> String {
+    match e.downcast_ref() {
+        Some(Refused::UsedFile) => tr(v::ExportUsesFile).to_owned(),
+        Some(Refused::Missing(path)) => format!("{}\n{}", tr(v::MissingFile), path.display()),
+        Some(Refused::Unreadable(path, reason)) => format!("{}\n{}\n{reason}", tr(v::MissingFile), path.display()),
+        None => format!("{e:#}"),
+    }
+}
+
+/// A window that exports what it edits.
+pub trait Exports: Render + Sized {
     fn export(&self) -> Option<&ExportDialog>;
     fn export_mut(&mut self) -> &mut Option<ExportDialog>;
     fn export_services(&self) -> &ExportServices;
@@ -76,7 +86,7 @@ pub(crate) trait Exports: VideoWindow {
         cx.notify();
         let (tx, rx) = async_channel::bounded::<f64>(1);
         let target = path.clone();
-        let work = sharex_ui::large_stack::spawn("video-export", move || {
+        let work = sharex_ui::large_stack::spawn("editor-export", move || {
             work(&target, &cancel, Box::new(move |p| {
                 let _ = tx.force_send(p);
             }))
@@ -107,7 +117,7 @@ pub(crate) trait Exports: VideoWindow {
                     }
                     Ok(Ok(Outcome::Cancelled)) => ExportDialog::Settings,
                     Ok(Err(e)) => {
-                        log::warn!("exporting a video failed: {e}");
+                        log::warn!("the export failed: {e}");
                         ExportDialog::Failed(e)
                     }
                     Err(e) => ExportDialog::Failed(e.to_string()),

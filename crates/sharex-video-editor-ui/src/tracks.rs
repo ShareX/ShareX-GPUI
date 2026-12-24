@@ -12,6 +12,7 @@ use gpui::{
 };
 use sharex_icons::{app as i, video_editor as vi};
 use sharex_l10n::{helpers as h, image_editor as im, main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
+use sharex_media_ui::lists::HasLists as _;
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;

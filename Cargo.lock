@@ -8382,6 +8382,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharex-media-ui"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "gpui-kit",
+ "log",
+ "sharex-core",
+ "sharex-icons",
+ "sharex-l10n",
+ "sharex-media",
+ "sharex-photo-editor-ui",
+ "sharex-theme",
+ "sharex-ui",
+]
+
+[[package]]
 name = "sharex-native-messaging-host"
 version = "0.4.1"
 dependencies = [
@@ -8711,6 +8728,7 @@ dependencies = [
  "sharex-ffmpeg",
  "sharex-icons",
  "sharex-l10n",
+ "sharex-media-ui",
  "sharex-photo-editor-ui",
  "sharex-test-support",
  "sharex-theme",

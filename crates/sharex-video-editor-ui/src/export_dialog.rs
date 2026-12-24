@@ -1,14 +1,15 @@
 //! What the Video editor asks before an export.
 
 use crate::controls::{check_row, row};
-use crate::exporting::{ExportDialog, ExportServices, Exports};
+use crate::exporting::{export_message, ExportDialog, ExportServices, Exports};
 use crate::inspector::rate_text;
 use crate::host::PlaysVideo as _;
 use crate::window::VideoEditorWindow;
 use gpui::{AnyElement, Context, IntoElement, SharedString, Window};
 use sharex_l10n::{main as mn, tools as t, tr, video_editor as v};
+use sharex_media_ui::lists::HasLists as _;
 use sharex_theme::Palette;
-use sharex_video_editor::export::{export, ExportSettings, Format, Quality, Refused};
+use sharex_video_editor::export::{export, ExportSettings, Format, Quality};
 use sharex_video_editor::time::FrameRate;
 use std::path::Path;
 
@@ -29,16 +30,6 @@ fn quality_name(q: Quality) -> &'static str {
         Quality::Balanced => v::QualityBalanced,
         Quality::High => v::QualityHigh,
     })
-}
-
-/// The words for an export that went wrong.
-fn export_message(e: &anyhow::Error) -> String {
-    match e.downcast_ref() {
-        Some(Refused::UsedFile) => tr(v::ExportUsesFile).to_owned(),
-        Some(Refused::Missing(path)) => format!("{}\n{}", tr(v::MissingFile), path.display()),
-        Some(Refused::Unreadable(path, reason)) => format!("{}\n{}\n{reason}", tr(v::MissingFile), path.display()),
-        None => format!("{e:#}"),
-    }
 }
 
 impl VideoEditorWindow {
@@ -74,7 +65,7 @@ impl Exports for VideoEditorWindow {
     }
 
     fn export_closed(&mut self) {
-        self.open_combo = None;
+        self.lists.open_combo = None;
     }
 
     /// Asks where to save, then exports.

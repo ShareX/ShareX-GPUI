@@ -8,6 +8,7 @@ use crate::window::{OpenPicker, VideoEditorWindow};
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window};
 use sharex_icons::image_effect as fx_icons;
 use sharex_l10n::{image_editor as im, image_effects as fx, main as mn, photo_editor as ph, screen_capture as sc, tools as t, tr, video_editor as v};
+use sharex_media_ui::lists::HasLists as _;
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;

@@ -1,0 +1,19 @@
+[package]
+name = "sharex-media-ui"
+description = "What the windows of ShareX's video and sound editors have in common: their controls, title and menu bars, lists, export dialog and the view of a timeline."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+sharex-core.workspace = true
+sharex-icons.workspace = true
+sharex-l10n.workspace = true
+sharex-media.workspace = true
+sharex-photo-editor-ui.workspace = true
+sharex-theme.workspace = true
+sharex-ui.workspace = true
+anyhow.workspace = true
+log.workspace = true
+async-channel = "2"

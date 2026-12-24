@@ -12,6 +12,7 @@ use gpui::component::Sizable as _;
 use gpui::{div, prelude::FluentBuilder, px, AnyElement, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, Subscription, Window};
 use sharex_icons::{app as i, image_editor as ie_icons};
 use sharex_l10n::{helpers as h, history as hi, image_editor as im, image_effects as fx, main as mn, photo_editor as ph, tools as t, tr, video_editor as v};
+use sharex_media_ui::lists::HasLists as _;
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::hsla;
@@ -144,7 +145,7 @@ impl VideoEditorWindow {
     }
 
     /// Whether the keyboard is in the text box.
-    pub(crate) fn is_typing(&self, window: &Window, cx: &gpui::App) -> bool {
+    pub(crate) fn types_text(&self, window: &Window, cx: &gpui::App) -> bool {
         self.text_box.as_ref().is_some_and(|b| b.state.focus_handle(cx).is_focused(window)) || self.picker.as_ref().is_some_and(|p| p.picker.read(cx).is_typing(window, cx))
     }
 

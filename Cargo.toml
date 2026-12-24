@@ -26,6 +26,7 @@ sharex-updater = { path = "crates/sharex-updater" }
 sharex-imaging = { path = "crates/sharex-imaging" }
 sharex-ffmpeg = { path = "crates/sharex-ffmpeg" }
 sharex-media = { path = "crates/sharex-media" }
+sharex-media-ui = { path = "crates/sharex-media-ui" }
 sharex-editor = { path = "crates/sharex-editor" }
 sharex-capture = { path = "crates/sharex-capture" }
 sharex-region = { path = "crates/sharex-region" }
