@@ -281,7 +281,7 @@ helpers:
   RegionCaptureAction_SwapToolType: "Змінити тип інструменту"
   RegionCaptureMagnifierScrollAction_Resize: "Змінити розмір лупи"
   RegionCaptureMagnifierScrollAction_Zoom: "Масштабувати лупу"
-  ReplCodeMenuCategory_Computer: "Комп'ютер"
+  ReplCodeMenuCategory_Computer: "Комп’ютер"
   ReplCodeMenuCategory_Date_and_Time: "Дата та час"
   ReplCodeMenuCategory_Image: "Зображення"
   ReplCodeMenuCategory_Incremental: "Лічильник"

@@ -1114,7 +1114,7 @@ photo_editor:
   PenTools_RubberBand: "Élastique"
   PenTools_SelectionEllipsis: "Sélection..."
   PhotoDocument_UntitledNumber: "Sans titre-{0}"
-  PhotoEditorWindow_BitmapAllocationFailed: "Impossible d'allouer les pixels de l'image bitmap."
+  PhotoEditorWindow_BitmapAllocationFailed: "Impossible d’allouer les pixels de l’image bitmap."
   PhotoEditorWindow_CouldNotComplete: "Impossible de terminer « {0} » : {1}"
   PhotoEditorWindow_DocumentInfo: "{0} × {1} px ({2:0} ppp)   Doc : {3:0.0} Mo"
   PhotoEditorWindow_DocumentWindowTitle: "{0} - Éditeur de photos - ShareX"

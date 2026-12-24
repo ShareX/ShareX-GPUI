@@ -333,7 +333,7 @@ photo_editor:
   EditorCommands_ClearLayerStyle: "Cancella stile livello"
   EditorCommands_ClearRecentFileList: "Cancella elenco file recenti"
   EditorCommands_Clipboard: "Appunti"
-  EditorCommands_ClipboardHasNoImage: "Gli appunti non contengono un’immagine."
+  EditorCommands_ClipboardHasNoImage: "Gli appunti non contengono un'immagine."
   EditorCommands_Clockwise: "Senso orario"
   EditorCommands_Close: "Chiudi"
   EditorCommands_CloseAll: "Chiudi tutto"
