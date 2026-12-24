@@ -752,6 +752,18 @@ pub fn window_by_handle(handle: u64) -> Option<(WindowInfo, PixelRect)> {
     }
 }
 
+/// Whether a window is there, visible and not minimized (elsewhere than on Windows, whether it is listed).
+pub fn is_window_shown(handle: u64) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        sys::windows::is_shown(handle)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        window_by_handle(handle).is_some()
+    }
+}
+
 /// `NativeMethods.SearchWindow`: the handle of the window titled `title`, else of the first window whose title
 /// contains it, ignoring case.
 pub fn find_window(title: &str) -> Option<u64> {

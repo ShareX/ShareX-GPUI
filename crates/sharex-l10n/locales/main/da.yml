@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 sekunder"
   ScreenRecorderBar_StartDelay_5Seconds: "5 sekunder"
   ScreenRecorderBar_SystemAudio: "Systemlyd"
+  ScreenRecorderBar_TargetUnavailable: "Det valgte optagelsesvindue er ikke længere tilgængeligt."
   ScreenRecorderBar_Volume: "Optagelseslydstyrke (%)"
   ScreenshotDelay0S: "Forsinkelse af skærmbillede: {0} s"
   SettingManager_BackupDuplicateEntry: "{0} findes mere end én gang i sikkerhedskopien."

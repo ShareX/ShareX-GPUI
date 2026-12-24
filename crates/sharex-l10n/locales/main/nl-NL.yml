@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 seconden"
   ScreenRecorderBar_StartDelay_5Seconds: "5 seconden"
   ScreenRecorderBar_SystemAudio: "Systeemaudio"
+  ScreenRecorderBar_TargetUnavailable: "Het geselecteerde opnamevenster is niet meer beschikbaar."
   ScreenRecorderBar_Volume: "Opnamevolume (%)"
   ScreenshotDelay0S: "Schermshot vertraging: {0}s"
   SettingManager_BackupDuplicateEntry: "{0} komt meer dan eens voor in de back-up."

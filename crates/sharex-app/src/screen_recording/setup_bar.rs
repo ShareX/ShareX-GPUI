@@ -3,6 +3,7 @@
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
+use super::manager;
 use super::region_border::{BorderAccent, RegionOutlineWindow};
 use crate::actions_toolbar::{self, Rect};
 use crate::mouse_highlighter_settings::MouseHighlighterSettings;
@@ -806,6 +807,13 @@ pub struct SetupBarResult {
     pub capture_window: Option<u64>,
 }
 
+/// What is recorded of a window where it is now, or `None` when it is gone, hidden, minimized or off the screens.
+fn window_region(window: u64, even_size: bool) -> Option<PixelRect> {
+    let (window, _) = sharex_capture::is_window_shown(window).then(|| sharex_capture::window_by_handle(window))??;
+    let b = window.bounds;
+    manager::clamp_and_round_region(PixelRect::new(b.x, b.y, b.width, b.height), manager::virtual_screen_bounds(), even_size)
+}
+
 /// Pre-recording floating setup toolbar (`ScreenRecorderBarWindow`).
 pub struct ScreenRecorderBarWindow {
     draft: Rc<RefCell<ScreenRecorderBarSettings>>,
@@ -1251,6 +1259,14 @@ impl ScreenRecorderBarWindow {
                 s.refresh(&d.capture);
             }
             self.error_message = validate_sources(&self.sources, &d.capture).map(str::to_string);
+            if self.error_message.is_none() && let Some(window) = self.capture_window {
+                // The window may have moved, or be gone, since it was chosen.
+                let even_size = manager::is_even_size_required(self.native, self.gif, &d.capture.ffmpeg_options);
+                match window_region(window, even_size) {
+                    Some(region) => self.region = region,
+                    None => self.error_message = Some(tr(m::ScreenRecorderBar_TargetUnavailable).to_string()),
+                }
+            }
         }
         if self.error_message.is_some() {
             self.resize_for_panel(window, cx);
@@ -2791,6 +2807,12 @@ mod tests {
         let right_region = PixelRect::new(1700, 300, 220, 200);
         let pos_right = position_near_region(right_region, (500.0, 46.0), work, 1.0);
         assert_eq!(pos_right.0, 1920 - 500);
+    }
+
+    #[test]
+    fn a_window_that_is_gone_has_nothing_to_record() {
+        // No window has this handle.
+        assert_eq!(window_region(u64::from(u32::MAX) - 1, true), None);
     }
 
     #[test]

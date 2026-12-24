@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 secondi"
   ScreenRecorderBar_StartDelay_5Seconds: "5 secondi"
   ScreenRecorderBar_SystemAudio: "Audio di sistema"
+  ScreenRecorderBar_TargetUnavailable: "La finestra selezionata per la registrazione non è più disponibile."
   ScreenRecorderBar_Volume: "Volume di registrazione (%)"
   ScreenshotDelay0S: "Schermoshot delay: {0}s"
   SettingManager_BackupDuplicateEntry: "{0} è presente più volte nel backup."

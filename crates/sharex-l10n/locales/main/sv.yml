@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 sekunder"
   ScreenRecorderBar_StartDelay_5Seconds: "5 sekunder"
   ScreenRecorderBar_SystemAudio: "Systemljud"
+  ScreenRecorderBar_TargetUnavailable: "Det valda inspelningsfönstret är inte längre tillgängligt."
   ScreenRecorderBar_Volume: "Inspelningsvolym (%)"
   ScreenshotDelay0S: "Fördröjning av skärmbild: {0} s"
   SettingManager_BackupDuplicateEntry: "{0} finns mer än en gång i säkerhetskopian."

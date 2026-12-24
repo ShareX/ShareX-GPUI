@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4秒"
   ScreenRecorderBar_StartDelay_5Seconds: "5秒"
   ScreenRecorderBar_SystemAudio: "系統音訊"
+  ScreenRecorderBar_TargetUnavailable: "所選錄製視窗已無法使用。"
   ScreenRecorderBar_Volume: "錄製音量 (%)"
   ScreenshotDelay0S: "螢幕擷取倒數計時：{0} 秒"
   SettingManager_BackupDuplicateEntry: "{0} 在備份中出現了多次。"

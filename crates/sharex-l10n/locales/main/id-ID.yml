@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 detik"
   ScreenRecorderBar_StartDelay_5Seconds: "5 detik"
   ScreenRecorderBar_SystemAudio: "Audio sistem"
+  ScreenRecorderBar_TargetUnavailable: "Jendela yang dipilih untuk direkam tidak lagi tersedia."
   ScreenRecorderBar_Volume: "Volume rekaman (%)"
   ScreenshotDelay0S: "Jeda tangkapan layar: {0}d"
   SettingManager_BackupDuplicateEntry: "{0} muncul lebih dari sekali di cadangan."

@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 секунди"
   ScreenRecorderBar_StartDelay_5Seconds: "5 секунд"
   ScreenRecorderBar_SystemAudio: "Системний звук"
+  ScreenRecorderBar_TargetUnavailable: "Вибране для запису вікно більше недоступне."
   ScreenRecorderBar_Volume: "Гучність запису (%)"
   ScreenshotDelay0S: "Затримка для знімка: {0}с"
   SettingManager_BackupDuplicateEntry: "{0} зустрічається в резервній копії більше одного разу."

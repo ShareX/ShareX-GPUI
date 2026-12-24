@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 sekundy"
   ScreenRecorderBar_StartDelay_5Seconds: "5 sekund"
   ScreenRecorderBar_SystemAudio: "Dźwięk systemowy"
+  ScreenRecorderBar_TargetUnavailable: "Wybrane okno do nagrywania nie jest już dostępne."
   ScreenRecorderBar_Volume: "Głośność nagrania (%)"
   ScreenshotDelay0S: "Opóźnienie zrzutu ekranu: {0}s"
   SettingManager_BackupDuplicateEntry: "{0} występuje w kopii zapasowej więcej niż raz."

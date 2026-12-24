@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 másodperc"
   ScreenRecorderBar_StartDelay_5Seconds: "5 másodperc"
   ScreenRecorderBar_SystemAudio: "Rendszerhang"
+  ScreenRecorderBar_TargetUnavailable: "A felvételhez kiválasztott ablak már nem érhető el."
   ScreenRecorderBar_Volume: "Felvételi hangerő (%)"
   ScreenshotDelay0S: "Képernyőkép delay: {0}s"
   SettingManager_BackupDuplicateEntry: "A(z) {0} többször szerepel a biztonsági mentésben."

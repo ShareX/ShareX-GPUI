@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 secunde"
   ScreenRecorderBar_StartDelay_5Seconds: "5 secunde"
   ScreenRecorderBar_SystemAudio: "Sunetul sistemului"
+  ScreenRecorderBar_TargetUnavailable: "Fereastra selectată pentru înregistrare nu mai este disponibilă."
   ScreenRecorderBar_Volume: "Volumul înregistrării (%)"
   ScreenshotDelay0S: "Întârzierea capturii: {0}s"
   SettingManager_BackupDuplicateEntry: "{0} apare de mai multe ori în copia de rezervă."

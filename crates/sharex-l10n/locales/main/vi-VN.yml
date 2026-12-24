@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 giây"
   ScreenRecorderBar_StartDelay_5Seconds: "5 giây"
   ScreenRecorderBar_SystemAudio: "Âm thanh hệ thống"
+  ScreenRecorderBar_TargetUnavailable: "Cửa sổ đã chọn để ghi không còn khả dụng."
   ScreenRecorderBar_Volume: "Âm lượng bản ghi (%)"
   ScreenshotDelay0S: "Thời gian trễ chụp ảnh màn hình: {0} giây"
   SettingManager_BackupDuplicateEntry: "{0} xuất hiện nhiều hơn một lần trong bản sao lưu."

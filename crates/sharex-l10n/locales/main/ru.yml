@@ -928,6 +928,7 @@ main:
   ScreenRecorderBar_StartDelay_4Seconds: "4 секунды"
   ScreenRecorderBar_StartDelay_5Seconds: "5 секунд"
   ScreenRecorderBar_SystemAudio: "Системный звук"
+  ScreenRecorderBar_TargetUnavailable: "Выбранное для записи окно больше недоступно."
   ScreenRecorderBar_Volume: "Громкость записи (%)"
   ScreenshotDelay0S: "Задержка снимка экрана: {0} с"
   SettingManager_BackupDuplicateEntry: "{0} встречается в резервной копии более одного раза."
