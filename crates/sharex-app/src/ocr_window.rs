@@ -795,7 +795,7 @@ impl OcrWindow {
     /// Enlarged pixels stay sharp so the text looks like the capture; shrinking is smoothed. GPUI draws images with
     /// linear filtering only, so a preview over 100% draws a copy enlarged by a whole factor with nearest neighbour,
     /// made off the UI thread. Very large images at high zoom stop at [`MAX_SHARP_PIXELS`].
-    fn sharp_image(&mut self, scale: f32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+    fn sharp_image(&mut self, scale: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         if scale <= 1.0 {
             return None;
         }
@@ -817,14 +817,16 @@ impl OcrWindow {
                 sharex_ui::to_render_image(enlarged)
             });
             let expected = self.image.clone();
-            cx.spawn(async move |this, cx| {
+            cx.spawn_in(window, async move |this, cx| {
                 let outcome = work.await;
-                let _ = this.update(cx, |this, cx| {
+                let _ = this.update_in(cx, |this, window, cx| {
                     if Arc::ptr_eq(&this.image, &expected) && this.sharp_pending == Some(factor) {
                         this.sharp_pending = None;
                         match outcome {
                             Ok(image) => {
-                                this.sharp = Some((factor, image));
+                                if let Some((_, old)) = this.sharp.replace((factor, image)) {
+                                    let _ = window.drop_image(old);
+                                }
                                 cx.notify();
                             }
                             Err(e) => log::error!("{e}"),
@@ -936,7 +938,7 @@ impl OcrWindow {
         let b = bounds_cell.get();
         let bounds = (f32::from(b.size.width), f32::from(b.size.height));
         let layout = self.view.layout(self.image_size(), bounds);
-        let sharp = layout.and_then(|l| self.sharp_image(l.scale, cx));
+        let sharp = layout.and_then(|l| self.sharp_image(l.scale, window, cx));
         let image = sharp.unwrap_or_else(|| self.render.clone());
         let regions = self.regions.clone();
         let (hovered, copied) = (self.pointer.hovered, self.pointer.copied);
