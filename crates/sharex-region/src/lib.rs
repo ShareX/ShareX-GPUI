@@ -1470,6 +1470,18 @@ impl RegionCapture {
 }
 
 impl ToolbarHost for RegionCapture {
+    fn insert_pasted_image(&mut self, image: RgbaImage, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.insert_image_at_cursor_monitor(image, path, window, cx);
+    }
+
+    fn paste_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = self.editor.paste_annotation();
+        if changes.any() {
+            // Leaves the region tool, under which the pasted annotation could not be moved.
+            self.activate_annotation_tool(window, cx);
+        }
+    }
+
     fn editor(&self) -> &Editor {
         &self.editor
     }
@@ -1551,7 +1563,7 @@ impl ToolbarHost for RegionCapture {
             self.apply(changes, window, cx);
             if self.emoji_picker.is_none() {
                 annotation_canvas::pick_image_file(window, cx, |this: &mut Self, image, path, window, cx| {
-                    this.insert_image_at_cursor_monitor(image, path, window, cx);
+                    this.insert_image_at_cursor_monitor(image, Some(path), window, cx);
                 });
             }
             return;
@@ -2366,7 +2378,7 @@ impl RegionCapture {
 
     /// Inserts a picked image centered on the monitor under the pointer, with no placement dialog
     /// (`InsertExternalImageAsync` in workspace host mode, `GetCursorScreenCenter`).
-    fn insert_image_at_cursor_monitor(&mut self, image: RgbaImage, path: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn insert_image_at_cursor_monitor(&mut self, image: RgbaImage, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let monitor = sharex_capture::cursor_position()
             .and_then(|p| self.monitor_at(p))
             .or_else(|| self.slot(window).map(|s| s.monitor))
@@ -2376,7 +2388,7 @@ impl RegionCapture {
             m.x as f32 + (m.width as f32 - image.width() as f32) / 2.0,
             m.y as f32 + (m.height as f32 - image.height() as f32) / 2.0,
         );
-        let changes = self.editor.insert_image(image, top_left, EditorTool::Image, Some(path));
+        let changes = self.editor.insert_image(image, top_left, EditorTool::Image, path);
         self.apply(changes, window, cx);
         // The editor switched to the Select tool; leave the region tool for it.
         self.activate_annotation_tool(window, cx);

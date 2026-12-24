@@ -124,9 +124,9 @@ impl EditorView {
             .enabled(has_annotations),
             item(i::LAYERS, tr(s::EditorView_Flatten), "Ctrl+Shift+F", |v, w, cx| v.flatten_image(w, cx)).enabled(has_annotations),
             MenuEntry::Separator,
-            item(i::SCISSORS, tr(s::EditorView_Cut), "Ctrl+X", |v, w, cx| v.cut_annotation(w, cx)).enabled(has_selection),
-            item(i::CLIPBOARD, tr(s::EditorView_Copy), "Ctrl+Shift+C", |v, _, _| v.copy_annotation()).enabled(has_selection),
-            item(i::CLIPBOARD_PASTE, tr(s::EditorView_Paste), "Ctrl+V", |v, w, cx| v.paste(w, cx)),
+            item(i::SCISSORS, tr(s::EditorView_Cut), "Ctrl+X", |v, w, cx| crate::shortcuts::cut(v, w, cx)).enabled(has_selection),
+            item(i::CLIPBOARD, tr(s::EditorView_Copy), "Ctrl+Shift+C", |v, _, _| crate::shortcuts::copy(v)).enabled(has_selection),
+            item(i::CLIPBOARD_PASTE, tr(s::EditorView_Paste), "Ctrl+V", |_, w, cx| crate::shortcuts::paste(w, cx)),
             item(i::DUPLICATE, tr(s::EditorView_Duplicate), "Ctrl+D", |v, w, cx| {
                 let c = v.editor.duplicate_selected();
                 v.apply_changes(c, w, cx)

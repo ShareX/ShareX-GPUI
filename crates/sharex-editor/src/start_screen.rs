@@ -35,22 +35,6 @@ pub fn is_web_url(text: &str) -> bool {
     (t.starts_with("http://") || t.starts_with("https://")) && t.len() > "https://".len()
 }
 
-/// The image on the clipboard.
-pub(crate) fn clipboard_image(clipboard: &mut arboard::Clipboard) -> Option<image::RgbaImage> {
-    let image = clipboard.get_image().ok()?;
-    image::RgbaImage::from_raw(image.width as u32, image.height as u32, image.bytes.into_owned())
-}
-
-/// The first image file that reads among the files copied to the clipboard. The list is another program's: a network
-/// share, a pipe or a device is not opened (#883).
-pub(crate) fn clipboard_image_file(clipboard: &mut arboard::Clipboard) -> Option<(image::RgbaImage, PathBuf)> {
-    let files = clipboard.get().file_list().ok()?;
-    files
-        .into_iter()
-        .filter(|f| sharex_core::files::is_image_file(f) && sharex_core::clipboard_read::clipboard_file_is_readable(f))
-        .find_map(|f| sharex_imaging::load_image(&f).ok().map(|image| (image, f)))
-}
-
 impl EditorView {
     /// Shows the start screen (`OnStartScreenRequested`).
     pub(crate) fn open_start_screen(&mut self, cx: &mut Context<Self>) {
@@ -80,14 +64,23 @@ impl EditorView {
 
     /// Load image from clipboard (`OnLoadFromClipboardRequested`).
     fn start_from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let copied = arboard::Clipboard::new().ok().and_then(|mut c| clipboard_image(&mut c).map(|i| (i, None)).or_else(|| clipboard_image_file(&mut c).map(|(i, p)| (i, Some(p)))));
-        match copied {
-            Some((image, path)) => {
-                self.modal = None;
-                self.load(image, path, window, cx);
-            }
-            None => self.start_status(tr(s::EditorView_ClipboardDoesNotContainImage).to_string(), cx),
-        }
+        cx.spawn_in(window, async move |this, cx| {
+            let copied = crate::shortcuts::clipboard_picture(false).await;
+            let _ = this.update_in(cx, |v, window, cx| {
+                // Closed, or an image was opened from it, while the clipboard was read.
+                if !v.start_screen_open() {
+                    return;
+                }
+                match copied {
+                    Some((image, path)) => {
+                        v.modal = None;
+                        v.load(image, path, window, cx);
+                    }
+                    None => v.start_status(tr(s::EditorView_ClipboardDoesNotContainImage).to_string(), cx),
+                }
+            });
+        })
+        .detach();
     }
 
     /// Load image from URL: shows the URL box, filled with a URL from the clipboard (`PrepareStartScreenUrlInputAsync`).

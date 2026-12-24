@@ -999,31 +999,19 @@ impl EditorView {
         let shift = k.modifiers.shift;
         let key = k.key.as_str();
         // A tool's own hotkey goes before the editor's shortcuts, all but the keys that act on the selection.
-        let reserved = matches!(key, "delete" | "up" | "down" | "left" | "right" | "escape" | "enter");
+        let reserved = crate::shortcuts::edits_selection(key) || matches!(key, "escape" | "enter");
         if self.modal.is_none() && !reserved && self.try_toolbar_hotkey(k, window, cx) {
             return;
         }
+        if self.modal.is_none() && crate::shortcuts::annotation_shortcut(self, k, window, cx) {
+            if matches!(key, "up" | "down" | "left" | "right") {
+                self.auto_expand_selected(window, cx);
+            }
+            return;
+        }
         let changes = match (ctrl, shift, key) {
-            (true, false, "z") => self.editor.undo(),
-            (true, false, "y") | (true, true, "z") => self.editor.redo(),
-            (false, false, "delete") => self.editor.delete_selected(),
-            (false, true, "delete") => self.editor.clear_annotations(),
-            (true, false, "d") => self.editor.duplicate_selected(),
-            (false, false, "home") => self.editor.reorder_selected(true, true),
-            (false, false, "end") => self.editor.reorder_selected(false, true),
-            (false, false, "pageup") => self.editor.reorder_selected(true, false),
-            (false, false, "pagedown") => self.editor.reorder_selected(false, false),
             (true, false, "c") => {
                 self.copy_to_clipboard(window, cx);
-                Changes::NONE
-            }
-            (true, true, "c") => {
-                self.copy_annotation();
-                Changes::NONE
-            }
-            (true, false, "x") => self.editor.cut_selected(),
-            (true, false, "v") => {
-                self.paste(window, cx);
                 Changes::NONE
             }
             (true, true, "f") => {
@@ -1101,19 +1089,6 @@ impl EditorView {
                 }
                 self.popup = None;
                 changes
-            }
-            (false, s, "up" | "down" | "left" | "right") => {
-                let step = if s { 10.0 } else { 1.0 };
-                let (dx, dy) = match key {
-                    "up" => (0.0, -step),
-                    "down" => (0.0, step),
-                    "left" => (-step, 0.0),
-                    _ => (step, 0.0),
-                };
-                let changes = self.editor.nudge_selected(dx, dy);
-                self.apply(changes, window, cx);
-                self.auto_expand_selected(window, cx);
-                Changes::NONE
             }
             _ => {
                 if self.modal.is_none() {
@@ -1211,32 +1186,6 @@ impl EditorView {
         self.popup = None;
         self.context_menu = Some(position);
         cx.notify();
-    }
-
-    pub fn cut_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let changes = self.editor.cut_selected();
-        self.apply(changes, window, cx);
-    }
-
-    pub fn copy_annotation(&mut self) {
-        self.editor.copy_selected();
-    }
-
-    /// Ctrl+V: image files or an image on the system clipboard first, then a copied annotation
-    /// (`OnPasteRequested`).
-    pub fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            if let Some((image, file)) = crate::start_screen::clipboard_image_file(&mut clipboard) {
-                self.insert_external_image(image, Some(file.to_string_lossy().into_owned()), window, cx);
-                return;
-            }
-            if let Some(image) = crate::start_screen::clipboard_image(&mut clipboard) {
-                self.insert_external_image(image, None, window, cx);
-                return;
-            }
-        }
-        let changes = self.editor.paste_annotation();
-        self.apply(changes, window, cx);
     }
 
     pub fn flatten_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1940,6 +1889,10 @@ impl EditorView {
 }
 
 impl ToolbarHost for EditorView {
+    fn insert_pasted_image(&mut self, image: image::RgbaImage, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.insert_external_image(image, path, window, cx);
+    }
+
     fn editor(&self) -> &Editor {
         &self.editor
     }
@@ -2820,6 +2773,28 @@ mod tests {
             assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, ..own }));
             toolbar::apply_color(v, Popup::ShadowColor, Rgba8::BLACK, None);
             assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, color: Rgba8::BLACK, ..own }));
+        });
+    }
+
+    #[gpui::test]
+    fn the_shortcuts_edit_the_selected_shape_unless_a_dialog_is_open(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            let mut key = |v: &mut EditorView, keys: &'static str| {
+                let keystroke = gpui::Keystroke::parse(keys).unwrap();
+                v.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+                (v.editor.document.annotations.len(), v.editor.selected().map(|a| a.start.x))
+            };
+            assert_eq!(key(v, "shift-right"), (1, Some(60.0)));
+            assert_eq!(key(v, "ctrl-shift-c"), (1, Some(60.0)));
+            assert_eq!(key(v, "ctrl-x"), (0, None));
+            assert_eq!(key(v, "ctrl-z").0, 1);
+            v.modal = Some(Modal::StartScreen(Default::default()));
+            assert_eq!(key(v, "shift-delete").0, 1);
+            v.modal = None;
+            assert_eq!(key(v, "shift-delete").0, 0);
+            v.paste_annotation(window, cx);
+            assert_eq!(v.editor.selected().map(|a| a.start.x), Some(80.0));
         });
     }
 
