@@ -3,7 +3,7 @@
 //! after a pick. The window itself is in `sharex-app`.
 //!
 //! The C# window reads the live screen with GDI (`BitBlt`, `GetPixel`) on Windows and picks nothing elsewhere. This
-//! port reads a copy of the screen taken when the picker opens, on every platform.
+//! port reads a copy of the screen taken when the picker opens, on every platform, and its windows show that copy.
 
 use image::RgbaImage;
 use sharex_imaging::color::pixel_info;

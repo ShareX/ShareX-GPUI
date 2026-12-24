@@ -1,8 +1,9 @@
-//! The transparent windows over every monitor that the Ruler and the Screen color picker draw in: opening them, telling
-//! which monitor and desktop pixel a point in one is, and closing them together.
+//! The windows over every monitor that the Ruler and the Screen color picker draw in: opening them, telling which
+//! monitor and desktop pixel a point in one is, and closing them together. The Ruler's are transparent; the Screen color
+//! picker's show a copy of the screen ([`OverlayView::SHOWS_SCREEN`]).
 
 use gpui::{point, px, size, AnyWindowHandle, App, Bounds, Context, Entity, FocusHandle, Pixels, Render, Window, WindowBackgroundAppearance, WindowHandle, WindowId};
-use sharex_capture::MonitorInfo;
+use sharex_capture::{MonitorInfo, PixelRect};
 use sharex_region::overlay::{
     displays_are_x_screens, image_scale, layer_shell_unsupported, match_monitors, monitors_in_gpui_units, overlay_bounds, overlay_open_order, overlay_style,
     overlay_takes_keys, overlay_window_options, on_wayland, OverlayStyle,
@@ -50,6 +51,13 @@ impl OverlayWindows {
         Some((b.x + (f32::from(p.x) * s + 0.001).floor() as i32, b.y + (f32::from(p.y) * s + 0.001).floor() as i32))
     }
 
+    /// Where a part of the desktop, `area` in desktop pixels, is in `window`, in window points: the reverse of
+    /// [`OverlayWindows::to_screen`]. `None` when it is not on the window's monitor.
+    pub fn to_window(&self, window: &Window, area: PixelRect) -> Option<Bounds<Pixels>> {
+        let monitor = self.monitor(window)?;
+        area_in_window(area, self.monitors[monitor].bounds, self.scale(window, monitor))
+    }
+
     /// Closes every window once the current update ends, after `before`, and gives the keyboard back. False when it was
     /// closing already.
     pub fn close(&mut self, before: impl FnOnce(&mut App) + 'static, cx: &mut App) -> bool {
@@ -73,10 +81,21 @@ impl OverlayWindows {
     }
 }
 
+/// [`OverlayWindows::to_window`] for the window over `monitor`, with `scale` desktop pixels per window point. The part
+/// of `area` outside the monitor stays in, for the window to clip.
+fn area_in_window(area: PixelRect, monitor: PixelRect, scale: f32) -> Option<Bounds<Pixels>> {
+    area.intersect(&monitor)?;
+    let at = |v: i32| px((f64::from(v) / f64::from(scale)) as f32);
+    Some(Bounds::from_corners(point(at(area.x - monitor.x), at(area.y - monitor.y)), point(at(area.right() - monitor.x), at(area.bottom() - monitor.y))))
+}
+
 /// A view drawn in [`OverlayWindows`].
 pub(crate) trait OverlayView: Render {
     /// The overlay's name in the log.
     const NAME: &'static str;
+    /// The view covers its windows with a copy of the screen. They are opaque then, and open without the system's open
+    /// animation, which would zoom the copy in over the real screen. Otherwise the live screen shows through them.
+    const SHOWS_SCREEN: bool = false;
 
     fn windows(&mut self) -> &mut OverlayWindows;
     /// Closes the overlay ([`OverlayWindows::close`]): one of its windows closed by itself, or could not open.
@@ -105,7 +124,7 @@ pub(crate) fn layer_bounds(m: &MonitorInfo) -> Bounds<Pixels> {
 
 fn open_window<V: OverlayView>(style: OverlayStyle, o: &Overlay, title: &'static str, view: &Entity<V>, cx: &mut App) -> gpui::Task<anyhow::Result<WindowHandle<V>>> {
     let mut options = overlay_window_options(style, if style == OverlayStyle::LayerShell { o.layer_bounds } else { o.bounds }, o.display_id, o.focus);
-    options.window_background = WindowBackgroundAppearance::Transparent;
+    options.window_background = if V::SHOWS_SCREEN { WindowBackgroundAppearance::Opaque } else { WindowBackgroundAppearance::Transparent };
     let v = view.clone();
     let (focus, index) = (o.focus, o.index);
     cx.open_window(options, move |window, cx| {
@@ -176,9 +195,12 @@ pub(crate) fn open<V: OverlayView>(view: Entity<V>, title: &'static str, cx: &mu
             Overlay { index, bounds, layer_bounds: layer_bounds(monitor), display_id: display.map(|d| d.id()), focus: index == focused }
         })
         .collect();
+    let animation = V::SHOWS_SCREEN.then(sharex_capture::open_animation_off);
     // GPUI opens a window asynchronously. The first opens alone, as it shows whether layer surfaces work here; the others
     // then open together.
     cx.spawn(async move |cx| {
+        // Off until the last window has opened.
+        let _animation = animation;
         let mut overlays = overlays.into_iter();
         let Some(first) = overlays.next() else { return };
         let mut opened = cx.update(|cx| open_window(style, &first, title, &view, cx)).await;
@@ -240,6 +262,49 @@ mod tests {
         assert_eq!(monitor(3000, 2000.0, 1.5).pixels_per_point(), 1.5);
         // macOS captures a 1x display next to a Retina one at 2x.
         assert_eq!(monitor(3840, 1920.0, 1.0).pixels_per_point(), 2.0);
+    }
+
+    /// The window's device pixels that an area of the desktop covers: left, top, right and bottom.
+    fn device_pixels(area: PixelRect, monitor: PixelRect, scale: f32) -> Option<[f32; 4]> {
+        let b = area_in_window(area, monitor, scale)?;
+        Some([b.left(), b.top(), b.right(), b.bottom()].map(|v| f32::from(v) * scale))
+    }
+
+    #[test]
+    fn the_screen_is_drawn_pixel_for_pixel_on_every_monitor() {
+        // Side by side with different scales, one left of and above the primary monitor's corner.
+        let monitors = [
+            (PixelRect { x: 0, y: 0, width: 2560, height: 1440 }, 1.0),
+            (PixelRect { x: -3840, y: -720, width: 3840, height: 2160 }, 1.5),
+            (PixelRect { x: 2560, y: 311, width: 1920, height: 1080 }, 1.25),
+            (PixelRect { x: 4480, y: -1000, width: 2880, height: 1800 }, 1.75),
+            (PixelRect { x: 256, y: 1440, width: 2736, height: 1824 }, 2.25),
+        ];
+        let desktop = monitors.iter().map(|(b, _)| *b).reduce(|a, b| a.union(&b)).unwrap();
+        for (monitor, scale) in monitors {
+            // The pieces the copy is split into, wherever they start.
+            for (x, y) in (desktop.x..desktop.right()).step_by(4096).flat_map(|x| (desktop.y..desktop.bottom()).step_by(4096).map(move |y| (x, y))) {
+                let piece = PixelRect { x, y, width: (desktop.right() - x).min(4096) as u32, height: (desktop.bottom() - y).min(4096) as u32 };
+                let Some(drawn) = device_pixels(piece, monitor, scale) else {
+                    assert!(piece.intersect(&monitor).is_none());
+                    continue;
+                };
+                let expected = [piece.x - monitor.x, piece.y - monitor.y, piece.right() - monitor.x, piece.bottom() - monitor.y];
+                for (drawn, expected) in drawn.into_iter().zip(expected) {
+                    // GPUI rounds an image's edges to whole device pixels.
+                    assert!((drawn - expected as f32).abs() < 0.01, "{drawn} for {expected} at {scale}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_monitor_shows_only_what_is_on_it() {
+        let left = PixelRect { x: -1920, y: 0, width: 1920, height: 1080 };
+        let right = PixelRect { x: 0, y: 0, width: 2560, height: 1440 };
+        assert_eq!(device_pixels(left, left, 1.5), Some([0.0, 0.0, 1920.0, 1080.0]));
+        assert_eq!(device_pixels(left, right, 1.0), None);
+        assert_eq!(device_pixels(right, left, 1.5), None);
     }
 
     #[test]
