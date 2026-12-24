@@ -60,7 +60,36 @@ pub fn title_bar<V: Render>(
     window: &mut Window,
     cx: &mut Context<V>,
 ) -> impl IntoElement + use<V> {
-    let drag = || own_frame::drag_area(div().h_full());
+    bar(icon, leading, name, action, true, close, window, cx)
+}
+
+/// The [`title_bar`] of a small window that keeps its size: it can't be maximized, and `name` is beside the icon, as
+/// `action` leaves no room for it in the middle.
+pub fn fixed_title_bar<V: Render>(
+    icon: Option<&TitleIcon>,
+    name: String,
+    action: AnyElement,
+    close: fn(&mut V, &mut Window, &mut Context<V>),
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> impl IntoElement + use<V> {
+    let name = own_frame::move_area(div().flex_none().h_full().pl(px(4.0)).flex().items_center().whitespace_nowrap().text_color(hsla(c::TEXT_DIM)).child(name));
+    bar(icon, name.into_any_element(), String::new(), action, false, close, window, cx)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bar<V: Render>(
+    icon: Option<&TitleIcon>,
+    leading: AnyElement,
+    name: String,
+    action: AnyElement,
+    resizable: bool,
+    close: fn(&mut V, &mut Window, &mut Context<V>),
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> impl IntoElement + use<V> {
+    let area: fn(Div) -> Div = if resizable { own_frame::drag_area } else { own_frame::move_area };
+    let drag = || area(div().h_full());
     let maximized = window.is_maximized();
     let icon = icon.and_then(|f| f((m::TITLE_ICON_SIZE * window.scale_factor()).round() as u32));
     let left = div()
@@ -76,7 +105,7 @@ pub fn title_bar<V: Render>(
         }))
         .child(leading)
         .child(drag().flex_1());
-    let title = own_frame::drag_area(
+    let title = area(
         div()
             .flex_shrink(1.0)
             .min_w_0()
@@ -89,7 +118,7 @@ pub fn title_bar<V: Render>(
     let right = div().flex_1().flex_basis(px(0.0)).h_full().flex().items_center().child(drag().flex_1()).child(action).when(pe::DRAWS_CAPTION_BUTTONS, |d| {
         let (tip, glyph) = if maximized { (ph::TitleBar_Restore, pe::RESTORE_GLYPH) } else { (ph::TitleBar_Maximize, pe::MAXIMIZE_GLYPH) };
         d.child(pe::caption_button("ve-minimize", tr(ph::TitleBar_Minimize), pe::MINIMIZE_GLYPH, WindowControlArea::Min, false).on_click(|_, window, _| window.minimize_window()))
-            .child(pe::caption_button("ve-maximize", tr(tip), glyph, WindowControlArea::Max, false).on_click(|_, window, _| window.zoom_window()))
+            .when(resizable, |d| d.child(pe::caption_button("ve-maximize", tr(tip), glyph, WindowControlArea::Max, false).on_click(|_, window, _| window.zoom_window())))
             .child(pe::caption_button("ve-close", tr(ph::EditorCommands_Close), pe::CLOSE_GLYPH, WindowControlArea::Close, true).on_click(cx.listener(move |this, _, window, cx| close(this, window, cx))))
     });
     div().id("ve-title-bar").flex_none().h(px(m::TITLE_BAR_HEIGHT)).w_full().flex().items_center().bg(hsla(c::CHROME)).child(left).child(title).child(right)

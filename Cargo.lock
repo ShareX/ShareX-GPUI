@@ -8140,6 +8140,7 @@ dependencies = [
  "sharex-image-effects",
  "sharex-imaging",
  "sharex-l10n",
+ "sharex-media-ui",
  "sharex-ocr",
  "sharex-panic",
  "sharex-photo-editor",

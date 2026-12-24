@@ -124,10 +124,10 @@ fn info_command(ffmpeg: &Path, video: &Path) -> std::process::Command {
     command
 }
 
-/// `ffmpeg` writing the frame at `t` seconds of `video` to the image `path`.
-fn frame_command(ffmpeg: &Path, video: &Path, t: u64, path: &Path) -> std::process::Command {
+/// `ffmpeg` writing the frame at `t` of `video` to the image `path`.
+fn frame_command(ffmpeg: &Path, video: &Path, t: Duration, path: &Path) -> std::process::Command {
     let mut command = crate::sys::background_command(ffmpeg);
-    command.args(crate::FFMPEG_LOCAL_INPUT).args(["-ss", &t.to_string(), "-i"]).arg(video).args(["-f", "image2", "-vframes", "1", "-y"]).arg(path);
+    command.args(crate::FFMPEG_LOCAL_INPUT).args(["-ss", &format_seconds(t), "-i"]).arg(video).args(["-f", "image2", "-vframes", "1", "-y"]).arg(path);
     command
 }
 
@@ -222,20 +222,37 @@ fn time_slice(duration: Duration, count: u32) -> u64 {
     (duration.as_secs_f64() / count.max(1) as f64) as u64
 }
 
-/// The second each frame is taken at: `slice * (i + 1)`, or with `random` a random time between the `(i + 1)`-th and
-/// `(i + 2)`-th of `count + 2` slices (`GetRandomTimeSlice`), `random()` giving a number in `[0, 1)`.
-pub fn frame_times(duration: Duration, count: u32, random: bool, mut rng: impl FnMut() -> f64) -> Vec<u64> {
-    (0..count as u64)
+/// When each frame is taken, in whole seconds: `slice * (i + 1)`, or with `random` a random time between the
+/// `(i + 1)`-th and `(i + 2)`-th of `count + 2` slices (`GetRandomTimeSlice`), `random()` giving a number in `[0, 1)`.
+///
+/// Two cases differ from legacy: the frame at the very end, where there is none to take, is taken half a slice
+/// before it, and a video with less than a second per frame is divided in milliseconds, where legacy takes its first
+/// frame every time.
+pub fn frame_times(duration: Duration, count: u32, random: bool, mut rng: impl FnMut() -> f64) -> Vec<Duration> {
+    if time_slice(duration, if random { count + 2 } else { count }) == 0 {
+        let slice = duration.as_secs_f64() / f64::from(count + if random { 2 } else { 1 });
+        let ms = |i: u32| (slice * (f64::from(i + 1) + if random { rng() } else { 0.0 }) * 1000.0) as u64;
+        return (0..count).map(ms).map(Duration::from_millis).collect();
+    }
+    (0..count)
         .map(|i| {
             if random {
                 let slice = time_slice(duration, count + 2);
-                let (a, b) = (slice * (i + 1), slice * (i + 2));
-                (rng() * (b - a) as f64) as u64 + a
+                let (a, b) = (slice * u64::from(i + 1), slice * u64::from(i + 2));
+                Duration::from_secs((rng() * (b - a) as f64) as u64 + a)
             } else {
-                time_slice(duration, count) * (i + 1)
+                let slice = Duration::from_secs(time_slice(duration, count));
+                let t = slice * (i + 1);
+                if t < duration { t } else { t - slice / 2 }
             }
         })
         .collect()
+}
+
+/// A time in seconds, `12` or `0.25`, as FFmpeg takes it and the file names have it.
+fn format_seconds(t: Duration) -> String {
+    let text = format!("{}.{:03}", t.as_secs(), t.subsec_millis());
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 fn output_folder(options: &Options, video: &Path) -> Result<PathBuf> {
@@ -273,7 +290,7 @@ pub fn take_thumbnails(
     let stem = video.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut frames = Vec::new();
     for (i, t) in frame_times(info.duration, options.count, options.random_frame, clock_rng()).into_iter().enumerate() {
-        let path = folder.join(format!("{stem}-{t}.{}", options.extension));
+        let path = folder.join(format!("{stem}-{}.{}", format_seconds(t), options.extension));
         // FFmpeg overwrites the file (`-y`), but writes none for a time past the last frame: a frame an earlier run
         // left (Keep screenshots) must not be taken for this one.
         let _ = std::fs::remove_file(&path);
@@ -296,7 +313,7 @@ pub fn take_thumbnails(
             let _ = std::fs::remove_file(&path);
         }
         if path.is_file() {
-            frames.push(Thumbnail { path, timestamp: Some(Duration::from_secs(t)) });
+            frames.push(Thumbnail { path, timestamp: Some(t) });
         }
         progress(i as u32 + 1, options.count);
     }
@@ -430,7 +447,8 @@ At least one output file must be specified";
         let args = |c: std::process::Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ");
         assert_eq!(args(info_command(Path::new("ffmpeg"), Path::new("in.mp4"))), "-protocol_whitelist file,pipe -i in.mp4");
         assert_eq!(
-            args(frame_command(Path::new("ffmpeg"), Path::new("in.mp4"), 12, Path::new("in-12.jpg"))),
+            args(frame_command(Path::new("ffmpeg"), Path::new("in.mp4"), Duration::from_secs(12), Path::new("in-12.jpg")
+)),
             "-protocol_whitelist file,pipe -ss 12 -i in.mp4 -f image2 -vframes 1 -y in-12.jpg"
         );
     }
@@ -466,12 +484,27 @@ At least one output file must be specified";
 
     #[test]
     fn frames_are_spread_over_the_video() {
-        assert_eq!(frame_times(Duration::from_secs(90), 9, false, || 0.0), vec![10, 20, 30, 40, 50, 60, 70, 80, 90]);
+        let times = |duration: f64, count, random| -> Vec<f64> {
+            frame_times(Duration::from_secs_f64(duration), count, random, || 0.5).iter().map(Duration::as_secs_f64).collect()
+        };
+        assert_eq!(times(90.5, 9, false), [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0]);
+        // There is no frame at the end itself.
+        assert_eq!(times(90.0, 9, false)[7..], [80.0, 85.0]);
+        assert_eq!(times(3.0, 3, false), [1.0, 2.0, 2.5]);
         // Random: within the (i+1)-th of count + 2 slices.
-        let times = frame_times(Duration::from_secs(110), 9, true, || 0.5);
-        assert_eq!(times, vec![15, 25, 35, 45, 55, 65, 75, 85, 95]);
-        assert_eq!(frame_times(Duration::from_millis(500), 3, false, || 0.0), vec![0, 0, 0]);
+        assert_eq!(times(110.0, 9, true), [15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0, 95.0]);
+        // Less than a second per frame: still frames of their own, not the first one every time.
+        assert_eq!(times(2.0, 3, false), [0.5, 1.0, 1.5]);
+        assert_eq!(times(1.0, 3, true), [0.3, 0.5, 0.7]);
     }
+
+    #[test]
+    fn times_are_named_in_seconds() {
+        for (ms, text) in [(0, "0"), (12_000, "12"), (100_000, "100"), (250, "0.25"), (1_005, "1.005")] {
+            assert_eq!(format_seconds(Duration::from_millis(ms)), text);
+        }
+    }
+
 
     fn options() -> Options {
         Options {

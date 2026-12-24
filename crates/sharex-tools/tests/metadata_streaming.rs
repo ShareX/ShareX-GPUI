@@ -377,6 +377,25 @@ fn gif(data_len: usize) -> (Vec<u8>, Vec<u8>) {
     (full, stripped)
 }
 
+/// XMP as Adobe's applications write it into a GIF: the packet itself, then a 1, the bytes from 255 down to 0 and the
+/// terminator, so that stepping over sub-blocks ends at the terminator from any byte of the text.
+#[test]
+fn a_gif_xmp_packet_is_read_and_stripped_whole() {
+    let dir = temp_dir("gif-xmp");
+    let (full, stripped) = gif(64);
+    for rating in ["1", "10", "100", "a longer rating, to end in other places"] {
+        let mut xmp = [&[0x21, 0xFF, 11][..], b"XMP DataXMP", &xmp_with_rating(rating), &[1]].concat();
+        xmp.extend((0..=u8::MAX).rev());
+        xmp.push(0);
+        // After the header and its table of two colours.
+        let file = [&full[..19], &xmp, &stripped[19..]].concat();
+        let path = write(&dir, "a.gif", &file);
+        assert_eq!(value(&read_bounded(&path), "XMP", "XMP Rating"), Some(rating));
+        strip_bounded(&path).unwrap();
+        assert!(std::fs::read(&path).unwrap() == stripped, "only the XMP is gone");
+    }
+}
+
 #[test]
 fn a_large_gif_is_read_and_stripped_a_sub_block_at_a_time() {
     let dir = temp_dir("gif");

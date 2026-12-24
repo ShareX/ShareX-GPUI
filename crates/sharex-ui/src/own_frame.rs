@@ -263,15 +263,24 @@ fn gesture_listener() -> impl IntoElement {
 /// with the left button down ([`frame`] hears that), and a double click maximizes or restores it, as Windows does
 /// (Avalonia on X11 asks the window manager to move the window on the press, so a double click there does nothing).
 pub fn drag_area<E: InteractiveElement + IntoElement>(element: E) -> E {
+    title_area(element, true)
+}
+
+/// [`drag_area`] of a window that keeps its size: a double click doesn't maximize it.
+pub fn move_area<E: InteractiveElement + IntoElement>(element: E) -> E {
+    title_area(element, false)
+}
+
+fn title_area<E: InteractiveElement + IntoElement>(element: E, zooms: bool) -> E {
     let element = element.window_control_area(WindowControlArea::Drag);
     if !enabled() {
         return element;
     }
     element
-        .on_mouse_down(MouseButton::Left, |e, window, _| {
+        .on_mouse_down(MouseButton::Left, move |e, window, _| {
             let (zoom, next) = on_title_bar_press(e.click_count);
             GESTURE.with(|g| g.set(next));
-            if zoom {
+            if zoom && zooms {
                 window.zoom_window();
             }
         })

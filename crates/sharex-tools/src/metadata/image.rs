@@ -364,7 +364,39 @@ fn sub_blocks(src: &mut Source) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// A GIF's XMP. The packet is written as it is, not cut into sub-blocks: what steps over sub-blocks takes bytes of the
+/// text for their sizes, and lands in the ramp from 0xFF down to 0 after it, whose every byte leads to the end. So the
+/// size bytes are part of the text (legacy drops them, which leaves nothing that parses). Written as true sub-blocks,
+/// without the ramp, their content is the packet.
+fn xmp_packet(src: &mut Source) -> io::Result<Vec<u8>> {
+    let mut whole = Vec::new();
+    let mut content = Vec::new();
+    while src.remaining() > 0 {
+        let size = src.byte()?.unwrap_or(0);
+        if size == 0 {
+            break;
+        }
+        if content.len() + size as usize > MAXIMUM_CHUNK {
+            src.skip(size as u64);
+            skip_sub_blocks(src)?;
+            break;
+        }
+        let block = src.bytes(size as usize)?;
+        whole.push(size);
+        whole.extend_from_slice(&block);
+        content.extend_from_slice(&block);
+    }
+    let ramp = std::iter::once(1).chain((0..=u8::MAX).rev());
+    let text = whole.len().saturating_sub(257);
+    if whole.len() > 257 && whole[text..].iter().copied().eq(ramp) {
+        whole.truncate(text);
+        return Ok(whole);
+    }
+    Ok(content)
+}
+
 /// Steps over sub-blocks (image data and extensions that are not read) by their size bytes alone.
+
 fn skip_sub_blocks(src: &mut Source) -> io::Result<()> {
     while src.remaining() > 0 {
         let size = src.byte()?.unwrap_or(0);
@@ -434,8 +466,7 @@ fn read_gif(src: &mut Source, c: &mut Collector) -> io::Result<()> {
                         c.add("GIF", "Animation Loop Count", if loops == 0 { V::from("Infinite") } else { V::from(loops) });
                     }
                 } else if app.starts_with("XMP DataXMP") {
-                    let content = sub_blocks(src)?;
-                    read_xmp(&content, c);
+                    read_xmp(&xmp_packet(src)?, c);
                 } else {
                     skip_sub_blocks(src)?;
                     c.add("GIF", "Application Extension", app);
