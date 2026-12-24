@@ -453,7 +453,7 @@ pub(super) fn definitions() -> Vec<EffectDefinition> {
         ),
         effect(
             "crystalize_shards",
-            "Crystalize shards",
+            "Crystallize shards",
             "Breaks the image into crystalline Voronoi shards with edge highlights.",
             "image-effect/diamond",
             Filters,

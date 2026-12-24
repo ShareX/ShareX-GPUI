@@ -279,7 +279,7 @@ image_effects:
   ImageEffect_DrawParticles: "Partículas"
   ImageEffect_DrawText: "Marca-d’água de texto"
   ImageEffect_DrawTextEx: "Texto"
-  ImageEffect_EdgeDetect: "Detecção de bordas"
+  ImageEffect_EdgeDetect: "Deteção de bordas"
   ImageEffect_Emboss: "Relevo"
   ImageEffect_Flip: "Virar"
   ImageEffect_ForceProportions: "Forçar proporções"

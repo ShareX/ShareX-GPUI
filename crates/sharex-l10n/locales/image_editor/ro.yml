@@ -83,7 +83,7 @@ image_editor:
   EditorView_Background: "Fundal"
   EditorView_Backgroundimage: "Imagine de fundal"
   EditorView_Bringforward: "Aducere în față"
-  EditorView_Bringtofront: "Aducere în faţă"
+  EditorView_Bringtofront: "Aducere în față"
   EditorView_BrowsebackgroundimageEllipsis: "Răsfoire imagine de fundal..."
   EditorView_CancelEsc: "Anulare (Esc)"
   EditorView_CanvasSizeApply: "Aplicare"

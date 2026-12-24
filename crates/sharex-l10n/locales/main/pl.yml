@@ -769,7 +769,7 @@ main:
   MainMenuBuilder_ToolCategorySystem: "System"
   MainMenuBuilder_ToolCategoryVideo: "Wideo"
   MainMenuBuilder_Tools: "Narzędzia"
-  MainMenuBuilder_Upload: "Przeslij"
+  MainMenuBuilder_Upload: "Prześlij"
   MainMenuBuilder_UploadClipboard: "Prześlij schowek..."
   MainMenuBuilder_UploadFile: "Prześlij plik..."
   MainMenuBuilder_UploadFolder: "Prześlij folder..."

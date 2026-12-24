@@ -115,7 +115,7 @@ helpers:
   GIFQuality_Bit8: "Octree quantizáló 256 szín (lassú enkódolás de szebb minőség)"
   GIFQuality_Default: "Alapértelmezett .NET enkódolás (gyors, de átlagos minőségű)"
   GIFQuality_Grayscale: "Paletta quantizáló szürkeárnyalat 256 szín"
-  Helpers_CreateDirectoryIfNotExist_Create_failed_: "Nem sikerült a könyvtár létrehozása, kérlek ellenőrizd az elérési út beállításaid."
+  Helpers_CreateDirectoryIfNotExist_Create_failed_: "Nem sikerült a mappa létrehozása, kérjük, ellenőrizze az elérési út beállításait."
   Helpers_OpenFile_File_not_exist_: "A fájl nem létezik:"
   Helpers_OpenFolder_Folder_not_exist_: "A mappa nem létezik:"
   HotkeyInfo_Alt: "Alt"

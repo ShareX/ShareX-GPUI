@@ -100,7 +100,7 @@ helpers:
   DownloaderForm_StartDownload_Downloading_: "Lädt runter..."
   Error: "Fehler"
   ErrorWindow_Close: "Schließen"
-  ErrorWindow_Crashed: "ShareX wurde wegen eines unerwarteten Fehlers beendet.\nDu kannst einen Fehlerbericht mit den Details unten senden, um uns bei der Behebung zu helfen."
+  ErrorWindow_Crashed: "ShareX wurde wegen eines unerwarteten Fehlers beendet.\nSie können einen Fehlerbericht mit den Details unten senden, um uns bei der Behebung zu helfen."
   ErrorWindow_Heading: "Ein Fehler ist aufgetreten"
   ErrorWindow_Open_log_file: "Protokolldatei öffnen"
   ErrorWindow_Send_bug_report: "Fehlerbericht senden"

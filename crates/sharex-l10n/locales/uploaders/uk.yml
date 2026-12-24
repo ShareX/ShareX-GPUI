@@ -388,7 +388,7 @@ uploaders:
   ImageShack_Upload_failed: "Повідомлення про помилку: {0}\nКод помилки: {1}"
   ImgurThumbnailType_Big_Square: "Великий квадрат"
   ImgurThumbnailType_Huge_Thumbnail: "Величезна мініатюра"
-  ImgurThumbnailType_Large_Thumbnail: "Велика мінатюра"
+  ImgurThumbnailType_Large_Thumbnail: "Велика мініатюра"
   ImgurThumbnailType_Medium_Thumbnail: "Середня мініатюра"
   ImgurThumbnailType_Small_Square: "Малий квадрат"
   ImgurThumbnailType_Small_Thumbnail: "Мала мініатюра"

@@ -671,7 +671,7 @@ main:
   LargeFileUploadWarningWindow_DontShowAgain: "Ne plus afficher ce message."
   LargeFileUploadWarningWindow_Message: "Vous tentez de téléverser un fichier volumineux."
   LargeFileUploadWarningWindow_Title: "ShareX - Téléversement d’un fichier volumineux"
-  MainForm_UploadDebugLogWarning: "Le journal de déboggage peut contenir des informations sensibles. Êtes-vous sûr de vouloir continuer ?"
+  MainForm_UploadDebugLogWarning: "Le journal de débogage peut contenir des informations sensibles. Êtes-vous sûr de vouloir continuer ?"
   MainForm_tsmiDeleteSelectedFile_Click_Do_you_really_want_to_delete_this_file_: "Voulez-vous vraiment supprimer ce fichier ?"
   MainForm_tsmiDeleteSelectedFile_Click_File_delete_confirmation: "Confirmation de la suppression d’un fichier"
   MainForm_tsmiTestTextUpload_Click_Text_upload_test: "Test de téléversement d’un texte"

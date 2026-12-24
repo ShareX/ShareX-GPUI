@@ -143,7 +143,7 @@ helpers:
   HotkeyType_Category_ScreenCapture: "Przechwytywanie ekranu"
   HotkeyType_Category_ScreenRecord: "Nagrywanie ekranu"
   HotkeyType_Category_Tools: "Narzędzia"
-  HotkeyType_Category_Upload: "Przeslij"
+  HotkeyType_Category_Upload: "Prześlij"
   HotkeyType_ClassicRuler: "Linijka"
   HotkeyType_ClipboardUpload: "Prześlij ze schowka"
   HotkeyType_ClipboardUploadWithContentViewer: "Prześlij ze schowka z przeglądarką treści"
