@@ -681,7 +681,7 @@ photo_editor:
   EditorCommands_Undo: "Annuler"
   EditorCommands_UngroupLayers: "Dissocier les calques"
   EditorCommands_UnlinkLayers: "Délier les calques"
-  EditorCommands_UploadWithShareX: "Mettre en ligne avec ShareX"
+  EditorCommands_UploadWithShareX: "Téléverser avec ShareX"
   EditorCommands_Vertical: "Verticale"
   EditorCommands_VerticalCenters: "Centres verticaux"
   EditorCommands_WidthColon: "Largeur :"
