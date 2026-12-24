@@ -748,6 +748,12 @@ pub struct TaskSettingsCapture {
     pub hdr_screenshot_color_correction: bool,
     pub capture_custom_region: DRect,
     pub capture_custom_window: String,
+    /// The monitor `HotkeyType::SpecificMonitor` captures, by device name; empty is the primary one. Only in the Rust
+    /// app.
+    #[serde(deserialize_with = "null_as_default")]
+    pub capture_monitor_device_name: String,
+    /// Where that monitor was when it was chosen: tells apart monitors with the same name (macOS names them by model).
+    pub capture_monitor_bounds: DRect,
     pub region_capture_options: RegionCaptureOptions,
     #[serde(rename = "FFmpegOptions", deserialize_with = "null_as_default")]
     pub ffmpeg_options: FFmpegOptions,
@@ -811,6 +817,8 @@ impl Default for TaskSettingsCapture {
             hdr_screenshot_color_correction: false,
             capture_custom_region: DRect::default(),
             capture_custom_window: String::new(),
+            capture_monitor_device_name: String::new(),
+            capture_monitor_bounds: DRect::default(),
             region_capture_options: RegionCaptureOptions::default(),
             scrolling_capture_options: ScrollingCaptureOptions::default(),
             ffmpeg_options: FFmpegOptions::default(),
@@ -2050,6 +2058,21 @@ mod image_capture_tools_tests {
             t.capture().capture_custom_region,
             DRect { x: -10, y: 25, width: 640, height: 480 }
         );
+    }
+
+    #[test]
+    fn the_monitor_to_capture_is_saved_and_older_settings_have_the_primary_one() {
+        let old: TaskSettingsCapture = serde_json::from_str("{}").unwrap();
+        assert_eq!((old.capture_monitor_device_name.as_str(), old.capture_monitor_bounds), ("", DRect::default()));
+
+        let chosen = TaskSettingsCapture {
+            capture_monitor_device_name: r"\\.\DISPLAY2".into(),
+            capture_monitor_bounds: DRect { x: -1920, y: 0, width: 1920, height: 1080 },
+            ..Default::default()
+        };
+        let saved = serde_json::to_value(&chosen).unwrap();
+        assert_eq!(saved["CaptureMonitorDeviceName"], r"\\.\DISPLAY2");
+        assert_eq!(serde_json::from_value::<TaskSettingsCapture>(saved).unwrap(), chosen);
     }
 
     #[test]

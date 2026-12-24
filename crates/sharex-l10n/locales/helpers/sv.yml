@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "Starta/stoppa skärminspelning (GIF) med ett förkonfigurerat område"
   HotkeyType_ScrollingCapture: "Starta/stoppa rullande bildtagning"
   HotkeyType_ShortenURL: "Förkorta URL"
+  HotkeyType_SpecificMonitor: "Ta bild av specifik bildskärm"
   HotkeyType_StartAutoCapture: "Starta automatisk bildtagning med det senast använda området"
   HotkeyType_StartScreenRecorder: "Starta/stoppa skärminspelning med det senast använda området"
   HotkeyType_StartScreenRecorderGIF: "Starta/stoppa skärminspelning (GIF) med det senast använda området"

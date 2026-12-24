@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "タスク完了後に通知を表示"
   TaskSettingsWindow_SizeLimitKB: "サイズ制限（kB）:"
   TaskSettingsWindow_Sounds: "サウンド"
+  TaskSettingsWindow_SpecificMonitor: "特定のモニター"
   TaskSettingsWindow_StartDelaySeconds: "開始遅延（秒）:"
   TaskSettingsWindow_Task: "タスク"
   TaskSettingsWindow_TaskLabel: "タスク:"

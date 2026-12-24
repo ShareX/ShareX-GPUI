@@ -1278,6 +1278,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Show toast notification after task is completed"
   TaskSettingsWindow_SizeLimitKB: "Size limit (kB):"
   TaskSettingsWindow_Sounds: "Sounds"
+  TaskSettingsWindow_SpecificMonitor: "Specific monitor"
   TaskSettingsWindow_StartDelaySeconds: "Start delay (seconds):"
   TaskSettingsWindow_Task: "Task"
   TaskSettingsWindow_TaskLabel: "Task:"

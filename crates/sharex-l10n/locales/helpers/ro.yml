@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "Începeți/opriți înregistrarea ecranului (GIF) folosind regiunea pre-configurată"
   HotkeyType_ScrollingCapture: "Captură cu derulare"
   HotkeyType_ShortenURL: "Scurtează URL-ul"
+  HotkeyType_SpecificMonitor: "Capturarea unui monitor specific"
   HotkeyType_StartAutoCapture: "Începeți captura automată utilizând ultima regiune"
   HotkeyType_StartScreenRecorder: "Începeți/opriți înregistrarea ecranului utilizând ultima regiune"
   HotkeyType_StartScreenRecorderGIF: "Porniți/opriți înregistrarea ecranului (GIF) utilizând ultima regiune"

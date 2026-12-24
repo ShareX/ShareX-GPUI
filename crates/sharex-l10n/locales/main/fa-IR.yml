@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "نمایش اعلان پس از تکمیل وظیفه"
   TaskSettingsWindow_SizeLimitKB: "محدودیت اندازه (کیلوبایت):"
   TaskSettingsWindow_Sounds: "صداها"
+  TaskSettingsWindow_SpecificMonitor: "نمایشگر مشخص"
   TaskSettingsWindow_StartDelaySeconds: "تأخیر شروع (ثانیه):"
   TaskSettingsWindow_Task: "وظیفه"
   TaskSettingsWindow_TaskLabel: "وظیفه:"

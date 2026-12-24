@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "पूर्वकॉन्फ़िगर क्षेत्र से स्क्रीन रिकॉर्डिंग (GIF) आरंभ/रोकें"
   HotkeyType_ScrollingCapture: "स्क्रॉलिंग कैप्चर आरंभ/रोकें"
   HotkeyType_ShortenURL: "URL संक्षिप्त करें"
+  HotkeyType_SpecificMonitor: "विशिष्ट मॉनिटर कैप्चर करें"
   HotkeyType_StartAutoCapture: "पिछले क्षेत्र से स्वचालित कैप्चर आरंभ करें"
   HotkeyType_StartScreenRecorder: "पिछले क्षेत्र से स्क्रीन रिकॉर्डिंग आरंभ/रोकें"
   HotkeyType_StartScreenRecorderGIF: "पिछले क्षेत्र से स्क्रीन रिकॉर्डिंग (GIF) आरंभ/रोकें"

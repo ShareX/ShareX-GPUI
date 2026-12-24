@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "Bắt đầu / Dừng ghi màn hình (GIF) bằng cách sử dụng vùng được định cấu hình trước"
   HotkeyType_ScrollingCapture: "Chụp khi cuộn trang"
   HotkeyType_ShortenURL: "Rút gọn URL"
+  HotkeyType_SpecificMonitor: "Chụp màn hình cụ thể"
   HotkeyType_StartAutoCapture: "Bắt đầu chụp tự động dùng vùng lần trước"
   HotkeyType_StartScreenRecorder: "Bắt đầu/Dừng ghi lại màn hình sử dụng vùng lần trước"
   HotkeyType_StartScreenRecorderGIF: "Bắt đầu/Dừng ghi lại màn hình (dạng ảnh GIF) sử dụng vùng lần trước"
