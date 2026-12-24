@@ -755,10 +755,10 @@ fn parse_time_span(text: &str) -> Option<chrono::FixedOffset> {
     if parts.len() != 3 {
         return None;
     }
-    let h: i64 = parts[0].parse().ok()?;
-    let m: i64 = parts[1].parse().ok()?;
-    let s: i64 = parts[2].split('.').next()?.parse().ok()?;
-    chrono::FixedOffset::east_opt((sign * (h * 3600 + m * 60 + s)) as i32)
+    let number = |text: &str| text.parse::<u32>().ok().map(i64::from);
+    let (h, m, s) = (number(parts[0])?, number(parts[1])?, number(parts[2].split('.').next()?)?);
+    chrono::FixedOffset::east_opt(i32::try_from(sign * (h * 3600 + m * 60 + s)).ok()?)
+
 }
 
 impl Serialize for TimeZone {
@@ -878,6 +878,16 @@ fn url_path_encode(s: &str) -> String {
     out
 }
 
+/// Stands for a `%` of a window's title or a process name while the entries of the pattern are replaced. A
+/// noncharacter, which no text has.
+const LITERAL_PERCENT: char = '\u{FDD0}';
+
+/// `text` of another program, kept from being read as entries: a window called `50%discount` is not named with the day,
+/// and a web page can't have a file read into the name with a title of `%rf{...}`. C# replaces the entries in it.
+fn literal(text: &str) -> String {
+    text.replace('%', &LITERAL_PERCENT.to_string())
+}
+
 /// Replaces every `from` with a newly generated value each time.
 fn replace_all(s: &str, from: &str, mut f: impl FnMut() -> String) -> String {
     let mut out = String::new();
@@ -976,10 +986,10 @@ impl NameParser {
             if self.max_title_length > 0 {
                 t = t.chars().take(self.max_title_length).collect();
             }
-            s = s.replace("%t", &t);
+            s = s.replace("%t", &literal(&t));
         }
         if let Some(p) = &self.process_name {
-            s = s.replace("%pn", &self.sanitize_input(p));
+            s = s.replace("%pn", &literal(&self.sanitize_input(p)));
         }
         let width = if self.image_width > 0 {
             self.image_width.to_string()
@@ -1115,6 +1125,7 @@ impl NameParser {
             uuid::Uuid::new_v4().to_string().to_uppercase()
         });
 
+        s = s.replace(LITERAL_PERCENT, "%");
         s = match self.kind {
             NameParserType::FileName => sanitize_file_name(&s),
             NameParserType::FilePath => sanitize_path(&s),
@@ -1138,6 +1149,34 @@ fn hostname() -> String {
 mod tests {
     use super::*;
     use chrono::TimeZone as _;
+
+    /// A window's title is another program's text (a web page chooses its own), so nothing in it is an entry.
+    #[test]
+    fn a_window_title_is_not_read_as_entries() {
+        let dir = std::env::temp_dir().join(format!("sharex-name-parser-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("secret.txt");
+        std::fs::write(&file, "secret").unwrap();
+        let mut p = NameParser::new(NameParserType::Text);
+        p.window_text = Some(format!("50%discount %rf{{{}}} %i", file.display()));
+        p.process_name = Some("a%yb".into());
+        let name = p.parse("%pn %t %i");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(name, format!("a%yb 50%discount_%rf{{{}}}_%i 1", file.display()));
+        p.kind = NameParserType::Url;
+        p.window_text = Some("50%d".into());
+        assert_eq!(p.parse("%t"), "50%d");
+    }
+
+    #[test]
+    fn an_offset_is_read_within_a_day() {
+        let seconds = |text| parse_time_span(text).map(|o| o.local_minus_utc());
+        assert_eq!(seconds("05:30:00"), Some(19800));
+        assert_eq!(seconds("-08:00:00.0000000"), Some(-28800));
+        for bad in ["9999999999999999:00:00", "25:00:00", "--1:00:00", "1:00"] {
+            assert_eq!(seconds(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn system_zones_sort_by_offset_then_display_name() {
