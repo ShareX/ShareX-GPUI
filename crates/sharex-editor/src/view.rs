@@ -82,6 +82,9 @@ pub struct EditorConfig {
 /// Hands the edited image to the host (pin, print, upload).
 pub type ImageAction = std::rc::Rc<dyn Fn(image::RgbaImage, &mut App)>;
 
+/// Has the host copy the edited image, and says whether it did.
+pub type CopyAction = std::rc::Rc<dyn Fn(image::RgbaImage, &mut App) -> bool>;
+
 /// Asks the host for a screenshot; it calls back with the image, or `None` when the capture was cancelled.
 pub type CaptureRequest = std::rc::Rc<dyn Fn(Box<dyn FnOnce(Option<image::RgbaImage>, &mut App)>, &mut App)>;
 
@@ -115,7 +118,7 @@ pub struct HostServices {
     pub capture_region: Option<CaptureRequest>,
     pub capture_fullscreen: Option<CaptureRequest>,
     /// `CopyImageRequested`: the host's copy, with its clipboard settings.
-    pub copy: Option<ImageAction>,
+    pub copy: Option<CopyAction>,
     pub save: Option<SaveRequest>,
     pub save_as: Option<SaveAsRequest>,
 }
@@ -1134,15 +1137,19 @@ impl EditorView {
     }
 
     /// `Copy`: the image to the clipboard, by the host's copy when it gives one (`HasHostCopyHandler`, as the rest of
-    /// ShareX copies images), then the notification and, with Auto close editor on task, the editor closes.
+    /// ShareX copies images), then the notification and, with Auto close editor on task, the editor closes. When it can't
+    /// be copied the notification says that, and the editor stays open.
     pub fn copy_to_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let image = self.exported();
-        if let Some(copy) = self.config.services.copy.clone() {
-            copy(image, cx);
-        } else if let Err(e) = arboard::Clipboard::new().and_then(|mut c| {
-            c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() })
-        }) {
-            log::error!("copy failed: {e}");
+        let copied = if let Some(copy) = self.config.services.copy.clone() {
+            copy(image, cx)
+        } else {
+            arboard::Clipboard::new()
+                .and_then(|mut c| c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() }))
+                .inspect_err(|e| log::error!("copy failed: {e}"))
+                .is_ok()
+        };
+        if !copied {
             self.notify(None, tr(s::EditorView_FailedToCopyImageToClipboard), cx);
             return;
         }
@@ -3012,6 +3019,23 @@ mod tests {
                 });
                 assert_eq!(view.read_with(cx, |v, _| v.close_confirmed), closes, "{outcome:?}, save as: {save_as}");
             }
+        }
+    }
+
+    /// The same for an image that could not be copied, which the notification says.
+    #[gpui::test]
+    fn a_failed_copy_keeps_the_editor_open_and_says_so(cx: &mut gpui::TestAppContext) {
+        for (copied, auto_close) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (view, cx) = editor(false, cx);
+            view.update_in(cx, |v, window, cx| {
+                v.editor.options.auto_close_editor_on_task = auto_close;
+                v.config.services.copy = Some(std::rc::Rc::new(move |_, _| copied));
+                v.copy_to_clipboard(window, cx);
+                assert_eq!(v.close_confirmed, copied && auto_close);
+                let text = v.notification.as_ref().map(|n| n.text.to_string());
+                let wanted = if copied { s::MainViewModel_ImageCopiedToClipboard } else { s::EditorView_FailedToCopyImageToClipboard };
+                assert_eq!(text, (!v.close_confirmed).then(|| tr(wanted).to_string()));
+            });
         }
     }
 

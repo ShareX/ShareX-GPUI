@@ -1119,9 +1119,7 @@ pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
         print: crate::sys::print::AVAILABLE.then(|| -> sharex_editor::ImageAction { std::rc::Rc::new(|image, cx| crate::print::print_image(std::sync::Arc::new(image), cx)) }),
         copy: Some(std::rc::Rc::new(|image, _| {
             // `CopyImageOnUiThread`: ShareX's copy, with the clipboard settings.
-            if let Err(e) = sharex_core::clipboard::copy_image(&image) {
-                log::error!("copying the image failed: {e:#}");
-            }
+            sharex_core::clipboard::copy_image(&image).inspect_err(|e| log::error!("copying the image failed: {e:#}")).is_ok()
         })),
         save: Some({
             let task = task.clone();
