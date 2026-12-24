@@ -8406,6 +8406,7 @@ dependencies = [
  "gpui-kit",
  "log",
  "sharex-core",
+ "sharex-ffmpeg",
  "sharex-icons",
  "sharex-l10n",
  "sharex-media",

@@ -13,6 +13,7 @@ use gpui::{
 };
 use sharex_icons::app as i;
 use sharex_l10n::{image_editor as im, photo_editor as ph, tr, video_editor as v};
+use sharex_media_ui::documents::HasDocument as _;
 use sharex_media_ui::lists::{HasLists, Lists};
 use sharex_media_ui::menu_bar::{HasMenuBar, MainMenu};
 use sharex_photo_editor_ui::menu_keys::{MenuBarHost, MenuBarKeyboard};
@@ -207,13 +208,6 @@ impl HasMenuBar for VideoEditorWindow {
 }
 
 impl VideoEditorWindow {
-    /// Closes the window as its caption button does: after the question about unsaved changes.
-    pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.may_close(window, cx) {
-            window.remove_window();
-        }
-    }
-
     // The bars.
 
     /// The title bar with the menus, the project's name and the export.
@@ -221,7 +215,7 @@ impl VideoEditorWindow {
         let empty = self.project().is_empty();
         let p = palette(cx);
         let menus = self.menu_bar(window, cx);
-        let name = format!("{}{}", self.name(), if self.history.is_saved() { "" } else { "*" });
+        let name = format!("{}{}", self.name(), if self.is_saved() { "" } else { "*" });
         let export = frame::main_button("ve-export", tr(ph::EditorCommands_Export), i::FILE_VIDEO, !empty, &p)
             .mr(px(10.0))
             .when(!empty, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))));

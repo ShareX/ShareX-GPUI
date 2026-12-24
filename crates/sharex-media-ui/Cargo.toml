@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 gpui.workspace = true
 sharex-core.workspace = true
+sharex-ffmpeg.workspace = true
 sharex-icons.workspace = true
 sharex-l10n.workspace = true
 sharex-media.workspace = true

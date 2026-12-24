@@ -7,11 +7,11 @@ use crate::host::PlaysVideo as _;
 use crate::window::VideoEditorWindow;
 use gpui::{AnyElement, Context, IntoElement, SharedString, Window};
 use sharex_l10n::{main as mn, tools as t, tr, video_editor as v};
+use sharex_media_ui::documents::HasDocument as _;
 use sharex_media_ui::lists::HasLists as _;
 use sharex_theme::Palette;
 use sharex_video_editor::export::{export, ExportSettings, Format, Quality};
 use sharex_video_editor::time::FrameRate;
-use std::path::Path;
 
 const COMBO: f32 = 210.0;
 
@@ -71,7 +71,7 @@ impl Exports for VideoEditorWindow {
     /// Asks where to save, then exports.
     fn start_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let extension = self.export_settings.format.extension();
-        let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.services.default_folder.clone()).unwrap_or_default();
+        let folder = self.folder();
         // Not the name of a file the project reads.
         let taken = |name: &str| self.project().media.iter().any(|m| m.path == folder.join(name));
         let mut name = format!("{}.{extension}", self.name());

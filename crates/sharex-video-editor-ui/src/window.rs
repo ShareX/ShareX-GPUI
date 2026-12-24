@@ -13,13 +13,15 @@ use gpui::{
     div, prelude::FluentBuilder as _, px, size, App, AppContext, Bounds, Context, Entity, ExternalPaths, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, WindowHandle,
 };
-use sharex_l10n::{photo_editor as ph, tr, video_editor as v};
+use sharex_l10n::{tr, video_editor as v};
+pub(crate) use sharex_media_ui::documents::describe_failure;
+use sharex_media_ui::documents::{Document, HasDocument};
 use sharex_media_ui::lists::{HasLists as _, Lists};
 use sharex_media_ui::menu_bar::{HasMenuBar as _, MainMenu};
 use sharex_photo_editor_ui::{chrome as pe, menu_keys};
 use sharex_theme::Palette;
 use sharex_ui::color_picker::ColorPicker;
-use sharex_ui::message_box::{self, Buttons, DialogResult, MessageBox};
+use sharex_ui::message_box;
 use sharex_ui::{own_frame, Theme};
 use sharex_video_editor::edit::Edge;
 use sharex_video_editor::file;
@@ -46,8 +48,7 @@ pub struct VideoEditorWindow {
     pub(crate) history: History,
     pub(crate) viewer: Viewer,
     pub(crate) previews: MediaPreviews,
-    /// The project's file, once it has one.
-    pub(crate) path: Option<PathBuf>,
+    pub(crate) document: Document,
     pub(crate) selection: Vec<Id>,
     pub(crate) stage: crate::stage::Stage,
     pub(crate) timeline: Timeline<Grab>,
@@ -70,8 +71,6 @@ pub struct VideoEditorWindow {
     opened: u64,
     pub(crate) focus: FocusHandle,
     title: String,
-    /// The question about unsaved changes was answered: the window may close.
-    closing: bool,
 }
 
 /// Opens the editor. `files` are added to a new project, or opened when the first is a project.
@@ -108,7 +107,7 @@ impl VideoEditorWindow {
             history,
             viewer,
             previews,
-            path: None,
+            document: Document::default(),
             selection: Vec::new(),
             stage: Default::default(),
             timeline: Timeline::default(),
@@ -127,7 +126,6 @@ impl VideoEditorWindow {
             opened: 0,
             focus,
             title: String::new(),
-            closing: false,
         }
     }
 
@@ -325,52 +323,12 @@ impl VideoEditorWindow {
         .detach();
     }
 
-    /// Runs `then` once the changes are saved or given up; not at all when the user cancels.
-    fn after_saving(&mut self, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
-        if self.history.is_saved() {
-            return then(self, window, cx);
-        }
-        let question = tr(ph::PhotoEditorWindow_SaveChangesPrompt).replace("{0}", &self.name());
-        let mb = MessageBox::new(question, tr(v::WindowTitle), Buttons::YesNoCancel).icon(message_box::Icon::Warning);
-        let (view, handle) = (cx.entity().downgrade(), window.window_handle());
-        cx.defer(move |cx| {
-            message_box::show_over(
-                Some(handle),
-                mb,
-                move |answer, _, cx| {
-                    let _ = handle.update(cx, |_, window, cx| {
-                        let _ = view.update(cx, |this, cx| match answer {
-                            DialogResult::Yes => this.save(false, window, cx, then),
-                            DialogResult::No => then(this, window, cx),
-                            _ => {}
-                        });
-                    });
-                },
-                cx,
-            );
-        });
-    }
-
-    pub(crate) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if message_box::blocks(window.window_handle(), cx) {
-            return false;
-        }
-        if self.closing || self.history.is_saved() {
-            return true;
-        }
-        self.after_saving(window, cx, |this, window, _| {
-            this.closing = true;
-            window.remove_window();
-        });
-        false
-    }
-
     /// Shows another project, with nothing to undo.
     fn replace_project(&mut self, project: Project, path: Option<PathBuf>, cx: &mut Context<Self>) {
         self.viewer.player.pause();
         self.opened += 1;
         self.history = History::new(project);
-        self.path = path;
+        self.document.path = path;
         self.selection.clear();
         self.timeline.fit_next = true;
         self.changed(cx);
@@ -412,53 +370,6 @@ impl VideoEditorWindow {
                 });
             })
             .detach();
-        });
-    }
-
-    /// Saves the project, asking where when it has no file yet or `elsewhere`; then runs `then`.
-    pub(crate) fn save(&mut self, elsewhere: bool, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
-        let write = |this: &mut Self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>, then: Box<dyn FnOnce(&mut Self, &mut Window, &mut Context<Self>)>| {
-            this.history.close();
-            match file::save(this.project(), &path) {
-                Ok(()) => {
-                    this.history.mark_saved();
-                    this.path = Some(path);
-                    cx.notify();
-                    then(this, window, cx);
-                }
-                Err(e) => {
-                    let text = tr(ph::EditorCommands_CouldNotSaveFile).replace("{0}", &file_name(&path)).replace("{1}", &format!("{e:#}"));
-                    this.show_error(text, window, cx);
-                }
-            }
-        };
-        if let Some(path) = self.path.clone().filter(|_| !elsewhere) {
-            return write(self, path, window, cx, Box::new(then));
-        }
-        let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.services.default_folder.clone()).unwrap_or_default();
-        let name = format!("{}.{}", self.name(), file::EXTENSION);
-        let types = [sharex_ui::save_dialog::FileType::new(tr(v::ProjectFiles), &[file::EXTENSION])];
-        let receiver = sharex_ui::save_dialog::prompt_for_new_path(&folder, Some(&name), &types, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(path))) = receiver.await {
-                let _ = this.update_in(cx, |this, window, cx| write(this, path, window, cx, Box::new(then)));
-            }
-        })
-        .detach();
-    }
-
-    /// The project's name: its file's, or its first media file's.
-    pub(crate) fn name(&self) -> String {
-        let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
-        let first = || self.project().media.first().and_then(|m| stem(&m.path));
-        self.path.as_deref().and_then(stem).or_else(first).unwrap_or_else(|| tr(ph::NewDocumentDialog_Untitled).to_owned())
-    }
-
-    pub(crate) fn show_error(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = window.window_handle();
-        cx.defer(move |cx| {
-            let mb = MessageBox::new(text, tr(v::WindowTitle), Buttons::Ok).icon(message_box::Icon::Error);
-            message_box::show_over(Some(handle), mb, |_, _, _| {}, cx);
         });
     }
 
@@ -529,20 +440,43 @@ pub(crate) fn place_media(p: &mut Project, media: Id, at: Option<(Id, Time)>) ->
     p.insert(track, clip, Time::MAX).map(|_| id)
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
-}
+impl HasDocument for VideoEditorWindow {
+    const EXTENSION: &'static str = file::EXTENSION;
 
-/// Why a file could not be opened, for the user.
-pub(crate) fn describe_failure(path: &Path, e: &anyhow::Error) -> String {
-    let missing = e.chain().any(|c| c.downcast_ref::<sharex_ffmpeg::Error>().is_some_and(sharex_ffmpeg::Error::is_missing_library));
-    if missing {
-        return tr(v::LibrariesMissing).replace("{0}", &format!("{e:#}"));
+    fn window_title() -> &'static str {
+        tr(v::WindowTitle)
     }
-    if e.is::<file::Newer>() {
-        return tr(v::NewerProject).to_owned();
+
+    fn file_type() -> &'static str {
+        tr(v::ProjectFiles)
     }
-    tr(v::CannotOpen).replace("{0}", &file_name(path)).replace("{1}", &format!("{e:#}"))
+
+    fn document(&self) -> &Document {
+        &self.document
+    }
+
+    fn document_mut(&mut self) -> &mut Document {
+        &mut self.document
+    }
+
+    fn is_saved(&self) -> bool {
+        self.history.is_saved()
+    }
+
+    fn write(&mut self, path: &Path) -> anyhow::Result<()> {
+        self.history.close();
+        file::save(self.project(), path)?;
+        self.history.mark_saved();
+        Ok(())
+    }
+
+    fn first_file(&self) -> Option<&Path> {
+        self.project().media.first().map(|m| m.path.as_path())
+    }
+
+    fn default_folder(&self) -> Option<PathBuf> {
+        self.services.default_folder.clone()
+    }
 }
 
 impl Render for VideoEditorWindow {
@@ -555,7 +489,7 @@ impl Render for VideoEditorWindow {
         self.viewer.player.set_bypass(self.bypassed());
         self.track_leaving(sharex_ui::pointer_left_window(window), cx);
         self.viewer.player.peek(self.peeked());
-        let title = format!("{}{} - {}", if self.history.is_saved() { "" } else { "*" }, self.name(), tr(v::WindowTitle));
+        let title = format!("{}{} - {}", if self.is_saved() { "" } else { "*" }, self.name(), tr(v::WindowTitle));
         if title != self.title {
             window.set_window_title(&title);
             self.title = title;
