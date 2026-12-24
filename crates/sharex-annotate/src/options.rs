@@ -58,6 +58,8 @@ pub struct EditorOptions {
     pub window_x: Option<i32>,
     pub window_y: Option<i32>,
     pub auto_size_window: bool,
+    /// The smaller toolbars of ShareX 21, with the tool options in the toolbar's own row.
+    pub compact_toolbar: bool,
     pub show_exit_confirmation: bool,
     pub zoom_to_fit_on_open: bool,
     /// Where the top toolbar was dragged to, from its place centered at the top (`TopToolbarOffsetX`, `TopToolbarOffsetY`).
@@ -74,8 +76,6 @@ pub struct EditorOptions {
     pub canvas_fill_color: Rgba8,
     /// The toolbar layout from the toolbar customization. Empty means the default layout.
     pub toolbar_items: Vec<ToolbarItemOptions>,
-    /// The smaller toolbars of ShareX 21, with the tool options in the toolbar's own row.
-    pub compact_toolbar: bool,
 
     // Shared
     #[serde(rename = "BorderColorHex", with = "hex")]
@@ -217,6 +217,7 @@ impl Default for EditorOptions {
             window_x: None,
             window_y: None,
             auto_size_window: false,
+            compact_toolbar: false,
             show_exit_confirmation: true,
             zoom_to_fit_on_open: false,
             top_toolbar_offset_x: 0.0,
@@ -230,7 +231,6 @@ impl Default for EditorOptions {
             auto_expand_canvas: true,
             canvas_fill_color: Rgba8::TRANSPARENT,
             toolbar_items: Vec::new(),
-            compact_toolbar: false,
             border_color: PRIMARY_COLOR,
             fill_color: Rgba8::TRANSPARENT,
             thickness: 4,

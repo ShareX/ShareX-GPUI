@@ -304,6 +304,7 @@
         "WindowX": null,
         "WindowY": null,
         "AutoSizeWindow": false,
+        "CompactToolbar": false,
         "ShowExitConfirmation": true,
         "ZoomToFitOnOpen": false,
         "TopToolbarOffsetX": 0.0,
