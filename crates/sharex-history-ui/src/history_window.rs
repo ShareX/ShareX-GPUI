@@ -485,16 +485,23 @@ impl HistoryView {
                     }
                 };
                 items.reverse();
-                this.types = sharex_history::filter::distinct_sorted(items.iter().map(|i| i.kind.as_str()));
-                this.hosts = sharex_history::filter::distinct_sorted(items.iter().map(|i| i.host.as_str()));
-                this.process_names = sharex_history::filter::process_names(&items);
                 this.items = Arc::new(items);
+                this.update_filter_lists();
                 this.clear_filtered();
                 this.loaded = true;
                 this.apply_filter(cx);
             });
         })
         .detach();
+    }
+
+    /// The types and hosts the advanced filters offer and the process names the search box suggests, from the items as
+    /// they are now.
+    fn update_filter_lists(&mut self) {
+        use sharex_history::filter::{distinct_sorted, process_names};
+        self.types = distinct_sorted(self.items.iter().map(|i| i.kind.as_str()));
+        self.hosts = distinct_sorted(self.items.iter().map(|i| i.host.as_str()));
+        self.process_names = process_names(&self.items);
     }
 
     pub(crate) fn schedule_filter(&mut self, cx: &mut Context<Self>) {
@@ -698,7 +705,7 @@ impl HistoryView {
                 *slot = item;
             }
         }
-        self.process_names = sharex_history::filter::process_names(&self.items);
+        self.update_filter_lists();
         self.preview.id = None;
         self.update_preview(cx);
         cx.notify();
@@ -729,7 +736,7 @@ impl HistoryView {
         show_errors(&errors, cx);
         Arc::make_mut(&mut self.items).retain(|i| !set.contains(&i.id));
         self.clear_filtered();
-        self.process_names = sharex_history::filter::process_names(&self.items);
+        self.update_filter_lists();
         self.apply_filter(cx);
     }
 
