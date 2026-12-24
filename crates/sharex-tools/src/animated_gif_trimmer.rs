@@ -38,6 +38,7 @@
 //!   down to whole ticks, so some frame boundaries print a millisecond low there (0.41 s as `.409`).
 
 use crate::image_converter::GifQuality;
+use crate::frame_batch::{frames_at_once, map_frames};
 use crate::image_converter::gif::quantize;
 use crate::image_resizer::{draw_image, mitchell_kernel, resample, size_within};
 use anyhow::{Context, Result, ensure};
@@ -1016,35 +1017,46 @@ impl GifTrimmerDocument {
         // A compositor of its own, like legacy's second `SkiaAnimatedImage`, so the preview's stays put.
         let mut compositor = None;
         let count = (request.end_frame - request.first_frame) as f64;
-        for index in request.first_frame..request.end_frame {
-            if !compose_to(
-                &self.data,
-                &self.gif,
-                &mut compositor,
-                index,
-                is_cancel_requested,
-            )? {
-                return Ok(false);
-            }
-            let canvas = &compositor.as_ref().expect("composed").canvas;
-            let transformed;
+        let encode = |(index, canvas): (usize, RgbaImage)| -> Result<Vec<u8>> {
             let frame = if transform {
-                transformed =
-                    crop_and_resize(canvas, request.crop, request.width, request.height, false);
-                &transformed
+                crop_and_resize(&canvas, request.crop, request.width, request.height, false)
             } else {
                 canvas
             };
-            let indexed = quantize(frame, GifQuality::Adaptive)?;
+            let indexed = quantize(&frame, GifQuality::Adaptive)?;
+            let mut bytes = Vec::new();
             if index == request.first_frame {
-                indexed.write_header(&mut writer)?;
+                indexed.write_header(&mut bytes)?;
                 if let Some(repeat) = self.gif.repeat_count {
-                    writer.write_all(&netscape_loop_extension(repeat))?;
+                    bytes.extend(netscape_loop_extension(repeat));
                 }
             }
-            let delay = self.frame_delay_centiseconds(index) as u32 * 10;
-            indexed.write_frame(&mut writer, delay)?;
-            progress((index - request.first_frame + 1) as f64 / count * 100.0);
+            indexed.write_frame(&mut bytes, self.frame_delay_centiseconds(index) as u32 * 10)?;
+            Ok(bytes)
+        };
+        let at_once = frames_at_once((self.width().max(request.width), self.height().max(request.height)));
+        let mut index = request.first_frame;
+        while index < request.end_frame {
+            // Each frame is drawn over the one before it, so they are composed in order; what follows is not.
+            let mut frames = Vec::with_capacity(at_once);
+            while index < request.end_frame && frames.len() < at_once {
+                if !compose_to(
+                    &self.data,
+                    &self.gif,
+                    &mut compositor,
+                    index,
+                    is_cancel_requested,
+                )? {
+                    return Ok(false);
+                }
+                frames.push((index, compositor.as_ref().expect("composed").canvas.clone()));
+                index += 1;
+            }
+            let first = index - frames.len();
+            for (i, frame) in map_frames(frames, encode).into_iter().enumerate() {
+                writer.write_all(&frame?)?;
+                progress((first + i - request.first_frame + 1) as f64 / count * 100.0);
+            }
         }
         writer.write_all(&[0x3B])?;
         writer.flush()?;
