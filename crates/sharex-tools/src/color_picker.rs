@@ -4,8 +4,8 @@
 
 use sharex_imaging::color_convert::Hsb;
 
-/// `AdvancedColorPickerControl.SliderWidth` and `Gap`.
-pub const SLIDER_WIDTH: f64 = 30.0;
+/// The slider's width, and `AdvancedColorPickerControl.Gap`.
+pub const SLIDER_WIDTH: f64 = 22.0;
 pub const GAP: f64 = 12.0;
 /// `HelpersOptions.RecentColorsMax`.
 pub const RECENT_COLORS_MAX: usize = 32;
@@ -175,13 +175,13 @@ mod tests {
 
     #[test]
     fn the_box_and_slider_split_the_width() {
-        assert_eq!(regions(342.0), ((0.0, 300.0), (312.0, 30.0)));
+        assert_eq!(regions(334.0), ((0.0, 300.0), (312.0, 22.0)));
     }
 
     #[test]
     fn a_press_picks_from_the_box_or_the_slider() {
         let red = [255, 0, 0, 200];
-        let size = (342.0, 300.0);
+        let size = (334.0, 300.0);
         // Hue mode: the box is saturation across and brightness down; the top-left corner is white.
         assert_eq!(color_at(DrawStyle::Hue, false, (0.0, 0.0), size, red), [255, 255, 255, 200]);
         assert_eq!(color_at(DrawStyle::Hue, false, (299.0, 299.0), size, red), [0, 0, 0, 200]);
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn markers_follow_the_color() {
-        let size = (342.0, 300.0);
+        let size = (334.0, 300.0);
         assert_eq!(box_point(DrawStyle::Hue, size, [255, 0, 0, 255]), (300.0, 0.0));
         assert_eq!(box_point(DrawStyle::Blue, size, [0, 255, 0, 255]), (0.0, 0.0));
         assert_eq!(slider_y(DrawStyle::Red, 300.0, [0, 0, 0, 255]), 300.0);
