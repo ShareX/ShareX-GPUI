@@ -265,7 +265,7 @@ fn the_uploaders_content_type_header_is_the_bodys() {
         });
         let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
         let result = sharex_uploaders::upload_text_to(&Job::default(), &config, "CustomTextUploader", UploadData::from(b"x".to_vec()), "x", "a.txt", &interaction);
-        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        assert!(result.errors.is_empty(), "the upload with {expected} failed");
         let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
         let head = request.split("\r\n\r\n").next().unwrap();
         let types: Vec<&str> = head.lines().filter(|l| l.to_ascii_lowercase().starts_with("content-type:")).collect();
