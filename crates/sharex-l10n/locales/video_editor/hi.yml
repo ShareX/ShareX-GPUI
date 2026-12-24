@@ -59,7 +59,7 @@ video_editor:
   StageEmpty: "संपादन शुरू करने के लिए वीडियो आयात करें"
   StatusHint: "क्लिप को ले जाने के लिए खींचें और ट्रिम करने के लिए उनके सिरे खींचें। S विभाजित करता है, Q और W प्लेहेड तक ट्रिम करते हैं, Space चलाता है।"
   Temperature: "रंग तापमान"
-  TextPlaceholder: "आपका टेक्स्ट"
+  TextPlaceholder: "आपका पाठ"
   TrackIsLocked: "यह ट्रैक लॉक है।"
   Transition: "ट्रांज़िशन"
   TransitionFade: "फ़ेड"
