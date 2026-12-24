@@ -30,6 +30,22 @@ fn luminance(p: [u8; 4]) -> u8 {
     ((luma * a + 255 * (255 - a)) >> 8).min(255) as u8
 }
 
+/// The smallest side the scanner is given. `rxing` looks for a MaxiCode, 33 modules high, and panics on a smaller image
+/// with something round in it.
+const MIN_SCAN_SIZE: u32 = 33;
+
+/// `image` in the middle of a white one when a side is shorter than [`MIN_SCAN_SIZE`].
+fn padded(image: &RgbaImage) -> Option<RgbaImage> {
+    let (w, h) = image.dimensions();
+    let (width, height) = (w.max(MIN_SCAN_SIZE), h.max(MIN_SCAN_SIZE));
+    if (width, height) == (w, h) {
+        return None;
+    }
+    let mut out = RgbaImage::from_pixel(width, height, image::Rgba([255; 4]));
+    image::imageops::replace(&mut out, image, ((width - w) / 2).into(), ((height - h) / 2).into());
+    Some(out)
+}
+
 /// `BarcodeScan`: the text of every QR code and barcode found in `image` (`DecodeMultiple` with `TryHarder` and
 /// `TryInverted`), empty ones left out.
 pub fn scan(image: &RgbaImage) -> Vec<String> {
@@ -37,10 +53,15 @@ pub fn scan(image: &RgbaImage) -> Vec<String> {
     if w == 0 || h == 0 {
         return Vec::new();
     }
+    let padded = padded(image);
+    let image = padded.as_ref().unwrap_or(image);
+    let (w, h) = image.dimensions();
     let luma: Vec<u8> = image.pixels().map(|p| luminance(p.0)).collect();
     let mut hints = DecodeHints::default().with(DecodeHintValue::TryHarder(true)).with(DecodeHintValue::AlsoInverted(true));
-    match rxing::helpers::detect_multiple_in_luma_with_hints(luma, w, h, &mut hints) {
-        Ok(results) => {
+    // An image the library fails on has no codes, as in the C# app, which catches what ZXing throws.
+    let found = sharex_panic::catch_unwind(std::panic::AssertUnwindSafe(|| rxing::helpers::detect_multiple_in_luma_with_hints(luma, w, h, &mut hints)));
+    match found {
+        Ok(Ok(results)) => {
             let mut texts: Vec<String> = Vec::new();
             for r in results {
                 let text = r.getText().to_string();
@@ -50,7 +71,7 @@ pub fn scan(image: &RgbaImage) -> Vec<String> {
             }
             texts
         }
-        Err(_) => Vec::new(),
+        _ => Vec::new(),
     }
 }
 
@@ -84,6 +105,37 @@ mod tests {
             p.0 = [255 - p.0[0], 255 - p.0[1], 255 - p.0[2], 255];
         }
         assert_eq!(scan(&image), vec!["ShareX ✓ 日本".to_string()]);
+    }
+
+    #[test]
+    fn a_small_code_is_read_without_its_white_edge() {
+        // 21 modules of one pixel each inside the margin.
+        let code = generate("a", 1).unwrap();
+        assert!(code.width() < MIN_SCAN_SIZE);
+        let bare = image::imageops::crop_imm(&code, 1, 1, code.width() - 2, code.height() - 2).to_image();
+        let twice = image::imageops::resize(&bare, bare.width() * 2, bare.height() * 2, image::imageops::FilterType::Nearest);
+        for (image, times) in [(code, 3), (bare, 3), (twice, 1)] {
+            let large = image::imageops::resize(&image, image.width() * times, image.height() * times, image::imageops::FilterType::Nearest);
+            // The small ones may be too small to read, but never crash.
+            scan(&image);
+            assert_eq!(scan(&large), ["a"]);
+        }
+    }
+
+    #[test]
+    fn small_images_with_round_things_do_not_crash() {
+        for (w, h) in [(31, 31), (32, 60), (60, 20), (1, 1), (16, 257)] {
+            for r in 1..16 {
+                let ring = RgbaImage::from_fn(w, h, |x, y| {
+                    let (dx, dy) = (x as i32 - w as i32 / 2, y as i32 - h as i32 / 2);
+                    let v = if ((dx * dx + dy * dy) as f32).sqrt() as i32 / r % 2 == 0 { 0 } else { 255 };
+                    image::Rgba([v, v, v, 255])
+                });
+                scan(&ring);
+            }
+        }
+        assert_eq!(padded(&RgbaImage::new(20, 40)).unwrap().dimensions(), (33, 40));
+        assert!(padded(&RgbaImage::new(33, 33)).is_none());
     }
 
     #[test]
