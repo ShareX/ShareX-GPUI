@@ -149,7 +149,9 @@ fn an_echo_goes_on_after_its_clip() {
 fn a_split_is_not_heard_through_effects() {
     for kind in [Kind::Reverb, Kind::Limiter, Kind::NoiseReduction, Kind::Compressor] {
         let sound: Vec<f32> = tone(300.0, 0.4, 2.0).iter().zip(hiss(0.05, 2.0)).map(|(a, b)| a + b).collect();
-        for speed in [1.0, 1.25] {
+        // Another speed is FFmpeg's work, which macOS may be without.
+        let speeds: &[f64] = if sharex_ffmpeg::init().is_ok() { &[1.0, 1.25] } else { &[1.0] };
+        for &speed in speeds {
             let mut e = edited(&sound);
             e.project.set_speed(e.clip, speed);
             e.project.add_effect(&Target::Clips(vec![e.clip]), kind);
