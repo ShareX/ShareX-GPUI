@@ -3,10 +3,16 @@
 //! updates to look for.
 
 use crate::state::AppState;
-use gpui::{point, px, size, App, Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext};
+use crate::tasks::TaskItem;
+use gpui::{point, px, size, App, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
+use image::RgbaImage;
 use sharex_core::settings::TaskSettings;
-use sharex_core::AppPaths;
+use sharex_core::{AppPaths, TaskStatus};
 use sharex_ui::settings::SettingsView;
+use sharex_uploaders::{DataKind, UploadResult};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 fn check(show: fn(&mut App), cx: &mut TestAppContext) {
     // Some windows load on threads of their own.
@@ -21,6 +27,12 @@ fn check(show: fn(&mut App), cx: &mut TestAppContext) {
     });
     cx.update(show);
     cx.run_until_parked();
+    // A window that loads its picture first opens when a thread of its own is done.
+    let started = Instant::now();
+    while cx.windows().is_empty() && started.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
     let windows = cx.windows();
     assert_eq!(windows.len(), 1);
     let mut window = VisualTestContext::from_window(windows[0], cx);
@@ -33,7 +45,7 @@ fn check(show: fn(&mut App), cx: &mut TestAppContext) {
             let at = point(px(w * (x as f32 + 0.5) / 12.0), px(h * (y as f32 + 0.5) / 8.0));
             window.simulate_mouse_move(at, None, Modifiers::none());
             let delta = ScrollDelta::Lines(point(0.0, if x % 2 == 0 { -3.0 } else { 3.0 }));
-            window.simulate_event(ScrollWheelEvent { position: at, delta, ..Default::default() });
+            window.simulate_event(ScrollEvent { position: at, delta, ..Default::default() });
         }
         for key in ["tab", "shift-tab"] {
             for _ in 0..40 {
@@ -62,6 +74,30 @@ fn check(show: fn(&mut App), cx: &mut TestAppContext) {
     }
     cx.run_until_parked();
     assert!(cx.windows().is_empty(), "the window closes");
+}
+
+/// A new folder with a picture in it, for the windows that show one.
+fn picture() -> PathBuf {
+    let file = crate::test_support::temp_dir("window-tests-picture").join("picture.png");
+    image().save(&file).unwrap();
+    file
+}
+
+fn image() -> RgbaImage {
+    RgbaImage::from_fn(300, 200, |x, y| image::Rgba([x as u8, y as u8, 80, if x < 40 { 90 } else { 255 }]))
+}
+
+fn uploaded(response: &str) -> UploadResult {
+    UploadResult { url: "https://example.com/a.png".into(), response: response.into(), is_success: true, ..UploadResult::default() }
+}
+
+fn task(error: Option<&str>) -> TaskItem {
+    let status = if error.is_some() { TaskStatus::Failed } else { TaskStatus::Completed };
+    let mut task = TaskItem::new(1, "picture.png".into(), Some(picture()), DataKind::Image, status, None);
+    task.error = error.map(str::to_owned);
+    task.url = Some("https://example.com/a.png".into());
+    task.upload_result = error.is_none().then(|| uploaded("{}"));
+    task
 }
 
 /// A test for each window: its name and what shows it.
@@ -108,5 +144,19 @@ windows! {
     quick_task_menu_editor: crate::quick_task_menu_editor::open;
     task_settings: crate::task_settings::open_default;
     video_converter: |cx| crate::video_converter_window::show(None, TaskSettings::default(), cx);
+    // With something to show.
+    after_capture: |cx| crate::after_capture_window::show(Arc::new(image()), Default::default(), TaskSettings::default(), |_, _, _| {}, cx);
+    after_capture_file: |cx| crate::after_capture_window::show_file(picture(), TaskSettings::default(), |_, _| {}, cx);
+    after_upload: |cx| crate::after_upload_window::show(task(None), Some(1200), false, cx);
+    file_exists: |cx| drop(crate::file_exist_window::ask(picture(), cx));
+    hash_checker_file: |cx| crate::hash_checker_window::show(Some(picture()), &TaskSettings::default(), cx);
+    image_combiner_files: |cx| crate::image_combiner_window::show(vec![picture(), picture()], TaskSettings::default(), cx);
+    image_converter_files: |cx| crate::image_converter_window::show(vec![picture(), picture()], cx);
+    image_resizer_files: |cx| crate::image_resizer_window::show(vec![picture()], cx);
+    metadata_file: |cx| crate::metadata_window::show(Some(picture()), cx);
+    qr_code_text: |cx| crate::qr_code_window::show(crate::qr_code_window::Start::Text("https://example.com".into()), cx);
+    response_json: |cx| crate::response_window::show(uploaded("{\"a\": [1, {\"b\": null}]}"), cx);
+    response_xml: |cx| crate::response_window::show(uploaded("<a><b c='1'>text</b></a>"), cx);
+    task_error: |cx| crate::error_window::show_task_errors(&task(Some("It failed.\nTwice.")), cx);
     video_thumbnailer: |cx| crate::video_thumbnailer_window::show(TaskSettings::default(), cx);
 }
