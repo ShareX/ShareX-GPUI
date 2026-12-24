@@ -389,9 +389,6 @@ impl EditorView {
     }
 
     /// Apply: the original comes back and the effect is applied to it as one undo step.
-    #[cfg(test)]
-    pub(crate) fn fuzz_apply(&mut self, window: &mut Window, cx: &mut Context<Self>) { self.apply_effect(window, cx) }
-
     fn apply_effect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.take() else { return };
         window.focus(&self.focus, cx);
