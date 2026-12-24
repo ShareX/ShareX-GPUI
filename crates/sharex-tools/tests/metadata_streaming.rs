@@ -647,7 +647,6 @@ fn oversized_lengths_stop_the_walk_without_a_large_allocation() {
 /// never leaving a temporary file behind.
 #[test]
 fn every_cut_reads_and_strips_without_a_panic() {
-    let dir = temp_dir("cuts");
     let files: Vec<(&str, Vec<u8>)> = vec![
         ("a.jpg", jpeg(600).0),
         ("a.png", png(600).0),
@@ -656,14 +655,17 @@ fn every_cut_reads_and_strips_without_a_panic() {
         ("a.ico", ico(1, 64)),
         ("a.webp", webp(64)),
     ];
-    for (name, bytes) in files {
-        let mut path = PathBuf::new();
-        for cut in 1..bytes.len() {
-            path = write(&dir, name, &bytes[..cut]);
-            read_bounded(&path);
-            let _ = strip_bounded(&path);
-            assert_eq!(files_in(&dir), 1, "{name} cut at {cut}");
+    std::thread::scope(|scope| {
+        for (name, bytes) in files {
+            scope.spawn(move || {
+                let dir = temp_dir(&format!("cuts-{name}"));
+                for cut in 1..bytes.len() {
+                    let path = write(&dir, name, &bytes[..cut]);
+                    read_bounded(&path);
+                    let _ = strip_bounded(&path);
+                    assert_eq!(files_in(&dir), 1, "{name} cut at {cut}");
+                }
+            });
         }
-        std::fs::remove_file(path).unwrap();
-    }
+    });
 }

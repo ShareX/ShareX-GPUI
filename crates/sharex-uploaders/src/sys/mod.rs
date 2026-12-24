@@ -268,7 +268,8 @@ mod tests {
         if NtAuth::AVAILABLE {
             let secret = crate::crypto::random_alphanumeric(12);
             assert!(NtAuth::new("NTLM", "proxy.example", Some(("user", &secret))).is_ok());
-            assert!(NtAuth::new("Negotiate", "proxy.example", Some(("user", &secret))).is_ok());
+            // An address: for a name Windows looks for the Kerberos server of its domain, which takes 20 seconds to fail.
+            assert!(NtAuth::new("Negotiate", "127.0.0.1", Some(("user", &secret))).is_ok());
         }
     }
 }
