@@ -57,7 +57,7 @@ video_editor:
   Softness: "Lágyság"
   Split: "Felosztás"
   StageEmpty: "Importáljon egy videót a szerkesztés megkezdéséhez"
-  StatusHint: "Húzza a klipeket az áthelyezéshez, a végüket a levágáshoz. Az S feloszt, a Q és a W a lejátszófejig vág, a Space lejátszik."
+  StatusHint: "Húzza a klipeket az áthelyezéshez, a végüket a levágáshoz. Az S feloszt, a Q és a W a lejátszófejig vág, a szóköz lejátszik."
   Temperature: "Színhőmérséklet"
   TextPlaceholder: "Az Ön szövege"
   TrackIsLocked: "Ez a sáv zárolva van."
