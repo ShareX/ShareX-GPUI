@@ -29,6 +29,7 @@ use sharex_annotate::{Changes, Editor, EditorOptions, EditorTool, PressResult, R
 use sharex_capture::{MonitorInfo, PixelRect, Screenshot, WindowInfo, WindowKind};
 use sharex_editor::annotation_canvas::{self, DoubleClick, HoverOutline};
 use sharex_editor::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget};
+use sharex_editor::shortcuts;
 use sharex_editor::surface::{self, ImageTile};
 use sharex_editor::toolbar::{self, Popup, ToolbarHost, ToolbarMetrics};
 use sharex_editor::toolbar_items::{HostItem, ItemKind, ToolbarLayout};
@@ -1164,13 +1165,9 @@ impl RegionCapture {
             cx.notify();
             return;
         }
-        if ctrl && !self.region_tool {
-            let c = match key {
-                "z" => self.editor.undo(),
-                "y" => self.editor.redo(),
-                _ => Changes::NONE,
-            };
-            self.apply(c, window, cx);
+        // The editor's shortcuts, after the toolbar's own (`EditorView.OnKeyDown`, which gets the window's keys).
+        let annotates = self.options.enable_annotations && !self.ruler;
+        if annotates && ctrl && (self.try_toolbar_hotkey(k, window, cx) || shortcuts::annotation_shortcut(self, k, window, cx)) {
             return;
         }
         if key == "enter" && self.popup.is_none() && !self.ruler {
@@ -1214,10 +1211,13 @@ impl RegionCapture {
                 }
                 _ => {}
             }
-        } else if key == "delete" {
-            let c = self.editor.delete_selected();
-            self.apply(c, window, cx);
-            return;
+        } else if annotates {
+            if !shortcuts::edits_selection(key) && self.try_toolbar_hotkey(k, window, cx) {
+                return;
+            }
+            if shortcuts::annotation_shortcut(self, k, window, cx) {
+                return;
+            }
         }
         // The classic ruler has no toolbar, so its shortcuts (other region shapes) do nothing.
         if !self.ruler {
@@ -2655,6 +2655,33 @@ mod window_click_tests {
         release(overlay, (699.0, 449.0), cx);
         let captured = captured.borrow().clone().flatten().unwrap();
         assert_eq!((captured.0, captured.2), (PixelRect { x: 600, y: 400, width: 100, height: 50 }, None));
+    }
+
+    /// The Image editor's shortcuts edit the shapes drawn here too.
+    #[gpui::test]
+    fn the_editors_shortcuts_edit_the_shapes(cx: &mut TestAppContext) {
+        let (overlay, _) = open(RegionOptions::default(), cx);
+        overlay
+            .update(cx, |s, window, cx| {
+                s.keyboard_enabled = true;
+                s.editor.set_tool(EditorTool::Rectangle);
+                s.activate_annotation_tool(window, cx);
+                s.editor.press(sharex_annotate::Point::new(50.0, 50.0), Default::default());
+                s.editor.drag(sharex_annotate::Point::new(150.0, 120.0), Default::default());
+                s.editor.release(sharex_annotate::Point::new(150.0, 120.0), Default::default());
+                let mut key = |s: &mut RegionCapture, keys: &'static str| {
+                    let keystroke = gpui::Keystroke::parse(keys).unwrap();
+                    s.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+                    (s.editor.document.annotations.len(), s.editor.selected().map(|a| a.start.x))
+                };
+                assert_eq!(key(s, "right"), (1, Some(51.0)));
+                assert_eq!(key(s, "shift-left"), (1, Some(41.0)));
+                assert_eq!(key(s, "ctrl-d"), (2, Some(61.0)));
+                assert_eq!(key(s, "ctrl-z").0, 1);
+                assert_eq!(key(s, "ctrl-shift-z").0, 2);
+                assert_eq!(key(s, "shift-delete").0, 0);
+            })
+            .unwrap();
     }
 
     #[gpui::test]
