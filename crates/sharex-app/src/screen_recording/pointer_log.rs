@@ -141,7 +141,17 @@ impl RecorderBackend for PointerLog {
 
     fn start(&mut self) -> anyhow::Result<()> {
         self.inner.start()?;
-        locked(&self.log).since = Some(Instant::now());
+        {
+            // Where the pointer is at the start is noted here: on a busy computer the thread comes to it later, or never
+            // in a short recording.
+            let state = sharex_capture::pointer_state();
+            let mut log = locked(&self.log);
+            let now = Instant::now();
+            log.since = Some(now);
+            if let Some((position, held)) = state {
+                log.note(now, position, held);
+            }
+        }
         let (log, window) = (self.log.clone(), self.window);
         self.thread = std::thread::Builder::new().name("recording-pointer".into()).spawn(move || watch(&log, window)).ok();
         Ok(())
