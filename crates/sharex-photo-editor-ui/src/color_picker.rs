@@ -773,7 +773,7 @@ impl Render for ColorPickerView {
         });
         let alpha = picker.a * 100.0;
         let view = cx.entity().downgrade();
-        let slider = controls::slider("pe-picker-alpha", &self.alpha_focus, &self.alpha_slider, alpha, 0.0, 100.0, move |value, _, cx| {
+        let slider = controls::slider("pe-picker-alpha", tr(s::EditorCommands_OpacityColon), &self.alpha_focus, &self.alpha_slider, alpha, 0.0, 100.0, move |value, _, cx| {
             let _ = view.update(cx, |v, cx| {
                 // `ValueChanged`: only a new value refreshes.
                 if v.picker.borrow().a == value / 100.0 {

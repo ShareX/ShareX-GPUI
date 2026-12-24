@@ -557,7 +557,7 @@ impl FormView {
                 let value = number.value.get() as f32;
                 let (min, max, step) = (number.min as f32, number.max as f32, number.increment);
                 let view = cx.entity().downgrade();
-                let slider = controls::slider(id("slider"), focus, slider, value, min, max, move |v, window, cx| {
+                let slider = controls::slider(id("slider"), self.rows[index].label.clone().unwrap_or_default(), focus, slider, value, min, max, move |v, window, cx| {
                     let _ = view.update(cx, |form, cx| form.take_number(index, slider_step(v as f64, step), true, window, cx));
                 }, cx);
                 // `SliderNumber`'s `*,Auto` grid stretches over the column.

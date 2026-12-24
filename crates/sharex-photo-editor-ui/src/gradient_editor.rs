@@ -229,7 +229,7 @@ impl GradientEditorView {
                 }));
             let (gradient, view) = (self.gradient.clone(), cx.entity().downgrade());
             let (state, focus) = &self.sliders[i];
-            let slider = controls::slider(SharedString::from(format!("pe-gradient-stop-slider-{i}")), focus, state, stop.position * 100.0, 0.0, 100.0, move |v, _, cx| {
+            let slider = controls::slider(SharedString::from(format!("pe-gradient-stop-slider-{i}")), tr(s::GradientEditorDialog_Location), focus, state, stop.position * 100.0, 0.0, 100.0, move |v, _, cx| {
                 if let Some(stop) = gradient.borrow_mut().stops.get_mut(i) {
                     stop.position = v / 100.0;
                 }

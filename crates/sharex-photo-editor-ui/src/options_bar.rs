@@ -715,7 +715,7 @@ impl PhotoEditorWindow {
         let number = self.number_box(id, min, max, value, format, step, 58.0, enabled, name, window, cx);
         let view = cx.entity().downgrade();
         let handle = window.window_handle();
-        let slider = controls::slider(ElementId::Name(format!("{id}-slider").into()), slider_focus, slider_state, value.clamp(min, max) as f32, min as f32, max as f32, move |v, _, cx| {
+        let slider = controls::slider(ElementId::Name(format!("{id}-slider").into()), name.to_owned(), slider_focus, slider_state, value.clamp(min, max) as f32, min as f32, max as f32, move |v, _, cx| {
             // `SliderNumber`: `step >= 1 ? Math.Round(v) : Math.Round(v / step) * step` (halves to even), which the
             // box shows.
             let v = slider_step(v as f64, if step >= 1.0 { 1.0 } else { step });
@@ -798,6 +798,7 @@ impl PhotoEditorWindow {
             let handle = window.window_handle();
             let slider = controls::slider(
                 ElementId::Name(format!("{key}-track").into()),
+                name.clone(),
                 &focus,
                 &state,
                 value as f32,

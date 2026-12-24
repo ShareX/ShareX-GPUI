@@ -556,6 +556,7 @@ impl PhotoEditorWindow {
         let view_handle = cx.entity().downgrade();
         let slider = controls::slider(
             "pe-navigator-zoom",
+            tr(s::PhotoEditorWindow_ZoomLevel),
             &focus,
             &self.side.zoom_slider,
             zoom.map_or(0.0, |z| z.log2() as f32),
