@@ -30,6 +30,8 @@ impl SoundStreams for audio::WasapiCapture {
 /// Records the sound `options` ask for into `mixer`.
 pub(crate) fn start_sound_streams(options: &RecordingOptions, mixer: Arc<AudioMixer>) -> Result<Box<dyn SoundStreams>> {
     let capture = audio::WasapiCapture::new(options, mixer)?;
+    // A screen recording goes on without system audio; here there would be nothing but silence.
+    anyhow::ensure!(capture.sources > 0, "Windows has no available default system audio output device.");
     capture.start();
     Ok(Box::new(capture))
 }
