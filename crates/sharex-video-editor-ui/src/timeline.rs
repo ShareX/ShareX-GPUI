@@ -3,15 +3,15 @@
 
 use crate::controls::{tool_button, vsep};
 use crate::host::VideoWindow;
-use crate::layout::{self, View, OVERVIEW_HEIGHT, RULER_HEIGHT};
+use crate::layout::{View, OVERVIEW_HEIGHT, RULER_HEIGHT};
 use crate::media::{MediaPreviews, Strip};
-use gpui::component::scroll::ScrollbarHandle;
 use gpui::{
-    canvas, div, point, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, Hsla, IntoElement, MouseButton, MouseDownEvent,
+    canvas, div, point, px, size, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, Edges, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, SharedString, Styled, TextRun, Window,
 };
 use sharex_icons::{app as i, video_editor as vi};
 use sharex_l10n::{image_editor as im, photo_editor as ph, tr, video_editor as v};
+use sharex_media_ui::timeline::{paint_playhead, ruler_step, LEAST_ZOOM};
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::{Palette, Rgba8};
 use sharex_ui::border::ScaledBorder;
@@ -27,9 +27,6 @@ use std::rc::Rc;
 
 /// The bar over the tracks with what to do with the clips.
 pub const BAR_HEIGHT: f32 = 32.0;
-/// A track under its clips, and the ruler.
-pub const LANE: Rgba8 = Rgba8::rgb(0x2D2D2D);
-pub const RULER: Rgba8 = Rgba8::rgb(0x2C2C2C);
 /// The bar at the top of a clip with its name.
 pub const NAME_HEIGHT: f32 = 17.0;
 /// Over what a drag cuts off a clip, and the label with how long that is.
@@ -37,6 +34,8 @@ pub const CUT: Rgba8 = Rgba8::argb(0xD0481C20);
 const CUT_LABEL: Rgba8 = Rgba8::rgb(0xD92D2D);
 /// Over what a trim leaves out.
 pub const LEFT_OUT: Rgba8 = Rgba8::argb(0xB0141414);
+
+pub use sharex_media_ui::timeline::{seconds_text, text, TracksScroll, LANE, RULER};
 
 /// What is dragged on the timeline.
 #[derive(Clone, Copy, Debug)]
@@ -55,36 +54,6 @@ pub struct Hover {
     pub x: f32,
     /// Whether the stage shows the picture there: not when it moved while the project played.
     pub picture: bool,
-}
-
-/// The tracks as their scroll bar sees them.
-#[derive(Clone, Default)]
-pub(crate) struct TracksScroll {
-    /// The tracks, with the room kept beside them for a bar that always stays expanded.
-    pub place: Rc<Cell<Bounds<Pixels>>>,
-    pub content_height: Rc<Cell<f32>>,
-    /// The view's `scroll_y` as last drawn.
-    pub top: Rc<Cell<f32>>,
-    /// Where the bar was moved since. The wheel changes the view itself, so the bar doesn't take its steps for its own.
-    pub asked: Rc<Cell<Option<f32>>>,
-}
-
-impl ScrollbarHandle for TracksScroll {
-    fn viewport_bounds(&self) -> Bounds<Pixels> {
-        self.place.get()
-    }
-
-    fn offset(&self) -> Point<Pixels> {
-        point(px(0.0), px(-self.asked.get().unwrap_or(self.top.get())))
-    }
-
-    fn set_offset(&self, offset: Point<Pixels>) {
-        self.asked.set(Some(-f32::from(offset.y)));
-    }
-
-    fn content_size(&self) -> gpui::Size<Pixels> {
-        size(self.place.get().size.width, px(self.content_height.get()))
-    }
 }
 
 pub struct Timeline<G> {
@@ -157,7 +126,7 @@ pub fn view_controls<V: VideoWindow>(this: &V, cx: &mut Context<V>) -> gpui::Div
         .child(tool_button("ve-zoom-out", i::MINUS, tr(ph::EditorCommands_ZoomOut), any, false, cx.listener(|this: &mut V, _, _, cx| this.zoom_timeline(0.8, cx))).icon_size(13.0))
         .child(
             // By doublings, as the eye takes it.
-            Slider::new("ve-timeline-zoom", zoom.log2() as f32, layout::ZOOMS.0.log2() as f32, layout::ZOOMS.1.log2() as f32)
+            Slider::new("ve-timeline-zoom", zoom.log2() as f32, LEAST_ZOOM.log2() as f32, this.timeline().view.most.log2() as f32)
                 .compact()
                 .step(0.0)
                 .small_change(0.25)
@@ -313,19 +282,6 @@ pub fn overview_seconds(project: &Project) -> f64 {
     (project.duration().seconds() * 1.05).max(1.0)
 }
 
-/// Text on the timeline, on one line.
-pub fn text(text: impl Into<SharedString>, at: Point<Pixels>, height: f32, size_: f32, color: Hsla, window: &mut Window, cx: &mut App) {
-    let text = text.into();
-    let run = TextRun { len: text.len(), font: sharex_ui::fonts::font(Theme::get(cx).font_family), color, background_color: None, underline: None, strikethrough: None };
-    let line = window.text_system().shape_line(text, px(size_), &[run], None);
-    let _ = line.paint(at, px(height), gpui::TextAlign::Left, None, window, cx);
-}
-
-/// `1.6s`, with this many `decimals`.
-pub fn seconds_text(seconds: f64, decimals: usize) -> String {
-    tr(v::SecondsShort).replace("{0}", &format!("{seconds:.decimals$}"))
-}
-
 /// How long a cut is: `0.27s`, `1.6s`, and from a minute on `01:05.20`.
 fn cut_label(length: Time) -> String {
     let seconds = length.seconds();
@@ -399,18 +355,12 @@ fn paint_surface<V: VideoWindow>(this: &V, bounds: Bounds<Pixels>, tracks: Bound
     let now = this.viewer().player.position();
     line(now, 1.5, p.accent_icon, window);
     let x = tracks.origin.x + px(view.x(now));
-    // Its head: a marker that points at the line.
-    let top = bounds.origin.y + px(RULER_HEIGHT - 15.0);
-    let mut head = gpui::PathBuilder::fill();
-    head.add_polygon(&[(-5.5, 0.0), (5.5, 0.0), (5.5, 8.0), (0.0, 14.0), (-5.5, 8.0)].map(|(dx, dy)| point(x + px(dx), top + px(dy))), true);
-    if let Ok(head) = head.build() {
-        window.paint_path(head, hsla(p.accent_icon));
-    }
+    paint_playhead(point(x, bounds.origin.y + px(RULER_HEIGHT)), hsla(p.accent_icon), window);
 }
 
 /// The ruler over `bounds`, with the timeline starting at `left`.
 fn paint_ruler(bounds: Bounds<Pixels>, left: Pixels, view: &View, rate: FrameRate, window: &mut Window, cx: &mut App) {
-    let (step, parts) = layout::ruler_step(view.zoom, rate.frame());
+    let (step, parts) = ruler_step(view.zoom, rate.frame());
     let ruler = Bounds::new(bounds.origin, size(bounds.size.width, px(RULER_HEIGHT)));
     window.paint_quad(gpui::fill(ruler, hsla(RULER)));
     let first = view.time(f32::from(bounds.left() - left)).max(Time::ZERO).0.div_euclid(step.0);

@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "صانع GIF متحرك..."
   MainMenuBuilder_AnimatedGifTrimmer: "أداة قص صور GIF المتحركة..."
   MainMenuBuilder_ApplicationSettings: "إعدادات التطبيق..."
+  MainMenuBuilder_AudioEditor: "محرر الصوت..."
   MainMenuBuilder_AutoCapture: "التقاط تلقائي..."
   MainMenuBuilder_BackgroundRemover: "مزيل الخلفية..."
   MainMenuBuilder_BorderlessWindow: "نافذة بلا إطار..."

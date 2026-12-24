@@ -2477,6 +2477,7 @@ crate::load::functions! {
     fn av_channel_layout_uninit(channel_layout: *mut AVChannelLayout);
     fn av_channel_layout_copy(dst: *mut AVChannelLayout, src: *const AVChannelLayout) -> c_int;
     fn av_dict_set(pm: *mut *mut AVDictionary, key: *const c_char, value: *const c_char, flags: c_int) -> c_int;
+    fn av_dict_copy(dst: *mut *mut AVDictionary, src: *const AVDictionary, flags: c_int) -> c_int;
     fn av_dict_free(m: *mut *mut AVDictionary);
     fn av_frame_alloc() -> *mut AVFrame;
     fn av_frame_free(frame: *mut *mut AVFrame);

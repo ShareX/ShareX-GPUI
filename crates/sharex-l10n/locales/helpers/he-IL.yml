@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "הפוך את החלון הפעיל לעליון ביותר"
   HotkeyType_AnalyzeImage: "נתח תמונה"
   HotkeyType_AnimatedGifTrimmer: "כלי חיתוך GIF מונפש"
+  HotkeyType_AudioEditor: "עורך שמע"
   HotkeyType_AutoCapture: "צילום מסך אוטומטי"
   HotkeyType_BackgroundRemover: "מסיר רקע"
   HotkeyType_BorderlessWindow: "חלון ללא מסגרת"

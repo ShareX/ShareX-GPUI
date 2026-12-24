@@ -121,6 +121,15 @@ impl Input {
         }
     }
 
+    /// What the file says about itself: its own tags, and those of its sound, where some formats keep them.
+    pub(crate) fn tags(&self) -> Vec<*const sys::AVDictionary> {
+        // SAFETY: an open context, and the index of one of its streams.
+        unsafe {
+            let sound = self.best(Kind::Audio).map(|s| (**self.context.as_ref().streams.add(s.index)).metadata.cast_const());
+            sound.into_iter().chain([self.context.as_ref().metadata.cast_const()]).filter(|t| !t.is_null()).collect()
+        }
+    }
+
     pub(crate) fn parameters(&self, stream: usize) -> Option<*const sys::AVCodecParameters> {
         // SAFETY: the index is checked against the context's streams.
         (stream < self.streams.len()).then(|| unsafe { (**self.context.as_ref().streams.add(stream)).codecpar.cast_const() })

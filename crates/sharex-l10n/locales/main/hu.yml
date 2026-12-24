@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Animált GIF készítő..."
   MainMenuBuilder_AnimatedGifTrimmer: "Animált GIF-vágó..."
   MainMenuBuilder_ApplicationSettings: "Alkalmazásbeállítások..."
+  MainMenuBuilder_AudioEditor: "Hangszerkesztő..."
   MainMenuBuilder_AutoCapture: "Automatikus rögzítés..."
   MainMenuBuilder_BackgroundRemover: "Háttér eltávolítása..."
   MainMenuBuilder_BorderlessWindow: "Keret nélküli ablak..."

@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Creator de GIF-uri animate..."
   MainMenuBuilder_AnimatedGifTrimmer: "Instrument de decupare GIF animat..."
   MainMenuBuilder_ApplicationSettings: "Setările aplicației..."
+  MainMenuBuilder_AudioEditor: "Editor audio..."
   MainMenuBuilder_AutoCapture: "Captură automată..."
   MainMenuBuilder_BackgroundRemover: "Eliminare fundal..."
   MainMenuBuilder_BorderlessWindow: "Fereastră fără margini..."

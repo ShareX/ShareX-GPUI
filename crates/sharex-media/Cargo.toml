@@ -1,12 +1,19 @@
 [package]
 name = "sharex-media"
-description = "The system's sound output, for the playback of ShareX's video tools."
+description = "What ShareX's video and sound editors have in common: times, history, project files, the sound of media files and the system's sound output."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+sharex-ffmpeg.workspace = true
+anyhow.workspace = true
 log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+sharex-test-support.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # WASAPI. The same `windows` version as sharex-record.

@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "एनिमेटेड GIF निर्माता..."
   MainMenuBuilder_AnimatedGifTrimmer: "एनिमेटेड GIF ट्रिमर..."
   MainMenuBuilder_ApplicationSettings: "अनुप्रयोग सेटिंग..."
+  MainMenuBuilder_AudioEditor: "ऑडियो संपादक..."
   MainMenuBuilder_AutoCapture: "स्वचालित कैप्चर..."
   MainMenuBuilder_BackgroundRemover: "पृष्ठभूमि हटाने वाला..."
   MainMenuBuilder_BorderlessWindow: "किनारारहित विंडो..."

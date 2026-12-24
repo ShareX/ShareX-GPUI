@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Ustaw aktywne okno zawsze na wierzchu"
   HotkeyType_AnalyzeImage: "Analizuj obraz"
   HotkeyType_AnimatedGifTrimmer: "Przycinanie animowanych GIF-ów"
+  HotkeyType_AudioEditor: "Edytor dźwięku"
   HotkeyType_AutoCapture: "Automatyczne przechwytywanie"
   HotkeyType_BackgroundRemover: "Usuwanie tła"
   HotkeyType_BorderlessWindow: "Okno bez obramowania"

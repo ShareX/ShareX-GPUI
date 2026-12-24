@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Pembuat GIF animasi..."
   MainMenuBuilder_AnimatedGifTrimmer: "Pemangkas GIF animasi..."
   MainMenuBuilder_ApplicationSettings: "Pengaturan aplikasi..."
+  MainMenuBuilder_AudioEditor: "Editor audio..."
   MainMenuBuilder_AutoCapture: "Otomatis ambil..."
   MainMenuBuilder_BackgroundRemover: "Penghapus latar belakang..."
   MainMenuBuilder_BorderlessWindow: "Jendela tanpa bingkai..."

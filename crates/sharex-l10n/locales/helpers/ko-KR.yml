@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "활성 창을 항상 위에 표시"
   HotkeyType_AnalyzeImage: "이미지 분석"
   HotkeyType_AnimatedGifTrimmer: "애니메이션 GIF 자르기"
+  HotkeyType_AudioEditor: "오디오 편집기"
   HotkeyType_AutoCapture: "자동 촬영"
   HotkeyType_BackgroundRemover: "배경 제거"
   HotkeyType_BorderlessWindow: "테두리 없는 창"

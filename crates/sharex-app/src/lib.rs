@@ -6,6 +6,7 @@ pub mod analyze_image_options;
 pub mod analyze_image_window;
 pub mod animated_gif_maker_window;
 pub mod animated_gif_trimmer_window;
+pub mod audio_editor;
 pub mod before_upload_window;
 pub mod borderless_window_window;
 pub mod after_capture_window;

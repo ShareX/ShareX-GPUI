@@ -34,9 +34,9 @@ fn file(pack: &str, name: &str) -> Option<&'static [u8]> {
         .map(|i| ICON_FILES[i].1)
 }
 
-/// Keys that stay Modern in both packs: the title bar caption buttons, and the photo and video editor icons.
+/// Keys that stay Modern in both packs: the title bar caption buttons, and the photo, video and audio editor icons.
 pub fn is_modern_only(key: &str) -> bool {
-    key.starts_with("app/caption-") || key.starts_with("photo-editor/") || key.starts_with("video-editor/")
+    key.starts_with("app/caption-") || key.starts_with("photo-editor/") || key.starts_with("video-editor/") || key.starts_with("audio-editor/")
 }
 
 /// The SVG source of `key` in `pack`. `dark_background` selects a Legacy icon's `-white` variant when it has one.

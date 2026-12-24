@@ -43,6 +43,7 @@ fn services() -> HistoryServices {
             crate::animated_gif_trimmer_window::show(Some(path.to_path_buf()), task, cx);
         })),
         edit_video: Some(Rc::new(|path, cx| crate::video_editor::open(vec![path.to_path_buf()], None, cx))),
+        edit_audio: Some(Rc::new(|path, cx| crate::audio_editor::open(vec![path.to_path_buf()], None, cx))),
         // `OpenVideoTrimmer(inputFilePath: filePath)`: the default task settings.
         trim_video: Some(Rc::new(|path, cx| crate::video_trimmer::open(Some(path.to_path_buf()), None, cx))),
         pin_to_screen: Some(Rc::new(|path, cx| {

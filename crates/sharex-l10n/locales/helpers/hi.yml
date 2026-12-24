@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "सक्रिय विंडो सबसे ऊपर रखें"
   HotkeyType_AnalyzeImage: "छवि का विश्लेषण करें"
   HotkeyType_AnimatedGifTrimmer: "एनिमेटेड GIF ट्रिमर"
+  HotkeyType_AudioEditor: "ऑडियो संपादक"
   HotkeyType_AutoCapture: "स्वचालित कैप्चर"
   HotkeyType_BackgroundRemover: "पृष्ठभूमि हटाने वाला"
   HotkeyType_BorderlessWindow: "किनारारहित विंडो"

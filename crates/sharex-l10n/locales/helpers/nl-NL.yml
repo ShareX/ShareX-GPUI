@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Actief venster altijd op de voorgrond plaatsen"
   HotkeyType_AnalyzeImage: "Afbeelding analyseren"
   HotkeyType_AnimatedGifTrimmer: "Geanimeerde GIF bijsnijden"
+  HotkeyType_AudioEditor: "Audio-editor"
   HotkeyType_AutoCapture: "Automatisch vastleggen"
   HotkeyType_BackgroundRemover: "Achtergrondverwijderaar"
   HotkeyType_BorderlessWindow: "Randloos venster"

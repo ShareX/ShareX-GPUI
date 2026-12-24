@@ -14,6 +14,7 @@ use std::{
 /// Rust module name and what the catalog holds: most began as the RESX catalog of a ShareX project
 /// (`<Project>/Localization/Strings.resx`).
 const CATALOGS: &[(&str, &str)] = &[
+    ("audio_editor", "Strings of the Audio editor, which only the Rust app has"),
     ("helpers", "Strings of `ShareX.HelpersLib/Localization`"),
     ("history", "Strings of `ShareX.HistoryLib/Localization`"),
     ("image_editor", "Strings of `ShareX.ImageEditor/Localization`"),

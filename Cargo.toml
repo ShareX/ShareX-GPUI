@@ -26,6 +26,7 @@ sharex-updater = { path = "crates/sharex-updater" }
 sharex-imaging = { path = "crates/sharex-imaging" }
 sharex-ffmpeg = { path = "crates/sharex-ffmpeg" }
 sharex-media = { path = "crates/sharex-media" }
+sharex-media-ui = { path = "crates/sharex-media-ui" }
 sharex-editor = { path = "crates/sharex-editor" }
 sharex-capture = { path = "crates/sharex-capture" }
 sharex-region = { path = "crates/sharex-region" }
@@ -47,6 +48,8 @@ sharex-photo-editor = { path = "crates/sharex-photo-editor" }
 sharex-photo-editor-ui = { path = "crates/sharex-photo-editor-ui" }
 sharex-video-editor = { path = "crates/sharex-video-editor" }
 sharex-video-editor-ui = { path = "crates/sharex-video-editor-ui" }
+sharex-audio-editor = { path = "crates/sharex-audio-editor" }
+sharex-audio-editor-ui = { path = "crates/sharex-audio-editor-ui" }
 sharex-panic = { path = "crates/sharex-panic" }
 
 # Imaging.
@@ -157,6 +160,9 @@ opt-level = 2
 [profile.dev.package.sharex-photo-editor]
 opt-level = 2
 
+[profile.dev.package.sharex-audio-editor]
+opt-level = 2
+
 # Full debug info for stepping through code in a debugger: cargo run --profile debug-full
 [profile.debug-full]
 inherits = "dev"
@@ -182,6 +188,9 @@ opt-level = 0
 opt-level = 0
 
 [profile.ci.package.sharex-photo-editor]
+opt-level = 0
+
+[profile.ci.package.sharex-audio-editor]
 opt-level = 0
 
 # Fast optimized build without cross-crate LTO, for day-to-day local deploys and perf testing. The release workflow

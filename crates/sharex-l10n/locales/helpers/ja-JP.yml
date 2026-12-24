@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "アクティブウィンドウを最前面にする"
   HotkeyType_AnalyzeImage: "画像を解析"
   HotkeyType_AnimatedGifTrimmer: "アニメーションGIFトリマー"
+  HotkeyType_AudioEditor: "音声エディター"
   HotkeyType_AutoCapture: "自動キャプチャー"
   HotkeyType_BackgroundRemover: "背景リムーバー"
   HotkeyType_BorderlessWindow: "ボーダーレスウィンドウ"

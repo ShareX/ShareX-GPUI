@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "动态 GIF 制作器..."
   MainMenuBuilder_AnimatedGifTrimmer: "动态 GIF 裁剪工具..."
   MainMenuBuilder_ApplicationSettings: "应用程序设置..."
+  MainMenuBuilder_AudioEditor: "音频编辑器..."
   MainMenuBuilder_AutoCapture: "自动截图..."
   MainMenuBuilder_BackgroundRemover: "背景移除..."
   MainMenuBuilder_BorderlessWindow: "无边框窗口..."

@@ -8129,6 +8129,7 @@ dependencies = [
  "raw-window-handle",
  "serde_json",
  "sharex-annotate",
+ "sharex-audio-editor-ui",
  "sharex-background-remover",
  "sharex-capture",
  "sharex-core",
@@ -8161,6 +8162,44 @@ dependencies = [
  "unicode-linebreak",
  "windows 0.101.0",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "sharex-audio-editor"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "log",
+ "serde",
+ "serde_json",
+ "sharex-ffmpeg",
+ "sharex-media",
+ "sharex-record",
+ "sharex-test-support",
+ "tempfile",
+]
+
+[[package]]
+name = "sharex-audio-editor-ui"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "chrono",
+ "gpui-kit",
+ "image",
+ "log",
+ "sharex-audio-editor",
+ "sharex-core",
+ "sharex-icons",
+ "sharex-l10n",
+ "sharex-media-ui",
+ "sharex-photo-editor-ui",
+ "sharex-record",
+ "sharex-test-support",
+ "sharex-theme",
+ "sharex-ui",
 ]
 
 [[package]]
@@ -8372,8 +8411,31 @@ dependencies = [
 name = "sharex-media"
 version = "0.4.1"
 dependencies = [
+ "anyhow",
  "log",
+ "serde",
+ "serde_json",
+ "sharex-ffmpeg",
+ "sharex-test-support",
  "windows 0.101.0",
+]
+
+[[package]]
+name = "sharex-media-ui"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "gpui-kit",
+ "log",
+ "sharex-core",
+ "sharex-ffmpeg",
+ "sharex-icons",
+ "sharex-l10n",
+ "sharex-media",
+ "sharex-photo-editor-ui",
+ "sharex-theme",
+ "sharex-ui",
 ]
 
 [[package]]
@@ -8706,6 +8768,7 @@ dependencies = [
  "sharex-ffmpeg",
  "sharex-icons",
  "sharex-l10n",
+ "sharex-media-ui",
  "sharex-photo-editor-ui",
  "sharex-test-support",
  "sharex-theme",

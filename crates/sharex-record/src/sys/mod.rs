@@ -22,7 +22,7 @@ use macos as native;
 
 pub(crate) use native::{
     create_native_recorder, default_microphone, default_system_audio_device, list_cameras, list_microphones,
-    list_system_audio_devices,
+    list_system_audio_devices, start_sound_streams,
 };
 
 use crate::RecordingOptions;
@@ -31,11 +31,17 @@ use anyhow::Result;
 /// A system without a recording backend: no devices, and FFmpeg is the only recorder.
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 mod native {
-    use crate::{AudioDevice, CameraDevice, RecorderBackend, RecorderCallbacks, RecordingOptions};
+    use crate::sound::SoundStreams;
+    use crate::{AudioDevice, AudioMixer, CameraDevice, RecorderBackend, RecorderCallbacks, RecordingOptions};
     use anyhow::{Result, bail};
+    use std::sync::Arc;
 
     pub(crate) fn create_native_recorder(_: RecordingOptions, _: RecorderCallbacks) -> Result<Box<dyn RecorderBackend>> {
         bail!("Native screen recording is not supported on this platform.")
+    }
+
+    pub(crate) fn start_sound_streams(_: &RecordingOptions, _: Arc<AudioMixer>) -> Result<Box<dyn SoundStreams>> {
+        bail!("Recording sound is not supported on this platform.")
     }
 
     pub(crate) fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {

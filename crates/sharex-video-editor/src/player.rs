@@ -6,6 +6,7 @@ use crate::mixer::{sample_at, Mixer, RATE};
 use crate::model::{Id, Project};
 use crate::time::{Time, TICKS};
 use sharex_ffmpeg::DecodeOptions;
+use sharex_media::clock::Clock;
 use sharex_media::AudioOutput;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -36,8 +37,8 @@ struct State {
     stale: u64,
     /// The epoch whose first pictures are ready.
     ready: u64,
-    /// The time heard at an instant, once the sound of this epoch runs.
-    clock: Option<(Time, Instant)>,
+    /// The time that is heard, once the sound of this epoch runs.
+    clock: Option<Clock>,
     frames: VecDeque<(Time, Image)>,
     /// What was drawn last while paused: the epoch, the state of `stale` and the time.
     drawn: Option<(u64, u64, Time)>,
@@ -57,7 +58,7 @@ struct State {
 impl State {
     fn now(&self) -> Time {
         match self.clock.filter(|_| self.playing) {
-            Some((time, at)) => (time + Time::from_seconds(at.elapsed().as_secs_f64())).clamp(self.position, self.end().max(self.position)),
+            Some(clock) => clock.now().clamp(self.position, self.end().max(self.position)),
             None => self.position,
         }
     }
@@ -497,7 +498,7 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
         let mut state = shared.lock();
         // Looking for an output takes a while: a jump meanwhile starts a clock of its own.
         if state.epoch == epoch && state.clock.is_none() {
-            state.clock = Some((start, Instant::now()));
+            state.clock = Some(Clock::start(start));
             shared.changed.notify_all();
         }
     };
@@ -531,16 +532,6 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
         if state.silent.len() != mixer.broken().len() {
             state.silent.clone_from(mixer.broken());
         }
-        // The output reports in steps: following it slowly keeps the pictures even.
-        let now = Instant::now();
-        let clock = match state.clock {
-            Some((time, at)) => {
-                let running = time + Time::from_seconds(now.duration_since(at).as_secs_f64());
-                let off = heard - running;
-                if off.seconds().abs() > 0.1 { heard } else { running + off.scale(0.1) }
-            }
-            None => heard,
-        };
-        state.clock = Some((clock, now));
+        state.clock = Some(Clock::follow(state.clock, heard));
     }
 }

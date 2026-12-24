@@ -1,0 +1,22 @@
+[package]
+name = "sharex-audio-editor"
+description = "The Audio editor's core, without any window: the project, its edits, the decoded sound of its files, mixing, playback, recording and export."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sharex-ffmpeg.workspace = true
+sharex-media.workspace = true
+# The microphone and the system's sound, as the screen recorder captures them.
+sharex-record.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Decoded sound is kept in files that go when they are closed, also after a crash.
+tempfile = "3"
+bytemuck = "1"
+
+[dev-dependencies]
+sharex-test-support.workspace = true

@@ -242,6 +242,16 @@ impl AudioMixer {
     /// Reads interleaved stereo 16-bit PCM starting at `first_frame` into `destination`.
     /// Any unwritten frames (gaps) produce silence (`0`).
     pub fn read(&self, first_frame: i64, destination: &mut [i16]) {
+        // Deterministic clipping.
+        self.read_as(first_frame, destination, |value| ((value * 32767.0) as i32).clamp(i16::MIN as i32, i16::MAX as i32) as i16);
+    }
+
+    /// [`Self::read`] in 32-bit float, which goes over 1 where the mix does.
+    pub fn read_float(&self, first_frame: i64, destination: &mut [f32]) {
+        self.read_as(first_frame, destination, |value| value);
+    }
+
+    fn read_as<T: Default>(&self, first_frame: i64, destination: &mut [T], convert: impl Fn(f32) -> T) {
         let mut state = self.state.lock().unwrap();
         let frame_count = destination.len() / Self::CHANNELS;
         for i in 0..frame_count {
@@ -254,12 +264,8 @@ impl AudioMixer {
                         value += state.samples[source][slot * Self::CHANNELS + channel];
                     }
                 }
-                // Deterministic clipping, and NaN from a broken endpoint becomes silence.
-                destination[i * Self::CHANNELS + channel] = if value.is_finite() {
-                    ((value * 32767.0) as i32).clamp(i16::MIN as i32, i16::MAX as i32) as i16
-                } else {
-                    0
-                };
+                // NaN from a broken endpoint becomes silence.
+                destination[i * Self::CHANNELS + channel] = if value.is_finite() { convert(value) } else { T::default() };
             }
         }
         state.consumed = first_frame + (frame_count as i64);

@@ -1,6 +1,6 @@
 //! The window: its state, its commands and how its parts are put together.
 
-use crate::chrome::{MainMenu, Panel, Panels};
+use crate::chrome::{Panel, Panels};
 use crate::exporting::{ExportDialog, Exports as _};
 use crate::frame;
 use crate::host::{PlaysVideo, VideoWindow, Viewer};
@@ -10,25 +10,26 @@ use crate::timeline::{Drag, Timeline};
 use crate::tracks::Grab;
 use crate::VideoEditorServices;
 use gpui::{
-    div, prelude::FluentBuilder, px, size, AnyElement, App, AppContext, Bounds, Context, Entity, ExternalPaths, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Window, WindowHandle,
+    div, prelude::FluentBuilder as _, px, size, App, AppContext, Bounds, Context, Entity, ExternalPaths, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, WindowHandle,
 };
-use sharex_l10n::{photo_editor as ph, tr, video_editor as v};
+use sharex_l10n::{tr, video_editor as v};
+pub(crate) use sharex_media_ui::documents::describe_failure;
+use sharex_media_ui::documents::{Document, HasDocument};
+use sharex_media_ui::lists::{HasLists as _, Lists};
+use sharex_media_ui::menu_bar::{HasMenuBar as _, MainMenu};
 use sharex_photo_editor_ui::{chrome as pe, menu_keys};
 use sharex_theme::Palette;
 use sharex_ui::color_picker::ColorPicker;
-use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu};
-use sharex_ui::message_box::{self, Buttons, DialogResult, MessageBox};
+use sharex_ui::message_box;
 use sharex_ui::{own_frame, Theme};
 use sharex_video_editor::edit::Edge;
 use sharex_video_editor::file;
 use sharex_video_editor::history::History;
 use sharex_video_editor::model::{Id, Media, Project, TrackKind};
 use sharex_video_editor::time::Time;
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -47,26 +48,21 @@ pub struct VideoEditorWindow {
     pub(crate) history: History,
     pub(crate) viewer: Viewer,
     pub(crate) previews: MediaPreviews,
-    /// The project's file, once it has one.
-    pub(crate) path: Option<PathBuf>,
+    pub(crate) document: Document,
     pub(crate) selection: Vec<Id>,
     pub(crate) stage: crate::stage::Stage,
     pub(crate) timeline: Timeline<Grab>,
-    pub(crate) open_combo: Option<&'static str>,
+    pub(crate) lists: Lists,
     pub(crate) picker: Option<OpenPicker>,
     /// The selection the properties were last drawn for.
     shown: Vec<Id>,
     pub(crate) text_box: Option<crate::properties::TextBox>,
-    /// The context menu.
-    pub(crate) menu: Option<(Point<Pixels>, Entity<FlyoutMenu>)>,
     pub(crate) main_menu: MainMenu,
     pub(crate) panels: Panels,
     /// The groups of properties that are folded.
     pub(crate) folded: HashSet<&'static str>,
     pub(crate) inspector_scroll: gpui::ScrollHandle,
     pub(crate) shelf_scroll: gpui::ScrollHandle,
-    /// How wide the lists' boxes were last drawn.
-    combo_widths: RefCell<HashMap<&'static str, Rc<Cell<f32>>>>,
     pub(crate) export: Option<ExportDialog>,
     pub(crate) export_settings: sharex_video_editor::export::ExportSettings,
     /// How many files are being read.
@@ -75,8 +71,6 @@ pub struct VideoEditorWindow {
     opened: u64,
     pub(crate) focus: FocusHandle,
     title: String,
-    /// The question about unsaved changes was answered: the window may close.
-    closing: bool,
 }
 
 /// Opens the editor. `files` are added to a new project, or opened when the first is a project.
@@ -97,7 +91,7 @@ pub fn show(services: VideoEditorServices, files: Vec<PathBuf>, cx: &mut App) ->
 impl VideoEditorWindow {
     fn new(services: VideoEditorServices, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let history = History::new(Project::default());
-        let viewer = Viewer::new(history.project().clone(), cx);
+        let viewer = Viewer::new(history.present().clone(), cx);
         let previews = MediaPreviews::new(cx);
         let focus = sharex_ui::focus::initial_focus(window, cx);
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus.clone(), cx)).detach();
@@ -113,28 +107,25 @@ impl VideoEditorWindow {
             history,
             viewer,
             previews,
-            path: None,
+            document: Document::default(),
             selection: Vec::new(),
             stage: Default::default(),
             timeline: Timeline::default(),
-            open_combo: None,
+            lists: Lists::default(),
             picker: None,
             shown: Vec::new(),
             text_box: None,
-            menu: None,
-            main_menu: MainMenu::new(cx),
+            main_menu: MainMenu::new(Self::headers().len(), cx),
             panels: Panels::default(),
             folded: HashSet::new(),
             inspector_scroll: Default::default(),
             shelf_scroll: Default::default(),
-            combo_widths: RefCell::default(),
             export: None,
             export_settings: Default::default(),
             importing: 0,
             opened: 0,
             focus,
             title: String::new(),
-            closing: false,
         }
     }
 
@@ -159,7 +150,7 @@ impl VideoEditorWindow {
 
     /// After the project changed: the player, the previews and the selection follow.
     fn changed(&mut self, cx: &mut Context<Self>) {
-        let project = self.history.project().clone();
+        let project = self.history.present().clone();
         self.selection.retain(|&id| project.clip(id).is_some());
         self.previews.sync(&project, cx);
         self.viewer.player.set_project(project);
@@ -332,52 +323,12 @@ impl VideoEditorWindow {
         .detach();
     }
 
-    /// Runs `then` once the changes are saved or given up; not at all when the user cancels.
-    fn after_saving(&mut self, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
-        if self.history.is_saved() {
-            return then(self, window, cx);
-        }
-        let question = tr(ph::PhotoEditorWindow_SaveChangesPrompt).replace("{0}", &self.name());
-        let mb = MessageBox::new(question, tr(v::WindowTitle), Buttons::YesNoCancel).icon(message_box::Icon::Warning);
-        let (view, handle) = (cx.entity().downgrade(), window.window_handle());
-        cx.defer(move |cx| {
-            message_box::show_over(
-                Some(handle),
-                mb,
-                move |answer, _, cx| {
-                    let _ = handle.update(cx, |_, window, cx| {
-                        let _ = view.update(cx, |this, cx| match answer {
-                            DialogResult::Yes => this.save(false, window, cx, then),
-                            DialogResult::No => then(this, window, cx),
-                            _ => {}
-                        });
-                    });
-                },
-                cx,
-            );
-        });
-    }
-
-    pub(crate) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if message_box::blocks(window.window_handle(), cx) {
-            return false;
-        }
-        if self.closing || self.history.is_saved() {
-            return true;
-        }
-        self.after_saving(window, cx, |this, window, _| {
-            this.closing = true;
-            window.remove_window();
-        });
-        false
-    }
-
     /// Shows another project, with nothing to undo.
     fn replace_project(&mut self, project: Project, path: Option<PathBuf>, cx: &mut Context<Self>) {
         self.viewer.player.pause();
         self.opened += 1;
         self.history = History::new(project);
-        self.path = path;
+        self.document.path = path;
         self.selection.clear();
         self.timeline.fit_next = true;
         self.changed(cx);
@@ -422,117 +373,6 @@ impl VideoEditorWindow {
         });
     }
 
-    /// Saves the project, asking where when it has no file yet or `elsewhere`; then runs `then`.
-    pub(crate) fn save(&mut self, elsewhere: bool, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
-        let write = |this: &mut Self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>, then: Box<dyn FnOnce(&mut Self, &mut Window, &mut Context<Self>)>| {
-            this.history.close();
-            match file::save(this.project(), &path) {
-                Ok(()) => {
-                    this.history.mark_saved();
-                    this.path = Some(path);
-                    cx.notify();
-                    then(this, window, cx);
-                }
-                Err(e) => {
-                    let text = tr(ph::EditorCommands_CouldNotSaveFile).replace("{0}", &file_name(&path)).replace("{1}", &format!("{e:#}"));
-                    this.show_error(text, window, cx);
-                }
-            }
-        };
-        if let Some(path) = self.path.clone().filter(|_| !elsewhere) {
-            return write(self, path, window, cx, Box::new(then));
-        }
-        let folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf).or_else(|| self.services.default_folder.clone()).unwrap_or_default();
-        let name = format!("{}.{}", self.name(), file::EXTENSION);
-        let types = [sharex_ui::save_dialog::FileType::new(tr(v::ProjectFiles), &[file::EXTENSION])];
-        let receiver = sharex_ui::save_dialog::prompt_for_new_path(&folder, Some(&name), &types, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(path))) = receiver.await {
-                let _ = this.update_in(cx, |this, window, cx| write(this, path, window, cx, Box::new(then)));
-            }
-        })
-        .detach();
-    }
-
-    /// The project's name: its file's, or its first media file's.
-    pub(crate) fn name(&self) -> String {
-        let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
-        let first = || self.project().media.first().and_then(|m| stem(&m.path));
-        self.path.as_deref().and_then(stem).or_else(first).unwrap_or_else(|| tr(ph::NewDocumentDialog_Untitled).to_owned())
-    }
-
-    pub(crate) fn show_error(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = window.window_handle();
-        cx.defer(move |cx| {
-            let mb = MessageBox::new(text, tr(v::WindowTitle), Buttons::Ok).icon(message_box::Icon::Error);
-            message_box::show_over(Some(handle), mb, |_, _, _| {}, cx);
-        });
-    }
-
-    // Menus and lists.
-
-    /// A menu item that does something in this window.
-    pub(crate) fn entry(&self, label: &'static str, icon: &'static str, gesture: &'static str, window: &Window, cx: &mut Context<Self>, act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> FlyoutEntry {
-        let (view, handle, act) = (cx.entity().downgrade(), window.window_handle(), Rc::new(act));
-        let entry = FlyoutEntry::item(label, icon, move |cx| {
-            let (view, act) = (view.clone(), act.clone());
-            // The menu runs this while the window is being updated.
-            cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| act(this, window, cx)));
-            });
-        });
-        if gesture.is_empty() { entry } else { entry.gesture(SharedString::from(sharex_ui::keys::shortcut_text(gesture).into_owned())) }
-    }
-
-    pub(crate) fn open_menu(&mut self, at: Point<Pixels>, entries: Vec<FlyoutEntry>, cx: &mut Context<Self>) {
-        let view = cx.entity().downgrade();
-        // With room for the icons.
-        let mut look = (*pe::menu_look(cx)).clone();
-        (look.icon_column, look.icon_gap) = (16.0, 8.0);
-        let menu = cx.new(|_| {
-            FlyoutMenu::new("video-editor-menu", move |_| entries.clone(), move |_, cx| {
-                let _ = view.update(cx, |this, cx| {
-                    this.menu = None;
-                    cx.notify();
-                });
-            })
-            .look(Rc::new(look))
-        });
-        self.menu = Some((at, menu));
-        cx.notify();
-    }
-
-    /// A drop-down list of `items`, `width` wide or as wide as its place (0).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn combo(
-        &self,
-        id: &'static str,
-        name: &'static str,
-        items: Vec<SharedString>,
-        selected: Option<usize>,
-        width: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        on_select: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
-    ) -> AnyElement {
-        let select = Rc::new(sharex_ui::fields::by_value(cx, move |this: &mut Self, index: usize, window, cx| {
-            this.open_combo = None;
-            on_select(this, index, window, cx);
-            cx.notify();
-        }));
-        let set_open = sharex_ui::fields::by_value(cx, move |this: &mut Self, open: bool, _, cx| {
-            this.open_combo = open.then_some(id);
-            cx.notify();
-        });
-        let combo = pe::Combo { key: id.into(), name: name.into(), items, selected, open: self.open_combo == Some(id), enabled: true, min_width: width };
-        let drawn = self.combo_widths.borrow_mut().entry(id).or_default().clone();
-        let combo = pe::combo(combo, drawn, Rc::new(set_open), Rc::new(move |i, w: &mut Window, cx: &mut App| select(i, w, cx)), window, cx);
-        div()
-            .map(|d| if width > 0.0 { d.flex_none().w(px(width)) } else { d.w_full() })
-            .child(combo)
-            .into_any_element()
-    }
-
     // Keys.
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -546,71 +386,7 @@ impl VideoEditorWindow {
             }
             return;
         }
-        self.sync_menu_focus(cx);
-        let alt = e.keystroke.modifiers.alt;
-        if self.main_menu.open.is_some() || self.menu.is_some() || self.is_typing(window, cx) {
-            if alt && self.menu.is_none() && self.access_key(e, window, cx) {
-                cx.stop_propagation();
-            }
-            return;
-        }
-        // The menu bar has the keyboard after Alt.
-        if self.main_menu.keys.keys.has_keyboard() {
-            let taken = match menu_keys::Key::from_name(&e.keystroke.key) {
-                Some(key) => {
-                    let (taken, requests) = self.main_menu.keys.keys.key(key);
-                    menu_keys::apply(self, requests, window, cx);
-                    taken
-                }
-                None => false,
-            };
-            if taken || self.access_key(e, window, cx) {
-                cx.stop_propagation();
-            }
-            return;
-        }
-        if self.shortcut(e, window, cx) {
-            self.main_menu.keys.keys.window_took_key();
-            cx.stop_propagation();
-        } else if alt && self.access_key(e, window, cx) {
-            cx.stop_propagation();
-        }
-    }
-
-    /// Does what a key is for in the editor. Whether it is for anything.
-    pub(crate) fn shortcut(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let m = &e.keystroke.modifiers;
-        let key = e.keystroke.key.as_str();
-        let command = if cfg!(target_os = "macos") { m.platform } else { m.control };
-        if m.alt || (m.control && m.platform) {
-            return false;
-        }
-        match (command, m.shift, key) {
-            (true, false, "z") => self.undo(cx),
-            (true, true, "z") | (true, false, "y") => self.redo(cx),
-            (true, false, "n") => self.new_project(window, cx),
-            (true, false, "o") => self.browse_project(window, cx),
-            (true, false, "s") => self.save(false, window, cx, |_, _, _| {}),
-            (true, true, "s") => self.save(true, window, cx, |_, _, _| {}),
-            (true, false, "i") => self.browse_media(window, cx),
-            (true, false, "e") => self.open_export(cx),
-            (true, false, "d") => self.duplicate(cx),
-            (true, false, "a") => self.select_all(cx),
-            (false, false, "s") => self.split(cx),
-            (false, false, "q") => self.trim_to_playhead(Edge::Start, cx),
-            (false, false, "w") => self.trim_to_playhead(Edge::End, cx),
-            (false, false, "delete" | "backspace") => self.delete(false, cx),
-            (false, true, "delete" | "backspace") => self.delete(true, cx),
-            (false, false, "escape") => {
-                self.selection.clear();
-                cx.notify();
-            }
-            _ if self.view_shortcut(command, m.shift, key, cx) => {}
-            _ => return false,
-        }
-        // What a key does, it does at the playhead.
-        self.end_hover(cx);
-        true
+        self.key_down(e, window, cx);
     }
 
     /// Closes the list and the colour picker of properties that are not shown any more: they would come back with those of
@@ -618,7 +394,7 @@ impl VideoEditorWindow {
     fn sync_lists(&mut self) {
         if self.shown != self.selection {
             self.shown.clone_from(&self.selection);
-            self.open_combo = None;
+            self.lists.open_combo = None;
             if self.picker.take().is_some() {
                 self.history.close();
             }
@@ -664,20 +440,43 @@ pub(crate) fn place_media(p: &mut Project, media: Id, at: Option<(Id, Time)>) ->
     p.insert(track, clip, Time::MAX).map(|_| id)
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
-}
+impl HasDocument for VideoEditorWindow {
+    const EXTENSION: &'static str = file::EXTENSION;
 
-/// Why a file could not be opened, for the user.
-pub(crate) fn describe_failure(path: &Path, e: &anyhow::Error) -> String {
-    let missing = e.chain().any(|c| c.downcast_ref::<sharex_ffmpeg::Error>().is_some_and(sharex_ffmpeg::Error::is_missing_library));
-    if missing {
-        return tr(v::LibrariesMissing).replace("{0}", &format!("{e:#}"));
+    fn window_title() -> &'static str {
+        tr(v::WindowTitle)
     }
-    if e.is::<file::Newer>() {
-        return tr(v::NewerProject).to_owned();
+
+    fn file_type() -> &'static str {
+        tr(v::ProjectFiles)
     }
-    tr(v::CannotOpen).replace("{0}", &file_name(path)).replace("{1}", &format!("{e:#}"))
+
+    fn document(&self) -> &Document {
+        &self.document
+    }
+
+    fn document_mut(&mut self) -> &mut Document {
+        &mut self.document
+    }
+
+    fn is_saved(&self) -> bool {
+        self.history.is_saved()
+    }
+
+    fn write(&mut self, path: &Path) -> anyhow::Result<()> {
+        self.history.close();
+        file::save(self.project(), path)?;
+        self.history.mark_saved();
+        Ok(())
+    }
+
+    fn first_file(&self) -> Option<&Path> {
+        self.project().media.first().map(|m| m.path.as_path())
+    }
+
+    fn default_folder(&self) -> Option<PathBuf> {
+        self.services.default_folder.clone()
+    }
 }
 
 impl Render for VideoEditorWindow {
@@ -690,7 +489,7 @@ impl Render for VideoEditorWindow {
         self.viewer.player.set_bypass(self.bypassed());
         self.track_leaving(sharex_ui::pointer_left_window(window), cx);
         self.viewer.player.peek(self.peeked());
-        let title = format!("{}{} - {}", if self.history.is_saved() { "" } else { "*" }, self.name(), tr(v::WindowTitle));
+        let title = format!("{}{} - {}", if self.is_saved() { "" } else { "*" }, self.name(), tr(v::WindowTitle));
         if title != self.title {
             window.set_window_title(&title);
             self.title = title;
@@ -698,7 +497,6 @@ impl Render for VideoEditorWindow {
         menu_keys::sync(self, window, cx);
         let theme = Theme::get(cx).clone();
         let p = crate::controls::palette(cx);
-        let menu = self.menu.clone();
         let blocker = message_box::owner_blocker(window.window_handle(), cx);
         let room = own_frame::content_size(window);
         let (shelf_width, inspector_width, timeline_height) = self.panels.fitted(f32::from(room.width), f32::from(room.height));
@@ -712,7 +510,8 @@ impl Render for VideoEditorWindow {
         let gutters = [(Panel::Shelf, shelf_width), (Panel::Inspector, inspector_width), (Panel::Timeline, timeline_height)].map(|(panel, size)| self.gutter(panel, size, cx));
         let [beside_shelf, beside_inspector, over_timeline] = gutters;
         let menu_layer = self.menu_layer(cx);
-        let pressed = cx.entity().downgrade();
+        let presses = self.menu_presses(cx);
+        let context_menu = self.context_menu_layer(cx);
 
         let editor = div()
             .id("video-editor")
@@ -722,20 +521,7 @@ impl Render for VideoEditorWindow {
             .capture_key_down(cx.listener(Self::key_first))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .map(|d| frame::root(d, &theme))
-            .child(
-                gpui::canvas(
-                    |_, _, _| (),
-                    move |_, _, window, _| {
-                        window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, window, cx| {
-                            if phase == gpui::DispatchPhase::Capture {
-                                let _ = pressed.update(cx, |this, cx| this.menu_press(e.position, window, cx));
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .size_0(),
-            )
+            .child(presses)
             .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| {
                 if !this.is_covered(w, cx) {
                     this.open_files(paths.paths().to_vec(), w, cx);
@@ -743,7 +529,7 @@ impl Render for VideoEditorWindow {
             }))
             // The keys go to the editor again after a press on a button.
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                if this.export.is_none() && this.menu.is_none() && this.main_menu.open.is_none() && this.open_combo.is_none() && this.picker.is_none() {
+                if this.export.is_none() && this.lists.menu.is_none() && this.main_menu.open.is_none() && this.lists.open_combo.is_none() && this.picker.is_none() {
                     window.focus(&this.focus.clone(), cx);
                 }
             }))
@@ -754,16 +540,7 @@ impl Render for VideoEditorWindow {
             .child(self.status_bar())
             .children(menu_layer)
             .children(export)
-            .when_some(menu, |d, (position, menu)| {
-                let view = cx.entity().downgrade();
-                d.child(sharex_ui::flyout::dismiss_layer(sharex_ui::dismiss::Kind::ContextMenu, move |_, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        this.menu = None;
-                        cx.notify();
-                    });
-                }))
-                .child(sharex_ui::dismiss::popup(gpui::anchored().position(position).snap_to_window_with_margin(px(4.0)).child(menu)).with_priority(3))
-            })
+            .children(context_menu)
             .children(blocker);
         // The frame the window draws itself on Linux.
         let resizable = !message_box::blocks(window.window_handle(), cx);
@@ -773,7 +550,7 @@ impl Render for VideoEditorWindow {
 
 impl PlaysVideo for VideoEditorWindow {
     fn project(&self) -> &Arc<Project> {
-        self.history.project()
+        self.history.present()
     }
 
     fn viewer(&self) -> &Viewer {
@@ -814,7 +591,7 @@ impl VideoWindow for VideoEditorWindow {
     }
 
     fn is_free(&self) -> bool {
-        self.menu.is_none() && self.export.is_none()
+        self.lists.menu.is_none() && self.export.is_none()
     }
 
     fn catch(&self, time: Time) -> Option<Time> {
@@ -971,7 +748,7 @@ mod tests {
 
     #[gpui::test]
     fn the_import_dialog_starts_where_it_was_last_used(cx: &mut gpui::TestAppContext) {
-        use std::cell::RefCell;
+        use std::{cell::RefCell, rc::Rc};
         let (view, _, cx) = editor(cx);
         let kept: Rc<RefCell<Option<PathBuf>>> = Rc::default();
         let (read, write) = (kept.clone(), kept.clone());
@@ -1024,10 +801,10 @@ mod tests {
         let list = point(px(1300.0 - 70.0), px(102.0));
         cx.simulate_click(list, Modifiers::none());
         draw(cx);
-        assert_eq!(view.update(cx, |v, _| v.open_combo), Some("ve-canvas-size"));
+        assert_eq!(view.update(cx, |v, _| v.lists.open_combo), Some("ve-canvas-size"));
         cx.simulate_click(point(px(600.0), px(200.0)), Modifiers::none());
         draw(cx);
-        assert_eq!(view.update(cx, |v, _| v.open_combo), None);
+        assert_eq!(view.update(cx, |v, _| v.lists.open_combo), None);
         // The item over the project's own size, which is the last, by the keys.
         cx.simulate_click(list, Modifiers::none());
         draw(cx);
@@ -1035,7 +812,7 @@ mod tests {
         cx.simulate_keystrokes("up enter");
         draw(cx);
         assert_ne!(view.update(cx, |v, _| v.project().canvas.clone()), before);
-        assert_eq!(view.update(cx, |v, _| v.open_combo), None);
+        assert_eq!(view.update(cx, |v, _| v.lists.open_combo), None);
     }
 
     #[gpui::test]
@@ -1054,17 +831,17 @@ mod tests {
                 let picker = cx.new(|cx| ColorPicker::new(sharex_theme::Rgba8::rgb(0xFFFFFF), window, cx));
                 let _subscription = cx.subscribe(&picker, |_, _, _, _| {});
                 v.picker = Some(OpenPicker { id: "ve-fill-color", picker, _subscription });
-                v.open_combo = Some("ve-shape");
+                v.lists.open_combo = Some("ve-shape");
             })
         });
         draw(cx);
-        assert!(view.update(cx, |v, _| v.picker.is_some() && v.open_combo.is_some()));
+        assert!(view.update(cx, |v, _| v.picker.is_some() && v.lists.open_combo.is_some()));
         view.update(cx, |v, cx| {
             v.selection = vec![second];
             cx.notify();
         });
         draw(cx);
-        assert!(view.update(cx, |v, _| v.picker.is_none() && v.open_combo.is_none()));
+        assert!(view.update(cx, |v, _| v.picker.is_none() && v.lists.open_combo.is_none()));
     }
 
     #[gpui::test]

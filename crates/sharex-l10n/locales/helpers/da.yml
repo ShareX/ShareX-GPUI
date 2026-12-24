@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Placér det aktive vinduet øverst"
   HotkeyType_AnalyzeImage: "Analysér billede"
   HotkeyType_AnimatedGifTrimmer: "Beskæring af animerede GIF-filer"
+  HotkeyType_AudioEditor: "Lydredigering"
   HotkeyType_AutoCapture: "Automatisk optagelse"
   HotkeyType_BackgroundRemover: "Fjern baggrund"
   HotkeyType_BorderlessWindow: "Vindue uden kant"

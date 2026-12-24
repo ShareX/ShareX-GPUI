@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Поместить активное окно поверх остальных"
   HotkeyType_AnalyzeImage: "Анализировать изображение"
   HotkeyType_AnimatedGifTrimmer: "Обрезка анимированных GIF"
+  HotkeyType_AudioEditor: "Аудиоредактор"
   HotkeyType_AutoCapture: "Автозахват"
   HotkeyType_BackgroundRemover: "Удаление фона"
   HotkeyType_BorderlessWindow: "Безрамочное окно"

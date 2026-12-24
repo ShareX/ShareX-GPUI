@@ -8,31 +8,26 @@ use crate::host::{PlaysVideo as _, VideoWindow as _};
 use crate::viewer::TRANSPORT_HEIGHT;
 use crate::window::VideoEditorWindow;
 use gpui::{
-    canvas, div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Bounds, Context, CursorStyle, DispatchPhase, Entity, FocusHandle,
-    InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, SharedString,
-    StatefulInteractiveElement, Styled, Window,
+    div, prelude::FluentBuilder, px, App, Context, CursorStyle, DispatchPhase, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
+    Pixels, Point, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use sharex_icons::app as i;
 use sharex_l10n::{image_editor as im, photo_editor as ph, tr, video_editor as v};
-use sharex_photo_editor_ui::chrome as pe;
-use sharex_photo_editor_ui::menu_keys::{self, Look, MenuBarHost, MenuBarKeyboard};
+use sharex_media_ui::documents::HasDocument as _;
+use sharex_media_ui::lists::{HasLists, Lists};
+use sharex_media_ui::menu_bar::{HasMenuBar, MainMenu};
+use sharex_photo_editor_ui::menu_keys::{MenuBarHost, MenuBarKeyboard};
 use sharex_theme::photo_editor::{colors as c, metrics as m};
-use sharex_ui::flyout::{FlyoutEntry, FlyoutMenu, Toggle};
+use sharex_ui::flyout::{FlyoutEntry, Toggle};
 use sharex_ui::{hsla, message_box};
 use sharex_video_editor::edit::Edge;
 use sharex_video_editor::model::TrackKind;
 use sharex_video_editor::time::{format_time, Time};
-use std::cell::RefCell;
-use std::rc::Rc;
 
 /// The space between the panels.
 pub const GUTTER: f32 = 4.0;
 /// The least the stage gets.
 const STAGE_LEAST: (f32, f32) = (320.0, 140.0);
-
-fn headers() -> [&'static str; 4] {
-    [tr(ph::EditorCommands_MenuFile), tr(ph::EditorCommands_MenuEdit), tr(v::MenuClip), tr(ph::EditorCommands_MenuView)]
-}
 
 /// A panel that a gutter sizes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,59 +71,17 @@ impl Panels {
     }
 }
 
-/// The menu bar's state.
-pub struct MainMenu {
-    pub keys: MenuBarKeyboard,
-    pub open: Option<(usize, Entity<FlyoutMenu>)>,
-    /// Where the headers were last drawn.
-    pub headers: Rc<RefCell<Vec<Bounds<Pixels>>>>,
-}
-
-impl MainMenu {
-    pub fn new(cx: &mut Context<VideoEditorWindow>) -> Self {
-        Self { keys: MenuBarKeyboard::new(headers().len(), cx), open: None, headers: Default::default() }
-    }
-}
-
 impl MenuBarHost for VideoEditorWindow {
     fn menu_bar_keyboard(&mut self) -> &mut MenuBarKeyboard {
         &mut self.main_menu.keys
     }
 
     fn show_menu(&mut self, index: usize, first: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu = None;
-        self.end_hover(cx);
-        let entries = self.menu_entries(index, window, cx);
-        let first = if first { entries.iter().position(|e| matches!(e, FlyoutEntry::Item(i) if i.enabled)) } else { None };
-        let (close, hook, handle, look) = (cx.entity().downgrade(), cx.entity().downgrade(), window.window_handle(), pe::menu_look(cx));
-        let menu = cx.new(move |_| {
-            let menu = FlyoutMenu::new(
-                format!("ve-menu-{index}"),
-                move |_| entries.clone(),
-                move |window, cx| {
-                    let _ = close.update(cx, |this, cx| {
-                        this.main_menu.open = None;
-                        let requests = this.main_menu.keys.keys.menu_closed();
-                        menu_keys::apply(this, requests, window, cx);
-                    });
-                },
-            )
-            .look(look)
-            .menu_bar(menu_keys::menu_hook(hook, handle))
-            .priority(4);
-            match first {
-                Some(i) => menu.focused(i),
-                None => menu,
-            }
-        });
-        self.main_menu.open = Some((index, menu));
-        cx.notify();
+        self.open_main_menu(index, first, window, cx);
     }
 
     fn hide_menu(&mut self, cx: &mut Context<Self>) {
-        if self.main_menu.open.take().is_some() {
-            cx.notify();
-        }
+        self.close_main_menu(cx);
     }
 
     fn root_focus(&self) -> FocusHandle {
@@ -136,7 +89,29 @@ impl MenuBarHost for VideoEditorWindow {
     }
 }
 
-impl VideoEditorWindow {
+impl HasLists for VideoEditorWindow {
+    fn lists(&self) -> &Lists {
+        &self.lists
+    }
+
+    fn lists_mut(&mut self) -> &mut Lists {
+        &mut self.lists
+    }
+}
+
+impl HasMenuBar for VideoEditorWindow {
+    fn main_menu(&self) -> &MainMenu {
+        &self.main_menu
+    }
+
+    fn main_menu_mut(&mut self) -> &mut MainMenu {
+        &mut self.main_menu
+    }
+
+    fn headers() -> Vec<&'static str> {
+        vec![tr(ph::EditorCommands_MenuFile), tr(ph::EditorCommands_MenuEdit), tr(v::MenuClip), tr(ph::EditorCommands_MenuView)]
+    }
+
     fn menu_entries(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> Vec<FlyoutEntry> {
         let selected = self.selection.iter().any(|&id| self.project().is_editable(id));
         let any = !self.project().is_empty();
@@ -184,185 +159,55 @@ impl VideoEditorWindow {
         }
     }
 
-    /// Closes the window as its caption button does: after the question about unsaved changes.
-    pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.may_close(window, cx) {
-            window.remove_window();
-        }
-    }
-
-    // The menu bar.
-
-    fn header_at(&self, point: Point<Pixels>) -> Option<usize> {
-        self.main_menu.headers.borrow().iter().position(|b| b.contains(&point))
-    }
-
-    fn header_entered(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let requests = self.main_menu.keys.keys.header_entered(index);
-        menu_keys::apply(self, requests, window, cx);
-    }
-
-    /// Whether something over the editor has the keyboard: a question or the export.
-    pub(crate) fn is_covered(&self, window: &Window, cx: &App) -> bool {
+    fn is_covered(&self, window: &Window, cx: &App) -> bool {
         self.export.is_some() || message_box::blocks(window.window_handle(), cx)
     }
 
-    /// An access key (Alt+F): opens its menu. Whether it was one.
-    pub(crate) fn access_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let k = &e.keystroke.modifiers;
-        if k.platform || self.is_covered(window, cx) {
+    fn is_typing(&self, window: &Window, cx: &App) -> bool {
+        self.types_text(window, cx)
+    }
+
+    fn before_menu(&mut self, cx: &mut Context<Self>) {
+        self.end_hover(cx);
+    }
+
+    fn shortcut(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = &e.keystroke.modifiers;
+        let key = e.keystroke.key.as_str();
+        let command = if cfg!(target_os = "macos") { m.platform } else { m.control };
+        if m.alt || (m.control && m.platform) {
             return false;
         }
-        let matches = menu_keys::access_matches(&e.keystroke.key, &headers());
-        let (taken, requests) = self.main_menu.keys.keys.access_key(k.alt, k.control, &matches);
-        menu_keys::apply(self, requests, window, cx);
-        taken
-    }
-
-    /// Every key, before the focused element: with a menu open the editor's shortcuts still work.
-    pub(crate) fn key_first(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.main_menu.keys.keys.key_down();
-        let m = &e.keystroke.modifiers;
-        if self.main_menu.open.is_none() || !(m.control || m.platform) || self.is_covered(window, cx) || menu_keys::main_menu_keeps(&e.keystroke) {
-            return;
+        match (command, m.shift, key) {
+            (true, false, "z") => self.undo(cx),
+            (true, true, "z") | (true, false, "y") => self.redo(cx),
+            (true, false, "n") => self.new_project(window, cx),
+            (true, false, "o") => self.browse_project(window, cx),
+            (true, false, "s") => self.save(false, window, cx, |_, _, _| {}),
+            (true, true, "s") => self.save(true, window, cx, |_, _, _| {}),
+            (true, false, "i") => self.browse_media(window, cx),
+            (true, false, "e") => self.open_export(cx),
+            (true, false, "d") => self.duplicate(cx),
+            (true, false, "a") => self.select_all(cx),
+            (false, false, "s") => self.split(cx),
+            (false, false, "q") => self.trim_to_playhead(Edge::Start, cx),
+            (false, false, "w") => self.trim_to_playhead(Edge::End, cx),
+            (false, false, "delete" | "backspace") => self.delete(false, cx),
+            (false, true, "delete" | "backspace") => self.delete(true, cx),
+            (false, false, "escape") => {
+                self.selection.clear();
+                cx.notify();
+            }
+            _ if self.view_shortcut(command, m.shift, key, cx) => {}
+            _ => return false,
         }
-        if self.shortcut(e, window, cx) {
-            self.main_menu.keys.keys.window_took_key();
-            cx.stop_propagation();
-            cx.notify();
-        }
+        // What a key does, it does at the playhead.
+        self.end_hover(cx);
+        true
     }
+}
 
-    /// Alt alone gives the menu bar the keyboard.
-    pub(crate) fn modifiers_changed(&mut self, e: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let change = self.main_menu.keys.modifiers(e.modifiers);
-        if self.is_covered(window, cx) {
-            return;
-        }
-        self.sync_menu_focus(cx);
-        let keys = &mut self.main_menu.keys.keys;
-        if change.others_down {
-            keys.key_down();
-        }
-        if change.others_up {
-            keys.modifier_up();
-        }
-        let requests = match change.alt {
-            Some(true) => keys.alt_down(false),
-            Some(false) => keys.alt_up(false, change.others_held),
-            None => return,
-        };
-        menu_keys::apply(self, requests, window, cx);
-    }
-
-    pub(crate) fn sync_menu_focus(&mut self, cx: &App) {
-        let open = self.main_menu.open.as_ref().map(|(_, menu)| menu.clone());
-        menu_keys::sync_menu_focus(self, open.as_ref(), cx);
-    }
-
-    /// A press anywhere, before anything hears it: one outside the menus ends their use.
-    pub(crate) fn menu_press(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let inside = self.header_at(at).is_some() || self.main_menu.open.as_ref().is_some_and(|(_, menu)| menu.read(cx).contains(at, cx));
-        let requests = self.main_menu.keys.keys.pointer_down(inside);
-        menu_keys::apply(self, requests, window, cx);
-        if !inside && self.main_menu.keys.focus.is_focused(window) {
-            window.focus(&self.focus.clone(), cx);
-        }
-    }
-
-    fn menu_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let keys = &self.main_menu.keys.keys;
-        let underlines = keys.underlines();
-        let ring = sharex_ui::focus::focus_colors(&palette(cx));
-        let items: Vec<AnyElement> = headers()
-            .into_iter()
-            .enumerate()
-            .map(|(n, name)| {
-                let look = keys.look(n);
-                let keyboard = keys.focus() == menu_keys::Focus::Header(n) && keys.submenu().is_none();
-                let (fill, text) = menu_keys::header_colors(look);
-                let header = div()
-                    .id(("ve-menu", n))
-                    .relative()
-                    .h(px(m::MENU_HEADER_HEIGHT))
-                    .px(px(m::MENU_HEADER_PADDING_X))
-                    .rounded(px(m::MENU_HEADER_RADIUS))
-                    .flex()
-                    .items_center()
-                    .whitespace_nowrap()
-                    .text_color(hsla(text))
-                    .when_some(fill, |d, fill| d.bg(hsla(fill)))
-                    .hover(|s| s.bg(hsla(c::HOVER)));
-                let header = sharex_ui::a11y::MenuItemA11y::new(pe::access_text(name).0, None, Some(look == Look::Open), None, keyboard).apply(header);
-                let header = if matches!(look, Look::Selected { adorner: true }) { sharex_ui::focus::adorn(header, ring.0, ring.1) } else { header };
-                let places = self.main_menu.headers.clone();
-                header
-                    .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                        if *hovered {
-                            this.header_entered(n, window, cx);
-                        } else {
-                            this.main_menu.keys.keys.header_left(n);
-                            cx.notify();
-                        }
-                    }))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        let requests = this.main_menu.keys.keys.header_pressed(n);
-                        menu_keys::apply(this, requests, window, cx);
-                    }))
-                    .child(
-                        canvas(
-                            move |bounds, _, _| {
-                                let mut places = places.borrow_mut();
-                                if places.len() <= n {
-                                    places.resize(n + 1, Bounds::default());
-                                }
-                                places[n] = bounds;
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    )
-                    .child(menu_keys::header_label(name, underlines, text, window, cx))
-                    .when_some(self.main_menu.open.as_ref().filter(|(o, _)| *o == n).map(|(_, menu)| menu.clone()), |d, menu| {
-                        d.child(div().absolute().top(px(m::MENU_HEADER_HEIGHT)).left_0().child(sharex_ui::dismiss::popup(gpui::anchored().snap_to_window_with_margin(px(4.0)).child(menu)).with_priority(4)))
-                    })
-                    .into_any_element()
-            })
-            .collect();
-        sharex_ui::a11y::menu(div().id("ve-menu-bar").track_focus(&self.main_menu.keys.focus)).flex_none().h(px(m::MENU_HEIGHT)).px(px(m::MENU_PADDING_X)).flex().items_center().children(items)
-    }
-
-    /// Under an open menu: a press closes it, or goes to another header, which the pointer opens as it moves there.
-    pub(crate) fn menu_layer(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        self.main_menu.open.as_ref()?;
-        let close = cx.entity().downgrade();
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .child(sharex_ui::flyout::dismiss_layer(sharex_ui::dismiss::Kind::Popup, move |window, cx| {
-                    let at = window.mouse_position();
-                    let _ = close.update(cx, |this, cx| {
-                        let header = this.header_at(at);
-                        let keys = &mut this.main_menu.keys.keys;
-                        let requests = match header {
-                            _ if !window.is_window_active() => keys.deactivated(),
-                            Some(n) => keys.header_pressed(n),
-                            None => keys.pointer_down(false),
-                        };
-                        menu_keys::apply(this, requests, window, cx);
-                    });
-                }))
-                .child(sharex_ui::pointer::on_move(cx, DispatchPhase::Bubble, |this: &mut Self, e, window, cx| {
-                    if let Some(n) = this.header_at(e.position) {
-                        this.header_entered(n, window, cx);
-                    }
-                })),
-        )
-    }
-
+impl VideoEditorWindow {
     // The bars.
 
     /// The title bar with the menus, the project's name and the export.
@@ -370,7 +215,7 @@ impl VideoEditorWindow {
         let empty = self.project().is_empty();
         let p = palette(cx);
         let menus = self.menu_bar(window, cx);
-        let name = format!("{}{}", self.name(), if self.history.is_saved() { "" } else { "*" });
+        let name = format!("{}{}", self.name(), if self.is_saved() { "" } else { "*" });
         let export = frame::main_button("ve-export", tr(ph::EditorCommands_Export), i::FILE_VIDEO, !empty, &p)
             .mr(px(10.0))
             .when(!empty, |d| d.on_click(cx.listener(|this, _, _, cx| this.open_export(cx))));
@@ -430,6 +275,7 @@ impl VideoEditorWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sharex_photo_editor_ui::chrome as pe;
 
     #[test]
     fn the_panels_leave_room_for_the_stage() {
@@ -448,9 +294,9 @@ mod tests {
 
     #[test]
     fn every_menu_has_an_access_key_of_its_own() {
-        let mut keys: Vec<_> = headers().iter().map(|h| pe::access_text(h)).map(|(text, at)| text.chars().nth(at.expect("an access key")).unwrap().to_lowercase().to_string()).collect();
+        let mut keys: Vec<_> = VideoEditorWindow::headers().iter().map(|h| pe::access_text(h)).map(|(text, at)| text.chars().nth(at.expect("an access key")).unwrap().to_lowercase().to_string()).collect();
         keys.sort();
         keys.dedup();
-        assert_eq!(keys.len(), headers().len());
+        assert_eq!(keys.len(), VideoEditorWindow::headers().len());
     }
 }

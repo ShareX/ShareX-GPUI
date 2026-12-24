@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Trình tạo GIF động..."
   MainMenuBuilder_AnimatedGifTrimmer: "Công cụ cắt GIF động..."
   MainMenuBuilder_ApplicationSettings: "Cài đặt ứng dụng..."
+  MainMenuBuilder_AudioEditor: "Trình chỉnh sửa âm thanh..."
   MainMenuBuilder_AutoCapture: "Tự động chụp..."
   MainMenuBuilder_BackgroundRemover: "Xóa nền..."
   MainMenuBuilder_BorderlessWindow: "Cửa sổ không viền..."

@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Створення анімованих GIF..."
   MainMenuBuilder_AnimatedGifTrimmer: "Обрізання анімованих GIF..."
   MainMenuBuilder_ApplicationSettings: "Налаштування програми..."
+  MainMenuBuilder_AudioEditor: "Аудіоредактор..."
   MainMenuBuilder_AutoCapture: "Автоматичне захоплення..."
   MainMenuBuilder_BackgroundRemover: "Видалення тла..."
   MainMenuBuilder_BorderlessWindow: "Безрамкове вікно..."

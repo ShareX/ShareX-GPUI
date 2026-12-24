@@ -32,9 +32,24 @@ pub(crate) use audio::{
 pub(crate) use camera::list_cameras;
 
 #[cfg(target_os = "macos")]
-use crate::{RecorderBackend, RecorderCallbacks, RecordingOptions};
+use crate::sound::SoundStreams;
+#[cfg(target_os = "macos")]
+use crate::{AudioMixer, RecorderBackend, RecorderCallbacks, RecordingOptions};
 #[cfg(target_os = "macos")]
 use anyhow::Result;
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
+
+#[cfg(target_os = "macos")]
+impl SoundStreams for audio::AvCaptureMicSession {}
+
+/// Records the microphone into `mixer`.
+#[cfg(target_os = "macos")]
+pub(crate) fn start_sound_streams(options: &RecordingOptions, mixer: Arc<AudioMixer>) -> Result<Box<dyn SoundStreams>> {
+    let mut session = audio::AvCaptureMicSession::new(options.microphone_device_id.as_deref(), options.microphone_gain, mixer)?;
+    session.start();
+    Ok(Box::new(session))
+}
 
 #[cfg(target_os = "macos")]
 pub(crate) fn create_native_recorder(

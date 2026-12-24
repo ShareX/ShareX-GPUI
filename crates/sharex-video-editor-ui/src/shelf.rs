@@ -10,6 +10,7 @@ use gpui::{
 use sharex_icons::app as i;
 use sharex_l10n::{main as mn, tr, video_editor as v};
 use sharex_photo_editor_ui::chrome::tooltip_style;
+use sharex_media_ui::lists::HasLists as _;
 use sharex_theme::photo_editor::colors as c;
 use sharex_theme::Palette;
 use sharex_ui::border::ScaledBorder;

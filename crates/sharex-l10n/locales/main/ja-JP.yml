@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "アニメーション GIF メーカー..."
   MainMenuBuilder_AnimatedGifTrimmer: "アニメーションGIFトリマー..."
   MainMenuBuilder_ApplicationSettings: "アプリケーション設定..."
+  MainMenuBuilder_AudioEditor: "音声エディター..."
   MainMenuBuilder_AutoCapture: "自動キャプチャー..."
   MainMenuBuilder_BackgroundRemover: "背景リムーバー..."
   MainMenuBuilder_BorderlessWindow: "ボーダーレスウィンドウ..."

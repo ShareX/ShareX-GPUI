@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "Maker van geanimeerde GIF's..."
   MainMenuBuilder_AnimatedGifTrimmer: "Geanimeerde GIF bijsnijden..."
   MainMenuBuilder_ApplicationSettings: "Toepassingsinstellingen..."
+  MainMenuBuilder_AudioEditor: "Audio-editor..."
   MainMenuBuilder_AutoCapture: "Automatisch vastleggen..."
   MainMenuBuilder_BackgroundRemover: "Achtergrondverwijderaar..."
   MainMenuBuilder_BorderlessWindow: "Randloos venster..."

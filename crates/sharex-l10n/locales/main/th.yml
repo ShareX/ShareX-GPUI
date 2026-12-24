@@ -684,6 +684,7 @@ main:
   MainMenuBuilder_AnimatedGifMaker: "เครื่องมือสร้าง GIF เคลื่อนไหว..."
   MainMenuBuilder_AnimatedGifTrimmer: "เครื่องมือตัด GIF แบบเคลื่อนไหว..."
   MainMenuBuilder_ApplicationSettings: "การตั้งค่าแอปพลิเคชัน..."
+  MainMenuBuilder_AudioEditor: "โปรแกรมแก้ไขเสียง..."
   MainMenuBuilder_AutoCapture: "จับภาพอัตโนมัติ..."
   MainMenuBuilder_BackgroundRemover: "ตัวลบพื้นหลัง..."
   MainMenuBuilder_BorderlessWindow: "หน้าต่างไร้ขอบ..."

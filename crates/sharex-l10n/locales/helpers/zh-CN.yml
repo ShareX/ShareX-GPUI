@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "将当前窗口置顶"
   HotkeyType_AnalyzeImage: "分析图片"
   HotkeyType_AnimatedGifTrimmer: "动态 GIF 裁剪工具"
+  HotkeyType_AudioEditor: "音频编辑器"
   HotkeyType_AutoCapture: "自动截图"
   HotkeyType_BackgroundRemover: "背景移除"
   HotkeyType_BorderlessWindow: "无边框窗口"

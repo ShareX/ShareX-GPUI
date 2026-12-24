@@ -129,6 +129,7 @@ helpers:
   HotkeyType_ActiveWindowTopMost: "Placera det aktiva fönstret överst"
   HotkeyType_AnalyzeImage: "Analysera bild"
   HotkeyType_AnimatedGifTrimmer: "Trimning av animerade GIF-filer"
+  HotkeyType_AudioEditor: "Ljudredigerare"
   HotkeyType_AutoCapture: "Automatisk bildtagning"
   HotkeyType_BackgroundRemover: "Bakgrundsborttagning"
   HotkeyType_BorderlessWindow: "Kantlöst fönster"
