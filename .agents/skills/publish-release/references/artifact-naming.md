@@ -65,6 +65,7 @@ A packaged Rust release folder ships:
 - `ShareX_File_Icon.ico` (copied by `sharex/build.rs` on Windows)
 - `Models/` (`PP-OCRv6_small_det` and `PP-OCRv6_small_rec`, copied by `sharex-ocr/build.rs`)
 - ONNX Runtime for OCR and the Background remover (copied by `sharex-onnx/build.rs`): `onnxruntime.dll`, `onnxruntime_providers_shared.dll` and `DirectML.dll` on Windows, the `libonnxruntime` shared library elsewhere
+- FFmpeg's shared libraries for the Video editor on Windows and Linux (copied by `sharex-ffmpeg/build.rs`)
 - `ffmpeg` (`ffmpeg.exe` on Windows), when the release workflow provides it
 - `Licenses/`: `ThirdPartyNotices.txt` (written from `Cargo.lock` by `scripts/third-party-notices.py`), `libjpeg-turbo_license.txt`, `FFmpeg_license.txt` and the ONNX Runtime and DirectML licences and notices
 - `Portable` (empty marker file at the root of `ShareX-X.Y.Z-windows-<arch>-portable.zip` so ShareX stores settings in `ShareX/` beside the executable)
