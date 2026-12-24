@@ -433,7 +433,7 @@ fn external_actions(path: Option<&Path>, programs: Option<&[ExternalProgram]>) -
 }
 
 /// `StringExtensions.Truncate(maxLength, endings)`: a longer text cut to `max` characters with the ending in them.
-fn truncate_with_ending(text: &str, max: usize, ending: &str) -> String {
+pub(crate) fn truncate_with_ending(text: &str, max: usize, ending: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let keep = max.saturating_sub(ending.chars().count());
     if chars.len() <= max || keep == 0 {
