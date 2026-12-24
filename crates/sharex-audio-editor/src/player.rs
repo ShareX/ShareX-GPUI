@@ -3,6 +3,7 @@
 
 use crate::engine::{Engine, Levels};
 use crate::library::Library;
+use crate::measure::{questions, Measures};
 use crate::model::Project;
 use sharex_media::clock::Clock;
 use sharex_media::time::Time;
@@ -55,7 +56,7 @@ impl State {
 
     /// What is played: the range, or everything.
     fn part(&self) -> (Time, Time) {
-        self.range.unwrap_or((Time::ZERO, self.project.duration()))
+        self.range.unwrap_or((Time::ZERO, self.project.heard_duration()))
     }
 
     fn stop(&mut self) {
@@ -88,6 +89,7 @@ impl Shared {
 /// Plays one project. Every call returns at once.
 pub struct Player {
     shared: Arc<Shared>,
+    measures: Arc<Measures>,
 }
 
 impl Player {
@@ -102,6 +104,8 @@ impl Player {
     }
 
     fn with_output(project: Arc<Project>, library: Arc<Library>, open: fn(u32) -> Option<AudioOutput>, notify: impl Fn() + Send + Sync + 'static) -> Self {
+        let measures = Arc::new(Measures::default());
+        measures.want(questions(&project).into_iter().map(|(_, q)| Arc::new(q)));
         let state = State {
             project,
             position: Time::ZERO,
@@ -118,11 +122,13 @@ impl Player {
             quit: false,
         };
         let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), notify: Box::new(notify) });
-        let thread = shared.clone();
-        if let Err(e) = std::thread::Builder::new().name("audio-editor-player".into()).stack_size(8 << 20).spawn(move || run(&thread, library, open)) {
+        let told = shared.clone();
+        measures.work(library.clone(), move || (told.notify)());
+        let (thread, known) = (shared.clone(), measures.clone());
+        if let Err(e) = std::thread::Builder::new().name("audio-editor-player".into()).stack_size(8 << 20).spawn(move || run(&thread, library, known, open)) {
             log::error!("the Audio editor's player could not start: {e}");
         }
-        Self { shared }
+        Self { shared, measures }
     }
 
     fn change<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
@@ -133,6 +139,7 @@ impl Player {
 
     /// Goes on with the project as it is now. What was changed is heard as soon as what is mixed already has been.
     pub fn set_project(&self, project: Arc<Project>) {
+        self.measures.want(questions(&project).into_iter().map(|(_, q)| Arc::new(q)));
         self.change(|s| {
             let now = s.now();
             // The output is open for one rate.
@@ -239,6 +246,11 @@ impl Player {
         self.shared.lock().broken.clone()
     }
 
+    /// What effects have to know about the sound, which an export needs too.
+    pub fn measures(&self) -> &Arc<Measures> {
+        &self.measures
+    }
+
     pub fn forget_broken(&self) {
         self.change(|s| s.broken.clear());
     }
@@ -247,11 +259,12 @@ impl Player {
 impl Drop for Player {
     fn drop(&mut self) {
         self.change(|s| s.quit = true);
+        self.measures.quit();
     }
 }
 
-fn run(shared: &Shared, library: Arc<Library>, open: fn(u32) -> Option<AudioOutput>) {
-    let mut engine = Engine::new(library, false);
+fn run(shared: &Shared, library: Arc<Library>, measures: Arc<Measures>, open: fn(u32) -> Option<AudioOutput>) {
+    let mut engine = Engine::new(library, measures, false);
     let mut state = shared.lock();
     loop {
         while !state.quit && !state.playing {
@@ -279,7 +292,7 @@ fn play(shared: &Shared, engine: &mut Engine, epoch: u64, rate: u32, open: fn(u3
         }
         let project = state.project.clone();
         let (from, to) = state.part();
-        let (first, last) = (project.sample_at(from), project.sample_at(to.min(project.duration())));
+        let (first, last) = (project.sample_at(from), project.sample_at(to.min(project.heard_duration())));
         let mut at = match next {
             Some(at) => at,
             None => {
@@ -296,7 +309,7 @@ fn play(shared: &Shared, engine: &mut Engine, epoch: u64, rate: u32, open: fn(u3
             } else {
                 // All of it is on its way. It ends when it was heard.
                 if state.heard() >= state.written {
-                    state.position = if state.range.is_some() { from } else { to };
+                    state.position = if state.range.is_some() { from } else { project.duration() };
                     state.stop();
                     drop(state);
                     return (shared.notify)();

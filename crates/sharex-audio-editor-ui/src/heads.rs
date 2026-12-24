@@ -37,7 +37,7 @@ pub fn balance(pan: f64) -> String {
 impl AudioEditorWindow {
     pub(crate) fn render_heads(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tracks = self.project().tracks.clone();
-        let heads: Vec<AnyElement> = tracks.iter().enumerate().map(|(n, track)| self.track_head(track, n, window, cx)).collect();
+        let heads: Vec<AnyElement> = tracks.iter().enumerate().map(|(n, track)| self.track_head(track, n, p, window, cx)).collect();
         div()
             .flex_none()
             .w(px(HEAD_WIDTH))
@@ -72,7 +72,7 @@ impl AudioEditorWindow {
             .child(div().relative().flex_1().min_h_0().w_full().overflow_hidden().children(heads))
     }
 
-    fn track_head(&self, track: &Track, index: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn track_head(&self, track: &Track, index: usize, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = track.id;
         let height = self.timeline.height;
         let active = self.track == Some(id);
@@ -129,6 +129,7 @@ impl AudioEditorWindow {
                             .items_center()
                             .gap(px(2.0))
                             .child(title)
+                            .when(track.effects.iter().any(|e| e.on), |d| d.child(div().px(px(2.0)).child(icon(i::SLIDERS, 12.0, p.accent_icon))))
                             .child(toggle("ae-mute", if track.muted { i::MUTE } else { i::VOLUME }, tr(if track.muted { t::VideoPlayer_Unmute } else { t::VideoPlayer_Mute }), track.muted, |t| t.muted = !t.muted, cx))
                             .child(toggle("ae-solo", ai::SOLO, tr(a::Solo), track.solo, |t| t.solo = !t.solo, cx)),
                     )

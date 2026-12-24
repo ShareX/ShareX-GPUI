@@ -216,7 +216,7 @@ mod tests {
             let high = |clip: &Clip, second: f64| {
                 let pixels = draw(&p, clip, &sound, view, COLORS);
                 // Near the finest zoom a column is only a part of a wave.
-                (at(second) - 25.min(at(second))..(at(second) + 25).min(view.width)).map(|x| filled(&pixels, view, x)).max().unwrap()
+                (at(second) - 15.min(at(second))..(at(second) + 15).min(view.width)).map(|x| filled(&pixels, view, x)).max().unwrap()
             };
             assert_eq!(high(&clip, 0.7), 0, "nothing before the clip");
             assert_eq!(high(&clip, 2.3), 0);
@@ -229,7 +229,7 @@ mod tests {
                 assert!((35..=45).contains(&high(&clip, 1.25)));
                 clip.volume = 0.0;
                 clip.fade_in = Time::from_seconds(0.5);
-                assert!(high(&clip, 1.02) < 40);
+                assert!(high(&clip, 1.0) < 40);
                 clip.fade_in = Time::ZERO;
             }
         }

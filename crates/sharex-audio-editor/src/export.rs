@@ -2,6 +2,7 @@
 
 use crate::engine::Engine;
 use crate::library::Library;
+use crate::measure::Measures;
 use crate::model::Project;
 use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{sys, AudioSettings, Frame, Input, Output, Resampler};
@@ -137,17 +138,17 @@ impl ExportSettings {
 
 /// Writes `project` to `path`, telling `progress` how much is done (0 to 1). The file appears when it is whole: a cancelled
 /// or failed export leaves nothing, and a file that was there stays.
-pub fn export(project: &Project, library: &Arc<Library>, settings: &ExportSettings, path: &Path, cancel: &AtomicBool, progress: impl FnMut(f64)) -> Result<Outcome> {
+pub fn export(project: &Arc<Project>, library: &Arc<Library>, measures: &Arc<Measures>, settings: &ExportSettings, path: &Path, cancel: &AtomicBool, progress: impl FnMut(f64)) -> Result<Outcome> {
     if project.is_empty() {
         bail!("the project is empty");
     }
     if project.sources.iter().any(|s| same_file(&s.path, path)) {
         return Err(Refused::UsedFile.into());
     }
-    whole_file(path, |partial| write(project, library, settings, partial, cancel, progress))
+    whole_file(path, |partial| write(project, (library, measures), settings, partial, cancel, progress))
 }
 
-fn write(project: &Project, library: &Arc<Library>, settings: &ExportSettings, path: &Path, cancel: &AtomicBool, mut progress: impl FnMut(f64)) -> Result<Outcome> {
+fn write(project: &Arc<Project>, (library, measures): (&Arc<Library>, &Arc<Measures>), settings: &ExportSettings, path: &Path, cancel: &AtomicBool, mut progress: impl FnMut(f64)) -> Result<Outcome> {
     let (container, encoder, format) = match (settings.format, settings.sample_depth()) {
         (Format::Mp3, _) => ("mp3", "libmp3lame", sys::AV_SAMPLE_FMT_FLTP),
         (Format::M4a, _) => ("ipod", "aac", sys::AV_SAMPLE_FMT_FLTP),
@@ -177,9 +178,9 @@ fn write(project: &Project, library: &Arc<Library>, settings: &ExportSettings, p
         _ => &[],
     })?;
 
-    let (from, to) = settings.range.unwrap_or((Time::ZERO, project.duration()));
+    let (from, to) = settings.range.unwrap_or((Time::ZERO, project.heard_duration()));
     let (first, last) = (project.sample_at(from), project.sample_at(to));
-    let mut engine = Engine::new(library.clone(), true);
+    let mut engine = Engine::new(library.clone(), measures.clone(), true);
     let mut resampler = (rate != project.rate).then(|| Resampler::new(rate));
     let mut converted = Vec::new();
     let mut save = |samples: &mut Vec<f32>, output: &mut Output| {

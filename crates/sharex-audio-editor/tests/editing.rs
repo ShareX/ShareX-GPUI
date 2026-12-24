@@ -71,8 +71,9 @@ fn edited(name: &str) -> Edited {
 
 fn render(library: &Arc<Library>, project: &Project, block: usize) -> Vec<f32> {
     assert!(project.is_valid());
-    let mut engine = Engine::new(library.clone(), true);
+    let mut engine = Engine::new(library.clone(), Default::default(), true);
     let mut out = vec![0.0; project.sample_at(project.duration()) as usize * 2];
+    let project = &Arc::new(project.clone());
     for (n, part) in out.chunks_mut(block * 2).enumerate() {
         engine.render(project, (n * block) as i64, part).unwrap();
     }
@@ -172,19 +173,19 @@ fn a_changed_volume_is_a_slope() {
         return;
     }
     let mut e = edited("slope");
-    let mut engine = Engine::new(e.library.clone(), true);
+    let mut engine = Engine::new(e.library.clone(), Default::default(), true);
     let mut out = vec![0.0; 9600 * 2];
     let (first, second) = out.split_at_mut(4800 * 2);
-    engine.render(&e.project, 0, first).unwrap();
+    engine.render(&Arc::new(e.project.clone()), 0, first).unwrap();
     e.project.track_mut(e.track).unwrap().volume = -60.0;
-    engine.render(&e.project, 4800, second).unwrap();
+    engine.render(&Arc::new(e.project.clone()), 4800, second).unwrap();
     assert_eq!(engine.levels().tracks[0].0, e.track);
     let step = |s: &[f32]| s.chunks(2).map(|s| s[0]).collect::<Vec<_>>().windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
     assert!(step(&out) <= step(&e.samples) * 1.05);
     assert!(out[out.len() - 2].abs() < 1e-3);
     // Somewhere else it is as it is now at once.
     let mut later = vec![0.0; 512];
-    engine.render(&e.project, 50_000, &mut later).unwrap();
+    engine.render(&Arc::new(e.project.clone()), 50_000, &mut later).unwrap();
     assert!(later.iter().all(|s| *s == 0.0));
 }
 
@@ -228,7 +229,7 @@ fn every_format_is_written() {
             let settings = ExportSettings { format, quality, mono, rate, depth: Depth::Float, range: Some((s(0.5), s(1.5))) };
             let path = e.folder.join(format!("out-{mono}.{}", format.extension()));
             let mut done = 0.0;
-            assert_eq!(export(&e.project, &e.library, &settings, &path, &go, |p| done = p).unwrap(), Outcome::Saved);
+            assert_eq!(export(&Arc::new(e.project.clone()), &e.library, &Default::default(), &settings, &path, &go, |p| done = p).unwrap(), Outcome::Saved);
             assert_eq!(done, 1.0);
             let input = Input::open(&path).unwrap();
             let sound = input.best(Kind::Audio).unwrap();
@@ -254,7 +255,7 @@ fn an_untouched_file_is_saved_as_it_was() {
     let e = edited("lossless");
     let path = e.folder.join("same.wav");
     let settings = ExportSettings { format: Format::Wav, depth: Depth::Float, ..Default::default() };
-    export(&e.project, &e.library, &settings, &path, &AtomicBool::new(false), |_| {}).unwrap();
+    export(&Arc::new(e.project.clone()), &e.library, &Default::default(), &settings, &path, &AtomicBool::new(false), |_| {}).unwrap();
     let sound = e.library.get(&probe(&path).unwrap().0, RATE as u32);
     sound.wait().unwrap();
     let mut back = vec![0.0; e.samples.len()];
@@ -272,15 +273,15 @@ fn an_export_that_cannot_be_leaves_nothing() {
     let settings = ExportSettings::default();
     let refused = |r: anyhow::Result<Outcome>| r.unwrap_err().downcast::<Refused>().unwrap();
     let own = e.folder.join("a.wav");
-    assert_eq!(refused(export(&e.project, &e.library, &settings, &own, &go, |_| {})), Refused::UsedFile);
+    assert_eq!(refused(export(&Arc::new(e.project.clone()), &e.library, &Default::default(), &settings, &own, &go, |_| {})), Refused::UsedFile);
     let path = e.folder.join("out.mp3");
     let stop = AtomicBool::new(false);
-    let outcome = export(&e.project, &e.library, &settings, &path, &stop, |_| stop.store(true, Ordering::Relaxed)).unwrap();
+    let outcome = export(&Arc::new(e.project.clone()), &e.library, &Default::default(), &settings, &path, &stop, |_| stop.store(true, Ordering::Relaxed)).unwrap();
     assert_eq!(outcome, Outcome::Cancelled);
     e.project.sources[0].path = e.folder.join("gone.wav");
-    assert_eq!(refused(export(&e.project, &e.library, &settings, &path, &go, |_| {})), Refused::Missing(e.folder.join("gone.wav")));
+    assert_eq!(refused(export(&Arc::new(e.project.clone()), &e.library, &Default::default(), &settings, &path, &go, |_| {})), Refused::Missing(e.folder.join("gone.wav")));
     assert_eq!(std::fs::read_dir(&e.folder).unwrap().count(), 1);
-    assert!(export(&Project::default(), &e.library, &settings, &path, &go, |_| {}).is_err());
+    assert!(export(&Default::default(), &e.library, &Default::default(), &settings, &path, &go, |_| {}).is_err());
 }
 
 /// Waits for something, for at most a few seconds.

@@ -4,6 +4,7 @@
 //! Nothing an edit does touches a file: cutting changes which part of it a clip plays, and volume, fades and speed are
 //! applied as it is heard. Clips on one track are sorted and never overlap ([`Track::is_valid`]).
 
+use crate::effects::Effect;
 use serde::{Deserialize, Serialize};
 use sharex_media::history::Edited;
 use sharex_media::time::{Time, TICKS};
@@ -78,6 +79,9 @@ pub struct Clip {
     /// Plays its part from the end to the start.
     #[serde(default, skip_serializing_if = "is_default")]
     pub reversed: bool,
+    /// What its sound goes through before its volume and fades.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
 }
 
 fn one() -> f64 {
@@ -105,6 +109,7 @@ impl Clip {
             tape: false,
             pitch: 0.0,
             reversed: false,
+            effects: Vec::new(),
         }
     }
 
@@ -155,6 +160,7 @@ impl Clip {
             && self.fade_in >= Time::ZERO
             && self.fade_out >= Time::ZERO
             && self.fade_in + self.fade_out <= self.length
+            && self.effects.iter().all(Effect::is_valid)
     }
 }
 
@@ -178,6 +184,9 @@ pub struct Track {
     /// While any track is, only those are heard.
     #[serde(default, skip_serializing_if = "is_default")]
     pub solo: bool,
+    /// What the sound of its clips goes through before its volume and balance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
     #[serde(default)]
     pub clips: Vec<Clip>,
 }
@@ -195,7 +204,7 @@ impl Track {
             end = c.end();
             after && c.is_valid()
         });
-        placed && (VOLUMES.0..=VOLUMES.1).contains(&self.volume) && (-1.0..=1.0).contains(&self.pan)
+        placed && self.effects.iter().all(Effect::is_valid) && (VOLUMES.0..=VOLUMES.1).contains(&self.volume) && (-1.0..=1.0).contains(&self.pan)
     }
 }
 
@@ -222,13 +231,16 @@ pub struct Project {
     /// Of everything together, in decibels.
     #[serde(default, skip_serializing_if = "is_default")]
     pub volume: f64,
+    /// What everything together goes through before that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
     #[serde(default)]
     pub(crate) last_id: u64,
 }
 
 impl Default for Project {
     fn default() -> Self {
-        Self { rate: 48_000, sources: Vec::new(), tracks: Vec::new(), markers: Vec::new(), volume: 0.0, last_id: 0 }
+        Self { rate: 48_000, sources: Vec::new(), tracks: Vec::new(), markers: Vec::new(), volume: 0.0, effects: Vec::new(), last_id: 0 }
     }
 }
 
@@ -240,6 +252,14 @@ impl Project {
 
     pub fn duration(&self) -> Time {
         self.tracks.iter().map(Track::end).max().unwrap_or_default()
+    }
+
+    /// When the last of it is heard: an echo goes on after its clip.
+    pub fn heard_duration(&self) -> Time {
+        let tail = |effects: &[Effect]| self.time_of(crate::chain::tail(effects, self.rate));
+        let tracks = self.tracks.iter().filter(|t| !t.clips.is_empty());
+        let ends = tracks.map(|t| t.clips.iter().map(|c| c.end() + tail(&c.effects)).max().unwrap_or_default() + tail(&t.effects));
+        ends.max().map_or(Time::ZERO, |end| end + tail(&self.effects))
     }
 
     /// Whether there is nothing to hear.
@@ -312,6 +332,7 @@ impl Project {
             && self.clips().all(|c| self.source(c.source).is_some())
             && self.markers.iter().all(|m| (Time::ZERO..=Time::MAX).contains(&m.time))
             && self.markers.is_sorted_by_key(|m| m.time)
+            && self.effects.iter().all(Effect::is_valid)
             && (VOLUMES.0..=VOLUMES.1).contains(&self.volume)
     }
 

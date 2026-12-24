@@ -8,7 +8,7 @@ use gpui::{div, prelude::FluentBuilder, px, App, ClickEvent, Context, FocusHandl
 use sharex_audio_editor::edit::{Edge, Selection};
 use sharex_audio_editor::time::format_time;
 use sharex_icons::{app as i, audio_editor as ai, video_editor as vi};
-use sharex_l10n::{audio_editor as a, image_editor as im, photo_editor as ph, tr, video_editor as v};
+use sharex_l10n::{audio_editor as a, image_editor as im, main as mn, photo_editor as ph, tr, video_editor as v};
 use sharex_media_ui::controls::{palette, tool_button, vsep};
 use sharex_media_ui::documents::HasDocument as _;
 use sharex_media_ui::frame;
@@ -159,6 +159,10 @@ impl AudioEditorWindow {
             FlyoutEntry::Separator,
             self.entry(tr(v::FadeIn), ai::FADE_IN, "", window, cx, |this, _, cx| this.fade(Edge::Start, cx)).enabled(selected),
             self.entry(tr(v::FadeOut), ai::FADE_OUT, "", window, cx, |this, _, cx| this.fade(Edge::End, cx)).enabled(selected),
+            self.entry(tr(ph::AdjustmentEditor_Reverse), ai::REVERSE, "", window, cx, |this, _, cx| this.reverse(cx)).enabled(selected),
+            FlyoutEntry::Separator,
+            self.effects_entry(window, cx).enabled(selected || self.track.is_some()),
+            self.entry(tr(a::RemoveSilences), "", "", window, cx, |this, _, cx| this.remove_silences(cx)).enabled(!self.project().is_empty()),
         ]
     }
 
@@ -228,7 +232,7 @@ impl AudioEditorWindow {
         let button = |id: &'static str, sign: &'static str, name: &'static str, tip: &'static str, keys: &'static str, enabled: bool, act: fn(&mut Self, &mut Window, &mut Context<Self>), cx: &mut Context<Self>| {
             let tip = if keys.is_empty() { tip.to_owned() } else { format!("{tip} ({})", sharex_ui::keys::shortcut_text(keys)) };
             let color = if enabled { c::TEXT } else { c::TEXT_DISABLED };
-            let button = sharex_ui::a11y::button(div().id(id), name)
+            let button = sharex_ui::a11y::button(div().id(id).debug_selector(move || id.into()), name)
                 .flex_none()
                 .h(px(42.0))
                 .min_w(px(if named { 50.0 } else { 34.0 }))
@@ -279,7 +283,9 @@ impl AudioEditorWindow {
                     .child(button("ae-split", ai::SPLIT, tr(v::Split), tr(v::Split), "S", self.can_split(), |this, _, cx| this.split(cx), cx))
                     .child(gap())
                     .child(button("ae-fade-in", ai::FADE_IN, tr(v::FadeIn), tr(v::FadeIn), "", selected, |this, _, cx| this.fade(Edge::Start, cx), cx))
-                    .child(button("ae-fade-out", ai::FADE_OUT, tr(v::FadeOut), tr(v::FadeOut), "", selected, |this, _, cx| this.fade(Edge::End, cx), cx)),
+                    .child(button("ae-fade-out", ai::FADE_OUT, tr(v::FadeOut), tr(v::FadeOut), "", selected, |this, _, cx| this.fade(Edge::End, cx), cx))
+                    .child(gap())
+                    .child(button("ae-effects", i::SLIDERS, tr(mn::TaskSettingsWindow_Effects), tr(a::AddEffect), "", any, |this, window, cx| this.effects_menu(window.mouse_position(), window, cx), cx)),
             )
             .child(
                 div()

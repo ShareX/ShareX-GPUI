@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::timeline::Drag;
+use sharex_audio_editor::effects::Kind;
 use gpui::{point, Bounds, Modifiers, TestAppContext, VisualTestContext};
 
 fn s(seconds: f64) -> Time {
@@ -356,6 +357,117 @@ fn a_recording_comes_onto_a_track_of_its_own(cx: &mut TestAppContext) {
     let (tracks, name, start) = view.update(cx, |v, _| (v.project().tracks.len(), v.track_name(&v.project().tracks[2]), v.project().tracks[2].clips[0].start));
     assert_eq!((tracks, name.as_str(), start), (3, "Recording 1", s(1.0)));
     assert_eq!(position(&view, cx), s(1.0));
+}
+
+#[gpui::test]
+fn an_effect_on_a_range_makes_it_a_clip(cx: &mut TestAppContext) {
+    let (view, [a, _], cx) = editor(cx);
+    let (from, to) = (at(&view, 0, 1.0, BODY, cx), at(&view, 0, 2.0, BODY, cx));
+    drag(cx, from, to, Modifiers::none());
+    view.update(cx, |v, cx| v.add_effect(Kind::Echo, None, cx));
+    draw(cx);
+    let middle = view.update(cx, |v, _| {
+        let clips = &v.project().tracks[0].clips;
+        assert_eq!(clips.iter().map(|c| c.effects.len()).collect::<Vec<_>>(), [0, 1, 0]);
+        assert_eq!(v.open_effect, Some(clips[1].effects[0].id), "its settings are shown");
+        clips[1].id
+    });
+    assert_eq!(selected(&view, cx), Selection::Clips(vec![middle]));
+    // It is one step to undo, with the cuts.
+    cx.simulate_keystrokes("secondary-z");
+    assert_eq!(spans(&view, cx)[0], [(0.0, 4.0)]);
+    // On a clip nothing is cut, and with nothing selected it goes on the track.
+    view.update(cx, |v, cx| {
+        v.select(Selection::Clips(vec![a]), cx);
+        v.add_effect(Kind::Reverb, None, cx);
+        v.select(Selection::None, cx);
+        v.add_effect(Kind::Compressor, None, cx);
+    });
+    draw(cx);
+    view.update(cx, |v, _| {
+        let track = &v.project().tracks[0];
+        assert_eq!((track.clips.len(), track.clips[0].effects.len(), track.effects[0].kind), (1, 1, Kind::Compressor));
+    });
+}
+
+#[gpui::test]
+fn the_equalizer_is_set_by_its_curve(cx: &mut TestAppContext) {
+    let (view, _, cx) = editor(cx);
+    view.update(cx, |v, cx| v.add_effect(Kind::Equalizer, None, cx));
+    draw(cx);
+    let bounds = view.update(cx, |v, _| v.curve.place());
+    assert!(bounds.size.width > px(150.0), "{bounds:?}");
+    let gain = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.project().tracks[0].effects[0].values[2]);
+    let handle = point(bounds.left() + bounds.size.width * 0.25, bounds.top() + px(52.0));
+    drag(cx, handle, handle - point(px(0.0), px(26.0)), Modifiers::none());
+    assert_eq!(gain(cx), 7.0);
+    cx.simulate_keystrokes("secondary-z");
+    assert_eq!(gain(cx), 0.0, "a drag is one step");
+    cx.simulate_keystrokes("secondary-y");
+    draw(cx);
+    cx.simulate_event(gpui::MouseDownEvent { button: MouseButton::Left, position: handle, modifiers: Modifiers::none(), click_count: 2, first_mouse: false });
+    assert_eq!(gain(cx), 0.0);
+}
+
+#[gpui::test]
+fn pauses_are_removed_and_noise_is_learned(cx: &mut TestAppContext) {
+    let (view, [a, _], cx) = editor(cx);
+    // A word of a second, two seconds of quiet, and another word.
+    let sound = sharex_audio_editor::library::Sound::new(2);
+    let part = |loud: f32, seconds: usize| (0..seconds * 48_000).flat_map(move |i| [(i as f32 * 0.1).sin() * loud; 2]);
+    sound.push(&part(0.5, 1).chain(part(0.001, 2)).chain(part(0.5, 1)).collect::<Vec<_>>()).unwrap();
+    sound.finish(Ok(()));
+    view.update(cx, |v, cx| {
+        v.library.insert(Path::new("a.wav"), 48_000, Arc::new(sound));
+        v.select(Selection::Clips(vec![a]), cx);
+    });
+    cx.simulate_keystrokes("escape");
+    let (from, to) = (at(&view, 0, 1.5, BODY, cx), at(&view, 0, 2.5, BODY, cx));
+    drag(cx, from, to, Modifiers::none());
+    let noise = view.update(cx, |v, _| v.selected_noise()).unwrap();
+    assert_eq!((noise.from, noise.to), (s(1.5), s(2.5)));
+    cx.simulate_keystrokes("escape");
+    view.update(cx, |v, cx| {
+        v.select(Selection::Clips(vec![a]), cx);
+        v.remove_silences(cx);
+    });
+    let spans = spans(&view, cx);
+    assert_eq!((spans[0].len(), spans[1].len()), (2, 1));
+    let left: f64 = spans[0].iter().map(|s| s.1).sum();
+    assert!((2.25..2.4).contains(&left), "{left}");
+}
+
+#[gpui::test]
+fn a_clip_is_played_faster_and_backwards(cx: &mut TestAppContext) {
+    let (view, [a, _], cx) = editor(cx);
+    for speed in [1.5, 3.7, 2.0] {
+        view.update(cx, |v, cx| v.speed_to(a, speed, cx));
+    }
+    view.update(cx, |v, cx| v.finish_edit(cx));
+    assert_eq!(spans(&view, cx)[0], [(0.0, 2.0)]);
+    view.update(cx, |v, cx| {
+        v.select(Selection::Clips(vec![a]), cx);
+        v.reverse(cx);
+    });
+    assert!(view.update(cx, |v, _| v.project().clip(a).unwrap().reversed));
+    cx.simulate_keystrokes("secondary-z secondary-z");
+    assert_eq!(spans(&view, cx)[0], [(0.0, 4.0)]);
+}
+
+#[gpui::test]
+fn the_buttons_open_menus_that_stay(cx: &mut TestAppContext) {
+    let (view, _, cx) = editor(cx);
+    for button in ["ae-effects", "ae-record-what"] {
+        let place = cx.debug_bounds(button).unwrap_or_else(|| panic!("{button} is not drawn"));
+        cx.simulate_click(place.center(), Modifiers::none());
+        draw(cx);
+        assert!(view.update(cx, |v, _| v.lists.menu.is_some()), "{button}");
+        view.update(cx, |v, cx| {
+            v.lists.menu = None;
+            cx.notify();
+        });
+        draw(cx);
+    }
 }
 
 /// Whether FFmpeg's libraries are not there, as on macOS without them.

@@ -563,5 +563,5 @@ pub mod audio_editor {
     pub const JOIN: &str = "audio-editor/join";
     pub const SOLO: &str = "audio-editor/solo";
     pub const REVERSE: &str = "audio-editor/reverse";
-    pub const ADD_TRACK: &str = "audio-editor/add-track";
+    pub const POWER: &str = "audio-editor/power";
 }

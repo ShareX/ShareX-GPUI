@@ -1,6 +1,8 @@
 //! Mixes a project. Playback and the export both take it from here, so what is saved is what was heard.
 
+use crate::chain::{self, Chain};
 use crate::library::{Library, Sound};
+use crate::measure::{Answer, Measures, Question, Scope};
 use crate::model::{gain, Clip, Id, Project, Track};
 use crate::stretch::{resample, Stretch};
 use sharex_media::save::Refused;
@@ -19,21 +21,47 @@ pub struct Levels {
 /// One clip being heard.
 #[derive(Default)]
 struct Voice {
-    /// What it was made for: another part of a file, or another speed, needs another stretch.
-    clip: Option<Clip>,
+    stretch: Option<Stretch>,
+    /// What the stretch was made for, and the clip's sample that comes out of it next.
+    part: Option<Part>,
+    next_stretched: i64,
+    chain: Chain,
     /// The clip's sample that comes next.
     next: i64,
-    stretch: Option<Stretch>,
-    gain: f32,
+    /// What it was last multiplied with, so that a change of it is a slope and not a step.
+    gain: Option<f32>,
     /// What it plays, and samples to work it out from.
     sound: Vec<f32>,
     scratch: Vec<f32>,
 }
 
-/// A clip in samples.
-struct Place {
-    start: i64,
+/// What decides how a clip's sound is read from its file.
+#[derive(Clone, Copy, PartialEq)]
+struct Part {
+    source: Id,
+    origin: i64,
+    speed: f64,
+    tape: bool,
+    pitch: f64,
+    reversed: bool,
+}
+
+/// A clip as it is heard: in samples, and with what is beside it.
+struct Heard<'a> {
+    clip: &'a Clip,
+    sound: &'a Sound,
     length: i64,
+    /// Whether another clip goes on where it begins or ends.
+    joined: (bool, bool),
+    /// Whether its edges cut through sound.
+    cuts: (bool, bool),
+}
+
+/// The effects of a track at work, and what it was last multiplied with.
+#[derive(Default)]
+struct Strip {
+    chain: Chain,
+    gain: Option<[f32; 2]>,
 }
 
 /// Seconds a clip's edge takes to come in or go where it cuts through sound, so that it doesn't click.
@@ -42,53 +70,80 @@ const DECLICK: f64 = 0.0025;
 /// Mixes from any place on; one place after another is quickest.
 pub struct Engine {
     library: Arc<Library>,
-    /// Waits for sound that isn't decoded yet, and stops at sound that can't be read, instead of leaving it out.
+    measures: Arc<Measures>,
+    /// Waits for sound that isn't decoded yet and for what effects have to know, and stops at sound that can't be read,
+    /// instead of leaving it out.
     exact: bool,
+    /// The project that the questions are about.
+    project: Option<Arc<Project>>,
+    questions: HashMap<(Scope, Id), Arc<Question>>,
+    answers: HashMap<(Scope, Id), Answer>,
     voices: HashMap<Id, Voice>,
-    /// What each track was last multiplied with, so that a change of it is a slope and not a step.
-    gains: HashMap<Id, [f32; 2]>,
+    strips: HashMap<Id, Strip>,
+    all: Chain,
     volume: Option<f32>,
     /// The sample that comes next.
     next: i64,
     levels: Levels,
     broken: HashMap<PathBuf, String>,
-    track: Vec<f32>,
 }
 
 impl Engine {
-    pub fn new(library: Arc<Library>, exact: bool) -> Self {
-        Self { library, exact, voices: HashMap::new(), gains: HashMap::new(), volume: None, next: 0, levels: Levels::default(), broken: HashMap::new(), track: Vec::new() }
+    pub fn new(library: Arc<Library>, measures: Arc<Measures>, exact: bool) -> Self {
+        Self {
+            library,
+            measures,
+            exact,
+            project: None,
+            questions: HashMap::new(),
+            answers: HashMap::new(),
+            voices: HashMap::new(),
+            strips: HashMap::new(),
+            all: Chain::default(),
+            volume: None,
+            next: 0,
+            levels: Levels::default(),
+            broken: HashMap::new(),
+        }
+    }
+
+    /// Finds the answers to what the effects ask, as far as they are known.
+    fn prepare(&mut self, project: &Arc<Project>) -> Result<(), Refused> {
+        if self.project.as_ref().is_none_or(|p| !Arc::ptr_eq(p, project)) {
+            let questions: HashMap<_, _> = crate::measure::questions(project).into_iter().map(|(key, q)| (key, Arc::new(q))).collect();
+            self.answers.retain(|key, _| questions.get(key).is_some_and(|q| self.questions.get(key) == Some(q)));
+            self.questions = questions;
+            self.project = Some(project.clone());
+        }
+        for (key, question) in &self.questions {
+            if self.answers.contains_key(key) {
+                continue;
+            }
+            let known = if self.exact { Some(self.measures.find_out(question, &self.library)?) } else { self.measures.get(question) };
+            if let Some(answer) = known {
+                self.answers.insert(*key, answer);
+            }
+        }
+        Ok(())
     }
 
     /// Fills `out` with the project from sample `start` on, in interleaved stereo. It can go over 1.
-    pub fn render(&mut self, project: &Project, start: i64, out: &mut [f32]) -> Result<(), Refused> {
-        out.fill(0.0);
+    pub fn render(&mut self, project: &Arc<Project>, start: i64, out: &mut [f32]) -> Result<(), Refused> {
+        self.prepare(project)?;
         if std::mem::replace(&mut self.next, start + (out.len() / 2) as i64) != start {
             // A jump begins with everything as it is.
-            self.gains.clear();
+            self.strips.values_mut().for_each(|s| s.gain = None);
             self.volume = None;
         }
         self.levels.tracks.clear();
         self.broken.clear();
+        self.strips.retain(|&id, _| project.track(id).is_some_and(|t| project.is_heard(t)));
         let mut heard = Vec::new();
-        let mut buffer = std::mem::take(&mut self.track);
-        buffer.resize(out.len(), 0.0);
-        for track in &project.tracks {
-            if !project.is_heard(track) {
-                self.gains.remove(&track.id);
-                continue;
-            }
-            buffer.fill(0.0);
-            let any = self.render_track(project, track, start, &mut buffer, &mut heard)?;
-            let to = sides(gain(track.volume), track.pan);
-            let from = self.gains.insert(track.id, to).unwrap_or(to);
-            if any {
-                slope(&mut buffer, from, to);
-                self.levels.tracks.push((track.id, peak(&buffer)));
-                out.iter_mut().zip(&buffer).for_each(|(o, s)| *o += s);
-            }
-        }
-        self.track = buffer;
+        let answers = std::mem::take(&mut self.answers);
+        let mut all = std::mem::take(&mut self.all);
+        let done = all.read(project.rate, &project.effects, |e| answers.get(&(Scope::Project, e)).cloned(), start, out, |at, out| self.render_tracks(project, &answers, at, out, &mut heard));
+        (self.all, self.answers) = (all, answers);
+        done?;
         self.voices.retain(|id, _| heard.contains(id));
         let volume = gain(project.volume);
         let from = self.volume.replace(volume).unwrap_or(volume);
@@ -97,13 +152,43 @@ impl Engine {
         Ok(())
     }
 
+    /// Fills `out` with all tracks from sample `start` on.
+    fn render_tracks(&mut self, project: &Project, answers: &HashMap<(Scope, Id), Answer>, start: i64, out: &mut [f32], heard: &mut Vec<Id>) -> Result<(), Refused> {
+        out.fill(0.0);
+        let mut buffer = vec![0.0; out.len()];
+        for track in project.tracks.iter().filter(|t| project.is_heard(t)) {
+            let mut strip = self.strips.remove(&track.id).unwrap_or_default();
+            let mut any = !track.effects.is_empty();
+            let done = strip.chain.read(project.rate, &track.effects, |e| answers.get(&(Scope::Track(track.id), e)).cloned(), start, &mut buffer, |at, out| {
+                out.fill(0.0);
+                any |= self.render_clips(project, track, answers, at, out, heard)?;
+                Ok(())
+            });
+            let to = sides(gain(track.volume), track.pan);
+            let from = strip.gain.replace(to).unwrap_or(to);
+            self.strips.insert(track.id, strip);
+            done?;
+            if any {
+                slope(&mut buffer, from, to);
+                self.levels.tracks.push((track.id, peak(&buffer)));
+                out.iter_mut().zip(&buffer).for_each(|(o, s)| *o += s);
+            }
+        }
+        Ok(())
+    }
+
     /// Adds the clips of `track` to `out`. Whether there were any.
-    fn render_track(&mut self, project: &Project, track: &Track, start: i64, out: &mut [f32], heard: &mut Vec<Id>) -> Result<bool, Refused> {
+    fn render_clips(&mut self, project: &Project, track: &Track, answers: &HashMap<(Scope, Id), Answer>, start: i64, out: &mut [f32], heard: &mut Vec<Id>) -> Result<bool, Refused> {
         let end = start + (out.len() / 2) as i64;
         let mut any = false;
         for (i, clip) in track.clips.iter().enumerate() {
-            let place = Place { start: project.sample_at(clip.start), length: project.sample_at(clip.end()) - project.sample_at(clip.start) };
-            let (first, last) = (place.start.max(start), (place.start + place.length).min(end));
+            let begin = project.sample_at(clip.start);
+            let length = project.sample_at(clip.end()) - begin;
+            let before = i.checked_sub(1).map(|b| &track.clips[b]).filter(|b| b.continues_in(clip));
+            let after = track.clips.get(i + 1).filter(|n| clip.continues_in(n));
+            // What its effects still have to give is given by the clip that goes on.
+            let tail = if after.is_some() { 0 } else { chain::tail(&clip.effects, project.rate) };
+            let (first, last) = (begin.max(start), (begin + length + tail).min(end));
             if first >= last || clip.muted {
                 continue;
             }
@@ -116,54 +201,53 @@ impl Engine {
             }
             any = true;
             heard.push(clip.id);
-            let before = i.checked_sub(1).map(|b| &track.clips[b]).filter(|b| b.continues_in(clip));
-            let after = track.clips.get(i + 1).filter(|n| clip.continues_in(n));
             // The edges that cut through sound: not where its file begins or ends, or where another clip goes on.
             let (begins, ends) = (clip.offset <= Time::ZERO, clip.offset + clip.span() + project.sample() >= source.duration);
             let (begins, ends) = if clip.reversed { (ends, begins) } else { (begins, ends) };
-            let cuts = (before.is_none() && !begins, after.is_none() && !ends);
-            let part = &mut out[(first - start) as usize * 2..(last - start) as usize * 2];
-            self.add_clip(project, clip, before, &sound, first - place.start, place.length, cuts, part);
+            let part = Heard { clip, sound: &sound, length, joined: (before.is_some(), after.is_some()), cuts: (before.is_none() && !begins, after.is_none() && !ends) };
+            self.add_clip(project, &part, before, answers, first - begin, &mut out[(first - start) as usize * 2..(last - start) as usize * 2]);
         }
         Ok(any)
     }
 
     /// Adds a clip from its sample `at` on to `out`.
-    #[allow(clippy::too_many_arguments)]
-    fn add_clip(&mut self, project: &Project, clip: &Clip, before: Option<&Clip>, sound: &Sound, at: i64, length: i64, cuts: (bool, bool), out: &mut [f32]) {
-        let same = |a: &Clip| (a.source, a.offset, a.speed, a.tape, a.pitch, a.reversed, a.reversed.then_some(a.length)) == (clip.source, clip.offset, clip.speed, clip.tape, clip.pitch, clip.reversed, clip.reversed.then_some(clip.length));
-        let good = self.voices.get(&clip.id).is_some_and(|v| v.next == at && v.clip.as_ref().is_some_and(same));
-        if !good {
+    fn add_clip(&mut self, project: &Project, heard: &Heard, before: Option<&Clip>, answers: &HashMap<(Scope, Id), Answer>, at: i64, out: &mut [f32]) {
+        let (clip, length) = (heard.clip, heard.length);
+        if self.voices.get(&clip.id).is_none_or(|v| v.next != at) {
             // The clip that this one goes on from hands over its voice: a split leaves nothing to hear.
             let handed = before.filter(|_| at == 0).and_then(|b| {
                 let mut voice = self.voices.remove(&b.id)?;
-                // Its stretch counts from where the clip before began.
+                // Everything in it counts from where the clip before began.
+                let zero = project.sample_at(b.end()) - project.sample_at(b.start);
+                voice.chain.count_from(zero);
+                voice.next_stretched -= zero;
                 if let Some(stretch) = &mut voice.stretch {
                     stretch.count_from((origin(project, clip) - origin(project, b)).abs());
                 }
+                voice.part = voice.part.map(|p| Part { origin: origin(project, clip), ..p });
                 Some(voice)
             });
-            let level = handed.as_ref().or(self.voices.get(&clip.id).filter(|v| v.next == at)).map(|v| v.gain);
-            let voice = Voice { stretch: handed.and_then(|v| v.stretch), gain: level.unwrap_or(gain(clip.volume)), next: at, ..Voice::default() };
-            self.voices.insert(clip.id, voice);
+            self.voices.insert(clip.id, handed.unwrap_or_default());
         }
         let Some(voice) = self.voices.get_mut(&clip.id) else { return };
-        voice.clip = Some(clip.clone());
-        voice.sound.resize(out.len(), 0.0);
-        if let Err(e) = voice.play(project, clip, sound, at) {
-            log::warn!("a clip can't be stretched: {e:#}");
-            voice.sound.fill(0.0);
-        }
+        let Voice { stretch, part, next_stretched, chain, sound, scratch, .. } = voice;
+        sound.resize(out.len(), 0.0);
+        let mut stretcher = Stretcher { stretch, part, next: next_stretched, scratch };
+        let answer = |e: Id| answers.get(&(Scope::Clip(clip.id), e)).cloned();
+        let _ = chain.read::<()>(project.rate, &clip.effects, answer, at, sound, |at, out| {
+            stretcher.play(project, heard, at, out);
+            Ok(())
+        });
         voice.next = at + (out.len() / 2) as i64;
         let to = gain(clip.volume);
-        let from = std::mem::replace(&mut voice.gain, to);
+        let from = voice.gain.replace(to).unwrap_or(to);
         let step = (to - from) / (out.len() / 2) as f32;
-        let soft = (f64::from(project.rate) * DECLICK) as i64;
-        let fade_in = project.sample_at(clip.fade_in).max(if cuts.0 { soft } else { 0 });
-        let fade_out = project.sample_at(clip.fade_out).max(if cuts.1 { soft } else { 0 });
+        let (fade_in, fade_out) = (project.sample_at(clip.fade_in), project.sample_at(clip.fade_out));
         for (i, (out, sample)) in out.as_chunks_mut::<2>().0.iter_mut().zip(voice.sound.as_chunks::<2>().0).enumerate() {
             let n = at + i as i64;
-            let gain = (from + step * (i + 1) as f32) * fade(n, fade_in) * fade(length - 1 - n, fade_out);
+            // An echo after the end of a clip that faded out stays silent too.
+            let ends = if n >= length { f32::from(u8::from(fade_out == 0)) } else { fade(length - 1 - n, fade_out) };
+            let gain = (from + step * (i + 1) as f32) * fade(n, fade_in) * ends;
             out[0] += sample[0] * gain;
             out[1] += sample[1] * gain;
         }
@@ -180,30 +264,69 @@ impl Engine {
     }
 }
 
-impl Voice {
-    /// Fills `sound` with the clip from its sample `at` on, before its volume and fades.
-    fn play(&mut self, project: &Project, clip: &Clip, sound: &Sound, at: i64) -> anyhow::Result<()> {
+/// The part of a voice that reads the clip's file.
+struct Stretcher<'a> {
+    stretch: &'a mut Option<Stretch>,
+    part: &'a mut Option<Part>,
+    next: &'a mut i64,
+    scratch: &'a mut Vec<f32>,
+}
+
+impl Stretcher<'_> {
+    /// Fills `out` with the clip from its sample `at` on, before its effects. Outside of the clip there is silence, or the
+    /// clip that goes on there, which plays the same file on.
+    fn play(&mut self, project: &Project, heard: &Heard, at: i64, out: &mut [f32]) {
+        out.fill(0.0);
+        let first = if heard.joined.0 { at } else { at.max(0) };
+        let end = at + (out.len() / 2) as i64;
+        let last = if heard.joined.1 { end } else { end.min(heard.length) };
+        if first >= last {
+            return;
+        }
+        let out = &mut out[(first - at) as usize * 2..(last - at) as usize * 2];
+        if let Err(e) = self.read(project, heard, first, out) {
+            log::warn!("a clip can't be stretched: {e:#}");
+            out.fill(0.0);
+        }
+        let soft = (f64::from(project.rate) * DECLICK) as i64;
+        let near = |n: i64| (heard.cuts.0 && n < soft) || (heard.cuts.1 && heard.length - 1 - n < soft);
+        if near(first) || near(last - 1) {
+            for (i, s) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                let n = first + i as i64;
+                let gain = if heard.cuts.0 { fade(n, soft) } else { 1.0 } * if heard.cuts.1 { fade(heard.length - 1 - n, soft) } else { 1.0 };
+                *s = [s[0] * gain, s[1] * gain];
+            }
+        }
+    }
+
+    fn read(&mut self, project: &Project, heard: &Heard, at: i64, out: &mut [f32]) -> anyhow::Result<()> {
+        let (clip, sound) = (heard.clip, heard.sound);
         let origin = origin(project, clip);
         let read = |from: i64, out: &mut [f32]| {
             if !clip.reversed {
                 return sound.read(origin + from, out);
             }
             sound.read(origin - from - (out.len() / 2) as i64, out);
-            let frames = out.as_chunks_mut::<2>().0;
-            frames.reverse();
+            out.as_chunks_mut::<2>().0.reverse();
         };
-        let raised = 2f64.powf(clip.pitch / 12.0);
         if clip.speed == 1.0 && clip.pitch == 0.0 {
-            read(at, &mut self.sound);
+            read(at, out);
         } else if clip.tape && clip.pitch == 0.0 {
-            resample(clip.speed, at as f64 * clip.speed, &mut self.sound, &mut self.scratch, read);
+            resample(clip.speed, at as f64 * clip.speed, out, self.scratch, read);
         } else {
+            let part = Part { source: clip.source, origin, speed: clip.speed, tape: clip.tape, pitch: clip.pitch, reversed: clip.reversed };
+            if *self.part != Some(part) || *self.next != at {
+                *self.stretch = None;
+                *self.part = Some(part);
+            }
+            let raised = 2f64.powf(clip.pitch / 12.0);
             let pitch = if clip.tape { raised * clip.speed } else { raised };
-            let stretch = match &mut self.stretch {
+            let stretch = match self.stretch {
                 Some(s) => s,
                 None => self.stretch.insert(Stretch::new(project.rate, clip.speed, pitch, (at as f64 * clip.speed).round() as i64)?),
             };
-            stretch.read(&mut self.sound, read)?;
+            stretch.read(out, read)?;
+            *self.next = at + (out.len() / 2) as i64;
         }
         Ok(())
     }

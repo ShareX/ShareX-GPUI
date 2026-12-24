@@ -1,6 +1,7 @@
 //! The edits a user makes to a project. Each one leaves the project valid, and says whether it changed anything where the
 //! window needs to know.
 
+use crate::effects::{Effect, Kind, NoiseSample};
 use crate::model::{Clip, Id, Marker, Project, Source, Track, COLORS, SPEEDS};
 use sharex_media::time::Time;
 
@@ -49,6 +50,16 @@ impl Selection {
     }
 }
 
+/// What a list of effects belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// Clips that have the same effects, which stay the same.
+    Clips(Vec<Id>),
+    Track(Id),
+    /// Everything together.
+    Project,
+}
+
 /// Something copied: clips on one or more rows, from zero on, with the files they play.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
@@ -84,7 +95,7 @@ impl Project {
         let id = self.new_id();
         // The colour that the fewest tracks have.
         let color = (0..COLORS).min_by_key(|&c| self.tracks.iter().filter(|t| t.color == c).count()).unwrap_or(0);
-        self.tracks.insert(at, Track { id, name, color, volume: 0.0, pan: 0.0, muted: false, solo: false, clips: Vec::new() });
+        self.tracks.insert(at, Track { id, name, color, volume: 0.0, pan: 0.0, muted: false, solo: false, effects: Vec::new(), clips: Vec::new() });
         id
     }
 
@@ -114,9 +125,12 @@ impl Project {
         Some(new)
     }
 
-    /// Lets go of the files that no clip plays any more. Those of a recording stay on the disk all the same.
+    /// Lets go of the files that no clip plays and no effect has its noise from. Those of a recording stay on the disk all
+    /// the same.
     fn forget_sources(&mut self) {
-        let used: Vec<Id> = self.clips().map(|c| c.source).collect();
+        let lists = self.clips().map(|c| &c.effects).chain(self.tracks.iter().map(|t| &t.effects)).chain([&self.effects]);
+        let noise = lists.flatten().filter_map(|e| e.noise).map(|n| n.source);
+        let used: Vec<Id> = self.clips().map(|c| c.source).chain(noise).collect();
         self.sources.retain(|s| used.contains(&s.id));
     }
 
@@ -251,6 +265,23 @@ impl Project {
         self.forget_sources();
     }
 
+    /// Takes times out of a clip, given from its file, sorted and apart. What comes after closes up.
+    pub fn take_out(&mut self, clip: Id, times: &[(Time, Time)]) {
+        let Some(c) = self.clip(clip).cloned() else { return };
+        let Some(track) = self.find(clip).map(|(t, _)| self.tracks[t].id) else { return };
+        // Where in the file it is, the other way round.
+        let place = |t: Time| {
+            let into = (t - c.offset).scale(1.0 / c.speed);
+            if c.reversed { c.end() - into } else { c.start + into }
+        };
+        let mut spans: Vec<(Time, Time)> = times.iter().map(|&(a, b)| (place(a).min(place(b)), place(a).max(place(b)))).map(|(a, b)| (a.max(c.start), b.min(c.end()))).filter(|(a, b)| a < b).collect();
+        // From the last, so the others stay where they are.
+        spans.sort_by_key(|s| std::cmp::Reverse(s.0));
+        for (from, to) in spans {
+            self.delete(&Selection::Range { from, to, tracks: vec![track] }, true);
+        }
+    }
+
     /// Takes away everything on `tracks` but a range. When that is all there is, the project starts with it.
     pub fn keep(&mut self, from: Time, to: Time, tracks: &[Id]) {
         let (from, to) = (self.snap(from), self.snap(to));
@@ -321,7 +352,10 @@ impl Project {
             let mut row = row.clone();
             for clip in &mut row {
                 clip.id = self.new_id();
-                clip.source = ids.iter().find(|(from, _)| *from == clip.source).map_or(clip.source, |(_, to)| *to);
+                let known = |source: Id| ids.iter().find(|(from, _)| *from == source).map(|(_, to)| *to);
+                clip.source = known(clip.source).unwrap_or(clip.source);
+                // Noise from a file that isn't copied along is found in the sound again.
+                clip.effects.iter_mut().for_each(|e| e.noise = e.noise.and_then(|n| Some(NoiseSample { source: known(n.source)?, ..n })));
                 // It can come from a project with another sample rate.
                 let end = self.snap(clip.end());
                 clip.start = self.snap(clip.start);
@@ -501,6 +535,56 @@ impl Project {
         }
     }
 
+    // Effects.
+
+    /// The effects of a target. `None` for clips that differ, or something that isn't there.
+    pub fn effects(&self, target: &Target) -> Option<&Vec<Effect>> {
+        match target {
+            Target::Clips(clips) => {
+                let first = &self.clip(*clips.first()?)?.effects;
+                clips.iter().all(|&c| self.clip(c).is_some_and(|c| c.effects == *first)).then_some(first)
+            }
+            Target::Track(id) => self.track(*id).map(|t| &t.effects),
+            Target::Project => Some(&self.effects),
+        }
+    }
+
+    /// Changes the effects of a target: those of every clip alike.
+    pub fn change_effects(&mut self, target: &Target, change: impl Fn(&mut Vec<Effect>)) {
+        match target {
+            Target::Clips(clips) => clips.iter().for_each(|&c| self.clip_mut(c).into_iter().for_each(|c| change(&mut c.effects))),
+            Target::Track(id) => self.track_mut(*id).into_iter().for_each(|t| change(&mut t.effects)),
+            Target::Project => change(&mut self.effects),
+        }
+    }
+
+    /// Adds an effect as it usually is after the others. Gives its number.
+    pub fn add_effect(&mut self, target: &Target, kind: Kind) -> Id {
+        let id = self.new_id();
+        self.change_effects(target, |list| list.push(Effect::new(id, kind)));
+        id
+    }
+
+    /// Changes one effect of a target.
+    pub fn change_effect(&mut self, target: &Target, effect: Id, change: impl Fn(&mut Effect)) {
+        self.change_effects(target, |list| list.iter_mut().filter(|e| e.id == effect).for_each(&change));
+    }
+
+    pub fn remove_effect(&mut self, target: &Target, effect: Id) {
+        self.change_effects(target, |list| list.retain(|e| e.id != effect));
+    }
+
+    /// Moves an effect before or after its neighbours: the sound goes through them in order.
+    pub fn move_effect(&mut self, target: &Target, effect: Id, by: isize) {
+        self.change_effects(target, |list| {
+            if let Some(from) = list.iter().position(|e| e.id == effect) {
+                let to = from.saturating_add_signed(by).min(list.len() - 1);
+                let moved = list.remove(from);
+                list.insert(to, moved);
+            }
+        });
+    }
+
     // Markers.
 
     pub fn add_marker(&mut self, time: Time) -> Id {
@@ -595,6 +679,22 @@ mod tests {
         p.delete(&Selection::Clips(vec![clips[0], parts[0]]), true);
         assert_eq!(spans(&p, 0), [(0.0, 5.0, 5.0)]);
         assert_eq!(p.tracks[0].id, tracks[0]);
+    }
+
+    #[test]
+    fn pauses_are_taken_out_of_a_clip() {
+        for (reversed, speed) in [(false, 1.0), (true, 1.0), (false, 2.0)] {
+            let (mut p, _, clips) = project(&["a"]);
+            p.set_speed(clips[0], speed);
+            p.clip_mut(clips[0]).unwrap().reversed = reversed;
+            let left = p.split(s(8.0 / speed), &[]);
+            p.take_out(clips[0], &[(s(2.0), s(3.0)), (s(5.0), s(6.5))]);
+            assert!(p.is_valid());
+            let length = p.duration().seconds() * speed;
+            assert!((length - 7.5).abs() < 1e-3, "{reversed} {speed}: {length}");
+            assert_eq!(p.clips().count(), if reversed { 3 } else { 4 }, "one of them is at the end of what is played backwards");
+            assert_eq!(left.len(), 1);
+        }
     }
 
     #[test]
@@ -796,6 +896,31 @@ mod tests {
         assert_eq!(p.tracks[0].id, copy);
         p.remove_track(tracks[1]);
         assert_eq!((p.tracks.len(), p.sources.len()), (2, 1));
+    }
+
+    #[test]
+    fn effects_are_changed_on_every_clip_alike() {
+        let (mut p, tracks, clips) = project(&["a"]);
+        let parts = p.isolate(s(2.0), s(4.0), &tracks);
+        let one = Target::Clips(parts.clone());
+        let echo = p.add_effect(&one, Kind::Echo);
+        let all: Vec<Id> = p.clips().map(|c| c.id).collect();
+        assert_eq!((p.effects(&one).map(Vec::len), p.effects(&Target::Clips(all.clone()))), (Some(1), None), "the clips differ");
+        // A split clip has its effects in both halves, and is joined again as long as they are the same.
+        let half = p.split(s(3.0), &[])[0];
+        let both = Target::Clips(vec![parts[0], half]);
+        let limiter = p.add_effect(&both, Kind::Limiter);
+        p.move_effect(&both, limiter, -1);
+        p.change_effect(&both, echo, |e| e.values[0] = 500.0);
+        let list = p.effects(&both).unwrap();
+        assert_eq!((list[0].kind, list[1].values[0]), (Kind::Limiter, 500.0));
+        assert_eq!(p.joinable(&all.iter().copied().chain([half]).collect::<Vec<_>>()), [parts[0]]);
+        p.remove_effect(&Target::Clips(vec![half]), echo);
+        assert!(p.joinable(&[parts[0], half]).is_empty());
+        assert_eq!(p.effects(&Target::Track(tracks[0])).map(Vec::len), Some(0));
+        p.add_effect(&Target::Project, Kind::Reverb);
+        assert!(p.is_valid() && p.heard_duration() > p.duration());
+        assert_eq!(clips.len(), 1);
     }
 
     #[test]

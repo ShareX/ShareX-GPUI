@@ -169,7 +169,7 @@ impl AudioEditorWindow {
             .child(icon(if on { i::STOP } else { ai::RECORD }, 14.0, if on { c::WHITE } else { RED }))
             .child(name);
         let button = sharex_ui::focus::tab_stop(button, true, p).on_click(cx.listener(|this, _, window, cx| this.toggle_recording(window, cx)));
-        let choose = sharex_ui::a11y::button(div().id("ae-record-what"), tr(a::WhatToRecord))
+        let choose = sharex_ui::a11y::button(div().id("ae-record-what").debug_selector(|| "ae-record-what".into()), tr(a::WhatToRecord))
             .h(px(32.0))
             .w(px(20.0))
             .flex()

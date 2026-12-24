@@ -2,7 +2,7 @@
 //!
 //! The tracks are the middle of it ([`timeline`]), with their heads on the left ([`heads`]). Over them is a bar with what
 //! is done most ([`chrome`]), under them the deck with the clock, the transport, the recording and the meters ([`deck`]),
-//! and beside them the properties of what is selected ([`inspector`]). A drag over a waveform selects a part of it, and
+//! and beside them the properties and effects of what is selected ([`inspector`], [`effects_panel`]). A drag over a waveform selects a part of it, and
 //! what the bar does, it does to that; a clip is moved by its name, trimmed by its ends and faded by two handles.
 //!
 //! Every change goes through [`window::AudioEditorWindow::edit`], which undo, the player and the redraw follow from. The
@@ -10,6 +10,7 @@
 
 mod chrome;
 mod deck;
+mod effects_panel;
 mod export_dialog;
 mod heads;
 mod inspector;

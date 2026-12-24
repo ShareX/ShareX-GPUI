@@ -204,6 +204,45 @@ impl Sound {
         }
     }
 
+    /// The pauses in a part of it, in samples: at least `least` long, and much quieter than the loudest of the part. A
+    /// little of each is left at both ends, so words don't run into each other.
+    pub fn pauses(&self, from: i64, to: i64, rate: u32) -> Vec<(i64, i64)> {
+        /// How much quieter a pause is, as a factor of the loudness: 34 dB.
+        const QUIET: f32 = 0.02;
+        let step = f64::from(rate) / 100.0;
+        let count = ((to - from) as f64 / step) as usize;
+        let mut loud = vec![0f32; count];
+        for channel in 0..self.shown_channels() {
+            for (all, p) in loud.iter_mut().zip(self.peaks(channel, from as f64, step, count)) {
+                *all = all.max(p.unwrap_or_default().rms);
+            }
+        }
+        let limit = loud.iter().fold(0f32, |m, l| m.max(*l)) * QUIET;
+        if limit <= 0.0 {
+            // Nothing to be a pause between.
+            return Vec::new();
+        }
+        let (least, left) = (60, 15);
+        let mut pauses = Vec::new();
+        let mut begun = None;
+        for n in 0..=count {
+            let quiet = loud.get(n).is_some_and(|l| *l <= limit);
+            match (quiet, begun) {
+                (true, None) => begun = Some(n),
+                (false, Some(start)) => {
+                    begun = None;
+                    if n - start >= least {
+                        // At the very start and end nothing has to be left.
+                        let (a, b) = (if start == 0 { 0 } else { start + left }, if n == count { n } else { n - left });
+                        pauses.push((from + (a as f64 * step) as i64, if n == count { to } else { from + (b as f64 * step) as i64 }));
+                    }
+                }
+                _ => {}
+            }
+        }
+        pauses
+    }
+
     /// How many channels are worth drawing: one when both are the same.
     pub fn shown_channels(&self) -> usize {
         if self.channels == 2 && self.peaks.read().unwrap_or_else(PoisonError::into_inner).differs { 2 } else { 1 }
@@ -434,6 +473,22 @@ mod tests {
         same.push(&[0.5; 2048]).unwrap();
         assert_eq!(same.shown_channels(), 1);
         assert_eq!(Sound::new(1).peaks(0, 0.0, 256.0, 2), [None, None]);
+    }
+
+    #[test]
+    fn pauses_are_found_between_words() {
+        let sound = Sound::new(1);
+        // A word of a second, a pause of two, a word, and a short pause that stays.
+        let part = |loud: f32, hundredths: usize| (0..hundredths * 480).map(move |i| (i as f32 * 0.1).sin() * loud);
+        let all: Vec<f32> = part(0.5, 100).chain(part(0.002, 200)).chain(part(0.3, 100)).chain(part(0.002, 40)).chain(part(0.3, 50)).chain(part(0.0, 100)).collect();
+        sound.push(&all).unwrap();
+        let end = all.len() as i64;
+        let found = sound.pauses(0, end, 48_000);
+        let hundredths: Vec<(i64, i64)> = found.iter().map(|(a, b)| (a / 480, b / 480)).collect();
+        assert_eq!(hundredths.len(), 2);
+        assert!((114..=117).contains(&hundredths[0].0) && (283..=286).contains(&hundredths[0].1), "{hundredths:?}");
+        assert_eq!(found[1].1, end);
+        assert!(sound.pauses(0, 48_000, 48_000).is_empty());
     }
 
     #[test]

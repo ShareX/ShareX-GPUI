@@ -670,6 +670,9 @@ impl AudioEditorWindow {
                 }
             }
             self.paint_fades(clip, body, window);
+            if clip.effects.iter().any(|e| e.on) && place.size.width > px(60.0) {
+                paint_sliders(point(shown.right() - px(18.0), place.origin.y + px(4.0)), window);
+            }
         });
         if quiet || clip.muted {
             window.paint_quad(gpui::fill(place, hsla(c::DEEP.with_alpha(0xA0))).corner_radii(Corners::all(radius)));
@@ -834,6 +837,15 @@ impl AudioEditorWindow {
                 let _ = window.drop_image(old);
             }
         }
+    }
+}
+
+/// The sign of a clip with effects: three small sliders.
+fn paint_sliders(at: Point<Pixels>, window: &mut Window) {
+    for (n, knob) in [6.0, 2.0, 5.0].into_iter().enumerate() {
+        let x = at.x + px(n as f32 * 4.0);
+        window.paint_quad(gpui::fill(Bounds::new(point(x, at.y), size(px(1.0), px(10.0))), hsla(c::WHITE.with_alpha(0xB0))));
+        window.paint_quad(gpui::fill(Bounds::new(point(x - px(1.0), at.y + px(knob)), size(px(3.0), px(2.0))), hsla(c::WHITE)));
     }
 }
 

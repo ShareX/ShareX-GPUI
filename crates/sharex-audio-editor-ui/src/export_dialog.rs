@@ -140,8 +140,8 @@ impl Exports for AudioEditorWindow {
                 let _ = this.update(cx, |this, cx| {
                     let range = this.selection.range().filter(|_| this.export_selection);
                     let settings = ExportSettings { range, ..this.export_settings.clone() };
-                    let (project, library) = (this.project().clone(), this.library.clone());
-                    this.run_export(path, cx, move |path, cancel, progress| export(&project, &library, &settings, path, cancel, progress).map_err(|e| export_message(&e)));
+                    let (project, library, measures) = (this.project().clone(), this.library.clone(), this.player.measures().clone());
+                    this.run_export(path, cx, move |path, cancel, progress| export(&project, &library, &measures, &settings, path, cancel, progress).map_err(|e| export_message(&e)));
                 });
             }
         })

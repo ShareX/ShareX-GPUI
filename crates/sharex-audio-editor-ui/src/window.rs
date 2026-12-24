@@ -66,6 +66,9 @@ pub struct AudioEditorWindow {
     pub(crate) renaming: Option<Renaming>,
     /// The groups of properties that are folded.
     pub(crate) folded: HashSet<&'static str>,
+    /// The effect whose settings are shown.
+    pub(crate) open_effect: Option<Id>,
+    pub(crate) curve: crate::effects_panel::Curve,
     pub(crate) inspector_scroll: gpui::ScrollHandle,
     pub(crate) export: Option<ExportDialog>,
     pub(crate) export_settings: ExportSettings,
@@ -147,6 +150,8 @@ impl AudioEditorWindow {
             main_menu: MainMenu::new(Self::headers().len(), cx),
             renaming: None,
             folded: HashSet::new(),
+            open_effect: None,
+            curve: Default::default(),
             inspector_scroll: Default::default(),
             export: None,
             export_settings: ExportSettings::default(),
@@ -361,6 +366,22 @@ impl AudioEditorWindow {
             _ => (self.player.position(), USUAL_LENGTH, self.project().tracks.iter().map(|t| t.id).collect()),
         };
         self.edit(cx, |p| p.insert_silence(time, length, &tracks));
+    }
+
+    /// Takes the pauses out of the selected clips, or of all when none is selected.
+    pub(crate) fn remove_silences(&mut self, cx: &mut Context<Self>) {
+        let range = self.selection.clone();
+        let library = self.library.clone();
+        self.edit(cx, |p| {
+            let clips = if range.is_none() { p.clips().map(|c| c.id).collect() } else { p.take_clips(&range) };
+            for id in clips {
+                let Some(c) = p.clip(id) else { continue };
+                let Some(sound) = p.source(c.source).map(|s| library.get(s, p.rate)).filter(|s| s.is_done()) else { continue };
+                let times: Vec<(Time, Time)> = sound.pauses(p.sample_at(c.offset), p.sample_at(c.offset + c.span()), p.rate).into_iter().map(|(a, b)| (p.time_of(a), p.time_of(b))).collect();
+                p.take_out(id, &times);
+            }
+        });
+        self.select(Selection::None, cx);
     }
 
     pub(crate) fn add_marker(&mut self, cx: &mut Context<Self>) {
