@@ -156,22 +156,21 @@ impl Selected {
 #[derive(Clone, Debug)]
 struct DragSlot {
     slot: Slot,
+    /// The item's icon, for the drag's preview.
+    icon: Option<&'static str>,
     from_toolbar: Option<usize>,
 }
 
 /// What a drag shows under the pointer.
-struct DragPreview(Slot);
+struct DragPreview(DragSlot);
 
 impl Render for DragPreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sharex_ui::border::set_scale(window);
         let p = Theme::get(cx).palette.clone();
-        let content: AnyElement = match &self.0 {
-            Slot::Item(id) => match crate::toolbar_items::ToolbarLayout::editor(&[]).items.iter().find(|i| i.id == *id) {
-                Some(item) => icon(item.icon, 20.0, p.text).into_any_element(),
-                None => div().into_any_element(),
-            },
-            Slot::Spacer { .. } => div().w(px(1.0)).h(px(26.0)).bg(hsla(p.separator)).into_any_element(),
+        let content: AnyElement = match self.0.icon {
+            Some(key) => icon(key, 20.0, p.text).into_any_element(),
+            None => div().w(px(1.0)).h(px(26.0)).bg(hsla(p.separator)).into_any_element(),
         };
         div().size(px(40.0)).rounded(px(4.0)).border_1().border_color(hsla(p.accent_start)).bg(hsla(p.background_toolbar)).flex().items_center().justify_center().opacity(0.85).child(content)
     }
@@ -214,6 +213,15 @@ impl ToolbarCustomizationDialog {
             on_save,
             on_cancel,
         }
+    }
+
+    /// A drag of `slot`, from the toolbar's slot `from_toolbar` or the palette.
+    fn drag_slot(&self, slot: &Slot, from_toolbar: Option<usize>) -> DragSlot {
+        let icon = match slot {
+            Slot::Item(id) => self.model.item(id).map(|i| i.icon),
+            Slot::Spacer { .. } => None,
+        };
+        DragSlot { slot: slot.clone(), icon, from_toolbar }
     }
 
     fn slot_index(&self, id: &str) -> Option<usize> {
@@ -483,7 +491,7 @@ impl ToolbarCustomizationDialog {
             }
             _ => None,
         };
-        let drag = DragSlot { slot: slot.clone(), from_toolbar: Some(index) };
+        let drag = self.drag_slot(slot, Some(index));
         let slot_c = slot.clone();
         div()
             .id(("toolbar-slot", index))
@@ -515,7 +523,7 @@ impl ToolbarCustomizationDialog {
                 window.focus(&this.focus, cx);
                 cx.notify();
             }))
-            .on_drag(drag, |d: &DragSlot, _, _, cx| cx.new(|_| DragPreview(d.slot.clone())))
+            .on_drag(drag, |d: &DragSlot, _, _, cx| cx.new(|_| DragPreview(d.clone())))
             .drag_over::<DragSlot>(move |s, _, _, _| s.border_color(hsla(DROP_TARGET)))
             .on_drop(cx.listener(move |this, d: &DragSlot, _, cx| this.drop_on_toolbar(d, Some(index), cx)))
             .into_any_element()
@@ -535,7 +543,7 @@ impl ToolbarCustomizationDialog {
             ),
         };
         let selected = matches!((slot, &self.selected), (Slot::Item(id), Selected::Item(sel)) if id == sel);
-        let drag = DragSlot { slot: slot.clone(), from_toolbar: None };
+        let drag = self.drag_slot(slot, None);
         let add = drag.clone();
         let slot_c = slot.clone();
         let tip: SharedString = name.clone().into();
@@ -569,7 +577,7 @@ impl ToolbarCustomizationDialog {
                 window.focus(&this.focus, cx);
                 cx.notify();
             }))
-            .on_drag(drag, |d: &DragSlot, _, _, cx| cx.new(|_| DragPreview(d.slot.clone())))
+            .on_drag(drag, |d: &DragSlot, _, _, cx| cx.new(|_| DragPreview(d.clone())))
             .into_any_element()
     }
 }
@@ -914,6 +922,27 @@ fn dashed_mark(height: f32, color: Rgba8) -> gpui::Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Region Capture's own items (its region shapes) aren't in the editor's default toolbar.
+    #[gpui::test]
+    fn dragging_a_host_item_shows_its_icon(cx: &mut gpui::TestAppContext) {
+        use sharex_icons::image_editor::RECTANGLE;
+        let host = crate::toolbar_items::HostItem {
+            id: "Region.Rectangle",
+            name: s::ToolbarCustomizationItemViewModel_Rectangle,
+            icon: RECTANGLE,
+            hotkey: "",
+            secondary_hotkey: "",
+            visible_by_default: true,
+            begin_group_by_default: false,
+        };
+        let layout = ToolbarLayout::from_options(&[], &[host]);
+        let dialog = cx.new(|cx| ToolbarCustomizationDialog::new(&layout, &layout, Rc::new(|_, _, _| {}), Rc::new(|_, _| {}), cx));
+        dialog.update(cx, |d, _| {
+            assert_eq!(d.drag_slot(&Slot::Item("Region.Rectangle".into()), Some(0)).icon, Some(RECTANGLE));
+            assert_eq!(d.drag_slot(&Slot::Spacer { width: 0, line: true }, None).icon, None);
+        });
+    }
 
     #[test]
     fn a_spacer_slot_is_its_content_inside_a_1px_border() {
