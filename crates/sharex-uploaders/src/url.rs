@@ -155,7 +155,7 @@ pub fn combine(a: &str, b: &str) -> String {
     }
 }
 
-/// `GetHostName`: the host without `www.`, or the URL itself when it has no scheme or no host.
+/// `GetHostName`: the host in lower case without `www.`, or the URL itself when it has no scheme or no host.
 pub fn host_name(url: &str) -> String {
     let Some((_, rest)) = split_prefix(url) else { return url.to_string() };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -168,7 +168,7 @@ pub fn host_name(url: &str) -> String {
     if host.is_empty() {
         return url.to_string();
     }
-    strip_prefix_ignore_ascii_case(host, "www.").unwrap_or(host).to_string()
+    strip_prefix_ignore_ascii_case(host, "www.").unwrap_or(host).to_lowercase()
 }
 
 /// `RemoveQueryString`.
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(split_prefix("HTTPS://a/b"), Some(("https://", "a/b")));
         assert_eq!(remove_prefix("Http://a"), "a");
         assert_eq!(remove_prefix("a.b"), "a.b");
-        assert_eq!(host_name("http://WWW.example.com:80/x"), "example.com");
+        assert_eq!(host_name("http://WWW.Example.com:80/x"), "example.com");
         assert_eq!(host_name("http://[::1]:8080/up"), "[::1]");
         // Without a scheme or a host, the URL itself is shown.
         assert_eq!(host_name("example.com/x"), "example.com/x");
