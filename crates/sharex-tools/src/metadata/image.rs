@@ -396,7 +396,6 @@ fn xmp_packet(src: &mut Source) -> io::Result<Vec<u8>> {
 }
 
 /// Steps over sub-blocks (image data and extensions that are not read) by their size bytes alone.
-
 fn skip_sub_blocks(src: &mut Source) -> io::Result<()> {
     while src.remaining() > 0 {
         let size = src.byte()?.unwrap_or(0);
