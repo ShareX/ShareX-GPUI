@@ -147,6 +147,12 @@ fn lowp(s: [u8; 4], d: [u8; 4], mode: SkBlend, alpha: u8) -> [u8; 4] {
     let all = |f: &dyn Fn(u32, u32) -> u32| [f(s[0], d[0]), f(s[1], d[1]), f(s[2], d[2]), f(sa, da)];
     // Modes that blend the color and take alpha from Source Over.
     let color = |f: &dyn Fn(u32, u32) -> u32| [f(s[0], d[0]), f(s[1], d[1]), f(s[2], d[2]), sa + div255(da * inv(sa))];
+    // Hard Light and Overlay: twice the product in the dark half, else `sa * da - 2 * (sa - s) * (da - d)`. That is
+    // multiplied out, so that a color above its alpha, as resampling can leave one, does not go below zero on the way.
+    let hard = |s: u32, d: u32, dark: bool| {
+        let v = s * inv(da) + d * inv(sa);
+        div255(if dark { v + 2 * s * d } else { v + 2 * (sa * d + s * da) - 2 * s * d - sa * da })
+    };
     let out = match mode {
         SkBlend::DstOver => all(&|s, d| d + div255_accurate(s * inv(da))),
         SkBlend::DstIn => all(&|_, d| div255_accurate(d * sa)),
@@ -157,14 +163,8 @@ fn lowp(s: [u8; 4], d: [u8; 4], mode: SkBlend, alpha: u8) -> [u8; 4] {
         SkBlend::Lighten => color(&|s, d| s + d - div255((s * da).min(d * sa))),
         SkBlend::Difference => color(&|s, d| s + d - 2 * div255((s * da).min(d * sa))),
         SkBlend::Exclusion => color(&|s, d| s + d - 2 * div255(s * d)),
-        SkBlend::HardLight => color(&|s, d| {
-            let tail = if 2 * s <= sa { 2 * s * d } else { sa * da - 2 * (sa - s) * (da - d) };
-            div255(s * inv(da) + d * inv(sa) + tail)
-        }),
-        SkBlend::Overlay => color(&|s, d| {
-            let tail = if 2 * d <= da { 2 * s * d } else { sa * da - 2 * (sa - s) * (da - d) };
-            div255(s * inv(da) + d * inv(sa) + tail)
-        }),
+        SkBlend::HardLight => color(&|s, d| hard(s, d, 2 * s <= sa)),
+        SkBlend::Overlay => color(&|s, d| hard(s, d, 2 * d <= da)),
         _ => unreachable!("not an 8-bit mode"),
     };
     out.map(|v| v.min(255) as u8)
@@ -359,6 +359,22 @@ mod tests {
         let mut target = one([255, 255, 255, 255]);
         draw(&mut target, &one([0, 0, 0, 255]), 0, 0, SkBlend::SrcOver, 0);
         assert_eq!(target.data(), &[255, 255, 255, 255]);
+    }
+
+    /// Resampling can leave a color above its alpha: every mode takes one.
+    #[test]
+    fn a_color_above_its_alpha_blends() {
+        let values = [0u8, 1, 2, 100, 128, 254, 255];
+        let modes = [SkBlend::Darken, SkBlend::Lighten, SkBlend::Difference, SkBlend::Exclusion, SkBlend::HardLight, SkBlend::Overlay, SkBlend::Screen, SkBlend::Multiply];
+        for (s, sa) in values.iter().flat_map(|s| values.map(|sa| (*s, sa))) {
+            for (d, da) in values.iter().flat_map(|d| values.map(|da| (*d, da))) {
+                for mode in modes {
+                    for alpha in [255, 90] {
+                        lowp([s, s, s, sa], [d, d, d, da], mode, alpha);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
