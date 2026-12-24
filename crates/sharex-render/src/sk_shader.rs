@@ -30,12 +30,11 @@
 /// at its defaults has two pixels a level off; unfused, it matches exactly.
 pub const LOWP_FMA: bool = false;
 
-/// `SkTileMode` (`SKShaderTileMode`) without `kDecal`.
+/// `SkTileMode` (`SKShaderTileMode`): those that are used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TileMode {
     Clamp,
     Repeat,
-    Mirror,
 }
 
 /// An affine `SkMatrix`: `x' = x * sx + y * kx + tx`, `y' = x * ky + y * sy + ty`.
@@ -498,7 +497,6 @@ impl Gradient {
             TileMode::Clamp if self.clamp_t => clamp01(t),
             TileMode::Clamp => t,
             TileMode::Repeat => clamp01(t - t.floor()),
-            TileMode::Mirror => clamp01(((t - 1.0) - 2.0 * ((t - 1.0) * 0.5).floor() - 1.0).abs()),
         }
     }
 
