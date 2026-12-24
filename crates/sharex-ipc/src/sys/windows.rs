@@ -27,6 +27,7 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
 /// There is no directory: the pipe namespace is global.
 pub fn default_dir() -> io::Result<PathBuf> {
@@ -188,12 +189,16 @@ pub fn connect(loc: &Location) -> io::Result<Stream> {
         }
         File::from_raw_handle(handle as RawHandle)
     };
-    verify_server(&file)?;
+    let server = verify_server(&file)?;
+    // Only the foreground process may bring a window to the front; the windows of others flash in the taskbar. This
+    // process was usually started by the foreground one (Explorer, say), so it hands that right on to the running
+    // ShareX, whose window opens for it (`AllowFirstInstanceToSetForeground`). Without the right to give, it fails.
+    unsafe { AllowSetForegroundWindow(server) };
     Ok(Stream::new(file))
 }
 
-/// Refuses a pipe whose server process belongs to another user.
-fn verify_server(pipe: &File) -> io::Result<()> {
+/// The process that serves the pipe, refused when it belongs to another user.
+fn verify_server(pipe: &File) -> io::Result<u32> {
     let denied = |message: String| io::Error::new(io::ErrorKind::PermissionDenied, message);
     let mut pid = 0u32;
     // SAFETY: the handle is the open pipe; the process handle is closed before returning.
@@ -210,7 +215,7 @@ fn verify_server(pipe: &File) -> io::Result<()> {
         sid
     };
     match server {
-        Ok(sid) if user_sid().is_ok_and(|ours| ours == sid) => Ok(()),
+        Ok(sid) if user_sid().is_ok_and(|ours| ours == sid) => Ok(pid),
         Ok(sid) => Err(denied(format!("the pipe is served by another user ({sid})"))),
         Err(e) => Err(denied(format!("cannot tell which user serves the pipe: {e}"))),
     }
