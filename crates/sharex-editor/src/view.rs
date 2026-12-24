@@ -640,8 +640,7 @@ impl EditorView {
                     && let Some(r) = self.editor.pending_crop
                     && r.contains(p)
                 {
-                    let changes = self.editor.confirm_crop();
-                    self.apply(changes, window, cx);
+                    self.confirm_crop(window, cx);
                     return;
                 }
                 // A handle of the pending crop resizes it.
@@ -1071,11 +1070,8 @@ impl EditorView {
                 Changes::NONE
             }
             (false, false, "enter") => {
-                let changes = self.editor.confirm_crop();
-                if changes.image {
-                    self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx);
-                }
-                changes
+                self.confirm_crop(window, cx);
+                Changes::NONE
             }
             (false, false, "escape") if self.modal.is_some() || self.context_menu.is_some() => {
                 self.modal = None;
@@ -1116,6 +1112,15 @@ impl EditorView {
     }
 
     // ----- commands -----
+
+    /// Crops the image to the pending crop (its button, Enter or a double click in it) and says so.
+    fn confirm_crop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = self.editor.confirm_crop();
+        self.apply(changes, window, cx);
+        if changes.image {
+            self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx);
+        }
+    }
 
     /// `Copy`: the image to the clipboard, by the host's copy when it gives one (`HasHostCopyHandler`, as the rest of
     /// ShareX copies images), then the notification and, with Auto close editor on task, the editor closes.
@@ -2351,13 +2356,7 @@ impl EditorView {
                 .justify_center()
                 .cursor_pointer()
                 .child(tr(s::EditorView_Crop))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let changes = this.editor.confirm_crop();
-                    if changes.image {
-                        this.apply(changes, window, cx);
-                        this.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx);
-                    }
-                }))
+                .on_click(cx.listener(|this, _, window, cx| this.confirm_crop(window, cx)))
                 .into_any_element(),
         );
         out
@@ -2815,6 +2814,20 @@ mod tests {
         cx.executor().advance_clock(Duration::from_millis(1500));
         cx.run_until_parked();
         assert!(view.update(cx, |v, _| v.notification.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_double_click_in_the_crop_crops_and_says_so(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            v.editor.options.show_notifications = true;
+            v.editor.set_tool(EditorTool::Crop);
+            v.editor.pending_crop = Some(sharex_annotate::Rect::new(100.0, 50.0, 300.0, 250.0));
+            let position = v.placement.to_window(P::new(200.0, 150.0));
+            v.on_mouse_down(&MouseDownEvent { button: MouseButton::Left, position, click_count: 2, ..Default::default() }, window, cx);
+            assert_eq!((v.editor.document.width(), v.editor.document.height()), (200, 200));
+            assert!(v.notification.is_some());
+        });
     }
 
     #[gpui::test]
