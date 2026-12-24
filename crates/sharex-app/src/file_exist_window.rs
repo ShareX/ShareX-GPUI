@@ -33,6 +33,7 @@ use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr};
 use sharex_theme::Palette;
 use sharex_ui::size_to_content::{fit_to_content, Fit, Placement};
+use sharex_ui::text_undo::SetText as _;
 use sharex_ui::{content_text, hsla, icon, Theme};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -234,8 +235,8 @@ impl FileExistWindow {
         if let Some(taken) = self.info.taken(&answer, Path::exists) {
             self.info = FileExist::new(taken);
             let stem = self.info.stem.clone();
+            self.name.set_text(stem, window, cx);
             self.name.update(cx, |s, cx| {
-                s.set_value(stem, window, cx);
                 s.focus(window, cx);
                 s.select_all(window, cx);
             });
