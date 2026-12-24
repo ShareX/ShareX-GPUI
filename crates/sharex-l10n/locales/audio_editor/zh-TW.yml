@@ -7,7 +7,7 @@ audio_editor:
   AudioFiles: "音訊檔案"
   AudioProjects: "音訊專案"
   Balance: "平衡"
-  BitDepth: "色彩深度"
+  BitDepth: "位元深度"
   Bits: "{0} 位元"
   BitsFloat: "{0} 位元浮點"
   Decibels: "{0} dB"
