@@ -4,6 +4,7 @@
 //! strokes do. The stroke itself is the brush engine's, painting into the target chosen when it starts.
 
 use std::any::Any;
+use std::collections::HashSet;
 
 use sharex_imaging::effects::skia::DotNetRandom;
 use sharex_l10n::photo_editor as s;
@@ -129,6 +130,10 @@ pub trait BrushKind: Any {
     fn can_start(&mut self, _base: &mut BrushBase, _host: &mut dyn EditorHost, _input: &ToolInput) -> bool {
         true
     }
+
+    /// Takes back what [`Self::can_start`] changed in the document, as the stroke painted nothing and so records no
+    /// history step (C# leaves the change there without one).
+    fn undo_start(&mut self, _host: &mut dyn EditorHost) {}
     fn configure_stroke(&mut self, base: &BrushBase, host: &mut dyn EditorHost, stroke: &mut BrushStroke, input: &ToolInput);
     /// The stroke has painted: by default the target is applied and the history recorded.
     fn on_stroke_finished(&mut self, base: &mut BrushBase, host: &mut dyn EditorHost) {
@@ -267,7 +272,10 @@ impl BrushBase {
         if !input.left_button || host.document().is_none() || !kind.can_start(self, host, input) {
             return;
         }
-        let Some(target) = self.resolve_target(host, kind) else { return };
+        let Some(target) = self.resolve_target(host, kind) else {
+            kind.undo_start(host);
+            return;
+        };
         self.target = Some(target.clone());
         let quick = target.surface == PaintSurface::QuickMask;
         let selection = if quick { None } else { host.document().and_then(|d| d.selection().cloned()) };
@@ -351,6 +359,8 @@ impl BrushBase {
             self.stroke = Some(stroke);
             kind.on_stroke_finished(self, host);
             self.stroke = None;
+        } else {
+            kind.undo_start(host);
         }
         self.target = None;
         self.quick_mask = None;
@@ -901,11 +911,20 @@ pub struct AdjustmentBrushKind {
     pub adjustment: AdjustmentKind,
     pub amount: f32,
     pub new_layer_each_time: bool,
+    added: Option<AddedLayer>,
+}
+
+/// The layer a stroke of the Adjustment Brush added, and what was active before it.
+struct AddedLayer {
+    layer: LayerId,
+    active: Option<LayerId>,
+    selected: HashSet<LayerId>,
+    editing_mask: bool,
 }
 
 impl Default for AdjustmentBrushKind {
     fn default() -> Self {
-        Self { adjustment: AdjustmentKind::Exposure, amount: 1.0, new_layer_each_time: false }
+        Self { adjustment: AdjustmentKind::Exposure, amount: 1.0, new_layer_each_time: false, added: None }
     }
 }
 
@@ -938,6 +957,7 @@ impl BrushKind for AdjustmentBrushKind {
     }
 
     fn can_start(&mut self, _base: &mut BrushBase, host: &mut dyn EditorHost, _input: &ToolInput) -> bool {
+        self.added = None;
         let Some(doc) = host.document_mut() else { return false };
         let existing = doc.active_layer.filter(|&id| {
             doc.find_layer(id).is_some_and(|l| {
@@ -951,6 +971,7 @@ impl BrushKind for AdjustmentBrushKind {
                 let mut layer = Layer::adjustment(name, self.settings());
                 layer.mask = Some(Mask::new(doc.width(), doc.height(), 0));
                 let id = layer.id();
+                self.added = Some(AddedLayer { layer: id, active: doc.active_layer, selected: doc.selected_layer_ids.clone(), editing_mask: doc.editing_mask });
                 doc.add_layer(layer, None);
                 id
             }
@@ -959,6 +980,18 @@ impl BrushKind for AdjustmentBrushKind {
         doc.editing_mask = true;
         host.refresh_panels();
         true
+    }
+
+    fn undo_start(&mut self, host: &mut dyn EditorHost) {
+        let (Some(added), Some(doc)) = (self.added.take(), host.document_mut()) else { return };
+        if doc.remove_layer(added.layer).is_none() {
+            return;
+        }
+        doc.active_layer = added.active;
+        doc.selected_layer_ids = added.selected;
+        doc.editing_mask = added.editing_mask;
+        host.refresh_panels();
+        host.invalidate_canvas(None);
     }
 
     fn configure_stroke(&mut self, _base: &BrushBase, _host: &mut dyn EditorHost, stroke: &mut BrushStroke, input: &ToolInput) {
@@ -993,5 +1026,29 @@ impl BrushKind for AdjustmentBrushKind {
             ("newlayer", OptionValue::Bool(v)) => self.new_layer_each_time = *v,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::*;
+    use crate::surface::new_pixmap;
+
+    #[test]
+    fn an_adjustment_stroke_that_paints_nothing_adds_no_layer() {
+        let mut host = TestHost::new(new_pixmap(40, 30));
+        let before = (host.doc.active_layer, host.doc.selected_layer_ids.clone(), host.doc.editing_mask, host.doc.all_layers().len());
+        let mut tool = AdjustmentBrushTool::new(AdjustmentBrushKind::default());
+        for (x, steps) in [(-500.0, 1), (20.0, 2)] {
+            tool.pointer_down(&mut host, &at(x, 15.0));
+            tool.pointer_up(&mut host, &at(x, 15.0));
+            assert_eq!(host.doc.history().entries().len(), steps, "{x}");
+            if steps == 1 {
+                assert_eq!((host.doc.active_layer, host.doc.selected_layer_ids.clone(), host.doc.editing_mask, host.doc.all_layers().len()), before);
+            }
+        }
+        assert_eq!(host.doc.all_layers().len(), before.3 + 1);
+        assert!(host.doc.editing_mask);
     }
 }

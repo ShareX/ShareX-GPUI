@@ -185,11 +185,13 @@ pub struct BackgroundEraserKind {
     pub contiguous: bool,
     pub tolerance: i32,
     pub protect_foreground: bool,
+    /// The Background layer this stroke made a normal one, and its name.
+    unlocked: Option<(LayerId, String)>,
 }
 
 impl Default for BackgroundEraserKind {
     fn default() -> Self {
-        Self { sample_mode: EraserSampling::Continuous, contiguous: true, tolerance: 50, protect_foreground: false }
+        Self { sample_mode: EraserSampling::Continuous, contiguous: true, tolerance: 50, protect_foreground: false, unlocked: None }
     }
 }
 
@@ -221,16 +223,25 @@ impl BrushKind for BackgroundEraserKind {
 
     /// A locked Background layer becomes a normal layer, so it can be erased to transparency.
     fn can_start(&mut self, _base: &mut BrushBase, host: &mut dyn EditorHost, _input: &ToolInput) -> bool {
+        self.unlocked = None;
         let Some(doc) = host.document_mut() else { return true };
         if let Some(layer) = doc.active_layer.and_then(|id| doc.find_layer_mut(id))
             && layer.is_raster()
             && layer.is_background
         {
             layer.set_background(false);
-            layer.name = tr(s::LayerNames_Layer0).into();
+            self.unlocked = Some((layer.id(), std::mem::replace(&mut layer.name, tr(s::LayerNames_Layer0).into())));
             host.refresh_panels();
         }
         true
+    }
+
+    fn undo_start(&mut self, host: &mut dyn EditorHost) {
+        let Some((id, name)) = self.unlocked.take() else { return };
+        let Some(layer) = host.document_mut().and_then(|d| d.find_layer_mut(id)) else { return };
+        layer.set_background(true);
+        layer.name = name;
+        host.refresh_panels();
     }
 
     fn configure_stroke(&mut self, _base: &BrushBase, host: &mut dyn EditorHost, stroke: &mut BrushStroke, _input: &ToolInput) {
@@ -771,6 +782,27 @@ impl BrushKind for ArtHistoryBrushKind {
             ("area", OptionValue::Number(v)) => self.area = *v as f32,
             ("tolerance", OptionValue::Number(v)) => self.tolerance = *v as i32,
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::super::Tool;
+    use super::*;
+
+    #[test]
+    fn a_background_eraser_stroke_that_paints_nothing_leaves_the_background_layer() {
+        let mut host = TestHost::new(crate::surface::new_pixmap(40, 30));
+        let id = host.doc.active_layer.unwrap();
+        host.doc.find_layer_mut(id).unwrap().set_background(true);
+        let mut tool = BackgroundEraserTool::background_eraser();
+        for (x, background, name) in [(-500.0, true, "Layer"), (20.0, false, tr(s::LayerNames_Layer0))] {
+            tool.pointer_down(&mut host, &at(x, 15.0));
+            tool.pointer_up(&mut host, &at(x, 15.0));
+            let layer = host.doc.find_layer(id).unwrap();
+            assert_eq!((layer.is_background, layer.lock_transparency, layer.name.as_str()), (background, background, name), "{x}");
         }
     }
 }
