@@ -22,7 +22,7 @@ sha2.workspace = true
 # The compositor: the preview and the export draw every frame with the same shaders. The version GPUI builds on Linux.
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan", "gles"] }
 bytemuck = { version = "1", features = ["derive"] }
-pollster = "0.4"
+pollster = "1.0"
 
 [dev-dependencies]
 sharex-test-support.workspace = true
