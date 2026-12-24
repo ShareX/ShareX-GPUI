@@ -16,9 +16,9 @@ use sharex_photo_editor::color::Color;
 use sharex_photo_editor::commands::{CommandOutcome, MaskMode};
 use sharex_photo_editor::geometry::Matrix;
 use sharex_photo_editor::imaging::mask_ops;
-use sharex_photo_editor::kinds::FillKind;
-use sharex_photo_editor::shape::StrokePosition;
-use sharex_photo_editor::text::TextAlignment;
+use sharex_photo_editor::kinds::{FillContent, FillKind, SmartObjectContent};
+use sharex_photo_editor::shape::{ShapeContent, StrokePosition};
+use sharex_photo_editor::text::{TextAlignment, TextContent};
 use sharex_photo_editor::layer::{Layer, LayerContent};
 use sharex_photo_editor::tools::dotnet_fixed;
 use sharex_ui::hsla;
@@ -236,6 +236,26 @@ impl PhotoEditorWindow {
             window,
             cx,
         );
+    }
+
+    /// [`Self::commit_layer`] for the active fill layer, as Change Fill.
+    fn commit_fill(&mut self, change: impl FnOnce(&mut FillContent), window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_layer(s::PropertiesPanel_ChangeFill, |l| if let LayerContent::Fill(fill) = &mut l.content { change(fill) }, window, cx);
+    }
+
+    /// [`Self::commit_layer`] for the active type layer.
+    fn commit_text(&mut self, name: Key, change: impl FnOnce(&mut TextContent), window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_layer(name, |l| if let LayerContent::Text(text) = &mut l.content { change(text) }, window, cx);
+    }
+
+    /// [`Self::commit_layer`] for the active shape layer.
+    fn commit_shape(&mut self, name: Key, change: impl FnOnce(&mut ShapeContent), window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_layer(name, |l| if let LayerContent::Shape(shape) = &mut l.content { change(shape) }, window, cx);
+    }
+
+    /// [`Self::commit_layer`] for the active smart object.
+    fn commit_smart(&mut self, name: Key, change: impl FnOnce(&mut SmartObjectContent), window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_layer(name, |l| if let LayerContent::SmartObject(smart) = &mut l.content { change(smart) }, window, cx);
     }
 
     /// A Properties panel number box's new value (from its box or its slider).
@@ -607,10 +627,8 @@ impl PhotoEditorWindow {
                 let view = cx.entity().downgrade();
                 let check = controls::check_box(("pe-prop-filter", n), name, on, move |value, window, cx| {
                     let _ = view.update(cx, |v, cx| {
-                        v.commit_layer(s::PropertiesPanel_ToggleSmartFilter, move |l| {
-                            if let LayerContent::SmartObject(smart) = &mut l.content
-                                && let Some(f) = smart.filters.get_mut(n)
-                            {
+                        v.commit_smart(s::PropertiesPanel_ToggleSmartFilter, move |smart| {
+                            if let Some(f) = smart.filters.get_mut(n) {
                                 f.enabled = value;
                             }
                         }, window, cx);
@@ -619,10 +637,8 @@ impl PhotoEditorWindow {
                 let remove = controls::icon_button(("pe-prop-filter-remove", n), tr(s::PropertiesPanel_DeleteSmartFilterTip), sharex_icons::photo_editor::CLOSE, 10.0, (20.0, 20.0), false)
                     .tip_styled(tr(s::PropertiesPanel_DeleteSmartFilterTip), crate::window::tooltip_style())
                     .on_click(cx.listener(move |v, _, window, cx| {
-                        v.commit_layer(s::PropertiesPanel_DeleteSmartFilter, move |l| {
-                            if let LayerContent::SmartObject(smart) = &mut l.content
-                                && n < smart.filters.len()
-                            {
+                        v.commit_smart(s::PropertiesPanel_DeleteSmartFilter, move |smart| {
+                            if n < smart.filters.len() {
                                 smart.filters.remove(n);
                             }
                         }, window, cx);
@@ -632,11 +648,7 @@ impl PhotoEditorWindow {
             }
         }
         let reset = self.property_button("pe-prop-reset-transform", tr(s::PropertiesPanel_ResetTransform), |v, window, cx| {
-            v.commit_layer(s::PropertiesPanel_ResetTransform, |l| {
-                if let LayerContent::SmartObject(smart) = &mut l.content {
-                    smart.transform = Matrix::IDENTITY;
-                }
-            }, window, cx)
+            v.commit_smart(s::PropertiesPanel_ResetTransform, |smart| smart.transform = Matrix::IDENTITY, window, cx)
         }, cx);
         let rasterize = self.command_button("pe-prop-rasterize", tr(s::EditorCommands_Rasterize), "layer.rasterize", cx);
         items.push(row(vec![reset, rasterize]));
@@ -669,20 +681,12 @@ impl PhotoEditorWindow {
         let kinds: Vec<SharedString> = FILL_KINDS.iter().map(|(_, n)| tr(*n).into()).collect();
         items.push(self.property_combo("pe-prop-fill-kind", tr(s::PropertiesPanel_FillLayer), kinds, kind_index, |v, n, window, cx| {
             let kind = FILL_KINDS[n].0;
-            v.commit_layer(s::PropertiesPanel_ChangeFill, move |l| {
-                if let LayerContent::Fill(f) = &mut l.content {
-                    f.fill_kind = kind;
-                }
-            }, window, cx);
+            v.commit_fill(move |f| f.fill_kind = kind, window, cx);
         }, window, cx));
         match fill.fill_kind {
             FillKind::SolidColor => {
                 let button = self.property_color_button("pe-prop-fill-color", Some(fill.color), (60.0, 20.0), tr(s::EditorCommands_SolidColor), fill.color, |v, c, window, cx| {
-                    v.commit_layer(s::PropertiesPanel_ChangeFill, move |l| {
-                        if let LayerContent::Fill(f) = &mut l.content {
-                            f.color = c;
-                        }
-                    }, window, cx);
+                    v.commit_fill(move |f| f.color = c, window, cx);
                 }, cx);
                 items.push(Self::left(button));
             }
@@ -693,11 +697,7 @@ impl PhotoEditorWindow {
                     v.edit_gradient(gradient.clone(), window, cx, move |v, mut g, window, cx| {
                         // `g.Angle = fill.Gradient.Angle`.
                         g.angle = angle;
-                        v.commit_layer(s::PropertiesPanel_ChangeFill, move |l| {
-                            if let LayerContent::Fill(f) = &mut l.content {
-                                f.gradient = g;
-                            }
-                        }, window, cx);
+                        v.commit_fill(move |f| f.gradient = g, window, cx);
                     });
                 }, cx);
                 items.push(Self::left(edit));
@@ -724,11 +724,7 @@ impl PhotoEditorWindow {
                 let names: Vec<SharedString> = patterns.iter().map(|p| p.name.clone().into()).collect();
                 items.push(self.property_combo("pe-prop-fill-pattern", tr(s::FillDialog_PatternColon), names, current, move |v, n, window, cx| {
                     let Some(pattern) = v.patterns().get(n).cloned() else { return };
-                    v.commit_layer(s::PropertiesPanel_ChangeFill, move |l| {
-                        if let LayerContent::Fill(f) = &mut l.content {
-                            f.pattern = Some(pattern);
-                        }
-                    }, window, cx);
+                    v.commit_fill(move |f| f.pattern = Some(pattern), window, cx);
                 }, window, cx));
                 items.push(self.property_slider("pe-prop-fill-scale", tr(s::EditorCommands_Scale), (fill.pattern_scale * 100.0) as f64, window, cx));
             }
@@ -826,7 +822,7 @@ impl PhotoEditorWindow {
     }
 
     /// A change of the active text layer made at once and recorded after the changes settle (`Changed`).
-    fn change_text(&mut self, history: Key, change: impl FnOnce(&mut sharex_photo_editor::text::TextContent), window: &mut Window, cx: &mut Context<Self>) {
+    fn change_text(&mut self, history: Key, change: impl FnOnce(&mut TextContent), window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.active else { return };
         let Some(LayerContent::Text(text)) = self.docs[i].doc.active_mut().map(|l| &mut l.content) else { return };
         change(text);
@@ -910,11 +906,7 @@ impl PhotoEditorWindow {
         let leading = self.property_slider("pe-prop-text-leading", tr(s::PropertiesPanel_LeadingColon), t.leading as f64, window, cx);
         let tracking = self.property_slider("pe-prop-text-tracking", tr(s::PropertiesPanel_TrackingColon), t.tracking as f64, window, cx);
         let color = self.property_color_button("pe-prop-text-color", Some(t.color), (40.0, 16.0), tr(s::PropertiesPanel_TextColor), t.color, |v, c, window, cx| {
-            v.commit_layer(s::PropertiesPanel_SetTextColor, move |l| {
-                if let LayerContent::Text(t) = &mut l.content {
-                    t.color = c;
-                }
-            }, window, cx);
+            v.commit_text(s::PropertiesPanel_SetTextColor, move |t| t.color = c, window, cx);
         }, cx);
         let bold = self.property_check("pe-prop-bold", tr(s::PropertiesPanel_Bold), t.bold, |v, on, window, cx| v.change_text(s::PropertiesPanel_Bold, move |t| t.bold = on, window, cx), cx);
         let italic = self.property_check("pe-prop-italic", tr(s::PropertiesPanel_Italic), t.italic, |v, on, window, cx| v.change_text(s::PropertiesPanel_Italic, move |t| t.italic = on, window, cx), cx);
@@ -937,11 +929,7 @@ impl PhotoEditorWindow {
         let names: Vec<SharedString> = ALIGNMENTS.iter().map(|(_, n)| tr(*n).into()).collect();
         items.push(self.property_combo("pe-prop-align", tr(s::PropertiesPanel_Paragraph), names, alignment, |v, n, window, cx| {
             let alignment = ALIGNMENTS[n].0;
-            v.commit_layer(s::PropertiesPanel_AlignText, move |l| {
-                if let LayerContent::Text(t) = &mut l.content {
-                    t.alignment = alignment;
-                }
-            }, window, cx);
+            v.commit_text(s::PropertiesPanel_AlignText, move |t| t.alignment = alignment, window, cx);
         }, window, cx));
         let rasterize = self.command_button("pe-prop-rasterize-type", tr(s::PropertiesPanel_RasterizeType), "layer.rasterize", cx);
         let shape = self.command_button("pe-prop-to-shape", tr(s::EditorCommands_ConvertToShape), "type.convertToShape", cx);
@@ -955,44 +943,29 @@ impl PhotoEditorWindow {
         let b = shape.path.bounds();
         items.push(header(tr(s::PropertiesPanel_ShapeProperties)));
         items.push(text(shape_bounds_text(b.left, b.top, b.width(), b.height())));
-        let set = |f: fn(&mut sharex_photo_editor::shape::ShapeContent, Option<Color>), c: Option<Color>| {
-            move |l: &mut Layer| {
-                if let LayerContent::Shape(sh) = &mut l.content {
-                    f(sh, c);
-                }
-            }
-        };
         let fill = self.property_color_button("pe-prop-shape-fill", shape.fill_color, (40.0, 16.0), tr(s::EditorCommands_Fill), shape.fill_color.unwrap_or(Color::rgb(0x80, 0x80, 0x80)), move |v, c, window, cx| {
-            v.commit_layer(s::PropertiesPanel_SetFill, set(|sh, c| sh.fill_color = c, Some(c)), window, cx);
+            v.commit_shape(s::PropertiesPanel_SetFill, move |sh| sh.fill_color = Some(c), window, cx);
         }, cx);
         let no_fill = self.property_check("pe-prop-shape-no-fill", tr(s::PropertiesPanel_None), shape.fill_color.is_none(), move |v, on, window, cx| {
             let c = if on { None } else { Some(Color::rgb(0x80, 0x80, 0x80)) };
-            v.commit_layer(s::PropertiesPanel_SetFill, set(|sh, c| sh.fill_color = c, c), window, cx);
+            v.commit_shape(s::PropertiesPanel_SetFill, move |sh| sh.fill_color = c, window, cx);
         }, cx);
         let stroke = self.property_color_button("pe-prop-shape-stroke", shape.stroke_color, (40.0, 16.0), tr(s::EditorCommands_Stroke), shape.stroke_color.unwrap_or(Color::BLACK), move |v, c, window, cx| {
-            v.commit_layer(s::PropertiesPanel_SetStroke, set(|sh, c| sh.stroke_color = c, Some(c)), window, cx);
+            v.commit_shape(s::PropertiesPanel_SetStroke, move |sh| sh.stroke_color = Some(c), window, cx);
         }, cx);
         let no_stroke = self.property_check("pe-prop-shape-no-stroke", tr(s::PropertiesPanel_None), shape.stroke_color.is_none(), move |v, on, window, cx| {
             let c = if on { None } else { Some(Color::BLACK) };
-            v.commit_layer(s::PropertiesPanel_SetStroke, set(|sh, c| sh.stroke_color = c, c), window, cx);
+            v.commit_shape(s::PropertiesPanel_SetStroke, move |sh| sh.stroke_color = c, window, cx);
         }, cx);
         let width = self.property_slider("pe-prop-shape-width", tr(s::EditorCommands_WidthColon), shape.stroke_width as f64, window, cx);
         let position = STROKE_POSITIONS.iter().position(|(p, _)| *p == shape.stroke_alignment).unwrap_or(0);
         let names: Vec<SharedString> = STROKE_POSITIONS.iter().map(|(_, n)| tr(*n).into()).collect();
         let align = self.property_combo("pe-prop-shape-align", tr(s::PropertiesPanel_AlignColon), names, position, |v, n, window, cx| {
             let p = STROKE_POSITIONS[n].0;
-            v.commit_layer(s::PropertiesPanel_SetStrokeAlignment, move |l| {
-                if let LayerContent::Shape(sh) = &mut l.content {
-                    sh.stroke_alignment = p;
-                }
-            }, window, cx);
+            v.commit_shape(s::PropertiesPanel_SetStrokeAlignment, move |sh| sh.stroke_alignment = p, window, cx);
         }, window, cx);
         let dashed = self.property_check("pe-prop-shape-dashed", tr(s::PropertiesPanel_Dashed), shape.dashed, |v, on, window, cx| {
-            v.commit_layer(s::PropertiesPanel_SetStrokeType, move |l| {
-                if let LayerContent::Shape(sh) = &mut l.content {
-                    sh.dashed = on;
-                }
-            }, window, cx);
+            v.commit_shape(s::PropertiesPanel_SetStrokeType, move |sh| sh.dashed = on, window, cx);
         }, cx);
         items.push(form(
             vec![
