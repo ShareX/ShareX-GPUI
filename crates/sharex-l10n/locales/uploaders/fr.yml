@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "Terminer l’autorisation"
   DestinationSettings_Connect_Imgur_account_first: "Connectez d’abord un compte Imgur"
   DestinationSettings_Connect_account: "Connecter le compte"
-  DestinationSettings_Connected: "Connecté !"
+  DestinationSettings_Connected: "Connecté"
   DestinationSettings_Connected_as: "Connecté en tant que {0}"
   DestinationSettings_Device: "Périphérique:"
   DestinationSettings_Device_count_plural: "{0} appareils chargés"

@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "Selesaikan otorisasi"
   DestinationSettings_Connect_Imgur_account_first: "Hubungkan akun Imgur terlebih dahulu"
   DestinationSettings_Connect_account: "Hubungkan akun"
-  DestinationSettings_Connected: "Tersambung!"
+  DestinationSettings_Connected: "Tersambung"
   DestinationSettings_Connected_as: "Terhubung sebagai {0}"
   DestinationSettings_Device: "Perangkat:"
   DestinationSettings_Device_count_plural: "{0} perangkat dimuat"

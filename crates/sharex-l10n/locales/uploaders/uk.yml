@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "Завершити авторизацію"
   DestinationSettings_Connect_Imgur_account_first: "Спочатку підключіть обліковий запис Imgur"
   DestinationSettings_Connect_account: "Підключити обліковий запис"
-  DestinationSettings_Connected: "З’єднано!"
+  DestinationSettings_Connected: "З’єднано"
   DestinationSettings_Connected_as: "Підключено як {0}"
   DestinationSettings_Device: "Пристрій:"
   DestinationSettings_Device_count_plural: "Завантажено пристроїв: {0}"

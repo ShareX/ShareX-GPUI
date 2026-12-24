@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "Engedélyezés befejezése"
   DestinationSettings_Connect_Imgur_account_first: "Előbb csatlakoztasson egy Imgur-fiókot"
   DestinationSettings_Connect_account: "Fiók csatlakoztatása"
-  DestinationSettings_Connected: "Csatlakozva!"
+  DestinationSettings_Connected: "Csatlakozva"
   DestinationSettings_Connected_as: "Csatlakoztatva mint {0}"
   DestinationSettings_Device: "Eszköz:"
   DestinationSettings_Device_count_plural: "{0} eszköz betöltve"

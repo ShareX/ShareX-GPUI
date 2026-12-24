@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "Finalizează autorizarea"
   DestinationSettings_Connect_Imgur_account_first: "Conectați mai întâi un cont Imgur"
   DestinationSettings_Connect_account: "Conectează contul"
-  DestinationSettings_Connected: "Conectat!"
+  DestinationSettings_Connected: "Conectat"
   DestinationSettings_Connected_as: "Conectat ca {0}"
   DestinationSettings_Device: "Dispozitiv:"
   DestinationSettings_Device_count_plural: "{0} dispozitive încărcate"

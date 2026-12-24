@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "Dokończ autoryzację"
   DestinationSettings_Connect_Imgur_account_first: "Najpierw połącz konto Imgur"
   DestinationSettings_Connect_account: "Połącz konto"
-  DestinationSettings_Connected: "Połączony!"
+  DestinationSettings_Connected: "Połączony"
   DestinationSettings_Connected_as: "Połączono jako {0}"
   DestinationSettings_Device: "Urządzenie:"
   DestinationSettings_Device_count_plural: "Załadowano urządzeń: {0}"

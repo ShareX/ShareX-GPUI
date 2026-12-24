@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "تکمیل مجوز"
   DestinationSettings_Connect_Imgur_account_first: "ابتدا یک حساب Imgur متصل کنید"
   DestinationSettings_Connect_account: "اتصال حساب"
-  DestinationSettings_Connected: "متصل شد!"
+  DestinationSettings_Connected: "متصل شد"
   DestinationSettings_Connected_as: "متصل به‌عنوان {0}"
   DestinationSettings_Device: "دستگاه:"
   DestinationSettings_Device_count_plural: "{0} دستگاه بارگیری شد"

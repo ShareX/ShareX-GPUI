@@ -977,7 +977,7 @@ main:
   TaskHelpers_RemoteStorageNotConfigured: "Konfigurasikan pengunggah Amazon S3, FTP, FTPS, atau SFTP di pengaturan Tujuan sebelum membuka browser penyimpanan jarak jauh."
   TaskHelpers_SetActiveCustomUploaderConfirmation: "Tetapkan \"{0}\" sebagai pengunggah khusus aktif untuk {1}?"
   TaskHelpers_ToggleHotkeys_Hotkeys_disabled_: "Tombol pintas dinonaktifkan."
-  TaskHelpers_ToggleHotkeys_Hotkeys_enabled_: "Tombol pintas diaktifkan"
+  TaskHelpers_ToggleHotkeys_Hotkeys_enabled_: "Tombol pintas diaktifkan."
   TaskListView_Elapsed: "Berlalu"
   TaskListView_Filename: "Nama file"
   TaskListView_History: "Riwayat"

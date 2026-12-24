@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "Hoàn tất ủy quyền"
   DestinationSettings_Connect_Imgur_account_first: "Hãy kết nối tài khoản Imgur trước"
   DestinationSettings_Connect_account: "Kết nối tài khoản"
-  DestinationSettings_Connected: "Đã kết nối!"
+  DestinationSettings_Connected: "Đã kết nối"
   DestinationSettings_Connected_as: "Đã kết nối với tên {0}"
   DestinationSettings_Device: "Thiết bị:"
   DestinationSettings_Device_count_plural: "Đã tải {0} thiết bị"

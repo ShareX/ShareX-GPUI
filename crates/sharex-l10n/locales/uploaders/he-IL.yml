@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "השלמת הרשאה"
   DestinationSettings_Connect_Imgur_account_first: "יש לחבר תחילה חשבון Imgur"
   DestinationSettings_Connect_account: "חיבור חשבון"
-  DestinationSettings_Connected: "מחובר!"
+  DestinationSettings_Connected: "מחובר"
   DestinationSettings_Connected_as: "מחובר בתור {0}"
   DestinationSettings_Device: "התקן:"
   DestinationSettings_Device_count_plural: "{0} התקנים נטענו"
