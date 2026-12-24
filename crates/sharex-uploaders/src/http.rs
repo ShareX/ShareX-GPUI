@@ -131,6 +131,16 @@ pub enum Body {
 }
 
 impl Body {
+    /// Whether the body gives the header `name` of its request: the length always, the type when it has one.
+    fn sets_header(&self, name: &str) -> bool {
+        let typed = match self {
+            Self::None => false,
+            Self::Bytes(_, content_type) | Self::Stream { content_type, .. } | Self::StreamRange { content_type, .. } => content_type.is_some(),
+            Self::Multipart(_) | Self::MultipartRelated { .. } => true,
+        };
+        name.eq_ignore_ascii_case("content-length") || typed && name.eq_ignore_ascii_case("content-type")
+    }
+
     /// A JSON request body (`application/json`).
     pub fn json(bytes: impl Into<Vec<u8>>) -> Self {
         Self::Bytes(bytes.into(), Some("application/json".into()))
@@ -1100,6 +1110,9 @@ fn send_blocking(client: &Client, job: &Job, method: Method, url: &str, headers:
     for (k, v) in headers {
         if k.eq_ignore_ascii_case("cookie") {
             cookie_header = Some(v.clone());
+        } else if body.sets_header(k) {
+            // Set with the body below; `set` replaces a header only when its name is written the same way.
+            continue;
         } else {
             request = request.set(k, v);
         }
