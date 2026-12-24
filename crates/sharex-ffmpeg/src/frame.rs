@@ -214,6 +214,13 @@ impl Packet {
         // SAFETY: a valid packet.
         unsafe { self.0.as_ref().stream_index.max(0) as usize }
     }
+
+    /// When it is shown or heard, if it says, and for how long (0 when it doesn't say), in the stream's time base.
+    pub(crate) fn time(&self) -> (Option<i64>, i64) {
+        // SAFETY: a valid packet.
+        let p = unsafe { self.0.as_ref() };
+        ((p.pts != NO_PTS).then_some(p.pts), p.duration)
+    }
 }
 
 impl Drop for Packet {

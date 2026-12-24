@@ -409,9 +409,9 @@ fn decode(path: &Path, rate: u32, channels: u8, sound: &Weak<Sound>, notify: &dy
 
 /// What the project keeps about a file, and the rate of its sound.
 pub fn probe(path: &Path) -> Result<(Source, u32)> {
-    let input = sharex_ffmpeg::Input::open(path)?;
-    let sound = input.best(sharex_ffmpeg::Kind::Audio).context("the file has no sound")?;
-    let duration = sharex_media::time::Time::from_seconds(sound.duration.unwrap_or(0.0));
+    let mut input = sharex_ffmpeg::Input::open(path)?;
+    let sound = input.best(sharex_ffmpeg::Kind::Audio).context("the file has no sound")?.clone();
+    let duration = sharex_media::time::Time::from_seconds(input.length(sound.index)?.unwrap_or(0.0));
     if duration <= sharex_media::time::Time::ZERO {
         anyhow::bail!("the sound has no length");
     }

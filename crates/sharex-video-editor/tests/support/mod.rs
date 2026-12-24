@@ -62,11 +62,13 @@ pub struct Video {
     pub codec: &'static str,
     /// The kind of file.
     pub format: &'static str,
+    /// Settings of that kind of file.
+    pub options: &'static [(&'static str, &'static str)],
 }
 
 impl Default for Video {
     fn default() -> Self {
-        Self { size: (640, 360), fps: 30, frames: 60, key_interval: 30, tone: Some(440.0), sound_from: 0, codec: "libx264", format: "mp4" }
+        Self { size: (640, 360), fps: 30, frames: 60, key_interval: 30, tone: Some(440.0), sound_from: 0, codec: "libx264", format: "mp4", options: &[] }
     }
 }
 
@@ -91,7 +93,7 @@ impl Video {
             let a = output.add(&e).unwrap();
             (e, a, tone)
         });
-        output.begin(&[]).unwrap();
+        output.begin(self.options).unwrap();
         for n in 0..self.frames {
             let mut frame = Frame::video(sys::AV_PIX_FMT_YUV420P, w, h).unwrap();
             frame.plane_mut(0, h as usize).unwrap().fill(luma(n));

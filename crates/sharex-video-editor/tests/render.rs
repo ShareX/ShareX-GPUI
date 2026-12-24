@@ -83,6 +83,24 @@ fn damaged(path: &std::path::Path, codec: &'static str) {
     }
 }
 
+/// As a browser records: no length and no index, as neither was known when the file began.
+#[test]
+fn a_video_that_does_not_say_its_length_opens() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("live");
+    let path = folder.file("a.webm");
+    Video { frames: 120, tone: None, codec: "libvpx-vp9", format: "webm", options: &[("live", "1")], ..Default::default() }.write(&path);
+    let length = probe(&path).unwrap().duration.seconds();
+    assert!((length - 4.0).abs() < 0.05, "{length}");
+    let mut source = VideoSource::open(&path, DecodeOptions::default()).unwrap();
+    for n in [0, 100, 3, 119, 50] {
+        let y = source.picture_at(frame(n)).unwrap().frame.plane(0, 1).unwrap()[10];
+        assert!(y.abs_diff(support::luma(n)) <= 2, "picture {n} is {y}");
+    }
+}
+
 #[test]
 fn a_project_draws_its_clips() {
     if !available() {

@@ -21,7 +21,7 @@ pub struct Stream {
     pub time_base: Rational,
     /// The first timestamp, in the time base; zero when unknown.
     pub start: i64,
-    /// The length in seconds, when the stream or its file says.
+    /// The length in seconds, when the stream or its file says. [`Input::length`] finds it out when neither does.
     pub duration: Option<f64>,
     pub width: u32,
     pub height: u32,
@@ -91,6 +91,32 @@ impl Input {
         best.or_else(|| self.streams.iter().find(|s| s.kind == kind && !s.attached_picture))
     }
 
+    /// The length of a stream in seconds. When the file doesn't say, as one a browser recorded or whose recording was broken
+    /// off, it is read to its end, where it is left with only this stream. `None` when there is nothing in the stream.
+    pub fn length(&mut self, stream: usize) -> Result<Option<f64>> {
+        let Some(s) = self.streams.get(stream).cloned() else { return Ok(None) };
+        if s.duration.is_some() {
+            return Ok(s.duration);
+        }
+        self.keep_only(&[stream]);
+        let mut packet = Packet::new()?;
+        let frame = s.frame_rate.map_or(0.0, |r| 1.0 / r.as_f64());
+        // Without times the lengths add up.
+        let (mut end, mut sum) = (0f64, 0f64);
+        // A file that breaks off ends there.
+        while self.read(&mut packet).unwrap_or(false) {
+            if packet.stream() != stream {
+                continue;
+            }
+            let (time, length) = packet.time();
+            let length = if length > 0 { length as f64 * s.time_base.as_f64() } else { frame };
+            sum += length;
+            let starts = time.map_or(sum - length, |t| (t - s.start) as f64 * s.time_base.as_f64());
+            end = end.max(starts + length);
+        }
+        Ok((end > 0.0).then_some(end))
+    }
+
     /// Makes the demuxer drop every stream but `keep`.
     pub fn keep_only(&mut self, keep: &[usize]) {
         for i in 0..self.streams.len() {
@@ -155,6 +181,8 @@ unsafe fn describe(s: &sys::AVStream, context: &sys::AVFormatContext) -> Stream 
         } else {
             (context.duration != NO_PTS && context.duration > 0).then(|| context.duration as f64 * micros.as_f64())
         };
+        // Worked out from the file's size and the sound's first packets it can be far off.
+        let duration = duration.filter(|_| context.duration_estimation_method != sys::AVFMT_DURATION_FROM_BITRATE);
         let rate = Rational::from(sys::av_guess_frame_rate((&raw const *context).cast_mut(), (&raw const *s).cast_mut(), ptr::null_mut()));
         let aspect = Rational::from(p.sample_aspect_ratio);
         Stream {
