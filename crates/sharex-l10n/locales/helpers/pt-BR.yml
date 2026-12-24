@@ -310,7 +310,7 @@ helpers:
   ReplCodeMenuEntry_rn_Random_number_0_to_9: "Número aleatório de 0 a 9 (repetir usando {n})"
   ReplCodeMenuEntry_rx_Random_hexadecimal: "Caractere hexadecimal aleatório. Repetir usando {n}"
   ReplCodeMenuEntry_s_Current_second: "Segundo atual"
-  ReplCodeMenuEntry_t_Title_of_active_window: "Titulo da janela ativa"
+  ReplCodeMenuEntry_t_Title_of_active_window: "Título da janela ativa"
   ReplCodeMenuEntry_uln_User_login_name: "Usuário"
   ReplCodeMenuEntry_un_User_name: "Nome do usuário"
   ReplCodeMenuEntry_unix_Unix_timestamp: "Horário UNIX"

@@ -217,7 +217,7 @@ main:
   ApplicationSettingsWindow_ShowMultiUploadWarning: "Avertizează înainte de încărcarea a mai mult de 10 fișiere"
   ApplicationSettingsWindow_ShowProgressInTaskbarButton: "Afișați progresul în butonul din bara de activități"
   ApplicationSettingsWindow_ShowProgressInTrayIcon: "Afișați progresul în pictograma din tavă"
-  ApplicationSettingsWindow_ShowRecentTasksInMainWindowOnStartup: "Afisați sarcinile recente în fereastra principală la pornire"
+  ApplicationSettingsWindow_ShowRecentTasksInMainWindowOnStartup: "Afișați sarcinile recente în fereastra principală la pornire"
   ApplicationSettingsWindow_ShowRecentTasksInTrayMenu: "Afișarea sarcinilor recente în bară"
   ApplicationSettingsWindow_ShowShareXInSendToMenu: "Afișați ShareX în meniul \"Trimitere la\""
   ApplicationSettingsWindow_ShowTaskBar: "Afișează bara de instrumente a sarcinilor"

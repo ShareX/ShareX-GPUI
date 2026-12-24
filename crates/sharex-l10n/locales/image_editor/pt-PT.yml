@@ -201,7 +201,7 @@ image_editor:
   EffectBrowserPanel_Effect_draw_text: "Texto"
   EffectBrowserPanel_Effect_dream_glow: "Brilho de sonho"
   EffectBrowserPanel_Effect_duotone_gradient_map: "Duotônico / Mapa de gradiente"
-  EffectBrowserPanel_Effect_edge_detect: "Detecção de bordas"
+  EffectBrowserPanel_Effect_edge_detect: "Deteção de bordas"
   EffectBrowserPanel_Effect_edge_feather: "Suavização das bordas"
   EffectBrowserPanel_Effect_emboss: "Relevo"
   EffectBrowserPanel_Effect_embroidery: "Bordado"
