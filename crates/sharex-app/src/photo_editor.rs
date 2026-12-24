@@ -41,11 +41,6 @@ fn services(task: &TaskSettings, cx: &mut App) -> PhotoEditorServices {
         save_settings: Some(Rc::new(move |settings, cx| AppState::get_mut(cx).tools_owner_mut(&settings_task).set_photo_editor_options(settings))),
         default_folder: Some(default_folder),
         upload_image: Some(Rc::new(move |image, cx| crate::upload_jobs::process_image_upload(image, upload_task.clone(), cx))),
-        copy_image: Some(Rc::new(|image, _| {
-            if let Err(e) = sharex_core::clipboard::copy_image(&image) {
-                log::error!("copying the image failed: {e:#}");
-            }
-        })),
         pin_image: Some(Rc::new(move |image, cx| crate::pin_to_screen::pin_image(image, &pin_task, cx))),
         print_image: crate::sys::print::AVAILABLE.then(|| -> sharex_photo_editor_ui::ImageAction { Rc::new(|image, cx| crate::print::print_image(std::sync::Arc::new(image), cx)) }),
         // `UploadManager.RunImageTask(copy, taskSettings)`.

@@ -100,8 +100,6 @@ pub struct PhotoEditorServices {
     pub save_settings: Option<Rc<dyn Fn(&EditorSettings, &mut App)>>,
     /// Uploads an image with the host's uploader.
     pub upload_image: Option<ImageAction>,
-    /// Copies an image to the clipboard.
-    pub copy_image: Option<ImageAction>,
     pub pin_image: Option<ImageAction>,
     pub print_image: Option<ImageAction>,
     /// Runs the host's after capture tasks for the image, with the file it came from.
