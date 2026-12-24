@@ -1325,7 +1325,7 @@ main:
   UpdateMessageWindow_ViewChangelog: "Xem nhật ký thay đổi"
   UploadInfoManager_ShowErrors_Upload_errors: "Lỗi tải lên"
   UploadManager_DownloadAndUploadFile_Download_failed: "Tải về thất bại:\n{0}"
-  UploadManager_UploadFile_File_upload: "Tải lên file"
+  UploadManager_UploadFile_File_upload: "Tải tệp lên"
   UploadManager_UploadFolder_Folder_upload: "Tải lên thư mục"
   UploadTask_CreateShareURLTask_Share_URL___0__: "Chia sẻ URL ({0})"
   UploadTask_CreateURLShortenerTask_Shorten_URL___0__: "Rút gọn URL ({0})"

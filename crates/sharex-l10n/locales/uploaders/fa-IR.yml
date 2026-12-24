@@ -608,7 +608,7 @@ uploaders:
   ResponseWindow_Result: "نتیجه"
   ResponseWindow_ShareX_Response: "ShareX - پاسخ"
   ResponseWindow_Shortened_URL: "URL کوتاه‌شده"
-  ResponseWindow_Status_code: "وضعیت code"
+  ResponseWindow_Status_code: "کد وضعیت"
   ResponseWindow_The_upload_completed_with_an_error: "بارگذاری با یک خطا تکمیل شد."
   ResponseWindow_Thumbnail_URL: "URL تصویر بندانگشتی"
   ResponseWindow_URL: "نشانی"
