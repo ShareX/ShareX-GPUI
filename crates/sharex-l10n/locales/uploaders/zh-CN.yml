@@ -44,7 +44,7 @@ uploaders:
   CustomUploaderBody_MultipartFormData: "表单数据 (multipart/form-data)"
   CustomUploaderBody_None: "无正文"
   CustomUploaderBody_XML: "XML (application/xml)"
-  CustomUploaderItem_File_form_name_must_be_configured: "“文件格式名称”必须配置。"
+  CustomUploaderItem_File_form_name_must_be_configured: "“文件表单名称”必须配置。"
   CustomUploaderItem_Request_URL_must_be_configured: "“请求 URL”必须配置。"
   CustomUploaderItem_Unable_to_parse_response: "无法解析主机 ({0}) 返回的响应内容。"
   CustomUploaderItem_Unsupported_custom_uploader: "不支持的自定义上传器"

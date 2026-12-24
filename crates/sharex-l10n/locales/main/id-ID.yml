@@ -1340,7 +1340,7 @@ main:
   WorkerTask_AllFilesFilter: "Semua file (*.*)"
   WorkerTask_ErrorTitle: "Kesalahan {0}"
   WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "{0} konfigurasi tidak valid atau hilang. Silakan periksa jendela \"Pengaturan tujuan\" untuk mengkonfigurasinya."
-  WouldYouLikeToEnableImageEffects: "Apakah Anda ingin mengaktifkan efek gambar?\n\nAnda dapat menonaktifkannya nanti dari menu \"Tugas setelah tangkapan\"."
+  WouldYouLikeToEnableImageEffects: "Apakah Anda ingin mengaktifkan efek gambar?\n\nAnda dapat menonaktifkannya nanti dari menu \"Tugas setelah penangkapan\"."
   WouldYouLikeToRetryClipboardUpload: "Apakah Anda ingin mencoba ulang unggahan clipboard?"
   YourAntiVirusSoftwareOrTheControlledFolderAccessFeatureInWindowsCouldBeBlockingShareX: "Perangkat lunak antivirus Anda atau fitur akses folder terkontrol di Windows mungkin memblokir ShareX."
   YourSystemAdminDisabledTheUploadFeature: "Admin sistem Anda menonaktifkan fitur unggah."

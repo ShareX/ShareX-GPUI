@@ -1339,7 +1339,7 @@ main:
   UploadTask_ThreadDoWork_URL_is_empty_: "URL이 비어있습니다."
   WorkerTask_AllFilesFilter: "모든 파일 (*.*)"
   WorkerTask_ErrorTitle: "{0} 오류"
-  WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "{0}의 설정이 올바르지 않거나 존재하지 않습니다. \"목적지 설정\" 창을 열어 설정 해 주세요."
+  WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "{0}의 설정이 올바르지 않거나 존재하지 않습니다. \"대상 설정\" 창을 열어 설정 해 주세요."
   WouldYouLikeToEnableImageEffects: "이미지 효과를 사용하시겠습니까?\n\n나중에 \"캡처 후 작업\" 메뉴에서 끌 수 있습니다."
   WouldYouLikeToRetryClipboardUpload: "클립보드 업로드를 다시 시도하시겠습니까?"
   YourAntiVirusSoftwareOrTheControlledFolderAccessFeatureInWindowsCouldBeBlockingShareX: "백신 소프트웨어나 Windows의 랜섬웨어 방지(제어된 폴더 액세스) 기능이 ShareX를 차단하고 있을 수 있습니다."

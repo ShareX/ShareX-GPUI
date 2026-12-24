@@ -1340,7 +1340,7 @@ main:
   WorkerTask_AllFilesFilter: "Tutti i file (*.*)"
   WorkerTask_ErrorTitle: "Errore di {0}"
   WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "{0} configurazione non valida o mancante. Controllare la finestra \"Impostazioni Destinazione\"."
-  WouldYouLikeToEnableImageEffects: "Vuoi abilitare gli effetti immagine?\n\nPuoi disabilitarli in seguito dal menu \"Attività dopo l'acquisizione\"."
+  WouldYouLikeToEnableImageEffects: "Vuoi abilitare gli effetti immagine?\n\nPuoi disabilitarli in seguito dal menu \"Attività dopo l’acquisizione\"."
   WouldYouLikeToRetryClipboardUpload: "Riprovare il caricamento dagli appunti?"
   YourAntiVirusSoftwareOrTheControlledFolderAccessFeatureInWindowsCouldBeBlockingShareX: "Il tuo software antivirus o la funzione di accesso controllato alle cartelle di Windows potrebbe bloccare ShareX."
   YourSystemAdminDisabledTheUploadFeature: "L'amministratore di sistema ha disabilitato la funzione di caricamento."

@@ -19,7 +19,7 @@ helpers:
   AfterCaptureTasks_SaveThumbnailImageToFile: "サムネイル画像をファイルに保存"
   AfterCaptureTasks_ScanQRCode: "QRコード読み取り"
   AfterCaptureTasks_SendImageToPrinter: "画像を印刷"
-  AfterCaptureTasks_ShowAfterCaptureWindow: "「キャプチャー後」ウィンドウを表示"
+  AfterCaptureTasks_ShowAfterCaptureWindow: "「キャプチャ後」ウィンドウを表示"
   AfterCaptureTasks_ShowBeforeUploadWindow: "「アップロード前」ウィンドウを表示"
   AfterCaptureTasks_ShowInExplorer: "エクスプローラでファイルを表示"
   AfterCaptureTasks_ShowInExplorer_macOS: "Finder でファイルを表示"

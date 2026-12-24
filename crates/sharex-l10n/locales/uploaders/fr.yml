@@ -44,7 +44,7 @@ uploaders:
   CustomUploaderBody_MultipartFormData: "Données de formulaire (multipart/form-data)"
   CustomUploaderBody_None: "Aucun corps"
   CustomUploaderBody_XML: "XML (application/xml)"
-  CustomUploaderItem_File_form_name_must_be_configured: "Le \"nom de fichier de formulaire\" doit être configuré."
+  CustomUploaderItem_File_form_name_must_be_configured: "Le \"Nom de formulaire du fichier\" doit être configuré."
   CustomUploaderItem_Request_URL_must_be_configured: "L'\"URL de requête\" doit être configurée."
   CustomUploaderItem_Unable_to_parse_response: "Impossible d’analyser le contenu de la réponse renvoyée par l’hôte ({0})."
   CustomUploaderItem_Unsupported_custom_uploader: "Module de téléversement personnalisé non pris en charge"

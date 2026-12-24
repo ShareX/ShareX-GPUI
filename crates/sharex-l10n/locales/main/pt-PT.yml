@@ -1340,7 +1340,7 @@ main:
   WorkerTask_AllFilesFilter: "Todos os ficheiros (*.*)"
   WorkerTask_ErrorTitle: "Erro de {0}"
   WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "A configuração de {0} está invalida ou em falta. Por favor verifique as \"Definições de destino\" para reconfigurar."
-  WouldYouLikeToEnableImageEffects: "Pretende ativar os efeitos de imagem?\n\nPode desativá-los mais tarde no menu \"Tarefas após captura\"."
+  WouldYouLikeToEnableImageEffects: "Pretende ativar os efeitos de imagem?\n\nPode desativá-los mais tarde no menu \"Tarefas após a captura\"."
   WouldYouLikeToRetryClipboardUpload: "Pretende tentar novamente o carregamento da área de transferência?"
   YourAntiVirusSoftwareOrTheControlledFolderAccessFeatureInWindowsCouldBeBlockingShareX: "O seu antivírus ou a funcionalidade de acesso controlado a pastas do Windows pode estar a bloquear o ShareX."
   YourSystemAdminDisabledTheUploadFeature: "O administrador do sistema desativou a funcionalidade de carregamento."

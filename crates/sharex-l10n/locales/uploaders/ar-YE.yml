@@ -45,7 +45,7 @@ uploaders:
   CustomUploaderBody_None: "بلا محتوى"
   CustomUploaderBody_XML: "XML (application/xml)"
   CustomUploaderItem_File_form_name_must_be_configured: "يجب تكوين \"اسم نموذج الملف\"."
-  CustomUploaderItem_Request_URL_must_be_configured: "يجب تكوين \"عنوان URL للطلب\"."
+  CustomUploaderItem_Request_URL_must_be_configured: "يجب تكوين \"رابط الطلب\"."
   CustomUploaderItem_Unable_to_parse_response: "تعذر تحليل محتوى الاستجابة الذي أعاده المضيف ({0})."
   CustomUploaderItem_Unsupported_custom_uploader: "رافع مخصص غير مدعوم"
   CustomUploaderParser_Function_name_cannot_be_empty: "لا يمكن أن يكون اسم الدالة فارغًا."
