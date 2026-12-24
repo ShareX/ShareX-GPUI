@@ -426,15 +426,15 @@ impl PhotoEditorWindow {
             ToolOption::Separator => out.push(controls::vsep().into_any_element()),
             ToolOption::Number { id, label: caption, min, max, value, format, suffix, increment, width, tooltip: tip, enabled } => {
                 if !caption.is_empty() {
-                    out.push(self.scrub_label(id, caption, tip.clone(), min, max, increment, value, cx));
+                    out.push(self.scrub_label(id, caption.clone(), tip.clone(), min, max, increment, value, cx));
                 }
-                out.push(self.number_field(id, min, max, value, format, suffix, increment, width, tip, enabled, window, cx));
+                out.push(self.number_field(id, caption, min, max, value, format, suffix, increment, width, tip, enabled, window, cx));
             }
             ToolOption::Combo { id, label: caption, items, selected, width, tooltip: tip } => {
-                if let Some(caption) = caption {
+                if let Some(caption) = caption.clone() {
                     out.push(label(caption, None).into_any_element());
                 }
-                out.push(self.option_combo(id, items, selected, width, tip, window, cx));
+                out.push(self.option_combo(id, caption, items, selected, width, tip, window, cx));
             }
             ToolOption::Check { id, text, value, tooltip: tip } => {
                 let view = cx.entity().downgrade();
@@ -460,10 +460,10 @@ impl PhotoEditorWindow {
                 out.push(button.into_any_element());
             }
             ToolOption::Text { id, label: caption, value, width } => {
-                if let Some(caption) = caption {
+                if let Some(caption) = caption.clone() {
                     out.push(label(caption, None).into_any_element());
                 }
-                out.push(self.text_field(id, value, width, window, cx));
+                out.push(self.text_field(id, caption.unwrap_or_default(), value, width, window, cx));
             }
             ToolOption::ColorButton { id, tooltip: tip, value, allow_none, none } => {
                 let swatch = div()
@@ -542,11 +542,13 @@ impl PhotoEditorWindow {
     }
 
     /// A `NumericUpDown` without its spinner: the field at the given width (padding 6,0, at least 22 high), the dim
-    /// suffix 2 after it, and for ranges up to 5000 a chevron that opens a 180 wide slider under it.
+    /// suffix 2 after it, and for ranges up to 5000 a chevron that opens a 180 wide slider under it. Screen readers name
+    /// both after the caption, or without one after the tooltip.
     #[allow(clippy::too_many_arguments)]
     fn number_field(
         &mut self,
         id: &'static str,
+        caption: String,
         min: f64,
         max: f64,
         value: f64,
@@ -559,8 +561,9 @@ impl PhotoEditorWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let field = self.number_box(id, min, max, value, format, increment, width, enabled, "", window, cx).when_some(tip, |d, t| d.bar_tip(t));
-        let slider = (max - min <= 5000.0).then(|| self.slider_drop(id, min, max, value, increment, window, cx));
+        let name = if caption.is_empty() { tip.clone().unwrap_or_default() } else { caption };
+        let field = self.number_box(id, min, max, value, format, increment, width, enabled, &name, window, cx).when_some(tip, |d, t| d.bar_tip(t));
+        let slider = (max - min <= 5000.0).then(|| self.slider_drop(id, name, min, max, value, increment, window, cx));
         div()
             .flex_none()
             .flex()
@@ -786,7 +789,7 @@ impl PhotoEditorWindow {
     /// The chevron (`Button.icon`, padding 2,4) and, while open, its flyout with a 180 wide slider placed under it
     /// from its right edge.
     #[allow(clippy::too_many_arguments)]
-    fn slider_drop(&mut self, id: &'static str, min: f64, max: f64, value: f64, increment: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn slider_drop(&mut self, id: &'static str, name: String, min: f64, max: f64, value: f64, increment: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = matches!(self.options.popup, Some(Popup::Slider(o)) if o == id);
         let (state, focus) = self.options.sliders.entry(id).or_insert_with(|| (controls::SliderState::default(), cx.focus_handle())).clone();
         let key: SharedString = format!("pe-opt-{id}-slider").into();
@@ -823,7 +826,7 @@ impl PhotoEditorWindow {
                 .with_priority(4),
             )
         });
-        sharex_ui::a11y::button(div().id(ElementId::Name(key)), "")
+        sharex_ui::a11y::button(div().id(ElementId::Name(key)), name)
             .relative()
             .flex_none()
             .px(px(2.0))
@@ -842,9 +845,9 @@ impl PhotoEditorWindow {
             .into_any_element()
     }
 
-    /// A `Combo` at its width.
+    /// A `Combo` at its width, which screen readers name after its caption, or without one after its tooltip.
     #[allow(clippy::too_many_arguments)]
-    fn option_combo(&mut self, id: &'static str, items: Vec<String>, selected: usize, width: f64, tip: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn option_combo(&mut self, id: &'static str, caption: Option<String>, items: Vec<String>, selected: usize, width: f64, tip: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = matches!(self.options.popup, Some(Popup::Combo(o)) if o == id);
         let names: Vec<SharedString> = items.iter().map(|i| SharedString::from(i.clone())).collect();
         let text = names.get(selected).cloned().unwrap_or_default();
@@ -864,13 +867,13 @@ impl PhotoEditorWindow {
         }));
         let spec = crate::combo_list::Combo {
             key: format!("pe-opt-{id}").into(),
+            name: caption.or_else(|| tip.clone()).unwrap_or_default().into(),
             items: names,
             selected: Some(selected),
             text,
             open,
             enabled: true,
             min_width: 0.0,
-            // The theme's glyph style doesn't take in the C# app: every combo shows Fluent's `ComboBoxIcon`.
         };
         let width_store = self.options.combo_widths.entry(id).or_default().clone();
         let combo = crate::combo_list::element(spec, width_store, set_open, select, window, cx).w_full();
@@ -884,7 +887,7 @@ impl PhotoEditorWindow {
     }
 
     /// A `TextBox` at its width; every change is the tool's.
-    fn text_field(&mut self, id: &'static str, value: String, width: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn text_field(&mut self, id: &'static str, name: String, value: String, width: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = match self.options.texts.get(id) {
             Some(b) => b.state.clone(),
             None => {
@@ -912,7 +915,7 @@ impl PhotoEditorWindow {
             .px(px(5.0))
             .overflow_hidden()
             .child(sharex_ui::text_menu::input(
-                sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)), ""),
+                sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)), name),
                 &state,
             ))
             .into_any_element()

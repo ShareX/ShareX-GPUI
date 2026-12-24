@@ -20,9 +20,11 @@ pub type SetOpen = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 /// What a picked item's index goes to.
 pub type Select = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// What a combo shows. `key` names it: its keyboard state, its items and its popup take ids from it.
+/// What a combo shows. `key` identifies it: its keyboard state, its items and its popup take ids from it. `name` is for
+/// screen readers.
 pub struct Combo {
     pub key: SharedString,
+    pub name: SharedString,
     pub items: Vec<SharedString>,
     pub selected: Option<usize>,
     pub text: SharedString,
@@ -73,7 +75,7 @@ pub(crate) fn element(
 /// window, a dialog's form). `set_open` opens and closes it, `select` takes a picked item's index; `width` keeps the
 /// box's drawn width for the list. The caller sizes the returned element.
 pub fn combo<V: 'static>(spec: Combo, width: Rc<Cell<f32>>, set_open: SetOpen, select: Select, window: &mut Window, cx: &mut Context<V>) -> gpui::Div {
-    let Combo { key, items, selected, text, open, enabled, min_width } = spec;
+    let Combo { key, name, items, selected, text, open, enabled, min_width } = spec;
     let open = open && enabled;
     // The editor is always dark: its own palette, whatever ShareX's theme is.
     let mut palette = crate::controls::editor_palette(cx);
@@ -114,7 +116,7 @@ pub fn combo<V: 'static>(spec: Combo, width: Rc<Cell<f32>>, set_open: SetOpen, s
             set_open(!open, window, cx);
         })
     });
-    let trigger = sharex_ui::combo::keyboard(trigger, &nav, keys, &palette, window, cx);
+    let trigger = sharex_ui::a11y::name(sharex_ui::combo::keyboard(trigger, &nav, keys, &palette, window, cx), name);
     let focus_palette = palette.clone();
     let list_keys = nav.read(cx).list();
     let list_width = width.get().max(min_width);

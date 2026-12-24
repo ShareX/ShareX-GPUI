@@ -649,6 +649,7 @@ impl PhotoEditorWindow {
         }));
         let spec = crate::combo_list::Combo {
             key: "pe-layer-blend".into(),
+            name: tr(s::LayerStyleDialog_BlendModeColon).into(),
             items: names,
             selected,
             text: text.into(),

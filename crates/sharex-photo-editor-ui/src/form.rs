@@ -600,6 +600,7 @@ impl FormView {
                 let selected = combo.selected.get();
                 let spec = crate::combo_list::Combo {
                     key: id("combo"),
+                    name: self.rows[index].label.clone().unwrap_or_default(),
                     items: combo.items.clone(),
                     selected: Some(selected),
                     text: combo.items.get(selected).cloned().unwrap_or_default(),

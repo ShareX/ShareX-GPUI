@@ -662,7 +662,7 @@ impl PhotoEditorWindow {
         // The kind: a change is a step at once, and the panel shows the new kind's controls.
         let kind_index = FILL_KINDS.iter().position(|(k, _)| *k == fill.fill_kind).unwrap_or(0);
         let kinds: Vec<SharedString> = FILL_KINDS.iter().map(|(_, n)| tr(*n).into()).collect();
-        items.push(self.property_combo("pe-prop-fill-kind", kinds, kind_index, |v, n, window, cx| {
+        items.push(self.property_combo("pe-prop-fill-kind", tr(s::PropertiesPanel_FillLayer), kinds, kind_index, |v, n, window, cx| {
             let kind = FILL_KINDS[n].0;
             v.commit_layer(s::PropertiesPanel_ChangeFill, move |l| {
                 if let LayerContent::Fill(f) = &mut l.content {
@@ -717,7 +717,7 @@ impl PhotoEditorWindow {
                 // `fill.Pattern ?? Editor.Patterns[0]`.
                 let current = fill.pattern.as_ref().and_then(|p| patterns.iter().position(|q| q.name == p.name)).unwrap_or(0);
                 let names: Vec<SharedString> = patterns.iter().map(|p| p.name.clone().into()).collect();
-                items.push(self.property_combo("pe-prop-fill-pattern", names, current, move |v, n, window, cx| {
+                items.push(self.property_combo("pe-prop-fill-pattern", tr(s::FillDialog_PatternColon), names, current, move |v, n, window, cx| {
                     let Some(pattern) = v.patterns().get(n).cloned() else { return };
                     v.commit_layer(s::PropertiesPanel_ChangeFill, move |l| {
                         if let LayerContent::Fill(f) = &mut l.content {
@@ -730,10 +730,11 @@ impl PhotoEditorWindow {
         }
     }
 
-    /// A combo of the panel (`DialogBuilder.Combo`): `select` takes the index picked.
+    /// A combo of the panel (`DialogBuilder.Combo`), called `name` by screen readers: `select` takes the index picked.
     fn property_combo(
         &mut self,
         key: &'static str,
+        name: &'static str,
         items: Vec<SharedString>,
         selected: usize,
         select: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
@@ -744,6 +745,7 @@ impl PhotoEditorWindow {
         let text = items.get(selected).cloned().unwrap_or_default();
         let spec = crate::combo_list::Combo {
             key: key.into(),
+            name: name.into(),
             items,
             selected: Some(selected),
             text,
@@ -897,7 +899,7 @@ impl PhotoEditorWindow {
         let families: Vec<String> = sharex_photo_editor::font::families().to_vec();
         let font_index = families.iter().position(|f| *f == t.font_family).unwrap_or(0);
         let names: Vec<SharedString> = families.iter().map(|f| f.clone().into()).collect();
-        let font = self.property_combo("pe-prop-font", names, font_index, move |v, n, window, cx| {
+        let font = self.property_combo("pe-prop-font", tr(s::PropertiesPanel_FontColon), names, font_index, move |v, n, window, cx| {
             let Some(family) = families.get(n).cloned() else { return };
             v.change_text(s::PropertiesPanel_SetFont, move |t| t.font_family = family, window, cx);
         }, window, cx);
@@ -930,7 +932,7 @@ impl PhotoEditorWindow {
         items.push(header(tr(s::PropertiesPanel_Paragraph)));
         let alignment = ALIGNMENTS.iter().position(|(a, _)| *a == t.alignment).unwrap_or(0);
         let names: Vec<SharedString> = ALIGNMENTS.iter().map(|(_, n)| tr(*n).into()).collect();
-        items.push(self.property_combo("pe-prop-align", names, alignment, |v, n, window, cx| {
+        items.push(self.property_combo("pe-prop-align", tr(s::PropertiesPanel_Paragraph), names, alignment, |v, n, window, cx| {
             let alignment = ALIGNMENTS[n].0;
             v.commit_layer(s::PropertiesPanel_AlignText, move |l| {
                 if let LayerContent::Text(t) = &mut l.content {
@@ -974,7 +976,7 @@ impl PhotoEditorWindow {
         let width = self.property_slider("pe-prop-shape-width", tr(s::EditorCommands_WidthColon), shape.stroke_width as f64, window, cx);
         let position = STROKE_POSITIONS.iter().position(|(p, _)| *p == shape.stroke_alignment).unwrap_or(0);
         let names: Vec<SharedString> = STROKE_POSITIONS.iter().map(|(_, n)| tr(*n).into()).collect();
-        let align = self.property_combo("pe-prop-shape-align", names, position, |v, n, window, cx| {
+        let align = self.property_combo("pe-prop-shape-align", tr(s::PropertiesPanel_AlignColon), names, position, |v, n, window, cx| {
             let p = STROKE_POSITIONS[n].0;
             v.commit_layer(s::PropertiesPanel_SetStrokeAlignment, move |l| {
                 if let LayerContent::Shape(sh) = &mut l.content {
