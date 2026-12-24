@@ -318,7 +318,7 @@ fn the_player_shows_what_is_asked_for() {
     player.play();
     let start = Instant::now();
     while player.is_playing() && !player.broken().contains_key(&sound) {
-        assert!(start.elapsed() < Duration::from_secs(20));
+        assert!(start.elapsed() < Duration::from_secs(20), "at {:?}, {:?}, {:?}", player.position(), player.broken(), player.error());
         std::thread::sleep(Duration::from_millis(2));
     }
     // Without a sound output nothing is mixed, so nothing is found out.

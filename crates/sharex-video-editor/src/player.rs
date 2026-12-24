@@ -22,6 +22,12 @@ const BLOCK: usize = 960;
 /// How much sound the output holds, in seconds.
 const BUFFER: f64 = 0.08;
 
+/// Temporary: what the threads do, for a test that hangs in CI only.
+fn trace(what: std::fmt::Arguments) {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    eprintln!("[{:>7.3}] {:?} {what}", START.get_or_init(Instant::now).elapsed().as_secs_f64(), std::thread::current().name());
+}
+
 struct State {
     project: Arc<Project>,
     /// The preview's size in pixels.
@@ -408,6 +414,7 @@ fn draw_pictures(shared: &Shared) {
         let bypass = state.bypass.filter(|_| !state.playing);
         drop(state);
 
+        trace(format_args!("draw {:?} for epoch {} stale {}", time, asked.0, asked.1));
         let made = match &mut compositor {
             Some(c) => Ok(c),
             None => Compositor::new(DecodeOptions::default()).map(|c| compositor.insert(c)),
@@ -425,6 +432,7 @@ fn draw_pictures(shared: &Shared) {
         if lost {
             compositor = None;
         }
+        trace(format_args!("drawn: lost {lost} {:?}", result.as_ref().err().map(|e| e.to_string())));
         state = shared.lock();
         if lost && result.is_err() && !std::mem::replace(&mut replaced, true) {
             continue;
@@ -476,7 +484,9 @@ fn play_sound(shared: &Shared) {
         }
         let (epoch, start) = (state.epoch, state.position);
         drop(state);
+        trace(format_args!("sound of epoch {epoch} from {start:?}"));
         run_sound(shared, epoch, start);
+        trace(format_args!("sound of epoch {epoch} left"));
         state = shared.lock();
         // Until the next start.
         while !state.quit && state.epoch == epoch && state.playing {
@@ -489,6 +499,7 @@ fn play_sound(shared: &Shared) {
 /// clock runs by itself.
 fn run_sound(shared: &Shared, epoch: u64, start: Time) {
     let mut output = AudioOutput::open(RATE, 2, BUFFER);
+    trace(format_args!("output: {}", output.is_some()));
     let mut mixer = Mixer::default();
     let first = sample_at(start);
     let mut written = 0;
@@ -515,6 +526,9 @@ fn run_sound(shared: &Shared, epoch: u64, start: Time) {
         mixer.mix(&project, first + written, &mut block);
         block.iter_mut().for_each(|s| *s *= volume);
         let latency = output.as_mut().and_then(|o| o.write(&block).then(|| o.latency()));
+        if written < 12 * BLOCK as i64 || written % (50 * BLOCK as i64) == 0 {
+            trace(format_args!("wrote {written}, latency {latency:?}, broken {}", mixer.broken().len()));
+        }
         let Some(latency) = latency else {
             // The device went away. Another may have taken its place; if not, the clock runs on alone.
             output = AudioOutput::open(RATE, 2, BUFFER);
