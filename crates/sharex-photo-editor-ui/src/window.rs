@@ -1804,7 +1804,10 @@ impl Render for PhotoEditorWindow {
             .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
             // A tab's right press opens its menu on the release, wherever in the window that is; a release outside
             // it forgets the press.
-            .on_mouse_up(MouseButton::Right, cx.listener(|v, e: &gpui::MouseUpEvent, window, cx| crate::dock_view::right_release(v, e.position, window, cx)))
+            .on_mouse_up(MouseButton::Right, cx.listener(|v, e: &gpui::MouseUpEvent, window, cx| {
+                crate::dock_view::right_release(v, e.position, window, cx);
+                v.snapshot_right_release(e.position, window, cx);
+            }))
             .on_mouse_up_out(MouseButton::Right, cx.listener(|v, _: &gpui::MouseUpEvent, _, _| v.dock.forget_right_press()))
             // Tab with the main menu open is the window's too (`OnKeyDownTunnel` has it before the menu, #1216): it
             // toggles the panels and the menu stays open, but not during a stroke or slow work, which swallow it. While

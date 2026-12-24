@@ -195,6 +195,24 @@ impl History {
         }
     }
 
+    /// Renames a snapshot (`HistoryEntry.Name`).
+    pub fn rename_snapshot(&mut self, id: EntryId, name: String) {
+        if let Some(snapshot) = self.snapshots.iter_mut().find(|s| s.id == id) {
+            snapshot.name = name;
+            self.changed();
+        }
+    }
+
+    /// Removes a snapshot (`DeleteSnapshot`); the history brush then paints from the first of those left, else from the
+    /// oldest state, if that was its source.
+    pub fn delete_snapshot(&mut self, id: EntryId) {
+        self.snapshots.retain(|s| s.id != id);
+        if self.source == Some(id) {
+            self.source = self.snapshots.first().or(self.entries.first()).map(|e| e.id);
+        }
+        self.changed();
+    }
+
     /// Discards the states after the current one, the redo chain (`DiscardRedo`).
     pub fn discard_redo(&mut self) {
         if !self.can_redo() {
@@ -321,5 +339,26 @@ impl PhotoDocument {
 
     pub fn history_mut(&mut self) -> &mut History {
         &mut self.history
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deleted_snapshot_gives_the_history_brush_another_source() {
+        let mut doc = PhotoDocument::new(4, 4);
+        doc.init_history("Open");
+        let (first, second) = (doc.history().snapshots()[0].id(), doc.create_snapshot(None));
+        let h = doc.history_mut();
+        h.rename_snapshot(second, "Named".into());
+        assert_eq!(h.snapshots()[1].name, "Named");
+        h.set_source(Some(second));
+        h.delete_snapshot(second);
+        assert_eq!(h.source().map(|e| e.id()), Some(first));
+        h.delete_snapshot(first);
+        assert!(h.snapshots().is_empty());
+        assert_eq!(h.source().map(|e| e.id()), Some(h.entries()[0].id()));
     }
 }

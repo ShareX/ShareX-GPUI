@@ -110,6 +110,7 @@ impl DockState {
     /// A right release away from the window: the tab's press is over.
     pub fn forget_right_press(&mut self) {
         self.right_press = None;
+        self.snapshot_press = None;
     }
 
     /// The centre column's drawn width, the dock splitter's budget with the dock's own width.
@@ -165,6 +166,8 @@ pub struct DockState {
     pub(crate) history_scroll: gpui::ScrollHandle,
     /// The Photo editor's Properties panel's scroll position.
     pub(crate) properties_scroll: gpui::ScrollHandle,
+    /// The snapshot in the History list a right press went to: its release opens the snapshot's menu.
+    pub(crate) snapshot_press: Option<sharex_photo_editor::history::EntryId>,
     /// The history the History list last showed (the document and its history's revision), so a change brings the
     /// current state into view.
     pub(crate) history_shown: Option<(u64, u64)>,
