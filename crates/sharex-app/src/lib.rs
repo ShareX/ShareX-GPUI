@@ -1132,8 +1132,8 @@ fn bind_recent_colors(cx: &mut App) {
 
 /// Gives the color pickers the recent colors in the settings.
 pub(crate) fn load_recent_colors(cx: &mut App) {
-    let colors = AppState::get(cx).config.recent_colors.iter().map(|c| c.0).collect();
-    cx.set_global(sharex_ui::color_picker::RecentColors(colors));
+    let colors = sharex_ui::color_picker::RecentColors::from_saved(AppState::get(cx).config.recent_colors.iter().map(|c| c.0));
+    cx.set_global(colors);
 }
 
 /// Gives a setting to the crate that uses it: runs `apply` now and whenever the settings change.

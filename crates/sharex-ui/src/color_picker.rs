@@ -35,6 +35,20 @@ pub struct RecentColors(pub Vec<Rgba8>);
 
 impl Global for RecentColors {}
 
+impl RecentColors {
+    /// The colors as they were saved, each only where it is first: the settings can hold the same color many times.
+    pub fn from_saved(saved: impl IntoIterator<Item = Rgba8>) -> Self {
+        let mut colors = Vec::new();
+        for color in saved {
+            if !colors.contains(&color) {
+                colors.push(color);
+            }
+        }
+        colors.truncate(MAX_RECENT_COLORS);
+        Self(colors)
+    }
+}
+
 pub fn recent_colors(cx: &App) -> Vec<Rgba8> {
     cx.try_global::<RecentColors>().map(|r| r.0.clone()).unwrap_or_default()
 }
@@ -575,6 +589,16 @@ impl Render for ColorPicker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_colors_are_there_once() {
+        let [red, green, blue] = [0xFF0000, 0x00FF00, 0x0000FF].map(Rgba8::rgb);
+        let faint = red.with_alpha(128);
+        assert_eq!(RecentColors::from_saved([green, red, red, faint, blue, red, green]).0, [green, red, faint, blue]);
+        // The duplicates take no room from the others.
+        let saved = [red; 20].into_iter().chain((0..40).map(Rgba8::rgb));
+        assert_eq!(RecentColors::from_saved(saved).0.len(), MAX_RECENT_COLORS);
+    }
 
     #[test]
     fn hsv_round_trips() {

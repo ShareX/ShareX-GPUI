@@ -31,6 +31,7 @@ sharex-video-editor-ui.workspace = true
 sharex-audio-editor-ui.workspace = true
 sharex-uploaders.workspace = true
 sharex-l10n.workspace = true
+sharex-media-ui.workspace = true
 sharex-record.workspace = true
 sharex-region.workspace = true
 sharex-render.workspace = true
@@ -64,6 +65,7 @@ raw-window-handle = "0.6"
 
 [dev-dependencies]
 sharex-test-support.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
 # The tests of the update stage build a gzipped tarball for the payload of a slot. Both are already in Cargo.lock
 # through sharex-updater.
 flate2 = "1"
