@@ -252,7 +252,8 @@ impl TransformTool {
         transforms::rect_to_quad(self.source, &self.quad)
     }
 
-    /// `UpdatePreview`: the original layer through the box's matrix, in the place of the current one.
+    /// `UpdatePreview`: the original layer through the box's matrix, in the place of the current one. What the Layers
+    /// panel changed since (the name, the opacity) stays, where C# puts the layer back as it was.
     fn update_preview(&mut self, host: &mut dyn EditorHost, final_pass: bool) {
         // C#'s `IndexOf(_current) < 0`: the layer an undo replaced is not touched.
         if self.is_stale(host) {
@@ -269,7 +270,8 @@ impl TransformTool {
         if let (LayerContent::SmartObject(new), LayerContent::SmartObject(old)) = (&mut updated.content, &mut slot.content) {
             new.adopt_filtered(old);
         }
-        *slot = updated;
+        slot.content = updated.content;
+        slot.mask = updated.mask;
         doc.active_layer = Some(current);
         doc.notify_structure_changed();
         host.invalidate_canvas(None);
@@ -538,5 +540,46 @@ impl Tool for TransformTool {
             ("commit", _) => self.commit(host),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::surface::Mask;
+    use crate::tools::test_host::TestHost;
+    use crate::tools::{OptionValue, ToolId, ToolManager, TransformMode};
+
+    fn host() -> TestHost {
+        let mut image = tiny_skia::Pixmap::new(20, 20).unwrap();
+        image.fill(tiny_skia::Color::BLACK);
+        TestHost::new(image)
+    }
+
+    #[test]
+    fn a_second_transform_applies_the_first() {
+        let mut host = host();
+        host.doc.set_selection_live(Some(Mask::new(20, 20, 255)));
+        host.doc.commit("Select");
+        let mut tools = ToolManager::new(&host);
+        assert!(tools.begin_transform(&mut host, TransformMode::Free, None));
+        tools.active().options(&host);
+        tools.set_option(&mut host, "x", OptionValue::Number(16.0));
+        assert!(tools.begin_transform(&mut host, TransformMode::Skew, None));
+        assert_eq!(host.doc.history().entries().len(), 3, "the first one has its step");
+        tools.commit(&mut host);
+        assert_eq!(tools.active_id(), ToolId::Move);
+        assert_eq!(host.doc.all_layers().len(), 1, "no floating layer is left");
+    }
+
+    #[test]
+    fn what_the_layers_panel_changes_during_a_transform_stays() {
+        let mut host = host();
+        let mut tools = ToolManager::new(&host);
+        assert!(tools.begin_transform(&mut host, TransformMode::Free, None));
+        let id = host.doc.active_layer.unwrap();
+        host.doc.find_layer_mut(id).unwrap().opacity = 0.5;
+        tools.commit_transform(&mut host);
+        assert_eq!(host.doc.find_layer(id).unwrap().opacity, 0.5);
+        assert!(!tools.active().has_pending_operation(&host));
     }
 }

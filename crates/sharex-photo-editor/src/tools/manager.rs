@@ -290,6 +290,9 @@ impl ToolManager {
     /// Edit > Transform commands): makes it active, remembering the tool to go back to. False when nothing can be
     /// transformed (the tool has said why).
     pub fn begin_transform(&mut self, host: &mut dyn EditorHost, mode: TransformMode, history_name: Option<String>) -> bool {
+        // A transform still open is applied first: the new one would frame its preview, and would forget the layer its
+        // floating pixels go back to.
+        self.commit_transform(host);
         let active = self.active;
         let Some(transform) = self.get_as_mut::<TransformTool>() else { return false };
         let began = transform.begin(host, mode, history_name);
@@ -329,6 +332,14 @@ impl ToolManager {
             transform.set_quad_from(matrix_for_bounds);
             transform.commit(h);
         });
+    }
+
+    /// Applies a Free Transform still open, if there is one: a command would work on its preview, which the transform
+    /// then puts another one over.
+    pub fn commit_transform(&mut self, host: &mut dyn EditorHost) {
+        if self.get_as::<TransformTool>().is_some_and(TransformTool::is_active) {
+            self.with_tool(host, ToolId::FreeTransform, |t, h| t.commit(h));
+        }
     }
 
     /// Applies a customised toolbar (`ApplyLayout`): each saved group's tool names, and the tools hidden through
