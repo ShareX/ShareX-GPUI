@@ -9,6 +9,7 @@ mod camera_overlay;
 pub mod clock;
 pub mod ffmpeg;
 pub mod gif_writer;
+pub mod sound;
 pub mod sys;
 
 pub use audio_mixer::AudioMixer;
