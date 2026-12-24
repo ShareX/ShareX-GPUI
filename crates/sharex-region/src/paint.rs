@@ -4,7 +4,6 @@
 
 use crate::selection::{CaptureRegion, RectD, RegionShape};
 use gpui::{fill, point, px, size, Bounds, Corners, CursorStyle, Hitbox, PathBuilder, Pixels, Point, RenderImage, Window};
-
 use sharex_editor::annotation_canvas::add_ellipse;
 use sharex_theme::Rgba8;
 use sharex_ui::hsla;

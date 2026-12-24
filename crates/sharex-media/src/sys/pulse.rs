@@ -9,7 +9,7 @@
 //! server's own timing is right from its first report, so what was heard is worked out from that here
 //! ([`heard_from`]).
 
-use std::ffi::{CString, c_char, c_int, c_long, c_void};
+use std::ffi::{c_char, c_int, c_long, c_void};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -201,7 +201,7 @@ unsafe impl Send for Output {}
 impl Output {
     /// A stream on the default device, or `None` when there is no PulseAudio (or PipeWire) server to play on.
     /// `buffer` is how much sound the server holds ahead, in seconds: it is also how late the sound is.
-    pub(crate) fn open(rate: u32, channels: u8, buffer: f64, stream_name: &str) -> Option<Output> {
+    pub(crate) fn open(rate: u32, channels: u8, buffer: f64) -> Option<Output> {
         let lib = lib()?;
         // SAFETY: a new main loop; `out` frees whatever was made if a later step fails.
         let mainloop = unsafe { (lib.mainloop_new)() };
@@ -222,7 +222,6 @@ impl Output {
         let spec = SampleSpec { format: PA_SAMPLE_FLOAT32LE, rate, channels };
         let target = ((rate as f64 * frame as f64 * buffer) as u32).max(4096);
         let attr = BufferAttr { maxlength: u32::MAX, tlength: target, prebuf: u32::MAX, minreq: u32::MAX, fragsize: u32::MAX };
-        let name = CString::new(stream_name).unwrap_or_default();
         // SAFETY: every pointer is valid for its call or null where libpulse allows it; the context and stream are
         // kept in `out` as soon as they exist, so its drop releases them.
         unsafe {
@@ -239,7 +238,7 @@ impl Output {
                 out.log_failure("connecting");
                 return None;
             }
-            out.stream = (lib.stream_new)(out.context, name.as_ptr(), &spec, std::ptr::null());
+            out.stream = (lib.stream_new)(out.context, c"ShareX".as_ptr(), &spec, std::ptr::null());
             let flags = PA_STREAM_ADJUST_LATENCY | PA_STREAM_AUTO_TIMING_UPDATE;
             if out.stream.is_null()
                 || (lib.stream_connect_playback)(out.stream, std::ptr::null(), &attr, flags, std::ptr::null(), std::ptr::null_mut()) < 0

@@ -1123,24 +1123,9 @@ fn compare_dotnet(a: &str, b: &str) -> Ordering {
 
 /// `Path.GetFileName`: everything after the last directory separator, or the whole string when
 /// there is none; a path that ends in a separator has no file name. Unix .NET treats '\\' as a
-/// regular character, Windows .NET treats both separators, and the port branches the same way
-/// at run time.
+/// regular character, Windows .NET treats both as separators, as `is_separator` does.
 fn get_file_name(path: &str) -> &str {
-    if path.is_empty() {
-        return path;
-    }
-    let windows = std::env::consts::OS == "windows";
-    let mut separator = path.rfind('/');
-    if windows {
-        if let Some(backslash) = path.rfind('\\') {
-            separator = Some(separator.map_or(backslash, |slash| slash.max(backslash)));
-        }
-    }
-    match separator {
-        None => path,
-        Some(index) if index + 1 >= path.len() => "",
-        Some(index) => &path[index + 1..],
-    }
+    path.rfind(std::path::is_separator).map_or(path, |index| &path[index + 1..])
 }
 
 /// `Path.GetFullPath` for the HTML indexer: an absolute path with `.` and `..` resolved
@@ -1153,7 +1138,7 @@ fn get_full_path(path: &str) -> String {
         // .NET throws for an empty path; the scan below fails on it the same way.
         return path.to_string();
     }
-    if std::env::consts::OS == "windows" {
+    if cfg!(windows) {
         return std::path::absolute(path)
             .map(|full| full.to_string_lossy().into_owned())
             .unwrap_or_else(|_| path.to_string());
@@ -1185,15 +1170,9 @@ fn get_full_path(path: &str) -> String {
         }
     }
 
-    let mut full = String::new();
-    if parts.is_empty() {
+    let mut full = format!("/{}", parts.join("/"));
+    if ends_with_separator && !parts.is_empty() {
         full.push('/');
-    } else {
-        full.push('/');
-        full.push_str(&parts.join("/"));
-        if ends_with_separator {
-            full.push('/');
-        }
     }
     full
 }

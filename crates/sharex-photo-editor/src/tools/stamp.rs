@@ -158,6 +158,7 @@ impl BrushKind for PatternStampKind {
     fn hint(&self) -> &'static str {
         tr(s::StampTools_PatternStampHint)
     }
+
     /// C#'s window always has its default patterns (`Host.Patterns[0]`); with none there is nothing to paint.
     fn can_start(&mut self, _base: &mut BrushBase, host: &mut dyn EditorHost, _input: &ToolInput) -> bool {
         host.pattern().is_some() || !host.patterns().is_empty()

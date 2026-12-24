@@ -68,6 +68,11 @@ pub fn round_half_even_f64(v: f64) -> f64 {
     v.round_ties_even()
 }
 
+/// `new SKColor(r, g, b, a)` from 0..1 floats through `ClampToByte(v * 255)`.
+pub fn rgb01(r: f32, g: f32, b: f32, a: u8) -> Px {
+    [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), a]
+}
+
 /// `PercentageToX` / `PercentageToY`: a percentage of the last pixel index.
 pub fn percentage_to(length: u32, percentage: f32) -> f32 {
     percentage.clamp(0.0, 100.0) / 100.0 * length.saturating_sub(1) as f32
@@ -89,10 +94,7 @@ pub struct Src<'a> {
 
 impl<'a> Src<'a> {
     pub fn new(image: &'a RgbaImage) -> Self {
-        let raw: &[u8] = image.as_raw();
-        // SAFETY: `[u8; 4]` has the size and alignment of four bytes, and the buffer is width * height * 4 long.
-        let px = unsafe { std::slice::from_raw_parts(raw.as_ptr() as *const Px, raw.len() / 4) };
-        Self { px, w: image.width() as usize, h: image.height() as usize }
+        Self { px: image.as_raw().as_chunks().0, w: image.width() as usize, h: image.height() as usize }
     }
 
     #[inline]
@@ -102,6 +104,12 @@ impl<'a> Src<'a> {
 
     /// `BilinearSample` (and `SampleClamped`): coordinates clamped to the image, straight channels interpolated.
     pub fn bilinear(&self, x: f32, y: f32) -> Px {
+        self.bilinear_of(x, y, |c| c)
+    }
+
+    /// [`Src::bilinear`] of the pixels as `read` gives them.
+    #[inline]
+    pub fn bilinear_of(&self, x: f32, y: f32, read: impl Fn(Px) -> Px) -> Px {
         let right = (self.w - 1) as f32;
         let bottom = (self.h - 1) as f32;
         let x = if x.is_nan() { 0.0 } else { x.clamp(0.0, right) };
@@ -112,10 +120,10 @@ impl<'a> Src<'a> {
         let y1 = (y0 + 1).min(self.h - 1);
         let tx = x - x0 as f32;
         let ty = y - y0 as f32;
-        let c00 = self.at(x0, y0);
-        let c10 = self.at(x1, y0);
-        let c01 = self.at(x0, y1);
-        let c11 = self.at(x1, y1);
+        let c00 = read(self.at(x0, y0));
+        let c10 = read(self.at(x1, y0));
+        let c01 = read(self.at(x0, y1));
+        let c11 = read(self.at(x1, y1));
         let mut out = [0u8; 4];
         for i in 0..4 {
             let top = lerp(c00[i] as f32, c10[i] as f32, tx);
@@ -676,12 +684,12 @@ pub fn expand_environment_with(text: &str, lookup: impl Fn(&str) -> Option<Strin
     while last < text.len() {
         let from = last + text[last..].chars().next().map_or(1, char::len_utf8);
         let Some(pos) = text[from..].find('%').map(|p| p + from) else { break };
-        if text.as_bytes()[last] == b'%' {
-            if let Some(value) = lookup(&text[last + 1..pos]) {
-                result.push_str(&value);
-                last = pos + 1;
-                continue;
-            }
+        if text.as_bytes()[last] == b'%'
+            && let Some(value) = lookup(&text[last + 1..pos])
+        {
+            result.push_str(&value);
+            last = pos + 1;
+            continue;
         }
         result.push_str(&text[last..pos]);
         last = pos;

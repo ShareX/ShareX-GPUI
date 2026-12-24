@@ -232,12 +232,7 @@ pub fn read_entry_bytes(path: &Path, name: &str) -> Result<Option<Vec<u8>>, Tran
     if declared > MAX_UNCOMPRESSED_SIZE {
         return Err(TransferError::TooLarge);
     }
-    let mut bytes = Vec::new();
-    (&mut entry).take(declared + 1).read_to_end(&mut bytes).map_err(|e| TransferError::Damaged { name: name.to_string(), reason: e.to_string() })?;
-    if bytes.len() as u64 > declared {
-        return Err(TransferError::Damaged { name: name.to_string(), reason: tr(m::SettingManager_BackupEntryLargerThanDeclared).into() });
-    }
-    Ok(Some(bytes))
+    read_entry(&mut entry, name, declared).map(Some)
 }
 
 /// A plain root level file name (no folder, no `..`) of the files an archive may hold, in the spelling of the first
@@ -251,16 +246,20 @@ fn known_name(name: &str) -> Option<&'static str> {
         .find(|known| known.eq_ignore_ascii_case(name))
 }
 
-fn read_entry_text<R: Read>(entry: &mut R, name: &str, declared: u64) -> Result<String, TransferError> {
+/// What an entry unpacks to, no more than the `declared` size.
+fn read_entry<R: Read>(entry: &mut R, name: &str, declared: u64) -> Result<Vec<u8>, TransferError> {
+    let damaged = |reason: String| TransferError::Damaged { name: name.to_string(), reason };
     let mut bytes = Vec::with_capacity(declared.min(1 << 20) as usize);
     // The header is not trusted: stop one byte past what it declares.
-    entry
-        .take(declared + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| TransferError::Damaged { name: name.to_string(), reason: e.to_string() })?;
+    entry.take(declared + 1).read_to_end(&mut bytes).map_err(|e| damaged(e.to_string()))?;
     if bytes.len() as u64 > declared {
-        return Err(TransferError::Damaged { name: name.to_string(), reason: tr(m::SettingManager_BackupEntryLargerThanDeclared).into() });
+        return Err(damaged(tr(m::SettingManager_BackupEntryLargerThanDeclared).into()));
     }
+    Ok(bytes)
+}
+
+fn read_entry_text<R: Read>(entry: &mut R, name: &str, declared: u64) -> Result<String, TransferError> {
+    let bytes = read_entry(entry, name, declared)?;
     String::from_utf8(bytes).map_err(|_| TransferError::InvalidSettings { name: name.to_string(), reason: tr(m::SettingManager_BackupNotUtf8).into() })
 }
 

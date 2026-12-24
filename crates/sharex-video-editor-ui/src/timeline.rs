@@ -151,25 +151,25 @@ pub fn view_controls<V: VideoWindow>(this: &V, cx: &mut Context<V>) -> gpui::Div
         .flex()
         .items_center()
         .gap(px(2.0))
-            .child(tool_button("ve-snap", vi::MAGNET, tr(ph::EditorCommands_Snap), true, this.timeline().snapping, cx.listener(|this: &mut V, _, _, cx| this.toggle_snapping(cx))))
-            .child(vsep())
-            .child(tool_button("ve-zoom-fit", i::MOVE_HORIZONTAL, tr(im::ZoomPickerDropdown_ZoomtoFit), any, false, cx.listener(|this: &mut V, _, _, cx| this.fit_timeline(cx))))
-            .child(tool_button("ve-zoom-out", i::MINUS, tr(ph::EditorCommands_ZoomOut), any, false, cx.listener(|this: &mut V, _, _, cx| this.zoom_timeline(0.8, cx))).icon_size(13.0))
-            .child(
-                // By doublings, as the eye takes it.
-                Slider::new("ve-timeline-zoom", zoom.log2() as f32, layout::ZOOMS.0.log2() as f32, layout::ZOOMS.1.log2() as f32)
-                    .compact()
-                    .step(0.0)
-                    .small_change(0.25)
-                    .large_change(1.0)
-                    .width(110.0)
-                    .name(tr(v::Zoom))
-                    .on_change(sharex_ui::fields::by_value(cx, |this: &mut V, value: f32, _, cx| {
-                        let factor = f64::from(value).exp2() / this.timeline().view.zoom;
-                        this.zoom_timeline(factor, cx);
-                    })),
-            )
-            .child(tool_button("ve-zoom-in", i::PLUS, tr(ph::EditorCommands_ZoomIn), any, false, cx.listener(|this: &mut V, _, _, cx| this.zoom_timeline(1.25, cx))).icon_size(13.0))
+        .child(tool_button("ve-snap", vi::MAGNET, tr(ph::EditorCommands_Snap), true, this.timeline().snapping, cx.listener(|this: &mut V, _, _, cx| this.toggle_snapping(cx))))
+        .child(vsep())
+        .child(tool_button("ve-zoom-fit", i::MOVE_HORIZONTAL, tr(im::ZoomPickerDropdown_ZoomtoFit), any, false, cx.listener(|this: &mut V, _, _, cx| this.fit_timeline(cx))))
+        .child(tool_button("ve-zoom-out", i::MINUS, tr(ph::EditorCommands_ZoomOut), any, false, cx.listener(|this: &mut V, _, _, cx| this.zoom_timeline(0.8, cx))).icon_size(13.0))
+        .child(
+            // By doublings, as the eye takes it.
+            Slider::new("ve-timeline-zoom", zoom.log2() as f32, layout::ZOOMS.0.log2() as f32, layout::ZOOMS.1.log2() as f32)
+                .compact()
+                .step(0.0)
+                .small_change(0.25)
+                .large_change(1.0)
+                .width(110.0)
+                .name(tr(v::Zoom))
+                .on_change(sharex_ui::fields::by_value(cx, |this: &mut V, value: f32, _, cx| {
+                    let factor = f64::from(value).exp2() / this.timeline().view.zoom;
+                    this.zoom_timeline(factor, cx);
+                })),
+        )
+        .child(tool_button("ve-zoom-in", i::PLUS, tr(ph::EditorCommands_ZoomIn), any, false, cx.listener(|this: &mut V, _, _, cx| this.zoom_timeline(1.25, cx))).icon_size(13.0))
 }
 
 /// The ruler and the tracks.

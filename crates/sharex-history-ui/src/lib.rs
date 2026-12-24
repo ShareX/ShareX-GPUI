@@ -39,8 +39,8 @@ pub struct HistoryServices {
     pub analyze_image: Option<FileAction>,
     /// Shows images in the image viewer, starting at the index.
     pub show_images: Option<Rc<dyn Fn(Vec<PathBuf>, usize, &mut App)>>,
-    /// Downloads a remote image URL on a background thread for the History preview pane (`UpdatePreviewAsync`).
-    pub download_image: Option<ImageDownloader>,
+    /// What downloads a remote image URL on a background thread for the History preview pane (`UpdatePreviewAsync`).
+    pub download_image: Option<Rc<dyn Fn(&App) -> ImageDownloader>>,
 }
 
 /// Tells background work to stop once this is dropped: the work checks the flag now and then.

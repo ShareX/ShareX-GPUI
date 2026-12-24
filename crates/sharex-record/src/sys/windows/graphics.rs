@@ -127,24 +127,57 @@ impl GraphicsDevice {
 
     pub(crate) fn create_staging_bgra(&self, width: u32, height: u32) -> Result<ID3D11Texture2D> {
         let desc = D3D11_TEXTURE2D_DESC {
-            Width: width,
-            Height: height,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
             Usage: D3D11_USAGE_STAGING,
-            BindFlags: 0,
             CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-            MiscFlags: 0,
+            ..texture_desc(width, height, DXGI_FORMAT_B8G8R8A8_UNORM)
         };
         let mut texture: Option<ID3D11Texture2D> = None;
         unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut texture)) }
             .context("CreateTexture2D (staging) failed")?;
         texture.context("CreateTexture2D (staging) returned null texture")
+    }
+}
+
+/// One image that only the GPU uses.
+fn texture_desc(width: u32, height: u32, format: DXGI_FORMAT) -> D3D11_TEXTURE2D_DESC {
+    D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT,
+        ..Default::default()
+    }
+}
+
+/// The rectangle of a whole `width` x `height` image.
+pub(crate) fn whole_rect(width: u32, height: u32) -> RECT {
+    RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 }
+}
+
+fn rect((left, top, right, bottom): (i32, i32, i32, i32)) -> RECT {
+    RECT { left, top, right, bottom }
+}
+
+/// See [`video_processor_color_space_bits`].
+pub(crate) fn color_space(rgb_range: u32, ycbcr_matrix: u32, nominal_range: u32) -> D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: video_processor_color_space_bits(rgb_range, ycbcr_matrix, nominal_range) }
+}
+
+/// What a video processor makes of `input` sized frames: `output` sized ones, at the same `fps`.
+pub(crate) fn video_content(input: (u32, u32), output: (u32, u32), fps: u32) -> D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+    let rate = DXGI_RATIONAL { Numerator: fps, Denominator: 1 };
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+        InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+        InputFrameRate: rate,
+        InputWidth: input.0,
+        InputHeight: input.1,
+        OutputFrameRate: rate,
+        OutputWidth: output.0,
+        OutputHeight: output.1,
+        Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
     }
 }
 
@@ -156,21 +189,7 @@ pub(crate) fn create_texture(
     format: DXGI_FORMAT,
     bind_flags: u32,
 ) -> Result<ID3D11Texture2D> {
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: width,
-        Height: height,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: format,
-        SampleDesc: DXGI_SAMPLE_DESC {
-            Count: 1,
-            Quality: 0,
-        },
-        Usage: D3D11_USAGE_DEFAULT,
-        BindFlags: bind_flags,
-        CPUAccessFlags: 0,
-        MiscFlags: 0,
-    };
+    let desc = D3D11_TEXTURE2D_DESC { BindFlags: bind_flags, ..texture_desc(width, height, format) };
     let mut texture: Option<ID3D11Texture2D> = None;
     unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }
         .context("CreateTexture2D failed")?;
@@ -725,7 +744,7 @@ pub(crate) struct GpuVideoProcessor {
     composite_input: Option<ID3D11VideoProcessorInputView>,
     camera_input: Option<ID3D11VideoProcessorInputView>,
     supports_camera_composition: bool,
-    dest_rect: (i32, i32, i32, i32),
+    dest_rect: RECT,
 }
 
 struct Nv12Pipeline {
@@ -767,7 +786,7 @@ impl GpuVideoProcessor {
         .context("creating BGRA canvas RTV")?;
         let canvas_view = canvas_view.unwrap();
 
-        let dest_rect = compute_video_dest_rect(width, height, output_width, output_height);
+        let dest_rect = rect(compute_video_dest_rect(width, height, output_width, output_height));
         let mut supports_camera_composition = false;
         let nv12 = if convert_to_nv12 {
             let video_device: ID3D11VideoDevice = graphics
@@ -778,22 +797,7 @@ impl GpuVideoProcessor {
                 .context
                 .cast()
                 .context("GPU does not expose ID3D11VideoContext")?;
-            let desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
-                InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
-                InputFrameRate: DXGI_RATIONAL {
-                    Numerator: fps,
-                    Denominator: 1,
-                },
-                InputWidth: width,
-                InputHeight: height,
-                OutputFrameRate: DXGI_RATIONAL {
-                    Numerator: fps,
-                    Denominator: 1,
-                },
-                OutputWidth: output_width,
-                OutputHeight: output_height,
-                Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
-            };
+            let desc = video_content((width, height), (output_width, output_height), fps);
             let enumerator = unsafe { video_device.CreateVideoProcessorEnumerator(&desc) }
                 .context("CreateVideoProcessorEnumerator failed")?;
             let support = unsafe { enumerator.CheckVideoProcessorFormat(DXGI_FORMAT_NV12) }
@@ -813,30 +817,10 @@ impl GpuVideoProcessor {
             let input = video_input_view(&video_device, &enumerator, &canvas, (0, 0))
                 .context("CreateVideoProcessorInputView(canvas) failed")?;
 
-            let in_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
-                _bitfield: video_processor_color_space_bits(0, 1, 2),
-            };
-            let out_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
-                _bitfield: video_processor_color_space_bits(0, 1, 1),
-            };
-            let src_rect = RECT {
-                left: 0,
-                top: 0,
-                right: width as i32,
-                bottom: height as i32,
-            };
-            let dst_r = RECT {
-                left: dest_rect.0,
-                top: dest_rect.1,
-                right: dest_rect.2,
-                bottom: dest_rect.3,
-            };
-            let tgt_r = RECT {
-                left: 0,
-                top: 0,
-                right: output_width as i32,
-                bottom: output_height as i32,
-            };
+            let in_cs = color_space(0, 1, 2);
+            let out_cs = color_space(0, 1, 1);
+            let src_rect = whole_rect(width, height);
+            let tgt_r = whole_rect(output_width, output_height);
 
             unsafe {
                 video_context.VideoProcessorSetStreamColorSpace(&processor, 0, &in_cs);
@@ -847,7 +831,7 @@ impl GpuVideoProcessor {
                     D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
                 );
                 video_context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
-                if dest_rect != (0, 0, output_width as i32, output_height as i32) {
+                if dest_rect != tgt_r {
                     let bg = D3D11_VIDEO_COLOR {
                         Anonymous: D3D11_VIDEO_COLOR_0 {
                             YCbCr: D3D11_VIDEO_COLOR_YCbCrA {
@@ -866,7 +850,7 @@ impl GpuVideoProcessor {
                     true,
                     Some(&src_rect),
                 );
-                video_context.VideoProcessorSetStreamDestRect(&processor, 0, true, Some(&dst_r));
+                video_context.VideoProcessorSetStreamDestRect(&processor, 0, true, Some(&dest_rect));
                 video_context.VideoProcessorSetOutputTargetRect(&processor, true, Some(&tgt_r));
             }
 
@@ -933,29 +917,25 @@ impl GpuVideoProcessor {
         Ok(self.composite.as_ref().unwrap())
     }
 
+    /// Draws the canvas and the camera picture over it into a texture of their own, so the canvas stays as it is.
+    fn composite_camera(&mut self, camera: &CameraOverlay) -> Result<&ID3D11Texture2D> {
+        let overlay = camera.composition_texture(&self.canvas).clone();
+        let bounds = camera.bounds();
+        let (context, canvas) = (self.context.clone(), self.canvas.clone());
+        let composite = self.ensure_composite_texture()?;
+        unsafe {
+            context.CopyResource(composite, &canvas);
+            context.CopySubresourceRegion(composite, 0, bounds.x as u32, bounds.y as u32, 0, &overlay, 0, None);
+        }
+        Ok(composite)
+    }
+
     /// Returns the BGRA texture to read back for GIF encoding (composites camera overlay if active).
     pub(crate) fn get_bgra_frame(&mut self, camera: Option<&CameraOverlay>) -> Result<ID3D11Texture2D> {
         if let Some(cam) = camera
             && cam.has_frame()
         {
-            let overlay = cam.composition_texture(&self.canvas).clone();
-            let bounds = cam.bounds();
-            self.ensure_composite_texture()?;
-            let comp = self.composite.as_ref().unwrap();
-            unsafe {
-                self.context.CopyResource(comp, &self.canvas);
-                self.context.CopySubresourceRegion(
-                    comp,
-                    0,
-                    bounds.x as u32,
-                    bounds.y as u32,
-                    0,
-                    &overlay,
-                    0,
-                    None,
-                );
-            }
-            return Ok(comp.clone());
+            return self.composite_camera(cam).cloned();
         }
         Ok(self.canvas.clone())
     }
@@ -978,27 +958,10 @@ impl GpuVideoProcessor {
                     let nv12 = self.nv12.as_ref().context("NV12 pipeline not initialized")?;
                     if self.camera_input.is_none() {
                         video_input_view(&nv12.video_device, &nv12.enumerator, &overlay_tex, (0, 0)).map(|view| {
-                            let cam_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
-                                _bitfield: video_processor_color_space_bits(0, 0, 2),
-                            };
-                            let src_r = RECT {
-                                left: 0,
-                                top: 0,
-                                right: bounds.width as i32,
-                                bottom: bounds.height as i32,
-                            };
-                            let (dl, dt, dr, db) = map_overlay_to_dest_rect(
-                                bounds,
-                                self.width,
-                                self.height,
-                                self.dest_rect,
-                            );
-                            let dst_r = RECT {
-                                left: dl,
-                                top: dt,
-                                right: dr,
-                                bottom: db,
-                            };
+                            let cam_cs = color_space(0, 0, 2);
+                            let src_r = whole_rect(bounds.width, bounds.height);
+                            let RECT { left, top, right, bottom } = self.dest_rect;
+                            let dst_r = rect(map_overlay_to_dest_rect(bounds, self.width, self.height, (left, top, right, bottom)));
                             unsafe {
                                 nv12.video_context.VideoProcessorSetStreamFrameFormat(
                                     &nv12.processor,
@@ -1057,22 +1020,8 @@ impl GpuVideoProcessor {
                 self.camera_input = None;
             }
 
-            // Single-stream fallback: composite onto separate texture so canvas stays pristine.
-            self.ensure_composite_texture()?;
-            let comp = self.composite.as_ref().unwrap();
-            unsafe {
-                self.context.CopyResource(comp, &self.canvas);
-                self.context.CopySubresourceRegion(
-                    comp,
-                    0,
-                    bounds.x as u32,
-                    bounds.y as u32,
-                    0,
-                    &overlay_tex,
-                    0,
-                    None,
-                );
-            }
+            // Single-stream fallback.
+            self.composite_camera(cam)?;
             let nv12 = self.nv12.as_ref().context("NV12 pipeline not initialized")?;
             let comp_in = self.composite_input.as_ref().unwrap();
             return blt_single(nv12, comp_in, output, frame_number);

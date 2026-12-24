@@ -44,6 +44,9 @@ use std::path::{Path, PathBuf};
 
 use crate::image_resizer::{catmull_rom_kernel, create_parent_folder, loadable_images, resample};
 
+/// Legacy's converter has its own copies of these, which do what the resizer's do.
+pub use crate::image_resizer::{default_output_folder, load_image, preview_size, source_stem};
+
 pub(crate) mod jpeg;
 
 /// The quality `ImageConverterViewModel` starts with.
@@ -390,13 +393,6 @@ impl Default for ConvertOptions {
     }
 }
 
-/// `ImageConverterService.GetPreviewSize`: a size capped so its largest dimension is at most
-/// [`MAX_PREVIEW_DIMENSION`](crate::image_resizer::MAX_PREVIEW_DIMENSION), keeping the aspect ratio, with each side at
-/// least 1 pixel. Halves round to the even side, like C#'s `Math.Round`.
-pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
-    crate::image_resizer::preview_size(width, height)
-}
-
 /// The result of [`create_preview`] (`ImageConverterPreview`): the encoded bytes and the source
 /// image's dimensions, not the preview's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -480,20 +476,6 @@ pub fn can_convert(has_images: bool, output_folder: &Path, output_file_name: &st
     has_images && output_folder.is_dir() && !output_file_name.trim().is_empty()
 }
 
-/// `ImageConverterService.LoadImage`: decode a file, applying its EXIF orientation when
-/// `HelpersOptions.RotateImageByExifOrientationData` (on by default) is on. Returns nothing when the file
-/// cannot be decoded, like the null of the legacy code.
-pub fn load_image(file_path: &Path) -> Option<RgbaImage> {
-    crate::image_resizer::load_image(file_path)
-}
-
-/// `Path.GetFileNameWithoutExtension` for the token: the final component of `file_path`, cut at its
-/// last dot. A name that is only an extension (".gitignore") has an empty stem, and a trailing dot is
-/// dropped ("photo." is "photo"), exactly like the C# helper; a name with no dot is itself.
-pub fn source_stem(file_path: &Path) -> String {
-    crate::image_resizer::source_stem(file_path)
-}
-
 /// The output path for one image (`ConvertImages`): the folder joined with the filled-in template, with
 /// the format's extension in place of the template's. A dotted source name keeps its dots.
 pub fn build_output_path(
@@ -503,12 +485,6 @@ pub fn build_output_path(
     format: ImageConverterOutputFormat,
 ) -> PathBuf {
     crate::image_resizer::output_path(output_folder, file_name_template, source_name, format.extension())
-}
-
-/// The output folder rule of `AddFiles`: when the folder is still empty it becomes the folder of the
-/// first added image, so output lands beside its sources.
-pub fn default_output_folder(first_image: &Path) -> &Path {
-    crate::image_resizer::default_output_folder(first_image)
 }
 
 /// Encodes `image` with `options` into memory: the converter's encoder for the capture pipeline's
@@ -992,6 +968,11 @@ pub(crate) mod gif {
             (red * HISTOGRAM_SIDE_LENGTH + green) * HISTOGRAM_SIDE_LENGTH + blue
         }
 
+        /// The opaque palette entry of a `0xRRGGBB` colour.
+        fn opaque(color: u32) -> Rgba<u8> {
+            Rgba([(color >> 16) as u8, (color >> 8) as u8, color as u8, 255])
+        }
+
         /// One tracked flat-run colour: a bounded weighted-frequency sketch entry, where
         /// `count - error` is the number of pixels definitely observed in runs of it.
         struct FlatCandidate {
@@ -1082,9 +1063,7 @@ pub(crate) mod gif {
                         let red = pixel[0];
                         if pixel[3] < ALPHA_THRESHOLD {
                             self.has_transparency = true;
-                            if run_length >= MINIMUM_FLAT_RUN {
-                                self.add_flat_run(run_color, run_length);
-                            }
+                            self.add_flat_run(run_color, run_length);
                             run_color = -1;
                             run_length = 0;
                             continue;
@@ -1096,9 +1075,7 @@ pub(crate) mod gif {
                         if color == run_color {
                             run_length += 1;
                         } else {
-                            if run_length >= MINIMUM_FLAT_RUN {
-                                self.add_flat_run(run_color, run_length);
-                            }
+                            self.add_flat_run(run_color, run_length);
                             run_color = color;
                             run_length = 1;
                         }
@@ -1127,17 +1104,18 @@ pub(crate) mod gif {
                         self.green_moments[index] += i64::from(green);
                         self.blue_moments[index] += i64::from(blue);
                     }
-                    if run_length >= MINIMUM_FLAT_RUN {
-                        self.add_flat_run(run_color, run_length);
-                    }
+                    self.add_flat_run(run_color, run_length);
                 }
                 self.opaque_pixels += opaque_pixels;
             }
 
-            /// `AddFlatRun`: count a run of one colour, at most [`MAXIMUM_FLAT_CANDIDATES`] of them,
+            /// `AddFlatRun`: count a run of one colour when it is long enough ([`MINIMUM_FLAT_RUN`]), at most [`MAXIMUM_FLAT_CANDIDATES`] of them,
             /// evicting the least-observed candidate (refreshing stale priorities as it reaches the
             /// front) when the sketch is full.
             fn add_flat_run(&mut self, color: i32, length: i64) {
+                if length < MINIMUM_FLAT_RUN {
+                    return;
+                }
                 if let Some(&id) = self.flat_colors.get(&(color as u32)) {
                     self.flat_candidates[id].count += length;
                     return;
@@ -1159,14 +1137,7 @@ pub(crate) mod gif {
                             break;
                         }
                         self.flat_heap.pop();
-                        let count = self.flat_candidates[entry.id].count;
-                        let seq = self.next_seq;
-                        self.next_seq += 1;
-                        self.flat_heap.push(std::cmp::Reverse(FlatHeapEntry {
-                            count,
-                            seq,
-                            id: entry.id,
-                        }));
+                        self.queue_flat_candidate(entry.id);
                     }
                     let evicted = self
                         .flat_heap
@@ -1184,11 +1155,14 @@ pub(crate) mod gif {
                     evicted.id
                 };
                 self.flat_colors.insert(color as u32, id);
-                let seq = self.next_seq;
-                self.next_seq += 1;
+                self.queue_flat_candidate(id);
+            }
+
+            /// Queues a candidate for eviction with the count it has now.
+            fn queue_flat_candidate(&mut self, id: usize) {
                 let count = self.flat_candidates[id].count;
-                self.flat_heap
-                    .push(std::cmp::Reverse(FlatHeapEntry { count, seq, id }));
+                self.flat_heap.push(std::cmp::Reverse(FlatHeapEntry { count, seq: self.next_seq, id }));
+                self.next_seq += 1;
             }
 
             /// `CreatePalette`: the exact colours when the image already fits a GIF palette (sorted
@@ -1205,9 +1179,7 @@ pub(crate) mod gif {
                 {
                     return colors
                         .iter()
-                        .map(|&color| {
-                            Rgba([(color >> 16) as u8, (color >> 8) as u8, color as u8, 255])
-                        })
+                        .map(|&color| opaque(color))
                         .collect();
                 }
 
@@ -1248,9 +1220,7 @@ pub(crate) mod gif {
 
                 let flat_palette: Vec<Rgba<u8>> = preserved
                     .iter()
-                    .map(|&(color, _)| {
-                        Rgba([(color >> 16) as u8, (color >> 8) as u8, color as u8, 255])
-                    })
+                    .map(|&(color, _)| opaque(color))
                     .collect();
                 if self.distinct_color_count == 0 {
                     return flat_palette;
@@ -1364,45 +1334,25 @@ pub(crate) mod gif {
                 let mut best_score = f64::NEG_INFINITY;
                 let mut best_axis = None;
                 let mut best_cut = 0;
-                self.evaluate_cuts(
-                    *cube,
-                    Axis::Red,
-                    cube.red_min + 1,
-                    cube.red_max,
-                    total_weight,
-                    total_red,
-                    total_green,
-                    total_blue,
-                    &mut best_score,
-                    &mut best_axis,
-                    &mut best_cut,
-                );
-                self.evaluate_cuts(
-                    *cube,
-                    Axis::Green,
-                    cube.green_min + 1,
-                    cube.green_max,
-                    total_weight,
-                    total_red,
-                    total_green,
-                    total_blue,
-                    &mut best_score,
-                    &mut best_axis,
-                    &mut best_cut,
-                );
-                self.evaluate_cuts(
-                    *cube,
-                    Axis::Blue,
-                    cube.blue_min + 1,
-                    cube.blue_max,
-                    total_weight,
-                    total_red,
-                    total_green,
-                    total_blue,
-                    &mut best_score,
-                    &mut best_axis,
-                    &mut best_cut,
-                );
+                for (axis, minimum, maximum) in [
+                    (Axis::Red, cube.red_min, cube.red_max),
+                    (Axis::Green, cube.green_min, cube.green_max),
+                    (Axis::Blue, cube.blue_min, cube.blue_max),
+                ] {
+                    self.evaluate_cuts(
+                        *cube,
+                        axis,
+                        minimum + 1,
+                        maximum,
+                        total_weight,
+                        total_red,
+                        total_green,
+                        total_blue,
+                        &mut best_score,
+                        &mut best_axis,
+                        &mut best_cut,
+                    );
+                }
 
                 let axis = best_axis?;
                 let cut = best_cut;
@@ -1897,6 +1847,12 @@ pub(crate) mod gif {
             children: [Option<usize>; 8],
         }
 
+        /// Which child of a node at `level` holds the colour of `pixel`: the level's bit of each channel, blue highest.
+        fn child_index(pixel: &Rgba<u8>, level: u32) -> usize {
+            let bit = |channel: usize| usize::from(pixel.0[channel] >> (7 - level) & 1);
+            bit(0) | bit(1) << 1 | bit(2) << 2
+        }
+
         /// The octree, with the reducible-node lists per level that `Reduce` draws from.
         struct Octree {
             nodes: Vec<OctreeNode>,
@@ -1955,17 +1911,12 @@ pub(crate) mod gif {
                     return;
                 }
 
-                // The child index is the level's three sign bits, blue highest.
-                let mask = 0x80u32 >> level;
-                let shift = 7 - level;
-                let index = ((u32::from(pixel.0[0]) & mask) >> (shift - 2))
-                    | ((u32::from(pixel.0[1]) & mask) >> (shift - 1))
-                    | ((u32::from(pixel.0[2]) & mask) >> shift);
-                let child = match self.nodes[node_index].children[index as usize] {
+                let index = child_index(pixel, level);
+                let child = match self.nodes[node_index].children[index] {
                     Some(child) => child,
                     None => {
                         let child = self.create_node(level + 1);
-                        self.nodes[node_index].children[index as usize] = Some(child);
+                        self.nodes[node_index].children[index] = Some(child);
                         child
                     }
                 };
@@ -2082,12 +2033,7 @@ pub(crate) mod gif {
                     if node.leaf {
                         return Ok(node.palette_index);
                     }
-                    let mask = 0x80u32 >> level;
-                    let shift = 7 - level;
-                    let index = ((u32::from(pixel.0[0]) & mask) >> (shift - 2))
-                        | ((u32::from(pixel.0[1]) & mask) >> (shift - 1))
-                        | ((u32::from(pixel.0[2]) & mask) >> shift);
-                    match node.children[index as usize] {
+                    match node.children[child_index(pixel, level)] {
                         Some(child) => {
                             node_index = child;
                             level += 1;

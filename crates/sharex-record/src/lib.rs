@@ -16,7 +16,7 @@ pub use clock::RecordingClock;
 pub use ffmpeg::FfmpegRecorder;
 pub use gif_writer::GifWriter;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use sharex_core::drawing::DRect;
 use sharex_core::enums::{CameraCaptureResolution, CameraOverlayPosition, CameraOverlayShape};
 use sharex_core::settings::TaskSettingsCapture;
@@ -301,14 +301,12 @@ pub(crate) const fn even_size(v: u32) -> u32 {
     if v < 2 { 2 } else { v & !1 }
 }
 
-/// The folder `path` goes in, when it names one (a bare file name has none).
-pub(crate) fn parent_dir(path: &Path) -> Option<&Path> {
-    path.parent().filter(|parent| !parent.as_os_str().is_empty())
-}
-
-/// Creates the folder `path` goes in, when it names one.
-pub(crate) fn create_parent_dir(path: &Path) -> std::io::Result<()> {
-    parent_dir(path).map_or(Ok(()), std::fs::create_dir_all)
+/// Creates the folder `path` goes in, when it names one (a bare file name has none).
+pub(crate) fn create_parent_dir(path: &Path) -> Result<()> {
+    let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(parent).with_context(|| format!("creating the output folder {}", parent.display()))
 }
 
 fn has_extension(path: &Path, expected: &str) -> bool {

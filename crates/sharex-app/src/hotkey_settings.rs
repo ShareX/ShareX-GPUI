@@ -101,10 +101,10 @@ fn toolbar_min_width(cx: &App) -> f32 {
 
 pub fn open(cx: &mut App) {
     cx.default_global::<OpenWindow>();
-    if let Some(handle) = cx.global::<OpenWindow>().0 {
-        if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
-            return;
-        }
+    if let Some(handle) = cx.global::<OpenWindow>().0
+        && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
+    {
+        return;
     }
     let Some(opening) = sharex_ui::single_window::begin("hotkey settings", cx) else { return };
     // `FitMinWidthToToolbar`: a language whose toolbar is wider than the window (German, Russian, French) raises the
@@ -319,10 +319,10 @@ impl HotkeySettingsWindow {
     fn stop_capture(&mut self, ended_by: Option<i32>, cx: &mut Context<Self>) {
         if let Some(index) = self.capturing.take() {
             self.capture_ended = ended_by.filter(|&key| self.seen_while_capturing != Some(key)).map(|key| (Instant::now(), key));
-            if let Some(h) = AppState::get_mut(cx).hotkeys.hotkeys.get_mut(index) {
-                if h.hotkey_info.is_only_modifiers() {
-                    h.hotkey_info = HotkeyInfo::default();
-                }
+            if let Some(h) = AppState::get_mut(cx).hotkeys.hotkeys.get_mut(index)
+                && h.hotkey_info.is_only_modifiers()
+            {
+                h.hotkey_info = HotkeyInfo::default();
             }
             hotkeys_changed(cx);
             cx.notify();
@@ -643,12 +643,12 @@ impl Render for HotkeySettingsWindow {
                     v.open_task_menu(index, cx);
                 }));
             let mut task_cell = div().relative().flex_1().min_w_0().flex().child(task_selector);
-            if let Some((open, menu)) = &self.task_menu {
-                if *open == index {
-                    // `PlacementMode.BottomEdgeAlignedLeft`: flush under the button, at its left edge (#1436; 36px
-                    // left a 2px gap under the 34px button).
-                    task_cell = task_cell.child(Hanging::below(button_height, Align::Left).gap(0.0).place(menu.clone(), |placed| popup(placed).with_priority(3)));
-                }
+            if let Some((open, menu)) = &self.task_menu
+                && *open == index
+            {
+                // `PlacementMode.BottomEdgeAlignedLeft`: flush under the button, at its left edge (#1436; 36px
+                // left a 2px gap under the 34px button).
+                task_cell = task_cell.child(Hanging::below(button_height, Align::Left).gap(0.0).place(menu.clone(), |placed| popup(placed).with_priority(3)));
             }
             let mut a11y = row_a11y(&hk.task_settings.display_name(), &hotkey_text, index, selected);
             a11y.focused = has_focus && current == Some(index);

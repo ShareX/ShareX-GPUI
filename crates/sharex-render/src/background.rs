@@ -6,12 +6,13 @@
 //! and the box, the GPU's box shadow for the shadow) and only the few small [`corner_patches`] where the rounded box
 //! covers the image on the CPU, so moving a slider does not redraw and upload the whole output.
 
-use crate::{color, solid};
-use crate::effects::{gaussian_blur, par_bands, radius_to_sigma};
+use crate::effects::{gaussian_blur, par_bands, pixmap_from_image, radius_to_sigma};
+use crate::shapes::{rounded_rect, skia_rect};
+use crate::{color, mask_rows, solid};
 use image::RgbaImage;
 use sharex_annotate::{Rect, Rgba8};
 use std::sync::Arc;
-use tiny_skia::{FillRule, FilterQuality, GradientStop, IntSize, LinearGradient, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapPaint, PixmapRef, SpreadMode, Transform};
+use tiny_skia::{FillRule, FilterQuality, GradientStop, LinearGradient, Paint, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapPaint, PixmapRef, SpreadMode, Transform};
 
 /// How far the shadow falls (`CanvasShadowOffsetY`).
 const SHADOW_OFFSET_Y: f32 = 10.0;
@@ -138,15 +139,16 @@ pub fn layout(width: u32, height: u32, insets: (u32, u32, u32, u32), s: &Setting
     let vh = (height as f32 - (it + ib) as f32).max(0.0);
     // Extra room on two sides to reach the ratio, measured on the viewport and the margin (not the padding).
     let (mut extra_x, mut extra_y) = (0.0, 0.0);
-    if let Some(target) = s.ratio.filter(|r| *r > 0.0) {
-        if vw > 0.0 && vh > 0.0 {
-            let (tw, th) = (vw + s.margin * 2.0, vh + s.margin * 2.0);
-            let current = tw / th;
-            if current > target + 0.0001 {
-                extra_y = ((tw / target) - th).max(0.0) / 2.0;
-            } else if current + 0.0001 < target {
-                extra_x = ((th * target) - tw).max(0.0) / 2.0;
-            }
+    if let Some(target) = s.ratio.filter(|r| *r > 0.0)
+        && vw > 0.0
+        && vh > 0.0
+    {
+        let (tw, th) = (vw + s.margin * 2.0, vh + s.margin * 2.0);
+        let current = tw / th;
+        if current > target + 0.0001 {
+            extra_y = ((tw / target) - th).max(0.0) / 2.0;
+        } else if current + 0.0001 < target {
+            extra_x = ((th * target) - tw).max(0.0) / 2.0;
         }
     }
     let (mx, my) = (s.margin + extra_x, s.margin + extra_y);
@@ -160,9 +162,9 @@ pub fn layout(width: u32, height: u32, insets: (u32, u32, u32, u32), s: &Setting
 fn rounded(r: Rect, radius: f32) -> Option<tiny_skia::Path> {
     let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
     if radius <= 0.0 {
-        return tiny_skia::Rect::from_ltrb(r.left, r.top, r.right, r.bottom).map(PathBuilder::from_rect);
+        return skia_rect(r).map(PathBuilder::from_rect);
     }
-    crate::shapes::rounded_rect(r, radius)
+    rounded_rect(r, radius)
 }
 
 /// The rounded box's corner radius, no more than half its shorter side.
@@ -284,10 +286,10 @@ fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, picture: Optio
         let (cols, rows) = (w.div_ceil(15), h.div_ceil(15));
         for cy in cell(seen[0].y, rows, false)..cell(seen[1].y, rows, true) {
             for cx in cell(seen[0].x, cols, false)..cell(seen[1].x, cols, true) {
-                if (cx + cy) % 2 == 0 {
-                    if let Some(r) = tiny_skia::Rect::from_xywh(cx as f32 * 15.0, cy as f32 * 15.0, 15.0, 15.0) {
-                        pixmap.fill_rect(r, &paint, t, None);
-                    }
+                if (cx + cy) % 2 == 0
+                    && let Some(r) = tiny_skia::Rect::from_xywh(cx as f32 * 15.0, cy as f32 * 15.0, 15.0, 15.0)
+                {
+                    pixmap.fill_rect(r, &paint, t, None);
                 }
             }
         }
@@ -325,7 +327,7 @@ fn paint_fill(pixmap: &mut Pixmap, layout: &Layout, s: &Settings, picture: Optio
 /// The background picture as a pixmap for [`paint_fill`], or `None` when the fill is something else.
 fn picture(s: &Settings) -> Option<Pixmap> {
     match &s.fill {
-        Fill::Image(img, _) => crate::effects::pixmap_from_rgba(img.width().max(1), img.height().max(1), img.as_raw()),
+        Fill::Image(img, _) => pixmap_from_image(img),
         _ => None,
     }
 }
@@ -413,7 +415,7 @@ pub fn corner_patches(layout: &Layout, s: &Settings, backdrop: Option<(Rgba8, Rg
         // Keep what lies outside the box and inside the viewport.
         let (Some(mut inside), Some(mut in_vp)) = (tiny_skia::Mask::new(pw, ph), tiny_skia::Mask::new(pw, ph)) else { continue };
         inside.fill_path(&path, FillRule::Winding, true, to_patch);
-        if let Some(v) = tiny_skia::Rect::from_ltrb(vp.left, vp.top, vp.right, vp.bottom) {
+        if let Some(v) = skia_rect(vp) {
             in_vp.fill_path(&PathBuilder::from_rect(v), FillRule::Winding, false, to_patch);
         }
         for ((p, a), v) in patch.pixels_mut().iter_mut().zip(inside.data()).zip(in_vp.data()) {
@@ -449,7 +451,7 @@ fn in_bands(target: &mut Pixmap, f: impl Fn(&mut PixmapMut, u32, u32) + Sync) {
 fn hole_mask(layout: &Layout, s: &Settings) -> Option<tiny_skia::Mask> {
     let (w, h) = (layout.width, layout.height);
     let path = rounded(layout.frame_box, s.corner_radius)?;
-    let vp = tiny_skia::Rect::from_ltrb(layout.viewport.left, layout.viewport.top, layout.viewport.right, layout.viewport.bottom)?;
+    let vp = skia_rect(layout.viewport)?;
     let mut hole = tiny_skia::Mask::new(w, h)?;
     hole.fill_path(&path, FillRule::Winding, true, Transform::identity());
     let mut vmask = tiny_skia::Mask::new(w, h)?;
@@ -470,7 +472,7 @@ pub fn compose(image: &RgbaImage, source: &RgbaImage, s: &Settings) -> RgbaImage
     // depends on another, so the result is the same as making them one after another.
     let parts = std::thread::scope(|scope| {
         let shadow = scope.spawn(|| shadow_layer(&layout, s));
-        let picture = scope.spawn(|| (crate::effects::pixmap_from_rgba(image.width().max(1), image.height().max(1), image.as_raw()), hole_mask(&layout, s)));
+        let picture = scope.spawn(|| (pixmap_from_image(image), hole_mask(&layout, s)));
         let under = under(&layout, s, corner, || join(shadow));
         under.map(|under| (under, join(picture)))
     });
@@ -480,12 +482,12 @@ pub fn compose(image: &RgbaImage, source: &RgbaImage, s: &Settings) -> RgbaImage
         let paint = PixmapPaint { quality: FilterQuality::Nearest, ..Default::default() };
         if x.fract() == 0.0 && y.fract() == 0.0 {
             // At a whole-pixel offset, every band samples the same image pixels one draw would.
-            let (w, h) = (under.width(), under.height());
+            let h = under.height();
             in_bands(&mut under, |band, top, rows| {
                 let part;
                 let mask = match &clip {
                     Some(m) if rows < h => {
-                        part = Mask::from_vec(m.data()[(top * w) as usize..][..(rows * w) as usize].to_vec(), IntSize::from_wh(w, rows).unwrap());
+                        part = mask_rows(m, top, rows);
                         part.as_ref()
                     }
                     whole => whole.as_ref(),

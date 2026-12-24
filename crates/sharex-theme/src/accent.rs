@@ -84,6 +84,11 @@ pub fn contrast_ratio(first: Rgba8, second: Rgba8) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+/// Black or white, whichever stands out more from `c` (`AccentPalette.GetHaloColor`). Alpha is ignored.
+pub fn halo_color(c: Rgba8) -> Rgba8 {
+    if contrast_ratio(c, Rgba8::BLACK) >= contrast_ratio(c, Rgba8::WHITE) { Rgba8::BLACK } else { Rgba8::WHITE }
+}
+
 /// WCAG relative luminance, 0 to 1, with the reference's 0.03928 linearization threshold.
 pub fn relative_luminance(c: Rgba8) -> f64 {
     let linearize = |channel: u8| {
@@ -167,6 +172,13 @@ mod tests {
 
     fn surfaces(dark: bool) -> Vec<Rgba8> {
         crate::Palette::get(if dark { crate::ThemeKind::Dark } else { crate::ThemeKind::Light }).accent_surfaces().to_vec()
+    }
+
+    #[test]
+    fn halo_stands_out_from_the_color() {
+        assert_eq!(halo_color(Rgba8::rgb(0x0078D7)), Rgba8::BLACK);
+        assert_eq!(halo_color(Rgba8::rgb(0x202020)), Rgba8::WHITE);
+        assert!((contrast_ratio(Rgba8::BLACK, Rgba8::WHITE) - 21.0).abs() < 0.01);
     }
 
     /// The default accent gives the colors measured on the C# app (the values `Palette` held before it derived them).

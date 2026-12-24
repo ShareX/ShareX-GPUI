@@ -70,21 +70,13 @@ pub fn file_stem(path: impl AsRef<Path>) -> String {
 /// (e.g. `"archive.tar.gz"` -> `"tar.gz"`), or empty when the file name has no extension.
 pub fn file_name_extension(file_path: &str) -> String {
     let name = file_path.rsplit(['/', '\\']).next().unwrap_or(file_path);
-    let Some(pos) = name.rfind('.') else {
+    let Some((stem, ext)) = name.rsplit_once('.').filter(|(_, ext)| !ext.is_empty()) else {
         return String::new();
     };
-    let ext = &name[pos + 1..];
-    if ext.is_empty() {
-        return String::new();
+    match stem.rsplit_once('.') {
+        Some((_, tar)) if tar.eq_ignore_ascii_case("tar") => format!("{tar}.{ext}"),
+        _ => ext.to_string(),
     }
-    let stem = &name[..pos];
-    if let Some(pos2) = stem.rfind('.') {
-        let ext2 = &stem[pos2 + 1..];
-        if ext2.eq_ignore_ascii_case("tar") {
-            return format!("{ext2}.{ext}");
-        }
-    }
-    ext.to_string()
 }
 
 /// Marks a file that was downloaded from `url` as coming from the internet, as browsers do, so Windows (SmartScreen,

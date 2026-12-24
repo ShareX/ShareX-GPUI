@@ -258,6 +258,7 @@ const COMBO_BORDER: f32 = 1.0;
 pub fn combo_border() -> f32 {
     crate::border::width_at(COMBO_BORDER, crate::border::scale())
 }
+
 /// The width of Fluent's drop-down column (`ColumnDefinitions="*,32"`).
 const DROP_DOWN_COLUMN: f32 = 32.0;
 /// `DropDownGlyph`'s `Margin="0,0,10,0"`: its distance from the box's outer edge.

@@ -45,22 +45,11 @@ pub(crate) fn corrected_outputs(rect: PixelRect) -> Vec<CorrectedOutput> {
         return Vec::new();
     };
     let headroom = edr_headroom();
-    let listed: Vec<(u32, DisplayCandidate)> = monitors
+    let displays: Vec<DisplayCandidate> = monitors
         .iter()
-        .filter_map(|monitor| {
-            let headroom = headroom.get(&monitor.id).copied()?;
-            Some((
-                monitor.id,
-                DisplayCandidate {
-                    bounds: monitor.bounds,
-                    headroom,
-                },
-            ))
-        })
+        .filter_map(|m| Some(DisplayCandidate { id: m.id, bounds: m.bounds, headroom: *headroom.get(&m.id)? }))
         .collect();
-    let candidates: Vec<DisplayCandidate> =
-        listed.iter().map(|(_, candidate)| *candidate).collect();
-    let wanted = macos_hdr::displays_to_correct(rect, &candidates);
+    let wanted = macos_hdr::displays_to_correct(rect, &displays);
     if wanted.is_empty() {
         return Vec::new();
     }
@@ -70,13 +59,7 @@ pub(crate) fn corrected_outputs(rect: PixelRect) -> Vec<CorrectedOutput> {
     let shareable = unsafe { content.0.displays() };
     let mut corrected = Vec::new();
     for display in wanted {
-        let Some(id) = listed
-            .iter()
-            .find(|(_, candidate)| candidate == display)
-            .map(|(id, _)| *id)
-        else {
-            continue;
-        };
+        let id = display.id;
         let Some(sc_display) = shareable
             .iter()
             .find(|candidate| unsafe { candidate.displayID() } == id)

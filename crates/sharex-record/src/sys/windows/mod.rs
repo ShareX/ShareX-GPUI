@@ -11,8 +11,12 @@ pub(crate) mod layout;
 mod recorder;
 
 pub use devices::exclude_window_from_capture;
+pub(crate) use capture::desktop_screens;
+pub(crate) use devices::{
+    default_microphone, default_system_audio_device, list_cameras, list_microphones, list_system_audio_devices,
+};
 
-use crate::{AudioDevice, CameraDevice, RecorderBackend, RecorderCallbacks, RecordingOptions};
+use crate::{RecorderBackend, RecorderCallbacks, RecordingOptions};
 use anyhow::Result;
 
 pub(crate) fn create_native_recorder(
@@ -22,10 +26,6 @@ pub(crate) fn create_native_recorder(
     Ok(Box::new(recorder::WindowsRecorder::new(
         options, callbacks,
     )?))
-}
-
-pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
-    capture::desktop_screens()
 }
 
 /// Tells the `screen-capture-recorder` DirectShow filter what to capture. It takes its area from the registry only
@@ -50,24 +50,4 @@ pub(crate) fn set_screen_capture_recorder(area: crate::PixelRect, cursor: bool) 
         .ok()?;
     }
     Ok(())
-}
-
-pub(crate) fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
-    devices::list_system_audio_devices()
-}
-
-pub(crate) fn list_microphones() -> Result<Vec<AudioDevice>> {
-    devices::list_microphones()
-}
-
-pub(crate) fn default_system_audio_device() -> Result<Option<AudioDevice>> {
-    devices::default_system_audio_device()
-}
-
-pub(crate) fn default_microphone() -> Result<Option<AudioDevice>> {
-    devices::default_microphone()
-}
-
-pub(crate) fn list_cameras() -> Result<Vec<CameraDevice>> {
-    devices::list_cameras()
 }

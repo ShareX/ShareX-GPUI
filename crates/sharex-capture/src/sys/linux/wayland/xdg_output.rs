@@ -56,11 +56,7 @@ fn status() -> XdgOutputStatus {
     if let Some(&cached) = STATUS.get() {
         return cached;
     }
-    let session_type = std::env::var_os("XDG_SESSION_TYPE");
-    let wayland_display = std::env::var_os("WAYLAND_DISPLAY");
-    if !xcap_uses_wayland(session_type.as_deref().map(|v| v.to_string_lossy()).as_deref(), wayland_display.as_deref().map(|v| v.to_string_lossy()).as_deref())
-        || (wayland_display.is_none() && std::env::var_os("WAYLAND_SOCKET").is_none())
-    {
+    if !session_uses_wayland() || !super::super::wayland_display() {
         return *STATUS.get_or_init(|| XdgOutputStatus::Supported);
     }
     let version = match probe_xdg_output_version() {
@@ -92,15 +88,19 @@ fn unsupported_reason(version: Option<u32>) -> String {
 }
 
 /// The highest `zxdg_output_manager_v1` version in `globals`, if any.
-fn xdg_output_version_in(globals: &[(String, u32)]) -> Option<u32> {
+pub(super) fn xdg_output_version_in(globals: &[(String, u32)]) -> Option<u32> {
     globals.iter().filter(|(interface, _)| interface == "zxdg_output_manager_v1").map(|(_, v)| *v).max()
 }
 
 fn probe_xdg_output_version() -> Result<Option<u32>> {
     let conn = Connection::connect_to_env().context("no Wayland display")?;
-    let (globals, _queue) = registry_queue_init::<Probe>(&conn).context("reading the Wayland registry")?;
-    let list: Vec<(String, u32)> = globals.contents().clone_list().into_iter().map(|g| (g.interface, g.version)).collect();
-    Ok(xdg_output_version_in(&list))
+    Ok(xdg_output_version_in(&registry_globals(&conn)?))
+}
+
+/// The interfaces the compositor offers, with their versions.
+pub(super) fn registry_globals(conn: &Connection) -> Result<Vec<(String, u32)>> {
+    let (globals, _queue) = registry_queue_init::<Probe>(conn).context("reading the Wayland registry")?;
+    Ok(globals.contents().clone_list().into_iter().map(|g| (g.interface, g.version)).collect())
 }
 
 /// Reads active monitors from `wl_output` without touching `zxdg_output_manager_v1` or xcap.

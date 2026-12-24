@@ -454,6 +454,25 @@ fn xcap_window_rect((x, y, width, height): (i32, i32, u32, u32), scale: f32) -> 
     }
 }
 
+/// An xcap window, `scale` desktop pixels per unit ([`xcap_window_scale`]); `None` when it has no place.
+#[cfg(not(target_os = "windows"))]
+fn xcap_window_info(w: &xcap::Window, scale: f32) -> Option<WindowInfo> {
+    Some(WindowInfo {
+        title: w.title().unwrap_or_default(),
+        app_name: w.app_name().unwrap_or_default(),
+        pid: w.pid().unwrap_or(0),
+        bounds: xcap_window_rect((w.x().ok()?, w.y().ok()?, w.width().ok()?, w.height().ok()?), scale),
+        handle: w.id().map(u64::from).unwrap_or(0),
+        kind: WindowKind::Window,
+    })
+}
+
+/// Whether xcap's window is one of the `app_windows` ([`sys::app_window_ids`]), or any where every window is one.
+#[cfg(not(target_os = "windows"))]
+fn is_app_window(w: &xcap::Window, app_windows: Option<&std::collections::HashSet<u32>>) -> bool {
+    app_windows.is_none_or(|ids| w.id().is_ok_and(|id| ids.contains(&id)))
+}
+
 #[cfg(not(target_os = "windows"))]
 fn xcap_windows() -> Vec<WindowInfo> {
     let max_scale = xcap_window_scale();
@@ -461,27 +480,11 @@ fn xcap_windows() -> Vec<WindowInfo> {
     // macOS lists the menu bar, the Dock, Notification Centre and the pointer's window too: only app windows count.
     // ShareX's own windows count as well, as on Windows: Region Capture's overlay is not open yet when it lists them.
     let app_windows = sys::app_window_ids();
-    let mut windows: Vec<WindowInfo> = list.into_iter()
-        .filter_map(|w| {
-            if w.is_minimized().unwrap_or(true) {
-                return None;
-            }
-            if app_windows.as_ref().is_some_and(|ids| w.id().is_ok_and(|id| !ids.contains(&id))) {
-                return None;
-            }
-            let (x, y, wd, ht) = (w.x().ok()?, w.y().ok()?, w.width().ok()?, w.height().ok()?);
-            if wd == 0 || ht == 0 {
-                return None;
-            }
-            Some(WindowInfo {
-                title: w.title().unwrap_or_default(),
-                app_name: w.app_name().unwrap_or_default(),
-                pid: w.pid().unwrap_or(0),
-                handle: w.id().map(u64::from).unwrap_or(0),
-                bounds: xcap_window_rect((x, y, wd, ht), max_scale),
-                kind: WindowKind::Window,
-            })
-        })
+    let mut windows: Vec<WindowInfo> = list
+        .iter()
+        .filter(|w| !w.is_minimized().unwrap_or(true) && is_app_window(w, app_windows.as_ref()))
+        .filter_map(|w| xcap_window_info(w, max_scale))
+        .filter(|w| w.bounds.width > 0 && w.bounds.height > 0)
         .collect();
     sys::window_rects(&mut windows.iter_mut().map(|w| &mut w.bounds).collect::<Vec<_>>());
     windows
@@ -494,9 +497,8 @@ pub fn capture_all() -> Result<Screenshot> {
 
 /// [`capture_all`], with the compositor drawing the cursor into the pixels when `include_cursor` is set. Only a
 /// Wayland compositor with `ext-image-copy-capture` or `wlr-screencopy` does (`PaintCursors` / `overlay_cursor`,
-/// #1594); everywhere else the cursor is not in
-/// the pixels, and [`cursor_image`] has it for the caller to draw (Windows, X11) or there is none (macOS, other
-/// compositors).
+/// #1594); everywhere else the cursor is not in the pixels, and [`cursor_image`] has it for the caller to draw
+/// (Windows, X11, macOS) or there is none (other compositors).
 pub fn capture_all_with_cursor(include_cursor: bool) -> Result<Screenshot> {
     capture_all_impl(include_cursor, false, true)
 }
@@ -712,16 +714,13 @@ pub fn active_window() -> Option<(WindowInfo, PixelRect)> {
         // On macOS only an app's window can be the active one: the Dock and the menu bar belong to the active app
         // when it is the Dock, and are not windows to capture (#1500).
         let app_windows = sys::app_window_ids();
-        let w = xcap::Window::all()
-            .ok()?
-            .into_iter()
-            .filter(|w| app_windows.as_ref().is_none_or(|ids| w.id().is_ok_and(|id| ids.contains(&id))))
-            .find(|w| w.is_focused().unwrap_or(false))?;
+        let w = xcap::Window::all().ok()?.into_iter().filter(|w| is_app_window(w, app_windows.as_ref())).find(|w| w.is_focused().unwrap_or(false))?;
         // In desktop pixels like the window list's: on macOS xcap gives points (a Retina window came out at half size,
         // from the wrong corner).
-        let mut bounds = xcap_window_rect((w.x().ok()?, w.y().ok()?, w.width().ok()?, w.height().ok()?), xcap_window_scale());
-        sys::window_rects(&mut [&mut bounds]);
-        Some((WindowInfo { title: w.title().unwrap_or_default(), app_name: w.app_name().unwrap_or_default(), pid: w.pid().unwrap_or(0), bounds, handle: w.id().map(u64::from).unwrap_or(0), kind: WindowKind::Window }, bounds))
+        let mut window = xcap_window_info(&w, xcap_window_scale())?;
+        sys::window_rects(&mut [&mut window.bounds]);
+        let bounds = window.bounds;
+        Some((window, bounds))
     }
 }
 

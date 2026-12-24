@@ -473,10 +473,10 @@ pub fn dock_gutter<V: DockHost>(v: &mut V, width: f32, cx: &mut Context<V>) -> A
 
 /// A right release anywhere (`ContextRequested` on the tab that took the press): that tab's menu.
 pub fn right_release<V: DockHost>(v: &mut V, at: Point<Pixels>, window: &mut Window, cx: &mut Context<V>) {
-    if let Some((index, id)) = v.dock().right_press.take() {
-        if v.dock_ref().layout.get(index).is_some_and(|g| g.panels.contains(&id)) {
-            open_dock_menu(v, index, id, at, window, cx);
-        }
+    if let Some((index, id)) = v.dock().right_press.take()
+        && v.dock_ref().layout.get(index).is_some_and(|g| g.panels.contains(&id))
+    {
+        open_dock_menu(v, index, id, at, window, cx);
     }
 }
 

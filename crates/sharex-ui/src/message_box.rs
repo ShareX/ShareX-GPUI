@@ -477,10 +477,10 @@ impl MessageBoxView {
         let owner = self.owner;
         cx.defer(move |cx| {
             // Where the system did not disable the owner, it does not hand it the focus back either.
-            if !natively {
-                if let Some(owner) = owner {
-                    let _ = owner.update(cx, |_, w, _| w.activate_window());
-                }
+            if !natively
+                && let Some(owner) = owner
+            {
+                let _ = owner.update(cx, |_, w, _| w.activate_window());
             }
             on_closed(result, checked, cx);
         });

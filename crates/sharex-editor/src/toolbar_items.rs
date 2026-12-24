@@ -218,16 +218,12 @@ impl ToolbarLayout {
     /// defaults. Unknown ids are dropped.
     pub fn from_options(options: &[ToolbarItemOptions], hosts: &[HostItem]) -> Self {
         let definitions: Vec<Definition> = hosts.iter().map(Definition::host).chain(DEFAULT_ITEMS.iter().map(Definition::builtin)).collect();
-        if options.is_empty() {
-            return Self { items: definitions.iter().map(|d| d.create(None)).collect() };
-        }
-
         let mut items: Vec<LayoutItem> = Vec::new();
         for option in options {
-            if let Some(d) = definitions.iter().find(|d| d.id().eq_ignore_ascii_case(&option.id)) {
-                if !items.iter().any(|i| i.id.eq_ignore_ascii_case(&option.id)) {
-                    items.push(d.create(Some(option)));
-                }
+            if let Some(d) = definitions.iter().find(|d| d.id().eq_ignore_ascii_case(&option.id))
+                && !items.iter().any(|i| i.id.eq_ignore_ascii_case(&option.id))
+            {
+                items.push(d.create(Some(option)));
             }
         }
         for (i, d) in definitions.iter().enumerate() {
@@ -242,9 +238,6 @@ impl ToolbarLayout {
                 0
             };
             items.insert(at, d.create(None));
-        }
-        if items.is_empty() {
-            return Self { items: definitions.iter().map(|d| d.create(None)).collect() };
         }
         Self { items }
     }

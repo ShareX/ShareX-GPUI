@@ -338,10 +338,10 @@ pub(crate) fn nav_separator(scale: f32, cx: &App) -> gpui::Div {
 
 pub fn open(cx: &mut App) -> anyhow::Result<()> {
     cx.default_global::<MainWindowGlobal>();
-    if let Some(handle) = cx.global::<MainWindowGlobal>().handle {
-        if handle.update(cx, |_, window, _| window.activate_window()).is_ok() {
-            return Ok(());
-        }
+    if let Some(handle) = cx.global::<MainWindowGlobal>().handle
+        && handle.update(cx, |_, window, _| window.activate_window()).is_ok()
+    {
+        return Ok(());
     }
     // A request while the window is opening shows it as `show` does, once it is open: from the tray it unhides,
     // brings it forward and puts it back on a screen, which waiting for the window to exist makes possible.
@@ -894,14 +894,14 @@ impl MainWindow {
                 }
             }
             let mut wrapper = div().relative().child(button);
-            if let Some((open_index, menu)) = &self.flyout {
-                if *open_index == index {
-                    // `PlacementMode.RightEdgeAlignedTop`: the menu's top-left at the button's top-right, past the
-                    // window where it doesn't fit in it, as Avalonia's popup is a window of its own.
-                    // A menu closes itself on a press the window doesn't see; the Tools grid closes with its dismiss layer.
-                    let placed = gpui::anchored().snap_to_window_with_margin(px(4.0)).child(menu.view());
-                    wrapper = wrapper.child(div().absolute().top_0().right_0().child(sharex_ui::dismiss::popup(placed).with_priority(3)));
-                }
+            if let Some((open_index, menu)) = &self.flyout
+                && *open_index == index
+            {
+                // `PlacementMode.RightEdgeAlignedTop`: the menu's top-left at the button's top-right, past the
+                // window where it doesn't fit in it, as Avalonia's popup is a window of its own.
+                // A menu closes itself on a press the window doesn't see; the Tools grid closes with its dismiss layer.
+                let placed = gpui::anchored().snap_to_window_with_margin(px(4.0)).child(menu.view());
+                wrapper = wrapper.child(div().absolute().top_0().right_0().child(sharex_ui::dismiss::popup(placed).with_priority(3)));
             }
             panel = panel.child(wrapper);
         }

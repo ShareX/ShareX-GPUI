@@ -5,6 +5,7 @@
 use super::helpers::*;
 use super::skia::*;
 use super::{effect, params, EffectCategory::*, EffectDefinition, Param, Values};
+use crate::color::{find_ignore_case, replace_ignore_case};
 use image::RgbaImage;
 use sharex_render::sk_canvas::{BlendMode as SkBlend, Canvas};
 use sharex_render::sk_path::SkPath;
@@ -334,9 +335,6 @@ fn draw_background(source: &RgbaImage, v: &Values) -> RgbaImage {
 
 /// Loads an image file (`SKBitmap.Decode`), premultiplied; `None` when it is missing or cannot be read.
 fn load(path: &str) -> Option<Pixmap> {
-    if path.trim().is_empty() || !std::path::Path::new(path).is_file() {
-        return None;
-    }
     decode(path).map(|image| to_pixmap(&image))
 }
 
@@ -749,11 +747,7 @@ fn draw_image(source: &RgbaImage, v: &Values) -> RgbaImage {
     if opacity < 1 || (size_mode != 0 && size_w <= 0 && size_h <= 0) {
         return source.clone();
     }
-    let path = expand_variables(v.text("image_location"));
-    if path.trim().is_empty() || !std::path::Path::new(&path).is_file() {
-        return source.clone();
-    }
-    let Some(decoded) = decode(&path) else {
+    let Some(decoded) = decode(&expand_variables(v.text("image_location"))) else {
         return source.clone();
     };
     let watermark = rotate_flip(&decoded, v.choice("rotate_flip"));
@@ -1362,28 +1356,6 @@ fn expand_tokens(text: &str, image_size: (i32, i32), now: DateTime, unix_seconds
         expanded = replace_ignore_case(&expanded, token, value);
     }
     expanded
-}
-
-/// The byte index of the first `needle` (ASCII) in `haystack` at or after `from`, ignoring ASCII case.
-fn find_ignore_case(haystack: &str, needle: &str, from: usize) -> Option<usize> {
-    let (h, n) = (haystack.as_bytes(), needle.as_bytes());
-    if n.is_empty() || h.len() < n.len() {
-        return None;
-    }
-    (from..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
-}
-
-/// `string.Replace(token, value, StringComparison.OrdinalIgnoreCase)` for an ASCII token.
-fn replace_ignore_case(text: &str, token: &str, value: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut last = 0;
-    while let Some(i) = find_ignore_case(text, token, last) {
-        out.push_str(&text[last..i]);
-        out.push_str(value);
-        last = i + token.len();
-    }
-    out.push_str(&text[last..]);
-    out
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

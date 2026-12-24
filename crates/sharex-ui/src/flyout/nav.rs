@@ -182,6 +182,7 @@ fn target(rows: &[Row], start: Option<usize>, dir: Move) -> Option<usize> {
     if n == 0 {
         return None;
     }
+
     /// The first takeable row of a walk.
     fn first(rows: &[Row], mut walk: impl Iterator<Item = usize>) -> Option<usize> {
         walk.find(|&i| row(rows, i).takeable())

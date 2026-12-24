@@ -127,7 +127,7 @@ pub fn covers_monitor(class_name: &str, window: Rect, monitor: Rect) -> bool {
     if ["Progman", "WorkerW"].iter().any(|c| c.eq_ignore_ascii_case(class_name)) {
         return false;
     }
-    window.x <= monitor.x && monitor.x + monitor.width <= window.x + window.width && window.y <= monitor.y && monitor.y + monitor.height <= window.y + window.height
+    window.x <= monitor.x && monitor.right() <= window.right() && window.y <= monitor.y && monitor.bottom() <= window.bottom()
 }
 
 /// `WindowInfo.Opacity` setter: layered with this alpha below 255, not layered at 255.

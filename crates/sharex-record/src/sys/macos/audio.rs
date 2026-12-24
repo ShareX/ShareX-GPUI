@@ -1,9 +1,8 @@
 //! macOS CoreAudio HAL endpoint enumeration, `CMSampleBuffer` -> [`AudioMixer`] bridge,
 //! and `AVCaptureSession` microphone capture fallback for macOS 13–14.
 
-use super::config::{
-    CaptureMedia, MacOsVersion, PcmFormatSpec, PcmSampleKind, convert_pcm_to_stereo_f32_48k,
-};
+use super::config::{CaptureMedia, PcmFormatSpec, PcmSampleKind, convert_pcm_to_stereo_f32_48k};
+use super::devices;
 use super::permission::ensure_capture_access;
 use crate::{AudioDevice, AudioMixer, RecordingClock};
 use anyhow::{Result, anyhow, bail};
@@ -13,13 +12,8 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_av_foundation::{
     AVCaptureAudioDataOutput, AVCaptureAudioDataOutputSampleBufferDelegate,
-    AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession, AVCaptureDeviceInput,
-    AVCaptureDevicePosition, AVCaptureDeviceType, AVCaptureDeviceTypeExternal,
-    AVCaptureDeviceTypeMicrophone, AVCaptureOutput, AVCaptureSession, AVMediaTypeAudio,
+    AVCaptureConnection, AVCaptureDeviceInput, AVCaptureOutput, AVCaptureSession, AVMediaTypeAudio,
 };
-// The names of macOS 13, where the ones above don't exist yet.
-#[allow(deprecated)]
-use objc2_av_foundation::{AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown};
 use objc2_core_audio::{
     AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
     AudioObjectPropertyAddress, AudioObjectPropertyScope, kAudioDevicePropertyDeviceUID,
@@ -37,18 +31,11 @@ use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_media::{
     CMAudioFormatDescriptionGetStreamBasicDescription, CMBlockBuffer, CMSampleBuffer,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSProcessInfo, NSString};
+use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use std::ffi::c_void;
-use std::mem::{align_of, size_of};
+use std::mem::{align_of, size_of, size_of_val};
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::Arc;
-
-/// Returns the running macOS version via `NSProcessInfo.processInfo.operatingSystemVersion`.
-pub fn current_macos_version() -> MacOsVersion {
-    let info = NSProcessInfo::processInfo();
-    let ver = info.operatingSystemVersion();
-    MacOsVersion::new(ver.majorVersion, ver.minorVersion, ver.patchVersion)
-}
 
 /// Lists active CoreAudio output devices (system audio endpoints).
 pub fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
@@ -59,8 +46,10 @@ pub fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
 /// `AVCaptureDeviceDiscoverySession` when CoreAudio reports no input endpoints.
 pub fn list_microphones() -> Result<Vec<AudioDevice>> {
     let mut devices = enumerate_coreaudio_devices(kAudioObjectPropertyScopeInput);
-    if devices.is_empty() {
-        devices = enumerate_avcapture_microphones();
+    if devices.is_empty()
+        && let Some(media) = unsafe { AVMediaTypeAudio }
+    {
+        devices = devices::list_microphones(media).into_iter().map(|(id, name)| AudioDevice { id, name }).collect();
     }
     Ok(devices)
 }
@@ -81,132 +70,69 @@ pub fn default_microphone() -> Result<Option<AudioDevice>> {
     ) {
         return Ok(Some(dev));
     }
-    let media_type = unsafe { AVMediaTypeAudio };
-    if let Some(media) = media_type
-        && let Some(dev) = unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media) }
-    {
-        let id = unsafe { dev.uniqueID().to_string() };
-        let name = unsafe { dev.localizedName().to_string() };
-        if !id.is_empty() {
-            return Ok(Some(AudioDevice { id, name }));
-        }
-    }
-    Ok(None)
+    Ok(unsafe { AVMediaTypeAudio }
+        .and_then(|media| devices::chosen_or_default(None, media))
+        .and_then(|device| devices::id_and_name(&device))
+        .map(|(id, name)| AudioDevice { id, name }))
+}
+
+fn property_address(selector: u32, scope: AudioObjectPropertyScope) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress { mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain }
+}
+
+/// The size in bytes of a property of `object`, or none when it has no such property.
+fn property_size(object: AudioObjectID, address: &AudioObjectPropertyAddress) -> Option<u32> {
+    let mut size: u32 = 0;
+    let status = unsafe {
+        AudioObjectGetPropertyDataSize(object, NonNull::from(address), 0, null(), NonNull::from(&mut size))
+    };
+    (status == 0).then_some(size)
+}
+
+/// Reads a property of `object` into `values`, whose type has to be the one the property has.
+fn read_property<T: Copy>(object: AudioObjectID, address: &AudioObjectPropertyAddress, values: &mut [T]) -> bool {
+    let mut size = size_of_val(values) as u32;
+    let data = NonNull::from(values).cast::<c_void>();
+    // SAFETY: `data` has room for the `size` bytes the call is told.
+    let status = unsafe {
+        AudioObjectGetPropertyData(object, NonNull::from(address), 0, null(), NonNull::from(&mut size), data)
+    };
+    status == 0
 }
 
 fn enumerate_coreaudio_devices(scope: AudioObjectPropertyScope) -> Vec<AudioDevice> {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: kAudioHardwarePropertyDevices,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut data_size: u32 = 0;
-    let status = unsafe {
-        AudioObjectGetPropertyDataSize(
-            kAudioObjectSystemObject as AudioObjectID,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut data_size),
-        )
-    };
-    if status != 0 || data_size < size_of::<AudioObjectID>() as u32 {
-        return Vec::new();
-    }
-
-    let count = (data_size as usize) / size_of::<AudioObjectID>();
+    let system = kAudioObjectSystemObject as AudioObjectID;
+    let address = property_address(kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal);
+    let count = property_size(system, &address).unwrap_or(0) as usize / size_of::<AudioObjectID>();
     let mut ids = vec![0 as AudioObjectID; count];
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            kAudioObjectSystemObject as AudioObjectID,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut data_size),
-            NonNull::new(ids.as_mut_ptr() as *mut c_void).unwrap(),
-        )
-    };
-    if status != 0 {
+    if count == 0 || !read_property(system, &address, &mut ids) {
         return Vec::new();
     }
-
-    let mut out = Vec::new();
-    for id in ids {
-        if id == 0 || is_device_hidden(id) || !device_has_streams_in_scope(id, scope) {
-            continue;
-        }
-        if let Some(dev) = read_coreaudio_device(id) {
-            out.push(dev);
-        }
-    }
-    out
+    ids.into_iter()
+        .filter(|&id| id != 0 && !is_device_hidden(id) && device_has_streams_in_scope(id, scope))
+        .filter_map(read_coreaudio_device)
+        .collect()
 }
 
-fn default_coreaudio_device(
-    selector: u32,
-    scope: AudioObjectPropertyScope,
-) -> Option<AudioDevice> {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut device_id: AudioObjectID = 0;
-    let mut size = size_of::<AudioObjectID>() as u32;
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            kAudioObjectSystemObject as AudioObjectID,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut size),
-            NonNull::new(&mut device_id as *mut AudioObjectID as *mut c_void).unwrap(),
-        )
-    };
-    if status != 0 || device_id == 0 || !device_has_streams_in_scope(device_id, scope) {
+fn default_coreaudio_device(selector: u32, scope: AudioObjectPropertyScope) -> Option<AudioDevice> {
+    let address = property_address(selector, kAudioObjectPropertyScopeGlobal);
+    let mut id = [0 as AudioObjectID];
+    let found = read_property(kAudioObjectSystemObject as AudioObjectID, &address, &mut id);
+    let [id] = id;
+    if !found || id == 0 || !device_has_streams_in_scope(id, scope) {
         return None;
     }
-    read_coreaudio_device(device_id)
+    read_coreaudio_device(id)
 }
 
 fn device_has_streams_in_scope(device_id: AudioObjectID, scope: AudioObjectPropertyScope) -> bool {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: kAudioDevicePropertyStreams,
-        mScope: scope,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut size: u32 = 0;
-    let status = unsafe {
-        AudioObjectGetPropertyDataSize(
-            device_id,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut size),
-        )
-    };
-    status == 0 && size > 0
+    property_size(device_id, &property_address(kAudioDevicePropertyStreams, scope)).is_some_and(|size| size > 0)
 }
 
 fn is_device_hidden(device_id: AudioObjectID) -> bool {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: kAudioDevicePropertyIsHidden,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut hidden: u32 = 0;
-    let mut size = size_of::<u32>() as u32;
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            device_id,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut size),
-            NonNull::new(&mut hidden as *mut u32 as *mut c_void).unwrap(),
-        )
-    };
-    status == 0 && hidden != 0
+    let address = property_address(kAudioDevicePropertyIsHidden, kAudioObjectPropertyScopeGlobal);
+    let mut hidden = [0u32];
+    read_property(device_id, &address, &mut hidden) && hidden != [0]
 }
 
 fn read_coreaudio_device(device_id: AudioObjectID) -> Option<AudioDevice> {
@@ -221,68 +147,14 @@ fn read_coreaudio_device(device_id: AudioObjectID) -> Option<AudioDevice> {
 }
 
 fn read_device_cfstring(device_id: AudioObjectID, selector: u32) -> Option<String> {
-    let addr = AudioObjectPropertyAddress {
-        mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut cf_ptr: *const CFString = null();
-    let mut size = size_of::<*const CFString>() as u32;
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            device_id,
-            NonNull::from(&addr),
-            0,
-            null(),
-            NonNull::from(&mut size),
-            NonNull::new(&mut cf_ptr as *mut *const CFString as *mut c_void).unwrap(),
-        )
-    };
-    if status != 0 {
+    let mut string: [*const CFString; 1] = [null()];
+    if !read_property(device_id, &property_address(selector, kAudioObjectPropertyScopeGlobal), &mut string) {
         return None;
     }
-    let nn = NonNull::new(cf_ptr as *mut CFString)?;
+    let nn = NonNull::new(string[0].cast_mut())?;
     // SAFETY: CoreAudio `AudioObjectGetPropertyData` returns a +1 owned `CFStringRef`.
     let retained = unsafe { CFRetained::from_raw(nn) };
     Some(retained.to_string())
-}
-
-fn enumerate_avcapture_microphones() -> Vec<AudioDevice> {
-    let Some(media) = (unsafe { AVMediaTypeAudio }) else {
-        return Vec::new();
-    };
-    let ver = current_macos_version();
-    let types: Retained<NSArray<AVCaptureDeviceType>> = if ver.supports_modern_capture_device_types() {
-        let mic = unsafe { AVCaptureDeviceTypeMicrophone };
-        let ext = unsafe { AVCaptureDeviceTypeExternal };
-        NSArray::from_slice(&[mic, ext])
-    } else {
-        #[allow(deprecated)]
-        let mic = unsafe { AVCaptureDeviceTypeBuiltInMicrophone };
-        #[allow(deprecated)]
-        let ext = unsafe { AVCaptureDeviceTypeExternalUnknown };
-        NSArray::from_slice(&[mic, ext])
-    };
-
-    let session = unsafe {
-        AVCaptureDeviceDiscoverySession::discoverySessionWithDeviceTypes_mediaType_position(
-            &types,
-            Some(media),
-            AVCaptureDevicePosition::Unspecified,
-        )
-    };
-    let devices = unsafe { session.devices() };
-    let count = devices.count();
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
-        let dev = devices.objectAtIndex(i);
-        let id = unsafe { dev.uniqueID().to_string() };
-        let name = unsafe { dev.localizedName().to_string() };
-        if !id.is_empty() {
-            out.push(AudioDevice { id, name });
-        }
-    }
-    out
 }
 
 /// Extracts PCM samples from a CoreMedia audio `CMSampleBuffer` (from `SCStream` or
@@ -473,14 +345,8 @@ impl AvCaptureMicSession {
 
         ensure_capture_access(CaptureMedia::Microphone)?;
 
-        let device = if let Some(uid) = device_id.filter(|s| !s.trim().is_empty()) {
-            let ns_uid = NSString::from_str(uid);
-            unsafe { AVCaptureDevice::deviceWithUniqueID(&ns_uid) }
-                .or_else(|| unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media) })
-        } else {
-            unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media) }
-        }
-        .ok_or_else(|| anyhow!("No microphone device is available for capture."))?;
+        let device = devices::chosen_or_default(device_id, media)
+            .ok_or_else(|| anyhow!("No microphone device is available for capture."))?;
 
         let input = unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&device) }
             .map_err(|e| anyhow!("Opening microphone input failed: {}", e.localizedDescription()))?;
@@ -545,12 +411,11 @@ impl AvCaptureMicSession {
         })
     }
 
-    pub fn start(&mut self) -> Result<()> {
+    pub fn start(&mut self) {
         if !self.running {
             unsafe { self.session.startRunning() };
             self.running = true;
         }
-        Ok(())
     }
 
     pub fn stop(&mut self) {

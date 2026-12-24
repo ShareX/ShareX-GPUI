@@ -113,14 +113,6 @@ pub fn create_dir_all_with_mode(path: &Path, mode: u32) -> Result<()> {
 }
 
 /// Creates a file that only the user may read, and fails when it is already there.
-pub fn create_private_file(path: &Path) -> Result<std::fs::File> {
-    let file = open_private(path)?;
-    file.sync_all()
-        .map_err(|error| UpdaterError::Io(format!("flushing {}: {error}", path.display())))?;
-    Ok(file)
-}
-
-/// Creates a file that only the user may read, and fails when it is already there.
 ///
 /// The file is not flushed here: the caller writes it and flushes it when it is whole.
 pub fn create_file(path: &Path) -> Result<std::fs::File> {

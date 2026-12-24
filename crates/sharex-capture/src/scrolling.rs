@@ -236,6 +236,7 @@ fn only_the_caret_moved(stitched: &RgbaImage, current: &RgbaImage) -> bool {
     if stitched.dimensions() != current.dimensions() || current.width() == 0 {
         return false;
     }
+
     /// The pixels a caret's row may change, with room for a wider caret than TextEdit's 5 at 2x.
     const CARET_ROW_PIXELS: usize = 12;
     let width = current.width() as usize;
@@ -420,6 +421,7 @@ impl ScrollTarget for ScreenTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::Rgba;
 
     /// `current` stitched under a copy of `result`.
     fn combined(s: &mut Stitcher, result: Option<&RgbaImage>, current: &RgbaImage) -> Option<RgbaImage> {
@@ -428,7 +430,6 @@ mod tests {
         assert!(done || out.as_ref() == result, "a frame that cannot be stitched leaves the result as it was");
         done.then_some(out).flatten()
     }
-    use image::Rgba;
 
     /// A page of distinct rows: row `y` has a colour from `y` with a pattern across it, so every row differs.
     fn page(width: u32, height: u32) -> RgbaImage {

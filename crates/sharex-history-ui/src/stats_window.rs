@@ -66,16 +66,12 @@ fn hsv(c: Rgba8) -> (f32, f32, f32) {
     (if h < 0.0 { h + 360.0 } else { h }, if max == 0.0 { 0.0 } else { d / max }, max)
 }
 
-fn hex(v: u32) -> Rgba8 {
-    Rgba8::rgb(v)
-}
-
 impl StatsColors {
     fn new(dark: bool, accent: Rgba8) -> Self {
         let candidates: [Rgba8; 5] = if dark {
-            [hex(0xD95926), hex(0x199E70), hex(0x9085E9), hex(0xD55181), hex(0xC98500)]
+            [Rgba8::rgb(0xD95926), Rgba8::rgb(0x199E70), Rgba8::rgb(0x9085E9), Rgba8::rgb(0xD55181), Rgba8::rgb(0xC98500)]
         } else {
-            [hex(0xEB6834), hex(0x1BAF7A), hex(0x6250D6), hex(0xE87BA4), hex(0xEDA100)]
+            [Rgba8::rgb(0xEB6834), Rgba8::rgb(0x1BAF7A), Rgba8::rgb(0x6250D6), Rgba8::rgb(0xE87BA4), Rgba8::rgb(0xEDA100)]
         };
         let (ah, as_, av) = hsv(accent);
         let has_hue = as_ > 0.2 && av > 0.2;
@@ -87,11 +83,9 @@ impl StatsColors {
         if others.len() < 2 {
             others = candidates[..2].to_vec();
         }
-        let white = Rgba8::rgb(0xFFFFFF);
-        let black = Rgba8::rgb(0x000000);
-        let peak = |c: Rgba8| if dark { mix(c, white, 0.45) } else { mix(c, black, 0.35) };
+        let peak = |c: Rgba8| if dark { mix(c, Rgba8::WHITE, 0.45) } else { mix(c, Rgba8::BLACK, 0.35) };
         let series = [accent, others[0], others[1]];
-        let empty = if dark { hex(0x313131) } else { hex(0xEBEBEF) };
+        let empty = if dark { Rgba8::rgb(0x313131) } else { Rgba8::rgb(0xEBEBEF) };
         Self {
             series,
             peak: series.map(peak),
@@ -318,7 +312,7 @@ fn entry_name(e: &StatsEntry) -> &str {
 
 /// The color of the charts' own labels.
 fn muted(p: &Palette) -> Rgba8 {
-    Rgba8 { a: 158, ..p.text }
+    p.text.with_alpha(158)
 }
 
 /// The first of the month after the one that starts on `month`.
@@ -466,10 +460,10 @@ impl Global for OpenStats {}
 /// Share button does with the picture of the page; without it the button is hidden.
 pub fn open_stats_window(db_path: PathBuf, share: Option<ShareImage>, cx: &mut App) {
     cx.default_global::<OpenStats>();
-    if let Some(handle) = cx.global::<OpenStats>().0 {
-        if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
-            return;
-        }
+    if let Some(handle) = cx.global::<OpenStats>().0
+        && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
+    {
+        return;
     }
     let Some(opening) = sharex_ui::single_window::begin("statistics", cx) else { return };
     let bounds = sharex_ui::window_place::centered(None, gpui::size(px(1060.0), px(900.0)), cx);
@@ -517,7 +511,10 @@ impl StatsView {
                         this.stats = Some(Rc::new(stats));
                         this.error = None;
                     }
-                    Err(e) => this.error = Some(e.to_string()),
+                    Err(e) => {
+                        log::error!("loading the statistics failed: {e:#}");
+                        this.error = Some(format!("{e:#}"));
+                    }
                 }
                 cx.notify();
             });

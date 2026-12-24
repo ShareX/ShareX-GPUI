@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use anyhow::bail;
 use ort::session::Session;
 use ort::value::Tensor;
 
@@ -62,11 +63,11 @@ impl TextDetector {
         let (shape, probabilities) = outputs[0].try_extract_tensor::<f32>()?;
         // A model of another kind in the models folder gives another shape: an error, not a panic.
         let &[.., map_height, map_width] = &shape[..] else {
-            anyhow::bail!("the text detection model returned an output of shape {shape:?}, not a probability map");
+            bail!("the text detection model returned an output of shape {shape:?}, not a probability map");
         };
         let (map_height, map_width) = (usize::try_from(map_height).unwrap_or(0), usize::try_from(map_width).unwrap_or(0));
         let Some(count) = map_width.checked_mul(map_height).filter(|&n| n > 0 && n <= probabilities.len()) else {
-            anyhow::bail!("the text detection model returned an output of shape {shape:?}, not a probability map");
+            bail!("the text detection model returned an output of shape {shape:?}, not a probability map");
         };
         let probabilities = &probabilities[..count];
 

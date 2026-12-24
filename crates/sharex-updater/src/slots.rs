@@ -260,7 +260,7 @@ impl SlotStore {
         let temp = self.root.join(format!(".{STATE_FILE}.new-{}", sys::unique_suffix()));
 
         let result = (|| -> Result<()> {
-            let mut file = sys::create_private_file(&temp)?;
+            let mut file = sys::create_file(&temp)?;
             file.write_all(&bytes)
                 .map_err(|error| UpdaterError::Io(format!("writing {}: {error}", temp.display())))?;
             file.sync_all()
@@ -337,7 +337,7 @@ impl SlotStore {
         };
         if pending.attempts >= pending.max_attempts {
             // The new version failed twice: it is not offered again, and the old slot is started.
-            if !state.failed_versions.iter().any(|failed| failed == &pending.version) {
+            if !state.is_failed_version(&pending.version) {
                 state.failed_versions.push(pending.version);
             }
             state.pending = None;

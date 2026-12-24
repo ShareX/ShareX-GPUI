@@ -426,6 +426,12 @@ fn avfoundation_video_value(entry: &str) -> String {
     (if by_name { name } else { index }).trim().to_string()
 }
 
+/// The AVFoundation number of the chosen audio device (`avfoundation:0`).
+fn avfoundation_audio_value(audio_source: &str) -> &str {
+    let source = audio_source.trim();
+    source.strip_prefix("avfoundation:").unwrap_or(source)
+}
+
 /// Whether a chosen AVFoundation video device is a camera, whose picture has nothing to do with the area on the screen. One
 /// chosen by its number, as earlier versions saved them, may be a screen.
 fn is_avfoundation_camera(device: &str) -> bool {
@@ -726,9 +732,9 @@ pub fn split_cli_args(input: &str) -> Vec<String> {
 }
 
 /// Formats an argument vector into a human-readable command preview string.
-pub fn format_cli_args(args: &[String]) -> String {
+pub fn format_cli_args<S: AsRef<str>>(args: &[S]) -> String {
     args.iter()
-        .map(|arg| format_cli_token(arg))
+        .map(|arg| format_cli_token(arg.as_ref()))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -766,51 +772,29 @@ fn format_cli_token(token: &str) -> String {
 }
 
 fn append_input_device(args: &mut Vec<String>, input_device: &str, audio_buffer: bool) {
-    args.push("-f".into());
-    args.push(input_device.into());
-    args.push("-thread_queue_size".into());
-    args.push("1024".into());
-    args.push("-rtbufsize".into());
-    args.push("256M".into());
+    args.extend(["-f", input_device, "-thread_queue_size", "1024", "-rtbufsize", "256M"].map(String::from));
     if audio_buffer {
-        args.push("-audio_buffer_size".into());
-        args.push("80".into());
+        args.extend(["-audio_buffer_size", "80"].map(String::from));
     }
 }
 
+fn append_dshow_audio_input(args: &mut Vec<String>, audio_source: &str) {
+    append_input_device(args, "dshow", true);
+    args.extend(["-i".into(), format!("audio={audio_source}")]);
+}
+
 fn append_linux_audio_input(args: &mut Vec<String>, audio_source: &str) {
-    let trimmed = audio_source.trim();
-    if let Some(alsa_dev) = trimmed
-        .strip_prefix("alsa:")
-        .or_else(|| trimmed.strip_prefix("ALSA:"))
-    {
-        args.push("-f".into());
-        args.push("alsa".into());
-        args.push("-thread_queue_size".into());
-        args.push("1024".into());
-        args.push("-i".into());
-        args.push(if alsa_dev.is_empty() {
-            "default".into()
-        } else {
-            alsa_dev.to_string()
-        });
-    } else {
-        let pulse_dev = trimmed
-            .strip_prefix("pulse:")
-            .or_else(|| trimmed.strip_prefix("PULSE:"))
-            .unwrap_or(trimmed);
-        let input = if pulse_dev.is_empty() || pulse_dev.eq_ignore_ascii_case("pulse") {
-            "default".to_string()
-        } else {
-            pulse_dev.to_string()
-        };
-        args.push("-f".into());
-        args.push("pulse".into());
-        args.push("-thread_queue_size".into());
-        args.push("1024".into());
-        args.push("-i".into());
-        args.push(input);
-    }
+    let source = audio_source.trim();
+    let after = |lower: &str, upper: &str| source.strip_prefix(lower).or_else(|| source.strip_prefix(upper));
+    let (format, device) = match after("alsa:", "ALSA:") {
+        Some(device) => ("alsa", device),
+        None => {
+            let device = after("pulse:", "PULSE:").unwrap_or(source);
+            ("pulse", if device.eq_ignore_ascii_case(DEVICE_PULSE_DEFAULT) { "" } else { device })
+        }
+    };
+    let device = if device.is_empty() { "default" } else { device };
+    args.extend(["-f", format, "-thread_queue_size", "1024", "-i", device].map(String::from));
 }
 
 /// Screen frames for FFmpeg's raw video input (`-i pipe:0`), where FFmpeg cannot grab the screen itself (Wayland).
@@ -1002,45 +986,15 @@ pub fn build_ffmpeg_args(
         bail!("Neither a video source nor an audio source is selected.");
     }
 
-    let area = if ffmpeg.is_even_size_required() {
-        even_rect(options.capture_area)
-    } else {
-        options.capture_area
-    };
+    // The custom template names what a recording fills in.
+    let value = |placeholder: &str, value: String| if is_custom_template { placeholder.to_string() } else { value };
     let size = capture_size_rect(ffmpeg, options.capture_area);
-
-    let fps_str = if is_custom_template {
-        "$fps$".to_string()
-    } else {
-        options.fps.max(1).to_string()
-    };
-    let x_str = if is_custom_template {
-        "$area_x$".to_string()
-    } else {
-        area.x.to_string()
-    };
-    let y_str = if is_custom_template {
-        "$area_y$".to_string()
-    } else {
-        area.y.to_string()
-    };
-    let w_str = if is_custom_template {
-        "$area_width$".to_string()
-    } else {
-        size.width.to_string()
-    };
-    let h_str = if is_custom_template {
-        "$area_height$".to_string()
-    } else {
-        size.height.to_string()
-    };
-    let cursor_str = if is_custom_template {
-        "$cursor$".to_string()
-    } else if options.draw_cursor {
-        "1".to_string()
-    } else {
-        "0".to_string()
-    };
+    let fps_str = value("$fps$", options.fps.max(1).to_string());
+    let x_str = value("$area_x$", size.x.to_string());
+    let y_str = value("$area_y$", size.y.to_string());
+    let w_str = value("$area_width$", size.width.to_string());
+    let h_str = value("$area_height$", size.height.to_string());
+    let cursor_str = value("$cursor$", u8::from(options.draw_cursor).to_string());
 
     let mut args = Vec::new();
     let mut avfoundation_crop: Option<String> = None;
@@ -1050,9 +1004,7 @@ pub fn build_ffmpeg_args(
             match resolve_video_input(options.platform, &ffmpeg.video_source) {
                 ResolvedVideoInput::GdiGrab => {
                     if ffmpeg.is_audio_source_selected() {
-                        append_input_device(&mut args, "dshow", true);
-                        args.push("-i".into());
-                        args.push(format!("audio={}", ffmpeg.audio_source));
+                        append_dshow_audio_input(&mut args, &ffmpeg.audio_source);
                     }
                     append_input_device(&mut args, "gdigrab", false);
                     args.extend([
@@ -1072,9 +1024,7 @@ pub fn build_ffmpeg_args(
                 }
                 ResolvedVideoInput::DdaGrab => {
                     if ffmpeg.is_audio_source_selected() {
-                        append_input_device(&mut args, "dshow", true);
-                        args.push("-i".into());
-                        args.push(format!("audio={}", ffmpeg.audio_source));
+                        append_dshow_audio_input(&mut args, &ffmpeg.audio_source);
                     }
                     append_input_device(&mut args, "lavfi", false);
                     // ddagrab's offsets are on the output it captures, not on the desktop.
@@ -1102,19 +1052,15 @@ pub fn build_ffmpeg_args(
                     ) {
                         filter.push_str(",hwdownload,format=bgra");
                     }
-                    args.push("-i".into());
-                    args.push(filter);
+                    args.extend(["-i".into(), filter]);
                 }
                 ResolvedVideoInput::Dshow => {
                     append_input_device(&mut args, "dshow", ffmpeg.is_audio_source_selected());
-                    args.push("-framerate".into());
-                    args.push(fps_str.clone());
-                    args.push("-i".into());
                     let mut spec = format!("video={}", ffmpeg.video_source);
                     if ffmpeg.is_audio_source_selected() {
                         spec.push_str(&format!(":audio={}", ffmpeg.audio_source));
                     }
-                    args.push(spec);
+                    args.extend(["-framerate".into(), fps_str.clone(), "-i".into(), spec]);
                 }
                 ResolvedVideoInput::AvFoundation => {
                     let chosen = ffmpeg.video_source.trim().strip_prefix("avfoundation:").filter(|s| !s.is_empty());
@@ -1127,16 +1073,7 @@ pub fn build_ffmpeg_args(
                         (None, Some((index, _))) => avfoundation_screen_device(index),
                         (None, None) => avfoundation_screen_device(options.monitor_index),
                     };
-                    let audio_idx = if ffmpeg.is_audio_source_selected() {
-                        ffmpeg
-                            .audio_source
-                            .trim()
-                            .strip_prefix("avfoundation:")
-                            .unwrap_or(ffmpeg.audio_source.trim())
-                            .to_string()
-                    } else {
-                        "none".to_string()
-                    };
+                    let audio_idx = if ffmpeg.is_audio_source_selected() { avfoundation_audio_value(&ffmpeg.audio_source) } else { "none" };
                     args.extend([
                         "-f".into(),
                         "avfoundation".into(),
@@ -1151,7 +1088,7 @@ pub fn build_ffmpeg_args(
                     ]);
                     if let Some((index, part)) = screen {
                         avfoundation_crop = Some(screen_crop(ordered_screens(&options.screens)[index], part));
-                    } else if !chosen.is_some_and(is_avfoundation_camera) && (is_custom_template || (area.width > 0 && area.height > 0)) {
+                    } else if !chosen.is_some_and(is_avfoundation_camera) && (is_custom_template || !options.capture_area.is_empty()) {
                         avfoundation_crop = Some(format!("crop={w_str}:{h_str}:{x_str}:{y_str}"));
                     }
                 }
@@ -1206,16 +1143,10 @@ pub fn build_ffmpeg_args(
         } else if ffmpeg.is_audio_source_selected() {
             match options.platform {
                 CapturePlatform::Windows => {
-                    append_input_device(&mut args, "dshow", true);
-                    args.push("-i".into());
-                    args.push(format!("audio={}", ffmpeg.audio_source));
+                    append_dshow_audio_input(&mut args, &ffmpeg.audio_source);
                 }
                 CapturePlatform::MacOs => {
-                    let audio_idx = ffmpeg
-                        .audio_source
-                        .trim()
-                        .strip_prefix("avfoundation:")
-                        .unwrap_or(ffmpeg.audio_source.trim());
+                    let audio_idx = avfoundation_audio_value(&ffmpeg.audio_source);
                     args.extend([
                         "-f".into(),
                         "avfoundation".into(),
@@ -1236,13 +1167,11 @@ pub fn build_ffmpeg_args(
             .as_ref()
             .filter(|p| !p.as_os_str().is_empty())
             .ok_or_else(|| anyhow!("Input path is required for second-pass encoding."))?;
-        args.push("-i".into());
-        args.push(input.to_string_lossy().into_owned());
+        args.extend(["-i".into(), input.to_string_lossy().into_owned()]);
     }
 
     if let Some(crop) = avfoundation_crop {
-        args.push("-vf".into());
-        args.push(crop);
+        args.extend(["-vf".into(), crop]);
     }
 
     if !ffmpeg.user_args.trim().is_empty() {
@@ -1278,39 +1207,18 @@ pub fn build_ffmpeg_args(
     }
 
     if options.duration_secs > 0.0 {
-        let dur = if is_custom_template {
-            "$duration$".to_string()
-        } else {
-            format!("{:.1}", options.duration_secs.max(0.1))
-        };
-        args.push("-t".into());
-        args.push(dur);
+        args.extend(["-t".into(), value("$duration$", format!("{:.1}", options.duration_secs.max(0.1)))]);
     }
 
     // Closing stdin is how a raw video recording stops; an audio device never ends, so the output has to end with the
     // video.
-    if options.is_recording
-        && ffmpeg.is_audio_source_selected()
-        && uses_rawvideo_stdin_pipe(options)
-    {
+    if ffmpeg.is_audio_source_selected() && uses_rawvideo_stdin_pipe(options) {
         args.push("-shortest".into());
     }
 
-    args.push("-y".into());
-
-    let output = if is_custom_template {
-        "$output$".to_string()
-    } else {
-        let ext = if options.is_lossless {
-            "mp4"
-        } else {
-            ffmpeg.extension()
-        };
-        options.output_path.with_extension(ext)
-            .to_string_lossy()
-            .into_owned()
-    };
-    args.push(output);
+    let ext = if options.is_lossless { "mp4" } else { ffmpeg.extension() };
+    let output = options.output_path.with_extension(ext).to_string_lossy().into_owned();
+    args.extend(["-y".into(), value("$output$", output)]);
 
     Ok(args)
 }
@@ -1318,18 +1226,14 @@ pub fn build_ffmpeg_args(
 fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_recording: bool) {
     match ffmpeg.video_codec {
         FFmpegVideoCodec::libx264 | FFmpegVideoCodec::libx265 => {
-            args.push("-preset".into());
-            args.push(ffmpeg.x264_preset.name().into());
+            args.extend(["-preset".into(), ffmpeg.x264_preset.name().into()]);
             if is_recording {
-                args.push("-tune".into());
-                args.push("zerolatency".into());
+                args.extend(["-tune".into(), "zerolatency".into()]);
             }
             if ffmpeg.x264_use_bitrate {
-                args.push("-b:v".into());
-                args.push(format!("{}k", ffmpeg.x264_bitrate));
+                args.extend(["-b:v".into(), format!("{}k", ffmpeg.x264_bitrate)]);
             } else {
-                args.push("-crf".into());
-                args.push(ffmpeg.x264_crf.to_string());
+                args.extend(["-crf".into(), ffmpeg.x264_crf.to_string()]);
             }
             args.extend([
                 "-pix_fmt".into(),
@@ -1340,8 +1244,7 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
         }
         FFmpegVideoCodec::libvpx | FFmpegVideoCodec::libvpx_vp9 => {
             if is_recording {
-                args.push("-deadline".into());
-                args.push("realtime".into());
+                args.extend(["-deadline".into(), "realtime".into()]);
             }
             args.extend([
                 "-b:v".into(),
@@ -1351,8 +1254,7 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
             ]);
         }
         FFmpegVideoCodec::libxvid => {
-            args.push("-qscale:v".into());
-            args.push(ffmpeg.xvid_qscale.to_string());
+            args.extend(["-qscale:v".into(), ffmpeg.xvid_qscale.to_string()]);
         }
         FFmpegVideoCodec::h264_nvenc | FFmpegVideoCodec::hevc_nvenc => {
             args.extend([
@@ -1409,8 +1311,7 @@ fn append_video_codec_args(args: &mut Vec<String>, ffmpeg: &FFmpegOptions, is_re
             | FFmpegVideoCodec::hevc_amf
             | FFmpegVideoCodec::hevc_qsv
     ) {
-        args.push("-tag:v".into());
-        args.push("hvc1".into());
+        args.extend(["-tag:v".into(), "hvc1".into()]);
     }
 }
 
@@ -1719,13 +1620,7 @@ pub fn encode_two_pass_gif(
 ) -> Result<()> {
     crate::create_parent_dir(output)?;
     let args = build_two_pass_gif_args(input, output, ffmpeg);
-    let _ = run_ffmpeg_to_completion(
-        ffmpeg_path,
-        &args,
-        true,
-        callbacks,
-        abort_flag,
-    )?;
+    run_ffmpeg_to_completion(ffmpeg_path, &args, true, callbacks, abort_flag)?;
     Ok(())
 }
 
@@ -1745,28 +1640,14 @@ pub fn encode_two_pass_video(
     crate::create_parent_dir(&resolved_output)?;
     let cmd = FfmpegCommandOptions {
         is_recording: false,
-        is_lossless: false,
         input_path: Some(input.to_path_buf()),
         output_path: resolved_output.clone(),
-        fps: fps.max(1),
-        capture_area: PixelRect::default(),
-        duration_secs: 0.0,
-        draw_cursor: false,
-        platform: CapturePlatform::current(),
-        monitor_index: 0,
-        screens: Vec::new(),
-        x11_display: None,
-        rawvideo_pixel_format: "bgra".into(),
+        fps,
         ffmpeg: ffmpeg.clone(),
+        ..FfmpegCommandOptions::default()
     };
     let args = build_ffmpeg_args(&cmd, false)?;
-    let _ = run_ffmpeg_to_completion(
-        ffmpeg_path,
-        &args,
-        true,
-        callbacks,
-        abort_flag,
-    )?;
+    run_ffmpeg_to_completion(ffmpeg_path, &args, true, callbacks, abort_flag)?;
     Ok(resolved_output)
 }
 
@@ -1914,30 +1795,14 @@ impl RunningFfmpeg {
         let mut stop_sent = false;
         let mut stop_deadline: Option<Instant> = None;
 
-        if send_stop {
-            self.send_graceful_stop();
-            stop_sent = true;
-            stop_deadline = limit.map(|limit| Instant::now() + limit);
-        }
-
         let status = loop {
             if let Some(status) = self.child.try_wait()? {
                 break status;
             }
             if abort_flag.is_some_and(|f| f.load(Ordering::Acquire)) {
-                let _ = self.child.kill();
-                let status = self.child.wait()?;
-                let _ = self.stdin.lock().unwrap().take();
-                if let Some(handle) = self.reader_handle.take() {
-                    let _ = handle.join();
-                }
-                if let Some(feeder) = self.feeder.take() {
-                    let _ = feeder.join();
-                }
-                let _ = status;
                 bail!("Recording aborted.");
             }
-            if !stop_sent && stop_flag.is_some_and(|f| f.load(Ordering::Acquire)) {
+            if !stop_sent && (send_stop || stop_flag.is_some_and(|f| f.load(Ordering::Acquire))) {
                 self.send_graceful_stop();
                 stop_sent = true;
                 stop_deadline = limit.map(|limit| Instant::now() + limit);
@@ -1988,6 +1853,21 @@ impl RunningFfmpeg {
     }
 }
 
+impl Drop for RunningFfmpeg {
+    /// Kills an FFmpeg that [`Self::finish`] did not see to its end, and waits for its threads.
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = self.stdin.lock().unwrap().take();
+        if let Some(handle) = self.reader_handle.take() {
+            let _ = handle.join();
+        }
+        if let Some(feeder) = self.feeder.take() {
+            let _ = feeder.join();
+        }
+    }
+}
+
 fn signal_stdin_stop(shared_stdin: &Arc<Mutex<Option<ChildStdin>>>, rawvideo_mode: bool) {
     let mut guard = shared_stdin.lock().unwrap();
     if let Some(mut stdin) = guard.take() {
@@ -1999,22 +1879,9 @@ fn signal_stdin_stop(shared_stdin: &Arc<Mutex<Option<ChildStdin>>>, rawvideo_mod
     }
 }
 
-/// The log line for running `ffmpeg_path` with `args`, as C# logs it: `CLI: "<path>" <arguments>`, an argument with
-/// a space or a quote in it (or an empty one) in double quotes with its quotes escaped, as the C# argument string has
-/// them.
+/// The log line for running `ffmpeg_path` with `args`, as C# logs it: `CLI: "<path>" <arguments>`.
 fn cli_log_line<S: AsRef<str>>(ffmpeg_path: &Path, args: &[S]) -> String {
-    let quoted: Vec<String> = args
-        .iter()
-        .map(|a| {
-            let a = a.as_ref();
-            if a.is_empty() || a.contains([' ', '\t', '"']) {
-                format!("\"{}\"", a.replace('"', "\\\""))
-            } else {
-                a.to_string()
-            }
-        })
-        .collect();
-    format!("CLI: \"{}\" {}", ffmpeg_path.display(), quoted.join(" "))
+    format!("CLI: \"{}\" {}", ffmpeg_path.display(), format_cli_args(args))
 }
 
 fn run_ffmpeg_to_completion(
@@ -2170,7 +2037,8 @@ impl FfmpegRecorder {
             RecordingTarget::Window(_) => {
                 // Known when ShareX captures the window itself; the grabbers get a fixed size.
                 let (width, height) = self.window_size.unwrap_or((1280, 720));
-                PixelRect::new(0, 0, width, height)
+                // Even where the codec needs it, as the app makes a region: custom commands take the area as it is.
+                capture_size_rect(&self.ffmpeg, PixelRect::new(0, 0, width, height))
             }
         }
     }
@@ -2256,20 +2124,17 @@ impl FfmpegRecorder {
         };
         let seg_path = self.next_segment_path();
         let cmd = FfmpegCommandOptions {
-            is_recording: true,
             is_lossless: self.two_pass,
-            input_path: None,
             output_path: seg_path.clone(),
             fps: self.options.frames_per_second,
             capture_area: self.capture_rect(),
             duration_secs: remaining_duration,
             draw_cursor: self.options.include_cursor,
             platform: self.platform,
-            monitor_index: 0,
             screens: crate::sys::desktop_screens(),
             x11_display: self.x11_display.clone(),
-            rawvideo_pixel_format: "bgra".into(),
             ffmpeg: self.ffmpeg.clone(),
+            ..FfmpegCommandOptions::default()
         };
         #[cfg(target_os = "windows")]
         if self.ffmpeg.video_source.eq_ignore_ascii_case(FFmpegOptions::DEVICE_SCREEN_CAPTURE_RECORDER)
@@ -2295,26 +2160,99 @@ impl FfmpegRecorder {
         )?;
         if rawvideo && let Some(source) = &self.frame_source {
             let stdin = self.active_stdin.lock().unwrap().take();
-            let fed = stdin.context("FFmpeg has no input pipe.").and_then(|stdin| {
-                FrameFeeder::spawn(
-                    source.clone(),
-                    stdin,
-                    capture_size_rect(&self.ffmpeg, self.capture_rect()),
-                    self.options.frames_per_second,
-                    self.stop_requested.clone(),
-                )
-            });
-            match fed {
-                Ok(feeder) => running.feeder = Some(feeder),
-                Err(err) => {
-                    let _ = running.child.kill();
-                    let _ = running.child.wait();
-                    return Err(err);
-                }
-            }
+            running.feeder = Some(FrameFeeder::spawn(
+                source.clone(),
+                stdin.context("FFmpeg has no input pipe.")?,
+                capture_size_rect(&self.ffmpeg, self.capture_rect()),
+                self.options.frames_per_second,
+                self.stop_requested.clone(),
+            )?);
         }
         self.active_process = Some((running, seg_path));
         Ok(())
+    }
+
+    fn check_abort(&self) -> Result<()> {
+        if self.abort_requested.load(Ordering::Acquire) {
+            bail!("Recording aborted.");
+        }
+        Ok(())
+    }
+
+    /// Ends the last segment and makes the output file out of the segments. The caller removes the temp files, and the
+    /// output too after an error.
+    fn finish_recording(&mut self) -> Result<RecordingResult> {
+        if !self.started {
+            bail!("Recording stopped before capture began.");
+        }
+
+        let last_segment = self.active_process.take().map(|(proc, seg_path)| {
+            let already_stopping = self.stop_requested.load(Ordering::Acquire);
+            (proc.finish(already_stopping, None, Some(&self.abort_requested), Some(&self.stop_requested)), seg_path)
+        });
+        self.clock.stop();
+        self.recording = false;
+        self.paused = false;
+        match last_segment {
+            Some((Ok(summary), seg_path)) => self.keep_segment(summary, seg_path),
+            // The segments before it are whole: a recording that was paused keeps them.
+            Some((Err(err), _)) if !self.completed_segments.is_empty() && !self.abort_requested.load(Ordering::Acquire) => {
+                self.callbacks.emit_diagnostic(format!("{err:#}"));
+            }
+            Some((Err(err), _)) => return Err(err),
+            None => {}
+        }
+        self.check_abort()?;
+
+        let merged_path = match self.completed_segments.as_slice() {
+            [] => match &self.capture_lost {
+                Some(err) => bail!("{err}"),
+                None => bail!("FFmpeg did not produce a recording output file."),
+            },
+            [only] => only.clone(),
+            _ => {
+                let merged = self.temp_sibling("merged");
+                concat_videos(&self.ffmpeg_path, &self.completed_segments, &merged, true, Some(&self.abort_requested))?;
+                merged
+            }
+        };
+        // An abort while the segments were joined: nothing is kept.
+        self.check_abort()?;
+
+        let output_path = &self.options.output_path;
+        if self.two_pass {
+            if self.ffmpeg.video_codec == FFmpegVideoCodec::gif {
+                encode_two_pass_gif(
+                    &self.ffmpeg_path,
+                    &merged_path,
+                    output_path,
+                    &self.ffmpeg,
+                    &self.callbacks,
+                    Some(&self.abort_requested),
+                )?;
+            } else {
+                self.options.output_path = encode_two_pass_video(
+                    &self.ffmpeg_path,
+                    &merged_path,
+                    output_path,
+                    self.options.frames_per_second,
+                    &self.ffmpeg,
+                    &self.callbacks,
+                    Some(&self.abort_requested),
+                )?;
+            }
+        } else if let Err(err) = std::fs::rename(&merged_path, output_path) {
+            std::fs::copy(&merged_path, output_path).with_context(|| format!("Failed to finalize output ({err})"))?;
+        }
+
+        Ok(RecordingResult {
+            output_path: self.options.output_path.clone(),
+            duration: self.clock.elapsed(),
+            video_frames: self.total_video_frames,
+            dropped_video_frames: 0,
+            audio_discontinuities: 0,
+            encoder: self.encoder_info(),
+        })
     }
 
     fn cleanup_temp_files(&mut self, remove_output: bool) {
@@ -2332,16 +2270,7 @@ impl FfmpegRecorder {
 
 impl Drop for FfmpegRecorder {
     fn drop(&mut self) {
-        if let Some((mut proc, _)) = self.active_process.take() {
-            let _ = proc.child.kill();
-            let _ = proc.child.wait();
-            if let Some(handle) = proc.reader_handle.take() {
-                let _ = handle.join();
-            }
-            if let Some(feeder) = proc.feeder.take() {
-                let _ = feeder.join();
-            }
-        }
+        self.active_process = None;
         if !self.finished {
             self.cleanup_temp_files(self.abort_requested.load(Ordering::Acquire));
         }
@@ -2453,133 +2382,10 @@ impl RecorderBackend for FfmpegRecorder {
         if !self.prepared {
             bail!("The recorder has not been prepared.");
         }
-        if !self.started {
-            self.finished = true;
-            self.cleanup_temp_files(true);
-            bail!("Recording stopped before capture began.");
-        }
-
-        if let Some((proc, seg_path)) = self.active_process.take() {
-            let already_stopping = self.stop_requested.load(Ordering::Acquire);
-            let res = proc.finish(
-                already_stopping,
-                None,
-                Some(&self.abort_requested),
-                Some(&self.stop_requested),
-            );
-            match res {
-                Ok(summary) => self.keep_segment(summary, seg_path),
-                // The segments before it are whole: a recording that was paused keeps them.
-                Err(err) if !self.completed_segments.is_empty() && !self.abort_requested.load(Ordering::Acquire) => {
-                    self.callbacks.emit_diagnostic(format!("{err:#}"));
-                }
-                Err(err) => {
-                    self.clock.stop();
-                    self.recording = false;
-                    self.paused = false;
-                    self.finished = true;
-                    self.cleanup_temp_files(true);
-                    return Err(err);
-                }
-            }
-        }
-
-        self.clock.stop();
-        self.recording = false;
-        self.paused = false;
-
-        if self.abort_requested.load(Ordering::Acquire) {
-            self.finished = true;
-            self.cleanup_temp_files(true);
-            bail!("Recording aborted.");
-        }
-
-        if self.completed_segments.is_empty() {
-            self.finished = true;
-            self.cleanup_temp_files(true);
-            match &self.capture_lost {
-                Some(err) => bail!("{err}"),
-                None => bail!("FFmpeg did not produce a recording output file."),
-            }
-        }
-
-        let merged_path = if self.completed_segments.len() == 1 {
-            self.completed_segments[0].clone()
-        } else {
-            let merged = self.temp_sibling("merged");
-            if let Err(err) = concat_videos(
-                &self.ffmpeg_path,
-                &self.completed_segments,
-                &merged,
-                true,
-                Some(&self.abort_requested),
-            ) {
-                self.finished = true;
-                self.cleanup_temp_files(true);
-                return Err(err);
-            }
-            merged
-        };
-
-        // An abort while the segments were joined: nothing is kept.
-        if self.abort_requested.load(Ordering::Acquire) {
-            self.finished = true;
-            let _ = std::fs::remove_file(&merged_path);
-            self.cleanup_temp_files(true);
-            bail!("Recording aborted.");
-        }
-
-        if self.two_pass {
-            let encode_res: Result<()> = if self.ffmpeg.video_codec == FFmpegVideoCodec::gif {
-                encode_two_pass_gif(
-                    &self.ffmpeg_path,
-                    &merged_path,
-                    &self.options.output_path,
-                    &self.ffmpeg,
-                    &self.callbacks,
-                    Some(&self.abort_requested),
-                )
-            } else {
-                encode_two_pass_video(
-                    &self.ffmpeg_path,
-                    &merged_path,
-                    &self.options.output_path,
-                    self.options.frames_per_second,
-                    &self.ffmpeg,
-                    &self.callbacks,
-                    Some(&self.abort_requested),
-                )
-                .map(|written_path| {
-                    self.options.output_path = written_path;
-                })
-            };
-            if let Err(err) = encode_res {
-                self.finished = true;
-                self.cleanup_temp_files(true);
-                return Err(err);
-            }
-        } else if merged_path != self.options.output_path {
-            if self.options.output_path.exists() {
-                let _ = std::fs::remove_file(&self.options.output_path);
-            }
-            if let Err(err) = std::fs::rename(&merged_path, &self.options.output_path) {
-                std::fs::copy(&merged_path, &self.options.output_path)
-                    .with_context(|| format!("Failed to finalize output ({err})"))?;
-                let _ = std::fs::remove_file(&merged_path);
-            }
-        }
-
+        let result = self.finish_recording();
         self.finished = true;
-        self.cleanup_temp_files(false);
-
-        Ok(RecordingResult {
-            output_path: self.options.output_path.clone(),
-            duration: self.clock.elapsed(),
-            video_frames: self.total_video_frames,
-            dropped_video_frames: 0,
-            audio_discontinuities: 0,
-            encoder: self.encoder_info(),
-        })
+        self.cleanup_temp_files(result.is_err());
+        result
     }
 
     fn is_recording(&self) -> bool {
@@ -2659,20 +2465,11 @@ mod tests {
 
     fn base_cmd(platform: CapturePlatform) -> FfmpegCommandOptions {
         FfmpegCommandOptions {
-            is_recording: true,
-            is_lossless: false,
-            input_path: None,
             output_path: PathBuf::from("/tmp/out.mp4"),
-            fps: 30,
             capture_area: PixelRect::new(10, 20, 1281, 721),
-            duration_secs: 0.0,
-            draw_cursor: true,
             platform,
-            monitor_index: 0,
-            screens: Vec::new(),
             x11_display: Some(":0.0".into()),
-            rawvideo_pixel_format: "bgra".into(),
-            ffmpeg: FFmpegOptions::default(),
+            ..FfmpegCommandOptions::default()
         }
     }
 
@@ -3652,7 +3449,7 @@ esac
             .unwrap()
             .with_ffmpeg_path(&fake_ffmpeg)
             .with_platform(CapturePlatform::LinuxWayland);
-        recorder.frame_source_opener = Some(|_| Ok((Box::new(CountingFrames(0)), (640, 480))));
+        recorder.frame_source_opener = Some(|_| Ok((Box::new(CountingFrames(0)), (641, 481))));
         recorder.prepare().unwrap();
         assert_eq!(recorder.capture_rect(), PixelRect::new(0, 0, 640, 480));
         within(Duration::from_secs(60), move || {

@@ -2123,7 +2123,7 @@ fn anaglyph_3d(source: &RgbaImage, v: &Values) -> RgbaImage {
                 2 => (lerp(f(right[0]), rg, ghost * 0.85), lerp(f(left[1]), lg, ghost), lerp(f(right[2]), rg, ghost * 0.85)),
                 _ => (lerp(f(left[0]), lg, ghost), lerp(f(right[1]), rg, ghost * 0.90), lerp(f(right[2]), rg, ghost)),
             };
-            *d = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), ((left[3] as u32 + right[3] as u32) / 2) as u8];
+            *d = rgb01(r, g, b, ((left[3] as u32 + right[3] as u32) / 2) as u8);
         }
     })
 }
@@ -2969,7 +2969,7 @@ fn brick_wall_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         let r = brick[0] as f32 / 255.0 + red_var + surface - bevel_shade;
         let g = brick[1] as f32 / 255.0 + green_var * 0.5 + surface * 0.4 - bevel_shade;
         let b = brick[2] as f32 / 255.0 - red_var * 0.2 - bevel_shade;
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255]
+        rgb01(r, g, b, 255)
     });
     let mut canvas = to_pixmap(&px);
     draw_bitmap(&mut canvas, source, border, border);
@@ -3084,11 +3084,7 @@ fn celtic_knot_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let mut canvas = Canvas::new(nw as u32, nh as u32);
     let b = border as f32;
     let (fw, fh, fsh) = (nw as f32, nh as f32, sh as f32);
-    let rect = |x: f32, y: f32, w: f32, h: f32| {
-        let mut p = SkPath::new();
-        p.add_rect(x, y, x + w, y + h, 0);
-        p
-    };
+    let rect = |x: f32, y: f32, w: f32, h: f32| sk_rect(x, y, x + w, y + h);
     for (x, y, w, h) in [(0.0, 0.0, fw, b), (0.0, fh - b, fw, b), (0.0, b, b, fsh), (fw - b, b, b, fsh)] {
         canvas.fill_path(&rect(x, y, w, h), FillRule::Winding, bg, false);
     }
@@ -3165,8 +3161,7 @@ fn chain_link_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     ];
     for (bx, by, bw, bh) in bands {
         canvas.save();
-        let mut band = SkPath::new();
-        band.add_rect(bx, by, bx + bw, by + bh, 0);
+        let band = sk_rect(bx, by, bx + bw, by + bh);
         canvas.clip_path(&band, FillRule::Winding);
         let (start_x, start_y) = (bx - cell * 2.0, by - cell * 2.0);
         let (end_x, end_y) = (bx + bw + cell * 2.0, by + bh + cell * 2.0);
@@ -3415,8 +3410,7 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     let b = border as f32;
     let (fw, fh, fsh) = (nw as f32, nh as f32, sh as f32);
     for (x, y, w, h) in [(0.0, 0.0, fw, b), (0.0, fh - b, fw, b), (0.0, b, b, fsh), (fw - b, b, b, fsh)] {
-        let mut r = SkPath::new();
-        r.add_rect(x, y, x + w, y + h, 0);
+        let r = sk_rect(x, y, x + w, y + h);
         canvas.fill_path(&r, FillRule::Winding, board, false);
     }
     let trace_w = (b * 0.045).max(1.5);
@@ -3431,12 +3425,6 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         (0.0, b, b, fsh, false, SEED ^ 0x3C),
         (fw - b, b, b, fsh, false, SEED ^ 0x4D),
     ];
-    let sk_line = |x1: f32, y1: f32, x2: f32, y2: f32| {
-        let mut p = SkPath::new();
-        p.move_to(x1, y1);
-        p.line_to(x2, y2);
-        p
-    };
     let circle = |canvas: &mut Canvas, x: f32, y: f32, r: f32, c: Px| {
         let mut p = SkPath::new();
         p.add_circle(x, y, r);
@@ -3444,8 +3432,7 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     };
     for (rx, ry, rw, rh, horizontal, seed) in bands {
         canvas.save();
-        let mut band = SkPath::new();
-        band.add_rect(rx, ry, rx + rw, ry + rh, 0);
+        let band = sk_rect(rx, ry, rx + rw, ry + rh);
         canvas.clip_path(&band, FillRule::Winding);
         let primary = if horizontal { rw } else { rh };
         let cross_len = if horizontal { rh } else { rw };
@@ -3459,10 +3446,10 @@ fn circuit_board_border(source: &RgbaImage, v: &Values) -> RgbaImage {
             let t_len = (0.15 + h3 * 0.65) * primary * 0.5;
             let t_end = (along + t_len).min(primary - 1.0);
             let (x1, y1, x2, y2) = if horizontal { (rx + along, ry + across, rx + t_end, ry + across) } else { (rx + across, ry + along, rx + across, ry + t_end) };
-            if glow {
-                if let Some(path) = line(x1, y1, x2, y2) {
-                    canvas_blurred_stroke(&mut canvas, &path, &glow_stroke, trace_w * 1.5, glow_color);
-                }
+            if glow
+                && let Some(path) = line(x1, y1, x2, y2)
+            {
+                canvas_blurred_stroke(&mut canvas, &path, &glow_stroke, trace_w * 1.5, glow_color);
             }
             canvas.stroke_path(&sk_line(x1, y1, x2, y2), &trace_stroke, trace, true);
             circle(&mut canvas, x1, y1, pad_r, trace);
@@ -3830,6 +3817,21 @@ fn crimson_border(s: &RgbaImage, v: &Values) -> RgbaImage {
     from_canvas(&canvas)
 }
 
+/// The path of the rectangle `l`, `t`, `r`, `b` (`SKPath.AddRect`).
+fn sk_rect(l: f32, t: f32, r: f32, b: f32) -> SkPath {
+    let mut path = SkPath::new();
+    path.add_rect(l, t, r, b, 0);
+    path
+}
+
+/// The path of `DrawLine(x0, y0, x1, y1)`.
+fn sk_line(x0: f32, y0: f32, x1: f32, y1: f32) -> SkPath {
+    let mut path = SkPath::new();
+    path.move_to(x0, y0);
+    path.line_to(x1, y1);
+    path
+}
+
 /// `canvas.DrawRect(x, y, w, h, paint)` with an antialiased paint whose shader is the linear gradient from `p0` to
 /// `p1` (`SKShader.CreateLinearGradient`, evenly spaced, clamped) of `from` to `to`.
 fn canvas_gradient_rect(canvas: &mut Canvas, p0: (f32, f32), p1: (f32, f32), from: Px, to: Px, rect: (f32, f32, f32, f32)) {
@@ -4005,7 +4007,7 @@ fn crystal_prism(s: &RgbaImage, v: &Values) -> RgbaImage {
             let r = lerp(o[0] as f32 / 255.0, pr, blend_strength);
             let g = lerp(o[1] as f32 / 255.0, pg, blend_strength);
             let b = lerp(o[2] as f32 / 255.0, pb, blend_strength);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), o[3]];
+            *out = rgb01(r, g, b, o[3]);
         }
     })
 }
@@ -4115,7 +4117,7 @@ fn cyanotype(s: &RgbaImage, v: &Values) -> RgbaImage {
             let r = clamp01((tone[0] as f32 / 255.0 + paper_noise * 0.08 + stain_mask * 0.06 + grain_noise) * vm);
             let g = clamp01((tone[1] as f32 / 255.0 + paper_noise * 0.10 + stain_mask * 0.08 + grain_noise) * vm);
             let b = clamp01((tone[2] as f32 / 255.0 + paper_noise * 0.14 + stain_mask * 0.10 + grain_noise) * vm);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, g, b, c[3]);
         }
     })
 }
@@ -4305,7 +4307,7 @@ fn disposable_camera(s: &RgbaImage, v: &Values) -> RgbaImage {
             r = clamp01(r * vm + noise * 1.02);
             g = clamp01(g * vm + noise);
             b = clamp01(b * vm + noise * 0.92);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, g, b, c[3]);
         }
     })
 }
@@ -4464,7 +4466,7 @@ fn double_exposure(s: &RgbaImage, v: &Values) -> RgbaImage {
             let r = lerp(sr, screen(sr, gr), local);
             let gch = lerp(sg, screen(sg, gg), local * 0.92);
             let b = lerp(sb, screen(sb, gb), local * 0.88);
-            *out = [to_byte(r * 255.0), to_byte(gch * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, gch, b, c[3]);
         }
     })
 }
@@ -4526,12 +4528,6 @@ fn embroidery(s: &RgbaImage, v: &Values) -> RgbaImage {
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType)` cleared to the fabric.
     let mut canvas = new_canvas(w as u32, h as u32);
     canvas.clear(fabric);
-    let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        let mut p = SkPath::new();
-        p.move_to(x0, y0);
-        p.line_to(x1, y1);
-        p
-    };
     let (cols, rows) = (w.div_ceil(size), h.div_ceil(size));
     let stroke_w = (size as f32 * 0.15).max(1.0);
     let stroke = Stroke { width: stroke_w, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
@@ -4556,8 +4552,8 @@ fn embroidery(s: &RgbaImage, v: &Values) -> RgbaImage {
             let margin = size as f32 * 0.1;
             let (sx, sy) = (x0 as f32 + margin, y0 as f32 + margin);
             let (ex, ey) = (x1 as f32 - margin, y1 as f32 - margin);
-            canvas.stroke_path(&line(sx, sy, ex, ey), &stroke, color, true);
-            canvas.stroke_path(&line(sx, ey, ex, sy), &stroke, color, true);
+            canvas.stroke_path(&sk_line(sx, sy, ex, ey), &stroke, color, true);
+            canvas.stroke_path(&sk_line(sx, ey, ex, sy), &stroke, color, true);
         }
     }
     if v.bool("show_grid") {
@@ -4567,11 +4563,11 @@ fn embroidery(s: &RgbaImage, v: &Values) -> RgbaImage {
         let (wf, hf) = (w as f32, h as f32);
         for gx in 0..=cols {
             let x = (gx * size).min(w - 1) as f32;
-            canvas.stroke_path(&line(x, 0.0, x, hf), &thin, grid, false);
+            canvas.stroke_path(&sk_line(x, 0.0, x, hf), &thin, grid, false);
         }
         for gy in 0..=rows {
             let y = (gy * size).min(h - 1) as f32;
-            canvas.stroke_path(&line(0.0, y, wf, y), &thin, grid, false);
+            canvas.stroke_path(&sk_line(0.0, y, wf, y), &thin, grid, false);
         }
     }
     from_canvas(&canvas)
@@ -4614,9 +4610,7 @@ fn engraving(s: &RgbaImage, v: &Values) -> RgbaImage {
                 let width = (1.0 - lum[sy as usize * w + sx as usize]) * max_width;
                 if width > 0.05 {
                     let stroke = Stroke { width, line_cap: LineCap::Round, ..Default::default() };
-                    let mut segment = SkPath::new();
-                    segment.move_to(prev_x, prev_y);
-                    segment.line_to(px, py);
+                    let segment = sk_line(prev_x, prev_y, px, py);
                     canvas.stroke_path(&segment, &stroke, line_color, true);
                 }
             }
@@ -4677,7 +4671,7 @@ fn etched_glass(s: &RgbaImage, v: &Values) -> RgbaImage {
             r = lerp(r, 1.0, spec * 0.16);
             g = lerp(g, 1.0, spec * 0.18);
             b = lerp(b, 1.0, spec * 0.22);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), c[3]];
+            *out = rgb01(r, g, b, c[3]);
         }
     })
 }
@@ -4733,9 +4727,7 @@ fn film_strip_frame(s: &RgbaImage, v: &Values) -> RgbaImage {
             let x = ((seed as u32) % (nw as u32)) as f32 / nwf * nwf;
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let alpha = ((seed as u32) % 100) as f32 / 100.0 * 0.35 + 0.07;
-            let mut p = SkPath::new();
-            p.move_to(x, 0.0);
-            p.line_to(x, nhf);
+            let p = sk_line(x, 0.0, x, nhf);
             canvas.stroke_path(&p, &line, [140, 140, 140, byte(alpha * 255.0)], false);
         }
     }
@@ -4806,7 +4798,7 @@ fn frost_ice_border(s: &RgbaImage, v: &Values) -> RgbaImage {
         let mut alpha = lerp(1.0 - transparency, 1.0, thickness);
         alpha *= 0.85 + crystallized * 0.15;
         let alpha = alpha.clamp(0.0, 1.0);
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), to_byte(alpha * 255.0)]
+        rgb01(r, g, b, to_byte(alpha * 255.0))
     });
     let mut pm = to_pixmap(&frame);
     draw_bitmap(&mut pm, s, border, border);
@@ -4962,9 +4954,7 @@ fn glare(source: &RgbaImage, v: &Values) -> RgbaImage {
             let angle = i as f32 * angle_step * PI / 180.0;
             let (ex, ey) = (cx + angle.cos() * ray_length_px, cy + angle.sin() * ray_length_px);
             if let Some(shader) = SkShader::linear((cx, cy), (ex, ey), &[center, edge], Some(&[0.0, 1.0]), TileMode::Clamp) {
-                let mut ray = SkPath::new();
-                ray.move_to(cx, cy);
-                ray.line_to(ex, ey);
+                let ray = sk_line(cx, cy, ex, ey);
                 canvas.stroke_path_shader(&ray, &stroke, &shader, SkBlend::Screen, true);
             }
         }
@@ -5066,9 +5056,7 @@ fn draw_golden_frame(c: &mut Canvas, width: f32, height: f32, size: f32, bevel: 
     let stroke = Stroke { width: 1.0, ..Default::default() };
     for (color, d) in [(with_alpha(dark, a(120.0)), 0.0), (with_alpha(highlight, a(80.0)), 1.0)] {
         for (x0, y0, x1, y1) in [(0.0, groove + d, width, groove + d), (0.0, height - groove + d, width, height - groove + d), (groove + d, 0.0, groove + d, height), (width - groove + d, 0.0, width - groove + d, height)] {
-            let mut line = SkPath::new();
-            line.move_to(x0, y0);
-            line.line_to(x1, y1);
+            let line = sk_line(x0, y0, x1, y1);
             c.stroke_path(&line, &stroke, color, true);
         }
     }
@@ -6194,13 +6182,10 @@ fn macos_window(source: &RgbaImage, v: &Values) -> RgbaImage {
     canvas.save();
     canvas.clip_path(&window, FillRule::Winding);
     let (bar, bar_border) = if dark { ([56, 55, 57, 255], [45, 44, 46, 255]) } else { ([232, 232, 232, 255], [208, 208, 208, 255]) };
-    let mut r = SkPath::new();
-    r.add_rect(wx, wy, wx + wwf, wy + TITLE_BAR as f32, 0);
+    let r = sk_rect(wx, wy, wx + wwf, wy + TITLE_BAR as f32);
     canvas.fill_path(&r, FillRule::Winding, bar, true);
     let line_y = wy + TITLE_BAR as f32;
-    let mut line = SkPath::new();
-    line.move_to(wx, line_y);
-    line.line_to(wx + wwf, line_y);
+    let line = sk_line(wx, line_y, wx + wwf, line_y);
     canvas.stroke_path(&line, &hair, bar_border, true);
     let by = wy + TITLE_BAR as f32 / 2.0;
     let bx = wx + BUTTON_LEFT + BUTTON_RADIUS;
@@ -6902,8 +6887,7 @@ fn neon_glow_border(source: &RgbaImage, v: &Values) -> RgbaImage {
         let (r, b) = (nw as f32 - offset, nh as f32 - offset);
         match sigma {
             Some(sigma) if sigma > 0.0 => {
-                let mut path = SkPath::new();
-                path.add_rect(offset, offset, r, b, 0);
+                let path = sk_rect(offset, offset, r, b);
                 canvas_blurred_sk_stroke(canvas, &path, &Stroke { width, ..Default::default() }, sigma, color);
             }
             _ => canvas.frame_rect(offset, offset, r, b, width, color),
@@ -7152,11 +7136,7 @@ fn ornate_scroll_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     // `new SKBitmap(w, h)`: premultiplied whatever the source.
     let mut canvas = Canvas::new(new_w as u32, new_h as u32);
     let (w, h, b) = (new_w as f32, new_h as f32, border as f32);
-    let rect = |x: f32, y: f32, rw: f32, rh: f32| {
-        let mut p = SkPath::new();
-        p.add_rect(x, y, x + rw, y + rh, 0);
-        p
-    };
+    let rect = |x: f32, y: f32, rw: f32, rh: f32| sk_rect(x, y, x + rw, y + rh);
     if v.bool("shadow") {
         canvas_blurred_rect(&mut canvas, b + 3.0, b + 4.0, b + 3.0 + sw as f32, b + 4.0 + sh as f32, b * 0.18, [0, 0, 0, 40]);
     }
@@ -7297,7 +7277,7 @@ fn paper_stencil_mask(source: &RgbaImage, v: &Values) -> RgbaImage {
         let out_r = lerp((src[0] as f32 / 255.0) * dim_factor, sr, mix);
         let out_g = lerp((src[1] as f32 / 255.0) * dim_factor, sg, mix);
         let out_b = lerp((src[2] as f32 / 255.0) * dim_factor, sb, mix);
-        [to_byte(out_r * 255.0), to_byte(out_g * 255.0), to_byte(out_b * 255.0), src[3]]
+        rgb01(out_r, out_g, out_b, src[3])
     })
 }
 
@@ -7476,7 +7456,7 @@ fn perlin_noise(source: &RgbaImage, v: &Values) -> RgbaImage {
         let r = lerp(src[0] as f32 / 255.0, nr, strength);
         let g = lerp(src[1] as f32 / 255.0, ng, strength);
         let b = lerp(src[2] as f32 / 255.0, nb, strength);
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]]
+        rgb01(r, g, b, src[3])
     })
 }
 
@@ -7766,7 +7746,7 @@ fn plasma_energy_arcs(source: &RgbaImage, v: &Values) -> RgbaImage {
             let out_r = lerp(screen(sr, core_mask * 0.20 + glow_mask * 0.10), 1.0, core_mask * 0.18);
             let out_g = lerp(screen(sg, core_mask * 0.70 + glow_mask * 0.26), 1.0, core_mask * 0.22);
             let out_b = lerp(screen(sb, core_mask * 1.00 + glow_mask * 0.34), 1.0, core_mask * 0.28);
-            *d = [to_byte(out_r * 255.0), to_byte(out_g * 255.0), to_byte(out_b * 255.0), src[3]];
+            *d = rgb01(out_r, out_g, out_b, src[3]);
         }
     })
 }
@@ -8226,7 +8206,7 @@ fn riso_print(source: &RgbaImage, v: &Values) -> RgbaImage {
             g = (g + grain * 0.92).max(0.0);
             bl = (bl + grain * 1.06).max(0.0);
         }
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(bl * 255.0), src[3]]
+        rgb01(r, g, bl, src[3])
     })
 }
 
@@ -8274,7 +8254,7 @@ fn rope_border(source: &RgbaImage, v: &Values) -> RgbaImage {
                 if fiber > 0.0 { (hash01((along * 1.5) as i32, (across * 3.0) as i32, board_seed) * 2.0 - 1.0) * fiber * 0.18 } else { 0.0 };
             let twist_highlight = (along * twist_freq * PI * 2.0).cos() * 0.08;
             let shade = best_shade * 0.35 + twist_highlight + fiber_noise;
-            [to_byte((r_r + shade) * 255.0), to_byte((r_g + shade * 0.8) * 255.0), to_byte((r_b + shade * 0.5) * 255.0), 255]
+            rgb01(r_r + shade, r_g + shade * 0.8, r_b + shade * 0.5, 255)
         } else {
             bg
         }
@@ -8483,7 +8463,7 @@ fn smoke_overlay(source: &RgbaImage, v: &Values) -> RgbaImage {
         let out_r = lerp(sr, 0.82 + smoke * 0.10, alpha);
         let out_g = lerp(sg, 0.84 + smoke * 0.10, alpha);
         let out_b = lerp(sb, 0.86 + smoke * 0.12, alpha);
-        [to_byte(out_r * 255.0), to_byte(out_g * 255.0), to_byte(out_b * 255.0), src[3]]
+        rgb01(out_r, out_g, out_b, src[3])
     })
 }
 
@@ -8647,7 +8627,7 @@ fn soft_diffusion(source: &RgbaImage, v: &Values) -> RgbaImage {
                 g = screen(g, warm_mask * 0.55);
                 bl = lerp(bl, (bl - warm_mask * 0.12).max(0.0), warm_mask);
             }
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(bl * 255.0), src[3]];
+            *out = rgb01(r, g, bl, src[3]);
         }
     })
 }
@@ -8805,8 +8785,7 @@ fn stained_glass_border(source: &RgbaImage, v: &Values) -> RgbaImage {
     for (rx, ry, rw, rh, horizontal, seed) in sides {
         let (rx, ry, rw, rh) = (rx as f32, ry as f32, rw as f32, rh as f32);
         // `ClipRect` of whole pixels: a rectangle clip.
-        let mut clip = SkPath::new();
-        clip.add_rect(rx, ry, rx + rw, ry + rh, 0);
+        let clip = sk_rect(rx, ry, rx + rw, ry + rh);
         canvas.save();
         canvas.clip_path(&clip, FillRule::Winding);
         draw_glass_panels(&mut canvas, rx, ry, rw, rh, horizontal, panel_w, lead_t, brightness, seed, glow);
@@ -8943,7 +8922,7 @@ fn star_filter(source: &RgbaImage, v: &Values) -> RgbaImage {
             let r = screen(src[0] as f32 / 255.0, star * (0.90 + warmth * 0.18));
             let g = screen(src[1] as f32 / 255.0, star * (0.74 + warmth * 0.08));
             let b = screen(src[2] as f32 / 255.0, star * (0.52 - warmth * 0.16));
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]];
+            *out = rgb01(r, g, b, src[3]);
         }
     })
 }
@@ -8983,7 +8962,7 @@ fn starfield_border(source: &RgbaImage, v: &Values) -> RgbaImage {
             g += bright * (0.7 + (1.0 - hue_shift) * 0.3);
             b += bright * 0.9;
         }
-        [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), 255]
+        rgb01(r, g, b, 255)
     });
     // `new SKBitmap(w, h, source.ColorType, source.AlphaType) { Pixels = ... }`: opaque or transparent pixels, which
     // premultiplying leaves as they are.
@@ -9053,8 +9032,7 @@ fn stripe_overlay(source: &RgbaImage, v: &Values) -> RgbaImage {
     let start_y = -diagonal / 2.0 + h / 2.0;
     for i in 0..count {
         let x = start_x + (i * period) as f32;
-        let mut r = SkPath::new();
-        r.add_rect(x, start_y, x + stripe as f32, start_y + diagonal * 2.0, 0);
+        let r = sk_rect(x, start_y, x + stripe as f32, start_y + diagonal * 2.0);
         canvas.fill_path(&r.transformed(transform), FillRule::Winding, c, true);
     }
     from_canvas(&canvas)
@@ -9295,10 +9273,7 @@ fn torn_edge(source: &RgbaImage, v: &Values) -> RgbaImage {
         }
         pb.close();
         if let Some(path) = pb.finish() {
-            let src = to_pixmap(source);
-            let shader = Pattern::new(src.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::identity());
-            let paint = Paint { shader, anti_alias: true, ..Default::default() };
-            canvas.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+            fill_with_image(&mut canvas, &path, source);
         }
     }
     from_pixmap(&canvas)
@@ -9573,7 +9548,7 @@ fn vintage_print_damage(source: &RgbaImage, v: &Values) -> RgbaImage {
             r *= 1.0 - burn;
             g *= 1.0 - burn;
             b *= 1.0 - burn;
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]];
+            *out = rgb01(r, g, b, src[3]);
         }
     })
 }
@@ -9807,7 +9782,7 @@ fn watercolor_border(source: &RgbaImage, v: &Values) -> RgbaImage {
             let inside = src_x >= 0 && src_x < sw && src_y >= 0 && src_y < sh;
             *out = if wash_alpha >= 0.999 {
                 let shade = paper * 0.12 - 0.06;
-                [to_byte((wr + shade) * 255.0), to_byte((wg + shade) * 255.0), to_byte((wb + shade) * 255.0), 255]
+                rgb01(wr + shade, wg + shade, wb + shade, 255)
             } else if inside {
                 let c = px_at(&s, src_x as usize, src_y as usize);
                 let src_alpha = c[3] as f32 / 255.0 * (1.0 - wash_alpha);
@@ -9815,10 +9790,10 @@ fn watercolor_border(source: &RgbaImage, v: &Values) -> RgbaImage {
                 let r = lerp(c[0] as f32 / 255.0, wr + shade, wash_alpha);
                 let g = lerp(c[1] as f32 / 255.0, wg + shade, wash_alpha);
                 let b = lerp(c[2] as f32 / 255.0, wb + shade, wash_alpha);
-                [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), to_byte((src_alpha + wash_alpha) * 255.0)]
+                rgb01(r, g, b, to_byte((src_alpha + wash_alpha) * 255.0))
             } else {
                 let shade = paper * 0.12 - 0.06;
-                [to_byte((wr + shade) * 255.0), to_byte((wg + shade) * 255.0), to_byte((wb + shade) * 255.0), to_byte(wash_alpha * 255.0)]
+                rgb01(wr + shade, wg + shade, wb + shade, to_byte(wash_alpha * 255.0))
             };
         }
     })
@@ -9906,10 +9881,7 @@ fn wave_edge(source: &RgbaImage, v: &Values) -> RgbaImage {
     }
     pb.close();
     if let Some(path) = pb.finish() {
-        let src = to_pixmap(source);
-        let shader = Pattern::new(src.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::identity());
-        let paint = Paint { shader, anti_alias: true, ..Default::default() };
-        canvas.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        fill_with_image(&mut canvas, &path, source);
     }
     from_pixmap(&canvas)
 }
@@ -9967,7 +9939,7 @@ fn wet_plate_collodion(source: &RgbaImage, v: &Values) -> RgbaImage {
             r = clamp01((r - stain * 0.10 + scratch) * vig);
             g = clamp01((g - stain * 0.08 + scratch) * vig);
             b = clamp01((b - stain * 0.06 + scratch) * vig);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]];
+            *out = rgb01(r, g, b, src[3]);
         }
     })
 }
@@ -10036,17 +10008,7 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     if shadow > 0 {
         draw_window_shadow(&mut canvas, &window, corner, (wx, wy, wwf, whf), shadow as f32 / 2.5, 40);
     }
-    let rect = |x: f32, y: f32, w: f32, h: f32| {
-        let mut p = SkPath::new();
-        p.add_rect(x, y, x + w, y + h, 0);
-        p
-    };
-    let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        let mut p = SkPath::new();
-        p.move_to(x0, y0);
-        p.line_to(x1, y1);
-        p
-    };
+    let rect = |x: f32, y: f32, w: f32, h: f32| sk_rect(x, y, x + w, y + h);
     let hair = |cap: LineCap| Stroke { width: 1.0, line_cap: cap, ..Default::default() };
     canvas.save();
     canvas.clip_path(&window, FillRule::Winding);
@@ -10054,7 +10016,7 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
     let tbh = TITLE_BAR_HEIGHT as f32;
     canvas.fill_path(&rect(wx, wy, wwf, tbh), FillRule::Winding, title_color, true);
     let border_color: Px = if dark { [50, 50, 50, 255] } else { [229, 229, 229, 255] };
-    canvas.stroke_path(&line(wx, wy + tbh, wx + wwf, wy + tbh), &hair(LineCap::Butt), border_color, true);
+    canvas.stroke_path(&sk_line(wx, wy + tbh, wx + wwf, wy + tbh), &hair(LineCap::Butt), border_color, true);
     let icon_color: Px = if dark { [200, 200, 200, 255] } else { [90, 90, 90, 255] };
     let right = wx + wwf;
     let buttons: [(f32, Px, Px, u8); 3] = [
@@ -10067,11 +10029,11 @@ fn windows11(source: &RgbaImage, v: &Values) -> RgbaImage {
         let (cx, cy, half) = (x + BUTTON_WIDTH / 2.0, wy + BUTTON_HEIGHT / 2.0, 5.0);
         match kind {
             0 => {
-                canvas.stroke_path(&line(cx - half, cy - half, cx + half, cy + half), &hair(LineCap::Round), WHITE, true);
-                canvas.stroke_path(&line(cx + half, cy - half, cx - half, cy + half), &hair(LineCap::Round), WHITE, true);
+                canvas.stroke_path(&sk_line(cx - half, cy - half, cx + half, cy + half), &hair(LineCap::Round), WHITE, true);
+                canvas.stroke_path(&sk_line(cx + half, cy - half, cx - half, cy + half), &hair(LineCap::Round), WHITE, true);
             }
             1 => canvas_stroke_rect(&mut canvas, cx - half, cy - half, 10.0, 10.0, 1.0, icon),
-            _ => canvas.stroke_path(&line(cx - half, cy, cx + half, cy), &hair(LineCap::Round), icon, true),
+            _ => canvas.stroke_path(&sk_line(cx - half, cy, cx + half, cy), &hair(LineCap::Round), icon, true),
         }
     }
     let title = v.text("title");
@@ -10284,7 +10246,7 @@ fn x_ray_scan(source: &RgbaImage, v: &Values) -> RgbaImage {
             let r = clamp01((energy * 0.14 + glow_mask * 0.08 + grain * 0.30) * scan);
             let g = clamp01((energy * 0.72 + glow_mask * 0.16 + grain * 0.40) * scan);
             let b = clamp01((energy * 1.00 + glow_mask * 0.26 + grain * 0.48) * scan);
-            *out = [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), src[3]];
+            *out = rgb01(r, g, b, src[3]);
         }
     })
 }
@@ -10467,8 +10429,7 @@ fn canvas_blurred_fill(canvas: &mut Canvas, path: &SkPath, sigma: f32, color: Px
 /// takes it, else the general one.
 fn canvas_blurred_rect(canvas: &mut Canvas, l: f32, t: f32, r: f32, b: f32, sigma: f32, color: Px) {
     if !canvas.fill_rect_blurred(l, t, r, b, sigma, color) {
-        let mut p = SkPath::new();
-        p.add_rect(l, t, r, b, 0);
+        let p = sk_rect(l, t, r, b);
         canvas_blurred_fill(canvas, &p, sigma, color);
     }
 }
@@ -10558,6 +10519,14 @@ fn byte(v: f32) -> u8 {
     v as u8
 }
 
+/// `path` filled, antialiased, with `source` as the shader (`SKShader.CreateBitmap(source, Clamp, Clamp)`).
+fn fill_with_image(canvas: &mut Pixmap, path: &Path, source: &RgbaImage) {
+    let src = to_pixmap(source);
+    let shader = Pattern::new(src.as_ref(), SpreadMode::Pad, FilterQuality::Nearest, 1.0, Transform::identity());
+    let paint = Paint { shader, anti_alias: true, ..Default::default() };
+    canvas.fill_path(path, &paint, FillRule::Winding, Transform::identity(), None);
+}
+
 /// `canvas.DrawLine(x0, y0, x1, y1, paint)` with the paint's stroke.
 fn draw_line(pm: &mut Pixmap, x0: f32, y0: f32, x1: f32, y1: f32, stroke: &Stroke, paint: &Paint) {
     let mut pb = PathBuilder::new();
@@ -10566,11 +10535,6 @@ fn draw_line(pm: &mut Pixmap, x0: f32, y0: f32, x1: f32, y1: f32, stroke: &Strok
     if let Some(path) = pb.finish() {
         pm.stroke_path(&path, paint, stroke, Transform::identity(), None);
     }
-}
-
-/// `new SKColor(r, g, b, a)` from 0..1 floats through `ClampToByte(v * 255)`.
-fn rgb01(r: f32, g: f32, b: f32, a: u8) -> Px {
-    [to_byte(r * 255.0), to_byte(g * 255.0), to_byte(b * 255.0), a]
 }
 
 /// `HolographicFoilShimmerImageEffect.HsvToRgb`, which the nebula effect has a copy of.
@@ -10653,21 +10617,7 @@ fn nearest(i: usize, dst_len: u32, src_len: u32) -> usize {
 
 /// `ProceduralEffectHelper.BilinearSample` over the pixels as `SKBitmap.Pixels` gives them (no color under zero alpha).
 fn bilinear_skia(s: &Src, x: f32, y: f32) -> Px {
-    let right = (s.w - 1) as f32;
-    let bottom = (s.h - 1) as f32;
-    let x = x.clamp(0.0, right);
-    let y = y.clamp(0.0, bottom);
-    let x0 = x.floor() as usize;
-    let y0 = y.floor() as usize;
-    let x1 = if x0 < s.w - 1 { x0 + 1 } else { s.w - 1 };
-    let y1 = if y0 < s.h - 1 { y0 + 1 } else { s.h - 1 };
-    let (tx, ty) = (x - x0 as f32, y - y0 as f32);
-    let (c00, c10, c01, c11) = (skia_px(s.at(x0, y0)), skia_px(s.at(x1, y0)), skia_px(s.at(x0, y1)), skia_px(s.at(x1, y1)));
-    std::array::from_fn(|i| {
-        let top = lerp(c00[i] as f32, c10[i] as f32, tx);
-        let bot = lerp(c01[i] as f32, c11[i] as f32, tx);
-        to_byte(lerp(top, bot, ty))
-    })
+    s.bilinear_of(x, y, skia_px)
 }
 
 /// `SKCanvas.DrawRect` stroked with an antialiased `width` line of `color` and miter joins: Skia draws it as the

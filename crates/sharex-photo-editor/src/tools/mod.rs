@@ -755,10 +755,12 @@ pub trait Tool: Any {
     fn cursor(&self) -> ToolCursor {
         ToolCursor::Crosshair
     }
+
     /// The brush outline's diameter in document pixels, or 0 for none.
     fn brush_outline_size(&self, _host: &dyn EditorHost) -> f32 {
         0.0
     }
+
     /// The painting tools' brush (`BrushToolBase`: its size and tip), which the Brushes panel edits; `None` for the
     /// other tools.
     fn brush(&self) -> Option<&BrushBase> {
@@ -773,10 +775,12 @@ pub trait Tool: Any {
     fn has_pending_operation(&self, _host: &dyn EditorHost) -> bool {
         false
     }
+
     /// A request for the manager, taken after each event the manager hands this tool.
     fn take_request(&mut self) -> Option<ToolRequest> {
         None
     }
+
     /// Whether a press goes to Free Transform instead (the Move tool's transform controls). The manager asks before
     /// [`Self::pointer_down`], starts the transform and hands it the press; when the transform can't start the press
     /// comes here as usual.
@@ -809,6 +813,7 @@ pub trait Tool: Any {
     fn options(&self, _host: &dyn EditorHost) -> Vec<ToolOption> {
         Vec::new()
     }
+
     /// A change made in the options bar.
     fn set_option(&mut self, _host: &mut dyn EditorHost, _id: &str, _value: OptionValue) {}
     /// The answer to a [`TextPrompt`] this tool asked (`None`: cancelled).

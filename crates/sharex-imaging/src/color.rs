@@ -72,24 +72,25 @@ fn round_text(value: f64, digits: u32) -> String {
     s
 }
 
-/// Replaces `pattern` with `with`, ignoring ASCII case when `ignore_case`.
-fn replace(input: &str, pattern: &str, with: &str, ignore_case: bool) -> String {
-    if !ignore_case {
-        return input.replace(pattern, with);
+/// The byte index of the first `needle` (ASCII) in `haystack` at or after `from`, ignoring ASCII case.
+pub(crate) fn find_ignore_case(haystack: &str, needle: &str, from: usize) -> Option<usize> {
+    let (h, n) = (haystack.as_bytes(), needle.as_bytes());
+    if n.is_empty() || h.len() < n.len() {
+        return None;
     }
-    let lower = input.to_ascii_lowercase();
-    let p = pattern.to_ascii_lowercase();
-    let mut out = String::with_capacity(input.len());
+    (from..=h.len() - n.len()).find(|&i| h[i..i + n.len()].eq_ignore_ascii_case(n))
+}
+
+/// `string.Replace(token, value, StringComparison.OrdinalIgnoreCase)` for an ASCII token.
+pub(crate) fn replace_ignore_case(text: &str, token: &str, value: &str) -> String {
+    let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    let mut from = 0;
-    while let Some(i) = lower[from..].find(&p) {
-        let at = from + i;
-        out.push_str(&input[last..at]);
-        out.push_str(with);
-        last = at + p.len();
-        from = last;
+    while let Some(i) = find_ignore_case(text, token, last) {
+        out.push_str(&text[last..i]);
+        out.push_str(value);
+        last = i + token.len();
     }
-    out.push_str(&input[last..]);
+    out.push_str(&text[last..]);
     out
 }
 
@@ -122,7 +123,7 @@ pub fn pixel_info(format: &str, rgb: [u8; 3], x: i32, y: i32) -> String {
         ("$y", y.to_string(), true),
         ("$n", "\n".to_string(), true),
     ] {
-        s = replace(&s, p, &w, ic);
+        s = if ic { replace_ignore_case(&s, p, &w) } else { s.replace(p, &w) };
     }
     for (entry, value) in [("$r1", r), ("$g1", g), ("$b1", b)] {
         // `$r1{digits}`.
@@ -134,10 +135,10 @@ pub fn pixel_info(format: &str, rgb: [u8; 3], x: i32, y: i32) -> String {
             let digits = s[open..open + len].trim().parse::<i32>().unwrap_or(0).clamp(0, 15) as u32;
             s.replace_range(start..open + len + 1, &round_text(value as f64 / 255.0, digits));
         }
-        s = replace(&s, entry, &round_text(value as f64 / 255.0, 3), true);
+        s = replace_ignore_case(&s, entry, &round_text(value as f64 / 255.0, 3));
     }
     for (p, v) in [("$r", r), ("$g", g), ("$b", b)] {
-        s = replace(&s, p, &v.to_string(), true);
+        s = replace_ignore_case(&s, p, &v.to_string());
     }
     s
 }

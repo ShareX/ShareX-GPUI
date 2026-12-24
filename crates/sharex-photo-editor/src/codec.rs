@@ -12,6 +12,8 @@ use crate::cut_off;
 /// `image` crate's default (512 MiB) would refuse a large layer, and no limit would let a damaged header ask for more
 /// memory than there is, which Rust cannot recover from.
 pub(crate) const MAX_DECODE_BYTES: u64 = 4 << 30;
+/// The error past it.
+pub(crate) const TOO_LARGE: &str = "the image is too large to decode";
 
 /// `SkMulDiv255Round(c, a)`.
 #[inline]
@@ -55,12 +57,12 @@ fn decode(bytes: &[u8], orient: bool) -> Result<Pixmap, String> {
     let png = format == Some(image::ImageFormat::Png);
     // Neither decoder may allocate past the limit: `image` sizes a PNG's buffer from its header before reading.
     if png && png_over_limit(bytes) {
-        return Err("the image is too large to decode".into());
+        return Err(TOO_LARGE.into());
     }
     // Skia reads BMP and GIF sides up to 65535, which can ask for more than the limit too.
     let (bmp, gif) = (format == Some(image::ImageFormat::Bmp), format == Some(image::ImageFormat::Gif));
     if (bmp && cut_off::bmp_over_limit(bytes)) || (gif && cut_off::gif_over_limit(bytes)) {
-        return Err("the image is too large to decode".into());
+        return Err(TOO_LARGE.into());
     }
     // A BMP or GIF cut off part way opens with what Skia's codec decoded, and an RLE BMP decodes as Skia's does.
     if bmp && let Some(result) = cut_off::decode_bmp(bytes, |b| decode_whole(b, format, orient)) {
@@ -114,7 +116,7 @@ fn decode_rows(bytes: &[u8], format: Option<image::ImageFormat>, orient: bool, k
     // aborted the app). The RGBA copy below needs four bytes a pixel too.
     let (w, h) = decoder.dimensions();
     if decoder.total_bytes() > MAX_DECODE_BYTES || u64::from(w) * u64::from(h) * 4 > MAX_DECODE_BYTES {
-        return Err("the image is too large to decode".into());
+        return Err(TOO_LARGE.into());
     }
     let orientation = if orient { decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms) } else { image::metadata::Orientation::NoTransforms };
     let mut image = image::DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;

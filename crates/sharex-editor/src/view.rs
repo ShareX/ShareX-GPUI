@@ -1,12 +1,15 @@
 //! `EditorView`: the image canvas with zoom and scrolling, pointer input for the annotation tools, and the
 //! built-in toolbars of the Image Editor window.
 
+use crate::annotation_canvas::{self, DoubleClick, HoverOutline};
+use crate::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget, LayersFrame};
+use crate::scroll_bars::{Axis, Bar, Part, ScrollPress};
 use crate::surface::{self, ImageTile};
 use crate::toolbar::{self, Popup, ToolbarHost};
-use crate::toolbar_items::ToolbarLayout;
+use crate::toolbar_items::{ItemKind, ToolbarLayout};
+use crate::tools::ToolbarItem;
 use gpui::AnimationExt as _;
 use gpui::AppContext as _;
-
 use gpui::{
     canvas, div, fill, point, prelude::FluentBuilder, px, size, App, BorderStyle, Bounds, Context, Corners,
     CursorStyle, DispatchPhase, Edges, Entity, FocusHandle, Focusable, Hitbox, HitboxBehavior, InteractiveElement,
@@ -26,9 +29,6 @@ use std::sync::Arc;
 
 /// `EditorView`'s canvas margin.
 const CANVAS_MARGIN: f32 = 8.0;
-use crate::annotation_canvas::{self, DoubleClick, HoverOutline};
-use crate::annotation_layers::{AnnotationLayers, EffectTextures, LayerTarget, LayersFrame};
-use crate::scroll_bars::{Axis, Bar, Part, ScrollPress};
 const ZOOM_LEVELS: [f32; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 /// The zoom range Zoom to Fit keeps to (`MainViewModel.MinZoom`, `MaxZoom`).
 const FIT_MIN_ZOOM: f32 = 0.25;
@@ -310,13 +310,19 @@ impl Placement {
     }
 }
 
+/// An editor of `image` that measures and draws texts and cursors as the view does.
+fn new_editor(image: image::RgbaImage, options: EditorOptions) -> Editor {
+    let mut editor = Editor::new(image, options);
+    editor.set_text_measure(Box::new(EngineMeasure));
+    editor.set_cursor_images(Box::new(crate::cursors::cursor_image));
+    editor
+}
+
 impl EditorView {
     pub fn new(image: image::RgbaImage, options: EditorOptions, config: EditorConfig, cx: &mut Context<Self>) -> Self {
         let toolbar_layout = ToolbarLayout::editor(&options.toolbar_items).with_emoji_easter_egg();
         let top_toolbar = crate::top_toolbar::TopToolbar::new(options.top_toolbar_offset_x, options.top_toolbar_offset_y);
-        let mut editor = Editor::new(image, options);
-        editor.set_text_measure(Box::new(EngineMeasure));
-        editor.set_cursor_images(Box::new(crate::cursors::cursor_image));
+        let mut editor = new_editor(image, options);
         // Where the wallpaper lookup is slow (Linux), start it now so it is ready when picked (`MainViewModel`).
         sharex_capture::prewarm_desktop_wallpaper();
         let zoom_to_fit_pending = editor.options.zoom_to_fit_on_open;
@@ -566,6 +572,7 @@ impl EditorView {
         match e.button {
             MouseButton::Middle => {
                 self.panning = Some((e.position, self.scroll));
+                cx.notify();
             }
             MouseButton::Right => {
                 let changes = if self.editor.is_interacting() {
@@ -625,15 +632,14 @@ impl EditorView {
                         None => {}
                     }
                 }
-                let p = self.placement.to_image(e.position);
-                if self.editor.tool == EditorTool::Crop && e.click_count == 2 {
-                    if let Some(r) = self.editor.pending_crop {
-                        if r.contains(p) {
-                            let changes = self.editor.confirm_crop();
-                            self.apply(changes, window, cx);
-                            return;
-                        }
-                    }
+                if self.editor.tool == EditorTool::Crop
+                    && e.click_count == 2
+                    && let Some(r) = self.editor.pending_crop
+                    && r.contains(p)
+                {
+                    let changes = self.editor.confirm_crop();
+                    self.apply(changes, window, cx);
+                    return;
                 }
                 // A handle of the pending crop resizes it.
                 if let Some(h) = crop_handle_at(&self.editor.crop_handles(), e.position, self.placement) {
@@ -669,6 +675,11 @@ impl EditorView {
         if self.scroll_bar_mouse_move(e, cx) {
             return;
         }
+        // Released where the editor didn't see it (outside the window): the pan ends.
+        if self.panning.is_some() && e.pressed_button.is_none() {
+            self.panning = None;
+            cx.notify();
+        }
         if self.panning.is_none() && self.canvas_size_mouse_move(e, cx) {
             return;
         }
@@ -687,21 +698,21 @@ impl EditorView {
         // `UpdateHoverState`: the shape under the pointer gets an outline.
         let hover = self.placement.host.contains(&e.position).then(|| self.placement.to_image(e.position));
         if hover != self.hover_point {
-            let before = self.hovered_outline_id();
+            let before = self.hovered_outline_index();
             let handle_before = self.over_handle();
             let handles = self.editor.crop_handles();
             let crop_before = crop_handle_at(&handles, e.position, self.placement);
             let crop_was = self.hover_point.and_then(|ip| crop_handle_at(&handles, self.placement.to_window(ip), self.placement));
             self.hover_point = hover;
             // The cursor changes over the crop and selection handles.
-            if self.hovered_outline_id() != before || crop_before != crop_was || self.over_handle() != handle_before {
+            if self.hovered_outline_index() != before || crop_before != crop_was || self.over_handle() != handle_before {
                 cx.notify();
             }
         }
     }
 
     /// The index of the annotation with the hover outline (none while the pointer is down or the canvas is resized).
-    fn hovered_outline_id(&self) -> Option<usize> {
+    fn hovered_outline_index(&self) -> Option<usize> {
         if self.pointer_down || self.canvas_resize.is_some() {
             return None;
         }
@@ -710,7 +721,7 @@ impl EditorView {
 
     fn hover_outline(&self) -> Option<HoverOutline> {
         let pl = self.placement;
-        HoverOutline::of(&self.editor, self.hovered_outline_id()?, pl.zoom, |p| pl.to_window(p))
+        HoverOutline::of(&self.editor, self.hovered_outline_index()?, pl.zoom, |p| pl.to_window(p))
     }
 
     fn on_mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -730,6 +741,7 @@ impl EditorView {
         }
         if e.button == MouseButton::Middle {
             self.panning = None;
+            cx.notify();
             return;
         }
         if e.button == MouseButton::Left && self.pointer_down {
@@ -853,7 +865,7 @@ impl EditorView {
         over.is_some()
     }
 
-    fn on_scroll(&mut self, e: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
         let (dx, dy) = match e.delta {
             ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
             ScrollDelta::Lines(l) => (l.x * 48.0, l.y * 48.0),
@@ -887,8 +899,7 @@ impl EditorView {
             let k = &e.keystroke;
             let m = &k.modifiers;
             if k.key == "escape" {
-                self.modal = None;
-                cx.notify();
+                self.close_modal(cx);
             } else if !(m.control || m.alt || m.platform || m.function) && !e.is_held {
                 let answer = crate::overlays::exit_answer_for_key(&k.key, k.key_char.as_deref(), tr(s::ConfirmationDialogView_Yes), tr(s::ConfirmationDialogView_No));
                 if let Some(answer) = answer {
@@ -917,7 +928,7 @@ impl EditorView {
             }
             match e.keystroke.key.as_str() {
                 "enter" => return self.confirm_canvas_size(window, cx),
-                "escape" => return self.cancel_canvas_size(window, cx),
+                "escape" => return self.cancel_canvas_size(cx),
                 _ => {}
             }
         }
@@ -937,10 +948,7 @@ impl EditorView {
         if matches!(self.modal, Some(Modal::StartScreen(_))) {
             match e.keystroke.key.as_str() {
                 "enter" => self.start_enter(window, cx),
-                "escape" => {
-                    self.modal = None;
-                    cx.notify();
-                }
+                "escape" => self.close_modal(cx),
                 _ => {}
             }
             return;
@@ -950,10 +958,7 @@ impl EditorView {
             match e.keystroke.key.as_str() {
                 "enter" => self.create_new_image(window, cx),
                 "escape" if self.close_new_image_picker(cx) => {}
-                "escape" => {
-                    self.modal = None;
-                    cx.notify();
-                }
+                "escape" => self.close_modal(cx),
                 _ => {}
             }
             return;
@@ -1078,7 +1083,6 @@ impl EditorView {
             (false, false, "escape") => {
                 let (handled, changes) = self.editor.escape();
                 if !handled && self.popup.is_none() {
-                    self.popup = None;
                     self.request_close(window, cx);
                     return;
                 }
@@ -1156,9 +1160,13 @@ impl EditorView {
 
     /// "Image opened." and the file path (`ShowOpenImageNotification`), after Open and Open recent.
     pub(crate) fn notify_opened(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
-        let line = tr(s::MainViewModel_FilePathFormat).replace("{0}", &path.display().to_string());
-        self.notify(Some(sharex_icons::app::FOLDER_OPEN), &format!("{}
-{line}", tr(s::MainViewModel_ImageOpened)), cx);
+        self.notify_path(sharex_icons::app::FOLDER_OPEN, tr(s::MainViewModel_ImageOpened), path, cx);
+    }
+
+    /// A toast with the file's path under `headline`.
+    fn notify_path(&mut self, icon: &'static str, headline: &str, path: &std::path::Path, cx: &mut Context<Self>) {
+        let path = tr(s::MainViewModel_FilePathFormat).replace("{0}", &path.display().to_string());
+        self.notify(Some(icon), &format!("{headline}\n{path}"), cx);
     }
 
     pub(crate) fn notify_size(&mut self, icon: &'static str, headline: &str, cx: &mut Context<Self>) {
@@ -1443,9 +1451,7 @@ impl EditorView {
     /// `ShowSaveNotification`: "Image saved to file" and the path, unless the editor closes after the action.
     fn saved_notification(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         if !self.editor.options.auto_close_editor_on_task {
-            let line = tr(s::MainViewModel_FilePathFormat).replace("{0}", &path.display().to_string());
-            self.notify(Some(sharex_icons::app::SAVE), &format!("{}
-{line}", tr(s::MainViewModel_ImageSavedToFile)), cx);
+            self.notify_path(sharex_icons::app::SAVE, tr(s::MainViewModel_ImageSavedToFile), path, cx);
         }
     }
 
@@ -1481,6 +1487,12 @@ impl EditorView {
         } else {
             self.close_now(window, cx);
         }
+    }
+
+    /// Closes the open dialog, changing nothing.
+    pub(crate) fn close_modal(&mut self, cx: &mut Context<Self>) {
+        self.modal = None;
+        cx.notify();
     }
 
     /// Opens the exit confirmation. It takes the keyboard from any box or popup, as C#'s takes it for its Yes button,
@@ -1519,10 +1531,10 @@ impl EditorView {
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = annotation_canvas::pick_image(tr(s::EditorView_OpenImage), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
-                if let Some(path) = paths.into_iter().next() {
-                    let _ = this.update_in(cx, |v, window, cx| v.open_file(path, window, cx));
-                }
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update_in(cx, |v, window, cx| v.open_file(path, window, cx));
             }
         })
         .detach();
@@ -1532,17 +1544,15 @@ impl EditorView {
         // The effect panel and the canvas size tool are open on the old image. Closing the tool restores the zoom, so
         // it goes before the new image sets its own.
         self.effects.session = None;
-        self.cancel_canvas_size(window, cx);
+        self.cancel_canvas_size(cx);
         let options = self.editor.options.clone();
         let tool = self.editor.tool;
-        self.editor = Editor::new(image, options);
+        self.editor = new_editor(image, options);
         self.loads += 1;
         self.saved_edits = self.editor.edit_count();
         if let Some(p) = &path {
             self.remember_recent(p);
         }
-        self.editor.set_text_measure(Box::new(EngineMeasure));
-        self.editor.set_cursor_images(Box::new(crate::cursors::cursor_image));
         self.editor.set_tool(tool);
         self.file_path = path;
         self.zoom = 1.0;
@@ -1630,7 +1640,7 @@ impl EditorView {
         } else if let Some(h) = over_crop_handle {
             crop_cursor(h)
         } else {
-            annotation_canvas::canvas_cursor(&self.editor, self.over_handle(), self.hovered_outline_id().is_some())
+            annotation_canvas::canvas_cursor(&self.editor, self.over_handle(), self.hovered_outline_index().is_some())
         };
         CanvasFrame {
             canvas_resize: self.canvas_size_paint(&p),
@@ -1677,7 +1687,6 @@ struct CanvasFrame {
 
 impl CanvasFrame {
     fn paint(&self, pl: Placement, hitbox: &Hitbox, window: &mut Window) {
-        let p = &self.palette;
         let (iw, ih) = self.image_size;
         let image_bounds = Bounds::new(pl.origin, size(px(iw * pl.zoom), px(ih * pl.zoom)));
         let clip = pl.host;
@@ -1692,29 +1701,7 @@ impl CanvasFrame {
         let image_clip = frame.as_ref().map_or(clip, |(_, vp)| vp.intersect(&clip));
         window.with_content_mask(Some(gpui::ContentMask { bounds: image_clip }), |window| {
             if frame.is_none() {
-            // Checkered background (30px tiles of 15px squares, scaled with the zoom) and its 1px border.
-            let visible = image_bounds.intersect(&clip);
-            window.paint_quad(fill(image_bounds, hsla(p.checker_base)));
-            let cell = 15.0 * pl.zoom;
-            if cell >= 1.0 {
-                let x0 = ((f32::from(visible.origin.x - image_bounds.origin.x)) / cell).floor() as i32;
-                let y0 = ((f32::from(visible.origin.y - image_bounds.origin.y)) / cell).floor() as i32;
-                let x1 = ((f32::from(visible.origin.x + visible.size.width - image_bounds.origin.x)) / cell).ceil() as i32;
-                let y1 = ((f32::from(visible.origin.y + visible.size.height - image_bounds.origin.y)) / cell).ceil() as i32;
-                for y in y0.max(0)..y1 {
-                    for x in x0.max(0)..x1 {
-                        if (x + y) % 2 == 0 {
-                            let b = Bounds::new(
-                                point(image_bounds.origin.x + px(x as f32 * cell), image_bounds.origin.y + px(y as f32 * cell)),
-                                size(px(cell), px(cell)),
-                            )
-                            .intersect(&image_bounds);
-                            window.paint_quad(fill(b, hsla(p.checker_alt)));
-                        }
-                    }
-                }
-            }
-            window.paint_quad(gpui::quad(image_bounds, Corners::default(), gpui::transparent_black(), Edges::all(px(1.0)), hsla(p.border), BorderStyle::Solid));
+                self.paint_checker(image_bounds, clip, pl.zoom, window);
             }
 
             // The image.
@@ -1768,6 +1755,33 @@ impl CanvasFrame {
         window.set_cursor_style(self.cursor, hitbox);
     }
 
+    /// The checkered background (30px tiles of 15px squares, scaled with the zoom) and its 1px border.
+    fn paint_checker(&self, image_bounds: Bounds<Pixels>, clip: Bounds<Pixels>, zoom: f32, window: &mut Window) {
+        let p = &self.palette;
+        let visible = image_bounds.intersect(&clip);
+        window.paint_quad(fill(image_bounds, hsla(p.checker_base)));
+        let cell = 15.0 * zoom;
+        if cell >= 1.0 {
+            let x0 = ((f32::from(visible.origin.x - image_bounds.origin.x)) / cell).floor() as i32;
+            let y0 = ((f32::from(visible.origin.y - image_bounds.origin.y)) / cell).floor() as i32;
+            let x1 = ((f32::from(visible.origin.x + visible.size.width - image_bounds.origin.x)) / cell).ceil() as i32;
+            let y1 = ((f32::from(visible.origin.y + visible.size.height - image_bounds.origin.y)) / cell).ceil() as i32;
+            for y in y0.max(0)..y1 {
+                for x in x0.max(0)..x1 {
+                    if (x + y) % 2 == 0 {
+                        let b = Bounds::new(
+                            point(image_bounds.origin.x + px(x as f32 * cell), image_bounds.origin.y + px(y as f32 * cell)),
+                            size(px(cell), px(cell)),
+                        )
+                        .intersect(&image_bounds);
+                        window.paint_quad(fill(b, hsla(p.checker_alt)));
+                    }
+                }
+            }
+        }
+        window.paint_quad(gpui::quad(image_bounds, Corners::default(), gpui::transparent_black(), Edges::all(px(1.0)), hsla(p.border), BorderStyle::Solid));
+    }
+
     /// Fluent's overlay scroll bars, thicker to be easier to press: a 6px `#858585` thumb, 2px from the edge, on a track
     /// inset 17px at both ends; the bar under the pointer expands to a 10px thumb with arrow buttons.
     fn paint_scroll_bars(&self, pl: Placement, window: &mut Window) {
@@ -1809,10 +1823,7 @@ impl EditorView {
             .min_width(80.0)
             .open(zoom_open)
             .tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_ZoomCtrlWheel)).into_owned())
-            .on_click(cx.listener(|v, _, _, cx| {
-                v.popup = if v.popup == Some(Popup::Zoom) { None } else { Some(Popup::Zoom) };
-                cx.notify();
-            })),
+            .on_click(cx.listener(|v, _, _, cx| v.toggle_popup(Popup::Zoom, cx))),
         );
         if zoom_open {
             // `ZoomPickerDropdown`'s popup: 32px buttons with centered 12px SemiBold text, a separator (margin 4,4) and Zoom
@@ -1851,10 +1862,7 @@ impl EditorView {
             // `IsLightDismissEnabled`: a press outside only closes the picker; the layer under it takes the press.
             let close = entity.downgrade();
             zoom = zoom.child(sharex_ui::dismiss::window_layer("zoom-dismiss", sharex_ui::dismiss::Kind::Popup, 0, viewport, move |_, cx| {
-                let _ = close.update(cx, |v, cx| {
-                    v.popup = None;
-                    cx.notify();
-                });
+                let _ = close.update(cx, |v, cx| v.set_popup(None, cx));
             }));
             let content = div()
                 .relative()
@@ -1920,7 +1928,7 @@ impl ToolbarHost for EditorView {
         }
         // The image changed from somewhere else (undo, a new image): the canvas size tool closes.
         if changes.image && self.canvas_resize.is_some() {
-            self.cancel_canvas_size(window, cx);
+            self.cancel_canvas_size(cx);
         }
         if changes.any() {
             self.layer_dirty = true;
@@ -1974,17 +1982,17 @@ impl ToolbarHost for EditorView {
     }
 
     /// The Canvas size item opens or applies the canvas size tool (`OnCanvasSizeModeRequested`).
-    fn toolbar_action(&mut self, item: crate::tools::ToolbarItem, window: &mut Window, cx: &mut Context<Self>) {
+    fn toolbar_action(&mut self, item: ToolbarItem, window: &mut Window, cx: &mut Context<Self>) {
         match item {
-            crate::tools::ToolbarItem::CanvasSize => {
+            ToolbarItem::CanvasSize => {
                 self.popup = None;
                 self.toggle_canvas_size(window, cx);
             }
-            crate::tools::ToolbarItem::Background => {
+            ToolbarItem::Background => {
                 self.popup = None;
                 self.toggle_background_panel(cx);
             }
-            crate::tools::ToolbarItem::ImageEffects => {
+            ToolbarItem::ImageEffects => {
                 self.popup = None;
                 self.toggle_effects(window, cx);
             }
@@ -1992,11 +2000,11 @@ impl ToolbarHost for EditorView {
         }
     }
 
-    fn is_item_active(&self, kind: crate::toolbar_items::ItemKind) -> bool {
+    fn is_item_active(&self, kind: ItemKind) -> bool {
         match kind {
-            crate::toolbar_items::ItemKind::Builtin(crate::tools::ToolbarItem::CanvasSize) => self.canvas_size_active(),
-            crate::toolbar_items::ItemKind::Builtin(crate::tools::ToolbarItem::Background) => self.background.open,
-            crate::toolbar_items::ItemKind::Builtin(crate::tools::ToolbarItem::ImageEffects) => self.effects.browser_open || self.effect_panel_open(),
+            ItemKind::Builtin(ToolbarItem::CanvasSize) => self.canvas_size_active(),
+            ItemKind::Builtin(ToolbarItem::Background) => self.background.open,
+            ItemKind::Builtin(ToolbarItem::ImageEffects) => self.effects.browser_open || self.effect_panel_open(),
             k => k.tool().is_some_and(|t| self.is_tool_active(t)),
         }
     }
@@ -2005,7 +2013,7 @@ impl ToolbarHost for EditorView {
     fn activate_tool(&mut self, tool: EditorTool, window: &mut Window, cx: &mut Context<Self>) {
         self.popup = None;
         // Choosing a tool closes the canvas size tool (`CancelCanvasResize` on `ActiveTool`).
-        self.cancel_canvas_size(window, cx);
+        self.cancel_canvas_size(cx);
         if tool == EditorTool::Image {
             let changes = self.editor.select(None);
             self.apply(changes, window, cx);
@@ -2034,18 +2042,15 @@ impl ToolbarHost for EditorView {
     }
 
     fn file_menu(&self, cx: &mut Context<Self>) -> Vec<MenuEntry> {
+        use sharex_icons::app as i;
         let view = cx.entity();
-        let v1 = view.clone();
-        let v2 = view.clone();
-        let v3 = view.clone();
-        let v4 = view.clone();
+        let entry = |icon: &'static str, label: sharex_l10n::Key, keys: Option<&str>, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let view = view.clone();
+            MenuEntry::item(Some(icon), tr(label), keys.map(sharex_ui::keys::shortcut_text).as_deref(), move |w, cx| view.update(cx, |v, cx| run(v, w, cx)))
+        };
         let mut entries = vec![
-            MenuEntry::item(Some(sharex_icons::app::FILE_ADD), tr(s::AnnotationToolbar_NewEllipsis), Some(&sharex_ui::keys::shortcut_text("Ctrl+N")), move |w, cx| {
-                v4.update(cx, |v, cx| v.open_new_image_dialog(w, cx))
-            }),
-            MenuEntry::item(Some(sharex_icons::app::FOLDER_OPEN), tr(s::AnnotationToolbar_OpenEllipsis), Some(&sharex_ui::keys::shortcut_text("Ctrl+O")), move |w, cx| {
-                v1.update(cx, |v, cx| v.open(w, cx))
-            }),
+            entry(i::FILE_ADD, s::AnnotationToolbar_NewEllipsis, Some("Ctrl+N"), |v, w, cx| v.open_new_image_dialog(w, cx)),
+            entry(i::FOLDER_OPEN, s::AnnotationToolbar_OpenEllipsis, Some("Ctrl+O"), |v, w, cx| v.open(w, cx)),
         ];
         // Open recent, when there are recent files (`HasRecentImageFiles`).
         let recent: Vec<MenuEntry> = self
@@ -2061,31 +2066,21 @@ impl ToolbarHost for EditorView {
             })
             .collect();
         if !recent.is_empty() {
-            entries.push(MenuEntry::Submenu { icon: Some(sharex_icons::app::HISTORY), label: tr(s::AnnotationToolbar_Openrecent).into(), entries: recent });
+            entries.push(MenuEntry::Submenu { icon: Some(i::HISTORY), label: tr(s::AnnotationToolbar_Openrecent).into(), entries: recent });
         }
         // New from screenshot, when the host can capture (`CanCaptureRegion`, `CanCaptureFullscreen`).
         if self.config.services.capture_region.is_some() {
-            let v = view.clone();
-            entries.push(MenuEntry::item(Some(sharex_icons::app::REGION), tr(s::EditorView_NewFromScreenshotRegionEllipsis), None, move |w, cx| {
-                v.update(cx, |v, cx| v.new_from_screenshot(true, w, cx))
-            }));
+            entries.push(entry(i::REGION, s::EditorView_NewFromScreenshotRegionEllipsis, None, |v, w, cx| v.new_from_screenshot(true, w, cx)));
         }
         if self.config.services.capture_fullscreen.is_some() {
-            let v = view.clone();
-            entries.push(MenuEntry::item(Some(sharex_icons::app::FULLSCREEN), tr(s::EditorView_NewFromScreenshotFullScreen), None, move |w, cx| {
-                v.update(cx, |v, cx| v.new_from_screenshot(false, w, cx))
-            }));
+            entries.push(entry(i::FULLSCREEN, s::EditorView_NewFromScreenshotFullScreen, None, |v, w, cx| v.new_from_screenshot(false, w, cx)));
         }
         entries.extend([
             MenuEntry::Separator,
-            MenuEntry::item(Some(sharex_icons::app::SAVE), tr(s::AnnotationToolbar_Save), Some(&sharex_ui::keys::shortcut_text("Ctrl+S")), move |w, cx| {
-                v2.update(cx, |v, cx| v.save(false, w, cx))
-            }),
-            MenuEntry::item(Some(sharex_icons::app::SAVE_AS), tr(s::AnnotationToolbar_SaveasEllipsis), Some(&sharex_ui::keys::shortcut_text("Ctrl+Shift+S")), move |w, cx| {
-                v3.update(cx, |v, cx| v.save(true, w, cx))
-            }),
+            entry(i::SAVE, s::AnnotationToolbar_Save, Some("Ctrl+S"), |v, w, cx| v.save(false, w, cx)),
+            entry(i::SAVE_AS, s::AnnotationToolbar_SaveasEllipsis, Some("Ctrl+Shift+S"), |v, w, cx| v.save(true, w, cx)),
             MenuEntry::Separator,
-            MenuEntry::item(Some(sharex_icons::app::EXIT), tr(s::AnnotationToolbar_Exit), Some("Escape"), move |w, cx| view.update(cx, |v, cx| v.request_close(w, cx))),
+            entry(i::EXIT, s::AnnotationToolbar_Exit, Some("Escape"), |v, w, cx| v.request_close(w, cx)),
         ]);
         entries
     }
@@ -2159,7 +2154,7 @@ impl Render for EditorView {
                 let hb = hitbox.clone();
                 window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                     if phase == DispatchPhase::Bubble && hb.is_hovered(window) {
-                        v.update(cx, |this, cx| this.on_scroll(e, window, cx));
+                        v.update(cx, |this, cx| this.on_scroll(e, cx));
                     }
                 });
             },
@@ -2275,6 +2270,7 @@ impl EditorView {
             self.apply(changes, window, cx);
         }
     }
+
     /// Ends text editing with the text box's text (`TextAnnotation.SetCreatedText`).
     pub(crate) fn commit_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::text_box::commit_text_box(self, window, cx);
@@ -2817,6 +2813,32 @@ mod tests {
             assert_eq!(v.editor.document.annotations.len(), 1);
             assert!(Arc::ptr_eq(&v.editor.document.image, &original), "undo brought the preview back");
         });
+    }
+
+    /// The closed hand shows from the press of the middle button to its release, seen or not (`StopPanning`).
+    #[gpui::test]
+    fn a_pan_ends_with_its_button(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        let cursor = |cx: &mut VisualTestContext| {
+            draw_frame(cx);
+            view.update(cx, |v, cx| v.canvas_frame(Theme::get(cx).palette.clone()).cursor)
+        };
+        let at = point(px(200.0), px(200.0));
+        let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+        let _drawn = cx.update(|_, cx| {
+            let drawn = drawn.clone();
+            cx.observe(&view, move |_, _| drawn.set(drawn.get() + 1))
+        });
+        cx.simulate_mouse_down(at, MouseButton::Middle, Default::default());
+        assert_eq!(cursor(cx), CursorStyle::ClosedHand);
+        let before = drawn.get();
+        cx.simulate_mouse_up(at, MouseButton::Middle, Default::default());
+        assert!(drawn.get() > before, "the release asks for a frame with the usual cursor");
+        assert_ne!(cursor(cx), CursorStyle::ClosedHand);
+
+        cx.simulate_mouse_down(at, MouseButton::Middle, Default::default());
+        cx.simulate_mouse_move(at + point(px(5.0), px(0.0)), None, Default::default());
+        assert!(view.read_with(cx, |v, _| v.panning.is_none()), "a move without the button ends the pan");
     }
 
     /// An image opened while the last one is still being saved doesn't take that one's file, which the next save would

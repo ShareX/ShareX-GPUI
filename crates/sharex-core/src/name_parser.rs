@@ -29,17 +29,17 @@ const ANIMALS: &str = include_str!("../assets/animals.txt");
 /// `Emoji.Emojis`, one per line: the smileys, animals and nature, food and drink, travel and places, and objects lists.
 const EMOJI_LIST: &str = include_str!("../assets/emojis.txt");
 
-fn emojis() -> &'static [String] {
-    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    LIST.get_or_init(|| EMOJI_LIST.lines().filter(|l| !l.is_empty()).map(str::to_string).collect())
-}
-
 /// The non-empty, trimmed lines of `text`.
 fn non_empty_lines(text: &str) -> Vec<&str> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).collect()
 }
 
-/// The adjectives and the animals, split once instead of on every `%radjective` and `%ranimal`.
+/// The emojis, the adjectives and the animals, split once instead of on every `%remoji`, `%radjective` and `%ranimal`.
+fn emojis() -> &'static [&'static str] {
+    static LIST: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| non_empty_lines(EMOJI_LIST))
+}
+
 fn adjectives() -> &'static [&'static str] {
     static LIST: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     LIST.get_or_init(|| non_empty_lines(ADJECTIVES))
@@ -193,18 +193,8 @@ impl TimeZone {
         static ZONES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
         ZONES
             .get_or_init(|| {
-                let jan_ts = chrono::NaiveDate::from_ymd_opt(2026, 1, 1)
-                    .unwrap()
-                    .and_hms_opt(0, 0, 0)
-                    .unwrap()
-                    .and_utc()
-                    .timestamp();
-                let jul_ts = chrono::NaiveDate::from_ymd_opt(2026, 7, 1)
-                    .unwrap()
-                    .and_hms_opt(0, 0, 0)
-                    .unwrap()
-                    .and_utc()
-                    .timestamp();
+                let jan_ts = utc_midnight(2026, 1, 1);
+                let jul_ts = utc_midnight(2026, 7, 1);
                 let mut entries: Vec<(i32, &'static str)> = chrono_tz::TZ_VARIANTS
                     .iter()
                     .map(|tz| {
@@ -397,6 +387,11 @@ fn no_transition() -> TransitionTime {
     }
 }
 
+/// The timestamp of a day's start in UTC.
+fn utc_midnight(year: i32, month: u32, day: u32) -> i64 {
+    chrono::NaiveDate::from_ymd_opt(year, month, day).expect("a real date").and_time(chrono::NaiveTime::MIN).and_utc().timestamp()
+}
+
 fn utc_offset_secs(tz: chrono_tz::Tz, utc_ts: i64) -> i32 {
     use chrono::TimeZone as _;
     let dt = chrono::DateTime::from_timestamp(utc_ts, 0)
@@ -411,18 +406,8 @@ fn discover_transitions(tz: chrono_tz::Tz) -> Vec<TzTransition> {
     if tz == chrono_tz::Tz::UTC {
         return Vec::new();
     }
-    let start_ts = chrono::NaiveDate::from_ymd_opt(RULES_START_YEAR - 1, 12, 30)
-        .unwrap()
-        .and_hms_opt(0, 0, 0)
-        .unwrap()
-        .and_utc()
-        .timestamp();
-    let end_ts = chrono::NaiveDate::from_ymd_opt(RULES_END_YEAR + 1, 1, 3)
-        .unwrap()
-        .and_hms_opt(0, 0, 0)
-        .unwrap()
-        .and_utc()
-        .timestamp();
+    let start_ts = utc_midnight(RULES_START_YEAR - 1, 12, 30);
+    let end_ts = utc_midnight(RULES_END_YEAR + 1, 1, 3);
 
     let mut out = Vec::new();
     let mut t = start_ts;
@@ -562,24 +547,8 @@ fn build_per_year_rules(
         let dec31 = chrono::NaiveDate::from_ymd_opt(year, 12, 31).unwrap();
 
         if trs.is_empty() {
-            let mid_ts = chrono::NaiveDate::from_ymd_opt(year, 7, 1)
-                .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
-                .and_utc()
-                .timestamp();
-            let off = utc_offset_secs(tz, mid_ts);
-            if off != base_secs {
-                rules.push(AdjustmentRule {
-                    date_start: format_date_midnight(jan1),
-                    date_end: format_date_midnight(dec31),
-                    daylight_delta: "00:00:00".into(),
-                    daylight_transition_start: no_transition(),
-                    daylight_transition_end: no_transition(),
-                    base_utc_offset_delta: format_time_span_secs(off - base_secs),
-                    no_daylight_transitions: true,
-                });
-            }
+            let mid_ts = utc_midnight(year, 7, 1);
+            push_constant_rule(&mut rules, jan1, dec31, utc_offset_secs(tz, mid_ts), base_secs);
             continue;
         }
 
@@ -632,6 +601,7 @@ fn build_per_year_rules(
     rules
 }
 
+/// Emits the rule of a time without transitions, when its offset is not the zone's base.
 fn push_constant_rule(
     rules: &mut Vec<AdjustmentRule>,
     date_start: chrono::NaiveDate,
@@ -733,12 +703,7 @@ fn zone_base_and_rules(zone: Resolved) -> (chrono::FixedOffset, Option<Vec<Adjus
     };
     let transitions = discover_transitions(tz);
     if transitions.is_empty() {
-        let mid_ts = chrono::NaiveDate::from_ymd_opt(RULES_START_YEAR, 7, 1)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc()
-            .timestamp();
+        let mid_ts = utc_midnight(RULES_START_YEAR, 7, 1);
         let off = chrono::FixedOffset::east_opt(utc_offset_secs(tz, mid_ts))
             .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
         return (off, None);
@@ -1071,77 +1036,36 @@ impl NameParser {
             &instant.with_timezone(&chrono::Utc).timestamp().to_string(),
         );
 
-        if [
-            "%i", "%ib", "%iB", "%iAa", "%iaA", "%ia", "%iA", "%ix", "%iX",
-        ]
-        .iter()
-        .any(|e| s.contains(e))
-        {
+        // Every auto increment entry starts with `%i`.
+        if s.contains("%i") {
             // `AutoIncrementNumber++` wraps as C#'s unchecked arithmetic does; a number edited to the maximum in the
             // settings file must not panic a debug build.
             self.auto_increment_number = self.auto_increment_number.wrapping_add(1);
             let n = self.auto_increment_number;
-            for (t, v) in entries_with_values(&s, "%ib") {
-                let radix = *v.first().unwrap_or(&0) as usize;
-                if (2..=ALPHANUMERIC.len()).contains(&radix) {
-                    s = s.replace(
-                        &t,
-                        &pad(
-                            to_base(n, radix, ALPHANUMERIC_INVERSE),
-                            *v.get(1).unwrap_or(&0) as usize,
-                        ),
-                    );
+            for (entry, digits) in [("%ib", ALPHANUMERIC_INVERSE), ("%iB", ALPHANUMERIC)] {
+                for (t, v) in entries_with_values(&s, entry) {
+                    let radix = v[0] as usize;
+                    if (2..=digits.len()).contains(&radix) {
+                        s = s.replace(&t, &pad(to_base(n, radix, digits), v.get(1).map_or(0, |&w| w as usize)));
+                    }
                 }
             }
-            for (t, v) in entries_with_values(&s, "%iB") {
-                let radix = *v.first().unwrap_or(&0) as usize;
-                if (2..=ALPHANUMERIC.len()).contains(&radix) {
-                    s = s.replace(
-                        &t,
-                        &pad(
-                            to_base(n, radix, ALPHANUMERIC),
-                            *v.get(1).unwrap_or(&0) as usize,
-                        ),
-                    );
+            // The number, at least this many digits wide: `%i{4}`, or 0 for `%i`.
+            let numbers: [(&str, &dyn Fn(usize) -> String); 7] = [
+                ("%iAa", &|width| pad(to_base(n, 62, ALPHANUMERIC), width)),
+                ("%iaA", &|width| pad(to_base(n, 62, ALPHANUMERIC_INVERSE), width)),
+                ("%ia", &|width| pad(to_base(n, 36, ALPHANUMERIC), width).to_lowercase()),
+                ("%iA", &|width| pad(to_base(n, 36, ALPHANUMERIC), width)),
+                ("%ix", &|width| format!("{n:0width$x}")),
+                ("%iX", &|width| format!("{n:0width$X}")),
+                ("%i", &|width| format!("{n:0width$}")),
+            ];
+            for (entry, number) in numbers {
+                for (t, v) in entries_with_values(&s, entry) {
+                    s = s.replace(&t, &number(v[0] as usize));
                 }
+                s = s.replace(entry, &number(0));
             }
-            for (t, v) in entries_with_values(&s, "%iAa") {
-                s = s.replace(&t, &pad(to_base(n, 62, ALPHANUMERIC), v[0] as usize));
-            }
-            s = s.replace("%iAa", &to_base(n, 62, ALPHANUMERIC));
-            for (t, v) in entries_with_values(&s, "%iaA") {
-                s = s.replace(
-                    &t,
-                    &pad(to_base(n, 62, ALPHANUMERIC_INVERSE), v[0] as usize),
-                );
-            }
-            s = s.replace("%iaA", &to_base(n, 62, ALPHANUMERIC_INVERSE));
-            for (t, v) in entries_with_values(&s, "%ia") {
-                s = s.replace(
-                    &t,
-                    &pad(to_base(n, 36, ALPHANUMERIC), v[0] as usize).to_lowercase(),
-                );
-            }
-            s = s.replace("%ia", &to_base(n, 36, ALPHANUMERIC).to_lowercase());
-            for (t, v) in entries_with_values(&s, "%iA") {
-                s = s.replace(
-                    &t,
-                    &pad(to_base(n, 36, ALPHANUMERIC), v[0] as usize).to_uppercase(),
-                );
-            }
-            s = s.replace("%iA", &to_base(n, 36, ALPHANUMERIC).to_uppercase());
-            for (t, v) in entries_with_values(&s, "%ix") {
-                s = s.replace(&t, &format!("{:0width$x}", n, width = v[0] as usize));
-            }
-            s = s.replace("%ix", &format!("{n:x}"));
-            for (t, v) in entries_with_values(&s, "%iX") {
-                s = s.replace(&t, &format!("{:0width$X}", n, width = v[0] as usize));
-            }
-            s = s.replace("%iX", &format!("{n:X}"));
-            for (t, v) in entries_with_values(&s, "%i") {
-                s = s.replace(&t, &format!("{:0width$}", n, width = v[0] as usize));
-            }
-            s = s.replace("%i", &n.to_string());
         }
 
         let user = std::env::var("USERNAME")
@@ -1174,18 +1098,11 @@ impl NameParser {
             ("%ra", &|| random_char(ALPHANUMERIC).to_string()),
             ("%rx", &|| random_char(HEXADECIMAL_LOWER).to_string()),
             ("%rX", &|| random_char(HEXADECIMAL).to_string()),
-            ("%remoji", &|| {
-                let list = emojis();
-                if list.is_empty() {
-                    String::new()
-                } else {
-                    list[fastrand::usize(..list.len())].clone()
-                }
-            }),
+            ("%remoji", &|| random_item(emojis()).to_string()),
         ];
         for (entry, generate) in repeats {
             for (t, v) in entries_with_values(&s, entry) {
-                s = replace_all(&s, &t, || (0..v[0].max(0)).map(|_| generate()).collect());
+                s = replace_all(&s, &t, || (0..v[0]).map(|_| generate()).collect());
             }
         }
         for (entry, generate) in repeats {

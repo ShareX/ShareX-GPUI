@@ -571,10 +571,10 @@ fn pixelate(image: &RgbaImage, size: i32, border_size: i32, border_color: Px) ->
         // width with corners of that radius, less the rectangle shrunk by it when the width is below its sides.
         let mut pb = PathBuilder::new();
         skia::push_round_rect(&mut pb, 0.0, 0.0, side + bs, side + bs, inset);
-        if bs < side {
-            if let Some(inner) = tiny_skia::Rect::from_xywh(bs, bs, side - bs, side - bs) {
-                pb.push_rect(inner);
-            }
+        if bs < side
+            && let Some(inner) = tiny_skia::Rect::from_xywh(bs, bs, side - bs, side - bs)
+        {
+            pb.push_rect(inner);
         }
         if let Some(path) = pb.finish() {
             texture.fill_path(&path, &skia::paint(border_color), FillRule::EvenOdd, Transform::identity(), None);

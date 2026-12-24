@@ -397,14 +397,7 @@ impl ApplicationConfig {
 
     /// The `DisableUpdateCheck` key of `ApplicationConfig.json` alone, without the registry policy.
     pub fn disable_update_check_key(&self) -> bool {
-        // `Convert.ToBoolean` on the stored value: `true`, a non-zero number or the text "true" (any case) is on;
-        // missing, null, `false`, 0 and any other text are off.
-        match self.other_value("DisableUpdateCheck") {
-            Some(Value::Bool(b)) => *b,
-            Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-            Some(Value::String(s)) => s.trim().eq_ignore_ascii_case("true"),
-            _ => false,
-        }
+        self.switched_on("DisableUpdateCheck")
     }
 
     /// Whether ShareX may put a new version in place by itself.
@@ -422,9 +415,13 @@ impl ApplicationConfig {
 
     /// The `DisableSelfUpdate` key of `ApplicationConfig.json` alone, without the registry policy.
     pub fn disable_self_update_key(&self) -> bool {
-        // The same reading as `DisableUpdateCheck`: `true`, a non-zero number and the text "true" are on;
-        // missing, null, `false`, 0 and any other text are off.
-        match self.other_value("DisableSelfUpdate") {
+        self.switched_on("DisableSelfUpdate")
+    }
+
+    /// `Convert.ToBoolean` on a stored value: `true`, a non-zero number or the text "true" (any case) is on; missing,
+    /// null, `false`, 0 and any other text are off.
+    fn switched_on(&self, path: &str) -> bool {
+        match self.other_value(path) {
             Some(Value::Bool(b)) => *b,
             Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
             Some(Value::String(s)) => s.trim().eq_ignore_ascii_case("true"),

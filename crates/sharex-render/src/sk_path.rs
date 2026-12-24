@@ -5,6 +5,7 @@
 //! the path stores (`ShouldUseAAA`). tiny-skia turns conics into quads as they are added, with at least two quads
 //! each, so small round shapes come out rounder there and its point count is larger.
 
+use crate::scan::geometry::set_length;
 use tiny_skia::Point;
 
 /// One of Skia's path verbs with its points.
@@ -95,12 +96,7 @@ pub(crate) fn build_unit_arc(start: Point, stop: Point, ccw: bool, user: &Affine
     if dot < 1.0 {
         let (ox, oy) = (last_q.x + x, last_q.y + y);
         let cos_half = ((1.0 + dot) / 2.0).sqrt();
-        // `SkPoint::setLength(1 / cos)`, in doubles.
-        let length = 1.0 / cos_half;
-        let dmag = ((ox as f64) * (ox as f64) + (oy as f64) * (oy as f64)).sqrt();
-        let dscale = length as f64 / dmag;
-        let (ox, oy) = ((ox as f64 * dscale) as f32, (oy as f64 * dscale) as f32);
-        let off = if ox.is_finite() && oy.is_finite() && !(ox == 0.0 && oy == 0.0) { pt(ox, oy) } else { pt(0.0, 0.0) };
+        let off = set_length(ox, oy, 1.0 / cos_half).unwrap_or_default();
         // `EqualsWithinTolerance`: only when equal.
         if off != last_q {
             out.push(([last_q, off, pt(x, y)], cos_half));

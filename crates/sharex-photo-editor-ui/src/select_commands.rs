@@ -37,9 +37,17 @@ pub fn grow_similar(selection: &Mask, bounds: RectI, sample: &Pixmap, tolerance:
             }
             y += step_y;
         }
+        // The last flood, with the colour it started from: a seed of that colour inside it (where the mask is whole, so
+        // not on its softened edge) would flood the same pixels again.
+        let mut last: Option<(u32, Mask)> = None;
         for (x, y) in seeds.into_iter().take(64) {
-            let grown = flood_fill::select_color(sample, image_ops::get_pixel(sample, x, y), tolerance, Some((x, y)), true);
+            let color = image_ops::get_pixel(sample, x, y);
+            if last.as_ref().is_some_and(|(from, grown)| *from == color && grown.get(x, y) == 255) {
+                continue;
+            }
+            let grown = flood_fill::select_color(sample, color, tolerance, Some((x, y)), true);
             result = add(result, &grown);
+            last = Some((color, grown));
         }
     } else {
         // `SKRectI.MidX`, `MidY`: integer middles.

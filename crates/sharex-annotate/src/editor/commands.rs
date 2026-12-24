@@ -224,6 +224,7 @@ impl Editor {
             None => Changes::NONE,
         }
     }
+
     // ----- auto expand canvas -----
 
     /// Free space left between an annotation and the new canvas edge (`AutoExpandMargin`).
@@ -279,6 +280,7 @@ impl Editor {
         self.selected = selected;
         (changes, left, top)
     }
+
     /// Removes the columns (`vertical`) or rows from `start` to `end` and joins the remaining parts;
     /// annotations inside the strip are removed and the ones after it move back (`EditorCore.CutOut`).
     pub fn cut_out(&mut self, start: i64, end: i64, vertical: bool) -> Changes {

@@ -1,7 +1,7 @@
 //! Hardware-accelerated MP4 (`AVAssetWriter` + VideoToolbox H.264 + AAC 48 kHz) writer.
 
 use crate::{AudioMixer, RecordingOptions, VideoEncoderInfo};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -151,10 +151,7 @@ impl AvAssetWriterEncoder {
     ) -> Result<Self> {
         let encoder_info = probe_h264_encoder(options.require_hardware_encoder)?;
 
-        if let Some(parent) = crate::parent_dir(&options.output_path) {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating output directory {}", parent.display()))?;
-        }
+        crate::create_parent_dir(&options.output_path)?;
         // `AVAssetWriter` refuses to overwrite an existing file; remove any empty placeholder.
         if options.output_path.exists() {
             let _ = std::fs::remove_file(&options.output_path);

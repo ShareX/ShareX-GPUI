@@ -319,6 +319,16 @@ impl RegionCapture {
         (w as f64, h as f64)
     }
 
+    /// The captured screens' rectangle in desktop pixels.
+    fn screen_rect(&self) -> PixelRect {
+        PixelRect { x: self.origin.0, y: self.origin.1, width: self.editor.document.width(), height: self.editor.document.height() }
+    }
+
+    /// The desktop pixel at an image point.
+    fn to_desktop(&self, p: PointD) -> (i32, i32) {
+        (p.0.round() as i32 + self.origin.0, p.1.round() as i32 + self.origin.1)
+    }
+
     /// The monitor's rectangle in image pixels.
     fn monitor_rect(&self, index: usize) -> PixelRect {
         self.monitors[index].bounds.offset(-self.origin.0, -self.origin.1)
@@ -409,6 +419,12 @@ impl RegionCapture {
         self.selected_window = window;
     }
 
+    /// Selects the hovered window, control or monitor.
+    fn select_hovered(&mut self) {
+        let region = CaptureRegion::new(self.hover_shape(), self.hover);
+        self.set_selection(region, self.hover_window.clone());
+    }
+
     fn clear_selection(&mut self) {
         self.interaction = Interaction::None;
         self.reset_creation_modifiers();
@@ -451,15 +467,13 @@ impl RegionCapture {
             self.hover_window = None;
             return;
         }
-        let desktop = (p.0.round() as i32 + self.origin.0, p.1.round() as i32 + self.origin.1);
-        let screen = PixelRect { x: self.origin.0, y: self.origin.1, width: self.editor.document.width(), height: self.editor.document.height() };
+        let desktop = self.to_desktop(p);
+        let screen = self.screen_rect();
         let window = self.windows.iter().find(|w| w.bounds.contains(desktop.0, desktop.1)).cloned();
         let rect = match &window {
             Some(w) => w.bounds.intersect(&screen).map(|r| r.offset(-self.origin.0, -self.origin.1)),
-            None => {
-                // Over the desktop: the monitor itself.
-                self.monitors.iter().position(|m| m.bounds.contains(desktop.0, desktop.1)).map(|m| self.monitor_rect(m))
-            }
+            // Over the desktop: the monitor itself.
+            None => self.monitor_at(desktop).map(|m| self.monitor_rect(m)),
         };
         match rect {
             Some(r) => {
@@ -556,9 +570,7 @@ impl RegionCapture {
     /// `TryCompleteSelection`: the selection and added regions, or the hovered window when nothing is selected.
     fn try_complete_selection(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.has_any_region() && self.region_tool && self.hover.is_valid() {
-            let region = CaptureRegion::new(self.hover_shape(), self.hover);
-            let window = self.hover_window.clone();
-            self.set_selection(region, window);
+            self.select_hovered();
         }
         if !self.has_any_region() {
             return false;
@@ -573,14 +585,13 @@ impl RegionCapture {
     }
 
     fn complete_active_monitor(&mut self, cx: &mut Context<Self>) {
-        let desktop = (self.last_pointer.0.round() as i32 + self.origin.0, self.last_pointer.1.round() as i32 + self.origin.1);
-        let Some(i) = self.monitors.iter().position(|m| m.bounds.contains(desktop.0, desktop.1)) else { return };
+        let Some(i) = self.monitor_at(self.to_desktop(self.last_pointer)) else { return };
         let r = RectD::from_pixel(self.monitor_rect(i)).intersect(&self.image_rect());
         self.complete(vec![CaptureRegion::rectangle(r)], false, cx);
     }
 
     fn complete_last_region(&mut self, cx: &mut Context<Self>) {
-        let screen = PixelRect { x: self.origin.0, y: self.origin.1, width: self.editor.document.width(), height: self.editor.document.height() };
+        let screen = self.screen_rect();
         let regions: Vec<CaptureRegion> = self
             .options
             .last_regions
@@ -752,9 +763,7 @@ impl RegionCapture {
             self.interaction = Interaction::Moving;
         } else if self.hover.is_valid() {
             self.add_selection_to_regions();
-            let region = CaptureRegion::new(self.hover_shape(), self.hover);
-            let w = self.hover_window.clone();
-            self.set_selection(region, w);
+            self.select_hovered();
             self.interaction_start = self.selection.clone();
             self.interaction = Interaction::PendingHover;
         } else {
@@ -1029,9 +1038,7 @@ impl RegionCapture {
         }
         if !self.has_valid_selection() {
             if self.hover.is_valid() {
-                let region = CaptureRegion::new(self.hover_shape(), self.hover);
-                let w = self.hover_window.clone();
-                self.set_selection(region, w);
+                self.select_hovered();
             } else {
                 self.clear_selection();
             }
@@ -1113,11 +1120,11 @@ impl RegionCapture {
         if let Some(pick) = self.color_pick {
             if k.key == "escape" {
                 self.end_color_pick(pick, None, window, cx);
-            } else if k.key == "enter" {
-                if let Some(c) = self.cursor {
-                    let color = self.pixel_color(self.pixel(c));
-                    self.end_color_pick(pick, Some(color), window, cx);
-                }
+            } else if k.key == "enter"
+                && let Some(c) = self.cursor
+            {
+                let color = self.pixel_color(self.pixel(c));
+                self.end_color_pick(pick, Some(color), window, cx);
             }
             return;
         }
@@ -1801,33 +1808,33 @@ impl RegionCapture {
         let mut w: f32 = 0.0;
         let mut h: f32 = 0.0;
         let show_magnifier = self.magnifier_shown() || self.color_pick.is_some();
-        if show_magnifier {
-            if let Some(c) = cursor.map(|c| self.pixel(c)) {
-                let id = window.window_handle().window_id();
-                let rendered = self.slots.get_mut(&id).and_then(|slot| {
-                    slot.magnifier.render(&self.editor.document.image, c, &self.options, p.accent_start, s, &mut slot.stale)
-                });
-                if let Some((image, sz)) = rendered {
-                    w = f32::from(sz.width);
-                    h += f32::from(sz.height);
-                    col = col.child(
-                        canvas(|_, _, _| (), move |bounds, _, window, _| {
-                            let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
-                        })
-                        .w(sz.width)
-                        .h(sz.height),
-                    );
-                }
+        if show_magnifier
+            && let Some(c) = cursor.map(|c| self.pixel(c))
+        {
+            let id = window.window_handle().window_id();
+            let rendered = self.slots.get_mut(&id).and_then(|slot| {
+                slot.magnifier.render(&self.editor.document.image, c, &self.options, p.accent_start, s, &mut slot.stale)
+            });
+            if let Some((image, sz)) = rendered {
+                w = f32::from(sz.width);
+                h += f32::from(sz.height);
+                col = col.child(
+                    canvas(|_, _, _| (), move |bounds, _, window, _| {
+                        let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
+                    })
+                    .w(sz.width)
+                    .h(sz.height),
+                );
             }
         }
-        if self.options.show_info || self.color_pick.is_some() {
-            if let Some(c) = cursor {
-                let text = self.pointer_info_text(c);
-                let lines = text.lines().count().max(1) as f32;
-                w = w.max(estimated_text_width(&text) + 16.0);
-                h += if show_magnifier { 10.0 } else { 0.0 } + 8.0 + 18.0 * lines;
-                col = col.child(info_panel(text, true, p));
-            }
+        if (self.options.show_info || self.color_pick.is_some())
+            && let Some(c) = cursor
+        {
+            let text = self.pointer_info_text(c);
+            let lines = text.lines().count().max(1) as f32;
+            w = w.max(estimated_text_width(&text) + 16.0);
+            h += if show_magnifier { 10.0 } else { 0.0 } + 8.0 + 18.0 * lines;
+            col = col.child(info_panel(text, true, p));
         }
         (col.into_any_element(), (w, h))
     }
@@ -1881,13 +1888,11 @@ impl RegionCapture {
     /// The toolbar's metrics: compact, and scaled so its buttons are the custom button size tall.
     fn capture_toolbar_metrics(&self) -> ToolbarMetrics {
         let compact = self.options.compact_toolbar;
-        let base = if compact { 28.0 } else { 40.0 };
-        let scale = if self.options.use_custom_toolbar_button_size {
-            self.options.toolbar_button_size.clamp(TOOLBAR_BUTTON_SIZE_MIN, TOOLBAR_BUTTON_SIZE_MAX) as f32 / base
-        } else {
-            1.0
-        };
-        ToolbarMetrics { compact, scale, all_corners: compact }
+        let mut metrics = ToolbarMetrics { compact, scale: 1.0, all_corners: compact };
+        if self.options.use_custom_toolbar_button_size {
+            metrics.scale = self.options.toolbar_button_size.clamp(TOOLBAR_BUTTON_SIZE_MIN, TOOLBAR_BUTTON_SIZE_MAX) as f32 / metrics.button();
+        }
+        metrics
     }
 
     /// The main toolbar's size in logical pixels, from its items (the options row is centred under it).
@@ -1930,11 +1935,11 @@ impl RegionCapture {
     /// `UpdateToolbarPosition`: the saved position when it is on a monitor, else the top centre of the monitor at
     /// `desktop`.
     fn update_toolbar_position(&mut self, desktop: (i32, i32)) {
-        if let Some(saved) = self.options.toolbar_position {
-            if self.monitor_at(saved).is_some() {
-                self.toolbar_anchor = (saved.0 as f64, saved.1 as f64);
-                return;
-            }
+        if let Some(saved) = self.options.toolbar_position
+            && self.monitor_at(saved).is_some()
+        {
+            self.toolbar_anchor = (saved.0 as f64, saved.1 as f64);
+            return;
         }
         if let Some(i) = self.monitor_at(desktop) {
             let b = self.monitors[i].bounds;
@@ -1963,13 +1968,7 @@ impl RegionCapture {
             return;
         }
         cx.stop_propagation();
-        let current = if self.options.use_custom_toolbar_button_size {
-            self.options.toolbar_button_size as i32
-        } else if self.options.compact_toolbar {
-            28
-        } else {
-            40
-        };
+        let current = self.capture_toolbar_metrics().button().round() as i32;
         let size = (current + if dy > 0.0 { TOOLBAR_BUTTON_SIZE_STEP } else { -TOOLBAR_BUTTON_SIZE_STEP }).clamp(TOOLBAR_BUTTON_SIZE_MIN as i32, TOOLBAR_BUTTON_SIZE_MAX as i32);
         self.options.use_custom_toolbar_button_size = true;
         self.options.toolbar_button_size = size as u32;
@@ -2085,10 +2084,10 @@ fn start_with(
         editor.insert_image(image, sharex_annotate::Point::new((x - origin.0) as f32, (y - origin.1) as f32), EditorTool::Image, None);
         editor.select(None);
     }
-    if options.active_monitor_mode {
-        if let Some(bounds) = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b)) {
-            sharex_capture::clip_cursor(Some(bounds));
-        }
+    if options.active_monitor_mode
+        && let Some(bounds) = monitors.iter().map(|m| m.bounds).reduce(|a, b| a.union(&b))
+    {
+        sharex_capture::clip_cursor(Some(bounds));
     }
 
     let toolbar_layout = region_toolbar_layout(&options.toolbar_items, options.enable_annotations);

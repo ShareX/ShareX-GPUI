@@ -1,6 +1,6 @@
 //! Media Foundation zero-copy GPU H.264/HEVC + AAC MP4 writer, tracked NV12 texture pool, and GIF staging bridge.
 
-use super::devices::mf_get_string;
+use super::devices::{create_attributes, create_device_manager, mf_get_string};
 use super::graphics::{GpuVideoProcessor, GraphicsDevice, nv12_pool_bind_flags};
 use super::layout::{
     EncoderAttempt, EncoderCodec, aac_avg_bytes_per_sec, audio_frame_to_hns, build_encoder_attempts,
@@ -29,7 +29,7 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
     MF_SA_D3D11_AWARE, MF_SA_D3D11_BINDFLAGS, MF_SINK_WRITER_D3D_MANAGER,
     MF_SINK_WRITER_DISABLE_THROTTLING, MF_TRANSCODE_CONTAINERTYPE, MFAudioFormat_AAC,
-    MFAudioFormat_PCM, MFCreateAttributes, MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer,
+    MFAudioFormat_PCM, MFCreateDXGISurfaceBuffer,
     MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL,
     MFCreateVideoSampleFromSurface, MFMediaType_Audio, MFMediaType_Video,
     MFSampleExtension_Discontinuity, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_HARDWARE_URL_Attribute,
@@ -47,6 +47,14 @@ const TEXTURE_POOL_SIZE: usize = 8;
 struct PoolQueue {
     available: Mutex<VecDeque<usize>>,
     disposed: AtomicBool,
+}
+
+impl PoolQueue {
+    fn give_back(&self, index: usize) {
+        if !self.disposed.load(Ordering::Acquire) {
+            self.available.lock().unwrap().push_back(index);
+        }
+    }
 }
 
 #[implement(IMFAsyncCallback)]
@@ -69,9 +77,7 @@ impl IMFAsyncCallback_Impl for SampleReleaseCallback_Impl {
     }
 
     fn Invoke(&self, _pasyncresult: Ref<IMFAsyncResult>) -> windows_core::Result<()> {
-        if !self.queue.disposed.load(Ordering::Acquire) {
-            self.queue.available.lock().unwrap().push_back(self.slot_index);
-        }
+        self.queue.give_back(self.slot_index);
         Ok(())
     }
 }
@@ -128,9 +134,7 @@ impl VideoTexturePool {
     }
 
     pub(crate) fn return_slot(&self, index: usize) {
-        if !self.queue.disposed.load(Ordering::Acquire) {
-            self.queue.available.lock().unwrap().push_back(index);
-        }
+        self.queue.give_back(index);
     }
 
     pub(crate) fn view(&self, index: usize) -> &ID3D11VideoProcessorOutputView {
@@ -277,17 +281,8 @@ impl MediaFoundationWriter {
         options: &RecordingOptions,
         attempt: EncoderAttempt,
     ) -> Result<Self> {
-        let mut reset_token = 0u32;
-        let mut device_manager = None;
-        unsafe { MFCreateDXGIDeviceManager(&mut reset_token, &mut device_manager) }
-            .context("MFCreateDXGIDeviceManager failed")?;
-        let device_manager = device_manager.context("MFCreateDXGIDeviceManager returned null")?;
-        unsafe { device_manager.ResetDevice(&graphics.device, reset_token) }
-            .context("IMFDXGIDeviceManager::ResetDevice failed")?;
-
-        let mut attrs = None;
-        unsafe { MFCreateAttributes(&mut attrs, 5) }.context("MFCreateAttributes failed")?;
-        let attrs = attrs.unwrap();
+        let device_manager = create_device_manager(&graphics.device)?;
+        let attrs = create_attributes(5)?;
         unsafe {
             if attempt.enable_hardware_transforms {
                 attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;

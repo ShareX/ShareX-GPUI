@@ -318,6 +318,10 @@ impl TaskSettings {
         self.advanced_settings.clone().unwrap_or_default()
     }
 
+    fn tools_mut(&mut self) -> &mut TaskSettingsTools {
+        self.tools_settings.get_or_insert_with(TaskSettingsTools::default)
+    }
+
     /// The Image Editor options stored in the tools settings (`ToolsSettings.ImageEditorOptions`).
     pub fn image_editor_options(&self) -> sharex_annotate::EditorOptions {
         self.tools_settings
@@ -327,9 +331,7 @@ impl TaskSettings {
     }
 
     pub fn set_image_editor_options(&mut self, options: &sharex_annotate::EditorOptions) {
-        self.tools_settings
-            .get_or_insert_with(TaskSettingsTools::default)
-            .image_editor_options = options.clone();
+        self.tools_mut().image_editor_options = options.clone();
     }
 
     /// The Photo editor settings stored in the tools settings (`ToolsSettings.PhotoEditorOptions`), `None` when the
@@ -339,21 +341,15 @@ impl TaskSettings {
     }
 
     pub fn set_photo_editor_options(&mut self, options: &super::photo_editor::EditorSettings) {
-        self.tools_settings
-            .get_or_insert_with(TaskSettingsTools::default)
-            .photo_editor_options = Some(options.clone());
+        self.tools_mut().photo_editor_options = Some(options.clone());
     }
 
     pub fn set_pin_to_screen_options(&mut self, options: &PinToScreenOptions) {
-        self.tools_settings
-            .get_or_insert_with(TaskSettingsTools::default)
-            .pin_to_screen_options = options.clone();
+        self.tools_mut().pin_to_screen_options = options.clone();
     }
 
     pub fn set_image_combiner_options(&mut self, options: &ImageCombinerOptions) {
-        self.tools_settings
-            .get_or_insert_with(TaskSettingsTools::default)
-            .image_combiner_options = options.clone();
+        self.tools_mut().image_combiner_options = options.clone();
     }
 
     /// The text shown for a workflow (`TaskSettings.ToString`): the description or the job's name.

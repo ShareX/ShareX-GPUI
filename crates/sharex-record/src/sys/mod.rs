@@ -13,8 +13,51 @@ mod linux;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos;
 
-use crate::{AudioDevice, CameraDevice, RecorderBackend, RecorderCallbacks, RecordingOptions};
+#[cfg(target_os = "windows")]
+use windows as native;
+#[cfg(target_os = "linux")]
+use linux as native;
+#[cfg(target_os = "macos")]
+use macos as native;
+
+pub(crate) use native::{
+    create_native_recorder, default_microphone, default_system_audio_device, list_cameras, list_microphones,
+    list_system_audio_devices,
+};
+
+use crate::RecordingOptions;
 use anyhow::Result;
+
+/// A system without a recording backend: no devices, and FFmpeg is the only recorder.
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+mod native {
+    use crate::{AudioDevice, CameraDevice, RecorderBackend, RecorderCallbacks, RecordingOptions};
+    use anyhow::{Result, bail};
+
+    pub(crate) fn create_native_recorder(_: RecordingOptions, _: RecorderCallbacks) -> Result<Box<dyn RecorderBackend>> {
+        bail!("Native screen recording is not supported on this platform.")
+    }
+
+    pub(crate) fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
+        Ok(Vec::new())
+    }
+
+    pub(crate) fn list_microphones() -> Result<Vec<AudioDevice>> {
+        Ok(Vec::new())
+    }
+
+    pub(crate) fn default_system_audio_device() -> Result<Option<AudioDevice>> {
+        Ok(None)
+    }
+
+    pub(crate) fn default_microphone() -> Result<Option<AudioDevice>> {
+        Ok(None)
+    }
+
+    pub(crate) fn list_cameras() -> Result<Vec<CameraDevice>> {
+        Ok(Vec::new())
+    }
+}
 
 /// A command for FFmpeg, a console program. On Windows it opens no console window (`CreateNoWindow = true`):
 /// ShareX is a GUI program, so without the flag every launch flashes a console, redirected pipes or not.
@@ -47,29 +90,6 @@ pub(crate) fn desktop_screens() -> Vec<(crate::PixelRect, bool)> {
     }
 }
 
-pub(crate) fn create_native_recorder(
-    options: RecordingOptions,
-    callbacks: RecorderCallbacks,
-) -> Result<Box<dyn RecorderBackend>> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::create_native_recorder(options, callbacks)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::create_native_recorder(options, callbacks)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::create_native_recorder(options, callbacks)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        let _ = (options, callbacks);
-        anyhow::bail!("Native screen recording is not supported on this platform.")
-    }
-}
-
 /// The screen frames FFmpeg reads on stdin when it cannot grab the screen itself.
 pub(crate) fn open_raw_frame_source(
     options: &RecordingOptions,
@@ -82,101 +102,6 @@ pub(crate) fn open_raw_frame_source(
     {
         let _ = options;
         anyhow::bail!("The raw video pipe source is only available on Linux.")
-    }
-}
-
-pub(crate) fn list_system_audio_devices() -> Result<Vec<AudioDevice>> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::list_system_audio_devices()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::list_system_audio_devices()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::list_system_audio_devices()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        Ok(Vec::new())
-    }
-}
-
-pub(crate) fn list_microphones() -> Result<Vec<AudioDevice>> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::list_microphones()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::list_microphones()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::list_microphones()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        Ok(Vec::new())
-    }
-}
-
-pub(crate) fn default_system_audio_device() -> Result<Option<AudioDevice>> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::default_system_audio_device()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::default_system_audio_device()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::default_system_audio_device()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        Ok(None)
-    }
-}
-
-pub(crate) fn default_microphone() -> Result<Option<AudioDevice>> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::default_microphone()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::default_microphone()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::default_microphone()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        Ok(None)
-    }
-}
-
-pub(crate) fn list_cameras() -> Result<Vec<CameraDevice>> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::list_cameras()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        linux::list_cameras()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::list_cameras()
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        Ok(Vec::new())
     }
 }
 

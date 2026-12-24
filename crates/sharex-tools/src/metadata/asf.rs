@@ -27,9 +27,9 @@ const MAXIMUM_OBJECT: u64 = 64 * 1024 * 1024;
 
 /// `Guid.ToString()`.
 fn guid_string(b: &[u8]) -> String {
-    let a = u32::from_le_bytes(b[0..4].try_into().unwrap());
-    let c = u16::from_le_bytes([b[4], b[5]]);
-    let d = u16::from_le_bytes([b[6], b[7]]);
+    let a = le32(b, 0);
+    let c = le16(b, 4);
+    let d = le16(b, 6);
     format!(
         "{a:08x}-{c:04x}-{d:04x}-{:02x}{:02x}-{}",
         b[8],

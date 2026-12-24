@@ -321,10 +321,10 @@ pub fn open(cx: &mut App) {
         return;
     }
     cx.default_global::<OpenWindow>();
-    if let Some(handle) = cx.global::<OpenWindow>().0 {
-        if handle.update(cx, |_, w, _| w.activate_window()).is_ok() {
-            return;
-        }
+    if let Some(handle) = cx.global::<OpenWindow>().0
+        && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
+    {
+        return;
     }
     let Some(opening) = sharex_ui::single_window::begin("custom uploader settings", cx) else { return };
     let bounds = sharex_ui::window_place::centered(None, gpui::size(px(1120.0), px(760.0)), cx);
@@ -741,19 +741,19 @@ impl CustomUploaderSettings {
         let items = uploaders(cx).clone();
         let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(tr(m::CustomUploaderSettingsWindow_ExportAllDialogTitle)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
-                if let Some(dir) = paths.into_iter().next() {
-                    let mut names = std::collections::HashSet::new();
-                    let exported = items
-                        .iter()
-                        .filter(|i| Self::export_error(i).is_none())
-                        .filter(|i| std::fs::write(dir.join(unique_file_name(&i.file_name(), &mut names)), i.to_json()).is_ok())
-                        .count();
-                    let _ = this.update(cx, |this, cx| {
-                        this.status = tr(m::CustomUploaderSettingsWindow_ExportedCount).replace("{0}", &exported.to_string());
-                        cx.notify();
-                    });
-                }
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                let mut names = std::collections::HashSet::new();
+                let exported = items
+                    .iter()
+                    .filter(|i| Self::export_error(i).is_none())
+                    .filter(|i| std::fs::write(dir.join(unique_file_name(&i.file_name(), &mut names)), i.to_json()).is_ok())
+                    .count();
+                let _ = this.update(cx, |this, cx| {
+                    this.status = tr(m::CustomUploaderSettingsWindow_ExportedCount).replace("{0}", &exported.to_string());
+                    cx.notify();
+                });
             }
         })
         .detach();

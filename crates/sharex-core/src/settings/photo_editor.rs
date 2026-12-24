@@ -56,15 +56,13 @@ impl Default for PanelGroupLayout {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct DrawingPoint {
-    #[serde(skip_deserializing)]
-    pub is_empty: bool,
     pub x: i32,
     pub y: i32,
 }
 
 impl DrawingPoint {
     pub fn new(x: i32, y: i32) -> Self {
-        Self { is_empty: x == 0 && y == 0, x, y }
+        Self { x, y }
     }
 
     pub fn empty(&self) -> bool {
@@ -76,15 +74,13 @@ impl DrawingPoint {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct DrawingSize {
-    #[serde(skip_deserializing)]
-    pub is_empty: bool,
     pub width: i32,
     pub height: i32,
 }
 
 impl DrawingSize {
     pub fn new(width: i32, height: i32) -> Self {
-        Self { is_empty: width == 0 && height == 0, width, height }
+        Self { width, height }
     }
 
     pub fn empty(&self) -> bool {

@@ -143,10 +143,8 @@ impl EditorView {
 
     /// A recent file: opens it, or says it is gone and drops it (`OnLoadRecentFileRequested`).
     fn start_open_recent(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if !path.exists() {
-            let text = path.to_string_lossy().into_owned();
-            self.editor.options.recent_image_files.retain(|p| *p != text);
-            self.start_status(tr(s::EditorView_FileNoLongerExistsFormat).replace("{0}", &text), cx);
+        if let Some(gone) = self.drop_missing_recent(&path) {
+            self.start_status(gone, cx);
             return;
         }
         if let Some(s) = self.start_screen_mut() {
@@ -205,8 +203,7 @@ impl EditorView {
                 this.open_new_image_dialog(window, cx);
             })))
             .child(action("start-open", sharex_icons::app::FOLDER_OPEN, s::StartScreenDialogView_OpenImageFile).on_click(cx.listener(|this, _, window, cx| {
-                this.modal = None;
-                cx.notify();
+                this.close_modal(cx);
                 this.open(window, cx);
             })))
             .child(action("start-clipboard", sharex_icons::app::CLIPBOARD_PASTE, s::StartScreenDialogView_LoadImageFromClipboard).on_click(cx.listener(|this, _, window, cx| this.start_from_clipboard(window, cx))))
@@ -360,10 +357,7 @@ impl EditorView {
                             .justify_center()
                             .cursor_pointer()
                             .child(icon(sharex_icons::app::CLOSE, 16.0, p.text))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.modal = None;
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
                     ),
             )
             .child(div().flex().child(left).child(right));

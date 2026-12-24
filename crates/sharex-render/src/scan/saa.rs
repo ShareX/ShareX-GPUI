@@ -377,7 +377,7 @@ impl Runs {
         }
     }
     fn reset(&mut self) {
-        self.alpha.iter_mut().for_each(|a| *a = 0);
+        self.alpha.fill(0);
     }
 }
 
@@ -864,7 +864,6 @@ pub fn fill_aliased(path: &Path, facts: super::Facts, rule: FillRule, inverse: b
 /// `sk_fill_path` with the edges shifted up by `shift`.
 #[allow(clippy::too_many_arguments)]
 fn sk_fill_path(path: &Path, rule: FillRule, inverse: bool, convex: bool, ir: IntRect, clip: IntRect, contained: bool, shift: u32, blitter: &mut Blitter) {
-    // sk_fill_path.
     let shifted = IntRect::from_ltrb(
         left_shift(clip.left(), shift),
         left_shift(clip.top(), shift),
@@ -888,7 +887,7 @@ fn sk_fill_path(path: &Path, rule: FillRule, inverse: bool, convex: bool, ir: In
                 );
             }
         }
-            return;
+        return;
     }
     let mut e = Vec::with_capacity(count + 2);
     e.push(Edge { first_y: i32::MIN + 1, x: MIN_S32, ..Edge::default() });

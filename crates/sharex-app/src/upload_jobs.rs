@@ -318,6 +318,7 @@ pub fn upload_files(files: Vec<PathBuf>, task: TaskSettings, cx: &mut App) {
     }
     dispatch_files(files, task, cx);
 }
+
 /// The upload pickers' start folder (`UploadManager.UploadFile`, `UploadFolder`): `FileUploadDefaultDirectory` when it
 /// exists, else the desktop folder when it exists.
 fn upload_start_folder(configured: &str, desktop: Option<PathBuf>) -> Option<PathBuf> {
@@ -360,13 +361,13 @@ pub fn upload_folder_dialog(task: TaskSettings, cx: &mut App) {
         cx,
     );
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await {
-            if let Some(dir) = paths.into_iter().next() {
-                cx.update(|cx| {
-                    AppState::get_mut(cx).config.file_upload_default_directory = dir.to_string_lossy().into_owned();
-                    upload_file(dir, task, cx);
-                });
-            }
+        if let Ok(Ok(Some(paths))) = receiver.await
+            && let Some(dir) = paths.into_iter().next()
+        {
+            cx.update(|cx| {
+                AppState::get_mut(cx).config.file_upload_default_directory = dir.to_string_lossy().into_owned();
+                upload_file(dir, task, cx);
+            });
         }
     })
     .detach();

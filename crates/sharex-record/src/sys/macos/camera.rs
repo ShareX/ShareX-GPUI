@@ -3,9 +3,10 @@
 //! Camera initialization and runtime errors are designed to be non-fatal: callers emit a
 //! diagnostic and keep screen and audio recording running.
 
-use super::audio::current_macos_version;
 use super::config::CaptureMedia;
+use super::devices;
 use super::permission::ensure_capture_access;
+use super::pixels::PixelReader;
 use crate::{CameraCaptureInfo, CameraDevice, RecordingOptions};
 use anyhow::{Result, anyhow, bail};
 use dispatch2::{DispatchQueue, DispatchQueueAttr, DispatchRetained};
@@ -13,23 +14,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_av_foundation::{
-    AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession,
-    AVCaptureDeviceInput, AVCaptureDevicePosition, AVCaptureDeviceType,
-    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternal, AVCaptureOutput, AVCaptureSession,
+    AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceInput, AVCaptureOutput, AVCaptureSession,
     AVCaptureSessionPreset1280x720, AVCaptureSessionPreset1920x1080, AVCaptureSessionPreset640x480,
     AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
-// The name of macOS 13, where `AVCaptureDeviceTypeExternal` doesn't exist yet.
-#[allow(deprecated)]
-use objc2_av_foundation::AVCaptureDeviceTypeExternalUnknown;
 use objc2_core_foundation::CFString;
 use objc2_core_media::{CMSampleBuffer, CMTime};
-use objc2_core_video::{
-    CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
-    CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
-    CVPixelBufferUnlockBaseAddress, kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA,
-};
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
+use objc2_core_video::{kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA};
+use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use sharex_core::enums::CameraCaptureResolution;
 use std::sync::{Arc, Mutex};
 
@@ -38,37 +30,7 @@ pub fn list_cameras() -> Result<Vec<CameraDevice>> {
     let Some(media) = (unsafe { AVMediaTypeVideo }) else {
         return Ok(Vec::new());
     };
-    let ver = current_macos_version();
-    let types: Retained<NSArray<AVCaptureDeviceType>> = if ver.supports_modern_capture_device_types() {
-        let builtin = unsafe { AVCaptureDeviceTypeBuiltInWideAngleCamera };
-        let external = unsafe { AVCaptureDeviceTypeExternal };
-        NSArray::from_slice(&[builtin, external])
-    } else {
-        let builtin = unsafe { AVCaptureDeviceTypeBuiltInWideAngleCamera };
-        #[allow(deprecated)]
-        let external = unsafe { AVCaptureDeviceTypeExternalUnknown };
-        NSArray::from_slice(&[builtin, external])
-    };
-
-    let session = unsafe {
-        AVCaptureDeviceDiscoverySession::discoverySessionWithDeviceTypes_mediaType_position(
-            &types,
-            Some(media),
-            AVCaptureDevicePosition::Unspecified,
-        )
-    };
-    let devices = unsafe { session.devices() };
-    let count = devices.count();
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
-        let dev = devices.objectAtIndex(i);
-        let id = unsafe { dev.uniqueID().to_string() };
-        let name = unsafe { dev.localizedName().to_string() };
-        if !id.is_empty() {
-            out.push(CameraDevice { id, name });
-        }
-    }
-    Ok(out)
+    Ok(devices::list_cameras(media).into_iter().map(|(id, name)| CameraDevice { id, name }).collect())
 }
 
 /// Latest BGRA webcam frame captured by `AVCaptureVideoDataOutput`.
@@ -105,20 +67,14 @@ define_class!(
             let Some(pixel_buf) = (unsafe { sample_buffer.image_buffer() }) else {
                 return;
             };
-            let lock_res =
-                unsafe { CVPixelBufferLockBaseAddress(&pixel_buf, CVPixelBufferLockFlags::ReadOnly) };
-            if lock_res != 0 {
+            let Some(pixels) = PixelReader::lock(&pixel_buf) else {
                 return;
-            }
-            let width = CVPixelBufferGetWidth(&pixel_buf) as u32;
-            let height = CVPixelBufferGetHeight(&pixel_buf) as u32;
-            let stride = CVPixelBufferGetBytesPerRow(&pixel_buf);
-            let base = CVPixelBufferGetBaseAddress(&pixel_buf) as *const u8;
-            let byte_len = stride.saturating_mul(height as usize);
-
-            if !base.is_null() && width > 0 && height > 0 && byte_len > 0 {
-                // SAFETY: Pixel buffer is locked read-only for `stride * height` bytes.
-                let slice = unsafe { std::slice::from_raw_parts(base, byte_len) };
+            };
+            let (width, height) = (pixels.width(), pixels.height());
+            if let Some((slice, stride)) = pixels.image()
+                && !slice.is_empty()
+                && width > 0
+            {
                 let mut guard = self.ivars().latest.lock().unwrap();
                 // Into the last frame's memory, unless the recording still reads it.
                 match guard.as_mut().and_then(Arc::get_mut) {
@@ -126,7 +82,7 @@ define_class!(
                         if existing.width == width
                             && existing.height == height
                             && existing.stride == stride
-                            && existing.bgra.len() == byte_len =>
+                            && existing.bgra.len() == slice.len() =>
                     {
                         existing.bgra.copy_from_slice(slice);
                     }
@@ -140,10 +96,6 @@ define_class!(
                     }
                 }
             }
-
-            let _ = unsafe {
-                CVPixelBufferUnlockBaseAddress(&pixel_buf, CVPixelBufferLockFlags::ReadOnly)
-            };
         }
     }
 );
@@ -176,18 +128,8 @@ impl MacCameraCapture {
         // Ask before opening the device: macOS quits an app that opens the camera without permission (#1792).
         ensure_capture_access(CaptureMedia::Camera)?;
 
-        let device = if let Some(uid) = options
-            .camera_device_id
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
-            let ns_uid = NSString::from_str(uid);
-            unsafe { AVCaptureDevice::deviceWithUniqueID(&ns_uid) }
-                .or_else(|| unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media) })
-        } else {
-            unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media) }
-        }
-        .ok_or_else(|| anyhow!("No webcam device was found."))?;
+        let device = devices::chosen_or_default(options.camera_device_id.as_deref(), media)
+            .ok_or_else(|| anyhow!("No webcam device was found."))?;
 
         let name = unsafe { device.localizedName().to_string() };
         let input = unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&device) }

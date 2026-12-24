@@ -11,6 +11,7 @@ use gpui::{
 use sharex_annotate::canvas_resize::{self, Edges};
 use sharex_annotate::{Changes, Rect, Rgba8};
 use sharex_l10n::{image_editor as s, tr};
+use sharex_theme::accent::{contrast_ratio, halo_color};
 use sharex_ui::dismiss::{popup, Align, Hanging};
 use sharex_ui::color_picker::{ColorPicker, ColorPickerEvent};
 use sharex_ui::hsla;
@@ -40,24 +41,6 @@ pub(crate) struct CanvasResizePaint {
     fill: Rgba8,
     accent: Rgba8,
     checker: (Rgba8, Rgba8),
-}
-
-/// WCAG contrast ratio of two colors.
-fn contrast(a: Rgba8, b: Rgba8) -> f32 {
-    let lum = |c: Rgba8| {
-        let ch = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
-    };
-    let (x, y) = (lum(a), lum(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
-}
-
-/// Black or white, whichever stands out more from `c` (`AccentPalette.GetHaloColor`).
-fn halo(c: Rgba8) -> Rgba8 {
-    if contrast(c, Rgba8::BLACK) >= contrast(c, Rgba8::WHITE) { Rgba8::BLACK } else { Rgba8::WHITE }
 }
 
 fn cursor(e: Edges) -> CursorStyle {
@@ -120,7 +103,7 @@ impl EditorView {
         let saved = state.saved_zoom;
         // Keep the new top-left corner where it is on screen.
         let corner = self.placement.to_window(state.rect.top_left());
-        self.end_canvas_size(window, cx);
+        self.end_canvas_size(cx);
         if (left, top, right, bottom) == (0, 0, 0, 0) {
             return;
         }
@@ -134,14 +117,14 @@ impl EditorView {
     }
 
     /// Closes the tool without changing the canvas (`CancelCanvasResize`).
-    pub(crate) fn cancel_canvas_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn cancel_canvas_size(&mut self, cx: &mut Context<Self>) {
         if self.canvas_resize.is_some() {
-            self.end_canvas_size(window, cx);
+            self.end_canvas_size(cx);
         }
     }
 
     /// Removes the frame and the room around the image, keeping the image where it is, and puts back the zoom.
-    fn end_canvas_size(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn end_canvas_size(&mut self, cx: &mut Context<Self>) {
         self.close_canvas_fill_picker(cx);
         let Some(state) = self.canvas_resize.take() else { return };
         self.scroll.x -= self.room.0;
@@ -198,7 +181,7 @@ impl EditorView {
     /// starts dragging its edges, a double click elsewhere applies.
     pub(crate) fn canvas_size_mouse_down(&mut self, e: &gpui::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match e.button {
-            gpui::MouseButton::Right => self.cancel_canvas_size(window, cx),
+            gpui::MouseButton::Right => self.cancel_canvas_size(cx),
             gpui::MouseButton::Left => {
                 self.close_canvas_fill_picker(cx);
                 let edges = self.canvas_size_edges_at(e.position);
@@ -223,11 +206,11 @@ impl EditorView {
         let Some(state) = self.canvas_resize.as_ref() else { return false };
         let Some((edges, start, start_rect)) = state.drag else {
             let hover = self.canvas_size_edges_at(e.position);
-            if let Some(state) = self.canvas_resize.as_mut() {
-                if state.hover != hover {
-                    state.hover = hover;
-                    cx.notify();
-                }
+            if let Some(state) = self.canvas_resize.as_mut()
+                && state.hover != hover
+            {
+                state.hover = hover;
+                cx.notify();
             }
             return true;
         };
@@ -353,7 +336,7 @@ impl EditorView {
                 .child(div().min_w(px(96.0)).font_weight(gpui::FontWeight::SEMIBOLD).child(size_text))
                 .child(color_button)
                 .child(button("canvas-apply", tr(s::EditorView_CanvasSizeApply), p.background_popup).on_click(cx.listener(|this, _, window, cx| this.confirm_canvas_size(window, cx))))
-                .child(button("canvas-cancel", tr(s::EditorView_CanvasSizeCancel), p.control_background).on_click(cx.listener(|this, _, window, cx| this.cancel_canvas_size(window, cx))))
+                .child(button("canvas-cancel", tr(s::EditorView_CanvasSizeCancel), p.control_background).on_click(cx.listener(|this, _, _, cx| this.cancel_canvas_size(cx))))
                 .into_any_element(),
         )
     }
@@ -428,27 +411,15 @@ pub(crate) fn paint(state: &CanvasResizePaint, image: (f32, f32), to_window: imp
         window.paint_quad(fill(to(r), hsla(Rgba8::argb(0x8C000000))));
     }
     let frame = to(state.frame);
-    let halo_color = halo(state.accent);
+    let halo = halo_color(state.accent);
     let outer = Bounds::new(frame.origin - point(px(1.0), px(1.0)), frame.size + size(px(2.0), px(2.0)));
-    window.paint_quad(gpui::quad(outer, Corners::default(), gpui::transparent_black(), GEdges::all(px(4.0)), hsla(halo_color), BorderStyle::Solid));
+    window.paint_quad(gpui::quad(outer, Corners::default(), gpui::transparent_black(), GEdges::all(px(4.0)), hsla(halo), BorderStyle::Solid));
     window.paint_quad(gpui::quad(frame, Corners::default(), gpui::transparent_black(), GEdges::all(px(2.0)), hsla(state.accent), BorderStyle::Solid));
     // Handles stay white unless the accent would not stand out from white.
-    let handle_fill = if contrast(state.accent, Rgba8::WHITE) >= 3.0 { Rgba8::WHITE } else { halo_color };
+    let handle_fill = if contrast_ratio(state.accent, Rgba8::WHITE) >= 3.0 { Rgba8::WHITE } else { halo };
     for e in Edges::HANDLES {
         let c = to_window(e.handle_position(state.frame));
         let b = Bounds::new(point(c.x - px(HANDLE_SIZE / 2.0), c.y - px(HANDLE_SIZE / 2.0)), size(px(HANDLE_SIZE), px(HANDLE_SIZE)));
         window.paint_quad(gpui::quad(b, Corners::all(px(2.0)), hsla(handle_fill), GEdges::all(px(2.0)), hsla(state.accent), BorderStyle::Solid));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn halo_and_contrast() {
-        assert_eq!(halo(Rgba8::rgb(0x0078D7)), Rgba8::BLACK);
-        assert_eq!(halo(Rgba8::rgb(0x202020)), Rgba8::WHITE);
-        assert!((contrast(Rgba8::BLACK, Rgba8::WHITE) - 21.0).abs() < 0.01);
     }
 }

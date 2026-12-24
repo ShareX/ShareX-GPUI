@@ -174,15 +174,8 @@ fn socket_path(runtime_dir: PathBuf, signature: &str) -> Option<PathBuf> {
 
 /// `{"x": 2341, "y": 1118}` (numbers may have a fraction).
 fn parse_cursorpos(reply: &str) -> Option<(f64, f64)> {
-    Some((json_number(reply, "x")?, json_number(reply, "y")?))
-}
-
-fn json_number(text: &str, key: &str) -> Option<f64> {
-    let quoted = format!("\"{key}\"");
-    let after = &text[text.find(&quoted)? + quoted.len()..];
-    let after = after.trim_start().strip_prefix(':')?.trim_start();
-    let end = after.find(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E'))).unwrap_or(after.len());
-    after[..end].parse::<f64>().ok().filter(|v| v.is_finite())
+    let reply: Value = serde_json::from_str(reply).ok()?;
+    Some((reply["x"].as_f64()?, reply["y"].as_f64()?))
 }
 
 /// Maps a logical layout point to desktop pixels through the monitor whose output contains it: `outputs[i]` is

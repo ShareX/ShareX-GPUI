@@ -12,8 +12,9 @@ use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use super::stream::Source;
 
 use super::asf;
+use super::iso;
 use super::matroska;
-use super::{MetadataError, MetadataFormat, ascii, detect, extension, file_name, latin1};
+use super::{MetadataError, MetadataFormat, ascii, be16, be32, detect, extension, file_name, le32, le64};
 
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
@@ -152,7 +153,7 @@ fn rewrite_jpeg(src: &mut Source, out: &mut dyn Out) -> io::Result<bool> {
         }
         let mut len_bytes = [0u8; 2];
         src.read_exact(&mut len_bytes)?;
-        let len = u16::from_be_bytes(len_bytes) as i64 - 2;
+        let len = be16(&len_bytes, 0) as i64 - 2;
         if len < 0 || len as u64 > src.remaining() {
             return Err(invalid("Invalid JPEG segment length."));
         }
@@ -191,7 +192,7 @@ fn rewrite_png(src: &mut Source, out: &mut dyn Out) -> io::Result<bool> {
     while src.remaining() >= 12 {
         let mut header = [0u8; 8];
         src.read_exact(&mut header)?;
-        let size = u32::from_be_bytes(header[..4].try_into().unwrap()) as u64;
+        let size = be32(&header, 0) as u64;
         let ty = ascii(&header[4..8]);
         // The data and its four-byte CRC.
         if size + 4 > src.remaining() {
@@ -333,7 +334,7 @@ fn strip_webp(path: &std::path::Path) -> io::Result<()> {
     while len.saturating_sub(pos) >= 8 {
         let h = read8(&mut f, pos)?;
         let ty = ascii(&h[..4]);
-        let size = u32::from_le_bytes(h[4..8].try_into().unwrap()) as u64;
+        let size = le32(&h, 4) as u64;
         let padded = size + (size & 1);
         let Some(end) = (pos + 8).checked_add(padded).filter(|&end| end <= len) else {
             return Err(invalid("Invalid WebP chunk length."));
@@ -375,7 +376,7 @@ fn avi_info_ranges(f: &mut File, start: u64, end: u64, ranges: &mut Vec<(u64, u6
     while pos + 8 <= end {
         let h = read8(f, pos)?;
         let ty = ascii(&h[..4]);
-        let size = u32::from_le_bytes(h[4..8].try_into().unwrap()) as u64;
+        let size = le32(&h, 4) as u64;
         let chunk_end = pos + 8 + size;
         let next = chunk_end + (size & 1);
         if chunk_end > end {
@@ -395,67 +396,38 @@ fn avi_info_ranges(f: &mut File, start: u64, end: u64, ranges: &mut Vec<(u64, u6
     Ok(())
 }
 
-/// `TryReadIsoBox`: (type, offset, size, header size).
-fn iso_box(f: &mut File, offset: u64, parent_end: u64) -> io::Result<Option<(String, u64, u64, u64)>> {
-    f.seek(SeekFrom::Start(offset))?;
-    let mut h = [0u8; 16];
-    if f.read(&mut h[..8])? != 8 {
-        return Ok(None);
-    }
-    let size32 = u32::from_be_bytes(h[..4].try_into().unwrap());
-    let ty = latin1(&h[4..8]);
-    let mut header = 8u64;
-    let mut size = size32 as u64;
-    if size32 == 1 {
-        if f.read(&mut h[8..16])? != 8 {
-            return Ok(None);
-        }
-        let ext = u64::from_be_bytes(h[8..16].try_into().unwrap());
-        if ext > i64::MAX as u64 {
-            return Ok(None);
-        }
-        size = ext;
-        header = 16;
-    } else if size32 == 0 {
-        size = parent_end - offset;
-    }
-    if size < header || offset + size > parent_end {
-        return Ok(None);
-    }
-    Ok(Some((ty, offset, size, header)))
-}
-
 fn strip_iso(path: &std::path::Path) -> io::Result<()> {
     let mut f = crate::sys::open_exclusive(path)?;
     let len = f.metadata()?.len();
     let mut ranges = Vec::new();
     let mut pos = 0u64;
     while pos + 8 <= len {
-        let Some((ty, o, size, header)) = iso_box(&mut f, pos, len)? else { break };
+        let Some((ty, payload, _, next)) = iso::file_box(&mut f, pos, len)? else { break };
         if ty == "moov" {
-            iso_ranges(&mut f, o + header, o + size, "moov", &mut ranges)?;
+            iso_ranges(&mut f, payload, next, "moov", &mut ranges)?;
         }
-        pos = o + size;
+        pos = next;
     }
-    for (o, size, header) in ranges {
-        f.seek(SeekFrom::Start(o + 4))?;
+    for (offset, payload, size) in ranges {
+        f.seek(SeekFrom::Start(offset + 4))?;
         f.write_all(b"free")?;
-        f.seek(SeekFrom::Start(o + header))?;
-        write_zeros(&mut f, size - header)?;
+        f.seek(SeekFrom::Start(payload))?;
+        write_zeros(&mut f, size)?;
     }
     f.sync_all()
 }
 
+/// Where the metadata boxes are: the offset of each, of its content, and the size of that.
 fn iso_ranges(f: &mut File, start: u64, end: u64, parent: &str, ranges: &mut Vec<(u64, u64, u64)>) -> io::Result<()> {
     let mut pos = start;
     while pos + 8 <= end {
-        let Some((ty, o, size, header)) = iso_box(f, pos, end)? else { break };
+        let Some((ty, payload, size, next)) = iso::file_box(f, pos, end)? else { break };
         if ty == "udta" || (ty == "meta" && (parent == "moov" || parent == "trak")) {
-            ranges.push((o, size, header));
+            ranges.push((pos, payload, size));
         } else if ty == "moov" || ty == "trak" {
-            iso_ranges(f, o + header, o + size, &ty, ranges)?;
+            iso_ranges(f, payload, next, &ty, ranges)?;
         }
-        pos = o + size;
+        pos = next;
     }
     Ok(())
 }
@@ -544,8 +516,8 @@ fn strip_asf(path: &std::path::Path) -> io::Result<()> {
     if head[..16] != asf::HEADER {
         return Ok(());
     }
-    let header_end = super::le64(&head, 16).min(len);
-    let count = u32::from_le_bytes(head[24..28].try_into().unwrap());
+    let header_end = le64(&head, 16).min(len);
+    let count = le32(&head, 24);
     let mut ranges = Vec::new();
     let mut pos = 30u64;
     let mut i = 0;
@@ -553,7 +525,7 @@ fn strip_asf(path: &std::path::Path) -> io::Result<()> {
         let mut h = [0u8; 24];
         f.seek(SeekFrom::Start(pos))?;
         f.read_exact(&mut h)?;
-        let size = super::le64(&h, 16);
+        let size = le64(&h, 16);
         if size < 24 || size > i64::MAX as u64 || pos + size > header_end {
             break;
         }
@@ -571,7 +543,7 @@ fn strip_asf(path: &std::path::Path) -> io::Result<()> {
                 let mut eh = [0u8; 24];
                 f.seek(SeekFrom::Start(p))?;
                 f.read_exact(&mut eh)?;
-                let es = super::le64(&eh, 16);
+                let es = le64(&eh, 16);
                 if es < 24 || es > i64::MAX as u64 || p + es > end {
                     break;
                 }

@@ -28,6 +28,8 @@ use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
 use crate::image_resizer::{self, round_to_even, ImageResizeOutputFormat};
 
+pub use crate::image_resizer::default_output_folder;
+
 /// The output formats legacy offers (`ImageWatermarkOutputFormat`): the image resizer's PNG and JPEG, with
 /// the same encoding.
 pub type ImageWatermarkOutputFormat = ImageResizeOutputFormat;
@@ -260,12 +262,6 @@ where
         output_files.push(output_path);
     }
     Ok(output_files)
-}
-
-/// The output folder rule of `AddFiles`: when the folder is still empty it becomes the folder of the first
-/// added image.
-pub fn default_output_folder(first_image: &Path) -> &Path {
-    image_resizer::default_output_folder(first_image)
 }
 
 /// Legacy loads the watermark image once per preview or batch, and only for the image type.

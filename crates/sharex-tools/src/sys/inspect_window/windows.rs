@@ -66,7 +66,7 @@ fn process_path(pid: u32) -> Option<std::path::PathBuf> {
 }
 
 fn rect(r: RECT) -> Rect {
-    Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
+    Rect::from_ltrb(r.left, r.top, r.right, r.bottom)
 }
 
 /// `CaptureHelpers.GetWindowRectangle`: the DWM frame bounds, else `GetWindowRect`.

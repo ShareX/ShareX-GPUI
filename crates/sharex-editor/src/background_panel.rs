@@ -256,10 +256,10 @@ impl EditorView {
     /// The smart padding border of the current image, worked out once per image.
     fn smart_insets(&mut self) -> (u32, u32, u32, u32) {
         let key = sharex_render::ImageKey::of(&self.editor.document.image);
-        if let Some((k, insets)) = &self.background.insets {
-            if *k == key {
-                return *insets;
-            }
+        if let Some((k, insets)) = &self.background.insets
+            && *k == key
+        {
+            return *insets;
         }
         let insets = background::smart_insets(&self.editor.document.image);
         self.background.insets = Some((key, insets));
@@ -331,10 +331,10 @@ impl EditorView {
         if path.trim().is_empty() {
             return None;
         }
-        if let Some((p, img)) = &self.background.picture {
-            if p == path {
-                return img.clone();
-            }
+        if let Some((p, img)) = &self.background.picture
+            && p == path
+        {
+            return img.clone();
         }
         let img = sharex_imaging::load_image(std::path::Path::new(path)).ok().map(Arc::new);
         if img.is_none() {
@@ -412,10 +412,10 @@ impl EditorView {
         if let Some(l) = self.background.layers.take() {
             self.stale.extend(l.frame.patches.into_iter().map(|p| p.4));
         }
-        if picture {
-            if let Some(old) = self.background.picture_tiles.take() {
-                self.stale.extend(old.tiles.into_iter().map(|t| t.4));
-            }
+        if picture
+            && let Some(old) = self.background.picture_tiles.take()
+        {
+            self.stale.extend(old.tiles.into_iter().map(|t| t.4));
         }
     }
 

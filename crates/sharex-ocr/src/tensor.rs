@@ -52,8 +52,8 @@ fn quantize(v: f32) -> u8 {
     v.round().clamp(0.0, 255.0) as u8
 }
 
-/// The source pixels and Catmull-Rom weights that make each output pixel along one axis when enlarging, for a scale of
-/// `scale` source pixels per output pixel. Pixel centres sit at half pixels, as in Skia.
+/// The source pixels and Catmull-Rom weights that make each output pixel along one axis when enlarging. Pixel
+/// centres sit at half pixels, as in Skia.
 fn axis_weights(src_len: usize, dst_len: usize) -> Vec<Vec<(usize, f32)>> {
     let scale = src_len as f32 / dst_len as f32;
     let clamp = |i: isize| i.clamp(0, src_len as isize - 1) as usize;

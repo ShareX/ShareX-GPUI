@@ -179,16 +179,19 @@ pub fn fit_destination_rect(
 /// `ImageResizerService.GetPreviewSize`: a requested size capped so its largest dimension is at most
 /// [`MAX_PREVIEW_DIMENSION`], keeping the aspect ratio, with each side at least 1 pixel.
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
+    size_within(width, height, MAX_PREVIEW_DIMENSION)
+}
+
+/// `width` x `height` scaled down so its larger dimension is at most `maximum`, keeping the aspect ratio, each side
+/// rounded with halves to even and at least 1 pixel. A size that fits is returned as it is.
+pub(crate) fn size_within(width: u32, height: u32, maximum: u32) -> (u32, u32) {
     let largest_dimension = width.max(height);
-    if largest_dimension <= MAX_PREVIEW_DIMENSION {
+    if largest_dimension <= maximum {
         return (width, height);
     }
-
-    let scale = f64::from(MAX_PREVIEW_DIMENSION) / f64::from(largest_dimension);
-    (
-        round_to_even(f64::from(width) * scale).max(1) as u32,
-        round_to_even(f64::from(height) * scale).max(1) as u32,
-    )
+    let scale = f64::from(maximum) / f64::from(largest_dimension);
+    let side = |length: u32| round_to_even(f64::from(length) * scale).max(1) as u32;
+    (side(width), side(height))
 }
 
 /// `ImageResizerService.Resize`: scale `source` to `width` x `height` by `mode`.
@@ -204,10 +207,27 @@ pub fn resize(
     height: u32,
     mode: ImageResizeMode,
 ) -> Result<RgbaImage> {
+    check_size(width, height)?;
+    resize_any_size(source, width, height, mode)
+}
+
+/// Refuses a size with an empty side, or one larger than the window accepts ([`MAX_DIMENSION`]).
+pub(crate) fn check_size(width: u32, height: u32) -> Result<()> {
+    check_not_empty(width, height)?;
     if width > MAX_DIMENSION || height > MAX_DIMENSION {
         bail!("width and height must be at most {MAX_DIMENSION}");
     }
-    resize_any_size(source, width, height, mode)
+    Ok(())
+}
+
+fn check_not_empty(width: u32, height: u32) -> Result<()> {
+    if width == 0 {
+        bail!("width must be at least 1");
+    }
+    if height == 0 {
+        bail!("height must be at least 1");
+    }
+    Ok(())
 }
 
 /// [`resize`] without the window's [`MAX_DIMENSION`], which the legacy service doesn't have: for the Animated GIF
@@ -218,12 +238,7 @@ pub(crate) fn resize_any_size(
     height: u32,
     mode: ImageResizeMode,
 ) -> Result<RgbaImage> {
-    if width == 0 {
-        bail!("width must be at least 1");
-    }
-    if height == 0 {
-        bail!("height must be at least 1");
-    }
+    check_not_empty(width, height)?;
 
     let (source_width, source_height) = source.dimensions();
     if source_width == 0 || source_height == 0 {
@@ -259,24 +274,27 @@ pub(crate) fn resize_any_size(
 pub fn fill_background(source: &RgbaImage, color: Rgba<u8>) -> RgbaImage {
     let mut output = RgbaImage::new(source.width(), source.height());
     for (destination, source) in output.pixels_mut().zip(source.pixels()) {
-        let source_alpha = u32::from(source.0[3]);
-        let inverse_alpha = 255 - source_alpha;
-        let color_alpha = u32::from(color.0[3]);
-
-        // The result alpha, scaled by 255 so the channels can share its denominator.
-        let alpha = source_alpha * 255 + color_alpha * inverse_alpha;
-        destination.0[3] = ((alpha + 127) / 255).min(255) as u8;
-        if alpha == 0 {
-            continue; // Transparent over transparent: the blank pixel is the result.
-        }
-
-        for channel in 0..3 {
-            let blended = u32::from(source.0[channel]) * source_alpha * 255
-                + u32::from(color.0[channel]) * color_alpha * inverse_alpha;
-            destination.0[channel] = ((blended + alpha / 2) / alpha).min(255) as u8;
-        }
+        *destination = blend(color, *source);
     }
     output
+}
+
+/// `over` drawn source-over onto `under`, both straight alpha, in exact integer arithmetic. A transparent `over` leaves
+/// `under` as it is.
+pub(crate) fn blend(under: Rgba<u8>, over: Rgba<u8>) -> Rgba<u8> {
+    match over.0[3] {
+        0 => return under,
+        255 => return over,
+        _ => {}
+    }
+    let (over_alpha, under_alpha) = (u32::from(over.0[3]), u32::from(under.0[3]));
+    // The result alpha, scaled by 255 so the channels can share its denominator.
+    let alpha = over_alpha * 255 + under_alpha * (255 - over_alpha);
+    let channel = |i: usize| {
+        let sum = u32::from(over.0[i]) * over_alpha * 255 + u32::from(under.0[i]) * under_alpha * (255 - over_alpha);
+        ((sum + alpha / 2) / alpha) as u8
+    };
+    Rgba([channel(0), channel(1), channel(2), ((alpha + 127) / 255) as u8])
 }
 
 /// `ImageResizerService.Save` with `FileHelpers.CreateDirectoryFromFilePath`: create the output folder if it
@@ -637,7 +655,7 @@ fn copy_rect(
 /// `SkiaImageHelpers.LoadImage`: decode a file, applying its EXIF orientation when
 /// `HelpersOptions.RotateImageByExifOrientationData` (on by default) is on. Returns nothing when the file
 /// cannot be decoded, like the null of the legacy code.
-pub(crate) fn load_image(file_path: &Path) -> Option<RgbaImage> {
+pub fn load_image(file_path: &Path) -> Option<RgbaImage> {
     sharex_imaging::load_image(file_path).ok()
 }
 

@@ -1041,7 +1041,7 @@ fn pixel_pool() -> Option<&'static rayon::ThreadPool> {
 }
 
 /// Converts a single Wayland SHM mmap into an upright opaque `RgbaImage`, and optionally straight opaque BGRA bytes
-/// in the same single read pass over the SHM buffer.
+/// in the same pass over the SHM buffer, row by row.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn convert_shm_frame(
     src: &[u8],
@@ -1181,12 +1181,9 @@ fn convert_band(
             let sy = if y_invert { src_h as usize - 1 - dy } else { dy };
             let s_row = &src[sy * src_stride..sy * src_stride + row_bytes];
             let r_row = &mut rgba_dst[row * dst_stride..(row + 1) * dst_stride];
-            match bgra_dst.as_deref_mut() {
-                Some(b_slice) => {
-                    let b_row = &mut b_slice[row * dst_stride..(row + 1) * dst_stride];
-                    convert_row_rgba_and_bgra(s_row, r_row, b_row, format);
-                }
-                None => convert_row_rgba(s_row, r_row, format),
+            convert_row_rgba(s_row, r_row, format);
+            if let Some(b_slice) = bgra_dst.as_deref_mut() {
+                convert_row_bgra(s_row, &mut b_slice[row * dst_stride..(row + 1) * dst_stride], format);
             }
         }
         return;
@@ -1237,98 +1234,29 @@ fn decode_rgb(px: [u8; 4], format: ShmPixelFormat) -> (u8, u8, u8) {
     }
 }
 
+/// Writes each pixel of `src` with its bytes `A`, `B` and `C` first, then an opaque alpha.
 #[inline]
-fn convert_row_rgba(src: &[u8], dst: &mut [MaybeUninit<u8>], format: ShmPixelFormat) {
-    let dst_px = unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr() as *mut [MaybeUninit<u8>; 4], dst.len() / 4) };
-    match format {
-        ShmPixelFormat::Bgra8 | ShmPixelFormat::Bgrx8 => {
-            for (s, d) in src.as_chunks::<4>().0.iter().zip(dst_px) {
-                d[0].write(s[2]);
-                d[1].write(s[1]);
-                d[2].write(s[0]);
-                d[3].write(255);
-            }
-        }
-        ShmPixelFormat::Rgba8 | ShmPixelFormat::Rgbx8 => {
-            for (s, d) in src.as_chunks::<4>().0.iter().zip(dst_px) {
-                d[0].write(s[0]);
-                d[1].write(s[1]);
-                d[2].write(s[2]);
-                d[3].write(255);
-            }
-        }
-        ShmPixelFormat::Argb8 => {
-            for (s, d) in src.as_chunks::<4>().0.iter().zip(dst_px) {
-                d[0].write(s[1]);
-                d[1].write(s[2]);
-                d[2].write(s[3]);
-                d[3].write(255);
-            }
-        }
-        ShmPixelFormat::Abgr8 => {
-            for (s, d) in src.as_chunks::<4>().0.iter().zip(dst_px) {
-                d[0].write(s[3]);
-                d[1].write(s[2]);
-                d[2].write(s[1]);
-                d[3].write(255);
-            }
-        }
+fn swizzle<const A: usize, const B: usize, const C: usize>(src: &[u8], dst: &mut [MaybeUninit<u8>]) {
+    for (s, d) in src.as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
+        *d = [s[A], s[B], s[C], 255].map(MaybeUninit::new);
     }
 }
 
-#[inline]
-fn convert_row_rgba_and_bgra(src: &[u8], rgba: &mut [MaybeUninit<u8>], bgra: &mut [MaybeUninit<u8>], format: ShmPixelFormat) {
-    let rgba_px = unsafe { std::slice::from_raw_parts_mut(rgba.as_mut_ptr() as *mut [MaybeUninit<u8>; 4], rgba.len() / 4) };
-    let bgra_px = unsafe { std::slice::from_raw_parts_mut(bgra.as_mut_ptr() as *mut [MaybeUninit<u8>; 4], bgra.len() / 4) };
+fn convert_row_rgba(src: &[u8], dst: &mut [MaybeUninit<u8>], format: ShmPixelFormat) {
     match format {
-        ShmPixelFormat::Bgra8 | ShmPixelFormat::Bgrx8 => {
-            for ((s, r), b) in src.as_chunks::<4>().0.iter().zip(rgba_px).zip(bgra_px) {
-                r[0].write(s[2]);
-                r[1].write(s[1]);
-                r[2].write(s[0]);
-                r[3].write(255);
-                b[0].write(s[0]);
-                b[1].write(s[1]);
-                b[2].write(s[2]);
-                b[3].write(255);
-            }
-        }
-        ShmPixelFormat::Rgba8 | ShmPixelFormat::Rgbx8 => {
-            for ((s, r), b) in src.as_chunks::<4>().0.iter().zip(rgba_px).zip(bgra_px) {
-                r[0].write(s[0]);
-                r[1].write(s[1]);
-                r[2].write(s[2]);
-                r[3].write(255);
-                b[0].write(s[2]);
-                b[1].write(s[1]);
-                b[2].write(s[0]);
-                b[3].write(255);
-            }
-        }
-        ShmPixelFormat::Argb8 => {
-            for ((s, r), b) in src.as_chunks::<4>().0.iter().zip(rgba_px).zip(bgra_px) {
-                r[0].write(s[1]);
-                r[1].write(s[2]);
-                r[2].write(s[3]);
-                r[3].write(255);
-                b[0].write(s[3]);
-                b[1].write(s[2]);
-                b[2].write(s[1]);
-                b[3].write(255);
-            }
-        }
-        ShmPixelFormat::Abgr8 => {
-            for ((s, r), b) in src.as_chunks::<4>().0.iter().zip(rgba_px).zip(bgra_px) {
-                r[0].write(s[3]);
-                r[1].write(s[2]);
-                r[2].write(s[1]);
-                r[3].write(255);
-                b[0].write(s[1]);
-                b[1].write(s[2]);
-                b[2].write(s[3]);
-                b[3].write(255);
-            }
-        }
+        ShmPixelFormat::Bgra8 | ShmPixelFormat::Bgrx8 => swizzle::<2, 1, 0>(src, dst),
+        ShmPixelFormat::Rgba8 | ShmPixelFormat::Rgbx8 => swizzle::<0, 1, 2>(src, dst),
+        ShmPixelFormat::Argb8 => swizzle::<1, 2, 3>(src, dst),
+        ShmPixelFormat::Abgr8 => swizzle::<3, 2, 1>(src, dst),
+    }
+}
+
+fn convert_row_bgra(src: &[u8], dst: &mut [MaybeUninit<u8>], format: ShmPixelFormat) {
+    match format {
+        ShmPixelFormat::Bgra8 | ShmPixelFormat::Bgrx8 => swizzle::<0, 1, 2>(src, dst),
+        ShmPixelFormat::Rgba8 | ShmPixelFormat::Rgbx8 => swizzle::<2, 1, 0>(src, dst),
+        ShmPixelFormat::Argb8 => swizzle::<3, 2, 1>(src, dst),
+        ShmPixelFormat::Abgr8 => swizzle::<1, 2, 3>(src, dst),
     }
 }
 

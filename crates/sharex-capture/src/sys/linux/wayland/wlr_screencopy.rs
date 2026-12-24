@@ -18,14 +18,13 @@
 //! needs no hotplug or threading handling.
 
 use super::ext_copy::{Rotation, rotation_for_transform};
+use super::xdg_output::{registry_globals, version_supported, xdg_output_version_in};
 use crate::MonitorInfo;
 use anyhow::{Context, Result, bail, ensure};
 use image::{DynamicImage, RgbaImage};
 use libwayshot_xcap::WayshotConnection;
 use libwayshot_xcap::output::OutputInfo;
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::wl_registry::{self, WlRegistry};
-use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_client::Connection;
 
 /// The frames of every monitor, in the order of the monitor list, and where their outputs are in the compositor's
 /// logical layout.
@@ -134,15 +133,12 @@ pub(crate) fn match_outputs(monitors: &[&str], outputs: &[&str]) -> Option<Vec<u
 
 /// What listing outputs through libwayshot needs, without which it panics or skips outputs.
 pub(crate) fn check_output_globals(conn: &Connection) -> Result<()> {
-    let (globals, _queue) = registry_queue_init::<Probe>(conn).context("reading the Wayland registry")?;
-    let list: Vec<(String, u32)> = globals.contents().clone_list().into_iter().map(|g| (g.interface, g.version)).collect();
-    outputs_supported(&list)
+    outputs_supported(&registry_globals(conn)?)
 }
 
 /// xdg-output 3 and every `wl_output` at version 4 or later.
 fn outputs_supported(globals: &[(String, u32)]) -> Result<()> {
-    let version = |name: &str| globals.iter().filter(|(i, _)| i == name).map(|(_, v)| *v).max();
-    ensure!(super::xdg_output::version_supported(version("zxdg_output_manager_v1")), "no xdg-output v3");
+    ensure!(version_supported(xdg_output_version_in(globals)), "no xdg-output v3");
     let outputs: Vec<u32> = globals.iter().filter(|(i, _)| i == "wl_output").map(|(_, v)| *v).collect();
     ensure!(!outputs.is_empty() && outputs.iter().all(|&v| v >= 4), "no wl_output, or one older than version 4");
     Ok(())
@@ -151,9 +147,7 @@ fn outputs_supported(globals: &[(String, u32)]) -> Result<()> {
 /// libwayshot panics without `zxdg_output_manager_v1` version 3 and skips `wl_output`s older than version 4, so the
 /// registry is checked first.
 fn check_globals(conn: &Connection) -> Result<()> {
-    let (globals, _queue) = registry_queue_init::<Probe>(conn).context("reading the Wayland registry")?;
-    let list: Vec<(String, u32)> = globals.contents().clone_list().into_iter().map(|g| (g.interface, g.version)).collect();
-    globals_supported(&list)
+    globals_supported(&registry_globals(conn)?)
 }
 
 /// Screencopy 3, xdg-output 3, `wl_shm`, and every `wl_output` at version 4 or later.
@@ -162,12 +156,6 @@ fn globals_supported(globals: &[(String, u32)]) -> Result<()> {
     ensure!(version("zwlr_screencopy_manager_v1").is_some_and(|v| v >= 3), "no wlr-screencopy v3");
     ensure!(version("wl_shm").is_some(), "no wl_shm");
     outputs_supported(globals)
-}
-
-struct Probe;
-
-impl Dispatch<WlRegistry, GlobalListContents> for Probe {
-    fn event(_: &mut Self, _: &WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
 }
 
 #[cfg(test)]

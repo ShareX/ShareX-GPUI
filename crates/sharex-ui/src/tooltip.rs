@@ -212,22 +212,26 @@ fn tooltip_border(p: &Palette) -> Rgba8 {
 impl Tooltip {
     /// The tooltip GPUI shows by the pointer (`.tooltip(|w, cx| Tooltip::view(..))`), placed as Avalonia places it.
     pub fn view(text: SharedString, _window: &mut Window, cx: &mut App) -> AnyView {
-        cx.new(|_| Tooltip { text, style: None, at_pointer: true, centered: false }).into()
+        Self::make(text, None, true, cx)
     }
 
     /// [`Tooltip::view`] drawn in `style` instead of the theme's.
     pub fn view_styled(text: SharedString, style: TooltipStyle, _window: &mut Window, cx: &mut App) -> AnyView {
-        cx.new(|_| Tooltip { text, style: Some(style), at_pointer: true, centered: false }).into()
+        Self::make(text, Some(style), true, cx)
     }
 
     /// The tooltip's box alone, for a caller that places it itself (a tooltip window of its own, a chart's hover).
     pub fn content(text: SharedString, _window: &mut Window, cx: &mut App) -> AnyView {
-        cx.new(|_| Tooltip { text, style: None, at_pointer: false, centered: false }).into()
+        Self::make(text, None, false, cx)
     }
 
     /// [`Tooltip::content`] drawn in `style` instead of the theme's.
     pub fn content_styled(text: SharedString, style: TooltipStyle, _window: &mut Window, cx: &mut App) -> AnyView {
-        cx.new(|_| Tooltip { text, style: Some(style), at_pointer: false, centered: false }).into()
+        Self::make(text, Some(style), false, cx)
+    }
+
+    fn make(text: SharedString, style: Option<TooltipStyle>, at_pointer: bool, cx: &mut App) -> AnyView {
+        cx.new(|_| Tooltip { text, style, at_pointer, centered: false }).into()
     }
 }
 

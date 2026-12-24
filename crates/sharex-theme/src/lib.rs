@@ -344,7 +344,7 @@ pub struct ToggleSwitchBrushes {
 impl Palette {
     /// Fluent's `ToggleSwitch` brushes for this theme.
     pub fn toggle_switch(&self) -> ToggleSwitchBrushes {
-        let base = |alpha: u8| Rgba8 { a: alpha, ..self.text_strong };
+        let base = |alpha: u8| self.text_strong.with_alpha(alpha);
         ToggleSwitchBrushes {
             stroke_off: base(0x99),
             stroke_off_pointer_over: base(0xCC),
@@ -402,7 +402,7 @@ impl Palette {
     /// 0x99) under its 0.5 opacity, so the base colour at 0x4C. Measured on the C# Hash checker (#1123): #ACACAD at the
     /// darkest over the light #F5F5F7 and #6C6C6C over the dark #2E2E2E.
     pub fn placeholder(&self) -> Rgba8 {
-        Rgba8 { a: 0x4C, ..self.text_strong }
+        self.text_strong.with_alpha(0x4C)
     }
 }
 
@@ -410,7 +410,7 @@ impl Palette {
     /// `SystemListMediumColor`: the base colour at 0x33, which Fluent's list items take pressed
     /// (`ListBoxItemBackgroundPressed`) and, on a `TreeViewItem`, with the pointer over them. Measured 80 over 36 dark.
     pub fn list_medium(&self) -> Rgba8 {
-        Rgba8 { a: 0x33, ..self.text_strong }
+        self.text_strong.with_alpha(0x33)
     }
 
     /// Fluent's `TreeViewItem` backgrounds (`TreeViewItemBackground*`), as on Application and Task settings' page list.

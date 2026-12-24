@@ -23,12 +23,11 @@
 
 use crate::image_converter::jpeg;
 use crate::image_resizer::{
-    MAX_DIMENSION, can_resize, draw_image, fill_background, loadable_images, output_path, source_stem,
+    can_resize, check_size, draw_image, fill_background, loadable_images, output_path, source_stem,
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use image::{Rgba, RgbaImage};
 use std::fs;
-use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 /// The width `ImageThumbnailerViewModel` starts with.
@@ -77,20 +76,12 @@ pub fn thumbnail_crop_rect(
 ///
 /// The result is exactly `width` x `height`, filled edge to edge; a source smaller than the size is
 /// enlarged, as legacy's `Math.Max` scale does. `width` and `height` must be at least 1, like the argument
-/// checks of the legacy helper, and at most [`MAX_DIMENSION`], where the legacy window's number boxes
+/// checks of the legacy helper, and at most [`MAX_DIMENSION`](crate::image_resizer::MAX_DIMENSION), where the legacy window's number boxes
 /// stop. Everything else is resampled with legacy's Mitchell–Netravali kernel, except a crop of the same
 /// whole-pixel size and position as the size itself, which is copied, like the equal-size fast path of
 /// `SkiaImageHelpers.DrawImage`.
 pub fn create_thumbnail(source: &RgbaImage, width: u32, height: u32) -> Result<RgbaImage> {
-    if width == 0 {
-        bail!("width must be at least 1");
-    }
-    if height == 0 {
-        bail!("height must be at least 1");
-    }
-    if width > MAX_DIMENSION || height > MAX_DIMENSION {
-        bail!("width and height must be at most {MAX_DIMENSION}");
-    }
+    check_size(width, height)?;
 
     let (source_width, source_height) = source.dimensions();
     if source_width == 0 || source_height == 0 {
@@ -121,13 +112,7 @@ pub fn save_jpeg(image: &RgbaImage, file_path: &Path, quality: u8) -> Result<()>
     let quality = quality.min(100);
     // SKJpegEncoderAlphaOption.Ignore on premultiplied pixels is the same as black behind them.
     let bytes = jpeg::encode(image, [0, 0, 0], jpeg::Sampling::Halved, quality)?;
-    let file = fs::File::create(file_path)
-        .with_context(|| format!("failed to create {}", file_path.display()))?;
-    let mut writer = BufWriter::new(file);
-    writer
-        .write_all(&bytes)
-        .and_then(|()| writer.flush())
-        .with_context(|| format!("failed to write {}", file_path.display()))
+    fs::write(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
 }
 
 /// The output path for one image (`GenerateThumbnails`): the folder joined with the filled-in template,
@@ -291,8 +276,8 @@ mod tests {
         assert!(create_thumbnail(&source, 0, 10).is_err());
         assert!(create_thumbnail(&source, 10, 0).is_err());
         // The window's number boxes stop at 10000, and this port refuses to allocate beyond it.
-        assert!(create_thumbnail(&source, MAX_DIMENSION + 1, 10).is_err());
-        assert!(create_thumbnail(&source, 10, MAX_DIMENSION + 1).is_err());
+        assert!(create_thumbnail(&source, crate::image_resizer::MAX_DIMENSION + 1, 10).is_err());
+        assert!(create_thumbnail(&source, 10, crate::image_resizer::MAX_DIMENSION + 1).is_err());
         assert!(create_thumbnail(&source, 10, 10).is_ok());
     }
 

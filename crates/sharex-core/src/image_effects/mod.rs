@@ -174,7 +174,7 @@ impl PresetEffect {
     fn value_or_default(&self, name: &str) -> Value {
         match self.raw(name) {
             Some(v) if !v.is_null() => v.clone(),
-            _ => self.prop_def(name).and_then(|p| serde_json::from_str(p.default).ok()).unwrap_or(Value::Null),
+            _ => self.default_of(name).unwrap_or(Value::Null),
         }
     }
 
@@ -204,10 +204,14 @@ impl PresetEffect {
         v
     }
 
+    fn number(&self, name: &str) -> f64 {
+        let v = self.value_or_default(name).as_f64().or_else(|| self.default_of(name).and_then(|d| d.as_f64())).unwrap_or(0.0);
+        self.clamp(name, v)
+    }
+
     /// An integer property, clamped as its setter clamps it.
     pub fn int(&self, name: &str) -> i32 {
-        let v = self.value_or_default(name).as_f64().or_else(|| self.default_of(name).and_then(|d| d.as_f64())).unwrap_or(0.0);
-        self.clamp(name, v).clamp(i32::MIN as f64, i32::MAX as f64) as i32
+        self.number(name).clamp(i32::MIN as f64, i32::MAX as f64) as i32
     }
 
     pub fn set_int(&mut self, name: &str, v: i32) {
@@ -217,8 +221,7 @@ impl PresetEffect {
 
     /// A float property, clamped as its setter clamps it.
     pub fn float(&self, name: &str) -> f32 {
-        let v = self.value_or_default(name).as_f64().or_else(|| self.default_of(name).and_then(|d| d.as_f64())).unwrap_or(0.0);
-        self.clamp(name, v) as f32
+        self.number(name) as f32
     }
 
     pub fn set_float(&mut self, name: &str, v: f32) {

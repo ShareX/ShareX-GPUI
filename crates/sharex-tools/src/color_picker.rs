@@ -114,24 +114,13 @@ pub fn color_at(style: DrawStyle, slider: bool, point: (f64, f64), size: (f64, f
     let x = clamp01((point.0 - bx) / (bw - 1.0).max(1.0));
     // The box and the slider are both the control's full height.
     let y = clamp01(point.1 / (size.1 - 1.0).max(1.0));
-    let sy = y;
-    let alpha = selected[3];
     let hsb = Hsb::from_rgba(selected);
-    let [r, g, b, _] = selected;
-    match (style, slider) {
-        (DrawStyle::Hue, true) => from_hsv(1.0 - sy, hsb.saturation, hsb.brightness, alpha),
-        (DrawStyle::Hue, false) => from_hsv(hsb.hue, x, 1.0 - y, alpha),
-        (DrawStyle::Saturation, true) => from_hsv(hsb.hue, 1.0 - sy, hsb.brightness, alpha),
-        (DrawStyle::Saturation, false) => from_hsv(x, hsb.saturation, 1.0 - y, alpha),
-        (DrawStyle::Brightness, true) => from_hsv(hsb.hue, hsb.saturation, 1.0 - sy, alpha),
-        (DrawStyle::Brightness, false) => from_hsv(x, 1.0 - y, hsb.brightness, alpha),
-        (DrawStyle::Red, true) => [to_byte(1.0 - sy), g, b, alpha],
-        (DrawStyle::Red, false) => [r, to_byte(1.0 - y), to_byte(x), alpha],
-        (DrawStyle::Green, true) => [r, to_byte(1.0 - sy), b, alpha],
-        (DrawStyle::Green, false) => [to_byte(1.0 - y), g, to_byte(x), alpha],
-        (DrawStyle::Blue, true) => [r, g, to_byte(1.0 - sy), alpha],
-        (DrawStyle::Blue, false) => [to_byte(x), to_byte(1.0 - y), b, alpha],
+    if style == DrawStyle::Hue && slider {
+        // The slider shows the hues at their fullest, but a pick keeps the selected color's saturation and brightness.
+        return from_hsv(1.0 - y, hsb.saturation, hsb.brightness, selected[3]);
     }
+    let [r, g, b] = pixel_color_hsb(style, slider, x, y, selected, hsb);
+    [r, g, b, selected[3]]
 }
 
 /// `GetBoxPoint`: the box marker's centre, in the control's coordinates.

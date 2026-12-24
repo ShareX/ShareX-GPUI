@@ -95,11 +95,7 @@ pub(crate) fn timeline<V: TimelineHost>(
     let track = p.control_background;
     let accent = p.accent_start;
     // `AccentPalette.GetHaloColor` and `GetTextColorOn`.
-    let halo = if sharex_theme::accent::contrast_ratio(accent, Rgba8::BLACK) >= sharex_theme::accent::contrast_ratio(accent, Rgba8::WHITE) {
-        Rgba8::BLACK
-    } else {
-        Rgba8::WHITE
-    };
+    let halo = sharex_theme::accent::halo_color(accent);
     let grip = p.accent_foreground;
     let view = cx.entity().downgrade();
     let paint_focus = focus.clone();

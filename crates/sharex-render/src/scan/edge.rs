@@ -272,13 +272,11 @@ impl Edge {
             if slope < MAX_S32 {
                 success = self.update_line(self.snapped_x, self.snapped_y, new_snapped_x, new_snapped_y, slope);
             }
-            oldx = newx;
-            oldy = newy;
             if !(count > 0 && !success) {
                 break;
             }
+            (oldx, oldy) = (newx, newy);
         }
-        let _ = (oldx, oldy);
         self.qx = newx;
         self.qy = newy;
         self.qdx = dx;

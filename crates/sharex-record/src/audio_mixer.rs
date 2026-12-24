@@ -239,28 +239,6 @@ impl AudioMixer {
         ((frames as i128) * 1_000_000_000 / (Self::SAMPLE_RATE as i128)) as i64
     }
 
-    /// Reads `block`-sized pieces from `*first_frame` up to timeline time `until_ns` and hands each to `write` with its
-    /// first frame, moving `*first_frame` on. Only whole blocks are read unless `partial`, which also reads the rest.
-    pub fn drain_until(
-        &self,
-        block: &mut [i16],
-        first_frame: &mut i64,
-        until_ns: i64,
-        partial: bool,
-        mut write: impl FnMut(&[i16], i64) -> anyhow::Result<()>,
-    ) -> anyhow::Result<()> {
-        let end_frame = Self::ns_to_frames(until_ns.max(0));
-        let block_frames = (block.len() / Self::CHANNELS) as i64;
-        while *first_frame + block_frames <= end_frame || (partial && *first_frame < end_frame) {
-            let count = block_frames.min(end_frame - *first_frame) as usize;
-            let out = &mut block[..count * Self::CHANNELS];
-            self.read(*first_frame, out);
-            write(out, *first_frame)?;
-            *first_frame += count as i64;
-        }
-        Ok(())
-    }
-
     /// Reads interleaved stereo 16-bit PCM starting at `first_frame` into `destination`.
     /// Any unwritten frames (gaps) produce silence (`0`).
     pub fn read(&self, first_frame: i64, destination: &mut [i16]) {
@@ -285,6 +263,39 @@ impl AudioMixer {
             }
         }
         state.consumed = first_frame + (frame_count as i64);
+    }
+}
+
+/// Takes the sound out of an [`AudioMixer`] from the start of the recording on, in blocks of 10 ms.
+pub(crate) struct AudioPump {
+    mixer: Arc<AudioMixer>,
+    block: [i16; 480 * AudioMixer::CHANNELS],
+    next_frame: i64,
+}
+
+impl AudioPump {
+    pub(crate) fn new(mixer: Arc<AudioMixer>) -> Self {
+        Self { mixer, block: [0; 480 * AudioMixer::CHANNELS], next_frame: 0 }
+    }
+
+    /// Hands what there is up to timeline time `until_ns` to `write`, each block with its first frame. Only whole blocks
+    /// are read unless `partial`, which also reads the rest.
+    pub(crate) fn drain_until(
+        &mut self,
+        until_ns: i64,
+        partial: bool,
+        mut write: impl FnMut(&[i16], i64) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let end_frame = AudioMixer::ns_to_frames(until_ns.max(0));
+        let block_frames = (self.block.len() / AudioMixer::CHANNELS) as i64;
+        while self.next_frame + block_frames <= end_frame || (partial && self.next_frame < end_frame) {
+            let count = block_frames.min(end_frame - self.next_frame);
+            let out = &mut self.block[..count as usize * AudioMixer::CHANNELS];
+            self.mixer.read(self.next_frame, out);
+            write(out, self.next_frame)?;
+            self.next_frame += count;
+        }
+        Ok(())
     }
 }
 

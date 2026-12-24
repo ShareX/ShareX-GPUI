@@ -1,6 +1,6 @@
 //! `MatroskaMetadataReader`: EBML header, Segment Info, Tracks and Tags.
 
-use super::{Collector, V, fmt, format_duration, hex_upper, latin1, n0};
+use super::{Collector, V, decode_text, fmt, format_duration, hex_upper, n0};
 
 const MAXIMUM_ELEMENT: u64 = 128 * 1024 * 1024;
 
@@ -123,10 +123,7 @@ fn float(v: &[u8]) -> f64 {
 }
 
 fn string(v: &[u8]) -> String {
-    match std::str::from_utf8(v) {
-        Ok(s) => s.trim_end_matches('\0').to_string(),
-        Err(_) => latin1(v).trim_end_matches('\0').to_string(),
-    }
+    decode_text(v)
 }
 
 /// The Segment element after the EBML header, if any.

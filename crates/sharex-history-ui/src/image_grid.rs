@@ -389,11 +389,11 @@ impl HistoryView {
     fn load_next_batch(&mut self, cx: &mut Context<Self>) {
         let batch = self.image_settings().max_item_count;
         let total = self.filtered.len();
-        if let Some(grid) = self.grid.as_mut() {
-            if grid.loaded_count < total {
-                grid.loaded_count = if batch <= 0 { total } else { (grid.loaded_count + batch as usize).min(total) };
-                cx.notify();
-            }
+        if let Some(grid) = self.grid.as_mut()
+            && grid.loaded_count < total
+        {
+            grid.loaded_count = if batch <= 0 { total } else { (grid.loaded_count + batch as usize).min(total) };
+            cx.notify();
         }
     }
 
@@ -470,8 +470,9 @@ impl HistoryView {
     fn select_card(&mut self, index: usize, modifiers: Modifiers, cx: &mut Context<Self>) {
         let Some(&item) = self.filtered.get(index) else { return };
         let id = self.items[item].id;
-        if modifiers.shift && self.anchor.is_some() {
-            let anchor = self.anchor.unwrap_or(index);
+        if modifiers.shift
+            && let Some(anchor) = self.anchor
+        {
             let (a, b) = if anchor <= index { (anchor, index) } else { (index, anchor) };
             self.selection = (a..=b).map(|r| self.items[self.filtered[r]].id).collect();
         } else if sharex_ui::keys::ctrl_held(&modifiers) {

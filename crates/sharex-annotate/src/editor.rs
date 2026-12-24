@@ -398,11 +398,7 @@ impl Editor {
                 out.push((Handle::SegmentStart, a.start));
                 out.push((Handle::SegmentEnd, a.end));
                 if a.curve().is_some() {
-                    let anchor = match a.curve() {
-                        Some(c) if c.activated => c.point,
-                        _ => a.start.midpoint(a.end),
-                    };
-                    out.push((Handle::SegmentCenter, anchor));
+                    out.push((Handle::SegmentCenter, a.curve_anchor()));
                 }
             }
             Kind::Freehand { .. } => {}
@@ -677,9 +673,6 @@ impl Editor {
         let bounds = rect.round_out();
         let image_rect = crate::geometry::IntRect { x: 0, y: 0, width: self.document.width(), height: self.document.height() };
         let Some(r) = bounds.intersect(&image_rect) else { return Changes::NONE };
-        if r.width < 1 || r.height < 1 {
-            return Changes::NONE;
-        }
         let before = self.snapshot();
         let cropped = image::imageops::crop_imm(&*self.document.image, r.x as u32, r.y as u32, r.width, r.height).to_image();
         self.document.image = Arc::new(cropped);
@@ -728,12 +721,12 @@ impl Editor {
         self.cancel_interaction();
 
         if self.tool == EditorTool::Crop {
-            if let Some(r) = self.pending_crop {
-                if r.contains(p) {
-                    // Inside the pending crop: moves it (`Crop_Move`).
-                    self.interaction = Interaction::CropDrag { handle: CropHandle::Move, start: p, original: r };
-                    return PressResult::Cropping;
-                }
+            if let Some(r) = self.pending_crop
+                && r.contains(p)
+            {
+                // Inside the pending crop: moves it (`Crop_Move`).
+                self.interaction = Interaction::CropDrag { handle: CropHandle::Move, start: p, original: r };
+                return PressResult::Cropping;
             }
             self.pending_crop = None;
         }
@@ -1276,9 +1269,6 @@ fn apply_handle(a: &mut Annotation, original: &Annotation, handle: Handle, origi
             };
             a.start = new_rect.top_left();
             a.end = new_rect.bottom_right();
-            if let Kind::Step { .. } = a.kind {
-                a.start = original.start + delta;
-            }
             if balloon {
                 a.kind = original.kind.clone();
                 a.resize_balloon_tail(r);
@@ -1425,15 +1415,15 @@ impl Editor {
     /// text removes a text annotation; a speech balloon stays without text. Returns the changes.
     pub fn finish_text_edit(&mut self, text: &str, natural_size: impl Fn(&Annotation) -> (f32, f32)) -> Changes {
         let Some((id, before)) = self.text_edit.take() else { return Changes::NONE };
-        if let Some(a) = self.document.find_mut(id) {
-            if let Kind::SpeechBalloon { text: t, .. } = &mut a.kind {
-                *t = text.to_string();
-                if before.annotations.iter().find(|b| b.id == id) != Some(&*a) {
-                    self.push_undo(before);
-                }
-                self.selected = Some(id);
-                return Changes::SELECTION;
+        if let Some(a) = self.document.find_mut(id)
+            && let Kind::SpeechBalloon { text: t, .. } = &mut a.kind
+        {
+            *t = text.to_string();
+            if before.annotations.iter().find(|b| b.id == id) != Some(&*a) {
+                self.push_undo(before);
             }
+            self.selected = Some(id);
+            return Changes::SELECTION;
         }
         if text.trim().is_empty() {
             self.document.annotations.retain(|a| a.id != id);

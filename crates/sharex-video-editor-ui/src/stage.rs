@@ -140,8 +140,7 @@ fn caught(degrees: f64) -> f64 {
 
 /// [`caught`], in whole degrees.
 fn turned(degrees: f64) -> f64 {
-    let d = caught(degrees).round();
-    if d == -180.0 { 180.0 } else { d }
+    caught(degrees).round()
 }
 
 /// The middle, length and turn of a line with one end dragged to `at`, `tip` when it is the end it points to. The `other`

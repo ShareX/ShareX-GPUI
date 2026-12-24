@@ -16,10 +16,10 @@ pub mod sk_stroke;
 mod sys;
 pub mod text;
 
-use effects::{blur_reach, crop, gaussian_blur, highlight, pixelate, pixelate_bounds, pixmap_from_rgba, radius_to_sigma};
+use effects::{blur_reach, crop, gaussian_blur, highlight, pixelate, pixelate_bounds, pixmap_from_image, radius_to_sigma};
 use image::RgbaImage;
 use sharex_annotate::{Annotation, Document, IntRect, Kind, Point, Rect, Rgba8, TextMeasure};
-use shapes::{outline, region_path, step_path, Figure};
+use shapes::{outline, region_path, skia_rect, step_path, Figure};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tiny_skia::{
@@ -227,6 +227,11 @@ impl std::hash::Hash for ImageKey {
     }
 }
 
+/// `image` as a premultiplied pixmap, a transparent pixel when there is no memory for it.
+fn pixmap_of(image: &RgbaImage) -> Pixmap {
+    pixmap_from_image(image).unwrap_or_else(|| Pixmap::new(1, 1).unwrap())
+}
+
 impl Renderer {
     pub fn new() -> Self {
         Self::default()
@@ -235,15 +240,12 @@ impl Renderer {
     /// The source image as a premultiplied pixmap, cached while the image is unchanged.
     pub fn source(&mut self, image: &Arc<RgbaImage>) -> Arc<Pixmap> {
         let key = ImageKey::of(image);
-        if let Some((k, p)) = &self.source {
-            if *k == key {
-                return p.clone();
-            }
+        if let Some((k, p)) = &self.source
+            && *k == key
+        {
+            return p.clone();
         }
-        let pixmap = Arc::new(
-            pixmap_from_rgba(image.width().max(1), image.height().max(1), image.as_raw())
-                .unwrap_or_else(|| Pixmap::new(1, 1).unwrap()),
-        );
+        let pixmap = Arc::new(pixmap_of(image));
         self.source = Some((key, pixmap.clone()));
         self.blurred.clear();
         self.regions.clear();
@@ -376,6 +378,16 @@ impl Renderer {
         Some(processed)
     }
 
+    /// Fills the shape of the effect annotation `a`, drawn through `transform`, with the pixels of `area` as `make`
+    /// processes them ([`Self::region`]).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_region(&mut self, target: &mut Pixmap, source: &Arc<Pixmap>, a: &Annotation, view: View, transform: Transform, area: IntRect, ellipse: bool, make: impl FnOnce(&Pixmap) -> Pixmap) {
+        let Some(region) = self.region(a, source, area, make) else { return };
+        let Some(path) = region_path(a.rect(), ellipse) else { return };
+        let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
+        fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
+    }
+
     /// Draws `annotations` onto `target` through `view`. `source` is the document image the effects read.
     pub fn draw<'a>(
         &mut self,
@@ -412,7 +424,7 @@ impl Renderer {
     /// took four times as long (a 3840 x 2160 image at 75%: 39 ms a frame against 9.4 ms, measured).
     fn draw_spotlights(&mut self, target: &mut Pixmap, document: &Document, source: &Arc<Pixmap>, spots: &[&&Annotation], view: View) {
         let image = document.image_rect();
-        let Some(outside) = tiny_skia::Rect::from_ltrb(image.left, image.top, image.right, image.bottom)
+        let Some(outside) = skia_rect(image)
             .map(tiny_skia::PathBuilder::from_rect)
             .and_then(|p| p.transform(view.transform))
         else {
@@ -441,13 +453,7 @@ impl Renderer {
         let darken = solid(Rgba8::BLACK.with_alpha(darken));
         effects::par_bands(target.data_mut(), w as usize * 4, h as usize, (w * h) as usize, |first, rows| {
             let rows_in_band = (rows.len() / (w as usize * 4)) as u32;
-            let lit = &mask.data()[first * w as usize..][..(rows_in_band * w) as usize];
-            let (Some(mut band), Some(mask)) = (
-                tiny_skia::PixmapMut::from_bytes(rows, w, rows_in_band),
-                tiny_skia::IntSize::from_wh(w, rows_in_band).and_then(|size| Mask::from_vec(lit.to_vec(), size)),
-            ) else {
-                return;
-            };
+            let (Some(mut band), Some(mask)) = (tiny_skia::PixmapMut::from_bytes(rows, w, rows_in_band), mask_rows(&mask, first as u32, rows_in_band)) else { return };
             let shift = Transform::from_translate(0.0, -(first as f32));
             if let Some(blurred) = &blurred {
                 band.fill_path(&outside, &pattern(blurred, view.transform), FillRule::Winding, shift, Some(&mask));
@@ -458,24 +464,19 @@ impl Renderer {
 
     fn draw_annotation(&mut self, target: &mut Pixmap, source: &Arc<Pixmap>, a: &Annotation, view: View, step_radius: &dyn Fn(&Annotation) -> f32) {
         let rect = a.rect();
-        let rotation = if a.rotation != 0.0 {
-            let c = rect.center();
-            Transform::from_rotate_at(a.rotation, c.x, c.y)
-        } else {
-            Transform::identity()
-        };
+        let rotation = turn(a.rotation, rect.center());
         let transform = view.transform.pre_concat(rotation);
 
         // While dragged, an effect fills its shape from a whole-image copy (`UpdateEffectFromInteractionCache`).
-        if self.interacting == Some(a.id) {
-            if let Some(key) = EffectKey::of(a) {
-                let ellipse = matches!(a.kind, Kind::Blur { ellipse: true, .. } | Kind::Pixelate { ellipse: true, .. });
-                let copy = self.effect_copy_of(source, key);
-                if let Some(path) = region_path(rect, ellipse) {
-                    fill_image(target, &path, transform, &copy, FilterQuality::Nearest, view.transform, self.exact);
-                }
-                return;
+        if self.interacting == Some(a.id)
+            && let Some(key) = EffectKey::of(a)
+        {
+            let ellipse = matches!(a.kind, Kind::Blur { ellipse: true, .. } | Kind::Pixelate { ellipse: true, .. });
+            let copy = self.effect_copy_of(source, key);
+            if let Some(path) = region_path(rect, ellipse) {
+                fill_image(target, &path, transform, &copy, FilterQuality::Nearest, view.transform, self.exact);
             }
+            return;
         }
 
         match &a.kind {
@@ -485,33 +486,19 @@ impl Renderer {
                 let sigma = amount.max(0.0);
                 let reach = blur_reach(sigma) as f32;
                 let area = rotated_bounds(rect, a.rotation).inflate(reach, reach).round_out();
-                if let Some(region) = self.region(a, source, area, |p| gaussian_blur(p, sigma)) {
-                    if let Some(path) = region_path(rect, *ellipse) {
-                        let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                        fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                    }
-                }
+                self.draw_region(target, source, a, view, transform, area, *ellipse, |p| gaussian_blur(p, sigma));
             }
             Kind::Pixelate { amount, ellipse } => {
                 let amount = *amount;
                 // The cells sit on the image's grid, not the shape's, so they are the ones the whole-image copy shows
                 // while the shape is dragged, and stay put when it is moved.
                 let area = pixelate_bounds(rotated_bounds(rect, a.rotation).round_out(), amount);
-                if let Some(region) = self.region(a, source, area, |p| pixelate(p, amount)) {
-                    if let Some(path) = region_path(rect, *ellipse) {
-                        let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                        fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                    }
-                }
+                self.draw_region(target, source, a, view, transform, area, *ellipse, |p| pixelate(p, amount));
             }
             Kind::Highlight => {
                 let fill = a.fill_color;
-                if let Some(region) = self.region(a, source, rotated_bounds(rect, a.rotation).round_out(), |p| highlight(p, fill)) {
-                    if let Some(path) = region_path(rect, false) {
-                        let offset = view.transform.pre_translate(region.1.x as f32, region.1.y as f32);
-                        fill_image(target, &path, transform, &region.0, FilterQuality::Nearest, offset, self.exact);
-                    }
-                }
+                let area = rotated_bounds(rect, a.rotation).round_out();
+                self.draw_region(target, source, a, view, transform, area, false, |p| highlight(p, fill));
             }
             Kind::Magnify { zoom, ellipse, border_style } => {
                 let zoom = zoom.max(1.0);
@@ -526,9 +513,8 @@ impl Renderer {
                 if a.stroke_color.a > 0 && a.stroke_width > 0.0 {
                     let w = a.stroke_width;
                     let inner = rect.inflate(-w / 2.0, -w / 2.0);
-                    let path = if *ellipse { shapes::ellipse(inner) } else { shapes::rounded_rect(inner, 0.0) };
-                    if let Some(path) = path {
-                        let pen = shapes::Pen::new(w, if border_style.round_cap() { tiny_skia::LineCap::Round } else { tiny_skia::LineCap::Butt }, tiny_skia::LineJoin::Miter, *border_style);
+                    if let Some(path) = region_path(inner, *ellipse) {
+                        let pen = shapes::Pen::new(w, tiny_skia::LineJoin::Miter, *border_style);
                         target.stroke_path(&path, &solid(a.stroke_color), &pen.to_stroke(), transform, None);
                     }
                 }
@@ -578,9 +564,8 @@ impl Renderer {
                 let spec = text::TextSpec { text: &label, family: text::DEFAULT_FAMILY, size: text.font_size * 0.6, bold: text.bold, italic: false };
                 let mut engine = text::engine();
                 let (w, h) = engine.measure(&spec);
-                let top_left = Point::new(a.start.x - w / 2.0, a.start.y - h / 2.0);
-                let p = view.transform.apply(top_left);
-                engine.draw(target, &spec, text.color, p.0, p.1, view.scale);
+                let p = map_point(&view.transform, Point::new(a.start.x - w / 2.0, a.start.y - h / 2.0));
+                engine.draw(target, &spec, text.color, p.x, p.y, view.scale);
             }
             Kind::SpeechBalloon { text, style, corner_radius, tail_enabled, .. } => {
                 use sharex_annotate::balloon::tail_from_center;
@@ -636,14 +621,7 @@ impl Renderer {
                 draw_text(target, transform);
             }
             Kind::Image { image, .. } => {
-                let key = ImageKey::of(&image.0);
-                let pixmap = self
-                    .images
-                    .entry(key)
-                    .or_insert_with(|| {
-                        Arc::new(pixmap_from_rgba(image.width().max(1), image.height().max(1), image.0.as_raw()).unwrap_or_else(|| Pixmap::new(1, 1).unwrap()))
-                    })
-                    .clone();
+                let pixmap = self.images.entry(ImageKey::of(&image.0)).or_insert_with(|| Arc::new(pixmap_of(&image.0))).clone();
                 draw_stretched(target, &pixmap, rect, transform, self.exact);
             }
             // Drawn at the size it is shown into a square centered in the rectangle, so it is never stretched.
@@ -735,16 +713,17 @@ fn draw_stretched(target: &mut Pixmap, pixmap: &Pixmap, rect: Rect, transform: T
         fill_image(target, &path, transform, pixmap, image_filter(&pattern), pattern, exact);
     }
 }
-trait ApplyPoint {
-    fn apply(&self, p: Point) -> (f32, f32);
+
+/// `p` through `t`.
+fn map_point(t: &Transform, p: Point) -> Point {
+    let mut mapped = tiny_skia::Point::from_xy(p.x, p.y);
+    t.map_point(&mut mapped);
+    Point::new(mapped.x, mapped.y)
 }
 
-impl ApplyPoint for Transform {
-    fn apply(&self, p: Point) -> (f32, f32) {
-        let mut pts = [tiny_skia::Point::from_xy(p.x, p.y)];
-        self.map_points(&mut pts);
-        (pts[0].x, pts[0].y)
-    }
+/// A turn by `degrees` about `center`.
+fn turn(degrees: f32, center: Point) -> Transform {
+    if degrees == 0.0 { Transform::identity() } else { Transform::from_rotate_at(degrees, center.x, center.y) }
 }
 
 /// The fill color of figures marked filled: arrows and freehand heads take the stroke color.
@@ -1087,28 +1066,15 @@ pub struct TextCaret {
 }
 
 impl TextCaret {
-    fn rotation(&self) -> Transform {
-        if self.rotation != 0.0 {
-            Transform::from_rotate_at(self.rotation, self.center.x, self.center.y)
-        } else {
-            Transform::identity()
-        }
-    }
-
     /// The image point of layout box point (`x`, `y`).
     pub fn to_image(&self, x: f32, y: f32) -> Point {
-        let mut p = [tiny_skia::Point::from_xy(self.origin.x + x, self.origin.y + y)];
-        self.rotation().map_points(&mut p);
-        Point::new(p[0].x, p[0].y)
+        map_point(&turn(self.rotation, self.center), Point::new(self.origin.x + x, self.origin.y + y))
     }
 
     /// The layout box point of image point `p`.
     pub fn to_layout(&self, p: Point) -> (f32, f32) {
-        let mut q = [tiny_skia::Point::from_xy(p.x, p.y)];
-        if let Some(inverse) = self.rotation().invert() {
-            inverse.map_points(&mut q);
-        }
-        (q[0].x - self.origin.x, q[0].y - self.origin.y)
+        let q = turn(self.rotation, self.center).invert().map_or(p, |inverse| map_point(&inverse, p));
+        (q.x - self.origin.x, q.y - self.origin.y)
     }
 }
 
@@ -1143,8 +1109,7 @@ pub fn text_natural_size(text: &str, style: &sharex_annotate::TextStyle, stroke_
 
 fn clip_mask(target: &Pixmap, clip: &Rect, transform: Transform) -> Option<Mask> {
     let mut mask = Mask::new(target.width(), target.height())?;
-    let r = tiny_skia::Rect::from_ltrb(clip.left, clip.top, clip.right, clip.bottom)?;
-    mask.fill_path(&tiny_skia::PathBuilder::from_rect(r), FillRule::Winding, true, transform);
+    mask.fill_path(&tiny_skia::PathBuilder::from_rect(skia_rect(*clip)?), FillRule::Winding, true, transform);
     Some(mask)
 }
 
@@ -1186,15 +1151,15 @@ fn fill_pattern_in_bands(target: &mut Pixmap, path: &Path, image: &Pixmap, quali
     effects::par_bands(rows, w as usize * 4, (y1 - y0) as usize, pixels, |first, rows| {
         let n = (rows.len() / (w as usize * 4)) as u32;
         let top = y0 as usize + first;
-        let covered = &mask.data()[top * w as usize..][..(n * w) as usize];
-        let (Some(mut band), Some(mask)) = (
-            tiny_skia::PixmapMut::from_bytes(rows, w, n),
-            tiny_skia::IntSize::from_wh(w, n).and_then(|size| Mask::from_vec(covered.to_vec(), size)),
-        ) else {
-            return;
-        };
+        let (Some(mut band), Some(mask)) = (tiny_skia::PixmapMut::from_bytes(rows, w, n), mask_rows(&mask, top as u32, n)) else { return };
         band.fill_path(&area, &paint(), FillRule::Winding, Transform::from_translate(0.0, -(top as f32)), Some(&mask));
     });
+}
+
+/// `rows` rows of `mask` from row `first`.
+pub(crate) fn mask_rows(mask: &Mask, first: u32, rows: u32) -> Option<Mask> {
+    let w = mask.width();
+    Mask::from_vec(mask.data()[(first * w) as usize..][..(rows * w) as usize].to_vec(), tiny_skia::IntSize::from_wh(w, rows)?)
 }
 
 /// tiny-skia applies a fill's transform to its shader too, so a pattern that should land at `device` (its transform

@@ -25,11 +25,15 @@ pub struct NoteItem {
     pub color: Color,
 }
 
+/// The signed-in user's name (`Environment.UserName`), empty when the system does not say.
+pub fn user_name() -> String {
+    std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
+}
+
 impl Default for NoteItem {
     /// The C# default author is `Environment.UserName`.
     fn default() -> Self {
-        let author = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
-        Self { position: Point::default(), author, text: String::new(), color: Color::rgb(0xFF, 0xD7, 0x40) }
+        Self { position: Point::default(), author: user_name(), text: String::new(), color: Color::rgb(0xFF, 0xD7, 0x40) }
     }
 }
 

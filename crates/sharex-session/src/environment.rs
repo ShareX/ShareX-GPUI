@@ -47,10 +47,10 @@ impl Environment {
     pub fn from_process() -> Self {
         let mut env = Environment::default();
         for name in Self::VARIABLES {
-            if let Ok(value) = std::env::var(name).map(|v| if Self::PRESENCE_ONLY.contains(name) { "set".to_string() } else { v }) {
-                if !value.is_empty() {
-                    env.variables.insert((*name).to_string(), value);
-                }
+            if let Ok(value) = std::env::var(name).map(|v| if Self::PRESENCE_ONLY.contains(name) { "set".to_string() } else { v })
+                && !value.is_empty()
+            {
+                env.variables.insert((*name).to_string(), value);
             }
         }
         // A native ShareX started by another AppImage inherits its `$APPIMAGE` (#1285).

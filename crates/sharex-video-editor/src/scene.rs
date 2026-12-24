@@ -1,7 +1,7 @@
 //! What is where on the canvas at a moment: plain numbers from the project, which the compositor draws and the window
 //! finds clicks and puts handles by.
 
-use crate::model::{Clip, Content, Id, MediaKind, Placement, Project, Shape, ShapeKind, Side, Track, TrackKind, Transition, TransitionKind, Zoom, ZOOMS};
+use crate::model::{Clip, Content, Id, MediaKind, Project, Shape, ShapeKind, Side, Track, TrackKind, Transition, TransitionKind, Zoom, ZOOMS};
 use crate::time::Time;
 
 /// The canvas height that text and shapes are laid out for, in pixels; they are then drawn at any size.
@@ -255,7 +255,7 @@ pub fn items<'a>(project: &'a Project, time: Time, size: (f64, f64), bypass: Opt
 
 fn item<'a>(project: &Project, track: usize, clip: &'a Clip, time: Time, size: (f64, f64), view: View, effect: &Effect) -> Option<Item<'a>> {
     let (w, h) = natural_size(project, clip)?;
-    let p: &Placement = &clip.placement;
+    let p = &clip.placement;
     let (x, y) = view.apply((0.5 + p.x + effect.offset.0, 0.5 + p.y + effect.offset.1));
     let scale = p.scale * effect.scale * view.scale;
     Some(Item {

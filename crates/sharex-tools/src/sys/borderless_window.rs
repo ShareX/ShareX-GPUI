@@ -43,7 +43,7 @@ mod windows {
     }
 
     fn rect(r: RECT) -> Rect {
-        Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
+        Rect::from_ltrb(r.left, r.top, r.right, r.bottom)
     }
 
     impl Backend for Win32 {
@@ -94,7 +94,7 @@ mod windows {
         }
 
         fn search_window(&self, title: &str) -> Handle {
-            let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+            let wide = crate::sys::windows::wide(title);
             let found = unsafe { FindWindowW(std::ptr::null(), wide.as_ptr()) };
             if !found.is_null() {
                 return found as Handle;

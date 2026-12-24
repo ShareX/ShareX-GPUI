@@ -5,6 +5,7 @@
 //! same ones the GIF trimmer's re-encode uses. The file is written beside the output under a temporary name and moved
 //! over it once complete.
 
+use crate::animated_gif_trimmer::TemporaryFile;
 use crate::image_converter::GifQuality;
 use crate::image_converter::gif::quantize;
 use crate::image_resizer::{self, ImageResizeMode};
@@ -36,13 +37,7 @@ fn validate(files: &[impl AsRef<Path>]) -> Result<()> {
 
 /// `GetPreviewSize`: the size scaled down so its longer side is at most [`MAX_PREVIEW_DIMENSION`].
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
-    let largest = width.max(height);
-    if largest <= MAX_PREVIEW_DIMENSION {
-        return (width, height);
-    }
-    let scale = f64::from(MAX_PREVIEW_DIMENSION) / f64::from(largest);
-    // `Math.Round`: halves to even.
-    (((f64::from(width) * scale).round_ties_even() as u32).max(1), ((f64::from(height) * scale).round_ties_even() as u32).max(1))
+    image_resizer::size_within(width, height, MAX_PREVIEW_DIMENSION)
 }
 
 /// A frame fitted to `canvas` (`ImageResizerService.Resize(source, width, height, ImageResizeMode.Fit)`): the frame
@@ -77,23 +72,16 @@ pub fn create(output: &Path, files: &[impl AsRef<Path>], delay: u32, loop_animat
     ensure!(repeat_count <= MAX_REPEAT_COUNT, "The repeat count must be at most {MAX_REPEAT_COUNT}.");
     let folder = output.parent().filter(|p| !p.as_os_str().is_empty()).context("An output folder is required.")?;
     fs::create_dir_all(folder)?;
-    let name = output.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let temporary = folder.join(format!(".{name}.{nonce:x}.tmp"));
-    let result = write(&temporary, files, delay, loop_animation, repeat_count).and_then(|()| {
-        // `File.Move(temporary, output, overwrite: true)`.
-        fs::rename(&temporary, output).or_else(|_| fs::copy(&temporary, output).map(|_| ())).context("moving the GIF into place")
-    });
-    if temporary.exists() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    let temporary = TemporaryFile::create(output)?;
+    write(temporary.file(), files, delay, loop_animation, repeat_count)?;
+    // `File.Move(temporary, output, overwrite: true)`.
+    temporary.persist(output)
 }
 
-fn write(path: &Path, files: &[impl AsRef<Path>], delay: u32, loop_animation: bool, repeat_count: u32) -> Result<()> {
+fn write(file: &File, files: &[impl AsRef<Path>], delay: u32, loop_animation: bool, repeat_count: u32) -> Result<()> {
     let first = load(files[0].as_ref())?;
     let canvas = first.dimensions();
-    let mut writer = BufWriter::new(File::create(path)?);
+    let mut writer = BufWriter::new(file);
     let mut add = |frame: RgbaImage, first_frame: bool| -> Result<()> {
         let indexed = quantize(&fit(frame, canvas)?, GifQuality::Adaptive)?;
         if first_frame {
@@ -167,7 +155,7 @@ mod tests {
             assert_eq!(frame.delay().numer_denom_ms(), (250, 1));
         }
         // No temporary file is left.
-        assert_eq!(fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count(), 0);
+        assert_eq!(fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with(".sharex-gif-")).count(), 0);
     }
 
     #[test]

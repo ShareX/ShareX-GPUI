@@ -13,7 +13,7 @@
 
 use tiny_skia::{LineCap, LineJoin, Point, Stroke};
 
-use crate::scan::geometry::{self, chop_cubic_at, pt};
+use crate::scan::geometry::{chop_cubic_at, find_cubic_max_curvature, pt, set_length, unit_quad_roots};
 use crate::sk_path::{build_unit_arc, Affine, SkPath, Verb, NEARLY_ZERO, ROOT2_OVER2};
 
 fn add(a: Point, b: Point) -> Point {
@@ -68,19 +68,6 @@ fn degenerate_vector(v: Point) -> bool {
     !can_normalize(v.x, v.y)
 }
 
-/// `set_point_length` (`SkPoint::setLength`, `setNormalize`): the vector scaled to `length` in doubles, or `None`
-/// (Skia sets it to zero) when the result isn't finite or is zero.
-fn set_length(x: f32, y: f32, length: f32) -> Option<Point> {
-    let (xx, yy) = (x as f64, y as f64);
-    let dmag = (xx * xx + yy * yy).sqrt();
-    let dscale = length as f64 / dmag;
-    let (x, y) = ((x as f64 * dscale) as f32, (y as f64 * dscale) as f32);
-    if !x.is_finite() || !y.is_finite() || (x == 0.0 && y == 0.0) {
-        return None;
-    }
-    Some(pt(x, y))
-}
-
 /// `set_normal_unitnormal(before, after, scale, radius)`: the unit normal (the direction rotated counter-clockwise)
 /// and the normal of `radius`.
 fn set_normal_unit_normal(before: Point, after: Point, scale_: f32, radius: f32) -> Option<(Point, Point)> {
@@ -97,13 +84,6 @@ fn set_normal_unit_normal2(vec: Point, radius: f32) -> Option<(Point, Point)> {
 }
 
 // --- SkGeometry ---------------------------------------------------------------------------------------------
-
-/// `SkFindUnitQuadRoots`: the roots of `A t² + B t + C` in (0, 1), sorted, a double root once.
-fn find_unit_quad_roots(a: f32, b: f32, c: f32) -> Vec<f32> {
-    let mut roots = [0.0; 2];
-    let n = geometry::find_unit_quad_roots(a, b, c, &mut roots);
-    roots[..n].to_vec()
-}
 
 /// `SkEvalQuadAt(src, t)` (`SkQuadCoeff::eval`).
 fn eval_quad_at(src: &[Point; 3], t: f32) -> Point {
@@ -233,78 +213,7 @@ fn find_cubic_inflections(src: &[Point; 4]) -> Vec<f32> {
     let by = src[2].y - 2.0 * src[1].y + src[0].y;
     let cx = src[3].x + 3.0 * (src[1].x - src[2].x) - src[0].x;
     let cy = src[3].y + 3.0 * (src[1].y - src[2].y) - src[0].y;
-    find_unit_quad_roots(bx * cy - by * cx, ax * cy - ay * cx, ax * by - ay * bx)
-}
-
-/// `SkTPin(x, lo, hi)`: `std::max(lo, std::min(x, hi))`.
-fn pin(x: f32, lo: f32, hi: f32) -> f32 {
-    max(lo, min(x, hi))
-}
-
-/// `solve_cubic_poly`: the roots of `coeff[0] t³ + ... + coeff[3]`, pinned to [0, 1], sorted and without repeats.
-fn solve_cubic_poly(coeff: [f32; 4]) -> Vec<f32> {
-    if coeff[0].abs() <= NEARLY_ZERO {
-        return find_unit_quad_roots(coeff[1], coeff[2], coeff[3]);
-    }
-    let inva = 1.0 / coeff[0];
-    let a = coeff[1] * inva;
-    let b = coeff[2] * inva;
-    let c = coeff[3] * inva;
-    let q = (a * a - b * 3.0) / 9.0;
-    let r = (2.0 * a * a * a - 9.0 * a * b + 27.0 * c) / 54.0;
-    let q3 = q * q * q;
-    let r2_minus_q3 = r * r - q3;
-    let adiv3 = a / 3.0;
-    // `SK_ScalarPI`, 3.14159265f.
-    const PI: f32 = std::f32::consts::PI;
-    if r2_minus_q3 < 0.0 {
-        let theta = pin(r / q3.sqrt(), -1.0, 1.0).acos();
-        let neg2_root_q = -2.0 * q.sqrt();
-        let mut t = [
-            pin(neg2_root_q * (theta / 3.0).cos() - adiv3, 0.0, 1.0),
-            pin(neg2_root_q * ((theta + 2.0 * PI) / 3.0).cos() - adiv3, 0.0, 1.0),
-            pin(neg2_root_q * ((theta - 2.0 * PI) / 3.0).cos() - adiv3, 0.0, 1.0),
-        ];
-        // `bubble_sort` and `collaps_duplicates`.
-        for i in (1..3).rev() {
-            for j in (1..=i).rev() {
-                if t[j] < t[j - 1] {
-                    t.swap(j, j - 1);
-                }
-            }
-        }
-        let mut out = t.to_vec();
-        out.dedup_by(|b, a| a == b);
-        out
-    } else {
-        let mut a_ = r.abs() + r2_minus_q3.sqrt();
-        a_ = a_.powf(0.3333333);
-        if r > 0.0 {
-            a_ = -a_;
-        }
-        if a_ != 0.0 {
-            a_ += q / a_;
-        }
-        vec![pin(a_ - adiv3, 0.0, 1.0)]
-    }
-}
-
-/// `formulate_F1DotF2` for one coordinate.
-fn f1_dot_f2(p0: f32, p1: f32, p2: f32, p3: f32) -> [f32; 4] {
-    let a = p1 - p0;
-    let b = p2 - 2.0 * p1 + p0;
-    let c = p3 + 3.0 * (p1 - p2) - p0;
-    [c * c, 3.0 * b * c, 2.0 * b * b + c * a, a * b]
-}
-
-/// `SkFindCubicMaxCurvature`.
-fn find_cubic_max_curvature(src: &[Point; 4]) -> Vec<f32> {
-    let mut cx = f1_dot_f2(src[0].x, src[1].x, src[2].x, src[3].x);
-    let cy = f1_dot_f2(src[0].y, src[1].y, src[2].y, src[3].y);
-    for i in 0..4 {
-        cx[i] += cy[i];
-    }
-    solve_cubic_poly(cx)
+    unit_quad_roots(bx * cy - by * cx, ax * cy - ay * cx, ax * by - ay * bx)
 }
 
 /// `SkFindCubicCusp`: the `t` of the cubic's cusp, or -1.
@@ -826,7 +735,7 @@ fn intersect_quad_ray(line: &[Point; 2], quad: &[Point; 3]) -> Vec<f32> {
     let c = r[0];
     a += c - 2.0 * b;
     b -= c;
-    find_unit_quad_roots(a, 2.0 * b, c)
+    unit_quad_roots(a, 2.0 * b, c)
 }
 
 fn points_within_dist(near: Point, far: Point, limit: f32) -> bool {
@@ -1845,8 +1754,8 @@ mod tests {
     #[test]
     fn geometry_matches_skia() {
         // `SkFindUnitQuadRoots`: (t - 0.25)(t - 0.5) = t² - 0.75 t + 0.125.
-        assert_eq!(find_unit_quad_roots(1.0, -0.75, 0.125), vec![0.25, 0.5]);
-        assert_eq!(find_unit_quad_roots(0.0, 2.0, -1.0), vec![0.5]);
+        assert_eq!(unit_quad_roots(1.0, -0.75, 0.125), vec![0.25, 0.5]);
+        assert_eq!(unit_quad_roots(0.0, 2.0, -1.0), vec![0.5]);
         // A half circle conic's middle.
         let c = Conic { pts: [pt(1.0, 0.0), pt(1.0, 1.0), pt(0.0, 1.0)], w: ROOT2_OVER2 };
         let m = c.eval_at(0.5);

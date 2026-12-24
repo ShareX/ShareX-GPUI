@@ -146,76 +146,7 @@ pub fn build_mp4_ffmpeg_args(
         ]);
     }
 
-    match encoder {
-        Mp4EncoderKind::Vaapi { .. } => {
-            args.extend([
-                "-vf".into(),
-                "format=nv12,hwupload".into(),
-                "-c:v".into(),
-                "h264_vaapi".into(),
-                "-b:v".into(),
-                video_bitrate.to_string(),
-                "-maxrate".into(),
-                video_bitrate.to_string(),
-                "-bufsize".into(),
-                video_bitrate.saturating_mul(2).to_string(),
-            ]);
-        }
-        Mp4EncoderKind::Nvenc => {
-            args.extend([
-                "-c:v".into(),
-                "h264_nvenc".into(),
-                "-preset".into(),
-                "p4".into(),
-                "-pix_fmt".into(),
-                "yuv420p".into(),
-                "-b:v".into(),
-                video_bitrate.to_string(),
-                "-maxrate".into(),
-                video_bitrate.to_string(),
-                "-bufsize".into(),
-                video_bitrate.saturating_mul(2).to_string(),
-            ]);
-        }
-        Mp4EncoderKind::V4l2M2m => {
-            args.extend([
-                "-c:v".into(),
-                "h264_v4l2m2m".into(),
-                "-pix_fmt".into(),
-                "yuv420p".into(),
-                "-b:v".into(),
-                video_bitrate.to_string(),
-            ]);
-        }
-        Mp4EncoderKind::SoftwareX264 => {
-            args.extend([
-                "-c:v".into(),
-                "libx264".into(),
-                "-preset".into(),
-                "veryfast".into(),
-                "-tune".into(),
-                "zerolatency".into(),
-                "-pix_fmt".into(),
-                "yuv420p".into(),
-                "-b:v".into(),
-                video_bitrate.to_string(),
-                "-maxrate".into(),
-                video_bitrate.to_string(),
-                "-bufsize".into(),
-                video_bitrate.saturating_mul(2).to_string(),
-            ]);
-        }
-        Mp4EncoderKind::SoftwareOpenH264 => {
-            args.extend([
-                "-c:v".into(),
-                "libopenh264".into(),
-                "-pix_fmt".into(),
-                "yuv420p".into(),
-                "-b:v".into(),
-                video_bitrate.to_string(),
-            ]);
-        }
-    }
+    append_encoder_args(&mut args, encoder, video_bitrate);
 
     if audio_pipe_fd.is_some() {
         args.extend([
@@ -242,6 +173,32 @@ pub fn build_mp4_ffmpeg_args(
     ]);
 
     args
+}
+
+/// The arguments that select `encoder` and set it up. The probe takes them all, so that an encoder which refuses one is
+/// passed over before the recording starts.
+fn append_encoder_args(args: &mut Vec<String>, encoder: &Mp4EncoderKind, video_bitrate: u32) {
+    if let Mp4EncoderKind::Vaapi { .. } = encoder {
+        args.extend(["-vf".into(), "format=nv12,hwupload".into()]);
+    }
+    args.extend(["-c:v".into(), encoder.ffmpeg_codec().into()]);
+    match encoder {
+        Mp4EncoderKind::Nvenc => args.extend(["-preset", "p4"].map(String::from)),
+        Mp4EncoderKind::SoftwareX264 => args.extend(["-preset", "veryfast", "-tune", "zerolatency"].map(String::from)),
+        Mp4EncoderKind::Vaapi { .. } | Mp4EncoderKind::V4l2M2m | Mp4EncoderKind::SoftwareOpenH264 => {}
+    }
+    if !matches!(encoder, Mp4EncoderKind::Vaapi { .. }) {
+        args.extend(["-pix_fmt".into(), "yuv420p".into()]);
+    }
+    args.extend(["-b:v".into(), video_bitrate.to_string()]);
+    if !matches!(encoder, Mp4EncoderKind::V4l2M2m | Mp4EncoderKind::SoftwareOpenH264) {
+        args.extend([
+            "-maxrate".into(),
+            video_bitrate.to_string(),
+            "-bufsize".into(),
+            video_bitrate.saturating_mul(2).to_string(),
+        ]);
+    }
 }
 
 /// Parses `ffmpeg -hide_banner -encoders` output to detect available H.264/AAC encoders.
@@ -292,10 +249,7 @@ impl LinuxEncoderSink {
         clock: Arc<RecordingClock>,
         mixer: Option<Arc<AudioMixer>>,
     ) -> Result<Self> {
-        if let Some(parent) = crate::parent_dir(&options.output_path) {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("creating output directory {}", parent.display()))?;
-        }
+        crate::create_parent_dir(&options.output_path)?;
         let temp_path = temp_output_path(&options.output_path);
 
         if options.is_gif() {
@@ -401,6 +355,13 @@ fn frames_due(relative_ns: i64, fps: u32) -> u64 {
     (relative_ns.max(0) as u128 * u128::from(fps) / 1_000_000_000) as u64 + 1
 }
 
+/// Writes `pcm` as s16le, through `bytes`.
+fn write_pcm(pipe: &mut File, pcm: &[i16], bytes: &mut Vec<u8>) -> std::io::Result<()> {
+    bytes.clear();
+    bytes.extend(pcm.iter().flat_map(|sample| sample.to_le_bytes()));
+    pipe.write_all(bytes)
+}
+
 impl Mp4EncoderSession {
     fn start(
         options: &RecordingOptions,
@@ -410,7 +371,7 @@ impl Mp4EncoderSession {
         clock: Arc<RecordingClock>,
         mixer: Option<Arc<AudioMixer>>,
     ) -> Result<Self> {
-        let kind = select_working_mp4_encoder(&options.ffmpeg_path, width, height, options.require_hardware_encoder)?;
+        let kind = select_working_mp4_encoder(options, width, height)?;
         let info = kind.info();
 
         // Optional audio pipe fd inherited strictly by the spawned ffmpeg child.
@@ -478,7 +439,7 @@ impl Mp4EncoderSession {
                     .spawn(move || {
                         const CHUNK_FRAMES: usize = 960; // 20 ms at 48 kHz
                         let mut pcm = vec![0i16; CHUNK_FRAMES * AudioMixer::CHANNELS];
-                        let mut bytes = vec![0u8; pcm.len() * 2];
+                        let mut bytes = Vec::with_capacity(pcm.len() * 2);
                         let mut read_cursor: i64 = 0;
 
                         while !stop.load(Ordering::Acquire) {
@@ -490,10 +451,7 @@ impl Mp4EncoderSession {
                             if safe_frames - read_cursor >= CHUNK_FRAMES as i64 {
                                 mixer.read(read_cursor, &mut pcm);
                                 read_cursor += CHUNK_FRAMES as i64;
-                                for (dst, &s) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(pcm.iter()) {
-                                    *dst = s.to_le_bytes();
-                                }
-                                if pipe_writer.write_all(&bytes).is_err() {
+                                if write_pcm(&mut pipe_writer, &pcm, &mut bytes).is_err() {
                                     break;
                                 }
                             } else {
@@ -504,18 +462,10 @@ impl Mp4EncoderSession {
                         let final_frames = AudioMixer::ns_to_frames(clock.elapsed_ns());
                         while read_cursor < final_frames {
                             let rem = ((final_frames - read_cursor) as usize).min(CHUNK_FRAMES);
-                            let slice_len = rem * AudioMixer::CHANNELS;
-                            mixer.read(read_cursor, &mut pcm[..slice_len]);
+                            let pcm = &mut pcm[..rem * AudioMixer::CHANNELS];
+                            mixer.read(read_cursor, pcm);
                             read_cursor += rem as i64;
-                            for (dst, &s) in bytes[..slice_len * 2]
-                                .as_chunks_mut::<2>()
-                                .0
-                                .iter_mut()
-                                .zip(pcm[..slice_len].iter())
-                            {
-                                *dst = s.to_le_bytes();
-                            }
-                            if pipe_writer.write_all(&bytes[..slice_len * 2]).is_err() {
+                            if write_pcm(&mut pipe_writer, pcm, &mut bytes).is_err() {
                                 break;
                             }
                         }
@@ -639,12 +589,8 @@ fn discover_render_devices() -> Vec<PathBuf> {
     devices
 }
 
-fn select_working_mp4_encoder(
-    ffmpeg_path: &Path,
-    width: u32,
-    height: u32,
-    require_hardware: bool,
-) -> Result<Mp4EncoderKind> {
+fn select_working_mp4_encoder(options: &RecordingOptions, width: u32, height: u32) -> Result<Mp4EncoderKind> {
+    let (ffmpeg_path, require_hardware) = (options.ffmpeg_path.as_path(), options.require_hardware_encoder);
     let enc_out = Command::new(ffmpeg_path)
         .args(["-hide_banner", "-encoders"])
         .stdin(Stdio::null())
@@ -668,7 +614,7 @@ fn select_working_mp4_encoder(
 
     let mut failures = Vec::new();
     for candidate in candidates {
-        match probe_encoder(ffmpeg_path, &candidate, width, height) {
+        match probe_encoder(ffmpeg_path, &candidate, width, height, options.video_bitrate) {
             Ok(()) => return Ok(candidate),
             Err(reason) => failures.push(format!("{}: {reason}", candidate.info().name)),
         }
@@ -693,7 +639,7 @@ fn select_working_mp4_encoder(
     bail!("No working H.264 encoder is available ({detail}).")
 }
 
-fn probe_encoder(ffmpeg_path: &Path, kind: &Mp4EncoderKind, width: u32, height: u32) -> Result<()> {
+fn probe_encoder(ffmpeg_path: &Path, kind: &Mp4EncoderKind, width: u32, height: u32, video_bitrate: u32) -> Result<()> {
     let mut args: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "error".into()];
     if let Mp4EncoderKind::Vaapi { render_device } = kind {
         args.push("-vaapi_device".into());
@@ -707,35 +653,7 @@ fn probe_encoder(ffmpeg_path: &Path, kind: &Mp4EncoderKind, width: u32, height: 
         "-frames:v".into(),
         "1".into(),
     ]);
-    match kind {
-        Mp4EncoderKind::Vaapi { .. } => {
-            args.extend([
-                "-vf".into(),
-                "format=nv12,hwupload".into(),
-                "-c:v".into(),
-                "h264_vaapi".into(),
-            ]);
-        }
-        Mp4EncoderKind::Nvenc => {
-            args.extend(["-c:v".into(), "h264_nvenc".into(), "-pix_fmt".into(), "yuv420p".into()]);
-        }
-        Mp4EncoderKind::V4l2M2m => {
-            args.extend(["-c:v".into(), "h264_v4l2m2m".into(), "-pix_fmt".into(), "yuv420p".into()]);
-        }
-        Mp4EncoderKind::SoftwareX264 => {
-            args.extend([
-                "-c:v".into(),
-                "libx264".into(),
-                "-preset".into(),
-                "ultrafast".into(),
-                "-pix_fmt".into(),
-                "yuv420p".into(),
-            ]);
-        }
-        Mp4EncoderKind::SoftwareOpenH264 => {
-            args.extend(["-c:v".into(), "libopenh264".into(), "-pix_fmt".into(), "yuv420p".into()]);
-        }
-    }
+    append_encoder_args(&mut args, kind, video_bitrate);
     args.extend(["-f".into(), "null".into(), "-".into()]);
 
     let out = Command::new(ffmpeg_path)
@@ -835,6 +753,24 @@ mod tests {
         assert!(args_sw.windows(2).any(|w| w == ["-c:v", "libx264"]));
         assert!(args_sw.contains(&"-an".to_string()));
         assert!(args_sw.windows(2).any(|w| w == ["-movflags", "+faststart"]));
+    }
+
+    #[test]
+    fn every_encoder_gets_its_own_arguments() {
+        let args = |encoder: &Mp4EncoderKind| {
+            let mut args = Vec::new();
+            append_encoder_args(&mut args, encoder, 1000);
+            args.join(" ")
+        };
+        let vaapi = Mp4EncoderKind::Vaapi { render_device: PathBuf::from("/dev/dri/renderD128") };
+        assert_eq!(args(&vaapi), "-vf format=nv12,hwupload -c:v h264_vaapi -b:v 1000 -maxrate 1000 -bufsize 2000");
+        assert_eq!(args(&Mp4EncoderKind::Nvenc), "-c:v h264_nvenc -preset p4 -pix_fmt yuv420p -b:v 1000 -maxrate 1000 -bufsize 2000");
+        assert_eq!(args(&Mp4EncoderKind::V4l2M2m), "-c:v h264_v4l2m2m -pix_fmt yuv420p -b:v 1000");
+        assert_eq!(
+            args(&Mp4EncoderKind::SoftwareX264),
+            "-c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -b:v 1000 -maxrate 1000 -bufsize 2000"
+        );
+        assert_eq!(args(&Mp4EncoderKind::SoftwareOpenH264), "-c:v libopenh264 -pix_fmt yuv420p -b:v 1000");
     }
 
     #[test]

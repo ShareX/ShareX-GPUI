@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// macOS may queue this prompt behind other apps' requests. Bound the silent wait at 00:00:00 (#1909).
+/// How long to wait for an answer: macOS may queue the prompt behind the requests of other apps (#1909).
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Makes sure ShareX may open `media`, asking the user when macOS hasn't asked yet.

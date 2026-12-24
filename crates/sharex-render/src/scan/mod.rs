@@ -159,8 +159,6 @@ fn fill_mask(source: Option<Source>, rule: FillRule, inverse: bool, anti_alias: 
     if !tiled {
         // Untiled: the whole device is the clip, but nothing is drawn past MAX_DIM, so the tile need not be larger.
         let (tw, th) = (wi.min(MAX_DIM + 1) as i32, hi.min(MAX_DIM + 1) as i32);
-        let tw = if wi > MAX_DIM { tw } else { wi as i32 };
-        let th = if hi > MAX_DIM { th } else { hi as i32 };
         let clip = (0, 0, wi.min(i32::MAX as i64) as i32, hi.min(i32::MAX as i64) as i32);
         let tile = draw_tile(&path, facts, rule, inverse, anti_alias, tw, th, clip);
         copy_tile(&mut out, w, &tile, 0, 0);
@@ -175,11 +173,11 @@ fn fill_mask(source: Option<Source>, rule: FillRule, inverse: bool, anti_alias: 
         }
         let done = origin.0 >= src.2 - MAX_DIM && origin.1 >= src.3 - MAX_DIM;
         let (tw, th) = ((wi - origin.0).min(MAX_DIM), (hi - origin.1).min(MAX_DIM));
-        if tw > 0 && th > 0 {
-            if let Some((moved, facts)) = source.at(-origin.0 as f32, -origin.1 as f32) {
-                let tile = draw_tile(&moved, facts, rule, inverse, anti_alias, tw as i32, th as i32, (0, 0, tw as i32, th as i32));
-                copy_tile(&mut out, w, &tile, origin.0 as usize, origin.1 as usize);
-            }
+        if tw > 0 && th > 0
+            && let Some((moved, facts)) = source.at(-origin.0 as f32, -origin.1 as f32)
+        {
+            let tile = draw_tile(&moved, facts, rule, inverse, anti_alias, tw as i32, th as i32, (0, 0, tw as i32, th as i32));
+            copy_tile(&mut out, w, &tile, origin.0 as usize, origin.1 as usize);
         }
         if done {
             break;

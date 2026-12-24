@@ -410,9 +410,9 @@ pub fn resize_image(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
     if (width, height) == source.dimensions() {
         return source.clone();
     }
-    super::helpers::check_size(width as i64, height as i64);
+    check_size(width as i64, height as i64);
     let (sw, sh) = (source.width() as usize, source.height() as usize);
-    if super::helpers::straight_store() {
+    if straight_store() {
         // From one unpremultiplied bitmap to another, Skia resamples the bytes as they are (measured), colours not
         // clamped to alpha.
         let out = catmull_rom(Src::new(source).px, sw, sh, width as usize, height as usize, |acc, a| {

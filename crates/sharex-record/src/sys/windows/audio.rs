@@ -1,6 +1,6 @@
 //! WASAPI shared-mode system loopback and microphone capture feeding [`AudioMixer`].
 
-use super::devices::{ComGuard, qpc_hns_to_clock_ns};
+use super::devices::{ComGuard, create_mm_enumerator, default_endpoint, qpc_hns_to_clock_ns};
 use super::layout::wasapi_capture_format_params;
 use super::recorder::WinEvent;
 use crate::{AudioMixer, RecordingClock, RecordingOptions};
@@ -13,10 +13,9 @@ use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
     AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient,
-    IAudioClient3, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture,
-    eCommunications, eMultimedia, eRender,
+    IAudioClient3, IMMDevice, IMMDeviceEnumerator, WAVEFORMATEX, eCapture, eRender,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Com::CLSCTX_INPROC_SERVER;
 use windows::Win32::System::Threading::{
     AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, WaitForMultipleObjects,
 };
@@ -150,9 +149,7 @@ fn run_wasapi_thread(
             .ok()
             .map(MmcssGuard);
 
-        let enumerator: IMMDeviceEnumerator =
-            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-                .context("creating IMMDeviceEnumerator")?;
+        let enumerator = create_mm_enumerator()?;
 
         let mut endpoints = Vec::new();
         if cfg.capture_system_audio {
@@ -232,24 +229,11 @@ fn open_endpoint(
         }
         None => {
             let flow = if loopback { eRender } else { eCapture };
-            let primary = if loopback {
-                eMultimedia
+            default_endpoint(enumerator, flow).context(if loopback {
+                "Windows has no available default system audio output device."
             } else {
-                eCommunications
-            };
-            match unsafe { enumerator.GetDefaultAudioEndpoint(flow, primary) } {
-                Ok(dev) => dev,
-                Err(_) if !loopback => unsafe {
-                    enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia)
-                }
-                .context(
-                    "Windows has no available default microphone. Connect or enable a microphone, or turn off microphone recording.",
-                )?,
-                Err(err) => {
-                    return Err(err)
-                        .context("Windows has no available default system audio output device.");
-                }
-            }
+                "Windows has no available default microphone. Connect or enable a microphone, or turn off microphone recording."
+            })?
         }
     };
 
@@ -398,28 +382,13 @@ fn drain_endpoint(ep: &mut Endpoint, mixer: &AudioMixer) -> Result<()> {
         };
         ep.next_packet_ns = packet_ns.saturating_add(packet_dur_ns);
 
-        if silent || data_ptr.is_null() {
-            mixer.write(
-                ep.source,
-                packet_ns,
-                frames as usize,
-                &[],
-                ep.gain,
-                discontinuity,
-            );
+        let samples: &[f32] = if silent || data_ptr.is_null() {
+            &[]
         } else {
-            let samples = unsafe {
-                std::slice::from_raw_parts(data_ptr as *const f32, (frames as usize) * 2)
-            };
-            mixer.write(
-                ep.source,
-                packet_ns,
-                frames as usize,
-                samples,
-                ep.gain,
-                discontinuity,
-            );
-        }
+            // SAFETY: the packet holds `frames` frames of the format above until it is released.
+            unsafe { std::slice::from_raw_parts(data_ptr.cast(), frames as usize * AudioMixer::CHANNELS) }
+        };
+        mixer.write(ep.source, packet_ns, frames as usize, samples, ep.gain, discontinuity);
 
         unsafe { ep.capture.ReleaseBuffer(frames) }
             .context("IAudioCaptureClient::ReleaseBuffer failed")?;

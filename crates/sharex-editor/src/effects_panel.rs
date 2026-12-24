@@ -192,6 +192,11 @@ impl EffectSession {
     }
 }
 
+/// A parameter's row: its name over its control.
+fn under_label(label: &'static str, control: impl IntoElement) -> AnyElement {
+    div().flex().flex_col().gap(px(4.0)).mb(px(10.0)).child(div().h(px(LABEL_HEIGHT)).child(label)).child(control).into_any_element()
+}
+
 impl EditorView {
     /// Whether a text box of the browser or the effect panel has the keyboard focus.
     pub(crate) fn effects_typing(&self, window: &Window, cx: &gpui::App) -> bool {
@@ -697,8 +702,8 @@ impl EditorView {
     }
 
     /// The effect panel on the right (`SchemaDrivenEffectDialog` in the right sidebar), opening and closing with its
-    /// transition. Closing, it is empty: the C# editor clears its
-    /// content (`EffectsPanelContent = null`) as the sidebar closes.
+    /// transition. Closing, it is empty: the C# editor clears its content (`EffectsPanelContent = null`) as the sidebar
+    /// closes.
     pub(crate) fn effect_panel(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.anim.effect_panel.visible() {
             return None;
@@ -800,7 +805,7 @@ impl EditorView {
                         let list = sharex_ui::form::combo_list(("effect-choice-list", i), labels, selected, 250.0, nav.read(cx).list(), p, move |c, w, cx| select(c, w, cx));
                         combo = sharex_ui::combo::with_drop_down(combo, list, 3);
                     }
-                    div().flex().flex_col().gap(px(4.0)).mb(px(10.0)).child(div().h(px(LABEL_HEIGHT)).child(label)).child(combo).into_any_element()
+                    under_label(label, combo)
                 }
                 (ParamKind::Color { .. }, Value::Color([r, g, b, a])) => {
                     let c = Rgba8 { r, g, b, a };
@@ -830,7 +835,7 @@ impl EditorView {
                             .child(picker.clone());
                         swatch = swatch.child(Hanging::below(40.0, Align::Left).place(content, |placed| popup(placed).with_priority(2)));
                     }
-                    div().flex().flex_col().gap(px(4.0)).mb(px(10.0)).child(div().h(px(LABEL_HEIGHT)).child(label)).child(swatch).into_any_element()
+                    under_label(label, swatch)
                 }
                 (ParamKind::Number { increment, .. }, Value::Number(v)) => {
                     let input = session.inputs.get(i).and_then(|x| x.as_ref()).map(|(s, _)| s.clone());
@@ -856,7 +861,7 @@ impl EditorView {
                         .font_weight(gpui::FontWeight::NORMAL)
                         .children(input.map(|state| div().flex_1().child(sharex_ui::text_menu::input(Input::new(&state).appearance(false).px_0().text_center(), &state))))
                         .child(sharex_ui::text_menu::keeps_press(div().h_full().flex()).child(step(increment, "effect-up", sharex_icons::app::CHEVRON_UP)).child(step(-increment, "effect-down", sharex_icons::app::CHEVRON_DOWN)));
-                    div().flex().flex_col().gap(px(4.0)).mb(px(10.0)).child(div().h(px(LABEL_HEIGHT)).child(label)).child(field).into_any_element()
+                    under_label(label, field)
                 }
                 (ParamKind::Text { .. } | ParamKind::FilePath { .. }, Value::Text(_)) => {
                     let input = session.inputs.get(i).and_then(|x| x.as_ref()).map(|(s, _)| s.clone());
@@ -876,7 +881,7 @@ impl EditorView {
                             .ml(px(8.0)),
                         );
                     }
-                    div().flex().flex_col().gap(px(4.0)).mb(px(10.0)).child(div().h(px(LABEL_HEIGHT)).child(label)).child(line).into_any_element()
+                    under_label(label, line)
                 }
                 _ => div().into_any_element(),
             };

@@ -17,7 +17,7 @@
 
 use super::builder::{sect_with_horizontal, sect_with_vertical};
 use super::fixed::{FDot6, Fixed, FIXED_HALF, clz, fdot6_round, fdot6_to_fixed, fixed_ceil_to_int, fixed_div, fixed_floor_to_int, left_shift, scalar_to_fdot6};
-use super::geometry::{chop_cubic_at_many, pt};
+use super::geometry::{chop_cubic_at_many, find_cubic_max_curvature, pt, set_length};
 use super::target::Target;
 use crate::sk_path::{SkPath, Verb, conic_to_quads};
 use tiny_skia::{LineCap, Point};
@@ -683,84 +683,9 @@ fn hair_cubic(pts: &[Point; 4], clip: Option<IRect>, proc_: LineProc, t: &mut Ta
     }
 }
 
-/// `solve_cubic_poly`: the distinct roots of the cubic in 0..1, sorted, pinned to that range.
-fn solve_cubic_poly(coeff: [f32; 4], t: &mut [f32; 3]) -> usize {
-    if coeff[0].abs() <= 1.0 / 4096.0 {
-        let mut roots = [0.0; 2];
-        let n = super::geometry::find_unit_quad_roots(coeff[1], coeff[2], coeff[3], &mut roots);
-        t[..n].copy_from_slice(&roots[..n]);
-        return n;
-    }
-    let inva = 1.0 / coeff[0];
-    let (a, b, c) = (coeff[1] * inva, coeff[2] * inva, coeff[3] * inva);
-    let q = (a * a - b * 3.0) / 9.0;
-    let r = (2.0 * a * a * a - 9.0 * a * b + 27.0 * c) / 54.0;
-    let q3 = q * q * q;
-    let r2_minus_q3 = r * r - q3;
-    let adiv3 = a / 3.0;
-    // `SkTPin`: `std::max(lo, std::min(x, hi))`.
-    let tpin = |v: f32, lo: f32, hi: f32| {
-        let v = if hi < v { hi } else { v };
-        if lo < v { v } else { lo }
-    };
-    let pin = |v: f32| tpin(v, 0.0, 1.0);
-    if r2_minus_q3 < 0.0 {
-        let theta = tpin(r / q3.sqrt(), -1.0, 1.0).acos();
-        let neg2_root_q = -2.0 * q.sqrt();
-        t[0] = pin(neg2_root_q * (theta / 3.0).cos() - adiv3);
-        t[1] = pin(neg2_root_q * ((theta + 2.0 * std::f32::consts::PI) / 3.0).cos() - adiv3);
-        t[2] = pin(neg2_root_q * ((theta - 2.0 * std::f32::consts::PI) / 3.0).cos() - adiv3);
-        // `bubble_sort`, then `collaps_duplicates`.
-        for i in (1..3).rev() {
-            for j in (1..=i).rev() {
-                if t[j] < t[j - 1] {
-                    t.swap(j, j - 1);
-                }
-            }
-        }
-        let mut count = 3;
-        let mut k = 0;
-        for n in (2..=3).rev() {
-            if t[k] == t[k + 1] {
-                for i in 1..n {
-                    t[k + i - 1] = t[k + i];
-                }
-                count -= 1;
-            } else {
-                k += 1;
-            }
-        }
-        count
-    } else {
-        let mut big_a = r.abs() + r2_minus_q3.sqrt();
-        big_a = big_a.powf(0.333_333_3);
-        if r > 0.0 {
-            big_a = -big_a;
-        }
-        if big_a != 0.0 {
-            big_a += q / big_a;
-        }
-        t[0] = pin(big_a - adiv3);
-        1
-    }
-}
-
-/// `formulate_F1DotF2`.
-fn f1_dot_f2(s: [f32; 4]) -> [f32; 4] {
-    let a = s[1] - s[0];
-    let b = s[2] - 2.0 * s[1] + s[0];
-    let c = s[3] + 3.0 * (s[1] - s[2]) - s[0];
-    [c * c, 3.0 * b * c, 2.0 * b * b + c * a, a * b]
-}
-
 /// `SkChopCubicAtMaxCurvature`: the cubic cut where its curvature peaks within 0..1, as consecutive cubics.
 fn chop_cubic_at_max_curvature(src: &[Point; 4]) -> Vec<Point> {
-    let cx = f1_dot_f2([src[0].x, src[1].x, src[2].x, src[3].x]);
-    let cy = f1_dot_f2([src[0].y, src[1].y, src[2].y, src[3].y]);
-    let coeff = [cx[0] + cy[0], cx[1] + cy[1], cx[2] + cy[2], cx[3] + cy[3]];
-    let mut roots = [0.0; 3];
-    let n = solve_cubic_poly(coeff, &mut roots);
-    let ts: Vec<f32> = roots[..n].iter().copied().filter(|&r| 0.0 < r && r < 1.0).collect();
+    let ts: Vec<f32> = find_cubic_max_curvature(src).into_iter().filter(|&t| 0.0 < t && t < 1.0).collect();
     chop_cubic_at_many(src, &ts)
 }
 
@@ -785,14 +710,6 @@ fn haircubic(pts: &[Point; 4], mut clip: Option<IRect>, cull: Option<&Cull>, pro
             hair_cubic(&piece, clip, proc_, t);
         }
     }
-}
-
-/// `SkPoint::normalize` (`set_point_length` in doubles): `None` for a vector that can't be normalized.
-fn normalize(x: f32, y: f32) -> Option<Point> {
-    let (xx, yy) = (x as f64, y as f64);
-    let scale = 1.0 / (xx * xx + yy * yy).sqrt();
-    let (nx, ny) = ((x as f64 * scale) as f32, (y as f64 * scale) as f32);
-    (nx.is_finite() && ny.is_finite() && !(nx == 0.0 && ny == 0.0)).then(|| pt(nx, ny))
 }
 
 /// A verb's kind for `extend_pts` (`SkPath::Verb`, with `kDone_Verb` past the end).
@@ -842,7 +759,7 @@ fn extend_pts(cap: LineCap, prev: Kind, next: Kind, pts: &mut [Point]) {
             controls = n - 1;
             pt(1.0, 0.0)
         } else {
-            normalize(tangent.x, tangent.y).unwrap_or(pt(0.0, 0.0))
+            set_length(tangent.x, tangent.y, 1.0).unwrap_or_default()
         };
         let mut i = 0;
         loop {
@@ -874,7 +791,7 @@ fn extend_pts(cap: LineCap, prev: Kind, next: Kind, pts: &mut [Point]) {
             controls = n - 1;
             pt(-1.0, 0.0)
         } else {
-            normalize(tangent.x, tangent.y).unwrap_or(pt(0.0, 0.0))
+            set_length(tangent.x, tangent.y, 1.0).unwrap_or_default()
         };
         let mut i = n - 1;
         loop {
@@ -904,16 +821,7 @@ pub(crate) fn hair_path(path: &SkPath, cap: LineCap, anti_alias: bool, rclip: &H
     }
     let proc_ = LineProc(anti_alias);
     // `getBounds().roundOut().makeOutset(capOut)`: a pixel more each way for a butt cap, two for the others.
-    let points: Vec<Point> = path
-        .verbs
-        .iter()
-        .flat_map(|v| match *v {
-            Verb::Move(p) | Verb::Line(p) => vec![p],
-            Verb::Quad(c, p) | Verb::Conic(c, p, _) => vec![c, p],
-            Verb::Cubic(c1, c2, p) => vec![c1, c2, p],
-            Verb::Close => vec![],
-        })
-        .collect();
+    let points = path.points();
     let Some(first) = points.first() else { return false };
     let mut fb = FRect { l: first.x, t: first.y, r: first.x, b: first.y };
     for p in &points {

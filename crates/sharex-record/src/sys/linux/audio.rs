@@ -1,7 +1,8 @@
 //! Native Linux audio enumeration and loopback/microphone capture (PipeWire + pactl/parec fallback).
 
 use crate::{AudioDevice, AudioMixer, RecordingClock};
-use anyhow::{Context, Result, bail};
+use super::StreamReady;
+use anyhow::{Context, Result, anyhow, bail};
 use pipewire::context::ContextRc;
 use pipewire::keys::{MEDIA_CATEGORY, MEDIA_ROLE, MEDIA_TYPE, STREAM_CAPTURE_SINK};
 use pipewire::main_loop::MainLoopRc;
@@ -169,29 +170,17 @@ fn run_command_stdout(program: &str, args: &[&str]) -> Option<String> {
 fn list_pipewire_nodes_by_class(target_class: &str) -> Vec<AudioDevice> {
     let target_class = target_class.to_string();
     let (tx, rx) = mpsc::channel();
-    let handle = thread::Builder::new()
+    let _ = thread::Builder::new()
         .name("sharex-pw-enum".into())
         .spawn(move || {
+            // Returning without an answer closes the channel, which stands for no devices.
             pipewire::init();
-            let Ok(main_loop) = MainLoopRc::new(None) else {
-                let _ = tx.send(Vec::new());
-                return;
-            };
-            let Ok(context) = ContextRc::new(&main_loop, None) else {
-                let _ = tx.send(Vec::new());
-                return;
-            };
-            let Ok(core) = context.connect_rc(None) else {
-                let _ = tx.send(Vec::new());
-                return;
-            };
-            let Ok(registry) = core.get_registry_rc() else {
-                let _ = tx.send(Vec::new());
-                return;
-            };
+            let Ok(main_loop) = MainLoopRc::new(None) else { return };
+            let Ok(context) = ContextRc::new(&main_loop, None) else { return };
+            let Ok(core) = context.connect_rc(None) else { return };
+            let Ok(registry) = core.get_registry_rc() else { return };
 
-            let found: Arc<std::sync::Mutex<Vec<AudioDevice>>> =
-                Arc::new(std::sync::Mutex::new(Vec::new()));
+            let found: Arc<Mutex<Vec<AudioDevice>>> = Arc::new(Mutex::new(Vec::new()));
             let found_cb = Arc::clone(&found);
             let _reg_listener = registry
                 .add_listener_local()
@@ -239,8 +228,19 @@ fn list_pipewire_nodes_by_class(target_class: &str) -> Vec<AudioDevice> {
             let _ = tx.send(list);
         });
 
-    let _ = handle;
     rx.recv_timeout(Duration::from_millis(800)).unwrap_or_default()
+}
+
+/// The sound an [`AudioCaptureStream`] records.
+#[derive(Clone)]
+pub struct AudioRequest {
+    /// The mixer's source it goes to.
+    pub source_index: usize,
+    /// What a sink plays, instead of what a microphone hears.
+    pub is_system_loopback: bool,
+    /// The default device when there is none.
+    pub device_id: Option<String>,
+    pub gain: f32,
 }
 
 /// Active audio capture stream handle feeding [`AudioMixer`].
@@ -257,247 +257,45 @@ impl AudioCaptureStream {
     /// Starts capturing a Linux audio stream (system loopback or microphone) into `mixer`.
     ///
     /// Tries native PipeWire first and falls back to `parec` if PipeWire fails to attach.
-    pub fn start(
-        source_index: usize,
-        is_system_loopback: bool,
-        device_id: Option<String>,
-        gain: f32,
-        mixer: Arc<AudioMixer>,
-    ) -> Result<Self> {
-        match Self::start_pipewire(
-            source_index,
-            is_system_loopback,
-            device_id.clone(),
-            gain,
-            Arc::clone(&mixer),
-        ) {
-            Ok(stream) => Ok(stream),
-            Err(pw_err) => {
-                log::debug!("PipeWire audio stream failed ({pw_err:#}); trying parec fallback");
-                Self::start_parec(source_index, is_system_loopback, device_id, gain, mixer)
-                    .with_context(|| {
-                        format!(
-                            "PipeWire audio capture failed ({pw_err}) and parec fallback also failed"
-                        )
-                    })
-            }
-        }
+    pub fn start(request: AudioRequest, mixer: Arc<AudioMixer>) -> Result<Self> {
+        Self::start_pipewire(request.clone(), Arc::clone(&mixer)).or_else(|pw_err| {
+            log::debug!("PipeWire audio stream failed ({pw_err:#}); trying parec fallback");
+            Self::start_parec(request, mixer)
+                .with_context(|| format!("PipeWire audio capture failed ({pw_err:#}) and parec fallback also failed"))
+        })
     }
 
-    fn start_pipewire(
-        source_index: usize,
-        is_system_loopback: bool,
-        device_id: Option<String>,
-        gain: f32,
-        mixer: Arc<AudioMixer>,
-    ) -> Result<Self> {
+    fn start_pipewire(request: AudioRequest, mixer: Arc<AudioMixer>) -> Result<Self> {
         let stop_flag = Arc::new(AtomicBool::new(false));
-        let stop_cb = Arc::clone(&stop_flag);
+        let stop = Arc::clone(&stop_flag);
         let (pw_quit, pw_quit_rx) = pipewire::channel::channel::<()>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
 
-        let stream_name = if is_system_loopback {
-            "ShareX System Audio"
-        } else {
-            "ShareX Microphone"
-        };
-
         let worker = thread::Builder::new()
-            .name(format!("sharex-pw-audio-{source_index}"))
+            .name(format!("sharex-pw-audio-{}", request.source_index))
             .spawn(move || {
-                pipewire::init();
-                let Ok(main_loop) = MainLoopRc::new(None) else {
-                    let _ = ready_tx.send(Err(anyhow::anyhow!("Failed to create PipeWire main loop")));
-                    return;
-                };
-                let Ok(context) = ContextRc::new(&main_loop, None) else {
-                    let _ = ready_tx.send(Err(anyhow::anyhow!("Failed to create PipeWire context")));
-                    return;
-                };
-                let Ok(core) = context.connect_rc(None) else {
-                    let _ = ready_tx.send(Err(anyhow::anyhow!("Failed to connect to PipeWire daemon")));
-                    return;
-                };
-
-                let mut props = properties! {
-                    *MEDIA_TYPE => "Audio",
-                    *MEDIA_CATEGORY => "Capture",
-                    *MEDIA_ROLE => "Screen",
-                    // Small blocks, so that they come in time for the mixer.
-                    "node.latency" => "480/48000",
-                };
-                if is_system_loopback {
-                    props.insert(*STREAM_CAPTURE_SINK, "true");
+                let ready = StreamReady::new(ready_tx);
+                if let Err(err) = run_pipewire_audio_loop(request, mixer, stop, pw_quit_rx, &ready) {
+                    ready.answer(Err(err));
                 }
-                if let Some(ref dev) = device_id {
-                    let target = if is_system_loopback {
-                        dev.strip_suffix(".monitor").unwrap_or(dev)
-                    } else {
-                        dev.as_str()
-                    };
-                    if !target.is_empty() {
-                        props.insert("target.object", target);
-                    }
-                }
-
-                let Ok(stream) = StreamRc::new(core, stream_name, props) else {
-                    let _ = ready_tx.send(Err(anyhow::anyhow!("Failed to create PipeWire audio stream")));
-                    return;
-                };
-
-                let mut audio_info = AudioInfoRaw::new();
-                audio_info.set_format(AudioFormat::F32LE);
-                audio_info.set_rate(AudioMixer::SAMPLE_RATE);
-                audio_info.set_channels(AudioMixer::CHANNELS as u32);
-
-                let obj = pipewire::spa::pod::Object {
-                    type_: pipewire::spa::utils::SpaTypes::ObjectParamFormat.as_raw(),
-                    id: ParamType::EnumFormat.as_raw(),
-                    properties: audio_info.into(),
-                };
-                let Ok((values, _)) = PodSerializer::serialize(
-                    Cursor::new(Vec::new()),
-                    &pipewire::spa::pod::Value::Object(obj),
-                ) else {
-                    let _ = ready_tx.send(Err(anyhow::anyhow!("Failed to serialize PipeWire audio format")));
-                    return;
-                };
-                let values = values.into_inner();
-                let Some(pod) = Pod::from_bytes(&values) else {
-                    let _ = ready_tx.send(Err(anyhow::anyhow!("Invalid PipeWire audio format pod")));
-                    return;
-                };
-
-                let first_packet = AtomicBool::new(true);
-                let ready_tx_state = Arc::new(std::sync::Mutex::new(Some(ready_tx)));
-                let ready_tx_err = Arc::clone(&ready_tx_state);
-                let ready_tx_cb = Arc::clone(&ready_tx_state);
-                let loop_err = main_loop.clone();
-
-                let listener_res = stream
-                    .add_local_listener::<()>()
-                    .state_changed(move |_, _, _old, new| match new {
-                        StreamState::Streaming | StreamState::Paused => {
-                            if let Ok(mut tx) = ready_tx_cb.lock()
-                                && let Some(tx) = tx.take()
-                            {
-                                let _ = tx.send(Ok(()));
-                            }
-                        }
-                        StreamState::Error(msg) => {
-                            if let Ok(mut tx) = ready_tx_cb.lock()
-                                && let Some(tx) = tx.take()
-                            {
-                                let _ = tx.send(Err(anyhow::anyhow!("PipeWire stream error: {msg}")));
-                            }
-                            loop_err.quit();
-                        }
-                        _ => {}
-                    })
-                    .process(move |stream, _| {
-                        if stop_cb.load(Ordering::Relaxed) {
-                            return;
-                        }
-                        let Some(mut buffer) = stream.dequeue_buffer() else {
-                            return;
-                        };
-                        let datas = buffer.datas_mut();
-                        if datas.is_empty() {
-                            return;
-                        }
-                        let chunk = datas[0].chunk();
-                        let offset = chunk.offset() as usize;
-                        let size = chunk.size() as usize;
-                        let Some(raw) = datas[0].data() else {
-                            return;
-                        };
-                        if offset >= raw.len() || size == 0 {
-                            return;
-                        }
-                        let end = (offset + size).min(raw.len());
-                        let bytes = &raw[offset..end];
-                        let sample_count = bytes.len() / 4;
-                        let frames = sample_count / AudioMixer::CHANNELS;
-                        if frames == 0 {
-                            return;
-                        }
-                        let mut samples = Vec::with_capacity(frames * AudioMixer::CHANNELS);
-                        let (chunks, _) = bytes[..frames * AudioMixer::CHANNELS * 4].as_chunks::<4>();
-                        for &chunk in chunks {
-                            samples.push(f32::from_le_bytes(chunk));
-                        }
-                        let now_ns = RecordingClock::now_ns();
-                        let duration_ns = ((frames as i64) * 1_000_000_000)
-                            / (AudioMixer::SAMPLE_RATE as i64);
-                        let ts_ns = now_ns.saturating_sub(duration_ns);
-                        let is_first = first_packet.swap(false, Ordering::AcqRel);
-                        mixer.write(source_index, ts_ns, frames, &samples, gain, is_first);
-                    })
-                    .register();
-
-                let Ok(_listener) = listener_res else {
-                    if let Ok(mut tx) = ready_tx_err.lock()
-                        && let Some(tx) = tx.take()
-                    {
-                        let _ = tx.send(Err(anyhow::anyhow!("Failed to register PipeWire listener")));
-                    }
-                    return;
-                };
-
-                let mut params = [pod];
-                if let Err(err) = stream.connect(
-                    Direction::Input,
-                    None,
-                    StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS,
-                    &mut params,
-                ) {
-                    if let Ok(mut tx) = ready_tx_err.lock()
-                        && let Some(tx) = tx.take()
-                    {
-                        let _ = tx.send(Err(anyhow::anyhow!("PipeWire audio stream connect failed: {err}")));
-                    }
-                    return;
-                }
-
-                let loop_quit = main_loop.clone();
-                let _quit_watch = pw_quit_rx.attach(main_loop.loop_(), move |_| {
-                    loop_quit.quit();
-                });
-
-                main_loop.run();
-                let _ = stream.disconnect();
             })
             .context("spawning PipeWire audio thread")?;
 
+        // Stopped by its `Drop` when the stream doesn't start.
+        let stream = Self {
+            stop_flag,
+            pw_quit: Some(pw_quit),
+            parec: None,
+            worker: Some(worker),
+        };
         match ready_rx.recv_timeout(Duration::from_millis(1200)) {
-            Ok(Ok(())) => Ok(Self {
-                stop_flag,
-                pw_quit: Some(pw_quit),
-                parec: None,
-                worker: Some(worker),
-            }),
-            Ok(Err(err)) => {
-                stop_flag.store(true, Ordering::Release);
-                let _ = pw_quit.send(());
-                let _ = worker.join();
-                Err(err)
-            }
-            Err(_) => {
-                stop_flag.store(true, Ordering::Release);
-                let _ = pw_quit.send(());
-                let _ = worker.join();
-                bail!("Timed out waiting for PipeWire audio stream to start")
-            }
+            Ok(started) => started.map(|()| stream),
+            Err(_) => bail!("Timed out waiting for PipeWire audio stream to start"),
         }
     }
 
-    fn start_parec(
-        source_index: usize,
-        is_system_loopback: bool,
-        device_id: Option<String>,
-        gain: f32,
-        mixer: Arc<AudioMixer>,
-    ) -> Result<Self> {
+    fn start_parec(request: AudioRequest, mixer: Arc<AudioMixer>) -> Result<Self> {
+        let AudioRequest { source_index, is_system_loopback, device_id, gain } = request;
         let resolved_device = match device_id {
             Some(id) => Some(id),
             None if is_system_loopback => default_system_audio_device()?.map(|d| d.id),
@@ -548,12 +346,9 @@ impl AudioCaptureStream {
                     for (dst, &src) in samples.iter_mut().zip(raw_chunks) {
                         *dst = f32::from_le_bytes(src);
                     }
-                    let now_ns = RecordingClock::now_ns();
-                    let duration_ns =
-                        ((CHUNK_FRAMES as i64) * 1_000_000_000) / (AudioMixer::SAMPLE_RATE as i64);
                     mixer.write(
                         source_index,
-                        now_ns.saturating_sub(duration_ns),
+                        RecordingClock::now_ns().saturating_sub(AudioMixer::frames_to_ns(CHUNK_FRAMES as i64)),
                         CHUNK_FRAMES,
                         &samples,
                         gain,
@@ -590,6 +385,132 @@ impl AudioCaptureStream {
             let _ = handle.join();
         }
     }
+}
+
+/// Records `request` with PipeWire until `quit_rx` hears of the stop. `ready` is told once the stream runs, or why it failed.
+fn run_pipewire_audio_loop(
+    request: AudioRequest,
+    mixer: Arc<AudioMixer>,
+    stop: Arc<AtomicBool>,
+    quit_rx: pipewire::channel::Receiver<()>,
+    ready: &StreamReady,
+) -> Result<()> {
+    let AudioRequest { source_index, is_system_loopback, device_id, gain } = request;
+    pipewire::init();
+    let main_loop = MainLoopRc::new(None).context("Failed to create PipeWire main loop")?;
+    let context = ContextRc::new(&main_loop, None).context("Failed to create PipeWire context")?;
+    let core = context.connect_rc(None).context("Failed to connect to PipeWire daemon")?;
+
+    let mut props = properties! {
+        *MEDIA_TYPE => "Audio",
+        *MEDIA_CATEGORY => "Capture",
+        *MEDIA_ROLE => "Screen",
+        // Small blocks, so that they come in time for the mixer.
+        "node.latency" => "480/48000",
+    };
+    if is_system_loopback {
+        props.insert(*STREAM_CAPTURE_SINK, "true");
+    }
+    if let Some(ref dev) = device_id {
+        let target = if is_system_loopback {
+            dev.strip_suffix(".monitor").unwrap_or(dev)
+        } else {
+            dev.as_str()
+        };
+        if !target.is_empty() {
+            props.insert("target.object", target);
+        }
+    }
+
+    let stream_name = if is_system_loopback { "ShareX System Audio" } else { "ShareX Microphone" };
+    let stream = StreamRc::new(core, stream_name, props).context("Failed to create PipeWire audio stream")?;
+
+    let mut audio_info = AudioInfoRaw::new();
+    audio_info.set_format(AudioFormat::F32LE);
+    audio_info.set_rate(AudioMixer::SAMPLE_RATE);
+    audio_info.set_channels(AudioMixer::CHANNELS as u32);
+
+    let obj = pipewire::spa::pod::Object {
+        type_: pipewire::spa::utils::SpaTypes::ObjectParamFormat.as_raw(),
+        id: ParamType::EnumFormat.as_raw(),
+        properties: audio_info.into(),
+    };
+    let (values, _) = PodSerializer::serialize(
+        Cursor::new(Vec::new()),
+        &pipewire::spa::pod::Value::Object(obj),
+    )
+    .map_err(|_| anyhow!("Failed to serialize PipeWire audio format"))?;
+    let values = values.into_inner();
+    let pod = Pod::from_bytes(&values).context("Invalid PipeWire audio format pod")?;
+
+    let first_packet = AtomicBool::new(true);
+    let ready = ready.clone();
+    let loop_err = main_loop.clone();
+
+    let _listener = stream
+        .add_local_listener::<()>()
+        .state_changed(move |_, _, _old, new| match new {
+            StreamState::Streaming | StreamState::Paused => ready.answer(Ok(())),
+            StreamState::Error(msg) => {
+                ready.answer(Err(anyhow!("PipeWire stream error: {msg}")));
+                loop_err.quit();
+            }
+            _ => {}
+        })
+        .process(move |stream, _| {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let Some(mut buffer) = stream.dequeue_buffer() else {
+                return;
+            };
+            let datas = buffer.datas_mut();
+            if datas.is_empty() {
+                return;
+            }
+            let chunk = datas[0].chunk();
+            let offset = chunk.offset() as usize;
+            let size = chunk.size() as usize;
+            let Some(raw) = datas[0].data() else {
+                return;
+            };
+            if offset >= raw.len() || size == 0 {
+                return;
+            }
+            let end = (offset + size).min(raw.len());
+            let bytes = &raw[offset..end];
+            let sample_count = bytes.len() / 4;
+            let frames = sample_count / AudioMixer::CHANNELS;
+            if frames == 0 {
+                return;
+            }
+            let (chunks, _) = bytes[..frames * AudioMixer::CHANNELS * 4].as_chunks::<4>();
+            let samples: Vec<f32> = chunks.iter().map(|&chunk| f32::from_le_bytes(chunk)).collect();
+            let ts_ns = RecordingClock::now_ns().saturating_sub(AudioMixer::frames_to_ns(frames as i64));
+            let is_first = first_packet.swap(false, Ordering::AcqRel);
+            mixer.write(source_index, ts_ns, frames, &samples, gain, is_first);
+        })
+        .register()
+        .context("Failed to register PipeWire listener")?;
+
+    let mut params = [pod];
+    stream
+        .connect(
+            Direction::Input,
+            None,
+            StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS,
+            &mut params,
+        )
+        .context("PipeWire audio stream connect failed")?;
+
+    let loop_quit = main_loop.clone();
+    let _quit_watch = quit_rx.attach(main_loop.loop_(), move |_| {
+        loop_quit.quit();
+    });
+
+    main_loop.run();
+    let _ = stream.disconnect();
+    Ok(())
 }
 
 impl Drop for AudioCaptureStream {

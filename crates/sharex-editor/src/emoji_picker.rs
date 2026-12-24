@@ -65,9 +65,9 @@ impl EventEmitter<EmojiPickerEvent> for EmojiPicker {}
 impl EmojiPicker {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx));
-        let sub = cx.subscribe_in(&search, window, |this: &mut Self, _, e: &InputEvent, window, cx| {
+        let sub = cx.subscribe_in(&search, window, |this: &mut Self, _, e: &InputEvent, _, cx| {
             if matches!(e, InputEvent::Change) {
-                this.refresh(window, cx);
+                this.refresh(cx);
             }
         });
         let focus = search.focus_handle(cx);
@@ -84,12 +84,12 @@ impl EmojiPicker {
             _loader: None,
             _subscription: sub,
         };
-        picker.refresh(window, cx);
+        picker.refresh(cx);
         picker
     }
 
     /// Runs the search in the selected group and starts drawing the previews that are missing (`RefreshResultsAsync`).
-    fn refresh(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn refresh(&mut self, cx: &mut Context<Self>) {
         let query = self.search.read(cx).value().to_string();
         let group = emoji::groups().get(self.group).map(String::as_str).unwrap_or("");
         let (results, count) = emoji::query(group, &query);
@@ -142,11 +142,11 @@ impl EmojiPicker {
         }));
     }
 
-    fn select_group(&mut self, group: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_group(&mut self, group: usize, cx: &mut Context<Self>) {
         self.group_open = false;
         if group != self.group {
             self.group = group;
-            self.refresh(window, cx);
+            self.refresh(cx);
         }
         cx.notify();
     }
@@ -219,7 +219,7 @@ impl Render for EmojiPicker {
         let group_name = groups.get(self.group).cloned().unwrap_or_default();
         let select = {
             let ge = entity.clone();
-            std::rc::Rc::new(move |i: usize, window: &mut Window, cx: &mut gpui::App| ge.update(cx, |this, cx| this.select_group(i, window, cx)))
+            std::rc::Rc::new(move |i: usize, _: &mut Window, cx: &mut gpui::App| ge.update(cx, |this, cx| this.select_group(i, cx)))
         };
         let set_open = sharex_ui::fields::by_value(cx, |this: &mut Self, open: bool, _, cx| {
             this.group_open = open;
@@ -272,8 +272,8 @@ impl Render for EmojiPicker {
                     .mx(px(12.0))
                     .mt(px(8.0))
                     .mb(px(12.0))
-                    // The tiles' `ItemsControl` is a `List` for screen readers.
-                    // The grid's `ScrollViewer`: vertical bar `Auto`, a wheel notch 50px.
+                    // The tiles' `ItemsControl` (a `List` for screen readers) in its `ScrollViewer`: vertical bar `Auto`, a
+                    // wheel notch 50px.
                     .when(!empty, |d| {
                         d.child(sharex_ui::a11y::list(div().id("emoji-grid")).size_full().pb(px(8.0)).relative().child(grid).child(sharex_ui::scroll_bar::vertical(&self.scroll)))
                     })

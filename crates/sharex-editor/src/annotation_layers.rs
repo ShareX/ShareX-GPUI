@@ -20,7 +20,7 @@
 //! At rest, a scroll that moves the view by whole device pixels moves the layer instead of drawing every annotation
 //! again, when the layer holds all of them (none cut by the target's edge).
 
-use crate::annotation_canvas::{layer_device_area, render_annotations, render_annotations_in};
+use crate::annotation_canvas::{layer_device_area, render_annotations, render_annotations_in, turned_bounds};
 use crate::surface::{self, Layer, PixelRect, TILE};
 use gpui::{point, px, size, Bounds, Corners, Pixels, Point, RenderImage, Window};
 use sharex_annotate::{Annotation, Editor, Kind, Point as ImagePoint, Rect};
@@ -353,7 +353,7 @@ fn gpu_plan(editor: &Editor, id: Uuid) -> Option<Plan> {
         for s in editor.document.annotations.iter().filter(|a| is_spotlight(a)) {
             let Kind::Spotlight { ellipse, .. } = s.kind else { continue };
             if ellipse || s.rotation != 0.0 {
-                patches.push(spotlight_box(s));
+                patches.push(turned_bounds(s.rect(), s.rotation));
             } else {
                 holes.push(s.rect());
             }
@@ -367,16 +367,6 @@ fn gpu_plan(editor: &Editor, id: Uuid) -> Option<Plan> {
     Some(Plan::Effect { key: EffectKey::of(a)?, clip: a.rect() })
 }
 
-/// The image pixel box a spotlight lights: its rectangle, or the circle around it when rotated.
-fn spotlight_box(s: &Annotation) -> Rect {
-    let r = s.rect();
-    if s.rotation == 0.0 {
-        return r;
-    }
-    let (c, d) = (r.center(), (r.width().powi(2) + r.height().powi(2)).sqrt() / 2.0);
-    Rect::new(c.x - d, c.y - d, c.x + d, c.y + d)
-}
-
 /// The whole target pixels `[left, top, right, bottom]` of image pixel box `r`, a pixel wider for antialiasing and cut
 /// to the target.
 fn target_box(r: Rect, target: &LayerTarget) -> Option<[u32; 4]> {
@@ -385,6 +375,12 @@ fn target_box(r: Rect, target: &LayerTarget) -> Option<[u32; 4]> {
     let (x1, y1) = ((r.right * t.sx + t.tx).ceil() + 1.0, (r.bottom * t.sy + t.ty).ceil() + 1.0);
     let (x0, y0, x1, y1) = (x0.max(0.0), y0.max(0.0), x1.min(target.width as f32), y1.min(target.height as f32));
     (x1 > x0 && y1 > y0).then(|| [x0, y0, x1, y1].map(|v| v as u32))
+}
+
+/// Whether the target holds the whole of what `annotations` draw.
+fn all_inside(editor: &Editor, annotations: &[&Annotation], target: &LayerTarget) -> bool {
+    layer_device_area(editor, annotations, target.view)
+        .is_some_and(|[x0, y0, x1, y1]| x0 >= 0.0 && y0 >= 0.0 && x1 <= target.width as f32 && y1 <= target.height as f32)
 }
 
 impl AnnotationLayers {
@@ -440,9 +436,7 @@ impl AnnotationLayers {
             self.below = render(renderer, Part::All);
             self.rest_source = self.below.as_ref().and_then(|layer| {
                 let all: Vec<&Annotation> = editor.document.annotations.iter().collect();
-                let [x0, y0, x1, y1] = layer_device_area(editor, &all, target.view)?;
-                let inside = x0 >= 0.0 && y0 >= 0.0 && x1 <= target.width as f32 && y1 <= target.height as f32;
-                inside.then(|| RestSource {
+                all_inside(editor, &all, target).then(|| RestSource {
                     annotations: editor.document.annotations.clone(),
                     image: ImageKey::of(&editor.document.image),
                     editing: editor.editing_text(),
@@ -503,9 +497,7 @@ impl AnnotationLayers {
                 self.active_source = self.active.as_ref().and_then(|layer| {
                     let a = editor.document.find(id)?;
                     // A layer cut by the target edge would show the cut when moved.
-                    let [x0, y0, x1, y1] = layer_device_area(editor, &[a], target.view)?;
-                    let inside = x0 >= 0.0 && y0 >= 0.0 && x1 <= target.width as f32 && y1 <= target.height as f32;
-                    (inside && movable(a) && editor.drawing_id().is_none()).then(|| ActiveSource { annotation: a.clone(), key, bounds: layer.bounds })
+                    (all_inside(editor, &[a], target) && movable(a) && editor.drawing_id().is_none()).then(|| ActiveSource { annotation: a.clone(), key, bounds: layer.bounds })
                 });
             }
         }
@@ -515,7 +507,7 @@ impl AnnotationLayers {
     /// spotlights drawn by the CPU in that box.
     fn patch(renderer: &mut Renderer, editor: &Editor, spots: &[&Annotation], area: Rect, target: &LayerTarget, old: &mut Vec<(PatchKey, SpotlightPatch)>) -> Option<(PatchKey, SpotlightPatch)> {
         let [x0, y0, x1, y1] = target_box(area, target)?;
-        let reaches = |s: &Annotation| target_box(spotlight_box(s), target).is_some_and(|[a0, b0, a1, b1]| a0 < x1 && x0 < a1 && b0 < y1 && y0 < b1);
+        let reaches = |s: &Annotation| target_box(turned_bounds(s.rect(), s.rotation), target).is_some_and(|[a0, b0, a1, b1]| a0 < x1 && x0 < a1 && b0 < y1 && y0 < b1);
         let key = PatchKey {
             area: [x0, y0, x1, y1],
             transform: transform_key(target),

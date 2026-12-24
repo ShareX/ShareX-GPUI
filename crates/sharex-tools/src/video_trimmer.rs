@@ -25,13 +25,19 @@ pub fn format_time(seconds: f64) -> String {
 }
 
 pub use crate::animated_gif_trimmer::parse_time;
+use crate::animated_gif_trimmer::same_path;
 
 /// The extension the export must have: the source's for a stream copy, `.mp4` for a re-encode.
 pub fn output_extension(input: &Path, precise: bool) -> String {
     if precise {
         return ".mp4".to_owned();
     }
-    input.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default()
+    dotted_extension(input)
+}
+
+/// The extension of `path` with its dot, empty when it has none.
+fn dotted_extension(path: &Path) -> String {
+    path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default()
 }
 
 /// The name the save dialog suggests: `{name}-trimmed{ext}`.
@@ -111,23 +117,17 @@ pub enum Outcome {
     Cancelled,
 }
 
-/// `TrimAsync`'s same-file guard: `Path.GetFullPath` of both compared ignoring case on every system, or the same
-/// file reached another way. A trim over its own source would delete the source when the result replaces it.
-fn same_file(a: &Path, b: &Path) -> bool {
-    crate::animated_gif_trimmer::same_path(a, b)
-}
-
 /// Checks a trim before FFmpeg runs (`TrimAsync`'s guards).
 pub fn check(input: &Path, output: &Path, start: f64, end: f64, duration: f64, precise: bool) -> std::result::Result<(), TrimError> {
     if !start.is_finite() || !end.is_finite() || start < 0.0 || end <= start || end > duration {
         return Err(TrimError::Range);
     }
-    if same_file(input, output) {
+    // A trim over its own source would delete the source when the result replaces it.
+    if same_path(input, output) {
         return Err(TrimError::SourceOverwrite);
     }
     let extension = output_extension(input, precise);
-    let actual = output.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    if !actual.eq_ignore_ascii_case(&extension) {
+    if !dotted_extension(output).eq_ignore_ascii_case(&extension) {
         return Err(TrimError::Extension(extension));
     }
     Ok(())

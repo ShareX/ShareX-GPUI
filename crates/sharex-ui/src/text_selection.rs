@@ -137,31 +137,16 @@ fn follow<S: Selectable>(s: &mut S, window: Option<&mut Window>, cx: &mut Contex
     .detach();
     let this = cx.entity();
     let focus = s.focus(cx);
-    cx.observe_in(&this, window, {
+    let again = {
         let popup = popup.clone();
-        move |s, _, window, cx| refresh(s, &popup, window, cx)
-    })
-    .detach();
-    cx.observe_window_activation(window, {
-        let popup = popup.clone();
-        move |s, window, cx| refresh(s, &popup, window, cx)
-    })
-    .detach();
-    cx.on_focus(&focus, window, {
-        let popup = popup.clone();
-        move |s, window, cx| refresh(s, &popup, window, cx)
-    })
-    .detach();
-    cx.on_blur(&focus, window, {
-        let popup = popup.clone();
-        move |s, window, cx| refresh(s, &popup, window, cx)
-    })
-    .detach();
-    cx.observe_global_in::<Theme>(window, {
-        let popup = popup.clone();
-        move |s, window, cx| refresh(s, &popup, window, cx)
-    })
-    .detach();
+        move |s: &mut S, window: &mut Window, cx: &mut Context<S>| refresh(s, &popup, window, cx)
+    };
+    let changed = again.clone();
+    cx.observe_in(&this, window, move |s, _, window, cx| changed(s, window, cx)).detach();
+    cx.observe_window_activation(window, again.clone()).detach();
+    cx.on_focus(&focus, window, again.clone()).detach();
+    cx.on_blur(&focus, window, again.clone()).detach();
+    cx.observe_global_in::<Theme>(window, again).detach();
     refresh(s, &popup, window, cx);
 }
 

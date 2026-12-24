@@ -109,13 +109,13 @@ fn expand_with(
             break;
         };
         let name = &after_open[..close];
-        if !name.is_empty() {
-            if let Some(value) = folder(name).or_else(|| env(name)) {
-                out.push_str(&value);
-                // Continue after the closing `%`; the appended value is never rescanned.
-                rest = &after_open[close + 1..];
-                continue;
-            }
+        if !name.is_empty()
+            && let Some(value) = folder(name).or_else(|| env(name))
+        {
+            out.push_str(&value);
+            // Continue after the closing `%`; the appended value is never rescanned.
+            rest = &after_open[close + 1..];
+            continue;
         }
         // Not a resolvable token: this `%` is literal; the next `%` may open a real one.
         out.push('%');
@@ -1006,13 +1006,13 @@ impl AppPaths {
         self.personal_folder.join("ApplicationConfig.json")
     }
 
+    /// The folder of a settings file that can be kept elsewhere: `custom_folder`, or the personal folder without one.
+    fn config_folder(&self, custom_folder: &str) -> PathBuf {
+        if custom_folder.trim().is_empty() { self.personal_folder.clone() } else { PathBuf::from(expand_folder_variables(custom_folder)) }
+    }
+
     pub fn hotkeys_config_file(&self, custom_folder: &str) -> PathBuf {
-        let folder = if custom_folder.trim().is_empty() {
-            self.personal_folder.clone()
-        } else {
-            PathBuf::from(expand_folder_variables(custom_folder))
-        };
-        folder.join("HotkeysConfig.json")
+        self.config_folder(custom_folder).join("HotkeysConfig.json")
     }
 
     /// `UploadersConfigFilePath`: `UploadersConfig.json` in the custom folder or the personal folder. With
@@ -1020,11 +1020,7 @@ impl AppPaths {
     /// `UploadersConfig-<machine name>.json` instead, which starts as a copy of `UploadersConfig.json` when there is
     /// none yet (not in the sandbox, which writes nothing), so each computer sharing a synced folder keeps its own.
     pub fn uploaders_config_file(&self, custom_folder: &str, machine_specific: bool) -> PathBuf {
-        let folder = if custom_folder.trim().is_empty() {
-            self.personal_folder.clone()
-        } else {
-            PathBuf::from(expand_folder_variables(custom_folder))
-        };
+        let folder = self.config_folder(custom_folder);
         let default = folder.join(UPLOADERS_CONFIG_FILE_NAME);
         let Some(name) = machine_specific.then(|| machine_specific_uploaders_config_name(&crate::sys::machine_name())).flatten() else {
             return default;
@@ -1046,12 +1042,7 @@ impl AppPaths {
     /// Shared file-extension routing table (`FileTypeRoutes.json`), stored beside `UploadersConfig.json`
     /// so CLI and GUI processes share and synchronize it without altering `UploadersConfig.json` parity.
     pub fn file_type_routes_file(&self, custom_folder: &str) -> PathBuf {
-        let folder = if custom_folder.trim().is_empty() {
-            self.personal_folder.clone()
-        } else {
-            PathBuf::from(expand_folder_variables(custom_folder))
-        };
-        folder.join("FileTypeRoutes.json")
+        self.config_folder(custom_folder).join("FileTypeRoutes.json")
     }
 
     /// `AppPaths.ScreenshotsParentFolder`.

@@ -33,22 +33,23 @@ pub(crate) fn copy_values(view: &HistoryView, value: impl Fn(&HistoryItem) -> Op
 
 pub(crate) fn copy_files(view: &HistoryView) {
     let files: Vec<&Path> = view.selected_items().into_iter().filter(|i| file_exists(&i.file_path)).map(|i| Path::new(&i.file_path)).collect();
-    if !files.is_empty() {
-        if let Err(e) = sharex_core::clipboard::copy_files(&files) {
-            log::error!("{e:#}");
-        }
+    if !files.is_empty()
+        && let Err(e) = sharex_core::clipboard::copy_files(&files)
+    {
+        log::error!("{e:#}");
     }
 }
 
 pub(crate) fn copy_image(view: &HistoryView, cx: &mut gpui::App) {
-    if let Some(item) = view.primary_item() {
-        if file_exists(&item.file_path) && is_image(&item.file_path) {
-            copy_image_from_file(Path::new(&item.file_path), cx, |copied, _| {
-                if let Err(e) = copied {
-                    log::error!("{e:#}");
-                }
-            });
-        }
+    if let Some(item) = view.primary_item()
+        && file_exists(&item.file_path)
+        && is_image(&item.file_path)
+    {
+        copy_image_from_file(Path::new(&item.file_path), cx, |copied, _| {
+            if let Err(e) = copied {
+                log::error!("{e:#}");
+            }
+        });
     }
 }
 
@@ -67,28 +68,28 @@ pub fn copy_image_from_file(path: &Path, cx: &mut gpui::App, done: impl FnOnce(a
 }
 
 fn copy_text_file(view: &HistoryView) {
-    if let Some(item) = view.primary_item() {
-        if file_exists(&item.file_path) && is_text(&item.file_path) {
-            if let Err(e) = sharex_core::clipboard::copy_text_from_file(Path::new(&item.file_path)) {
-                log::error!("{e:#}");
-            }
-        }
+    if let Some(item) = view.primary_item()
+        && file_exists(&item.file_path)
+        && is_text(&item.file_path)
+        && let Err(e) = sharex_core::clipboard::copy_text_from_file(Path::new(&item.file_path))
+    {
+        log::error!("{e:#}");
     }
 }
 
 pub(crate) fn open_file(view: &HistoryView) {
-    if let Some(item) = view.primary_item() {
-        if file_exists(&item.file_path) {
-            sharex_core::shell::open_path(Path::new(&item.file_path));
-        }
+    if let Some(item) = view.primary_item()
+        && file_exists(&item.file_path)
+    {
+        sharex_core::shell::open_path(Path::new(&item.file_path));
     }
 }
 
 pub(crate) fn open_folder(view: &HistoryView) {
-    if let Some(item) = view.primary_item() {
-        if file_exists(&item.file_path) {
-            sharex_core::shell::show_in_explorer(Path::new(&item.file_path));
-        }
+    if let Some(item) = view.primary_item()
+        && file_exists(&item.file_path)
+    {
+        sharex_core::shell::show_in_explorer(Path::new(&item.file_path));
     }
 }
 
