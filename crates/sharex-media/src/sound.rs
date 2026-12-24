@@ -10,6 +10,13 @@ pub fn sound_origin(input: &Input, sound: &Stream) -> i64 {
     input.best(Kind::Video).map_or(sound.start, |video| rescale(video.start, video.time_base, sound.time_base))
 }
 
+/// The filters that change the tempo to `speed`. FFmpeg's works best between half and double speed: further goes in equal steps.
+pub fn tempo_filters(speed: f64) -> String {
+    let steps = (speed.log2().abs().ceil() as i32).max(1);
+    let step = speed.powf(1.0 / f64::from(steps));
+    vec![format!("atempo={step:.6}"); steps as usize].join(",")
+}
+
 /// Reads all the sound of a file at one rate, block after block.
 pub struct SoundReader {
     input: Input,
@@ -119,5 +126,18 @@ impl SoundWriter {
             self.waiting.clear();
         }
         Ok(self.encoder.encode(None, output, self.stream)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tempo_steps_stay_within_double() {
+        assert_eq!(tempo_filters(1.5), "atempo=1.500000");
+        assert_eq!(tempo_filters(4.0), "atempo=2.000000,atempo=2.000000");
+        assert_eq!(tempo_filters(0.25), "atempo=0.500000,atempo=0.500000");
+        assert_eq!(tempo_filters(0.1).matches("atempo").count(), 4);
     }
 }

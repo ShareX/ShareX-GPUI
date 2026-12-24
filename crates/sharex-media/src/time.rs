@@ -67,6 +67,23 @@ impl SubAssign for Time {
     }
 }
 
+/// The start nearest to `time` where something `length` long has room between what is `taken`, sorted.
+pub fn free_place(taken: impl Iterator<Item = (Time, Time)>, time: Time, length: Time) -> Time {
+    let mut best = None::<Time>;
+    let mut from = Time::ZERO;
+    for (to, next) in taken.chain([(Time::MAX, Time::MAX)]) {
+        if to - from >= length {
+            let start = time.clamp(from, to - length);
+            if best.is_none_or(|b| (start - time).0.abs() < (b - time).0.abs()) {
+                best = Some(start);
+            }
+        }
+        from = next;
+    }
+    // There is always room after the last.
+    best.unwrap_or_default()
+}
+
 /// Frames a second, as a fraction (`30000/1001`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "(i32, i32)", into = "(i32, i32)")]

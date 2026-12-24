@@ -164,10 +164,9 @@ impl Frame {
         assert_eq!(interleaved.len(), count * channels);
         let planar = matches!(format, sys::AV_SAMPLE_FMT_FLTP | sys::AV_SAMPLE_FMT_S16P | sys::AV_SAMPLE_FMT_S32P);
         let planes = if planar { channels } else { 1 };
-        for plane in 0..planes {
+        for (plane, &data) in f.data.iter().enumerate().take(planes) {
             let samples = interleaved.iter().skip(plane).step_by(planes).copied();
             let length = count * channels / planes;
-            let data = f.data[plane];
             // SAFETY: the frame's buffer is its own and holds `length` samples of its format in each of its planes.
             unsafe {
                 match format {

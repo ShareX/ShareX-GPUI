@@ -5,7 +5,7 @@
 //! with the clips it was over ([`Project::shift`]).
 
 use crate::model::{Clip, Content, Id, Media, MediaClip, MediaKind, Project, Track, TrackKind, Transition, SPEEDS};
-use crate::time::Time;
+use crate::time::{free_place, Time};
 
 /// How long an image stays when it is added.
 pub const IMAGE_LENGTH: Time = Time(5 * crate::time::TICKS);
@@ -213,7 +213,7 @@ impl Project {
             self.shift(t, |s| if s >= start { s + length } else { s });
             start
         } else {
-            clip.start = free_place(&self.tracks[t].clips, time, clip.length);
+            clip.start = free_place(self.tracks[t].clips.iter().map(|c| (c.start, c.end())), time, clip.length);
             let start = clip.start;
             let at = self.tracks[t].clips.partition_point(|c| c.start < start);
             self.tracks[t].clips.insert(at, clip);
@@ -543,23 +543,6 @@ fn pack(clips: &mut [Clip]) {
         clip.start = end;
         end = clip.end();
     }
-}
-
-/// Where a clip of `length` can start nearest to `time` without touching `clips`.
-fn free_place(clips: &[Clip], time: Time, length: Time) -> Time {
-    let mut best = None::<Time>;
-    let mut from = Time::ZERO;
-    for (to, next) in clips.iter().map(|c| (c.start, c.end())).chain([(Time::MAX, Time::MAX)]) {
-        if to - from >= length {
-            let start = time.clamp(from, to - length);
-            if best.is_none_or(|b| (start - time).0.abs() < (b - time).0.abs()) {
-                best = Some(start);
-            }
-        }
-        from = next;
-    }
-    // There is always room after the last clip.
-    best.unwrap_or_default()
 }
 
 #[cfg(test)]

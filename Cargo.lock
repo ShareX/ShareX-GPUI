@@ -8164,6 +8164,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharex-audio-editor"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "log",
+ "serde",
+ "serde_json",
+ "sharex-ffmpeg",
+ "sharex-media",
+ "sharex-record",
+ "sharex-test-support",
+ "tempfile",
+]
+
+[[package]]
 name = "sharex-background-remover"
 version = "0.4.1"
 dependencies = [

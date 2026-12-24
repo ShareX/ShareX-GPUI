@@ -4,7 +4,7 @@ use crate::model::{Clip, Id, Project, Track, TrackKind};
 use crate::time::{Time, TICKS};
 use anyhow::{Context, Result};
 use sharex_ffmpeg::{sys, DecodeOptions, Decoder, FilterGraph, Frame, Input, Kind, Packet, Rational, Resampler, NO_PTS};
-use sharex_media::sound::sound_origin;
+use sharex_media::sound::{sound_origin, tempo_filters};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -188,13 +188,6 @@ fn filters(clip: &Clip) -> String {
         chain.push(tempo_filters(speed));
     }
     chain.join(",")
-}
-
-/// FFmpeg's tempo filter works best between half and double speed: further goes in equal steps.
-fn tempo_filters(speed: f64) -> String {
-    let steps = (speed.log2().abs().ceil() as i32).max(1);
-    let step = speed.powf(1.0 / f64::from(steps));
-    vec![format!("atempo={step:.6}"); steps as usize].join(",")
 }
 
 /// The samples a clip's edge takes to come in or go, so a cut in the middle of a sound doesn't click.
@@ -449,14 +442,6 @@ mod tests {
         clip.sound.fade_out = Time::from_seconds(0.5);
         assert!(envelope(&clip, length - 1, length, true, false) < 0.001);
         assert_eq!(envelope(&clip, length + 10, length, true, false), 0.0);
-    }
-
-    #[test]
-    fn tempo_steps_stay_within_double() {
-        assert_eq!(tempo_filters(1.5), "atempo=1.500000");
-        assert_eq!(tempo_filters(4.0), "atempo=2.000000,atempo=2.000000");
-        assert_eq!(tempo_filters(0.25), "atempo=0.500000,atempo=0.500000");
-        assert_eq!(tempo_filters(0.1).matches("atempo").count(), 4);
     }
 
     #[test]
