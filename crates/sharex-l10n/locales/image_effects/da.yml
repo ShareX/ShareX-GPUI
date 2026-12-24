@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "Tilføj stopp"
+  GradientOptionsPanel_Add_stop: "Tilføj farvestop"
   GradientOptionsPanel_Color_stops: "Farvestop"
   GradientOptionsPanel_Direction: "Retning"
   GradientOptionsPanel_Remove: "Fjern"

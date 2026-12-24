@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "Ekle... Durdur"
+  GradientOptionsPanel_Add_stop: "Durak ekle"
   GradientOptionsPanel_Color_stops: "Renk durakları"
   GradientOptionsPanel_Direction: "Yön"
   GradientOptionsPanel_Remove: "Kaldır"

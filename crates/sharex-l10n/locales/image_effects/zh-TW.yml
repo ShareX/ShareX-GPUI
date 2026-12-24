@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "新增...停止"
+  GradientOptionsPanel_Add_stop: "新增節點"
   GradientOptionsPanel_Color_stops: "顏色節點"
   GradientOptionsPanel_Direction: "方向"
   GradientOptionsPanel_Remove: "移除"

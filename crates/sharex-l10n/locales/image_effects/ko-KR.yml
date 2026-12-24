@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "추가...중지"
+  GradientOptionsPanel_Add_stop: "중지점 추가"
   GradientOptionsPanel_Color_stops: "색상 중지점"
   GradientOptionsPanel_Direction: "방향"
   GradientOptionsPanel_Remove: "제거"

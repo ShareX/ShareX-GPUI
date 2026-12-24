@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "افزودن... توقف"
+  GradientOptionsPanel_Add_stop: "افزودن توقف رنگ"
   GradientOptionsPanel_Color_stops: "توقف‌های رنگ"
   GradientOptionsPanel_Direction: "جهت"
   GradientOptionsPanel_Remove: "حذف"

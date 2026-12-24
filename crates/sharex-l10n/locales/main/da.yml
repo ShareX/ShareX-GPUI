@@ -779,7 +779,7 @@ main:
   MainMenuBuilder_VideoEditor: "Videoredigering..."
   MainMenuBuilder_VideoPlayer: "Videoafspiller..."
   MainMenuBuilder_VideoThumbnailer: "Videominiaturegenerator..."
-  MainMenuBuilder_VideoTrimmer: "Video trimmer..."
+  MainMenuBuilder_VideoTrimmer: "Videotrimmer..."
   MainMenuBuilder_Window: "Vindue"
   MainMenuBuilder_Workflows: "Arbejdsforløb"
   MainWindow_AddImageEffects: "Tilføj billedeffekter..."

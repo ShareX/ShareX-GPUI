@@ -1,5 +1,5 @@
 image_effects:
-  GradientOptionsPanel_Add_stop: "Thêm... Dừng"
+  GradientOptionsPanel_Add_stop: "Thêm điểm màu"
   GradientOptionsPanel_Color_stops: "Điểm màu"
   GradientOptionsPanel_Direction: "Hướng"
   GradientOptionsPanel_Remove: "Xóa"

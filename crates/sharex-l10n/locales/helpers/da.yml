@@ -214,7 +214,7 @@ helpers:
   HotkeyType_VideoConverter: "Videokonvertering"
   HotkeyType_VideoEditor: "Videoredigering"
   HotkeyType_VideoThumbnailer: "Videominiaturegenerator"
-  HotkeyType_VideoTrimmer: "Video trimmer"
+  HotkeyType_VideoTrimmer: "Videotrimmer"
   ImageHelpers_Image_files: "Billedfiler"
   ImagePreviewLocation_Bottom: "Nederste kant"
   ImagePreviewLocation_Side: "Ved siden"
