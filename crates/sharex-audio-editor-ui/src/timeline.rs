@@ -62,11 +62,12 @@ pub enum Drag {
     Playhead,
     /// The window on the overview, held this far from its left end.
     Overview { hold: f32 },
-    Marker(Id),
+    /// A marker, held this far after its place.
+    Marker { id: Id, hold: Time, from: Point<Pixels>, moving: bool },
     /// A part of the time is selected, from `anchor` on. Until it moves it is a click, on `clip` if there is one.
     Range { anchor: Time, row: usize, from: Point<Pixels>, moving: bool, clip: Option<Id> },
-    /// The selected clips, held at `clip`.
-    Clips { clip: Id, row: usize, from: Point<Pixels>, moving: bool },
+    /// The selected clips, held at `clip` and the time `at`.
+    Clips { clip: Id, row: usize, at: Time, from: Point<Pixels>, moving: bool },
     Edge { clip: Id, edge: Edge, from: Point<Pixels>, moving: bool },
     Fade { clip: Id, edge: Edge },
 }
@@ -241,9 +242,13 @@ impl AudioEditorWindow {
         }
         let (x, y) = self.on_tracks(e.position);
         if y < 0.0 {
-            let marker = self.marker_at(x).filter(|_| y > -RULER_HEIGHT);
-            self.timeline.drag = Some(marker.map_or(Drag::Playhead, Drag::Marker));
-            return self.timeline_move(e.position, cx);
+            let marker = self.marker_at(x).filter(|_| y > -RULER_HEIGHT).and_then(|id| self.project().markers.iter().find(|m| m.id == id));
+            let Some(marker) = marker else {
+                self.timeline.drag = Some(Drag::Playhead);
+                return self.timeline_move(e.position, cx);
+            };
+            self.timeline.drag = Some(Drag::Marker { id: marker.id, hold: self.timeline.view.time(x) - marker.time, from: e.position, moving: false });
+            return cx.notify();
         }
         let hit = self.hit(x, y);
         let row = layout::nearest_track(y + self.timeline.view.scroll_y, self.timeline.height, self.project().tracks.len());
@@ -269,7 +274,7 @@ impl AudioEditorWindow {
                 Some(match part {
                     Part::Edge(edge) => Drag::Edge { clip, edge, from: e.position, moving: false },
                     Part::Fade(edge) => Drag::Fade { clip, edge },
-                    _ => Drag::Clips { clip, row, from: e.position, moving: false },
+                    _ => Drag::Clips { clip, row, at: self.timeline.view.time(x), from: e.position, moving: false },
                 })
             }
             // Twice on a waveform selects all of its time.
@@ -328,8 +333,13 @@ impl AudioEditorWindow {
                 let part = f64::from((f32::from(at.x - o.origin.x) - hold) / f32::from(o.size.width).max(1.0));
                 self.timeline.view.scroll = part * self.overview_seconds() * self.timeline.view.zoom;
             }
-            Some(Drag::Marker(id)) => {
-                let time = self.time_at(x, true, &[id]);
+            Some(Drag::Marker { id, hold, from, moving }) => {
+                if !moving && still(from) {
+                    return;
+                }
+                self.timeline.drag = Some(Drag::Marker { id, hold, from, moving: true });
+                let view = self.timeline.view;
+                let time = self.time_at(view.x(view.time(x) - hold), true, &[id]);
                 self.edit_open("marker", cx, |p| p.move_marker(id, time));
             }
             Some(Drag::Range { anchor, row: first, from, moving, clip }) => {
@@ -343,12 +353,12 @@ impl AudioEditorWindow {
                 let range = Selection::Range { from: anchor.min(time), to: anchor.max(time), tracks };
                 self.select(if anchor == time || self.project().tracks.is_empty() { Selection::None } else { range }, cx);
             }
-            Some(Drag::Clips { clip, row: first, from, moving }) => {
+            Some(Drag::Clips { clip, row: first, at: held, from, moving }) => {
                 if !moving && still(from) {
                     return;
                 }
-                self.timeline.drag = Some(Drag::Clips { clip, row: first, from, moving: true });
-                self.move_dragged(at, from, first, cx);
+                self.timeline.drag = Some(Drag::Clips { clip, row: first, at: held, from, moving: true });
+                self.move_dragged(at, held, first, cx);
             }
             Some(Drag::Edge { clip, edge, from, moving }) => {
                 if !moving && still(from) {
@@ -378,17 +388,19 @@ impl AudioEditorWindow {
         cx.notify();
     }
 
-    fn move_dragged(&mut self, at: Point<Pixels>, from: Point<Pixels>, row: usize, cx: &mut Context<Self>) {
+    /// Moves the selected clips from where they were held, at the time `held` on track `row`, to the pointer.
+    fn move_dragged(&mut self, at: Point<Pixels>, held: Time, row: usize, cx: &mut Context<Self>) {
         let before = self.history.before_open("move").clone();
         let clips = self.selection.clips().to_vec();
-        let mut by = Time::from_seconds(f64::from(at.x - from.x) / self.timeline.view.zoom);
+        let (x, y) = self.on_tracks(at);
+        // By the times, as the view may have scrolled since.
+        let mut by = self.timeline.view.time(x) - held;
         let edges: Vec<Time> = clips.iter().filter_map(|&c| before.clip(c)).flat_map(|c| [c.start + by, c.end() + by]).collect();
         let caught = if self.timeline.snapping { layout::snap(&before, &self.timeline.view, Some(self.player.position()), &clips, &edges) } else { None };
         self.timeline.caught = caught.map(|(_, to)| to);
         by += caught.map_or(Time::ZERO, |(by, _)| by);
         // One below the last track is a new one.
-        let y = self.on_tracks(at).1 + self.timeline.view.scroll_y;
-        let to = layout::nearest_track(y, self.timeline.height, before.tracks.len() + 1);
+        let to = layout::nearest_track(y + self.timeline.view.scroll_y, self.timeline.height, before.tracks.len() + 1);
         self.edit_open("move", cx, |p| {
             *p = (*before).clone();
             p.move_clips(&clips, by, to as isize - row as isize);
@@ -415,8 +427,14 @@ impl AudioEditorWindow {
                     self.seek(from, cx);
                 }
             }
+            // A click on a marker's flag takes the playhead to it.
+            Drag::Marker { moving: false, id, .. } => {
+                if let Some(time) = self.project().markers.iter().find(|m| m.id == id).map(|m| m.time) {
+                    self.seek(time, cx);
+                }
+            }
             Drag::Clips { moving: false, clip, .. } | Drag::Edge { moving: false, clip, .. } => self.select(Selection::Clips(vec![clip]), cx),
-            Drag::Clips { .. } | Drag::Edge { .. } | Drag::Fade { .. } | Drag::Marker(_) => self.finish_edit(cx),
+            Drag::Clips { .. } | Drag::Edge { .. } | Drag::Fade { .. } | Drag::Marker { .. } => self.finish_edit(cx),
             Drag::Playhead | Drag::Overview { .. } => {}
         }
         cx.notify();

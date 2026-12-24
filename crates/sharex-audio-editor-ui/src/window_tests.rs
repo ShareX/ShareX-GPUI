@@ -193,6 +193,30 @@ fn clips_are_moved_trimmed_and_faded(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_clip_stays_under_the_pointer_as_the_view_scrolls(cx: &mut TestAppContext) {
+    let (view, [a, _], cx) = editor(cx);
+    view.update(cx, |v, _| v.timeline.snapping = false);
+    let from = at(&view, 0, 2.0, NAME, cx);
+    let right = view.update(cx, |v, _| v.timeline.bounds.get().right());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for _ in 0..6 {
+        // Past the side of the tracks, which scrolls them.
+        let to = point(right + px(60.0), from.y);
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+        draw(cx);
+    }
+    let to = point(right - px(100.0), from.y);
+    cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+    let (scroll, held) = view.update(cx, |v, _| {
+        let view = v.timeline.view;
+        (view.scroll, view.time(f32::from(to.x - v.timeline.bounds.get().left())) - v.project().clip(a).unwrap().start)
+    });
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    assert!(scroll > 100.0, "{scroll}");
+    assert!((held.seconds() - 2.0).abs() < 1e-3, "it is held at {} s", held.seconds());
+}
+
+#[gpui::test]
 fn what_is_cut_is_pasted_at_the_playhead(cx: &mut TestAppContext) {
     let (view, _, cx) = editor(cx);
     let (from, to) = (at(&view, 0, 1.0, BODY, cx), at(&view, 0, 2.0, BODY, cx));
@@ -259,12 +283,19 @@ fn markers_are_dragged_on_the_ruler(cx: &mut TestAppContext) {
     draw(cx);
     let from = at(&view, 0, 1.03, -14.0, cx);
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    assert!(matches!(view.update(cx, |v, _| v.timeline.drag.clone()), Some(Drag::Marker(_))));
-    let to = at(&view, 0, 2.0, -14.0, cx);
+    assert!(matches!(view.update(cx, |v, _| v.timeline.drag.clone()), Some(Drag::Marker { .. })));
+    let to = at(&view, 0, 2.03, -14.0, cx);
     cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-    assert_eq!(view.update(cx, |v, _| v.project().markers[0].time), s(2.0));
+    let marker = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.project().markers[0].time);
+    assert!((marker(cx) - s(2.0)).seconds().abs() < 1e-3, "it is held where it was pressed: {:?}", marker(cx));
     assert_eq!(position(&view, cx), s(3.0));
+    // A click on it moves the playhead there, and not the marker.
+    draw(cx);
+    let before = marker(cx);
+    let flag = at(&view, 0, 2.1, -14.0, cx);
+    cx.simulate_click(flag, Modifiers::none());
+    assert_eq!((marker(cx), position(&view, cx)), (before, before));
 }
 
 #[gpui::test]
