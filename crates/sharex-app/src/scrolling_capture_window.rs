@@ -403,6 +403,8 @@ impl ScrollingCaptureWindow {
                 if let Err(e) = started {
                     log::error!("region capture failed: {e:#}");
                     this.selected(None, window, cx);
+                    // Nothing was cancelled.
+                    this.status = Status { text: format!("{e:#}").into(), ..Status::of(ScrollingStatus::Failed) };
                 }
             });
         })

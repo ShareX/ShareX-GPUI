@@ -558,7 +558,7 @@ fn after_image_saved(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded
                 log::error!("saving failed: {e:#}");
                 let message = format!("{}
 \"{}\"", tr(m::ImageData_Write_Error_Message), path.display());
-                cx.update(|cx| crate::notification::show_tip(&message, &crate::notification::sharex_title(tr(m::Error)), Some(5000), cx));
+                cx.update(|cx| crate::notification::show_error(&message, cx));
             };
             // Another format picked in the dialog: the image is encoded in it, and the later steps (the upload) use
             // the same data as the saved file. Encoding and writing run off the UI thread.
@@ -1040,7 +1040,7 @@ fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
     {
         log::error!("saving failed: {error}");
         let message = format!("{}\n{error}", tr(m::ImageData_Write_Error_Message));
-        crate::notification::show_tip(&message, &crate::notification::sharex_title(tr(m::Error)), Some(5000), cx);
+        crate::notification::show_error(&message, cx);
     }
     item.status = if item.error.is_some() { TaskStatus::Failed } else { TaskStatus::Completed };
     list_task(&item, cx);
@@ -1245,7 +1245,7 @@ pub fn add_to_history_with_tags(
     cx.spawn(async move |cx| {
         if let Ok(text) = failure.recv().await {
             // Rust only: `AppendHistoryItems` only logs it, so the C# app never gets to its `e.ShowError()`.
-            cx.update(|cx| crate::notification::show_tip(&text, &crate::notification::sharex_title(tr(m::Error)), Some(5000), cx));
+            cx.update(|cx| crate::notification::show_error(&text, cx));
         }
     })
     .detach();
