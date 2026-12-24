@@ -1326,7 +1326,7 @@ main:
   UploadInfoManager_ShowErrors_Upload_errors: "أخطاء الرفع"
   UploadManager_DownloadAndUploadFile_Download_failed: "فشل التنزيل:\n{0}"
   UploadManager_UploadFile_File_upload: "رفع ملف"
-  UploadManager_UploadFolder_Folder_upload: "مجلد الرفع"
+  UploadManager_UploadFolder_Folder_upload: "رفع مجلد"
   UploadTask_CreateShareURLTask_Share_URL___0__: "مشاركة الـ URL ({0})"
   UploadTask_CreateURLShortenerTask_Shorten_URL___0__: "اختصار عنوان URL ({0})"
   UploadTask_DoUploadJob_Uploading: "جارٍ الرفع"
