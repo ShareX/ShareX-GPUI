@@ -14,7 +14,8 @@
 //!
 //! On purpose: closing the window with its close button, or the window failing to open, does not
 //! save (Cancel), where the reference overwrites the file; and Use unique name takes the next free name when the one
-//! the button shows was taken meanwhile (another task's window).
+//! the button shows was taken meanwhile (another task's window); and a new name that exists as well is asked about in
+//! turn, where the reference overwrites that other file without a word.
 
 use sharex_core::files::file_name;
 use sharex_ui::border::ScaledBorder;
@@ -106,6 +107,14 @@ impl FileExist {
             Answer::UniqueName => Some(self.unique.clone()),
             Answer::Cancel => None,
         }
+    }
+
+    /// The other file a new name would overwrite, which the window then asks about.
+    pub fn taken(&self, answer: &Answer, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+        if !matches!(answer, Answer::NewName(_)) {
+            return None;
+        }
+        self.resolve(answer, &exists).filter(|path| exists(path))
     }
 }
 
@@ -221,7 +230,17 @@ impl FileExistWindow {
         }
     }
 
-    fn answer(&mut self, answer: Answer, window: &mut Window) {
+    fn answer(&mut self, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(taken) = self.info.taken(&answer, Path::exists) {
+            self.info = FileExist::new(taken);
+            let stem = self.info.stem.clone();
+            self.name.update(cx, |s, cx| {
+                s.set_value(stem, window, cx);
+                s.focus(window, cx);
+                s.select_all(window, cx);
+            });
+            return cx.notify();
+        }
         let path = self.info.resolve(&answer, Path::exists);
         self.reply(path);
         window.remove_window();
@@ -231,12 +250,12 @@ impl FileExistWindow {
         match e.keystroke.key.as_str() {
             "enter" => {
                 if let Some(answer) = self.info.enter(&self.text(cx)) {
-                    self.answer(answer, window);
+                    self.answer(answer, window, cx);
                 }
                 cx.stop_propagation();
             }
             "escape" => {
-                self.answer(Answer::Cancel, window);
+                self.answer(Answer::Cancel, window, cx);
                 cx.stop_propagation();
             }
             _ => {}
@@ -331,7 +350,7 @@ impl FileExistWindow {
                 None => sharex_ui::controls::button_icon(icon_key, 17.0, false, enabled, p),
             })
             .child(text)
-            .when(enabled, |d| d.on_click(cx.listener(move |this, _, window, _| this.answer(answer.clone(), window))))
+            .when(enabled, |d| d.on_click(cx.listener(move |this, _, window, cx| this.answer(answer.clone(), window, cx))))
     }
 }
 
@@ -481,6 +500,18 @@ mod tests {
         assert_eq!(f.resolve(&Answer::Overwrite, none), Some(PathBuf::from("dir/shot.png")));
         assert_eq!(f.resolve(&Answer::UniqueName, none), Some(PathBuf::from("dir/shot (2).png")));
         assert_eq!(f.resolve(&Answer::Cancel, none), None);
+    }
+
+    #[test]
+    fn a_new_name_that_exists_too_is_asked_about() {
+        let f = info("dir/shot.png", "dir/shot (2).png");
+        let other = PathBuf::from("dir").join("other.png");
+        let exists = |path: &Path| path == other || path == f.path;
+        assert_eq!(f.taken(&Answer::NewName("other".into()), exists), Some(other.clone()));
+        assert_eq!(f.taken(&Answer::NewName("free".into()), exists), None);
+        assert_eq!(f.taken(&Answer::NewName(String::new()), exists), None);
+        assert_eq!(f.taken(&Answer::Overwrite, exists), None, "that file was asked about");
+        assert_eq!(f.taken(&Answer::Cancel, exists), None);
     }
 
     #[test]
