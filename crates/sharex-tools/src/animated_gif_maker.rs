@@ -6,7 +6,7 @@
 //! over it once complete.
 
 use crate::animated_gif_trimmer::TemporaryFile;
-use crate::frame_batch::{frames_at_once, map_frames};
+use crate::batch::{frames_at_once, map_at_once};
 use crate::image_converter::GifQuality;
 use crate::image_converter::gif::quantize;
 use crate::image_resizer::{self, ImageResizeMode};
@@ -59,7 +59,7 @@ pub fn create_preview_frames(files: &[impl AsRef<Path>]) -> Result<Vec<RgbaImage
     let mut frames = Vec::with_capacity(files.len());
     let mut sources = sources(first, files);
     while frames.len() < files.len() {
-        for frame in map_frames(sources.by_ref().take(at_once).collect(), |source| fit(source.load()?, canvas)) {
+        for frame in map_at_once(sources.by_ref().take(at_once).collect(), |source| fit(source.load()?, canvas)) {
             frames.push(frame?);
         }
     }
@@ -122,7 +122,7 @@ fn write(file: &File, files: &[impl AsRef<Path>], delay: u32, loop_animation: bo
     let at_once = frames_at_once(canvas);
     let mut sources = sources(first, files).enumerate();
     for _ in (0..files.len()).step_by(at_once) {
-        for frame in map_frames(sources.by_ref().take(at_once).collect(), encode) {
+        for frame in map_at_once(sources.by_ref().take(at_once).collect(), encode) {
             writer.write_all(&frame?)?;
         }
     }

@@ -252,15 +252,13 @@ where
     P: AsRef<Path>,
 {
     let watermark_image = load_watermark_image(options, watermark_image_path);
-    let mut output_files = Vec::new();
-    for (file_path, source) in image_resizer::loadable_images(image_files) {
+    let make = |file_path: &Path, source: RgbaImage| {
         let output = apply(&source, watermark_image.as_ref(), options);
         let output_path =
-            image_resizer::build_output_path(output_folder, output_file_name, &image_resizer::source_stem(&file_path), format);
-        save(&output, &output_path, format, jpeg_quality, background_color)?;
-        output_files.push(output_path);
-    }
-    Ok(output_files)
+            image_resizer::build_output_path(output_folder, output_file_name, &image_resizer::source_stem(file_path), format);
+        Ok((output_path, image_resizer::encode_to_vec(&output, format, jpeg_quality, background_color)?))
+    };
+    crate::batch::save_images(image_files, 0, make, image_resizer::write_file)
 }
 
 /// Legacy loads the watermark image once per preview or batch, and only for the image type.

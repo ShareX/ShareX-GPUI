@@ -5,10 +5,10 @@
 pub mod analyze_image;
 pub mod animated_gif_maker;
 pub mod animated_gif_trimmer;
+mod batch;
 pub mod borderless_window;
 pub mod color_picker;
 pub mod directory_indexer;
-mod frame_batch;
 pub mod hash_checker;
 pub mod icon_converter;
 pub mod image_comparer;

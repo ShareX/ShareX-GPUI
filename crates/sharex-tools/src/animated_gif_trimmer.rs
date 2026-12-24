@@ -38,7 +38,7 @@
 //!   down to whole ticks, so some frame boundaries print a millisecond low there (0.41 s as `.409`).
 
 use crate::image_converter::GifQuality;
-use crate::frame_batch::{frames_at_once, map_frames};
+use crate::batch::{frames_at_once, map_at_once};
 use crate::image_converter::gif::quantize;
 use crate::image_resizer::{draw_image, mitchell_kernel, resample, size_within};
 use anyhow::{Context, Result, ensure};
@@ -1053,7 +1053,7 @@ impl GifTrimmerDocument {
                 index += 1;
             }
             let first = index - frames.len();
-            for (i, frame) in map_frames(frames, encode).into_iter().enumerate() {
+            for (i, frame) in map_at_once(frames, encode).into_iter().enumerate() {
                 writer.write_all(&frame?)?;
                 progress((first + i - request.first_frame + 1) as f64 / count * 100.0);
             }

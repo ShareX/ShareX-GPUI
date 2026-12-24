@@ -23,7 +23,7 @@
 
 use crate::image_converter::jpeg;
 use crate::image_resizer::{
-    can_resize, check_size, draw_image, fill_background, loadable_images, output_path, source_stem,
+    can_resize, check_size, draw_image, fill_background, output_path, source_stem,
 };
 use anyhow::{Context, Result};
 use image::{Rgba, RgbaImage};
@@ -108,10 +108,17 @@ pub fn create_thumbnail(source: &RgbaImage, width: u32, height: u32) -> Result<R
 /// as the `DirectoryNotFoundException` that stopped the legacy batch. `quality` is clamped to at most 100
 /// like the `Math.Clamp` of `GetJPEGEncoderOptions` (and the encoder lifts 0 to its own minimum of 1).
 pub fn save_jpeg(image: &RgbaImage, file_path: &Path, quality: u8) -> Result<()> {
+    write_jpeg(file_path, &encode_jpeg(image, quality)?)
+}
+
+fn encode_jpeg(image: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
     // Math.Clamp(quality, 0, 100); a u8 is never negative, so a minimum of 100 is the whole clamp.
     let quality = quality.min(100);
     // SKJpegEncoderAlphaOption.Ignore on premultiplied pixels is the same as black behind them.
-    let bytes = jpeg::encode(image, [0, 0, 0], jpeg::Sampling::Halved, quality)?;
+    jpeg::encode(image, [0, 0, 0], jpeg::Sampling::Halved, quality)
+}
+
+fn write_jpeg(file_path: &Path, bytes: &[u8]) -> Result<()> {
     fs::write(file_path, bytes).with_context(|| format!("failed to write {}", file_path.display()))
 }
 
@@ -160,18 +167,16 @@ where
     I: IntoIterator<Item = P>,
     P: AsRef<Path>,
 {
-    let mut output_files = Vec::new();
-    for (file_path, source) in loadable_images(image_files) {
+    let make = |file_path: &Path, source: RgbaImage| {
         let thumbnail = create_thumbnail(&source, width, height)?;
         // FillBackground(thumbnail, Color.White): the crop can carry transparency at its edges.
         let output = fill_background(&thumbnail, WHITE);
         let output_path =
-            build_output_path(output_folder, output_file_name, &source_stem(&file_path));
-        save_jpeg(&output, &output_path, jpeg_quality)?;
-        output_files.push(output_path);
-    }
-
-    Ok(output_files)
+            build_output_path(output_folder, output_file_name, &source_stem(file_path));
+        Ok((output_path, encode_jpeg(&output, jpeg_quality)?))
+    };
+    let output_bytes = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+    crate::batch::save_images(image_files, output_bytes, make, write_jpeg)
 }
 
 #[cfg(test)]
