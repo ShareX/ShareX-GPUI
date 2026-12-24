@@ -260,7 +260,7 @@ mod tests {
         let task = TaskSettings::default();
         let meta = TaskMetadata { window_title: Some("Page".into()), ..Default::default() };
         let folder = get_screenshots_folder(&paths, &config, &task, &meta);
-        assert!(!folder.to_string_lossy().contains('%'), "{folder:?}");
+        assert!(!folder.strip_prefix(&paths.personal_folder).unwrap().to_string_lossy().contains('%'), "{folder:?}");
         let meta = TaskMetadata { window_title: Some("Page".into()), process_name: Some("firefox".into()), ..Default::default() };
         assert!(get_screenshots_folder(&paths, &config, &task, &meta).ends_with("firefox"));
     }

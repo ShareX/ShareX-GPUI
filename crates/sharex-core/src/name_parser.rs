@@ -1169,7 +1169,8 @@ mod tests {
         p.process_name = Some("a%yb".into());
         let name = p.parse("%pn %t %i");
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(name, format!("a%yb 50%discount_%rf{{{}}}_%i 1", file.display()));
+        // The title's spaces become underscores, also those of a temp folder that has some.
+        assert_eq!(name, format!("a%yb 50%discount_%rf{{{}}}_%i 1", file.display().to_string().replace(' ', "_")));
         p.kind = NameParserType::Url;
         p.window_text = Some("50%d".into());
         assert_eq!(p.parse("%t"), "50%d");
