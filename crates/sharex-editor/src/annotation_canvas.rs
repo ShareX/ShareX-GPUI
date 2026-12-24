@@ -263,13 +263,14 @@ pub fn paint_tool_region(tool: EditorTool, bounds: Bounds<Pixels>, border: f32, 
 pub enum HoverOutline {
     Polyline(Vec<Point<Pixels>>),
     Polygon(Vec<Point<Pixels>>),
-    Ellipse(Bounds<Pixels>),
+    /// An ellipse filling the bounds, turned by the degrees around its centre.
+    Ellipse(Bounds<Pixels>, f32),
 }
 
 impl HoverOutline {
     /// The outline of annotation `index` in window pixels: along the path of lines, arrows and freehand shapes, an
-    /// ellipse for ellipses, round effects and steps without a tail, else the (rotated) bounds, 2px out. `zoom` is
-    /// window pixels per image pixel.
+    /// ellipse for ellipses, round effects and steps without a tail, else the bounds, turned with the annotation and 2px
+    /// out. `zoom` is window pixels per image pixel.
     pub fn of(editor: &Editor, index: usize, zoom: f32, to: impl Fn(sharex_annotate::Point) -> Point<Pixels>) -> Option<Self> {
         let a = editor.document.annotations.get(index)?;
         match &a.kind {
@@ -289,7 +290,7 @@ impl HoverOutline {
             _ => false,
         };
         if ellipse {
-            return Some(HoverOutline::Ellipse(Bounds::from_corners(to(r.top_left()), to(r.bottom_right()))));
+            return Some(HoverOutline::Ellipse(Bounds::from_corners(to(r.top_left()), to(r.bottom_right())), a.rotation));
         }
         let c = r.center();
         let corners = [r.top_left(), sharex_annotate::Point::new(r.right, r.top), r.bottom_right(), sharex_annotate::Point::new(r.left, r.bottom)];
@@ -302,7 +303,7 @@ impl HoverOutline {
             match self {
                 HoverOutline::Polyline(points) => pb.add_polygon(points, false),
                 HoverOutline::Polygon(points) => pb.add_polygon(points, true),
-                HoverOutline::Ellipse(b) => add_ellipse(&mut pb, *b),
+                HoverOutline::Ellipse(b, degrees) => add_turned_ellipse(&mut pb, *b, *degrees),
             }
             pb.build().ok()
         };
@@ -317,12 +318,24 @@ impl HoverOutline {
 
 /// Adds the ellipse that fills `b` to a path.
 pub fn add_ellipse(pb: &mut gpui::PathBuilder, b: Bounds<Pixels>) {
-    let (rx, ry) = (b.size.width / 2.0, b.size.height / 2.0);
-    let cy = b.origin.y + ry;
-    pb.move_to(point(b.origin.x, cy));
-    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x + b.size.width, cy));
-    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x, cy));
+    add_turned_ellipse(pb, b, 0.0);
+}
+
+/// Adds the ellipse that fills `b`, turned clockwise by `degrees` around its centre, to a path.
+fn add_turned_ellipse(pb: &mut gpui::PathBuilder, b: Bounds<Pixels>, degrees: f32) {
+    let radii = point(b.size.width / 2.0, b.size.height / 2.0);
+    let [left, right] = ellipse_ends(b, degrees);
+    pb.move_to(left);
+    pb.arc_to(radii, px(degrees), false, true, right);
+    pb.arc_to(radii, px(degrees), false, true, left);
     pb.close();
+}
+
+/// The two ends of the horizontal axis of the ellipse that fills `b`, turned clockwise by `degrees` around its centre.
+fn ellipse_ends(b: Bounds<Pixels>, degrees: f32) -> [Point<Pixels>; 2] {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (c, rx) = (b.center(), b.size.width / 2.0);
+    [point(c.x - rx * cos, c.y - rx * sin), point(c.x + rx * cos, c.y + rx * sin)]
 }
 
 #[cfg(test)]
@@ -490,5 +503,18 @@ mod tests {
         e.set_tool(EditorTool::Select);
         let outline = HoverOutline::of(&e, 0, 0.5, to_window);
         assert!(matches!(outline, Some(HoverOutline::Polygon(ref p)) if p.len() == 4));
+    }
+
+    #[test]
+    fn the_hover_outline_of_an_ellipse_turns_with_it() {
+        let mut e = editor_with_rectangle();
+        e.document.annotations[0].kind = Kind::Ellipse { border_style: Default::default() };
+        e.document.annotations[0].rotation = 90.0;
+        let Some(HoverOutline::Ellipse(b, degrees)) = HoverOutline::of(&e, 0, 0.5, to_window) else { panic!("an ellipse") };
+        assert_eq!(degrees, 90.0);
+        // 100 x 80 image pixels at half size and 2px out, its long axis upright now.
+        let [start, end] = ellipse_ends(b, degrees);
+        assert!(f32::from(start.x - end.x).abs() < 0.01, "{start:?} {end:?}");
+        assert!((f32::from(end.y - start.y) - 54.0).abs() < 0.01, "{start:?} {end:?}");
     }
 }
