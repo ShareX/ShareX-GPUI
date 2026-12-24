@@ -8742,7 +8742,7 @@ dependencies = [
  "bytemuck",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "serde",
  "serde_json",
  "sha2",
