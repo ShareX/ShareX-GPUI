@@ -551,13 +551,14 @@ impl FormView {
         if let Control::Check { focus: focus @ None, .. } = &mut self.rows[index].control {
             *focus = Some(cx.focus_handle().tab_stop(true));
         }
+        let name = self.rows[index].label.clone().unwrap_or_default();
         match &self.rows[index].control {
-            Control::Number(number) => number_box(index, number, window, cx).into_any_element(),
+            Control::Number(number) => number_box(index, number, name, window, cx).into_any_element(),
             Control::Slider { number, slider, focus } => {
                 let value = number.value.get() as f32;
                 let (min, max, step) = (number.min as f32, number.max as f32, number.increment);
                 let view = cx.entity().downgrade();
-                let slider = controls::slider(id("slider"), self.rows[index].label.clone().unwrap_or_default(), focus, slider, value, min, max, move |v, window, cx| {
+                let slider = controls::slider(id("slider"), name.clone(), focus, slider, value, min, max, move |v, window, cx| {
                     let _ = view.update(cx, |form, cx| form.take_number(index, slider_step(v as f64, step), true, window, cx));
                 }, cx);
                 // `SliderNumber`'s `*,Auto` grid stretches over the column.
@@ -567,7 +568,7 @@ impl FormView {
                     .items_center()
                     .gap(px(8.0))
                     .child(div().flex_1().min_w(px(100.0)).ml(px(6.0)).child(slider))
-                    .child(number_box(index, number, window, cx))
+                    .child(number_box(index, number, name, window, cx))
                     .into_any_element()
             }
             Control::Check { label, value, focus } => {
@@ -600,7 +601,7 @@ impl FormView {
                 let selected = combo.selected.get();
                 let spec = crate::combo_list::Combo {
                     key: id("combo"),
-                    name: self.rows[index].label.clone().unwrap_or_default(),
+                    name,
                     items: combo.items.clone(),
                     selected: Some(selected),
                     text: combo.items.get(selected).cloned().unwrap_or_default(),
@@ -637,7 +638,7 @@ impl FormView {
             }
             Control::Text { input, .. } => {
                 // At least the theme's 22 high (`MinHeight`).
-                controls::text_box(input, 22.0, window, cx).into_any_element()
+                controls::text_box(input, name, 22.0, window, cx).into_any_element()
             }
             Control::Element(build) => {
                 let build = build.clone();
@@ -668,8 +669,9 @@ fn label_width(label: SharedString, font: &gpui::Font, size: Pixels, window: &mu
     if (shaped - gpui_width).abs() <= 1.5 { shaped } else { gpui_width }
 }
 
-/// `NumericUpDown` in the editor's theme: the field, 22 high, `width` wide, the text 5 in, without a spinner.
-fn number_box(index: usize, number: &Number, window: &mut Window, cx: &mut Context<FormView>) -> gpui::Stateful<gpui::Div> {
+/// `NumericUpDown` in the editor's theme: the field, 22 high, `width` wide, the text 5 in, without a spinner. `name` is
+/// for screen readers.
+fn number_box(index: usize, number: &Number, name: SharedString, window: &mut Window, cx: &mut Context<FormView>) -> gpui::Stateful<gpui::Div> {
     // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
     sharex_ui::text_undo::number_box(&number.input, cx);
     let focus = number.input.read(cx).focus_handle(cx);
@@ -715,7 +717,7 @@ fn number_box(index: usize, number: &Number, window: &mut Window, cx: &mut Conte
         }))
         .child(
             div().flex_1().min_w_0().child(sharex_ui::text_menu::input(
-                gpui::component::Sizable::with_size(sharex_ui::fields::input(&number.input), gpui::component::Size::XSmall),
+                gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(&number.input), name), gpui::component::Size::XSmall),
                 &number.input,
             )),
         )

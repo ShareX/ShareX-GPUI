@@ -52,7 +52,8 @@ pub fn text_box_height(min: f32, font_size: f32, line_height: f32, scale: f32) -
 
 /// The dialogs' single-line `TextBox`, at least `min` high: a 1px outline, Fluent's 2px accent one while it has the
 /// keyboard, measured on the reference at 100%; at 125% and 150% its parts are each rounded ([`text_box_height`]).
-pub fn text_box(input: &gpui::Entity<gpui::component::input::InputState>, min: f32, window: &Window, cx: &App) -> gpui::Div {
+/// `name` is for screen readers.
+pub fn text_box(input: &gpui::Entity<gpui::component::input::InputState>, name: impl Into<SharedString>, min: f32, window: &Window, cx: &App) -> gpui::Div {
     let focused = gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window);
     let (border, color, padding) = if focused { (2.0, accent_border(cx), 4.0) } else { (1.0, c::FIELD_BORDER, 5.0) };
     div()
@@ -67,7 +68,7 @@ pub fn text_box(input: &gpui::Entity<gpui::component::input::InputState>, min: f
         .flex()
         .items_center()
         .child(sharex_ui::text_menu::input(
-            gpui::component::Sizable::with_size(sharex_ui::fields::input(input), gpui::component::Size::XSmall).h(px(16.0)),
+            gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(input), name), gpui::component::Size::XSmall).h(px(16.0)),
             input,
         ))
 }

@@ -422,7 +422,7 @@ impl Render for PromptForm {
             return div().flex().flex_col().gap(px(8.0)).child(self.label.clone()).child(field);
         }
         // 20 high at 100%.
-        let field = crate::controls::text_box(&self.input, 0.0, window, cx);
+        let field = crate::controls::text_box(&self.input, self.label.clone(), 0.0, window, cx);
         div().flex().flex_col().gap(px(8.0)).child(self.label.clone()).child(field)
     }
 }
