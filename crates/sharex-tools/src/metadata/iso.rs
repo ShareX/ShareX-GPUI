@@ -11,6 +11,12 @@ fn fixed16(b: &[u8], o: usize) -> f64 {
     be32(b, o) as i32 as f64 / 65536.0
 }
 
+/// An unsigned 16.16 number: an audio sample rate, which is 32768 Hz or more in most files. Legacy reads it signed and
+/// shows 44.1 kHz as -21436 Hz.
+fn unsigned_fixed16(b: &[u8], o: usize) -> f64 {
+    be32(b, o) as f64 / 65536.0
+}
+
 /// `FourCc`: Latin-1, trailing NULs and spaces trimmed.
 pub(super) fn four_cc(b: &[u8]) -> String {
     latin1(&b[..4]).trim_end_matches(['\0', ' ']).to_string()
@@ -365,7 +371,8 @@ fn sample_descriptions(d: &[u8], c: &mut Collector, g: &str, handler: &str) {
         } else if handler == "soun" && e.len() >= 36 {
             c.add(g, "Channels", be16(e, 24));
             c.add(g, "Bits Per Sample", be16(e, 26));
-            c.add(g, "Sample Rate", format!("{} Hz", fmt(fixed16(e, 32), "0.###")));
+            c.add(g, "Sample Rate", format!("{} Hz", fmt(unsigned_fixed16(e, 32), "0.###")
+));
         }
         pos += size;
         i += 1;

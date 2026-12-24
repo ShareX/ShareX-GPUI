@@ -392,6 +392,27 @@ fn mp4_user_data_is_read_and_stripped_in_place() {
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
 }
 
+/// The sample rate is an unsigned 16.16 number; read signed, 44.1 kHz was -21436 Hz.
+#[test]
+fn mp4_audio_shows_its_sample_rate() {
+    let dir = temp_dir("mp4-audio");
+    for (rate, expected) in [(22050u32, "22050 Hz"), (44100, "44100 Hz"), (48000, "48000 Hz")] {
+        let hdlr = [&[0; 8][..], b"soun", &[0; 12]].concat();
+        let mut sample = vec![0; 16];
+        sample.extend([0, 2, 0, 16, 0, 0, 0, 0]);
+        sample.extend((rate << 16).to_be_bytes());
+        let mut stsd = vec![0, 0, 0, 0, 0, 0, 0, 1];
+        stsd.extend(iso_box(b"mp4a", &sample));
+        let stbl = iso_box(b"stbl", &iso_box(b"stsd", &stsd));
+        let mdia = [iso_box(b"hdlr", &hdlr), iso_box(b"minf", &stbl)].concat();
+        let moov = iso_box(b"moov", &iso_box(b"trak", &iso_box(b"mdia", &mdia)));
+        let file = [iso_box(b"ftyp", b"isom\0\0\x02\0isom"), moov].concat();
+        let entries = read(&write(&dir, "a.mp4", &file));
+        assert_eq!(value(&entries, "Track 1", "Channels"), Some("2"));
+        assert_eq!(value(&entries, "Track 1", "Sample Rate"), Some(expected));
+    }
+}
+
 /// HEIF and AVIF are ISO base media too, but only the video extensions can be stripped (`IsIsoVideoPath`).
 #[test]
 fn iso_still_images_are_read_but_not_stripped() {
