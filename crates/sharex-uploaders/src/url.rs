@@ -155,9 +155,9 @@ pub fn combine(a: &str, b: &str) -> String {
     }
 }
 
-/// `GetHostName`: the host without `www.`.
+/// `GetHostName`: the host without `www.`, or the URL itself when it has no scheme or no host.
 pub fn host_name(url: &str) -> String {
-    let Some((_, rest)) = split_prefix(url) else { return String::new() };
+    let Some((_, rest)) = split_prefix(url) else { return url.to_string() };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = host.rsplit('@').next().unwrap_or(host);
     // An IPv6 address is in brackets, with colons of its own.
@@ -165,6 +165,9 @@ pub fn host_name(url: &str) -> String {
         Some(end) if host.starts_with('[') => &host[..=end],
         _ => host.split(':').next().unwrap_or(host),
     };
+    if host.is_empty() {
+        return url.to_string();
+    }
     strip_prefix_ignore_ascii_case(host, "www.").unwrap_or(host).to_string()
 }
 
@@ -280,6 +283,10 @@ mod tests {
         assert_eq!(remove_prefix("a.b"), "a.b");
         assert_eq!(host_name("http://WWW.example.com:80/x"), "example.com");
         assert_eq!(host_name("http://[::1]:8080/up"), "[::1]");
+        // Without a scheme or a host, the URL itself is shown.
+        assert_eq!(host_name("example.com/x"), "example.com/x");
+        assert_eq!(host_name("https:///x"), "https:///x");
+        assert_eq!(host_name(""), "");
     }
 
     #[test]
@@ -317,7 +324,7 @@ mod tests {
 
     #[test]
     fn a_character_across_the_prefix_length_does_not_panic() {
-        assert_eq!(host_name("例え.jp/up"), "");
+        assert_eq!(host_name("例え.jp/up"), "例え.jp/up");
         assert!(!has_prefix("例え"));
         assert_eq!(fix_prefix("例え.jp"), "https://例え.jp");
         assert_eq!(host_name("HTTPS://www.例え.jp/up"), "例え.jp");
