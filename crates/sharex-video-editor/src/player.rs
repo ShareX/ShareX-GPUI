@@ -378,7 +378,9 @@ fn draw_pictures(shared: &Shared) {
                 state.ready = state.epoch;
                 shared.changed.notify_all();
             }
-            if over && state.now() >= end {
+            // Whether or not everything was drawn: pictures nobody takes (the window is minimized) leave no room for the
+            // last one, which is drawn once playback has stopped.
+            if state.now() >= end {
                 state.position = end;
                 state.stop();
                 drop(state);

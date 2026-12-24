@@ -325,6 +325,28 @@ fn the_player_shows_what_is_asked_for() {
     assert!(player.broken().contains_key(&sound) || sharex_media::AudioOutput::open(RATE, 2, 0.1).is_none());
 }
 
+/// Playback ends on time with nobody taking the pictures (a minimized window), whichever picture is the last one.
+#[test]
+fn playback_ends_when_no_picture_is_taken() {
+    if !available() {
+        return;
+    }
+    let folder = Folder::new("untaken");
+    let source = folder.file("a.mp4");
+    Video::default().write(&source);
+    let (p, _) = project(&[&source]);
+    let player = Player::new(Arc::new(p), || {});
+    player.set_size((160, 90));
+    for pictures in [14, 15, 16, 17] {
+        let end = FrameRate::FPS_30.time_of(pictures);
+        player.set_range(Some((Time::ZERO, end)));
+        player.play();
+        assert!(player.is_playing());
+        wait(&format!("the end after {pictures} pictures"), || (!player.is_playing()).then_some(()));
+        assert_eq!(player.position(), end);
+    }
+}
+
 /// The project of `source` with `path` in its place.
 fn p_with(source: &Path, path: &Path) -> Project {
     let (mut p, _) = project(&[source]);
