@@ -177,7 +177,8 @@ impl Stitcher {
         }
 
         if match_count > 0 {
-            let match_height = current_height - match_index - 1;
+            // The best match of an earlier, taller frame can be below this one.
+            let match_height = current_height.saturating_sub(match_index + 1);
             if match_height > 0 {
                 if match_count > self.best_match_count {
                     self.best_match_count = match_count;
@@ -470,6 +471,18 @@ mod tests {
         let expected = image::imageops::crop_imm(&full, 0, 0, 300, result.height()).to_image();
         assert_eq!(result.height(), 700);
         assert_eq!(result, expected);
+    }
+
+    /// The best match of taller frames can lie below a frame that got shorter, as when a display changes size.
+    #[test]
+    fn a_shorter_frame_without_a_match_ends_the_capture() {
+        let full = page(300, 1000);
+        let mut s = Stitcher::new(false);
+        let result = combined(&mut s, None, &view(&full, 0, 400, 0)).unwrap();
+        let result = combined(&mut s, Some(&result), &view(&full, 60, 400, 0)).unwrap();
+        let blank = RgbaImage::from_pixel(300, 100, Rgba([1, 2, 3, 255]));
+        assert!(combined(&mut s, Some(&result), &blank).is_none());
+        assert_eq!(s.status, ScrollingStatus::Failed);
     }
 
     #[test]
