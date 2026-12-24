@@ -35,8 +35,8 @@ pub(crate) fn ordered() -> Vec<&'static Command> {
 
 /// Whether a command shows for the search text: its text or its id contains it, ignoring case.
 pub(crate) fn shown(command: &Command, term: &str) -> bool {
-    let term = term.to_lowercase();
-    term.is_empty() || command.text.to_lowercase().contains(&term) || command.id.to_lowercase().contains(&term)
+    let term = sharex_ui::settings::search_key(term);
+    term.is_empty() || sharex_ui::settings::search_key(&command.text).contains(&term) || command.id.to_lowercase().contains(&term)
 }
 
 /// The Avalonia `Key` name of a GPUI key (what the box records), or `None` for a key it doesn't record.

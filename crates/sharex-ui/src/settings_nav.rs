@@ -21,16 +21,22 @@ pub(crate) fn parent(levels: &[u8], i: usize) -> Option<usize> {
     (0..i).rev().find(|&p| levels[p] < levels[i])
 }
 
-/// The query's terms (`Split(' ', RemoveEmptyEntries | TrimEntries)`), lower-cased for matching.
+/// `text` as the searches compare it: in lower case, with the apostrophes that texts are written with (`’`, `ʼ`) as the
+/// one a keyboard types.
+pub fn search_key(text: &str) -> String {
+    text.to_lowercase().replace(['\u{2019}', '\u{2BC}'], "'")
+}
+
+/// The query's terms (`Split(' ', RemoveEmptyEntries | TrimEntries)`), as [`search_key`] has them.
 pub(crate) fn terms(query: &str) -> Vec<String> {
-    query.split(' ').map(str::trim).filter(|t| !t.is_empty()).map(str::to_lowercase).collect()
+    query.split(' ').map(str::trim).filter(|t| !t.is_empty()).map(search_key).collect()
 }
 
 /// Whether a page whose searchable texts are `texts` matches every term (`terms.All(term => SearchText.Contains(term,
 /// CurrentCultureIgnoreCase))`). The C# text is the texts joined with spaces, and a term has no space, so a term found
 /// in the joined text is found in one of the texts.
 pub(crate) fn matches_terms<'a>(terms: &[String], texts: impl Iterator<Item = &'a str> + Clone) -> bool {
-    terms.iter().all(|t| texts.clone().any(|s| s.to_lowercase().contains(t.as_str())))
+    terms.iter().all(|t| texts.clone().any(|s| search_key(s).contains(t.as_str())))
 }
 
 /// Which pages the search lists, from whether each matches itself: a page that matches, or has a listed child.
@@ -172,6 +178,15 @@ mod tests {
         assert!(!has_children(&LEVELS, TASK) && !has_children(&LEVELS, ACTIONS) && !has_children(&LEVELS, THUMBNAIL));
         assert_eq!(parent(&LEVELS, THUMBNAIL), Some(IMAGE));
         assert_eq!(parent(&LEVELS, CAPTURE), None);
+    }
+
+    #[test]
+    fn an_apostrophe_typed_on_a_keyboard_finds_a_typographic_one() {
+        for text in ["Copier l’image", "Copier l'image"] {
+            assert!(matches_terms(&terms("L'IMAGE"), std::iter::once(text)));
+            assert!(matches_terms(&terms("l’image"), std::iter::once(text)));
+        }
+        assert!(!matches_terms(&terms("limage"), std::iter::once("Copier l’image")));
     }
 
     #[test]

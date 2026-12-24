@@ -14,6 +14,7 @@ use crate::layout_round::round as layout_round;
 use crate::scroll_bar::ScrollBarExt;
 use crate::code_menu::CodeEntry;
 use crate::numeric::{Decimal, NumberBox};
+pub use crate::settings_nav::search_key;
 use crate::settings_nav::{self, TreeKey};
 use crate::form::{check_box, compact_button, frame_input, hint, section_title, settings_text_box_for, text_box_frame_for};
 use crate::{hsla, icon, Theme};
