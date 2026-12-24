@@ -203,6 +203,8 @@ pub struct EditorView {
     panning: Option<(Point<Pixels>, Point<f32>)>,
     pub(crate) toolbars_hidden: bool,
     pub(crate) notification: Option<Notification>,
+    /// How many toasts were shown: each one's timer closes only its own.
+    notifications: u64,
     pub(crate) notification_hovered: bool,
     /// Where the context menu is open, in window coordinates.
     pub(crate) context_menu: Option<Point<Pixels>>,
@@ -358,6 +360,7 @@ impl EditorView {
             panning: None,
             toolbars_hidden: false,
             notification: None,
+            notifications: 0,
             notification_hovered: false,
             context_menu: None,
             modal: None,
@@ -637,8 +640,7 @@ impl EditorView {
                     && let Some(r) = self.editor.pending_crop
                     && r.contains(p)
                 {
-                    let changes = self.editor.confirm_crop();
-                    self.apply(changes, window, cx);
+                    self.confirm_crop(window, cx);
                     return;
                 }
                 // A handle of the pending crop resizes it.
@@ -1068,11 +1070,8 @@ impl EditorView {
                 Changes::NONE
             }
             (false, false, "enter") => {
-                let changes = self.editor.confirm_crop();
-                if changes.image {
-                    self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx);
-                }
-                changes
+                self.confirm_crop(window, cx);
+                Changes::NONE
             }
             (false, false, "escape") if self.modal.is_some() || self.context_menu.is_some() => {
                 self.modal = None;
@@ -1114,6 +1113,15 @@ impl EditorView {
 
     // ----- commands -----
 
+    /// Crops the image to the pending crop (its button, Enter or a double click in it) and says so.
+    fn confirm_crop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = self.editor.confirm_crop();
+        self.apply(changes, window, cx);
+        if changes.image {
+            self.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx);
+        }
+    }
+
     /// `Copy`: the image to the clipboard, by the host's copy when it gives one (`HasHostCopyHandler`, as the rest of
     /// ShareX copies images), then the notification and, with Auto close editor on task, the editor closes.
     pub fn copy_to_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1136,7 +1144,8 @@ impl EditorView {
         if !self.editor.options.show_notifications || text.trim().is_empty() {
             return;
         }
-        let version = self.notification.as_ref().map_or(0, |n| n.version) + 1;
+        self.notifications += 1;
+        let version = self.notifications;
         self.notification = Some(Notification { icon, text: SharedString::from(text.to_string()), version });
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -1216,6 +1225,7 @@ impl EditorView {
         if self.editor.document.annotations.is_empty() {
             return;
         }
+        self.cancel_effect(window, cx);
         let flat = self.flattened();
         let changes = self.editor.flatten(flat);
         self.apply(changes, window, cx);
@@ -1240,6 +1250,10 @@ impl EditorView {
     }
 
     pub(crate) fn insert_image_with(&mut self, image: image::RgbaImage, path: Option<String>, placement: InsertPlacement, window: &mut Window, cx: &mut Context<Self>) {
+        if placement != InsertPlacement::Center {
+            // The canvas grows: around the image itself, not around an effect that was not applied.
+            self.cancel_effect(window, cx);
+        }
         let (cw, ch) = (self.editor.document.width() as i64, self.editor.document.height() as i64);
         let (w, h) = (image.width() as i64, image.height() as i64);
         let top_left = match placement {
@@ -2256,7 +2270,8 @@ impl EditorView {
     /// Grows the canvas around the selected annotation when it crosses the image edge and auto expand is on, keeping
     /// the view in place when the canvas grows left or up (`ExpandCanvasToFit`).
     fn auto_expand_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.editor.options.auto_expand_canvas {
+        // Not while an effect is previewed: the canvas would grow around the preview, which was not applied.
+        if !self.editor.options.auto_expand_canvas || self.effect_panel_open() {
             return;
         }
         let Some(id) = self.editor.selected().map(|a| a.id) else { return };
@@ -2347,13 +2362,7 @@ impl EditorView {
                 .justify_center()
                 .cursor_pointer()
                 .child(tr(s::EditorView_Crop))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let changes = this.editor.confirm_crop();
-                    if changes.image {
-                        this.apply(changes, window, cx);
-                        this.notify_size(sharex_icons::image_editor::CROP, tr(s::MainViewModel_ImageCropped), cx);
-                    }
-                }))
+                .on_click(cx.listener(|this, _, window, cx| this.confirm_crop(window, cx)))
                 .into_any_element(),
         );
         out
@@ -2792,6 +2801,84 @@ mod tests {
             toolbar::apply_color(v, Popup::ShadowColor, Rgba8::BLACK, None);
             assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, color: Rgba8::BLACK, ..own }));
         });
+    }
+
+    /// The timer of a toast closed by a click doesn't close the next one early.
+    #[gpui::test]
+    fn a_toast_stays_for_its_own_time(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update(cx, |v, cx| {
+            v.editor.options.show_notifications = true;
+            v.notify(None, "first", cx);
+            v.notification = None;
+        });
+        cx.executor().advance_clock(Duration::from_millis(2000));
+        view.update(cx, |v, cx| v.notify(None, "second", cx));
+        cx.executor().advance_clock(Duration::from_millis(1000));
+        cx.run_until_parked();
+        assert!(view.update(cx, |v, _| v.notification.is_some()));
+        cx.executor().advance_clock(Duration::from_millis(1500));
+        cx.run_until_parked();
+        assert!(view.update(cx, |v, _| v.notification.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_double_click_in_the_crop_crops_and_says_so(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update_in(cx, |v, window, cx| {
+            v.editor.options.show_notifications = true;
+            v.editor.set_tool(EditorTool::Crop);
+            v.editor.pending_crop = Some(sharex_annotate::Rect::new(100.0, 50.0, 300.0, 250.0));
+            let position = v.placement.to_window(P::new(200.0, 150.0));
+            v.on_mouse_down(&MouseDownEvent { button: MouseButton::Left, position, click_count: 2, ..Default::default() }, window, cx);
+            assert_eq!((v.editor.document.width(), v.editor.document.height()), (200, 200));
+            assert!(v.notification.is_some());
+        });
+    }
+
+    /// An edit that changes the image itself must not keep an effect that was never applied.
+    #[gpui::test]
+    fn an_edit_of_the_image_leaves_an_effect_preview_out(cx: &mut gpui::TestAppContext) {
+        type Edit = fn(&mut EditorView, &mut Window, &mut Context<EditorView>);
+        let edits: [(&str, Edit); 4] = [
+            ("insert below", |v, window, cx| v.insert_image_with(image::RgbaImage::new(20, 20), None, InsertPlacement::CanvasExpandDown, window, cx)),
+            ("flatten", |v, window, cx| v.flatten_image(window, cx)),
+            ("canvas size", |v, window, cx| {
+                v.toggle_canvas_size(window, cx);
+                v.canvas_resize.as_mut().unwrap().rect = sharex_annotate::Rect::new(-10.0, -10.0, 410.0, 310.0);
+                v.toggle_canvas_size(window, cx);
+            }),
+            ("auto expand", |v, window, cx| {
+                v.editor.options.auto_expand_canvas = true;
+                v.editor.nudge_selected(-100.0, 0.0);
+                v.auto_expand_selected(window, cx);
+                v.cancel_effect(window, cx);
+            }),
+        ];
+        let effect = sharex_imaging::effects::find("brightness").expect("the brightness effect");
+        for (name, edit) in edits {
+            let (view, cx) = editor(false, cx);
+            cx.executor().allow_parking();
+            view.update_in(cx, |v, window, cx| {
+                v.choose_effect(effect, window, cx);
+                v.set_effect_value(0, sharex_imaging::effects::Value::Number(-50.0), false, window, cx);
+            });
+            // The preview is drawn on a thread of its own.
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                cx.run_until_parked();
+                if view.update(cx, |v, _| v.editor.document.image.get_pixel(200, 200).0 != [255; 4]) {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "{name}: no preview");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            view.update_in(cx, |v, window, cx| {
+                edit(v, window, cx);
+                assert_eq!(v.editor.document.image.get_pixel(200, 200).0, [255; 4], "{name}");
+                assert!(!v.effect_panel_open(), "{name}");
+            });
+        }
     }
 
     #[gpui::test]

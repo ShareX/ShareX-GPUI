@@ -392,13 +392,10 @@ impl ShapeTool {
             }
             ShapeToolMode::Path => {
                 let doc = host.document_mut().unwrap();
-                if doc.work_path.is_none() {
-                    doc.work_path = Some(VectorPath::default());
-                }
                 let subs = path.to_vector_path(FillType::Winding).sub_paths;
                 let target = match doc.active_path {
                     Some(ActivePath::Saved(i)) if i < doc.paths.len() => &mut doc.paths[i].path,
-                    _ => doc.work_path.as_mut().unwrap(),
+                    _ => doc.work_path.get_or_insert_with(VectorPath::default),
                 };
                 target.sub_paths.extend(subs);
                 if doc.active_path.is_none() {
@@ -660,5 +657,22 @@ mod tests {
         assert_eq!(custom_shape_path(index, Rect::new(5.0, 5.0, 205.0, 105.0)).bounds(), Rect::new(5.0, 5.0, 205.0, 105.0));
         // The defaults keep their names and places.
         assert_eq!(custom_shape_name(0), tr(CUSTOM_SHAPES[0].name));
+    }
+
+    #[test]
+    fn a_shape_added_to_a_saved_path_makes_no_work_path() {
+        use super::super::test_host::{TestHost, at};
+        let mut host = TestHost::new(crate::surface::new_pixmap(40, 30));
+        host.doc.paths.push(crate::NamedPath { name: "Mine".into(), path: VectorPath::default() });
+        host.doc.active_path = Some(ActivePath::Saved(0));
+        let settings = shape_settings();
+        set_shape_settings(ShapeSettings { mode: ShapeToolMode::Path, ..settings });
+        let mut tool = ShapeTool::new(ShapeKind::Rectangle);
+        tool.pointer_down(&mut host, &at(5.0, 5.0));
+        tool.pointer_move(&mut host, &at(25.0, 20.0));
+        tool.pointer_up(&mut host, &at(25.0, 20.0));
+        set_shape_settings(settings);
+        assert_eq!(host.doc.paths[0].path.sub_paths.len(), 1);
+        assert!(host.doc.work_path.is_none());
     }
 }

@@ -78,11 +78,6 @@ impl Rgba8 {
     pub const fn to_u32_rgba(self) -> u32 {
         (self.r as u32) << 24 | (self.g as u32) << 16 | (self.b as u32) << 8 | self.a as u32
     }
-
-    /// Relative luminance in 0..1 (Rec. 709 weights on gamma-encoded values, as ShareX uses).
-    pub fn luminance(self) -> f32 {
-        (0.2126 * self.r as f32 + 0.7152 * self.g as f32 + 0.0722 * self.b as f32) / 255.0
-    }
 }
 
 /// Light or dark ShareX theme.

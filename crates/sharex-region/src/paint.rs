@@ -5,6 +5,7 @@
 use crate::selection::{CaptureRegion, RectD, RegionShape};
 use gpui::{fill, point, px, size, Bounds, Corners, CursorStyle, Hitbox, PathBuilder, Pixels, Point, RenderImage, Window};
 use sharex_editor::annotation_canvas::add_ellipse;
+use sharex_theme::accent::halo_color;
 use sharex_theme::Rgba8;
 use sharex_ui::hsla;
 use std::sync::Arc;
@@ -265,15 +266,6 @@ fn paint_dashes(horizontal: bool, start: Point<Pixels>, length: f32, scale: f32,
         };
         window.paint_quad(fill(b, color));
         d += DASH * 2.0;
-    }
-}
-
-/// `AccentPalette.GetHaloColor`: black for light accents, white for dark ones.
-pub fn halo_color(accent: Rgba8) -> Rgba8 {
-    if accent.luminance() > 0.5 {
-        Rgba8::BLACK
-    } else {
-        Rgba8::WHITE
     }
 }
 

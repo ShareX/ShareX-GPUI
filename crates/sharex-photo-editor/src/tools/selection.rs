@@ -260,11 +260,11 @@ impl Tool for MarqueeTool {
         }
         self.mode = self.base.resolve_mode(input);
         self.start = input.doc;
+        // A fixed-size marquee starts at the pointer too: C# puts it a whole size away from a click without a move.
         self.current = input.doc;
         self.dragging = true;
-        if self.style == MarqueeStyle::FixedSize {
-            self.current = Point::new(self.start.x + self.fixed_width, self.start.y + self.fixed_height);
-        }
+        self.square = false;
+        self.from_center = false;
     }
 
     fn pointer_move(&mut self, host: &mut dyn EditorHost, input: &ToolInput) {
@@ -413,5 +413,22 @@ impl Tool for SingleLineMarqueeTool {
 
     fn set_option(&mut self, _host: &mut dyn EditorHost, id: &str, value: OptionValue) {
         self.base.set_common_option(id, &value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::*;
+
+    #[test]
+    fn a_click_puts_a_fixed_size_marquee_at_the_pointer() {
+        let mut host = TestHost::new(crate::surface::new_pixmap(100, 100));
+        let mut tool = MarqueeTool::new(false);
+        tool.style = MarqueeStyle::FixedSize;
+        (tool.fixed_width, tool.fixed_height) = (20.0, 10.0);
+        tool.pointer_down(&mut host, &at(30.0, 40.0));
+        tool.pointer_up(&mut host, &at(30.0, 40.0));
+        assert_eq!(host.doc.selection().unwrap().bounds(), RectI::new(30, 40, 50, 50));
     }
 }

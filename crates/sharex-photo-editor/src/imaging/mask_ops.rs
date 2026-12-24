@@ -247,8 +247,8 @@ fn transform_1d(f: &[f32]) -> Vec<f32> {
     v[0] = 0;
     z[0] = f32::NEG_INFINITY;
     z[1] = f32::INFINITY;
-    // `q * q` is an integer product converted to float, as in C#.
-    let sq = |q: usize| ((q * q) as i32) as f32;
+    // `q * q` is an integer product converted to float, as in C#, whose `int` overflows from 46,341 on.
+    let sq = |q: usize| (q * q) as f32;
     for q in 1..n {
         let mut s;
         loop {
@@ -490,6 +490,14 @@ pub fn reframe(mask: &Mask, width: i32, height: i32, offset_x: i32, offset_y: i3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distances_are_right_along_a_line_longer_than_46340_pixels() {
+        let mut line = vec![1e20f32; 50_000];
+        line[49_000] = 0.0;
+        let d = transform_1d(&line);
+        assert_eq!((d[48_990], d[49_000], d[49_010]), (100.0, 0.0, 100.0));
+    }
 
     #[test]
     fn combine_follows_the_csharp_rules_for_no_selection() {

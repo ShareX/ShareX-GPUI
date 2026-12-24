@@ -106,14 +106,16 @@ pub struct Layout {
 
 /// The border of `image` to crop for smart padding: rows and columns at the edges that all match the top-left pixel
 /// within a tolerance of 30 per channel, as left, top, right, bottom (`EnsureSmartPaddingCache`). All zero when the
-/// image is one color.
+/// image is one color. The colors hidden under fully transparent pixels don't count, as C#'s premultiplied bitmap has
+/// none.
 pub fn smart_insets(image: &RgbaImage) -> (u32, u32, u32, u32) {
     let (w, h) = image.dimensions();
     if w == 0 || h == 0 {
         return (0, 0, 0, 0);
     }
-    let t = image.get_pixel(0, 0).0;
-    let differs = |p: &image::Rgba<u8>| p.0.iter().zip(t.iter()).any(|(a, b)| (*a as i32 - *b as i32).abs() > SMART_TOLERANCE);
+    let seen = |p: &image::Rgba<u8>| if p.0[3] == 0 { [0; 4] } else { p.0 };
+    let t = seen(image.get_pixel(0, 0));
+    let differs = |p: &image::Rgba<u8>| seen(p).iter().zip(t.iter()).any(|(a, b)| (*a as i32 - *b as i32).abs() > SMART_TOLERANCE);
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0u32, 0u32);
     let mut found = false;
     for y in 0..h {
@@ -608,6 +610,13 @@ mod tests {
         img.put_pixel(5, 5, image::Rgba([230, 230, 230, 255]));
         assert_eq!(smart_insets(&img), (20, 10, 30, 20));
         assert_eq!(smart_insets(&RgbaImage::from_pixel(10, 10, image::Rgba([1, 2, 3, 255]))), (0, 0, 0, 0));
+    }
+
+    #[test]
+    fn smart_insets_ignore_the_colors_under_transparent_pixels() {
+        let mut img = RgbaImage::from_fn(20, 10, |x, _| image::Rgba(if x < 10 { [255, 255, 255, 0] } else { [0, 0, 0, 0] }));
+        img.put_pixel(4, 6, image::Rgba([200, 10, 10, 255]));
+        assert_eq!(smart_insets(&img), (4, 6, 15, 3));
     }
 
     #[test]

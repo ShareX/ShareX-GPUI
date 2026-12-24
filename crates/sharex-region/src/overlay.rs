@@ -179,7 +179,7 @@ fn rescale_to_remembered(monitors: &mut [sharex_capture::MonitorInfo]) {
 }
 
 /// The bounds of a normal (not layer-shell) overlay window over `monitor` (platform logical rectangle
-/// `(x, y, width, height)`), given the bounds of the display `match_displays` paired with it, if any.
+/// `(x, y, width, height)`), given the bounds of the display [`match_monitors`] paired with it, if any.
 /// With `x_screens` ([`displays_are_x_screens`]) and several monitors, the one at 0,0 is paired with the X screen,
 /// which spans them all: a display that contains the monitor and is larger than it is such a screen, and the window
 /// takes the monitor's own rectangle. Otherwise the display's bounds (one display per monitor: Windows, macOS,

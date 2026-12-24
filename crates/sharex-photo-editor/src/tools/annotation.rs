@@ -216,7 +216,8 @@ impl Tool for CountTool {
             return;
         }
         let doc = host.document_mut().unwrap();
-        let group = doc.active_count_group;
+        // The active group can be past the end after an undo took it away.
+        let group = shown_group(doc) as i32;
         doc.counts.push(CountItem { position: input.doc, group });
         push_history(host, tr(s::EditorCommands_Count));
         host.refresh_options();
@@ -241,16 +242,16 @@ impl Tool for CountTool {
     fn options(&self, host: &dyn EditorHost) -> Vec<ToolOption> {
         let Some(doc) = host.document() else { return Vec::new() };
         // C# throws for a document without count groups; none is built here.
-        let Some(group) = doc.count_groups.get(shown_group(doc)) else { return Vec::new() };
-        let active = doc.active_count_group;
+        let shown = shown_group(doc);
+        let Some(group) = doc.count_groups.get(shown) else { return Vec::new() };
+        let last = doc.count_groups.len() as i32 - 1;
         vec![
-            ToolOption::Label { text: format1(tr(s::AnnotationTools_CountLabel), doc.counts.iter().filter(|c| c.group == active).count()), tooltip: None },
+            ToolOption::Label { text: format1(tr(s::AnnotationTools_CountLabel), doc.counts.iter().filter(|c| c.group.clamp(0, last) == shown as i32).count()), tooltip: None },
             ToolOption::Combo {
                 id: "group",
                 label: Some(tr(s::AnnotationTools_GroupColon).into()),
                 items: doc.count_groups.iter().map(|g| g.name.clone()).collect(),
-                // `Combo` selects the first item when the value is not among them.
-                selected: if active >= 0 && (active as usize) < doc.count_groups.len() { active as usize } else { 0 },
+                selected: shown,
                 width: 140.0,
                 tooltip: None,
             },
@@ -281,13 +282,38 @@ impl Tool for CountTool {
             ("marker", OptionValue::Number(v)) => change_group(host, |g| g.marker_size = v as f32),
             ("label", OptionValue::Number(v)) => change_group(host, |g| g.label_size = v as f32),
             ("clear", _) => {
-                let active = doc.active_count_group;
-                doc.counts.retain(|c| c.group != active);
+                let (shown, last) = (shown_group(doc) as i32, (doc.count_groups.len() as i32 - 1).max(0));
+                doc.counts.retain(|c| c.group.clamp(0, last) != shown);
                 push_history(host, tr(s::AnnotationTools_ClearCount));
                 host.refresh_options();
                 host.invalidate_overlay();
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::*;
+
+    #[test]
+    fn counts_go_into_the_shown_group_after_an_undo_took_the_active_one() {
+        let mut host = TestHost::new(crate::surface::new_pixmap(40, 30));
+        let mut tool = CountTool::default();
+        let label = |tool: &CountTool, host: &TestHost| match &tool.options(host)[0] {
+            ToolOption::Label { text, .. } => text.clone(),
+            _ => panic!("no label"),
+        };
+        let first = host.doc.history().current().unwrap().state().clone();
+        tool.set_option(&mut host, "add", OptionValue::Bool(true));
+        assert_eq!(host.doc.active_count_group, 1);
+        host.doc.restore_state(&first);
+        tool.pointer_down(&mut host, &at(5.0, 5.0));
+        assert_eq!(host.doc.counts[0].group, 0);
+        assert_eq!(label(&tool, &host), format1(tr(s::AnnotationTools_CountLabel), 1));
+        tool.set_option(&mut host, "clear", OptionValue::Bool(true));
+        assert!(host.doc.counts.is_empty());
     }
 }

@@ -27,6 +27,8 @@ fn index_of(sizes: &[i32], value: i32) -> usize {
 /// the sampling ring around the pointer.
 pub struct EyedropperTool {
     preview: Option<Color>,
+    /// The colour before this drag, which the ring shows below the new one.
+    replaced: Color,
     position: Point,
     dragging: bool,
     background: bool,
@@ -40,7 +42,7 @@ pub struct EyedropperTool {
 
 impl Default for EyedropperTool {
     fn default() -> Self {
-        Self { preview: None, position: Point::default(), dragging: false, background: false, sample_size: 1, all_layers: true, show_ring: true, held: None }
+        Self { preview: None, replaced: Color::BLACK, position: Point::default(), dragging: false, background: false, sample_size: 1, all_layers: true, show_ring: true, held: None }
     }
 }
 
@@ -115,6 +117,7 @@ impl Tool for EyedropperTool {
         }
         self.dragging = true;
         self.background = input.alt();
+        self.replaced = if self.background { host.background() } else { host.foreground() };
         self.held = None;
         self.sample(host, input);
     }
@@ -132,14 +135,15 @@ impl Tool for EyedropperTool {
         host.invalidate_overlay();
     }
 
-    /// The ring: a grey band, the new colour on the top half and the colour it replaces on the bottom.
-    fn draw_overlay(&self, host: &dyn EditorHost, overlay: &mut Overlay) {
+    /// The ring: a grey band, the new colour on the top half and the colour it replaces on the bottom (C# shows the new
+    /// one there too, as the sample has set it already).
+    fn draw_overlay(&self, _host: &dyn EditorHost, overlay: &mut Overlay) {
         if !self.dragging || !self.show_ring {
             return;
         }
         let Some(c) = self.preview else { return };
         let center = overlay.to_screen(self.position);
-        let previous = if self.background { host.background() } else { host.foreground() };
+        let previous = self.replaced;
         overlay.items.push(OverlayItem::Ring { center, radius: 46.0, color: Color::rgb(128, 128, 128), width: 22.0 });
         overlay.items.push(OverlayItem::Polyline { points: arc(center, 46.0, 180.0, 360.0), color: Color::rgb(c.r, c.g, c.b), width: 18.0 });
         overlay.items.push(OverlayItem::Polyline { points: arc(center, 46.0, 0.0, 180.0), color: Color::rgb(previous.r, previous.g, previous.b), width: 18.0 });
@@ -283,5 +287,26 @@ impl Tool for ColorSamplerTool {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_host::{TestHost, at};
+    use super::super::view::DocumentView;
+    use super::*;
+
+    #[test]
+    fn the_ring_shows_the_color_before_the_drag() {
+        let mut image = crate::surface::new_pixmap(8, 8);
+        image.fill(tiny_skia::Color::from_rgba8(200, 0, 0, 255));
+        let mut host = TestHost::new(image);
+        let mut tool = EyedropperTool::default();
+        tool.pointer_down(&mut host, &at(4.0, 4.0));
+        let view = DocumentView::new(8, 8);
+        let mut overlay = Overlay::new(&view);
+        tool.draw_overlay(&host, &mut overlay);
+        let colors: Vec<Color> = overlay.items.iter().filter_map(|i| if let OverlayItem::Polyline { color, .. } = i { Some(*color) } else { None }).collect();
+        assert_eq!(colors, [Color::rgb(200, 0, 0), Color::BLACK]);
     }
 }

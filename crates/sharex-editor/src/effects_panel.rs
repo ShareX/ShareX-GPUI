@@ -322,7 +322,7 @@ impl EditorView {
 
     /// Sets parameter `index` and previews the effect again. `sync_input` writes the value back into its text box
     /// (spin buttons).
-    fn set_effect_value(&mut self, index: usize, value: Value, sync_input: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn set_effect_value(&mut self, index: usize, value: Value, sync_input: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.as_mut() else { return };
         if !session.values.set(index, value) {
             return;

@@ -246,17 +246,20 @@ pub(super) fn definitions() -> Vec<EffectDefinition> {
 
 /// `AutoCropImageEffect` with the top-left pixel as the background (`EditorCore.AutoCrop`): the image cropped to
 /// the pixels that differ from it by more than `tolerance` in a channel, and the offset of the crop. A uniform
-/// image becomes 1 x 1 transparent pixel.
+/// image becomes 1 x 1 transparent pixel. The pixels are compared as the editor's premultiplied bitmap holds them, so
+/// the colors hidden under fully transparent pixels don't count.
 pub fn auto_crop(source: &RgbaImage, tolerance: u8) -> (RgbaImage, (u32, u32)) {
     let s = Src::new(source);
-    let background = s.at(0, 0);
+    let straight = straight_store();
+    let held = |p: Px| if straight { p } else { premultiplied_round_trip_px(p) };
+    let background = held(s.at(0, 0));
     let t = tolerance as i32;
     let differs = |p: Px| (0..4).any(|i| (p[i] as i32 - background[i] as i32).abs() > t);
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (s.w, s.h, 0usize, 0usize);
     let mut any = false;
     for y in 0..s.h {
         for x in 0..s.w {
-            if differs(s.at(x, y)) {
+            if differs(held(s.at(x, y))) {
                 any = true;
                 min_x = min_x.min(x);
                 min_y = min_y.min(y);
@@ -1524,6 +1527,16 @@ mod tests {
         let (uniform, _) = auto_crop(&RgbaImage::from_pixel(5, 5, Rgba([1, 2, 3, 255])), 0);
         assert_eq!(uniform.dimensions(), (1, 1));
         assert_eq!(uniform.get_pixel(0, 0).0[3], 0);
+    }
+
+    #[test]
+    fn auto_crop_ignores_the_colors_under_transparent_pixels() {
+        // Transparent pixels of two colors around an opaque one.
+        let mut src = RgbaImage::from_fn(6, 6, |x, _| Rgba(if x < 3 { [255, 255, 255, 0] } else { [0, 0, 0, 0] }));
+        src.put_pixel(2, 4, Rgba([9, 8, 7, 255]));
+        let (cropped, offset) = auto_crop(&src, 0);
+        assert_eq!((cropped.dimensions(), offset), ((1, 1), (2, 4)));
+        assert_eq!(cropped.get_pixel(0, 0).0, [9, 8, 7, 255]);
     }
 
     #[test]

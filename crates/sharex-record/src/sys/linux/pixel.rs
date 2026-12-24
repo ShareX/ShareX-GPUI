@@ -218,6 +218,85 @@ pub fn blit_scaled_to_bgra(
     }
 }
 
+/// What a frame needs to stand upright: frames come the way the monitor hangs, the desktop is upright.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rotation {
+    Clockwise90,
+    Clockwise180,
+    Clockwise270,
+    FlipHorizontal,
+    FlipVertical,
+}
+
+impl Rotation {
+    /// The size of an upright frame that comes as `width` x `height`.
+    const fn upright_size(self, width: u32, height: u32) -> (u32, u32) {
+        match self {
+            Self::Clockwise90 | Self::Clockwise270 => (height, width),
+            Self::Clockwise180 | Self::FlipHorizontal | Self::FlipVertical => (width, height),
+        }
+    }
+
+    /// Where the pixel `x`, `y` of the upright frame is in the `width` x `height` one that came.
+    const fn source_of(self, x: usize, y: usize, width: usize, height: usize) -> (usize, usize) {
+        match self {
+            Self::Clockwise90 => (y, height - 1 - x),
+            Self::Clockwise180 => (width - 1 - x, height - 1 - y),
+            Self::Clockwise270 => (width - 1 - y, x),
+            Self::FlipHorizontal => (width - 1 - x, y),
+            Self::FlipVertical => (x, height - 1 - y),
+        }
+    }
+}
+
+/// [`blit_scaled_to_bgra`] for a source that has to be turned upright first.
+#[allow(clippy::too_many_arguments)]
+pub fn blit_turned_to_bgra(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    src_stride: usize,
+    format: FrameFormat,
+    y_invert: bool,
+    rotation: Rotation,
+    place: PixelRect,
+    dst_rect: PixelRect,
+    dst_bgra: &mut [u8],
+) {
+    /// The pixels are read down the source's columns, so in blocks, whose rows stay in the cache.
+    const BLOCK: usize = 32;
+    if src_w == 0 || src_h == 0 || place.is_empty() || dst_rect.is_empty() {
+        return;
+    }
+    let left = dst_rect.x.max(place.x);
+    let top = dst_rect.y.max(place.y);
+    let right = dst_rect.right().min(place.right());
+    let bottom = dst_rect.bottom().min(place.bottom());
+    if left >= right || top >= bottom {
+        return;
+    }
+    let bpp = format.bytes_per_pixel();
+    let (upright_w, upright_h) = rotation.upright_size(src_w, src_h);
+    for block_y in (top..bottom).step_by(BLOCK) {
+        for block_x in (left..right).step_by(BLOCK) {
+            for y in block_y..bottom.min(block_y + BLOCK as i32) {
+                let from_y = ((y - place.y) as u64 * upright_h as u64 / place.height as u64) as usize;
+                let row = (y - dst_rect.y) as usize * dst_rect.width as usize;
+                for x in block_x..right.min(block_x + BLOCK as i32) {
+                    let from_x = ((x - place.x) as u64 * upright_w as u64 / place.width as u64) as usize;
+                    let (sx, sy) = rotation.source_of(from_x, from_y, src_w as usize, src_h as usize);
+                    let sy = if y_invert { src_h as usize - 1 - sy } else { sy };
+                    let from = sy.saturating_mul(src_stride).saturating_add(sx * bpp);
+                    let to = (row + (x - dst_rect.x) as usize) * 4;
+                    if let (Some(src), Some(dst)) = (src.get(from..from + bpp), dst_bgra.get_mut(to..to + 4)) {
+                        convert_row_to_bgra(src, dst, format);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Fills an entire BGRA buffer with opaque black (`[0, 0, 0, 255]`).
 pub fn fill_opaque_black(dst_bgra: &mut [u8]) {
     for px in dst_bgra.as_chunks_mut::<4>().0 {
@@ -468,7 +547,33 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_source_is_drawn_upright() {
+        // Three wide and two high, numbered row by row.
+        let src: Vec<u8> = (1u8..=6).flat_map(|n| [n, 0, 0, 0]).collect();
+        let turned = |rotation, y_invert, width: u32, height: u32| -> Vec<u8> {
+            let place = PixelRect::new(100, -50, width, height);
+            let mut dst = vec![0u8; (width * height * 4) as usize];
+            blit_turned_to_bgra(&src, 3, 2, 12, FrameFormat::Bgrx8, y_invert, rotation, place, place, &mut dst);
+            assert!(dst.chunks(4).all(|p| p[3] == 255));
+            dst.chunks(4).map(|p| p[0]).collect()
+        };
+        assert_eq!(turned(Rotation::Clockwise90, false, 2, 3), [4, 1, 5, 2, 6, 3]);
+        assert_eq!(turned(Rotation::Clockwise270, false, 2, 3), [3, 6, 2, 5, 1, 4]);
+        assert_eq!(turned(Rotation::Clockwise180, false, 3, 2), [6, 5, 4, 3, 2, 1]);
+        assert_eq!(turned(Rotation::FlipHorizontal, false, 3, 2), [3, 2, 1, 6, 5, 4]);
+        assert_eq!(turned(Rotation::FlipVertical, false, 3, 2), [4, 5, 6, 1, 2, 3]);
+        assert_eq!(turned(Rotation::FlipVertical, true, 3, 2), [1, 2, 3, 4, 5, 6]);
+        // Twice as large, and only its right half is wanted.
+        let mut dst = [0u8; 2 * 6 * 4];
+        let (place, wanted) = (PixelRect::new(0, 0, 4, 6), PixelRect::new(2, 0, 2, 6));
+        blit_turned_to_bgra(&src, 3, 2, 12, FrameFormat::Bgrx8, false, Rotation::Clockwise90, place, wanted, &mut dst);
+        let blue: Vec<u8> = dst.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(blue, [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]);
+    }
+
+    #[test]
     fn blit_desktop_source_composites_two_adjacent_monitors() {
+
         let left_mon = [0u8, 0, 255, 255].repeat(4); // 2x2 red BGRA at (0, 0)
         let right_mon = [0u8, 255, 0, 255].repeat(4); // 2x2 green BGRA at (2, 0)
         let mut canvas = vec![0u8; 2 * 2 * 4];

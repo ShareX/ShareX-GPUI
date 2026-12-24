@@ -247,6 +247,14 @@ mod tests {
     }
 
     #[test]
+    fn the_halo_is_the_color_with_the_higher_contrast() {
+        assert_eq!(halo_color(Rgba8::WHITE), Rgba8::BLACK);
+        assert_eq!(halo_color(Rgba8::BLACK), Rgba8::WHITE);
+        // Red is dark by its plain channel weights (0.21), but black still stands out more from it.
+        assert_eq!(halo_color(Rgba8::rgb(0xFF0000)), Rgba8::BLACK);
+    }
+
+    #[test]
     fn luminance_and_contrast() {
         assert!((contrast_ratio(Rgba8::BLACK, Rgba8::WHITE) - 21.0).abs() < 1e-9);
         assert!((contrast_ratio(Rgba8::WHITE, Rgba8::WHITE) - 1.0).abs() < 1e-9);

@@ -300,15 +300,20 @@ fn whole_number(key: &str) -> String {
     if negative && n != 0 { format!("-{n}") } else { n.to_string() }
 }
 
-/// `SelectLayer`: Ctrl adds or takes away the layer (the active one stays selected), Shift adds the rows from the
-/// active one to it, otherwise the layer alone; it becomes the active layer, its pixels (not its mask) edited.
+/// `SelectLayer`: Ctrl adds the layer, or takes a selected one away, Shift adds the rows from the active one to it,
+/// otherwise the layer alone; it becomes the active layer, its pixels (not its mask) edited. A layer taken away leaves
+/// another selected one active, and the last one stays (C# makes the layer taken away the active one, which counts as
+/// selected, so a Ctrl press never took one away).
 pub fn select_layer(doc: &mut PhotoDocument, id: LayerId, ctrl: bool, shift: bool) {
+    let mut active = Some(id);
     if ctrl {
+        doc.selected_layer_ids.extend(doc.active_layer);
         if !doc.selected_layer_ids.insert(id) {
-            doc.selected_layer_ids.remove(&id);
-        }
-        if let Some(active) = doc.active_layer {
-            doc.selected_layer_ids.insert(active);
+            let left = doc.selected_layers().into_iter().rfind(|l| *l != id);
+            if left.is_some() {
+                doc.selected_layer_ids.remove(&id);
+                active = doc.active_layer.filter(|a| *a != id).or(left);
+            }
         }
     } else if shift && let Some(active) = doc.active_layer {
         let order: Vec<LayerId> = doc.layer_list_top_down().into_iter().map(|(l, _)| l).collect();
@@ -319,7 +324,7 @@ pub fn select_layer(doc: &mut PhotoDocument, id: LayerId, ctrl: bool, shift: boo
         doc.selected_layer_ids.clear();
         doc.selected_layer_ids.insert(id);
     }
-    doc.active_layer = Some(id);
+    doc.active_layer = active;
     doc.editing_mask = false;
     doc.active_channel = None;
 }
@@ -803,7 +808,8 @@ impl PhotoEditorWindow {
         // `RefreshPanelsExcept(this)`.
         self.layers.header_refreshed();
         self.panels_refreshed(crate::text_editing::Refresh::Tabs);
-        self.layers.drag = Some(LayerDrag { doc: self.docs[i].id, layer: id, start_y: f32::from(e.position.y), dragging: false, drop: None, over_trash: false });
+        // A layer a Ctrl press took away isn't dragged: dropped on the delete button, the layers still selected would go.
+        self.layers.drag = is_selected(&self.docs[i].doc, id).then(|| LayerDrag { doc: self.docs[i].id, layer: id, start_y: f32::from(e.position.y), dragging: false, drop: None, over_trash: false });
         cx.notify();
     }
 
@@ -1467,8 +1473,15 @@ mod tests {
         assert!(ids[1..].iter().all(|l| doc.selected_layer_ids.contains(l)));
         assert_eq!(doc.active_layer, Some(ids[3]));
         select_layer(&mut doc, ids[2], true, false);
-        assert!(!doc.selected_layer_ids.contains(&ids[2]));
-        assert!(is_selected(&doc, ids[2]), "the active layer counts as selected");
+        assert!(!is_selected(&doc, ids[2]));
+        assert_eq!(doc.active_layer, Some(ids[3]));
+        // The active layer taken away leaves another one active, and the last one stays.
+        select_layer(&mut doc, ids[3], true, false);
+        assert!(!is_selected(&doc, ids[3]) && doc.active_layer == Some(ids[1]));
+        select_layer(&mut doc, ids[1], true, false);
+        assert!(is_selected(&doc, ids[1]) && doc.active_layer == Some(ids[1]));
+        select_layer(&mut doc, ids[2], true, false);
+        assert!(is_selected(&doc, ids[1]) && doc.active_layer == Some(ids[2]));
         doc.editing_mask = true;
         select_layer(&mut doc, ids[0], false, false);
         assert!(!doc.editing_mask);

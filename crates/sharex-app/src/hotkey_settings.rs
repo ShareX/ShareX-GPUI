@@ -127,10 +127,13 @@ pub fn open(cx: &mut App) {
         // The root takes the focus back when the focused control goes (the reset question's buttons), so Escape
         // and Tab still reach the window.
         cx.new(|cx| {
-            // A Cmd released in another app never reaches this window: leaving it ends the close shortcut's hold.
-            cx.observe_window_activation(window, |v: &mut HotkeySettingsWindow, window, _| {
+            // Leaving the window ends a capture, as the button losing the focus does in C# (`OnHotkeyLostFocus`): the
+            // Windows key reader would take the keys typed in the other window, and the hotkeys stay unregistered. A
+            // Cmd released in another app never reaches this window, so it ends the close shortcut's hold too.
+            cx.observe_window_activation(window, |v: &mut HotkeySettingsWindow, window, cx| {
                 if !window.is_window_active() {
                     v.close_key_held = false;
+                    v.stop_capture(None, cx);
                 }
             })
             .detach();

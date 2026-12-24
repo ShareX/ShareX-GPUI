@@ -98,6 +98,8 @@ pub fn layer_area(editor: &Editor, annotations: &[&Annotation]) -> Option<Rect> 
             let stroke = match &a.kind {
                 // The head reaches out from the end by half its width, and its miters past that.
                 Kind::Arrow { style, .. } => a.stroke_width * (style.head_width_multiplier() * 1.06 + 1.5),
+                // The tip of a long tail is a narrow corner: its miter reaches out by up to half the miter limit of 10.
+                Kind::SpeechBalloon { tail_enabled: true, .. } => a.stroke_width * 5.0,
                 _ => a.stroke_width * 3.0,
             };
             let pad = stroke + a.shadow.map_or(0.0, |s| s.blur_radius * 3.0 + s.offset_x.abs().max(s.offset_y.abs())) + 4.0;
@@ -261,13 +263,14 @@ pub fn paint_tool_region(tool: EditorTool, bounds: Bounds<Pixels>, border: f32, 
 pub enum HoverOutline {
     Polyline(Vec<Point<Pixels>>),
     Polygon(Vec<Point<Pixels>>),
-    Ellipse(Bounds<Pixels>),
+    /// An ellipse filling the bounds, turned by the degrees around its centre.
+    Ellipse(Bounds<Pixels>, f32),
 }
 
 impl HoverOutline {
     /// The outline of annotation `index` in window pixels: along the path of lines, arrows and freehand shapes, an
-    /// ellipse for ellipses, round effects and steps without a tail, else the (rotated) bounds, 2px out. `zoom` is
-    /// window pixels per image pixel.
+    /// ellipse for ellipses, round effects and steps without a tail, else the bounds, turned with the annotation and 2px
+    /// out. `zoom` is window pixels per image pixel.
     pub fn of(editor: &Editor, index: usize, zoom: f32, to: impl Fn(sharex_annotate::Point) -> Point<Pixels>) -> Option<Self> {
         let a = editor.document.annotations.get(index)?;
         match &a.kind {
@@ -287,7 +290,7 @@ impl HoverOutline {
             _ => false,
         };
         if ellipse {
-            return Some(HoverOutline::Ellipse(Bounds::from_corners(to(r.top_left()), to(r.bottom_right()))));
+            return Some(HoverOutline::Ellipse(Bounds::from_corners(to(r.top_left()), to(r.bottom_right())), a.rotation));
         }
         let c = r.center();
         let corners = [r.top_left(), sharex_annotate::Point::new(r.right, r.top), r.bottom_right(), sharex_annotate::Point::new(r.left, r.bottom)];
@@ -300,7 +303,7 @@ impl HoverOutline {
             match self {
                 HoverOutline::Polyline(points) => pb.add_polygon(points, false),
                 HoverOutline::Polygon(points) => pb.add_polygon(points, true),
-                HoverOutline::Ellipse(b) => add_ellipse(&mut pb, *b),
+                HoverOutline::Ellipse(b, degrees) => add_turned_ellipse(&mut pb, *b, *degrees),
             }
             pb.build().ok()
         };
@@ -315,12 +318,24 @@ impl HoverOutline {
 
 /// Adds the ellipse that fills `b` to a path.
 pub fn add_ellipse(pb: &mut gpui::PathBuilder, b: Bounds<Pixels>) {
-    let (rx, ry) = (b.size.width / 2.0, b.size.height / 2.0);
-    let cy = b.origin.y + ry;
-    pb.move_to(point(b.origin.x, cy));
-    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x + b.size.width, cy));
-    pb.arc_to(point(rx, ry), px(0.0), false, true, point(b.origin.x, cy));
+    add_turned_ellipse(pb, b, 0.0);
+}
+
+/// Adds the ellipse that fills `b`, turned clockwise by `degrees` around its centre, to a path.
+fn add_turned_ellipse(pb: &mut gpui::PathBuilder, b: Bounds<Pixels>, degrees: f32) {
+    let radii = point(b.size.width / 2.0, b.size.height / 2.0);
+    let [left, right] = ellipse_ends(b, degrees);
+    pb.move_to(left);
+    pb.arc_to(radii, px(degrees), false, true, right);
+    pb.arc_to(radii, px(degrees), false, true, left);
     pb.close();
+}
+
+/// The two ends of the horizontal axis of the ellipse that fills `b`, turned clockwise by `degrees` around its centre.
+fn ellipse_ends(b: Bounds<Pixels>, degrees: f32) -> [Point<Pixels>; 2] {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (c, rx) = (b.center(), b.size.width / 2.0);
+    [point(c.x - rx * cos, c.y - rx * sin), point(c.x + rx * cos, c.y + rx * sin)]
 }
 
 #[cfg(test)]
@@ -349,6 +364,26 @@ mod tests {
             let whole = render_annotations_in(&mut r, &e, &e.document.annotations.iter().collect::<Vec<_>>(), 400, 300, View::identity(), [0.0, 0.0, 400.0, 300.0]).unwrap();
             let layer = render_layer(&mut r, &e, 400, 300, View::identity()).unwrap();
             assert_eq!(layer.1, whole.1, "{style:?}");
+        }
+    }
+
+    #[test]
+    fn a_thick_balloon_tail_is_drawn_whole() {
+        // Tails from about as long as the body to several times as long: narrower and narrower tips.
+        for tip in [260.0, 330.0, 400.0, 470.0] {
+            let mut e = Editor::new(image::RgbaImage::new(400, 700), EditorOptions::default());
+            let style = e.options.text_style_for(EditorTool::SpeechBalloon);
+            let kind = Kind::SpeechBalloon { text: String::new(), style, corner_radius: 0.0, tail: Some(P::new(200.0, tip)), tail_placed: true, tail_enabled: true };
+            let mut a = Annotation::new(EditorTool::SpeechBalloon, kind, P::new(100.0, 40.0));
+            a.end = P::new(300.0, 140.0);
+            a.stroke_width = 20.0;
+            a.stroke_color = Rgba8::rgb(0xFF0000);
+            a.shadow = None;
+            e.document.annotations.push(a);
+            let mut r = Renderer::new();
+            let whole = render_annotations_in(&mut r, &e, &e.document.annotations.iter().collect::<Vec<_>>(), 400, 700, View::identity(), [0.0, 0.0, 400.0, 700.0]).unwrap();
+            let layer = render_layer(&mut r, &e, 400, 700, View::identity()).unwrap();
+            assert_eq!(layer.1, whole.1, "tail to {tip}");
         }
     }
 
@@ -468,5 +503,18 @@ mod tests {
         e.set_tool(EditorTool::Select);
         let outline = HoverOutline::of(&e, 0, 0.5, to_window);
         assert!(matches!(outline, Some(HoverOutline::Polygon(ref p)) if p.len() == 4));
+    }
+
+    #[test]
+    fn the_hover_outline_of_an_ellipse_turns_with_it() {
+        let mut e = editor_with_rectangle();
+        e.document.annotations[0].kind = Kind::Ellipse { border_style: Default::default() };
+        e.document.annotations[0].rotation = 90.0;
+        let Some(HoverOutline::Ellipse(b, degrees)) = HoverOutline::of(&e, 0, 0.5, to_window) else { panic!("an ellipse") };
+        assert_eq!(degrees, 90.0);
+        // 100 x 80 image pixels at half size and 2px out, its long axis upright now.
+        let [start, end] = ellipse_ends(b, degrees);
+        assert!(f32::from(start.x - end.x).abs() < 0.01, "{start:?} {end:?}");
+        assert!((f32::from(end.y - start.y) - 54.0).abs() < 0.01, "{start:?} {end:?}");
     }
 }

@@ -468,7 +468,7 @@ fn paint_rotated_document(f: &CanvasFrame, bounds: Bounds<Pixels>, window: &mut 
     }
     crate::doc_items::paint(&f.items.artboards, origin, f.accent, window, cx);
     if f.show_grid {
-        let (step, subdivisions) = grid_steps(f);
+        let (step, subdivisions) = grid_steps(f.grid_spacing, f.grid_subdivisions, v.zoom);
         let mut kinds = [Vec::new(), Vec::new()];
         for i in 0..=(w / step).floor() as i64 {
             kinds[usize::from(i % subdivisions != 0)].push(((i as f64 * step, 0.0), (i as f64 * step, h)));
@@ -501,12 +501,13 @@ const GRID_MAJOR: Rgba8 = Rgba8 { r: 128, g: 128, b: 128, a: 150 };
 const GRID_MINOR: Rgba8 = Rgba8 { r: 128, g: 128, b: 128, a: 60 };
 
 /// The document pixels between two grid lines, and how many of them are between two major ones: the minor lines are left
-/// out where they would be under 4px apart.
-fn grid_steps(f: &CanvasFrame) -> (f64, i64) {
-    let spacing = f.grid_spacing.max(1.0) as f64;
-    let subdivisions = f.grid_subdivisions.max(1) as i64;
+/// out where they would be under 4px apart, and every line is a major one then (C# still draws most of them as minor
+/// ones, so the grid faded when zoomed out).
+fn grid_steps(grid_spacing: f32, grid_subdivisions: i32, zoom: f64) -> (f64, i64) {
+    let spacing = grid_spacing.max(1.0) as f64;
+    let subdivisions = grid_subdivisions.max(1) as i64;
     let step = spacing / subdivisions as f64;
-    (if step * f.view.zoom < 4.0 { spacing } else { step }, subdivisions)
+    if step * zoom < 4.0 { (spacing, 1) } else { (step, subdivisions) }
 }
 
 /// `DrawPixelGrid`: a 1px line at every document pixel edge from 800%, grey at 40/255.
@@ -532,7 +533,7 @@ fn paint_pixel_grid(v: &ViewState, doc: Bounds<Pixels>, clip: Bounds<Pixels>, wi
 /// `DrawGrid`: major lines every `GridSpacing`, minor ones between them unless they would be under 4px apart.
 fn paint_grid(f: &CanvasFrame, origin: gpui::Point<Pixels>, window: &mut Window) {
     let v = &f.view;
-    let (step, subdivisions) = grid_steps(f);
+    let (step, subdivisions) = grid_steps(f.grid_spacing, f.grid_subdivisions, v.zoom);
     let m = v.doc_to_screen();
     let (mut x, mut index) = (0.0, 0i64);
     while x <= v.doc_width {
@@ -668,6 +669,12 @@ mod tests {
         let ink = black[0];
         assert!(ink.from >= 0.0 && ink.to <= 50.0 && (ink.width - 1.0).abs() < 1e-4);
         assert!(white.iter().all(|w| w.to - w.from <= 4.0 + 1e-4 && w.from >= 0.0 && w.to <= 50.0));
+    }
+
+    #[test]
+    fn the_grid_keeps_its_major_lines_when_the_minor_ones_are_left_out() {
+        assert_eq!(grid_steps(64.0, 4, 1.0), (16.0, 4));
+        assert_eq!(grid_steps(64.0, 4, 0.1), (64.0, 1));
     }
 
     #[test]

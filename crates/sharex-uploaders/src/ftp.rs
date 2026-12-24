@@ -356,7 +356,8 @@ impl UriBuilder {
             Some(i) => (&rest[..i], &rest[i..]),
             None => (rest, ""),
         };
-        let (host, port) = match authority.rfind(':') {
+        // A colon inside the brackets of an IPv6 address is not a port's.
+        let (host, port) = match authority.rfind(':').filter(|i| !authority[*i..].contains(']')) {
             Some(i) => (&authority[..i], authority[i + 1..].parse().unwrap_or(-1)),
             None => (authority, -1),
         };
@@ -464,6 +465,14 @@ mod tests {
         assert_eq!(b.uri_path("a.png", Some("shots")).unwrap(), "http://example.com/a.png");
         b.browser_protocol = BrowserProtocol::https;
         assert_eq!(b.uri_path("a.png", Some("")).unwrap(), "https://example.com/a.png");
+    }
+
+    #[test]
+    fn an_ipv6_host_keeps_its_last_group() {
+        let a = account("[2001:db8::1]", "", "");
+        assert_eq!(a.uri_path("a.png", Some("")).unwrap(), "http://[2001:db8::1]/a.png");
+        let b = account("[2001:db8::1]:2121", "", "");
+        assert_eq!(b.uri_path("a.png", Some("")).unwrap(), "http://[2001:db8::1]/a.png");
     }
 
     #[test]
