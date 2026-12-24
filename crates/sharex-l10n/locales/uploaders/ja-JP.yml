@@ -294,7 +294,7 @@ uploaders:
   DestinationSettings_No_devices_loaded: "デバイスが読み込まれていません"
   DestinationSettings_Not_connected: "未接続"
   DestinationSettings_Open_authorization_page: "認証ページを開く"
-  DestinationSettings_Open_folder: "フォルダを開く"
+  DestinationSettings_Open_folder: "フォルダーを開く"
   DestinationSettings_Page_Shared_folder: "共有フォルダー"
   DestinationSettings_Password: "パスワード:"
   DestinationSettings_Public_profile: "公開プロフィール"

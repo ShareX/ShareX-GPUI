@@ -181,7 +181,7 @@ helpers:
   HotkeyType_OpenHistory: "Открыть окно истории"
   HotkeyType_OpenImageHistory: "Открыть окно истории изображений"
   HotkeyType_OpenMainWindow: "Открыть главное окно"
-  HotkeyType_OpenScreenshotsFolder: "Открыть папку скриншотов"
+  HotkeyType_OpenScreenshotsFolder: "Открыть папку снимков экрана"
   HotkeyType_PauseScreenRecording: "Приостановить запись"
   HotkeyType_PhotoEditor: "Фоторедактор"
   HotkeyType_PinToScreen: "Закрепить на экране"

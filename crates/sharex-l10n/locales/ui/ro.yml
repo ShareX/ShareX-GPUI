@@ -2,7 +2,7 @@ ui:
   FileDialog_All: "Toate"
   FileDialog_All_images: "Toate imaginile"
   FileDialog_Open_file: "Deschidere fișier"
-  FileDialog_Open_folder: "Deschidere dosar"
+  FileDialog_Open_folder: "Deschidere folder"
   FileDialog_Save_file: "Salvare fișier"
   MessageBox_Abort: "Abandon"
   MessageBox_Cancel: "Anulare"

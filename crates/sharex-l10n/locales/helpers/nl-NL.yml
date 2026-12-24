@@ -181,7 +181,7 @@ helpers:
   HotkeyType_OpenHistory: "Geschiedenisvenster openen"
   HotkeyType_OpenImageHistory: "Afbeeldingsgeschiedenisvenster openen"
   HotkeyType_OpenMainWindow: "Hoofdvenster openen"
-  HotkeyType_OpenScreenshotsFolder: "Open map met screenshots"
+  HotkeyType_OpenScreenshotsFolder: "Map voor schermafbeeldingen openen"
   HotkeyType_PauseScreenRecording: "Schermopname pauzeren"
   HotkeyType_PhotoEditor: "Foto-editor"
   HotkeyType_PinToScreen: "Vastmaken aan scherm"

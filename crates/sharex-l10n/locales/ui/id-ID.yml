@@ -1,9 +1,9 @@
 ui:
   FileDialog_All: "Semua"
   FileDialog_All_images: "Semua gambar"
-  FileDialog_Open_file: "Buka berkas"
+  FileDialog_Open_file: "Buka file"
   FileDialog_Open_folder: "Buka folder"
-  FileDialog_Save_file: "Simpan berkas"
+  FileDialog_Save_file: "Simpan file"
   MessageBox_Abort: "Hentikan"
   MessageBox_Cancel: "Batal"
   MessageBox_Continue: "Lanjutkan"

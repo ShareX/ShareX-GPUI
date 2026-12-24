@@ -16,7 +16,7 @@ helpers:
   AfterCaptureTasks_PinToScreen: "An Bildschirm anheften"
   AfterCaptureTasks_SaveImageToFile: "Bild in Datei speichern"
   AfterCaptureTasks_SaveImageToFileWithDialog: "Bild in Datei speichern als..."
-  AfterCaptureTasks_SaveThumbnailImageToFile: "Thumbnail in Datei speichern"
+  AfterCaptureTasks_SaveThumbnailImageToFile: "Miniaturansicht in Datei speichern"
   AfterCaptureTasks_ScanQRCode: "QR-Code scannen"
   AfterCaptureTasks_SendImageToPrinter: "Bild drucken"
   AfterCaptureTasks_ShowAfterCaptureWindow: "\"Nach der Aufnahme\"-Fenster anzeigen"

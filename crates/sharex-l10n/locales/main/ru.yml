@@ -929,7 +929,7 @@ main:
   ScreenRecorderBar_StartDelay_5Seconds: "5 секунд"
   ScreenRecorderBar_SystemAudio: "Системный звук"
   ScreenRecorderBar_Volume: "Громкость записи (%)"
-  ScreenshotDelay0S: "Задержка скриншота: {0} с"
+  ScreenshotDelay0S: "Задержка снимка экрана: {0} с"
   SettingManager_BackupDuplicateEntry: "{0} встречается в резервной копии более одного раза."
   SettingManager_BackupEntryDamaged: "Не удаётся прочитать {0} из резервной копии ({1})."
   SettingManager_BackupEntryLargerThanDeclared: "размер больше указанного в заголовке"
