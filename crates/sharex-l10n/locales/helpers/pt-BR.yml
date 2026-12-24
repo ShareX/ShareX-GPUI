@@ -217,7 +217,7 @@ helpers:
   HotkeyType_ToggleActionsToolbar: "Alternar barra de ferramentas de ações"
   HotkeyType_ToggleTrayMenu: "Alternar menu da bandeja"
   HotkeyType_UploadText: "Enviar texto"
-  HotkeyType_UploadURL: "Upload do URL"
+  HotkeyType_UploadURL: "Upload da URL"
   HotkeyType_VideoConverter: "Conversor de vídeo"
   HotkeyType_VideoEditor: "Editor de vídeo"
   HotkeyType_VideoThumbnailer: "Miniaturizador de vídeo"

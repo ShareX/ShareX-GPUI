@@ -244,7 +244,7 @@ image_editor:
   EffectBrowserPanel_Effect_ink_splatter_drips: "Salpicos de tinta + Pingos"
   EffectBrowserPanel_Effect_inner_shadow: "Sombra interior"
   EffectBrowserPanel_Effect_invert: "Inverter cores"
-  EffectBrowserPanel_Effect_jpeg_artifact: "Artefacto JPEG"
+  EffectBrowserPanel_Effect_jpeg_artifact: "Artefato JPEG"
   EffectBrowserPanel_Effect_kaleidoscope: "Caleidoscópio"
   EffectBrowserPanel_Effect_lava_molten_border: "Borda de lava derretida"
   EffectBrowserPanel_Effect_lens_blur: "Desfoque de lente (bokeh)"

@@ -336,7 +336,7 @@ image_effects:
   ImageEffectsWindow_Preset_name: "Nome da predefinição"
   ImageEffectsWindow_Presets: "Predefinições"
   ImageEffectsWindow_Preview_name: "Pré-visualização dos efeitos de imagem"
-  ImageEffectsWindow_Refresh_preview: "Atualizar pré-visualização"
+  ImageEffectsWindow_Refresh_preview: "Atualizar visualização"
   ImageEffectsWindow_Remove_effect: "Remover efeito"
   ImageEffectsWindow_Remove_preset: "Remover predefinição"
   ImageEffectsWindow_Save_image: "Salvar imagem..."
