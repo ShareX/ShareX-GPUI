@@ -9,7 +9,7 @@ use crate::viewer::TRANSPORT_HEIGHT;
 use crate::window::VideoEditorWindow;
 use gpui::{
     canvas, div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Bounds, Context, CursorStyle, DispatchPhase, Entity, FocusHandle,
-    InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, SharedString,
+    InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
 use sharex_icons::app as i;
@@ -337,7 +337,7 @@ impl VideoEditorWindow {
     /// Under an open menu: a press closes it, or goes to another header, which the pointer opens as it moves there.
     pub(crate) fn menu_layer(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         self.main_menu.open.as_ref()?;
-        let (close, hover) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let close = cx.entity().downgrade();
         Some(
             div()
                 .absolute()
@@ -355,24 +355,11 @@ impl VideoEditorWindow {
                         menu_keys::apply(this, requests, window, cx);
                     });
                 }))
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                                if phase == DispatchPhase::Bubble {
-                                    let _ = hover.update(cx, |this, cx| {
-                                        if let Some(n) = this.header_at(e.position) {
-                                            this.header_entered(n, window, cx);
-                                        }
-                                    });
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                ),
+                .child(sharex_ui::pointer::on_move(cx, DispatchPhase::Bubble, |this: &mut Self, e, window, cx| {
+                    if let Some(n) = this.header_at(e.position) {
+                        this.header_entered(n, window, cx);
+                    }
+                })),
         )
     }
 
@@ -422,27 +409,8 @@ impl VideoEditorWindow {
                 cx.notify();
             }))
             .when(dragging, |d| {
-                let view = cx.entity().downgrade();
-                d.child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            let moved = view.clone();
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Capture {
-                                    let _ = moved.update(cx, |this, cx| this.drag_gutter(along(e.position), e.pressed_button == Some(MouseButton::Left), cx));
-                                }
-                            });
-                            window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Capture {
-                                    let _ = view.update(cx, |this, cx| this.drag_gutter(0.0, false, cx));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
+                d.child(sharex_ui::pointer::on_move(cx, DispatchPhase::Capture, move |this: &mut Self, e, _, cx| this.drag_gutter(along(e.position), e.pressed_button == Some(MouseButton::Left), cx)))
+                    .child(sharex_ui::pointer::on_release(cx, DispatchPhase::Capture, |this: &mut Self, _, _, cx| this.drag_gutter(0.0, false, cx)))
             })
     }
 

@@ -279,22 +279,7 @@ fn splitter<V: DockHost>(v: &mut V, above: usize, cx: &mut Context<V>) -> AnyEle
         }))
         .when(dragging, |d| {
             // The drag follows the pointer anywhere until the button comes up.
-            let view = cx.entity().downgrade();
-            d.child(
-                canvas(
-                    |_, _, _| (),
-                    move |_, _, window, _| {
-                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                            if phase != gpui::DispatchPhase::Bubble {
-                                return;
-                            }
-                            let _ = view.update(cx, |v, cx| drag_splitter(v, e, cx));
-                        });
-                    },
-                )
-                .absolute()
-                .size_0(),
-            )
+            d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v, e, _, cx| drag_splitter(v, e, cx)))
         })
         .into_any_element()
 }
@@ -442,31 +427,16 @@ pub fn dock_gutter<V: DockHost>(v: &mut V, width: f32, cx: &mut Context<V>) -> A
             cx.notify();
         }))
         .when(dragging, |d| {
-            let view = cx.entity().downgrade();
-            d.child(
-                canvas(
-                    |_, _, _| (),
-                    move |_, _, window, _| {
-                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                            if phase != gpui::DispatchPhase::Bubble {
-                                return;
-                            }
-                            let _ = view.update(cx, |v, cx| {
-                                let dock = v.dock();
-                                let Some((start, from, budget, _)) = dock.width_drag else { return };
-                                if e.pressed_button != Some(MouseButton::Left) {
-                                    dock.width_drag = None;
-                                } else {
-                                    dock.live_width = Some(dock::dock_width(from, f32::from(e.position.x) - start, budget));
-                                }
-                                cx.notify();
-                            });
-                        });
-                    },
-                )
-                .absolute()
-                .size_0(),
-            )
+            d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v: &mut V, e, _, cx| {
+                let dock = v.dock();
+                let Some((start, from, budget, _)) = dock.width_drag else { return };
+                if e.pressed_button != Some(MouseButton::Left) {
+                    dock.width_drag = None;
+                } else {
+                    dock.live_width = Some(dock::dock_width(from, f32::from(e.position.x) - start, budget));
+                }
+                cx.notify();
+            }))
         })
         .into_any_element()
 }

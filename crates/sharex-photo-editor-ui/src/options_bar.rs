@@ -9,7 +9,7 @@ use std::rc::Rc;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     canvas, div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Context, CursorStyle, ElementId, Entity, Focusable, InteractiveElement, IntoElement,
-    MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
 };
 use sharex_icons::photo_editor as icons;
 use sharex_l10n::{photo_editor as s, tr};
@@ -283,42 +283,23 @@ impl PhotoEditorWindow {
             .children(row)
             // `HorizontalScrollBarVisibility = Hidden`: no bar, Shift+wheel 50px a notch.
             .child(sharex_ui::scroll_bar::horizontal(&options_scroll).wheel_only())
-            .when(scrubbing, |d| d.child(self.scrub_listener(cx)))
-    }
-
-    /// While a label is dragged, the window's moves change the value and its release ends the drag, wherever the
-    /// pointer is (the label captures it).
-    fn scrub_listener(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        canvas(
-            |_, _, _| (),
-            move |_, _, window, _| {
-                let (moved, released) = (view.clone(), view);
-                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                    if phase == gpui::DispatchPhase::Capture {
-                        let _ = moved.update(cx, |v, cx| {
-                            // A release heard before this listener was in place (a quick tap) ends the drag here.
-                            if e.pressed_button != Some(MouseButton::Left) {
-                                v.options.scrub = None;
-                                cx.notify();
-                                return;
-                            }
-                            v.scrub_to(f32::from(e.position.x), e.modifiers.shift, window, cx);
-                        });
+            // While a label is dragged, the window's moves change the value and its release ends the drag, wherever the
+            // pointer is (the label captures it).
+            .when(scrubbing, |d| {
+                d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Capture, |v: &mut Self, e, window, cx| {
+                    // A release heard before this listener was in place (a quick tap) ends the drag here.
+                    if e.pressed_button != Some(MouseButton::Left) {
+                        v.options.scrub = None;
+                        cx.notify();
+                        return;
                     }
-                });
-                window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-                    if phase == gpui::DispatchPhase::Capture && e.button == MouseButton::Left {
-                        let _ = released.update(cx, |v, cx| {
-                            v.options.scrub = None;
-                            cx.notify();
-                        });
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_0()
+                    v.scrub_to(f32::from(e.position.x), e.modifiers.shift, window, cx);
+                }))
+                .child(sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Capture, |v: &mut Self, _, _, cx| {
+                    v.options.scrub = None;
+                    cx.notify();
+                }))
+            })
     }
 
     fn scrub_to(&mut self, x: f32, shift: bool, window: &mut Window, cx: &mut Context<Self>) {

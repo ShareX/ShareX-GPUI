@@ -27,6 +27,7 @@ pub mod list_item;
 pub mod keys;
 pub mod numeric;
 pub mod open_dialog;
+pub mod pointer;
 pub mod own_frame;
 pub mod progress;
 pub mod settings;

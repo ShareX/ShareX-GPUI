@@ -889,7 +889,7 @@ impl PhotoEditorWindow {
     /// opening that one (`Menu`'s behaviour), heard by the window as the layer covers the headers.
     fn menu_layer(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         self.open_menu.as_ref()?;
-        let (close, hover) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let close = cx.entity().downgrade();
         Some(
             div()
                 .absolute()
@@ -898,24 +898,11 @@ impl PhotoEditorWindow {
                     let point = window.mouse_position();
                     let _ = close.update(cx, |v, cx| v.dismiss_menu_at(point, window, cx));
                 }))
-                .child(
-                    gpui::canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                                if phase == gpui::DispatchPhase::Bubble {
-                                    let _ = hover.update(cx, |v, cx| {
-                                        if let Some(index) = v.header_at(e.position) {
-                                            v.header_entered(index, window, cx);
-                                        }
-                                    });
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                ),
+                .child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v: &mut Self, e, window, cx| {
+                    if let Some(index) = v.header_at(e.position) {
+                        v.header_entered(index, window, cx);
+                    }
+                })),
         )
     }
 
@@ -1858,21 +1845,7 @@ impl Render for PhotoEditorWindow {
             // captures the mouse while a button is down, but an element only hears moves over it, so while a pan is on
             // the window's own listener takes them, outside the window too.
             .when(self.pan_last.is_some(), |d| {
-                let view = cx.entity().downgrade();
-                d.child(
-                    gpui::canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                                if phase == gpui::DispatchPhase::Bubble {
-                                    let _ = view.update(cx, |v, cx| v.on_pan_move(e, window, cx));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
+                d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, Self::on_pan_move))
             })
             // A tool's press keeps the pointer until it is released, wherever it goes: the window's moves and its
             // release, heard on every frame (a release may come before the frame after the press is drawn) and before

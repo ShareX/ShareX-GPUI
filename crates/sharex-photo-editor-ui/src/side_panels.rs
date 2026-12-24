@@ -10,7 +10,7 @@ use crate::thumbnails::{fit_in_box, to_image};
 use crate::window::PhotoEditorWindow;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    canvas, div, img, px, AnyElement, Bounds, Context, ImageSource, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    canvas, div, img, px, AnyElement, Bounds, Context, ImageSource, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ObjectFit, ParentElement, Pixels, RenderImage, StatefulInteractiveElement, Styled, StyledImage, Window,
 };
 use sharex_icons::photo_editor as icons;
@@ -537,37 +537,18 @@ impl PhotoEditorWindow {
             }))
             // The press captures the pointer (`Pointer.Capture`): the window's moves pan until the button comes up.
             .when(self.side.nav_panning, |d| {
-                let view = cx.entity().downgrade();
-                d.child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            let (moved, released) = (view.clone(), view);
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                                if phase == gpui::DispatchPhase::Bubble {
-                                    let _ = moved.update(cx, |v, cx| {
-                                        if e.pressed_button == Some(MouseButton::Left) {
-                                            v.navigator_pan_to(e.position, cx);
-                                        } else {
-                                            v.side.nav_panning = false;
-                                            cx.notify();
-                                        }
-                                    });
-                                }
-                            });
-                            window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, _, cx| {
-                                if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                    let _ = released.update(cx, |v, cx| {
-                                        v.side.nav_panning = false;
-                                        cx.notify();
-                                    });
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
+                d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v, e, _, cx| {
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        v.navigator_pan_to(e.position, cx);
+                    } else {
+                        v.side.nav_panning = false;
+                        cx.notify();
+                    }
+                }))
+                .child(sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Bubble, |v, _, _, cx| {
+                    v.side.nav_panning = false;
+                    cx.notify();
+                }))
             });
         let zoom = self.active.map(|i| self.docs[i].view.zoom);
         let text = zoom.map(|z| format!("{}%", crate::documents::format_zoom(z * 100.0, 2))).unwrap_or_default();

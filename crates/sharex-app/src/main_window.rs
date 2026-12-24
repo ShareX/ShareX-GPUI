@@ -17,8 +17,8 @@ use sharex_ui::tooltip::TooltipExt as _;
 use crate::menus::{self, NavAction};
 use crate::state::AppState;
 use gpui::{
-    canvas, div, img, prelude::FluentBuilder, px, size, AnyElement, App, AppContext, Context, DispatchPhase, DragMoveEvent, Entity, ExternalPaths, FontWeight, Global,
-    ImageSource, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
+    div, img, prelude::FluentBuilder, px, size, AnyElement, App, AppContext, Context, DispatchPhase, DragMoveEvent, Entity, ExternalPaths, FontWeight, Global,
+    ImageSource, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement,
     Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowHandle,
     WindowOptions,
 };
@@ -1224,7 +1224,6 @@ impl Render for MainWindow {
         self.sync_tasks(window, cx);
         let task_bar = self.task_bar(window, cx);
         let content = self.task_area(window, cx);
-        let list_drag = cx.entity();
         let task_area_menu = self.task_area_menu.clone();
         // The drag ended (dropped, or left the window): GPUI clears it and redraws.
         if self.dragged_files.is_some() && !cx.has_active_drag() {
@@ -1256,35 +1255,16 @@ impl Render for MainWindow {
             // A list column being resized follows every pointer move and release the window gets, wherever the pointer
             // is, as the `Thumb` that captures the pointer does. Registered on every frame, so the press that starts a
             // drag needs no redraw first.
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |_, _, window, _| {
-                        let v = list_drag.clone();
-                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                            if phase == DispatchPhase::Bubble {
-                                v.update(cx, |v, cx| {
-                                    v.list_column_drag(e, cx);
-                                    v.preview_resize_drag(e, cx);
-                                    v.task_file_drag(e, window, cx);
-                                });
-                            }
-                        });
-                        let v = list_drag;
-                        window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-                            if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                v.update(cx, |v, cx| {
-                                    v.end_list_column_drag(cx);
-                                    v.end_preview_resize(cx);
-                                    v.selection.file_drag.cancel();
-                                });
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .inset_0(),
-            )
+            .child(sharex_ui::pointer::on_move(cx, DispatchPhase::Bubble, |v: &mut Self, e, window, cx| {
+                v.list_column_drag(e, cx);
+                v.preview_resize_drag(e, cx);
+                v.task_file_drag(e, window, cx);
+            }))
+            .child(sharex_ui::pointer::on_release(cx, DispatchPhase::Bubble, |v: &mut Self, _, _, cx| {
+                v.end_list_column_drag(cx);
+                v.end_preview_resize(cx);
+                v.selection.file_drag.cancel();
+            }))
             // The title bar sits right inside the frame's 1px border (`Border#WindowFrame`), as in the reference.
             .child(title_bar)
             // `DragDrop.AllowDrop` is on the whole window, title bar included. Drag moves reach this listener whatever

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, px,
 };
 use sharex_l10n::{photo_editor as s, tr};
@@ -682,40 +682,20 @@ impl Render for ColorPickerView {
         let field_image = self.field.as_ref().map(|(_, i)| i.clone());
         let strip_image = self.strip.as_ref().map(|(_, i)| i.clone());
         // The drag follows the pointer anywhere while the button is down (`Pointer.Capture`).
-        let drag_listener = {
-            let view = cx.entity().downgrade();
-            canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
-                    let up = view.clone();
-                    window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, _, cx| {
-                        if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                            let _ = up.update(cx, |v, cx| {
-                                if v.drag.take().is_some() {
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    });
-                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                        if phase != gpui::DispatchPhase::Bubble {
-                            return;
-                        }
-                        let _ = view.update(cx, |v, cx| {
-                            let Some(on_field) = v.drag else { return };
-                            if e.pressed_button != Some(MouseButton::Left) {
-                                v.drag = None;
-                            } else {
-                                v.drag_to(on_field, e.position, cx);
-                            }
-                            cx.notify();
-                        });
-                    });
-                },
-            )
-            .absolute()
-            .size_0()
-        };
+        let on_move = sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v: &mut Self, e, _, cx| {
+            let Some(on_field) = v.drag else { return };
+            if e.pressed_button != Some(MouseButton::Left) {
+                v.drag = None;
+            } else {
+                v.drag_to(on_field, e.position, cx);
+            }
+            cx.notify();
+        });
+        let on_release = sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Bubble, |v: &mut Self, _, _, cx| {
+            if v.drag.take().is_some() {
+                cx.notify();
+            }
+        });
         let field_origin = Rc::new(Cell::new(gpui::Point::<gpui::Pixels>::default()));
         let fo = field_origin.clone();
         let field = div()
@@ -977,7 +957,7 @@ impl Render for ColorPickerView {
         rows.push(row(last).into_any_element());
         let fields = div().flex().flex_col().gap(px(4.0)).children(rows);
         let right = div().flex().flex_col().gap(px(12.0)).child(preview).child(fields);
-        div().relative().flex().gap(px(20.0)).child(left).child(right).child(drag_listener)
+        div().relative().flex().gap(px(20.0)).child(left).child(right).child(on_release).child(on_move)
     }
 }
 

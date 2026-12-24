@@ -11,7 +11,7 @@ use gpui::component::input::{InputEvent, InputState};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     canvas, div, img, px, AnyElement, AppContext, Bounds, Context, Entity, Focusable, ImageSource, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement, Pixels, Point, RenderImage, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage,
+    MouseMoveEvent, ObjectFit, ParentElement, Pixels, Point, RenderImage, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage,
     Subscription, Window,
 };
 use sharex_icons::photo_editor as icons;
@@ -773,7 +773,6 @@ impl PhotoEditorWindow {
             }
         }
         let indicator = self.drop_indicator(cx);
-        let view = cx.entity().downgrade();
         let dragging = self.layers.drag.is_some();
         let scroll = self.layers.scroll.clone();
         let list = div()
@@ -788,26 +787,8 @@ impl PhotoEditorWindow {
         sharex_ui::scroll_bar::ScrollBarExt::vertical_scroll_bar(div().relative().flex_1().min_h_0().flex().child(list), &scroll, cx)
             // The row a press went to keeps the pointer (`Pointer.Capture`): the window's moves and release drive the drag.
             .when(dragging, |d| {
-                d.child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            let (moved, released) = (view.clone(), view);
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                                if phase == gpui::DispatchPhase::Bubble {
-                                    let _ = moved.update(cx, |v, cx| v.drag_layer(e, cx));
-                                }
-                            });
-                            window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
-                                if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                    let _ = released.update(cx, |v, cx| v.end_layer_drag(window, cx));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
+                d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v, e, _, cx| v.drag_layer(e, cx)))
+                    .child(sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Bubble, |v, _, window, cx| v.end_layer_drag(window, cx)))
             })
             .into_any_element()
     }

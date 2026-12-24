@@ -11,8 +11,8 @@ use crate::{file_exists, is_image, HistoryServices, StopOnDrop};
 use chrono::{Datelike, Local, NaiveDate};
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
-    canvas, div, prelude::FluentBuilder, px, uniform_list, AnyElement, AnyWindowHandle, App, AppContext, Context, DispatchPhase, Entity, FocusHandle,
-    Focusable, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    div, prelude::FluentBuilder, px, uniform_list, AnyElement, AnyWindowHandle, App, AppContext, Context, DispatchPhase, Entity, FocusHandle,
+    Focusable, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
     ParentElement, Pixels, Point, Render, RenderImage, ScrollHandle, ScrollStrategy, SharedString, StatefulInteractiveElement, Styled, StyledImage, Subscription,
     Task, UniformListScrollHandle, Window,
 };
@@ -1875,38 +1875,18 @@ impl Render for HistoryView {
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_drag(cx)))
             // A press on a row or card that moves past the threshold drags the selected files out, wherever the
             // pointer is by then (`OnHistoryPointerMoved`): these listeners see every move and release of the window.
-            .child({
-                let view = cx.entity();
-                canvas(
-                    |_, _, _| {},
-                    move |_, _, window, _| {
-                        let v = view.clone();
-                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                            if phase == DispatchPhase::Bubble {
-                                v.update(cx, |this, cx| {
-                                    let left_down = e.pressed_button == Some(MouseButton::Left);
-                                    if this.file_drag.moved(e.position, left_down, sharex_ui::file_drag::HISTORY_THRESHOLD) {
-                                        sharex_ui::file_drag::start(window, cx, this.draggable_files());
-                                    }
-                                    // The Image history grid's marquee follows the pointer out of the window too.
-                                    this.marquee_moved(e.position, left_down, cx);
-                                });
-                            }
-                        });
-                        let v = view;
-                        window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-                            if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                v.update(cx, |this, cx| {
-                                    this.file_drag.cancel();
-                                    this.marquee_released(e.position, cx);
-                                });
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .inset_0()
-            })
+            .child(sharex_ui::pointer::on_move(cx, DispatchPhase::Bubble, |this: &mut Self, e, window, cx| {
+                let left_down = e.pressed_button == Some(MouseButton::Left);
+                if this.file_drag.moved(e.position, left_down, sharex_ui::file_drag::HISTORY_THRESHOLD) {
+                    sharex_ui::file_drag::start(window, cx, this.draggable_files());
+                }
+                // The Image history grid's marquee follows the pointer out of the window too.
+                this.marquee_moved(e.position, left_down, cx);
+            }))
+            .child(sharex_ui::pointer::on_release(cx, DispatchPhase::Bubble, |this: &mut Self, e, _, cx| {
+                this.file_drag.cancel();
+                this.marquee_released(e.position, cx);
+            }))
             .size_full()
             .relative()
             .text_font(theme.font_family)
