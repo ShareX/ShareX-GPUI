@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "開始/停止使用預先定義區域錄製螢幕 (GIF)"
   HotkeyType_ScrollingCapture: "開始/停止捲動擷取"
   HotkeyType_ShortenURL: "縮短網址"
+  HotkeyType_SpecificMonitor: "擷取指定顯示器"
   HotkeyType_StartAutoCapture: "使用上個區域開始自動擷取"
   HotkeyType_StartScreenRecorder: "開始/停止使用上個區域錄製螢幕"
   HotkeyType_StartScreenRecorderGIF: "開始/停止使用上個區域錄製螢幕 (GIF)"

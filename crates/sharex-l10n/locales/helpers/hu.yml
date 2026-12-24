@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "Képernyőfelvétel (GIF) indítása/leállítása előre beállított területtel"
   HotkeyType_ScrollingCapture: "Görgetéses rögzítés indítása/leállítása"
   HotkeyType_ShortenURL: "URL rövidítése"
+  HotkeyType_SpecificMonitor: "Adott monitor rögzítése"
   HotkeyType_StartAutoCapture: "Automatikus rögzítés indítása az utolsó területtel"
   HotkeyType_StartScreenRecorder: "Képernyőfelvétel indítása/leállítása az utolsó területtel"
   HotkeyType_StartScreenRecorderGIF: "Képernyőfelvétel (GIF) indítása/leállítása az utolsó területtel"

@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Görev tamamlandıktan sonra bildirim göster"
   TaskSettingsWindow_SizeLimitKB: "Boyut sınırı (kB):"
   TaskSettingsWindow_Sounds: "Sesler"
+  TaskSettingsWindow_SpecificMonitor: "Belirli monitör"
   TaskSettingsWindow_StartDelaySeconds: "Başlangıç gecikmesi (saniye):"
   TaskSettingsWindow_Task: "Görev"
   TaskSettingsWindow_TaskLabel: "Görev:"

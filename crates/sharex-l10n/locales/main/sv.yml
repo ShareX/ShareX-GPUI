@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Visa en popupavisering när uppgiften är slutförd"
   TaskSettingsWindow_SizeLimitKB: "Storleksgräns (kB):"
   TaskSettingsWindow_Sounds: "Ljud"
+  TaskSettingsWindow_SpecificMonitor: "Specifik bildskärm"
   TaskSettingsWindow_StartDelaySeconds: "Startfördröjning (sekunder):"
   TaskSettingsWindow_Task: "Uppgift"
   TaskSettingsWindow_TaskLabel: "Uppgift:"

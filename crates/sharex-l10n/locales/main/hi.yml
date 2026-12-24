@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "कार्य पूरा होने के बाद टोस्ट सूचना दिखाएँ"
   TaskSettingsWindow_SizeLimitKB: "आकार सीमा (kB):"
   TaskSettingsWindow_Sounds: "ध्वनियाँ"
+  TaskSettingsWindow_SpecificMonitor: "विशिष्ट मॉनिटर"
   TaskSettingsWindow_StartDelaySeconds: "आरंभ विलंब (सेकंड):"
   TaskSettingsWindow_Task: "कार्य"
   TaskSettingsWindow_TaskLabel: "कार्य:"

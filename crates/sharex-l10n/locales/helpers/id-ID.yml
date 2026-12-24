@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "Mulai/Hentikan rekaman layar (GIF) menggunakan area pra-konfigurasi"
   HotkeyType_ScrollingCapture: "Ambil bergulir"
   HotkeyType_ShortenURL: "Persingkat URL"
+  HotkeyType_SpecificMonitor: "Jepret monitor tertentu"
   HotkeyType_StartAutoCapture: "Mulai pengambilan otomatis menggunakan area terakhir"
   HotkeyType_StartScreenRecorder: "Mulai/Hentikan rekaman layar menggunakan area terakhir"
   HotkeyType_StartScreenRecorderGIF: "Mulai/Hentikan rekaman layar (GIF) menggunakan area terakhir"

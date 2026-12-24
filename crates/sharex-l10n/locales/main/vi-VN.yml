@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Hiển thị thông báo sau khi hoàn thành tác vụ"
   TaskSettingsWindow_SizeLimitKB: "Giới hạn kích thước (kB):"
   TaskSettingsWindow_Sounds: "Âm thanh"
+  TaskSettingsWindow_SpecificMonitor: "Màn hình cụ thể"
   TaskSettingsWindow_StartDelaySeconds: "Độ trễ bắt đầu (giây):"
   TaskSettingsWindow_Task: "Tác vụ"
   TaskSettingsWindow_TaskLabel: "Tác vụ:"

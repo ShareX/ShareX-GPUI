@@ -111,8 +111,8 @@ fn s(key: Key) -> SharedString {
     tr(key).into()
 }
 
-/// A monitor for the toast monitor list (`DesktopScreen`): its device name, friendly name (empty when unknown),
-/// whether it is the primary one, and its bounds (x, y, width, height).
+/// A monitor for the toast and capture monitor lists (`DesktopScreen`): its device name, friendly name (empty when
+/// unknown), whether it is the primary one, and its bounds (x, y, width, height).
 #[derive(Clone, Debug, PartialEq)]
 struct ToastScreen {
     device: String,
@@ -136,6 +136,22 @@ fn monitor_number(device: &str) -> String {
     if digits > 0 { device[device.len() - digits..].to_string() } else { device.to_string() }
 }
 
+/// "Monitor 2: name (size at position)", the device name without a friendly one.
+fn monitor_title(screen: &ToastScreen) -> String {
+    let name = if screen.display_name.is_empty() { &screen.device } else { &screen.display_name };
+    let (x, y, w, h) = screen.bounds;
+    tr(m::TaskSettingsWindow_ToastMonitorScreen0123)
+        .replace("{0}", &monitor_number(&screen.device))
+        .replace("{1}", name)
+        .replace("{2}", &format!("{w}x{h}"))
+        .replace("{3}", &format!("{x}, {y}"))
+}
+
+/// "Monitor 2 (not connected)".
+pub(crate) fn monitor_not_connected(device: &str) -> String {
+    tr(m::TaskSettingsWindow_ToastMonitorNotConnected0).replace("{0}", &monitor_number(device))
+}
+
 /// `ToastMonitorCombo`'s entries: Active monitor, Primary monitor, the other monitors by number, and the saved monitor
 /// when it isn't connected. `saved` is the setting's `(ToastWindowMonitor, ToastWindowMonitorDeviceName)`.
 fn toast_monitor_choices(screens: &[ToastScreen], saved: &(String, String)) -> Vec<ToastMonitorChoice> {
@@ -145,20 +161,12 @@ fn toast_monitor_choices(screens: &[ToastScreen], saved: &(String, String)) -> V
     let mut others: Vec<&ToastScreen> = screens.iter().filter(|s| !s.primary && !s.device.is_empty()).collect();
     others.sort_by_key(|s| format!("{:0>4}", monitor_number(&s.device)));
     for screen in others {
-        let name = if screen.display_name.is_empty() { &screen.device } else { &screen.display_name };
-        let (x, y, w, h) = screen.bounds;
-        let title = tr(m::TaskSettingsWindow_ToastMonitorScreen0123)
-            .replace("{0}", &monitor_number(&screen.device))
-            .replace("{1}", name)
-            .replace("{2}", &format!("{w}x{h}"))
-            .replace("{3}", &format!("{x}, {y}"));
-        choices.push(ToastMonitorChoice { monitor: "SpecificMonitor", device: screen.device.clone(), title });
+        choices.push(ToastMonitorChoice { monitor: "SpecificMonitor", device: screen.device.clone(), title: monitor_title(screen) });
     }
     // A saved monitor stays selectable while it is disconnected, so opening the settings doesn't discard it.
     let (monitor, device) = saved;
     if monitor == "SpecificMonitor" && !device.is_empty() && !choices.iter().any(|c| c.device.eq_ignore_ascii_case(device)) {
-        let title = tr(m::TaskSettingsWindow_ToastMonitorNotConnected0).replace("{0}", &monitor_number(device));
-        choices.push(ToastMonitorChoice { monitor: "SpecificMonitor", device: device.clone(), title });
+        choices.push(ToastMonitorChoice { monitor: "SpecificMonitor", device: device.clone(), title: monitor_not_connected(device) });
     }
     choices
 }
@@ -167,6 +175,43 @@ fn toast_monitor_choices(screens: &[ToastScreen], saved: &(String, String)) -> V
 /// the first (Active monitor).
 fn toast_monitor_index(choices: &[ToastMonitorChoice], monitor: &str, device: &str) -> usize {
     choices.iter().position(|c| c.monitor == monitor && (c.monitor != "SpecificMonitor" || c.device.eq_ignore_ascii_case(device))).unwrap_or(0)
+}
+
+/// An entry of the list of monitors to capture (`HotkeyType::SpecificMonitor`): the device name and bounds it keeps (no
+/// name for the primary monitor, whichever that is) and its text.
+#[derive(Clone, Debug, PartialEq)]
+struct CaptureMonitorChoice {
+    device: String,
+    bounds: DRect,
+    title: String,
+}
+
+/// The entries of the list of monitors to capture: Primary monitor, every monitor by number (the primary one too, so a
+/// hotkey keeps to it when another becomes primary), and the saved monitor when it isn't connected.
+fn capture_monitor_choices(screens: &[ToastScreen], device: &str, bounds: DRect) -> Vec<CaptureMonitorChoice> {
+    let primary = text::enum_description("ToastWindowMonitor", "PrimaryMonitor").to_string();
+    let mut choices = vec![CaptureMonitorChoice { device: String::new(), bounds: DRect::default(), title: primary }];
+    let mut named: Vec<&ToastScreen> = screens.iter().filter(|s| !s.device.is_empty()).collect();
+    named.sort_by_key(|s| format!("{:0>4}", monitor_number(&s.device)));
+    choices.extend(named.into_iter().map(|s| {
+        let (x, y, w, h) = s.bounds;
+        CaptureMonitorChoice { device: s.device.clone(), bounds: DRect { x, y, width: w as i32, height: h as i32 }, title: monitor_title(s) }
+    }));
+    if capture_monitor_index(&choices, device, bounds).is_none() {
+        choices.push(CaptureMonitorChoice { device: device.to_string(), bounds, title: monitor_not_connected(device) });
+    }
+    choices
+}
+
+/// The entry the settings select, as the capture finds the monitor: the only one with the device name, or of several
+/// (macOS names monitors by model) the one with the bounds.
+fn capture_monitor_index(choices: &[CaptureMonitorChoice], device: &str, bounds: DRect) -> Option<usize> {
+    let mut same = choices.iter().enumerate().filter(|(_, c)| c.device == device);
+    match (same.next(), same.next()) {
+        (Some((i, _)), None) => Some(i),
+        (None, _) => None,
+        _ => choices.iter().position(|c| c.device == device && c.bounds == bounds),
+    }
 }
 
 /// When a row of a hotkey's (or the default) task settings is enabled: `EnabledCard`, while its section is the target's
@@ -320,6 +365,37 @@ impl Pages {
             Some(flag) => row.enabled_when(move |cx| t.overrides(flag, cx)),
             None => row,
         }
+    }
+
+    /// The monitor "Capture specific monitor" captures. Choosing one sets its device name and bounds together.
+    fn capture_monitor_combo(&self, screens: &[ToastScreen], cx: &App) -> Row {
+        let t = self.t;
+        let saved = move |cx: &App| {
+            let c = t.shown(cx).capture();
+            (c.capture_monitor_device_name.clone(), c.capture_monitor_bounds)
+        };
+        let (device, bounds) = saved(cx);
+        let choices = Rc::new(capture_monitor_choices(screens, &device, bounds));
+        let titles = choices.iter().map(|c| SharedString::from(c.title.clone())).collect();
+        let (get, set) = (choices.clone(), choices);
+        Row::combo(
+            tr(m::TaskSettingsWindow_Monitor),
+            titles,
+            move |cx| {
+                let (device, bounds) = saved(cx);
+                capture_monitor_index(&get, &device, bounds).unwrap_or(0)
+            },
+            move |i, cx| {
+                let Some(choice) = set.get(i) else { return };
+                t.update(cx, |task, defaults| {
+                    task.ensure_section("CaptureSettings", defaults);
+                    let capture = task.capture_settings.get_or_insert_with(Default::default);
+                    capture.capture_monitor_device_name = choice.device.clone();
+                    capture.capture_monitor_bounds = choice.bounds;
+                });
+            },
+        )
+        .enabled_when(move |cx| t.overrides("UseDefaultCaptureSettings", cx))
     }
 
     /// The "Override ... settings" check box of a hotkey section (`OverrideCard`).
@@ -807,7 +883,7 @@ impl Pages {
         }
     }
 
-    fn capture_page(&self, ui: &Entity<TaskSettingsUiState>) -> Page {
+    fn capture_page(&self, ui: &Entity<TaskSettingsUiState>, cx: &App) -> Page {
         let t = self.t;
         let g = Some("UseDefaultCaptureSettings");
         let mut cards: Vec<Card> = self.override_card(m::TaskSettingsWindow_OverrideCaptureSettings, "UseDefaultCaptureSettings", Some(ui)).into_iter().collect();
@@ -964,6 +1040,7 @@ impl Pages {
                 move |cx| t.overrides("UseDefaultCaptureSettings", cx),
             )],
         ));
+        cards.push(Card::new(s(m::TaskSettingsWindow_SpecificMonitor), vec![self.capture_monitor_combo(&ui.read(cx).toast_screens, cx)]));
         Page { id: "capture", level: 0, icon: i::CAMERA, title: s(m::TaskSettingsWindow_Capture), cards }
     }
 
@@ -1874,7 +1951,8 @@ struct TaskSettingsUiState {
     /// when its pattern, the auto increment number or the time zone changes (`UpdateNameFormatPreviews`), not on
     /// every render.
     name_previews: NamePreviews,
-    /// The monitors connected as the window opened, for the toast monitor list (`ToastMonitorCombo` builds it once).
+    /// The monitors connected as the window opened, for the toast and capture monitor lists (`ToastMonitorCombo` builds
+    /// its list once).
     toast_screens: Vec<ToastScreen>,
 }
 
@@ -1904,7 +1982,7 @@ impl TaskSettingsUiState {
     }
 }
 
-/// The monitors connected now, with their display names, for the toast monitor list.
+/// The monitors connected now, with their display names, for the toast and capture monitor lists.
 fn toast_screens() -> Vec<ToastScreen> {
     let names = sharex_capture::monitor_display_names();
     sharex_capture::monitors()
@@ -2466,7 +2544,7 @@ fn pages(
     pages.push(p.image_page(ui, cx));
     pages.push(child(p.image_effects_page()));
     pages.push(child(p.thumbnail_page()));
-    pages.push(p.capture_page(ui));
+    pages.push(p.capture_page(ui, cx));
     pages.push(child(p.region_page()));
     pages.push(child(p.screen_recorder_page(ui)));
     pages.push(child(p.ocr_page()));
@@ -2731,6 +2809,27 @@ mod tests {
                 "CaptureSettings.HDRScreenshotColorCorrection",
             )]
         );
+    }
+
+    #[test]
+    fn the_capture_monitor_list_names_every_monitor_and_keeps_a_disconnected_one() {
+        let screen = |device: &str, name: &str, primary: bool, x: i32| ToastScreen { device: device.into(), display_name: name.into(), primary, bounds: (x, 0, 1920, 1080) };
+        let at = |x: i32| DRect { x, y: 0, width: 1920, height: 1080 };
+        let screens = [screen(r"\\.\DISPLAY2", "DELL U2720Q", false, 1920), screen(r"\\.\DISPLAY1", "Main", true, 0)];
+        let choices = capture_monitor_choices(&screens, "", DRect::default());
+        let titles: Vec<&str> = choices.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Primary monitor", "Monitor 1: Main (1920x1080 at 0, 0)", "Monitor 2: DELL U2720Q (1920x1080 at 1920, 0)"]);
+        assert_eq!(capture_monitor_index(&choices, "", DRect::default()), Some(0));
+        // By its name, also after it moved.
+        assert_eq!(capture_monitor_index(&choices, r"\\.\DISPLAY2", at(-1920)), Some(2));
+        // A saved monitor that went is listed, and selected.
+        let gone = capture_monitor_choices(&screens, r"\\.\DISPLAY7", at(0));
+        assert_eq!(gone.last().unwrap().title, "Monitor 7 (not connected)");
+        assert_eq!(capture_monitor_index(&gone, r"\\.\DISPLAY7", at(0)), Some(3));
+        // Two of the same model on macOS.
+        let twins = [screen("Display #7", "", true, 0), screen("Display #7", "", false, 1920)];
+        let choices = capture_monitor_choices(&twins, "Display #7", at(1920));
+        assert_eq!((choices.len(), capture_monitor_index(&choices, "Display #7", at(1920))), (3, Some(2)));
     }
 
     #[test]

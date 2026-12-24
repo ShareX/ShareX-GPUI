@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Afișează notificare după finalizarea sarcinii"
   TaskSettingsWindow_SizeLimitKB: "Limită dimensiune (kB):"
   TaskSettingsWindow_Sounds: "Sunete"
+  TaskSettingsWindow_SpecificMonitor: "Monitor specific"
   TaskSettingsWindow_StartDelaySeconds: "Întârziere pornire (secunde):"
   TaskSettingsWindow_Task: "Sarcină"
   TaskSettingsWindow_TaskLabel: "Sarcină:"

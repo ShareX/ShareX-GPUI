@@ -303,7 +303,7 @@ pub fn job_icon(job: HotkeyType) -> &'static str {
         PrintScreen => i::FULLSCREEN,
         ActiveWindow => i::WINDOW,
         CustomWindow => i::WINDOW,
-        ActiveMonitor => i::MONITOR,
+        ActiveMonitor | SpecificMonitor => i::MONITOR,
         RectangleRegion => i::REGION,
         RectangleTransparent => i::REGION_TRANSPARENT,
         CustomRegion => i::CROP,

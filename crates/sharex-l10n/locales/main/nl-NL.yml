@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Melding tonen nadat een taak is voltooid"
   TaskSettingsWindow_SizeLimitKB: "Groottelimiet (kB):"
   TaskSettingsWindow_Sounds: "Geluiden"
+  TaskSettingsWindow_SpecificMonitor: "Specifiek beeldscherm"
   TaskSettingsWindow_StartDelaySeconds: "Startvertraging (seconden):"
   TaskSettingsWindow_Task: "Taak"
   TaskSettingsWindow_TaskLabel: "Taak:"

@@ -1253,6 +1253,7 @@ main:
   TaskSettingsWindow_ShowToastNotificationAfterTaskIsCompleted: "Показывать уведомление после завершения задачи"
   TaskSettingsWindow_SizeLimitKB: "Ограничение размера (КБ):"
   TaskSettingsWindow_Sounds: "Звуки"
+  TaskSettingsWindow_SpecificMonitor: "Определённый монитор"
   TaskSettingsWindow_StartDelaySeconds: "Задержка запуска (секунды):"
   TaskSettingsWindow_Task: "Задача"
   TaskSettingsWindow_TaskLabel: "Задача:"

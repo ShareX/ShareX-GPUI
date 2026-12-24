@@ -206,6 +206,7 @@ helpers:
   HotkeyType_ScreenRecorderGIFCustomRegion: "Schermopname (GIF) starten/stoppen met vooraf geconfigureerde regio"
   HotkeyType_ScrollingCapture: "Scrollende opname starten/stoppen"
   HotkeyType_ShortenURL: "URL verkorten"
+  HotkeyType_SpecificMonitor: "Specifieke monitor vastleggen"
   HotkeyType_StartAutoCapture: "Automatisch vastleggen starten met laatste regio"
   HotkeyType_StartScreenRecorder: "Schermopname starten/stoppen met laatste regio"
   HotkeyType_StartScreenRecorderGIF: "Schermopname (GIF) starten/stoppen met laatste regio"
