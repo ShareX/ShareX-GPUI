@@ -96,7 +96,7 @@ audio_editor:
   Solo: "Solo"
   StartHint: "Solte ficheiros de áudio ou vídeo aqui ou comece com uma destas opções"
   StatusHint: "Arraste sobre uma forma de onda para selecionar uma parte. Arraste um clipe pelo nome para movê-lo e pelas pontas para apará-lo. Espaço reproduz, S divide."
-  StatusHintRange: "Delete remove a parte selecionada, Ctrl+L a silencia e Ctrl+T mantém apenas ela. Espaço a reproduz."
+  StatusHintRange: "Delete remove a parte selecionada, Ctrl+L silencia-a e Ctrl+T mantém apenas essa parte. Espaço reproduz-a."
   StopRecording: "Parar gravação"
   TallerTracks: "Faixas mais altas"
   TooLoud: "Alto demais: o som está distorcido. Clique para repor."
