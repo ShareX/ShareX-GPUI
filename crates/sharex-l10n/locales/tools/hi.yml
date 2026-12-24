@@ -343,7 +343,7 @@ tools:
   InspectWindowViewModel_Client_rectangle: "क्लाइंट आयत"
   InspectWindowViewModel_Control: "नियंत्रण"
   InspectWindowViewModel_Extended_window_styles: "विस्तारित विंडो शैलियाँ"
-  InspectWindowViewModel_Instance_name: "इंस्टेंस नाम"
+  InspectWindowViewModel_Instance_name: "इंस्टेंस का नाम"
   InspectWindowViewModel_No_target_selected: "कोई लक्ष्य चयनित नहीं"
   InspectWindowViewModel_Pick_target: "गुणों की जाँच के लिए विंडो या नियंत्रण चुनें"
   InspectWindowViewModel_Process_file_name: "प्रक्रिया फ़ाइल नाम"

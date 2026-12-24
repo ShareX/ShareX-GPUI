@@ -447,7 +447,7 @@ image_editor:
   ToolbarCustomizationDialogView_DragHint: "Перетягніть елементи на панель інструментів, щоб показати їх, або за її межі, щоб приховати. Перетягніть роздільник між елементами, щоб розділити їх на групи."
   ToolbarCustomizationDialogView_DuplicateHotkey: "{0} і {1} використовують однакове сполучення клавіш ({2})."
   ToolbarCustomizationDialogView_InvalidHotkey: "Недійсне сполучення для {0}. Використовуйте формат R, Ctrl+R або Ctrl+Shift+R."
-  ToolbarCustomizationDialogView_OK: "ОК"
+  ToolbarCustomizationDialogView_OK: "OK"
   ToolbarCustomizationDialogView_Primary: "Основне"
   ToolbarCustomizationDialogView_Resettoolbartodefault: "Відновити типову панель інструментів"
   ToolbarCustomizationDialogView_Secondary: "Додаткове"

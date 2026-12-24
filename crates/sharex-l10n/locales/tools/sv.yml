@@ -473,7 +473,7 @@ tools:
   NetworkMonitorWindow_Check_every: "Kontrollera varje"
   NetworkMonitorWindow_Clear_log: "Rensa logg"
   NetworkMonitorWindow_Connection_events: "Anslutningshändelser"
-  NetworkMonitorWindow_Copy_all: "Kopiera alla"
+  NetworkMonitorWindow_Copy_all: "Kopiera allt"
   NetworkMonitorWindow_Current_latency: "Aktuell latens"
   NetworkMonitorWindow_Date: "Datum"
   NetworkMonitorWindow_Disconnects: "Frånkopplingar"

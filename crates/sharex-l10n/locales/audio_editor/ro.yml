@@ -7,7 +7,7 @@ audio_editor:
   AudioFiles: "Fișiere audio"
   AudioProjects: "Proiecte audio"
   Balance: "Balans"
-  BitDepth: "Adâncime de biți"
+  BitDepth: "Adâncime de culoare"
   Bits: "{0} biți"
   BitsFloat: "{0} biți în virgulă mobilă"
   Decibels: "{0} dB"

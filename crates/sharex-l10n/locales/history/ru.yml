@@ -122,7 +122,7 @@ history:
   HistoryWindows_TrimVideo: "Обрезать видео..."
   HistoryWindows_Type: "Тип"
   HistoryWindows_URL: "Ссылка"
-  HistoryWindows_Upload_file: "Загрузка файла"
+  HistoryWindows_Upload_file: "Загрузить файл"
   ImageHistoryWindow_ConfirmOpenFileFormat: "Открыть этот файл?\n\n{0}"
   ImageHistoryWindow_ItemsFormat: "Элементов: {0:N0}"
   ImageHistoryWindow_NoItemsMatchCurrentFilter: "Нет элементов, соответствующих текущему фильтру"

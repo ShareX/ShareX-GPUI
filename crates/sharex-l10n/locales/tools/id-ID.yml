@@ -56,7 +56,7 @@ tools:
   AnimatedGifMakerViewModel_Creating: "Membuat GIF animasi..."
   AnimatedGifMakerViewModel_Preview_failed: "Pratinjau gagal: {0}"
   AnimatedGifMakerViewModel_Preview_info: "{0} bingkai • {1} mdtk"
-  AnimatedGifMakerWindow_Add_images_dialog: "Tambah gambar"
+  AnimatedGifMakerWindow_Add_images_dialog: "Tambahkan gambar"
   AnimatedGifMakerWindow_Add_two_images_to_preview: "Tambahkan setidaknya dua gambar untuk melihat pratinjau animasi."
   AnimatedGifMakerWindow_Animated_GIF_maker: "Pembuat GIF animasi"
   AnimatedGifMakerWindow_Animation: "Animasi"

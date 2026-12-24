@@ -39,7 +39,7 @@ video_editor:
   NewProject: "새 프로젝트"
   NewerProject: "이 프로젝트는 최신 버전의 ShareX에서 만들어졌습니다."
   OpenProject: "프로젝트 열기..."
-  OutlineColor: "윤곽선 색"
+  OutlineColor: "윤곽선 색상"
   Placement: "배치"
   PlayClickSound: "클릭 소리 재생"
   PreviewFailed: "미리 보기를 표시할 수 없습니다: {0}"

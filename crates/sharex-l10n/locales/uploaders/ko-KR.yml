@@ -296,7 +296,7 @@ uploaders:
   DestinationSettings_Open_authorization_page: "인증 페이지 열기"
   DestinationSettings_Open_folder: "폴더 열기"
   DestinationSettings_Page_Shared_folder: "공유된 폴더"
-  DestinationSettings_Password: "암호:"
+  DestinationSettings_Password: "비밀번호:"
   DestinationSettings_Public_profile: "공개 프로필"
   DestinationSettings_Refresh: "새로 고침"
   DestinationSettings_Refresh_albums: "앨범 새로 고침"

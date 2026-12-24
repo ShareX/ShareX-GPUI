@@ -5,7 +5,7 @@ ui:
   FileDialog_Open_folder: "Mappa megnyitása"
   FileDialog_Save_file: "Fájl mentése"
   MessageBox_Abort: "Megszakítás"
-  MessageBox_Cancel: "Mégsem"
+  MessageBox_Cancel: "Mégse"
   MessageBox_Continue: "Folytatás"
   MessageBox_Ignore: "Kihagyás"
   MessageBox_No: "Nem"

@@ -20,7 +20,7 @@ history:
   HistoryWindow_ItemsFormat: "{0:N0} elementer"
   HistoryWindow_NoItemsMatchCurrentFilters: "Ingen elementer matcher de aktuelle filtre"
   HistoryWindow_ProcessName: "Procesnavn"
-  HistoryWindow_Rename: "Skift navn"
+  HistoryWindow_Rename: "Omdøb"
   HistoryWindow_RenameFile: "Skift navn på fil"
   HistoryWindow_ResetColumns: "Nulstil kolonner"
   HistoryWindow_SelectFolderToImport: "Vælg mappe at importere"

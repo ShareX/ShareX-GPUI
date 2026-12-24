@@ -238,7 +238,7 @@ image_effects:
   ImageEffectProperty_Strength: "強度"
   ImageEffectProperty_TargetColor: "比較するハッシュ値:色"
   ImageEffectProperty_Text: "テキスト"
-  ImageEffectProperty_TextColor: "文字の色"
+  ImageEffectProperty_TextColor: "文字色"
   ImageEffectProperty_TextFont: "テキストフォント"
   ImageEffectProperty_TextRenderingMode: "テキスト描画モード"
   ImageEffectProperty_TextShadowColor: "テキスト影の色"

@@ -39,7 +39,7 @@ video_editor:
   NewProject: "پروژه جدید"
   NewerProject: "این پروژه با نسخه جدیدتری از ShareX ساخته شده است."
   OpenProject: "باز کردن پروژه..."
-  OutlineColor: "رنگ دورخط"
+  OutlineColor: "رنگ خط پیرامونی"
   Placement: "جای‌گیری"
   PlayClickSound: "پخش صدای کلیک"
   PreviewFailed: "پیش‌نمایش قابل نمایش نیست: {0}"

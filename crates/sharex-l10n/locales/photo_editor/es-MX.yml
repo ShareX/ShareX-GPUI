@@ -684,7 +684,7 @@ photo_editor:
   EditorCommands_UploadWithShareX: "Subir con ShareX"
   EditorCommands_Vertical: "Vertical"
   EditorCommands_VerticalCenters: "Centros verticales"
-  EditorCommands_WidthColon: "Anchura:"
+  EditorCommands_WidthColon: "Ancho:"
   EditorCommands_WidthPercentColon: "Ancho (%):"
   EditorCommands_WidthPxColon: "Ancho (px):"
   EditorCommands_Workspace: "Espacio de trabajo"

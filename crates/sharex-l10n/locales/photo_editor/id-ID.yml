@@ -262,7 +262,7 @@ photo_editor:
   CropTools_WColon: "L:"
   DialogBuilder_Cancel: "Batal"
   DialogBuilder_No: "Tidak"
-  DialogBuilder_OK: "Oke"
+  DialogBuilder_OK: "OK"
   DialogBuilder_Yes: "Ya"
   DocumentItems_CountGroup1: "Grup hitungan 1"
   EditorCommands_90Clockwise: "90° searah jarum jam"

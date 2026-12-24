@@ -536,7 +536,7 @@ tools:
   PinToScreenOptionsWindow_Appearance: "Megjelenés"
   PinToScreenOptionsWindow_Background_color: "Háttérszín"
   PinToScreenOptionsWindow_Border_color: "Szegélyszín"
-  PinToScreenOptionsWindow_Border_size: "Keretméret"
+  PinToScreenOptionsWindow_Border_size: "Szegélyméret"
   PinToScreenOptionsWindow_Cancel: "Mégse"
   PinToScreenOptionsWindow_Default_position: "Alapértelmezett pozíció"
   PinToScreenOptionsWindow_High_quality_scaling: "Kiváló minőségű méretezés"

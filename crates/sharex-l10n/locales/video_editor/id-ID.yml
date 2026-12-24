@@ -39,7 +39,7 @@ video_editor:
   NewProject: "Proyek baru"
   NewerProject: "Proyek ini dibuat dengan versi ShareX yang lebih baru."
   OpenProject: "Buka proyek..."
-  OutlineColor: "Warna garis tepi"
+  OutlineColor: "Warna garis luar"
   Placement: "Penempatan"
   PlayClickSound: "Putar suara klik"
   PreviewFailed: "Pratinjau tidak dapat ditampilkan: {0}"

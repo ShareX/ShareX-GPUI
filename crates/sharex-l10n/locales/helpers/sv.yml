@@ -105,7 +105,7 @@ helpers:
   ErrorWindow_Heading: "Ett fel inträffade"
   ErrorWindow_Open_log_file: "Öppna loggfil"
   ErrorWindow_Send_bug_report: "Skicka felrapport"
-  ErrorWindow_Title: "ShareX – Fel"
+  ErrorWindow_Title: "ShareX - Fel"
   FileExistAction_Ask: "Fråga vad som ska göras"
   FileExistAction_Cancel: "Spara inte"
   FileExistAction_Overwrite: "Skriv över filen"

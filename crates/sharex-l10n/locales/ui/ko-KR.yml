@@ -12,7 +12,7 @@ ui:
   MessageBox_OK: "확인"
   MessageBox_Retry: "다시 시도"
   MessageBox_Try_again: "다시 시도"
-  MessageBox_Yes: "네"
+  MessageBox_Yes: "예"
   SettingsNavigation_Search_settings: "설정 검색"
   StringScrollBarBottom: "맨 아래"
   StringScrollBarLeftEdge: "왼쪽 끝"

@@ -9,7 +9,7 @@ ui:
   MessageBox_Continue: "متابعة"
   MessageBox_Ignore: "تجاهل"
   MessageBox_No: "لا"
-  MessageBox_OK: "حسنًا"
+  MessageBox_OK: "موافق"
   MessageBox_Retry: "إعادة المحاولة"
   MessageBox_Try_again: "حاول مرة أخرى"
   MessageBox_Yes: "نعم"

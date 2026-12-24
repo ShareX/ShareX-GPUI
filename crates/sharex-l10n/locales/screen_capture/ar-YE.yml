@@ -47,7 +47,7 @@ screen_capture:
   FFmpegOptionsWindow_Codec_VP8_software_hint: "ينشئ ملفات WebM لسير العمل الموجّه للويب."
   FFmpegOptionsWindow_Codec_VP9_software: "ترميز VP9 برمجي"
   FFmpegOptionsWindow_Codec_VP9_software_hint: "إخراج WebM فعّال مع استخدام أعلى للمعالج."
-  FFmpegOptionsWindow_Codec_animated_GIF: "GIF متحرك"
+  FFmpegOptionsWindow_Codec_animated_GIF: "صورة GIF متحركة"
   FFmpegOptionsWindow_Codec_animated_GIF_hint: "مدعوم على نطاق واسع، لكنه ينتج ملفات أكبر ولا يتضمن صوتًا."
   FFmpegOptionsWindow_Codec_animated_PNG: "PNG متحرك"
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "رسوم متحركة عالية الجودة بملفات كبيرة وبدون مسار صوتي."

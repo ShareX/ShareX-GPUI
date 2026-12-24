@@ -262,7 +262,7 @@ photo_editor:
   CropTools_WColon: "Ш:"
   DialogBuilder_Cancel: "Скасувати"
   DialogBuilder_No: "Ні"
-  DialogBuilder_OK: "ОК"
+  DialogBuilder_OK: "OK"
   DialogBuilder_Yes: "Так"
   DocumentItems_CountGroup1: "Група підрахунку 1"
   EditorCommands_90Clockwise: "90° за годинниковою стрілкою"

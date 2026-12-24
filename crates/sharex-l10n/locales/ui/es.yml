@@ -9,7 +9,7 @@ ui:
   MessageBox_Continue: "Continuar"
   MessageBox_Ignore: "Omitir"
   MessageBox_No: "No"
-  MessageBox_OK: "OK"
+  MessageBox_OK: "Aceptar"
   MessageBox_Retry: "Reintentar"
   MessageBox_Try_again: "Intentar de nuevo"
   MessageBox_Yes: "Sí"

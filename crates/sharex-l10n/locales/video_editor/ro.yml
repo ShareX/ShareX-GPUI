@@ -39,7 +39,7 @@ video_editor:
   NewProject: "Proiect nou"
   NewerProject: "Acest proiect a fost creat cu o versiune mai nouă de ShareX."
   OpenProject: "Deschide proiect..."
-  OutlineColor: "Culoarea conturului"
+  OutlineColor: "Culoare contur"
   Placement: "Plasare"
   PlayClickSound: "Redă sunetul de clic"
   PreviewFailed: "Previzualizarea nu poate fi afișată: {0}"

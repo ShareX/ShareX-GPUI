@@ -240,7 +240,7 @@ photo_editor:
   ColorPickerDialog_New: "חדש"
   ColorPickerDialog_NotWebColorTip: "לא צבע אינטרנט. לחץ על הדוגמית כדי להשתמש בצבע הקרוב ביותר."
   ColorPickerDialog_OnlyWebColors: "צבעי אינטרנט בלבד"
-  ColorPickerDialog_Reset: "איפוס"
+  ColorPickerDialog_Reset: "אפס"
   ColorPickerDialog_RestoreCurrentTip: "לחץ כדי לשחזר את הצבע הנוכחי"
   ColorPickerDialog_Title: "בוחר צבעים"
   ColorPickerDialog_TitleWith: "בוחר צבעים ({0})"

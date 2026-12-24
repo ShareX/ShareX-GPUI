@@ -343,7 +343,7 @@ tools:
   InspectWindowViewModel_Client_rectangle: "Rectangle client"
   InspectWindowViewModel_Control: "Contrôle"
   InspectWindowViewModel_Extended_window_styles: "Styles de fenêtre étendus"
-  InspectWindowViewModel_Instance_name: "Nom d’instance"
+  InspectWindowViewModel_Instance_name: "Nom de l’instance"
   InspectWindowViewModel_No_target_selected: "Aucune cible sélectionnée"
   InspectWindowViewModel_Pick_target: "Choisissez une fenêtre ou un contrôle pour examiner ses propriétés"
   InspectWindowViewModel_Process_file_name: "Nom du fichier de processus"

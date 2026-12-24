@@ -496,7 +496,7 @@ uploaders:
   PrivateBinExpiration_Y1: "1 rok"
   PrivateBinFormat_Markdown: "Markdown"
   PrivateBinFormat_PlainText: "prostýtext"
-  PrivateBinFormat_SyntaxHighlighting: "zvýrazněnísyntaxe"
+  PrivateBinFormat_SyntaxHighlighting: "Zvýraznění syntaxe"
   PrivateBin_Server_requires_authorization: "Server vyžaduje autorizaci."
   Pushbullet_Device_key_is_missing: "Chybí klíč zařízení."
   Pushbullet_No_device_selected: "Pro odeslání není vybráno žádné zařízení."

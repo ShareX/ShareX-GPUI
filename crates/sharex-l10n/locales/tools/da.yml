@@ -473,7 +473,7 @@ tools:
   NetworkMonitorWindow_Check_every: "Kontrollér hver"
   NetworkMonitorWindow_Clear_log: "Ryd log"
   NetworkMonitorWindow_Connection_events: "Forbindelseshændelser"
-  NetworkMonitorWindow_Copy_all: "Kopiér alle"
+  NetworkMonitorWindow_Copy_all: "Kopiér alt"
   NetworkMonitorWindow_Current_latency: "Aktuel latenstid"
   NetworkMonitorWindow_Date: "Dato"
   NetworkMonitorWindow_Disconnects: "Afbrydelser"

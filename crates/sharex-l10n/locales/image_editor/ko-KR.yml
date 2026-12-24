@@ -27,7 +27,7 @@ image_editor:
   AnnotationToolbar_Shadowcolor: "그림자 색"
   AnnotationToolbar_Startingnumber: "시작 번호"
   AnnotationToolbar_Steptype: "단계 유형"
-  AnnotationToolbar_Textcolor: "텍스트 색"
+  AnnotationToolbar_Textcolor: "텍스트 색상"
   AnnotationToolbar_Thickness: "두께"
   AnnotationToolbar_Togglebold: "굵게 전환"
   AnnotationToolbar_Toggleellipseshape: "타원 모양 전환"

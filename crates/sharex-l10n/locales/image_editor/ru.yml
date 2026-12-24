@@ -39,7 +39,7 @@ image_editor:
   ArrowStyleDisplayNameConverter_Double: "Двойная"
   ArrowStyleDisplayNameConverter_Line: "Линия"
   ArrowStyleDisplayNameConverter_Modern: "Современная"
-  BorderStyleDisplayConverter_Dash: "Штрих"
+  BorderStyleDisplayConverter_Dash: "Штриховая"
   BorderStyleDisplayConverter_DashDot: "Штрих-точка"
   BorderStyleDisplayConverter_DashDotDot: "Штрих-точка-точка"
   BorderStyleDisplayConverter_Dot: "Точка"

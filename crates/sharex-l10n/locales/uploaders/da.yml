@@ -496,7 +496,7 @@ uploaders:
   PrivateBinExpiration_Y1: "1 år"
   PrivateBinFormat_Markdown: "Markdown"
   PrivateBinFormat_PlainText: "uformateret tekst"
-  PrivateBinFormat_SyntaxHighlighting: "syntaksfremhævning"
+  PrivateBinFormat_SyntaxHighlighting: "Syntaksfremhævning"
   PrivateBin_Server_requires_authorization: "Serveren kræver godkendelse."
   Pushbullet_Device_key_is_missing: "Enhedsnøglen mangler."
   Pushbullet_No_device_selected: "Ingen enhed har valgt for push-meddelelsen."

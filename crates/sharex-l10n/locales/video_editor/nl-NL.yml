@@ -39,7 +39,7 @@ video_editor:
   NewProject: "Nieuw project"
   NewerProject: "Dit project is gemaakt met een nieuwere versie van ShareX."
   OpenProject: "Project openen..."
-  OutlineColor: "Kleur van omtrek"
+  OutlineColor: "Omtrekkleur"
   Placement: "Plaatsing"
   PlayClickSound: "Klikgeluid afspelen"
   PreviewFailed: "Het voorbeeld kan niet worden getoond: {0}"

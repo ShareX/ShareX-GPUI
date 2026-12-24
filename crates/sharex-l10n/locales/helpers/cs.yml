@@ -105,7 +105,7 @@ helpers:
   ErrorWindow_Heading: "Došlo k chybě"
   ErrorWindow_Open_log_file: "Otevřít soubor protokolu"
   ErrorWindow_Send_bug_report: "Odeslat hlášení o chybě"
-  ErrorWindow_Title: "ShareX – Chyba"
+  ErrorWindow_Title: "ShareX - Chyba"
   FileExistAction_Ask: "Zeptat se, co dělat"
   FileExistAction_Cancel: "Neukládat"
   FileExistAction_Overwrite: "Přepsat soubor"

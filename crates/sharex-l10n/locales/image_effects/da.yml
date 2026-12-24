@@ -312,7 +312,7 @@ image_effects:
   ImageEffect_Smooth: "Udjævn"
   ImageEffect_TornEdge: "Flænset kant"
   ImageEffect_WaveEdge: "Bølgekant"
-  ImageEffectsConfirmationWindow_Title: "ShareX – Bekræftelse"
+  ImageEffectsConfirmationWindow_Title: "ShareX - Bekræftelse"
   ImageEffectsWindow_Add_effect: "Tilføj effekt"
   ImageEffectsWindow_Apply_failed: "Anvendelse af effekterne mislykkedes."
   ImageEffectsWindow_Cancel: "Annuller"

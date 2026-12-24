@@ -343,7 +343,7 @@ tools:
   InspectWindowViewModel_Client_rectangle: "客户区矩形"
   InspectWindowViewModel_Control: "控件"
   InspectWindowViewModel_Extended_window_styles: "扩展窗口样式"
-  InspectWindowViewModel_Instance_name: "实例名"
+  InspectWindowViewModel_Instance_name: "实例名称"
   InspectWindowViewModel_No_target_selected: "未选择目标"
   InspectWindowViewModel_Pick_target: "选择窗口或控件以检查其属性"
   InspectWindowViewModel_Process_file_name: "进程文件名"

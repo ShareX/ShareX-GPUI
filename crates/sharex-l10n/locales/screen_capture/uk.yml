@@ -164,7 +164,7 @@ screen_capture:
   ScrollingCaptureWindow_Copy: "Копіювати"
   ScrollingCaptureWindow_Help: "Довідка щодо знімка з прокручуванням"
   ScrollingCaptureWindow_Milliseconds: "мс"
-  ScrollingCaptureWindow_OK: "ОК"
+  ScrollingCaptureWindow_OK: "OK"
   ScrollingCaptureWindow_Options: "Параметри..."
   ScrollingCaptureWindow_Options_heading: "Параметри захоплення з прокручуванням"
   ScrollingCaptureWindow_Ready: "Готово"

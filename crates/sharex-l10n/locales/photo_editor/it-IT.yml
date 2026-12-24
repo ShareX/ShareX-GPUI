@@ -240,7 +240,7 @@ photo_editor:
   ColorPickerDialog_New: "nuovo"
   ColorPickerDialog_NotWebColorTip: "Non è un colore web. Fai clic sul campione per usare quello più vicino."
   ColorPickerDialog_OnlyWebColors: "Solo colori web"
-  ColorPickerDialog_Reset: "Reimposta"
+  ColorPickerDialog_Reset: "Ripristina"
   ColorPickerDialog_RestoreCurrentTip: "Fai clic per ripristinare il colore corrente"
   ColorPickerDialog_Title: "Selettore colore"
   ColorPickerDialog_TitleWith: "Selettore colore ({0})"

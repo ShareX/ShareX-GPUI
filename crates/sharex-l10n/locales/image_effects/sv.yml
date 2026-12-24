@@ -312,7 +312,7 @@ image_effects:
   ImageEffect_Smooth: "Utjämna"
   ImageEffect_TornEdge: "Riven kant"
   ImageEffect_WaveEdge: "Vågkant"
-  ImageEffectsConfirmationWindow_Title: "ShareX – Bekräftelse"
+  ImageEffectsConfirmationWindow_Title: "ShareX - Bekräftelse"
   ImageEffectsWindow_Add_effect: "Lägg till effekt"
   ImageEffectsWindow_Apply_failed: "Det gick inte att tillämpa effekterna."
   ImageEffectsWindow_Cancel: "Avbryt"

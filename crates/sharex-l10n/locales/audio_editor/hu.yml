@@ -7,7 +7,7 @@ audio_editor:
   AudioFiles: "Hangfájlok"
   AudioProjects: "Hangprojektek"
   Balance: "Balansz"
-  BitDepth: "Bitmélység"
+  BitDepth: "Színmélység"
   Bits: "{0} bites"
   BitsFloat: "{0} bites lebegőpontos"
   Decibels: "{0} dB"

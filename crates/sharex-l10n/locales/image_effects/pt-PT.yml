@@ -307,7 +307,7 @@ image_effects:
   ImageEffect_Sepia: "Sepia"
   ImageEffect_Shadow: "Sombra"
   ImageEffect_Sharpen: "Aumentar nitidez"
-  ImageEffect_Skew: "Inclinar"
+  ImageEffect_Skew: "Inclinação"
   ImageEffect_Slice: "Fatiar"
   ImageEffect_Smooth: "Suavizar"
   ImageEffect_TornEdge: "Borda rasgada"

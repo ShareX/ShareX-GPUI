@@ -496,7 +496,7 @@ uploaders:
   PrivateBinExpiration_Y1: "1 år"
   PrivateBinFormat_Markdown: "Markdown"
   PrivateBinFormat_PlainText: "oformateradtext"
-  PrivateBinFormat_SyntaxHighlighting: "syntaxmarkering"
+  PrivateBinFormat_SyntaxHighlighting: "Syntaxmarkering"
   PrivateBin_Server_requires_authorization: "Servern kräver auktorisering."
   Pushbullet_Device_key_is_missing: "Enhetsnyckeln saknas."
   Pushbullet_No_device_selected: "Ingen enhet har valts för push-meddelandet."
