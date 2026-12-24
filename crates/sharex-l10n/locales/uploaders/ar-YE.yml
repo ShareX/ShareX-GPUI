@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "إكمال التفويض"
   DestinationSettings_Connect_Imgur_account_first: "اربط حساب Imgur أولًا"
   DestinationSettings_Connect_account: "ربط الحساب"
-  DestinationSettings_Connected: "تم الاتصال!"
+  DestinationSettings_Connected: "تم الاتصال"
   DestinationSettings_Connected_as: "متصل باسم {0}"
   DestinationSettings_Device: "الجهاز:"
   DestinationSettings_Device_count_plural: "تم تحميل {0} أجهزة"

@@ -1336,7 +1336,7 @@ main:
   UploadTask_Prepare_Preparing: "A preparar"
   UploadTask_Prepare_Starting: "A iniciar"
   UploadTask_Stop_Stopping: "A parar"
-  UploadTask_ThreadDoWork_URL_is_empty_: "Hiperligação está vazia"
+  UploadTask_ThreadDoWork_URL_is_empty_: "O URL está vazio."
   WorkerTask_AllFilesFilter: "Todos os ficheiros (*.*)"
   WorkerTask_ErrorTitle: "Erro de {0}"
   WorkerTask_GetInvalidConfigResult__0__configuration_is_invalid_or_missing__Please_check__Destination_settings__window_to_configure_it_: "A configuração de {0} está invalida ou em falta. Por favor verifique as \"Definições de destino\" para reconfigurar."

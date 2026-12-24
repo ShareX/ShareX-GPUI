@@ -110,7 +110,7 @@ image_editor:
   EditorView_NewFromScreenshotFullScreen: "Ny fra skærmbillede (fuld skærm)"
   EditorView_NewFromScreenshotRegionEllipsis: "Ny fra skærmbillede (område)..."
   EditorView_OpenImage: "Åbn billede"
-  EditorView_Padding: "Polstring"
+  EditorView_Padding: "Indre margen"
   EditorView_Paste: "Indsæt"
   EditorView_PinimagetoscreenCtrlP: "Fastgør billede på skærmen (Ctrl+P)"
   EditorView_PrintimageEllipsisCtrlShiftP: "Udskriv billede... (Ctrl+Skift+P)"

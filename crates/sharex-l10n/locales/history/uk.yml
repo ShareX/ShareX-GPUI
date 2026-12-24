@@ -19,7 +19,7 @@ history:
   HistoryWindow_ImportingFiles: "Імпортування файлів..."
   HistoryWindow_ItemsFormat: "Елементів: {0:N0}"
   HistoryWindow_NoItemsMatchCurrentFilters: "Немає елементів, що відповідають поточним фільтрам"
-  HistoryWindow_ProcessName: "Ім'я процесу"
+  HistoryWindow_ProcessName: "Ім’я процесу"
   HistoryWindow_Rename: "Перейменувати"
   HistoryWindow_RenameFile: "Перейменувати файл"
   HistoryWindow_ResetColumns: "Скинути стовпці"

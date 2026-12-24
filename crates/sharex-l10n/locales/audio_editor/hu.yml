@@ -50,7 +50,7 @@ audio_editor:
   Param_decay: "Lecsengés"
   Param_delay: "Késleltetés"
   Param_depth: "Mélység"
-  Param_drive: "Meghajtás"
+  Param_drive: "Túlvezérlés"
   Param_feedback: "Ismétlések"
   Param_frequency: "Frekvencia"
   Param_gain: "Erősítés"

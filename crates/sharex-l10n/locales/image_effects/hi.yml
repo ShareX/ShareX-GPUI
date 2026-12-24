@@ -302,7 +302,7 @@ image_effects:
   ImageEffect_Rotate: "घुमाएँ"
   ImageEffect_RoundedCorners: "गोल कोने"
   ImageEffect_Saturation: "संतृप्ति"
-  ImageEffect_Scale: "मापक्रम"
+  ImageEffect_Scale: "स्केल करें"
   ImageEffect_SelectiveColor: "चयनात्मक रंग"
   ImageEffect_Sepia: "सीपिया"
   ImageEffect_Shadow: "छाया"

@@ -328,7 +328,7 @@ tools:
   ImageWatermarkWindow_Margin: "हाशिया"
   ImageWatermarkWindow_Position: "स्थान"
   ImageWatermarkWindow_Rotation: "घुमाएँ"
-  ImageWatermarkWindow_Scale: "मापक्रम"
+  ImageWatermarkWindow_Scale: "स्केल करें"
   ImageWatermarkWindow_Watermark: "वॉटरमार्क"
   ImageWatermarkWindow_Watermark_type: "वॉटरमार्क प्रकार"
   IndexerHtml_File_count: "{0:n0} फ़ाइलें"

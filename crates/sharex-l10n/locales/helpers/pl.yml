@@ -157,7 +157,7 @@ helpers:
   HotkeyType_FileUpload: "Prześlij plik"
   HotkeyType_FolderUpload: "Prześlij folder"
   HotkeyType_HashCheck: "Sprawdź hash"
-  HotkeyType_IconConverter: "konwerter ikon"
+  HotkeyType_IconConverter: "Konwerter ikon"
   HotkeyType_ImageBeautifier: "Upiększanie obrazu"
   HotkeyType_ImageCombiner: "Łącznik obrazów"
   HotkeyType_ImageComparer: "Porównywarka obrazów"

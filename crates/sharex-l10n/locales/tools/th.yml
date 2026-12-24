@@ -328,7 +328,7 @@ tools:
   ImageWatermarkWindow_Margin: "ระยะขอบ"
   ImageWatermarkWindow_Position: "ตำแหน่ง"
   ImageWatermarkWindow_Rotation: "หมุน"
-  ImageWatermarkWindow_Scale: "มาตราส่วน"
+  ImageWatermarkWindow_Scale: "ปรับขนาด"
   ImageWatermarkWindow_Watermark: "ลายน้ำ"
   ImageWatermarkWindow_Watermark_type: "ประเภทลายน้ำ"
   IndexerHtml_File_count: "{0:n0} ไฟล์"

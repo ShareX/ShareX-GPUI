@@ -52,7 +52,7 @@ screen_capture:
   FFmpegOptionsWindow_Codec_animated_PNG: "PNG động"
   FFmpegOptionsWindow_Codec_animated_PNG_hint: "Hoạt ảnh chất lượng cao với tệp lớn và không có rãnh âm thanh."
   FFmpegOptionsWindow_Codec_animated_WebP: "WebP động"
-  FFmpegOptionsWindow_Codec_animated_WebP_hint: "Hình ảnh động nhỏ gọn không có rãnh âm thanh."
+  FFmpegOptionsWindow_Codec_animated_WebP_hint: "Ảnh động nhỏ gọn không có rãnh âm thanh."
   FFmpegOptionsWindow_Constant_rate_factor: "Hệ số tốc độ cố định (CRF)"
   FFmpegOptionsWindow_Custom_command_placeholders: "Phần giữ chỗ lệnh tùy chỉnh: $fps$, $area_x$, $area_y$, $area_width$, $area_height$, $cursor$, $duration$ và $output$."
   FFmpegOptionsWindow_Description: "Chọn nội dung cần chụp và cách FFmpeg mã hóa nội dung đó."

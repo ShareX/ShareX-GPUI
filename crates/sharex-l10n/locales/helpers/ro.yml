@@ -309,7 +309,7 @@ helpers:
   ReplCodeMenuEntry_rf_Random_line_from_file: "Linie aleatorie dintr-un fișier (Folosiți {filepath} pentru a determina fișierul)"
   ReplCodeMenuEntry_rn_Random_number_0_to_9: "Număr aleatoriu de la 0 la 9 (se repetă folosind {n})"
   ReplCodeMenuEntry_rx_Random_hexadecimal: "Caractere hexazecimale aleatorii (se repetă folosind {n})"
-  ReplCodeMenuEntry_s_Current_second: "Al doilea"
+  ReplCodeMenuEntry_s_Current_second: "Secunda"
   ReplCodeMenuEntry_t_Title_of_active_window: "Titlul ferestrei"
   ReplCodeMenuEntry_uln_User_login_name: "Numele de utilizator"
   ReplCodeMenuEntry_un_User_name: "Numele utilizatorului"

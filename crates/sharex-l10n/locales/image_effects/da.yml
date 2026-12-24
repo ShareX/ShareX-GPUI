@@ -201,7 +201,7 @@ image_effects:
   ImageEffectProperty_OutlineOnly: "Kun kontur"
   ImageEffectProperty_OutlineSize: "Konturstørrelse"
   ImageEffectProperty_OutlineUseGradient: "Brug farveovergang for kontur"
-  ImageEffectProperty_Padding: "Polstring"
+  ImageEffectProperty_Padding: "Indre margen"
   ImageEffectProperty_PaletteSize: "Paletstørrelse"
   ImageEffectProperty_Percentage: "Procent"
   ImageEffectProperty_Placement: "Placering"

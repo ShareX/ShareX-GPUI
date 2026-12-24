@@ -162,7 +162,7 @@ screen_capture:
   ScrollingCaptureWindow_Capture_successful: "ضبط موفق بود"
   ScrollingCaptureWindow_Capturing: "در حال ضبط..."
   ScrollingCaptureWindow_Copy: "کپی"
-  ScrollingCaptureWindow_Help: "راهنمای نماگرفت پیمایشی"
+  ScrollingCaptureWindow_Help: "راهنمای اسکرین‌شات پیمایشی"
   ScrollingCaptureWindow_Milliseconds: "میلی‌ثانیه"
   ScrollingCaptureWindow_OK: "تأیید"
   ScrollingCaptureWindow_Options: "گزینه‌ها..."

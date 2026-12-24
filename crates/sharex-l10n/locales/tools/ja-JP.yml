@@ -285,7 +285,7 @@ tools:
   ImageConverterWindow_WebPCompressionEffort: "圧縮にかける処理量:"
   ImageConverterWindow_WebPCompressionEffortHint: "値を低くするとエンコードが速くなります。値を高くするとファイルサイズが小さくなります。どの値でも画質は維持されます。"
   ImageConverterWindow_WebPLossless: "ロスレス"
-  ImageResizerWindow_Fill: "塗りつぶし"
+  ImageResizerWindow_Fill: "いっぱいに表示"
   ImageResizerWindow_Fit: "全体を表示"
   ImageResizerWindow_Image_resizer: "画像リサイザー"
   ImageResizerWindow_Resize_image: "画像のサイズ変更"

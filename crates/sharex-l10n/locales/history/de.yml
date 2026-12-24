@@ -112,7 +112,7 @@ history:
   HistoryWindows_Stats: "Statistik"
   HistoryWindows_Tags: "Tags"
   HistoryWindows_Text: "Text"
-  HistoryWindows_Thumbnail_URL: "Thumbnail-URL"
+  HistoryWindows_Thumbnail_URL: "Miniaturansicht-URL"
   HistoryWindows_Thumbnail_header: "Miniaturansichts-Kopfzeile"
   HistoryWindows_Thumbnail_height: "Miniaturansichtshöhe"
   HistoryWindows_Thumbnail_width: "Miniaturansichtsbreite"

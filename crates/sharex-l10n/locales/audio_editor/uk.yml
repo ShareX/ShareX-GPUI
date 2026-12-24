@@ -30,7 +30,7 @@ audio_editor:
   ExportAudio: "Експорт звуку"
   Hertz: "{0} Гц"
   InsertSilence: "Вставити тишу"
-  Join: "З'єднати"
+  Join: "З’єднати"
   KeepPitch: "Зберігати висоту тону"
   KeepSelection: "Залишити лише виділене"
   KilobitsPerSecond: "{0} кбіт/с"

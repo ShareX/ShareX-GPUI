@@ -138,7 +138,7 @@ screen_capture:
   RegionCaptureWindow_FreehandRegion: "자유형 영역"
   RegionCaptureWindow_MoveToolbar: "끌어서 도구 모음을 이동하고, 두 번 클릭하면 위치가 초기화됩니다"
   RegionCaptureWindow_RectangleRegion: "직사각형 영역 촬영"
-  Resume: "다시 시작"
+  Resume: "계속"
   ScreenRecordForm_Start: "시작"
   ScreenRecordForm_StartRecording_Click_tray_icon_to_start_recording_: "클릭하여 녹화를 시작합니다."
   ScreenRecordForm_StartRecording_Click_tray_icon_to_stop_recording_: "클릭하여 녹화를 중지합니다."

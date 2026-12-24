@@ -109,7 +109,7 @@ uploaders:
   DestinationSettings_Complete_authorization: "完成授权"
   DestinationSettings_Connect_Imgur_account_first: "请先连接 Imgur 帐户"
   DestinationSettings_Connect_account: "连接帐户"
-  DestinationSettings_Connected: "连接成功！"
+  DestinationSettings_Connected: "连接成功"
   DestinationSettings_Connected_as: "已以 {0} 身份连接"
   DestinationSettings_Device: "设备:"
   DestinationSettings_Device_count_plural: "已加载 {0} 台设备"

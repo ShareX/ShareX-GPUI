@@ -112,7 +112,7 @@ history:
   HistoryWindows_Stats: "Statistik"
   HistoryWindows_Tags: "Tag"
   HistoryWindows_Text: "Teks"
-  HistoryWindows_Thumbnail_URL: "URL thumbnail"
+  HistoryWindows_Thumbnail_URL: "URL gambar mini"
   HistoryWindows_Thumbnail_header: "Header gambar mini"
   HistoryWindows_Thumbnail_height: "Tinggi gambar mini"
   HistoryWindows_Thumbnail_width: "Lebar gambar mini"

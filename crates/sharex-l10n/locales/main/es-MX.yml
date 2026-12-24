@@ -976,7 +976,7 @@ main:
   TaskHelpers_OpenQuickScreenColorPicker_Copied_to_clipboard___0_: "Copiado al portapapeles: {0}"
   TaskHelpers_RemoteStorageNotConfigured: "Configure un cargador de Amazon S3, FTP, FTPS o SFTP en Configuración de destinos antes de abrir el navegador de almacenamiento remoto."
   TaskHelpers_SetActiveCustomUploaderConfirmation: "¿Desea establecer «{0}» como cargador personalizado activo para {1}?"
-  TaskHelpers_ToggleHotkeys_Hotkeys_disabled_: "Atajos de teclado deshabilitados"
+  TaskHelpers_ToggleHotkeys_Hotkeys_disabled_: "Atajos de teclado deshabilitados."
   TaskHelpers_ToggleHotkeys_Hotkeys_enabled_: "Atajos de teclado habilitados."
   TaskListView_Elapsed: "Transcurrido"
   TaskListView_Filename: "Nombre de archivo"

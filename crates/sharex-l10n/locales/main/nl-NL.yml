@@ -992,7 +992,7 @@ main:
   TaskSettingsForm_UpdateUploaderMenuNames_File_uploader___0_: "Bestandsuploader: {0}"
   TaskSettingsForm_UpdateUploaderMenuNames_Image_uploader___0_: "Afbeeldingsuploader: {0}"
   TaskSettingsForm_UpdateUploaderMenuNames_Text_uploader___0_: "Tekstuploader: {0}"
-  TaskSettingsForm_UpdateUploaderMenuNames_URL_sharing_service___0_: "dienst voor delen links: {0}"
+  TaskSettingsForm_UpdateUploaderMenuNames_URL_sharing_service___0_: "Dienst voor delen links: {0}"
   TaskSettingsForm_UpdateUploaderMenuNames_URL_shortener___0_: "Linkverkorter: {0}"
   TaskSettingsWindow_Actions: "Acties"
   TaskSettingsWindow_Add: "Toevoegen"

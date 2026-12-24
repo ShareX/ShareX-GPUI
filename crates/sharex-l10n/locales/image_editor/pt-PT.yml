@@ -110,7 +110,7 @@ image_editor:
   EditorView_NewFromScreenshotFullScreen: "Novo de captura de ecrã (ecrã inteiro)"
   EditorView_NewFromScreenshotRegionEllipsis: "Novo de captura de ecrã (região)..."
   EditorView_OpenImage: "Abrir imagem"
-  EditorView_Padding: "Preenchimento"
+  EditorView_Padding: "Espaçamento interno"
   EditorView_Paste: "Colar"
   EditorView_PinimagetoscreenCtrlP: "Fixar imagem no ecrã (Ctrl+P)"
   EditorView_PrintimageEllipsisCtrlShiftP: "Imprimir imagem... (Ctrl+Shift+P)"

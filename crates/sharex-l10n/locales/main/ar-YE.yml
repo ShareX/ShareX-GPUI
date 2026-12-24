@@ -356,7 +356,7 @@ main:
   CustomUploaderSettingsWindow_InsertSyntaxToken: "إدراج رمز صياغة"
   CustomUploaderSettingsWindow_JSONPathResponseValue: "قيمة استجابة JSONPath"
   CustomUploaderSettingsWindow_Method: "الطريقة"
-  CustomUploaderSettingsWindow_Minify: "تصغير"
+  CustomUploaderSettingsWindow_Minify: "ضغط"
   CustomUploaderSettingsWindow_Name: "الاسم"
   CustomUploaderSettingsWindow_NamePlaceholder: "يستخدم مضيف الطلب عند تركه فارغًا"
   CustomUploaderSettingsWindow_New: "جديد"

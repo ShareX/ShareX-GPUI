@@ -170,7 +170,7 @@ uploaders:
   DestinationSettings_Field_Environment: "สภาพแวดล้อม"
   DestinationSettings_Field_Expiration: "วันหมดอายุ"
   DestinationSettings_Field_Expiry_Time: "เวลาหมดอายุ"
-  DestinationSettings_Field_Exposure: "การเปิดรับแสง"
+  DestinationSettings_Field_Exposure: "การมองเห็น"
   DestinationSettings_Field_FTPS_Accept_Invalid_Certificate: "ยอมรับใบรับรอง FTPS ที่ไม่ถูกต้อง"
   DestinationSettings_Field_FTPS_Certificate_Location: "ตำแหน่งใบรับรอง FTPS"
   DestinationSettings_Field_FTPS_Encryption: "การเข้ารหัส FTPS"

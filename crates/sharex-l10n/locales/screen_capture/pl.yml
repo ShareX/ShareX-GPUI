@@ -138,7 +138,7 @@ screen_capture:
   RegionCaptureWindow_FreehandRegion: "Region odręczny"
   RegionCaptureWindow_MoveToolbar: "Przeciągnij, aby przenieść pasek narzędzi; kliknij dwukrotnie, aby przywrócić jego położenie"
   RegionCaptureWindow_RectangleRegion: "Przechwytywanie regionu"
-  Resume: "Ponów"
+  Resume: "Wznów"
   ScreenRecordForm_Start: "Rozpocznij"
   ScreenRecordForm_StartRecording_Click_tray_icon_to_start_recording_: "Kliknij, aby rozpocząć nagrywanie."
   ScreenRecordForm_StartRecording_Click_tray_icon_to_stop_recording_: "Kliknij, aby zatrzymać nagrywanie."
