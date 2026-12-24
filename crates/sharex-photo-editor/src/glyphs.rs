@@ -801,7 +801,9 @@ impl Strike {
         } else {
             (pos.x * m[0] + pos.y * m[1] + m[2], pos.x * m[3] + pos.y * m[4] + m[5])
         };
-        ((x.floor() as i32, y.floor() as i32), self.sub_steps(Point::new(x, y)))
+        // Held to where no pixmap reaches, leaving room to add the glyph's own bounds.
+        let pixel = |v: f32| v.floor().clamp(-(1 << 30) as f32, (1 << 30) as f32) as i32;
+        ((pixel(x), pixel(y)), self.sub_steps(Point::new(x, y)))
     }
 
     /// The quarter-pixel steps of a device position (half the sample step added) on each axis the strike positions in

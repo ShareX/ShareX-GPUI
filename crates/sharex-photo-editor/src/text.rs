@@ -475,7 +475,8 @@ impl TextContent {
     /// The document area [`Self::rendered_bitmap`] covers.
     pub(crate) fn bitmap_bounds(&self) -> RectI {
         let bounds = self.content_bounds().ceiling();
-        if bounds.width() <= 0 || bounds.height() <= 0 {
+        // Compared rather than subtracted: a strongly scaled block can span more than an `i32` holds.
+        if bounds.right <= bounds.left || bounds.bottom <= bounds.top {
             return RectI::from_xywh(self.position.x as i32, self.position.y as i32, 1, 1);
         }
         bounds
@@ -503,7 +504,7 @@ impl TextContent {
         if !bounds.intersects_with(area) {
             return None;
         }
-        let bytes = (i64::from(bounds.right) - i64::from(bounds.left)) * (i64::from(bounds.bottom) - i64::from(bounds.top)) * 4;
+        let bytes = (i64::from(bounds.right) - i64::from(bounds.left)).saturating_mul((i64::from(bounds.bottom) - i64::from(bounds.top)) * 4);
         if bytes <= MAX_TEXT_CACHE_BYTES as i64 {
             return Some(self.rendered_bitmap());
         }

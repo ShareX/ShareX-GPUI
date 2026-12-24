@@ -602,7 +602,7 @@ pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectErro
         doc.channels.push(AlphaChannel { name, mask: r.mask(&file)?, visible: false });
     }
     for g in objects(&dto, "Guides")? {
-        doc.guides.push(Guide { horizontal: boolean(g, "Horizontal", false)?, position: num(g, "Position", 0.0)? });
+        doc.guides.push(Guide { horizontal: boolean(g, "Horizontal", false)?, position: length(g, "Position", 0.0)? });
     }
     for n in objects(&dto, "Notes")? {
         let d = NoteItem::default();
@@ -624,8 +624,8 @@ pub fn read_from<R: Read + Seek>(reader: R) -> Result<PhotoDocument, ProjectErro
             doc.count_groups.push(CountGroup {
                 name: text_value(g, "Name")?.unwrap_or(d.name),
                 color: color_member(g, "Color", d.color)?,
-                marker_size: num(g, "MarkerSize", d.marker_size)?,
-                label_size: num(g, "LabelSize", d.label_size)?,
+                marker_size: length(g, "MarkerSize", d.marker_size)?,
+                label_size: length(g, "LabelSize", d.label_size)?,
                 visible: boolean(g, "Visible", d.visible)?,
             });
         }
@@ -687,8 +687,8 @@ impl<R: Read + Seek> Reader<R> {
         };
         let mut layer = match kind {
             LayerKind::Text => {
-                let font_size = num(d, "FontSize", 0.0)?;
-                let leading = num(d, "Leading", 0.0)?;
+                let font_size = length(d, "FontSize", 0.0)?;
+                let leading = length(d, "Leading", 0.0)?;
                 let text = TextContent {
                     text: text_value(d, "Text")?.unwrap_or_default(),
                     font_family: text_value(d, "FontFamily")?.unwrap_or_else(|| "Segoe UI".into()),
@@ -705,7 +705,7 @@ impl<R: Read + Seek> Reader<R> {
                     vertical: boolean(d, "Vertical", false)?,
                     position: point_value(d, "Position")?.unwrap_or_default(),
                     box_size: size_value(d, "BoxSize")?.unwrap_or(Size::new(0.0, 0.0)),
-                    tracking: num(d, "Tracking", 0.0)?,
+                    tracking: length(d, "Tracking", 0.0)?,
                     leading: if leading > 0.0 { leading } else { 1.2 },
                     anti_alias: enum_value(d, "AntiAlias", &TextAntiAlias::ALL[..], TextAntiAlias::id)?.unwrap_or(TextAntiAlias::None),
                     transform: matrix_value(d, "Transform")?.unwrap_or(Matrix::IDENTITY),
@@ -717,7 +717,7 @@ impl<R: Read + Seek> Reader<R> {
                 let mut shape = ShapeContent::new(path);
                 shape.fill_color = color_value(d, "FillColor")?;
                 shape.stroke_color = color_value(d, "StrokeColor")?;
-                shape.stroke_width = num(d, "StrokeWidth", 0.0)?;
+                shape.stroke_width = length(d, "StrokeWidth", 0.0)?;
                 shape.stroke_alignment = enum_value(d, "StrokeAlignment", &StrokePosition::ALL[..], StrokePosition::id)?.unwrap_or(StrokePosition::Outside);
                 shape.dashed = boolean(d, "Dashed", false)?;
                 Layer::shape(name, shape)
@@ -750,7 +750,7 @@ impl<R: Read + Seek> Reader<R> {
                     let pattern_name = text_value(d, "PatternName")?.unwrap_or_else(|| sharex_l10n::tr(s::EditorCommands_Pattern).to_string());
                     fill.pattern = Some(PatternDefinition { name: pattern_name, tile: Arc::new(self.png(&file)?) });
                 }
-                fill.pattern_scale = num(d, "PatternScale", 1.0)?;
+                fill.pattern_scale = length(d, "PatternScale", 1.0)?;
                 Layer::fill(name, fill)
             }
             LayerKind::SmartObject => {
@@ -776,13 +776,13 @@ impl<R: Read + Seek> Reader<R> {
                     None => None,
                 };
                 frame.stroke_color = color_value(d, "StrokeColor")?.unwrap_or(Color::TRANSPARENT);
-                frame.stroke_width = num(d, "StrokeWidth", 0.0)?;
+                frame.stroke_width = length(d, "StrokeWidth", 0.0)?;
                 Layer::frame(name, frame)
             }
             LayerKind::Raster => {
                 let file = text_value(d, "Pixels")?.ok_or_else(|| invalid("Layer pixels are missing."))?;
                 let pixels = self.png(&file)?;
-                Layer::raster(name, Surface::from_pixmap(pixels), PointI::new(int(d, "OffsetX", 0)?, int(d, "OffsetY", 0)?))
+                Layer::raster(name, Surface::from_pixmap(pixels), PointI::new(coordinate(d, "OffsetX")?, coordinate(d, "OffsetY")?))
             }
         };
         layer.visible = boolean(d, "Visible", true)?;
@@ -869,6 +869,34 @@ fn boolean(o: &Json, key: &str, default: bool) -> Result<bool, ProjectError> {
     }
 }
 
+/// The farthest a stored coordinate may be from the origin. No document reaches it, and the sums made of coordinates
+/// this far out stay inside an `i32`.
+const MAX_COORDINATE: i32 = 1 << 26;
+
+/// A pixel coordinate, held to [`MAX_COORDINATE`].
+fn coordinate(o: &Json, key: &str) -> Result<i32, ProjectError> {
+    Ok(int(o, key, 0)?.clamp(-MAX_COORDINATE, MAX_COORDINATE))
+}
+
+/// A coordinate that is drawn with, held to [`MAX_COORDINATE`].
+fn held(v: f32) -> f32 {
+    v.clamp(-MAX_COORDINATE as f32, MAX_COORDINATE as f32)
+}
+
+/// A number that is a length or a position, held to [`MAX_COORDINATE`].
+fn length(o: &Json, key: &str, default: f32) -> Result<f32, ProjectError> {
+    Ok(held(num(o, key, default)?))
+}
+
+/// The largest layer style size or distance that is read. The Layer style dialog stops at 300; a document-sized pixmap
+/// is grown by three times this, so a damaged value would ask for more memory than there is and abort the app.
+const MAX_STYLE_REACH: f32 = 1000.0;
+
+/// A layer style's size or distance, held to [`MAX_STYLE_REACH`].
+fn style_reach(o: &Json, key: &str, default: f32) -> Result<f32, ProjectError> {
+    Ok(num(o, key, default)?.clamp(-MAX_STYLE_REACH, MAX_STYLE_REACH))
+}
+
 /// A string member; null and missing are `None`, as for a C# string property.
 fn text_value(o: &Json, key: &str) -> Result<Option<String>, ProjectError> {
     match o.value(key) {
@@ -909,7 +937,7 @@ fn color_value(o: &Json, key: &str) -> Result<Option<Color>, ProjectError> {
     }
 }
 
-/// `FloatArrayConverter`: the floats of an array member.
+/// `FloatArrayConverter`: the floats of an array member, held to [`MAX_COORDINATE`].
 fn floats_value(o: &Json, key: &str) -> Result<Option<Vec<f32>>, ProjectError> {
     match o.value(key) {
         None => Ok(None),
@@ -918,7 +946,7 @@ fn floats_value(o: &Json, key: &str) -> Result<Option<Vec<f32>>, ProjectError> {
 }
 
 fn float_list(v: &Json) -> Option<Vec<f32>> {
-    v.as_array()?.iter().map(Json::as_f32).collect()
+    v.as_array()?.iter().map(|n| n.as_f32().map(held)).collect()
 }
 
 fn point_value(o: &Json, key: &str) -> Result<Option<Point>, ProjectError> {
@@ -936,6 +964,7 @@ fn rect_value(o: &Json, key: &str) -> Result<Option<Rect>, ProjectError> {
 /// `RectIConverter.Read`: the floats truncated.
 fn rect_i_value(o: &Json, key: &str) -> Result<Option<RectI>, ProjectError> {
     Ok(floats_value(o, key)?.map(|v| if v.len() >= 4 { RectI::new(v[0] as i32, v[1] as i32, v[2] as i32, v[3] as i32) } else { RectI::EMPTY }))
+
 }
 
 fn matrix_value(o: &Json, key: &str) -> Result<Option<Matrix>, ProjectError> {
@@ -970,25 +999,26 @@ fn style_value(o: &Json) -> Result<LayerStyle, ProjectError> {
         shadow_color: c("ShadowColor", d.shadow_color)?,
         shadow_opacity: num(o, "ShadowOpacity", d.shadow_opacity)?,
         shadow_angle: num(o, "ShadowAngle", d.shadow_angle)?,
-        shadow_distance: num(o, "ShadowDistance", d.shadow_distance)?,
-        shadow_size: num(o, "ShadowSize", d.shadow_size)?,
+        shadow_distance: style_reach(o, "ShadowDistance", d.shadow_distance)?,
+        shadow_size: style_reach(o, "ShadowSize", d.shadow_size)?,
         stroke: boolean(o, "Stroke", d.stroke)?,
         stroke_color: c("StrokeColor", d.stroke_color)?,
-        stroke_size: num(o, "StrokeSize", d.stroke_size)?,
+        stroke_size: style_reach(o, "StrokeSize", d.stroke_size)?,
         stroke_opacity: num(o, "StrokeOpacity", d.stroke_opacity)?,
         stroke_position: enum_value(o, "StrokePosition", &StrokePosition::ALL[..], StrokePosition::id)?.unwrap_or(d.stroke_position),
         outer_glow: boolean(o, "OuterGlow", d.outer_glow)?,
         glow_color: c("GlowColor", d.glow_color)?,
         glow_opacity: num(o, "GlowOpacity", d.glow_opacity)?,
-        glow_size: num(o, "GlowSize", d.glow_size)?,
+        glow_size: style_reach(o, "GlowSize", d.glow_size)?,
         color_overlay: boolean(o, "ColorOverlay", d.color_overlay)?,
         overlay_color: c("OverlayColor", d.overlay_color)?,
         overlay_opacity: num(o, "OverlayOpacity", d.overlay_opacity)?,
         inner_shadow: boolean(o, "InnerShadow", d.inner_shadow)?,
         inner_shadow_color: c("InnerShadowColor", d.inner_shadow_color)?,
         inner_shadow_opacity: num(o, "InnerShadowOpacity", d.inner_shadow_opacity)?,
-        inner_shadow_distance: num(o, "InnerShadowDistance", d.inner_shadow_distance)?,
-        inner_shadow_size: num(o, "InnerShadowSize", d.inner_shadow_size)?,
+        inner_shadow_distance: style_reach(o, "InnerShadowDistance", d.inner_shadow_distance)?,
+        inner_shadow_size: style_reach(o, "InnerShadowSize", d.inner_shadow_size)?,
+
     })
 }
 
@@ -1200,6 +1230,28 @@ mod tests {
         assert!(matches!(read_from(archive(huge)), Err(ProjectError::Invalid(_))));
         let square = "{\"Version\": 1, \"Width\": 40000, \"Height\": 40000, \"Layers\": []}";
         assert!(matches!(read_from(archive(square)), Err(ProjectError::Invalid(_))));
+    }
+
+    /// Numbers no document has (a damaged file) still draw: a style asked for more memory than there is, and a shape
+    /// that far out made tiny-skia panic, both of which closed the app.
+    #[test]
+    fn a_project_with_absurd_numbers_still_draws() {
+        let shape = "\"Kind\": \"Shape\", \"FillColor\": \"#FF0000FF\", \"StrokeColor\": \"#00FF00FF\", \"Dashed\": true";
+        let path = |far: &str| format!("\"Path\": {{\"SubPaths\": [{{\"Closed\": true, \"Anchors\": [[2,2,2,2,2,2,0],[20,{far},20,3,20,3,0],[12,20,12,20,12,20,0]]}}]}}");
+        let text = "\"Kind\": \"Text\", \"Text\": \"Hi\", \"FontFamily\": \"Arial\", \"FontSize\": 12, \"Color\": \"#FF0000FF\"";
+        for layer in [
+            format!("{shape}, {}, \"StrokeWidth\": 3, \"Style\": {{\"Stroke\": true, \"StrokeSize\": 9999999999999}}", path("3")),
+            format!("{shape}, {}, \"StrokeWidth\": 3, \"Style\": {{\"DropShadow\": true, \"ShadowDistance\": 1e30, \"ShadowSize\": 1e30}}", path("3")),
+            format!("{shape}, {}, \"StrokeWidth\": 3", path("-21474836483")),
+            format!("{shape}, {}, \"StrokeWidth\": 9999999999999, \"StrokeAlignment\": \"Inside\"", path("1e38")),
+            format!("{text}, \"Position\": [1e30, 6]"),
+            format!("{text}, \"Position\": [5, 6], \"Transform\": [2147483647, 0.1, 3, 0, 2147483647, 4, 0, 0, 1]"),
+        ] {
+            let json = format!("{{\"Version\": 1, \"Width\": 28, \"Height\": 22, \"Layers\": [{{\"Name\": \"L\", {layer}}}]}}");
+            let doc = read_from(archive(&json)).unwrap_or_else(|e| panic!("{layer}: {e}"));
+            let flat = crate::compositor::flatten(&doc);
+            assert_eq!((flat.width(), flat.height()), (28, 22), "{layer}");
+        }
     }
 
     #[test]

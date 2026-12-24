@@ -340,8 +340,9 @@ fn coverage(path: &Path, facts: Facts, rule: FillRule, anti_alias: bool, width: 
     // Everything a fill writes lies within the bounds rounded out; a pixel more each way covers the aliased
     // fill's conservative rounding.
     let b = facts.bounds;
-    let (l, t) = ((b.left().floor() as i64 - 1).max(0), (b.top().floor() as i64 - 1).max(0));
-    let (r, bt) = ((b.right().ceil() as i64 + 1).min(w as i64), (b.bottom().ceil() as i64 + 1).min(h as i64));
+    // Saturating, as a path can reach past what an `i64` holds.
+    let (l, t) = ((b.left().floor() as i64).saturating_sub(1).max(0), (b.top().floor() as i64).saturating_sub(1).max(0));
+    let (r, bt) = ((b.right().ceil() as i64).saturating_add(1).min(w as i64), (b.bottom().ceil() as i64).saturating_add(1).min(h as i64));
     if w <= 0 || h <= 0 || l >= r || t >= bt {
         return None;
     }
