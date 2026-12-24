@@ -44,7 +44,7 @@ def run(*args: str) -> str:
 
 def main() -> int:
     base, head = sys.argv[1], sys.argv[2]
-    changed = [line for line in run("git", "diff", "--name-only", base, head).splitlines() if line]
+    changed = [line for line in run("git", "diff", "--name-only", "--no-renames", base, head).splitlines() if line]
 
     root = Path(run("git", "rev-parse", "--show-toplevel").strip())
     meta = json.loads(run("cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"))
