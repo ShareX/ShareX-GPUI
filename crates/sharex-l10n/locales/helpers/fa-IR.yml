@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "روشنایی %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "حالت رنگ"
-  ColorPickerWindow_Color_name: "نام رنگ"
   ColorPickerWindow_Copy: "کپی"
   ColorPickerWindow_Copy_CMYK: "کپی CMYK"
   ColorPickerWindow_Copy_HSB: "کپی HSB"

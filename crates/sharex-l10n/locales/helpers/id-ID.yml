@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Kecerahan %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Mode warna"
-  ColorPickerWindow_Color_name: "Nama warna"
   ColorPickerWindow_Copy: "Salin"
   ColorPickerWindow_Copy_CMYK: "Salin CMYK"
   ColorPickerWindow_Copy_HSB: "Salin HSB"

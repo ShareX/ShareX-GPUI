@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Luminosità %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Modalità colore"
-  ColorPickerWindow_Color_name: "Nome colore"
   ColorPickerWindow_Copy: "Copia"
   ColorPickerWindow_Copy_CMYK: "Copia CMYK"
   ColorPickerWindow_Copy_HSB: "Copia HSB"

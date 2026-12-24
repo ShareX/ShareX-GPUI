@@ -608,7 +608,7 @@ uploaders:
   ResponseWindow_Result: "결과"
   ResponseWindow_ShareX_Response: "ShareX - 응답"
   ResponseWindow_Shortened_URL: "단축 URL"
-  ResponseWindow_Status_code: "상태 code"
+  ResponseWindow_Status_code: "상태 코드"
   ResponseWindow_The_upload_completed_with_an_error: "업로드가 오류와 함께 완료되었습니다."
   ResponseWindow_Thumbnail_URL: "썸네일 URL"
   ResponseWindow_URL: "URL"

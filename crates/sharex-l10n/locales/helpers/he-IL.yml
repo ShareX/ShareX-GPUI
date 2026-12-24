@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "בהירות %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "מצב צבע"
-  ColorPickerWindow_Color_name: "שם הצבע"
   ColorPickerWindow_Copy: "העתקה"
   ColorPickerWindow_Copy_CMYK: "העתקת CMYK"
   ColorPickerWindow_Copy_HSB: "העתקת HSB"

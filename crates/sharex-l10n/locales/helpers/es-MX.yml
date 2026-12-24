@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Brillo %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Modo de color"
-  ColorPickerWindow_Color_name: "Nombre del color"
   ColorPickerWindow_Copy: "Copiar"
   ColorPickerWindow_Copy_CMYK: "Copiar CMYK"
   ColorPickerWindow_Copy_HSB: "Copiar HSB"
