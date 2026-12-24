@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Ljusstyrka %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Färgläge"
-  ColorPickerWindow_Color_name: "Färgnamn"
   ColorPickerWindow_Copy: "Kopiera"
   ColorPickerWindow_Copy_CMYK: "Kopiera CMYK"
   ColorPickerWindow_Copy_HSB: "Kopiera HSB"

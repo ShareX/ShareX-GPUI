@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Jas %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Barevný režim"
-  ColorPickerWindow_Color_name: "Název barvy"
   ColorPickerWindow_Copy: "Kopírovat"
   ColorPickerWindow_Copy_CMYK: "Kopírovat CMYK"
   ColorPickerWindow_Copy_HSB: "Kopírovat HSB"

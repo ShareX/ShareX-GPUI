@@ -64,7 +64,6 @@ helpers:
   ColorPickerWindow_Brightness_percent: "Độ sáng %"
   ColorPickerWindow_CMYK: "CMYK"
   ColorPickerWindow_Color_mode: "Chế độ màu"
-  ColorPickerWindow_Color_name: "Tên màu"
   ColorPickerWindow_Copy: "Sao chép"
   ColorPickerWindow_Copy_CMYK: "Sao chép CMYK"
   ColorPickerWindow_Copy_HSB: "Sao chép HSB"
