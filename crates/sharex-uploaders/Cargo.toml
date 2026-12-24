@@ -31,7 +31,7 @@ indexmap = { version = "2", features = ["serde"] }
 suppaftp = { version = "13", default-features = false, features = ["rustls-ring", "deprecated"] }
 # Since 0.66 the algorithms are features; these are the ones 0.65 always built (all but DSA, 3DES and ML-DSA), so
 # encrypted keys, ECDSA keys and the ECDH, DH and AES-CTR/CBC servers still offer keep working.
-russh = { version = "=0.66.1", default-features = false, features = [
+russh = { version = "=0.66.2", default-features = false, features = [
     "ring", "rsa", "key-encryption", "key-ecdsa", "kex-ecdh", "kex-dh", "kex-mlkem", "kex-mlkem-nistp",
     "cipher-aes-ctr", "cipher-aes-cbc", "cipher-aes-gcm", "hash-sha1",
 ] }
