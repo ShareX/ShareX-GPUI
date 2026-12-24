@@ -2,14 +2,14 @@
 
 use sharex_audio_editor::edit::Target;
 use sharex_audio_editor::effects::{Kind, NoiseSample};
-use sharex_audio_editor::engine::Engine;
-use sharex_audio_editor::export::{export, Depth, ExportSettings, Format, Refused};
+use sharex_audio_editor::engine::{Engine, Stopped};
+use sharex_audio_editor::export::{export, Depth, ExportSettings, Format, Outcome, Refused};
 use sharex_audio_editor::library::{Library, Sound};
 use sharex_audio_editor::measure::Measures;
 use sharex_audio_editor::model::{Id, Project, Source};
 use sharex_audio_editor::player::Player;
 use sharex_audio_editor::time::Time;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -50,7 +50,7 @@ impl Edited {
     fn heard(&self, block: usize) -> Vec<f32> {
         assert!(self.project.is_valid());
         let project = Arc::new(self.project.clone());
-        let mut engine = Engine::new(self.library.clone(), self.measures.clone(), true);
+        let mut engine = Engine::exact(self.library.clone(), self.measures.clone(), &|| true);
         let mut out = vec![0.0; project.sample_at(project.heard_duration()) as usize * 2];
         for (n, part) in out.chunks_mut(block * 2).enumerate() {
             engine.render(&project, (n * block) as i64, part).unwrap();
@@ -230,13 +230,41 @@ fn a_clip_that_cannot_be_stretched_is_not_left_out_of_an_export() {
     let project = Arc::new(e.project.clone());
     let mut out = vec![1.0; 9600];
 
-    let mut played = Engine::new(e.library.clone(), e.measures.clone(), false);
+    let mut played = Engine::new(e.library.clone(), e.measures.clone());
     played.render(&project, 0, &mut out).unwrap();
     assert!(out.iter().all(|s| *s == 0.0));
     assert!(played.broken().contains_key(std::path::Path::new("made.wav")));
 
-    let mut exported = Engine::new(e.library.clone(), e.measures.clone(), true);
-    assert!(matches!(exported.render(&project, 0, &mut out), Err(Refused::Unreadable(path, _)) if path == std::path::Path::new("made.wav")));
+    let mut exported = Engine::exact(e.library.clone(), e.measures.clone(), &|| true);
+    assert!(matches!(exported.render(&project, 0, &mut out), Err(Stopped::Refused(Refused::Unreadable(path, _))) if path == std::path::Path::new("made.wav")));
+}
+
+/// While a long file is still read, or an effect listens to it, there is nothing to show for it but the button that cancels.
+#[test]
+fn an_export_that_waits_can_be_cancelled() {
+    if sharex_ffmpeg::init().is_err() {
+        return;
+    }
+    for effect in [None, Some(Kind::Normalize)] {
+        let mut e = edited(&tone(300.0, 0.2, 1.0));
+        if let Some(kind) = effect {
+            e.project.add_effect(&Target::Project, kind);
+        }
+        // One that never comes to its end.
+        e.library.insert(std::path::Path::new("made.wav"), RATE as u32, Arc::new(Sound::new(2)));
+        let path = sharex_test_support::temp_dir("audio-effects-cancel").join("a.wav");
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            let done = export(&Arc::new(e.project.clone()), &e.library, &e.measures, &ExportSettings { format: Format::Wav, ..Default::default() }, &path, &cancel, |_| {});
+            assert_eq!(done.unwrap(), Outcome::Cancelled);
+        });
+        assert!(start.elapsed().as_secs() < 5 && !path.exists());
+    }
 }
 
 #[test]

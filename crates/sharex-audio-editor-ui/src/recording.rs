@@ -26,6 +26,8 @@ pub struct Recording {
     along: bool,
     lead_in: Option<Time>,
     started: bool,
+    /// Whether the player starts again at the end, which it doesn't while this goes on.
+    looping: bool,
     pub image: RefCell<Option<Arc<RenderImage>>>,
 }
 
@@ -60,8 +62,19 @@ impl AudioEditorWindow {
     pub(crate) fn begin(&mut self, recorder: Recorder, at: Time, cx: &mut Context<Self>) {
         // What the computer plays would be recorded again.
         let along = self.play_along && !self.record_sources.system_audio && at < self.project().duration();
-        self.recording = Some(Recording { recorder, at, along, lead_in: None, started: false, image: RefCell::default() });
         self.select(Selection::None, cx);
+        let looping = self.player.is_looping();
+        self.player.set_looping(false);
+        self.recording = Some(Recording { recorder, at, along, lead_in: None, started: false, looping, image: RefCell::default() });
+    }
+
+    /// The recording is over: the player is the user's again.
+    fn take_recording(&mut self) -> Option<Recording> {
+        let recording = self.recording.take()?;
+        self.player.pause();
+        self.player.set_looping(recording.looping);
+        self.sync_range();
+        Some(recording)
     }
 
     /// Follows the recording, as often as the window is drawn.
@@ -86,15 +99,14 @@ impl AudioEditorWindow {
                 }
             }
             Phase::Failed(e) => {
-                self.recording = None;
+                self.take_recording();
                 self.show_error(tr(a::RecordingFailed).replace("{0}", &e), window, cx);
             }
         }
     }
 
     fn finish_recording(&mut self, source: Source, cx: &mut Context<Self>) {
-        let Some(recording) = self.recording.take() else { return };
-        self.player.pause();
+        let Some(recording) = self.take_recording() else { return };
         let first = self.project().sources.is_empty();
         let rate = if first { recorder::RATE } else { self.project().rate };
         // Its sound is here already.

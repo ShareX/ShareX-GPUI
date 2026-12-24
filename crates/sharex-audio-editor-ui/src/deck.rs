@@ -112,7 +112,7 @@ impl AudioEditorWindow {
                     .child(tool_button("ae-start", i::ARROW_LEFT_TO_LINE, tr(v::GoToStart), any, false, cx.listener(|this, _, _, cx| this.seek(Time::ZERO, cx))).size(32.0, 30.0).icon_size(18.0))
                     .child(self.play_button(playing, any, p, cx))
                     .child(tool_button("ae-end", i::ARROW_RIGHT_TO_LINE, tr(v::GoToEnd), any, false, cx.listener(|this, _, _, cx| this.seek(this.project().duration(), cx))).size(32.0, 30.0).icon_size(18.0))
-                    .child(tool_button("ae-loop", ai::LOOP, tr(a::Loop), true, self.player.is_looping(), cx.listener(|this, _, _, cx| this.toggle_loop(cx))).size(32.0, 30.0).icon_size(18.0))
+                    .child(tool_button("ae-loop", ai::LOOP, tr(a::Loop), !recording, self.player.is_looping(), cx.listener(|this, _, _, cx| this.toggle_loop(cx))).size(32.0, 30.0).icon_size(18.0))
                     .child(div().w(px(10.0)))
                     .child(self.record_button(p, cx)),
             )

@@ -1,6 +1,6 @@
 //! Writes a project, or a part of it, to a sound file.
 
-use crate::engine::Engine;
+use crate::engine::{Engine, Stopped};
 use crate::library::Library;
 use crate::measure::Measures;
 use crate::model::Project;
@@ -180,7 +180,8 @@ fn write(project: &Arc<Project>, (library, measures): (&Arc<Library>, &Arc<Measu
 
     let (from, to) = settings.range.unwrap_or((Time::ZERO, project.heard_duration()));
     let (first, last) = (project.sample_at(from), project.sample_at(to));
-    let mut engine = Engine::new(library.clone(), measures.clone(), true);
+    let wanted = || !cancel.load(Ordering::Relaxed);
+    let mut engine = Engine::exact(library.clone(), measures.clone(), &wanted);
     let mut resampler = (rate != project.rate).then(|| Resampler::new(rate));
     let mut converted = Vec::new();
     let mut save = |samples: &mut Vec<f32>, output: &mut Output| {
@@ -198,12 +199,16 @@ fn write(project: &Arc<Project>, (library, measures): (&Arc<Library>, &Arc<Measu
     let mut at = first;
     let mut mixed = Vec::new();
     while at < last {
-        if cancel.load(Ordering::Relaxed) {
+        if !wanted() {
             return Ok(Outcome::Cancelled);
         }
         let frames = BLOCK.min((last - at) as usize);
         mixed.resize(frames * 2, 0.0);
-        engine.render(project, at, &mut mixed)?;
+        match engine.render(project, at, &mut mixed) {
+            Ok(()) => {}
+            Err(Stopped::Unwanted) => return Ok(Outcome::Cancelled),
+            Err(Stopped::Refused(why)) => return Err(why.into()),
+        }
         at += frames as i64;
         match &mut resampler {
             Some(resampler) => {

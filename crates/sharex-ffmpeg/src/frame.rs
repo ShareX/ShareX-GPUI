@@ -179,20 +179,6 @@ impl Frame {
             }
         }
     }
-
-    /// Fills planar float stereo (`AV_SAMPLE_FMT_FLTP`, each channel in a plane of its own) from interleaved samples.
-    pub fn fill_planar(&mut self, interleaved: &[f32]) {
-        let f = self.raw();
-        assert!(f.format == sys::AV_SAMPLE_FMT_FLTP && f.ch_layout.nb_channels == 2 && interleaved.len() == self.samples() * 2);
-        // SAFETY: each plane has `samples` floats, and the frame's buffer is its own (`Frame::audio`).
-        let (left, right) = unsafe {
-            (std::slice::from_raw_parts_mut(f.data[0].cast::<f32>(), self.samples()), std::slice::from_raw_parts_mut(f.data[1].cast::<f32>(), self.samples()))
-        };
-        for (i, pair) in interleaved.as_chunks::<2>().0.iter().enumerate() {
-            left[i] = pair[0];
-            right[i] = pair[1];
-        }
-    }
 }
 
 impl Drop for Frame {
@@ -227,6 +213,13 @@ impl Packet {
     pub fn stream(&self) -> usize {
         // SAFETY: a valid packet.
         unsafe { self.0.as_ref().stream_index.max(0) as usize }
+    }
+
+    /// When it is shown or heard, if it says, and for how long (0 when it doesn't say), in the stream's time base.
+    pub(crate) fn time(&self) -> (Option<i64>, i64) {
+        // SAFETY: a valid packet.
+        let p = unsafe { self.0.as_ref() };
+        ((p.pts != NO_PTS).then_some(p.pts), p.duration)
     }
 }
 

@@ -29,17 +29,17 @@ pub fn probe(path: &Path) -> Result<Media> {
         (media.width, media.height) = crate::source::image_size(path)?;
         return Ok(media);
     }
-    let input = Input::open(path)?;
-    let audio = input.best(Kind::Audio);
+    let mut input = Input::open(path)?;
+    let audio = input.best(Kind::Audio).map(|s| s.index);
     media.has_audio = audio.is_some();
-    if let Some(video) = input.best(Kind::Video).filter(|v| v.width > 0 && v.height > 0) {
+    if let Some(video) = input.best(Kind::Video).filter(|v| v.width > 0 && v.height > 0).cloned() {
         media.kind = MediaKind::Video;
-        (media.width, media.height) = shown_size(video);
+        (media.width, media.height) = shown_size(&video);
         media.rate = video.frame_rate.and_then(usual_rate);
-        media.duration = Time::from_seconds(video.duration.context("the video has no length")?);
+        media.duration = Time::from_seconds(input.length(video.index)?.context("the video has no length")?);
     } else if let Some(audio) = audio {
         media.kind = MediaKind::Audio;
-        media.duration = Time::from_seconds(audio.duration.context("the sound has no length")?);
+        media.duration = Time::from_seconds(input.length(audio)?.context("the sound has no length")?);
     } else {
         bail!("the file has no picture and no sound");
     }

@@ -59,7 +59,7 @@ fn write(path: &Path) {
         }
         // The AAC encoder takes each channel in a plane of its own.
         let mut split = Frame::audio(sys::AV_SAMPLE_FMT_FLTP, RATE, size).unwrap();
-        split.fill_planar(frame.stereo().unwrap());
+        split.fill(frame.stereo().unwrap());
         split.set_pts((block * size) as i64);
         audio.encode(Some(&split), &mut output, a).unwrap();
     }
@@ -142,6 +142,48 @@ fn a_written_file_reads_back() {
     assert!((peak - 0.5).abs() < 0.1, "{peak}");
     drop(input);
     std::fs::remove_file(&path).unwrap();
+}
+
+/// Three seconds of silence, then two of noise: an encoder that spends its bits as they are needed makes the first part small.
+fn write_uneven(path: &Path, format: &str, codec: &str, options: &[(&str, &str)]) {
+    let mut output = Output::create(path, format).unwrap();
+    let mut audio = Encoder::audio(codec, &output, sys::AV_SAMPLE_FMT_FLTP, AudioSettings { sample_rate: RATE, bit_rate: 128_000, ..Default::default() }).unwrap();
+    let stream = output.add(&audio).unwrap();
+    output.begin(options).unwrap();
+    let size = audio.frame_size().unwrap();
+    let mut seed = 1u32;
+    for block in 0..RATE as usize * 5 / size {
+        let samples: Vec<f32> = (0..size * 2)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                if block * size < RATE as usize * 3 { 0.0 } else { (seed >> 8) as f32 / (1 << 24) as f32 - 0.5 }
+            })
+            .collect();
+        let mut frame = Frame::audio(sys::AV_SAMPLE_FMT_FLTP, RATE, size).unwrap();
+        frame.fill(&samples);
+        frame.set_pts((block * size) as i64);
+        audio.encode(Some(&frame), &mut output, stream).unwrap();
+    }
+    audio.encode(None, &mut output, stream).unwrap();
+    output.finish().unwrap();
+}
+
+#[test]
+fn the_length_is_found_when_the_file_does_not_say() {
+    if !available() {
+        return;
+    }
+    for (name, format, codec, options) in [("a.aac", "adts", "aac", &[][..]), ("a.webm", "webm", "libvorbis", &[("live", "1")][..]), ("a.m4a", "ipod", "aac", &[][..])] {
+        let path = file(name);
+        write_uneven(&path, format, codec, options);
+        let mut input = Input::open(&path).unwrap();
+        let sound = input.best(Kind::Audio).unwrap().clone();
+        assert_eq!(sound.duration.is_some(), name == "a.m4a", "{name}: {:?}", sound.duration);
+        let length = input.length(sound.index).unwrap().unwrap();
+        assert!((length - 5.0).abs() < 0.06, "{name}: {length}");
+        drop(input);
+        std::fs::remove_file(&path).unwrap();
+    }
 }
 
 #[test]

@@ -68,13 +68,27 @@ struct Strip {
 /// Seconds a clip's edge takes to come in or go where it cuts through sound, so that it doesn't click.
 const DECLICK: f64 = 0.0025;
 
+/// Why an exact engine stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    /// Nobody wants what it makes any more.
+    Unwanted,
+    Refused(Refused),
+}
+
+impl From<Refused> for Stopped {
+    fn from(why: Refused) -> Self {
+        Self::Refused(why)
+    }
+}
+
 /// Mixes from any place on; one place after another is quickest.
-pub struct Engine {
+pub struct Engine<'a> {
     library: Arc<Library>,
     measures: Arc<Measures>,
     /// Waits for sound that isn't decoded yet and for what effects have to know, and stops at sound that can't be read or
-    /// stretched, instead of leaving it out.
-    exact: bool,
+    /// stretched, instead of leaving it out. It does all that only for as long as this says that it is wanted.
+    exact: Option<&'a dyn Fn() -> bool>,
     /// The project that the questions are about.
     project: Option<Arc<Project>>,
     questions: HashMap<(Scope, Id), Arc<Question>>,
@@ -89,8 +103,18 @@ pub struct Engine {
     broken: HashMap<PathBuf, String>,
 }
 
-impl Engine {
-    pub fn new(library: Arc<Library>, measures: Arc<Measures>, exact: bool) -> Self {
+impl<'a> Engine<'a> {
+    /// One to listen to, which leaves out what isn't there yet.
+    pub fn new(library: Arc<Library>, measures: Arc<Measures>) -> Self {
+        Self::make(library, measures, None)
+    }
+
+    /// One that waits for everything it needs, while it is `wanted`, and stops when something can't be had.
+    pub fn exact(library: Arc<Library>, measures: Arc<Measures>, wanted: &'a dyn Fn() -> bool) -> Self {
+        Self::make(library, measures, Some(wanted))
+    }
+
+    fn make(library: Arc<Library>, measures: Arc<Measures>, exact: Option<&'a dyn Fn() -> bool>) -> Self {
         Self {
             library,
             measures,
@@ -109,7 +133,7 @@ impl Engine {
     }
 
     /// Finds the answers to what the effects ask, as far as they are known.
-    fn prepare(&mut self, project: &Arc<Project>) -> Result<(), Refused> {
+    fn prepare(&mut self, project: &Arc<Project>) -> Result<(), Stopped> {
         if self.project.as_ref().is_none_or(|p| !Arc::ptr_eq(p, project)) {
             let questions: HashMap<_, _> = crate::measure::questions(project).into_iter().map(|(key, q)| (key, Arc::new(q))).collect();
             self.answers.retain(|key, _| questions.get(key).is_some_and(|q| self.questions.get(key) == Some(q)));
@@ -120,7 +144,10 @@ impl Engine {
             if self.answers.contains_key(key) {
                 continue;
             }
-            let known = if self.exact { Some(self.measures.find_out(question, &self.library)?) } else { self.measures.get(question) };
+            let known = match self.exact {
+                Some(wanted) => Some(self.measures.find_out(question, &self.library, wanted)?),
+                None => self.measures.get(question),
+            };
             if let Some(answer) = known {
                 self.answers.insert(*key, answer);
             }
@@ -129,7 +156,7 @@ impl Engine {
     }
 
     /// Fills `out` with the project from sample `start` on, in interleaved stereo. It can go over 1.
-    pub fn render(&mut self, project: &Arc<Project>, start: i64, out: &mut [f32]) -> Result<(), Refused> {
+    pub fn render(&mut self, project: &Arc<Project>, start: i64, out: &mut [f32]) -> Result<(), Stopped> {
         self.prepare(project)?;
         if std::mem::replace(&mut self.next, start + (out.len() / 2) as i64) != start {
             // A jump begins with everything as it is.
@@ -154,7 +181,7 @@ impl Engine {
     }
 
     /// Fills `out` with all tracks from sample `start` on.
-    fn render_tracks(&mut self, project: &Project, answers: &HashMap<(Scope, Id), Answer>, start: i64, out: &mut [f32], heard: &mut Vec<Id>) -> Result<(), Refused> {
+    fn render_tracks(&mut self, project: &Project, answers: &HashMap<(Scope, Id), Answer>, start: i64, out: &mut [f32], heard: &mut Vec<Id>) -> Result<(), Stopped> {
         out.fill(0.0);
         let mut buffer = vec![0.0; out.len()];
         for track in project.tracks.iter().filter(|t| project.is_heard(t)) {
@@ -162,8 +189,7 @@ impl Engine {
             let mut any = !track.effects.is_empty();
             let done = strip.chain.read(project.rate, &track.effects, |e| answers.get(&(Scope::Track(track.id), e)).cloned(), start, &mut buffer, |at, out| {
                 out.fill(0.0);
-                any |= self.render_clips(project, track, answers, at, out, heard)?;
-                Ok(())
+                self.render_clips(project, track, answers, at, out, heard).map(|found| any |= found)
             });
             let to = sides(gain(track.volume), track.pan);
             let from = strip.gain.replace(to).unwrap_or(to);
@@ -179,7 +205,7 @@ impl Engine {
     }
 
     /// Adds the clips of `track` to `out`. Whether there were any.
-    fn render_clips(&mut self, project: &Project, track: &Track, answers: &HashMap<(Scope, Id), Answer>, start: i64, out: &mut [f32], heard: &mut Vec<Id>) -> Result<bool, Refused> {
+    fn render_clips(&mut self, project: &Project, track: &Track, answers: &HashMap<(Scope, Id), Answer>, start: i64, out: &mut [f32], heard: &mut Vec<Id>) -> Result<bool, Stopped> {
         let end = start + (out.len() / 2) as i64;
         let mut any = false;
         for (i, clip) in track.clips.iter().enumerate() {
@@ -195,8 +221,9 @@ impl Engine {
             }
             let Some(source) = project.source(clip.source) else { continue };
             let sound = self.library.get(source, project.rate);
-            if self.exact {
-                sound.wait().map_err(|e| if source.path.is_file() { Refused::Unreadable(source.path.clone(), e) } else { Refused::Missing(source.path.clone()) })?;
+            if let Some(wanted) = self.exact {
+                let read = sound.wait_while(wanted).ok_or(Stopped::Unwanted)?;
+                read.map_err(|e| if source.path.is_file() { Refused::Unreadable(source.path.clone(), e) } else { Refused::Missing(source.path.clone()) })?;
             } else if let Some(e) = sound.error() {
                 self.broken.insert(source.path.clone(), e);
             }
@@ -208,8 +235,8 @@ impl Engine {
             let part = Heard { clip, sound: &sound, length, joined: (before.is_some(), after.is_some()), cuts: (before.is_none() && !begins, after.is_none() && !ends) };
             if let Err(e) = self.add_clip(project, &part, before, answers, first - begin, &mut out[(first - start) as usize * 2..(last - start) as usize * 2]) {
                 let (path, reason) = (source.path.clone(), format!("{e:#}"));
-                if self.exact {
-                    return Err(Refused::Unreadable(path, reason));
+                if self.exact.is_some() {
+                    return Err(Refused::Unreadable(path, reason).into());
                 }
                 self.broken.insert(path, reason);
             }

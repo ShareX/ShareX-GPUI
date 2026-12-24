@@ -219,9 +219,10 @@ impl AudioEditorWindow {
         cx.notify();
     }
 
-    /// The player plays the selected range. Not while it is being dragged, as every change begins it again.
+    /// The player plays the selected range. Not while it is being dragged, as every change begins it again, or while
+    /// something is recorded to what plays.
     pub(crate) fn sync_range(&mut self) {
-        if !self.timeline.is_selecting() {
+        if !self.timeline.is_selecting() && self.recording.is_none() {
             self.player.set_range(self.selection.range());
         }
     }
@@ -444,7 +445,11 @@ impl AudioEditorWindow {
 
     // Playing.
 
+    /// Moves the playhead. While something is recorded it stays, as what plays along would be out of time.
     pub(crate) fn seek(&mut self, time: Time, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            return;
+        }
         self.player.seek(time.clamp(Time::ZERO, self.project().duration().max(self.player.position())));
         cx.notify();
     }
@@ -462,6 +467,9 @@ impl AudioEditorWindow {
     }
 
     pub(crate) fn toggle_loop(&mut self, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            return;
+        }
         self.player.set_looping(!self.player.is_looping());
         cx.notify();
     }

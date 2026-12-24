@@ -264,7 +264,7 @@ impl Drop for Player {
 }
 
 fn run(shared: &Shared, library: Arc<Library>, measures: Arc<Measures>, open: fn(u32) -> Option<AudioOutput>) {
-    let mut engine = Engine::new(library, measures, false);
+    let mut engine = Engine::new(library, measures);
     let mut state = shared.lock();
     loop {
         while !state.quit && !state.playing {
