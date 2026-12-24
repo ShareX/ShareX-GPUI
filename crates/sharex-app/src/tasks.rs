@@ -1222,6 +1222,7 @@ pub fn add_to_history_with_tags(
     // it stays one line in the tag editor.
     let ocr_image = (state.config.history_save_ocr_text && item.data_kind == sharex_uploaders::DataKind::Image).then(|| item.image.clone()).flatten();
     let path = state.paths.history_file();
+    let (failed, failure) = async_channel::bounded(1);
     let write = std::thread::spawn(move || {
         if let Some(image) = ocr_image.filter(|_| !CLOSING.load(std::sync::atomic::Ordering::Relaxed)) {
             match sharex_ocr::recognize(&image) {
@@ -1238,8 +1239,16 @@ pub fn add_to_history_with_tags(
         let result = sharex_history::History::open(&path).and_then(|mut h| h.append(std::slice::from_mut(&mut history_item)));
         if let Err(e) = result {
             log::error!("adding to the history failed: {e:#}");
+            let _ = failed.try_send(format!("{}\n\n{e:#}", path.display()));
         }
     });
+    cx.spawn(async move |cx| {
+        if let Ok(text) = failure.recv().await {
+            // Rust only: `AppendHistoryItems` only logs it, so the C# app never gets to its `e.ShowError()`.
+            cx.update(|cx| crate::notification::show_tip(&text, &crate::notification::sharex_title(tr(m::Error)), Some(5000), cx));
+        }
+    })
+    .detach();
     let mut writes = HISTORY_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     writes.retain(|write| !write.is_finished());
     writes.push(write);
