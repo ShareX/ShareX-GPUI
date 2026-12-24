@@ -336,6 +336,11 @@ impl PhotoEditorWindow {
         controls::button(id, label, None).on_click(cx.listener(move |v, _, window, cx| on_click(v, window, cx))).into_any_element()
     }
 
+    /// A button that runs `command`.
+    fn command_button(&self, id: &'static str, label: &'static str, command: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        self.property_button(id, label, move |v, window, cx| v.execute(command, window, cx), cx)
+    }
+
     /// The panel (`Refresh`): built from the document and its active layer every frame.
     pub(crate) fn properties_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.properties.drawn = true;
@@ -490,8 +495,8 @@ impl PhotoEditorWindow {
         items.push(header(tr(s::PropertiesPanel_Document)));
         items.push(text(size));
         items.push(text(resolution));
-        let image = self.property_button("pe-prop-image-size", tr(s::EditorCommands_ImageSizeEllipsis), |v, window, cx| v.execute("image.imageSize", window, cx), cx);
-        let canvas = self.property_button("pe-prop-canvas-size", tr(s::EditorCommands_CanvasSizeEllipsis), |v, window, cx| v.execute("image.canvasSize", window, cx), cx);
+        let image = self.command_button("pe-prop-image-size", tr(s::EditorCommands_ImageSizeEllipsis), "image.imageSize", cx);
+        let canvas = self.command_button("pe-prop-canvas-size", tr(s::EditorCommands_CanvasSizeEllipsis), "image.canvasSize", cx);
         items.push(row(vec![image, canvas]));
     }
 
@@ -514,9 +519,9 @@ impl PhotoEditorWindow {
         items.push(header(tr(if background { s::LayerNames_Background } else { s::PropertiesPanel_PixelLayer })));
         items.push(text(bounds_text(bounds)));
         if background {
-            items.push(Self::left(self.property_button("pe-prop-to-layer", tr(s::PropertiesPanel_ConvertToLayer), |v, window, cx| v.execute("layer.fromBackground", window, cx), cx)));
+            items.push(Self::left(self.command_button("pe-prop-to-layer", tr(s::PropertiesPanel_ConvertToLayer), "layer.fromBackground", cx)));
         }
-        items.push(Self::left(self.property_button("pe-prop-smart", tr(s::EditorCommands_ConvertToSmartObject), |v, window, cx| v.execute("layer.smart.convert", window, cx), cx)));
+        items.push(Self::left(self.command_button("pe-prop-smart", tr(s::EditorCommands_ConvertToSmartObject), "layer.smart.convert", cx)));
         if !has_mask {
             items.push(Self::left(self.property_button("pe-prop-add-mask", tr(s::PropertiesPanel_AddMask), |v, window, cx| v.run_panel(|d| Ok(d.add_mask(MaskMode::RevealAll)), window, cx), cx)));
         }
@@ -559,10 +564,10 @@ impl PhotoEditorWindow {
                 cx,
             )
         }, cx);
-        let apply = self.property_button("pe-prop-mask-apply", tr(s::PropertiesPanel_ApplyMask), |v, window, cx| v.execute("layer.mask.apply", window, cx), cx);
+        let apply = self.command_button("pe-prop-mask-apply", tr(s::PropertiesPanel_ApplyMask), "layer.mask.apply", cx);
         let toggle_label = tr(if enabled { s::EditorCommands_Disable } else { s::PropertiesPanel_Enable });
         let toggle = self.property_button("pe-prop-mask-toggle", toggle_label, |v, window, cx| v.run_panel(|d| Ok(d.toggle_mask_enabled()), window, cx), cx);
-        let delete = self.property_button("pe-prop-mask-delete", tr(s::PropertiesPanel_DeleteMask), |v, window, cx| v.execute("layer.mask.delete", window, cx), cx);
+        let delete = self.command_button("pe-prop-mask-delete", tr(s::PropertiesPanel_DeleteMask), "layer.mask.delete", cx);
         items.push(row(vec![feather, invert]));
         items.push(row(vec![load, apply]));
         items.push(row(vec![toggle, delete]));
@@ -633,7 +638,7 @@ impl PhotoEditorWindow {
                 }
             }, window, cx)
         }, cx);
-        let rasterize = self.property_button("pe-prop-rasterize", tr(s::EditorCommands_Rasterize), |v, window, cx| v.execute("layer.rasterize", window, cx), cx);
+        let rasterize = self.command_button("pe-prop-rasterize", tr(s::EditorCommands_Rasterize), "layer.rasterize", cx);
         items.push(row(vec![reset, rasterize]));
     }
 
@@ -938,8 +943,8 @@ impl PhotoEditorWindow {
                 }
             }, window, cx);
         }, window, cx));
-        let rasterize = self.property_button("pe-prop-rasterize-type", tr(s::PropertiesPanel_RasterizeType), |v, window, cx| v.execute("layer.rasterize", window, cx), cx);
-        let shape = self.property_button("pe-prop-to-shape", tr(s::EditorCommands_ConvertToShape), |v, window, cx| v.execute("type.convertToShape", window, cx), cx);
+        let rasterize = self.command_button("pe-prop-rasterize-type", tr(s::PropertiesPanel_RasterizeType), "layer.rasterize", cx);
+        let shape = self.command_button("pe-prop-to-shape", tr(s::EditorCommands_ConvertToShape), "type.convertToShape", cx);
         items.push(row(vec![rasterize, shape]));
     }
 
