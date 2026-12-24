@@ -2,12 +2,13 @@ use crate::error::check;
 use crate::{sys, Frame, Result};
 use std::ptr;
 
-/// Converts sound to interleaved 32-bit float stereo at one rate (libswresample).
+/// Converts sound to interleaved 32-bit float at one rate (libswresample): stereo, unless it is asked for one channel.
 pub struct Resampler {
     context: *mut sys::SwrContext,
     /// The format, rate, channel count and channel mask the context was made for.
     source: Option<(i32, u32, i32, u64)>,
     rate: u32,
+    channels: u8,
 }
 
 // SAFETY: the context is used by one thread at a time, through `&mut self`.
@@ -15,7 +16,12 @@ unsafe impl Send for Resampler {}
 
 impl Resampler {
     pub fn new(rate: u32) -> Self {
-        Self { context: ptr::null_mut(), source: None, rate }
+        Self::with_channels(rate, 2)
+    }
+
+    /// One that gives `channels`, one or two.
+    pub fn with_channels(rate: u32, channels: u8) -> Self {
+        Self { context: ptr::null_mut(), source: None, rate, channels }
     }
 
     /// Adds `frame`'s sound to `out`.
@@ -26,8 +32,8 @@ impl Resampler {
             let source = (f.format, frame.sample_rate(), f.ch_layout.nb_channels, if f.ch_layout.order == sys::AV_CHANNEL_ORDER_NATIVE { f.ch_layout.u.mask } else { 0 });
             if self.source != Some(source) {
                 self.reset();
-                let mut stereo: sys::AVChannelLayout = std::mem::zeroed();
-                sys::av_channel_layout_default(&mut stereo, 2);
+                let mut wanted: sys::AVChannelLayout = std::mem::zeroed();
+                sys::av_channel_layout_default(&mut wanted, self.channels.into());
                 // A file that doesn't name its channels gets the usual layout for their number.
                 let mut layout: sys::AVChannelLayout = std::mem::zeroed();
                 if f.ch_layout.order == sys::AV_CHANNEL_ORDER_UNSPEC {
@@ -36,7 +42,7 @@ impl Resampler {
                     check("reading the sound's channels", sys::av_channel_layout_copy(&mut layout, &f.ch_layout))?;
                 }
                 let made = sys::swr_alloc_set_opts2(
-                    &mut self.context, &stereo, sys::AV_SAMPLE_FMT_FLT, self.rate as i32, &layout, f.format, f.sample_rate, 0, ptr::null_mut(),
+                    &mut self.context, &wanted, sys::AV_SAMPLE_FMT_FLT, self.rate as i32, &layout, f.format, f.sample_rate, 0, ptr::null_mut(),
                 );
                 sys::av_channel_layout_uninit(&mut layout);
                 check("converting sound", made)?;
@@ -62,10 +68,11 @@ impl Resampler {
             let waiting = sys::swr_get_delay(self.context, i64::from(rate.max(1)));
             let room = ((waiting + i64::from(samples)) * i64::from(self.rate) / i64::from(rate.max(1)) + 32).max(32) as usize;
             let start = out.len();
-            out.resize(start + room * 2, 0.0);
+            let channels = usize::from(self.channels);
+            out.resize(start + room * channels, 0.0);
             let target = [out.as_mut_ptr().add(start).cast::<u8>()];
             let made = sys::swr_convert(self.context, target.as_ptr().cast(), room as i32, data.cast(), samples);
-            out.truncate(start + made.max(0) as usize * 2);
+            out.truncate(start + made.max(0) as usize * channels);
             check("converting sound", made).map(|_| ())
         }
     }

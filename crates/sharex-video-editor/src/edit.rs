@@ -981,10 +981,10 @@ mod tests {
         h.close();
         h.edit(|p| p.delete(&[a]));
         assert!(h.undo() && h.undo() && !h.undo());
-        assert_eq!(**h.project(), p);
+        assert_eq!(**h.present(), p);
         assert!(h.is_saved());
         assert!(h.redo());
-        assert_eq!(spans(h.project(), main)[0], (0.0, 7.0));
+        assert_eq!(spans(h.present(), main)[0], (0.0, 7.0));
         assert!(!h.is_saved());
         // A drag back to where it began leaves no step.
         let mut h = History::new(p);

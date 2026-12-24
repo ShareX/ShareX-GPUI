@@ -97,7 +97,7 @@ pub fn show(services: VideoEditorServices, files: Vec<PathBuf>, cx: &mut App) ->
 impl VideoEditorWindow {
     fn new(services: VideoEditorServices, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let history = History::new(Project::default());
-        let viewer = Viewer::new(history.project().clone(), cx);
+        let viewer = Viewer::new(history.present().clone(), cx);
         let previews = MediaPreviews::new(cx);
         let focus = sharex_ui::focus::initial_focus(window, cx);
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus.clone(), cx)).detach();
@@ -159,7 +159,7 @@ impl VideoEditorWindow {
 
     /// After the project changed: the player, the previews and the selection follow.
     fn changed(&mut self, cx: &mut Context<Self>) {
-        let project = self.history.project().clone();
+        let project = self.history.present().clone();
         self.selection.retain(|&id| project.clip(id).is_some());
         self.previews.sync(&project, cx);
         self.viewer.player.set_project(project);
@@ -773,7 +773,7 @@ impl Render for VideoEditorWindow {
 
 impl PlaysVideo for VideoEditorWindow {
     fn project(&self) -> &Arc<Project> {
-        self.history.project()
+        self.history.present()
     }
 
     fn viewer(&self) -> &Viewer {

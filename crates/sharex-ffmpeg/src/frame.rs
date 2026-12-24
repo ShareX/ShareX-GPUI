@@ -31,6 +31,11 @@ impl Frame {
 
     /// A block of `samples` stereo samples with its own buffer.
     pub fn audio(format: sys::AVSampleFormat, rate: u32, samples: usize) -> Result<Self> {
+        Self::sound(format, rate, 2, samples)
+    }
+
+    /// A block of `samples` samples of `channels` channels with its own buffer.
+    pub fn sound(format: sys::AVSampleFormat, rate: u32, channels: u8, samples: usize) -> Result<Self> {
         let frame = Self::new()?;
         // SAFETY: as in `video`.
         unsafe {
@@ -38,7 +43,7 @@ impl Frame {
             (*f).format = format;
             (*f).sample_rate = rate as i32;
             (*f).nb_samples = samples as i32;
-            sys::av_channel_layout_default(&mut (*f).ch_layout, 2);
+            sys::av_channel_layout_default(&mut (*f).ch_layout, channels.into());
             check("allocating sound", sys::av_frame_get_buffer(f, 0))?;
         }
         Ok(frame)
@@ -149,6 +154,31 @@ impl Frame {
         let slice = self.stereo()?;
         // SAFETY: as in `plane_mut`.
         Some(unsafe { std::slice::from_raw_parts_mut(slice.as_ptr().cast_mut(), slice.len()) })
+    }
+
+    /// Fills a block from [`Self::sound`] with interleaved samples of its channels, in whichever format it has: 16-bit,
+    /// 32-bit or float, interleaved or in planes. Whole numbers stop at the loudest there is.
+    pub fn fill(&mut self, interleaved: &[f32]) {
+        let f = self.raw();
+        let (format, count, channels) = (f.format, self.samples(), f.ch_layout.nb_channels.max(1) as usize);
+        assert_eq!(interleaved.len(), count * channels);
+        let planar = matches!(format, sys::AV_SAMPLE_FMT_FLTP | sys::AV_SAMPLE_FMT_S16P | sys::AV_SAMPLE_FMT_S32P);
+        let planes = if planar { channels } else { 1 };
+        for plane in 0..planes {
+            let samples = interleaved.iter().skip(plane).step_by(planes).copied();
+            let length = count * channels / planes;
+            let data = f.data[plane];
+            // SAFETY: the frame's buffer is its own and holds `length` samples of its format in each of its planes.
+            unsafe {
+                match format {
+                    sys::AV_SAMPLE_FMT_FLT | sys::AV_SAMPLE_FMT_FLTP => std::slice::from_raw_parts_mut(data.cast::<f32>(), length).iter_mut().zip(samples).for_each(|(to, s)| *to = s),
+                    sys::AV_SAMPLE_FMT_S16 | sys::AV_SAMPLE_FMT_S16P => std::slice::from_raw_parts_mut(data.cast::<i16>(), length).iter_mut().zip(samples).for_each(|(to, s)| *to = (s * 32_768.0).round() as i16),
+                    // Of 24 bits, which is what a float has.
+                    sys::AV_SAMPLE_FMT_S32 | sys::AV_SAMPLE_FMT_S32P => std::slice::from_raw_parts_mut(data.cast::<i32>(), length).iter_mut().zip(samples).for_each(|(to, s)| *to = ((f64::from(s) * 8_388_608.0).round() as i32).clamp(-8_388_608, 8_388_607) << 8),
+                    _ => panic!("sound in format {format} can't be filled"),
+                }
+            }
+        }
     }
 
     /// Fills planar float stereo (`AV_SAMPLE_FMT_FLTP`, each channel in a plane of its own) from interleaved samples.

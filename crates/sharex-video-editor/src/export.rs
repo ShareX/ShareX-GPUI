@@ -6,10 +6,14 @@ use crate::model::{Backdrop, Canvas, Clip, Project, Track, TrackKind};
 use crate::time::{FrameRate, Time};
 use anyhow::{bail, Context, Result};
 use sharex_ffmpeg::{sys, AudioSettings, DecodeOptions, Encoder, FilterGraph, Frame, Output, VideoSettings};
+use sharex_media::save::{same_file, whole_file};
+use sharex_media::sound::SoundWriter;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+
+pub use sharex_media::save::{Outcome, Refused};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -98,35 +102,6 @@ impl ExportSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    Saved,
-    Cancelled,
-}
-
-/// Why an export was refused or stopped, where the window has its own words for it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Refused {
-    /// The project uses the file that is to be written.
-    UsedFile,
-    /// A file of the project is gone.
-    Missing(PathBuf),
-    /// A file of the project can't be read, with the reason.
-    Unreadable(PathBuf, String),
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Refused::UsedFile => f.write_str("the project uses this file"),
-            Refused::Missing(path) => write!(f, "{} is missing", path.display()),
-            Refused::Unreadable(path, reason) => write!(f, "{} can't be read: {reason}", path.display()),
-        }
-    }
-}
-
-impl std::error::Error for Refused {}
-
 /// Writes `project` to `path`, telling `progress` how much is done (0 to 1). The file appears when it is whole: a cancelled
 /// or failed export leaves nothing, and a file that was there stays.
 pub fn export(project: &Project, settings: &ExportSettings, path: &Path, cancel: &AtomicBool, progress: impl FnMut(f64)) -> Result<Outcome> {
@@ -139,16 +114,7 @@ pub fn export(project: &Project, settings: &ExportSettings, path: &Path, cancel:
     if let Some(missing) = used_files(project).find(|f| !f.is_file()) {
         return Err(Refused::Missing(missing.to_path_buf()).into());
     }
-    let partial = partial_path(path);
-    let result = write(project, settings, &partial, cancel, progress);
-    if matches!(result, Ok(Outcome::Saved)) {
-        std::fs::rename(&partial, path).with_context(|| format!("{} can't be written", path.display())).inspect_err(|_| {
-            let _ = std::fs::remove_file(&partial);
-        })?;
-    } else {
-        let _ = std::fs::remove_file(&partial);
-    }
-    result
+    whole_file(path, |partial| write(project, settings, partial, cancel, progress))
 }
 
 /// The files of the clips that are seen or heard, and of the backdrop.
@@ -173,16 +139,6 @@ fn all_read(broken: &HashMap<PathBuf, String>) -> Result<()> {
         Some((path, reason)) => Err(Refused::Unreadable(path.clone(), reason.clone()).into()),
         None => Ok(()),
     }
-}
-
-fn same_file(a: &Path, b: &Path) -> bool {
-    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
-}
-
-fn partial_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.partial", std::process::id()));
-    path.with_file_name(name)
 }
 
 fn write(project: &Project, settings: &ExportSettings, path: &Path, cancel: &AtomicBool, mut progress: impl FnMut(f64)) -> Result<Outcome> {
@@ -373,63 +329,32 @@ fn encoder_options(name: &str, quality: Quality) -> Vec<(&'static str, String)> 
 
 /// The sound half of an export.
 struct Sound {
-    encoder: Encoder,
-    stream: usize,
+    writer: SoundWriter,
     mixer: Mixer,
-    /// Whether the encoder takes each channel in a plane of its own.
-    planar: bool,
-    /// Samples a frame has.
-    size: usize,
-    /// Mixed sound that doesn't fill a frame yet, and the number of its first sample.
-    waiting: Vec<f32>,
-    at: i64,
+    block: Vec<f32>,
     mixed: i64,
 }
 
 impl Sound {
     fn open(format: Format, output: &mut Output) -> Result<Self> {
         let (name, samples, bit_rate) = if format == Format::WebM { ("libopus", sys::AV_SAMPLE_FMT_FLT, 160_000) } else { ("aac", sys::AV_SAMPLE_FMT_FLTP, 192_000) };
-        let encoder = Encoder::audio(name, output, samples, AudioSettings { sample_rate: RATE, bit_rate })?;
-        let stream = output.add(&encoder)?;
-        let size = encoder.frame_size().unwrap_or(1024);
-        Ok(Self { encoder, stream, mixer: Mixer::default(), planar: samples == sys::AV_SAMPLE_FMT_FLTP, size, waiting: Vec::new(), at: 0, mixed: 0 })
+        let writer = SoundWriter::open(name, samples, AudioSettings { sample_rate: RATE, bit_rate, ..Default::default() }, output)?;
+        Ok(Self { writer, mixer: Mixer::default(), block: Vec::new(), mixed: 0 })
     }
 
     fn write_until(&mut self, project: &Project, sample: i64, output: &mut Output) -> Result<()> {
         if sample > self.mixed {
-            let start = self.waiting.len();
-            self.waiting.resize(start + (sample - self.mixed) as usize * 2, 0.0);
-            self.mixer.mix(project, self.mixed, &mut self.waiting[start..]);
+            self.block.resize((sample - self.mixed) as usize * 2, 0.0);
+            self.mixer.mix(project, self.mixed, &mut self.block);
             all_read(self.mixer.broken())?;
             self.mixed = sample;
+            self.writer.write(&self.block, output)?;
         }
-        while self.waiting.len() >= self.size * 2 {
-            self.write_frame(self.size, output)?;
-        }
-        Ok(())
-    }
-
-    fn write_frame(&mut self, samples: usize, output: &mut Output) -> Result<()> {
-        let mut frame = Frame::audio(if self.planar { sys::AV_SAMPLE_FMT_FLTP } else { sys::AV_SAMPLE_FMT_FLT }, RATE, samples)?;
-        if self.planar {
-            frame.fill_planar(&self.waiting[..samples * 2]);
-        } else {
-            frame.stereo_mut().context("no room for sound")?.copy_from_slice(&self.waiting[..samples * 2]);
-        }
-        frame.set_pts(self.at);
-        self.at += samples as i64;
-        self.waiting.drain(..samples * 2);
-        self.encoder.encode(Some(&frame), output, self.stream)?;
         Ok(())
     }
 
     fn finish(&mut self, output: &mut Output) -> Result<()> {
-        // The last frame may be shorter.
-        if !self.waiting.is_empty() {
-            self.write_frame(self.waiting.len() / 2, output)?;
-        }
-        self.encoder.encode(None, output, self.stream)?;
-        Ok(())
+        self.writer.finish(output)
     }
 }
 

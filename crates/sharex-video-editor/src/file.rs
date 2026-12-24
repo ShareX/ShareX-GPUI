@@ -1,106 +1,31 @@
-//! The project file: JSON that names the media files and the background image, relative to itself where they are in its
-//! folder or below, so a project folder can be moved or given to someone.
+//! The project file ([`sharex_media::project_file`]). It names the media files and the background image.
 
 use crate::model::{Backdrop, Project};
-use anyhow::{bail, Context, Result};
-use serde::{Deserialize, Serialize};
-use std::ffi::OsString;
-use std::path::{Component, Path, PathBuf};
+use anyhow::{bail, Result};
+use std::path::{Path, PathBuf};
+
+pub use sharex_media::project_file::Newer;
 
 /// The file extension of a project.
 pub const EXTENSION: &str = "sxve";
 
-/// The version this ShareX writes. One that reads a newer file could lose what it doesn't know, so it doesn't open it.
+/// The version this ShareX writes.
 const VERSION: u32 = 1;
 
-#[derive(Serialize)]
-struct Written<'a> {
-    version: u32,
-    project: &'a Project,
-}
-
-#[derive(Deserialize)]
-struct Header {
-    version: u32,
-}
-
-#[derive(Deserialize)]
-struct Read {
-    project: Project,
-}
-
-/// Why a project file could not be opened: a later ShareX wrote it.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Newer;
-
-impl std::fmt::Display for Newer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the project was made with a newer version of ShareX")
-    }
-}
-
-impl std::error::Error for Newer {}
-
 /// The files a project names.
-fn files(project: &mut Project) -> impl Iterator<Item = &mut PathBuf> {
+fn files(project: &mut Project) -> Vec<&mut PathBuf> {
     let backdrop = if let Backdrop::Image { path } = &mut project.canvas.backdrop { Some(path) } else { None };
-    project.media.iter_mut().map(|m| &mut m.path).chain(backdrop)
-}
-
-/// A path below `folder` as it is written: relative, with the slashes every system reads. `None` for one that goes back up
-/// (`folder/../a.mp4`), which [`open`] would not take.
-fn relative(path: &Path, folder: &Path) -> Option<PathBuf> {
-    let mut written = OsString::new();
-    for part in path.strip_prefix(folder).ok()?.components() {
-        if !matches!(part, Component::Normal(_)) {
-            return None;
-        }
-        if !written.is_empty() {
-            written.push("/");
-        }
-        written.push(part);
-    }
-    Some(written.into())
+    project.media.iter_mut().map(|m| &mut m.path).chain(backdrop).collect()
 }
 
 /// Writes `project` to `path`. The old file stays until the new one is whole.
 pub fn save(project: &Project, path: &Path) -> Result<()> {
-    let mut project = project.clone();
-    if let Some(folder) = path.parent() {
-        for file in files(&mut project) {
-            if let Some(inside) = relative(file, folder) {
-                *file = inside;
-            }
-        }
-    }
-    let json = serde_json::to_vec_pretty(&Written { version: VERSION, project: &project })?;
-    let mut name = path.file_name().context("the file has no name")?.to_os_string();
-    name.push(".tmp");
-    let temp = path.with_file_name(name);
-    std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, path)).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })?;
-    Ok(())
+    sharex_media::project_file::save(project, VERSION, files, path)
 }
 
 /// Reads the project at `path`. Its media files may be missing.
 pub fn open(path: &Path) -> Result<Project> {
-    let json = std::fs::read(path).with_context(|| format!("{} can't be read", path.display()))?;
-    let header: Header = serde_json::from_slice(&json).context("this is not a video project")?;
-    if header.version > VERSION {
-        return Err(Newer.into());
-    }
-    let mut project = serde_json::from_slice::<Read>(&json).context("the project is damaged")?.project;
-    if let Some(folder) = path.parent() {
-        for file in files(&mut project).filter(|f| f.is_relative()) {
-            // Only a place below the project's own folder.
-            if file.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
-                bail!("the project is damaged: {}", file.display());
-            }
-            // Part by part, with the slashes of this system.
-            *file = folder.components().chain(file.components()).collect();
-        }
-    }
+    let mut project: Project = sharex_media::project_file::open(path, VERSION, files)?;
     let canvas = &project.canvas;
     if !project.is_valid() || project.main_track().is_none() || crate::model::Canvas::fit_size(canvas.width, canvas.height) != (canvas.width, canvas.height) {
         bail!("the project is damaged");

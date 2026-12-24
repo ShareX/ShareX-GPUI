@@ -1,9 +1,25 @@
-//! The system's sound output, for the video windows' playback (`sharex-video-editor`'s player), which makes its own sound:
-//! WASAPI on Windows, PulseAudio (or PipeWire's PulseAudio server) on Linux and an Audio Queue on macOS.
+//! What ShareX's video and sound editors have in common, without any window: exact [`time`]s, the [`history`] of what is
+//! edited, [`project_file`]s, the [`sound`] of media files, writing a file whole ([`save`]), and the system's sound output
+//! ([`AudioOutput`]) with the [`clock`] of what is heard.
 
+pub mod clock;
+pub mod files;
+pub mod history;
+pub mod project_file;
+pub mod save;
+pub mod sound;
 mod sys;
+pub mod time;
 
-/// The system's default sound output, for a caller that makes its own sound.
+use serde::{Deserialize, Serialize};
+
+/// Names something in a project (a file, a track, a clip) for the life of the project; never given out twice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Id(pub u64);
+
+/// The system's default sound output, for a caller that makes its own sound: WASAPI on Windows, PulseAudio (or PipeWire's
+/// PulseAudio server) on Linux and an Audio Queue on macOS.
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub struct AudioOutput(sys::audio::Output);
 

@@ -87,7 +87,7 @@ impl Video {
         let mut video = Encoder::video(self.codec, &output, &settings).unwrap();
         let v = output.add(&video).unwrap();
         let mut audio = self.tone.map(|tone| {
-            let e = Encoder::audio("aac", &output, sys::AV_SAMPLE_FMT_FLTP, AudioSettings { sample_rate: RATE, bit_rate: 192_000 }).unwrap();
+            let e = Encoder::audio("aac", &output, sys::AV_SAMPLE_FMT_FLTP, AudioSettings { sample_rate: RATE, bit_rate: 192_000, ..Default::default() }).unwrap();
             let a = output.add(&e).unwrap();
             (e, a, tone)
         });

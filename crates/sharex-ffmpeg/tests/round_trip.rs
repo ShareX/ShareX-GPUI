@@ -32,7 +32,7 @@ fn write(path: &Path) {
         options: &[("preset", "ultrafast".to_owned()), ("crf", "10".to_owned())],
     };
     let mut video = Encoder::video("libx264", &output, &settings).unwrap();
-    let mut audio = Encoder::audio("aac", &output, sys::AV_SAMPLE_FMT_FLTP, AudioSettings { sample_rate: RATE, bit_rate: 128_000 }).unwrap();
+    let mut audio = Encoder::audio("aac", &output, sys::AV_SAMPLE_FMT_FLTP, AudioSettings { sample_rate: RATE, bit_rate: 128_000, ..Default::default() }).unwrap();
     let (v, a) = (output.add(&video).unwrap(), output.add(&audio).unwrap());
     output.begin(&[("movflags", "+faststart")]).unwrap();
     for n in 0..FRAMES {

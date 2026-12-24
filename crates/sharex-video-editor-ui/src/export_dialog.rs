@@ -45,7 +45,7 @@ impl VideoEditorWindow {
     pub(crate) fn open_export(&mut self, cx: &mut Context<Self>) {
         if !self.project().is_empty() && self.export.is_none() {
             self.viewer.player.pause();
-            self.export_settings.keep_below(&self.history.project().canvas);
+            self.export_settings.keep_below(&self.history.present().canvas);
             self.export = Some(ExportDialog::Settings);
             cx.notify();
         }

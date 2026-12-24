@@ -1,6 +1,6 @@
 use crate::error::{check, AGAIN, END};
 use crate::input::{file_url, Dictionary};
-use crate::{sys, Error, Frame, Packet, Rational, Result};
+use crate::{sys, Error, Frame, Input, Packet, Rational, Result};
 use std::ffi::CString;
 use std::path::Path;
 use std::ptr::{self, NonNull};
@@ -20,10 +20,22 @@ pub struct VideoSettings<'a> {
     pub options: &'a [(&'a str, String)],
 }
 
+/// What a sound encoder is opened with.
 #[derive(Clone, Copy, Debug)]
 pub struct AudioSettings {
     pub sample_rate: u32,
+    /// Bits a second; 0 leaves it to the encoder, as one that loses nothing takes what it needs.
     pub bit_rate: u64,
+    /// One or two.
+    pub channels: u8,
+    /// How many bits of 32-bit samples count, for an encoder that loses nothing; 0 is all of them.
+    pub bits: u8,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self { sample_rate: 48_000, bit_rate: 0, channels: 2, bits: 0 }
+    }
 }
 
 /// Turns frames into packets.
@@ -81,7 +93,7 @@ impl Encoder {
         Ok(encoder)
     }
 
-    /// Opens the sound encoder `name` (`aac`) for stereo sound.
+    /// Opens the sound encoder `name` (`aac`).
     pub fn audio(name: &str, output: &Output, format: sys::AVSampleFormat, s: AudioSettings) -> Result<Self> {
         let (encoder, codec) = Self::new(name)?;
         let c = encoder.0.as_ptr();
@@ -91,7 +103,8 @@ impl Encoder {
             (*c).sample_rate = s.sample_rate as i32;
             (*c).bit_rate = s.bit_rate as i64;
             (*c).time_base = Rational::new(1, s.sample_rate as i32).into();
-            sys::av_channel_layout_default(&mut (*c).ch_layout, 2);
+            (*c).bits_per_raw_sample = s.bits.into();
+            sys::av_channel_layout_default(&mut (*c).ch_layout, s.channels.into());
             output.prepare(c);
             check(&format!("opening {name}"), sys::avcodec_open2(c, codec, ptr::null_mut()))?;
         }
@@ -190,6 +203,17 @@ impl Output {
             }
             Ok((*stream).index as usize)
         }
+    }
+
+    /// Takes over what `input` says about itself (title, artist). Before [`Self::begin`].
+    pub fn copy_tags(&mut self, input: &Input) -> Result<()> {
+        // SAFETY: a context that has not begun, and an open file, whose entries FFmpeg copies.
+        unsafe {
+            for tags in input.tags() {
+                check("copying the tags", sys::av_dict_copy(&mut (*self.context.as_ptr()).metadata, tags, 0))?;
+            }
+        }
+        Ok(())
     }
 
     /// Writes the file's header. `options` are the container's own (`movflags`).
