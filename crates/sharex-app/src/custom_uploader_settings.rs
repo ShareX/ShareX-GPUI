@@ -1039,9 +1039,7 @@ fn format_body(body: CustomUploaderBody, text: &str, pretty: bool) -> Result<Opt
     if body == CustomUploaderBody::XML {
         return crate::response_window::format_xml(text).map(Some);
     }
-    let value = serde_json::from_str::<serde_json::Value>(text).map_err(|e| e.to_string())?;
-    let out = if pretty { serde_json::to_string_pretty(&value) } else { serde_json::to_string(&value) };
-    out.map(Some).map_err(|e| e.to_string())
+    crate::response_window::format_json(text, pretty).map(Some)
 }
 
 /// Which of a key/value editor's rows have a name another row has too (`CustomUploaderKeyValueCollection.Synchronize`:
