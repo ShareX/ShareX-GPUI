@@ -687,19 +687,7 @@ impl PhotoEditorWindow {
     fn percent_box(&mut self, which: Percent, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = self.layers.input(which).clone();
         let focus = state.read(cx).focus_handle(cx);
-        sharex_ui::focus::skip_input(&state, !enabled, cx);
-        // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
-        sharex_ui::text_undo::number_box(&state, cx);
         let name = tr(if which == Percent::Opacity { s::EditorCommands_OpacityColon } else { s::PropertiesPanel_FillColon });
-        let step = cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
-            let up = match e.keystroke.key.as_str() {
-                "up" => true,
-                "down" => false,
-                _ => return,
-            };
-            cx.stop_propagation();
-            v.step_layer_percent(which, up, window, cx);
-        });
         // While the box has the keyboard, a left press anywhere else in the window takes it away: the box commits first
         // ([`PhotoEditorWindow::box_left`]).
         let press_away = focus.is_focused(window).then(|| {
@@ -724,31 +712,9 @@ impl PhotoEditorWindow {
             .absolute()
             .inset_0()
         });
-        controls::field(&focus, window, cx)
-            .id(("pe-layer-percent", which as usize))
+        Self::number_input(("pe-layer-percent", which as usize).into(), &state, 42.0, enabled, name, move |v, up, window, cx| v.step_layer_percent(which, up, window, cx), window, cx)
             .relative()
             .children(press_away)
-            .flex_none()
-            .w(px(42.0))
-            .h(px(22.0))
-            .px(px(5.0))
-            .overflow_hidden()
-            .capture_key_down(step)
-            .on_scroll(cx.listener(move |v, e: &gpui::ScrollEvent, window, cx| {
-                // The wheel spins the box that has the keyboard.
-                if !v.layers.input(which).read(cx).focus_handle(cx).is_focused(window) {
-                    return;
-                }
-                let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
-                if dy != 0.0 {
-                    cx.stop_propagation();
-                    v.step_layer_percent(which, dy > 0.0, window, cx);
-                }
-            }))
-            .child(sharex_ui::text_menu::input(
-                sharex_ui::a11y::text_input(gpui::component::input::Input::new(&state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)).disabled(!enabled), name),
-                &state,
-            ))
             .into_any_element()
     }
 

@@ -592,8 +592,6 @@ impl PhotoEditorWindow {
     ) -> gpui::Stateful<gpui::Div> {
         let value = value.clamp(min, max);
         let state = self.number_state(id, min, max, increment, format, value, window, cx);
-        // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
-        sharex_ui::text_undo::number_box(&state, cx);
         // The tool's value is the box's (`Value = get()` when the bar is built).
         if let Some(b) = self.options.numbers.get(id) {
             b.value.set(value);
@@ -603,41 +601,60 @@ impl PhotoEditorWindow {
         if !focus.is_focused(window) && state.read(cx).value().trim() != text {
             state.set_text(text, window, cx);
         }
-        sharex_ui::focus::skip_input(&state, !enabled, cx);
-        let step = cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
-            let up = match e.keystroke.key.as_str() {
-                "up" => true,
-                "down" => false,
-                _ => return,
-            };
-            cx.stop_propagation();
-            v.spin_number(id, up, window, cx);
-        });
-        controls::field(&focus, window, cx)
-            .id(ElementId::Name(format!("pe-opt-{id}").into()))
-            .flex_none()
-            .w(px(width as f32))
-            .h(px(22.0))
+        Self::number_input(ElementId::Name(format!("pe-opt-{id}").into()), &state, width as f32, enabled, name.to_owned(), move |v, up, window, cx| v.spin_number(id, up, window, cx), window, cx)
             // Padding 6,0 from the outer edge (measured: the text starts 5 after the border).
-            .pl(px(5.0))
             .pr(px(6.0))
+    }
+
+    /// The field of a `NumericUpDown` without its spinner, `width` wide and 22 high, round the text box `state`: Up,
+    /// Down and the wheel over the box while it has the keyboard go to `spin` (true for up).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn number_input(
+        id: ElementId,
+        state: &Entity<InputState>,
+        width: f32,
+        enabled: bool,
+        name: impl Into<SharedString>,
+        spin: impl Fn(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
+        sharex_ui::text_undo::number_box(state, cx);
+        sharex_ui::focus::skip_input(state, !enabled, cx);
+        let focus = state.read(cx).focus_handle(cx);
+        let spin = Rc::new(spin);
+        let wheel = spin.clone();
+        let focused = focus.clone();
+        controls::field(&focus, window, cx)
+            .id(id)
+            .flex_none()
+            .w(px(width))
+            .h(px(22.0))
             .overflow_hidden()
-            .capture_key_down(step)
+            .capture_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
+                let up = match e.keystroke.key.as_str() {
+                    "up" => true,
+                    "down" => false,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                spin(v, up, window, cx);
+            }))
             .on_scroll(cx.listener(move |v, e: &gpui::ScrollEvent, window, cx| {
                 // The wheel spins the box that has the keyboard.
-                let Some(b) = v.options.numbers.get(id) else { return };
-                if !b.state.read(cx).focus_handle(cx).is_focused(window) {
+                if !focused.is_focused(window) {
                     return;
                 }
                 let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
                 if dy != 0.0 {
                     cx.stop_propagation();
-                    v.spin_number(id, dy > 0.0, window, cx);
+                    wheel(v, dy > 0.0, window, cx);
                 }
             }))
             .child(sharex_ui::text_menu::input(
-                sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)).disabled(!enabled), name.to_owned()),
-                &state,
+                sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)).disabled(!enabled), name),
+                state,
             ))
     }
 
