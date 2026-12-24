@@ -109,10 +109,10 @@ impl PhotoEditorWindow {
                     }
                 };
                 // The document it was worked out for, if it is still open.
-                let Some(entry) = v.docs.iter_mut().find(|e| e.id == id) else { return };
-                entry.doc.set_selection(Some(mask));
-                entry.doc.commit(tr(s::EditorCommands_SelectSubject));
-                entry.doc.invalidate(None);
+                let Some(doc) = v.doc_if(id) else { return };
+                doc.set_selection(Some(mask));
+                doc.commit(tr(s::EditorCommands_SelectSubject));
+                doc.invalidate(None);
                 cx.notify();
             });
         })

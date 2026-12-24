@@ -449,8 +449,8 @@ impl PhotoEditorWindow {
                 // The form is in the editor's window, which is busy with the event: after it.
                 cx.defer(move |cx| {
                     let _ = handle.update(cx, move |v, window, cx| {
-                        let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-                        let Some(LayerContent::Adjustment(a)) = entry.doc.find_layer_mut(layer_id).map(|l| &mut l.content) else { return };
+                        let Some(doc) = v.doc_if(doc_id) else { return };
+                        let Some(LayerContent::Adjustment(a)) = doc.find_layer_mut(layer_id).map(|l| &mut l.content) else { return };
                         a.settings = settings;
                         let name = string_format(tr(s::PropertiesPanel_ModifyAdjustment), &[kind.name()]);
                         v.property_changed(&name, window, cx);

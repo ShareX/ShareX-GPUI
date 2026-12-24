@@ -869,13 +869,13 @@ fn match_statistics(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
             cx.defer(move |cx| {
                 let measured = editor
                     .update(cx, |v, _, _| {
-                        let entry = v.docs.iter_mut().find(|e| e.id == doc_id)?;
+                        let doc = v.doc_if(doc_id)?;
                         if let Some((id, current)) = own_layer
-                            && let Some(LayerContent::Adjustment(a)) = entry.doc.find_layer_mut(id).map(|l| &mut l.content)
+                            && let Some(LayerContent::Adjustment(a)) = doc.find_layer_mut(id).map(|l| &mut l.content)
                         {
                             a.settings = current;
                         }
-                        Some(measure_source(&entry.doc, layer, use_source.get()))
+                        Some(measure_source(doc, layer, use_source.get()))
                     })
                     .ok()
                     .flatten();

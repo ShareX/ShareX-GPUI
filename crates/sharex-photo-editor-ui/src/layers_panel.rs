@@ -981,10 +981,10 @@ impl PhotoEditorWindow {
             name,
             move |text, cx| {
                 let _ = handle.update(cx, |v, _, cx| {
-                    let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-                    let Some(layer) = entry.doc.find_layer_mut(layer_id) else { return };
+                    let Some(doc) = v.doc_if(doc_id) else { return };
+                    let Some(layer) = doc.find_layer_mut(layer_id) else { return };
                     layer.name = text;
-                    entry.doc.commit(tr(s::EditorCommands_RenameLayer));
+                    doc.commit(tr(s::EditorCommands_RenameLayer));
                     cx.notify();
                 });
             },

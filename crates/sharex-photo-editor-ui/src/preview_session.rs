@@ -149,8 +149,7 @@ impl PhotoEditorWindow {
         if filtered.width() as i32 != region.width() || filtered.height() as i32 != region.height() {
             return;
         }
-        let Some(entry) = self.docs.iter_mut().find(|e| e.id == session.doc) else { return };
-        let doc = &mut entry.doc;
+        let Some(doc) = self.doc_if(session.doc) else { return };
         let selection = doc.selection().cloned();
         let Some(layer) = doc.find_layer_mut(layer_id) else { return };
         let lock_alpha = layer.lock_transparency;
@@ -181,8 +180,7 @@ impl PhotoEditorWindow {
     fn restore_preview(&mut self, cx: &mut Context<Self>) {
         let Some(session) = self.preview_session.as_ref() else { return };
         let (backup, region, layer_id) = (session.backup.clone(), session.region, session.layer);
-        let Some(entry) = self.docs.iter_mut().find(|e| e.id == session.doc) else { return };
-        let doc = &mut entry.doc;
+        let Some(doc) = self.doc_if(session.doc) else { return };
         let Some(LayerContent::Raster(raster)) = doc.find_layer_mut(layer_id).map(|l| &mut l.content) else { return };
         let offset = raster.offset;
         if raster.surface.width() != backup.width() as i32 || raster.surface.height() != backup.height() as i32 {
@@ -219,8 +217,8 @@ impl PhotoEditorWindow {
                 }
                 v.preview_session = None;
                 // `Commit(historyName)`: on the document the session began on.
-                if let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) {
-                    entry.doc.commit(&history);
+                if let Some(doc) = v.doc_if(doc_id) {
+                    doc.commit(&history);
                 }
                 cx.notify();
             });

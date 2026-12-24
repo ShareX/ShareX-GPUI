@@ -298,7 +298,7 @@ impl PhotoEditorWindow {
                     let (cells, modes) = (cells.clone(), modes.clone());
                     Rc::new(move |cx: &mut App| {
                         let _ = handle.update(cx, |v, _, cx| {
-                            if let Some(doc) = v.docs.iter_mut().find(|e| e.id == doc_id).map(|e| &mut e.doc) {
+                            if let Some(doc) = v.doc_if(doc_id) {
                                 if let Some(layer) = doc.find_layer_mut(layer_id) {
                                     cells.write(layer, &modes);
                                 }
@@ -314,7 +314,7 @@ impl PhotoEditorWindow {
             None,
             move |ok, cx| {
                 let _ = handle.update(cx, |v, _, cx| {
-                    let Some(doc) = v.docs.iter_mut().find(|e| e.id == doc_id).map(|e| &mut e.doc) else { return };
+                    let Some(doc) = v.doc_if(doc_id) else { return };
                     if let Some(layer) = doc.find_layer_mut(layer_id) {
                         if ok {
                             if layer.style.as_ref().is_some_and(|s| !s.has_any()) {

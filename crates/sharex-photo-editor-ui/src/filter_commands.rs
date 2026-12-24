@@ -385,8 +385,8 @@ impl PhotoEditorWindow {
         match target {
             FilterTarget::Raster(_) => self.commit_preview((run.make)(&values), run.name, window, cx),
             FilterTarget::Smart(doc_id, layer) => {
-                if let Some(entry) = self.docs.iter_mut().find(|e| e.id == doc_id) {
-                    crate::doc_commands::add_smart_filter(&mut entry.doc, layer, |count| (run.smart)(&values, count));
+                if let Some(doc) = self.doc_if(doc_id) {
+                    crate::doc_commands::add_smart_filter(doc, layer, |count| (run.smart)(&values, count));
                     cx.notify();
                 }
             }
