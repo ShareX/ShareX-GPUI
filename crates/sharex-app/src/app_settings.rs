@@ -174,11 +174,9 @@ fn browse_personal_folder(cx: &mut App) {
 
 /// `PickFolderAsync`: asks for a folder with the picker's `title` and hands its path to `set`.
 fn browse_folder(title: impl Into<gpui::SharedString>, set: fn(String, &mut App), cx: &mut App) {
-    let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(title), cx);
+    let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().title(title), cx);
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await
-            && let Some(folder) = paths.into_iter().next()
-        {
+        if let Some(folder) = receiver.await {
             cx.update(|cx| {
                 set(folder.display().to_string(), cx);
                 cx.refresh_windows();

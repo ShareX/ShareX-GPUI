@@ -291,6 +291,16 @@ pub fn prompt(owner: AnyWindowHandle, title: String, label: String, initial: Str
     prompt_with(owner, title, label, initial, false, on_closed, cx);
 }
 
+/// [`prompt`] for a name; nothing happens when it is left empty.
+pub fn prompt_name(owner: AnyWindowHandle, title: &str, initial: String, on_name: impl FnOnce(String, &mut App) + 'static, cx: &mut App) {
+    let named = move |name: Option<String>, cx: &mut App| {
+        if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
+            on_name(name, cx);
+        }
+    };
+    prompt(owner, title.to_string(), tr(s::EditorCommands_NameColon).to_string(), initial, named, cx);
+}
+
 /// [`prompt`], or with `multiline` its box taking new lines (`AcceptsReturn`), wrapping and at least 100 high (the
 /// Note tool's text).
 pub fn prompt_with(
@@ -411,22 +421,8 @@ impl Render for PromptForm {
                 );
             return div().flex().flex_col().gap(px(8.0)).child(self.label.clone()).child(field);
         }
-        // The `TextBox`: 20 high (12px text, padding 5,1, a 1px outline), Fluent's 2px accent outline while it has
-        // the keyboard, measured on the reference at 100%; at 125% and 150% its parts each rounded (24 and 32 high).
-        let focused = gpui::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window);
-        let field = div()
-            .w_full()
-            .h(px(crate::controls::text_box_height(0.0, 12.0, Theme::get(cx).line_height, window.scale_factor())))
-            .rounded(px(2.0))
-            .bg(hsla(c::FIELD))
-            .text_color(hsla(c::TEXT))
-            .flex()
-            .items_center()
-            .map(|d| if focused { d.scaled_border(2.0).border_color(hsla(accent)).px(px(4.0)) } else { d.scaled_border(1.0).border_color(hsla(c::FIELD_BORDER)).px(px(5.0)) })
-            .child(sharex_ui::text_menu::input(
-                gpui::component::Sizable::with_size(sharex_ui::fields::input(&self.input), gpui::component::Size::XSmall).h(px(16.0)),
-                &self.input,
-            ));
+        // 20 high at 100%.
+        let field = crate::controls::text_box(&self.input, self.label.clone(), 0.0, window, cx);
         div().flex().flex_col().gap(px(8.0)).child(self.label.clone()).child(field)
     }
 }
@@ -653,8 +649,7 @@ impl DialogView {
 pub fn pill_button(id: impl Into<gpui::ElementId>, text: String, primary: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
     let theme = Theme::get(cx);
     let p = sharex_theme::photo_editor::palette(&theme.palette);
-    let base = div()
-        .id(id)
+    let base = sharex_ui::a11y::button(div().id(id), text.clone())
         .min_w(crate::controls::up(80.0))
         .min_h(crate::controls::up(30.0))
         .px(px(16.0))

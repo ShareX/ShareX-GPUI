@@ -339,11 +339,9 @@ impl VideoEditorWindow {
 
     fn browse_backdrop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let types = sharex_ui::open_dialog::type_and_all(tr(im::MainViewModel_BackgroundModeImage), &sharex_video_editor::probe::IMAGE_EXTENSIONS);
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(types).title(tr(v::ChooseImage)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(types).title(tr(v::ChooseImage)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = this.update(cx, |this, cx| this.edit(cx, |p| p.canvas.backdrop = Backdrop::Image { path }));
             }
         })

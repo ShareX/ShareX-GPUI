@@ -10,7 +10,7 @@ use crate::thumbnails::{fit_in_box, to_image};
 use crate::window::PhotoEditorWindow;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    canvas, div, img, px, AnyElement, Bounds, Context, ImageSource, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    canvas, div, img, px, AnyElement, Bounds, Context, ImageSource, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ObjectFit, ParentElement, Pixels, RenderImage, StatefulInteractiveElement, Styled, StyledImage, Window,
 };
 use sharex_icons::photo_editor as icons;
@@ -330,13 +330,12 @@ impl PhotoEditorWindow {
         let Some(channel) = doc.channels.get(n) else { return };
         if e.click_count >= 2 {
             let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-            crate::dialogs::prompt(window.window_handle(), tr(s::ChannelsPanel_ChannelOptions).to_string(), tr(s::EditorCommands_NameColon).to_string(), channel.name.clone(), move |name, cx| {
-                let Some(name) = name.filter(|t| !t.trim().is_empty()) else { return };
+            crate::dialogs::prompt_name(window.window_handle(), tr(s::ChannelsPanel_ChannelOptions), channel.name.clone(), move |name, cx| {
                 let _ = handle.update(cx, |v, _, cx| {
-                    let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-                    let Some(ch) = entry.doc.channels.get_mut(n) else { return };
+                    let Some(doc) = v.doc_if(doc_id) else { return };
+                    let Some(ch) = doc.channels.get_mut(n) else { return };
                     ch.name = name;
-                    entry.doc.commit(tr(s::ChannelsPanel_ChannelOptions));
+                    doc.commit(tr(s::ChannelsPanel_ChannelOptions));
                     cx.notify();
                 });
             }, cx);
@@ -450,11 +449,10 @@ impl PhotoEditorWindow {
         if e.click_count >= 2 {
             let Some(handle) = PhotoEditorWindow::handle(window) else { return };
             let offered = tr(s::EditorCommands_PathNumber).replacen("{0}", &(self.docs[i].doc.paths.len() + 1).to_string(), 1);
-            crate::dialogs::prompt(window.window_handle(), tr(s::PathsPanel_SavePath).to_string(), tr(s::EditorCommands_NameColon).to_string(), offered, move |name, cx| {
-                let Some(name) = name.filter(|t| !t.trim().is_empty()) else { return };
+            crate::dialogs::prompt_name(window.window_handle(), tr(s::PathsPanel_SavePath), offered, move |name, cx| {
                 let _ = handle.update(cx, |v, _, cx| {
-                    if let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) {
-                        panel_commands::save_work_path(&mut entry.doc, name);
+                    if let Some(doc) = v.doc_if(doc_id) {
+                        panel_commands::save_work_path(doc, name);
                     }
                     cx.notify();
                 });
@@ -474,13 +472,12 @@ impl PhotoEditorWindow {
         let Some(name) = self.docs[i].doc.paths.get(n).map(|p| p.name.clone()) else { return };
         if e.click_count >= 2 {
             let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-            crate::dialogs::prompt(window.window_handle(), tr(s::PathsPanel_RenamePath).to_string(), tr(s::EditorCommands_NameColon).to_string(), name, move |name, cx| {
-                let Some(name) = name.filter(|t| !t.trim().is_empty()) else { return };
+            crate::dialogs::prompt_name(window.window_handle(), tr(s::PathsPanel_RenamePath), name, move |name, cx| {
                 let _ = handle.update(cx, |v, _, cx| {
-                    let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-                    let Some(path) = entry.doc.paths.get_mut(n) else { return };
+                    let Some(doc) = v.doc_if(doc_id) else { return };
+                    let Some(path) = doc.paths.get_mut(n) else { return };
                     path.name = name;
-                    entry.doc.commit(tr(s::PathsPanel_RenamePath));
+                    doc.commit(tr(s::PathsPanel_RenamePath));
                     cx.notify();
                 });
             }, cx);
@@ -540,37 +537,18 @@ impl PhotoEditorWindow {
             }))
             // The press captures the pointer (`Pointer.Capture`): the window's moves pan until the button comes up.
             .when(self.side.nav_panning, |d| {
-                let view = cx.entity().downgrade();
-                d.child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            let (moved, released) = (view.clone(), view);
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                                if phase == gpui::DispatchPhase::Bubble {
-                                    let _ = moved.update(cx, |v, cx| {
-                                        if e.pressed_button == Some(MouseButton::Left) {
-                                            v.navigator_pan_to(e.position, cx);
-                                        } else {
-                                            v.side.nav_panning = false;
-                                            cx.notify();
-                                        }
-                                    });
-                                }
-                            });
-                            window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, _, cx| {
-                                if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                    let _ = released.update(cx, |v, cx| {
-                                        v.side.nav_panning = false;
-                                        cx.notify();
-                                    });
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
+                d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v, e, _, cx| {
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        v.navigator_pan_to(e.position, cx);
+                    } else {
+                        v.side.nav_panning = false;
+                        cx.notify();
+                    }
+                }))
+                .child(sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Bubble, |v, _, _, cx| {
+                    v.side.nav_panning = false;
+                    cx.notify();
+                }))
             });
         let zoom = self.active.map(|i| self.docs[i].view.zoom);
         let text = zoom.map(|z| format!("{}%", crate::documents::format_zoom(z * 100.0, 2))).unwrap_or_default();
@@ -578,6 +556,7 @@ impl PhotoEditorWindow {
         let view_handle = cx.entity().downgrade();
         let slider = controls::slider(
             "pe-navigator-zoom",
+            tr(s::PhotoEditorWindow_ZoomLevel),
             &focus,
             &self.side.zoom_slider,
             zoom.map_or(0.0, |z| z.log2() as f32),

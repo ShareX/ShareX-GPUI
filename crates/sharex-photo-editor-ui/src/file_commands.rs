@@ -253,11 +253,16 @@ impl PhotoEditorWindow {
         self.pick_save_path(Some(id), tr(s::EditorCommands_QuickExportAsPng), name, false, window, cx, move |v, path, window, cx| {
             let (Some(path), Some(i)) = (path, v.doc_index(id)) else { return };
             let flat = sharex_photo_editor::compositor::flatten(&v.docs[i].doc);
-            match image_io::save_bitmap(&flat, &path, 90, false) {
-                Ok(()) => v.set_status(Some(format(tr(s::EditorCommands_ExportedPath), &[&path.to_string_lossy()])), cx),
-                Err(e) => v.show_message(format(tr(s::EditorCommands_CouldNotExport), &[&e.to_string()]), window, cx),
-            }
+            v.export_bitmap(&flat, &path, 90, false, window, cx);
         });
+    }
+
+    /// Writes an exported image; the status says where, or a message why not.
+    pub(crate) fn export_bitmap(&mut self, image: &sharex_photo_editor::tiny_skia::Pixmap, path: &Path, quality: u8, lossless: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match image_io::save_bitmap(image, path, quality, lossless) {
+            Ok(()) => self.set_status(Some(format(tr(s::EditorCommands_ExportedPath), &[&path.to_string_lossy()])), cx),
+            Err(e) => self.show_message(format(tr(s::EditorCommands_CouldNotExport), &[&e.to_string()]), window, cx),
+        }
     }
 
     /// `Revert`: the document's file opened again in its place, as a history state, not dirty.

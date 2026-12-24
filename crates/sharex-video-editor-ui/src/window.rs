@@ -321,7 +321,7 @@ impl VideoEditorWindow {
         let options = sharex_ui::open_dialog::OpenOptions::file().multiple(true).file_types(types).title(tr(v::ImportMedia)).start_folder_opt(self.import_folder(cx));
         let receiver = sharex_ui::open_dialog::prompt_for_paths(options, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
+            if let Some(paths) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     this.remember_import_folder(&paths, cx);
                     let place = this.project().is_empty();
@@ -391,11 +391,9 @@ impl VideoEditorWindow {
     pub(crate) fn browse_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let types = sharex_ui::open_dialog::type_and_all(tr(v::ProjectFiles), &[file::EXTENSION]);
         let options = sharex_ui::open_dialog::OpenOptions::file().file_types(types).title(tr(v::OpenProject));
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(options, cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(options, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| this.open_project(path, window, cx));
             }
         })
@@ -526,11 +524,10 @@ impl VideoEditorWindow {
             this.open_combo = open.then_some(id);
             cx.notify();
         });
-        let text = selected.and_then(|i| items.get(i)).cloned().unwrap_or_default();
-        let combo = pe::Combo { key: id.into(), items, selected, text, open: self.open_combo == Some(id), enabled: true, min_width: width };
+        let combo = pe::Combo { key: id.into(), name: name.into(), items, selected, open: self.open_combo == Some(id), enabled: true, min_width: width };
         let drawn = self.combo_widths.borrow_mut().entry(id).or_default().clone();
         let combo = pe::combo(combo, drawn, Rc::new(set_open), Rc::new(move |i, w: &mut Window, cx: &mut App| select(i, w, cx)), window, cx);
-        sharex_ui::a11y::name(div().id(SharedString::from(format!("{id}-named"))), name)
+        div()
             .map(|d| if width > 0.0 { d.flex_none().w(px(width)) } else { d.w_full() })
             .child(combo)
             .into_any_element()

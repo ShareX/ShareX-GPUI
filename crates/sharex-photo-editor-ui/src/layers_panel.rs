@@ -11,7 +11,7 @@ use gpui::component::input::{InputEvent, InputState};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     canvas, div, img, px, AnyElement, AppContext, Bounds, Context, Entity, Focusable, ImageSource, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement, Pixels, Point, RenderImage, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage,
+    MouseMoveEvent, ObjectFit, ParentElement, Pixels, Point, RenderImage, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage,
     Subscription, Window,
 };
 use sharex_icons::photo_editor as icons;
@@ -632,7 +632,6 @@ impl PhotoEditorWindow {
         let mode = self.layers.header.blend;
         let items = blend_items();
         let selected = mode.and_then(|m| items.iter().position(|i| *i == m));
-        let text = mode.map(|m| tr(m.name_key()).to_string()).unwrap_or_default();
         let names: Vec<gpui::SharedString> = items.iter().map(|m| tr(m.name_key()).into()).collect();
         let set_open = sharex_ui::fields::by_value(cx, |v: &mut Self, open: bool, _, cx| {
             v.layers.blend_open = open;
@@ -649,9 +648,9 @@ impl PhotoEditorWindow {
         }));
         let spec = crate::combo_list::Combo {
             key: "pe-layer-blend".into(),
+            name: tr(s::LayerStyleDialog_BlendModeColon).into(),
             items: names,
             selected,
-            text: text.into(),
             open: self.layers.blend_open,
             enabled,
             min_width: 110.0,
@@ -687,19 +686,7 @@ impl PhotoEditorWindow {
     fn percent_box(&mut self, which: Percent, enabled: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = self.layers.input(which).clone();
         let focus = state.read(cx).focus_handle(cx);
-        sharex_ui::focus::skip_input(&state, !enabled, cx);
-        // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
-        sharex_ui::text_undo::number_box(&state, cx);
         let name = tr(if which == Percent::Opacity { s::EditorCommands_OpacityColon } else { s::PropertiesPanel_FillColon });
-        let step = cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
-            let up = match e.keystroke.key.as_str() {
-                "up" => true,
-                "down" => false,
-                _ => return,
-            };
-            cx.stop_propagation();
-            v.step_layer_percent(which, up, window, cx);
-        });
         // While the box has the keyboard, a left press anywhere else in the window takes it away: the box commits first
         // ([`PhotoEditorWindow::box_left`]).
         let press_away = focus.is_focused(window).then(|| {
@@ -724,31 +711,9 @@ impl PhotoEditorWindow {
             .absolute()
             .inset_0()
         });
-        controls::field(&focus, window, cx)
-            .id(("pe-layer-percent", which as usize))
+        Self::number_input(("pe-layer-percent", which as usize).into(), &state, 42.0, enabled, name, move |v, up, window, cx| v.step_layer_percent(which, up, window, cx), window, cx)
             .relative()
             .children(press_away)
-            .flex_none()
-            .w(px(42.0))
-            .h(px(22.0))
-            .px(px(5.0))
-            .overflow_hidden()
-            .capture_key_down(step)
-            .on_scroll(cx.listener(move |v, e: &gpui::ScrollEvent, window, cx| {
-                // The wheel spins the box that has the keyboard.
-                if !v.layers.input(which).read(cx).focus_handle(cx).is_focused(window) {
-                    return;
-                }
-                let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
-                if dy != 0.0 {
-                    cx.stop_propagation();
-                    v.step_layer_percent(which, dy > 0.0, window, cx);
-                }
-            }))
-            .child(sharex_ui::text_menu::input(
-                sharex_ui::a11y::text_input(gpui::component::input::Input::new(&state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)).disabled(!enabled), name),
-                &state,
-            ))
             .into_any_element()
     }
 
@@ -773,7 +738,6 @@ impl PhotoEditorWindow {
             }
         }
         let indicator = self.drop_indicator(cx);
-        let view = cx.entity().downgrade();
         let dragging = self.layers.drag.is_some();
         let scroll = self.layers.scroll.clone();
         let list = div()
@@ -788,26 +752,8 @@ impl PhotoEditorWindow {
         sharex_ui::scroll_bar::ScrollBarExt::vertical_scroll_bar(div().relative().flex_1().min_h_0().flex().child(list), &scroll, cx)
             // The row a press went to keeps the pointer (`Pointer.Capture`): the window's moves and release drive the drag.
             .when(dragging, |d| {
-                d.child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            let (moved, released) = (view.clone(), view);
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                                if phase == gpui::DispatchPhase::Bubble {
-                                    let _ = moved.update(cx, |v, cx| v.drag_layer(e, cx));
-                                }
-                            });
-                            window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
-                                if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                    let _ = released.update(cx, |v, cx| v.end_layer_drag(window, cx));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
+                d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v, e, _, cx| v.drag_layer(e, cx)))
+                    .child(sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Bubble, |v, _, window, cx| v.end_layer_drag(window, cx)))
             })
             .into_any_element()
     }
@@ -1029,18 +975,16 @@ impl PhotoEditorWindow {
         let Some(layer) = id.or(self.docs[i].doc.active_layer).and_then(|l| self.docs[i].doc.find_layer(l)) else { return };
         let (layer_id, name) = (layer.id(), layer.name.clone());
         let Some(handle) = PhotoEditorWindow::handle(window) else { return };
-        crate::dialogs::prompt(
+        crate::dialogs::prompt_name(
             window.window_handle(),
-            tr(title).to_string(),
-            tr(s::EditorCommands_NameColon).to_string(),
+            tr(title),
             name,
             move |text, cx| {
-                let Some(text) = text.filter(|t| !t.trim().is_empty()) else { return };
                 let _ = handle.update(cx, |v, _, cx| {
-                    let Some(entry) = v.docs.iter_mut().find(|e| e.id == doc_id) else { return };
-                    let Some(layer) = entry.doc.find_layer_mut(layer_id) else { return };
+                    let Some(doc) = v.doc_if(doc_id) else { return };
+                    let Some(layer) = doc.find_layer_mut(layer_id) else { return };
                     layer.name = text;
-                    entry.doc.commit(tr(s::EditorCommands_RenameLayer));
+                    doc.commit(tr(s::EditorCommands_RenameLayer));
                     cx.notify();
                 });
             },
@@ -1055,19 +999,17 @@ impl PhotoEditorWindow {
         let mask = if has_selection { "layer.mask.revealSelection" } else { "layer.mask.revealAll" };
         // The panel is disabled without a document (`IsEnabled = doc != null`), so its buttons show no tooltips then.
         let has_doc = self.active_doc().is_some();
-        let button = |n: usize, key: &'static str, tip: Key, id: &'static str, checked: bool, cx: &mut Context<Self>| {
+        let button = |n: usize, key: &'static str, tip: Key, checked: bool| {
             let tip = tr(tip);
             // `IconButton`: `Button.icon`, padding 5, 28 by 26, a 16px icon.
             controls::icon_button(("pe-layers-button", n), tip, key, 16.0, (28.0, 26.0), checked)
                 .relative()
                 .map(|d| if has_doc { d.tip_styled(tip, crate::window::tooltip_style()) } else { sharex_ui::a11y::help_text(d, tip) })
-                // The commands themselves, not `Execute` (#1293).
-                .on_click(cx.listener(move |v, _, window, cx| v.run_from_panel(id, window, cx)))
         };
+        // The commands themselves, not `Execute` (#1293).
+        let run = |id: &'static str| cx.listener(move |v: &mut Self, _: &gpui::ClickEvent, window, cx| v.run_from_panel(id, window, cx));
         let adjust_store = self.layers.adjust.clone();
-        let adjust = controls::icon_button(("pe-layers-button", 3usize), tr(s::LayersPanel_NewFillOrAdjustmentTip), icons::ADJUSTMENT, 16.0, (28.0, 26.0), false)
-            .relative()
-            .map(|d| if has_doc { d.tip_styled(tr(s::LayersPanel_NewFillOrAdjustmentTip), crate::window::tooltip_style()) } else { sharex_ui::a11y::help_text(d, tr(s::LayersPanel_NewFillOrAdjustmentTip)) })
+        let adjust = button(3, icons::ADJUSTMENT, s::LayersPanel_NewFillOrAdjustmentTip, false)
             .child(measure(adjust_store))
             .on_click(cx.listener(|v, _, window, cx| v.open_adjustment_flyout(window, cx)));
         let trash_store = self.layers.trash.clone();
@@ -1077,14 +1019,14 @@ impl PhotoEditorWindow {
             .flex()
             .justify_end()
             .gap(px(2.0))
-            .child(button(0, icons::LINK, s::LayersPanel_LinkTip, "layer.link", false, cx))
-            .child(button(1, icons::EFFECTS, s::LayersPanel_AddLayerStyleTip, "layer.style", false, cx))
-            .child(button(2, icons::MASK, s::LayersPanel_AddLayerMaskTip, mask, false, cx))
+            .child(button(0, icons::LINK, s::LayersPanel_LinkTip, false).on_click(run("layer.link")))
+            .child(button(1, icons::EFFECTS, s::LayersPanel_AddLayerStyleTip, false).on_click(run("layer.style")))
+            .child(button(2, icons::MASK, s::LayersPanel_AddLayerMaskTip, false).on_click(run(mask)))
             .child(adjust)
-            .child(button(4, icons::FOLDER, s::LayersPanel_NewGroupTip, "layer.newGroup", false, cx))
-            .child(button(5, icons::NEW_LAYER, s::LayersPanel_NewLayerTip, "layer.new", false, cx))
+            .child(button(4, icons::FOLDER, s::LayersPanel_NewGroupTip, false).on_click(run("layer.newGroup")))
+            .child(button(5, icons::NEW_LAYER, s::LayersPanel_NewLayerTip, false).on_click(run("layer.new")))
             // Highlighted while a dragged layer is over it (`SetOverTrash`).
-            .child(button(6, icons::TRASH, s::LayersPanel_DeleteLayerTip, "layer.delete", over_trash, cx).child(measure(trash_store)))
+            .child(button(6, icons::TRASH, s::LayersPanel_DeleteLayerTip, over_trash).on_click(run("layer.delete")).child(measure(trash_store)))
             .into_any_element()
     }
 }

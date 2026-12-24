@@ -10,9 +10,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::component::input::{InputEvent, InputState};
-use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, px,
 };
 use sharex_l10n::{photo_editor as s, tr};
@@ -627,12 +626,8 @@ impl ColorPickerView {
         let focus = self.mode_focus[mode as usize].clone();
         let to_focus = focus.clone();
         let checked = self.picker.borrow().mode == mode;
-        let accent = crate::controls::accent_border(cx);
-        let glyph = div().flex_none().size(px(14.0)).rounded_full().flex().items_center().justify_center().map(|d| {
-            if checked { d.bg(hsla(accent)).child(div().size(px(6.0)).rounded_full().bg(hsla(Rgba8::rgb(0x000000)))) } else { d.scaled_border(1.0).border_color(hsla(c::TEXT_DIM)) }
-        });
-        div()
-            .id(SharedString::from(format!("pe-picker-mode-{mode:?}")))
+        let glyph = controls::radio_glyph(checked, c::TEXT_DIM, cx);
+        sharex_ui::a11y::radio_button(div().id(SharedString::from(format!("pe-picker-mode-{mode:?}"))), label.trim_end_matches(':'), checked)
             .track_focus(&focus)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&to_focus, cx))
             .flex()
@@ -687,40 +682,20 @@ impl Render for ColorPickerView {
         let field_image = self.field.as_ref().map(|(_, i)| i.clone());
         let strip_image = self.strip.as_ref().map(|(_, i)| i.clone());
         // The drag follows the pointer anywhere while the button is down (`Pointer.Capture`).
-        let drag_listener = {
-            let view = cx.entity().downgrade();
-            canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
-                    let up = view.clone();
-                    window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, _, cx| {
-                        if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                            let _ = up.update(cx, |v, cx| {
-                                if v.drag.take().is_some() {
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    });
-                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                        if phase != gpui::DispatchPhase::Bubble {
-                            return;
-                        }
-                        let _ = view.update(cx, |v, cx| {
-                            let Some(on_field) = v.drag else { return };
-                            if e.pressed_button != Some(MouseButton::Left) {
-                                v.drag = None;
-                            } else {
-                                v.drag_to(on_field, e.position, cx);
-                            }
-                            cx.notify();
-                        });
-                    });
-                },
-            )
-            .absolute()
-            .size_0()
-        };
+        let on_move = sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v: &mut Self, e, _, cx| {
+            let Some(on_field) = v.drag else { return };
+            if e.pressed_button != Some(MouseButton::Left) {
+                v.drag = None;
+            } else {
+                v.drag_to(on_field, e.position, cx);
+            }
+            cx.notify();
+        });
+        let on_release = sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Bubble, |v: &mut Self, _, _, cx| {
+            if v.drag.take().is_some() {
+                cx.notify();
+            }
+        });
         let field_origin = Rc::new(Cell::new(gpui::Point::<gpui::Pixels>::default()));
         let fo = field_origin.clone();
         let field = div()
@@ -761,11 +736,7 @@ impl Render for ColorPickerView {
                     } else {
                         [(x0, y0), (x0 + STRIP_ARROW, y0 + 5.0), (x0, y0 + 10.0)]
                     };
-                    let mut path = gpui::PathBuilder::fill();
-                    path.add_polygon(&points.map(|(x, y)| gpui::point(px(x), px(y))), true);
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, hsla(c::WHITE));
-                    }
+                    sharex_ui::hairline::fill_polygon(window, &points.map(|(x, y)| gpui::point(px(x), px(y))), hsla(c::WHITE));
                 },
             )
             .absolute()
@@ -802,7 +773,7 @@ impl Render for ColorPickerView {
         });
         let alpha = picker.a * 100.0;
         let view = cx.entity().downgrade();
-        let slider = controls::slider("pe-picker-alpha", &self.alpha_focus, &self.alpha_slider, alpha, 0.0, 100.0, move |value, _, cx| {
+        let slider = controls::slider("pe-picker-alpha", tr(s::EditorCommands_OpacityColon), &self.alpha_focus, &self.alpha_slider, alpha, 0.0, 100.0, move |value, _, cx| {
             let _ = view.update(cx, |v, cx| {
                 // `ValueChanged`: only a new value refreshes.
                 if v.picker.borrow().a == value / 100.0 {
@@ -986,7 +957,7 @@ impl Render for ColorPickerView {
         rows.push(row(last).into_any_element());
         let fields = div().flex().flex_col().gap(px(4.0)).children(rows);
         let right = div().flex().flex_col().gap(px(12.0)).child(preview).child(fields);
-        div().relative().flex().gap(px(20.0)).child(left).child(right).child(drag_listener)
+        div().relative().flex().gap(px(20.0)).child(left).child(right).child(on_release).child(on_move)
     }
 }
 

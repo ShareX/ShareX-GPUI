@@ -138,10 +138,33 @@ pub fn folder_of(file: impl AsRef<Path>) -> Option<PathBuf> {
     file.as_ref().parent().and_then(existing_folder)
 }
 
-/// Asks for files or a folder. The picker is owned by the active window, which it blocks until it closes, and the
-/// UI thread keeps running meanwhile.
-pub fn prompt_for_paths(options: OpenOptions, cx: &App) -> OpenReceiver {
+/// Asks for files or a folder and says why it couldn't. The picker is owned by the active window, which it blocks until
+/// it closes, and the UI thread keeps running meanwhile.
+pub fn prompt(options: OpenOptions, cx: &App) -> OpenReceiver {
     crate::sys::prompt_for_paths(options, cx)
+}
+
+/// [`prompt`] for files: the chosen paths, or none when the picker was cancelled or couldn't be shown, which is logged. It
+/// opens at once; dropping the future closes it.
+pub fn prompt_for_paths(options: OpenOptions, cx: &App) -> impl Future<Output = Option<Vec<PathBuf>>> + use<> {
+    let receiver = prompt(options, cx);
+    async move {
+        receiver.await.ok()?.unwrap_or_else(|e| {
+            log::warn!("the open dialog failed: {e:#}");
+            None
+        })
+    }
+}
+
+/// [`prompt_for_paths`] for one file or folder.
+pub fn prompt_for_path(options: OpenOptions, cx: &App) -> impl Future<Output = Option<PathBuf>> + use<> {
+    let paths = prompt_for_paths(options, cx);
+    async move { picked_file(paths.await) }
+}
+
+/// The file a picker for one gives: the first path, or none when it was cancelled.
+fn picked_file(paths: Option<Vec<PathBuf>>) -> Option<PathBuf> {
+    paths?.into_iter().next()
 }
 
 #[cfg(test)]
@@ -156,6 +179,13 @@ mod tests {
         let images = OpenOptions::file().file_types(vec![FileType::new("Images", &["png", "jpg"]), all_files()]);
         assert_eq!(images.dialog_types().len(), 2);
         assert_eq!(images.dialog_types()[0].pattern(), "*.png;*.jpg");
+    }
+
+    #[test]
+    fn a_picker_for_one_file_gives_the_first_path_or_none() {
+        assert_eq!(picked_file(None), None);
+        assert_eq!(picked_file(Some(Vec::new())), None);
+        assert_eq!(picked_file(Some(vec!["a.png".into(), "b.png".into()])), Some(PathBuf::from("a.png")));
     }
 
     #[test]

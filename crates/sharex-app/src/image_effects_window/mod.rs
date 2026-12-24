@@ -177,11 +177,9 @@ pub fn show_tool(path: Option<PathBuf>, task: Option<TaskSettings>, cx: &mut App
     match path {
         Some(path) => open_file(path, task, cx),
         None => {
-            let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_file_types()), cx);
+            let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_file_types()), cx);
             cx.spawn(async move |cx| {
-                if let Ok(Ok(Some(paths))) = receiver.await
-                    && let Some(path) = paths.into_iter().next()
-                {
+                if let Some(path) = receiver.await {
                     cx.update(|cx| open_file(path, task, cx));
                 }
             })
@@ -769,11 +767,9 @@ impl ImageEffectsWindow {
 
     /// `LoadFileCommand`: another image from a file dialog.
     fn load_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_file_types()), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_file_types()), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| this.load_image_file(&path, window, cx));
             }
         })

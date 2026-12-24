@@ -340,7 +340,7 @@ pub fn upload_file_dialog(task: TaskSettings, cx: &mut App) {
         cx,
     );
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await {
+        if let Some(paths) = receiver.await {
             cx.update(|cx| {
                 if let Some(dir) = paths.first().and_then(|p| p.parent()) {
                     AppState::get_mut(cx).config.file_upload_default_directory = dir.to_string_lossy().into_owned();
@@ -354,16 +354,14 @@ pub fn upload_file_dialog(task: TaskSettings, cx: &mut App) {
 
 /// `UploadManager.UploadFolder`: picks a folder and uploads its files.
 pub fn upload_folder_dialog(task: TaskSettings, cx: &mut App) {
-    let receiver = sharex_ui::open_dialog::prompt_for_paths(
+    let receiver = sharex_ui::open_dialog::prompt_for_path(
         sharex_ui::open_dialog::OpenOptions::folder()
             .start_folder_opt(start_directory(cx))
             .title(format!("ShareX - {}", tr(m::UploadManager_UploadFolder_Folder_upload))),
         cx,
     );
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await
-            && let Some(dir) = paths.into_iter().next()
-        {
+        if let Some(dir) = receiver.await {
             cx.update(|cx| {
                 AppState::get_mut(cx).config.file_upload_default_directory = dir.to_string_lossy().into_owned();
                 upload_file(dir, task, cx);

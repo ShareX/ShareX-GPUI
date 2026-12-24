@@ -10,7 +10,7 @@ use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     canvas, div, linear_color_stop, linear_gradient, px, AnyElement, AppContext, Bounds, Context, Entity, Focusable, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Subscription, Window,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Subscription, Window,
 };
 use sharex_icons::photo_editor as icons;
 use sharex_l10n::{photo_editor as s, tr};
@@ -436,11 +436,7 @@ impl PhotoEditorWindow {
                         let y = f32::from(b.origin.y) + ((1.0 - h / 360.0) * f32::from(b.size.height)).round();
                         let x0 = f32::from(b.origin.x);
                         for points in [[(x0 - 4.0, y - 3.0), (x0, y + 0.5), (x0 - 4.0, y + 4.0)], [(x0 + 18.0, y - 3.0), (x0 + 14.0, y + 0.5), (x0 + 18.0, y + 4.0)]] {
-                            let mut path = gpui::PathBuilder::fill();
-                            path.add_polygon(&points.map(|(x, y)| gpui::point(px(x), px(y))), true);
-                            if let Ok(path) = path.build() {
-                                window.paint_path(path, gpui::white());
-                            }
+                            sharex_ui::hairline::fill_polygon(window, &points.map(|(x, y)| gpui::point(px(x), px(y))), gpui::white());
                         }
                     },
                 )
@@ -462,37 +458,18 @@ impl PhotoEditorWindow {
             .child(hue_strip)
             // A press keeps the pointer (`Pointer.Capture`): the window's moves go on picking until the button is up.
             .when(dragging, |d| {
-                let view = cx.entity().downgrade();
-                d.child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, window, _| {
-                            let (moved, released) = (view.clone(), view);
-                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                                if phase == gpui::DispatchPhase::Bubble {
-                                    let _ = moved.update(cx, |v, cx| match (v.colors.dragging, e.pressed_button) {
-                                        (Some(true), Some(MouseButton::Left)) => v.pick_hue(e.position.y, cx),
-                                        (Some(false), Some(MouseButton::Left)) => v.pick_field(e.position, cx),
-                                        _ => {
-                                            v.colors.dragging = None;
-                                            cx.notify();
-                                        }
-                                    });
-                                }
-                            });
-                            window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, _, cx| {
-                                if phase == gpui::DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                    let _ = released.update(cx, |v, cx| {
-                                        v.colors.dragging = None;
-                                        cx.notify();
-                                    });
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
+                d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Bubble, |v, e, _, cx| match (v.colors.dragging, e.pressed_button) {
+                    (Some(true), Some(MouseButton::Left)) => v.pick_hue(e.position.y, cx),
+                    (Some(false), Some(MouseButton::Left)) => v.pick_field(e.position, cx),
+                    _ => {
+                        v.colors.dragging = None;
+                        cx.notify();
+                    }
+                }))
+                .child(sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Bubble, |v, _, _, cx| {
+                    v.colors.dragging = None;
+                    cx.notify();
+                }))
             });
         let hex_pending = self.colors.hex_edit.pending() && self.colors.hex.read(cx).focus_handle(cx).is_focused(window);
         let hex_box = self.colors.hex_box.clone();

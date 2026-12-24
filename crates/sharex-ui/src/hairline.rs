@@ -1,7 +1,7 @@
 //! Lines a pen one pixel wide draws, for the canvases that draw grids, guides and rulers (the Photo and Pixel
-//! editors).
+//! editors), and filled polygons.
 
-use gpui::{fill, point, px, size, Bounds, Window};
+use gpui::{fill, point, px, size, Bounds, Hsla, PathBuilder, Pixels, Point, Window};
 use sharex_theme::Rgba8;
 
 /// A 1px line centred on `center` (window coordinates across the line) from `start` for `length` along it, as
@@ -25,6 +25,15 @@ pub fn line(window: &mut Window, vertical: bool, center: f32, start: f32, length
     }
 }
 
+/// Fills the polygon with these corners, in window coordinates.
+pub fn fill_polygon(window: &mut Window, corners: &[Point<Pixels>], color: impl Into<Hsla>) {
+    let mut path = PathBuilder::fill();
+    path.add_polygon(corners, true);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color.into());
+    }
+}
+
 /// The device pixels a 1px line centred on `center` (logical) covers across, and how much of each.
 fn coverage(center: f32, scale: f32) -> Vec<(f32, f32)> {
     let (lo, hi) = ((center - 0.5) * scale, (center + 0.5) * scale);
@@ -43,6 +52,15 @@ fn coverage(center: f32, scale: f32) -> Vec<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::coverage;
+
+    #[test]
+    fn a_grid_line_covers_the_device_pixels_beside_its_edge_as_skia_draws_it() {
+        // Measured on the C# Curves dialog: the quarter lines are two columns at #383838, #404040 and #464646 at 100%,
+        // 125% and 150%, that is 60-alpha white over #1E1E1E at a half, about 0.64 and 0.75.
+        assert_eq!(coverage(64.0, 1.0), vec![(63.0, 0.5), (64.0, 0.5)]);
+        assert_eq!(coverage(64.0, 1.25), vec![(79.0, 0.625), (80.0, 0.625)]);
+        assert_eq!(coverage(64.0, 1.5), vec![(95.0, 0.75), (96.0, 0.75)]);
+    }
 
     #[test]
     fn a_line_covers_the_device_pixels_under_it() {

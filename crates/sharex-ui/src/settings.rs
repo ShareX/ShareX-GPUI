@@ -2284,11 +2284,7 @@ fn tree_chevron(color: Rgba8, expanded: bool) -> impl IntoElement {
             let scale = window.scale_factor();
             let y = f32::from(bounds.origin.y) + tree_chevron_top(f32::from(bounds.size.height), scale);
             let pts = tree_chevron_points((x, y), scale, expanded).map(|(x, y)| gpui::point(px(x), px(y)));
-            let mut path = gpui::PathBuilder::fill();
-            path.add_polygon(&pts, true);
-            if let Ok(path) = path.build() {
-                window.paint_path(path, hsla(color));
-            }
+            crate::hairline::fill_polygon(window, &pts, hsla(color));
         },
     )
     .absolute()

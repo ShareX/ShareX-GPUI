@@ -6,7 +6,6 @@
 //! or any element. Changes run the row's listeners and the form's (`ValueChanged`, `Form.Changed`), which may set other
 //! rows ([`FormView::set_decimal`]).
 
-use sharex_ui::border::ScaledBorder;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -17,6 +16,7 @@ use gpui::{
     AnyElement, App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString,
     Styled, Subscription, Window, div, px,
 };
+use sharex_l10n::{Key, tr};
 use sharex_theme::photo_editor::colors as c;
 use sharex_ui::hsla;
 
@@ -259,6 +259,11 @@ impl FormView {
     pub fn combo(&mut self, label: impl Into<SharedString>, items: Vec<SharedString>, selected: Rc<Cell<usize>>) -> usize {
         selected.set(selected.get().min(items.len().saturating_sub(1)));
         self.push(Some(label.into()), Control::Combo(Combo { items, selected, min_width: 160.0, width: Rc::new(Cell::new(0.0)) }))
+    }
+
+    /// [`combo`](Self::combo) with these texts.
+    pub fn choices(&mut self, label: impl Into<SharedString>, texts: &[Key], selected: Rc<Cell<usize>>) -> usize {
+        self.combo(label, texts.iter().map(|text| tr(*text).into()).collect(), selected)
     }
 
     /// `AddRow(label, new TextBox())` in the Photo editor's dialogs: the theme's box, 22 high (`MinHeight`), which
@@ -546,13 +551,14 @@ impl FormView {
         if let Control::Check { focus: focus @ None, .. } = &mut self.rows[index].control {
             *focus = Some(cx.focus_handle().tab_stop(true));
         }
+        let name = self.rows[index].label.clone().unwrap_or_default();
         match &self.rows[index].control {
-            Control::Number(number) => number_box(index, number, window, cx).into_any_element(),
+            Control::Number(number) => number_box(index, number, name, window, cx).into_any_element(),
             Control::Slider { number, slider, focus } => {
                 let value = number.value.get() as f32;
                 let (min, max, step) = (number.min as f32, number.max as f32, number.increment);
                 let view = cx.entity().downgrade();
-                let slider = controls::slider(id("slider"), focus, slider, value, min, max, move |v, window, cx| {
+                let slider = controls::slider(id("slider"), name.clone(), focus, slider, value, min, max, move |v, window, cx| {
                     let _ = view.update(cx, |form, cx| form.take_number(index, slider_step(v as f64, step), true, window, cx));
                 }, cx);
                 // `SliderNumber`'s `*,Auto` grid stretches over the column.
@@ -562,7 +568,7 @@ impl FormView {
                     .items_center()
                     .gap(px(8.0))
                     .child(div().flex_1().min_w(px(100.0)).ml(px(6.0)).child(slider))
-                    .child(number_box(index, number, window, cx))
+                    .child(number_box(index, number, name, window, cx))
                     .into_any_element()
             }
             Control::Check { label, value, focus } => {
@@ -595,9 +601,9 @@ impl FormView {
                 let selected = combo.selected.get();
                 let spec = crate::combo_list::Combo {
                     key: id("combo"),
+                    name,
                     items: combo.items.clone(),
                     selected: Some(selected),
-                    text: combo.items.get(selected).cloned().unwrap_or_default(),
                     open: self.open_combo == Some(index),
                     enabled,
                     min_width: combo.min_width,
@@ -630,25 +636,8 @@ impl FormView {
                     .into_any_element()
             }
             Control::Text { input, .. } => {
-                // Fluent's `TextBox`: at least the theme's 22 high (`MinHeight`), a 1px outline, a 2px accent one with
-                // the keyboard; at 125% and 150% its border, padding and line each rounded.
-                let focused = input.read(cx).focus_handle(cx).is_focused(window);
-                let accent = crate::controls::accent_border(cx);
-                let line_height = sharex_ui::Theme::get(cx).line_height;
-                div()
-                    .w_full()
-                    .h(px(controls::text_box_height(22.0, 12.0, line_height, window.scale_factor())))
-                    .rounded(px(2.0))
-                    .bg(hsla(c::FIELD))
-                    .text_color(hsla(c::TEXT))
-                    .flex()
-                    .items_center()
-                    .map(|d| if focused { d.scaled_border(2.0).border_color(hsla(accent)).px(px(4.0)) } else { d.scaled_border(1.0).border_color(hsla(c::FIELD_BORDER)).px(px(5.0)) })
-                    .child(sharex_ui::text_menu::input(
-                        gpui::component::Sizable::with_size(sharex_ui::fields::input(input), gpui::component::Size::XSmall).h(px(16.0)),
-                        input,
-                    ))
-                    .into_any_element()
+                // At least the theme's 22 high (`MinHeight`).
+                controls::text_box(input, name, 22.0, window, cx).into_any_element()
             }
             Control::Element(build) => {
                 let build = build.clone();
@@ -679,8 +668,9 @@ fn label_width(label: SharedString, font: &gpui::Font, size: Pixels, window: &mu
     if (shaped - gpui_width).abs() <= 1.5 { shaped } else { gpui_width }
 }
 
-/// `NumericUpDown` in the editor's theme: the field, 22 high, `width` wide, the text 5 in, without a spinner.
-fn number_box(index: usize, number: &Number, window: &mut Window, cx: &mut Context<FormView>) -> gpui::Stateful<gpui::Div> {
+/// `NumericUpDown` in the editor's theme: the field, 22 high, `width` wide, the text 5 in, without a spinner. `name` is
+/// for screen readers.
+fn number_box(index: usize, number: &Number, name: SharedString, window: &mut Window, cx: &mut Context<FormView>) -> gpui::Stateful<gpui::Div> {
     // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
     sharex_ui::text_undo::number_box(&number.input, cx);
     let focus = number.input.read(cx).focus_handle(cx);
@@ -726,7 +716,7 @@ fn number_box(index: usize, number: &Number, window: &mut Window, cx: &mut Conte
         }))
         .child(
             div().flex_1().min_w_0().child(sharex_ui::text_menu::input(
-                gpui::component::Sizable::with_size(sharex_ui::fields::input(&number.input), gpui::component::Size::XSmall),
+                gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(&number.input), name), gpui::component::Size::XSmall),
                 &number.input,
             )),
         )

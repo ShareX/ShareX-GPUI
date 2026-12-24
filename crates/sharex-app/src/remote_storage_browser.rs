@@ -326,7 +326,7 @@ impl RemoteStorageBrowserWindow {
         let options = sharex_ui::open_dialog::OpenOptions::file().title(tr(t::RemoteStorageBrowser_SelectFilesToUpload)).multiple(true);
         let picked = sharex_ui::open_dialog::prompt_for_paths(options, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = picked.await {
+            if let Some(paths) = picked.await {
                 let _ = this.update_in(cx, |this, window, cx| this.upload(paths, window, cx));
             }
         })

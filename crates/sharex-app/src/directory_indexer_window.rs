@@ -77,11 +77,9 @@ pub fn show(cx: &mut App) {
 /// (`TaskHelpers.ExecuteJob` passes none for this job).
 pub fn index_folder_dialog(cx: &mut App) {
     let task = AppState::get(cx).default_task_settings();
-    let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder(), cx);
+    let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder(), cx);
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await
-            && let Some(folder) = paths.into_iter().next()
-        {
+        if let Some(folder) = receiver.await {
             cx.update(|cx| index_folder(folder, task, cx));
         }
     })
@@ -478,11 +476,9 @@ impl DirectoryIndexerWindow {
         if self.busy {
             return;
         }
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(tr(s::DirectoryIndexerWindow_Select_folder_to_index_dialog)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().title(tr(s::DirectoryIndexerWindow_Select_folder_to_index_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(folder) = paths.into_iter().next()
-            {
+            if let Some(folder) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     if this.busy {
                         return;
@@ -501,11 +497,9 @@ impl DirectoryIndexerWindow {
         if self.busy {
             return;
         }
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::css_types()).title(tr(s::DirectoryIndexerWindow_Select_CSS_file_dialog)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::css_types()).title(tr(s::DirectoryIndexerWindow_Select_CSS_file_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(file) = paths.into_iter().next()
-            {
+            if let Some(file) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     let path = file.to_string_lossy().into_owned();
                     // `set_value` sends no change event, so the setting is stored here.

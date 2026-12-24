@@ -248,12 +248,12 @@ impl HashCheckerWindow {
         if self.working {
             return;
         }
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(
+        let receiver = sharex_ui::open_dialog::prompt_for_path(
             sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::every_file_types()).start_folder_opt(sharex_ui::open_dialog::folder_of(Self::text(if second { &self.second } else { &self.first }, cx))).title(tr(if second { t::HashCheckerViewModel_Select_second_file_dialog } else { t::HashCheckerViewModel_Select_file_dialog })),
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
-            let path = receiver.await.ok().and_then(|r| r.ok()).flatten().and_then(|paths| paths.into_iter().next());
+            let path = receiver.await;
             if let Some(path) = path {
                 let _ = this.update_in(cx, |this, window, cx| {
                     let state = if second { this.second.clone() } else { this.first.clone() };

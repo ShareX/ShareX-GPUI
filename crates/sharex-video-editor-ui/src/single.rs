@@ -141,11 +141,9 @@ pub(crate) trait OneVideo: PlaysVideo + 'static {
         let types = sharex_ui::open_dialog::type_and_all(tr(t::VideoTrimmer_VideoFiles), &self.extensions());
         let folder = self.opened().path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         let options = sharex_ui::open_dialog::OpenOptions::file().file_types(types).title(tr(t::VideoTrimmer_Open)).start_folder_opt(folder);
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(options, cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(options, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| this.load(path, window, cx));
             }
         })

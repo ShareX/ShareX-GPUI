@@ -198,7 +198,7 @@ impl ImageThumbnailerWindow {
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types()).multiple(true).title(tr(s::ImageThumbnailerWindow_Add_images_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
+            if let Some(paths) = receiver.await {
                 let _ = this.update(cx, |this, cx| this.add_files(paths, cx));
             }
         })
@@ -213,11 +213,9 @@ impl ImageThumbnailerWindow {
     }
 
     fn browse_output_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().start_folder_opt(sharex_ui::open_dialog::existing_folder(&self.output_folder)).title(tr(s::ImageThumbnailerWindow_Choose_output_folder_dialog)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().start_folder_opt(sharex_ui::open_dialog::existing_folder(&self.output_folder)).title(tr(s::ImageThumbnailerWindow_Choose_output_folder_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(folder) = paths.into_iter().next()
-            {
+            if let Some(folder) = receiver.await {
                 let _ = this.update(cx, |this, cx| {
                     this.output_folder = folder;
                     this.state_changed(cx);

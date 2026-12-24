@@ -157,9 +157,9 @@ impl PhotoEditorWindow {
         self.active.map(|i| self.docs[i].id)
     }
 
-    /// The document `id` while it's open, active or not: a selection dialog goes on with the document it was
-    /// opened on, as the reference keeps its `doc` (and records the step there too: D088).
-    fn doc_if(&mut self, id: u64) -> Option<&mut sharex_photo_editor::PhotoDocument> {
+    /// The document `id` while it's open, active or not: a dialog goes on with the document it was opened on, as the
+    /// reference keeps its `doc` (and records the step there too: D088).
+    pub(crate) fn doc_if(&mut self, id: u64) -> Option<&mut sharex_photo_editor::PhotoDocument> {
         let i = self.doc_index(id)?;
         Some(&mut self.docs[i].doc)
     }
@@ -351,7 +351,7 @@ impl PhotoEditorWindow {
                         s::EditorCommands_Blues,
                         s::EditorCommands_SkinTones,
                     ];
-                    form.combo(tr(s::EditorCommands_SelectColon), choices.iter().map(|k| tr(*k).into()).collect(), choice);
+                    form.choices(tr(s::EditorCommands_SelectColon), &choices, choice);
                     form.slider_decimal(tr(s::EditorCommands_FuzzinessColon), 1.0, 200.0, fuzziness, 1.0, "0", window, cx);
                     // `TextBlock { FontSize = 11, TextWrapping = Wrap }` across the form.
                     let tip = tr(s::EditorCommands_ColorRangeTip);

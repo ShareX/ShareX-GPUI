@@ -271,11 +271,7 @@ fn arrow(degrees: f64) -> impl IntoElement {
                 let (dx, dy) = (x - 6.0, y - 6.0);
                 gpui::point(b.origin.x + px(6.0 + dx * cos - dy * sin), b.origin.y + px(6.0 + dx * sin + dy * cos))
             });
-            let mut path = gpui::PathBuilder::fill();
-            path.add_polygon(&points, true);
-            if let Ok(path) = path.build() {
-                window.paint_path(path, hsla(c::TEXT));
-            }
+            sharex_ui::hairline::fill_polygon(window, &points, hsla(c::TEXT));
         },
     )
     .w(px(12.0))
@@ -344,7 +340,7 @@ impl PhotoEditorWindow {
                     let h = form.decimal(tr(s::ExportDialog_HeightPxColon), 1.0, 30000.0, height, 1.0, "0", window, cx);
                     let r = form.decimal(tr(s::NewDocumentDialog_ResolutionColon), 1.0, 10000.0, resolution, 1.0, "0", window, cx);
                     let fills = [s::NewDocumentDialog_White, s::NewDocumentDialog_Black, s::ColorPanel_BackgroundColor, s::NewDocumentDialog_Transparent];
-                    form.combo(tr(s::PropertiesPanel_BackgroundColon), fills.iter().map(|k| tr(*k).into()).collect(), fill);
+                    form.choices(tr(s::PropertiesPanel_BackgroundColon), &fills, fill);
                     form.on_change(preset_row, move |form, window, cx| {
                         let Some(&(pw, ph)) = sizes.get(preset.get()) else { return };
                         form.set_decimal(w, pw as f64, window, cx);
@@ -509,7 +505,7 @@ impl PhotoEditorWindow {
                         });
                     }
                     let extensions = [s::LayerNames_Background, s::CanvasSizeDialog_Foreground, s::NewDocumentDialog_White, s::NewDocumentDialog_Black, s::CanvasSizeDialog_Gray, s::NewDocumentDialog_Transparent];
-                    form.combo(tr(s::CanvasSizeDialog_ExtensionColorColon), extensions.iter().map(|k| tr(*k).into()).collect(), extension);
+                    form.choices(tr(s::CanvasSizeDialog_ExtensionColorColon), &extensions, extension);
                     // Relative: the boxes take changes from -30000, starting at 0; else sizes from 1, starting at the
                     // current one.
                     form.on_change(r, move |form, window, cx| {
@@ -597,7 +593,7 @@ impl PhotoEditorWindow {
             move |window, cx| {
                 FormView::build(window, cx, move |form, _, _| {
                     let modes = [s::EditorCommands_TransparentPixels, s::EditorCommands_TopLeftPixelColor, s::EditorCommands_BottomRightPixelColor];
-                    form.combo(tr(s::EditorCommands_BasedOnColon), modes.iter().map(|k| tr(*k).into()).collect(), for_form);
+                    form.choices(tr(s::EditorCommands_BasedOnColon), &modes, for_form);
                 })
                 .into()
             },
@@ -713,22 +709,16 @@ impl PhotoEditorWindow {
             let doc = &v.docs[i].doc;
             let flat = compositor::flatten(doc);
             let output = if (w, h) != (doc.width(), doc.height()) { transforms::resize_image_pixels(&flat, w, h, ResampleMethod::Bicubic) } else { flat };
-            match image_io::save_bitmap(&output, &path, choice.quality().clamp(1, 100) as u8, choice.writes_lossless()) {
-                Ok(()) => v.set_status(Some(format(tr(s::EditorCommands_ExportedPath), &[&path.to_string_lossy()])), cx),
-                Err(e) => v.show_message(format(tr(s::EditorCommands_CouldNotExport), &[&e.to_string()]), window, cx),
-            }
+            v.export_bitmap(&output, &path, choice.quality().clamp(1, 100) as u8, choice.writes_lossless(), window, cx);
         });
     }
 
     /// A folder picked in the system's dialog titled `title`, then `done` with it.
     fn pick_folder(&mut self, title: Key, window: &mut Window, cx: &mut Context<Self>, done: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static) {
         crate::dialogs::system_dialog_opened();
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(tr(title)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().title(tr(title)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(mut paths))) = receiver.await
-                && !paths.is_empty()
-            {
-                let folder = paths.swap_remove(0);
+            if let Some(folder) = receiver.await {
                 let _ = this.update_in(cx, move |v, window, cx| done(v, folder, window, cx));
             }
         })
@@ -794,11 +784,9 @@ impl PhotoEditorWindow {
     /// One image file picked in the system's dialog titled `title`, then placed (`PlaceFile`).
     fn pick_place(&mut self, title: Key, window: &mut Window, cx: &mut Context<Self>) {
         crate::dialogs::system_dialog_opened();
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(open_file_types()).start_folder_opt(self.services.default_folder.clone()).title(tr(title)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(open_file_types()).start_folder_opt(self.services.default_folder.clone()).title(tr(title)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = this.update_in(cx, move |v, window, cx| v.place_file(&path, window, cx));
             }
         })

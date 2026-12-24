@@ -339,6 +339,15 @@ impl PhotoEditorWindow {
         if let Some(filter) = crate::filter_commands::filter_for_id(id) {
             return self.run_filter(filter, None, window, cx);
         }
+        if let Some(quick) = crate::transform_commands::quick_for(id) {
+            return self.quick_transform(quick, window, cx);
+        }
+        if let Some((mode, name)) = crate::transform_commands::mode_for(id) {
+            return self.begin_transform(mode, name, window, cx);
+        }
+        if let Some(modify) = crate::select_dialogs::Modify::from_id(id) {
+            return self.modify_selection(modify, window, cx);
+        }
         match id {
             "image.adjust.shadowsHighlights" => return self.shadows_highlights(window, cx),
             "filter.last" => return self.repeat_last_filter(window, cx),
@@ -392,21 +401,6 @@ impl PhotoEditorWindow {
             "edit.clear" => self.clear(id, window, cx),
             "edit.purge.clipboard" => self.purge_clipboard(),
             "edit.transform.again" => self.transform_again(window, cx),
-            _ if crate::transform_commands::quick_for(id).is_some() => {
-                if let Some(quick) = crate::transform_commands::quick_for(id) {
-                    self.quick_transform(quick, window, cx);
-                }
-            }
-            _ if crate::transform_commands::mode_for(id).is_some() => {
-                if let Some((mode, name)) = crate::transform_commands::mode_for(id) {
-                    self.begin_transform(mode, name, window, cx);
-                }
-            }
-            _ if crate::select_dialogs::Modify::from_id(id).is_some() => {
-                if let Some(modify) = crate::select_dialogs::Modify::from_id(id) {
-                    self.modify_selection(modify, window, cx);
-                }
-            }
             "file.newFromClipboard" => self.new_from_clipboard(window, cx),
             "file.newFromRegion" | "file.newFromScreen" => self.new_from_capture(id == "file.newFromScreen", window, cx),
             "file.close" => {

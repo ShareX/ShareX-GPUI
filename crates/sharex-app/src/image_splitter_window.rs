@@ -146,11 +146,9 @@ impl ImageSplitterWindow {
 
     /// `BrowseImageAsync`: an image file picker (`FilePickerFileTypes.ImageAll`).
     fn browse_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types()).title(tr(s::ImageSplitterWindow_Choose_image_dialog)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_all_types()).title(tr(s::ImageSplitterWindow_Choose_image_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(file) = paths.into_iter().next()
-            {
+            if let Some(file) = receiver.await {
                 let _ = this.update(cx, |this, cx| {
                     this.state.set_image_file(&file);
                     cx.notify();
@@ -162,11 +160,9 @@ impl ImageSplitterWindow {
 
     /// `BrowseOutputFolderAsync`.
     fn browse_output_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().start_folder_opt(sharex_ui::open_dialog::existing_folder(&self.state.output_folder)).title(tr(s::ImageSplitterWindow_Choose_output_folder_dialog)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().start_folder_opt(sharex_ui::open_dialog::existing_folder(&self.state.output_folder)).title(tr(s::ImageSplitterWindow_Choose_output_folder_dialog)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(folder) = paths.into_iter().next()
-            {
+            if let Some(folder) = receiver.await {
                 let _ = this.update(cx, |this, cx| {
                     this.state.output_folder = folder.to_string_lossy().into_owned();
                     cx.notify();

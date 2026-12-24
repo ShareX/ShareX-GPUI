@@ -282,15 +282,13 @@ impl HistoryView {
     }
 
     fn browse_import_folder(&mut self, cx: &mut Context<Self>) {
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(
+        let receiver = sharex_ui::open_dialog::prompt_for_path(
             sharex_ui::open_dialog::OpenOptions::folder().title(tr(if self.grid.is_some() { s::ImageHistoryWindow_SelectFolderToImport } else { s::HistoryWindow_SelectFolderToImport })),
             cx,
         );
         let handle = self.window_handle;
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Some(path) = receiver.await {
                 let _ = cx.update(|cx| {
                     handle.update(cx, |_, window, cx| {
                         let _ = this.update(cx, |this, cx| {

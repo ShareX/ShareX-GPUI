@@ -692,7 +692,7 @@ impl CustomUploaderSettings {
     fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::custom_uploader_types()).multiple(true).title(tr(m::CustomUploaderSettingsWindow_ImportDialogTitle)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await {
+            if let Some(paths) = receiver.await {
                 let _ = this.update_in(cx, |this, window, cx| this.import_paths(paths, window, cx));
             }
         })
@@ -739,11 +739,9 @@ impl CustomUploaderSettings {
 
     fn export_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let items = uploaders(cx).clone();
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(tr(m::CustomUploaderSettingsWindow_ExportAllDialogTitle)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().title(tr(m::CustomUploaderSettingsWindow_ExportAllDialogTitle)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(dir) = paths.into_iter().next()
-            {
+            if let Some(dir) = receiver.await {
                 let mut names = std::collections::HashSet::new();
                 let exported = items
                     .iter()
@@ -762,11 +760,9 @@ impl CustomUploaderSettings {
     /// `OnUpdateFolderClick`, shown in developer mode: rewrites every `.sxcu` file in a folder the way ShareX exports
     /// it now, so older files pick up the current format.
     fn update_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::folder().title(tr(m::CustomUploaderSettingsWindow_UpdateFolderDialogTitle)), cx);
+        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::folder().title(tr(m::CustomUploaderSettingsWindow_UpdateFolderDialogTitle)), cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = receiver.await
-                && let Some(dir) = paths.into_iter().next()
-            {
+            if let Some(dir) = receiver.await {
                 let updated = update_folder(&dir);
                 let _ = this.update(cx, |this, cx| {
                     this.status = tr(m::CustomUploaderSettingsWindow_UpdatedCount).replace("{0}", &updated.to_string());

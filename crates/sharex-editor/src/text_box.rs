@@ -378,11 +378,7 @@ fn fill_quad(window: &mut Window, corners: [Point<Pixels>; 4], color: Rgba8) {
         window.paint_quad(gpui::fill(Bounds::from_corners(gpui::point(l, t), gpui::point(r, bt)), hsla(color)));
         return;
     }
-    let mut path = gpui::PathBuilder::fill();
-    path.add_polygon(&corners, true);
-    if let Ok(path) = path.build() {
-        window.paint_path(path, hsla(color));
-    }
+    sharex_ui::hairline::fill_polygon(window, &corners, hsla(color));
 }
 
 /// The word around byte `offset` of `text`, for a double click: letters and digits, a run of spaces, or a run of other

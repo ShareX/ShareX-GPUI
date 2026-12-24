@@ -9,7 +9,7 @@ use std::rc::Rc;
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::{
     canvas, div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Context, CursorStyle, ElementId, Entity, Focusable, InteractiveElement, IntoElement,
-    MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
 };
 use sharex_icons::photo_editor as icons;
 use sharex_l10n::{photo_editor as s, tr};
@@ -283,42 +283,23 @@ impl PhotoEditorWindow {
             .children(row)
             // `HorizontalScrollBarVisibility = Hidden`: no bar, Shift+wheel 50px a notch.
             .child(sharex_ui::scroll_bar::horizontal(&options_scroll).wheel_only())
-            .when(scrubbing, |d| d.child(self.scrub_listener(cx)))
-    }
-
-    /// While a label is dragged, the window's moves change the value and its release ends the drag, wherever the
-    /// pointer is (the label captures it).
-    fn scrub_listener(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        canvas(
-            |_, _, _| (),
-            move |_, _, window, _| {
-                let (moved, released) = (view.clone(), view);
-                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                    if phase == gpui::DispatchPhase::Capture {
-                        let _ = moved.update(cx, |v, cx| {
-                            // A release heard before this listener was in place (a quick tap) ends the drag here.
-                            if e.pressed_button != Some(MouseButton::Left) {
-                                v.options.scrub = None;
-                                cx.notify();
-                                return;
-                            }
-                            v.scrub_to(f32::from(e.position.x), e.modifiers.shift, window, cx);
-                        });
+            // While a label is dragged, the window's moves change the value and its release ends the drag, wherever the
+            // pointer is (the label captures it).
+            .when(scrubbing, |d| {
+                d.child(sharex_ui::pointer::on_move(cx, gpui::DispatchPhase::Capture, |v: &mut Self, e, window, cx| {
+                    // A release heard before this listener was in place (a quick tap) ends the drag here.
+                    if e.pressed_button != Some(MouseButton::Left) {
+                        v.options.scrub = None;
+                        cx.notify();
+                        return;
                     }
-                });
-                window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-                    if phase == gpui::DispatchPhase::Capture && e.button == MouseButton::Left {
-                        let _ = released.update(cx, |v, cx| {
-                            v.options.scrub = None;
-                            cx.notify();
-                        });
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_0()
+                    v.scrub_to(f32::from(e.position.x), e.modifiers.shift, window, cx);
+                }))
+                .child(sharex_ui::pointer::on_release(cx, gpui::DispatchPhase::Capture, |v: &mut Self, _, _, cx| {
+                    v.options.scrub = None;
+                    cx.notify();
+                }))
+            })
     }
 
     fn scrub_to(&mut self, x: f32, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -445,15 +426,15 @@ impl PhotoEditorWindow {
             ToolOption::Separator => out.push(controls::vsep().into_any_element()),
             ToolOption::Number { id, label: caption, min, max, value, format, suffix, increment, width, tooltip: tip, enabled } => {
                 if !caption.is_empty() {
-                    out.push(self.scrub_label(id, caption, tip.clone(), min, max, increment, value, cx));
+                    out.push(self.scrub_label(id, caption.clone(), tip.clone(), min, max, increment, value, cx));
                 }
-                out.push(self.number_field(id, min, max, value, format, suffix, increment, width, tip, enabled, window, cx));
+                out.push(self.number_field(id, caption, min, max, value, format, suffix, increment, width, tip, enabled, window, cx));
             }
             ToolOption::Combo { id, label: caption, items, selected, width, tooltip: tip } => {
-                if let Some(caption) = caption {
+                if let Some(caption) = caption.clone() {
                     out.push(label(caption, None).into_any_element());
                 }
-                out.push(self.option_combo(id, items, selected, width, tip, window, cx));
+                out.push(self.option_combo(id, caption, items, selected, width, tip, window, cx));
             }
             ToolOption::Check { id, text, value, tooltip: tip } => {
                 let view = cx.entity().downgrade();
@@ -479,10 +460,10 @@ impl PhotoEditorWindow {
                 out.push(button.into_any_element());
             }
             ToolOption::Text { id, label: caption, value, width } => {
-                if let Some(caption) = caption {
+                if let Some(caption) = caption.clone() {
                     out.push(label(caption, None).into_any_element());
                 }
-                out.push(self.text_field(id, value, width, window, cx));
+                out.push(self.text_field(id, caption.unwrap_or_default(), value, width, window, cx));
             }
             ToolOption::ColorButton { id, tooltip: tip, value, allow_none, none } => {
                 let swatch = div()
@@ -561,11 +542,13 @@ impl PhotoEditorWindow {
     }
 
     /// A `NumericUpDown` without its spinner: the field at the given width (padding 6,0, at least 22 high), the dim
-    /// suffix 2 after it, and for ranges up to 5000 a chevron that opens a 180 wide slider under it.
+    /// suffix 2 after it, and for ranges up to 5000 a chevron that opens a 180 wide slider under it. Screen readers name
+    /// both after the caption, or without one after the tooltip.
     #[allow(clippy::too_many_arguments)]
     fn number_field(
         &mut self,
         id: &'static str,
+        caption: String,
         min: f64,
         max: f64,
         value: f64,
@@ -578,8 +561,9 @@ impl PhotoEditorWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let field = self.number_box(id, min, max, value, format, increment, width, enabled, "", window, cx).when_some(tip, |d, t| d.bar_tip(t));
-        let slider = (max - min <= 5000.0).then(|| self.slider_drop(id, min, max, value, increment, window, cx));
+        let name = if caption.is_empty() { tip.clone().unwrap_or_default() } else { caption };
+        let field = self.number_box(id, min, max, value, format, increment, width, enabled, &name, window, cx).when_some(tip, |d, t| d.bar_tip(t));
+        let slider = (max - min <= 5000.0).then(|| self.slider_drop(id, name, min, max, value, increment, window, cx));
         div()
             .flex_none()
             .flex()
@@ -611,8 +595,6 @@ impl PhotoEditorWindow {
     ) -> gpui::Stateful<gpui::Div> {
         let value = value.clamp(min, max);
         let state = self.number_state(id, min, max, increment, format, value, window, cx);
-        // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
-        sharex_ui::text_undo::number_box(&state, cx);
         // The tool's value is the box's (`Value = get()` when the bar is built).
         if let Some(b) = self.options.numbers.get(id) {
             b.value.set(value);
@@ -622,41 +604,60 @@ impl PhotoEditorWindow {
         if !focus.is_focused(window) && state.read(cx).value().trim() != text {
             state.set_text(text, window, cx);
         }
-        sharex_ui::focus::skip_input(&state, !enabled, cx);
-        let step = cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
-            let up = match e.keystroke.key.as_str() {
-                "up" => true,
-                "down" => false,
-                _ => return,
-            };
-            cx.stop_propagation();
-            v.spin_number(id, up, window, cx);
-        });
-        controls::field(&focus, window, cx)
-            .id(ElementId::Name(format!("pe-opt-{id}").into()))
-            .flex_none()
-            .w(px(width as f32))
-            .h(px(22.0))
+        Self::number_input(ElementId::Name(format!("pe-opt-{id}").into()), &state, width as f32, enabled, name.to_owned(), move |v, up, window, cx| v.spin_number(id, up, window, cx), window, cx)
             // Padding 6,0 from the outer edge (measured: the text starts 5 after the border).
-            .pl(px(5.0))
             .pr(px(6.0))
+    }
+
+    /// The field of a `NumericUpDown` without its spinner, `width` wide and 22 high, round the text box `state`: Up,
+    /// Down and the wheel over the box while it has the keyboard go to `spin` (true for up).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn number_input(
+        id: ElementId,
+        state: &Entity<InputState>,
+        width: f32,
+        enabled: bool,
+        name: impl Into<SharedString>,
+        spin: impl Fn(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        // `NumericUpDown`: leaving it or Enter writes its text back, which clears its undo steps.
+        sharex_ui::text_undo::number_box(state, cx);
+        sharex_ui::focus::skip_input(state, !enabled, cx);
+        let focus = state.read(cx).focus_handle(cx);
+        let spin = Rc::new(spin);
+        let wheel = spin.clone();
+        let focused = focus.clone();
+        controls::field(&focus, window, cx)
+            .id(id)
+            .flex_none()
+            .w(px(width))
+            .h(px(22.0))
             .overflow_hidden()
-            .capture_key_down(step)
+            .capture_key_down(cx.listener(move |v, e: &gpui::KeyDownEvent, window, cx| {
+                let up = match e.keystroke.key.as_str() {
+                    "up" => true,
+                    "down" => false,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                spin(v, up, window, cx);
+            }))
             .on_scroll(cx.listener(move |v, e: &gpui::ScrollEvent, window, cx| {
                 // The wheel spins the box that has the keyboard.
-                let Some(b) = v.options.numbers.get(id) else { return };
-                if !b.state.read(cx).focus_handle(cx).is_focused(window) {
+                if !focused.is_focused(window) {
                     return;
                 }
                 let (_, dy) = sharex_ui::wheel::notches(e.delta, e.modifiers.shift);
                 if dy != 0.0 {
                     cx.stop_propagation();
-                    v.spin_number(id, dy > 0.0, window, cx);
+                    wheel(v, dy > 0.0, window, cx);
                 }
             }))
             .child(sharex_ui::text_menu::input(
-                sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)).disabled(!enabled), name.to_owned()),
-                &state,
+                sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)).disabled(!enabled), name),
+                state,
             ))
     }
 
@@ -714,7 +715,7 @@ impl PhotoEditorWindow {
         let number = self.number_box(id, min, max, value, format, step, 58.0, enabled, name, window, cx);
         let view = cx.entity().downgrade();
         let handle = window.window_handle();
-        let slider = controls::slider(ElementId::Name(format!("{id}-slider").into()), slider_focus, slider_state, value.clamp(min, max) as f32, min as f32, max as f32, move |v, _, cx| {
+        let slider = controls::slider(ElementId::Name(format!("{id}-slider").into()), name.to_owned(), slider_focus, slider_state, value.clamp(min, max) as f32, min as f32, max as f32, move |v, _, cx| {
             // `SliderNumber`: `step >= 1 ? Math.Round(v) : Math.Round(v / step) * step` (halves to even), which the
             // box shows.
             let v = slider_step(v as f64, if step >= 1.0 { 1.0 } else { step });
@@ -788,7 +789,7 @@ impl PhotoEditorWindow {
     /// The chevron (`Button.icon`, padding 2,4) and, while open, its flyout with a 180 wide slider placed under it
     /// from its right edge.
     #[allow(clippy::too_many_arguments)]
-    fn slider_drop(&mut self, id: &'static str, min: f64, max: f64, value: f64, increment: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn slider_drop(&mut self, id: &'static str, name: String, min: f64, max: f64, value: f64, increment: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = matches!(self.options.popup, Some(Popup::Slider(o)) if o == id);
         let (state, focus) = self.options.sliders.entry(id).or_insert_with(|| (controls::SliderState::default(), cx.focus_handle())).clone();
         let key: SharedString = format!("pe-opt-{id}-slider").into();
@@ -797,6 +798,7 @@ impl PhotoEditorWindow {
             let handle = window.window_handle();
             let slider = controls::slider(
                 ElementId::Name(format!("{key}-track").into()),
+                name.clone(),
                 &focus,
                 &state,
                 value as f32,
@@ -825,7 +827,7 @@ impl PhotoEditorWindow {
                 .with_priority(4),
             )
         });
-        sharex_ui::a11y::button(div().id(ElementId::Name(key)), "")
+        sharex_ui::a11y::button(div().id(ElementId::Name(key)), name)
             .relative()
             .flex_none()
             .px(px(2.0))
@@ -844,12 +846,11 @@ impl PhotoEditorWindow {
             .into_any_element()
     }
 
-    /// A `Combo` at its width.
+    /// A `Combo` at its width, which screen readers name after its caption, or without one after its tooltip.
     #[allow(clippy::too_many_arguments)]
-    fn option_combo(&mut self, id: &'static str, items: Vec<String>, selected: usize, width: f64, tip: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn option_combo(&mut self, id: &'static str, caption: Option<String>, items: Vec<String>, selected: usize, width: f64, tip: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = matches!(self.options.popup, Some(Popup::Combo(o)) if o == id);
         let names: Vec<SharedString> = items.iter().map(|i| SharedString::from(i.clone())).collect();
-        let text = names.get(selected).cloned().unwrap_or_default();
         let set_open = sharex_ui::fields::by_value(cx, move |v: &mut Self, open: bool, _, cx| {
             if open && v.tools.busy {
                 return;
@@ -866,13 +867,12 @@ impl PhotoEditorWindow {
         }));
         let spec = crate::combo_list::Combo {
             key: format!("pe-opt-{id}").into(),
+            name: caption.or_else(|| tip.clone()).unwrap_or_default().into(),
             items: names,
             selected: Some(selected),
-            text,
             open,
             enabled: true,
             min_width: 0.0,
-            // The theme's glyph style doesn't take in the C# app: every combo shows Fluent's `ComboBoxIcon`.
         };
         let width_store = self.options.combo_widths.entry(id).or_default().clone();
         let combo = crate::combo_list::element(spec, width_store, set_open, select, window, cx).w_full();
@@ -886,7 +886,7 @@ impl PhotoEditorWindow {
     }
 
     /// A `TextBox` at its width; every change is the tool's.
-    fn text_field(&mut self, id: &'static str, value: String, width: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn text_field(&mut self, id: &'static str, name: String, value: String, width: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = match self.options.texts.get(id) {
             Some(b) => b.state.clone(),
             None => {
@@ -914,7 +914,7 @@ impl PhotoEditorWindow {
             .px(px(5.0))
             .overflow_hidden()
             .child(sharex_ui::text_menu::input(
-                sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)), ""),
+                sharex_ui::a11y::text_input(Input::new(&state).appearance(false).px_0().h(px(20.0)).text_size(px(12.0)), name),
                 &state,
             ))
             .into_any_element()

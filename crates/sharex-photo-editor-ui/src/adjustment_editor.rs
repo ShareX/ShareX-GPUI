@@ -204,35 +204,21 @@ fn curve_control(settings: Rc<RefCell<AdjustmentSettings>>, channel: Rc<Cell<usi
             let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
             // The bars `Bounds.Width / 256 + 0.5` wide, in 80-alpha grey.
             paint_histogram(&histogram, b, |bar| bar + 0.5, sharex_theme::Rgba8 { r: 200, g: 200, b: 200, a: 80 }, window);
-            // The grid: quarters across and down, and the diagonal. Each quarter line is a 1px pen, antialiased as Skia
-            // draws it: every device pixel it touches gets the share of the pen over it (two at 0.5 at 100%, two at
-            // 0.75 at 150%), painted as device-pixel quads so GPUI's snapping doesn't widen it.
-            let grid = hsla(sharex_theme::Rgba8 { r: 255, g: 255, b: 255, a: 60 });
+            // The grid: quarters across and down, and the diagonal.
+            let grid = sharex_theme::Rgba8 { r: 255, g: 255, b: 255, a: 60 };
             let scale = window.scale_factor();
-            let device = |v: gpui::Pixels| (f32::from(v) * scale).round();
-            let (left, top) = (device(b.origin.x), device(b.origin.y));
-            let (right, bottom) = (device(b.origin.x + b.size.width), device(b.origin.y + b.size.height));
-            let shade = |coverage: f32| {
-                let mut c = grid;
-                c.a *= coverage;
-                c
-            };
-            for i in 1..4 {
-                let quarter = i as f32 / 4.0;
-                for (col, coverage) in pen_coverage(left + w * scale * quarter, scale) {
-                    let bounds = gpui::Bounds::from_corners(gpui::point(px(col as f32 / scale), px(top / scale)), gpui::point(px((col + 1) as f32 / scale), px(bottom / scale)));
-                    window.paint_quad(gpui::fill(bounds, shade(coverage)));
-                }
-                for (row, coverage) in pen_coverage(top + h * scale * quarter, scale) {
-                    let bounds = gpui::Bounds::from_corners(gpui::point(px(left / scale), px(row as f32 / scale)), gpui::point(px(right / scale), px((row + 1) as f32 / scale)));
-                    window.paint_quad(gpui::fill(bounds, shade(coverage)));
-                }
+            let whole = |v: gpui::Pixels| (f32::from(v) * scale).round() / scale;
+            let (left, top) = (whole(b.origin.x), whole(b.origin.y));
+            let (right, bottom) = (whole(b.origin.x + b.size.width), whole(b.origin.y + b.size.height));
+            for quarter in [0.25, 0.5, 0.75] {
+                sharex_ui::hairline::line(window, true, left + w * quarter, top, bottom - top, grid);
+                sharex_ui::hairline::line(window, false, top + h * quarter, left, right - left, grid);
             }
             let mut diagonal = gpui::PathBuilder::stroke(px(1.0));
             diagonal.move_to(gpui::point(b.origin.x, b.origin.y + b.size.height));
             diagonal.line_to(gpui::point(b.origin.x + b.size.width, b.origin.y));
             if let Ok(path) = diagonal.build() {
-                window.paint_path(path, grid);
+                window.paint_path(path, hsla(grid));
             }
             let mut s = settings.borrow_mut();
             let ch = channel.get();
@@ -374,22 +360,6 @@ struct HistogramCell {
     alpha: f32,
 }
 
-/// The device pixels (columns or rows) a 1px pen centred on `center` (device px) covers at `scale`, with the share of
-/// each it covers: Skia antialiases the pen, `scale` device px wide, over every pixel it touches.
-fn pen_coverage(center: f32, scale: f32) -> Vec<(i32, f32)> {
-    let (from, to) = (center - scale / 2.0, center + scale / 2.0);
-    let mut out = Vec::new();
-    let mut pixel = from.floor();
-    while pixel < to {
-        let covered = to.min(pixel + 1.0) - from.max(pixel);
-        if covered > 1e-3 {
-            out.push((pixel as i32, covered));
-        }
-        pixel += 1.0;
-    }
-    out
-}
-
 /// A histogram's bars in `bounds`, as [`histogram_cells`] works them out, in `color`.
 fn paint_histogram(values: &[i32; 256], bounds: gpui::Bounds<gpui::Pixels>, bar_width: impl Fn(f32) -> f32, color: sharex_theme::Rgba8, window: &mut Window) {
     let scale = window.scale_factor();
@@ -447,32 +417,54 @@ fn histogram_cells(values: &[i32; 256], width: f32, height: f32, left: f32, bar_
     cells
 }
 
+/// `Slider(label, key, min, max, default, step, format)`: a row for the number `key` of the settings, `changed` after
+/// each change. Returns the row.
+#[allow(clippy::too_many_arguments)]
+fn setting_slider(
+    form: &mut FormView,
+    settings: &Rc<RefCell<AdjustmentSettings>>,
+    label: Key,
+    key: String,
+    (min, max): (f64, f64),
+    default: f64,
+    (step, format): (f64, &'static str),
+    changed: impl Fn(&mut Context<FormView>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<FormView>,
+) -> usize {
+    let cell = Rc::new(Cell::new(settings.borrow().get(&key, default as f32) as f64));
+    let row = form.slider_decimal(tr(label), min, max, cell.clone(), step, format, window, cx);
+    let settings = settings.clone();
+    form.on_change(row, move |_, _, cx| {
+        settings.borrow_mut().set(&key, cell.get() as f32);
+        changed(cx);
+    });
+    row
+}
+
+/// `Check(label, key)`: a row for the switch `key` of the settings, on above 0. Returns the row and what it shows.
+fn setting_check(form: &mut FormView, settings: &Rc<RefCell<AdjustmentSettings>>, label: Key, key: &'static str, changed: &Changed) -> (usize, Rc<Cell<bool>>) {
+    let cell = Rc::new(Cell::new(settings.borrow().get(key, 0.0) > 0.0));
+    let row = form.check(tr(label), cell.clone());
+    let (settings, changed, on) = (settings.clone(), changed.clone(), cell.clone());
+    form.on_change(row, move |_, _, cx| {
+        settings.borrow_mut().set(key, if on.get() { 1.0 } else { 0.0 });
+        changed(cx);
+    });
+    (row, cell)
+}
+
 /// `AdjustmentEditor.Build`: the form for `settings`' kind, `changed` after every change. `histograms` are the image's
 /// (`histogramSource`).
 pub(crate) fn build(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings>>, changed: Changed, histograms: Option<[[i32; 256]; 4]>, host: Host, window: &mut Window, cx: &mut Context<FormView>) {
     let kind = settings.borrow().kind;
     // `Slider(label, key, min, max, default, step, format)`.
     let slider = |form: &mut FormView, label: Key, key: String, min: f64, max: f64, default: f64, step: f64, format: &'static str, window: &mut Window, cx: &mut Context<FormView>| -> usize {
-        let cell = Rc::new(Cell::new(settings.borrow().get(&key, default as f32) as f64));
-        let row = form.slider_decimal(tr(label), min, max, cell.clone(), step, format, window, cx);
-        let (settings, changed) = (settings.clone(), changed.clone());
-        form.on_change(row, move |_, _, cx| {
-            settings.borrow_mut().set(&key, cell.get() as f32);
-            changed(cx);
-        });
-        row
+        let changed = changed.clone();
+        setting_slider(form, &settings, label, key, (min, max), default, (step, format), move |cx| changed(cx), window, cx)
     };
     // `Check(label, key)`.
-    let check = |form: &mut FormView, label: Key, key: &'static str| -> usize {
-        let cell = Rc::new(Cell::new(settings.borrow().get(key, 0.0) > 0.0));
-        let row = form.check(tr(label), cell.clone());
-        let (settings, changed) = (settings.clone(), changed.clone());
-        form.on_change(row, move |_, _, cx| {
-            settings.borrow_mut().set(key, if cell.get() { 1.0 } else { 0.0 });
-            changed(cx);
-        });
-        row
-    };
+    let check = |form: &mut FormView, label: Key, key: &'static str| setting_check(form, &settings, label, key, &changed).0;
     // `ColorRow(label)`: a 40 × 16 swatch button that opens the picker titled with the label.
     let color_row = |form: &mut FormView, label: Key| {
         let cell = Rc::new(Cell::new(settings.borrow().color));
@@ -761,11 +753,11 @@ pub(crate) fn build(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
                     .child(crate::controls::button("pe-adjust-load-lut", tr(s::ColorLookupEditor_LoadLutEllipsis), None).on_click(cx.listener(move |_, _, window, cx| {
                         crate::dialogs::system_dialog_opened();
-                        let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(lut_types()).title(tr(s::ColorLookupEditor_LoadLut)), cx);
+                        let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(lut_types()).title(tr(s::ColorLookupEditor_LoadLut)), cx);
                         let owner = window.window_handle();
                         let (settings, changed, name) = (settings.clone(), changed.clone(), name.clone());
                         cx.spawn_in(window, async move |this, cx| {
-                            let Some(path) = receiver.await.ok().and_then(|r| r.ok()).flatten().and_then(|p| p.into_iter().next()) else { return };
+                            let Some(path) = receiver.await else { return };
                             let loaded = sharex_ui::large_stack::spawn_fallible("photo-editor-load-lut", move || {
                                 sharex_photo_editor::adjustment::ColorLut::load(&path).map_err(|e| e.to_string())
                             })
@@ -877,13 +869,13 @@ fn match_statistics(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings
             cx.defer(move |cx| {
                 let measured = editor
                     .update(cx, |v, _, _| {
-                        let entry = v.docs.iter_mut().find(|e| e.id == doc_id)?;
+                        let doc = v.doc_if(doc_id)?;
                         if let Some((id, current)) = own_layer
-                            && let Some(LayerContent::Adjustment(a)) = entry.doc.find_layer_mut(id).map(|l| &mut l.content)
+                            && let Some(LayerContent::Adjustment(a)) = doc.find_layer_mut(id).map(|l| &mut l.content)
                         {
                             a.settings = current;
                         }
-                        Some(measure_source(&entry.doc, layer, use_source.get()))
+                        Some(measure_source(doc, layer, use_source.get()))
                     })
                     .ok()
                     .flatten();
@@ -1085,13 +1077,8 @@ fn replace_color_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSett
         })
     };
     let add_slider = |form: &mut FormView, label: Key, key: &'static str, min: f64, max: f64, default: f64, window: &mut Window, cx: &mut Context<FormView>| {
-        let cell = Rc::new(Cell::new(settings.borrow().get(key, default as f32) as f64));
-        let row = form.slider_decimal(tr(label), min, max, cell.clone(), 1.0, "0", window, cx);
-        let (settings, update) = (settings.clone(), update.clone());
-        form.on_change(row, move |_, _, cx| {
-            settings.borrow_mut().set(key, cell.get() as f32);
-            update(cx);
-        });
+        let update = update.clone();
+        setting_slider(form, &settings, label, key.into(), (min, max), default, (1.0, "0"), move |cx| update(cx), window, cx);
     };
 
     // The buttons and radio buttons are tab stops, in this order: the three eyedroppers, the colour, Selection, Image.
@@ -1202,14 +1189,10 @@ fn replace_color_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSett
             let radio = |id: &'static str, label: Key, on: bool, image: bool, cx: &mut Context<FormView>| {
                 let (show_image, refresh) = (show_image.clone(), refresh.clone());
                 let palette = crate::controls::editor_palette(cx);
-                let accent = palette.accent_border;
-                let glyph = div().flex_none().size(px(14.0)).rounded_full().flex().items_center().justify_center().map(|d| {
-                    if on { d.bg(hsla(accent)).child(div().size(px(6.0)).rounded_full().bg(gpui::black())) } else { d.scaled_border(1.0).border_color(hsla(sharex_theme::Rgba8::rgb(0x8A8A8A))) }
-                });
+                let glyph = crate::controls::radio_glyph(on, sharex_theme::Rgba8::rgb(0x8A8A8A), cx);
                 // A radio button 22 high (rounded up: 28 device pixels at 125%), its 14 px circle centred in a 20 px
                 // box 2 before the text (measured).
-                let radio = div()
-                    .id(id)
+                let radio = sharex_ui::a11y::radio_button(div().id(id), tr(label), on)
                     .track_focus(&focus[if image { 5 } else { 4 }])
                     .h(crate::controls::up(22.0))
                     .flex()
@@ -1308,14 +1291,8 @@ fn expander(open: Rc<Cell<bool>>, header: &'static str, content: AnyElement, cx:
 fn hdr_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings>>, changed: Changed, histogram: [i32; 256], window: &mut Window, cx: &mut Context<FormView>) {
     use sharex_photo_editor::imaging::hdr_toning::{self, PRESETS};
     let add_slider = |form: &mut FormView, label: Key, key: &'static str, min: f64, max: f64, default: f64, step: f64, format: &'static str, window: &mut Window, cx: &mut Context<FormView>| -> usize {
-        let cell = Rc::new(Cell::new(settings.borrow().get(key, default as f32) as f64));
-        let row = form.slider_decimal(tr(label), min, max, cell.clone(), step, format, window, cx);
-        let (settings, changed) = (settings.clone(), changed.clone());
-        form.on_change(row, move |_, _, cx| {
-            settings.borrow_mut().set(key, cell.get() as f32);
-            changed(cx);
-        });
-        row
+        let changed = changed.clone();
+        setting_slider(form, &settings, label, key.into(), (min, max), default, (step, format), move |cx| changed(cx), window, cx)
     };
     // The preset and the method.
     let preset = Rc::new(Cell::new(0usize));
@@ -1340,15 +1317,7 @@ fn hdr_editor(form: &mut FormView, settings: Rc<RefCell<AdjustmentSettings>>, ch
     form.section(1);
     let radius = add_slider(form, s::HdrToningEditor_RadiusColon, "radius", 1.0, 500.0, 300.0, 1.0, "0", window, cx);
     let strength = add_slider(form, s::HdrToningEditor_StrengthColon, "strength", 0.1, 4.0, 0.52, 0.01, "0.00", window, cx);
-    let smooth = Rc::new(Cell::new(settings.borrow().get("smoothEdges", 0.0) > 0.0));
-    let smooth_row = form.check(tr(s::HdrToningEditor_SmoothEdges), smooth.clone());
-    {
-        let (settings, changed, smooth) = (settings.clone(), changed.clone(), smooth.clone());
-        form.on_change(smooth_row, move |_, _, cx| {
-            settings.borrow_mut().set("smoothEdges", if smooth.get() { 1.0 } else { 0.0 });
-            changed(cx);
-        });
-    }
+    let (smooth_row, smooth) = setting_check(form, &settings, s::HdrToningEditor_SmoothEdges, "smoothEdges", &changed);
     local.extend([radius, strength, smooth_row]);
     form.section(0);
     local.push(form.full(|_, _, _| header_row(tr(s::HdrToningEditor_ToneAndDetail))));
@@ -1551,17 +1520,6 @@ impl PhotoEditorWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_grid_line_covers_the_device_pixels_beside_its_edge_as_skia_draws_it() {
-        // Measured on the C# Curves dialog: the quarter lines are two columns at #383838, #404040 and #464646 at 100%,
-        // 125% and 150%, that is 60-alpha white over #1E1E1E at a half, about 0.64 and 0.75.
-        assert_eq!(pen_coverage(64.0, 1.0), vec![(63, 0.5), (64, 0.5)]);
-        assert_eq!(pen_coverage(80.0, 1.25), vec![(79, 0.625), (80, 0.625)]);
-        assert_eq!(pen_coverage(96.0, 1.5), vec![(95, 0.75), (96, 0.75)]);
-        // Off a pixel edge it reaches a third pixel.
-        assert_eq!(pen_coverage(96.5, 1.5), vec![(95, 0.25), (96, 1.0), (97, 0.25)]);
-    }
 
     #[test]
     fn histogram_bars_are_antialiased_as_skia_fills_them() {

@@ -778,9 +778,9 @@ pub fn pin_from_clipboard(task: TaskSettings, cx: &mut App) {
 
 /// Asks for an image file (`SkiaImageHelpers.LoadImageWithFileDialog`); `None` when none was chosen.
 fn choose_image_file(cx: &mut App, done: impl FnOnce(Option<PathBuf>, &mut App) + 'static) {
-    let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_file_types()), cx);
+    let receiver = sharex_ui::open_dialog::prompt_for_path(sharex_ui::open_dialog::OpenOptions::file().file_types(sharex_ui::open_dialog::image_file_types()), cx);
     cx.spawn(async move |cx| {
-        let path = receiver.await.ok().and_then(|r| r.ok()).flatten().and_then(|paths| paths.into_iter().next());
+        let path = receiver.await;
         cx.update(|cx| done(path, cx));
     })
     .detach();

@@ -1433,11 +1433,7 @@ pub fn arrow_points(arrow: Arrow, center: (f32, f32)) -> [(f32, f32); 6] {
 fn paint_arrow(button: Bounds<Pixels>, arrow: Arrow, color: Hsla, window: &mut Window) {
     let c = button.center();
     let pts = arrow_points(arrow, (f32::from(c.x), f32::from(c.y))).map(|(x, y)| point(px(x), px(y)));
-    let mut pb = gpui::PathBuilder::fill();
-    pb.add_polygon(&pts, true);
-    if let Ok(path) = pb.build() {
-        window.paint_path(path, color);
-    }
+    crate::hairline::fill_polygon(window, &pts, color);
 }
 
 /// The inset from the viewer's padding edge, in logical px, that puts the anchor twice the border above the first row

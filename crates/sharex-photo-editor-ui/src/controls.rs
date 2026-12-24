@@ -50,6 +50,29 @@ pub fn text_box_height(min: f32, font_size: f32, line_height: f32, scale: f32) -
     round_up(min, scale).max(parts)
 }
 
+/// The dialogs' single-line `TextBox`, at least `min` high: a 1px outline, Fluent's 2px accent one while it has the
+/// keyboard, measured on the reference at 100%; at 125% and 150% its parts are each rounded ([`text_box_height`]).
+/// `name` is for screen readers.
+pub fn text_box(input: &gpui::Entity<gpui::component::input::InputState>, name: impl Into<SharedString>, min: f32, window: &Window, cx: &App) -> gpui::Div {
+    let focused = gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window);
+    let (border, color, padding) = if focused { (2.0, accent_border(cx), 4.0) } else { (1.0, c::FIELD_BORDER, 5.0) };
+    div()
+        .w_full()
+        .h(px(text_box_height(min, 12.0, Theme::get(cx).line_height, window.scale_factor())))
+        .rounded(px(2.0))
+        .scaled_border(border)
+        .border_color(hsla(color))
+        .px(px(padding))
+        .bg(hsla(c::FIELD))
+        .text_color(hsla(c::TEXT))
+        .flex()
+        .items_center()
+        .child(sharex_ui::text_menu::input(
+            gpui::component::Sizable::with_size(sharex_ui::a11y::text_input(sharex_ui::fields::input(input), name), gpui::component::Size::XSmall).h(px(16.0)),
+            input,
+        ))
+}
+
 /// `Track`: the value at `x` in a track `left`..`left + width` wide with the thumb's width taken off, clamped to the
 /// range.
 pub fn slider_value_at(x: f32, left: f32, width: f32, min: f32, max: f32) -> f32 {
@@ -93,9 +116,10 @@ impl SliderState {
 /// `Slider:horizontal` in the editor theme: 18 high, a 2px #5A5A5A track 6px in from each end (radius 1), and a 12px
 /// round #E6E6E6 thumb with a 1px #262626 ring placed along the track by the value. A press moves the thumb there and
 /// a drag follows the pointer, outside the slider too; the keys move it as [`slider_key_value`] says. `on_change` gets
-/// every new value (rounding is the caller's, as `SliderNumber` rounds).
+/// every new value (rounding is the caller's, as `SliderNumber` rounds). `name` is for screen readers.
 pub fn slider(
     id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
     focus: &FocusHandle,
     state: &SliderState,
     value: f32,
@@ -123,6 +147,15 @@ pub fn slider(
             set_at(e.position.x, window, cx);
         }
     };
+    // A screen reader's Increment and Decrement move it as the arrow keys do.
+    let on_step: Rc<dyn Fn(bool, &mut Window, &mut App)> = {
+        let on_change = on_change.clone();
+        Rc::new(move |up, window, cx| {
+            if let Some(v) = slider_key_value(if up { "right" } else { "left" }, value, min, max) {
+                on_change(v, window, cx);
+            }
+        })
+    };
     let key = {
         move |e: &KeyDownEvent, window: &mut Window, cx: &mut App| {
             let m = &e.keystroke.modifiers;
@@ -149,8 +182,8 @@ pub fn slider(
             .border_color(hsla(SLIDER_THUMB_RING))
             .bg(hsla(SLIDER_THUMB)),
     );
-    div()
-        .id(id)
+    sharex_ui::a11y::RangeA11y::new(name, value as f64, min as f64, max as f64, 1.0)
+        .apply(div().id(id), gpui::Role::Slider, on_step)
         .track_focus(focus)
         .relative()
         .h(px(18.0))
@@ -365,11 +398,7 @@ fn fluent_combo_glyph(color: Rgba8) -> impl IntoElement {
             let top = (12.0 - 1095.0 * scale) / 2.0 - 0.5;
             let (x0, y0) = (f32::from(bounds.origin.x) + 0.5, f32::from(bounds.origin.y));
             let points = POINTS.map(|(x, y)| gpui::point(px(x0 + (x - 19.0) * scale), px(y0 + top + (y - 486.0) * scale)));
-            let mut path = gpui::PathBuilder::fill();
-            path.add_polygon(&points, true);
-            if let Ok(path) = path.build() {
-                window.paint_path(path, hsla(color));
-            }
+            sharex_ui::hairline::fill_polygon(window, &points, hsla(color));
         },
     )
     .size(px(12.0))
@@ -402,6 +431,16 @@ fn combo(id: impl Into<ElementId>, text: impl Into<SharedString>, min_width: f32
         .when(hover, |d| d.hover(|s| s.bg(hsla(COMBO_HOVER)).border_color(hsla(FIELD_BORDER_HOVER))))
         .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().child(text))
         .child(div().flex_none().mr(px(6.0)).child(glyph))
+}
+
+/// The 14 px circle of a `RadioButton`: a black dot on the accent when `checked`, else an outline in `outline`.
+pub fn radio_glyph(checked: bool, outline: Rgba8, cx: &App) -> gpui::Div {
+    let circle = div().flex_none().size(px(14.0)).rounded_full().flex().items_center().justify_center();
+    if checked {
+        circle.bg(hsla(accent_border(cx))).child(div().size(px(6.0)).rounded_full().bg(gpui::black()))
+    } else {
+        circle.scaled_border(1.0).border_color(hsla(outline))
+    }
 }
 
 /// `CheckBox`: a 20px box (radius 2, the field fill and a grey outline; checked, light with a dark check) in a 20 high

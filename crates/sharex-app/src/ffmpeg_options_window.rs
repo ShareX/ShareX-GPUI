@@ -1008,7 +1008,7 @@ impl FfmpegOptionsWindow {
     fn browse_ffmpeg(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ffmpeg_path = self.resolved_ffmpeg_path(cx);
         let start = crate::picker_types::ffmpeg_start_folder(&ffmpeg_path, crate::picker_types::program_files_folder().as_deref());
-        let receiver = sharex_ui::open_dialog::prompt_for_paths(
+        let receiver = sharex_ui::open_dialog::prompt_for_path(
             sharex_ui::open_dialog::OpenOptions::file()
                 .file_types(crate::picker_types::ffmpeg_types())
                 .start_folder_opt(start)
@@ -1016,12 +1016,7 @@ impl FfmpegOptionsWindow {
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else {
-                return;
-            };
-            let Some(chosen) = paths.into_iter().next() else {
-                return;
-            };
+            let Some(chosen) = receiver.await else { return };
             let _ = this.update_in(cx, |view, window, cx| {
                 let text = chosen.to_string_lossy().into_owned();
                 view.model.options.override_cli_path = true;
