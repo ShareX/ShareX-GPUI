@@ -1204,7 +1204,7 @@ photo_editor:
   PropertiesPanel_StrokeColon: "Traccia:"
   PropertiesPanel_TextColor: "Colore testo"
   PropertiesPanel_ToggleSmartFilter: "Attiva/disattiva filtro avanzato"
-  PropertiesPanel_TrackingColon: "Crenatura:"
+  PropertiesPanel_TrackingColon: "Spaziatura caratteri:"
   PropertiesPanel_Underline: "Sottolineato"
   ReplaceColorEditor_AddToSampleTip: "Aggiungi al campione (Maiusc+clic)"
   ReplaceColorEditor_ClickToSample: "Fai clic per campionare un colore"

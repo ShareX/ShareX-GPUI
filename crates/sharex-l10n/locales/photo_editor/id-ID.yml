@@ -875,7 +875,7 @@ photo_editor:
   Filters_PolarCoordinates: "Koordinat polar"
   Filters_RadialBlur: "Buram radial"
   Filters_ReduceNoise: "Kurangi derau"
-  Filters_Ripple: "riak"
+  Filters_Ripple: "Riak"
   Filters_Sharpen: "Pertajam"
   Filters_SharpenEdges: "Pertajam tepi"
   Filters_SharpenMore: "Pertajam lagi"

@@ -302,7 +302,7 @@ image_effects:
   ImageEffect_Rotate: "หมุน"
   ImageEffect_RoundedCorners: "มุมโค้งมน"
   ImageEffect_Saturation: "ความอิ่มตัวของสี"
-  ImageEffect_Scale: "มาตราส่วน"
+  ImageEffect_Scale: "ปรับขนาด"
   ImageEffect_SelectiveColor: "เลือกเฉพาะสี"
   ImageEffect_Sepia: "ซีเปีย"
   ImageEffect_Shadow: "เงา"

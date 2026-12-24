@@ -495,7 +495,7 @@ uploaders:
   PrivateBinExpiration_W1: "1 minggu"
   PrivateBinExpiration_Y1: "1 tahun"
   PrivateBinFormat_Markdown: "Markdown"
-  PrivateBinFormat_PlainText: "teks biasa"
+  PrivateBinFormat_PlainText: "Teks biasa"
   PrivateBinFormat_SyntaxHighlighting: "Penyorotan sintaks"
   PrivateBin_Server_requires_authorization: "Server memerlukan otorisasi."
   Pushbullet_Device_key_is_missing: "Kunci perangkat tidak ada."

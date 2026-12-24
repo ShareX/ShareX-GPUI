@@ -875,7 +875,7 @@ photo_editor:
   Filters_PolarCoordinates: "Coordenadas polares"
   Filters_RadialBlur: "Desenfoque radial"
   Filters_ReduceNoise: "Reducir ruido"
-  Filters_Ripple: "ondulación"
+  Filters_Ripple: "Ondulación"
   Filters_Sharpen: "Enfocar"
   Filters_SharpenEdges: "Enfocar bordes"
   Filters_SharpenMore: "Enfocar más"

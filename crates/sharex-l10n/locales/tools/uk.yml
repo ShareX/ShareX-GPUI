@@ -446,7 +446,7 @@ tools:
   MouseHighlighter_Radius: "Радіус (px):"
   MouseHighlighter_RecordingHelp: "Щоб підсвічувати клацання в записах, увімкніть опцію підсвічування миші в Налаштування завдань → Захоплення → Запис екрана."
   MouseHighlighter_ReleaseCrosshairs: "Показати перехрестя під час відпускання додаткової кнопки"
-  MouseHighlighter_Ripple: "пульсація"
+  MouseHighlighter_Ripple: "Пульсація"
   MouseHighlighter_RippleDuration: "Тривалість пульсації (мс):"
   MouseHighlighter_RippleIntensity: "Інтенсивність пульсації:"
   MouseHighlighter_RippleSize: "Розмір хвилі (px):"

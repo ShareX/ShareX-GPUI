@@ -495,7 +495,7 @@ uploaders:
   PrivateBinExpiration_W1: "1 tuần"
   PrivateBinExpiration_Y1: "1 năm"
   PrivateBinFormat_Markdown: "Markdown"
-  PrivateBinFormat_PlainText: "văn bản thuần"
+  PrivateBinFormat_PlainText: "Văn bản thuần"
   PrivateBinFormat_SyntaxHighlighting: "Tô sáng cú pháp"
   PrivateBin_Server_requires_authorization: "Máy chủ yêu cầu ủy quyền."
   Pushbullet_Device_key_is_missing: "Thiếu khóa thiết bị."

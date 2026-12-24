@@ -356,7 +356,7 @@ main:
   CustomUploaderSettingsWindow_InsertSyntaxToken: "插入語法標記"
   CustomUploaderSettingsWindow_JSONPathResponseValue: "JSONPath 回應值"
   CustomUploaderSettingsWindow_Method: "方法"
-  CustomUploaderSettingsWindow_Minify: "最小化"
+  CustomUploaderSettingsWindow_Minify: "壓縮"
   CustomUploaderSettingsWindow_Name: "名稱"
   CustomUploaderSettingsWindow_NamePlaceholder: "留空時使用要求主機"
   CustomUploaderSettingsWindow_New: "新增"

@@ -495,7 +495,7 @@ uploaders:
   PrivateBinExpiration_W1: "1 săptămână"
   PrivateBinExpiration_Y1: "1 an"
   PrivateBinFormat_Markdown: "Markdown"
-  PrivateBinFormat_PlainText: "text simplu"
+  PrivateBinFormat_PlainText: "Text simplu"
   PrivateBinFormat_SyntaxHighlighting: "Evidențierea sintaxei"
   PrivateBin_Server_requires_authorization: "Serverul necesită autorizare."
   Pushbullet_Device_key_is_missing: "Cheia dispozitivului lipsește."

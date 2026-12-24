@@ -495,7 +495,7 @@ uploaders:
   PrivateBinExpiration_W1: "1 week"
   PrivateBinExpiration_Y1: "1 jaar"
   PrivateBinFormat_Markdown: "Markdown"
-  PrivateBinFormat_PlainText: "platte tekst"
+  PrivateBinFormat_PlainText: "Platte tekst"
   PrivateBinFormat_SyntaxHighlighting: "Syntaxismarkering"
   PrivateBin_Server_requires_authorization: "De server vereist autorisatie."
   Pushbullet_Device_key_is_missing: "De apparaatsleutel ontbreekt."

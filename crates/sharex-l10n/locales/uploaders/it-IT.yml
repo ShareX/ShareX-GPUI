@@ -495,7 +495,7 @@ uploaders:
   PrivateBinExpiration_W1: "1 settimana"
   PrivateBinExpiration_Y1: "1 anno"
   PrivateBinFormat_Markdown: "Markdown"
-  PrivateBinFormat_PlainText: "testo normale"
+  PrivateBinFormat_PlainText: "Testo normale"
   PrivateBinFormat_SyntaxHighlighting: "Evidenziazione sintassi"
   PrivateBin_Server_requires_authorization: "Il server richiede l’autorizzazione."
   Pushbullet_Device_key_is_missing: "Chiave del dispositivo mancante."

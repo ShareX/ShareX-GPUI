@@ -495,7 +495,7 @@ uploaders:
   PrivateBinExpiration_W1: "1 hét"
   PrivateBinExpiration_Y1: "1 év"
   PrivateBinFormat_Markdown: "Markdown"
-  PrivateBinFormat_PlainText: "egyszerű szöveg"
+  PrivateBinFormat_PlainText: "Egyszerű szöveg"
   PrivateBinFormat_SyntaxHighlighting: "Szintaxiskiemelés"
   PrivateBin_Server_requires_authorization: "A kiszolgáló engedélyezést igényel."
   Pushbullet_Device_key_is_missing: "Hiányzik az eszközkulcs."

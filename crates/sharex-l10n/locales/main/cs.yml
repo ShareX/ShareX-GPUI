@@ -356,7 +356,7 @@ main:
   CustomUploaderSettingsWindow_InsertSyntaxToken: "Vložit token syntaxe"
   CustomUploaderSettingsWindow_JSONPathResponseValue: "Hodnota odpovědi JSONPath"
   CustomUploaderSettingsWindow_Method: "Metoda"
-  CustomUploaderSettingsWindow_Minify: "Minimalizovat"
+  CustomUploaderSettingsWindow_Minify: "Zhustit"
   CustomUploaderSettingsWindow_Name: "Název"
   CustomUploaderSettingsWindow_NamePlaceholder: "Při ponechání prázdné se použije hostitel požadavku"
   CustomUploaderSettingsWindow_New: "Nové"

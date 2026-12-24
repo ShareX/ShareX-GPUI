@@ -268,7 +268,7 @@ helpers:
   ProxyMethod_Automatic: "Automático"
   ProxyMethod_Manual: "Manual"
   ProxyMethod_None: "Nenhum"
-  RandomEmojiRepeatUsingN: "emoji aleatório. Repetir utilizando {n}"
+  RandomEmojiRepeatUsingN: "Emoji aleatório. Repetir utilizando {n}"
   RandomNonAmbiguousAlphanumericCharRepeatUsingN: "Aleatório alfanumérico não ambíguo. Repetir utilizando {n}"
   RegionCaptureAction_CancelCapture: "Cancelar captura"
   RegionCaptureAction_CaptureActiveMonitor: "Capturar monitor ativo"

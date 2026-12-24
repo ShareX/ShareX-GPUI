@@ -201,7 +201,7 @@ image_effects:
   ImageEffectProperty_OutlineOnly: "Apenas contorno"
   ImageEffectProperty_OutlineSize: "Tamanho do contorno"
   ImageEffectProperty_OutlineUseGradient: "Utilizar gradiente no contorno"
-  ImageEffectProperty_Padding: "Preenchimento"
+  ImageEffectProperty_Padding: "Espaçamento interno"
   ImageEffectProperty_PaletteSize: "Tamanho da paleta"
   ImageEffectProperty_Percentage: "Percentagem"
   ImageEffectProperty_Placement: "Posicionamento"

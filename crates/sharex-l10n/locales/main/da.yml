@@ -272,7 +272,7 @@ main:
   AutoCaptureWindow_CustomRegion: "Brugerdefineret område"
   AutoCaptureWindow_Fullscreen: "Fuld skærm"
   AutoCaptureWindow_NoRegion: "Intet område valgt"
-  AutoCaptureWindow_Ready: "Færdig"
+  AutoCaptureWindow_Ready: "Klar"
   AutoCaptureWindow_Region: "X: {0}, Y: {1}, bredde: {2}, højde: {3}"
   AutoCaptureWindow_RepeatTime: "Gentagelsesinterval:"
   AutoCaptureWindow_Seconds: "sekunder"

@@ -356,7 +356,7 @@ main:
   CustomUploaderSettingsWindow_InsertSyntaxToken: "구문 토큰 삽입"
   CustomUploaderSettingsWindow_JSONPathResponseValue: "JSONPath 응답 값"
   CustomUploaderSettingsWindow_Method: "메서드"
-  CustomUploaderSettingsWindow_Minify: "축소"
+  CustomUploaderSettingsWindow_Minify: "압축"
   CustomUploaderSettingsWindow_Name: "이름"
   CustomUploaderSettingsWindow_NamePlaceholder: "비워 두면 요청 호스트 사용"
   CustomUploaderSettingsWindow_New: "새로 만들기"

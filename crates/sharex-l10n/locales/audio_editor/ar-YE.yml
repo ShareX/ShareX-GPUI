@@ -50,7 +50,7 @@ audio_editor:
   Param_decay: "التلاشي"
   Param_delay: "التأخير"
   Param_depth: "العمق"
-  Param_drive: "الدفع"
+  Param_drive: "التشبع"
   Param_feedback: "التكرارات"
   Param_frequency: "التردد"
   Param_gain: "الكسب"

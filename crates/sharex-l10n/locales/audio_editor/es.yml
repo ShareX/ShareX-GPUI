@@ -13,7 +13,7 @@ audio_editor:
   Decibels: "{0} dB"
   DuplicateTrack: "Duplicar pista"
   EditAudio: "Editar audio..."
-  Effect_Chorus: "Coro"
+  Effect_Chorus: "Chorus"
   Effect_Compressor: "Compresor"
   Effect_Distortion: "Distorsión"
   Effect_Echo: "Eco"

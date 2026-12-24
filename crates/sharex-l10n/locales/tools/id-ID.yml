@@ -446,7 +446,7 @@ tools:
   MouseHighlighter_Radius: "Jari-jari (px):"
   MouseHighlighter_RecordingHelp: "Untuk menyorot klik dalam rekaman, aktifkan opsi penyorot mouse di Pengaturan tugas → Tangkap → Perekam layar."
   MouseHighlighter_ReleaseCrosshairs: "Tampilkan garis bidik pada pelepasan tombol sekunder"
-  MouseHighlighter_Ripple: "riak"
+  MouseHighlighter_Ripple: "Riak"
   MouseHighlighter_RippleDuration: "Durasi riak (ms):"
   MouseHighlighter_RippleIntensity: "Intensitas riak:"
   MouseHighlighter_RippleSize: "Ukuran riak (px):"

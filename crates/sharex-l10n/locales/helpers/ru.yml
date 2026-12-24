@@ -157,7 +157,7 @@ helpers:
   HotkeyType_FileUpload: "Загрузить файл"
   HotkeyType_FolderUpload: "Загрузка папки"
   HotkeyType_HashCheck: "Проверка хеша"
-  HotkeyType_IconConverter: "конвертер значков"
+  HotkeyType_IconConverter: "Конвертер значков"
   HotkeyType_ImageBeautifier: "Украшатель изображений"
   HotkeyType_ImageCombiner: "Объединитель изображений"
   HotkeyType_ImageComparer: "Сравнение изображений"
