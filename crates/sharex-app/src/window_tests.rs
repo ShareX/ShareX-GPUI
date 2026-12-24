@@ -36,7 +36,9 @@ fn check(show: fn(&mut App), closes: bool, cx: &mut TestAppContext) {
     let windows = cx.windows();
     assert_eq!(windows.len(), 1);
     let mut window = VisualTestContext::from_window(windows[0], cx);
-    for (w, h) in [(900.0, 700.0), (200.0, 120.0), (2600.0, 1500.0)] {
+    // Each at another scale of the display, too.
+    for (w, h, scale) in [(900.0, 700.0, 1.0), (200.0, 120.0, 1.25), (2600.0, 1500.0, 1.5)] {
+        window.simulate_scale_factor_change(scale);
         window.simulate_resize(size(px(w), px(h)));
         window.run_until_parked();
         window.update(|window, cx| window.draw(cx).clear(cx));
