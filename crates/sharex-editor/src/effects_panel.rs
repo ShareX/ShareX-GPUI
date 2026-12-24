@@ -254,6 +254,9 @@ impl EditorView {
     pub(crate) fn choose_effect(&mut self, def: &'static EffectDefinition, window: &mut Window, cx: &mut Context<Self>) {
         push_recent(&mut self.editor.options.recent_effects, def.id);
         self.close_effect_browser(window, cx);
+        // The favorites menu opens with an effect panel open: its preview is taken back first, or the new effect would
+        // start from it.
+        self.cancel_effect(window, cx);
         if def.immediate {
             self.run_effect(def, &def.defaults(), None, window, cx);
             return;
@@ -386,6 +389,9 @@ impl EditorView {
     }
 
     /// Apply: the original comes back and the effect is applied to it as one undo step.
+    #[cfg(test)]
+    pub(crate) fn fuzz_apply(&mut self, window: &mut Window, cx: &mut Context<Self>) { self.apply_effect(window, cx) }
+
     fn apply_effect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.effects.session.take() else { return };
         window.focus(&self.focus, cx);
