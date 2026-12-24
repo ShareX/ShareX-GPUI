@@ -145,7 +145,7 @@ impl Parser<'_> {
                     continue;
                 }
             let Some(name) = tag_name(group, tag) else { continue };
-            if let Some(v) = format_value(group, tag, &raw) {
+            if let Some(v) = format_value(group, tag, &raw, self.le) {
                 c.add(group, name, v);
             }
         }
@@ -247,14 +247,14 @@ fn format_numbers(v: &[f64]) -> String {
     v.iter().map(|&x| if x.is_nan() { "undefined".to_string() } else { fmt(x, "0.#####") }).collect::<Vec<_>>().join(", ")
 }
 
-fn format_value(group: &str, tag: u16, raw: &Raw) -> Option<String> {
+fn format_value(group: &str, tag: u16, raw: &Raw, le: bool) -> Option<String> {
     match raw {
         Raw::Text(t) => return Some(t.clone()),
         Raw::Bytes(b) => {
             return Some(if (0x9C9B..=0x9C9F).contains(&tag) {
                 utf16(b, false).trim_end_matches('\0').to_string()
             } else if tag == 0x9286 {
-                decode_user_comment(b)
+                decode_user_comment(b, le)
             } else if tag == 0x927C {
                 format!("{} bytes", n0(b.len() as u64))
             } else if tag == 0x9000 || tag == 0xA000 {
@@ -376,20 +376,43 @@ fn format_value(group: &str, tag: u16, raw: &Raw) -> Option<String> {
     })
 }
 
-fn decode_user_comment(b: &[u8]) -> String {
+/// `DecodeUserComment`: the first eight bytes name the encoding. Its Unicode has no set byte order; legacy takes it as
+/// big-endian, but what writes a little-endian file usually writes the comment that way too.
+fn decode_user_comment(b: &[u8], le: bool) -> String {
     if b.len() <= 8 {
         return decode_text(b);
     }
     let enc = ascii(&b[..8]);
     let enc = enc.trim_end_matches(['\0', ' ']);
     match enc {
-        "UNICODE" => utf16(&b[8..], true).trim_end_matches('\0').to_string(),
+        "UNICODE" => {
+            let text = &b[8..];
+            match text {
+                [0xFE, 0xFF, rest @ ..] => utf16(rest, true),
+                [0xFF, 0xFE, rest @ ..] => utf16(rest, false),
+                _ => utf16(text, !utf16_is_little_endian(text, le)),
+            }
+            .trim_end_matches('\0')
+            .to_string()
+        }
         "ASCII" => decode_text(&b[8..]),
         _ => decode_text(b),
     }
 }
 
+/// Whether UTF-16 without a byte order mark is little-endian. The high byte of Latin letters, digits, spaces and
+/// punctuation is zero, so the side with more zeros is the high one; `default` when that doesn't tell.
+fn utf16_is_little_endian(b: &[u8], default: bool) -> bool {
+    let zeros = |side: usize| b.iter().skip(side).step_by(2).filter(|&&x| x == 0).count();
+    match zeros(1).cmp(&zeros(0)) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => default,
+    }
+}
+
 fn tag_name(group: &str, tag: u16) -> Option<&'static str> {
+
     if group == "GPS" {
         return Some(match tag {
             0x0000 => "GPS Version",
@@ -800,6 +823,28 @@ pub(super) fn read_xmp(data: &[u8], c: &mut Collector) {
         count += 1;
         if count >= 256 {
             return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Unicode user comment is read in the byte order it was written in: a mark says which, else its zero bytes do, else
+    /// it is the file's.
+    #[test]
+    fn a_unicode_user_comment_reads_in_either_byte_order() {
+        let comment = |text: &str, le: bool| -> Vec<u8> {
+            let units = text.encode_utf16().flat_map(|u| if le { u.to_le_bytes() } else { u.to_be_bytes() });
+            b"UNICODE\0".iter().copied().chain(units).collect()
+        };
+        for file_le in [true, false] {
+            for text_le in [true, false] {
+                assert_eq!(decode_user_comment(&comment("Hi there", text_le), file_le), "Hi there");
+                assert_eq!(decode_user_comment(&comment("\u{FEFF}写真", text_le), file_le), "写真");
+            }
+            assert_eq!(decode_user_comment(&comment("写真", file_le), file_le), "写真");
         }
     }
 }
