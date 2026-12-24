@@ -999,19 +999,17 @@ impl PhotoEditorWindow {
         let mask = if has_selection { "layer.mask.revealSelection" } else { "layer.mask.revealAll" };
         // The panel is disabled without a document (`IsEnabled = doc != null`), so its buttons show no tooltips then.
         let has_doc = self.active_doc().is_some();
-        let button = |n: usize, key: &'static str, tip: Key, id: &'static str, checked: bool, cx: &mut Context<Self>| {
+        let button = |n: usize, key: &'static str, tip: Key, checked: bool| {
             let tip = tr(tip);
             // `IconButton`: `Button.icon`, padding 5, 28 by 26, a 16px icon.
             controls::icon_button(("pe-layers-button", n), tip, key, 16.0, (28.0, 26.0), checked)
                 .relative()
                 .map(|d| if has_doc { d.tip_styled(tip, crate::window::tooltip_style()) } else { sharex_ui::a11y::help_text(d, tip) })
-                // The commands themselves, not `Execute` (#1293).
-                .on_click(cx.listener(move |v, _, window, cx| v.run_from_panel(id, window, cx)))
         };
+        // The commands themselves, not `Execute` (#1293).
+        let run = |id: &'static str| cx.listener(move |v: &mut Self, _: &gpui::ClickEvent, window, cx| v.run_from_panel(id, window, cx));
         let adjust_store = self.layers.adjust.clone();
-        let adjust = controls::icon_button(("pe-layers-button", 3usize), tr(s::LayersPanel_NewFillOrAdjustmentTip), icons::ADJUSTMENT, 16.0, (28.0, 26.0), false)
-            .relative()
-            .map(|d| if has_doc { d.tip_styled(tr(s::LayersPanel_NewFillOrAdjustmentTip), crate::window::tooltip_style()) } else { sharex_ui::a11y::help_text(d, tr(s::LayersPanel_NewFillOrAdjustmentTip)) })
+        let adjust = button(3, icons::ADJUSTMENT, s::LayersPanel_NewFillOrAdjustmentTip, false)
             .child(measure(adjust_store))
             .on_click(cx.listener(|v, _, window, cx| v.open_adjustment_flyout(window, cx)));
         let trash_store = self.layers.trash.clone();
@@ -1021,14 +1019,14 @@ impl PhotoEditorWindow {
             .flex()
             .justify_end()
             .gap(px(2.0))
-            .child(button(0, icons::LINK, s::LayersPanel_LinkTip, "layer.link", false, cx))
-            .child(button(1, icons::EFFECTS, s::LayersPanel_AddLayerStyleTip, "layer.style", false, cx))
-            .child(button(2, icons::MASK, s::LayersPanel_AddLayerMaskTip, mask, false, cx))
+            .child(button(0, icons::LINK, s::LayersPanel_LinkTip, false).on_click(run("layer.link")))
+            .child(button(1, icons::EFFECTS, s::LayersPanel_AddLayerStyleTip, false).on_click(run("layer.style")))
+            .child(button(2, icons::MASK, s::LayersPanel_AddLayerMaskTip, false).on_click(run(mask)))
             .child(adjust)
-            .child(button(4, icons::FOLDER, s::LayersPanel_NewGroupTip, "layer.newGroup", false, cx))
-            .child(button(5, icons::NEW_LAYER, s::LayersPanel_NewLayerTip, "layer.new", false, cx))
+            .child(button(4, icons::FOLDER, s::LayersPanel_NewGroupTip, false).on_click(run("layer.newGroup")))
+            .child(button(5, icons::NEW_LAYER, s::LayersPanel_NewLayerTip, false).on_click(run("layer.new")))
             // Highlighted while a dragged layer is over it (`SetOverTrash`).
-            .child(button(6, icons::TRASH, s::LayersPanel_DeleteLayerTip, "layer.delete", over_trash, cx).child(measure(trash_store)))
+            .child(button(6, icons::TRASH, s::LayersPanel_DeleteLayerTip, over_trash).on_click(run("layer.delete")).child(measure(trash_store)))
             .into_any_element()
     }
 }
