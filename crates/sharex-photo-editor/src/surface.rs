@@ -267,7 +267,8 @@ impl Mask {
         Some((pixmap, r.left - area.left, r.top - area.top))
     }
 
-    /// `ImageOps.ToMask`: alpha, or straight luminance times alpha, of every pixel.
+    /// `ImageOps.ToMask`: alpha, or straight luminance times alpha, of every pixel. An opaque grey keeps its value: C#
+    /// cuts the product off, which makes many of them one darker each time a project's masks are read.
     pub fn from_pixmap(pixmap: &Pixmap, use_alpha: bool) -> Mask {
         let data = pixmap
             .data()
@@ -277,6 +278,10 @@ impl Mask {
                 if use_alpha {
                     (p >> 24) as u8
                 } else {
+                    let [v, g, b, a] = [px[0], px[1], px[2], px[3]];
+                    if a == 255 && v == g && v == b {
+                        return v;
+                    }
                     let (r, g, b, a) = color::unpack(p);
                     (color::luminance(r, g, b) * a * 255.0).clamp(0.0, 255.0) as u8
                 }

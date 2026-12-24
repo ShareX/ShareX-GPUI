@@ -1181,6 +1181,20 @@ mod tests {
         assert_eq!(parse_color("zzzzzz"), Color::BLACK);
     }
 
+    #[test]
+    fn a_soft_mask_reads_back_as_it_was() {
+        let mask = Mask::from_data(16, 16, (0..=255).collect());
+        let mut doc = PhotoDocument::new(16, 16);
+        doc.set_selection_live(Some(mask.clone()));
+        let layer = doc.active_layer.unwrap();
+        doc.find_layer_mut(layer).unwrap().mask = Some(mask.clone());
+        let mut buf = std::io::Cursor::new(Vec::new());
+        write_to(&doc, &mut buf).unwrap();
+        let read = read_from(buf).unwrap();
+        assert_eq!(read.selection().unwrap().data(), mask.data());
+        assert_eq!(read.active().unwrap().mask.as_ref().unwrap().data(), mask.data());
+    }
+
     fn archive(json: &str) -> std::io::Cursor<Vec<u8>> {
         let mut buf = std::io::Cursor::new(Vec::new());
         {
