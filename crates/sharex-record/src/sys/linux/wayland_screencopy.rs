@@ -6,7 +6,8 @@
 
 use crate::PixelRect;
 use crate::sys::linux::pixel::{
-    FrameFormat, blit_desktop_source_to_bgra, blit_scaled_to_bgra, convert_and_crop_to_bgra, fill_opaque_black,
+    FrameFormat, Rotation, blit_desktop_source_to_bgra, blit_scaled_to_bgra, blit_turned_to_bgra, convert_and_crop_to_bgra,
+    fill_opaque_black,
 };
 use anyhow::{Context, Result, bail};
 use memmap2::MmapMut;
@@ -82,8 +83,8 @@ struct OutputInfo {
     mode_w: u32,
     mode_h: u32,
     scale: i32,
-    /// Whether the output is turned a quarter, so its mode's width and height are the upright ones swapped.
-    turned: bool,
+    /// How the compositor turns the desktop onto the output.
+    transform: wl_output::Transform,
     /// The largest scale of all outputs, whose pixel grid the desktop is on (`sharex-capture` lays the monitors out the
     /// same way); 0.0 until [`set_grid_scale`] ran.
     grid_scale: f64,
@@ -92,7 +93,13 @@ struct OutputInfo {
 impl OutputInfo {
     /// The mode's size as the desktop sees the output, upright.
     fn upright_mode(&self) -> (u32, u32) {
-        if self.turned { (self.mode_h, self.mode_w) } else { (self.mode_w, self.mode_h) }
+        if self.is_turned() { (self.mode_h, self.mode_w) } else { (self.mode_w, self.mode_h) }
+    }
+
+    /// Whether the output is turned a quarter, so its mode's width and height are the upright ones swapped.
+    fn is_turned(&self) -> bool {
+        use wl_output::Transform;
+        matches!(self.transform, Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270)
     }
 
     /// The output's own pixels per logical unit, 0.0 when unknown.
@@ -110,13 +117,14 @@ impl OutputInfo {
         if self.grid_scale > 0.0 && self.has_logical && self.logical_w > 0 && self.logical_h > 0 {
             return grid_rect((self.logical_x, self.logical_y, self.logical_w, self.logical_h), self.upright_mode(), self.grid_scale);
         }
-        let w = if self.mode_w > 0 {
-            self.mode_w
+        let (mode_w, mode_h) = self.upright_mode();
+        let w = if mode_w > 0 {
+            mode_w
         } else {
             (self.logical_w.max(0) as u32).saturating_mul(self.scale.max(1) as u32)
         };
-        let h = if self.mode_h > 0 {
-            self.mode_h
+        let h = if mode_h > 0 {
+            mode_h
         } else {
             (self.logical_h.max(0) as u32).saturating_mul(self.scale.max(1) as u32)
         };
@@ -276,6 +284,22 @@ pub fn pick_preferred_shm_format(formats: &[wl_shm::Format]) -> Option<wl_shm::F
         .find(|preferred| formats.contains(preferred))
 }
 
+/// What frames of an output with this transform need to stand upright, `None` for nothing. An error for the flipped quarter
+/// turns, where the order of flip and turn differs between compositors: those go through the portal.
+fn rotation_for_transform(transform: wl_output::Transform) -> Result<Option<Rotation>> {
+    use wl_output::Transform;
+    Ok(match transform {
+        Transform::Normal => None,
+        Transform::_90 => Some(Rotation::Clockwise90),
+        Transform::_180 => Some(Rotation::Clockwise180),
+        Transform::_270 => Some(Rotation::Clockwise270),
+        Transform::Flipped => Some(Rotation::FlipHorizontal),
+        // A horizontal flip and 180 degrees, in either order.
+        Transform::Flipped180 => Some(Rotation::FlipVertical),
+        other => bail!("unsupported output transform {other:?}"),
+    })
+}
+
 #[derive(Default)]
 struct WlrFrameResult {
     buffer_info: Option<(wl_shm::Format, u32, u32, u32)>,
@@ -314,6 +338,8 @@ struct WaylandState {
     wlr_frame: WlrFrameResult,
     ext_sessions: Vec<ExtSessionState>,
     ext_frame_outcome: ExtFrameOutcome,
+    /// The transform the compositor told with the frame, which the buffer has.
+    ext_frame_transform: Option<wl_output::Transform>,
 }
 
 impl WaylandState {
@@ -329,6 +355,7 @@ impl WaylandState {
             wlr_frame: WlrFrameResult::default(),
             ext_sessions: Vec::new(),
             ext_frame_outcome: ExtFrameOutcome::Pending,
+            ext_frame_transform: None,
         }
     }
 }
@@ -366,7 +393,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                         mode_w: 0,
                         mode_h: 0,
                         scale: 1,
-                        turned: false,
+                        transform: wl_output::Transform::Normal,
                         grid_scale: 0.0,
                     });
                 }
@@ -442,8 +469,7 @@ impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
         match event {
             wl_output::Event::Geometry { x, y, transform, .. } => {
                 if let WEnum::Value(t) = transform {
-                    use wl_output::Transform;
-                    out.turned = matches!(t, Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270);
+                    out.transform = t;
                 }
                 if !out.has_logical {
                     out.logical_x = x;
@@ -650,6 +676,9 @@ impl Dispatch<ext_image_copy_capture_frame_v1::ExtImageCopyCaptureFrameV1, ()> f
         _: &QueueHandle<Self>,
     ) {
         match event {
+            ext_image_copy_capture_frame_v1::Event::Transform { transform: WEnum::Value(t) } => {
+                state.ext_frame_transform = Some(t);
+            }
             ext_image_copy_capture_frame_v1::Event::Ready => {
                 state.ext_frame_outcome = ExtFrameOutcome::Ready;
             }
@@ -674,6 +703,7 @@ struct ExtOutputSession {
     has_valid_frame: bool,
     last_format: Option<FrameFormat>,
     last_dims: (u32, u32, usize),
+    last_rotation: Option<Rotation>,
 }
 
 impl Drop for ExtOutputSession {
@@ -703,6 +733,10 @@ impl WaylandScreencopyCapturer {
         if state.outputs.is_empty() {
             bail!("Wayland compositor advertised no wl_output objects.");
         }
+        // Before the recording starts, while another capture can still take over.
+        for out in &state.outputs {
+            rotation_for_transform(out.transform)?;
+        }
 
         let mut ext_sessions = Vec::new();
         match protocol {
@@ -731,6 +765,7 @@ impl WaylandScreencopyCapturer {
                         has_valid_frame: false,
                         last_format: None,
                         last_dims: (0, 0, 0),
+                        last_rotation: None,
                     });
                 }
                 // Wait for initial buffer constraints (`done` event).
@@ -813,7 +848,7 @@ impl WaylandScreencopyCapturer {
         let intersecting_len = intersecting.len();
         for sess_idx in intersecting {
             let output = &self.state.outputs[self.ext_sessions[sess_idx].output_idx];
-            let (out_rect, resampled) = (output.physical_rect(), output.resampled());
+            let (out_rect, resampled, transform) = (output.physical_rect(), output.resampled(), output.transform);
 
             for _attempt in 0..2 {
                 let s_state = &self.state.ext_sessions[sess_idx];
@@ -839,6 +874,7 @@ impl WaylandScreencopyCapturer {
                 }
 
                 self.state.ext_frame_outcome = ExtFrameOutcome::Pending;
+                self.state.ext_frame_transform = None;
                 let frame = ext_sess.session.create_frame(&qh, ());
                 let wl_buf = &ext_sess.shm_buf.as_ref().unwrap().buffer;
                 frame.attach_buffer(wl_buf);
@@ -876,6 +912,7 @@ impl WaylandScreencopyCapturer {
                         ext_sess.has_valid_frame = true;
                         ext_sess.last_format = Some(frame_fmt);
                         ext_sess.last_dims = (w, h, stride as usize);
+                        ext_sess.last_rotation = rotation_for_transform(self.state.ext_frame_transform.unwrap_or(transform))?;
                         break;
                     }
                     ExtFrameOutcome::RetryConstraints => {
@@ -904,7 +941,13 @@ impl WaylandScreencopyCapturer {
             {
                 let (w, h, stride) = ext_sess.last_dims;
                 let pixels = &buf.mmap[..];
-                if resampled {
+                if let Some(rotation) = ext_sess.last_rotation {
+                    // One output: nothing cleared the rest of the region yet.
+                    if intersecting_len == 1 {
+                        fill_opaque_black(dst_bgra);
+                    }
+                    blit_turned_to_bgra(pixels, w, h, stride, frame_fmt, false, rotation, out_rect, dst_rect, dst_bgra);
+                } else if resampled {
                     // One output: nothing cleared the rest of the region yet.
                     if intersecting_len == 1 {
                         fill_opaque_black(dst_bgra);
@@ -975,8 +1018,9 @@ impl WaylandScreencopyCapturer {
             let out = &self.state.outputs[intersecting[0]];
             let out_rect = out.physical_rect();
             let resampled = out.resampled();
-            // A resampled output's region isn't its pixels: take the whole output and resize from it.
-            let region_req = if resampled { None } else { out.logical_region_for_physical(dst_rect) };
+            let rotation = rotation_for_transform(out.transform)?;
+            // A resampled or turned output's region isn't its pixels: take the whole output and draw from it.
+            let region_req = if resampled || rotation.is_some() { None } else { out.logical_region_for_physical(dst_rect) };
             let wl_output = out.wl_output.clone();
 
             self.state.wlr_frame = WlrFrameResult::default();
@@ -1001,6 +1045,11 @@ impl WaylandScreencopyCapturer {
             let (fmt, w, h, stride, y_invert) = copy_res?;
 
             let buf = self.wlr_shm_buf.as_ref().unwrap();
+            if let Some(rotation) = rotation {
+                fill_opaque_black(dst_bgra);
+                blit_turned_to_bgra(&buf.mmap[..], w, h, stride as usize, fmt, y_invert, rotation, out_rect, dst_rect, dst_bgra);
+                return Ok(());
+            }
             if resampled {
                 fill_opaque_black(dst_bgra);
                 blit_scaled_to_bgra(&buf.mmap[..], w, h, stride as usize, fmt, y_invert, out_rect, dst_rect, dst_bgra);
@@ -1031,7 +1080,7 @@ impl WaylandScreencopyCapturer {
         fill_opaque_black(dst_bgra);
         for out_idx in intersecting {
             let out = &self.state.outputs[out_idx];
-            let (out_rect, resampled) = (out.physical_rect(), out.resampled());
+            let (out_rect, resampled, rotation) = (out.physical_rect(), out.resampled(), rotation_for_transform(out.transform)?);
             let wl_output = out.wl_output.clone();
 
             self.state.wlr_frame = WlrFrameResult::default();
@@ -1042,6 +1091,10 @@ impl WaylandScreencopyCapturer {
             let (fmt, w, h, stride, y_invert) = copy_res?;
 
             let buf = self.wlr_shm_buf.as_ref().unwrap();
+            if let Some(rotation) = rotation {
+                blit_turned_to_bgra(&buf.mmap[..], w, h, stride as usize, fmt, y_invert, rotation, out_rect, dst_rect, dst_bgra);
+                continue;
+            }
             if resampled {
                 blit_scaled_to_bgra(&buf.mmap[..], w, h, stride as usize, fmt, y_invert, out_rect, dst_rect, dst_bgra);
                 continue;
@@ -1262,7 +1315,19 @@ mod tests {
     }
 
     #[test]
+    fn turned_outputs_are_drawn_upright_except_the_flipped_quarter_turns() {
+        use wl_output::Transform;
+        assert_eq!(rotation_for_transform(Transform::Normal).unwrap(), None);
+        assert_eq!(rotation_for_transform(Transform::_90).unwrap(), Some(Rotation::Clockwise90));
+        assert_eq!(rotation_for_transform(Transform::_270).unwrap(), Some(Rotation::Clockwise270));
+        assert_eq!(rotation_for_transform(Transform::Flipped180).unwrap(), Some(Rotation::FlipVertical));
+        assert!(rotation_for_transform(Transform::Flipped90).is_err());
+        assert!(rotation_for_transform(Transform::Flipped270).is_err());
+    }
+
+    #[test]
     fn outputs_below_the_largest_scale_are_placed_on_its_grid() {
+
         assert_eq!(grid_rect((2048, 0, 1920, 1080), (1920, 1080), 1.25), PixelRect::new(2560, 0, 2400, 1350));
         assert_eq!(grid_rect((0, 0, 2048, 1152), (2560, 1440), 1.25), PixelRect::new(0, 0, 2560, 1440));
         assert_eq!(grid_rect((0, 0, 1707, 960), (2560, 1440), 1.5), PixelRect::new(0, 0, 2560, 1440));
