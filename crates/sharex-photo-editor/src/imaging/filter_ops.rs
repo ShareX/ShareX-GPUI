@@ -719,7 +719,8 @@ pub fn fibers(source: &Pixmap, foreground: Color, background: Color, variance: f
 pub fn vignette(source: &Pixmap, amount: f32, size: f32) -> Pixmap {
     let mut px = Px::of(source);
     let (w, h) = (px.width, px.height);
-    let radius = ((w * w + h * h) as f32).sqrt() / 2.0;
+    // In 64 bits: C#'s `int` overflows for an image over 46,340 pixels long.
+    let radius = ((w as i64 * w as i64 + h as i64 * h as i64) as f32).sqrt() / 2.0;
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     // `SKColors.Black.WithAlpha((byte)(amount * 255))`.
     let end_alpha = (amount * 255.0) as u8 as f32 / 255.0;
@@ -963,4 +964,18 @@ pub fn polar(source: &Pixmap, to_polar: bool) -> Pixmap {
         let radius = y / h * max_r;
         (cx + angle.sin() * radius, cy - angle.cos() * radius)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vignette_darkens_only_the_ends_of_a_very_long_image() {
+        let mut white = new_pixmap(50_000, 1);
+        white.data_mut().fill(255);
+        let out = Px::of(&vignette(&white, 1.0, 0.6));
+        assert_eq!(out.at(25_000, 0), 0xFFFF_FFFF);
+        assert!(out.at(0, 0) & 0xFF < 8 && out.at(49_999, 0) & 0xFF < 8);
+    }
 }
