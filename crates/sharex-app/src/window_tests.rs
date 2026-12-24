@@ -7,14 +7,14 @@ use crate::tasks::TaskItem;
 use gpui::{point, px, size, App, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
 use image::RgbaImage;
 use sharex_core::settings::TaskSettings;
-use sharex_core::{AppPaths, TaskStatus};
+use sharex_core::{AppPaths, TaskStatus, TaskViewMode};
 use sharex_ui::settings::SettingsView;
 use sharex_uploaders::{DataKind, UploadResult};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-fn check(show: fn(&mut App), cx: &mut TestAppContext) {
+fn check(show: fn(&mut App), closes: bool, cx: &mut TestAppContext) {
     // Some windows load on threads of their own.
     cx.executor().allow_parking();
     let dir = crate::test_support::temp_dir("window-tests");
@@ -68,7 +68,9 @@ fn check(show: fn(&mut App), cx: &mut TestAppContext) {
             }
         }
     }
-    window.simulate_close();
+    if closes {
+        window.simulate_close();
+    }
     if let Some(open) = cx.windows().first() {
         open.update(cx, |_, window, _| window.remove_window()).unwrap();
     }
@@ -100,12 +102,27 @@ fn task(error: Option<&str>) -> TaskItem {
     task
 }
 
+fn upload() -> crate::before_upload_window::Info {
+    crate::before_upload_window::Info { data: crate::before_upload_window::DataType::Image, file_name: "picture.png".into(), image: Some(Arc::new(image())) }
+}
+
+/// The main window with tasks of every kind, in the list or as thumbnails.
+fn main_window(view: TaskViewMode, cx: &mut App) {
+    let state = AppState::get_mut(cx);
+    state.config.task_view_mode = view;
+    for (id, error) in [(1, None), (2, Some("It failed.")), (3, None)] {
+        state.tasks.push(TaskItem { id, ..task(error) });
+    }
+    state.tasks.push(TaskItem { id: 4, file_name: "ملف".into(), file_path: None, url: None, status: TaskStatus::Working, upload_result: None, ..task(None) });
+    crate::main_window::open(cx).unwrap();
+}
+
 /// A test for each window: its name and what shows it.
 macro_rules! windows {
-    ($($name:ident: $show:expr;)*) => {
+    (closes: $closes:literal; $($name:ident: $show:expr;)*) => {
         $(#[gpui::test]
         fn $name(cx: &mut TestAppContext) {
-            check($show, cx);
+            check($show, $closes, cx);
         })*
     };
 }
@@ -113,6 +130,7 @@ macro_rules! windows {
 // Windows that read nothing of the computer and start nothing by being opened, and don't maximize, which GPUI's test
 // window can't.
 windows! {
+    closes: true;
     about: crate::about_window::show;
     animated_gif_maker: crate::animated_gif_maker_window::show;
     animated_gif_trimmer: |cx| crate::animated_gif_trimmer_window::show(None, TaskSettings::default(), cx);
@@ -147,16 +165,28 @@ windows! {
     // With something to show.
     after_capture: |cx| crate::after_capture_window::show(Arc::new(image()), Default::default(), TaskSettings::default(), |_, _, _| {}, cx);
     after_capture_file: |cx| crate::after_capture_window::show_file(picture(), TaskSettings::default(), |_, _| {}, cx);
+    before_upload: |cx| drop(crate::before_upload_window::ask(upload(), TaskSettings::default(), cx));
     after_upload: |cx| crate::after_upload_window::show(task(None), Some(1200), false, cx);
     file_exists: |cx| drop(crate::file_exist_window::ask(picture(), cx));
     hash_checker_file: |cx| crate::hash_checker_window::show(Some(picture()), &TaskSettings::default(), cx);
     image_combiner_files: |cx| crate::image_combiner_window::show(vec![picture(), picture()], TaskSettings::default(), cx);
     image_converter_files: |cx| crate::image_converter_window::show(vec![picture(), picture()], cx);
     image_resizer_files: |cx| crate::image_resizer_window::show(vec![picture()], cx);
+    large_file: |cx| drop(crate::upload_confirmation_window::ask(crate::upload_confirmation_window::Kind::LargeFile, cx));
+    many_files: |cx| drop(crate::upload_confirmation_window::ask(crate::upload_confirmation_window::Kind::MultiUpload(12), cx));
     metadata_file: |cx| crate::metadata_window::show(Some(picture()), cx);
     qr_code_text: |cx| crate::qr_code_window::show(crate::qr_code_window::Start::Text("https://example.com".into()), cx);
     response_json: |cx| crate::response_window::show(uploaded("{\"a\": [1, {\"b\": null}]}"), cx);
     response_xml: |cx| crate::response_window::show(uploaded("<a><b c='1'>text</b></a>"), cx);
     task_error: |cx| crate::error_window::show_task_errors(&task(Some("It failed.\nTwice.")), cx);
     video_thumbnailer: |cx| crate::video_thumbnailer_window::show(TaskSettings::default(), cx);
+}
+
+// Closing these ends ShareX or finishes its first start, so they are only opened and drawn.
+windows! {
+    closes: false;
+    main_empty: |cx| crate::main_window::open(cx).unwrap();
+    main_list: |cx| main_window(TaskViewMode::ListView, cx);
+    main_thumbnails: |cx| main_window(TaskViewMode::ThumbnailView, cx);
+    start_screen: |cx| crate::start_screen::show(|_| {}, cx);
 }
