@@ -1225,6 +1225,7 @@ impl EditorView {
         if self.editor.document.annotations.is_empty() {
             return;
         }
+        self.cancel_effect(window, cx);
         let flat = self.flattened();
         let changes = self.editor.flatten(flat);
         self.apply(changes, window, cx);
@@ -1249,6 +1250,10 @@ impl EditorView {
     }
 
     pub(crate) fn insert_image_with(&mut self, image: image::RgbaImage, path: Option<String>, placement: InsertPlacement, window: &mut Window, cx: &mut Context<Self>) {
+        if placement != InsertPlacement::Center {
+            // The canvas grows: around the image itself, not around an effect that was not applied.
+            self.cancel_effect(window, cx);
+        }
         let (cw, ch) = (self.editor.document.width() as i64, self.editor.document.height() as i64);
         let (w, h) = (image.width() as i64, image.height() as i64);
         let top_left = match placement {
@@ -2265,7 +2270,8 @@ impl EditorView {
     /// Grows the canvas around the selected annotation when it crosses the image edge and auto expand is on, keeping
     /// the view in place when the canvas grows left or up (`ExpandCanvasToFit`).
     fn auto_expand_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.editor.options.auto_expand_canvas {
+        // Not while an effect is previewed: the canvas would grow around the preview, which was not applied.
+        if !self.editor.options.auto_expand_canvas || self.effect_panel_open() {
             return;
         }
         let Some(id) = self.editor.selected().map(|a| a.id) else { return };
@@ -2828,6 +2834,51 @@ mod tests {
             assert_eq!((v.editor.document.width(), v.editor.document.height()), (200, 200));
             assert!(v.notification.is_some());
         });
+    }
+
+    /// An edit that changes the image itself must not keep an effect that was never applied.
+    #[gpui::test]
+    fn an_edit_of_the_image_leaves_an_effect_preview_out(cx: &mut gpui::TestAppContext) {
+        type Edit = fn(&mut EditorView, &mut Window, &mut Context<EditorView>);
+        let edits: [(&str, Edit); 4] = [
+            ("insert below", |v, window, cx| v.insert_image_with(image::RgbaImage::new(20, 20), None, InsertPlacement::CanvasExpandDown, window, cx)),
+            ("flatten", |v, window, cx| v.flatten_image(window, cx)),
+            ("canvas size", |v, window, cx| {
+                v.toggle_canvas_size(window, cx);
+                v.canvas_resize.as_mut().unwrap().rect = sharex_annotate::Rect::new(-10.0, -10.0, 410.0, 310.0);
+                v.toggle_canvas_size(window, cx);
+            }),
+            ("auto expand", |v, window, cx| {
+                v.editor.options.auto_expand_canvas = true;
+                v.editor.nudge_selected(-100.0, 0.0);
+                v.auto_expand_selected(window, cx);
+                v.cancel_effect(window, cx);
+            }),
+        ];
+        let effect = sharex_imaging::effects::find("brightness").expect("the brightness effect");
+        for (name, edit) in edits {
+            let (view, cx) = editor(false, cx);
+            cx.executor().allow_parking();
+            view.update_in(cx, |v, window, cx| {
+                v.choose_effect(effect, window, cx);
+                v.set_effect_value(0, sharex_imaging::effects::Value::Number(-50.0), false, window, cx);
+            });
+            // The preview is drawn on a thread of its own.
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                cx.run_until_parked();
+                if view.update(cx, |v, _| v.editor.document.image.get_pixel(200, 200).0 != [255; 4]) {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "{name}: no preview");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            view.update_in(cx, |v, window, cx| {
+                edit(v, window, cx);
+                assert_eq!(v.editor.document.image.get_pixel(200, 200).0, [255; 4], "{name}");
+                assert!(!v.effect_panel_open(), "{name}");
+            });
+        }
     }
 
     #[gpui::test]

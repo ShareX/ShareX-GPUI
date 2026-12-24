@@ -70,6 +70,8 @@ impl EditorView {
     /// (`BeginCanvasResize`, `StartCanvasResize`).
     fn begin_canvas_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commit_text(window, cx);
+        // The canvas grows around the image itself, not around an effect that was not applied.
+        self.cancel_effect(window, cx);
         let mut changes = self.editor.cancel_interaction();
         self.editor.pending_crop = None;
         changes |= self.editor.select(None);
