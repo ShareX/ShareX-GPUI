@@ -30,13 +30,19 @@ fn entry(group: &str, tag: &str, value: &str) -> MetadataValue {
 }
 
 /// ShareX's `MetadataService.ReadMetadataAsync` for the same two files, recorded from ShareX, without the File Name
-/// (the files had another name there) and the File System times (they depend on the checkout).
+/// (the files had another name there) and the File System times (they depend on the checkout). The items of XMP lists,
+/// which ShareX leaves out but for their languages, are expected in their place.
 #[test]
 fn images_read_like_sharex() {
+    let lists = [("Dublin Core title", "A title"), ("Dublin Core title (fr)", "Un titre"), ("Dublin Core subject", "one"), ("Dublin Core subject", "two & three")];
     for name in ["jpg", "png"] {
         let path = fixture(&format!("full.{name}")).to_string_lossy().into_owned();
         let theirs: serde_json::Value = serde_json::from_slice(&std::fs::read(fixture(&format!("sharex-full_{name}.json"))).unwrap()).unwrap();
-        let theirs: Vec<serde_json::Value> = theirs["read"].as_array().unwrap().iter().filter(|x| x[1] != "File Name").cloned().collect();
+        let mut theirs: Vec<serde_json::Value> =
+            theirs["read"].as_array().unwrap().iter().filter(|x| x[1] != "File Name" && x[1] != "lang").cloned().collect();
+        let rating = theirs.iter().position(|x| x[1] == "XMP Rating").unwrap();
+        theirs.splice(rating..rating, lists.map(|(tag, value)| serde_json::json!(["XMP", tag, value])));
+
         let ours: Vec<serde_json::Value> = read(&path)
             .into_iter()
             .filter(|m| m.group != "File System" && m.tag != "File Name")

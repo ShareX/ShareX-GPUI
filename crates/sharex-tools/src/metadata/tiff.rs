@@ -732,7 +732,11 @@ fn icc_text(t: &[u8]) -> Option<String> {
 
 // ---------------------------------------------------------------- XMP
 
+/// The namespace of `xml:lang`.
+const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+
 fn friendly(ns: Option<&str>, local: &str) -> String {
+
     let prefix = match ns.unwrap_or("") {
         "http://purl.org/dc/elements/1.1/" => "Dublin Core",
         "http://ns.adobe.com/xap/1.0/" => "XMP",
@@ -749,7 +753,9 @@ fn structural(local: &str) -> bool {
 }
 
 /// `XmpMetadataReader.Read`: from the first `<` to the last `>`; attributes
-/// first, then the leaf elements, at most 256 values.
+/// first, then the leaf elements, at most 256 values. The items of a list (`rdf:li` in an Alt, Bag or Seq: titles,
+/// keywords, creators) go under the name of the property the list belongs to. Legacy skips them all, and shows their
+/// `xml:lang` as entries of their own.
 pub(super) fn read_xmp(data: &[u8], c: &mut Collector) {
     let Some(start) = data.iter().position(|&b| b == b'<') else { return };
     let Some(end) = data.iter().rposition(|&b| b == b'>') else { return };
@@ -762,7 +768,7 @@ pub(super) fn read_xmp(data: &[u8], c: &mut Collector) {
     let elements: Vec<roxmltree::Node> = doc.descendants().filter(|n| n.is_element()).collect();
     for e in &elements {
         for a in e.attributes() {
-            if structural(a.name()) {
+            if structural(a.name()) || a.namespace() == Some(XML_NAMESPACE) {
                 continue;
             }
             c.add("XMP", &friendly(a.namespace(), a.name()), a.value());
@@ -773,7 +779,12 @@ pub(super) fn read_xmp(data: &[u8], c: &mut Collector) {
         }
     }
     for e in &elements {
-        if e.children().any(|n| n.is_element()) || structural(e.tag_name().name()) {
+        if e.children().any(|n| n.is_element()) {
+            continue;
+        }
+        let list = e.parent_element().filter(|p| e.tag_name().name() == "li" && matches!(p.tag_name().name(), "Alt" | "Bag" | "Seq"));
+        let name_node = list.and_then(|l| l.parent_element()).unwrap_or(*e);
+        if structural(name_node.tag_name().name()) {
             continue;
         }
         let value: String = e.descendants().filter(|n| n.is_text()).filter_map(|n| n.text()).collect();
@@ -781,12 +792,8 @@ pub(super) fn read_xmp(data: &[u8], c: &mut Collector) {
         if value.is_empty() {
             continue;
         }
-        let name_node = match e.parent_element() {
-            Some(p) if p.tag_name().name() == "Alt" => p.parent_element().unwrap_or(*e),
-            _ => *e,
-        };
         let mut name = friendly(name_node.tag_name().namespace(), name_node.tag_name().name());
-        if let Some(lang) = e.attribute(("http://www.w3.org/XML/1998/namespace", "lang")) {
+        if let Some(lang) = e.attribute((XML_NAMESPACE, "lang")).filter(|&lang| lang != "x-default") {
             name.push_str(&format!(" ({lang})"));
         }
         c.add("XMP", &name, value);
