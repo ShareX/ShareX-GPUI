@@ -203,6 +203,8 @@ pub struct EditorView {
     panning: Option<(Point<Pixels>, Point<f32>)>,
     pub(crate) toolbars_hidden: bool,
     pub(crate) notification: Option<Notification>,
+    /// How many toasts were shown: each one's timer closes only its own.
+    notifications: u64,
     pub(crate) notification_hovered: bool,
     /// Where the context menu is open, in window coordinates.
     pub(crate) context_menu: Option<Point<Pixels>>,
@@ -358,6 +360,7 @@ impl EditorView {
             panning: None,
             toolbars_hidden: false,
             notification: None,
+            notifications: 0,
             notification_hovered: false,
             context_menu: None,
             modal: None,
@@ -1136,7 +1139,8 @@ impl EditorView {
         if !self.editor.options.show_notifications || text.trim().is_empty() {
             return;
         }
-        let version = self.notification.as_ref().map_or(0, |n| n.version) + 1;
+        self.notifications += 1;
+        let version = self.notifications;
         self.notification = Some(Notification { icon, text: SharedString::from(text.to_string()), version });
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -2792,6 +2796,25 @@ mod tests {
             toolbar::apply_color(v, Popup::ShadowColor, Rgba8::BLACK, None);
             assert_eq!(v.editor.selected().unwrap().shadow, Some(sharex_annotate::Shadow { blur_radius: 20.0, color: Rgba8::BLACK, ..own }));
         });
+    }
+
+    /// The timer of a toast closed by a click doesn't close the next one early.
+    #[gpui::test]
+    fn a_toast_stays_for_its_own_time(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        view.update(cx, |v, cx| {
+            v.editor.options.show_notifications = true;
+            v.notify(None, "first", cx);
+            v.notification = None;
+        });
+        cx.executor().advance_clock(Duration::from_millis(2000));
+        view.update(cx, |v, cx| v.notify(None, "second", cx));
+        cx.executor().advance_clock(Duration::from_millis(1000));
+        cx.run_until_parked();
+        assert!(view.update(cx, |v, _| v.notification.is_some()));
+        cx.executor().advance_clock(Duration::from_millis(1500));
+        cx.run_until_parked();
+        assert!(view.update(cx, |v, _| v.notification.is_none()));
     }
 
     #[gpui::test]
