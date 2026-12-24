@@ -681,7 +681,7 @@ photo_editor:
   EditorCommands_Undo: "Anular"
   EditorCommands_UngroupLayers: "Desagrupar camadas"
   EditorCommands_UnlinkLayers: "Desvincular camadas"
-  EditorCommands_UploadWithShareX: "Enviar com ShareX"
+  EditorCommands_UploadWithShareX: "Carregar com ShareX"
   EditorCommands_Vertical: "Vertical"
   EditorCommands_VerticalCenters: "Centros verticais"
   EditorCommands_WidthColon: "Largura:"
