@@ -1618,6 +1618,7 @@ impl Pages {
                     self.check(m::TaskSettingsWindow_AutoExpandCanvas, "ToolsSettings.ImageEditorOptions.AutoExpandCanvas", g),
                     canvas_fill_color,
                     self.check(m::TaskSettingsWindow_ShowNotifications, "ToolsSettings.ImageEditorOptions.ShowNotifications", g),
+                    self.check(m::TaskSettingsWindow_CompactImageEditorToolbar, "ToolsSettings.ImageEditorOptions.CompactToolbar", g),
                     Row::button(s(m::TaskSettingsWindow_CustomizeToolbarWithEllipsis), move |_, cx| open_editor_toolbar_editor(t, cx))
                         .enabled_when(self.own("UseDefaultToolsSettings")),
                 ],

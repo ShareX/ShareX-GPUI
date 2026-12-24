@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "الرفع من الحافظة"
   TaskSettingsWindow_Close: "إغلاق"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "إغلاق نافذة OCR بعد فتح رابط الخدمة"
+  TaskSettingsWindow_CompactImageEditorToolbar: "شريط أدوات مضغوط لمحرّر الصور"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "شريط أدوات مضغوط لالتقاط المنطقة"
   TaskSettingsWindow_ConfigureWithEllipsis: "تكوين..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "إنشاء صورة مصغرة فقط إذا كانت الصورة أكبر من حجم الصورة المصغرة"

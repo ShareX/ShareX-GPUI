@@ -183,7 +183,7 @@ pub struct EditorView {
     toolbar_layout: ToolbarLayout,
     color_picker: Option<toolbar::OpenColorPicker>,
     font_picker: Option<toolbar::OpenFontPicker>,
-    top_toolbar: crate::top_toolbar::TopToolbar,
+    pub(crate) top_toolbar: crate::top_toolbar::TopToolbar,
     /// A new-from-screenshot capture is running (`_isCapturingScreenshot`).
     pub(crate) capturing: bool,
     pub config: EditorConfig,
@@ -216,6 +216,8 @@ pub struct EditorView {
     hover_point: Option<sharex_annotate::Point>,
     panning: Option<(Point<Pixels>, Point<f32>)>,
     pub(crate) toolbars_hidden: bool,
+    /// Where the compact toolbar has the tool options.
+    pub(crate) tool_options: crate::compact_toolbar::ToolOptionsPlace,
     pub(crate) notification: Option<Notification>,
     /// How many toasts were shown: each one's timer closes only its own.
     notifications: u64,
@@ -377,6 +379,7 @@ impl EditorView {
             hover_point: None,
             panning: None,
             toolbars_hidden: false,
+            tool_options: Default::default(),
             notification: None,
             notifications: 0,
             notification_hovered: false,
@@ -1004,6 +1007,10 @@ impl EditorView {
         let ctrl = k.modifiers.control || k.modifiers.platform;
         let shift = k.modifiers.shift;
         let key = k.key.as_str();
+        if key == "escape" && self.popup.is_none() && std::mem::take(&mut self.tool_options.open) {
+            cx.notify();
+            return;
+        }
         // A tool's own hotkey goes before the editor's shortcuts, all but the keys that act on the selection.
         let reserved = crate::shortcuts::edits_selection(key) || matches!(key, "escape" | "enter");
         if self.modal.is_none() && !reserved && self.try_toolbar_hotkey(k, window, cx) {
@@ -1815,6 +1822,11 @@ impl EditorView {
         let p = Theme::get(cx).palette.clone();
         let zoom_text = format!("{} %", (self.zoom * 100.0).round() as i32);
         let zoom_open = self.popup == Some(Popup::Zoom);
+        let m = ToolbarHost::toolbar_metrics(self);
+        // `Border#BottomToolbarHost`, and `.compact`.
+        let sized = |normal: f32, compact: f32| px(if m.compact { compact } else { normal });
+        // They keep their background, unlike the compact top toolbar's.
+        let button = |b: IconButton| b.size(m.button()).icon_size(m.icon());
         let mut zoom = div().relative().child(
             DropdownButton::new(
                 "zoom",
@@ -1822,7 +1834,7 @@ impl EditorView {
                     .flex_1()
                     .flex()
                     .items_center()
-                    .child(div().mr(px(6.0)).child(icon(sharex_icons::app::ZOOM_IN, 20.0, p.text_secondary)))
+                    .child(div().mr(sized(6.0, 4.0)).child(icon(sharex_icons::app::ZOOM_IN, m.icon(), p.text_secondary)))
                     .child(
                         div()
                             .flex_1()
@@ -1836,7 +1848,9 @@ impl EditorView {
             )
             .stretch()
             .chevron_margin(8.0, 4.0)
-            .min_width(80.0)
+            .height(m.button())
+            .min_width(if m.compact { 0.0 } else { 80.0 })
+            .compact(m.compact)
             .open(zoom_open)
             .tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_ZoomCtrlWheel)).into_owned())
             .on_click(cx.listener(|v, _, _, cx| v.toggle_popup(Popup::Zoom, cx))),
@@ -1887,7 +1901,7 @@ impl EditorView {
                 .with_animation("zoom-popup-open", gpui::Animation::new(std::time::Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), |d, t| {
                     d.top(px(8.0 - 8.0 * t)).opacity(t)
                 });
-            zoom = zoom.child(Hanging::above(40.0, Align::Center).place(content, popup));
+            zoom = zoom.child(Hanging::above(m.button(), Align::Center).place(content, popup));
         }
 
         // The background and border are a layer under the buttons, not the row's own: GPUI paints a border over the
@@ -1898,8 +1912,8 @@ impl EditorView {
             .relative()
             .flex()
             .flex_row()
-            .gap(px(4.0))
-            .p(px(5.0))
+            .gap(sized(4.0, 1.0))
+            .p(sized(5.0, 3.0))
             .child(
                 div()
                     .absolute()
@@ -1907,19 +1921,19 @@ impl EditorView {
                     .bg(hsla(p.background_toolbar))
                     .border_1()
                     .border_color(hsla(p.border))
-                    .rounded_tl(px(4.0))
-                    .rounded_tr(px(4.0)),
+                    .rounded_tl(sized(4.0, 3.0))
+                    .rounded_tr(sized(4.0, 3.0)),
             )
             .child(zoom)
-            .child(div().mx(px(4.0)).h(px(38.0)).child(v_separator(&p).h(px(38.0))))
-            .children(self.shows_task_buttons().then(|| task_buttons(self.task.is_some(), cx)))
-            .child(IconButton::new("copy", sharex_icons::app::CLIPBOARD).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_CopyimagetoclipboardCtrlC)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.copy_to_clipboard(window, cx))))
-            .child(IconButton::new("save", sharex_icons::app::SAVE).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_SaveimageCtrlS)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.save(false, window, cx))))
-            .child(IconButton::new("save-as", sharex_icons::app::SAVE_AS).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_SaveimageasEllipsisCtrlShiftS)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.save(true, window, cx))))
+            .child(div().flex().items_center().mx(sized(4.0, 2.0)).h(sized(38.0, 28.0)).child(v_separator(&p).h(sized(38.0, 22.0))))
+            .children(self.shows_task_buttons().then(|| task_buttons(self.task.is_some(), m.compact, cx)))
+            .child(button(IconButton::new("copy", sharex_icons::app::CLIPBOARD)).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_CopyimagetoclipboardCtrlC)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.copy_to_clipboard(window, cx))))
+            .child(button(IconButton::new("save", sharex_icons::app::SAVE)).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_SaveimageCtrlS)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.save(false, window, cx))))
+            .child(button(IconButton::new("save-as", sharex_icons::app::SAVE_AS)).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_SaveimageasEllipsisCtrlShiftS)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.save(true, window, cx))))
             // Pin, print and upload are the host's (disabled in the standalone editor, as in ShareX).
-            .child(IconButton::new("pin", sharex_icons::app::PIN).disabled(self.config.services.pin.is_none()).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_PinimagetoscreenCtrlP)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.hand_to_host(crate::file_menu::HostAction::Pin, window, cx))))
-            .child(IconButton::new("print", sharex_icons::app::PRINTER).disabled(self.config.services.print.is_none()).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_PrintimageEllipsisCtrlShiftP)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.hand_to_host(crate::file_menu::HostAction::Print, window, cx))))
-            .child(IconButton::new("upload", sharex_icons::app::CLOUD_UPLOAD).disabled(self.config.services.upload.is_none()).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_UploadimageCtrlU)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.hand_to_host(crate::file_menu::HostAction::Upload, window, cx))))
+            .child(button(IconButton::new("pin", sharex_icons::app::PIN)).disabled(self.config.services.pin.is_none()).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_PinimagetoscreenCtrlP)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.hand_to_host(crate::file_menu::HostAction::Pin, window, cx))))
+            .child(button(IconButton::new("print", sharex_icons::app::PRINTER)).disabled(self.config.services.print.is_none()).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_PrintimageEllipsisCtrlShiftP)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.hand_to_host(crate::file_menu::HostAction::Print, window, cx))))
+            .child(button(IconButton::new("upload", sharex_icons::app::CLOUD_UPLOAD)).disabled(self.config.services.upload.is_none()).tooltip(sharex_ui::keys::shortcut_text(tr(s::EditorView_UploadimageCtrlU)).into_owned()).on_click(cx.listener(|v, _, window, cx| v.hand_to_host(crate::file_menu::HostAction::Upload, window, cx))))
     }
 }
 
@@ -1994,7 +2008,11 @@ impl ToolbarHost for EditorView {
 
     fn toolbar_metrics(&self) -> toolbar::ToolbarMetrics {
         // Docked to the top edge the toolbar keeps its flat top; anywhere else it is a floating panel.
-        toolbar::ToolbarMetrics { all_corners: self.top_toolbar.floating(), ..Default::default() }
+        toolbar::ToolbarMetrics { compact: self.editor.options.compact_toolbar, all_corners: self.top_toolbar.floating(), ..Default::default() }
+    }
+
+    fn toggle_tool_options(&mut self, cx: &mut Context<Self>) {
+        self.flip_tool_options(cx);
     }
 
     fn toolbar_layout(&self) -> &ToolbarLayout {
@@ -2187,14 +2205,16 @@ impl Render for EditorView {
         let show_toolbars = self.anim.toolbars.visible();
         let toolbars_shown = self.anim.toolbars.value(crate::transition::TOOLBARS);
         let toolbar_slide = crate::transition::TOOLBAR_SLIDE * (1.0 - toolbars_shown);
-        let options = toolbar::options_toolbar(self, window, cx);
+        let inline = self.editor.options.compact_toolbar.then(|| self.place_tool_options(window, cx));
+        let options = if inline.is_some() { None } else { toolbar::options_toolbar(self, window, cx) };
+        let options_popup = show_toolbars.then(|| self.tool_options_popup(window, cx)).flatten();
         let handle = crate::top_toolbar::drag_handle(&p, |this: &mut Self, e, _, cx| {
             if this.top_toolbar.mouse_down(e) {
                 this.save_top_toolbar_offset();
             }
             cx.notify();
         }, cx);
-        let main = toolbar::main_toolbar(self, Some(handle), self.config.show_file_menu, window, cx);
+        let main = toolbar::main_toolbar(self, Some(handle), self.config.show_file_menu, inline, window, cx);
         let drawn = self.top_toolbar.clamped(window.viewport_size());
         let measured = self.top_toolbar.bounds.clone();
         let bottom_measured = self.bottom_toolbar_bounds.clone();
@@ -2260,6 +2280,7 @@ impl Render for EditorView {
                         .child(main)
                         .children(options),
                 )
+                .children(options_popup)
             })
             .children(self.effect_browser(&p, window, cx))
             .children(self.notification_element(&p, window.scale_factor(), cx))
@@ -2418,42 +2439,45 @@ impl EditorView {
 const TASK_BUTTON_ICON_PACK: sharex_icons::IconPack = sharex_icons::IconPack::Modern;
 
 /// The task buttons (`ShowTaskButtons`): Cancel (red, 55x40, radius 0,4,4,0, icon on its right part) under a round
-/// 56px green Continue button that overlaps its left end and sticks out 8px above and below. Continue reads "Continue"
+/// 56px green Continue button that overlaps its left end and sticks out 8px above and below; all smaller in the
+/// compact toolbar. Continue reads "Continue"
 /// for an after capture task (`UseContinueWorkflow`) and "Run after capture tasks" otherwise; Cancel closes the editor
 /// as its close button does (`RequestClose`, which asks first when there are unsaved changes). Both icons come from
 /// [`TASK_BUTTON_ICON_PACK`].
-fn task_buttons(continue_workflow: bool, cx: &mut Context<EditorView>) -> impl IntoElement {
+fn task_buttons(continue_workflow: bool, compact: bool, cx: &mut Context<EditorView>) -> impl IntoElement {
+    let sized = |normal: f32, small: f32| px(if compact { small } else { normal });
+    let icon_size = if compact { 16.0 } else { 20.0 };
     let continue_tip = if continue_workflow { s::MainViewModel_ContinueEnter } else { s::MainViewModel_RunAfterCaptureTasksEnter };
     let (cancel_bg, cancel_border) = (Rgba8::rgb(0xDC2626), Rgba8::rgb(0xEF4444));
     let (continue_bg, continue_border) = (Rgba8::rgb(0x10B981), Rgba8::rgb(0x13DD9A));
     let fg = Rgba8::WHITE;
     div()
         .relative()
-        .w(px(90.0))
-        .h(px(40.0))
-        .ml(px(4.0))
-        .mr(px(10.0))
+        .w(sized(90.0, 62.0))
+        .h(sized(40.0, 28.0))
+        .ml(sized(4.0, 2.0))
+        .mr(sized(10.0, 4.0))
         .child(
             div()
                 .id("task-cancel")
                 .absolute()
                 .right_0()
                 .top_0()
-                .w(px(55.0))
-                .h(px(40.0))
-                .pl(px(27.0))
-                .pr(px(10.0))
+                .w(sized(55.0, 40.0))
+                .h(sized(40.0, 28.0))
+                .pl(sized(27.0, 18.0))
+                .pr(sized(10.0, 6.0))
                 .flex()
                 .items_center()
                 .justify_center()
                 .bg(hsla(cancel_bg))
                 .border_1()
                 .border_color(hsla(cancel_border))
-                .rounded_tr(px(4.0))
-                .rounded_br(px(4.0))
+                .rounded_tr(sized(4.0, 3.0))
+                .rounded_br(sized(4.0, 3.0))
                 .hover(move |s| s.bg(hsla(cancel_border)))
                 .tooltip(|window, cx| sharex_ui::tooltip::Tooltip::view(SharedString::from(tr(s::EditorView_CancelEsc)), window, cx))
-                .child(icon(sharex_icons::app::CLOSE, 20.0, fg).pack(TASK_BUTTON_ICON_PACK))
+                .child(icon(sharex_icons::app::CLOSE, icon_size, fg).pack(TASK_BUTTON_ICON_PACK))
                 .on_click(cx.listener(|v, _, window, cx| v.request_close(window, cx))),
         )
         .child(
@@ -2461,8 +2485,8 @@ fn task_buttons(continue_workflow: bool, cx: &mut Context<EditorView>) -> impl I
                 .id("task-continue")
                 .absolute()
                 .left_0()
-                .bottom(px(-8.0))
-                .size(px(56.0))
+                .bottom(sized(-8.0, -2.0))
+                .size(sized(56.0, 32.0))
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -2472,7 +2496,7 @@ fn task_buttons(continue_workflow: bool, cx: &mut Context<EditorView>) -> impl I
                 .border_color(hsla(continue_border))
                 .hover(move |s| s.bg(hsla(continue_border)))
                 .tooltip(move |window, cx| sharex_ui::tooltip::Tooltip::view(SharedString::from(tr(continue_tip)), window, cx))
-                .child(icon(sharex_icons::app::PLAY, 20.0, fg).pack(TASK_BUTTON_ICON_PACK))
+                .child(icon(sharex_icons::app::PLAY, icon_size, fg).pack(TASK_BUTTON_ICON_PACK))
                 .on_click(cx.listener(|v, _, window, cx| v.continue_task(window, cx))),
         )
 }
@@ -2872,6 +2896,44 @@ mod tests {
             v.hand_back_options(window, cx);
         });
         assert_eq!(copies.get(), 4);
+    }
+
+    /// The compact toolbar holds the tool options while they fit, and a button for a popup with them when they don't.
+    #[gpui::test]
+    fn the_compact_toolbar_stays_one_row_high(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = editor(false, cx);
+        let frames = |view: &Entity<EditorView>, cx: &mut VisualTestContext, width: f32| {
+            cx.simulate_resize(gpui::size(px(width), px(600.0)));
+            for _ in 0..3 {
+                view.update(cx, |_, cx| cx.notify());
+                draw_frame(cx);
+                cx.run_until_parked();
+            }
+            view.read_with(cx, |v, _| f32::from(v.top_toolbar.bounds.get().unwrap().size.height))
+        };
+        assert!(frames(&view, cx, 1800.0) > 80.0, "two rows");
+        view.update(cx, |v, _| v.editor.options.compact_toolbar = true);
+        assert_eq!(frames(&view, cx, 1800.0), 34.0);
+        view.update(cx, |v, cx| v.flip_tool_options(cx));
+        assert_eq!(frames(&view, cx, 1800.0), 34.0);
+        assert!(!view.read_with(cx, |v, _| v.tool_options.open), "the options are in the row");
+
+        assert_eq!(frames(&view, cx, 500.0), 34.0);
+        view.update(cx, |v, cx| v.flip_tool_options(cx));
+        frames(&view, cx, 500.0);
+        assert!(view.read_with(cx, |v, _| v.tool_options.open));
+        view.update_in(cx, |v, window, cx| {
+            let keystroke = gpui::Keystroke::parse("escape").unwrap();
+            v.on_key_down(&KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }, window, cx);
+            assert!(!v.tool_options.open && v.editor.selected().is_some());
+            v.tool_options.open = true;
+        });
+        frames(&view, cx, 500.0);
+        cx.simulate_click(gpui::point(px(250.0), px(400.0)), gpui::Modifiers::default());
+        assert!(view.read_with(cx, |v, _| !v.tool_options.open && v.editor.selected().is_some()), "a press beside it only closes it");
+        view.update(cx, |v, _| v.tool_options.open = true);
+        frames(&view, cx, 1800.0);
+        assert!(!view.read_with(cx, |v, _| v.tool_options.open));
     }
 
     /// The timer of a toast closed by a click doesn't close the next one early.

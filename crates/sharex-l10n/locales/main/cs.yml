@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Nahrání schránky"
   TaskSettingsWindow_Close: "Zavřít"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Po otevření odkazu služby zavřít okno OCR"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Kompaktní panel nástrojů editoru obrázků"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Kompaktní panel nástrojů zachycení oblasti"
   TaskSettingsWindow_ConfigureWithEllipsis: "Nastavit..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Vytvořit miniaturu pouze v případě, že je obrázek větší než její velikost"

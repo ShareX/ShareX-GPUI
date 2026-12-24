@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "क्लिपबोर्ड अपलोड"
   TaskSettingsWindow_Close: "बंद करें"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "सेवा लिंक खोलने के बाद OCR विंडो बंद करें"
+  TaskSettingsWindow_CompactImageEditorToolbar: "छवि संपादक के लिए कॉम्पैक्ट टूलबार"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "क्षेत्र कैप्चर के लिए कॉम्पैक्ट टूलबार"
   TaskSettingsWindow_ConfigureWithEllipsis: "कॉन्फ़िगर करें..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "छवि थंबनेल आकार से बड़ी हो तभी थंबनेल बनाएँ"

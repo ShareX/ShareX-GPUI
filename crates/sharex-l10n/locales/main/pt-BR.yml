@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Envio da área de transferência"
   TaskSettingsWindow_Close: "Fechar"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Fechar janela de OCR após abrir o link do serviço"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Barra de ferramentas compacta do editor de imagem"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Barra de ferramentas compacta da captura de região"
   TaskSettingsWindow_ConfigureWithEllipsis: "Configurar..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Criar miniatura somente se a imagem for maior que o tamanho da miniatura"

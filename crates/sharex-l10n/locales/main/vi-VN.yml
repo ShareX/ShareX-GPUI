@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Tải lên từ bảng nhớ tạm"
   TaskSettingsWindow_Close: "Đóng"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "Đóng cửa sổ OCR sau khi mở liên kết dịch vụ"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Thanh công cụ trình chỉnh sửa ảnh thu gọn"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Thanh công cụ chụp vùng thu gọn"
   TaskSettingsWindow_ConfigureWithEllipsis: "Cấu hình..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Chỉ tạo hình thu nhỏ nếu ảnh lớn hơn kích thước hình thu nhỏ"

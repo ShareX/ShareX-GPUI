@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "Klembord uploaden"
   TaskSettingsWindow_Close: "Sluiten"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "OCR-venster sluiten na openen van servicelink"
+  TaskSettingsWindow_CompactImageEditorToolbar: "Compacte werkbalk voor de afbeeldingseditor"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "Compacte werkbalk voor gebiedsopname"
   TaskSettingsWindow_ConfigureWithEllipsis: "Configureren..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "Alleen miniatuur maken als de afbeelding groter is dan de miniatuurgrootte"

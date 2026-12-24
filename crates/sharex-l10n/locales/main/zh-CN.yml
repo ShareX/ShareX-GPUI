@@ -1041,6 +1041,7 @@ main:
   TaskSettingsWindow_ClipboardUpload: "剪贴板上传"
   TaskSettingsWindow_Close: "关闭"
   TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink: "打开服务链接后关闭 OCR 窗口"
+  TaskSettingsWindow_CompactImageEditorToolbar: "紧凑型图像编辑器工具栏"
   TaskSettingsWindow_CompactRegionCaptureToolbar: "紧凑型区域截图工具栏"
   TaskSettingsWindow_ConfigureWithEllipsis: "配置..."
   TaskSettingsWindow_CreateThumbnailOnlyIfImageIsBiggerThanThumbnailSize: "仅当图像大于缩略图尺寸时创建缩略图"
