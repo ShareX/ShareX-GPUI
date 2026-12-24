@@ -1,7 +1,7 @@
 //! The Color picker window (`ShareX.HelpersLib.ColorPickerWindow`, `AdvancedColorPickerControl`), opened by Tools >
 //! Color picker and its hotkey (`TaskHelpers.ShowColorPickerDialog`): the color box and slider in six modes with the
-//! recent or standard colors under them, and beside them the current and previous colors, the alpha, the shades and the
-//! hues that go with the color, and the color as hex, RGB, HSB, CMYK and decimal, each with a button that copies it.
+//! recent or standard colors under them, and beside them the current and previous colors, the alpha, the shades of
+//! the color, and the color as hex, RGB, HSB, HSL, CMYK and decimal, each with a button that copies it.
 //! Colors are also picked from the screen or the clipboard. The logic is `sharex_tools::color_picker` and
 //! `sharex_imaging::color_convert`.
 //!
@@ -19,7 +19,7 @@ use gpui::{
 use sharex_core::settings::{ScreenColorPickerOptions, TaskSettings};
 use sharex_icons::app as i;
 use sharex_imaging::color::color_name;
-use sharex_imaging::color_convert::{self as cc, Cmyk, ColorFormat, Hsb};
+use sharex_imaging::color_convert::{self as cc, Cmyk, ColorFormat, Hsb, Hsl};
 use sharex_l10n::{helpers as h, tr};
 use sharex_media_ui::controls::{palette, tool_button, STRIP, STRIP_HEIGHT};
 use sharex_media_ui::frame;
@@ -104,10 +104,13 @@ enum Field {
     Hue,
     Saturation,
     Brightness,
+    HslHue,
+    HslSaturation,
+    Lightness,
 }
 
 impl Field {
-    const ALL: [Field; 13] = [
+    const ALL: [Field; 16] = [
         Field::Hex,
         Field::Decimal,
         Field::Red,
@@ -121,6 +124,9 @@ impl Field {
         Field::Hue,
         Field::Saturation,
         Field::Brightness,
+        Field::HslHue,
+        Field::HslSaturation,
+        Field::Lightness,
     ];
 
     /// A `NumericUpDown`'s `Maximum` (all have `Minimum="0"`); `None` for the text box.
@@ -129,7 +135,7 @@ impl Field {
             Field::Hex => None,
             Field::Decimal => Some(16_777_215),
             Field::Red | Field::Green | Field::Blue | Field::Alpha => Some(255),
-            Field::Hue => Some(360),
+            Field::Hue | Field::HslHue => Some(360),
             _ => Some(100),
         }
     }
@@ -146,9 +152,10 @@ impl Field {
             Field::Magenta => tr(h::ColorPickerWindow_Magenta_percent),
             Field::Yellow => tr(h::ColorPickerWindow_Yellow_percent),
             Field::Key => tr(h::ColorPickerWindow_Key_percent),
-            Field::Hue => tr(h::ColorPickerWindow_Hue_degrees),
-            Field::Saturation => tr(h::ColorPickerWindow_Saturation_percent),
+            Field::Hue | Field::HslHue => tr(h::ColorPickerWindow_Hue_degrees),
+            Field::Saturation | Field::HslSaturation => tr(h::ColorPickerWindow_Saturation_percent),
             Field::Brightness => tr(h::ColorPickerWindow_Brightness_percent),
+            Field::Lightness => tr(h::ColorPickerWindow_Lightness_percent),
         }
     }
 }
@@ -156,6 +163,7 @@ impl Field {
 /// What each box shows for a color (`SetColor`): rounded with .NET's `Math.Round`.
 fn field_text(field: Field, c: [u8; 4]) -> String {
     let hsb = Hsb::from_rgba(c);
+    let hsl = Hsl::from_rgba(c);
     let cmyk = Cmyk::from_rgba(c).percent();
     let round = |v: f64| (v.round_ties_even() as i64).to_string();
     match field {
@@ -172,6 +180,9 @@ fn field_text(field: Field, c: [u8; 4]) -> String {
         Field::Hue => round(hsb.hue360()),
         Field::Saturation => round(hsb.saturation100()),
         Field::Brightness => round(hsb.brightness100()),
+        Field::HslHue => round(hsl.hue360()),
+        Field::HslSaturation => round(hsl.saturation100()),
+        Field::Lightness => round(hsl.lightness100()),
     }
 }
 
@@ -201,6 +212,9 @@ fn color_from_fields(changed: Field, value: impl Fn(Field) -> i64, hex: &str) ->
         Field::Hue | Field::Saturation | Field::Brightness => {
             Some(Hsb::from_degrees(int(Field::Hue), int(Field::Saturation), int(Field::Brightness), byte(Field::Alpha)).to_rgba())
         }
+        Field::HslHue | Field::HslSaturation | Field::Lightness => {
+            Some(Hsl::from_degrees(int(Field::HslHue), int(Field::HslSaturation), int(Field::Lightness), byte(Field::Alpha)).to_rgba())
+        }
         Field::Cyan | Field::Magenta | Field::Yellow | Field::Key => {
             Some(Cmyk::from_percent(int(Field::Cyan), int(Field::Magenta), int(Field::Yellow), int(Field::Key), byte(Field::Alpha)).to_rgba())
         }
@@ -210,6 +224,7 @@ fn color_from_fields(changed: Field, value: impl Fn(Field) -> i64, hex: &str) ->
 /// `Copy`'s menu items: their label and the text they copy.
 fn copy_text(item: usize, c: [u8; 4]) -> String {
     let hsb = Hsb::from_rgba(c);
+    let hsl = Hsl::from_rgba(c);
     let cmyk = Cmyk::from_rgba(c).percent();
     let d = cc::one_decimal;
     match item {
@@ -218,7 +233,8 @@ fn copy_text(item: usize, c: [u8; 4]) -> String {
         2 => format!("#{}", cc::to_hex(c, ColorFormat::Rgb)),
         3 => format!("{}°, {}%, {}%", d(hsb.hue360()), d(hsb.saturation100()), d(hsb.brightness100())),
         4 => format!("{}%, {}%, {}%, {}%", d(cmyk[0]), d(cmyk[1]), d(cmyk[2]), d(cmyk[3])),
-        _ => cc::to_decimal(c, ColorFormat::Rgb).to_string(),
+        5 => cc::to_decimal(c, ColorFormat::Rgb).to_string(),
+        _ => format!("{}°, {}%, {}%", d(hsl.hue360()), d(hsl.saturation100()), d(hsl.lightness100())),
     }
 }
 
@@ -723,7 +739,7 @@ impl ColorPickerWindow {
             .h(px(FIELD_HEIGHT))
             .gap(px(4.0))
             .children(letter.map(|letter| {
-                div().id(field.label()).flex_none().w(px(11.0)).text_color(hsla(c::TEXT_DIM)).child(letter.to_string()).tip_styled(field.label(), pe::tooltip_style())
+                div().id(("color-letter", field as usize)).flex_none().w(px(11.0)).text_color(hsla(c::TEXT_DIM)).child(letter.to_string()).tip_styled(field.label(), pe::tooltip_style())
             }))
             .child(div().flex_1().min_w_0().child(input))
     }
@@ -781,15 +797,15 @@ impl ColorPickerWindow {
             .on_click(cx.listener(move |this, _, window, cx| this.pick(color, window, cx)))
     }
 
-    /// Colors made from the current one, side by side in one strip. They keep its alpha but are shown without it.
-    fn related_row(&self, id: &'static str, name: &'static str, colors: [[u8; 4]; model::RELATED], cx: &mut Context<Self>) -> gpui::Div {
-        let parts = colors.into_iter().enumerate().map(|(n, color)| {
+    /// The shades of the current color, side by side in one strip. They keep its alpha but are shown without it.
+    fn shades_row(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let parts = model::shades(self.color).into_iter().enumerate().map(|(n, color)| {
             let shown = rgba8(color).with_alpha(255);
             let edge = if color == self.color { c::WHITE } else { shown };
-            self.swatch((id, n), color, cx).rounded(px(0.0)).bg(hsla(shown)).border_color(hsla(edge)).flex_1().h_full()
+            self.swatch(("color-shade", n), color, cx).rounded(px(0.0)).bg(hsla(shown)).border_color(hsla(edge)).flex_1().h_full()
         });
         let outline = canvas(|_, _, _| {}, |b, _, window, _| paint_outline(b, window)).absolute().inset_0();
-        row(name).child(div().relative().flex_1().min_w_0().h(px(COLORS_HEIGHT)).flex().child(outline).children(parts.collect::<Vec<_>>()))
+        row(tr(h::ColorPickerWindow_Shades)).child(div().relative().flex_1().min_w_0().h(px(COLORS_HEIGHT)).flex().child(outline).children(parts.collect::<Vec<_>>()))
     }
 
     /// A tab of the palettes.
@@ -877,17 +893,18 @@ impl Render for ColorPickerWindow {
 
         let rgb = [Field::Red, Field::Green, Field::Blue];
         let hsb = [Field::Hue, Field::Saturation, Field::Brightness];
+        let hsl = [Field::HslHue, Field::HslSaturation, Field::Lightness];
         let cmyk = [Field::Cyan, Field::Magenta, Field::Yellow, Field::Key];
         let rows = div()
             .flex()
             .flex_col()
             .gap(px(8.0))
             .child(self.alpha_row(&p, window, cx))
-            .child(self.related_row("color-shade", tr(h::ColorPickerWindow_Shades), model::shades(self.color), cx))
-            .child(self.related_row("color-harmony", tr(h::ColorPickerWindow_Harmony), model::harmony(self.color), cx))
+            .child(self.shades_row(cx))
             .child(self.value_row(Field::Hex.label(), &[Field::Hex], 2, tr(h::ColorPickerWindow_Copy_hexadecimal), window, cx))
             .child(self.value_row(tr(h::ColorPickerWindow_RGB), &rgb, 1, tr(h::ColorPickerWindow_Copy_RGB), window, cx))
             .child(self.value_row(tr(h::ColorPickerWindow_HSB), &hsb, 3, tr(h::ColorPickerWindow_Copy_HSB), window, cx))
+            .child(self.value_row(tr(h::ColorPickerWindow_HSL), &hsl, 6, tr(h::ColorPickerWindow_Copy_HSL), window, cx))
             .child(self.value_row(tr(h::ColorPickerWindow_CMYK), &cmyk, 4, tr(h::ColorPickerWindow_Copy_CMYK), window, cx))
             .child(self.value_row(Field::Decimal.label(), &[Field::Decimal], 5, tr(h::ColorPickerWindow_Copy_decimal), window, cx));
         let copy_all = controls::button_frame("color-copy-all", tr(h::ColorPickerWindow_Copy_all_details), None)
@@ -949,6 +966,9 @@ mod tests {
             Field::Hue => 0,
             Field::Saturation => 100,
             Field::Brightness => 100,
+            Field::HslHue => 120,
+            Field::HslSaturation => 100,
+            Field::Lightness => 50,
             Field::Cyan | Field::Magenta | Field::Yellow => 0,
             Field::Key => 100,
             Field::Decimal => 0x010203,
@@ -956,6 +976,7 @@ mod tests {
         };
         assert_eq!(color_from_fields(Field::Green, values, ""), Some([10, 20, 30, 40]));
         assert_eq!(color_from_fields(Field::Hue, values, ""), Some([255, 0, 0, 40]));
+        assert_eq!(color_from_fields(Field::Lightness, values, ""), Some([0, 255, 0, 40]));
         assert_eq!(color_from_fields(Field::Key, values, ""), Some([0, 0, 0, 40]));
         assert_eq!(color_from_fields(Field::Decimal, values, ""), Some([1, 2, 3, 255]));
         assert_eq!(color_from_fields(Field::Hex, values, "#0A141E"), Some([10, 20, 30, 255]));
@@ -992,7 +1013,7 @@ mod tests {
 
     #[test]
     fn the_color_models_have_a_letter_for_each_box() {
-        assert_eq!([h::ColorPickerWindow_RGB, h::ColorPickerWindow_HSB, h::ColorPickerWindow_CMYK].map(|k| tr(k).chars().count()), [3, 3, 4]);
+        assert_eq!([h::ColorPickerWindow_RGB, h::ColorPickerWindow_HSB, h::ColorPickerWindow_HSL, h::ColorPickerWindow_CMYK].map(|k| tr(k).chars().count()), [3, 3, 3, 4]);
     }
 
     #[test]
@@ -1003,5 +1024,6 @@ mod tests {
         assert_eq!(copy_text(3, c), "30.1°, 100.0%, 100.0%");
         assert_eq!(copy_text(4, c), "0.0%, 49.8%, 100.0%, 0.0%");
         assert_eq!(copy_text(5, c), "16744448");
+        assert_eq!(copy_text(6, c), "30.1°, 100.0%, 50.0%");
     }
 }

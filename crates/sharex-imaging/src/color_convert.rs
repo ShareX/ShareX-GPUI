@@ -1,4 +1,4 @@
-//! Color conversions of the Color picker window (`ColorHelpers`, `HSB`, `CMYK`, `MyColor`): HSB and CMYK both ways,
+//! Color conversions of the Color picker window (`ColorHelpers`, `HSB`, `CMYK`, `MyColor`): HSB, HSL and CMYK both ways,
 //! hexadecimal and decimal in the three channel orders, text parsing and the standard palette. Colors are RGBA.
 
 use crate::color::to_cmyk;
@@ -92,6 +92,49 @@ impl Hsb {
         } else {
             px(0, 0, 0)
         }
+    }
+}
+
+/// Hue, saturation and lightness as in CSS, each 0..1, and the alpha. Only the Rust app has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hsl {
+    pub hue: f64,
+    pub saturation: f64,
+    pub lightness: f64,
+    pub alpha: u8,
+}
+
+impl Hsl {
+    pub fn from_degrees(hue360: i32, saturation100: i32, lightness100: i32, alpha: u8) -> Self {
+        let share = |v: i32, whole: f64| (f64::from(v) / whole).clamp(0.0, 1.0);
+        Self { hue: share(hue360, 360.0), saturation: share(saturation100, 100.0), lightness: share(lightness100, 100.0), alpha }
+    }
+
+    pub fn hue360(&self) -> f64 {
+        self.hue * 360.0
+    }
+
+    pub fn saturation100(&self) -> f64 {
+        self.saturation * 100.0
+    }
+
+    pub fn lightness100(&self) -> f64 {
+        self.lightness * 100.0
+    }
+
+    /// The hue is the same as in HSB.
+    pub fn from_rgba(c: [u8; 4]) -> Self {
+        let hsb = Hsb::from_rgba(c);
+        let lightness = hsb.brightness * (1.0 - hsb.saturation / 2.0);
+        let room = lightness.min(1.0 - lightness);
+        let saturation = if room <= 0.0 { 0.0 } else { ((hsb.brightness - lightness) / room).clamp(0.0, 1.0) };
+        Self { hue: hsb.hue, saturation, lightness, alpha: c[3] }
+    }
+
+    pub fn to_rgba(&self) -> [u8; 4] {
+        let brightness = self.lightness + self.saturation * self.lightness.min(1.0 - self.lightness);
+        let saturation = if brightness <= 0.0 { 0.0 } else { 2.0 * (1.0 - self.lightness / brightness) };
+        Hsb::new(self.hue, saturation, brightness, self.alpha).to_rgba()
     }
 }
 
@@ -237,15 +280,18 @@ pub fn one_decimal(v: f64) -> String {
     format!("{:.1}", (v * 10.0).round() / 10.0)
 }
 
-/// `MyColor.ToString`: every form of the color, as Copy all details copies it (CRLF line ends, as in the C# source).
+/// `MyColor.ToString`: every form of the color, as Copy all details copies it (CRLF line ends, as in the C# source), with
+/// HSL, which C# doesn't have.
 pub fn all_details(c: [u8; 4]) -> String {
     let hsb = Hsb::from_rgba(c);
+    let hsl = Hsl::from_rgba(c);
     let cmyk = Cmyk::from_rgba(c).percent();
     let d = one_decimal;
     format!(
-        "RGBA (Red, Green, Blue, Alpha) = {}, {}, {}, {}\r\nHSB (Hue, Saturation, Brightness) = {}°, {}%, {}%\r\nCMYK (Cyan, Magenta, Yellow, Key) = {}%, {}%, {}%, {}%\r\nHex (RGB, RGBA, ARGB) = #{}, #{}, #{}\r\nDecimal (RGB, RGBA, ARGB) = {}, {}, {}",
+        "RGBA (Red, Green, Blue, Alpha) = {}, {}, {}, {}\r\nHSB (Hue, Saturation, Brightness) = {}°, {}%, {}%\r\nHSL (Hue, Saturation, Lightness) = {}°, {}%, {}%\r\nCMYK (Cyan, Magenta, Yellow, Key) = {}%, {}%, {}%, {}%\r\nHex (RGB, RGBA, ARGB) = #{}, #{}, #{}\r\nDecimal (RGB, RGBA, ARGB) = {}, {}, {}",
         c[0], c[1], c[2], c[3],
         d(hsb.hue360()), d(hsb.saturation100()), d(hsb.brightness100()),
+        d(hsl.hue360()), d(hsl.saturation100()), d(hsl.lightness100()),
         d(cmyk[0]), d(cmyk[1]), d(cmyk[2]), d(cmyk[3]),
         to_hex(c, ColorFormat::Rgb), to_hex(c, ColorFormat::Rgba), to_hex(c, ColorFormat::Argb),
         to_decimal(c, ColorFormat::Rgb), to_decimal(c, ColorFormat::Rgba), to_decimal(c, ColorFormat::Argb),
@@ -255,6 +301,23 @@ pub fn all_details(c: [u8; 4]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hsl_is_as_in_css() {
+        let percent = |c: [u8; 4]| {
+            let hsl = Hsl::from_rgba(c);
+            [hsl.hue360(), hsl.saturation100(), hsl.lightness100()].map(|v| v.round() as i32)
+        };
+        assert_eq!(percent([59, 130, 246, 255]), [217, 91, 60]);
+        assert_eq!(percent([255, 0, 0, 255]), [0, 100, 50]);
+        assert_eq!((percent([255; 4]), percent([0, 0, 0, 255]), percent([128, 128, 128, 255])), ([0, 0, 100], [0, 0, 0], [0, 0, 50]));
+        assert_eq!(Hsl::from_degrees(120, 100, 25, 9).to_rgba(), [0, 128, 0, 9]);
+        assert_eq!((Hsl::from_degrees(0, 50, 0, 255).to_rgba(), Hsl::from_degrees(0, 50, 100, 255).to_rgba()), ([0, 0, 0, 255], [255; 4]));
+        for c in [[59, 130, 246, 200], [20, 43, 82, 255], [250, 204, 21, 255], [157, 23, 77, 0]] {
+            let back = Hsl::from_rgba(c).to_rgba();
+            assert!(c.iter().zip(back).all(|(a, b)| a.abs_diff(b) <= 1), "{c:?} {back:?}");
+        }
+    }
 
     #[test]
     fn hsb_round_trips_through_the_csharp_conversions() {
@@ -320,7 +383,7 @@ mod tests {
     fn all_details_matches_my_color_to_string() {
         assert_eq!(
             all_details([255, 128, 0, 255]),
-            "RGBA (Red, Green, Blue, Alpha) = 255, 128, 0, 255\r\nHSB (Hue, Saturation, Brightness) = 30.1°, 100.0%, 100.0%\r\nCMYK (Cyan, Magenta, Yellow, Key) = 0.0%, 49.8%, 100.0%, 0.0%\r\nHex (RGB, RGBA, ARGB) = #FF8000, #FF8000FF, #FFFF8000\r\nDecimal (RGB, RGBA, ARGB) = 16744448, -8388353, -32768"
+            "RGBA (Red, Green, Blue, Alpha) = 255, 128, 0, 255\r\nHSB (Hue, Saturation, Brightness) = 30.1°, 100.0%, 100.0%\r\nHSL (Hue, Saturation, Lightness) = 30.1°, 100.0%, 50.0%\r\nCMYK (Cyan, Magenta, Yellow, Key) = 0.0%, 49.8%, 100.0%, 0.0%\r\nHex (RGB, RGBA, ARGB) = #FF8000, #FF8000FF, #FFFF8000\r\nDecimal (RGB, RGBA, ARGB) = 16744448, -8388353, -32768"
         );
     }
 }
