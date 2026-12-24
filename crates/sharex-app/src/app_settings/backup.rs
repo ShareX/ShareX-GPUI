@@ -51,9 +51,19 @@ impl Status {
         self.busy_since = None;
     }
 
+    /// A new window starts with an empty banner, not the last one's result; an export or import still running from the
+    /// last window shows on.
+    fn window_opened(&mut self, now: Instant) {
+        self.clock = Some(now);
+        if !self.is_busy() {
+            self.text.clear();
+        }
+    }
+
     fn is_busy(&self) -> bool {
         self.busy_since.is_some()
     }
+
 
     /// Where the bar's loop is at `now` while busy: the time since the window was made, as the C# bar's animation
     /// has been running since then, or since the start of the export or import when that isn't known.
@@ -62,9 +72,11 @@ impl Status {
     }
 }
 
-/// The Application settings window was made: the busy bar's loop is timed from now.
+/// The Application settings window was made, with a view model of its own: the banner is empty and both parts to export
+/// are ticked, and the busy bar's loop is timed from now.
 pub fn window_opened(cx: &mut App) {
-    cx.default_global::<Status>().clock = Some(Instant::now());
+    cx.set_global(ExportOptions::default());
+    cx.default_global::<Status>().window_opened(Instant::now());
 }
 
 /// `CanExport`: not busy, and Settings or History ticked.
@@ -384,6 +396,19 @@ mod message_box_tests {
         assert!(can_export(status.is_busy(), true, false) && can_import_or_reset(status.is_busy()));
         // Nothing to export still greys Export alone.
         assert!(!can_export(false, false, false));
+    }
+
+    #[test]
+    fn a_new_window_does_not_show_the_last_ones_result() {
+        let now = Instant::now();
+        let mut status = Status::default();
+        status.finish("Backup exported to x".into());
+        status.window_opened(now);
+        assert_eq!(status.text, "");
+        // One still running shows on in the window opened meanwhile.
+        status.begin("Exporting backup...".into(), now);
+        status.window_opened(now);
+        assert_eq!(status.text, "Exporting backup...");
     }
 
     #[test]
