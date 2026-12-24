@@ -1170,20 +1170,28 @@ fn finish_recording_handoff(
         set_phase(ActivePhase::Idle, cx);
         crate::quick_task_menu::show(
             task,
-            move |task, cx| finish_after_quick_task_menu(path, metadata, task, cx),
+            move |task, cx| finish_after_quick_task_menu(path, metadata, task, false, cx),
             cx,
         );
         return;
     }
-    finish_after_quick_task_menu(path, metadata, task, cx);
+    finish_after_quick_task_menu(path, metadata, task, true, cx);
 }
 
+/// `holds_phase`: the phase is still this recording's, to end here. After the quick task menu it is not, and may be
+/// that of another recording started meanwhile.
 fn finish_after_quick_task_menu(
     path: PathBuf,
     metadata: TaskMetadata,
     task: TaskSettings,
+    holds_phase: bool,
     cx: &mut App,
 ) {
+    let end_phase = move |cx: &mut App| {
+        if holds_phase {
+            set_phase(ActivePhase::Idle, cx);
+        }
+    };
     if task
         .after_capture_job
         .contains(AfterCaptureTasks::ShowAfterCaptureWindow)
@@ -1192,7 +1200,7 @@ fn finish_after_quick_task_menu(
             path.clone(),
             task,
             move |result, cx| {
-                set_phase(ActivePhase::Idle, cx);
+                end_phase(cx);
                 if let Some((task, custom_name)) = result {
                     let final_path = maybe_rename_recording(path, &custom_name);
                     crate::tasks::run_file_job(final_path, metadata, task, cx);
@@ -1202,7 +1210,7 @@ fn finish_after_quick_task_menu(
         );
         return;
     }
-    set_phase(ActivePhase::Idle, cx);
+    end_phase(cx);
     crate::tasks::run_file_job(path, metadata, task, cx);
 }
 

@@ -146,8 +146,7 @@ fn window_menu(cx: &App, hide: bool) -> Vec<FlyoutEntry> {
     let mut items: Vec<FlyoutEntry> = sharex_capture::visible_windows()
         .into_iter()
         .map(|w| {
-            // `Truncate(50, "...")`.
-            let title: String = if w.title.chars().count() > 50 { w.title.chars().take(50).collect::<String>() + "..." } else { w.title.clone() };
+            let title = crate::main_window::task_menu::truncate_with_ending(&w.title, 50, "...");
             let handle = w.handle;
             let is_main = w.pid == std::process::id() && main_title.as_ref() == Some(&w.title);
             let entry = FlyoutEntry::item(title, "", move |cx| {

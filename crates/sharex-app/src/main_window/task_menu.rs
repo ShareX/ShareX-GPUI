@@ -433,7 +433,7 @@ fn external_actions(path: Option<&Path>, programs: Option<&[ExternalProgram]>) -
 }
 
 /// `StringExtensions.Truncate(maxLength, endings)`: a longer text cut to `max` characters with the ending in them.
-fn truncate_with_ending(text: &str, max: usize, ending: &str) -> String {
+pub(crate) fn truncate_with_ending(text: &str, max: usize, ending: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let keep = max.saturating_sub(ending.chars().count());
     if chars.len() <= max || keep == 0 {
@@ -1170,6 +1170,10 @@ impl MainWindow {
     /// and the tasks are removed. The confirmation is ShareX's message box with "Don't remind me again"; answering Yes
     /// with it ticked turns `ShowFileDeleteConfirmation` off and saves the settings.
     fn delete_files(&mut self, tasks: &[TaskItem], window: &mut Window, cx: &mut Context<Self>) {
+        // Shift+Delete with nothing selected: there is nothing to ask about.
+        if tasks.is_empty() {
+            return;
+        }
         let ids: Vec<u64> = tasks.iter().map(|t| t.id).collect();
         let files: Vec<(u64, PathBuf)> = tasks.iter().filter_map(|t| t.file_path.clone().map(|f| (t.id, f))).collect();
         let delete = move |cx: &mut App| {

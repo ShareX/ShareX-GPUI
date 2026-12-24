@@ -192,10 +192,65 @@ fn append_info(out: &mut String, name: &str, value: &str) {
     out.push_str(value);
 }
 
-/// Pretty-formats a JSON string (`Helpers.JSONFormat`).
-pub fn format_json(input: &str) -> Result<String, String> {
-    let parsed: serde_json::Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
-    serde_json::to_string_pretty(&parsed).map_err(|e| e.to_string())
+/// Lays a JSON text out (`Helpers.JSONFormat`) indented by 2 spaces, or with `pretty` off on one line. The numbers stay
+/// as they are written: read as numbers, an id of 20 digits would lose its last ones. The strings are written without
+/// the escapes they don't need (`\/`).
+pub fn format_json(input: &str, pretty: bool) -> Result<String, String> {
+    serde_json::from_str::<serde_json::Value>(input).map_err(|e| e.to_string())?;
+    let line = |out: &mut String, depth: usize| {
+        if pretty {
+            out.push('\n');
+            out.push_str(&"  ".repeat(depth));
+        }
+    };
+    let mut out = String::with_capacity(input.len());
+    let mut depth = 0;
+    let mut chars = input.char_indices().peekable();
+    while let Some((start, c)) = chars.next() {
+        match c {
+            '"' => {
+                let mut end = input.len();
+                while let Some((i, c)) = chars.next() {
+                    match c {
+                        '\\' => {
+                            chars.next();
+                        }
+                        '"' => {
+                            end = i + 1;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                let string: String = serde_json::from_str(&input[start..end]).map_err(|e| e.to_string())?;
+                out.push_str(&serde_json::to_string(&string).map_err(|e| e.to_string())?);
+            }
+            '{' | '[' => {
+                out.push(c);
+                while chars.next_if(|(_, c)| c.is_ascii_whitespace()).is_some() {}
+                // An empty object or array stays on its line.
+                if let Some((_, close)) = chars.next_if(|(_, c)| matches!(c, '}' | ']')) {
+                    out.push(close);
+                } else {
+                    depth += 1;
+                    line(&mut out, depth);
+                }
+            }
+            '}' | ']' => {
+                depth -= 1;
+                line(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                line(&mut out, depth);
+            }
+            ':' => out.push_str(if pretty { ": " } else { ":" }),
+            c if c.is_ascii_whitespace() => {}
+            c => out.push(c),
+        }
+    }
+    Ok(out)
 }
 
 /// Pretty-formats an XML string with 2-space indentation (`Helpers.XMLFormat`),
@@ -428,7 +483,7 @@ impl ResponseWindow {
         if current.is_empty() {
             return;
         }
-        let formatted = if json_mode { format_json(&current) } else { format_xml(&current) };
+        let formatted = if json_mode { format_json(&current, true) } else { format_xml(&current) };
         match formatted {
             Ok(out) => {
                 self.format_error = None;
@@ -807,10 +862,28 @@ mod tests {
     }
 
     #[test]
+    fn formatted_json_keeps_its_numbers() {
+        let text = r#" { "id" : 12345678901234567890123, "price": 1.10, "e": 1E5, "a": [ ], "o": { },
+            "s": "a \"b\", {c}: \\", "u": "https:\/\/x\/\u00e9", "l": [1, [2, null]] } "#;
+        let short = r#"{"id":12345678901234567890123,"price":1.10,"e":1E5,"a":[],"o":{},"s":"a \"b\", {c}: \\","u":"https://x/é","l":[1,[2,null]]}"#;
+        assert_eq!(format_json(text, false).unwrap(), short);
+        let pretty = format_json(text, true).unwrap();
+        assert!(pretty.starts_with("{\n  \"id\": 12345678901234567890123,\n  \"price\": 1.10,\n"), "{pretty}");
+        assert!(pretty.ends_with("\"l\": [\n    1,\n    [\n      2,\n      null\n    ]\n  ]\n}"), "{pretty}");
+        // The layout serde_json gives a text whose numbers it keeps.
+        let plain = r#"{"a":[1,{"b":[]},{}],"c":"x","d":{"e":null}}"#;
+        let value: serde_json::Value = serde_json::from_str(plain).unwrap();
+        assert_eq!(format_json(plain, true).unwrap(), serde_json::to_string_pretty(&value).unwrap());
+        assert_eq!(format_json(&format_json(plain, true).unwrap(), false).unwrap(), plain);
+        assert_eq!(format_json(" 5 ", true).unwrap(), "5");
+        assert!(format_json("[1,]", true).is_err());
+    }
+
+    #[test]
     fn json_and_xml_formatters_handle_valid_and_invalid_inputs() {
-        let pretty_json = format_json(r#"{"a":1,"b":[true,"x"]}"#).unwrap();
+        let pretty_json = format_json(r#"{"a":1,"b":[true,"x"]}"#, true).unwrap();
         assert!(pretty_json.contains("\n  \"a\": 1,"));
-        assert!(format_json("{bad json").is_err());
+        assert!(format_json("{bad json", true).is_err());
 
         let pretty_xml = format_xml(r#"<?xml version="1.0"?><root><item id="1">hello</item><empty/></root>"#).unwrap();
         assert_eq!(
