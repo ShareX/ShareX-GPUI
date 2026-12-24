@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Hayır"
   MyMessageBox_MyMessageBox_OK: "Tamam"
   MyMessageBox_MyMessageBox_Yes: "Evet"
+  NameParser_Valid_text_file_required: "Geçerli bir metin dosyası yolu gereklidir."
   OutputBoxWindow_Close: "Kapat"
   OutputBoxWindow_Copy_all: "Tümünü kopyala"
   OutputBoxWindow_Default_title: "Çıktı"

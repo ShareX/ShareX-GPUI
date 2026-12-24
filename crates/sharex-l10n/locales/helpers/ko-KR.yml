@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "아니요"
   MyMessageBox_MyMessageBox_OK: "확인"
   MyMessageBox_MyMessageBox_Yes: "네"
+  NameParser_Valid_text_file_required: "유효한 텍스트 파일 경로가 필요합니다."
   OutputBoxWindow_Close: "닫기"
   OutputBoxWindow_Copy_all: "모두 복사"
   OutputBoxWindow_Default_title: "출력"

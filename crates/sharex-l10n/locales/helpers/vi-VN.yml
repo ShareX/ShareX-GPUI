@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Không"
   MyMessageBox_MyMessageBox_OK: "OK"
   MyMessageBox_MyMessageBox_Yes: "Đồng ý"
+  NameParser_Valid_text_file_required: "Cần có đường dẫn tệp văn bản hợp lệ."
   OutputBoxWindow_Close: "Đóng"
   OutputBoxWindow_Copy_all: "Sao chép tất cả"
   OutputBoxWindow_Default_title: "Đầu ra"

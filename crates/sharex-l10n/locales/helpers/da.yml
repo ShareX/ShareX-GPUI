@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Nej"
   MyMessageBox_MyMessageBox_OK: "OK"
   MyMessageBox_MyMessageBox_Yes: "Ja"
+  NameParser_Valid_text_file_required: "Der kræves en gyldig sti til en tekstfil."
   OutputBoxWindow_Close: "Luk"
   OutputBoxWindow_Copy_all: "Kopiér alt"
   OutputBoxWindow_Default_title: "Output"

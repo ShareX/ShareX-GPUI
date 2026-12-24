@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Ні"
   MyMessageBox_MyMessageBox_OK: "ОК"
   MyMessageBox_MyMessageBox_Yes: "Так"
+  NameParser_Valid_text_file_required: "Потрібен припустимий шлях до текстового файлу."
   OutputBoxWindow_Close: "Закрити"
   OutputBoxWindow_Copy_all: "Копіювати все"
   OutputBoxWindow_Default_title: "Виведення"

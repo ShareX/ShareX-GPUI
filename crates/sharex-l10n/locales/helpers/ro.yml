@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Nu"
   MyMessageBox_MyMessageBox_OK: "OK"
   MyMessageBox_MyMessageBox_Yes: "Da"
+  NameParser_Valid_text_file_required: "Este necesară o cale validă către un fișier text."
   OutputBoxWindow_Close: "Închidere"
   OutputBoxWindow_Copy_all: "Copiați tot"
   OutputBoxWindow_Default_title: "Ieșire"

@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "Nej"
   MyMessageBox_MyMessageBox_OK: "OK"
   MyMessageBox_MyMessageBox_Yes: "Ja"
+  NameParser_Valid_text_file_required: "En giltig sökväg till en textfil krävs."
   OutputBoxWindow_Close: "Stäng"
   OutputBoxWindow_Copy_all: "Kopiera allt"
   OutputBoxWindow_Default_title: "Utdata"

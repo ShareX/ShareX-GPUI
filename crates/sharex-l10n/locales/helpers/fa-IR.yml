@@ -236,6 +236,7 @@ helpers:
   MyMessageBox_MyMessageBox_No: "خیر"
   MyMessageBox_MyMessageBox_OK: "تایید"
   MyMessageBox_MyMessageBox_Yes: "بله"
+  NameParser_Valid_text_file_required: "یک مسیر معتبر برای فایل متنی لازم است."
   OutputBoxWindow_Close: "بستن"
   OutputBoxWindow_Copy_all: "کپی همه"
   OutputBoxWindow_Default_title: "خروجی"
