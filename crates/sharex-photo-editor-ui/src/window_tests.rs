@@ -157,6 +157,47 @@ fn a_filter_that_crashes_as_it_is_applied_changes_nothing(cx: &mut gpui::TestApp
 }
 
 #[gpui::test]
+fn a_preview_turned_off_while_it_runs_leaves_the_original_pixels(cx: &mut gpui::TestAppContext) {
+    // The preview's own thread wakes the window's task.
+    cx.executor().allow_parking();
+    use sharex_photo_editor::layer::LayerContent;
+    let (window, mut cx) = editor(cx);
+    let cx = &mut cx;
+    let pixel = |cx: &mut VisualTestContext| {
+        read(window, cx, |v| match &v.docs[0].doc.active().unwrap().content {
+            LayerContent::Raster(raster) => raster.surface.pixmap().pixels()[0].red(),
+            _ => panic!("a pixel layer"),
+        })
+    };
+    let (started, on_start) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let (started, wait) = (std::sync::Mutex::new(started), std::sync::Mutex::new(wait));
+    let filter: crate::preview_session::Filter = std::sync::Arc::new(move |p: &tiny_skia::Pixmap| {
+        let _ = started.lock().unwrap().send(());
+        let _ = wait.lock().unwrap().recv();
+        tiny_skia::Pixmap::new(p.width(), p.height()).unwrap()
+    });
+    window.update(cx, |v, window, cx| {
+        let layer = v.docs[0].doc.active_layer.unwrap();
+        assert!(v.begin_preview(layer, 0, window, cx));
+        v.preview(filter.clone(), window, cx);
+    }).unwrap();
+    cx.executor().advance_clock(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
+    on_start.recv_timeout(std::time::Duration::from_secs(30)).expect("the preview runs");
+    window.update(cx, |v, window, cx| {
+        v.preview_session.as_mut().unwrap().preview_enabled = false;
+        v.preview(filter.clone(), window, cx);
+    }).unwrap();
+    go.send(()).unwrap();
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        cx.run_until_parked();
+        assert_eq!(pixel(cx), 255);
+    }
+}
+
+#[gpui::test]
 fn alt_let_go_under_a_dialog_gives_the_painting_tool_back(cx: &mut gpui::TestAppContext) {
     use sharex_photo_editor::tools::ToolId;
     let (window, mut cx) = editor(cx);

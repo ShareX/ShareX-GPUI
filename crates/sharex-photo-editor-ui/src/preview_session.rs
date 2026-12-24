@@ -104,6 +104,9 @@ impl PhotoEditorWindow {
         let Some(session) = self.preview_session.as_mut() else { return };
         session.pending = Some(filter);
         if !session.preview_enabled {
+            // A run waiting or under way would show its result over the original pixels.
+            session.debounce += 1;
+            session.version += 1;
             self.restore_preview(cx);
             return;
         }
