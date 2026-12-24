@@ -57,7 +57,7 @@ tools:
   AnimatedGifMakerViewModel_Preview_failed: "Vorschau fehlgeschlagen: {0}"
   AnimatedGifMakerViewModel_Preview_info: "{0} Bilder • {1} ms"
   AnimatedGifMakerWindow_Add_images_dialog: "Bilder hinzufügen"
-  AnimatedGifMakerWindow_Add_two_images_to_preview: "Füge mindestens zwei Bilder hinzu, um die Animation anzuzeigen."
+  AnimatedGifMakerWindow_Add_two_images_to_preview: "Fügen Sie mindestens zwei Bilder hinzu, um die Animation anzuzeigen."
   AnimatedGifMakerWindow_Animated_GIF_maker: "Ersteller für animierte GIFs"
   AnimatedGifMakerWindow_Animation: "Animationseffekt"
   AnimatedGifMakerWindow_Create_GIF: "GIF erstellen..."
