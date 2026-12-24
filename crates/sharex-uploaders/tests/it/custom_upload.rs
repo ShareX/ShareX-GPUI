@@ -269,9 +269,9 @@ fn the_uploaders_content_type_header_is_the_bodys() {
         let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
         let head = request.split("\r\n\r\n").next().unwrap();
         let types: Vec<&str> = head.lines().filter(|l| l.to_ascii_lowercase().starts_with("content-type:")).collect();
-        assert_eq!(types.len(), 1, "{head}");
-        assert!(types[0].contains(expected), "{head}");
-        assert_eq!(head.to_ascii_lowercase().matches("\r\ncontent-length:").count(), 1, "{head}");
+        assert_eq!(types.len(), 1, "{expected}");
+        assert!(types[0].contains(expected), "{expected}");
+        assert_eq!(head.to_ascii_lowercase().matches("\r\ncontent-length:").count(), 1, "{expected}");
     }
 }
 
