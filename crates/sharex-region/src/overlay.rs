@@ -3,15 +3,6 @@
 
 use gpui::{point, px, size, Bounds, Pixels, TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions};
 
-/// Pairs each monitor (platform logical rectangle `(x, y, width, height)`) with a UI display, each display once.
-/// On Wayland the displays' bounds come from `wl_output` (integer scale, mode size), so with a fractional scale they
-/// are not the monitor's logical size (3840x2160 at 1.25 is 3072x1728 here but 1920x1080 there). In order:
-/// exact match of origin and size; match of origin alone; if the counts are equal, the remaining monitors and
-/// displays pair in order; otherwise the display whose size is closest (in ratio) to the monitor's.
-pub fn match_displays(monitors: &[(f32, f32, f32, f32)], displays: &[(f32, f32, f32, f32)]) -> Vec<Option<usize>> {
-    match_rest(monitors, displays, vec![None; monitors.len()], vec![false; displays.len()])
-}
-
 /// The uuid GPUI gives the Wayland output named `name`: `Uuid::new_v5(NAMESPACE_DNS, name)` (gpui-pre-linux
 /// `linux/wayland/display.rs`). GPUI's other backends derive theirs differently (Windows from the UTF-16 `szDevice`
 /// array, X11 all zero), so a monitor's name matches a display's uuid only on Wayland.
@@ -19,8 +10,9 @@ pub fn wayland_output_uuid(name: &str) -> uuid::Uuid {
     uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_DNS, name.as_bytes())
 }
 
-/// [`match_displays`], but first a monitor and a display that are the same output pair, whatever their rectangles:
-/// `monitor_names` are the monitors' output names, `display_uuids` the displays' uuids. GPUI's Wayland displays take
+/// Pairs each monitor (platform logical rectangle `(x, y, width, height)`) with a UI display, each display once. First a
+/// monitor and a display that are the same output, whatever their rectangles: `monitor_names` are the monitors' output
+/// names, `display_uuids` the displays' uuids. The others go by their rectangles ([`match_rest`]). GPUI's Wayland displays take
 /// their origin from `wl_output.geometry`, which wlroots compositors (sway, river, labwc, Wayfire) send as 0,0 for
 /// every output, so two outputs of the same size look the same and the rectangles paired them in GPUI's (hash) order:
 /// on sway with two outputs, each overlay could open on the other output and show its pixels. The capture's monitors
@@ -63,7 +55,11 @@ pub fn match_monitors(monitors: &[sharex_capture::MonitorInfo], displays: &[std:
     match_displays_named(&monitor_rects, &monitor_names, &display_rects, &display_uuids)
 }
 
-/// [`match_displays`]' rules for the monitors not paired yet (`result`) and the displays not used yet (`used`).
+/// Pairs the monitors without a `result` with the displays not `used` yet, by their rectangles. On Wayland the displays'
+/// bounds come from `wl_output` (integer scale, mode size), so with a fractional scale they are not the monitor's logical
+/// size (3840x2160 at 1.25 is 3072x1728 here but 1920x1080 there). In order: exact match of origin and size; match of
+/// origin alone; if the counts are equal, the remaining monitors and displays pair in order; otherwise the display whose
+/// size is closest (in ratio) to the monitor's.
 fn match_rest(monitors: &[(f32, f32, f32, f32)], displays: &[(f32, f32, f32, f32)], mut result: Vec<Option<usize>>, mut used: Vec<bool>) -> Vec<Option<usize>> {
     const TOLERANCE: f32 = 2.0;
     let same_origin = |m: &(f32, f32, f32, f32), d: &(f32, f32, f32, f32)| (m.0 - d.0).abs() < TOLERANCE && (m.1 - d.1).abs() < TOLERANCE;
@@ -357,8 +353,14 @@ mod overlay_style_tests {
         assert!(!session_is_wayland(None));
     }
 
+    /// By their rectangles alone.
+    fn match_displays(monitors: &[(f32, f32, f32, f32)], displays: &[(f32, f32, f32, f32)]) -> Vec<Option<usize>> {
+        match_displays_named(monitors, &[], displays, &[])
+    }
+
     #[test]
     fn displays_match_exactly() {
+
         let m = [(0.0, 0.0, 1920.0, 1080.0), (1920.0, 0.0, 1280.0, 1024.0)];
         let d = [(1920.0, 0.0, 1280.0, 1024.0), (0.0, 0.0, 1920.0, 1080.0)];
         assert_eq!(match_displays(&m, &d), vec![Some(1), Some(0)]);
