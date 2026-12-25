@@ -197,7 +197,8 @@ impl SlotStore {
         if let Ok(entries) = std::fs::read_dir(&slot_dir) {
             for entry in entries.filter_map(std::result::Result::ok) {
                 let candidate = entry.path().join("app").join(sys::slot_executable_name());
-                if sys::symlink_metadata_or_none(&candidate)?.is_some_and(|m| m.is_file()) {
+                // A file among the entries has nothing below it, which is not an error of the slot.
+                if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.is_file()) {
                     return Ok(candidate);
                 }
             }
@@ -726,6 +727,26 @@ mod tests {
         let read = store.load().expect("the state is read");
         assert!(read.is_failed_version("0.3.0"));
         assert!(!read.is_failed_version("0.4.0"));
+    }
+
+    #[test]
+    fn a_plain_file_in_a_slot_does_not_hide_the_program_below_it() {
+        let store = root("plain-file");
+        let slot = store.slot_dir(Slot::A);
+        let app = slot.join("ShareX-0.3.0-linux-x64").join("app");
+        std::fs::create_dir_all(&app).expect("the folders are made");
+        // Looking below a file is `ENOTDIR` on Unix. The folder is read in no particular order, so several
+        // files make it all but sure that one is looked at before the program is found.
+        for index in 0..16 {
+            std::fs::write(slot.join(format!("readme-{index}.txt")), b"notes").expect("the file is written");
+        }
+        let program = app.join(sys::slot_executable_name());
+        std::fs::write(&program, b"the program").expect("the program is written");
+        assert_eq!(store.resolve_executable(Slot::A, None).expect("the program is found"), program);
+
+        // With no program at all the answer is the default path, not an error.
+        std::fs::remove_file(&program).expect("removed");
+        assert_eq!(store.resolve_executable(Slot::A, None).expect("no error"), store.executable_of(Slot::A));
     }
 
     #[test]
