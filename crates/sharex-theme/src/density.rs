@@ -185,8 +185,8 @@ impl Density {
             tool_grid_button_padding: Thickness::hv(8.0, 4.0),
             tool_grid_item_spacing: 8.0,
             tool_grid_header_font_size: 14.0,
-            tool_grid_header_margin: Thickness::ltrb(8.0, 0.0, 12.0, 0.0),
-            tool_grid_separator_margin: Thickness::hv(7.0, 7.0),
+            tool_grid_header_margin: Thickness::ltrb(8.0, 1.0, 8.0, 2.0),
+            tool_grid_separator_margin: Thickness::ltrb(7.0, 5.0, 7.0, 4.0),
 
             settings_page_margin: Thickness::ltrb(28.0, 24.0, 28.0, 32.0),
             settings_page_title_margin: Thickness::ltrb(0.0, 0.0, 0.0, 14.0),
@@ -229,8 +229,8 @@ impl Density {
             tool_grid_button_padding: Thickness::hv(6.0, 2.0),
             tool_grid_item_spacing: 6.0,
             tool_grid_header_font_size: 13.0,
-            tool_grid_header_margin: Thickness::ltrb(6.0, 0.0, 8.0, 0.0),
-            tool_grid_separator_margin: Thickness::hv(7.0, 4.0),
+            tool_grid_header_margin: Thickness::ltrb(6.0, 0.0, 6.0, 1.0),
+            tool_grid_separator_margin: Thickness::hv(7.0, 3.0),
 
             settings_page_margin: Thickness::ltrb(18.0, 12.0, 18.0, 16.0),
             settings_page_title_margin: Thickness::ltrb(0.0, 0.0, 0.0, 8.0),
