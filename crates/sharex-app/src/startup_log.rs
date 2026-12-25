@@ -32,14 +32,14 @@ pub const RUST_VERSION: &str = env!("SHAREX_RUSTC_VERSION");
 /// GPUI itself, GPUI Fast: the `gpui-fast` version GPUI Fast published, which both ShareX copies below start from (the
 /// test of `Cargo.lock` checks them against it).
 #[cfg(test)]
-pub const GPUI_VERSION: &str = "0.1.23";
+pub const GPUI_VERSION: &str = "0.1.24";
 
 /// ShareX's patched copy of GPUI Fast's core crate (`[patch.crates-io]`, #1853), on every platform: what the log
 /// names as `GPUI (gpui-fast)`.
-pub const GPUI_CORE_VERSION: &str = "0.1.23+sharex.1";
+pub const GPUI_CORE_VERSION: &str = "0.1.24+sharex.1";
 
 /// ShareX's patched copy of GPUI Fast's Linux platform (`[patch.crates-io]`), named in the log on Linux.
-pub const GPUI_LINUX_VERSION: &str = "0.1.23+sharex.1";
+pub const GPUI_LINUX_VERSION: &str = "0.1.24+sharex.1";
 
 /// What the lines say about this run.
 struct Startup {
@@ -356,17 +356,15 @@ mod tests {
         assert_eq!(revs[0], revs[1], "both gpui-fast crates come from the same ShareX/gpui-fast commit");
         assert_eq!(revs[0].len(), 40, "a full commit id: {}", revs[0]);
 
-        // Four more crates are ShareX's copies from the same commit: GPUI Fast's macOS platform (#1908 popup panel level,
-        // #1921 stale pointer replay during native file drags), its Windows platform (upstream longbridge/gpui-fast#268:
-        // without it a window that asked for a frame while it could not be presented is never drawn again), its WGPU
-        // renderer (upstream longbridge/gpui-fast#266: without it a second menu crashes ShareX where popups only
-        // support `Fifo`) and AccessKit's AT-SPI layer, which GPUI Fast's Linux crate reaches through `accesskit_unix`
-        // (#1226: without it combo boxes and submenus lose their expanded state and value on Linux). The lock may hold
-        // other versions of AccessKit's crate, so only 0.21 is checked.
+        // Three more crates are ShareX's copies from the same commit: GPUI Fast's macOS platform (#1908 popup panel level,
+        // #1921 stale pointer replay during native file drags), its Windows platform (pointer leave tracking after a
+        // popup; #268 is upstream in 0.1.24, and #266 in gpui-fast-wgpu is upstream in 0.1.24 too), and AccessKit's AT-SPI
+        // layer, which GPUI Fast's Linux crate reaches through `accesskit_unix` (#1226: without it combo boxes and
+        // submenus lose their expanded state and value on Linux). The lock may hold other versions of AccessKit's crate,
+        // so only 0.21 is checked.
         for (name, version, issue) in [
             ("gpui-fast-macos", GPUI_VERSION, "#1908, #1921"),
-            ("gpui-fast-windows", GPUI_VERSION, "longbridge/gpui-fast#268"),
-            ("gpui-fast-wgpu", GPUI_VERSION, "longbridge/gpui-fast#266"),
+            ("gpui-fast-windows", GPUI_VERSION, "popup pointer leave tracking"),
             ("accesskit_atspi_common", "0.21.2", "#1226"),
         ] {
             let line = version.rsplit_once('.').map_or(version, |(minor, _)| minor);
