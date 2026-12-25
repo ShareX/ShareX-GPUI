@@ -241,3 +241,71 @@ fn a_text_area_undoes_in_the_same_steps(cx: &mut gpui::TestAppContext) {
     }
     assert_eq!(steps, ["ab\n", "ab", "a", "", ""]);
 }
+
+/// Outside macOS, Shift+Delete cuts the selection to the clipboard (gpui-kit#4896) and undoes in the exact same steps
+/// as Ctrl+X (not Delete).
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn shift_delete_cuts_and_undoes_like_ctrl_x(cx: &mut gpui::TestAppContext) {
+    let (input, _, cx) = open(cx, "", false);
+    cx.simulate_input("abcdef");
+    cx.run_until_parked();
+    cx.update(|_, cx| input.update(cx, |s, cx| s.set_selected_range(2..5, cx)));
+    cx.simulate_keystrokes("shift-delete");
+    cx.run_until_parked();
+    assert_eq!(text(&input, cx), "abf");
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("cde"));
+    assert_eq!(press(&["secondary-z", "secondary-z", "secondary-y"], &input, cx), ["abcdef", "abcde", "abcdef"]);
+}
+
+/// Outside macOS, Ctrl+Insert copies and Shift+Insert pastes (gpui-kit#4889), taking a single paste undo step.
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn ctrl_insert_and_shift_insert_copy_paste_with_undo(cx: &mut gpui::TestAppContext) {
+    let (input, _, cx) = open(cx, "", false);
+    cx.simulate_input("ab");
+    cx.run_until_parked();
+    cx.update(|_, cx| input.update(cx, |s, cx| s.set_selected_range(0..2, cx)));
+    cx.simulate_keystrokes("ctrl-insert");
+    cx.run_until_parked();
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("ab"));
+
+    cx.update(|_, cx| input.update(cx, |s, cx| s.set_selected_range(2..2, cx)));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("xyz".into()));
+    cx.simulate_keystrokes("shift-insert");
+    cx.run_until_parked();
+    assert_eq!(text(&input, cx), "abxyz");
+    assert_eq!(press(&["secondary-z", "secondary-z", "secondary-y"], &input, cx), ["ab", "a", "ab"]);
+}
+
+/// Leaving a box with an in-progress IME composition commits the preedit (gpui-kit#4823): a regular box keeps the
+/// committed composition as one undo step after its earlier steps, while a number box clears its undo stack on blur.
+#[gpui::test]
+fn ime_composition_committed_on_blur_keeps_clean_undo_steps(cx: &mut gpui::TestAppContext) {
+    let (input, area, cx) = open(cx, "", false);
+    cx.simulate_input("ab");
+    cx.run_until_parked();
+    cx.update(|window, cx| input.update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "ni", None, window, cx)));
+    cx.run_until_parked();
+    assert!(input.read_with(cx, |s, _| s.is_composing()));
+
+    cx.update(|window, cx| area.update(cx, |s, cx| s.focus(window, cx)));
+    cx.run_until_parked();
+    assert!(!input.read_with(cx, |s, _| s.is_composing()));
+    assert_eq!(text(&input, cx), "abni");
+
+    cx.update(|window, cx| input.update(cx, |s, cx| s.focus(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(press(&["secondary-z", "secondary-z", "secondary-z", "secondary-z"], &input, cx), ["ab", "a", "", ""]);
+
+    let (number, area, cx) = open(cx, "", true);
+    cx.simulate_input("1");
+    cx.run_until_parked();
+    cx.update(|window, cx| number.update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "2", None, window, cx)));
+    cx.run_until_parked();
+    cx.update(|window, cx| area.update(cx, |s, cx| s.focus(window, cx)));
+    cx.run_until_parked();
+    assert!(!number.read_with(cx, |s, _| s.is_composing()));
+    assert_eq!(text(&number, cx), "12");
+    assert!(!cx.update(|_, cx| text_undo::can_undo(&number, cx)));
+}

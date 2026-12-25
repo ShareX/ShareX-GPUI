@@ -57,7 +57,7 @@ serde_json.workspace = true
 # (`sys/linux_drag.rs`, #422): the hooks of ShareX's copy of GPUI Fast's Linux platform (`external_drop`, `file_drag`; the
 # copy is pinned in the root `Cargo.toml`). The version GPUI builds, so nothing new is built; move it with GPUI, as
 # another version would be a second copy that GPUI's platform never calls (`startup_log`'s test fails then).
-gpui-fast-linux = { version = "=0.1.23", default-features = false, features = ["x11"] }
+gpui-fast-linux = { version = "=0.1.24", default-features = false, features = ["x11"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Open and save dialogs with C# titles, start folders, and file types (`open_dialog`, `save_dialog`, #852, #1046):
