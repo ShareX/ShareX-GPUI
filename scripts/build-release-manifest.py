@@ -74,10 +74,16 @@ class Rule:
 
 
 # The files of a release directory, in the order the manifest writes them.
+# Both Phase 1 (C#-compatible, no `windows-`) and Phase 2 (multi-platform `windows-`) Windows filenames are mapped to
+# the same artifact IDs so v0.4.1 testers keep getting Windows entries across the transition.
 RULES = (
+    Rule("ShareX-*-setup-x64.exe", KIND_INSTALLER, OS_WINDOWS, ARCH_X86_64, "windows-x64-setup", False),
     Rule("ShareX-*-windows-x64-setup.exe", KIND_INSTALLER, OS_WINDOWS, ARCH_X86_64, "windows-x64-setup", False),
+    Rule("ShareX-*-setup-arm64.exe", KIND_INSTALLER, OS_WINDOWS, ARCH_AARCH64, "windows-arm64-setup", False),
     Rule("ShareX-*-windows-arm64-setup.exe", KIND_INSTALLER, OS_WINDOWS, ARCH_AARCH64, "windows-arm64-setup", False),
+    Rule("ShareX-*-portable-x64.zip", KIND_SLOT, OS_WINDOWS, ARCH_X86_64, "windows-x64-slot", True),
     Rule("ShareX-*-windows-x64-portable.zip", KIND_SLOT, OS_WINDOWS, ARCH_X86_64, "windows-x64-slot", True),
+    Rule("ShareX-*-portable-arm64.zip", KIND_SLOT, OS_WINDOWS, ARCH_AARCH64, "windows-arm64-slot", True),
     Rule("ShareX-*-windows-arm64-portable.zip", KIND_SLOT, OS_WINDOWS, ARCH_AARCH64, "windows-arm64-slot", True),
     Rule("ShareX-*-linux-x64.tar.gz", KIND_SLOT, OS_LINUX, ARCH_X86_64, "linux-x64-slot", True),
     Rule("ShareX-*-linux-arm64.tar.gz", KIND_SLOT, OS_LINUX, ARCH_AARCH64, "linux-arm64-slot", True),
@@ -188,10 +194,16 @@ def describe(path, rule):
 def find_artifacts(directory):
     """Every artifact of a release directory, in a fixed order."""
     artifacts = []
+    seen = {}
     for rule in RULES:
         for path in sorted(directory.glob(rule.pattern)):
             if not path.is_file():
                 continue
+            if rule.artifact_id in seen:
+                raise ManifestError(
+                    f"duplicate files match artifact {rule.artifact_id}: {seen[rule.artifact_id]} and {path.name}"
+                )
+            seen[rule.artifact_id] = path.name
             artifacts.append(describe(path, rule))
     artifacts.sort(key=lambda artifact: (artifact["os"], artifact["arch"], artifact["kind"], artifact["file"]))
     return artifacts

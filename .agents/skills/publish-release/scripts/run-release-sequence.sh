@@ -320,16 +320,16 @@ expected_release_asset_names() {
   case "$asset_set" in
     windows-x64)
       cat <<EOF
-ShareX-${version}-windows-x64-setup.exe
-ShareX-${version}-windows-x64-portable.zip
+ShareX-${version}-setup-x64.exe
+ShareX-${version}-portable-x64.zip
 EOF
       ;;
     windows)
       cat <<EOF
-ShareX-${version}-windows-x64-setup.exe
-ShareX-${version}-windows-x64-portable.zip
-ShareX-${version}-windows-arm64-setup.exe
-ShareX-${version}-windows-arm64-portable.zip
+ShareX-${version}-setup-x64.exe
+ShareX-${version}-portable-x64.zip
+ShareX-${version}-setup-arm64.exe
+ShareX-${version}-portable-arm64.zip
 EOF
       ;;
     macos)
@@ -352,10 +352,10 @@ EOF
       ;;
     all)
       cat <<EOF
-ShareX-${version}-windows-x64-setup.exe
-ShareX-${version}-windows-x64-portable.zip
-ShareX-${version}-windows-arm64-setup.exe
-ShareX-${version}-windows-arm64-portable.zip
+ShareX-${version}-setup-x64.exe
+ShareX-${version}-portable-x64.zip
+ShareX-${version}-setup-arm64.exe
+ShareX-${version}-portable-arm64.zip
 ShareX-${version}-macos-arm64.dmg
 ShareX-${version}-macos-arm64.zip
 ShareX-${version}-linux-x64.tar.gz

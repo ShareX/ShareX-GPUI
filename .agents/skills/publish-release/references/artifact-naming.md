@@ -1,8 +1,8 @@
 # ShareX Release Artifact Naming & Payload Reference
 
-Release assets use a consistent `ShareX-<version>-<os>-<arch>` prefix across Windows, macOS, and Linux (`windows-`, `macos-`, `linux-`).
+Release assets use `ShareX-<version>-setup-<arch>.exe` and `ShareX-<version>-portable-<arch>.zip` on Windows (Phase 1, matching C# ShareX `v20` to `v22.5.0` auto-update rules) and `ShareX-<version>-<os>-<arch>` on macOS and Linux (`macos-`, `linux-`).
 
-The updater finds its file by its exact name and checks it against the SHA-256 digest the GitHub API lists for it (`crates/sharex-updater/src/release.rs`). Renaming a `-setup.exe`, `-portable.zip`, `.tar.gz` or macOS `.zip` asset stops every installed copy from updating itself.
+The updater accepts both Phase 1 (`ShareX-<version>-setup-<arch>.exe` / `portable-<arch>.zip`) and Phase 2 (`ShareX-<version>-windows-<arch>-setup.exe` / `portable.zip`) Windows names, and checks every asset against the SHA-256 digest the GitHub API lists for it (`crates/sharex-updater/src/release.rs`). Renaming an asset outside those accepted names stops installed copies from updating themselves.
 
 - **Tag:** `vX.Y.Z`
 - **GitHub Release Title:** `ShareX X.Y.Z`
@@ -13,10 +13,10 @@ The updater finds its file by its exact name and checks it against the SHA-256 d
 
 | Artifact | Purpose |
 | --- | --- |
-| `ShareX-X.Y.Z-windows-x64-setup.exe` | Windows x64 installer |
-| `ShareX-X.Y.Z-windows-x64-portable.zip` | Windows x64 portable archive |
-| `ShareX-X.Y.Z-windows-arm64-setup.exe` | Windows ARM64 installer |
-| `ShareX-X.Y.Z-windows-arm64-portable.zip` | Windows ARM64 portable archive |
+| `ShareX-X.Y.Z-setup-x64.exe` | Windows x64 installer |
+| `ShareX-X.Y.Z-portable-x64.zip` | Windows x64 portable archive |
+| `ShareX-X.Y.Z-setup-arm64.exe` | Windows ARM64 installer |
+| `ShareX-X.Y.Z-portable-arm64.zip` | Windows ARM64 portable archive |
 
 Optional store/dev channel assets (matching `ShareX/ShareX` `build.yml`):
 - `ShareX-X.Y.Z-debug-x64.zip`, `ShareX-X.Y.Z-debug-arm64.zip`
@@ -70,7 +70,7 @@ A packaged Rust release folder ships:
 - FFmpeg's shared libraries for the Video editor on Windows and Linux (copied by `sharex-ffmpeg/build.rs`)
 - `ffmpeg` (`ffmpeg.exe` on Windows), when the release workflow provides it
 - `Licenses/`: `ThirdPartyNotices.txt` (written from `Cargo.lock` by `scripts/third-party-notices.py`), `libjpeg-turbo_license.txt`, `FFmpeg_license.txt` and the ONNX Runtime and DirectML licences and notices
-- `Portable` (empty marker file at the root of `ShareX-X.Y.Z-windows-<arch>-portable.zip` so ShareX stores settings in `ShareX/` beside the executable)
+- `Portable` (empty marker file at the root of `ShareX-X.Y.Z-portable-<arch>.zip` so ShareX stores settings in `ShareX/` beside the executable)
 
 ## GitHub Release Body Format
 
@@ -82,7 +82,7 @@ Matching `ShareX/ShareX` `build.yml`:
 | File | SHA256 |
 | --- | --- |
 | ShareX-X.Y.Z-linux-arm64.AppImage | `<sha256>` |
-| ShareX-X.Y.Z-windows-x64-portable.zip | `<sha256>` |
+| ShareX-X.Y.Z-portable-x64.zip | `<sha256>` |
 ...
 ```
 

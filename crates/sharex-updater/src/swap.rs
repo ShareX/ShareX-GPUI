@@ -174,11 +174,27 @@ fn remove_other_installers(updates_dir: &Path, keep: &Path) {
         let is_installer = path
             .file_name()
             .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("ShareX-") && name.contains("-windows-") && name.ends_with("-setup.exe"));
+            .is_some_and(is_installer_file_name);
         if is_installer && path != keep {
             let _ = std::fs::remove_file(&path);
         }
     }
+}
+
+/// Whether `name` matches a ShareX Windows installer from Phase 1 (`ShareX-*-setup-*.exe`), Phase 2
+/// (`ShareX-*-windows-*-setup.exe`), or legacy (`ShareX-*-setup.exe`).
+fn is_installer_file_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("ShareX-").and_then(|s| s.strip_suffix(".exe")) else {
+        return false;
+    };
+    if let Some(prefix) = rest.strip_suffix("-setup") {
+        if let Some((version, arch)) = prefix.split_once("-windows-") {
+            return !version.is_empty() && !arch.is_empty();
+        }
+        return !prefix.is_empty();
+    }
+    rest.split_once("-setup-")
+        .is_some_and(|(version, arch)| !version.is_empty() && !arch.is_empty())
 }
 
 /// The name of an installer, when it is a plain file name: nothing the release says can name a file outside the updates
@@ -427,8 +443,59 @@ mod tests {
     }
 
     #[test]
+    fn phase1_and_phase2_installers_clean_up_each_other_without_touching_unrelated_files() {
+        let folder = root("installer-cleanup").root().join("updates");
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+
+        let unrelated = [
+            folder.join("notes.txt"),
+            folder.join("other-0.5.0-setup-x64.exe"),
+            folder.join("ShareX-0.5.0-helper.exe"),
+            folder.join("ShareX-0.5.0-setup-x64.exe.sig"),
+            folder.join("ShareX-0.5.0-portable-x64.zip"),
+            folder.join("ShareX-0.5.0-windows--setup.exe"),
+        ];
+        for file in &unrelated {
+            std::fs::write(file, b"keep me").expect("unrelated file is written");
+        }
+
+        // Phase 1 cleans up earlier Phase 1, Phase 2, and legacy installers.
+        let old_phase1 = folder.join("ShareX-0.4.0-setup-x64.exe");
+        let old_phase2 = folder.join("ShareX-0.3.0-windows-x64-setup.exe");
+        let old_legacy = folder.join("ShareX-0.2.0-setup.exe");
+        for file in [&old_phase1, &old_phase2, &old_legacy] {
+            std::fs::write(file, b"old installer").expect("old installer is written");
+        }
+
+        let phase1_bytes = b"phase 1 installer";
+        let phase1_asset = asset("ShareX-0.5.0-setup-x64.exe", phase1_bytes);
+        let phase1_path = prepare_windows_installer(&folder, &phase1_asset, phase1_bytes)
+            .expect("phase 1 installer is written");
+        assert!(phase1_path.exists());
+        for file in [&old_phase1, &old_phase2, &old_legacy] {
+            assert!(!file.exists(), "should have removed {}", file.display());
+        }
+        for file in &unrelated {
+            assert!(file.exists(), "should have kept {}", file.display());
+        }
+
+        // Phase 2 cleans up the earlier Phase 1 installer.
+        let phase2_bytes = b"phase 2 installer";
+        let phase2_asset = asset("ShareX-0.6.0-windows-x64-setup.exe", phase2_bytes);
+        let phase2_path = prepare_windows_installer(&folder, &phase2_asset, phase2_bytes)
+            .expect("phase 2 installer is written");
+        assert!(phase2_path.exists());
+        assert!(!phase1_path.exists(), "phase 2 should have removed phase 1 installer");
+        for file in &unrelated {
+            assert!(file.exists(), "should have kept {}", file.display());
+        }
+    }
+
+    #[test]
     fn the_installer_name_cannot_leave_the_updates_folder() {
         assert!(plain_file_name("ShareX-0.5.0-rc.1-windows-x64-setup.exe").is_ok());
+        assert!(plain_file_name("ShareX-0.5.0-setup-x64.exe").is_ok());
+        assert!(plain_file_name("ShareX-0.5.0-rc.1-setup-arm64.exe").is_ok());
         for bad in ["ShareX-/../../Startup/x-setup.exe", r"ShareX-\x-setup.exe", "ShareX-0.5.0-setup.exe:x", "..", "setup.exe", ""] {
             assert!(plain_file_name(bad).is_err(), "{bad}");
         }

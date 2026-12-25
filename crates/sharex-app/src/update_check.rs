@@ -1430,7 +1430,21 @@ mod tests {
         for version in ["0.5.0", "23.0.0"] {
             let tag = format!("v{version}");
             let archive = slot_archive();
-            let api_json = release_json(version, &archive);
+            // Include a sibling platform asset just like a real multi-platform Rust release: on Windows, Phase 1
+            // names (`ShareX-<v>-portable-<arch>.zip`) intentionally do not trigger `is_rust_release` by themselves.
+            let sibling_name = if cfg!(windows) {
+                format!("ShareX-{version}-linux-x64.tar.gz")
+            } else {
+                format!("ShareX-{version}-windows-x64-setup.exe")
+            };
+            let assets = format!(
+                r#"{{"name":"{}","size":{},"digest":"sha256:{}"}},{{"name":"{sibling_name}","size":1,"digest":"sha256:{}"}}"#,
+                slot_name(version),
+                archive.len(),
+                Digest::of(&archive),
+                Digest::of(b"x"),
+            );
+            let api_json = release_json_with(version, &assets);
             let asset_path = format!("/{TARGET_REPOSITORY}/releases/download/{tag}/{}", slot_name(version));
             let asset_path_check = asset_path.clone();
             let (base, server) = serve_router(3, move |line| {
@@ -1468,6 +1482,42 @@ mod tests {
             assert!(requests[2].starts_with(&format!("GET {asset_path} ")), "{}", requests[2]);
             let _ = std::fs::remove_dir_all(&root);
         }
+    }
+
+    #[test]
+    fn target_repo_phase1_windows_release_requires_os_sibling_and_selects_phase1_asset() {
+        let setup_digest = Digest::of(b"setup");
+        let zip_digest = Digest::of(b"zip");
+        let linux_digest = Digest::of(b"linux");
+        let phase1_only = format!(
+            r#"[{{"tag_name":"v23.0.0","prerelease":false,"draft":false,"assets":[
+                {{"name":"ShareX-23.0.0-setup-x64.exe","size":5,"digest":"sha256:{setup_digest}"}},
+                {{"name":"ShareX-23.0.0-portable-x64.zip","size":3,"digest":"sha256:{zip_digest}"}}
+            ]}}]"#
+        );
+        let parsed = parse_releases_for(TARGET_REPOSITORY, &phase1_only).unwrap();
+        assert_eq!(newest_update(&parsed, &v("0.1.0"), false), None);
+
+        let with_linux_sibling = format!(
+            r#"[{{"tag_name":"v23.0.0","prerelease":false,"draft":false,"assets":[
+                {{"name":"ShareX-23.0.0-setup-x64.exe","size":5,"digest":"sha256:{setup_digest}"}},
+                {{"name":"ShareX-23.0.0-portable-x64.zip","size":3,"digest":"sha256:{zip_digest}"}},
+                {{"name":"ShareX-23.0.0-linux-x64.tar.gz","size":5,"digest":"sha256:{linux_digest}"}}
+            ]}}]"#
+        );
+        let parsed = parse_releases_for(TARGET_REPOSITORY, &with_linux_sibling).unwrap();
+        let chosen = newest_update(&parsed, &v("0.1.0"), false).expect("sibling linux- asset marks Rust release");
+        assert_eq!(chosen.repo, TARGET_REPOSITORY);
+        assert_eq!(chosen.tag_name, "v23.0.0");
+        let ver = chosen.version().unwrap();
+        assert_eq!(
+            release::select_asset(&chosen.assets, &ver, "windows", "x86_64", AssetKind::Installer).unwrap().name,
+            "ShareX-23.0.0-setup-x64.exe"
+        );
+        assert_eq!(
+            release::select_asset(&chosen.assets, &ver, "windows", "x86_64", AssetKind::Slot).unwrap().name,
+            "ShareX-23.0.0-portable-x64.zip"
+        );
     }
 
     #[test]

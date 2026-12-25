@@ -1,9 +1,10 @@
 //! The release of GitHub: its assets, what each one is called, and the digest that says whether a download is it.
 //!
 //! The GitHub API lists the assets of a release with the name, the size and the SHA-256 digest of each one. The asset
-//! of this system is picked by its exact name ([`asset_name`]), so **the names of the assets are a contract with every
-//! ShareX that is installed**: a release whose assets are called something else cannot be installed by them. The
-//! release workflow (`.github/workflows/release.yml`) names the files, and a test here holds it to these names.
+//! of this system is picked by its exact name ([`asset_name`], [`asset_names`]), so **the names of the assets are a
+//! contract with every ShareX that is installed**: a release whose assets are called something else cannot be installed
+//! by them. The release workflow (`.github/workflows/release.yml`) names the files, and a test here holds it to these
+//! names.
 //!
 //! The digest says that the bytes are the ones GitHub holds. Who made them is said by the code signing of the system
 //! (Authenticode on Windows, Developer ID + notarization on macOS) and by the package managers on Linux.
@@ -151,39 +152,58 @@ impl Asset {
     }
 }
 
-/// The name of the asset for a system (`os` and `arch` as Rust names them), or `None` when no release holds one.
-pub fn asset_name(version: &Version, os: &str, arch: &str, kind: AssetKind) -> Option<String> {
+/// All accepted names of the asset for a system (`os` and `arch` as Rust names them), in preference order.
+///
+/// On Windows, both Phase 1 (`ShareX-{version}-setup-{arch}.exe`, `ShareX-{version}-portable-{arch}.zip`) and Phase 2
+/// (`ShareX-{version}-windows-{arch}-setup.exe`, `ShareX-{version}-windows-{arch}-portable.zip`) names are accepted so
+/// installed builds follow releases across the naming transition.
+pub fn asset_names(version: &Version, os: &str, arch: &str, kind: AssetKind) -> Vec<String> {
     let arch = match arch {
         "x86_64" => "x64",
         "aarch64" => "arm64",
-        _ => return None,
+        _ => return Vec::new(),
     };
-    let suffix = match (kind, os) {
-        (AssetKind::Installer, "windows") => "-setup.exe",
-        (AssetKind::Installer, _) => return None,
-        (AssetKind::Slot, "windows") => "-portable.zip",
-        (AssetKind::Slot, _) => ".tar.gz",
-        (AssetKind::MacOsApp, "macos") => ".zip",
-        (AssetKind::MacOsApp, _) => return None,
-    };
-    Some(format!("ShareX-{version}-{os}-{arch}{suffix}"))
+    match (kind, os) {
+        (AssetKind::Installer, "windows") => vec![
+            format!("ShareX-{version}-setup-{arch}.exe"),
+            format!("ShareX-{version}-windows-{arch}-setup.exe"),
+        ],
+        (AssetKind::Installer, _) => Vec::new(),
+        (AssetKind::Slot, "windows") => vec![
+            format!("ShareX-{version}-portable-{arch}.zip"),
+            format!("ShareX-{version}-windows-{arch}-portable.zip"),
+        ],
+        (AssetKind::Slot, _) => vec![format!("ShareX-{version}-{os}-{arch}.tar.gz")],
+        (AssetKind::MacOsApp, "macos") => vec![format!("ShareX-{version}-macos-{arch}.zip")],
+        (AssetKind::MacOsApp, _) => Vec::new(),
+    }
 }
 
-/// The asset of a system in the assets of a release. One that GitHub gives no digest for is refused here, before it is
-/// downloaded.
+/// The primary name of the asset for a system (`os` and `arch` as Rust names them), or `None` when no release holds
+/// one. On Windows this returns the current Phase 1 name.
+pub fn asset_name(version: &Version, os: &str, arch: &str, kind: AssetKind) -> Option<String> {
+    asset_names(version, os, arch, kind).into_iter().next()
+}
+
+/// The asset of a system in the assets of a release. Exact names are checked in [`asset_names`] preference order
+/// (Phase 1 before Phase 2 on Windows). If the matched candidate has no digest from GitHub it is refused here with
+/// [`UpdaterError::Digest`], before it is downloaded.
 pub fn select_asset<'a>(assets: &'a [Asset], version: &Version, os: &str, arch: &str, kind: AssetKind) -> Result<&'a Asset> {
-    let name = asset_name(version, os, arch, kind)
-        .ok_or_else(|| UpdaterError::NotForUs(format!("there is no {kind:?} asset for {os} {arch}")))?;
-    let asset = assets
+    let names = asset_names(version, os, arch, kind);
+    if names.is_empty() {
+        return Err(UpdaterError::NotForUs(format!("there is no {kind:?} asset for {os} {arch}")));
+    }
+    let asset = names
         .iter()
-        .find(|asset| asset.name == name)
-        .ok_or_else(|| UpdaterError::NotForUs(format!("the release does not hold {name}")))?;
+        .find_map(|name| assets.iter().find(|asset| asset.name == *name))
+        .ok_or_else(|| UpdaterError::NotForUs(format!("the release does not hold {}", names.join(" or "))))?;
     asset.digest()?;
     Ok(asset)
 }
 
-/// Whether the assets are the ones of a Rust release: they name their system (`ShareX-0.5.0-windows-x64-setup.exe`),
-/// which the ones of the C# app do not (`ShareX-18.0.0-setup.exe`).
+/// Whether the assets are the ones of a Rust release: they name their system (`ShareX-0.5.0-windows-x64-setup.exe`,
+/// `ShareX-0.5.0-linux-x64.tar.gz`, `ShareX-0.5.0-macos-arm64.zip`), which C# releases do not. Phase 1 Windows names
+/// alone (`ShareX-0.5.0-setup-x64.exe`) intentionally do not match because C# v20-v22.5.0 releases use them.
 pub fn is_rust_release(assets: &[Asset], version: &Version) -> bool {
     ["windows", "linux", "macos"].iter().any(|os| {
         let prefix = format!("ShareX-{version}-{os}-");
@@ -211,19 +231,40 @@ mod tests {
     fn the_assets_are_named_as_the_release_workflow_names_them() {
         let v = version("v0.5.0");
         let name = |os, arch, kind| asset_name(&v, os, arch, kind);
-        assert_eq!(name("windows", "x86_64", AssetKind::Installer).as_deref(), Some("ShareX-0.5.0-windows-x64-setup.exe"));
-        assert_eq!(name("windows", "aarch64", AssetKind::Slot).as_deref(), Some("ShareX-0.5.0-windows-arm64-portable.zip"));
+        assert_eq!(name("windows", "x86_64", AssetKind::Installer).as_deref(), Some("ShareX-0.5.0-setup-x64.exe"));
+        assert_eq!(name("windows", "aarch64", AssetKind::Installer).as_deref(), Some("ShareX-0.5.0-setup-arm64.exe"));
+        assert_eq!(name("windows", "x86_64", AssetKind::Slot).as_deref(), Some("ShareX-0.5.0-portable-x64.zip"));
+        assert_eq!(name("windows", "aarch64", AssetKind::Slot).as_deref(), Some("ShareX-0.5.0-portable-arm64.zip"));
         assert_eq!(name("linux", "x86_64", AssetKind::Slot).as_deref(), Some("ShareX-0.5.0-linux-x64.tar.gz"));
         assert_eq!(name("macos", "aarch64", AssetKind::MacOsApp).as_deref(), Some("ShareX-0.5.0-macos-arm64.zip"));
         assert_eq!(name("linux", "x86_64", AssetKind::Installer), None);
         assert_eq!(name("windows", "x86", AssetKind::Installer), None);
 
+        assert_eq!(
+            asset_names(&v, "windows", "x86_64", AssetKind::Installer),
+            vec!["ShareX-0.5.0-setup-x64.exe", "ShareX-0.5.0-windows-x64-setup.exe"]
+        );
+        assert_eq!(
+            asset_names(&v, "windows", "aarch64", AssetKind::Slot),
+            vec!["ShareX-0.5.0-portable-arm64.zip", "ShareX-0.5.0-windows-arm64-portable.zip"]
+        );
+        assert_eq!(
+            asset_names(&v, "linux", "x86_64", AssetKind::Slot),
+            vec!["ShareX-0.5.0-linux-x64.tar.gz"]
+        );
+        assert_eq!(
+            asset_names(&v, "macos", "aarch64", AssetKind::MacOsApp),
+            vec!["ShareX-0.5.0-macos-arm64.zip"]
+        );
+        assert!(asset_names(&v, "linux", "x86_64", AssetKind::Installer).is_empty());
+        assert!(asset_names(&v, "windows", "x86", AssetKind::Installer).is_empty());
+
         // Installed copies ask for these names: a workflow that writes others cuts them off from updates.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let workflow = std::fs::read_to_string(root.join(".github/workflows/release.yml")).expect("the release workflow");
         for file in [
-            "ShareX-${{ env.VERSION }}-windows-${{ matrix.arch }}-setup.exe",
-            "ShareX-${{ env.VERSION }}-windows-${{ matrix.arch }}-portable.zip",
+            "ShareX-${{ env.VERSION }}-setup-${{ matrix.arch }}.exe",
+            "ShareX-${{ env.VERSION }}-portable-${{ matrix.arch }}.zip",
             "ShareX-${{ env.VERSION }}-linux-${{ matrix.arch }}.tar.gz",
             "ShareX-$VERSION-macos-$ARCH\"",
         ] {
@@ -234,25 +275,88 @@ mod tests {
     #[test]
     fn the_asset_of_the_system_is_selected_by_its_exact_name() {
         let v = version("0.5.0");
-        let assets = [
+        // Phase 2 names are accepted when Phase 1 is absent.
+        let phase2 = [
             asset("ShareX-0.5.0-windows-arm64-setup.exe", b"arm"),
             asset("ShareX-0.5.0-windows-x64-setup.exe.sig", b"sig"),
             asset("ShareX-0.5.0-windows-x64-setup.exe", b"x64"),
+            asset("ShareX-0.5.0-windows-arm64-portable.zip", b"arm-zip"),
         ];
-        let found = select_asset(&assets, &v, "windows", "x86_64", AssetKind::Installer).expect("the installer is there");
-        assert_eq!(found, &assets[2]);
-        for (version, kind) in [(&v, AssetKind::Slot), (&version("0.5.1"), AssetKind::Installer)] {
-            let error = select_asset(&assets, version, "windows", "x86_64", kind).expect_err("it is not there");
+        let found = select_asset(&phase2, &v, "windows", "x86_64", AssetKind::Installer).expect("the Phase 2 installer is there");
+        assert_eq!(found, &phase2[2]);
+        let found_slot = select_asset(&phase2, &v, "windows", "aarch64", AssetKind::Slot).expect("the Phase 2 slot is there");
+        assert_eq!(found_slot, &phase2[3]);
+        for (version, arch, kind) in [
+            (&v, "x86_64", AssetKind::Slot),
+            (&v, "x86", AssetKind::Installer),
+            (&version("0.5.1"), "x86_64", AssetKind::Installer),
+        ] {
+            let error = select_asset(&phase2, version, "windows", arch, kind).expect_err("it is not there");
             assert!(matches!(error, UpdaterError::NotForUs(_)), "{error}");
         }
+
+        // Phase 1 names are accepted when Phase 2 is absent.
+        let phase1 = [
+            asset("ShareX-0.5.0-setup-arm64.exe", b"arm1"),
+            asset("ShareX-0.5.0-setup-x64.exe.sig", b"sig1"),
+            asset("ShareX-0.5.0-setup-x64.exe", b"x64-1"),
+            asset("ShareX-0.5.0-portable-x64.zip", b"x64-zip1"),
+        ];
+        assert_eq!(
+            select_asset(&phase1, &v, "windows", "x86_64", AssetKind::Installer).expect("the Phase 1 installer is there"),
+            &phase1[2]
+        );
+        assert_eq!(
+            select_asset(&phase1, &v, "windows", "x86_64", AssetKind::Slot).expect("the Phase 1 slot is there"),
+            &phase1[3]
+        );
+        assert!(matches!(
+            select_asset(&phase1, &v, "windows", "aarch64", AssetKind::Slot),
+            Err(UpdaterError::NotForUs(_))
+        ));
+        assert!(matches!(
+            select_asset(&phase1, &version("0.5.1"), "windows", "x86_64", AssetKind::Installer),
+            Err(UpdaterError::NotForUs(_))
+        ));
+    }
+
+    #[test]
+    fn phase1_is_preferred_deterministically_when_both_windows_names_exist() {
+        let v = version("0.5.0");
+        // Phase 2 listed first in the release JSON still resolves to Phase 1.
+        let assets = [
+            asset("ShareX-0.5.0-windows-x64-setup.exe", b"phase2"),
+            asset("ShareX-0.5.0-setup-x64.exe", b"phase1"),
+            asset("ShareX-0.5.0-windows-x64-portable.zip", b"phase2-zip"),
+            asset("ShareX-0.5.0-portable-x64.zip", b"phase1-zip"),
+        ];
+        assert_eq!(
+            select_asset(&assets, &v, "windows", "x86_64", AssetKind::Installer).unwrap().name,
+            "ShareX-0.5.0-setup-x64.exe"
+        );
+        assert_eq!(
+            select_asset(&assets, &v, "windows", "x86_64", AssetKind::Slot).unwrap().name,
+            "ShareX-0.5.0-portable-x64.zip"
+        );
     }
 
     #[test]
     fn an_asset_without_a_digest_is_refused() {
-        let mut one = asset("ShareX-0.5.0-windows-x64-setup.exe", b"x64");
-        one.sha256 = None;
-        assert!(matches!(one.verify(b"x64"), Err(UpdaterError::Digest(_))));
-        let error = select_asset(&[one], &version("0.5.0"), "windows", "x86_64", AssetKind::Installer).expect_err("there is no digest");
+        let mut phase2 = asset("ShareX-0.5.0-windows-x64-setup.exe", b"x64");
+        phase2.sha256 = None;
+        assert!(matches!(phase2.verify(b"x64"), Err(UpdaterError::Digest(_))));
+        let error = select_asset(&[phase2], &version("0.5.0"), "windows", "x86_64", AssetKind::Installer).expect_err("there is no digest");
+        assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
+
+        let mut phase1 = asset("ShareX-0.5.0-setup-x64.exe", b"x64-1");
+        phase1.sha256 = None;
+        let error = select_asset(&[phase1.clone()], &version("0.5.0"), "windows", "x86_64", AssetKind::Installer).expect_err("there is no digest");
+        assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
+
+        // A matched Phase 1 candidate without a digest must fail with Digest instead of silently falling back to Phase 2.
+        let valid_phase2 = asset("ShareX-0.5.0-windows-x64-setup.exe", b"x64-2");
+        let error = select_asset(&[valid_phase2, phase1], &version("0.5.0"), "windows", "x86_64", AssetKind::Installer)
+            .expect_err("preferred candidate has no digest");
         assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
     }
 
