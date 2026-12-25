@@ -157,6 +157,11 @@ fn encoder_options(settings: &sharex_core::settings::TaskSettingsImage) -> share
     }
 }
 
+/// The extension a capture gets from the task's image format, before "Use JPEG when larger than" can change it.
+pub(crate) fn capture_extension(settings: &sharex_core::settings::TaskSettingsImage) -> &'static str {
+    sharex_imaging::Encoded { bytes: Vec::new(), format: image_format(settings.image_format) }.extension()
+}
+
 fn image_format(f: ImageFormat) -> image::ImageFormat {
     match f {
         ImageFormat::JPEG => image::ImageFormat::Jpeg,

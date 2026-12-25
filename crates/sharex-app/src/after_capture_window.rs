@@ -473,6 +473,11 @@ pub fn destination_options(
     (options, selected)
 }
 
+/// A file name for the routes of a capture that has none yet: they go by the extension its image format gives it.
+fn capture_name(task: &TaskSettings) -> String {
+    format!("capture.{}", crate::tasks::capture_extension(&task.image()))
+}
+
 /// The explicit destination override for this capture: only when the user chose a different destination than the one
 /// initially selected, so unchanged selections leave configured file-type destination routes in charge.
 fn picked_target(selected: Option<usize>, initial: Option<usize>, options: &[DestinationOption], task: &TaskSettings, config: &UploadersConfig) -> Option<RouteTarget> {
@@ -692,7 +697,7 @@ impl AfterCaptureWindow {
         // A capture is not saved yet and has only its kind; a recording is a file, and a video is no image.
         let (kind, upload_name) = match &file_path {
             Some(path) => (crate::upload_jobs::find_data_type(path, &task), path.to_string_lossy().into_owned()),
-            None => (DataKind::Image, "capture.png".to_string()),
+            None => (DataKind::Image, capture_name(&task)),
         };
         let (destinations, destination) = destination_options(&task, &state.uploaders, &routes, kind, &upload_name);
         let can_upload = !crate::upload::uploads_disabled(cx) && !destinations.is_empty();
@@ -1549,6 +1554,20 @@ mod tests {
         // A route for another file type leaves the task's own destination.
         let (options, selected) = destination_options(&task, &config, &route("jpg", "Uguu"), DataKind::Image, "capture.png");
         assert_eq!(selected.map(|i| options[i].image.as_str()), Some("Imgur"));
+    }
+
+    #[test]
+    fn the_route_of_a_capture_follows_its_image_format() {
+        let config = UploadersConfig::default();
+        let table = FileTypeRouteTable {
+            file_type_overrides: vec![sharex_uploaders::FileTypeRoute { extension: "jpg".into(), target: "Uguu".into() }],
+            ..Default::default()
+        };
+        let mut task = TaskSettings { image_destination: "Imgur".into(), ..Default::default() };
+        assert_eq!(capture_name(&task), "capture.png");
+        task.image_settings = Some(sharex_core::settings::TaskSettingsImage { image_format: sharex_core::ImageFormat::JPEG, ..Default::default() });
+        let (options, selected) = destination_options(&task, &config, &table, DataKind::Image, &capture_name(&task));
+        assert_eq!(selected.and_then(|i| options[i].file.as_deref()), Some("Uguu"));
     }
 
     #[test]
