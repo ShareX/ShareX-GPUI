@@ -12,6 +12,19 @@ base="ShareX-$version-linux-$arch"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# The .deb and .rpm depend on the distribution's ffmpeg program and carry only FFmpeg's libraries, with their licence.
+echo "::group::.deb"
+sudo apt-get install -yq "$pkg_dir/$base.deb"
+/usr/bin/sharex --version
+/usr/bin/sharex-trigger --version
+test ! -e /usr/lib/sharex/app/ffmpeg
+test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
+command -v ffmpeg > /dev/null
+# Only the package goes: what it depends on stays for the tarball and the AppImage, which expect a desktop system.
+sudo apt-get remove -yq sharex
+echo "::endgroup::"
+
 echo "::group::Tarball (install.sh into a scratch prefix)"
 mkdir -p "$work/tar" "$work/home/.config"
 tar -C "$work/tar" -xzf "$pkg_dir/$base.tar.gz"
@@ -24,18 +37,6 @@ test -x "$app/sharex-launcher"
 test -x "$app/slot_a/ffmpeg"
 test -f "$app/slot_a/Licenses/FFmpeg_license.txt"
 "$app/slot_a/ffmpeg" -version > /dev/null
-echo "::endgroup::"
-
-# The .deb and .rpm depend on the distribution's ffmpeg program and carry only FFmpeg's libraries, with their licence.
-echo "::group::.deb"
-sudo apt-get install -yq "$pkg_dir/$base.deb"
-/usr/bin/sharex --version
-/usr/bin/sharex-trigger --version
-test ! -e /usr/lib/sharex/app/ffmpeg
-test -f /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
-test -n "$(find /usr/lib/sharex/app -maxdepth 1 -name "libavcodec.so.*")"
-command -v ffmpeg > /dev/null
-sudo apt-get remove -yq sharex
 echo "::endgroup::"
 
 echo "::group::AppImage"
