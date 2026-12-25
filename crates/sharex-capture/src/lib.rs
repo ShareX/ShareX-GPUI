@@ -723,11 +723,7 @@ pub fn active_window() -> Option<(WindowInfo, PixelRect)> {
     #[cfg(not(target_os = "windows"))]
     {
         if let Some(window) = sys::compositor_active_window() {
-            // Hyprland only reports the whole window.
-            return window.map(|w| {
-                let bounds = w.bounds;
-                (w, bounds)
-            });
+            return window;
         }
         // On macOS only an app's window can be the active one: the Dock and the menu bar belong to the active app
         // when it is the Dock, and are not windows to capture (#1500).

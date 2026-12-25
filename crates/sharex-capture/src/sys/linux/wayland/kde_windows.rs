@@ -1,10 +1,10 @@
-//! KDE Plasma's window list. Wayland gives a client no way to ask, and KWin's D-Bus interface has no call that lists
-//! windows with their places and stacking order, but a KWin script sees both (`workspace.stackingOrder`). So ShareX
-//! loads a short script, which calls back over D-Bus with the list, and unloads it again. Loading a script needs no
-//! permission in a desktop entry.
+//! KDE Plasma's window list and its active window. Wayland gives a client no way to ask, and KWin's D-Bus interface has no
+//! call that lists windows with their places and stacking order or names the active one, but a KWin script sees all of it
+//! (`workspace.stackingOrder`, `workspace.activeWindow`). So ShareX loads a short script, which calls back over D-Bus
+//! with the answer, and unloads it again. Loading a script needs no permission in a desktop entry.
 //!
-//! Plasma 6 only. Plasma 5 has its scripts at another D-Bus path, so the call to run ours fails at once and Region Capture
-//! snaps to X11 windows only; its scripts have no stacking order either.
+//! Plasma 6 only. Plasma 5 has its scripts at another D-Bus path, so the call to run ours fails at once, and Region Capture
+//! and the active window know X11 windows only; its scripts have no stacking order either.
 
 use super::hyprland_ipc::Window;
 use anyhow::{Context as _, bail, ensure};
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-/// How long the whole exchange may take, after which the capture goes on without KWin's list.
+/// How long the whole exchange may take, after which the capture goes on without KWin's answer.
 const DEADLINE: Duration = Duration::from_secs(1);
 /// More than any window list.
 const REPORT_LIMIT: usize = 8 * 1024 * 1024;
@@ -25,10 +25,21 @@ const PATH: &str = "/ShareX/Windows";
 const INTERFACE: &str = "com.getsharex.ShareX.Windows";
 const SCRIPTING: &str = "org.kde.kwin.Scripting";
 
-/// What the script runs, topmost first. Left out: minimized and hidden windows, those on another virtual desktop or
-/// activity, the desktop itself, panels, notifications and on-screen displays.
-const SCRIPT: &str = r#"
+/// The start of every script: what is sent back, and one window at `f` as [`window`] reads it.
+const DESCRIBE: &str = r#"
 const found = [];
+function describe(w, f) {
+    const o = w.output.geometry;
+    return {
+        title: String(w.caption), class: String(w.resourceClass), pid: w.pid, id: String(w.internalId),
+        monitor: String(w.output.name), rect: [f.x, f.y, f.width, f.height], output: [o.x, o.y, o.width, o.height]
+    };
+}
+"#;
+
+/// Finds the windows on screen, topmost first. Left out: minimized and hidden windows, those on another virtual desktop or
+/// activity, the desktop itself, panels, notifications and on-screen displays.
+const ON_SCREEN: &str = r#"
 const stack = workspace.stackingOrder;
 for (let i = stack.length - 1; i >= 0; i--) {
     const w = stack[i];
@@ -43,17 +54,23 @@ for (let i = stack.length - 1; i >= 0; i--) {
     if (w.activities.length > 0 && w.activities.indexOf(workspace.currentActivity) < 0) {
         continue;
     }
-    const f = w.frameGeometry, o = w.output.geometry;
-    found.push({
-        title: String(w.caption), class: String(w.resourceClass), pid: w.pid, id: String(w.internalId),
-        monitor: String(w.output.name), rect: [f.x, f.y, f.width, f.height], output: [o.x, o.y, o.width, o.height]
-    });
+    found.push(describe(w, w.frameGeometry));
+}
+"#;
+
+/// Finds the active window, whole and then without its title bar and borders. The desktop and the panels are windows to
+/// KWin and can be the active one, but are not windows to capture.
+const ACTIVE: &str = r#"
+const active = workspace.activeWindow;
+
+if (active && active.output && !active.desktopWindow && !active.dock) {
+    found.push(describe(active, active.frameGeometry), describe(active, active.clientGeometry));
 }
 "#;
 
 /// The windows on screen, topmost first. `None` when KWin does not answer in time.
 pub(crate) fn windows() -> Option<Vec<Window>> {
-    match exchange() {
+    match exchange(ON_SCREEN).and_then(|report| parse(&report, true)) {
         Ok(windows) => Some(windows),
         Err(e) => {
             log::debug!("KWin's window list is not available: {e:#}");
@@ -62,19 +79,33 @@ pub(crate) fn windows() -> Option<Vec<Window>> {
     }
 }
 
+/// The active window, whole and then its client area: empty when KWin answers that there is none, `None` when it does not
+/// answer in time.
+pub(crate) fn active_window() -> Option<Vec<Window>> {
+    match exchange(ACTIVE).and_then(|report| parse(&report, false)) {
+        Ok(windows) => Some(windows),
+        Err(e) => {
+            log::debug!("KWin's active window is not available: {e:#}");
+
+            None
+        }
+    }
+}
+
 /// Asks on a thread of its own, which also cleans up: a KWin that is slow to answer holds the capture for [`DEADLINE`]
 /// at most, and its script is still unloaded.
-fn exchange() -> anyhow::Result<Vec<Window>> {
+fn exchange(script: &'static str) -> anyhow::Result<String> {
     let (send, receive) = std::sync::mpsc::channel();
+
     std::thread::Builder::new().name("kwin-windows".into()).spawn(move || {
-        let _ = send.send(ask());
+        let _ = send.send(ask(script));
     })?;
-    let report = receive.recv_timeout(DEADLINE).map_err(|_| anyhow::anyhow!("KWin did not answer within {DEADLINE:?}"))?;
-    parse(&report?)
+
+    receive.recv_timeout(DEADLINE).map_err(|_| anyhow::anyhow!("KWin did not answer within {DEADLINE:?}"))?
 }
 
 /// One request from start to end: the script's report, with the script unloaded and its file removed.
-fn ask() -> anyhow::Result<String> {
+fn ask(script: &str) -> anyhow::Result<String> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?);
     let connection = futures_lite::future::block_on(async {
@@ -85,7 +116,7 @@ fn ask() -> anyhow::Result<String> {
     // One script per request, so two captures at once do not unload each other's.
     let plugin = format!("sharex-windows-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let file = folder.join(format!("{plugin}.js"));
-    write_script(&file, &own)?;
+    write_script(&file, script, &own)?;
 
     let (send, receive) = std::sync::mpsc::channel();
     let (worker, worker_file, worker_plugin) = (connection.clone(), file.clone(), plugin.clone());
@@ -109,10 +140,11 @@ fn ask() -> anyhow::Result<String> {
 }
 
 /// The script, in a new file only the user can read.
-fn write_script(file: &Path, own: &str) -> std::io::Result<()> {
+fn write_script(file: &Path, script: &str, own: &str) -> std::io::Result<()> {
     let send = format!("callDBus(\"{own}\", \"{PATH}\", \"{INTERFACE}\", \"Report\", JSON.stringify(found));\n");
     let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(file)?;
-    out.write_all(SCRIPT.as_bytes())?;
+    out.write_all(DESCRIBE.as_bytes())?;
+    out.write_all(script.as_bytes())?;
     out.write_all(send.as_bytes())
 }
 
@@ -152,20 +184,23 @@ async fn run(connection: &zbus::Connection, file: &Path, plugin: &str) -> anyhow
     bail!("the session bus closed before KWin answered")
 }
 
-/// The script's JSON as windows, each cut to its own output as Hyprland's are.
-fn parse(report: &str) -> anyhow::Result<Vec<Window>> {
+/// The script's JSON as windows, with `clip` each cut to its own output as Hyprland's are.
+fn parse(report: &str, clip: bool) -> anyhow::Result<Vec<Window>> {
     ensure!(report.len() <= REPORT_LIMIT, "KWin's window list is too long");
     let report: Value = serde_json::from_str(report).context("KWin's window list is not JSON")?;
     let windows = report.as_array().context("KWin's window list is not a list")?;
-    Ok(windows.iter().filter_map(window).collect())
+
+    Ok(windows.iter().filter_map(|w| window(w, clip)).collect())
 }
 
-fn window(w: &Value) -> Option<Window> {
+fn window(w: &Value, clip: bool) -> Option<Window> {
     let numbers = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?, v[3].as_f64()?));
     let (x, y, width, height) = numbers(&w["rect"])?;
     let (ox, oy, ow, oh) = numbers(&w["output"])?;
-    let (left, top) = ((x - ox).max(0.0), (y - oy).max(0.0));
-    let (right, bottom) = ((x - ox + width).min(ow), (y - oy + height).min(oh));
+    let (mut left, mut top, mut right, mut bottom) = (x - ox, y - oy, x - ox + width, y - oy + height);
+    if clip {
+        (left, top, right, bottom) = (left.max(0.0), top.max(0.0), right.min(ow), bottom.min(oh));
+    }
     if right <= left || bottom <= top {
         return None;
     }
@@ -196,7 +231,7 @@ mod tests {
 
     #[test]
     fn reads_the_report_in_order_cut_to_each_output() {
-        let windows = parse(REPORT).unwrap();
+        let windows = parse(REPORT, true).unwrap();
         assert_eq!(windows.iter().map(|w| w.title.as_str()).collect::<Vec<_>>(), ["Dolphin", "Konsole"]);
         assert_eq!((windows[0].pid, windows[0].handle, windows[0].class.as_str()), (1200, 0x0a1b_2c3d_4e5f_6071, "org.kde.dolphin"));
         assert_eq!(windows[0].rect, (100.0, 100.0, 800.0, 600.0));
@@ -205,9 +240,18 @@ mod tests {
     }
 
     #[test]
+    fn the_active_window_is_whole_where_it_reaches_onto_another_monitor() {
+        let report = r#"[{"title":"Konsole","class":"org.kde.konsole","pid":1300,"id":"","monitor":"eDP-1","rect":[2872,-20,600,400],"output":[0,0,3072,1728]}]"#;
+        let windows = parse(report, false).unwrap();
+        assert_eq!(windows[0].rect, (2872.0, -20.0, 600.0, 400.0));
+        assert_eq!(to_desktop(&windows[0], (0, 0, 3840, 2160)), (3590, -25, 750, 500));
+    }
+
+    #[test]
     fn refuses_what_is_not_a_window_list() {
-        assert!(parse("").is_err());
-        assert!(parse("{}").is_err());
-        assert!(parse("[{\"title\":\"no geometry\"}]").unwrap().is_empty());
+        assert!(parse("", true).is_err());
+        assert!(parse("{}", true).is_err());
+        assert!(parse("[]", false).unwrap().is_empty());
+        assert!(parse("[{\"title\":\"no geometry\"}]", true).unwrap().is_empty());
     }
 }
