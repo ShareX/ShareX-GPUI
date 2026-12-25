@@ -669,7 +669,8 @@ struct DropDownRoom(Option<Bounds<Pixels>>);
 
 impl gpui::Element for DropDown {
     type RequestLayoutState = gpui::LayoutId;
-    type PrepaintState = ();
+    /// Where the list was placed, in window coordinates.
+    type PrepaintState = Bounds<Pixels>;
 
     fn id(&self) -> Option<ElementId> {
         Some("drop-down".into())
@@ -702,8 +703,8 @@ impl gpui::Element for DropDown {
         (window.request_layout(style, [child_id], cx), child_id)
     }
 
-    fn prepaint(&mut self, id: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: Bounds<Pixels>, child_id: &mut gpui::LayoutId, window: &mut Window, cx: &mut App) {
-        let Some(child) = self.child.as_mut() else { return };
+    fn prepaint(&mut self, id: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: Bounds<Pixels>, child_id: &mut gpui::LayoutId, window: &mut Window, cx: &mut App) -> Bounds<Pixels> {
+        let Some(child) = self.child.as_mut() else { return Bounds::default() };
         // Drawn past the window, the list goes by the screen; a change lays it out again, as tall as that allows.
         let room = crate::dismiss::beyond_window_area(window);
         if let Some(id) = id {
@@ -717,10 +718,26 @@ impl gpui::Element for DropDown {
         let area = room.unwrap_or_else(|| Bounds::new(gpui::Point::default(), window.viewport_size()));
         let target = place_drop_down(anchor, laid_out.size, area, window.scale_factor());
         let offset = window.pixel_snap_point(target - laid_out.origin);
-        window.with_element_offset(offset, |window| child.prepaint(window, cx));
+        // Read where the list is under the offset, as it lays itself out: the scroll offset around it and this one are
+        // snapped together there, which can differ by a device pixel from snapping them one at a time.
+        window.with_element_offset(offset, |window| {
+            let placed = window.layout_bounds(*child_id);
+            child.prepaint(window, cx);
+            placed
+        })
     }
 
-    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: Bounds<Pixels>, _: &mut gpui::LayoutId, _: &mut (), window: &mut Window, cx: &mut App) {
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: Bounds<Pixels>, _: &mut gpui::LayoutId, placed: &mut Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        // A left press on the list stops once its rows have had it, as a menu stops one on itself. Where the list is
+        // drawn past the window, the press comes at a point outside the client area, which the dismiss layer's
+        // listener under it would take for a press on the title bar or frame and close the list before the click
+        // (`crate::dismiss::closes_on_frame_press`). Registered before the list, so it runs after the rows bubble.
+        let placed = *placed;
+        window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, _, cx| {
+            if phase == gpui::DispatchPhase::Bubble && e.button == gpui::MouseButton::Left && placed.contains(&e.position) {
+                cx.stop_propagation();
+            }
+        });
         if let Some(child) = self.child.as_mut() {
             child.paint(window, cx);
         }
@@ -730,6 +747,7 @@ impl gpui::Element for DropDown {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::StatefulInteractiveElement as _;
 
     const NONE: Mods = Mods { alt: false, shift: false };
     const ALT: Mods = Mods { alt: true, shift: false };
@@ -1002,6 +1020,7 @@ mod tests {
     /// it, as the app's combo boxes draw them.
     struct DropDownHost {
         open: Rc<std::cell::Cell<bool>>,
+        clicked: Rc<std::cell::Cell<bool>>,
     }
 
     impl gpui::Render for DropDownHost {
@@ -1011,7 +1030,14 @@ mod tests {
             let mut root = div().size_full();
             let mut combo = div().absolute().left(px(50.0)).top(px(90.0)).w(px(100.0)).child(div().h(px(20.0)));
             if open.get() {
-                let list = div().debug_selector(|| "drop-down-list".into()).h(px(300.0)).bg(gpui::white());
+                let clicked = self.clicked.clone();
+                let list = div()
+                    .id("drop-down-list")
+                    .debug_selector(|| "drop-down-list".into())
+                    .h(px(300.0))
+                    .bg(gpui::white())
+                    .occlude()
+                    .on_click(move |_, _, _| clicked.set(true));
                 combo = with_drop_down(combo, list, 3);
                 root = root.child(crate::dismiss::layer(crate::dismiss::Kind::Popup, 2, move |window, _| {
                     open.set(false);
@@ -1029,7 +1055,7 @@ mod tests {
     fn a_drop_down_opens_past_a_small_window_and_closes_on_a_press_elsewhere(cx: &mut gpui::TestAppContext) {
         let open = Rc::new(std::cell::Cell::new(true));
         let host_open = open.clone();
-        let window = cx.open_window(gpui::size(px(200.0), px(120.0)), move |_, _| DropDownHost { open: host_open });
+        let window = cx.open_window(gpui::size(px(200.0), px(120.0)), move |_, _| DropDownHost { open: host_open, clicked: Rc::default() });
         let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
         // The screen around the window, which starts 500px in from its left and top.
         cx.update(|window, _| window.simulate_popup_room(Some(Bounds::new(gpui::point(px(-500.0), px(-500.0)), gpui::size(px(1920.0), px(1080.0))))));
@@ -1043,5 +1069,33 @@ mod tests {
         assert_eq!(list.size.height, px(300.0), "as tall as it is, past the window: {list:?}");
         cx.simulate_mouse_down(gpui::point(px(-1_000_000.0), px(-1_000_000.0)), gpui::MouseButton::Left, gpui::Modifiers::none());
         assert!(!open.get(), "a press outside the window closes the drop-down");
+    }
+
+    /// A click on the part of a drop-down drawn past its window, where the press comes at a point outside the client
+    /// area as a press on the title bar or frame does, reaches the list instead of closing it ("None" over the
+    /// Application settings' title bar).
+    #[gpui::test]
+    fn a_click_on_a_drop_down_past_the_window_reaches_it(cx: &mut gpui::TestAppContext) {
+        let open = Rc::new(std::cell::Cell::new(true));
+        let clicked = Rc::new(std::cell::Cell::new(false));
+        let (host_open, host_clicked) = (open.clone(), clicked.clone());
+        let window = cx.open_window(gpui::size(px(200.0), px(120.0)), move |_, _| DropDownHost { open: host_open, clicked: host_clicked });
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, _| window.simulate_popup_room(Some(Bounds::new(gpui::point(px(-500.0), px(-500.0)), gpui::size(px(1920.0), px(1080.0))))));
+        for _ in 0..2 {
+            window.update(&mut cx, |_, _, cx| cx.notify()).unwrap();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        }
+        // In the list, under the window's bottom edge.
+        let at = gpui::point(px(60.0), px(200.0));
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+        assert!(open.get(), "a press on the list past the window leaves it open");
+        cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+        assert!(clicked.get(), "the click reaches the list");
+        // Beside the list, also outside the window: a press on the frame still closes it.
+        cx.simulate_mouse_down(gpui::point(px(180.0), px(200.0)), gpui::MouseButton::Left, gpui::Modifiers::none());
+        assert!(!open.get(), "a press on the frame beside the list closes it");
     }
 }

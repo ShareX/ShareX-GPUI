@@ -122,7 +122,7 @@ fn cover(kind: Kind, on_close: impl Fn(&mut Window, &mut App) + 'static) -> gpui
                     // the system menu, which closes nothing). Windows sends it to the app at a point outside the client
                     // area, where no layer is; it goes on to the system (a move). A press on a popup drawn past the
                     // window ([`beyond`]) comes at such a point too, so this waits for the bubble phase, where the
-                    // popup under it has already stopped it (each menu stops the left presses on itself).
+                    // popup under it has already stopped it (each menu and combo drop-down stops the left presses on itself).
                     keep_open_layer(window, &frame);
                     let frame = frame.clone();
                     window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
