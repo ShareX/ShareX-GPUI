@@ -12,9 +12,80 @@ pub(crate) struct Gpu {
     readback: Option<wgpu::Buffer>,
 }
 
+/// Work with the graphics driver on a thread of its own. The driver, and the layers loaded with it, clean up when ShareX
+/// exits, and crash if a thread still uses them then. So the exit waits for the work under way, and no more begins.
+/// Not to be taken twice by one thread.
+pub(crate) struct Work(());
+
+#[cfg(target_os = "linux")]
+mod exit {
+    use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+    use std::time::Duration;
+
+    /// How much work is under way, and whether ShareX exits.
+    static STATE: Mutex<(usize, bool)> = Mutex::new((0, false));
+    static CHANGED: Condvar = Condvar::new();
+
+    fn state() -> MutexGuard<'static, (usize, bool)> {
+        STATE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn begin() {
+        // While ShareX exits this waits for good: the thread ends with it.
+        let mut state = CHANGED.wait_while(state(), |s| s.1).unwrap_or_else(PoisonError::into_inner);
+        state.0 += 1;
+    }
+
+    pub fn end() {
+        state().0 -= 1;
+        CHANGED.notify_all();
+    }
+
+    extern "C" fn wait() {
+        let mut state = state();
+        // It is registered more than once, and waits only once.
+        if std::mem::replace(&mut state.1, true) {
+            return;
+        }
+        // A file that hangs doesn't keep ShareX from exiting for long.
+        let _ = CHANGED.wait_timeout_while(state, Duration::from_secs(5), |s| s.0 > 0);
+    }
+
+    pub fn watch() {
+        unsafe extern "C" {
+            safe fn atexit(run: extern "C" fn()) -> std::ffi::c_int;
+        }
+        if atexit(wait) != 0 {
+            log::warn!("the exit can't wait for the Video editor's graphics");
+        }
+    }
+}
+
+impl Work {
+    pub fn begin() -> Self {
+        #[cfg(target_os = "linux")]
+        exit::begin();
+        Self(())
+    }
+
+    /// To be called once a driver is loaded, and once it has drawn: what asks last to run at the exit runs first, and this
+    /// has to run before the driver cleans up.
+    pub fn watch_exit(&self) {
+        #[cfg(target_os = "linux")]
+        exit::watch();
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        exit::end();
+    }
+}
+
 impl Gpu {
     /// The fastest graphics card, or a software one when there is none.
-    pub fn new() -> Result<Self> {
+    pub fn new(work: &Work) -> Result<Self> {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         descriptor.backends = if cfg!(windows) {
             wgpu::Backends::DX12
@@ -33,6 +104,7 @@ impl Gpu {
             }))
         };
         let adapter = adapter(false).or_else(|_| adapter(true)).map_err(|e| anyhow!("no graphics device: {e}"))?;
+        work.watch_exit();
         let info = adapter.get_info();
         log::info!("the Video editor draws with {} ({:?})", info.name, info.backend);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

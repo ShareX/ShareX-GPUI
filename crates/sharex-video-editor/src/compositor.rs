@@ -1,6 +1,6 @@
 //! Draws a project's picture at any time. The preview and the export both come from here, so they always look the same.
 
-use crate::gpu::Gpu;
+use crate::gpu::{Gpu, Work};
 use crate::model::{Backdrop, Clip, Content, Grade, Id, Media, MediaKind, Project, Region, RegionKind};
 use crate::scene::{self, Item, Reveal};
 use crate::source::{read_image, Picture, VideoSource};
@@ -131,19 +131,29 @@ pub struct Compositor {
     broken: HashMap<PathBuf, String>,
     decode: DecodeOptions,
     tick: u64,
+    /// Held while the rest is let go of, so it stays the last field.
+    ending: Option<Work>,
+}
+
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        self.ending = Some(Work::begin());
+    }
 }
 
 const PICTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
 impl Compositor {
     pub fn new(decode: DecodeOptions) -> Result<Self> {
-        let gpu = Gpu::new()?;
+        let work = Work::begin();
+        let gpu = Gpu::new(&work)?;
         let pipelines = Pipelines::new(&gpu);
         let stride = (size_of::<LayerUniform>() as u32).next_multiple_of(gpu.device.limits().min_uniform_buffer_offset_alignment);
         let capacity = 16;
         let uniforms = uniform_buffer(&gpu, stride * capacity);
         let nothing = pipelines.bind(&gpu, &uniforms, &[]);
-        Ok(Self { gpu, pipelines, uniforms, nothing, stride, capacity, targets: None, videos: Vec::new(), images: HashMap::new(), drawings: HashMap::new(), renderer: sharex_render::Renderer::new(), bypass: None, broken: HashMap::new(), decode, tick: 0 })
+        work.watch_exit();
+        Ok(Self { gpu, pipelines, uniforms, nothing, stride, capacity, targets: None, videos: Vec::new(), images: HashMap::new(), drawings: HashMap::new(), renderer: sharex_render::Renderer::new(), bypass: None, broken: HashMap::new(), decode, tick: 0, ending: None })
     }
 
     /// The graphics device went away: this compositor can't draw any more.
@@ -168,6 +178,8 @@ impl Compositor {
 
     /// The picture at `time`, `size` pixels large.
     pub fn render(&mut self, project: &Project, time: Time, size: (u32, u32)) -> Result<Image> {
+        let work = Work::begin();
+        let first = self.tick == 0;
         let encoder = self.draw(project, time, size)?;
         let (width, height) = size;
         let row = width as usize * 4;
@@ -178,12 +190,17 @@ impl Compositor {
                 bgra.extend_from_slice(&line[..row]);
             }
         })?;
+        if first {
+            work.watch_exit();
+        }
         Ok(Image { width, height, bgra })
     }
 
     /// The picture at `time` for an encoder, into an NV12 `frame` whose size is the picture's.
     pub fn render_nv12(&mut self, project: &Project, time: Time, frame: &mut Frame) -> Result<()> {
         let size = (frame.width(), frame.height());
+        let work = Work::begin();
+        let first = self.tick == 0;
         let mut encoder = self.draw(project, time, size)?;
         let targets = self.targets.as_mut().context("nothing was drawn")?;
         let (gpu, pipelines) = (&mut self.gpu, &self.pipelines);
@@ -212,6 +229,9 @@ impl Compositor {
                 to[..bytes].copy_from_slice(&from[..bytes]);
             }
         })?;
+        if first {
+            work.watch_exit();
+        }
         anyhow::ensure!(!failed, "the encoder's picture can't be written");
         Ok(())
     }
@@ -617,6 +637,7 @@ impl Compositor {
 
     /// Closes the files that `project` doesn't use any more.
     pub fn release_unused(&mut self, project: &Project) {
+        let _work = Work::begin();
         let backdrop = if let Backdrop::Image { path } = &project.canvas.backdrop { Some(path.as_path()) } else { None };
         let used = |path: &Path| project.media.iter().any(|m| m.path == path) || backdrop == Some(path);
         self.videos.retain(|v| used(v.source.path()));
