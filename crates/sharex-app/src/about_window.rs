@@ -116,13 +116,7 @@ pub fn show(cx: &mut App) {
         let update_disabled = !crate::update_check::should_auto_check(&crate::state::AppState::get(cx).config);
         let entity = cx.new(|_| AboutWindow { product_name, logo: None, focus, update: UpdateStatus::Checking, update_disabled, opened: Instant::now() });
         if !update_disabled {
-            let weak = entity.downgrade();
-            crate::update_check::check_in_background(cx, move |status, cx| {
-                let _ = weak.update(cx, |this, cx| {
-                    this.update = status;
-                    cx.notify();
-                });
-            });
+            entity.update(cx, |this, cx| this.check_updates(cx));
         }
         entity
     });
@@ -175,12 +169,63 @@ impl AboutWindow {
         self.logo.as_ref().map(|(_, image)| image.clone())
     }
 
+    fn check_updates(&self, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        crate::update_check::check_in_background(cx, move |status, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                this.update = status;
+                cx.notify();
+            });
+        });
+    }
+
+    fn retry_update_check(&mut self, cx: &mut Context<Self>) {
+        crate::update_check::forget_rate_limit();
+        self.update = UpdateStatus::Checking;
+        self.opened = Instant::now();
+        cx.notify();
+        self.check_updates(cx);
+    }
+
     /// `UpdatePanel` (`StackPanel Spacing="6"`): while checking, `UpdateProgress` (an indeterminate bar declared 180x3,
     /// so Fluent's minimum 200x4) over the status text; then the text, or the "newer version" link that opens the update
-    /// window. The text inherits the window's 13, Normal; the link is an `about-link` like the section links.
+    /// window. Failed and rate-limited checks include a Retry link. The text inherits the window's 13, Normal; links
+    /// use `about-link` styling like the section links.
     fn update_status(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let text = |t: &'static str| div().w_full().text_align(TextAlign::Center).text_size(px(13.0)).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(t));
+        let text = |t: String| div().w_full().text_align(TextAlign::Center).text_size(px(13.0)).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(t));
         let p = &theme.palette;
+        // The line rounded as the section links' is ([`Self::sections_view`]), and the 1px transparent border scaled.
+        let scale = window.scale_factor();
+        let about_link = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .text_font(theme.content_font_family)
+                .line_height(px(sharex_ui::layout_round::round_up(LINK_FONT_SIZE * theme.content_line_height, scale)))
+                .text_size(px(LINK_FONT_SIZE))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(hsla(p.link))
+                .scaled_border(1.0)
+                .border_color(gpui::transparent_black())
+                .underline()
+                .cursor_pointer()
+                .child(label)
+        };
+        let failed_with_retry = |message: String, cx: &mut Context<Self>| {
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(6.0))
+                .child(text(message))
+                .child(
+                    about_link("about-update-retry", tr(sharex_l10n::ui::MessageBox_Retry))
+                        .debug_selector(|| "about-update-retry".into())
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_update_check(cx)))
+                        .map(|d| sharex_ui::focus::tab_stop(d, true, &theme.palette)),
+                )
+                .into_any_element()
+        };
         match &self.update {
             UpdateStatus::Checking => div()
                 .w_full()
@@ -189,33 +234,21 @@ impl AboutWindow {
                 .items_center()
                 .gap(px(6.0))
                 .child(sharex_ui::progress::indeterminate_bar(self.opened.elapsed(), 4.0, p, window))
-                .child(text(tr(m::AboutWindow_CheckingForUpdates)))
+                .child(text(tr(m::AboutWindow_CheckingForUpdates).to_string()))
                 .into_any_element(),
-            UpdateStatus::UpToDate => text(tr(m::AboutWindow_UpToDate)).into_any_element(),
-            UpdateStatus::Failed => text(tr(m::AboutWindow_UpdateCheckFailed)).into_any_element(),
+            UpdateStatus::UpToDate => text(tr(m::AboutWindow_UpToDate).to_string()).into_any_element(),
+            UpdateStatus::Failed => failed_with_retry(tr(m::AboutWindow_UpdateCheckFailed).to_string(), cx),
+            UpdateStatus::RateLimited(until) => failed_with_retry(crate::update_check::rate_limit_message(*until), cx),
             UpdateStatus::Available(release) => {
                 let release = release.clone();
-                // The line rounded as the section links' is ([`Self::sections_view`]), and the 1px transparent border scaled.
-                let scale = window.scale_factor();
                 div()
                     .w_full()
                     .flex()
                     .justify_center()
                     .child(
-                        div()
-                            .id("about-update-available")
-                            .text_font(theme.content_font_family)
-                            .line_height(px(sharex_ui::layout_round::round_up(LINK_FONT_SIZE * theme.content_line_height, scale)))
-                            .text_size(px(LINK_FONT_SIZE))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(hsla(p.link))
-                            .scaled_border(1.0)
-                            .border_color(gpui::transparent_black())
-                            .underline()
-                            .cursor_pointer()
+                        about_link("about-update-available", tr(m::AboutWindow_NewVersionAvailable))
                             .on_click(cx.listener(move |_, _, _, cx| crate::update_check::show(release.clone(), cx)))
-                            .map(|d| sharex_ui::focus::tab_stop(d, true, &theme.palette))
-                            .child(tr(m::AboutWindow_NewVersionAvailable)),
+                            .map(|d| sharex_ui::focus::tab_stop(d, true, &theme.palette)),
                     )
                     .into_any_element()
             }
@@ -418,5 +451,63 @@ mod tests {
             let image = logo(size).unwrap();
             assert_eq!(image.size(0), gpui::size(gpui::DevicePixels(size as i32), gpui::DevicePixels(size as i32)));
         }
+    }
+
+    #[gpui::test]
+    fn failed_and_rate_limited_states_show_retry_and_restart_checking(cx: &mut gpui::TestAppContext) {
+        let dir = crate::test_support::temp_dir("about-retry");
+        cx.update(|cx| {
+            gpui::init(cx);
+            Theme::init(cx, sharex_theme::ThemeKind::Dark);
+            let mut state = crate::state::AppState::load(sharex_core::AppPaths {
+                personal_folder: dir.to_path_buf(),
+                portable: false,
+                sandbox: true,
+            });
+            // Keep Retry from making a real GitHub request during the test.
+            state.config = serde_json::from_str(r#"{"DisableUpdateCheck":true}"#).unwrap();
+            cx.set_global(state);
+        });
+
+        let until = chrono::DateTime::from_timestamp(1_797_990_000, 0).unwrap();
+        let stale = Instant::now() - std::time::Duration::from_secs(30);
+        let (view, cx) = cx.add_window_view(|_, cx| AboutWindow {
+            product_name: "ShareX".into(),
+            logo: None,
+            focus: cx.focus_handle(),
+            update: UpdateStatus::RateLimited(until),
+            update_disabled: false,
+            opened: stale,
+        });
+        cx.simulate_resize(size(px(920.0), px(540.0)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let expected = crate::update_check::rate_limit_message(until);
+        assert!(expected.contains("GitHub"), "{expected}");
+        let retry = cx.debug_bounds("about-update-retry").expect("Retry link should render when rate limited");
+        assert!(retry.right() <= px(300.0) && retry.bottom() <= px(540.0), "Retry should stay inside the 300px side panel: {retry:?}");
+
+        cx.simulate_click(retry.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        view.read_with(cx, |this, _| {
+            assert_eq!(this.update, UpdateStatus::Checking);
+            assert!(this.opened > stale, "Retry should restart the progress animation timer");
+        });
+
+        view.update(cx, |this, cx| {
+            this.update = UpdateStatus::Failed;
+            this.opened = stale;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let retry = cx.debug_bounds("about-update-retry").expect("Retry link should render when failed");
+        assert!(retry.right() <= px(300.0) && retry.bottom() <= px(540.0), "Retry should stay inside the 300px side panel: {retry:?}");
+        cx.simulate_click(retry.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        view.read_with(cx, |this, _| {
+            assert_eq!(this.update, UpdateStatus::Checking);
+            assert!(this.opened > stale);
+        });
     }
 }
