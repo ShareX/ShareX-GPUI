@@ -42,11 +42,11 @@ fn windows() -> Vec<Opener> {
         ("response window", |cx| crate::response_window::show(sharex_uploaders::UploadResult::default(), cx)),
         ("update window", |cx| {
             let release = crate::update_check::Release {
-                repo: sharex_updater::manifest::REPO.into(),
+                repo: sharex_updater::release::REPO.into(),
                 tag_name: "v99.0.0".into(),
                 prerelease: false,
                 draft: false,
-                has_manifest: false,
+                assets: Vec::new(),
             };
             crate::update_check::show(release, cx)
         }),

@@ -2,12 +2,12 @@
 //!
 //! The Rust app is a different program from the C# releases, so it checks the releases of `ShareX/ShareX-GPUI`
 //! and `ShareX/ShareX` (pre-releases too when the update channel is Pre-release) for a version newer than this
-//! build's. Releases in `ShareX/ShareX` are only considered when they carry `sharex-release.json`.
+//! build's. Releases in `ShareX/ShareX` are only considered when their assets are the ones of the Rust app.
 //!
 //! As in the C# app, the check only looks for a newer release; nothing is downloaded until the person says yes in the
 //! update window. When the install may be updated by the app itself, the window asks whether to download and install
-//! the update; on yes the release is downloaded, checked against the release manifest (`sharex-updater`)
-//! and put in place (in the slot that is not running, in the installer of Windows, or in the bundle of macOS), and
+//! the update; on yes the release is downloaded, checked against the SHA-256 digest the GitHub API lists for it
+//! (`sharex-updater`) and put in place (in the slot that is not running, in the installer of Windows, or in the bundle of macOS), and
 //! the new version starts. When the install may not be updated (Linux installs, a program of the system), when the
 //! setting `DisableSelfUpdate` is on, or when anything about the release is not what it must be, nothing is
 //! downloaded and the window offers the release page. "Install dev build" is not built.
@@ -16,7 +16,6 @@
 //! goes through the shared http layer of `sharex-uploaders` (so the proxy settings apply) on a background thread with
 //! a timeout; the startup check is silent unless a newer version exists.
 
-use chrono::{DateTime, Utc};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use gpui::{
@@ -28,8 +27,8 @@ use sharex_icons::app as i;
 use sharex_l10n::{helpers as h, main as m, tr};
 use sharex_ui::{content_text, hsla, icon, Theme};
 use sharex_updater::extract::{self, ArchiveFormat, Budget};
-use sharex_updater::manifest::{self, Artifact, ArtifactKind, Channel, Digest, ParsedManifest};
 use sharex_updater::mode::InstallMode;
+use sharex_updater::release::{self, Asset, AssetKind, Digest};
 use sharex_updater::slots::SlotStore;
 use sharex_updater::swap;
 use sharex_uploaders::http::{self, Body, Job, Method};
@@ -48,21 +47,17 @@ use std::rc::Rc;
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The GitHub API the releases come from.
 pub const API_URL: &str = "https://api.github.com";
-const REPOSITORY: &str = manifest::REPO;
-const TARGET_REPOSITORY: &str = manifest::TARGET_REPO;
-const REPOSITORIES: &[&str] = manifest::ALLOWED_REPOS;
-/// The GitHub web host where release manifests and artifacts are downloaded from.
+const REPOSITORY: &str = release::REPO;
+const TARGET_REPOSITORY: &str = release::TARGET_REPO;
+const REPOSITORIES: &[&str] = release::ALLOWED_REPOS;
+/// The GitHub web host where the files of a release are downloaded from.
 pub const RELEASE_HOST: &str = "https://github.com";
-/// The file of the release manifest.
-pub const MANIFEST_FILE: &str = "sharex-release.json";
 /// How long a request of the check may take before it counts as failed.
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long the download of a file of a release may take.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
-/// The most bytes an artifact of a release may have.
-const MAX_ARTIFACT_BYTES: usize = 1024 * 1024 * 1024;
-/// The most bytes the manifest of a release may have.
-const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
+/// The most bytes a file of a release may have.
+const MAX_ASSET_BYTES: usize = 1024 * 1024 * 1024;
 
 /// A version number: `18.0.1`, `v1.2`, `0.2.0-rc.1`. The launcher compares versions with the same type.
 pub use sharex_updater::version::Version;
@@ -72,16 +67,16 @@ pub use sharex_updater::version::Version;
 /// taken for an update.
 pub const MAX_RUST_MAJOR: u64 = 7;
 
-/// The page of a release in `repo` (validated against `manifest::ALLOWED_REPOS`, defaulting to `REPOSITORY`),
+/// The page of a release in `repo` (validated against `release::ALLOWED_REPOS`, defaulting to `REPOSITORY`),
 /// built here from the tag and never taken from the response (`html_url` is not trusted).
 pub fn release_page_url_for(repo: &str, tag: &str) -> String {
-    let repo = if manifest::is_allowed_repo(repo) { repo } else { REPOSITORY };
+    let repo = if release::is_allowed_repo(repo) { repo } else { REPOSITORY };
     format!("https://github.com/{repo}/releases/tag/{}", encode_segment(tag))
 }
 
-/// The download base URL (`{host}/{repo}`) for `repo` (validated against `manifest::ALLOWED_REPOS`).
+/// The download base URL (`{host}/{repo}`) for `repo` (validated against `release::ALLOWED_REPOS`).
 pub fn release_base_for(host: &str, repo: &str) -> Result<String, String> {
-    if !manifest::is_allowed_repo(repo) {
+    if !release::is_allowed_repo(repo) {
         return Err(format!("the repository {repo:?} is not allowed"));
     }
     Ok(format!("{}/{repo}", host.trim_end_matches('/')))
@@ -92,7 +87,7 @@ fn encode_segment(text: &str) -> String {
     sharex_uploaders::url::url_encode(text, false)
 }
 
-/// Where the files of a release are: the manifest and the artifacts.
+/// Where the files of a release are.
 pub fn release_files_url(base: &str, tag: &str) -> String {
     format!("{}/releases/download/{}/", base.trim_end_matches('/'), encode_segment(tag))
 }
@@ -119,13 +114,13 @@ pub fn sanitize(text: &str) -> String {
 /// One release of the GitHub API (`GitHubRelease`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
-    /// Repository this release came from (always from `manifest::ALLOWED_REPOS`, never from untrusted JSON).
+    /// Repository this release came from (always from `release::ALLOWED_REPOS`, never from untrusted JSON).
     pub repo: String,
     pub tag_name: String,
     pub prerelease: bool,
     pub draft: bool,
-    /// Whether the release's GitHub API `assets` array contains `sharex-release.json`.
-    pub has_manifest: bool,
+    /// The files of the release.
+    pub assets: Vec<Asset>,
 }
 
 impl Release {
@@ -139,23 +134,25 @@ impl Release {
     }
 }
 
-/// Parses the releases list of the GitHub API for `repo` (must be in `manifest::ALLOWED_REPOS`). Entries without a
+/// Parses the releases list of the GitHub API for `repo` (must be in `release::ALLOWED_REPOS`). Entries without a
 /// tag are dropped; `None` when `repo` is not allowed or the text is not a JSON array.
 pub fn parse_releases_for(repo: &str, json: &str) -> Option<Vec<Release>> {
-    if !manifest::is_allowed_repo(repo) {
+    if !release::is_allowed_repo(repo) {
         return None;
     }
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
     let text = |item: &serde_json::Value, key: &str| item.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let flag = |item: &serde_json::Value, key: &str| item.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
-    let has_manifest = |item: &serde_json::Value| {
-        item.get("assets")
-            .and_then(|v| v.as_array())
-            .is_some_and(|assets| {
-                assets
-                    .iter()
-                    .any(|asset| asset.get("name").and_then(|v| v.as_str()) == Some(MANIFEST_FILE))
+    let assets = |item: &serde_json::Value| {
+        let assets = item.get("assets").and_then(|v| v.as_array()).map(Vec::as_slice).unwrap_or_default();
+        assets
+            .iter()
+            .map(|asset| Asset {
+                name: text(asset, "name"),
+                size: asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
+                sha256: Digest::from_github(&text(asset, "digest")),
             })
+            .collect()
     };
     let releases = value
         .as_array()?
@@ -165,7 +162,7 @@ pub fn parse_releases_for(repo: &str, json: &str) -> Option<Vec<Release>> {
             tag_name: text(item, "tag_name"),
             prerelease: flag(item, "prerelease"),
             draft: flag(item, "draft"),
-            has_manifest: has_manifest(item),
+            assets: assets(item),
         })
         .filter(|r| !r.tag_name.is_empty())
         .collect();
@@ -173,9 +170,10 @@ pub fn parse_releases_for(repo: &str, json: &str) -> Option<Vec<Release>> {
 }
 
 fn is_eligible_release(release: &Release, version: &Version) -> bool {
+    let is_rust = release::is_rust_release(&release.assets, version);
     match release.repo.as_str() {
-        TARGET_REPOSITORY => release.has_manifest,
-        REPOSITORY => release.has_manifest || version.major() <= MAX_RUST_MAJOR,
+        TARGET_REPOSITORY => is_rust,
+        REPOSITORY => is_rust || version.major() <= MAX_RUST_MAJOR,
         _ => false,
     }
 }
@@ -304,21 +302,14 @@ fn cleanup_staged_bundle(bundle: Option<PathBuf>) {
 pub struct Staging<'a> {
     /// Where the files of the release are downloaded from.
     pub base: &'a str,
-    /// The repository the release was fetched from (`manifest::ALLOWED_REPOS`); the manifest's `repo` must match.
-    pub repo: &'a str,
+    /// The release to stage.
+    pub release: &'a Release,
     /// The job the requests go through: the proxy of the app and the flag that cancels them.
     pub job: &'a Job,
-    /// The tag of the release.
-    pub tag: &'a str,
     /// The version that is running.
     pub current: &'a str,
     /// The install this build runs in.
     pub mode: &'a InstallMode,
-    /// The channel the user follows: a release whose manifest says it is a pre-release is staged only for
-    /// the people who follow the pre-releases.
-    pub channel: Channel,
-    /// The time the manifest is read at.
-    pub now: DateTime<Utc>,
     /// The root of the slots, when the launcher told the app where they are.
     ///
     /// The launcher knows where the slots are; the detection of the install mode does not always find them. The
@@ -326,59 +317,36 @@ pub struct Staging<'a> {
     pub slot_root: Option<PathBuf>,
 }
 
-/// Downloads the release of the tag and puts it in place, the way the install of this build needs it.
+/// Downloads the release and puts it in place, the way the install of this build needs it.
 ///
-/// Everything is checked before anything is written: the manifest has to be valid for this product, repo and
-/// release and has to be newer than what is running, and the bytes of the artifact have to be the ones the
-/// manifest names. Platform trust comes from OS code signing on Windows and macOS. When anything is not right,
-/// the reason is the error and nothing is written: the version that is running keeps running.
+/// Everything is checked before anything is written: the release has to be newer than what is running, and the bytes
+/// of the download have to hash to the digest GitHub lists for it. Platform trust comes from OS code signing on
+/// Windows and macOS. When anything is not right, the reason is the error and nothing is written: the version that is
+/// running keeps running.
 pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
-    let parsed = read_manifest(staging)?;
-    let release = &parsed.manifest;
-    // An expired manifest is a warning and not a refusal: a computer with the wrong clock still gets updates.
-    if parsed.expired {
-        log::warn!("the manifest of {} expired at {}", release.version, parsed.expires_at.map_or_else(String::new, |at| at.to_rfc3339()));
-    }
-
-    // The manifest has to be the one of the release that was found.
-    let found = Version::parse(&release.version).ok_or_else(|| format!("the manifest holds the version {:?}", release.version))?;
-    let tag = Version::parse(staging.tag).ok_or_else(|| format!("the tag {:?} is not a version", staging.tag))?;
-    if found != tag {
-        return Err(format!("the manifest is the version {} and not {}", release.version, staging.tag));
-    }
-    // And it has to be newer than what is running: an old release is never put in place.
+    let tag = staging.release.tag_name.clone();
+    let version = staging.release.version().ok_or_else(|| format!("the tag {tag:?} is not a version"))?;
+    // An old release is never put in place.
     let current = Version::parse(staging.current).ok_or_else(|| format!("the running version {:?} is not a version", staging.current))?;
-    if found <= current {
-        return Err(format!("{} is not newer than the running {current}", release.version));
+    if version <= current {
+        return Err(format!("{version} is not newer than the running {current}"));
     }
-    manifest::check_channel(release, staging.channel).map_err(|error| error.to_string())?;
 
-    let kind = artifact_kind(staging.mode).ok_or_else(|| "this install takes no artifact of a release".to_string())?;
-    let artifact = manifest::select_artifact(release, std::env::consts::OS, std::env::consts::ARCH, kind).map_err(|error| error.to_string())?;
-    // The slots refuse a manifest before the download: one that was already taken is never taken again, and a version
-    // the launcher put on the skiplist failed to start twice, so it is not put in a slot again.
-    let slot_store = match staging.mode {
+    let kind = asset_kind(staging.mode).ok_or_else(|| "this install takes no file of a release".to_string())?;
+    let asset = release::select_asset(&staging.release.assets, &version, std::env::consts::OS, std::env::consts::ARCH, kind)
+        .map_err(|error| error.to_string())?;
+    let version = version.to_string();
+    match staging.mode {
         InstallMode::AbSlot { root } => {
             let root = staging.slot_root.clone().or_else(slot_root).unwrap_or_else(|| root.clone());
             let store = SlotStore::new(root);
-            let state = store.load().map_err(|error| error.to_string())?;
-            if release.seq <= state.last_seq {
-                return Err(format!("the manifest {} is not newer than the last one ({})", release.seq, state.last_seq));
+            // Asked before the download: a version the launcher put on the skiplist failed to start twice, so it is
+            // not put in a slot again.
+            if store.load().map_err(|error| error.to_string())?.is_failed_version(&version) {
+                return Err(format!("the version {version} failed to start and is not offered again"));
             }
-            manifest::check_not_failed(release, &state.failed_versions).map_err(|error| error.to_string())?;
-            Some(store)
-        }
-        _ => None,
-    };
-    let bytes = download_artifact(staging, artifact)?;
-    // The bytes are what the manifest says they are, before anything is unpacked or written.
-    extract::verify_download(&bytes, artifact.size, &artifact.sha256).map_err(|error| error.to_string())?;
-
-    let tag = staging.tag.to_string();
-    match staging.mode {
-        InstallMode::AbSlot { .. } => {
-            let store = slot_store.ok_or_else(|| "the slots are not known".to_string())?;
-            swap::stage_into_inactive_slot(&store, release, artifact, &bytes).map_err(|error| error.to_string())?;
+            let bytes = download_asset(staging, asset)?;
+            swap::stage_into_inactive_slot(&store, &version, asset, &bytes).map_err(|error| error.to_string())?;
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::RestartToSlot,
@@ -386,18 +354,18 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
             })
         }
         InstallMode::WindowsInstallerFallback { installer_dir } => {
-            let path = swap::prepare_windows_installer(installer_dir, release, artifact, &bytes).map_err(|error| error.to_string())?;
+            let sha256 = asset.digest().map_err(|error| error.to_string())?;
+            let bytes = download_asset(staging, asset)?;
+            let path = swap::prepare_windows_installer(installer_dir, asset, &bytes).map_err(|error| error.to_string())?;
             Ok(StagedUpdate {
                 tag,
-                action: StagedAction::LaunchInstaller {
-                    path,
-                    sha256: artifact.sha256,
-                },
+                action: StagedAction::LaunchInstaller { path, sha256 },
                 bundle: None,
             })
         }
         InstallMode::MacOsBundle { bundle } => {
-            let staged = stage_macos_bundle(artifact, &bytes, bundle)?;
+            let bytes = download_asset(staging, asset)?;
+            let staged = stage_macos_bundle(asset, &bytes, bundle)?;
             Ok(StagedUpdate {
                 tag,
                 action: StagedAction::SwapMacOsBundleAndRestart,
@@ -408,56 +376,32 @@ pub fn stage_update(staging: &Staging) -> Result<StagedUpdate, String> {
     }
 }
 
-/// The kind of the artifact this install needs.
-fn artifact_kind(mode: &InstallMode) -> Option<ArtifactKind> {
+/// What this install takes from a release.
+fn asset_kind(mode: &InstallMode) -> Option<AssetKind> {
     match mode {
-        InstallMode::AbSlot { .. } => Some(ArtifactKind::Slot),
-        InstallMode::WindowsInstallerFallback { .. } => Some(ArtifactKind::Installer),
-        InstallMode::MacOsBundle { .. } => Some(ArtifactKind::MacOsApp),
+        InstallMode::AbSlot { .. } => Some(AssetKind::Slot),
+        InstallMode::WindowsInstallerFallback { .. } => Some(AssetKind::Installer),
+        InstallMode::MacOsBundle { .. } => Some(AssetKind::MacOsApp),
         InstallMode::NotifyOnly { .. } => None,
     }
 }
 
-/// Downloads and validates the manifest of the release.
-fn read_manifest(staging: &Staging) -> Result<ParsedManifest, String> {
-    let bytes = download_file(staging, MANIFEST_FILE, MAX_MANIFEST_BYTES)?;
-    let parsed = manifest::parse_at(&bytes, staging.now, manifest::running_version()).map_err(|error| error.to_string())?;
-    manifest::check_repo(&parsed.manifest, staging.repo).map_err(|error| error.to_string())?;
-    Ok(parsed)
-}
-
-/// Downloads one file of the release.
-fn download_file(staging: &Staging, file: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
-    let url = release_file_url(staging.base, staging.tag, file);
-    let response = http::send_with_timeout(staging.job, Method::Get, &url, &[], Body::None, Some(DOWNLOAD_TIMEOUT)).map_err(|error| format!("{error:#}"))?;
-    if !response.is_success() {
-        return Err(format!("{file}: HTTP {}", response.status));
+/// Downloads a file of the release, and no more bytes than GitHub says it has.
+fn download_asset(staging: &Staging, asset: &Asset) -> Result<Vec<u8>, String> {
+    if asset.size > MAX_ASSET_BYTES as u64 {
+        return Err(format!("{} is {} bytes, bigger than the {MAX_ASSET_BYTES} byte limit", asset.name, asset.size));
     }
-    if response.bytes.len() > max_bytes {
-        return Err(format!("{file} is bigger than {max_bytes} bytes"));
-    }
-    Ok(response.bytes)
-}
-
-/// Downloads the artifact of the release, enforcing the manifest's declared byte limit.
-fn download_artifact(staging: &Staging, artifact: &Artifact) -> Result<Vec<u8>, String> {
-    if artifact.size > MAX_ARTIFACT_BYTES as u64 {
-        return Err(format!(
-            "{} is {} bytes, bigger than the {MAX_ARTIFACT_BYTES} byte limit",
-            artifact.file, artifact.size
-        ));
-    }
-    let url = release_file_url(staging.base, staging.tag, &artifact.file);
-    http::download_bytes_with_timeout(staging.job, &url, artifact.size as usize, DOWNLOAD_TIMEOUT)
+    let url = release_file_url(staging.base, &staging.release.tag_name, &asset.name);
+    http::download_bytes_with_timeout(staging.job, &url, asset.size as usize, DOWNLOAD_TIMEOUT)
         .map_err(|error| format!("{error:#}"))
 }
 
 /// Unpacks the new bundle of macOS next to the old one, so that the two may be exchanged in one step.
-fn stage_macos_bundle(artifact: &Artifact, bytes: &[u8], bundle: &Path) -> Result<PathBuf, String> {
-    let format = ArchiveFormat::from_file_name(&artifact.file).ok_or_else(|| format!("{} is not an archive this build can unpack", artifact.file))?;
+fn stage_macos_bundle(asset: &Asset, bytes: &[u8], bundle: &Path) -> Result<PathBuf, String> {
+    asset.verify(bytes).map_err(|error| error.to_string())?;
+    let format = ArchiveFormat::from_file_name(&asset.name).ok_or_else(|| format!("{} is not an archive this build can unpack", asset.name))?;
     let root = bundle.parent().ok_or_else(|| format!("{} has no folder", bundle.display()))?;
-    let budget = Budget::for_files(&artifact.files);
-    let (staging, _extracted) = extract::extract_into_staging(bytes, format, &artifact.files, root, &budget).map_err(|error| error.to_string())?;
+    let (staging, _extracted) = extract::extract_into_staging(bytes, format, root, &Budget::default()).map_err(|error| error.to_string())?;
     // The bundle is the .app folder in the folder that was unpacked.
     let found = std::fs::read_dir(&staging)
         .map_err(|error| error.to_string())
@@ -577,14 +521,13 @@ fn stage_in_background(request: &CheckRequest, release: &Release) -> Option<Stag
         );
         return None;
     }
-    stage_in_background_with(request, release, &mode, Utc::now())
+    stage_in_background_with(request, release, &mode)
 }
 
 fn stage_in_background_with(
     request: &CheckRequest,
     release: &Release,
     mode: &InstallMode,
-    now: DateTime<Utc>,
 ) -> Option<StagedUpdate> {
     if let InstallMode::NotifyOnly { reason } = mode {
         log::info!("the update of {} is not staged: {reason}", release.tag_name);
@@ -599,13 +542,10 @@ fn stage_in_background_with(
     };
     let staging = Staging {
         base: &base,
-        repo: &release.repo,
+        release,
         job: &request.job,
-        tag: &release.tag_name,
         current: &request.current,
         mode,
-        now,
-        channel: if request.include_pre_release { Channel::Prerelease } else { Channel::Stable },
         slot_root: slot_root(),
     };
     match stage_update(&staging) {
@@ -849,7 +789,7 @@ struct UpdateWindow {
 }
 
 impl UpdateWindow {
-    /// Yes: downloads the release, checks it against its manifest and puts it in place on a thread of its
+    /// Yes: downloads the release, checks it against its digest and puts it in place on a thread of its
     /// own, then starts the new version (`DownloaderForm` with `AutoStartInstall`).
     fn start_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.accepted = true;
@@ -1264,7 +1204,7 @@ mod tests {
             tag_name: "x\u{202E}y\u{0001}".into(),
             prerelease: false,
             draft: false,
-            has_manifest: false,
+            assets: Vec::new(),
         };
         assert_eq!(version_lines("0.1.0", &release).1, "Latest version: xy");
     }
@@ -1351,13 +1291,13 @@ mod tests {
     }
 
     #[test]
-    fn target_repo_csharp_releases_without_manifest_are_ignored() {
+    fn target_repo_csharp_releases_are_ignored() {
         let csharp = r#"[
             {"tag_name":"v22.5.0","html_url":"https://github.com/ShareX/ShareX/releases/tag/v22.5.0","prerelease":false,"draft":false,"assets":[{"name":"ShareX-22.5.0-setup.exe"}]},
             {"tag_name":"v22.4.0","html_url":"https://github.com/ShareX/ShareX/releases/tag/v22.4.0","prerelease":false,"draft":false,"assets":[]}
         ]"#;
         let releases = parse_releases_for(TARGET_REPOSITORY, csharp).unwrap();
-        assert!(releases.iter().all(|r| r.repo == TARGET_REPOSITORY && !r.has_manifest));
+        assert!(releases.iter().all(|r| r.repo == TARGET_REPOSITORY));
         assert_eq!(newest_update(&releases, &v("0.1.0"), true), None);
 
         let (base, server) = serve(vec![ok("[]"), ok(csharp)]);
@@ -1366,26 +1306,19 @@ mod tests {
     }
 
     #[test]
-    fn target_repo_rust_releases_with_manifest_are_detected_and_staged_from_target_repo() {
+    fn target_repo_rust_releases_are_detected_and_staged_from_target_repo() {
         for version in ["0.5.0", "23.0.0"] {
             let tag = format!("v{version}");
-            let api_json = format!(
-                r#"[{{"tag_name":"{tag}","html_url":"https://github.com.evil.example/fake","body":"notes","prerelease":false,"draft":false,"published_at":"2026-12-11T00:00:00Z","assets":[{{"name":"{MANIFEST_FILE}"}}]}}]"#
-            );
-            let manifest = encode_manifest(&test_manifest_for(TARGET_REPOSITORY, version));
             let archive = slot_archive();
-            let manifest_path = format!("/{TARGET_REPOSITORY}/releases/download/{tag}/{MANIFEST_FILE}");
-            let artifact_path = format!("/{TARGET_REPOSITORY}/releases/download/{tag}/ShareX-{version}-slot.tar.gz");
-            let manifest_path_check = manifest_path.clone();
-            let artifact_path_check = artifact_path.clone();
-            let (base, server) = serve_router(4, move |line| {
+            let api_json = release_json(version, &archive);
+            let asset_path = format!("/{TARGET_REPOSITORY}/releases/download/{tag}/{}", slot_name(version));
+            let asset_path_check = asset_path.clone();
+            let (base, server) = serve_router(3, move |line| {
                 if line.starts_with("GET /repos/ShareX/ShareX-GPUI/releases") {
                     (200, "OK", b"[]".to_vec())
                 } else if line.starts_with("GET /repos/ShareX/ShareX/releases") {
-                    (200, "OK", api_json.as_bytes().to_vec())
-                } else if line.starts_with(&format!("GET {manifest_path_check} ")) {
-                    (200, "OK", manifest.clone())
-                } else if line.starts_with(&format!("GET {artifact_path_check} ")) {
+                    (200, "OK", api_json.clone())
+                } else if line.starts_with(&format!("GET {asset_path_check} ")) {
                     (200, "OK", archive.clone())
                 } else {
                     (404, "Not Found", format!("unexpected: {line}").into_bytes())
@@ -1394,12 +1327,11 @@ mod tests {
 
             let root = temp_root(&format!("target-repo-{version}"));
             let mode = InstallMode::AbSlot { root: root.clone() };
-            let outcome = check_and_stage_with(&request(base.clone(), base), &mode, test_now());
+            let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
             match outcome.status {
                 UpdateStatus::Available(release) => {
                     assert_eq!(release.repo, TARGET_REPOSITORY);
                     assert_eq!(release.tag_name, tag);
-                    assert!(release.has_manifest);
                     assert_eq!(
                         release.page_url(),
                         format!("https://github.com/ShareX/ShareX/releases/tag/{tag}")
@@ -1412,17 +1344,16 @@ mod tests {
                 StagedAction::RestartToSlot
             );
             let requests = server.join().unwrap();
-            assert_eq!(requests.len(), 4);
-            assert!(requests[2].starts_with(&format!("GET {manifest_path} ")), "{}", requests[2]);
-            assert!(requests[3].starts_with(&format!("GET {artifact_path} ")), "{}", requests[3]);
+            assert_eq!(requests.len(), 3);
+            assert!(requests[2].starts_with(&format!("GET {asset_path} ")), "{}", requests[2]);
             let _ = std::fs::remove_dir_all(&root);
         }
     }
 
     #[test]
     fn newest_version_wins_across_repos_and_target_repo_wins_ties() {
-        let gpui_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
-        let target_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
+        let gpui_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"ShareX-0.5.0-windows-x64-setup.exe"}]}]"#;
+        let target_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"ShareX-0.5.0-windows-x64-setup.exe"}]}]"#;
         let (base, server) = serve(vec![ok(gpui_05), ok(target_05)]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
             UpdateStatus::Available(r) => {
@@ -1433,7 +1364,7 @@ mod tests {
         }
         server.join().unwrap();
 
-        let gpui_06 = r#"[{"tag_name":"v0.6.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
+        let gpui_06 = r#"[{"tag_name":"v0.6.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"ShareX-0.6.0-windows-x64-setup.exe"}]}]"#;
         let (base, server) = serve(vec![ok(gpui_06), ok(target_05)]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
             UpdateStatus::Available(r) => {
@@ -1444,7 +1375,7 @@ mod tests {
         }
         server.join().unwrap();
 
-        let target_23 = r#"[{"tag_name":"v23.0.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
+        let target_23 = r#"[{"tag_name":"v23.0.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"ShareX-23.0.0-windows-x64-setup.exe"}]}]"#;
         let (base, server) = serve(vec![ok(gpui_06), ok(target_23)]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
             UpdateStatus::Available(r) => {
@@ -1457,7 +1388,7 @@ mod tests {
     }
 
     #[test]
-    fn gpui_repo_accepts_legacy_tags_without_manifest_and_high_major_with_manifest() {
+    fn gpui_repo_accepts_low_majors_and_high_majors_with_rust_assets() {
         let json = r#"[
             {"tag_name":"v23.0.0","html_url":"","prerelease":false,"draft":false,"assets":[]},
             {"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[]}
@@ -1466,7 +1397,7 @@ mod tests {
         assert_eq!(newest_update(&releases, &v("0.1.0"), false).unwrap().tag_name, "v0.5.0");
 
         let json = r#"[
-            {"tag_name":"v23.0.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]},
+            {"tag_name":"v23.0.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"ShareX-23.0.0-windows-x64-setup.exe"}]},
             {"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[]}
         ]"#;
         let releases = parse_releases_for(REPOSITORY, json).unwrap();
@@ -1476,7 +1407,7 @@ mod tests {
     #[test]
     fn check_succeeds_if_one_repo_fails_and_fails_only_when_both_fail() {
         let not_found = "HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_string();
-        let target_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"sharex-release.json"}]}]"#;
+        let target_05 = r#"[{"tag_name":"v0.5.0","html_url":"","prerelease":false,"draft":false,"assets":[{"name":"ShareX-0.5.0-windows-x64-setup.exe"}]}]"#;
 
         let (base, server) = serve(vec![not_found.clone(), ok(target_05)]);
         match check(&base, &Job::default(), "0.1.0", false, T) {
@@ -1505,33 +1436,6 @@ mod tests {
         let (base, server) = serve(vec![not_found.clone(), not_found]);
         assert_eq!(check(&base, &Job::default(), "0.1.0", false, T), UpdateStatus::Failed);
         server.join().unwrap();
-    }
-
-    #[test]
-    fn cross_repo_manifest_mismatch_is_refused_before_downloading_artifact() {
-        for bad_manifest_repo in [REPOSITORY, "Other/Repo"] {
-            let manifest = encode_manifest(&test_manifest_for(bad_manifest_repo, "0.5.0"));
-            let (base, server) = serve_bytes(vec![manifest]);
-            let root = temp_root(&format!("cross-repo-{}", bad_manifest_repo.replace('/', "-")));
-            let mode = InstallMode::AbSlot { root: root.clone() };
-            let job = Job::default();
-            let staging = Staging {
-                base: &base,
-                repo: TARGET_REPOSITORY,
-                job: &job,
-                tag: "v0.5.0",
-                current: TEST_CURRENT,
-                mode: &mode,
-                now: test_now(),
-                channel: Channel::Stable,
-                slot_root: Some(root.clone()),
-            };
-            let error = stage_update(&staging).err().expect("mismatched manifest repo must be refused");
-            assert!(error.contains("not"), "{error}");
-            let requests = server.join().unwrap();
-            assert_eq!(requests.len(), 1, "artifact must not be downloaded on repo mismatch");
-            let _ = std::fs::remove_dir_all(&root);
-        }
     }
 
     #[test]
@@ -1644,7 +1548,7 @@ mod tests {
         assert!(Version::parse(CURRENT_VERSION).is_some());
     }
 
-    // The staging of a release: a manifest, the file of the release and the install that takes it.
+    // The staging of a release: the file of the release and the install that takes it.
 
     /// The version the test release is.
     const TEST_VERSION: &str = "0.3.0";
@@ -1653,121 +1557,76 @@ mod tests {
     /// The version that is running in the tests.
     const TEST_CURRENT: &str = "0.1.0";
 
-    /// The time the tests read a manifest at. It is a fixed moment, so that the tests say the same thing in a
-    /// year as they say today.
-    fn test_now() -> DateTime<Utc> {
-        "2026-12-11T12:00:00Z".parse().expect("a time")
-    }
-
     /// The bytes of the program of a slot.
     fn program() -> Vec<u8> {
         b"the program of the slot".to_vec()
     }
 
-    /// The payload of a slot: a gzipped tarball with the program of the slot at the top of it.
+    /// The payload of a slot, as this system takes it, with the program of the slot at the top of it.
     fn slot_archive() -> Vec<u8> {
+        let name = sharex_updater::sys::slot_executable_name();
+        if cfg!(windows) {
+            let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            writer.start_file(name, zip::write::SimpleFileOptions::default()).expect("the entry starts");
+            writer.write_all(&program()).expect("the entry is written");
+            return writer.finish().expect("the archive is finished").into_inner();
+        }
         let mut builder = tar::Builder::new(Vec::new());
         let bytes = program();
         let mut header = tar::Header::new_gnu();
         header.set_size(bytes.len() as u64);
         header.set_mode(0o755);
         header.set_cksum();
-        builder
-            .append_data(&mut header, sharex_updater::sys::slot_executable_name(), Cursor::new(bytes))
-            .expect("the entry is written");
+        builder.append_data(&mut header, name, Cursor::new(bytes)).expect("the entry is written");
         let tarball = builder.into_inner().expect("the tarball is finished");
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         encoder.write_all(&tarball).expect("the tarball is compressed");
         encoder.finish().expect("the compression is finished")
     }
 
-    /// The manifest of the test release for `repo` and `version`, with the artifact of this system.
-    fn test_manifest_for(repo: &str, version: &str) -> sharex_updater::manifest::ReleaseManifest {
-        let archive = slot_archive();
-        let bytes = program();
-        sharex_updater::manifest::ReleaseManifest {
-            schema: sharex_updater::manifest::SCHEMA,
-            product: sharex_updater::manifest::PRODUCT.to_string(),
-            repo: repo.to_string(),
-            seq: 17,
-            version: version.to_string(),
-            channel: sharex_updater::manifest::Channel::Stable,
-            issued_at: "2026-12-11T00:00:00Z".to_string(),
-            expires_at: Some("2027-06-11T00:00:00Z".to_string()),
-            min_updater_version: None,
-            artifacts: vec![sharex_updater::manifest::Artifact {
-                id: "slot".to_string(),
-                kind: sharex_updater::manifest::ArtifactKind::Slot,
-                os: std::env::consts::OS.to_string(),
-                arch: std::env::consts::ARCH.to_string(),
-                file: format!("ShareX-{version}-slot.tar.gz"),
-                size: archive.len() as u64,
-                sha256: sharex_updater::manifest::Digest::of(&archive),
-                files: vec![sharex_updater::manifest::ManifestFile {
-                    path: sharex_updater::sys::slot_executable_name().to_string(),
-                    sha256: sharex_updater::manifest::Digest::of(&bytes),
-                    size: bytes.len() as u64,
-                }],
-            }],
-        }
+    /// The name of the payload of a slot of this system.
+    fn slot_name(version: &str) -> String {
+        release::asset_name(&v(version), std::env::consts::OS, std::env::consts::ARCH, AssetKind::Slot).expect("a name")
     }
 
-    /// The manifest of the test release, with the artifact of this system.
-    fn test_manifest() -> sharex_updater::manifest::ReleaseManifest {
-        test_manifest_for(sharex_updater::manifest::REPO, TEST_VERSION)
+    /// What the API of GitHub answers with for one release whose slot payload is `archive`.
+    fn release_json(version: &str, archive: &[u8]) -> Vec<u8> {
+        let asset = format!(r#"{{"name":"{}","size":{},"digest":"sha256:{}"}}"#, slot_name(version), archive.len(), Digest::of(archive));
+        release_json_with(version, &asset)
     }
 
-    /// The JSON bytes of the test manifest.
-    fn manifest_bytes() -> Vec<u8> {
-        encode_manifest(&test_manifest())
+    /// What the API of GitHub answers with for one release with these assets.
+    fn release_json_with(version: &str, assets: &str) -> Vec<u8> {
+        format!(r#"[{{"tag_name":"v{version}","html_url":"https://github.com.evil.example/fake","body":"notes","prerelease":false,"draft":false,"published_at":"2026-12-11T00:00:00Z","assets":[{assets}]}}]"#)
+            .into_bytes()
     }
 
-    /// The JSON bytes of a manifest.
-    fn encode_manifest(manifest: &sharex_updater::manifest::ReleaseManifest) -> Vec<u8> {
-        serde_json::to_vec(manifest).expect("the manifest is written")
-    }
-
-    /// Stages the test release into the slots of `root` for a user of `channel`, from a server that answers
-    /// with `bodies`.
-    fn stage_into(root: &Path, channel: Channel, bodies: Vec<Vec<u8>>) -> (Result<StagedUpdate, String>, Vec<String>) {
+    /// Stages the test release into the slots of `root`, from a server that answers with `bodies`.
+    fn stage_into(root: &Path, current: &str, bodies: Vec<Vec<u8>>) -> (Result<StagedUpdate, String>, Vec<String>) {
         let (base, server) = serve_bytes(bodies);
         let mode = InstallMode::AbSlot {
             root: root.to_path_buf(),
         };
-        let job = Job::default();
-        let staging = Staging {
+        let json = String::from_utf8(releases_json()).unwrap();
+        let staged = stage_update(&Staging {
             base: &base,
-            repo: REPOSITORY,
-            job: &job,
-            tag: TEST_TAG,
-            current: TEST_CURRENT,
+            release: &parse_releases(&json).unwrap()[0],
+            job: &Job::default(),
+            current,
             mode: &mode,
-            now: test_now(),
-            channel,
             slot_root: Some(root.to_path_buf()),
-        };
-        let staged = stage_update(&staging);
+        });
         (staged, server.join().unwrap())
     }
 
     #[test]
-    fn a_pre_release_is_not_staged_for_the_stable_channel() {
-        let mut release = test_manifest();
-        release.channel = Channel::Prerelease;
-        let manifest = encode_manifest(&release);
-
-        // The release page may call the release stable; the manifest says it is a pre-release.
-        let root = temp_root("prerelease-stable");
-        let (staged, requests) = stage_into(&root, Channel::Stable, vec![manifest.clone()]);
-        let error = staged.err().expect("a pre-release is not for the stable channel");
-        assert!(error.contains("pre-release"), "{error}");
-        assert_eq!(requests.len(), 1, "the artifact may not be asked for");
-        assert!(SlotStore::new(root).load().expect("the state is read").pending.is_none());
-
-        // The same release is staged for a user who follows the pre-releases.
-        let root = temp_root("prerelease-prerelease");
-        let (staged, _) = stage_into(&root, Channel::Prerelease, vec![manifest, slot_archive()]);
-        assert_eq!(staged.expect("the pre-release is staged").action, StagedAction::RestartToSlot);
+    fn a_release_that_is_not_newer_is_not_staged() {
+        let root = temp_root("not-newer");
+        for current in [TEST_VERSION, "0.4.0"] {
+            let (staged, _) = stage_into(&root, current, vec![]);
+            let error = staged.err().expect("the release is not newer");
+            assert!(error.contains("not newer"), "{error}");
+        }
     }
 
     #[test]
@@ -1778,11 +1637,10 @@ mod tests {
         state.failed_versions.push(TEST_VERSION.to_string());
         store.save(&state).expect("the state is written");
 
-        let manifest = manifest_bytes();
-        let (staged, requests) = stage_into(&root, Channel::Stable, vec![manifest]);
+        // No request is answered: the file may not be asked for.
+        let (staged, _) = stage_into(&root, TEST_CURRENT, vec![]);
         let error = staged.err().expect("the version is on the skiplist");
         assert!(error.contains("failed to start"), "{error}");
-        assert_eq!(requests.len(), 1, "the artifact may not be asked for");
         let state = store.load().expect("the state is read");
         assert!(state.pending.is_none(), "nothing waits to be tried");
     }
@@ -1833,8 +1691,7 @@ mod tests {
 
     /// The releases the API of GitHub would answer with: one release that is newer than the tests' version.
     fn releases_json() -> Vec<u8> {
-        br#"[{"tag_name":"v0.3.0","html_url":"https://github.com/ShareX/ShareX-GPUI/releases/tag/v0.3.0","body":"notes","prerelease":false,"draft":false,"published_at":"2026-12-11T00:00:00Z"}]"#
-            .to_vec()
+        release_json(TEST_VERSION, &slot_archive())
     }
 
     /// The request of a check and of the download of the release it finds.
@@ -1855,12 +1712,12 @@ mod tests {
         staged: Option<StagedUpdate>,
     }
 
-    /// A check, then the download of the release it found, with an explicit install mode and clock so the
+    /// A check, then the download of the release it found, with an explicit install mode so the
     /// tests do not depend on the host.
-    fn check_and_stage_with(request: &CheckRequest, mode: &InstallMode, now: DateTime<Utc>) -> Outcome {
+    fn check_and_stage_with(request: &CheckRequest, mode: &InstallMode) -> Outcome {
         let status = check(&request.base_url, &request.job, &request.current, request.include_pre_release, request.timeout);
         let staged = match &status {
-            UpdateStatus::Available(release) => stage_in_background_with(request, release, mode, now),
+            UpdateStatus::Available(release) => stage_in_background_with(request, release, mode),
             _ => None,
         };
         Outcome { status, staged }
@@ -1868,27 +1725,9 @@ mod tests {
 
     #[test]
     fn a_release_is_staged_in_the_slot_that_is_not_running() {
-        let manifest = manifest_bytes();
-        let artifact = slot_archive();
-        // The staging asks for the manifest and the artifact.
-        let (base, server) = serve_bytes(vec![manifest, artifact]);
         let root = temp_root("staged");
-        let mode = InstallMode::AbSlot {
-            root: root.clone(),
-        };
-        let job = Job::default();
-        let staging = Staging {
-            base: &base,
-            repo: REPOSITORY,
-            job: &job,
-            tag: TEST_TAG,
-            current: TEST_CURRENT,
-            mode: &mode,
-            now: test_now(),
-            channel: Channel::Stable,
-            slot_root: Some(root.clone()),
-        };
-        let staged = stage_update(&staging).expect("the release is staged");
+        let (staged, requests) = stage_into(&root, TEST_CURRENT, vec![slot_archive()]);
+        let staged = staged.expect("the release is staged");
         assert_eq!(staged.action, StagedAction::RestartToSlot);
         assert!(staged.bundle.is_none());
 
@@ -1898,52 +1737,56 @@ mod tests {
         let state = store.load().expect("the state is read");
         let pending = state.pending.expect("the new slot waits to be tried");
         assert_eq!(pending.version, TEST_VERSION);
+        assert_eq!(pending.exe_sha256, Digest::of(&program()));
         let program_path = root
             .join(pending.slot.directory())
             .join(sharex_updater::sys::slot_executable_name());
         assert_eq!(std::fs::read(&program_path).expect("the program is there"), program());
 
-        // Only the manifest and the artifact came from the release.
-        let requests = server.join().unwrap();
-        assert_eq!(requests.len(), 2);
-        assert!(requests[0].contains(MANIFEST_FILE), "{}", requests[0]);
-        assert!(requests[1].contains(".tar.gz"), "{}", requests[1]);
+        // Only the file of this system came from the release.
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].contains(&slot_name(TEST_VERSION)), "{}", requests[0]);
     }
 
     #[test]
-    fn a_release_without_a_manifest_is_not_staged_and_the_release_page_is_offered() {
-        // Both repo release lists, then the manifest is not there (404).
-        let (base, server) = serve_parts(vec![Some(releases_json()), Some(b"[]".to_vec()), None]);
-        let mode = InstallMode::AbSlot {
-            root: temp_root("missing-manifest"),
-        };
-        let outcome = check_and_stage_with(&request(base.clone(), base), &mode, test_now());
-        match outcome.status {
-            UpdateStatus::Available(release) => assert_eq!(release.tag_name, TEST_TAG),
-            other => panic!("{other:?}"),
+    fn a_release_without_a_file_or_a_digest_for_this_system_is_not_staged_and_the_release_page_is_offered() {
+        let name = slot_name(TEST_VERSION);
+        for assets in [
+            String::new(),
+            format!(r#"{{"name":"{name}","size":10}}"#),
+            format!(r#"{{"name":"{name}","size":10,"digest":null}}"#),
+            format!(r#"{{"name":"{name}","size":10,"digest":"md5:00"}}"#),
+        ] {
+            // The release lists only: the file may not be asked for.
+            let (base, server) = serve_bytes(vec![release_json_with(TEST_VERSION, &assets), b"[]".to_vec()]);
+            let mode = InstallMode::AbSlot {
+                root: temp_root("missing-asset"),
+            };
+            let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
+            match outcome.status {
+                UpdateStatus::Available(release) => assert_eq!(release.tag_name, TEST_TAG),
+                other => panic!("{other:?}"),
+            }
+            assert!(outcome.staged.is_none(), "nothing may be staged");
+            server.join().unwrap();
         }
-        assert!(outcome.staged.is_none(), "nothing may be staged");
-        let requests = server.join().unwrap();
-        assert_eq!(requests.len(), 3, "the artifact may not be asked for");
     }
 
     #[test]
-    fn a_release_with_a_tampered_artifact_is_not_staged_and_the_release_page_is_offered() {
-        let manifest = manifest_bytes();
+    fn a_release_with_a_tampered_file_is_not_staged_and_the_release_page_is_offered() {
         let mut tampered = slot_archive();
         tampered[0] ^= 0xff;
-        let (base, server) = serve_bytes(vec![releases_json(), b"[]".to_vec(), manifest, tampered]);
-        let mode = InstallMode::AbSlot {
-            root: temp_root("tampered-artifact"),
-        };
-        let outcome = check_and_stage_with(&request(base.clone(), base), &mode, test_now());
+        let (base, server) = serve_bytes(vec![releases_json(), b"[]".to_vec(), tampered]);
+        let root = temp_root("tampered-asset");
+        let mode = InstallMode::AbSlot { root: root.clone() };
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
         match outcome.status {
             UpdateStatus::Available(release) => assert_eq!(release.tag_name, TEST_TAG),
             other => panic!("{other:?}"),
         }
         assert!(outcome.staged.is_none(), "nothing may be staged");
-        let requests = server.join().unwrap();
-        assert_eq!(requests.len(), 4);
+        assert!(SlotStore::new(root).load().expect("the state is read").pending.is_none());
+        assert_eq!(server.join().unwrap().len(), 3);
     }
 
     #[test]
@@ -1952,7 +1795,7 @@ mod tests {
         let mode = InstallMode::NotifyOnly {
             reason: "Linux installs notify only".to_string(),
         };
-        let outcome = check_and_stage_with(&request(base.clone(), base), &mode, test_now());
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
         match outcome.status {
             UpdateStatus::Available(release) => assert_eq!(release.tag_name, TEST_TAG),
             other => panic!("{other:?}"),
@@ -1972,9 +1815,9 @@ mod tests {
         assert!(matches!(mode, InstallMode::NotifyOnly { .. }), "{mode:?}");
         assert!(!can_self_update(&sharex_core::settings::ApplicationConfig::default()));
 
-        // Serve release lists only; no manifest or artifact should be fetched.
+        // Serve release lists only; no file of the release should be fetched.
         let (base, server) = serve_bytes(vec![releases_json(), b"[]".to_vec()]);
-        let outcome = check_and_stage_with(&request(base.clone(), base), &mode, test_now());
+        let outcome = check_and_stage_with(&request(base.clone(), base), &mode);
         match outcome.status {
             UpdateStatus::Available(release) => {
                 assert_eq!(release.tag_name, TEST_TAG);

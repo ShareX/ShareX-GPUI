@@ -18,7 +18,7 @@
 //!   but the file on the disk is what is run.
 
 use crate::error::{Result, UpdaterError};
-use crate::manifest::Digest;
+use crate::release::Digest;
 use crate::sys;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -68,7 +68,9 @@ pub struct PendingSlot {
     pub slot: Slot,
     /// The version of the new payload.
     pub version: String,
-    /// The number of the manifest the payload came from.
+    /// Not used: the number of the manifest the payload came from, which 0.4.1 and earlier took releases by. They
+    /// refuse a state file without it, and one of them may read this file after a rollback.
+    #[serde(default)]
     pub seq: u64,
     /// How many times it has been started already.
     pub attempts: u32,
@@ -101,7 +103,8 @@ pub struct SlotState {
     /// Relative path of the executable inside the active slot, when it is not at the top of the slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_exe_rel_path: Option<String>,
-    /// The number of the last manifest that was taken.
+    /// The number of the last manifest that was taken, kept for 0.4.1 and earlier like [`PendingSlot::seq`].
+    #[serde(default)]
     pub last_seq: u64,
     /// The slot that is being tried, when there is one.
     #[serde(default)]
@@ -285,10 +288,9 @@ impl SlotStore {
         state: &mut SlotState,
         slot: Slot,
         version: &str,
-        seq: u64,
         exe_sha256: Digest,
     ) -> Result<()> {
-        self.stage_complete_with_path(state, slot, version, seq, exe_sha256, None)
+        self.stage_complete_with_path(state, slot, version, exe_sha256, None)
     }
 
     /// Like [`Self::stage_complete`], recording a relative executable path inside the slot when the payload
@@ -298,7 +300,6 @@ impl SlotStore {
         state: &mut SlotState,
         slot: Slot,
         version: &str,
-        seq: u64,
         exe_sha256: Digest,
         exe_rel_path: Option<&str>,
     ) -> Result<()> {
@@ -317,7 +318,7 @@ impl SlotStore {
         state.pending = Some(PendingSlot {
             slot,
             version: version.to_string(),
-            seq,
+            seq: state.last_seq,
             attempts: 0,
             max_attempts: MAX_ATTEMPTS,
             exe_sha256,
@@ -361,9 +362,8 @@ impl SlotStore {
 
     /// The program started and told the launcher that it is well.
     ///
-    /// The pending slot becomes the active one, the number of the manifest is remembered so that the same manifest is
-    /// not taken again, and the slot that is left over is returned: it is taken away at the next start, when the
-    /// program that may still be running from it is gone.
+    /// The pending slot becomes the active one, and the slot that is left over is returned: it is taken away at the
+    /// next start, when the program that may still be running from it is gone.
     pub fn mark_healthy(&self, state: &mut SlotState) -> Result<Option<Slot>> {
         let Some(pending) = state.pending.take() else {
             return Ok(None);
@@ -372,7 +372,7 @@ impl SlotStore {
         state.active = pending.slot;
         state.active_version = pending.version;
         // The digest of the new slot comes with it, so that the next start hashes the program of the active
-        // slot again and refuses it when it is not the one the manifest listed.
+        // slot again and refuses it when it is not the one that was unpacked.
         state.active_sha256 = Some(pending.exe_sha256);
         state.active_exe_rel_path = pending.exe_rel_path;
         state.last_seq = state.last_seq.max(pending.seq);
@@ -384,7 +384,7 @@ impl SlotStore {
     ///
     /// This is only for a root that the updater never wrote: the digest of the program that is there is taken
     /// as it is, and every start after that one is checked against it. A slot that the updater staged always
-    /// has the digest of the manifest, and this is never called for it.
+    /// has the digest of what was unpacked, and this is never called for it.
     pub fn remember_active_digest(&self, state: &mut SlotState, digest: Digest) -> Result<()> {
         state.active_sha256 = Some(digest);
         self.save(state)
@@ -649,7 +649,7 @@ mod tests {
         let exe = slot_with_program(&store, Slot::B, b"the new program");
 
         store
-            .stage_complete(&mut state, Slot::B, "0.3.0", 17, exe)
+            .stage_complete(&mut state, Slot::B, "0.3.0", exe)
             .expect("the payload is staged");
         assert!(state.pending.is_some());
         assert_eq!(state.active, Slot::A);
@@ -672,7 +672,7 @@ mod tests {
         let mut state = store.load().expect("the state is read");
         let exe = slot_with_program(&store, Slot::B, b"the new program");
         store
-            .stage_complete(&mut state, Slot::B, "0.3.0", 17, exe)
+            .stage_complete(&mut state, Slot::B, "0.3.0", exe)
             .expect("the payload is staged");
         store.begin_boot(&mut state).expect("the boot begins");
 
@@ -680,13 +680,11 @@ mod tests {
         assert_eq!(old, Slot::A);
         assert_eq!(state.active, Slot::B);
         assert_eq!(state.active_version, "0.3.0");
-        assert_eq!(state.last_seq, 17);
         assert!(state.pending.is_none());
 
         let read = store.load().expect("the state is read");
         assert_eq!(read.active, Slot::B);
         assert_eq!(read.active_version, "0.3.0");
-        assert_eq!(read.last_seq, 17);
     }
 
     #[test]
@@ -695,7 +693,7 @@ mod tests {
         let mut state = store.load().expect("the state is read");
         let exe = slot_with_program(&store, Slot::B, b"the broken program");
         store
-            .stage_complete(&mut state, Slot::B, "0.3.0", 17, exe)
+            .stage_complete(&mut state, Slot::B, "0.3.0", exe)
             .expect("the payload is staged");
 
         // The first try: the program crashes.
@@ -784,12 +782,25 @@ mod tests {
         assert_eq!(state.active, Slot::A);
     }
 
+    /// 0.4.1 refuses a state without the numbers of the manifests, and a release whose number is not above the last.
+    #[test]
+    fn the_state_can_be_read_by_a_version_that_counts_manifests() {
+        let store = root("old-reader");
+        let mut state = store.load().expect("the state is read");
+        state.last_seq = 11;
+        store.stage_complete(&mut state, Slot::B, "0.5.0", digest(b"x")).expect("the payload is staged");
+        let text = std::fs::read_to_string(store.root().join(STATE_FILE)).expect("the state is there");
+        assert!(text.contains("\"seq\": 11") && text.contains("\"last_seq\": 11"), "{text}");
+        store.mark_healthy(&mut state).expect("the slot is healthy");
+        assert_eq!(state.last_seq, 11, "the number does not grow past the releases");
+    }
+
     #[test]
     fn a_payload_may_not_go_into_the_running_slot() {
         let store = root("same-slot");
         let mut state = store.load().expect("the state is read");
         let error = store
-            .stage_complete(&mut state, Slot::A, "0.3.0", 17, digest(b"x"))
+            .stage_complete(&mut state, Slot::A, "0.3.0", digest(b"x"))
             .expect_err("the running slot may not be touched");
         assert!(matches!(error, UpdaterError::State(_)), "{error}");
     }

@@ -3,7 +3,7 @@
 
     python3 -m unittest scripts/test-build-release-manifest.py
 
-The manifest is read by crates/sharex-updater, which refuses a field it does not know and picks an artifact by the
+The manifest is read by the updater of 0.4.1 and earlier, which refuses a field it does not know and picks an artifact by the
 system the manifest names. These tests hold the generator to that: the fields and their order, the names of the
 systems, the files of an archive, and the archives that are refused.
 """
@@ -28,7 +28,7 @@ _spec = importlib.util.spec_from_file_location("build_release_manifest", SCRIPT)
 generator = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(generator)
 
-# The fields of crates/sharex-updater/src/manifest.rs, in its order.
+# The fields of crates/sharex-updater/src/manifest.rs at v0.4.1, in its order.
 FIELDS = [
     "schema",
     "product",

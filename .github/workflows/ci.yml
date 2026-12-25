@@ -151,7 +151,8 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 scripts/third-party-notices.py --check
 
-      # release.yml writes the updater manifest with this script; the tests hold it to the format the updater reads.
+      # release.yml writes the manifest that 0.4.1 and earlier update from with this script; the tests hold it to the
+      # format they read.
       - name: Test the release manifest generator
         if: runner.os == 'Linux'
         run: python3 -m unittest scripts/test-build-release-manifest.py

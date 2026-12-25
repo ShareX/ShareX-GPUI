@@ -11,17 +11,11 @@ pub type Result<T> = std::result::Result<T, UpdaterError>;
 pub enum UpdaterError {
     /// A file could not be read or written.
     Io(String),
-    /// The bytes are not a manifest this build can read.
-    Manifest(String),
-    /// The manifest is for another product, another repository, another schema or another system.
+    /// The release holds nothing for this system.
     NotForUs(String),
-    /// The manifest is not newer than what is running: a downgrade or a replay of an old one.
-    Downgrade(String),
-    /// The channel of the manifest is not the channel the user follows.
-    Channel(String),
     /// The archive is not safe to unpack.
     Archive(String),
-    /// A file is not what the manifest says it is.
+    /// A file is not what the release or the state says it is.
     Digest(String),
     /// The slot state cannot be read or written safely.
     State(String),
@@ -32,10 +26,7 @@ impl UpdaterError {
     pub fn message(&self) -> &str {
         match self {
             UpdaterError::Io(m)
-            | UpdaterError::Manifest(m)
             | UpdaterError::NotForUs(m)
-            | UpdaterError::Downgrade(m)
-            | UpdaterError::Channel(m)
             | UpdaterError::Archive(m)
             | UpdaterError::Digest(m)
             | UpdaterError::State(m) => m,
