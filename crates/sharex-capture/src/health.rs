@@ -7,6 +7,11 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// Per-probe wall-clock timeout so a hung compositor, D-Bus daemon, or portal cannot stall `--diagnose`.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Which desktop interfaces `sharex --diagnose` inspects on the session.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -451,6 +456,494 @@ pub fn introspection_has_interface(xml: &str, interface: &str) -> bool {
     xml.contains(&double) || xml.contains(&single)
 }
 
+/// Runs `work` on a short-lived worker thread and waits until `deadline`. If the worker stalls past
+/// `deadline`, returns `Err(Timeout)` without joining so a hung socket never blocks `--diagnose`.
+fn spawn_timed<T: Send + 'static>(
+    name: &'static str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<mpsc::Receiver<T>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let _ = tx.send(work());
+        })
+        .ok()?;
+    Some(rx)
+}
+
+enum TimedRecv<T> {
+    Ready(T),
+    TimedOut,
+    Disconnected,
+}
+
+fn recv_until<T>(rx: mpsc::Receiver<T>, deadline: Instant) -> TimedRecv<T> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    match rx.recv_timeout(remaining) {
+        Ok(value) => TimedRecv::Ready(value),
+        Err(mpsc::RecvTimeoutError::Timeout) => TimedRecv::TimedOut,
+        Err(mpsc::RecvTimeoutError::Disconnected) => TimedRecv::Disconnected,
+    }
+}
+
+/// Probes the running Linux desktop without triggering permission prompts, captures, recordings, or file writes.
+/// On non-Linux targets this returns an empty report.
+pub fn probe_linux_health(target: &ProbeTarget) -> LinuxHealthReport {
+    #[cfg(target_os = "linux")]
+    {
+        linux::probe(target)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = target;
+        LinuxHealthReport::default()
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use ashpd::zbus;
+    use std::collections::HashMap;
+    use std::ffi::OsStr;
+    use wayland_client::globals::{GlobalListContents, registry_queue_init};
+    use wayland_client::protocol::wl_registry::{self, WlRegistry};
+    use wayland_client::{Connection, Dispatch, QueueHandle};
+
+    const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
+    const PORTAL_OBJECT_PATH: &str = "/org/freedesktop/portal/desktop";
+    const IFACE_SCREENSHOT: &str = "org.freedesktop.portal.Screenshot";
+    const IFACE_SCREENCAST: &str = "org.freedesktop.portal.ScreenCast";
+    const IFACE_GLOBAL_SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
+    const KWIN_BUS_NAME: &str = "org.kde.KWin";
+    const KWIN_SCREENSHOT2_PATH: &str = "/org/kde/KWin/ScreenShot2";
+    const KWIN_SCREENSHOT2_IFACE: &str = "org.kde.KWin.ScreenShot2";
+
+    pub(super) fn probe(target: &ProbeTarget) -> LinuxHealthReport {
+        let deadline = Instant::now() + PROBE_TIMEOUT;
+        let home = std::env::var("HOME").ok();
+
+        let wayland_rx = if target.is_wayland {
+            spawn_timed("diag-wayland", probe_wayland_globals)
+        } else {
+            None
+        };
+        let portal_rx = spawn_timed("diag-portal", || probe_portal_dbus(PROBE_TIMEOUT));
+        let kwin_rx = if target.is_wayland && target.is_kde && !target.is_sandboxed {
+            spawn_timed("diag-kwin", || probe_kwin_screenshot2(PROBE_TIMEOUT))
+        } else {
+            None
+        };
+        let x11_rx = if target.is_x11 {
+            spawn_timed("diag-x11", probe_x11)
+        } else {
+            None
+        };
+
+        // Read-only local config inspection runs on this thread while the socket probes run in parallel.
+        let portal_config = probe_portal_config(&target.desktop, home.as_deref());
+
+        let wayland = if !target.is_wayland {
+            WaylandProbe::NotApplicable
+        } else if let Some(rx) = wayland_rx {
+            match recv_until(rx, deadline) {
+                TimedRecv::Ready(Ok(globals)) => WaylandProbe::Probed(globals),
+                TimedRecv::Ready(Err(err)) => WaylandProbe::Failed(shorten_home(&err, home.as_deref())),
+                TimedRecv::TimedOut => WaylandProbe::TimedOut,
+                TimedRecv::Disconnected => WaylandProbe::Failed("probe thread ended unexpectedly".into()),
+            }
+        } else {
+            WaylandProbe::Failed("could not start Wayland probe thread".into())
+        };
+
+        let mut portal = if let Some(rx) = portal_rx {
+            match recv_until(rx, deadline) {
+                TimedRecv::Ready(mut p) => {
+                    sanitize_portal_probe(&mut p, home.as_deref());
+                    p
+                }
+                TimedRecv::TimedOut => PortalProbe {
+                    service: PortalServiceStatus::TimedOut,
+                    ..Default::default()
+                },
+                TimedRecv::Disconnected => PortalProbe {
+                    service: PortalServiceStatus::Failed("probe thread ended unexpectedly".into()),
+                    ..Default::default()
+                },
+            }
+        } else {
+            PortalProbe {
+                service: PortalServiceStatus::Failed("could not start portal probe thread".into()),
+                ..Default::default()
+            }
+        };
+        portal.config = portal_config;
+
+        let kwin_screenshot2 = if !target.is_wayland || !target.is_kde {
+            KwinProbe::NotApplicable
+        } else if target.is_sandboxed {
+            KwinProbe::Sandboxed
+        } else if let Some(rx) = kwin_rx {
+            match recv_until(rx, deadline) {
+                TimedRecv::Ready(mut k) => {
+                    if let KwinProbe::Failed(msg) | KwinProbe::Absent(msg) = &mut k {
+                        *msg = shorten_home(msg, home.as_deref());
+                    }
+                    k
+                }
+                TimedRecv::TimedOut => KwinProbe::TimedOut,
+                TimedRecv::Disconnected => KwinProbe::Failed("probe thread ended unexpectedly".into()),
+            }
+        } else {
+            KwinProbe::Failed("could not start KWin probe thread".into())
+        };
+
+        let x11 = if !target.is_x11 {
+            X11Probe::NotApplicable
+        } else if let Some(rx) = x11_rx {
+            match recv_until(rx, deadline) {
+                TimedRecv::Ready(Ok(mit_shm)) => X11Probe::Connected { mit_shm },
+                TimedRecv::Ready(Err(err)) => X11Probe::Failed(shorten_home(&err, home.as_deref())),
+                TimedRecv::TimedOut => X11Probe::TimedOut,
+                TimedRecv::Disconnected => X11Probe::Failed("probe thread ended unexpectedly".into()),
+            }
+        } else {
+            X11Probe::Failed("could not start X11 probe thread".into())
+        };
+
+        LinuxHealthReport { wayland, portal, kwin_screenshot2, x11 }
+    }
+
+    fn sanitize_portal_probe(probe: &mut PortalProbe, home: Option<&str>) {
+        if let PortalServiceStatus::Failed(msg) = &mut probe.service {
+            *msg = shorten_home(msg, home);
+        }
+        if let PortalInterfaceStatus::Failed(msg) = &mut probe.screenshot {
+            *msg = shorten_home(msg, home);
+        }
+        if let ScreenCastStatus::Failed(msg) = &mut probe.screencast {
+            *msg = shorten_home(msg, home);
+        }
+        if let PortalInterfaceStatus::Failed(msg) = &mut probe.global_shortcuts {
+            *msg = shorten_home(msg, home);
+        }
+    }
+
+    struct RegistryProbe;
+
+    impl Dispatch<WlRegistry, GlobalListContents> for RegistryProbe {
+        fn event(
+            _: &mut Self,
+            _: &WlRegistry,
+            _: wl_registry::Event,
+            _: &GlobalListContents,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    fn probe_wayland_globals() -> Result<Vec<WaylandGlobal>, String> {
+        let conn = Connection::connect_to_env().map_err(|e| format!("could not connect to Wayland display: {e}"))?;
+        let (globals, _queue) =
+            registry_queue_init::<RegistryProbe>(&conn).map_err(|e| format!("could not read Wayland registry: {e}"))?;
+        let mut out: Vec<WaylandGlobal> = globals
+            .contents()
+            .clone_list()
+            .into_iter()
+            .map(|g| WaylandGlobal { interface: g.interface, version: g.version })
+            .collect();
+        out.sort();
+        out.dedup();
+        Ok(out)
+    }
+
+    fn probe_portal_dbus(timeout: Duration) -> PortalProbe {
+        futures_lite::future::block_on(probe_portal_dbus_async(timeout))
+    }
+
+    async fn probe_portal_dbus_async(timeout: Duration) -> PortalProbe {
+        let conn = match zbus::connection::Builder::session().method_timeout(timeout).build().await {
+            Ok(conn) => conn,
+            Err(err) => {
+                return PortalProbe {
+                    service: PortalServiceStatus::Failed(format!("session bus unavailable: {err}")),
+                    ..Default::default()
+                };
+            }
+        };
+
+        let has_owner = match dbus_name_has_owner(&conn, PORTAL_BUS_NAME).await {
+            Ok(owned) => owned,
+            Err(err) => {
+                return PortalProbe {
+                    service: PortalServiceStatus::Failed(format!("D-Bus NameHasOwner failed: {err}")),
+                    ..Default::default()
+                };
+            }
+        };
+
+        if !has_owner {
+            let service = match dbus_is_activatable(&conn, PORTAL_BUS_NAME).await {
+                Ok(true) => PortalServiceStatus::NotRunningActivatable,
+                Ok(false) => PortalServiceStatus::NotInstalled,
+                Err(err) => PortalServiceStatus::Failed(format!("could not list activatable D-Bus services: {err}")),
+            };
+            return PortalProbe { service, ..Default::default() };
+        }
+
+        // The portal service is already running; reading Properties.GetAll starts no services and shows no prompts.
+        let screenshot = read_version_interface(&conn, IFACE_SCREENSHOT).await;
+        let screencast = read_screencast_interface(&conn).await;
+        let global_shortcuts = read_version_interface(&conn, IFACE_GLOBAL_SHORTCUTS).await;
+
+        PortalProbe {
+            service: PortalServiceStatus::Running,
+            screenshot,
+            screencast,
+            global_shortcuts,
+            config: PortalConfigInfo::default(),
+        }
+    }
+
+    async fn dbus_name_has_owner(conn: &zbus::Connection, name: &str) -> Result<bool, String> {
+        let reply = conn
+            .call_method(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                Some("org.freedesktop.DBus"),
+                "NameHasOwner",
+                &(name,),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        reply.body().deserialize::<bool>().map_err(|e| e.to_string())
+    }
+
+    async fn dbus_is_activatable(conn: &zbus::Connection, name: &str) -> Result<bool, String> {
+        let reply = conn
+            .call_method(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                Some("org.freedesktop.DBus"),
+                "ListActivatableNames",
+                &(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        let names: Vec<String> = reply.body().deserialize().map_err(|e| e.to_string())?;
+        Ok(names.iter().any(|n| n == name))
+    }
+
+    enum GetAllOutcome {
+        Props(HashMap<String, zbus::OwnedVariant>),
+        Absent,
+        Failed(String),
+    }
+
+    async fn portal_get_all(conn: &zbus::Connection, interface: &str) -> GetAllOutcome {
+        let reply = conn
+            .call_method(
+                Some(PORTAL_BUS_NAME),
+                PORTAL_OBJECT_PATH,
+                Some("org.freedesktop.DBus.Properties"),
+                "GetAll",
+                &(interface,),
+            )
+            .await;
+        match reply {
+            Ok(msg) => match msg.body().deserialize::<HashMap<String, zbus::OwnedVariant>>() {
+                Ok(props) => GetAllOutcome::Props(props),
+                Err(e) => GetAllOutcome::Failed(format!("could not read properties: {e}")),
+            },
+            Err(zbus::Error::MethodError(name, ..))
+                if matches!(
+                    name.as_str(),
+                    "org.freedesktop.DBus.Error.InvalidArgs"
+                        | "org.freedesktop.DBus.Error.UnknownInterface"
+                        | "org.freedesktop.DBus.Error.UnknownObject"
+                ) =>
+            {
+                GetAllOutcome::Absent
+            }
+            Err(e) => GetAllOutcome::Failed(e.to_string()),
+        }
+    }
+
+    fn prop_u32(props: &HashMap<String, zbus::OwnedVariant>, key: &str) -> Option<u32> {
+        props.get(key).and_then(|val| u32::try_from(val).ok())
+    }
+
+    async fn read_version_interface(conn: &zbus::Connection, interface: &str) -> PortalInterfaceStatus {
+        match portal_get_all(conn, interface).await {
+            GetAllOutcome::Props(props) => PortalInterfaceStatus::Present { version: prop_u32(&props, "version") },
+            GetAllOutcome::Absent => PortalInterfaceStatus::Absent,
+            GetAllOutcome::Failed(msg) => PortalInterfaceStatus::Failed(msg),
+        }
+    }
+
+    async fn read_screencast_interface(conn: &zbus::Connection) -> ScreenCastStatus {
+        match portal_get_all(conn, IFACE_SCREENCAST).await {
+            GetAllOutcome::Props(props) => ScreenCastStatus::Present(ScreenCastCapabilities {
+                version: prop_u32(&props, "version"),
+                available_source_types: prop_u32(&props, "AvailableSourceTypes"),
+                available_cursor_modes: prop_u32(&props, "AvailableCursorModes"),
+            }),
+            GetAllOutcome::Absent => ScreenCastStatus::Absent,
+            GetAllOutcome::Failed(msg) => ScreenCastStatus::Failed(msg),
+        }
+    }
+
+    fn probe_kwin_screenshot2(timeout: Duration) -> KwinProbe {
+        futures_lite::future::block_on(probe_kwin_screenshot2_async(timeout))
+    }
+
+    async fn probe_kwin_screenshot2_async(timeout: Duration) -> KwinProbe {
+        let conn = match zbus::connection::Builder::session().method_timeout(timeout).build().await {
+            Ok(conn) => conn,
+            Err(err) => return KwinProbe::Failed(format!("session bus unavailable: {err}")),
+        };
+        match dbus_name_has_owner(&conn, KWIN_BUS_NAME).await {
+            Ok(false) => return KwinProbe::Absent("org.kde.KWin is not running on the session bus".into()),
+            Ok(true) => {}
+            Err(err) => return KwinProbe::Failed(format!("could not check org.kde.KWin on session bus: {err}")),
+        }
+
+        // Introspect only: never invokes CaptureScreen/CaptureWorkspace and never triggers capture or prompts.
+        let reply = conn
+            .call_method(
+                Some(KWIN_BUS_NAME),
+                KWIN_SCREENSHOT2_PATH,
+                Some("org.freedesktop.DBus.Introspectable"),
+                "Introspect",
+                &(),
+            )
+            .await;
+        let xml = match reply {
+            Ok(msg) => match msg.body().deserialize::<String>() {
+                Ok(xml) => xml,
+                Err(e) => return KwinProbe::Failed(format!("could not read KWin introspection XML: {e}")),
+            },
+            Err(zbus::Error::MethodError(name, ..))
+                if matches!(
+                    name.as_str(),
+                    "org.freedesktop.DBus.Error.UnknownObject" | "org.freedesktop.DBus.Error.UnknownInterface"
+                ) =>
+            {
+                return KwinProbe::Absent("org.kde.KWin does not expose /org/kde/KWin/ScreenShot2".into());
+            }
+            Err(e) => return KwinProbe::Failed(format!("could not introspect KWin ScreenShot2: {e}")),
+        };
+
+        if !introspection_has_interface(&xml, KWIN_SCREENSHOT2_IFACE) {
+            return KwinProbe::Absent("org.kde.KWin does not expose org.kde.KWin.ScreenShot2".into());
+        }
+
+        let version = conn
+            .call_method(
+                Some(KWIN_BUS_NAME),
+                KWIN_SCREENSHOT2_PATH,
+                Some("org.freedesktop.DBus.Properties"),
+                "Get",
+                &(KWIN_SCREENSHOT2_IFACE, "Version"),
+            )
+            .await
+            .ok()
+            .and_then(|msg| msg.body().deserialize::<zbus::OwnedVariant>().ok())
+            .and_then(|val| u32::try_from(&val).ok());
+
+        KwinProbe::Present { version }
+    }
+
+    fn probe_x11() -> Result<bool, String> {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        let (conn, _screen) = x11rb::connect(None).map_err(|e| format!("could not connect to X11 display: {e}"))?;
+        let reply = conn
+            .query_extension(b"MIT-SHM")
+            .map_err(|e| format!("could not query X11 MIT-SHM extension: {e}"))?
+            .reply()
+            .map_err(|e| format!("could not read X11 MIT-SHM reply: {e}"))?;
+        Ok(reply.present)
+    }
+
+    fn env_paths(var: &str, default: &[&str]) -> Vec<PathBuf> {
+        let raw = std::env::var_os(var);
+        let paths: Vec<PathBuf> = raw
+            .as_deref()
+            .filter(|v| !v.is_empty())
+            .map(|v| std::env::split_paths(v).filter(|p| !p.as_os_str().is_empty()).collect())
+            .unwrap_or_default();
+        if paths.is_empty() {
+            default.iter().map(PathBuf::from).collect()
+        } else {
+            paths
+        }
+    }
+
+    fn probe_portal_config(desktop: &str, home: Option<&str>) -> PortalConfigInfo {
+        let config_home = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home.map(|h| PathBuf::from(h).join(".config")));
+        let config_dirs = env_paths("XDG_CONFIG_DIRS", &["/etc/xdg"]);
+        let data_home = std::env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home.map(|h| PathBuf::from(h).join(".local/share")));
+        let data_dirs = env_paths("XDG_DATA_DIRS", &["/usr/local/share", "/usr/share"]);
+
+        let candidates = portals_conf_candidates(
+            desktop,
+            config_home.as_deref(),
+            &config_dirs,
+            data_home.as_deref(),
+            &data_dirs,
+        );
+        let mut matched_path = None;
+        let mut matched_conf = None;
+        for candidate in candidates {
+            if let Ok(text) = std::fs::read_to_string(&candidate) {
+                matched_path = Some(shorten_home(&candidate.to_string_lossy(), home));
+                matched_conf = Some(parse_portals_conf(&text));
+                break;
+            }
+        }
+
+        let portal_dirs = if let Some(override_dir) = std::env::var_os("XDG_DESKTOP_PORTAL_DIR").filter(|v| !v.is_empty()) {
+            vec![PathBuf::from(override_dir)]
+        } else {
+            let mut dirs: Vec<PathBuf> = data_dirs.iter().map(|d| d.join("xdg-desktop-portal/portals")).collect();
+            let fallback = PathBuf::from("/usr/share/xdg-desktop-portal/portals");
+            if !dirs.contains(&fallback) {
+                dirs.push(fallback);
+            }
+            dirs
+        };
+
+        let mut installed_by_name: BTreeMap<String, PortalFileEntry> = BTreeMap::new();
+        for dir in portal_dirs {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension() != Some(OsStr::new("portal")) {
+                    continue;
+                }
+                let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+                if installed_by_name.contains_key(stem) {
+                    continue;
+                }
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    installed_by_name.insert(stem.to_string(), parse_portal_file(stem, &text));
+                }
+            }
+        }
+        let installed: Vec<PortalFileEntry> = installed_by_name.into_values().collect();
+
+        resolve_portal_config(matched_path, matched_conf.as_ref(), desktop, &installed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -574,5 +1067,18 @@ org.freedesktop.impl.portal.GlobalShortcuts=none
         let xml = r#"<node><interface name="org.kde.KWin.ScreenShot2"><property name="Version" type="u" access="read"/></interface></node>"#;
         assert!(introspection_has_interface(xml, "org.kde.KWin.ScreenShot2"));
         assert!(!introspection_has_interface(xml, "org.kde.KWin.Other"));
+    }
+
+    #[test]
+    fn timed_probe_returns_ready_and_times_out_when_stalled() {
+        let rx = spawn_timed("diag-test-fast", || 42u32).unwrap();
+        assert!(matches!(recv_until(rx, Instant::now() + Duration::from_secs(1)), TimedRecv::Ready(42)));
+
+        let stalled = spawn_timed("diag-test-slow", || {
+            std::thread::sleep(Duration::from_millis(200));
+            99u32
+        })
+        .unwrap();
+        assert!(matches!(recv_until(stalled, Instant::now() + Duration::from_millis(20)), TimedRecv::TimedOut));
     }
 }
