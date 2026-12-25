@@ -155,12 +155,28 @@ pub enum Payload {
 /// (`Stop()`), and "Don't show this message again." sets the limit to 0. A download that uploads finishes first, as
 /// `DownloadFromURL` runs before `DoUploadJob`, so the downloaded file gets the same check and Before upload window.
 pub fn start(item_id: u64, payload: Payload, job: TaskJob, task: TaskSettings, file_path: Option<PathBuf>, metadata: TaskMetadata, cx: &mut App) {
+    start_with_target(item_id, payload, job, task, file_path, metadata, None, cx);
+}
+
+/// Like [`start`], carrying an explicit destination chosen for this upload (for example in the After capture window)
+/// so configured file-type destination routes do not silently override the user's pick.
+#[allow(clippy::too_many_arguments)]
+pub fn start_with_target(
+    item_id: u64,
+    payload: Payload,
+    job: TaskJob,
+    task: TaskSettings,
+    file_path: Option<PathBuf>,
+    metadata: TaskMetadata,
+    explicit: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     // `TaskManager.StartTasks`: with `UploadLimit` tasks already running, this one waits in the queue.
     if over_upload_limit(item_id, cx) {
-        queue(item_id, Box::new(move |cx| start_now(item_id, payload, job, task, file_path, metadata, cx)), cx);
+        queue(item_id, Box::new(move |cx| start_now(item_id, payload, job, task, file_path, metadata, explicit, cx)), cx);
         return;
     }
-    start_now(item_id, payload, job, task, file_path, metadata, cx);
+    start_now(item_id, payload, job, task, file_path, metadata, explicit, cx);
 }
 
 /// [`start`] once the task may run.
@@ -168,7 +184,17 @@ pub fn start(item_id: u64, payload: Payload, job: TaskJob, task: TaskSettings, f
 /// `TaskHelpers.IsUploadAllowed` runs here, after `prepare` and before the large-file check. A download that
 /// uploads is downloaded first (`DoThreadJob` before the check); the check runs when those bytes come back
 /// through [`start`]. A refusal shows the C# message and ends the task with no request.
-fn start_now(item_id: u64, payload: Payload, job: TaskJob, task: TaskSettings, file_path: Option<PathBuf>, metadata: TaskMetadata, cx: &mut App) {
+#[allow(clippy::too_many_arguments)]
+fn start_now(
+    item_id: u64,
+    payload: Payload,
+    job: TaskJob,
+    task: TaskSettings,
+    file_path: Option<PathBuf>,
+    metadata: TaskMetadata,
+    explicit: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     // The task is preparing, and can be stopped, from here on, also while a window below waits for an answer.
     prepare(item_id, matches!(payload, Payload::Download { .. }), cx);
     let (system_disabled, setting_disabled) = disable_upload_flags(cx);
@@ -207,7 +233,7 @@ fn start_now(item_id: u64, payload: Payload, job: TaskJob, task: TaskSettings, f
                     state.save();
                 }
                 if answer.confirmed && !stop_requested(item_id, cx) {
-                    before_upload(item_id, payload, job, task, file_path, metadata, cx);
+                    before_upload(item_id, payload, job, task, file_path, metadata, explicit, cx);
                 } else {
                     stop_before_upload(item_id, cx);
                 }
@@ -216,7 +242,7 @@ fn start_now(item_id: u64, payload: Payload, job: TaskJob, task: TaskSettings, f
         .detach();
         return;
     }
-    before_upload(item_id, payload, job, task, file_path, metadata, cx);
+    before_upload(item_id, payload, job, task, file_path, metadata, explicit, cx);
 }
 
 /// The tasks waiting for a free upload slot, in the order they came (`TaskStatus.InQueue`).
@@ -401,11 +427,21 @@ fn with_retries<T>(retries: u32, cancelled: impl Fn() -> bool, failed: impl Fn(&
 /// The Before upload window, when the After capture task "Show before upload window" is on (`DoUploadJob`): Upload
 /// uploads with the destination picked there, anything else leaves the task without an upload (`cancelUpload`, which
 /// completes it with `IsURLExpected = false`). A download that uploads reaches it as data, once downloaded.
-fn before_upload(item_id: u64, payload: Payload, job: TaskJob, task: TaskSettings, file_path: Option<PathBuf>, metadata: TaskMetadata, cx: &mut App) {
+#[allow(clippy::too_many_arguments)]
+fn before_upload(
+    item_id: u64,
+    payload: Payload,
+    job: TaskJob,
+    task: TaskSettings,
+    file_path: Option<PathBuf>,
+    metadata: TaskMetadata,
+    explicit: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     use crate::before_upload_window as window;
     let data = before_upload_data(&payload);
     let Some(data) = data.filter(|_| task.after_capture_job.contains(AfterCaptureTasks::ShowBeforeUploadWindow)) else {
-        return begin(item_id, payload, job, task, file_path, metadata, None, cx);
+        return begin(item_id, payload, job, task, file_path, metadata, explicit, cx);
     };
     // `Status = TaskStatus.Working` ("Uploading...") before the window opens.
     if let Some(t) = AppState::get_mut(cx).tasks.iter_mut().find(|t| t.id == item_id) {
@@ -429,7 +465,7 @@ fn before_upload(item_id: u64, payload: Payload, job: TaskJob, task: TaskSetting
         };
         cx.update(|cx| match picked {
             _ if stop_requested(item_id, cx) => stop_before_upload(item_id, cx),
-            Some(window::Picked { task, target }) => begin(item_id, payload, job, task, file_path, metadata, target, cx),
+            Some(window::Picked { task, target }) => begin(item_id, payload, job, task, file_path, metadata, target.or(explicit), cx),
             None => skip_upload(item_id, job, &task, metadata, cx),
         });
     })
