@@ -439,17 +439,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc g++ clang mold libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
-            libxcb1-dev libxrandr-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
-            libvulkan1 desktop-file-utils
-          linker="CARGO_TARGET_${TARGET^^}_LINKER"
-          echo "${linker//-/_}=clang" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
-
+      # Compiles inside Debian 12 (glibc 2.36) on both x64 and arm64 so the binaries run on older distributions.
+      # The host runner stays Ubuntu 24.04 for packaging, GPG signing (after the build) and container smoke tests.
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
@@ -461,8 +452,47 @@ jobs:
           API_KEYS: ${{ secrets.API_KEYS }}
         run: ./scripts/api-keys-env.ps1
 
-      - name: Build
-        run: cargo build --locked --profile "$PROFILE" --target "$TARGET" -p sharex -p sharex-launcher -p sharex-trigger -p sharex-native-messaging-host
+      - name: Build in Debian 12 container (glibc 2.36)
+        run: |
+          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+          mkdir -p "$cargo_home" "$rustup_home" "$HOME/.cache"
+          docker_env=(
+            -e CARGO_HOME=/root/.cargo
+            -e RUSTUP_HOME=/root/.rustup
+            -e CARGO_INCREMENTAL
+            -e CARGO_TERM_COLOR
+            -e PROFILE
+            -e TARGET
+            -e "HOST_UID=$(id -u)"
+            -e "HOST_GID=$(id -g)"
+          )
+          while IFS= read -r name; do
+            docker_env+=(-e "$name")
+          done < <(compgen -e SHAREX_ || true)
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$cargo_home:/root/.cargo" \
+            -v "$rustup_home:/root/.rustup" \
+            -v "$HOME/.cache:/root/.cache" \
+            -w /work \
+            "${docker_env[@]}" \
+            debian:bookworm \
+            bash -euo pipefail -c '
+              trap '\''chown -R "$HOST_UID:$HOST_GID" /work/target /root/.cargo/registry /root/.cache/sharex-build 2>/dev/null || true'\'' EXIT
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                gcc g++ clang libclang-dev mold pkg-config ca-certificates curl python3 tar xz-utils \
+                libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
+                libxcb1-dev libxrandr-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
+                libvulkan1
+              export PATH="/root/.cargo/bin:$PATH"
+              linker="CARGO_TARGET_${TARGET^^}_LINKER"
+              export "${linker//-/_}=clang"
+              export RUSTFLAGS="-C link-arg=-fuse-ld=mold"
+              cargo build --locked --profile "$PROFILE" --target "$TARGET" -p sharex -p sharex-launcher -p sharex-trigger -p sharex-native-messaging-host
+            '
 
       - name: Install packaging tools
         env:
@@ -516,6 +546,14 @@ jobs:
           mkdir -p "$package"
           ./packaging/linux/install-linux.sh --prebuilt-dir "$OUT" --version "$VERSION" --arch "$ARCH" --package "$package"
           ./packaging/linux/package-linux.sh "$package/ShareX-$VERSION-linux-$ARCH.tar.gz" "$package"
+
+      - name: Check glibc symbol versions (<= 2.36)
+        run: |
+          bash .github/scripts/check-glibc.sh --limit 2.36 \
+            "$RUNNER_TEMP/package/ShareX-$VERSION-linux-$ARCH.tar.gz" \
+            "$RUNNER_TEMP/package/ShareX-$VERSION-linux-$ARCH.deb" \
+            "$RUNNER_TEMP/package/ShareX-$VERSION-linux-$ARCH.rpm" \
+            "$RUNNER_TEMP/package/ShareX-$VERSION-linux-$ARCH.AppImage"
 
       - name: Smoke test the packages
         run: bash .github/scripts/linux-smoke-test.sh "$RUNNER_TEMP/package" "$VERSION" "$ARCH"
