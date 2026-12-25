@@ -146,6 +146,85 @@ class ManifestTest(unittest.TestCase):
             {"ShareX.app/Contents/MacOS/sharex": b"the app"},
         )
 
+    def a_phase1_release(self):
+        """A release directory with Phase 1 (C#-compatible) Windows names and unchanged Linux/macOS names."""
+        (self.directory / "ShareX-0.3.0-setup-x64.exe").write_bytes(b"an installer")
+        (self.directory / "ShareX-0.3.0-setup-arm64.exe").write_bytes(b"an installer of another system")
+        write_zip(
+            self.directory / "ShareX-0.3.0-portable-x64.zip",
+            {"sharex.exe": b"the app", "Models/model.onnx": b"a model"},
+        )
+        write_zip(
+            self.directory / "ShareX-0.3.0-portable-arm64.zip",
+            {"sharex.exe": b"the app of another system"},
+        )
+        write_tar_gz(
+            self.directory / "ShareX-0.3.0-linux-x64.tar.gz",
+            {"ShareX-0.3.0-linux-x64/app/sharex": b"the app", "ShareX-0.3.0-linux-x64/install.sh": b"#!/bin/sh\n"},
+        )
+        write_tar_gz(
+            self.directory / "ShareX-0.3.0-linux-arm64.tar.gz",
+            {"ShareX-0.3.0-linux-arm64/app/sharex": b"the app of another system"},
+        )
+        (self.directory / "ShareX-0.3.0-linux-x64.AppImage").write_bytes(b"an appimage")
+        (self.directory / "ShareX-0.3.0-linux-arm64.AppImage").write_bytes(b"an appimage of another system")
+        write_zip(
+            self.directory / "ShareX-0.3.0-macos-arm64.zip",
+            {"ShareX.app/Contents/MacOS/sharex": b"the app"},
+        )
+
+    def test_phase1_windows_filenames_map_to_the_existing_artifact_ids(self):
+        self.a_phase1_release()
+        manifest = self.build()
+        by_id = {artifact["id"]: artifact for artifact in manifest["artifacts"]}
+        self.assertEqual(
+            set(by_id.keys()),
+            {
+                "windows-x64-setup",
+                "windows-arm64-setup",
+                "windows-x64-slot",
+                "windows-arm64-slot",
+                "linux-x64-slot",
+                "linux-arm64-slot",
+                "linux-x64-appimage",
+                "linux-arm64-appimage",
+                "macos-arm64-app",
+            },
+        )
+        self.assertEqual(by_id["windows-x64-setup"]["file"], "ShareX-0.3.0-setup-x64.exe")
+        self.assertEqual(by_id["windows-arm64-setup"]["file"], "ShareX-0.3.0-setup-arm64.exe")
+        self.assertEqual(by_id["windows-x64-slot"]["file"], "ShareX-0.3.0-portable-x64.zip")
+        self.assertEqual(by_id["windows-arm64-slot"]["file"], "ShareX-0.3.0-portable-arm64.zip")
+        self.assertEqual(by_id["windows-x64-setup"]["os"], "windows")
+        self.assertEqual(by_id["windows-x64-setup"]["arch"], "x86_64")
+        self.assertEqual(by_id["windows-arm64-slot"]["os"], "windows")
+        self.assertEqual(by_id["windows-arm64-slot"]["arch"], "aarch64")
+        self.assertEqual(
+            by_id["windows-x64-slot"]["files"],
+            [
+                {"path": "sharex.exe", "sha256": digest_of(b"the app"), "size": len(b"the app")},
+                {"path": "Models/model.onnx", "sha256": digest_of(b"a model"), "size": len(b"a model")},
+            ],
+        )
+
+    def test_duplicate_files_for_the_same_artifact_id_are_refused(self):
+        (self.directory / "ShareX-0.3.0-setup-x64.exe").write_bytes(b"phase 1")
+        (self.directory / "ShareX-0.3.0-windows-x64-setup.exe").write_bytes(b"phase 2")
+        message = self.fail_to_build()
+        self.assertIn("duplicate files match artifact windows-x64-setup", message)
+
+    def test_duplicate_phase1_and_phase2_portable_zips_are_refused(self):
+        write_zip(self.directory / "ShareX-0.3.0-portable-x64.zip", {"sharex.exe": b"phase 1"})
+        write_zip(self.directory / "ShareX-0.3.0-windows-x64-portable.zip", {"sharex.exe": b"phase 2"})
+        message = self.fail_to_build()
+        self.assertIn("duplicate files match artifact windows-x64-slot", message)
+
+    def test_duplicate_files_within_the_same_rule_are_refused(self):
+        (self.directory / "ShareX-0.3.0-setup-x64.exe").write_bytes(b"older")
+        (self.directory / "ShareX-0.3.1-setup-x64.exe").write_bytes(b"newer")
+        message = self.fail_to_build()
+        self.assertIn("duplicate files match artifact windows-x64-setup", message)
+
     def test_the_manifest_holds_the_fields_of_the_schema_in_its_order(self):
         self.a_release()
         manifest = self.build()
