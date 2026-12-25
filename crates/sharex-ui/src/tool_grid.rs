@@ -5,11 +5,11 @@
 //!
 //! Unlike C#, whose categories are centered headers over three columns, a fourth column and small headers keep the grid
 //! short enough for small screens ([`MAX_COLUMNS`]); a screen too narrow for all the columns gets fewer. The Vivid icon
-//! pack has a 24px multicolor picture for each tool; the others have 16px icons.
+//! pack has a 32px multicolor picture for each tool, in taller buttons; the others have 16px icons.
 //!
 //! Sizes are the `tool_grid_*` values of `Theme::density`, which follow the Tool menus spacing slider. At the default
-//! spacing: padding 10, 34px buttons with padding 8,4 and 8px between icon, label and badge, and 14px names. All columns
-//! are as wide as the widest button.
+//! spacing: padding 10, 34px buttons (40px with pictures) with padding 8,4 and 8px between icon, label and badge, and
+//! 14px names. All columns are as wide as the widest button.
 
 use crate::border::ScaledBorder;
 use crate::fonts::TextFont as _;
@@ -35,10 +35,12 @@ const EDIT_ICON: f32 = 14.0;
 const EDIT_GAP: f32 = 6.0;
 /// The size of a tool's icon.
 const ICON_SIZE: f32 = 16.0;
-/// The size of a tool's picture in the Vivid pack.
-const PICTURE_SIZE: f32 = 24.0;
-/// The least a button with a picture is high, at the compact spacing.
-const PICTURE_BUTTON_MIN_HEIGHT: f32 = 28.0;
+/// The size of a tool's picture in the Vivid pack: the grid it is drawn on, so its lines are sharp.
+const PICTURE_SIZE: f32 = 32.0;
+/// How much taller a button with a picture is, and the least it is.
+const PICTURE_BUTTON_EXTRA: f32 = 6.0;
+const PICTURE_BUTTON_MIN_HEIGHT: f32 = 34.0;
+
 /// A tool of the grid.
 #[derive(Clone)]
 pub struct ToolEntry {
@@ -219,7 +221,7 @@ fn icon_size(theme: &Theme) -> f32 {
 
 fn button_height(theme: &Theme) -> f32 {
     let height = theme.density.tool_grid_button_height;
-    if has_pictures(theme) { height.max(PICTURE_BUTTON_MIN_HEIGHT) } else { height }
+    if has_pictures(theme) { (height + PICTURE_BUTTON_EXTRA).max(PICTURE_BUTTON_MIN_HEIGHT) } else { height }
 }
 
 fn header_height(cx: &App) -> f32 {
@@ -544,7 +546,7 @@ mod tests {
     /// room for fewer columns, with one narrow column, and with no tools (the Edit button alone).
     #[gpui::test]
     fn the_grid_is_drawn_at_the_size_it_reports(cx: &mut gpui::TestAppContext) {
-        let cases = [(sharex_icons::IconPack::Modern, 340.0), (sharex_icons::IconPack::Vivid, 360.0)].into_iter().flat_map(|(pack, narrow)| {
+        let cases = [(sharex_icons::IconPack::Modern, 340.0), (sharex_icons::IconPack::Vivid, 380.0)].into_iter().flat_map(|(pack, narrow)| {
             [(vec![6usize, 14, 5], 1920.0, 4usize), (vec![6, 14, 5], narrow, 3), (vec![9, 2], 1920.0, 4), (vec![2, 1], 1920.0, 2), (vec![1], 1920.0, 1), (vec![], 1920.0, 1)].map(|case| (pack, case))
         });
         for (pack, (counts, screen, columns)) in cases {
