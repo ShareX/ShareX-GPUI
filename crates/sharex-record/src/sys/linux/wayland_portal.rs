@@ -436,11 +436,12 @@ struct PortalSessionInfo {
     pw_fd: OwnedFd,
 }
 
+/// Whether the user, or a rule of theirs, said no: asking again would go around that.
 fn is_portal_cancel(err: &ashpd::Error) -> bool {
     matches!(
         err,
         ashpd::Error::Response(ResponseError::Cancelled)
-            | ashpd::Error::Portal(PortalError::Cancelled(_))
+            | ashpd::Error::Portal(PortalError::Cancelled(_) | PortalError::NotAllowed(_))
     )
 }
 
@@ -792,9 +793,10 @@ mod tests {
     }
 
     #[test]
-    fn detects_portal_user_cancellation_only() {
+    fn detects_a_refusal_only() {
         assert!(is_portal_cancel(&ashpd::Error::Response(ResponseError::Cancelled)));
         assert!(is_portal_cancel(&ashpd::Error::Portal(PortalError::Cancelled("denied".into()))));
+        assert!(is_portal_cancel(&ashpd::Error::Portal(PortalError::NotAllowed("denied".into()))));
         assert!(!is_portal_cancel(&ashpd::Error::Response(ResponseError::Other)));
         assert!(!is_portal_cancel(&ashpd::Error::Portal(PortalError::Failed("bad token".into()))));
         assert!(!is_portal_cancel(&ashpd::Error::NoResponse));
