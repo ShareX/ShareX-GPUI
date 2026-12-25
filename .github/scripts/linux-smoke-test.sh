@@ -51,7 +51,7 @@ echo "::group::.deb on Debian 12"
 docker run --rm \
   -v "$pkg_dir:/package:ro" \
   -e DEB="/package/$base.deb" \
-  debian:bookworm \
+  debian:bookworm@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6 \
   bash -euo pipefail -c '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
