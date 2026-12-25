@@ -375,8 +375,8 @@ EOF
   esac
 }
 
-# The manifest of the release: the one file the updater reads before it installs anything. It is written by the
-# build workflow, so a release of ShareX-GPUI without it cannot be installed by the updater.
+# The manifest of the release, written by the build workflow: the updater of 0.4.1 and earlier cannot install a
+# release of ShareX-GPUI without it.
 manifest_asset_names() {
   local gh_repo="$1"
 

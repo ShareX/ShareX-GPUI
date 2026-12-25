@@ -543,8 +543,8 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/linux-signing.key"
 
-  # Collects the packages, writes the updater manifest and the checksum table, and for a tag creates the draft release.
-  # A run by hand stops after the checksums: its packages stay attached to the run.
+  # Collects the packages, writes the manifest for old updaters and the checksum table, and for a tag creates the draft
+  # release. A run by hand stops after the checksums: its packages stay attached to the run.
   release:
     name: Release
     needs: [prepare, windows, windows-package, macos, linux]
@@ -582,7 +582,9 @@ jobs:
           pattern: RPM-GPG-KEY-*
           merge-multiple: true
 
-      # The manifest is the one file the updater reads before it installs anything.
+      # Only 0.4.1 and earlier read the manifest: they cannot update themselves to a release without it. Later versions
+      # take the digests from the GitHub API and find their file by its exact name (crates/sharex-updater/src/release.rs),
+      # so the names of the packages must not change.
       - name: Write the release manifest
         env:
           GH_TOKEN: ${{ github.token }}

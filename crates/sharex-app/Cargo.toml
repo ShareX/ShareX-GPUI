@@ -40,7 +40,7 @@ sharex-theme.workspace = true
 sharex-tools.workspace = true
 sharex-ocr.workspace = true
 sharex-background-remover.workspace = true
-# The release manifest, the A/B slots and the macOS bundle swap: the app
+# The assets of a release, the A/B slots and the macOS bundle swap: the app
 # stages a new version in the background and puts it in place when the user asks for it.
 sharex-updater.workspace = true
 sharex-ui.workspace = true
@@ -66,10 +66,11 @@ raw-window-handle = "0.6"
 [dev-dependencies]
 sharex-test-support.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
-# The tests of the update stage build a gzipped tarball for the payload of a slot. Both are already in Cargo.lock
-# through sharex-updater.
+# The tests of the update stage build the payload of a slot: a zip on Windows, a gzipped tarball elsewhere. All are
+# already in Cargo.lock through sharex-updater.
 flate2 = "1"
 tar = "0.4"
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(unix)'.dependencies]
 # SIGINT, SIGTERM and SIGHUP as a stream, so a stopped ShareX can save and quit. Already in the build through

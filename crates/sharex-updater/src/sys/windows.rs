@@ -388,7 +388,7 @@ pub fn is_read_only_mount(_path: &Path) -> bool {
 /// System32, a folder the user may not write, and not in the folder of the updates, so that nothing next to the
 /// download is found in its working folder. The switches make the installer silent, close the ShareX that is
 /// running and start it again when it is done.
-pub fn launch_installer(path: &Path, expected_sha256: &crate::manifest::Digest) -> Result<()> {
+pub fn launch_installer(path: &Path, expected_sha256: &crate::release::Digest) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
@@ -718,7 +718,7 @@ mod tests {
         let path = folder.join("ShareX-0.3.0-windows-x64-setup.exe");
         std::fs::write(&path, b"the installer").expect("the installer is written");
 
-        let expected = crate::manifest::Digest::from_bytes([0; 32]);
+        let expected = crate::release::Digest::from_bytes([0; 32]);
         let error = launch_installer(&path, &expected).expect_err("the installer is not the one expected");
         assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
         // The handle is let go of when the call returns.

@@ -172,7 +172,7 @@ pub fn is_read_only_mount(path: &Path) -> bool {
 ///
 /// The installer of Windows is a Windows program, so there is nothing to start here. The file is still checked
 /// first, so that a file that is not the one expected is reported as such on every system.
-pub fn launch_installer(path: &Path, expected_sha256: &crate::manifest::Digest) -> Result<()> {
+pub fn launch_installer(path: &Path, expected_sha256: &crate::release::Digest) -> Result<()> {
     let mut file =
         File::open(path).map_err(|error| UpdaterError::Io(format!("opening {}: {error}", path.display())))?;
     crate::sys::check_digest_of_open_file(&mut file, path, expected_sha256)?;

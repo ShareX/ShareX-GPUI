@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Writes sharex-release.json, the manifest of a ShareX-GPUI release that the updater reads (#1823).
+"""Writes sharex-release.json, the release manifest that the updater of 0.4.1 and earlier reads (#1823).
 
     python3 scripts/build-release-manifest.py --dir Output --version 0.3.0 --seq 7 \
         --channel stable --min-updater-version 0.1.0 \
         --out Output/sharex-release.json
 
-The manifest is the one file the updater reads before it installs anything: it names the artifacts of a release, the
+Later versions take the digests from the GitHub API and do not read it. It is written so that the older ones can still
+update themselves, and goes away once few of them are left.
+
+The manifest is the one file those versions read before they install anything: it names the artifacts of a release, the
 system each one is for, and the digest of every file inside a payload. Platform trust comes from OS code signing
 (Authenticode on Windows, Developer ID + notarization on macOS) and package managers on Linux.
 
-The JSON holds the fields of crates/sharex-updater/src/manifest.rs and nothing else: the reader refuses a field it
+The JSON holds the fields of crates/sharex-updater/src/manifest.rs at v0.4.1 and nothing else: the reader refuses a field it
 does not know. The systems and the architectures are named the way Rust names them (std::env::consts::OS and ARCH),
 so an artifact is picked by the system it names and never by the name of its file.
 
@@ -29,7 +32,7 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-# The manifest of crates/sharex-updater/src/manifest.rs.
+# The manifest of crates/sharex-updater/src/manifest.rs at v0.4.1.
 PRODUCT = "sharex-rust"
 REPO = "ShareX/ShareX-GPUI"
 TARGET_REPO = "ShareX/ShareX"
@@ -208,7 +211,7 @@ def write_time(moment):
 
 
 def build_manifest(args):
-    """The manifest of a release: the fields of crates/sharex-updater/src/manifest.rs, in its order."""
+    """The manifest of a release: the fields of crates/sharex-updater/src/manifest.rs at v0.4.1, in its order."""
     directory = Path(args.dir)
     if not directory.is_dir():
         raise ManifestError(f"the release directory {directory} does not exist")

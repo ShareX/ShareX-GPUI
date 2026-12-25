@@ -22,7 +22,7 @@ pub use unix::*;
 pub use windows::*;
 
 use crate::error::{Result, UpdaterError};
-use crate::manifest::Digest;
+use crate::release::Digest;
 use std::path::{Path, PathBuf};
 
 /// The mode of a folder only the user may enter: the slot root.

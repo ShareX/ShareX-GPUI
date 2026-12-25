@@ -2,7 +2,7 @@
 //!
 //! There are three ways to install a release, and the same rules hold for all of them:
 //!
-//! - The bytes are checked against the manifest before anything is written.
+//! - The bytes are checked against the digest of the release before anything is written.
 //! - The new files are written next to the old ones and put in place with a rename, so that a crash never
 //!   leaves half of a version behind.
 //! - The old files are kept until the new ones are proved to work: the slot that is left over is taken away at
@@ -11,8 +11,8 @@
 //! Nothing here starts a program except the installer of Windows, which the user asked for.
 
 use crate::error::{Result, UpdaterError};
-use crate::extract::{self, ArchiveFormat, Budget};
-use crate::manifest::{Artifact, Digest, ReleaseManifest};
+use crate::extract::{self, ArchiveFormat, Budget, ExtractedFile};
+use crate::release::{Asset, Digest};
 use crate::slots::{Slot, SlotStore};
 use crate::sys;
 use std::io::Write;
@@ -33,7 +33,7 @@ pub struct StagedSlot {
 
 /// Puts a release into the slot that is not running.
 ///
-/// The payload is checked against the manifest, unpacked into a folder that was just made inside the slot
+/// The payload is checked against the digest of the release, unpacked into a folder that was just made inside the slot
 /// root, and that folder is renamed over the slot that is not running. The state file then says that the new
 /// payload waits to be tried, with the digest of its program, so that the launcher starts it and rolls back
 /// when it fails twice.
@@ -41,37 +41,31 @@ pub struct StagedSlot {
 /// The slot that is running is never touched: a program that is running cannot be replaced on Windows.
 pub fn stage_into_inactive_slot(
     store: &SlotStore,
-    manifest: &ReleaseManifest,
-    artifact: &Artifact,
+    version: &str,
+    asset: &Asset,
     archive_bytes: &[u8],
 ) -> Result<StagedSlot> {
-    // The bytes are what the manifest says they are, before anything is unpacked.
-    extract::verify_download(archive_bytes, artifact.size, &artifact.sha256)?;
-    let format = ArchiveFormat::from_file_name(&artifact.file).ok_or_else(|| {
-        UpdaterError::Archive(format!("{} is not an archive this build can unpack", artifact.file))
-    })?;
-
-    // The program of the slot is either at the top of the payload (`sharex` / `sharex.exe`) or inside the
-    // Linux tarball layout (`ShareX-*-linux-*/app/sharex`).
-    let program = find_slot_program(&artifact.files).ok_or_else(|| {
-        UpdaterError::Archive(format!(
-            "the payload does not hold {}",
-            sys::slot_executable_name()
-        ))
+    // The bytes are what the release says they are, before anything is unpacked.
+    asset.verify(archive_bytes)?;
+    let format = ArchiveFormat::from_file_name(&asset.name).ok_or_else(|| {
+        UpdaterError::Archive(format!("{} is not an archive this build can unpack", asset.name))
     })?;
 
     // Loading the state checks the root (not a link, not writable by others, the user's own) before anything is
     // written into it.
     let mut state = store.load()?;
 
-    let budget = Budget::for_files(&artifact.files);
-    let (staging, _extracted) = extract::extract_into_staging(
-        archive_bytes,
-        format,
-        &artifact.files,
-        store.root(),
-        &budget,
-    )?;
+    let (staging, extracted) = extract::extract_into_staging(archive_bytes, format, store.root(), &Budget::default())?;
+
+    // The program of the slot is either at the top of the payload (`sharex` / `sharex.exe`) or inside the
+    // Linux tarball layout (`ShareX-*-linux-*/app/sharex`).
+    let Some(program) = find_slot_program(&extracted.files) else {
+        let _ = sys::remove_dir_all(&staging);
+        return Err(UpdaterError::Archive(format!(
+            "the payload does not hold {}",
+            sys::slot_executable_name()
+        )));
+    };
 
     // The slot that is not running takes the new payload.
     let slot = state.active.other();
@@ -98,8 +92,7 @@ pub fn stage_into_inactive_slot(
     store.stage_complete_with_path(
         &mut state,
         slot,
-        &manifest.version,
-        manifest.seq,
+        version,
         program.sha256,
         exe_rel_path,
     )?;
@@ -107,7 +100,7 @@ pub fn stage_into_inactive_slot(
 
     Ok(StagedSlot {
         slot,
-        version: manifest.version.clone(),
+        version: version.to_string(),
         exe_path,
         exe_sha256: program.sha256,
     })
@@ -115,7 +108,7 @@ pub fn stage_into_inactive_slot(
 
 /// Finds the executable entry in a slot payload: either directly at the top of the slot or inside
 /// `<dir>/app/<exe>` (the Linux release tarball layout).
-fn find_slot_program(files: &[crate::manifest::ManifestFile]) -> Option<&crate::manifest::ManifestFile> {
+fn find_slot_program(files: &[ExtractedFile]) -> Option<&ExtractedFile> {
     let exe = sys::slot_executable_name();
     if let Some(top) = files.iter().find(|file| file.path == exe) {
         return Some(top);
@@ -153,22 +146,21 @@ fn swap_directory(staging: &Path, target: &Path, root: &Path) -> Result<()> {
 
 /// Writes the installer of a release into the folder of the updates of Windows.
 ///
-/// The installer is a file the user may run, so it is checked against the manifest first: the digest and the
-/// size it has are the ones the manifest says. It is written to a file of its own in the same folder
+/// The installer is a file the user may run, so it is checked against the release first: the digest and the
+/// size it has are the ones the release says. It is written to a file of its own in the same folder
 /// and renamed over the old one, so that the folder never holds half of an installer.
 ///
 /// The folder is the updates folder in the local data of the user: the user may write there, and the
 /// installer asks for the rights it needs when it runs.
 pub fn prepare_windows_installer(
     updates_dir: &Path,
-    manifest: &ReleaseManifest,
-    artifact: &Artifact,
+    asset: &Asset,
     exe_bytes: &[u8],
 ) -> Result<PathBuf> {
-    extract::verify_download(exe_bytes, artifact.size, &artifact.sha256)?;
+    asset.verify(exe_bytes)?;
+    let path = updates_dir.join(plain_file_name(&asset.name)?);
     sys::create_dir_all_with_mode(updates_dir, sys::PRIVATE_DIR)?;
 
-    let path = updates_dir.join(installer_file_name(&manifest.version, &artifact.arch)?);
     write_file_atomically(&path, exe_bytes, sys::DATA_FILE)?;
     remove_other_installers(updates_dir, &path);
     Ok(path)
@@ -189,15 +181,15 @@ fn remove_other_installers(updates_dir: &Path, keep: &Path) {
     }
 }
 
-/// `ShareX-<version>-windows-<arch>-setup.exe`, from the parsed version (which drops build metadata) and an architecture of
-/// letters, digits and `_` only: nothing the manifest says can name a file outside the updates folder.
-fn installer_file_name(version: &str, arch: &str) -> Result<String> {
-    let version = crate::version::Version::parse(version).ok_or_else(|| UpdaterError::Manifest(format!("not a version: {version:?}")))?;
-    let arch = arch.trim();
-    if arch.is_empty() || !arch.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-        return Err(UpdaterError::Manifest(format!("not an architecture: {arch:?}")));
+/// The name of an installer, when it is a plain file name: nothing the release says can name a file outside the updates
+/// folder.
+fn plain_file_name(name: &str) -> Result<&str> {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_');
+    if name.starts_with("ShareX-") && name.bytes().all(plain) {
+        Ok(name)
+    } else {
+        Err(UpdaterError::NotForUs(format!("not the name of an installer: {name:?}")))
     }
-    Ok(format!("ShareX-{version}-windows-{arch}-setup.exe"))
 }
 
 /// Starts the installer of a release.
@@ -208,7 +200,7 @@ fn installer_file_name(version: &str, arch: &str) -> Result<String> {
 ///
 /// The file is hashed again right before it is started, and on Windows its Authenticode signer must match the
 /// running program's signer (unsigned dev builds are allowed): the file that is in the folder is the one that runs,
-/// and it may have been changed since the manifest was checked. The hash, signer check, and start happen while the
+/// and it may have been changed since the download was checked. The hash, signer check, and start happen while the
 /// handle stays locked against writes and deletes until the installer has started.
 pub fn launch_windows_installer(path: &Path, expected_sha256: &Digest) -> Result<()> {
     sys::launch_installer(path, expected_sha256)
@@ -299,7 +291,6 @@ pub fn write_file_atomically(path: &Path, bytes: &[u8], mode: u32) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manifest::ManifestFile;
 
     /// A root of the tests, made fresh.
     fn root(name: &str) -> SlotStore {
@@ -314,31 +305,13 @@ mod tests {
         Digest::of(bytes)
     }
 
-    /// A manifest with one slot artifact.
-    fn manifest_with(files: Vec<ManifestFile>, archive: &[u8]) -> (ReleaseManifest, Artifact) {
-        let artifact = Artifact {
-            id: "slot".to_string(),
-            kind: crate::manifest::ArtifactKind::Slot,
-            os: std::env::consts::OS.to_string(),
-            arch: std::env::consts::ARCH.to_string(),
-            file: "payload.tar.gz".to_string(),
-            size: archive.len() as u64,
-            sha256: digest(archive),
-            files,
-        };
-        let manifest = ReleaseManifest {
-            schema: crate::manifest::SCHEMA,
-            product: crate::manifest::PRODUCT.to_string(),
-            repo: crate::manifest::REPO.to_string(),
-            seq: 17,
-            version: "0.3.0".to_string(),
-            channel: crate::manifest::Channel::Stable,
-            issued_at: "2026-12-11T00:00:00Z".to_string(),
-            expires_at: None,
-            min_updater_version: None,
-            artifacts: vec![artifact.clone()],
-        };
-        (manifest, artifact)
+    /// An asset of a release.
+    fn asset(name: &str, bytes: &[u8]) -> Asset {
+        Asset {
+            name: name.to_string(),
+            size: bytes.len() as u64,
+            sha256: Some(digest(bytes)),
+        }
     }
 
     /// A gzipped tarball with the given files.
@@ -359,28 +332,19 @@ mod tests {
         encoder.finish().expect("the compression is finished")
     }
 
-    /// The file the manifest lists for the program of the slot.
-    fn program_file(bytes: &[u8]) -> ManifestFile {
-        ManifestFile {
-            path: sys::slot_executable_name().to_string(),
-            sha256: digest(bytes),
-            size: bytes.len() as u64,
-        }
-    }
-
     #[test]
     fn a_payload_is_put_in_the_slot_that_is_not_running() {
         let store = root("stage");
         let program = b"the new program";
         let archive = tarball(&[(sys::slot_executable_name(), program)]);
-        let (manifest, artifact) = manifest_with(vec![program_file(program)], &archive);
+        let payload = asset("payload.tar.gz", &archive);
 
-        let staged = stage_into_inactive_slot(&store, &manifest, &artifact, &archive).expect("the payload is staged");
+        let staged = stage_into_inactive_slot(&store, "0.3.0", &payload, &archive).expect("the payload is staged");
         assert_eq!(staged.slot, Slot::B, "the slot that is not running takes it");
         assert_eq!(staged.version, "0.3.0");
         assert_eq!(staged.exe_sha256, digest(program));
 
-        // The program is in the slot, with the bytes the manifest says.
+        // The program is in the slot, with its bytes.
         let path = store.executable_of(Slot::B);
         assert_eq!(std::fs::read(&path).expect("the program is read"), program);
 
@@ -400,25 +364,25 @@ mod tests {
         std::fs::write(&theirs, b"mine").expect("the file is written");
         let program = b"the new program";
         let archive = tarball(&[(sys::slot_executable_name(), program)]);
-        let (manifest, artifact) = manifest_with(vec![program_file(program)], &archive);
+        let payload = asset("payload.tar.gz", &archive);
 
-        let error = stage_into_inactive_slot(&store, &manifest, &artifact, &archive)
+        let error = stage_into_inactive_slot(&store, "0.3.0", &payload, &archive)
             .expect_err("the folder is not ours");
         assert!(matches!(error, UpdaterError::State(_)), "{error}");
         assert_eq!(std::fs::read(&theirs).expect("still there"), b"mine");
     }
 
     #[test]
-    fn a_payload_that_is_not_the_one_the_manifest_says_is_refused() {
+    fn a_payload_that_is_not_the_one_of_the_release_is_refused() {
         let store = root("stage-bad");
         let program = b"the new program";
         let archive = tarball(&[(sys::slot_executable_name(), program)]);
-        let (manifest, artifact) = manifest_with(vec![program_file(program)], &archive);
+        let payload = asset("payload.tar.gz", &archive);
 
-        let mut other = artifact;
-        other.sha256 = digest(b"something else");
-        let error = stage_into_inactive_slot(&store, &manifest, &other, &archive)
-            .expect_err("the payload is not the one the manifest says");
+        let mut other = payload;
+        other.sha256 = Some(digest(b"something else"));
+        let error = stage_into_inactive_slot(&store, "0.3.0", &other, &archive)
+            .expect_err("the payload is not the one of the release");
         assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
         assert!(!store.slot_dir(Slot::B).exists(), "nothing was written");
     }
@@ -427,52 +391,25 @@ mod tests {
     fn a_payload_without_a_program_is_refused() {
         let store = root("stage-no-program");
         let archive = tarball(&[("readme.txt", b"hello")]);
-        let (manifest, artifact) = manifest_with(
-            vec![ManifestFile {
-                path: "readme.txt".to_string(),
-                sha256: digest(b"hello"),
-                size: 5,
-            }],
-            &archive,
-        );
-        let error = stage_into_inactive_slot(&store, &manifest, &artifact, &archive)
+        let payload = asset("payload.tar.gz", &archive);
+        let error = stage_into_inactive_slot(&store, "0.3.0", &payload, &archive)
             .expect_err("the payload holds no program");
         assert!(matches!(error, UpdaterError::Archive(_)), "{error}");
+        assert_eq!(std::fs::read_dir(store.root()).expect("the root is read").count(), 0, "nothing is left behind");
     }
 
     #[test]
     fn the_installer_of_windows_is_written_with_its_name() {
         let folder = root("installer").root().join("updates");
         let installer = b"the installer";
-        let artifact = Artifact {
-            id: "setup".to_string(),
-            kind: crate::manifest::ArtifactKind::Installer,
-            os: "windows".to_string(),
-            arch: "x64".to_string(),
-            file: "ShareX-0.3.0-windows-x64-setup.exe".to_string(),
-            size: installer.len() as u64,
-            sha256: digest(installer),
-            files: Vec::new(),
-        };
-        let manifest = ReleaseManifest {
-            schema: crate::manifest::SCHEMA,
-            product: crate::manifest::PRODUCT.to_string(),
-            repo: crate::manifest::REPO.to_string(),
-            seq: 17,
-            version: "0.3.0".to_string(),
-            channel: crate::manifest::Channel::Stable,
-            issued_at: "2026-12-11T00:00:00Z".to_string(),
-            expires_at: None,
-            min_updater_version: None,
-            artifacts: Vec::new(),
-        };
+        let setup = asset("ShareX-0.3.0-windows-x64-setup.exe", installer);
 
         std::fs::create_dir_all(&folder).expect("the folder is made");
         let (earlier, other) = (folder.join("ShareX-0.2.0-windows-x64-setup.exe"), folder.join("notes.txt"));
         std::fs::write(&earlier, b"an earlier installer").expect("an earlier installer is there");
         std::fs::write(&other, b"something else").expect("another file is there");
 
-        let path = prepare_windows_installer(&folder, &manifest, &artifact, installer)
+        let path = prepare_windows_installer(&folder, &setup, installer)
             .expect("the installer is written");
         assert!(!earlier.exists() && other.exists(), "only the earlier installer goes");
         assert_eq!(
@@ -481,22 +418,20 @@ mod tests {
         );
         assert_eq!(std::fs::read(&path).expect("the installer is read"), installer);
 
-        // An installer that is not the one the manifest says is not written.
-        let mut other = artifact;
-        other.sha256 = digest(b"something else");
-        let error = prepare_windows_installer(&folder, &manifest, &other, installer)
-            .expect_err("the installer is not the one the manifest says");
+        // An installer that is not the one of the release is not written.
+        let mut other = setup;
+        other.sha256 = Some(digest(b"something else"));
+        let error = prepare_windows_installer(&folder, &other, installer)
+            .expect_err("the installer is not the one of the release");
         assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
     }
 
-    /// Build metadata and the architecture come from the manifest; neither can lead the installer out of its folder.
     #[test]
     fn the_installer_name_cannot_leave_the_updates_folder() {
-        assert_eq!(installer_file_name("0.5.0+build.7", "x64").unwrap(), "ShareX-0.5.0-windows-x64-setup.exe");
-        assert_eq!(installer_file_name("v1.2.0-rc.1", " arm64 ").unwrap(), "ShareX-1.2.0-rc.1-windows-arm64-setup.exe");
-        assert_eq!(installer_file_name("0.5.0+/../../Startup/x", "x64").unwrap(), "ShareX-0.5.0-windows-x64-setup.exe");
-        assert!(installer_file_name("0.5.0", "../x64").is_err());
-        assert!(installer_file_name("not a version", "x64").is_err());
+        assert!(plain_file_name("ShareX-0.5.0-rc.1-windows-x64-setup.exe").is_ok());
+        for bad in ["ShareX-/../../Startup/x-setup.exe", r"ShareX-\x-setup.exe", "ShareX-0.5.0-setup.exe:x", "..", "setup.exe", ""] {
+            assert!(plain_file_name(bad).is_err(), "{bad}");
+        }
     }
 
     /// A payload whose program is in a folder of the archive records the path of the program inside the slot.
@@ -506,16 +441,9 @@ mod tests {
         let program = b"the nested program";
         let rel = format!("ShareX-0.3.0-linux-x64/app/{}", sys::slot_executable_name());
         let archive = tarball(&[(&rel, program)]);
-        let (manifest, artifact) = manifest_with(
-            vec![ManifestFile {
-                path: rel.clone(),
-                sha256: digest(program),
-                size: program.len() as u64,
-            }],
-            &archive,
-        );
+        let payload = asset("payload.tar.gz", &archive);
 
-        let staged = stage_into_inactive_slot(&store, &manifest, &artifact, &archive)
+        let staged = stage_into_inactive_slot(&store, "0.3.0", &payload, &archive)
             .expect("the nested payload is staged");
         assert_eq!(staged.exe_path, store.slot_dir(Slot::B).join(&rel));
 
@@ -553,14 +481,14 @@ mod tests {
     }
 
     #[test]
-    fn an_installer_that_is_not_the_one_the_manifest_says_is_not_started() {
+    fn an_installer_that_is_not_the_one_of_the_release_is_not_started() {
         let folder = root("installer-digest").root().join("updates");
         std::fs::create_dir_all(&folder).expect("the folder is made");
         let path = folder.join("ShareX-0.3.0-windows-x64-setup.exe");
         std::fs::write(&path, b"the installer").expect("the installer is written");
 
         let error = launch_windows_installer(&path, &digest(b"something else"))
-            .expect_err("the installer is not the one the manifest says");
+            .expect_err("the installer is not the one of the release");
         assert!(matches!(error, UpdaterError::Digest(_)), "{error}");
         assert!(error.to_string().contains("hashes to"), "{error}");
     }
