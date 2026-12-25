@@ -8,6 +8,7 @@
 //! Each process writes its own `sharex-kwin-<pid>.desktop`, so one copy that exits cannot take another's away. It is
 //! removed on exit; one left by a crash is removed by the next start.
 
+use crate::health::KdeEntryProbe;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
@@ -88,6 +89,25 @@ fn install() -> std::io::Result<bool> {
     log::info!("wrote {} so that KDE allows direct screenshots", path.display());
     entry.0 = Some(path);
     Ok(true)
+}
+
+/// What `sharex --diagnose` says about the entry, by the same rules as [`install`]. Writes and removes nothing.
+pub(crate) fn probe() -> std::io::Result<KdeEntryProbe> {
+    let Some(data_home) = data_home(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME")) else {
+        return Err(std::io::Error::other("neither XDG_DATA_HOME nor HOME is set"));
+    };
+    let exe = fs::canonicalize(std::env::current_exe()?)?;
+    Ok(probe_in(&application_dirs(&data_home, std::env::var_os("XDG_DATA_DIRS")), &exe))
+}
+
+fn probe_in(dirs: &[PathBuf], exe: &Path) -> KdeEntryProbe {
+    if covered(dirs, exe) {
+        KdeEntryProbe::Installed
+    } else if is_packaged(exe) {
+        KdeEntryProbe::PackageEntryMissing
+    } else {
+        KdeEntryProbe::Temporary
+    }
 }
 
 /// A `.deb`, `.rpm` or distribution package: its own entry is what allows it, and nothing is written for it.
@@ -351,10 +371,13 @@ mod tests {
         assert!(!covered(&dirs, &exe));
         fs::write(system.join("vendor/real.desktop"), entry(&format!("{} %F", at("link")), ALLOW)).unwrap();
         assert!(covered(&dirs, &exe));
+        assert_eq!(probe_in(&dirs, &exe), KdeEntryProbe::Installed);
         // The user's entry of the same name hides it.
         fs::create_dir_all(user.join("vendor")).unwrap();
         fs::write(user.join("vendor/real.desktop"), entry(&at("launcher"), ALLOW)).unwrap();
         assert!(!covered(&dirs, &exe));
+        assert_eq!(probe_in(&dirs, &exe), KdeEntryProbe::Temporary);
+        assert_eq!(probe_in(&dirs, Path::new("/usr/lib/sharex/sharex")), KdeEntryProbe::PackageEntryMissing);
     }
 
     #[test]

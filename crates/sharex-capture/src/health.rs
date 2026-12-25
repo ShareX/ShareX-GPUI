@@ -30,6 +30,7 @@ pub struct LinuxHealthReport {
     pub wayland: WaylandProbe,
     pub portal: PortalProbe,
     pub kwin_screenshot2: KwinProbe,
+    pub kde_entry: KdeEntryProbe,
     pub x11: X11Probe,
 }
 
@@ -171,6 +172,21 @@ pub enum KwinProbe {
     Sandboxed,
     Present { version: Option<u32> },
     Absent(String),
+    TimedOut,
+    Failed(String),
+}
+
+/// Whether a desktop entry lets KWin give this program direct screenshots. Only read: `--diagnose` never writes one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum KdeEntryProbe {
+    #[default]
+    NotApplicable,
+    /// An installed entry names this program and the interface.
+    Installed,
+    /// A package's program, whose own entry is missing or does not allow it. ShareX writes none for a package.
+    PackageEntryMissing,
+    /// An AppImage or `.tar.gz`: ShareX writes a temporary entry while it runs.
+    Temporary,
     TimedOut,
     Failed(String),
 }
@@ -535,6 +551,11 @@ mod linux {
         } else {
             None
         };
+        let kde_entry_rx = if target.is_wayland && target.is_kde && !target.is_sandboxed {
+            spawn_timed("diag-kde-entry", crate::sys::linux::wayland::kwin_entry::probe)
+        } else {
+            None
+        };
         let x11_rx = if target.is_x11 {
             spawn_timed("diag-x11", probe_x11)
         } else {
@@ -599,6 +620,19 @@ mod linux {
             KwinProbe::Failed("could not start KWin probe thread".into())
         };
 
+        let kde_entry = if !target.is_wayland || !target.is_kde || target.is_sandboxed {
+            KdeEntryProbe::NotApplicable
+        } else if let Some(rx) = kde_entry_rx {
+            match recv_until(rx, deadline) {
+                TimedRecv::Ready(Ok(entry)) => entry,
+                TimedRecv::Ready(Err(err)) => KdeEntryProbe::Failed(shorten_home(&err.to_string(), home.as_deref())),
+                TimedRecv::TimedOut => KdeEntryProbe::TimedOut,
+                TimedRecv::Disconnected => KdeEntryProbe::Failed("probe thread ended unexpectedly".into()),
+            }
+        } else {
+            KdeEntryProbe::Failed("could not start desktop entry probe thread".into())
+        };
+
         let x11 = if !target.is_x11 {
             X11Probe::NotApplicable
         } else if let Some(rx) = x11_rx {
@@ -612,7 +646,7 @@ mod linux {
             X11Probe::Failed("could not start X11 probe thread".into())
         };
 
-        LinuxHealthReport { wayland, portal, kwin_screenshot2, x11 }
+        LinuxHealthReport { wayland, portal, kwin_screenshot2, kde_entry, x11 }
     }
 
     fn sanitize_portal_probe(probe: &mut PortalProbe, home: Option<&str>) {

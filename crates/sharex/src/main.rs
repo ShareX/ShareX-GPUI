@@ -768,7 +768,7 @@ fn format_diagnose_report(
     methods: &[sharex_session::CaptureMethodCheck],
 ) -> String {
     use sharex_capture::health::{
-        PortalBackendResolution, PortalInterfaceStatus, PortalServiceStatus, ScreenCastStatus, WaylandProbe,
+        KdeEntryProbe, PortalBackendResolution, PortalInterfaceStatus, PortalServiceStatus, ScreenCastStatus, WaylandProbe,
         decode_cursor_modes, decode_source_types,
     };
     use std::fmt::Write as _;
@@ -830,6 +830,20 @@ fn format_diagnose_report(
     }
 
     if let Some(health) = linux_health {
+        let kde_entry = match &health.kde_entry {
+            KdeEntryProbe::NotApplicable => None,
+            KdeEntryProbe::Installed => Some("installed desktop entry allows direct screenshots".to_string()),
+            KdeEntryProbe::PackageEntryMissing => {
+                Some("the package's desktop entry is missing or does not allow direct screenshots; reinstall the package".into())
+            }
+            KdeEntryProbe::Temporary => Some("none installed; ShareX writes a temporary one while it runs".into()),
+            KdeEntryProbe::TimedOut => Some("could not check (timed out after 2s)".into()),
+            KdeEntryProbe::Failed(err) => Some(format!("could not check ({err})")),
+        };
+        if let Some(text) = kde_entry {
+            let _ = writeln!(out, "KDE entry:   {text}");
+        }
+
         let _ = writeln!(out, "\nDesktop portal:");
         let service_text = match &health.portal.service {
             PortalServiceStatus::NotApplicable => "not checked".to_string(),
@@ -1292,9 +1306,8 @@ mod tests {
     #[test]
     fn diagnose_report_formats_wayland_portal_kwin_timeout_missing_and_old_portal() {
         use sharex_capture::health::{
-            KwinProbe, LinuxHealthReport, PortalBackendResolution, PortalConfigInfo, PortalInterfaceStatus,
+            KdeEntryProbe, KwinProbe, LinuxHealthReport, PortalBackendResolution, PortalConfigInfo, PortalInterfaceStatus,
             PortalProbe, PortalServiceStatus, ScreenCastCapabilities, ScreenCastStatus, WaylandGlobal, WaylandProbe,
-            X11Probe,
         };
         use sharex_session::{Environment, Os, Overrides, SessionProfile};
         use std::collections::BTreeMap;
@@ -1343,8 +1356,7 @@ mod tests {
                     },
                 },
             },
-            kwin_screenshot2: KwinProbe::NotApplicable,
-            x11: X11Probe::NotApplicable,
+            ..Default::default()
         };
         let mut profile = SessionProfile::from_environment(Os::Linux, &env);
         profile.wayland_globals = health.wayland.interface_names();
@@ -1360,6 +1372,7 @@ mod tests {
         assert!(report.contains("ext-image-copy-capture"), "{report}");
         assert!(report.contains("permission not tested"), "{report}");
         assert!(!report.contains("not probed yet"), "{report}");
+        assert!(!report.contains("KDE entry:"), "{report}");
 
         // 2. KDE Plasma with KWin ScreenShot2 present and an old portal (ScreenCast v3).
         let kde_env = Environment {
@@ -1385,7 +1398,8 @@ mod tests {
                 config: PortalConfigInfo::default(),
             },
             kwin_screenshot2: KwinProbe::Present { version: Some(4) },
-            x11: X11Probe::NotApplicable,
+            kde_entry: KdeEntryProbe::Temporary,
+            ..Default::default()
         };
         let mut kde_profile = SessionProfile::from_environment(Os::Linux, &kde_env);
         kde_profile.wayland_globals = kde_health.wayland.interface_names();
@@ -1395,6 +1409,7 @@ mod tests {
 
         assert!(kde_report.contains("kwin-screenshot2"), "{kde_report}");
         assert!(kde_report.contains("authorization not tested"), "{kde_report}");
+        assert!(kde_report.contains("KDE entry:   none installed; ShareX writes a temporary one while it runs"), "{kde_report}");
         assert!(kde_report.contains("remember permission: no (needs v4+)"), "{kde_report}");
         assert!(kde_report.contains("GlobalShortcuts:  not exposed"), "{kde_report}");
         // Probed globals pruned ext-image-copy-capture and wlr-screencopy from the real plan.
