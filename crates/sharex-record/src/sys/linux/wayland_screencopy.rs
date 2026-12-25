@@ -554,15 +554,11 @@ impl Dispatch<zxdg_output_v1::ZxdgOutputV1, u32> for WaylandState {
                 out.logical_h = height;
                 out.has_logical = true;
             }
-            zxdg_output_v1::Event::Name { name } => {
-                if out.connector.is_none() {
-                    out.connector = non_empty_string(name);
-                }
+            zxdg_output_v1::Event::Name { name } if out.connector.is_none() => {
+                out.connector = non_empty_string(name);
             }
-            zxdg_output_v1::Event::Description { description } => {
-                if out.description.is_none() {
-                    out.description = non_empty_string(description);
-                }
+            zxdg_output_v1::Event::Description { description } if out.description.is_none() => {
+                out.description = non_empty_string(description);
             }
             _ => {}
         }

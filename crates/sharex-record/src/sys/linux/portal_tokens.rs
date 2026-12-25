@@ -82,10 +82,9 @@ pub fn monitor_key(id: &MonitorIdentity) -> Option<String> {
         if let Some(d) = description {
             parts.push(format!("desc:{d}"));
         }
-    } else if let Some(d) = description {
-        parts.push(format!("desc:{d}"));
     } else {
-        return None;
+        let d = description?;
+        parts.push(format!("desc:{d}"));
     }
 
     Some(parts.join("|"))
@@ -337,6 +336,7 @@ impl TokenStore {
         self.tokens.remove(key).is_some()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.tokens.is_empty()
     }
@@ -672,16 +672,21 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
-    fn sample_monitor(key: &str, lx: i32, ly: i32, lw: i32, lh: i32, mw: u32, mh: u32, phys: PixelRect) -> TargetMonitor {
+    fn sample_monitor(
+        key: &str,
+        logical: (i32, i32, i32, i32),
+        mode: (u32, u32),
+        physical: PixelRect,
+    ) -> TargetMonitor {
         TargetMonitor {
             key: key.into(),
-            logical_x: lx,
-            logical_y: ly,
-            logical_w: lw,
-            logical_h: lh,
-            mode_w: mw,
-            mode_h: mh,
-            physical: phys,
+            logical_x: logical.0,
+            logical_y: logical.1,
+            logical_w: logical.2,
+            logical_h: logical.3,
+            mode_w: mode.0,
+            mode_h: mode.1,
+            physical,
         }
     }
 
@@ -720,8 +725,8 @@ mod tests {
 
     #[test]
     fn select_target_monitor_requires_single_containing_output() {
-        let left = sample_monitor("m1", 0, 0, 1920, 1080, 1920, 1080, PixelRect::new(0, 0, 1920, 1080));
-        let right = sample_monitor("m2", 1920, 0, 2560, 1440, 2560, 1440, PixelRect::new(1920, 0, 2560, 1440));
+        let left = sample_monitor("m1", (0, 0, 1920, 1080), (1920, 1080), PixelRect::new(0, 0, 1920, 1080));
+        let right = sample_monitor("m2", (1920, 0, 2560, 1440), (2560, 1440), PixelRect::new(1920, 0, 2560, 1440));
         let monitors = [left, right];
 
         assert_eq!(
@@ -739,7 +744,7 @@ mod tests {
 
     #[test]
     fn stream_matches_monitor_accepts_logical_mode_or_physical_size() {
-        let scaled = sample_monitor("m1", 1920, 0, 2048, 1152, 2560, 1440, PixelRect::new(2400, 0, 2560, 1440));
+        let scaled = sample_monitor("m1", (1920, 0, 2048, 1152), (2560, 1440), PixelRect::new(2400, 0, 2560, 1440));
 
         assert!(stream_matches_monitor(Some((1920, 0)), Some((2048, 1152)), &scaled));
         assert!(stream_matches_monitor(Some((1920, 0)), Some((2560, 1440)), &scaled));
