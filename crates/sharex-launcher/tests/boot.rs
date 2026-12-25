@@ -15,6 +15,7 @@ use sharex_updater::swap::stage_into_inactive_slot;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The program of the launcher, as the tests run it.
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_sharex-launcher");
@@ -31,6 +32,15 @@ const SCRIPT: &str = r#"#!/bin/sh
   echo "arg=$1"
 } > "$SHAREX_TEST_OUTPUT"
 "#;
+
+/// Lets the tests that write a program and start it take turns.
+///
+/// A child that another test starts holds a copy of every open file until it runs its own program. While that is
+/// a program that is still being written, Linux refuses to start it ("Text file busy").
+fn take_turns() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// A root of the tests, made fresh.
 ///
@@ -98,6 +108,7 @@ fn run_launcher(root: &Path, arguments: &[&str], output: &Path) -> Output {
 
 #[test]
 fn the_launcher_starts_the_program_of_the_active_slot() {
+    let _turn = take_turns();
     let root = root("start");
     let store = SlotStore::new(root.clone());
     slot_with_program(&store, Slot::A, &program("exit 0"));
@@ -122,6 +133,7 @@ fn the_launcher_starts_the_program_of_the_active_slot() {
 
 #[test]
 fn a_new_version_is_tried_and_promoted() {
+    let _turn = take_turns();
     let root = root("promote");
     let store = SlotStore::new(root.clone());
     slot_with_program(&store, Slot::A, &program("exit 0"));
@@ -149,6 +161,7 @@ fn a_new_version_is_tried_and_promoted() {
 
 #[test]
 fn a_version_that_fails_twice_goes_back_to_the_old_one() {
+    let _turn = take_turns();
     let root = root("rollback");
     let store = SlotStore::new(root.clone());
     slot_with_program(&store, Slot::A, &program("exit 0"));
@@ -183,6 +196,7 @@ fn a_version_that_fails_twice_goes_back_to_the_old_one() {
 
 #[test]
 fn a_program_that_was_changed_is_not_run() {
+    let _turn = take_turns();
     let root = root("tampered");
     let store = SlotStore::new(root.clone());
 
@@ -203,6 +217,7 @@ fn a_program_that_was_changed_is_not_run() {
 
 #[test]
 fn a_clean_exit_does_not_overwrite_a_newer_update_staged_while_running() {
+    let _turn = take_turns();
     let root = root("staged-during-run");
     let store = SlotStore::new(root.clone());
     // Slot A writes a freshly staged pending Slot B into slots.json while running, then exits 0.
@@ -234,6 +249,7 @@ fn a_clean_exit_does_not_overwrite_a_newer_update_staged_while_running() {
 /// the restart that follows must.
 #[test]
 fn a_command_beside_a_running_sharex_leaves_the_slots_alone() {
+    let _turn = take_turns();
     let root = root("beside");
     let store = SlotStore::new(root.clone());
     let started = root.join("started");
@@ -293,6 +309,7 @@ fn a_command_beside_a_running_sharex_leaves_the_slots_alone() {
 #[test]
 #[cfg(unix)]
 fn the_slot_root_written_by_the_installer_is_used() {
+    let _turn = take_turns();
     let root = root("written");
     let app = root.join("app");
     std::fs::create_dir_all(&app).expect("the app folder is made");

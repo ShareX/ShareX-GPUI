@@ -16,6 +16,7 @@
 //! goes through the shared http layer of `sharex-uploaders` (so the proxy settings apply) on a background thread with
 //! a timeout; the startup check is silent unless a newer version exists.
 
+use chrono::{DateTime, Utc};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use gpui::{
@@ -34,7 +35,7 @@ use sharex_updater::swap;
 use sharex_uploaders::http::{self, Body, Job, Method};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::dialog_style::{close, dialog_button};
@@ -54,6 +55,11 @@ const REPOSITORIES: &[&str] = release::ALLOWED_REPOS;
 pub const RELEASE_HOST: &str = "https://github.com";
 /// How long a request of the check may take before it counts as failed.
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// GitHub's anonymous API allowance refills hourly, so a wait is never longer than this, even
+/// with a wrong local clock or an odd header.
+const MAX_RATE_LIMIT_WAIT: chrono::TimeDelta = chrono::TimeDelta::hours(1);
+/// Wait when GitHub reports a rate limit without saying when it ends.
+const DEFAULT_RATE_LIMIT_WAIT: chrono::TimeDelta = chrono::TimeDelta::minutes(1);
 /// How long the download of a file of a release may take.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 /// The most bytes a file of a release may have.
@@ -205,21 +211,95 @@ pub enum UpdateStatus {
     Checking,
     UpToDate,
     Failed,
+    /// GitHub's hourly request limit for this internet connection is used up until this time.
+    RateLimited(DateTime<Utc>),
     Available(Release),
+}
+
+/// When GitHub accepts requests again, after it reported a rate limit.
+static RATE_LIMITED_UNTIL: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
+
+/// The end of a rate limit that is still running at `now`. A stored time further away than any
+/// real limit means the clock moved back, so it no longer counts.
+fn active_rate_limit(until: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    until.filter(|until| *until > now && *until - now <= MAX_RATE_LIMIT_WAIT)
+}
+
+/// When to ask again if `response` is GitHub's rate limit reply. Any other 403 returns `None`.
+fn rate_limit_reset(response: &http::ResponseInfo, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    if !matches!(response.status, 403 | 429) {
+        return None;
+    }
+    let number = |name| response.header(name).and_then(|v| v.trim().parse::<i64>().ok());
+    let wait = if let Some(seconds) = number("retry-after") {
+        chrono::TimeDelta::try_seconds(seconds).unwrap_or(MAX_RATE_LIMIT_WAIT)
+    } else if number("x-ratelimit-remaining") == Some(0) {
+        number("x-ratelimit-reset")
+            .and_then(|epoch| DateTime::from_timestamp(epoch, 0))
+            .map_or(DEFAULT_RATE_LIMIT_WAIT, |reset| reset - now)
+    } else if response.status == 429 {
+        DEFAULT_RATE_LIMIT_WAIT
+    } else {
+        return None;
+    };
+    Some(now + wait.clamp(chrono::TimeDelta::seconds(1), MAX_RATE_LIMIT_WAIT))
+}
+
+/// Lets the next check ask GitHub again. Retry uses this, because the limit belongs to an internet
+/// address and may be gone after switching network, VPN or proxy.
+pub fn forget_rate_limit() {
+    *RATE_LIMITED_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The localized About message for a rate limit, with the end in local time, rounded up to the
+/// next minute so that the time shown is never too early.
+pub fn rate_limit_message(until: DateTime<Utc>) -> String {
+    let shown = (until + chrono::TimeDelta::milliseconds(59_999)).with_timezone(&chrono::Local);
+    tr(m::AboutWindow_UpdateCheckRateLimited).replace("{0}", &shown.format("%H:%M").to_string())
 }
 
 /// Asks `base_url` (the GitHub API) for the releases of both `ShareX/ShareX-GPUI` and `ShareX/ShareX`, and picks
 /// the newest eligible update. Succeeds as long as at least one repo responds cleanly; returns `Failed` only when
 /// every repo fails.
 pub fn check(base_url: &str, job: &Job, current: &str, include_pre_release: bool, timeout: Duration) -> UpdateStatus {
+    check_with_rate_limit(base_url, job, current, include_pre_release, timeout, None)
+}
+
+fn check_cached(request: &CheckRequest) -> UpdateStatus {
+    check_with_rate_limit(
+        &request.base_url,
+        &request.job,
+        &request.current,
+        request.include_pre_release,
+        request.timeout,
+        Some(&RATE_LIMITED_UNTIL),
+    )
+}
+
+fn check_with_rate_limit(
+    base_url: &str,
+    job: &Job,
+    current: &str,
+    include_pre_release: bool,
+    timeout: Duration,
+    rate_limit: Option<&Mutex<Option<DateTime<Utc>>>>,
+) -> UpdateStatus {
     let Some(current) = Version::parse(current) else {
         log::warn!("update check: this build's version {current:?} is not a version");
         return UpdateStatus::Failed;
     };
+    if let Some(cache) = rate_limit {
+        let blocked = *cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(until) = active_rate_limit(blocked, Utc::now()) {
+            log::warn!("update check not completed: GitHub rate limit reached until {until}");
+            return UpdateStatus::RateLimited(until);
+        }
+    }
     let headers = [("Accept".to_string(), "application/vnd.github+json".to_string())];
     let deadline = Instant::now() + timeout;
     let mut all_releases = Vec::new();
     let mut any_succeeded = false;
+    let mut rate_limited = None;
     for (index, &repo) in REPOSITORIES.iter().enumerate() {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -236,6 +316,14 @@ pub fn check(base_url: &str, job: &Job, current: &str, include_pre_release: bool
                 continue;
             }
         };
+        if let Some(until) = rate_limit_reset(&response, Utc::now()) {
+            log::warn!("update check not completed: GitHub rate limit reached until {until}");
+            if let Some(cache) = rate_limit {
+                *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(until);
+            }
+            rate_limited = Some(until);
+            break;
+        }
         if !response.is_success() {
             log::info!("update check for {repo} failed: HTTP {}", response.status);
             continue;
@@ -251,7 +339,10 @@ pub fn check(base_url: &str, job: &Job, current: &str, include_pre_release: bool
         }
     }
     if !any_succeeded {
-        return UpdateStatus::Failed;
+        return match rate_limited {
+            Some(until) => UpdateStatus::RateLimited(until),
+            None => UpdateStatus::Failed,
+        };
     }
     match newest_update(&all_releases, &current, include_pre_release) {
         Some(release) => UpdateStatus::Available(release),
@@ -469,11 +560,9 @@ pub fn check_in_background(cx: &mut App, done: impl FnOnce(UpdateStatus, &mut Ap
         return;
     };
     cx.spawn(async move |cx| {
-        let status = on_thread("update-check", move || {
-            check(&request.base_url, &request.job, &request.current, request.include_pre_release, request.timeout)
-        })
-        .await
-        .unwrap_or(UpdateStatus::Failed);
+        let status = on_thread("update-check", move || check_cached(&request))
+            .await
+            .unwrap_or(UpdateStatus::Failed);
         cx.update(|cx| done(status, cx));
     })
     .detach();
@@ -640,7 +729,17 @@ fn timer_tick(cx: &mut App) {
     if cx.global::<AutoUpdate>().declined || update_window_open(cx) {
         return;
     }
-    check_in_background(cx, |status, cx| {
+    let started_pre_release = include_pre_release(AppState::get(cx).config.update_channel);
+    check_in_background(cx, move |status, cx| {
+        // The settings may have changed while GitHub answered: an answer for automatic checks that were turned
+        // off, or for the channel that was left, changes nothing (the channel change runs a check of its own).
+        let config = &AppState::get(cx).config;
+        let auto_check = should_auto_check(config);
+        let now_pre_release = check_request(config).map(|r| r.include_pre_release);
+        if !timer_answer_counts(started_pre_release, auto_check, now_pre_release) {
+            log::info!("an update check answer is dropped: the update settings changed while it ran");
+            return;
+        }
         let activate = !cx.global::<AutoUpdate>().checked_once;
         cx.global_mut::<AutoUpdate>().checked_once = true;
         if let UpdateStatus::Available(release) = status
@@ -649,6 +748,13 @@ fn timer_tick(cx: &mut App) {
             open_window(release, Opener::Timer { activate }, cx);
         }
     });
+}
+
+/// Whether GitHub's answer to an automatic check that started on the pre-release channel (`started_pre_release`)
+/// still counts: automatic checks are still on (`auto_check`) and the channel is the same. `now_pre_release` is
+/// the channel now, or `None` when update checks are off.
+fn timer_answer_counts(started_pre_release: bool, auto_check: bool, now_pre_release: Option<bool>) -> bool {
+    auto_check && now_pre_release == Some(started_pre_release)
 }
 
 /// Whether the update window is open (`UpdateMessageWindow.IsOpen`). A handle to a closed window fails to update.
@@ -1104,6 +1210,20 @@ mod tests {
         assert!(Opener::Timer { activate: true }.takes_focus());
         assert!(!Opener::Timer { activate: false }.takes_focus());
         assert_eq!(AUTO_CHECK_INTERVAL, Duration::from_secs(3600));
+    }
+
+    #[test]
+    fn an_automatic_check_answer_after_a_settings_change_is_dropped() {
+        // Automatic checks turned off while GitHub answered: nothing is opened.
+        assert!(!timer_answer_counts(false, false, Some(false)));
+        // Update checks turned off altogether.
+        assert!(!timer_answer_counts(false, true, None));
+        // Pre-release to stable (or back) while GitHub answered: the old channel's answer is dropped.
+        assert!(!timer_answer_counts(true, true, Some(false)));
+        assert!(!timer_answer_counts(false, true, Some(true)));
+        // Nothing changed: it counts.
+        assert!(timer_answer_counts(false, true, Some(false)));
+        assert!(timer_answer_counts(true, true, Some(true)));
     }
 
     const T: Duration = Duration::from_secs(5);
@@ -1869,5 +1989,115 @@ mod tests {
         let config = sharex_core::settings::ApplicationConfig::default();
         // A machine whose registry sets the DisableUpdateCheck policy never stages anything.
         assert_eq!(config.disable_self_update(), sharex_core::sys::disable_update_check_policy());
+    }
+
+    fn response(status: u16, headers: &[(&str, &str)]) -> http::ResponseInfo {
+        http::ResponseInfo {
+            status,
+            status_text: String::new(),
+            url: String::new(),
+            headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            text: String::new(),
+            bytes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn rate_limit_reset_reads_github_headers() {
+        let now = DateTime::from_timestamp(1_797_990_000, 0).unwrap();
+        let after = |seconds| Some(now + chrono::TimeDelta::seconds(seconds));
+        let used_up = |reset| {
+            response(403, &[("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset", reset)])
+        };
+
+        assert_eq!(rate_limit_reset(&used_up("1797991800"), now), after(1800));
+        // A reset in the past or far away (wrong local clock) stays within sane bounds.
+        assert_eq!(rate_limit_reset(&used_up("1"), now), after(1));
+        assert_eq!(rate_limit_reset(&used_up("1897990000"), now), after(3600));
+        assert_eq!(rate_limit_reset(&used_up("soon"), now), after(60));
+
+        assert_eq!(rate_limit_reset(&response(403, &[("Retry-After", "90")]), now), after(90));
+        assert_eq!(
+            rate_limit_reset(&response(429, &[("Retry-After", "9223372036854775807")]), now),
+            after(3600)
+        );
+        assert_eq!(rate_limit_reset(&response(429, &[]), now), after(60));
+
+        // An ordinary refusal and a success that used the last request are not rate limits.
+        let left = [("X-RateLimit-Remaining", "12"), ("X-RateLimit-Reset", "1797991800")];
+        assert_eq!(rate_limit_reset(&response(403, &left), now), None);
+        assert_eq!(rate_limit_reset(&response(403, &[]), now), None);
+        assert_eq!(rate_limit_reset(&response(200, &[("X-RateLimit-Remaining", "0")]), now), None);
+    }
+
+    #[test]
+    fn active_rate_limit_ends_on_time_and_ignores_clock_jumps() {
+        let now = DateTime::from_timestamp(1_797_990_000, 0).unwrap();
+        let at = |seconds| Some(now + chrono::TimeDelta::seconds(seconds));
+        assert_eq!(active_rate_limit(None, now), None);
+        assert_eq!(active_rate_limit(at(10), now), at(10));
+        assert_eq!(active_rate_limit(at(0), now), None);
+        assert_eq!(active_rate_limit(at(7200), now), None);
+    }
+
+    #[test]
+    fn rate_limit_message_rounds_up_to_local_minute() {
+        let exact = DateTime::from_timestamp(1_797_990_000, 0).unwrap();
+        let plus_ms = exact + chrono::TimeDelta::milliseconds(1);
+        let expected_exact = exact.with_timezone(&chrono::Local).format("%H:%M").to_string();
+        let expected_next = (exact + chrono::TimeDelta::minutes(1)).with_timezone(&chrono::Local).format("%H:%M").to_string();
+        assert_eq!(
+            rate_limit_message(exact),
+            tr(m::AboutWindow_UpdateCheckRateLimited).replace("{0}", &expected_exact)
+        );
+        assert_eq!(
+            rate_limit_message(plus_ms),
+            tr(m::AboutWindow_UpdateCheckRateLimited).replace("{0}", &expected_next)
+        );
+    }
+
+    #[test]
+    fn check_reports_rate_limit_and_caches_until_forgotten() {
+        let reset = (Utc::now() + chrono::TimeDelta::minutes(15)).timestamp();
+        let limited = format!(
+            "HTTP/1.1 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: {reset}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        );
+        // Only 3 responses needed: 1st request hits rate limit (2nd repo skipped), 2nd check is cached (0 requests),
+        // 3rd check after clearing the cache asks both repos.
+        let (base, server) = serve(vec![limited, ok(FIXTURE), ok("[]")]);
+        let cache = Mutex::new(None);
+        let first = check_with_rate_limit(&base, &Job::default(), "0.1.0", false, T, Some(&cache));
+        let until = match first {
+            UpdateStatus::RateLimited(until) => until,
+            other => panic!("expected RateLimited, got {other:?}"),
+        };
+        assert_eq!(check_with_rate_limit(&base, &Job::default(), "0.1.0", false, T, Some(&cache)), UpdateStatus::RateLimited(until));
+
+        // Clearing the cached deadline lets the next check talk to the server again.
+        *cache.lock().unwrap() = None;
+        match check_with_rate_limit(&base, &Job::default(), "0.1.0", false, T, Some(&cache)) {
+            UpdateStatus::Available(release) => assert_eq!(release.tag_name, "v0.2.0"),
+            other => panic!("expected Available after reset, got {other:?}"),
+        }
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 3);
+
+        // `forget_rate_limit` clears the global cache.
+        *RATE_LIMITED_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Utc::now() + chrono::TimeDelta::minutes(10));
+        forget_rate_limit();
+        assert_eq!(*RATE_LIMITED_UNTIL.lock().unwrap_or_else(|e| e.into_inner()), None);
+    }
+
+    #[test]
+    fn check_detects_429_rate_limit_with_and_without_retry_after() {
+        let with_retry = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_string();
+        let (base, server) = serve(vec![with_retry]);
+        assert!(matches!(check(&base, &Job::default(), "0.1.0", false, T), UpdateStatus::RateLimited(_)));
+        assert_eq!(server.join().unwrap().len(), 1);
+
+        let bare_429 = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_string();
+        let (base, server) = serve(vec![bare_429]);
+        assert!(matches!(check(&base, &Job::default(), "0.1.0", false, T), UpdateStatus::RateLimited(_)));
+        assert_eq!(server.join().unwrap().len(), 1);
     }
 }

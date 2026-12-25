@@ -200,7 +200,8 @@ impl SlotStore {
         if let Ok(entries) = std::fs::read_dir(&slot_dir) {
             for entry in entries.filter_map(std::result::Result::ok) {
                 let candidate = entry.path().join("app").join(sys::slot_executable_name());
-                if sys::symlink_metadata_or_none(&candidate)?.is_some_and(|m| m.is_file()) {
+                // A file among the entries has nothing below it, which is not an error of the slot.
+                if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.is_file()) {
                     return Ok(candidate);
                 }
             }
@@ -428,16 +429,46 @@ impl SlotStore {
         Ok(path)
     }
 
-    /// Takes a slot away.
+    /// Whether the folder of a slot may be taken away or written over: it is not there, it is empty, or it holds
+    /// ShareX. A portable ShareX may sit in a folder with other things, and a `slot_a` of somebody else is theirs.
+    pub fn slot_is_free(&self, slot: Slot) -> Result<bool> {
+        let path = self.slot_dir(slot);
+        let Some(metadata) = sys::symlink_metadata_or_none(&path)? else {
+            return Ok(true);
+        };
+        if !metadata.is_dir() {
+            return Ok(false);
+        }
+        let mut entries = std::fs::read_dir(&path)
+            .map_err(|error| UpdaterError::Io(format!("reading {}: {error}", path.display())))?;
+        if entries.next().is_none() {
+            return Ok(true);
+        }
+        // Where ShareX puts its program in a slot: at the top or in the Linux tarball folder, and in `app` for the
+        // Windows portable zip.
+        for program in [self.resolve_executable(slot, None)?, path.join("app").join(sys::slot_executable_name())] {
+            // Anything that cannot be read is not known to be ShareX's.
+            if std::fs::symlink_metadata(&program).is_ok_and(|metadata| metadata.is_file()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Takes a slot away. A folder that is not ShareX's stays, see [`Self::slot_is_free`].
     ///
     /// This is done at the next start, not right after the new slot came up: on Windows a running program cannot be
     /// deleted, and a failure here is not a reason to fail the update.
     pub fn collect_slot(&self, slot: Slot) -> Result<bool> {
         let path = self.slot_dir(slot);
-        if !path.exists() {
+        if !path.exists() || !self.slot_is_free(slot)? {
             return Ok(false);
         }
-        sys::remove_dir_all(&path)?;
+        // Moved out of the way first, so that a removal that is cut short leaves no half of a slot behind: without
+        // its program the slot would no longer be known as ShareX's. [`Self::collect_leftovers`] takes it later.
+        let old = self.root.join(format!(".old-{}", sys::unique_suffix()));
+        sys::rename(&path, &old)?;
+        sys::remove_dir_all(&old)?;
         Ok(true)
     }
 
@@ -727,6 +758,26 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_file_in_a_slot_does_not_hide_the_program_below_it() {
+        let store = root("plain-file");
+        let slot = store.slot_dir(Slot::A);
+        let app = slot.join("ShareX-0.3.0-linux-x64").join("app");
+        std::fs::create_dir_all(&app).expect("the folders are made");
+        // Looking below a file is `ENOTDIR` on Unix. The folder is read in no particular order, so several
+        // files make it all but sure that one is looked at before the program is found.
+        for index in 0..16 {
+            std::fs::write(slot.join(format!("readme-{index}.txt")), b"notes").expect("the file is written");
+        }
+        let program = app.join(sys::slot_executable_name());
+        std::fs::write(&program, b"the program").expect("the program is written");
+        assert_eq!(store.resolve_executable(Slot::A, None).expect("the program is found"), program);
+
+        // With no program at all the answer is the default path, not an error.
+        std::fs::remove_file(&program).expect("removed");
+        assert_eq!(store.resolve_executable(Slot::A, None).expect("no error"), store.executable_of(Slot::A));
+    }
+
+    #[test]
     fn the_program_of_a_slot_is_hashed_again_before_it_starts() {
         let store = root("verify");
         let exe = slot_with_program(&store, Slot::B, b"the new program");
@@ -747,6 +798,22 @@ mod tests {
         assert!(!store.slot_dir(Slot::A).exists());
         // A slot that is not there is not an error.
         assert!(!store.collect_slot(Slot::A).expect("the slot is not there"));
+    }
+
+    #[test]
+    fn a_folder_that_is_not_sharexs_is_not_taken_away() {
+        let store = root("foreign");
+        let folder = store.slot_dir(Slot::A);
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        std::fs::write(folder.join("notes.txt"), b"mine").expect("the file is written");
+
+        assert!(!store.slot_is_free(Slot::A).expect("read"));
+        assert!(!store.collect_slot(Slot::A).expect("left alone"));
+        assert_eq!(std::fs::read(folder.join("notes.txt")).expect("still there"), b"mine");
+
+        // An empty folder holds nothing to lose.
+        std::fs::remove_file(folder.join("notes.txt")).expect("removed");
+        assert!(store.collect_slot(Slot::A).expect("the empty folder is taken away"));
     }
 
     #[test]

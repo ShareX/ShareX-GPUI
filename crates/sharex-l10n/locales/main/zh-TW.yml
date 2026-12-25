@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - 關於"
   AboutWindow_UpToDate: "ShareX 已是最新版本。"
   AboutWindow_UpdateCheckFailed: "檢查更新失敗。"
+  AboutWindow_UpdateCheckRateLimited: "已達到 GitHub 每小時請求上限。請在 {0} 之後再試一次。"
   AboutWindow_Website: "網站"
   AccessibleName_Accept: "確定"
   AccessibleName_Decrease: "減少"

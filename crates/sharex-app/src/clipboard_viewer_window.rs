@@ -230,9 +230,8 @@ fn capture_system() -> Result<ClipboardSnapshot, String> {
 
 /// `ClipboardHelpers.Clear`.
 fn clear_system() {
-    match arboard::Clipboard::new().and_then(|mut c| c.clear()) {
-        Ok(()) => {}
-        Err(e) => log::warn!("clearing the clipboard failed: {e}"),
+    if let Err(e) = sharex_core::clipboard::clear() {
+        log::warn!("clearing the clipboard failed: {e}");
     }
 }
 

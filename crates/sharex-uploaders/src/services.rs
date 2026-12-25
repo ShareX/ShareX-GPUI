@@ -3,7 +3,7 @@
 
 use crate::UploadData;
 use crate::config::{LocalhostAccount, PushbulletSettings, UploadersConfig};
-use crate::custom::{CustomUploaderDestinationType, Input, Interaction};
+use crate::custom::{CustomUploaderBody, CustomUploaderDestinationType, Input, Interaction};
 use crate::http::{self, Body, Job, Method, Multipart};
 use crate::result::UploadResult;
 use crate::url;
@@ -698,6 +698,10 @@ pub fn custom(
         return result;
     }
     let input = Input { file_name, input };
+    // `CustomTextUploader`: a form data body with no file form name sends the arguments alone, and the text goes where
+    // `{input}` is. The image and file uploaders ask for the file form name.
+    let arguments_only = kind == CustomUploaderDestinationType::TextUploader && item.body == CustomUploaderBody::MultipartFormData && item.file_form_name.is_empty();
+    let data = if arguments_only { None } else { data };
     if let Some(response) = item.send(job, &input, data, interaction, &mut result) {
         item.parse_response(&mut result, &response, &input, kind == CustomUploaderDestinationType::URLShortener, interaction);
     }

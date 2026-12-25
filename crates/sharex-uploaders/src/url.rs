@@ -151,7 +151,7 @@ pub fn combine(a: &str, b: &str) -> String {
         (true, true) => String::new(),
         (true, false) => b.to_string(),
         (false, true) => a.to_string(),
-        _ => format!("{}/{}", a.strip_suffix('/').unwrap_or(a), b.strip_prefix('/').unwrap_or(b)),
+        _ => format!("{}/{}", a.trim_end_matches('/'), b.trim_start_matches('/')),
     }
 }
 
@@ -361,6 +361,10 @@ mod tests {
         assert_eq!(with_query("https://x.com/a", &[("k".into(), "v w".into()), ("f".into(), String::new())]), "https://x.com/a?k=v+w&f");
         assert_eq!(host_name("https://www.example.com:8080/path?q"), "example.com");
         assert_eq!(combine("https://a.com/", "/b.png"), "https://a.com/b.png");
+        // `CombineURL` trims every boundary slash (`TrimEnd('/')`/`TrimStart('/')`), not just one.
+        assert_eq!(combine("https://a.com//", "//b.png"), "https://a.com/b.png");
+        assert_eq!(combine("https://a.com///", "b.png"), "https://a.com/b.png");
+        assert_eq!(combine("https://a.com", "///b.png"), "https://a.com/b.png");
         assert_eq!(url_decode("a%20b+c"), "a b c");
         assert_eq!(parse_query("https://x/y?a=1&b"), vec![("a".into(), "1".into()), ("b".into(), String::new())]);
         assert_eq!(json_encode("a\"b"), "a\\\"b");

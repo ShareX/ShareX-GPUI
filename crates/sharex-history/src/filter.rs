@@ -107,8 +107,8 @@ impl HistoryFilter {
             buffer.contains(needle)
         };
         let matches = |item: &HistoryItem| -> bool {
-            if self.filter_favorites {
-                return item.favorite();
+            if self.filter_favorites && !item.favorite() {
+                return false;
             }
             if self.filter_type && !self.kind.is_empty() && !item.kind.eq_ignore_ascii_case(&self.kind) {
                 return false;
@@ -196,5 +196,10 @@ mod tests {
         f.filter_favorites = true;
         items[1].set_favorite(true);
         assert_eq!(f.apply(&items), vec![1]);
+        // Favorites combine with the search text instead of replacing it: the history window sets both.
+        f.filename = "note".into();
+        assert_eq!(f.apply(&items), vec![1]);
+        f.filename = "a.png".into();
+        assert!(f.apply(&items).is_empty());
     }
 }

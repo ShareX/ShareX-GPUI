@@ -70,6 +70,13 @@ pub fn stage_into_inactive_slot(
     // The slot that is not running takes the new payload.
     let slot = state.active.other();
     let target = store.slot_dir(slot);
+    if !store.slot_is_free(slot)? {
+        let _ = sys::remove_dir_all(&staging);
+        return Err(UpdaterError::State(format!(
+            "{} holds files that are not ShareX's",
+            target.display()
+        )));
+    }
 
     if let Err(error) = swap_directory(&staging, &target, store.root()) {
         let _ = sys::remove_dir_all(&staging);
@@ -347,6 +354,22 @@ mod tests {
         assert_eq!(pending.slot, Slot::B);
         assert_eq!(pending.exe_sha256, digest(program));
         assert_eq!(state.active, Slot::A, "the running slot did not change");
+    }
+
+    #[test]
+    fn a_slot_folder_of_somebody_else_takes_no_update() {
+        let store = root("stage-foreign");
+        let theirs = store.slot_dir(Slot::B).join("notes.txt");
+        std::fs::create_dir_all(store.slot_dir(Slot::B)).expect("the folder is made");
+        std::fs::write(&theirs, b"mine").expect("the file is written");
+        let program = b"the new program";
+        let archive = tarball(&[(sys::slot_executable_name(), program)]);
+        let payload = asset("payload.tar.gz", &archive);
+
+        let error = stage_into_inactive_slot(&store, "0.3.0", &payload, &archive)
+            .expect_err("the folder is not ours");
+        assert!(matches!(error, UpdaterError::State(_)), "{error}");
+        assert_eq!(std::fs::read(&theirs).expect("still there"), b"mine");
     }
 
     #[test]

@@ -1142,10 +1142,9 @@ impl EditorView {
         if let Some(copy) = self.config.services.copy.clone() {
             return copy(image, cx);
         }
-        arboard::Clipboard::new()
-            .and_then(|mut c| c.set_image(arboard::ImageData { width: image.width() as usize, height: image.height() as usize, bytes: image.into_raw().into() }))
-            .inspect_err(|e| log::error!("copy failed: {e}"))
-            .is_ok()
+        // The persistent process-wide handle, not a transient one: on Linux the copying process owns the clipboard
+        // contents while its handle lives, and on Windows `copy_image` writes CF_DIB, PNG and HTML.
+        sharex_core::clipboard::copy_image(&image).inspect_err(|e| log::error!("copy failed: {e}")).is_ok()
     }
 
     /// The image as it is needs no automatic copy: the blank one under the start screen (`HasPreviewImage` is false).

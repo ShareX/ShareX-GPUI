@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - バージョン情報"
   AboutWindow_UpToDate: "ShareX は最新です。"
   AboutWindow_UpdateCheckFailed: "更新の確認に失敗しました。"
+  AboutWindow_UpdateCheckRateLimited: "GitHub の 1 時間あたりのリクエスト上限に達しました。{0} 以降にもう一度お試しください。"
   AboutWindow_Website: "ウェブサイト"
   AccessibleName_Accept: "確定"
   AccessibleName_Decrease: "減らす"

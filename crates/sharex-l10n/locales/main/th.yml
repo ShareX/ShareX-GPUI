@@ -11,6 +11,7 @@ main:
   AboutWindow_Title: "ShareX - เกี่ยวกับ"
   AboutWindow_UpToDate: "ShareX เป็นเวอร์ชันล่าสุดแล้ว"
   AboutWindow_UpdateCheckFailed: "ตรวจหาการอัปเดตไม่สำเร็จ"
+  AboutWindow_UpdateCheckRateLimited: "ถึงขีดจำกัดคำขอต่อชั่วโมงของ GitHub แล้ว โปรดลองอีกครั้งหลัง {0}"
   AboutWindow_Website: "เว็บไซต์"
   AccessibleName_Accept: "ยอมรับ"
   AccessibleName_Decrease: "ลด"

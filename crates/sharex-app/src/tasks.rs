@@ -157,6 +157,11 @@ fn encoder_options(settings: &sharex_core::settings::TaskSettingsImage) -> share
     }
 }
 
+/// The extension a capture gets from the task's image format, before "Use JPEG when larger than" can change it.
+pub(crate) fn capture_extension(settings: &sharex_core::settings::TaskSettingsImage) -> &'static str {
+    sharex_imaging::Encoded { bytes: Vec::new(), format: image_format(settings.image_format) }.extension()
+}
+
 fn image_format(f: ImageFormat) -> image::ImageFormat {
     match f {
         ImageFormat::JPEG => image::ImageFormat::Jpeg,
@@ -201,7 +206,7 @@ pub fn run_capture_task(image: image::RgbaImage, metadata: TaskMetadata, task: T
 /// `RunImageTask(metadata, taskSettings, skipQuickTaskMenu: true, skipAfterCaptureWindow: true)`: the after capture
 /// tasks at once (Auto capture).
 pub fn run_capture_task_directly(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
-    start_image_task(image, metadata, task, None, cx);
+    start_image_task(image, metadata, task, None, None, cx);
 }
 
 /// `DoThreadJob`: with `AutoClearClipboard`, an upload task empties the clipboard before its jobs run, so what they copy
@@ -216,11 +221,18 @@ pub(crate) fn auto_clear_clipboard(task: &TaskSettings) {
 
 /// The worker task of an image: past the Quick task menu and the After capture window, the clipboard is cleared when it
 /// uploads (`IsUploadJob`), then its after capture tasks run.
-fn start_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSettings, file_name: Option<String>, cx: &mut App) {
+fn start_image_task(
+    image: image::RgbaImage,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    file_name: Option<String>,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     if task.after_capture_job.contains(AfterCaptureTasks::UploadImageToHost) {
         auto_clear_clipboard(&task);
     }
-    run_image_task(image, metadata, task, file_name, cx);
+    run_image_task(image, metadata, task, file_name, explicit_target, cx);
 }
 
 /// `RunImageTask(metadata, taskSettings, skipQuickTaskMenu: true)`.
@@ -228,13 +240,13 @@ fn run_after_quick_task_menu(image: image::RgbaImage, metadata: TaskMetadata, ta
     if task.after_capture_job.contains(AfterCaptureTasks::ShowAfterCaptureWindow) {
         let image = Arc::new(image);
         let shown = image.clone();
-        crate::after_capture_window::show(shown, metadata.clone(), task, move |task, name, cx| {
+        crate::after_capture_window::show(shown, metadata.clone(), task, move |task, name, target, cx| {
             let image = Arc::try_unwrap(image).unwrap_or_else(|image| (*image).clone());
-            start_image_task(image, metadata, task, Some(name), cx);
+            start_image_task(image, metadata, task, Some(name), target, cx);
         }, cx);
         return;
     }
-    start_image_task(image, metadata, task, None, cx);
+    start_image_task(image, metadata, task, None, None, cx);
 }
 
 /// The editor in task mode (`AnnotateImageModern` with `taskMode`), with the Background panel open for Beautify image:
@@ -266,12 +278,19 @@ fn open_task_editor(image: image::RgbaImage, task: &TaskSettings, background: bo
 /// An image file uploaded with `ProcessImagesDuringFileUpload`: its after capture tasks, without the Quick task menu or
 /// the After capture window (`CreateFileUploaderTask` makes it a `TaskJob.Job` directly), named `file_name` when given.
 pub fn run_file_image_task(image: image::RgbaImage, task: TaskSettings, file_name: Option<String>, cx: &mut App) {
-    start_image_task(image, TaskMetadata::default(), task, file_name, cx);
+    start_image_task(image, TaskMetadata::default(), task, file_name, None, cx);
 }
 
 /// Runs the after capture tasks for a captured image (`WorkerTask.DoAfterCaptureJobs` and `DoFileJobs`).
 /// `file_name` is the name typed in the After capture window, without its extension.
-fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSettings, file_name: Option<String>, cx: &mut App) {
+fn run_image_task(
+    image: image::RgbaImage,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    file_name: Option<String>,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     let jobs = task.after_capture_job;
     if jobs.contains(AfterCaptureTasks::BeautifyImage) {
         // `TaskHelpers.BeautifyImage`, first in `DoAfterCaptureJobs`: the editor in task mode with the Background panel
@@ -280,7 +299,7 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
         rest.after_capture_job.set(AfterCaptureTasks::BeautifyImage, false);
         open_task_editor(image, &task, true, cx, move |edited, cx| {
             if let Some(edited) = edited {
-                run_image_task(edited, metadata, rest, file_name, cx);
+                run_image_task(edited, metadata, rest, file_name, explicit_target, cx);
             }
         });
         return;
@@ -291,7 +310,7 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
         let mut rest = task.clone();
         rest.after_capture_job.set(AfterCaptureTasks::AddImageEffects, false);
         crate::image_effects_window::apply_after_capture(image, &task, cx, move |image, cx| match image {
-            Some(image) => run_image_task(image, metadata, rest, file_name, cx),
+            Some(image) => run_image_task(image, metadata, rest, file_name, explicit_target, cx),
             None => log::error!("applying image effects resulted in an empty image"),
         });
         return;
@@ -302,7 +321,7 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
         rest.after_capture_job.set(AfterCaptureTasks::AnnotateImage, false);
         open_task_editor(image, &task, false, cx, move |edited, cx| {
             if let Some(edited) = edited {
-                run_image_task(edited, metadata, rest, file_name, cx);
+                run_image_task(edited, metadata, rest, file_name, explicit_target, cx);
             }
         });
         return;
@@ -313,7 +332,12 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
         let mut rest = task.clone();
         rest.after_capture_job.set(AfterCaptureTasks::OpenInPhotoEditor, false);
         let original = image.clone();
-        crate::photo_editor::open_task(image, &task, move |edited, cx| run_image_task(edited.unwrap_or(original), metadata, rest, file_name, cx), cx);
+        crate::photo_editor::open_task(
+            image,
+            &task,
+            move |edited, cx| run_image_task(edited.unwrap_or(original), metadata, rest, file_name, explicit_target, cx),
+            cx,
+        );
         return;
     }
 
@@ -345,7 +369,7 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
     }
 
     if !encodes_image(jobs) {
-        return name_and_save(item, image, None, copy_with_name, file_name, metadata, task, cx);
+        return name_and_save(item, image, None, copy_with_name, file_name, metadata, task, explicit_target, cx);
     }
     // `PrepareImage` off the UI thread, while the task is listed: encoding a capture takes from about 17 ms (1080p
     // PNG) to 290 ms (4K JPEG) (measured, dev profile).
@@ -368,7 +392,7 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
                     None
                 }
             };
-            name_and_save(item, image, encoded, copy_with_name, file_name, metadata, task, cx);
+            name_and_save(item, image, encoded, copy_with_name, file_name, metadata, task, explicit_target, cx);
         });
     })
     .detach();
@@ -385,6 +409,7 @@ fn name_and_save(
     file_name: Option<String>,
     metadata: TaskMetadata,
     task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
     cx: &mut App,
 ) {
     let jobs = task.after_capture_job;
@@ -411,8 +436,8 @@ fn name_and_save(
                 cx.update(|cx| {
                     if crate::upload::still_wanted(item.id, cx) {
                         match (chosen, encoded) {
-                            (Some(path), Some(encoded)) => save_then_continue(item, path, encoded, metadata, task, cx),
-                            (_, encoded) => after_image_saved(item, encoded, metadata, task, cx),
+                            (Some(path), Some(encoded)) => save_then_continue(item, path, encoded, metadata, task, explicit_target, cx),
+                            (_, encoded) => after_image_saved(item, encoded, metadata, task, explicit_target, cx),
                         }
                     }
                 });
@@ -420,10 +445,10 @@ fn name_and_save(
             .detach();
         }
         Some(ExistingFile::Use(path)) => match encoded {
-            Some(encoded) => save_then_continue(item, path, encoded, metadata, task, cx),
-            None => after_image_saved(item, None, metadata, task, cx),
+            Some(encoded) => save_then_continue(item, path, encoded, metadata, task, explicit_target, cx),
+            None => after_image_saved(item, None, metadata, task, explicit_target, cx),
         },
-        Some(ExistingFile::Cancel) | None => after_image_saved(item, encoded, metadata, task, cx),
+        Some(ExistingFile::Cancel) | None => after_image_saved(item, encoded, metadata, task, explicit_target, cx),
     }
 }
 
@@ -480,7 +505,15 @@ fn list_task(item: &TaskItem, cx: &mut App) {
 
 /// Writes the encoded image to `path` off the UI thread, then goes on with [`after_image_saved`], unless the task was
 /// removed from the main window meanwhile.
-fn save_then_continue(mut item: TaskItem, path: PathBuf, encoded: sharex_imaging::Encoded, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
+fn save_then_continue(
+    mut item: TaskItem,
+    path: PathBuf,
+    encoded: sharex_imaging::Encoded,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     list_task(&item, cx);
     let writing = cx.background_executor().spawn(async move {
         let result = write_file(&path, &encoded.bytes);
@@ -491,7 +524,7 @@ fn save_then_continue(mut item: TaskItem, path: PathBuf, encoded: sharex_imaging
         cx.update(|cx| {
             if crate::upload::still_wanted(item.id, cx) {
                 saved(&mut item, path, result);
-                after_image_saved(item, Some(encoded), metadata, task, cx);
+                after_image_saved(item, Some(encoded), metadata, task, explicit_target, cx);
             }
         });
     })
@@ -519,7 +552,14 @@ fn saved(item: &mut TaskItem, path: PathBuf, result: anyhow::Result<()>) {
 }
 
 /// The after capture tasks after `SaveImageToFile`: the Save with dialog, then the rest ([`finish_capture_task`]).
-fn after_image_saved(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
+fn after_image_saved(
+    mut item: TaskItem,
+    encoded: Option<sharex_imaging::Encoded>,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     let jobs = task.after_capture_job;
     // The file the task saved on its own, before any Save with dialog: the only one an upload may delete (#135).
     let saved_path = item.file_path.clone();
@@ -593,13 +633,13 @@ fn after_image_saved(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded
                 // Cleared from the main window while the dialog was open: the task was stopped and removed
                 // (`TaskManager.Remove`), so it neither comes back nor uploads.
                 if AppState::get(cx).tasks.iter().any(|t| t.id == item.id) {
-                    finish_capture_task(item, encoded, delete_path, metadata, task, cx);
+                    finish_capture_task(item, encoded, delete_path, metadata, task, explicit_target, cx);
                 }
             });
         })
         .detach();
     } else {
-        finish_capture_task(item, encoded, saved_path, metadata, task, cx);
+        finish_capture_task(item, encoded, saved_path, metadata, task, explicit_target, cx);
     }
 }
 
@@ -637,12 +677,20 @@ fn dialog_settled(item: &mut TaskItem, chosen: Option<PathBuf>, saved_path: Opti
 /// The rest of the after capture tasks, once the file path is final: the thumbnail, the file jobs (`DoFileJobs`),
 /// then the upload, or the history and the notification when nothing is uploaded. `delete_path` is the file the
 /// `DeleteFile` task may remove after the upload: the one the task saved itself, never one saved in the dialog.
-fn finish_capture_task(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delete_path: Option<PathBuf>, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
+fn finish_capture_task(
+    item: TaskItem,
+    encoded: Option<sharex_imaging::Encoded>,
+    delete_path: Option<PathBuf>,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     let jobs = task.after_capture_job;
     let sandbox = AppState::get(cx).paths.sandbox;
     let image = item.image.clone().filter(|_| encoded.is_some() && saves_thumbnail_to_file(jobs, sandbox));
     let Some(image) = image else {
-        return after_thumbnail(item, encoded, delete_path, metadata, task, cx);
+        return after_thumbnail(item, encoded, delete_path, metadata, task, explicit_target, cx);
     };
     let (folder, name) = match &item.file_path {
         Some(p) => (p.parent().map(Path::to_path_buf).unwrap_or_default(), file_name(p)),
@@ -653,7 +701,7 @@ fn finish_capture_task(item: TaskItem, encoded: Option<sharex_imaging::Encoded>,
     };
     // `CreateThumbnail` puts its file through `HandleExistsFile` too.
     let Some(path) = thumbnail_path(&image, &folder, &name, &task) else {
-        return after_thumbnail(item, encoded, delete_path, metadata, task, cx);
+        return after_thumbnail(item, encoded, delete_path, metadata, task, explicit_target, cx);
     };
     match task_helpers::handle_exists_file(path, task.image().file_exist_action) {
         ExistingFile::Ask(path) => {
@@ -663,16 +711,16 @@ fn finish_capture_task(item: TaskItem, encoded: Option<sharex_imaging::Encoded>,
                 cx.update(|cx| {
                     if crate::upload::still_wanted(item.id, cx) {
                         match chosen {
-                            Some(path) => thumbnail_then_continue(item, image, path, encoded, delete_path, metadata, task, cx),
-                            None => after_thumbnail(item, encoded, delete_path, metadata, task, cx),
+                            Some(path) => thumbnail_then_continue(item, image, path, encoded, delete_path, metadata, task, explicit_target, cx),
+                            None => after_thumbnail(item, encoded, delete_path, metadata, task, explicit_target, cx),
                         }
                     }
                 });
             })
             .detach();
         }
-        ExistingFile::Use(path) => thumbnail_then_continue(item, image, path, encoded, delete_path, metadata, task, cx),
-        ExistingFile::Cancel => after_thumbnail(item, encoded, delete_path, metadata, task, cx),
+        ExistingFile::Use(path) => thumbnail_then_continue(item, image, path, encoded, delete_path, metadata, task, explicit_target, cx),
+        ExistingFile::Cancel => after_thumbnail(item, encoded, delete_path, metadata, task, explicit_target, cx),
     }
 }
 
@@ -687,6 +735,7 @@ fn thumbnail_then_continue(
     delete_path: Option<PathBuf>,
     metadata: TaskMetadata,
     task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
     cx: &mut App,
 ) {
     list_task(&item, cx);
@@ -699,7 +748,7 @@ fn thumbnail_then_continue(
         cx.update(|cx| {
             if crate::upload::still_wanted(item.id, cx) {
                 item.thumbnail_file = thumbnail;
-                after_thumbnail(item, encoded, delete_path, metadata, task, cx);
+                after_thumbnail(item, encoded, delete_path, metadata, task, explicit_target, cx);
             }
         });
     })
@@ -709,9 +758,17 @@ fn thumbnail_then_continue(
 /// `DoFileJobs`' Perform actions: the task's active actions run on its file off the UI thread while it is listed as
 /// working; a changed file becomes the task's file (and what it uploads), and a result file that doesn't exist stops
 /// the task. Then the rest of the file jobs ([`after_actions`]).
-fn after_thumbnail(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delete_path: Option<PathBuf>, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
+fn after_thumbnail(
+    item: TaskItem,
+    encoded: Option<sharex_imaging::Encoded>,
+    delete_path: Option<PathBuf>,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     let Some(receiver) = item.file_path.as_deref().and_then(|input| start_actions(input, &task)) else {
-        return after_actions(item, encoded, delete_path, metadata, task, cx);
+        return after_actions(item, encoded, delete_path, metadata, task, explicit_target, cx);
     };
     list_task(&item, cx);
     cx.spawn(async move |cx| {
@@ -722,14 +779,14 @@ fn after_thumbnail(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, del
             }
             let mut item = item;
             match outcome {
-                Ok(None) => after_actions(item, encoded, delete_path, metadata, task, cx),
+                Ok(None) => after_actions(item, encoded, delete_path, metadata, task, explicit_target, cx),
                 Ok(Some(path)) => match std::fs::read(&path) {
                     // `LoadFileStream`: the task uploads the file the actions left, named with its extension.
                     Ok(bytes) => {
                         let format = image::ImageFormat::from_path(&path).ok().or(encoded.as_ref().map(|e| e.format)).unwrap_or(image::ImageFormat::Png);
                         let delete_path = delete_path.map(|_| path.clone());
                         take_file(&mut item, path);
-                        after_actions(item, encoded.map(|_| sharex_imaging::Encoded { bytes, format }), delete_path, metadata, task, cx);
+                        after_actions(item, encoded.map(|_| sharex_imaging::Encoded { bytes, format }), delete_path, metadata, task, explicit_target, cx);
                     }
                     Err(e) => stop_task(item, &format!("{e:#}"), cx),
                 },
@@ -820,7 +877,13 @@ pub(crate) fn file_upload_jobs(path: PathBuf, task: TaskSettings, is_image: bool
 /// while the file jobs run ([`file_upload_jobs`]: the active actions, then copy, show in the folder, and Analyze image
 /// and Scan QR code for an image). Then it uploads the file, or adds it to the history and notifies, with the
 /// TaskCompleted sound, when nothing is uploaded. A missing action result file stops the task, as in `DoFileJobs`.
-pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
+pub(crate) fn run_file_job(
+    path: PathBuf,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     let kind = crate::upload_jobs::find_data_type(&path, &task);
     let id = AppState::get_mut(cx).alloc_task_id();
     let file_name = file_name(&path);
@@ -856,7 +919,7 @@ pub(crate) fn run_file_job(path: PathBuf, metadata: TaskMetadata, task: TaskSett
                 match read {
                     Ok(data) => {
                         let payload = crate::upload::Payload::Data(kind, data);
-                        crate::upload::start(item.id, payload, TaskJob::Job, task, Some(path), metadata, cx);
+                        crate::upload::start_with_target(item.id, payload, TaskJob::Job, task, Some(path), metadata, explicit_target, cx);
                     }
                     Err(e) => {
                         log::error!("reading {} to upload it failed: {e}", path.display());
@@ -1003,7 +1066,15 @@ fn analyzes_image_in_memory(jobs: AfterCaptureTasks, has_file_path: bool) -> boo
 
 /// The rest of the file jobs (`DoFileJobs`), then the upload, or the history and the notification when nothing is
 /// uploaded.
-fn after_actions(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delete_path: Option<PathBuf>, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
+fn after_actions(
+    item: TaskItem,
+    encoded: Option<sharex_imaging::Encoded>,
+    delete_path: Option<PathBuf>,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     if let Some(path) = item.file_path.clone() {
         file_side_jobs(&path, &task, true, cx);
     } else if analyzes_image_in_memory(task.after_capture_job, false)
@@ -1019,17 +1090,25 @@ fn after_actions(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
         let rest = task.clone();
         let on_closed: crate::ocr_window::OnClosed = Box::new(move |_, cx| {
             if crate::upload::still_wanted(item.id, cx) {
-                after_ocr(item, encoded, delete_path, metadata, rest, cx);
+                after_ocr(item, encoded, delete_path, metadata, rest, explicit_target, cx);
             }
         });
         crate::ocr_window::ocr_image((*image).clone(), None, task, Some(on_closed), cx);
         return;
     }
-    after_ocr(item, encoded, delete_path, metadata, task, cx);
+    after_ocr(item, encoded, delete_path, metadata, task, explicit_target, cx);
 }
 
 /// The upload, or the history and the notification when nothing is uploaded.
-fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delete_path: Option<PathBuf>, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
+fn after_ocr(
+    mut item: TaskItem,
+    encoded: Option<sharex_imaging::Encoded>,
+    delete_path: Option<PathBuf>,
+    metadata: TaskMetadata,
+    task: TaskSettings,
+    explicit_target: Option<sharex_uploaders::RouteTarget>,
+    cx: &mut App,
+) {
     let jobs = task.after_capture_job;
     let uploads = jobs.contains(AfterCaptureTasks::UploadImageToHost);
     // Also when the file could not be saved, which is reported on its own (`ImageData.Write`); without its data
@@ -1045,7 +1124,7 @@ fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
     item.status = if item.error.is_some() { TaskStatus::Failed } else { TaskStatus::Completed };
     list_task(&item, cx);
     match upload_data {
-        Some(data) => crate::upload::start(
+        Some(data) => crate::upload::start_with_target(
             item.id,
             crate::upload::Payload::Data(sharex_uploaders::DataKind::Image, data),
             // The capture job (`TaskJob.Job`).
@@ -1053,6 +1132,7 @@ fn after_ocr(mut item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
             task.clone(),
             delete_path,
             metadata,
+            explicit_target,
             cx,
         ),
         None => {

@@ -8,8 +8,8 @@
 //!
 //! - The program of the slot is hashed again right before it is started, so that a file that was changed after
 //!   it was unpacked is not run.
-//! - The child is started with an absolute path and in the folder of its slot, so that it finds its own
-//!   libraries and not another program's.
+//! - The child is started with an absolute path, so that it is the program of the slot that runs, and finds its
+//!   own libraries next to it. It starts in the folder of its program, and on Windows in the folder of the caller.
 //! - On Windows the folders a DLL may be loaded from are narrowed before anything else happens, so that the
 //!   only programs that may be loaded are the ones of the system and the ones next to the program itself.
 //!
@@ -91,7 +91,7 @@ pub fn slot_root(launcher: &Path) -> PathBuf {
 ///
 /// The slot that is tried is the one that waits, unless it has failed twice: then it goes on the skiplist and
 /// the slot that is known to work runs instead. The program of the slot is hashed again right before it is
-/// started, and the program is started in the folder of its slot, with the launcher as its anchor.
+/// started, and the program is started in [`working_folder`], with the launcher as its anchor.
 pub fn launch(root: &Path, launcher: &Path, arguments: &[String]) -> Result<Launch> {
     // The root of the slots is made when it is not there: a first start has nothing to run yet, and the root
     // has to be there before the state file can be written.
@@ -152,12 +152,11 @@ pub fn launch(root: &Path, launcher: &Path, arguments: &[String]) -> Result<Laun
     std::fs::write(root.join(RUNNING_SLOT), slot.directory())
         .map_err(|error| UpdaterError::Io(format!("noting the running slot: {error}")))?;
 
-    // The program is started in the folder of its executable (the slot root or nested app folder), with the
-    // launcher as its anchor.
+    // The program is started in its working folder, with the launcher as its anchor.
     let environment = child_environment(launcher, root, slot);
     let slot_dir = store.slot_dir(slot);
-    let working_dir = executable.parent().unwrap_or(&slot_dir);
-    let code = sys::run(&executable, arguments, working_dir, &environment)?;
+    let working_dir = working_folder(&executable, &slot_dir);
+    let code = sys::run(&executable, arguments, &working_dir, &environment)?;
 
     // A program that ended well proved that its slot is good: reload the state first so a newer update staged
     // while this process ran is never overwritten with stale boot-time state.
@@ -178,6 +177,15 @@ pub fn launch(root: &Path, launcher: &Path, arguments: &[String]) -> Result<Laun
         exe_path: executable,
         code,
     })
+}
+
+/// The folder ShareX is started in: the one of its program. On Windows it is the caller's, as it is without the
+/// launcher, so that a file named relative to it (`sharex photo.png` in a terminal) is found.
+fn working_folder(executable: &Path, fallback: &Path) -> PathBuf {
+    if cfg!(windows) && let Ok(folder) = std::env::current_dir() {
+        return folder;
+    }
+    executable.parent().unwrap_or(fallback).to_path_buf()
 }
 
 /// The lock of the running ShareX, or `None` when another launcher holds it.
@@ -238,8 +246,8 @@ fn launch_beside(
         None => store.resolve_executable(slot, exe_rel_path.as_deref())?,
     };
     sys::check_signed_like_launcher(launcher, &executable)?;
-    let working_dir = executable.parent().unwrap_or(root);
-    let code = sys::run(&executable, arguments, working_dir, &child_environment(launcher, root, slot))?;
+    let working_dir = working_folder(&executable, root);
+    let code = sys::run(&executable, arguments, &working_dir, &child_environment(launcher, root, slot))?;
     Ok(Launch {
         slot,
         version,
@@ -309,6 +317,18 @@ mod tests {
         }
         // Without the environment the slots are next to the launcher.
         assert_eq!(slot_root(launcher), PathBuf::from("/opt/sharex"));
+    }
+
+    #[test]
+    fn the_program_starts_in_its_folder_or_on_windows_in_the_callers() {
+        let _guard = ENVIRONMENT.lock().unwrap_or_else(|error| error.into_inner());
+        let program = Path::new("/opt/sharex/slot_a/sharex");
+        let folder = working_folder(program, Path::new("/opt/sharex"));
+        if cfg!(windows) {
+            assert_eq!(folder, std::env::current_dir().expect("the folder is known"));
+        } else {
+            assert_eq!(folder, PathBuf::from("/opt/sharex/slot_a"));
+        }
     }
 
     #[test]

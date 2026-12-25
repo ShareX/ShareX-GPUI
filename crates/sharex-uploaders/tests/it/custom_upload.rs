@@ -83,6 +83,101 @@ fn custom_image_upload() {
     assert!(request.contains("name=\"file\"; filename=\"shot 1.png\"\r\nContent-Type: image/png"));
 }
 
+/// Destinations with only the image and text uploaders set.
+fn custom_destination(image: &str, text: &str) -> Destinations {
+    Destinations { image: image.into(), image_file: String::new(), text: text.into(), text_file: String::new(), file: String::new(), url_shortener: String::new() }
+}
+
+/// `CustomTextUploader.UploadTextCoreAsync`: a form data body with no file form name sends the arguments alone, the
+/// text where `{input}` is.
+#[test]
+fn custom_text_upload_with_form_data_and_no_file_form_name() {
+    let (address, received) = serve_once(r#"{"id":"abc"}"#);
+    let mut config = UploadersConfig::default();
+    config.custom_uploaders_list.push(CustomUploaderItem {
+        version: "18.0.0".into(),
+        name: "Paste".into(),
+        destination_type: CustomUploaderDestinationType::TextUploader,
+        request_url: format!("{address}/create"),
+        body: CustomUploaderBody::MultipartFormData,
+        arguments: Some(IndexMap::from([("content".to_string(), "{input}".to_string()), ("title".to_string(), "{filename}".to_string())])),
+        url: "https://paste.example/{json:id}".into(),
+        ..Default::default()
+    });
+    let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
+    let result = sharex_uploaders::upload(&Job::default(), &config, &custom_destination("", "CustomTextUploader"), DataKind::Text, UploadData::from(b"hello paste".to_vec()), "note.txt", &interaction);
+    assert!(result.errors.is_empty());
+    assert_eq!(result.url, "https://paste.example/abc");
+    let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
+    assert!(request.starts_with("POST /create HTTP/1.1"), "{request}");
+    assert!(request.contains("name=\"content\"\r\n\r\nhello paste\r\n"), "{request}");
+    assert!(request.contains("name=\"title\"\r\n\r\nnote.txt\r\n"), "{request}");
+    assert!(!request.contains("filename="), "{request}");
+}
+
+/// With a file form name the text is sent as the form's file.
+#[test]
+fn custom_text_upload_with_form_data_and_a_file_form_name() {
+    let (address, received) = serve_once(r#"{"id":"abc"}"#);
+    let mut config = UploadersConfig::default();
+    config.custom_uploaders_list.push(CustomUploaderItem {
+        version: "18.0.0".into(),
+        name: "Paste".into(),
+        destination_type: CustomUploaderDestinationType::TextUploader,
+        request_url: format!("{address}/create"),
+        body: CustomUploaderBody::MultipartFormData,
+        file_form_name: "file".into(),
+        url: "https://paste.example/{json:id}".into(),
+        ..Default::default()
+    });
+    let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
+    let result = sharex_uploaders::upload(&Job::default(), &config, &custom_destination("", "CustomTextUploader"), DataKind::Text, UploadData::from(b"hello paste".to_vec()), "note.txt", &interaction);
+    assert!(result.errors.is_empty());
+    assert_eq!(result.url, "https://paste.example/abc");
+    let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
+    assert!(request.contains("name=\"file\"; filename=\"note.txt\""), "{request}");
+    assert!(request.contains("\r\n\r\nhello paste\r\n"), "{request}");
+}
+
+/// A binary body sends the text itself: it has no file form name to ask for.
+#[test]
+fn custom_text_upload_with_a_binary_body() {
+    let (address, received) = serve_once(r#"{"id":"abc"}"#);
+    let mut config = UploadersConfig::default();
+    config.custom_uploaders_list.push(CustomUploaderItem {
+        version: "18.0.0".into(),
+        name: "Paste".into(),
+        destination_type: CustomUploaderDestinationType::TextUploader,
+        request_url: format!("{address}/create"),
+        body: CustomUploaderBody::Binary,
+        url: "https://paste.example/{json:id}".into(),
+        ..Default::default()
+    });
+    let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
+    let result = sharex_uploaders::upload(&Job::default(), &config, &custom_destination("", "CustomTextUploader"), DataKind::Text, UploadData::from(b"hello paste".to_vec()), "note.txt", &interaction);
+    assert!(result.errors.is_empty());
+    assert_eq!(result.url, "https://paste.example/abc");
+    let request = String::from_utf8_lossy(&received.lock().unwrap()).into_owned();
+    assert!(request.ends_with("\r\n\r\nhello paste"), "{request}");
+}
+
+/// The image uploader has a file to send, so it still asks for the file form name (`GetFileFormName`).
+#[test]
+fn custom_image_upload_with_form_data_and_no_file_form_name_is_refused() {
+    let mut config = UploadersConfig::default();
+    config.custom_uploaders_list.push(CustomUploaderItem {
+        version: "18.0.0".into(),
+        name: "Local".into(),
+        destination_type: CustomUploaderDestinationType::ImageUploader,
+        request_url: "http://127.0.0.1:9/upload".into(),
+        body: CustomUploaderBody::MultipartFormData,
+        ..Default::default()
+    });
+    let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
+    let result = sharex_uploaders::upload(&Job::default(), &config, &custom_destination("CustomImageUploader", ""), DataKind::Image, UploadData::from(vec![7u8; 16]), "shot.png", &interaction);
+    assert_eq!(result.errors, ["\"File form name\" must be configured."]);
+}
+
 #[test]
 fn missing_custom_uploader() {
     let config = UploadersConfig::default();
