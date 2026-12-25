@@ -10,6 +10,7 @@ mod audio;
 mod camera;
 mod encoder;
 mod pixel;
+mod portal_tokens;
 mod wayland_portal;
 mod wayland_screencopy;
 mod x11_xshm;
