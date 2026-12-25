@@ -304,12 +304,14 @@ fn collect_hyprland_windows(windows: Vec<wayland::hyprland_ipc::Window>, monitor
     None
 }
 
-/// The compositor's window list (Hyprland or KDE), read on a thread so it overlaps the grab. `None` elsewhere.
+/// The compositor's window list (Hyprland, KDE or Sway), read on a thread so it overlaps the grab. `None` elsewhere.
 pub(crate) fn spawn_window_list() -> Option<WindowList> {
     let list: fn() -> Option<Vec<wayland::hyprland_ipc::Window>> = if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         wayland::hyprland_ipc::windows
     } else if wayland_display() && wayland::kwin::is_kde_session() && !ashpd::is_sandboxed() {
         wayland::kde_windows::windows
+    } else if wayland_display() && std::env::var_os("SWAYSOCK").is_some() {
+        wayland::sway_ipc::windows
     } else {
         return None;
     };
