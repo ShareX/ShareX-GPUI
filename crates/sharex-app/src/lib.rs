@@ -749,7 +749,10 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     startup_log::write(&paths, startup.detection_method.as_ref().map(ToString::to_string));
     startup_log::write_flags(&options, &paths);
     // KDE: what direct screenshots need is set up now, so that the first capture does not wait for it.
-    sharex_capture::prepare_capture();
+    // It writes a file, which `-sandbox` must not.
+    if !paths.sandbox {
+        sharex_capture::prepare_capture();
+    }
     if let Some(scale) = gpui_x11_scale {
         log::info!("X11: GPUI's scale is {scale}; windows placed from the monitors use it");
     }
