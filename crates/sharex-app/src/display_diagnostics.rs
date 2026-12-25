@@ -971,7 +971,7 @@ pub fn suggested_file_name(now: &chrono::DateTime<chrono::Local>) -> String {
 
 /// ShareX's copy of GPUI Kit (`[patch.crates-io]` in the root `Cargo.toml`). The version before `+` is the one the
 /// workspace pins (`gpui-kit = "=…"`).
-pub const GPUI_KIT_VERSION: &str = "1.0.0+sharex.1";
+pub const GPUI_KIT_VERSION: &str = "1.1.0+sharex.1";
 
 #[cfg(test)]
 mod tests {
@@ -1083,7 +1083,7 @@ mod tests {
             "  Version:                      22.4 Dev",
             "  Build:                        Debug",
             "  Elevated:                     No",
-            "  GPUI Kit:                     1.0.0+sharex.1",
+            "  GPUI Kit:                     1.1.0+sharex.1",
             "  Process architecture:         X64",
             "  Language:                     en",
             "",
