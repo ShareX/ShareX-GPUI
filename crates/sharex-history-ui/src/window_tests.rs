@@ -62,6 +62,11 @@ fn check(show: impl FnOnce(PathBuf, &mut App), (db, items): (PathBuf, usize), cx
         window.simulate_resize(size(px(w), px(h)));
         settle(&mut window);
         if let Some(history) = windows[0].downcast::<HistoryView>() {
+            // The history is read in real time, which takes a busy computer longer than the window takes to settle.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !history.update(&mut window, |v, _, _| v.loaded && v.filtered.len() == items).unwrap() && std::time::Instant::now() < deadline {
+                settle(&mut window);
+            }
             history.update(&mut window, |v, _, _| assert!(v.loaded && v.filtered.len() == items, "{} of {items} items", v.filtered.len())).unwrap();
         }
         for (x, y) in (0..12).flat_map(|x| (0..8).map(move |y| (x, y))) {
