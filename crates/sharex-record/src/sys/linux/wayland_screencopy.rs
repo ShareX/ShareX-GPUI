@@ -10,7 +10,7 @@ use crate::sys::linux::pixel::{
     fill_opaque_black,
 };
 use crate::sys::linux::portal_tokens::{
-    MonitorIdentity, TargetMonitor, monitor_key, select_target_monitor,
+    MonitorIdentity, TargetMonitor, monitor_key, select_target_monitor, tell_apart,
 };
 use anyhow::{Context, Result, bail};
 use memmap2::MmapMut;
@@ -1275,7 +1275,7 @@ pub(super) fn target_monitor_for_region(region: PixelRect) -> Option<TargetMonit
     let (_conn, _queue, state) = connect_outputs()
         .inspect_err(|e| log::warn!("the outputs could not be read: {e:#}"))
         .ok()?;
-    let monitors: Vec<TargetMonitor> = state
+    let mut monitors: Vec<TargetMonitor> = state
         .outputs
         .iter()
         .filter_map(|o| {
@@ -1298,9 +1298,13 @@ pub(super) fn target_monitor_for_region(region: PixelRect) -> Option<TargetMonit
                 mode_w,
                 mode_h,
                 physical: o.physical_rect(),
+                connector: o.connector.clone(),
+                other_connectors: Vec::new(),
+                size_is_unique: false,
             })
         })
         .collect();
+    tell_apart(&mut monitors, state.outputs.len());
     select_target_monitor(region, &monitors).cloned()
 }
 

@@ -193,7 +193,7 @@ impl PortalScreenCastCapturer {
                             };
 
                             let matches_target = target_monitor.as_ref().is_some_and(|m| {
-                                stream_matches_monitor(stream.position(), stream.size(), m)
+                                stream_matches_monitor(stream.position(), stream.size(), stream.mapping_id(), m)
                             });
 
                             match decide_after_start(
@@ -225,7 +225,13 @@ impl PortalScreenCastCapturer {
                             }
 
                             let node_id = stream.pipe_wire_node_id();
-                            let position = stream.position().unwrap_or((0, 0));
+                            // Not every portal gives the output's position, and Hyprland's always says (0, 0).
+                            let position = target_monitor
+                                .as_ref()
+                                .filter(|_| matches_target)
+                                .map(|m| (m.logical_x, m.logical_y))
+                                .or(stream.position())
+                                .unwrap_or((0, 0));
                             let size = stream
                                 .size()
                                 .map(|(w, h)| (w.max(0) as u32, h.max(0) as u32))

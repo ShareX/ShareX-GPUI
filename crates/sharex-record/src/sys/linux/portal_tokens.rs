@@ -47,6 +47,32 @@ pub struct TargetMonitor {
     pub mode_w: u32,
     pub mode_h: u32,
     pub physical: PixelRect,
+    pub connector: Option<String>,
+    /// The connectors of the other outputs, by [`tell_apart`].
+    pub other_connectors: Vec<String>,
+    /// Whether a stream's size alone tells this output from the others, by [`tell_apart`].
+    pub size_is_unique: bool,
+}
+
+impl TargetMonitor {
+    /// The sizes a portal may give for this output: logical, its own upright mode, or its part of the pixel grid.
+    fn sizes(&self) -> impl Iterator<Item = (u32, u32)> {
+        let logical = (self.logical_w.max(0) as u32, self.logical_h.max(0) as u32);
+        [logical, (self.mode_w, self.mode_h), (self.physical.width, self.physical.height)]
+            .into_iter()
+            .filter(|&(w, h)| w > 0 && h > 0)
+    }
+}
+
+/// Notes on each output what tells it from the others. `outputs` is how many there are, the ones left out too.
+pub fn tell_apart(monitors: &mut [TargetMonitor], outputs: usize) {
+    for i in 0..monitors.len() {
+        let others = || monitors.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, m)| m);
+        let connectors = others().filter_map(|m| m.connector.clone()).collect();
+        let unique = monitors.len() == outputs && !monitors[i].sizes().any(|size| others().any(|m| m.sizes().any(|s| s == size)));
+        monitors[i].other_connectors = connectors;
+        monitors[i].size_is_unique = unique;
+    }
 }
 
 /// Builds a stable token-map key for a Wayland output, or `None` if no stable identifier exists.
@@ -114,28 +140,39 @@ pub fn select_target_monitor(region: PixelRect, monitors: &[TargetMonitor]) -> O
     matched
 }
 
-/// Checks whether a portal stream's reported position and size match the requested monitor.
+/// Checks whether a portal stream shows the requested monitor. When that is not certain, it does not match.
 ///
-/// `position` is expected in logical compositor coordinates; `size` may be reported in either
-/// logical coordinates, the upright output mode size, or the desktop pixel grid size depending
-/// on the compositor. Missing position or size counts as a mismatch.
+/// Portals differ in what they tell. wlroots, Hyprland's since May 2026 and KDE's current one give the output's name as
+/// the mapping id. GNOME gives the position and an id of its own. Plasma 5.27 and 6.0 give only the size, and Hyprland's
+/// older one says (0, 0) for every output.
+///
+/// `position` is in logical compositor coordinates; for the forms of `size`, see [`TargetMonitor::sizes`].
 pub fn stream_matches_monitor(
     position: Option<(i32, i32)>,
     size: Option<(i32, i32)>,
+    mapping_id: Option<&str>,
     target: &TargetMonitor,
 ) -> bool {
-    let (Some(pos), Some((sw, sh))) = (position, size) else {
+    if let Some(id) = mapping_id {
+        if target.connector.as_deref() == Some(id) {
+            return true;
+        }
+        if target.other_connectors.iter().any(|c| c == id) {
+            return false;
+        }
+    }
+    let Some((w, h)) = size else {
         return false;
     };
-    if pos != (target.logical_x, target.logical_y) || sw <= 0 || sh <= 0 {
+    if w <= 0 || h <= 0 || !target.sizes().any(|s| s == (w as u32, h as u32)) {
         return false;
     }
-    let actual = (sw as u32, sh as u32);
-    let matches_logical =
-        target.logical_w > 0 && target.logical_h > 0 && actual == (target.logical_w as u32, target.logical_h as u32);
-    let matches_mode = target.mode_w > 0 && target.mode_h > 0 && actual == (target.mode_w, target.mode_h);
-    let matches_physical = !target.physical.is_empty() && actual == (target.physical.width, target.physical.height);
-    matches_logical || matches_mode || matches_physical
+    match position {
+        // Said by a portal that gives an id of its own, it is a real position.
+        Some((0, 0)) if mapping_id.is_none() => target.size_is_unique,
+        Some(position) => position == (target.logical_x, target.logical_y),
+        None => target.size_is_unique,
+    }
 }
 
 /// Persistence settings passed to `SelectSources`.
@@ -691,6 +728,9 @@ mod tests {
             mode_w: mode.0,
             mode_h: mode.1,
             physical,
+            connector: Some(key.into()),
+            other_connectors: Vec::new(),
+            size_is_unique: true,
         }
     }
 
@@ -748,17 +788,49 @@ mod tests {
 
     #[test]
     fn stream_matches_monitor_accepts_logical_mode_or_physical_size() {
-        let scaled = sample_monitor("m1", (1920, 0, 2048, 1152), (2560, 1440), PixelRect::new(2400, 0, 2560, 1440));
+        let scaled = sample_monitor("DP-1", (1920, 0, 2048, 1152), (2560, 1440), PixelRect::new(2400, 0, 2560, 1440));
 
-        assert!(stream_matches_monitor(Some((1920, 0)), Some((2048, 1152)), &scaled));
-        assert!(stream_matches_monitor(Some((1920, 0)), Some((2560, 1440)), &scaled));
+        assert!(stream_matches_monitor(Some((1920, 0)), Some((2048, 1152)), None, &scaled));
+        assert!(stream_matches_monitor(Some((1920, 0)), Some((2560, 1440)), None, &scaled));
         // Wrong position.
-        assert!(!stream_matches_monitor(Some((0, 0)), Some((2560, 1440)), &scaled));
+        assert!(!stream_matches_monitor(Some((100, 0)), Some((2560, 1440)), None, &scaled));
         // Wrong size.
-        assert!(!stream_matches_monitor(Some((1920, 0)), Some((1920, 1080)), &scaled));
-        // Missing metadata.
-        assert!(!stream_matches_monitor(None, Some((2560, 1440)), &scaled));
-        assert!(!stream_matches_monitor(Some((1920, 0)), None, &scaled));
+        assert!(!stream_matches_monitor(Some((1920, 0)), Some((1920, 1080)), None, &scaled));
+        assert!(!stream_matches_monitor(Some((1920, 0)), None, None, &scaled));
+    }
+
+    #[test]
+    fn a_stream_without_a_real_position_matches_only_by_name_or_a_size_of_its_own() {
+        let full_hd = |key: &str, x: i32| sample_monitor(key, (x, 0, 1920, 1080), (1920, 1080), PixelRect::new(x, 0, 1920, 1080));
+        let laptop = sample_monitor("eDP-1", (3840, 0, 1280, 800), (2560, 1600), PixelRect::new(3840, 0, 2560, 1600));
+        let mut monitors = [full_hd("DP-1", 0), full_hd("DP-2", 1920), laptop];
+        tell_apart(&mut monitors, 3);
+        let [left, right, laptop] = &monitors;
+        let size = Some((1920, 1080));
+
+        // Plasma 5.27 and 6.0 give no position, Hyprland's older portal always (0, 0): the twins cannot be told apart.
+        for position in [None, Some((0, 0))] {
+            assert!(!stream_matches_monitor(position, size, None, left));
+            assert!(!stream_matches_monitor(position, size, None, right));
+            assert!(stream_matches_monitor(position, Some((2560, 1600)), None, laptop));
+        }
+        // The output's name decides, whatever the position.
+        assert!(stream_matches_monitor(Some((0, 0)), size, Some("DP-2"), right));
+        assert!(!stream_matches_monitor(Some((0, 0)), size, Some("DP-2"), left));
+        // GNOME: a real position, with an id that is no output's name.
+        assert!(stream_matches_monitor(Some((0, 0)), size, Some("8d3f"), left));
+        assert!(!stream_matches_monitor(Some((0, 0)), size, Some("8d3f"), right));
+
+        // A 4K screen at 200% has the logical size of a Full HD one.
+        let hidpi = sample_monitor("DP-3", (1920, 0, 1920, 1080), (3840, 2160), PixelRect::new(3840, 0, 3840, 2160));
+        let mut monitors = [full_hd("DP-1", 0), hidpi];
+        tell_apart(&mut monitors, 2);
+        assert!(!monitors[0].size_is_unique && !monitors[1].size_is_unique);
+        // One output, and one that is there but could not be read.
+        tell_apart(&mut monitors[..1], 1);
+        assert!(monitors[0].size_is_unique);
+        tell_apart(&mut monitors[..1], 2);
+        assert!(!monitors[0].size_is_unique);
     }
 
     #[test]
