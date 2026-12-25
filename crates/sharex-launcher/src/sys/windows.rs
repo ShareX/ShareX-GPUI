@@ -22,17 +22,16 @@ pub fn restrict_dll_search_path() {
 ///
 /// The path of the program is absolute and is given to `CreateProcessW` as the program to run, so that the
 /// program of the slot is the one that runs and not another program of the same name in the PATH or in the
-/// folder the launcher was started in. The folder of the slot is the folder of the child, so that the program
-/// finds its own libraries next to it.
+/// folder the launcher was started in. The child starts in `folder`, and finds its own libraries next to its program.
 ///
 /// The launcher waits for the program instead of returning at once, because it has to know whether the program
 /// started well: a program that ended well makes its slot the active one.
 pub fn run(program: &Path, arguments: &[String], folder: &Path, environment: &[(String, String)]) -> Result<i32> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, FALSE, WAIT_OBJECT_0};
+    use windows_sys::Win32::Foundation::{CloseHandle, TRUE, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{
-        CreateProcessW, GetExitCodeProcess, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT, INFINITE,
-        PROCESS_INFORMATION, STARTUPINFOW,
+        CreateProcessW, GetExitCodeProcess, GetStartupInfoW, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
+        INFINITE, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
     };
 
     let application: Vec<u16> = program.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
