@@ -257,3 +257,23 @@ fn shift_delete_cuts_and_undoes_like_ctrl_x(cx: &mut gpui::TestAppContext) {
     assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("cde"));
     assert_eq!(press(&["secondary-z", "secondary-z", "secondary-y"], &input, cx), ["abcdef", "abcde", "abcdef"]);
 }
+
+/// Outside macOS, Ctrl+Insert copies and Shift+Insert pastes (gpui-kit#4889), taking a single paste undo step.
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn ctrl_insert_and_shift_insert_copy_paste_with_undo(cx: &mut gpui::TestAppContext) {
+    let (input, _, cx) = open(cx, "", false);
+    cx.simulate_input("ab");
+    cx.run_until_parked();
+    cx.update(|_, cx| input.update(cx, |s, cx| s.set_selected_range(0..2, cx)));
+    cx.simulate_keystrokes("ctrl-insert");
+    cx.run_until_parked();
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("ab"));
+
+    cx.update(|_, cx| input.update(cx, |s, cx| s.set_selected_range(2..2, cx)));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("xyz".into()));
+    cx.simulate_keystrokes("shift-insert");
+    cx.run_until_parked();
+    assert_eq!(text(&input, cx), "abxyz");
+    assert_eq!(press(&["secondary-z", "secondary-z", "secondary-y"], &input, cx), ["ab", "a", "ab"]);
+}
