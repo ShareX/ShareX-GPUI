@@ -646,8 +646,9 @@ fn init_logger() {
     }
 }
 
-/// `sharex --diagnose` prints the session profile and the backend plan; `--export-profile` prints a profile file (the recorded
-/// environment, with an empty `expect`), to add a desktop to `crates/sharex-session/tests/profiles/` (R003 §3.2).
+/// `sharex --diagnose` prints the session profile, live read-only Linux health checks, and the backend plan;
+/// `--export-profile` prints a profile file (the recorded environment, with an empty `expect`), to add a desktop
+/// to `crates/sharex-session/tests/profiles/` (R003 §3.2).
 fn diagnose() -> bool {
     let args: Vec<String> = process_args();
     let has = |name: &str| args.iter().any(|a| a == name);
@@ -659,26 +660,321 @@ fn diagnose() -> bool {
         println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
         return true;
     }
-    let profile = sharex_session::SessionProfile::detect();
+    let mut profile = sharex_session::SessionProfile::detect();
+    let linux_health = if profile.os == sharex_session::Os::Linux {
+        let target = sharex_capture::health::ProbeTarget {
+            is_wayland: profile.session_type == sharex_session::SessionType::Wayland,
+            is_x11: profile.session_type == sharex_session::SessionType::X11,
+            is_kde: profile.compositor == sharex_session::Compositor::Kde,
+            is_sandboxed: matches!(profile.sandbox, sharex_session::Sandbox::Flatpak | sharex_session::Sandbox::Snap),
+            desktop: profile.desktop.clone(),
+        };
+        let report = sharex_capture::health::probe_linux_health(&target);
+        if let Some(names) = report.wayland.interface_names() {
+            profile.wayland_globals = Some(names);
+        }
+        Some(report)
+    } else {
+        None
+    };
+
     let plan = sharex_session::plan(&profile, &sharex_session::Overrides::from_process());
-    println!("OS:          {:?}", profile.os);
-    println!("Session:     {:?}", profile.session_type);
-    println!("Compositor:  {} (desktop: {:?})", profile.compositor.name(), profile.desktop);
-    println!("Sandbox:     {:?}", profile.sandbox);
-    println!("Distro:      {} {}", profile.distro.id, profile.distro.version_id);
-    match &profile.wayland_globals {
-        Some(g) => println!("Globals:     {} offered", g.len()),
-        None => println!("Globals:     not probed yet (every rung stays in the plan until it is)"),
+    let signals = linux_health.as_ref().map(capture_signals_from_health).unwrap_or_default();
+    let methods = sharex_session::assess_capture_methods(&profile, &signals);
+    print!("{}", format_diagnose_report(&profile, &plan, linux_health.as_ref(), &methods));
+    true
+}
+
+fn capture_signals_from_health(health: &sharex_capture::health::LinuxHealthReport) -> sharex_session::CaptureMethodSignals {
+    use sharex_capture::health::{
+        KwinProbe, PortalInterfaceStatus, PortalServiceStatus, ScreenCastStatus, WaylandProbe, X11Probe,
+    };
+    use sharex_session::{
+        CaptureMethodSignals, KwinSignal, PortalIfaceSignal, PortalServiceSignal, WaylandGlobalsSignal,
+        X11DisplaySignal,
+    };
+
+    let wayland_globals = match &health.wayland {
+        WaylandProbe::NotApplicable => WaylandGlobalsSignal::NotProbed,
+        WaylandProbe::Probed(globals) => {
+            let mut map = std::collections::BTreeMap::new();
+            for g in globals {
+                map.entry(g.interface.clone())
+                    .and_modify(|v: &mut u32| *v = (*v).max(g.version))
+                    .or_insert(g.version);
+            }
+            WaylandGlobalsSignal::Probed(map)
+        }
+        WaylandProbe::TimedOut => WaylandGlobalsSignal::Failed("timed out after 2s".into()),
+        WaylandProbe::Failed(err) => WaylandGlobalsSignal::Failed(err.clone()),
+    };
+
+    let portal_service = match &health.portal.service {
+        PortalServiceStatus::NotApplicable => PortalServiceSignal::NotChecked,
+        PortalServiceStatus::Running => PortalServiceSignal::Running,
+        PortalServiceStatus::NotRunningActivatable => PortalServiceSignal::NotRunningActivatable,
+        PortalServiceStatus::NotInstalled => PortalServiceSignal::NotInstalled,
+        PortalServiceStatus::TimedOut => PortalServiceSignal::Failed("timed out after 2s".into()),
+        PortalServiceStatus::Failed(err) => PortalServiceSignal::Failed(err.clone()),
+    };
+
+    let portal_screenshot = match &health.portal.screenshot {
+        PortalInterfaceStatus::NotChecked => PortalIfaceSignal::NotChecked,
+        PortalInterfaceStatus::Present { version } => PortalIfaceSignal::Present(*version),
+        PortalInterfaceStatus::Absent => PortalIfaceSignal::Absent,
+        PortalInterfaceStatus::TimedOut => PortalIfaceSignal::Failed("timed out after 2s".into()),
+        PortalInterfaceStatus::Failed(err) => PortalIfaceSignal::Failed(err.clone()),
+    };
+
+    let portal_screencast = match &health.portal.screencast {
+        ScreenCastStatus::NotChecked => PortalIfaceSignal::NotChecked,
+        ScreenCastStatus::Present(caps) => PortalIfaceSignal::Present(caps.version),
+        ScreenCastStatus::Absent => PortalIfaceSignal::Absent,
+        ScreenCastStatus::TimedOut => PortalIfaceSignal::Failed("timed out after 2s".into()),
+        ScreenCastStatus::Failed(err) => PortalIfaceSignal::Failed(err.clone()),
+    };
+
+    let kwin_screenshot2 = match &health.kwin_screenshot2 {
+        KwinProbe::NotApplicable => KwinSignal::NotChecked,
+        KwinProbe::Sandboxed => KwinSignal::Sandboxed,
+        KwinProbe::Present { version } => KwinSignal::Present(*version),
+        KwinProbe::Absent(reason) => KwinSignal::Absent(reason.clone()),
+        KwinProbe::TimedOut => KwinSignal::Failed("timed out after 2s".into()),
+        KwinProbe::Failed(err) => KwinSignal::Failed(err.clone()),
+    };
+
+    let x11_display = match &health.x11 {
+        X11Probe::NotApplicable => X11DisplaySignal::NotChecked,
+        X11Probe::Connected { mit_shm } => X11DisplaySignal::Connected { mit_shm: *mit_shm },
+        X11Probe::TimedOut => X11DisplaySignal::Failed("timed out after 2s".into()),
+        X11Probe::Failed(err) => X11DisplaySignal::Failed(err.clone()),
+    };
+
+    CaptureMethodSignals {
+        wayland_globals,
+        portal_service,
+        portal_screenshot,
+        portal_screencast,
+        kwin_screenshot2,
+        x11_display,
     }
-    println!("\nBackend plan, first choice first:");
+}
+
+/// Formats the plain-text `--diagnose` output so it can be pasted directly into a bug report.
+fn format_diagnose_report(
+    profile: &sharex_session::SessionProfile,
+    plan: &sharex_session::BackendPlan,
+    linux_health: Option<&sharex_capture::health::LinuxHealthReport>,
+    methods: &[sharex_session::CaptureMethodCheck],
+) -> String {
+    use sharex_capture::health::{
+        KdeEntryProbe, PortalBackendResolution, PortalInterfaceStatus, PortalServiceStatus, ScreenCastStatus, WaylandProbe,
+        WindowListSource, decode_cursor_modes, decode_source_types,
+    };
+    use std::fmt::Write as _;
+
+    const KEY_WAYLAND_GLOBALS: &[&str] = &[
+        "ext_image_copy_capture_manager_v1",
+        "ext_output_image_capture_source_manager_v1",
+        "zwlr_screencopy_manager_v1",
+        "zwlr_layer_shell_v1",
+        "ext_foreign_toplevel_list_v1",
+        "zwlr_foreign_toplevel_manager_v1",
+        "zxdg_output_manager_v1",
+    ];
+
+    let mut out = String::new();
+    let _ = writeln!(out, "OS:          {:?}", profile.os);
+    let _ = writeln!(out, "Session:     {:?}", profile.session_type);
+    let _ = writeln!(out, "Compositor:  {} (desktop: {:?})", profile.compositor.name(), profile.desktop);
+    let _ = writeln!(out, "Sandbox:     {:?}", profile.sandbox);
+    let distro = format!("{} {}", profile.distro.id, profile.distro.version_id);
+    let _ = writeln!(out, "Distro:      {}", distro.trim());
+
+    match (profile.session_type, linux_health.map(|h| &h.wayland)) {
+        (sharex_session::SessionType::Wayland, Some(WaylandProbe::Probed(globals))) => {
+            let _ = writeln!(out, "Globals:     {} offered", globals.len());
+            let key: Vec<String> = KEY_WAYLAND_GLOBALS
+                .iter()
+                .filter_map(|&iface| {
+                    let version = globals.iter().filter(|g| g.interface == iface).map(|g| g.version).max()?;
+                    Some(format!("{iface} (v{version})"))
+                })
+                .collect();
+            if key.is_empty() {
+                let _ = writeln!(out, "Key globals: none of the direct capture, overlay, or window-list protocols offered");
+            } else {
+                let _ = writeln!(out, "Key globals: {}", key.join(", "));
+            }
+        }
+        (sharex_session::SessionType::Wayland, Some(WaylandProbe::TimedOut)) => {
+            let _ = writeln!(out, "Globals:     could not probe (timed out after 2s; every rung stays in the plan)");
+        }
+        (sharex_session::SessionType::Wayland, Some(WaylandProbe::Failed(err))) => {
+            let _ = writeln!(out, "Globals:     could not probe ({err}; every rung stays in the plan)");
+        }
+        (sharex_session::SessionType::X11, _) => {
+            let _ = writeln!(out, "Globals:     not applicable (X11 session)");
+        }
+        _ => match &profile.wayland_globals {
+            Some(g) => {
+                let _ = writeln!(out, "Globals:     {} offered", g.len());
+            }
+            None if profile.os == sharex_session::Os::Linux => {
+                let _ = writeln!(out, "Globals:     not probed yet (every rung stays in the plan until it is)");
+            }
+            None => {
+                let _ = writeln!(out, "Globals:     not applicable");
+            }
+        },
+    }
+
+    if let Some(health) = linux_health {
+        let kde_entry = match &health.kde_entry {
+            KdeEntryProbe::NotApplicable => None,
+            KdeEntryProbe::Installed => Some("installed desktop entry allows direct screenshots".to_string()),
+            KdeEntryProbe::PackageEntryMissing => {
+                Some("the package's desktop entry is missing or does not allow direct screenshots; reinstall the package".into())
+            }
+            KdeEntryProbe::NotAllowed => {
+                Some("your desktop entry for this program does not allow direct screenshots; ShareX uses the portal".into())
+            }
+            KdeEntryProbe::Temporary => Some("none installed; ShareX writes a temporary one while it runs".into()),
+            KdeEntryProbe::TimedOut => Some("could not check (timed out after 2s)".into()),
+            KdeEntryProbe::Failed(err) => Some(format!("could not check ({err})")),
+        };
+        if let Some(text) = kde_entry {
+            let _ = writeln!(out, "KDE entry:   {text}");
+        }
+        let window_list = match health.window_list {
+            WindowListSource::Hyprland => "Hyprland",
+            WindowListSource::Kde => "KDE (KWin script, needs Plasma 6)",
+            WindowListSource::Sway => "Sway",
+            WindowListSource::X11 if profile.session_type == sharex_session::SessionType::X11 => "X11",
+            WindowListSource::X11 => "X11 apps only (ShareX cannot list this desktop's Wayland windows)",
+        };
+        let _ = writeln!(out, "Window list: {window_list} (not read by --diagnose)");
+
+        let _ = writeln!(out, "\nDesktop portal:");
+        let service_text = match &health.portal.service {
+            PortalServiceStatus::NotApplicable => "not checked".to_string(),
+            PortalServiceStatus::Running => "answering (org.freedesktop.portal.Desktop)".to_string(),
+            PortalServiceStatus::NotRunningActivatable => {
+                "not running (activatable on D-Bus; not started by --diagnose)".to_string()
+            }
+            PortalServiceStatus::NotInstalled => {
+                "not available (not running and not installed on session bus)".to_string()
+            }
+            PortalServiceStatus::TimedOut => "could not check (timed out after 2s)".to_string(),
+            PortalServiceStatus::Failed(err) => format!("could not check ({err})"),
+        };
+        let _ = writeln!(out, "  Service:          {service_text}");
+
+        if health.portal.service == PortalServiceStatus::Running {
+            let format_iface = |status: &PortalInterfaceStatus| -> String {
+                match status {
+                    PortalInterfaceStatus::Present { version: Some(v) } => format!("v{v}"),
+                    PortalInterfaceStatus::Present { version: None } => "present (version unknown)".into(),
+                    PortalInterfaceStatus::Absent => "not exposed".into(),
+                    PortalInterfaceStatus::TimedOut => "could not check (timed out after 2s)".into(),
+                    PortalInterfaceStatus::Failed(err) => format!("could not check ({err})"),
+                    PortalInterfaceStatus::NotChecked => "not checked".into(),
+                }
+            };
+            let _ = writeln!(out, "  Screenshot:       {}", format_iface(&health.portal.screenshot));
+            let screencast_text = match &health.portal.screencast {
+                ScreenCastStatus::Present(caps) => {
+                    let ver = caps.version.map_or_else(|| "present (version unknown)".to_string(), |v| format!("v{v}"));
+                    let sources = match caps.available_source_types {
+                        Some(mask) => {
+                            let names = decode_source_types(mask);
+                            if names.is_empty() { "none".to_string() } else { names.join(", ") }
+                        }
+                        None => "unknown".to_string(),
+                    };
+                    let cursor = match caps.available_cursor_modes {
+                        Some(mask) => {
+                            let names = decode_cursor_modes(mask);
+                            if names.is_empty() { "none".to_string() } else { names.join(", ") }
+                        }
+                        None => "unknown".to_string(),
+                    };
+                    let persist = match caps.can_remember_permission() {
+                        Some(true) => "yes",
+                        Some(false) => "no (needs v4+)",
+                        None => "unknown",
+                    };
+                    format!("{ver} (sources: {sources}; cursor: {cursor}; remember permission: {persist})")
+                }
+                ScreenCastStatus::Absent => "not exposed".into(),
+                ScreenCastStatus::TimedOut => "could not check (timed out after 2s)".into(),
+                ScreenCastStatus::Failed(err) => format!("could not check ({err})"),
+                ScreenCastStatus::NotChecked => "not checked".into(),
+            };
+            let _ = writeln!(out, "  ScreenCast:       {screencast_text}");
+            let _ = writeln!(out, "  GlobalShortcuts:  {}", format_iface(&health.portal.global_shortcuts));
+        }
+
+        let cfg = &health.portal.config;
+        let config_line = match &cfg.config_path {
+            Some(path) if !cfg.default_backends.is_empty() => {
+                format!("{path} (default: {})", cfg.default_backends.join(", "))
+            }
+            Some(path) => path.clone(),
+            None => "none found (falls back to .portal UseIn matching)".to_string(),
+        };
+        let _ = writeln!(out, "  Config file:      {config_line}");
+
+        let format_res = |res: &PortalBackendResolution| -> String {
+            match res {
+                PortalBackendResolution::Resolved { backend, via_legacy_use_in: false } => backend.clone(),
+                PortalBackendResolution::Resolved { backend, via_legacy_use_in: true } => {
+                    format!("{backend} (via UseIn)")
+                }
+                PortalBackendResolution::Disabled => "disabled (none)".into(),
+                PortalBackendResolution::ConfiguredMissing { configured } => {
+                    format!("missing (configured: {})", configured.join(", "))
+                }
+                PortalBackendResolution::Unresolved => "unconfigured".into(),
+            }
+        };
+        let _ = writeln!(
+            out,
+            "  Backends:         Screenshot={}, ScreenCast={}, GlobalShortcuts={}",
+            format_res(&cfg.screenshot_backend),
+            format_res(&cfg.screencast_backend),
+            format_res(&cfg.global_shortcuts_backend),
+        );
+        let installed = if cfg.installed_backends.is_empty() {
+            "none found".to_string()
+        } else {
+            cfg.installed_backends.join(", ")
+        };
+        let _ = writeln!(out, "  Installed:        {installed}");
+    }
+
+    if !methods.is_empty() {
+        let _ = writeln!(out, "\nCapture methods (presence only; no capture or prompt run):");
+        for check in methods {
+            let _ = writeln!(
+                out,
+                "  {:<24}{:<16}{}",
+                check.backend.name(),
+                check.availability.label(),
+                check.reason,
+            );
+        }
+    }
+
+    let _ = writeln!(out, "\nBackend plan, first choice first:");
     for (feature, rungs) in &plan.rungs {
         let names: Vec<_> = rungs.iter().map(|b| b.name()).collect();
-        println!("  {:<14}{}", format!("{feature:?}"), names.join(" > "));
+        let _ = writeln!(out, "  {:<14}{}", format!("{feature:?}"), names.join(" > "));
     }
     for note in &plan.notes {
-        println!("note: {note}");
+        let _ = writeln!(out, "note: {note}");
     }
-    true
+    out
 }
 
 #[cfg(target_os = "windows")]
@@ -1016,6 +1312,165 @@ mod tests {
         assert!(lines.iter().any(|l| l.starts_with("  sharex instance list")));
         assert!(lines.iter().any(|l| l.starts_with("  sharex route list")));
         assert!(lines.iter().any(|l| l.starts_with("  sharex upload ")));
+    }
+
+    #[test]
+    fn diagnose_report_formats_wayland_portal_kwin_timeout_missing_and_old_portal() {
+        use sharex_capture::health::{
+            KdeEntryProbe, KwinProbe, LinuxHealthReport, PortalBackendResolution, PortalConfigInfo, PortalInterfaceStatus,
+            PortalProbe, PortalServiceStatus, ScreenCastCapabilities, ScreenCastStatus, WaylandGlobal, WaylandProbe,
+            WindowListSource,
+        };
+        use sharex_session::{Environment, Os, Overrides, SessionProfile};
+        use std::collections::BTreeMap;
+
+        // 1. Hyprland Wayland with probed globals, running portal v6, and home-shortened portals.conf.
+        let env = Environment {
+            variables: BTreeMap::from([
+                ("XDG_SESSION_TYPE".into(), "wayland".into()),
+                ("XDG_CURRENT_DESKTOP".into(), "Hyprland".into()),
+                ("WAYLAND_DISPLAY".into(), "wayland-1".into()),
+            ]),
+            os_release: "ID=arch\n".into(),
+            ..Default::default()
+        };
+        let health = LinuxHealthReport {
+            wayland: WaylandProbe::Probed(vec![
+                WaylandGlobal { interface: "ext_image_copy_capture_manager_v1".into(), version: 1 },
+                WaylandGlobal { interface: "ext_output_image_capture_source_manager_v1".into(), version: 1 },
+                WaylandGlobal { interface: "zwlr_screencopy_manager_v1".into(), version: 3 },
+                WaylandGlobal { interface: "zwlr_layer_shell_v1".into(), version: 5 },
+            ]),
+            portal: PortalProbe {
+                service: PortalServiceStatus::Running,
+                screenshot: PortalInterfaceStatus::Present { version: Some(2) },
+                screencast: ScreenCastStatus::Present(ScreenCastCapabilities {
+                    version: Some(6),
+                    available_source_types: Some(7),
+                    available_cursor_modes: Some(3),
+                }),
+                global_shortcuts: PortalInterfaceStatus::Present { version: Some(1) },
+                config: PortalConfigInfo {
+                    config_path: Some("~/.config/xdg-desktop-portal/hyprland-portals.conf".into()),
+                    default_backends: vec!["hyprland".into(), "gtk".into()],
+                    installed_backends: vec!["gtk".into(), "hyprland".into()],
+                    screenshot_backend: PortalBackendResolution::Resolved {
+                        backend: "hyprland".into(),
+                        via_legacy_use_in: false,
+                    },
+                    screencast_backend: PortalBackendResolution::Resolved {
+                        backend: "hyprland".into(),
+                        via_legacy_use_in: false,
+                    },
+                    global_shortcuts_backend: PortalBackendResolution::Resolved {
+                        backend: "hyprland".into(),
+                        via_legacy_use_in: false,
+                    },
+                },
+            },
+            ..Default::default()
+        };
+        let mut profile = SessionProfile::from_environment(Os::Linux, &env);
+        profile.wayland_globals = health.wayland.interface_names();
+        let plan = sharex_session::plan(&profile, &Overrides::default());
+        let signals = capture_signals_from_health(&health);
+        let methods = sharex_session::assess_capture_methods(&profile, &signals);
+        let report = format_diagnose_report(&profile, &plan, Some(&health), &methods);
+
+        assert!(report.contains("Globals:     4 offered"), "{report}");
+        assert!(report.contains("ext_image_copy_capture_manager_v1 (v1)"), "{report}");
+        assert!(report.contains("sources: monitor, window, virtual; cursor: hidden, embedded; remember permission: yes"), "{report}");
+        assert!(report.contains("~/.config/xdg-desktop-portal/hyprland-portals.conf"), "{report}");
+        assert!(report.contains("ext-image-copy-capture"), "{report}");
+        assert!(report.contains("permission not tested"), "{report}");
+        assert!(!report.contains("not probed yet"), "{report}");
+        assert!(!report.contains("KDE entry:"), "{report}");
+        assert!(report.contains("Window list: X11 apps only"), "{report}");
+
+        // 2. KDE Plasma with KWin ScreenShot2 present and an old portal (ScreenCast v3).
+        let kde_env = Environment {
+            variables: BTreeMap::from([
+                ("XDG_SESSION_TYPE".into(), "wayland".into()),
+                ("XDG_CURRENT_DESKTOP".into(), "KDE".into()),
+                ("WAYLAND_DISPLAY".into(), "wayland-0".into()),
+            ]),
+            os_release: "ID=debian\nVERSION_ID=\"12\"\n".into(),
+            ..Default::default()
+        };
+        let kde_health = LinuxHealthReport {
+            wayland: WaylandProbe::Probed(vec![WaylandGlobal { interface: "wl_output".into(), version: 4 }]),
+            portal: PortalProbe {
+                service: PortalServiceStatus::Running,
+                screenshot: PortalInterfaceStatus::Present { version: Some(2) },
+                screencast: ScreenCastStatus::Present(ScreenCastCapabilities {
+                    version: Some(3),
+                    available_source_types: Some(3),
+                    available_cursor_modes: Some(1),
+                }),
+                global_shortcuts: PortalInterfaceStatus::Absent,
+                config: PortalConfigInfo::default(),
+            },
+            kwin_screenshot2: KwinProbe::Present { version: Some(4) },
+            kde_entry: KdeEntryProbe::Temporary,
+            window_list: WindowListSource::Kde,
+            ..Default::default()
+        };
+        let mut kde_profile = SessionProfile::from_environment(Os::Linux, &kde_env);
+        kde_profile.wayland_globals = kde_health.wayland.interface_names();
+        let kde_plan = sharex_session::plan(&kde_profile, &Overrides::default());
+        let kde_methods = sharex_session::assess_capture_methods(&kde_profile, &capture_signals_from_health(&kde_health));
+        let kde_report = format_diagnose_report(&kde_profile, &kde_plan, Some(&kde_health), &kde_methods);
+
+        assert!(kde_report.contains("kwin-screenshot2"), "{kde_report}");
+        assert!(kde_report.contains("authorization not tested"), "{kde_report}");
+        assert!(kde_report.contains("KDE entry:   none installed; ShareX writes a temporary one while it runs"), "{kde_report}");
+        assert!(kde_report.contains("Window list: KDE (KWin script, needs Plasma 6)"), "{kde_report}");
+        assert!(kde_report.contains("remember permission: no (needs v4+)"), "{kde_report}");
+        assert!(kde_report.contains("GlobalShortcuts:  not exposed"), "{kde_report}");
+        // Probed globals pruned ext-image-copy-capture and wlr-screencopy from the real plan.
+        assert!(kde_report.contains("Capture       kwin-screenshot2 > portal"), "{kde_report}");
+
+        // 3. Missing portal and timed-out Wayland probe.
+        let missing_health = LinuxHealthReport {
+            wayland: WaylandProbe::TimedOut,
+            portal: PortalProbe {
+                service: PortalServiceStatus::NotInstalled,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let profile_missing = SessionProfile::from_environment(Os::Linux, &env);
+        let plan_missing = sharex_session::plan(&profile_missing, &Overrides::default());
+        let methods_missing =
+            sharex_session::assess_capture_methods(&profile_missing, &capture_signals_from_health(&missing_health));
+        let report_missing = format_diagnose_report(&profile_missing, &plan_missing, Some(&missing_health), &methods_missing);
+        assert!(report_missing.contains("timed out after 2s"), "{report_missing}");
+        assert!(report_missing.contains("not available (not running and not installed on session bus)"), "{report_missing}");
+        assert!(report_missing.contains("could not check"), "{report_missing}");
+
+        // 4. Timed-out portal service.
+        let timeout_health = LinuxHealthReport {
+            wayland: WaylandProbe::Probed(Vec::new()),
+            portal: PortalProbe {
+                service: PortalServiceStatus::TimedOut,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let methods_timeout =
+            sharex_session::assess_capture_methods(&profile_missing, &capture_signals_from_health(&timeout_health));
+        let report_timeout = format_diagnose_report(&profile_missing, &plan_missing, Some(&timeout_health), &methods_timeout);
+        assert!(report_timeout.contains("Service:          could not check (timed out after 2s)"), "{report_timeout}");
+
+        // 5. Windows/macOS and X11 output still works cleanly.
+        let win_profile = SessionProfile::from_environment(Os::Windows, &Environment::default());
+        let win_plan = sharex_session::plan(&win_profile, &Overrides::default());
+        let win_methods = sharex_session::assess_capture_methods(&win_profile, &Default::default());
+        let win_report = format_diagnose_report(&win_profile, &win_plan, None, &win_methods);
+        assert!(win_report.contains("OS:          Windows"), "{win_report}");
+        assert!(win_report.contains("Globals:     not applicable"), "{win_report}");
+        assert!(!win_report.contains("Desktop portal:"), "{win_report}");
+        assert!(win_report.contains("Capture       native"), "{win_report}");
     }
 }
 

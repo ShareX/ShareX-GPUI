@@ -293,3 +293,363 @@ pub fn plan(profile: &SessionProfile, overrides: &Overrides) -> BackendPlan {
     }
     BackendPlan { rungs, notes }
 }
+
+/// Whether a capture method is offered on the current session.
+///
+/// `Available` reports that the underlying protocol or D-Bus interface is present, never that a capture
+/// was executed or authorized.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MethodAvailability {
+    Available,
+    NotAvailable,
+    CouldNotCheck,
+}
+
+impl MethodAvailability {
+    pub fn label(self) -> &'static str {
+        match self {
+            MethodAvailability::Available => "available",
+            MethodAvailability::NotAvailable => "not available",
+            MethodAvailability::CouldNotCheck => "could not check",
+        }
+    }
+}
+
+/// Diagnostic status for a single capture method.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaptureMethodCheck {
+    pub backend: Backend,
+    pub availability: MethodAvailability,
+    pub reason: String,
+}
+
+/// Outcome of probing the Wayland compositor's registry globals (`interface -> highest version`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum WaylandGlobalsSignal {
+    #[default]
+    NotProbed,
+    Probed(BTreeMap<String, u32>),
+    Failed(String),
+}
+
+/// Outcome of checking `org.freedesktop.portal.Desktop` on the session D-Bus.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PortalServiceSignal {
+    #[default]
+    NotChecked,
+    Running,
+    NotRunningActivatable,
+    NotInstalled,
+    Failed(String),
+}
+
+/// Outcome of reading a portal interface's read-only properties.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PortalIfaceSignal {
+    #[default]
+    NotChecked,
+    Present(Option<u32>),
+    Absent,
+    Failed(String),
+}
+
+/// Outcome of introspecting `org.kde.KWin.ScreenShot2` on KDE Plasma.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum KwinSignal {
+    #[default]
+    NotChecked,
+    Sandboxed,
+    Present(Option<u32>),
+    Absent(String),
+    Failed(String),
+}
+
+/// Outcome of checking the X11 server and MIT-SHM extension.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum X11DisplaySignal {
+    #[default]
+    NotChecked,
+    Connected { mit_shm: bool },
+    Failed(String),
+}
+
+/// Pure, I/O-free summary of live probe results fed into [`assess_capture_methods`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CaptureMethodSignals {
+    pub wayland_globals: WaylandGlobalsSignal,
+    pub portal_service: PortalServiceSignal,
+    pub portal_screenshot: PortalIfaceSignal,
+    pub portal_screencast: PortalIfaceSignal,
+    pub kwin_screenshot2: KwinSignal,
+    pub x11_display: X11DisplaySignal,
+}
+
+/// Assesses each relevant capture method as available, not available, or could not check, with a short reason.
+/// Pure function: never performs I/O and never claims that a capture succeeded or is authorized.
+pub fn assess_capture_methods(profile: &SessionProfile, signals: &CaptureMethodSignals) -> Vec<CaptureMethodCheck> {
+    match profile.os {
+        Os::Windows | Os::MacOs => {
+            return vec![CaptureMethodCheck {
+                backend: Backend::Native,
+                availability: MethodAvailability::Available,
+                reason: "native OS capture API; capture not tested".into(),
+            }];
+        }
+        Os::Other => {
+            return vec![CaptureMethodCheck {
+                backend: Backend::InAppFallback,
+                availability: MethodAvailability::NotAvailable,
+                reason: "unsupported operating system".into(),
+            }];
+        }
+        Os::Linux => {}
+    }
+
+    match profile.session_type {
+        SessionType::Wayland => {
+            let mut checks = Vec::new();
+
+            // 1. ext-image-copy-capture
+            checks.push(match &signals.wayland_globals {
+                WaylandGlobalsSignal::Probed(globals) => {
+                    let mgr = globals.get("ext_image_copy_capture_manager_v1").copied();
+                    let src = globals.get("ext_output_image_capture_source_manager_v1").copied();
+                    match (mgr, src) {
+                        (Some(v), Some(_)) => CaptureMethodCheck {
+                            backend: Backend::ExtImageCopyCapture,
+                            availability: MethodAvailability::Available,
+                            reason: format!("offered by compositor (v{v}); capture not tested"),
+                        },
+                        (Some(_), None) => CaptureMethodCheck {
+                            backend: Backend::ExtImageCopyCapture,
+                            availability: MethodAvailability::NotAvailable,
+                            reason: "compositor offers ext_image_copy_capture_manager_v1 without ext_output_image_capture_source_manager_v1".into(),
+                        },
+                        (None, _) => CaptureMethodCheck {
+                            backend: Backend::ExtImageCopyCapture,
+                            availability: MethodAvailability::NotAvailable,
+                            reason: "compositor does not offer ext_image_copy_capture_manager_v1".into(),
+                        },
+                    }
+                }
+                WaylandGlobalsSignal::Failed(reason) => CaptureMethodCheck {
+                    backend: Backend::ExtImageCopyCapture,
+                    availability: MethodAvailability::CouldNotCheck,
+                    reason: format!("could not probe Wayland globals ({reason})"),
+                },
+                WaylandGlobalsSignal::NotProbed => CaptureMethodCheck {
+                    backend: Backend::ExtImageCopyCapture,
+                    availability: MethodAvailability::CouldNotCheck,
+                    reason: "Wayland globals were not probed".into(),
+                },
+            });
+
+            // 2. wlr-screencopy
+            checks.push(match &signals.wayland_globals {
+                WaylandGlobalsSignal::Probed(globals) => match globals.get("zwlr_screencopy_manager_v1").copied() {
+                    Some(v) if v >= 3 => CaptureMethodCheck {
+                        backend: Backend::WlrScreencopy,
+                        availability: MethodAvailability::Available,
+                        reason: format!("offered by compositor (v{v}); capture not tested"),
+                    },
+                    Some(v) => CaptureMethodCheck {
+                        backend: Backend::WlrScreencopy,
+                        availability: MethodAvailability::Available,
+                        reason: format!("offered by compositor (v{v}; fast path prefers v3+); capture not tested"),
+                    },
+                    None => CaptureMethodCheck {
+                        backend: Backend::WlrScreencopy,
+                        availability: MethodAvailability::NotAvailable,
+                        reason: "compositor does not offer zwlr_screencopy_manager_v1".into(),
+                    },
+                },
+                WaylandGlobalsSignal::Failed(reason) => CaptureMethodCheck {
+                    backend: Backend::WlrScreencopy,
+                    availability: MethodAvailability::CouldNotCheck,
+                    reason: format!("could not probe Wayland globals ({reason})"),
+                },
+                WaylandGlobalsSignal::NotProbed => CaptureMethodCheck {
+                    backend: Backend::WlrScreencopy,
+                    availability: MethodAvailability::CouldNotCheck,
+                    reason: "Wayland globals were not probed".into(),
+                },
+            });
+
+            // 3. KWin ScreenShot2 (KDE Plasma only)
+            if profile.compositor == Compositor::Kde {
+                let kwin_check = if matches!(profile.sandbox, crate::Sandbox::Flatpak | crate::Sandbox::Snap)
+                    || matches!(signals.kwin_screenshot2, KwinSignal::Sandboxed)
+                {
+                    CaptureMethodCheck {
+                        backend: Backend::KwinScreenShot2,
+                        availability: MethodAvailability::NotAvailable,
+                        reason: "sandbox blocks private KWin D-Bus interface".into(),
+                    }
+                } else {
+                    match &signals.kwin_screenshot2 {
+                        KwinSignal::Present(Some(v)) => CaptureMethodCheck {
+                            backend: Backend::KwinScreenShot2,
+                            availability: MethodAvailability::Available,
+                            reason: format!("org.kde.KWin.ScreenShot2 v{v} present on session bus; authorization not tested"),
+                        },
+                        KwinSignal::Present(None) => CaptureMethodCheck {
+                            backend: Backend::KwinScreenShot2,
+                            availability: MethodAvailability::Available,
+                            reason: "org.kde.KWin.ScreenShot2 present on session bus; authorization not tested".into(),
+                        },
+                        KwinSignal::Absent(reason) => CaptureMethodCheck {
+                            backend: Backend::KwinScreenShot2,
+                            availability: MethodAvailability::NotAvailable,
+                            reason: reason.clone(),
+                        },
+                        KwinSignal::Failed(reason) => CaptureMethodCheck {
+                            backend: Backend::KwinScreenShot2,
+                            availability: MethodAvailability::CouldNotCheck,
+                            reason: reason.clone(),
+                        },
+                        KwinSignal::NotChecked | KwinSignal::Sandboxed => CaptureMethodCheck {
+                            backend: Backend::KwinScreenShot2,
+                            availability: MethodAvailability::CouldNotCheck,
+                            reason: "org.kde.KWin.ScreenShot2 was not checked".into(),
+                        },
+                    }
+                };
+                checks.push(kwin_check);
+            }
+
+            // 4. Portal Screenshot
+            checks.push(assess_portal_method(
+                Backend::PortalScreenshot,
+                &signals.portal_service,
+                &signals.portal_screenshot,
+                "org.freedesktop.portal.Screenshot",
+                false,
+            ));
+
+            // 5. Portal ScreenCast
+            checks.push(assess_portal_method(
+                Backend::PortalScreenCast,
+                &signals.portal_service,
+                &signals.portal_screencast,
+                "org.freedesktop.portal.ScreenCast",
+                true,
+            ));
+
+            checks
+        }
+        SessionType::X11 => {
+            let xshm = match &signals.x11_display {
+                X11DisplaySignal::Connected { mit_shm: true } => CaptureMethodCheck {
+                    backend: Backend::XShm,
+                    availability: MethodAvailability::Available,
+                    reason: "X11 display answered and offers MIT-SHM; capture not tested".into(),
+                },
+                X11DisplaySignal::Connected { mit_shm: false } => CaptureMethodCheck {
+                    backend: Backend::XShm,
+                    availability: MethodAvailability::NotAvailable,
+                    reason: "X11 display answered without MIT-SHM extension".into(),
+                },
+                X11DisplaySignal::Failed(reason) => CaptureMethodCheck {
+                    backend: Backend::XShm,
+                    availability: MethodAvailability::CouldNotCheck,
+                    reason: format!("could not reach X11 display ({reason})"),
+                },
+                X11DisplaySignal::NotChecked => CaptureMethodCheck {
+                    backend: Backend::XShm,
+                    availability: MethodAvailability::CouldNotCheck,
+                    reason: "X11 display was not checked".into(),
+                },
+            };
+            let xgetimage = match &signals.x11_display {
+                X11DisplaySignal::Connected { .. } => CaptureMethodCheck {
+                    backend: Backend::XGetImage,
+                    availability: MethodAvailability::Available,
+                    reason: "X11 display answered (core XGetImage); capture not tested".into(),
+                },
+                X11DisplaySignal::Failed(reason) => CaptureMethodCheck {
+                    backend: Backend::XGetImage,
+                    availability: MethodAvailability::CouldNotCheck,
+                    reason: format!("could not reach X11 display ({reason})"),
+                },
+                X11DisplaySignal::NotChecked => CaptureMethodCheck {
+                    backend: Backend::XGetImage,
+                    availability: MethodAvailability::CouldNotCheck,
+                    reason: "X11 display was not checked".into(),
+                },
+            };
+            vec![xshm, xgetimage]
+        }
+        SessionType::Native | SessionType::Unknown => {
+            vec![CaptureMethodCheck {
+                backend: Backend::InAppFallback,
+                availability: MethodAvailability::NotAvailable,
+                reason: "no Wayland or X11 display session detected".into(),
+            }]
+        }
+    }
+}
+
+fn assess_portal_method(
+    backend: Backend,
+    service: &PortalServiceSignal,
+    iface: &PortalIfaceSignal,
+    iface_name: &str,
+    check_persistence: bool,
+) -> CaptureMethodCheck {
+    match service {
+        PortalServiceSignal::Running => match iface {
+            PortalIfaceSignal::Present(version) => {
+                let ver_text = version.map_or_else(String::new, |v| format!(" v{v}"));
+                let persist_text = if check_persistence {
+                    match version {
+                        Some(v) if *v >= 4 => ", can remember permission",
+                        Some(_) => ", cannot remember permission (needs v4+)",
+                        None => "",
+                    }
+                } else {
+                    ""
+                };
+                CaptureMethodCheck {
+                    backend,
+                    availability: MethodAvailability::Available,
+                    reason: format!("{iface_name}{ver_text} present{persist_text}; permission not tested"),
+                }
+            }
+            PortalIfaceSignal::Absent => CaptureMethodCheck {
+                backend,
+                availability: MethodAvailability::NotAvailable,
+                reason: format!("desktop portal is running without {iface_name}"),
+            },
+            PortalIfaceSignal::Failed(reason) => CaptureMethodCheck {
+                backend,
+                availability: MethodAvailability::CouldNotCheck,
+                reason: format!("could not query {iface_name} ({reason})"),
+            },
+            PortalIfaceSignal::NotChecked => CaptureMethodCheck {
+                backend,
+                availability: MethodAvailability::CouldNotCheck,
+                reason: format!("{iface_name} was not queried"),
+            },
+        },
+        PortalServiceSignal::NotRunningActivatable => CaptureMethodCheck {
+            backend,
+            availability: MethodAvailability::CouldNotCheck,
+            reason: "desktop portal service is not running (activatable on D-Bus; not started)".into(),
+        },
+        PortalServiceSignal::NotInstalled => CaptureMethodCheck {
+            backend,
+            availability: MethodAvailability::NotAvailable,
+            reason: "desktop portal service is not on the session bus".into(),
+        },
+        PortalServiceSignal::Failed(reason) => CaptureMethodCheck {
+            backend,
+            availability: MethodAvailability::CouldNotCheck,
+            reason: format!("desktop portal check failed ({reason})"),
+        },
+        PortalServiceSignal::NotChecked => CaptureMethodCheck {
+            backend,
+            availability: MethodAvailability::CouldNotCheck,
+            reason: "desktop portal was not checked".into(),
+        },
+    }
+}

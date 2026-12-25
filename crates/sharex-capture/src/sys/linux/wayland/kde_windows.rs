@@ -1,0 +1,213 @@
+//! KDE Plasma's window list. Wayland gives a client no way to ask, and KWin's D-Bus interface has no call that lists
+//! windows with their places and stacking order, but a KWin script sees both (`workspace.stackingOrder`). So ShareX
+//! loads a short script, which calls back over D-Bus with the list, and unloads it again. Loading a script needs no
+//! permission in a desktop entry.
+//!
+//! Plasma 6 only. Plasma 5 has its scripts at another D-Bus path, so the call to run ours fails at once and Region Capture
+//! snaps to X11 windows only; its scripts have no stacking order either.
+
+use super::hyprland_ipc::Window;
+use anyhow::{Context as _, bail, ensure};
+use ashpd::zbus::{self, MessageStream};
+use futures_lite::StreamExt as _;
+use serde_json::Value;
+use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+/// How long the whole exchange may take, after which the capture goes on without KWin's list.
+const DEADLINE: Duration = Duration::from_secs(1);
+/// More than any window list.
+const REPORT_LIMIT: usize = 8 * 1024 * 1024;
+const PATH: &str = "/ShareX/Windows";
+const INTERFACE: &str = "com.getsharex.ShareX.Windows";
+const SCRIPTING: &str = "org.kde.kwin.Scripting";
+
+/// What the script runs, topmost first. Left out: minimized and hidden windows, those on another virtual desktop or
+/// activity, the desktop itself, panels, notifications and on-screen displays.
+const SCRIPT: &str = r#"
+const found = [];
+const stack = workspace.stackingOrder;
+for (let i = stack.length - 1; i >= 0; i--) {
+    const w = stack[i];
+    if (!w || !w.output || w.deleted || w.minimized || w.hidden || w.desktopWindow || w.dock
+        || w.notification || w.criticalNotification || w.onScreenDisplay) {
+        continue;
+    }
+    const current = workspace.currentDesktopForScreen ? workspace.currentDesktopForScreen(w.output) : workspace.currentDesktop;
+    if (!w.onAllDesktops && w.desktops.length > 0 && !w.desktops.some(d => d.id === current.id)) {
+        continue;
+    }
+    if (w.activities.length > 0 && w.activities.indexOf(workspace.currentActivity) < 0) {
+        continue;
+    }
+    const f = w.frameGeometry, o = w.output.geometry;
+    found.push({
+        title: String(w.caption), class: String(w.resourceClass), pid: w.pid, id: String(w.internalId),
+        monitor: String(w.output.name), rect: [f.x, f.y, f.width, f.height], output: [o.x, o.y, o.width, o.height]
+    });
+}
+"#;
+
+/// The windows on screen, topmost first. `None` when KWin does not answer in time.
+pub(crate) fn windows() -> Option<Vec<Window>> {
+    match exchange() {
+        Ok(windows) => Some(windows),
+        Err(e) => {
+            log::debug!("KWin's window list is not available: {e:#}");
+            None
+        }
+    }
+}
+
+/// Asks on a thread of its own, which also cleans up: a KWin that is slow to answer holds the capture for [`DEADLINE`]
+/// at most, and its script is still unloaded.
+fn exchange() -> anyhow::Result<Vec<Window>> {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("kwin-windows".into()).spawn(move || {
+        let _ = send.send(ask());
+    })?;
+    let report = receive.recv_timeout(DEADLINE).map_err(|_| anyhow::anyhow!("KWin did not answer within {DEADLINE:?}"))?;
+    parse(&report?)
+}
+
+/// One request from start to end: the script's report, with the script unloaded and its file removed.
+fn ask() -> anyhow::Result<String> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let folder = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?);
+    let connection = futures_lite::future::block_on(async {
+        zbus::connection::Builder::session().method_timeout(DEADLINE).build().await
+    })
+    .context("connecting to the session bus")?;
+    let own = connection.unique_name().context("the session bus gave no name")?.to_string();
+    // One script per request, so two captures at once do not unload each other's.
+    let plugin = format!("sharex-windows-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let file = folder.join(format!("{plugin}.js"));
+    write_script(&file, &own)?;
+
+    let (send, receive) = std::sync::mpsc::channel();
+    let (worker, worker_file, worker_plugin) = (connection.clone(), file.clone(), plugin.clone());
+    let spawned = std::thread::Builder::new().name("kwin-script".into()).spawn(move || {
+        let _ = send.send(futures_lite::future::block_on(run(&worker, &worker_file, &worker_plugin)));
+    });
+    let report = match spawned {
+        Ok(_) => receive.recv_timeout(DEADLINE).unwrap_or_else(|_| Err(anyhow::anyhow!("KWin did not answer within {DEADLINE:?}"))),
+        Err(e) => Err(e.into()),
+    };
+    futures_lite::future::block_on(async {
+        let unloaded = connection.call_method(Some("org.kde.KWin"), "/Scripting", Some(SCRIPTING), "unloadScript", &plugin.as_str()).await;
+        if let Err(e) = unloaded {
+            log::debug!("cannot unload the KWin script: {e}");
+        }
+        // Ends the worker's wait, if it is still in one.
+        let _ = connection.close().await;
+    });
+    let _ = std::fs::remove_file(&file);
+    report
+}
+
+/// The script, in a new file only the user can read.
+fn write_script(file: &Path, own: &str) -> std::io::Result<()> {
+    let send = format!("callDBus(\"{own}\", \"{PATH}\", \"{INTERFACE}\", \"Report\", JSON.stringify(found));\n");
+    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(file)?;
+    out.write_all(SCRIPT.as_bytes())?;
+    out.write_all(send.as_bytes())
+}
+
+/// Loads and starts the script, and waits for what it sends back.
+async fn run(connection: &zbus::Connection, file: &Path, plugin: &str) -> anyhow::Result<String> {
+    // Listening before the script runs, so its call cannot be missed.
+    let mut messages = MessageStream::from(connection);
+    let owner: String = connection
+        .call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetNameOwner", &"org.kde.KWin")
+        .await
+        .context("KWin is not on the session bus")?
+        .body()
+        .deserialize()?;
+    let file = file.to_str().context("XDG_RUNTIME_DIR is not UTF-8")?;
+    let id: i32 = connection
+        .call_method(Some("org.kde.KWin"), "/Scripting", Some(SCRIPTING), "loadScript", &(file, plugin))
+        .await
+        .context("loading the KWin script")?
+        .body()
+        .deserialize()?;
+    ensure!(id >= 0, "KWin did not load the script");
+    connection
+        .call_method(Some("org.kde.KWin"), format!("/Scripting/Script{id}").as_str(), Some("org.kde.kwin.Script"), "run", &())
+        .await
+        .context("running the KWin script")?;
+    while let Some(message) = messages.next().await {
+        let message = message?;
+        let header = message.header();
+        // Only KWin's call counts: anything on the bus can send to our name.
+        if header.member().is_some_and(|m| m.as_str() == "Report")
+            && header.path().is_some_and(|p| p.as_str() == PATH)
+            && header.sender().is_some_and(|s| s.as_str() == owner)
+        {
+            return Ok(message.body().deserialize::<&str>()?.to_owned());
+        }
+    }
+    bail!("the session bus closed before KWin answered")
+}
+
+/// The script's JSON as windows, each cut to its own output as Hyprland's are.
+fn parse(report: &str) -> anyhow::Result<Vec<Window>> {
+    ensure!(report.len() <= REPORT_LIMIT, "KWin's window list is too long");
+    let report: Value = serde_json::from_str(report).context("KWin's window list is not JSON")?;
+    let windows = report.as_array().context("KWin's window list is not a list")?;
+    Ok(windows.iter().filter_map(window).collect())
+}
+
+fn window(w: &Value) -> Option<Window> {
+    let numbers = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?, v[3].as_f64()?));
+    let (x, y, width, height) = numbers(&w["rect"])?;
+    let (ox, oy, ow, oh) = numbers(&w["output"])?;
+    let (left, top) = ((x - ox).max(0.0), (y - oy).max(0.0));
+    let (right, bottom) = ((x - ox + width).min(ow), (y - oy + height).min(oh));
+    if right <= left || bottom <= top {
+        return None;
+    }
+    // `internalId` is a UUID, `{01234567-89ab-...}`: its first 64 bits stand for the window.
+    let id: String = w["id"].as_str().unwrap_or_default().chars().filter(char::is_ascii_hexdigit).take(16).collect();
+    Some(Window {
+        title: w["title"].as_str().unwrap_or_default().to_owned(),
+        class: w["class"].as_str().unwrap_or_default().to_owned(),
+        pid: w["pid"].as_u64().and_then(|p| u32::try_from(p).ok()).unwrap_or(0),
+        handle: u64::from_str_radix(&id, 16).unwrap_or(0),
+        monitor: w["monitor"].as_str()?.to_owned(),
+        rect: (left, top, right - left, bottom - top),
+        monitor_size: (ow, oh),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sys::linux::wayland::hyprland_ipc::to_desktop;
+
+    /// As the script reports it: a panel-free desktop with a 1.25x laptop screen and a 1x monitor to its right.
+    const REPORT: &str = r#"[
+        {"title":"Dolphin","class":"org.kde.dolphin","pid":1200,"id":"{0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9}","monitor":"DP-1","rect":[3172,100,800,600],"output":[3072,0,1920,1080]},
+        {"title":"Konsole","class":"org.kde.konsole","pid":1300,"id":"{11111111-2222-3333-4444-555555555555}","monitor":"eDP-1","rect":[-40,30.4,1137.6,600],"output":[0,0,3072,1728]},
+        {"title":"Off","class":"x","pid":1,"id":"","monitor":"eDP-1","rect":[4000,0,10,10],"output":[0,0,3072,1728]}
+    ]"#;
+
+    #[test]
+    fn reads_the_report_in_order_cut_to_each_output() {
+        let windows = parse(REPORT).unwrap();
+        assert_eq!(windows.iter().map(|w| w.title.as_str()).collect::<Vec<_>>(), ["Dolphin", "Konsole"]);
+        assert_eq!((windows[0].pid, windows[0].handle, windows[0].class.as_str()), (1200, 0x0a1b_2c3d_4e5f_6071, "org.kde.dolphin"));
+        assert_eq!(windows[0].rect, (100.0, 100.0, 800.0, 600.0));
+        assert_eq!(windows[1].rect, (0.0, 30.4, 1097.6, 600.0));
+        assert_eq!(to_desktop(&windows[1], (0, 0, 3840, 2160)), (0, 38, 1372, 750));
+    }
+
+    #[test]
+    fn refuses_what_is_not_a_window_list() {
+        assert!(parse("").is_err());
+        assert!(parse("{}").is_err());
+        assert!(parse("[{\"title\":\"no geometry\"}]").unwrap().is_empty());
+    }
+}

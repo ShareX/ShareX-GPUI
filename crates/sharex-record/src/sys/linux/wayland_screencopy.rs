@@ -9,6 +9,9 @@ use crate::sys::linux::pixel::{
     FrameFormat, Rotation, blit_desktop_source_to_bgra, blit_scaled_to_bgra, blit_turned_to_bgra, convert_and_crop_to_bgra,
     fill_opaque_black,
 };
+use crate::sys::linux::portal_tokens::{
+    MonitorIdentity, TargetMonitor, monitor_key, select_target_monitor, tell_apart,
+};
 use anyhow::{Context, Result, bail};
 use memmap2::MmapMut;
 use std::ffi::CString;
@@ -88,6 +91,10 @@ struct OutputInfo {
     /// The largest scale of all outputs, whose pixel grid the desktop is on (`sharex-capture` lays the monitors out the
     /// same way); 0.0 until [`set_grid_scale`] ran.
     grid_scale: f64,
+    connector: Option<String>,
+    make: Option<String>,
+    model: Option<String>,
+    description: Option<String>,
 }
 
 impl OutputInfo {
@@ -395,6 +402,10 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                         scale: 1,
                         transform: wl_output::Transform::Normal,
                         grid_scale: 0.0,
+                        connector: None,
+                        make: None,
+                        model: None,
+                        description: None,
                     });
                 }
                 "zxdg_output_manager_v1" => {
@@ -467,7 +478,7 @@ impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
             return;
         };
         match event {
-            wl_output::Event::Geometry { x, y, transform, .. } => {
+            wl_output::Event::Geometry { x, y, make, model, transform, .. } => {
                 if let WEnum::Value(t) = transform {
                     out.transform = t;
                 }
@@ -475,6 +486,14 @@ impl Dispatch<wl_output::WlOutput, u32> for WaylandState {
                     out.logical_x = x;
                     out.logical_y = y;
                 }
+                out.make = non_empty_string(make);
+                out.model = non_empty_string(model);
+            }
+            wl_output::Event::Name { name } => {
+                out.connector = non_empty_string(name);
+            }
+            wl_output::Event::Description { description } => {
+                out.description = non_empty_string(description);
             }
             wl_output::Event::Mode {
                 flags,
@@ -534,6 +553,12 @@ impl Dispatch<zxdg_output_v1::ZxdgOutputV1, u32> for WaylandState {
                 out.logical_w = width;
                 out.logical_h = height;
                 out.has_logical = true;
+            }
+            zxdg_output_v1::Event::Name { name } if out.connector.is_none() => {
+                out.connector = non_empty_string(name);
+            }
+            zxdg_output_v1::Event::Description { description } if out.description.is_none() => {
+                out.description = non_empty_string(description);
             }
             _ => {}
         }
@@ -1239,6 +1264,53 @@ fn connect_outputs() -> Result<(Connection, EventQueue<WaylandState>, WaylandSta
 pub(super) fn output_place(position: (i32, i32)) -> Option<PixelRect> {
     let (_conn, _queue, state) = connect_outputs().inspect_err(|e| log::warn!("the outputs could not be read: {e:#}")).ok()?;
     state.outputs.iter().find(|o| o.has_logical && (o.logical_x, o.logical_y) == position).map(OutputInfo::physical_rect)
+}
+
+/// Returns the single Wayland output fully containing `region`, with a stable identity key for
+/// matching portal restore tokens, or `None` when ambiguous or unavailable.
+pub(super) fn target_monitor_for_region(region: PixelRect) -> Option<TargetMonitor> {
+    if region.is_empty() {
+        return None;
+    }
+    let (_conn, _queue, state) = connect_outputs()
+        .inspect_err(|e| log::warn!("the outputs could not be read: {e:#}"))
+        .ok()?;
+    let mut monitors: Vec<TargetMonitor> = state
+        .outputs
+        .iter()
+        .filter_map(|o| {
+            if !o.has_logical || o.logical_w <= 0 || o.logical_h <= 0 {
+                return None;
+            }
+            let key = monitor_key(&MonitorIdentity {
+                connector: o.connector.clone(),
+                make: o.make.clone(),
+                model: o.model.clone(),
+                description: o.description.clone(),
+            })?;
+            let (mode_w, mode_h) = o.upright_mode();
+            Some(TargetMonitor {
+                key,
+                logical_x: o.logical_x,
+                logical_y: o.logical_y,
+                logical_w: o.logical_w,
+                logical_h: o.logical_h,
+                mode_w,
+                mode_h,
+                physical: o.physical_rect(),
+                connector: o.connector.clone(),
+                other_connectors: Vec::new(),
+                size_is_unique: false,
+            })
+        })
+        .collect();
+    tell_apart(&mut monitors, state.outputs.len());
+    select_target_monitor(region, &monitors).cloned()
+}
+
+fn non_empty_string(value: String) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 fn pixels_per_unit(logical_h: i32, mode_h: u32) -> f64 {

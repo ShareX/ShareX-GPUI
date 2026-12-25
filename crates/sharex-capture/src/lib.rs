@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use image::RgbaImage;
 
 pub mod hdr;
+pub mod health;
 pub mod input;
 pub mod profile;
 pub mod scrolling;
@@ -403,6 +404,19 @@ pub(crate) struct DirectDesktop {
     pub bgra: Option<Vec<u8>>,
     pub logical: Vec<(f64, f64, f64, f64)>,
     pub raw_pointer: Option<(f64, f64)>,
+}
+
+/// Call once when the app starts. On Linux under KDE Wayland it makes direct screenshots available to an AppImage or
+/// `.tar.gz` install ([`sys::prepare_kde_capture`]); elsewhere it does nothing.
+pub fn prepare_capture() {
+    #[cfg(target_os = "linux")]
+    sys::prepare_kde_capture();
+}
+
+/// Call when the app quits, to remove what [`prepare_capture`] left on disk.
+pub fn release_capture() {
+    #[cfg(target_os = "linux")]
+    sys::release_kde_capture();
 }
 
 /// Lists the rectangles Region Capture can select by hovering: visible top-level windows topmost first, with

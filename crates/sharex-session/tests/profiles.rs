@@ -169,3 +169,92 @@ fn probed_globals_beat_the_compositor_name() {
     let profile = SessionProfile::from_environment(Os::Linux, &env);
     assert_eq!(plan(&profile, &Overrides::default()).get(Feature::Overlay).first(), Some(&Backend::LayerShell));
 }
+
+#[test]
+fn capture_method_assessment_handles_missing_timed_out_and_old_portals() {
+    use sharex_session::{
+        assess_capture_methods, Backend, CaptureMethodSignals, KwinSignal, MethodAvailability, PortalIfaceSignal,
+        PortalServiceSignal, WaylandGlobalsSignal, X11DisplaySignal,
+    };
+
+    // Hyprland with ext-image-copy-capture + wlr-screencopy and an old portal (ScreenCast v3).
+    let (_, env, _) = fixtures().into_iter().find(|(n, ..)| n == "hyprland-wayland").unwrap();
+    let profile = SessionProfile::from_environment(Os::Linux, &env);
+    let signals = CaptureMethodSignals {
+        wayland_globals: WaylandGlobalsSignal::Probed(BTreeMap::from([
+            ("ext_image_copy_capture_manager_v1".into(), 1),
+            ("ext_output_image_capture_source_manager_v1".into(), 1),
+            ("zwlr_screencopy_manager_v1".into(), 3),
+        ])),
+        portal_service: PortalServiceSignal::Running,
+        portal_screenshot: PortalIfaceSignal::Present(Some(2)),
+        portal_screencast: PortalIfaceSignal::Present(Some(3)),
+        ..Default::default()
+    };
+    let checks = assess_capture_methods(&profile, &signals);
+    assert_eq!(checks.len(), 4);
+    assert!(checks.iter().all(|c| c.availability == MethodAvailability::Available));
+    let sc = checks.iter().find(|c| c.backend == Backend::PortalScreenCast).unwrap();
+    assert!(sc.reason.contains("cannot remember permission"), "{}", sc.reason);
+    assert!(sc.reason.contains("permission not tested"), "{}", sc.reason);
+
+    // Missing portal on GNOME Wayland (no screencopy protocols).
+    let (_, gnome_env, _) = fixtures().into_iter().find(|(n, ..)| n == "gnome-wayland").unwrap();
+    let gnome = SessionProfile::from_environment(Os::Linux, &gnome_env);
+    let missing_portal = CaptureMethodSignals {
+        wayland_globals: WaylandGlobalsSignal::Probed(BTreeMap::new()),
+        portal_service: PortalServiceSignal::NotInstalled,
+        ..Default::default()
+    };
+    let checks = assess_capture_methods(&gnome, &missing_portal);
+    assert!(checks.iter().all(|c| c.availability == MethodAvailability::NotAvailable));
+
+    // Timed-out Wayland and portal probes never panic and report CouldNotCheck.
+    let timed_out = CaptureMethodSignals {
+        wayland_globals: WaylandGlobalsSignal::Failed("timed out after 2s".into()),
+        portal_service: PortalServiceSignal::Failed("timed out after 2s".into()),
+        ..Default::default()
+    };
+    let checks = assess_capture_methods(&gnome, &timed_out);
+    assert!(checks.iter().all(|c| c.availability == MethodAvailability::CouldNotCheck));
+    assert!(checks.iter().all(|c| c.reason.contains("timed out")));
+
+    // KDE native with KWin ScreenShot2 present: reports presence, never claims authorization succeeded.
+    let (_, kde_env, _) = fixtures().into_iter().find(|(n, ..)| n == "kde-wayland").unwrap();
+    let kde = SessionProfile::from_environment(Os::Linux, &kde_env);
+    let kde_signals = CaptureMethodSignals {
+        wayland_globals: WaylandGlobalsSignal::Probed(BTreeMap::new()),
+        portal_service: PortalServiceSignal::Running,
+        portal_screenshot: PortalIfaceSignal::Present(Some(2)),
+        portal_screencast: PortalIfaceSignal::Present(Some(5)),
+        kwin_screenshot2: KwinSignal::Present(Some(4)),
+        ..Default::default()
+    };
+    let checks = assess_capture_methods(&kde, &kde_signals);
+    let kwin = checks.iter().find(|c| c.backend == Backend::KwinScreenShot2).unwrap();
+    assert_eq!(kwin.availability, MethodAvailability::Available);
+    assert!(kwin.reason.contains("authorization not tested"), "{}", kwin.reason);
+    let sc = checks.iter().find(|c| c.backend == Backend::PortalScreenCast).unwrap();
+    assert!(sc.reason.contains("can remember permission"), "{}", sc.reason);
+
+    // KDE Flatpak blocks KWin ScreenShot2 even if not probed.
+    let (_, kde_fp_env, _) = fixtures().into_iter().find(|(n, ..)| n == "kde-wayland-flatpak").unwrap();
+    let kde_fp = SessionProfile::from_environment(Os::Linux, &kde_fp_env);
+    let checks = assess_capture_methods(&kde_fp, &CaptureMethodSignals::default());
+    let kwin = checks.iter().find(|c| c.backend == Backend::KwinScreenShot2).unwrap();
+    assert_eq!(kwin.availability, MethodAvailability::NotAvailable);
+    assert!(kwin.reason.contains("sandbox"));
+
+    // X11 with and without MIT-SHM.
+    let (_, x11_env, _) = fixtures().into_iter().find(|(n, ..)| n == "xfce-x11").unwrap();
+    let x11 = SessionProfile::from_environment(Os::Linux, &x11_env);
+    let no_shm = CaptureMethodSignals {
+        x11_display: X11DisplaySignal::Connected { mit_shm: false },
+        ..Default::default()
+    };
+    let checks = assess_capture_methods(&x11, &no_shm);
+    assert_eq!(checks[0].backend, Backend::XShm);
+    assert_eq!(checks[0].availability, MethodAvailability::NotAvailable);
+    assert_eq!(checks[1].backend, Backend::XGetImage);
+    assert_eq!(checks[1].availability, MethodAvailability::Available);
+}

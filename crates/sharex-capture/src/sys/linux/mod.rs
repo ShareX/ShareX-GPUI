@@ -15,7 +15,7 @@
 //! | [`wayland::ext_copy`] | `ext-image-copy-capture-v1` | any compositor that offers it |
 //! | [`wayland::wlr_screencopy`] | `wlr-screencopy-unstable-v1` | Sway, Hyprland, river, labwc, Wayfire |
 //! | [`wayland::hyprland_ipc`] | Hyprland's IPC socket, for the pointer position and the window list | Hyprland |
-//! | [`wayland::kwin`] | `org.kde.KWin.ScreenShot2` | KDE Plasma, outside a sandbox, installed with its `.desktop` file |
+//! | [`wayland::kwin`] | `org.kde.KWin.ScreenShot2` | KDE Plasma, outside a sandbox, with a `.desktop` file for this program ([`wayland::kwin_entry`] writes one) |
 //! | [`wayland::xdg_output`] | the registry check that keeps xcap's libwayshot from panicking | Wayland |
 //! | [`wayland::portal`] | xdg-desktop-portal Screenshot, once for all monitors | KDE Plasma, when KWin refuses |
 //!
@@ -30,6 +30,7 @@ pub(crate) mod geometry;
 pub(crate) mod wayland;
 pub(crate) mod x11;
 
+use crate::health::WindowListSource;
 use crate::{DirectCapture, DirectDesktop, MonitorInfo, PixelRect, WindowInfo, WindowKind};
 use image::RgbaImage;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -180,10 +181,11 @@ pub(crate) fn kde_capture(monitors: &[MonitorInfo], include_cursor: bool) -> any
     if !wayland_display() || !wayland::kwin::is_kde_session() {
         return Ok(None);
     }
-    let direct = !std::env::var("SHAREX_CAPTURE_DIRECT").is_ok_and(|v| v == "0");
+    let direct = kde_direct();
     let images = first_kde_capture(
         || {
             anyhow::ensure!(direct, "direct capture is turned off by SHAREX_CAPTURE_DIRECT=0");
+            anyhow::ensure!(!wayland::kwin_entry::pending(), "KDE has not read ShareX's desktop entry yet");
             wayland::kwin::capture_monitors(monitors, include_cursor)
         },
         || wayland::portal::capture_monitors(monitors),
@@ -194,6 +196,22 @@ pub(crate) fn kde_capture(monitors: &[MonitorInfo], include_cursor: bool) -> any
         CURSOR.call_once(|| log::warn!("the desktop portal always draws the cursor, so captures show it although Show cursor is off"));
     }
     Ok(Some(images))
+}
+
+fn kde_direct() -> bool {
+    !std::env::var("SHAREX_CAPTURE_DIRECT").is_ok_and(|v| v == "0")
+}
+
+/// On KDE Wayland, writes the desktop entry KWin needs when no installed one covers this program, without waiting.
+pub(crate) fn prepare_kde_capture() {
+    if wayland_display() && wayland::kwin::is_kde_session() && kde_direct() && !ashpd::is_sandboxed() {
+        wayland::kwin_entry::prepare();
+    }
+}
+
+/// Removes what [`prepare_kde_capture`] wrote.
+pub(crate) fn release_kde_capture() {
+    wayland::kwin_entry::remove();
 }
 
 /// The first of the two that works, and whether it was the portal.
@@ -283,14 +301,35 @@ fn collect_hyprland_windows(windows: Vec<wayland::hyprland_ipc::Window>, monitor
     {
         return Some(windows.into_iter().map(|w| window_info_on(w, only.bounds)).collect());
     }
-    log::warn!("Hyprland's monitor names match none of the monitors; its window list is not used");
+    log::warn!("the compositor's monitor names match none of the monitors; its window list is not used");
     None
 }
 
-/// Hyprland's window list, read on a thread so it overlaps the grab. `None` outside Hyprland.
+/// Which list [`spawn_window_list`] reads; `X11` when no compositor's is used and xcap asks the X server.
+pub(crate) fn window_list_source() -> WindowListSource {
+    let wayland = wayland_display();
+    let kde = wayland && wayland::kwin::is_kde_session() && !ashpd::is_sandboxed();
+    choose_window_list(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some(), kde, wayland && std::env::var_os("SWAYSOCK").is_some())
+}
+
+fn choose_window_list(hyprland: bool, kde: bool, sway: bool) -> WindowListSource {
+    match (hyprland, kde, sway) {
+        (true, ..) => WindowListSource::Hyprland,
+        (_, true, _) => WindowListSource::Kde,
+        (_, _, true) => WindowListSource::Sway,
+        _ => WindowListSource::X11,
+    }
+}
+
+/// The compositor's window list (Hyprland, KDE or Sway), read on a thread so it overlaps the grab. `None` elsewhere.
 pub(crate) fn spawn_window_list() -> Option<WindowList> {
-    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
-    let thread = std::thread::Builder::new().name("hyprland-clients".into()).spawn(wayland::hyprland_ipc::windows).ok()?;
+    let list: fn() -> Option<Vec<wayland::hyprland_ipc::Window>> = match window_list_source() {
+        WindowListSource::Hyprland => wayland::hyprland_ipc::windows,
+        WindowListSource::Kde => wayland::kde_windows::windows,
+        WindowListSource::Sway => wayland::sway_ipc::windows,
+        WindowListSource::X11 => return None,
+    };
+    let thread = std::thread::Builder::new().name("window-list".into()).spawn(list).ok()?;
     Some(WindowList(thread))
 }
 
@@ -298,7 +337,7 @@ pub(crate) struct WindowList(std::thread::JoinHandle<Option<Vec<wayland::hyprlan
 
 impl WindowList {
     /// The windows in the desktop pixels of `monitors`, ShareX's own too: Region Capture's overlay is not open yet when
-    /// they are listed. `None` when Hyprland did not answer.
+    /// they are listed. `None` when the compositor did not answer.
     pub(crate) fn collect(self, monitors: &[MonitorInfo]) -> Option<Vec<WindowInfo>> {
         collect_hyprland_windows(self.0.join().ok()??, monitors)
     }
@@ -360,6 +399,14 @@ fn with_deadline<T: Send + 'static>(running: &'static AtomicBool, deadline: Dura
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_list_comes_from_the_compositor_first() {
+        assert_eq!(choose_window_list(true, true, true), WindowListSource::Hyprland);
+        assert_eq!(choose_window_list(false, true, true), WindowListSource::Kde);
+        assert_eq!(choose_window_list(false, false, true), WindowListSource::Sway);
+        assert_eq!(choose_window_list(false, false, false), WindowListSource::X11);
+    }
 
     #[test]
     fn a_slow_grab_falls_back_and_blocks_new_ones_until_it_ends() {

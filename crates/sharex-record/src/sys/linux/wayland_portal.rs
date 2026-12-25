@@ -7,11 +7,16 @@
 
 use crate::sys::linux::StreamReady;
 use crate::sys::linux::pixel::{FrameFormat, blit_scaled_to_bgra, convert_and_crop_to_bgra, fill_opaque_black};
-use crate::sys::linux::wayland_screencopy::output_place;
+use crate::sys::linux::portal_tokens::{
+    ErrorAction, StartDecision, TargetMonitor, TokenStore, TokenUpdate, decide_after_error,
+    decide_after_start, default_token_store_path, plan_attempt, stream_matches_monitor,
+};
+use crate::sys::linux::wayland_screencopy::{output_place, target_monitor_for_region};
 use crate::{PixelRect, RecordingTarget};
 use anyhow::{Context, Result, anyhow, bail};
-use ashpd::desktop::PersistMode;
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
+use ashpd::desktop::ResponseError;
+use ashpd::PortalError;
 use pipewire::context::ContextRc;
 use pipewire::keys::{MEDIA_CATEGORY, MEDIA_ROLE, MEDIA_TYPE};
 use pipewire::main_loop::MainLoopRc;
@@ -64,6 +69,10 @@ impl PortalScreenCastCapturer {
     /// Opens an `xdg-desktop-portal` ScreenCast session and connects a PipeWire video stream.
     pub fn open(target: RecordingTarget, include_cursor: bool, fps: u32) -> Result<Self> {
         let is_window_stream = matches!(target, RecordingTarget::Window(_));
+        let target_monitor: Option<TargetMonitor> = match target {
+            RecordingTarget::Region(region) => target_monitor_for_region(region),
+            RecordingTarget::Window(_) => None,
+        };
         let (init_tx, init_rx) = mpsc::channel::<Result<PortalSessionInfo>>();
         let (portal_stop_tx, portal_stop_rx) = mpsc::channel::<()>();
 
@@ -76,10 +85,7 @@ impl PortalScreenCastCapturer {
                         let proxy = Screencast::new()
                             .await
                             .context("connecting to org.freedesktop.portal.ScreenCast")?;
-                        let session = proxy
-                            .create_session(Default::default())
-                            .await
-                            .context("creating ScreenCast portal session")?;
+                        let portal_version = proxy.version();
 
                         let available_cursors = proxy
                             .available_cursor_modes()
@@ -93,52 +99,161 @@ impl PortalScreenCastCapturer {
                             SourceType::MONITOR
                         };
 
-                        let mut opts = SelectSourcesOptions::default()
-                            .set_sources(sources)
-                            .set_multiple(false)
-                            .set_persist_mode(PersistMode::DoNot);
-                        if let Some(mode) = desired_cursor {
-                            opts = opts.set_cursor_mode(mode);
+                        let store_path = (!is_window_stream)
+                            .then(default_token_store_path)
+                            .flatten();
+                        let mut store = store_path
+                            .as_deref()
+                            .map(TokenStore::load)
+                            .unwrap_or_default();
+                        let target_key = target_monitor.as_ref().map(|m| m.key.as_str());
+
+                        for attempt in 0..2 {
+                            let allow_token = attempt == 0;
+                            let saved_token = target_key.and_then(|k| store.get(k));
+                            let plan = plan_attempt(
+                                portal_version,
+                                is_window_stream,
+                                target_key,
+                                saved_token,
+                                allow_token,
+                            );
+
+                            let session = proxy
+                                .create_session(Default::default())
+                                .await
+                                .context("creating ScreenCast portal session")?;
+
+                            let mut opts = SelectSourcesOptions::default()
+                                .set_sources(sources)
+                                .set_multiple(false)
+                                .set_persist_mode(plan.persist_mode);
+                            if let Some(token) = plan.restore_token.as_deref() {
+                                opts = opts.set_restore_token(token);
+                            }
+                            if let Some(mode) = desired_cursor {
+                                opts = opts.set_cursor_mode(mode);
+                            }
+
+                            if let Err(err) = proxy
+                                .select_sources(&session, opts)
+                                .await
+                                .and_then(|req| req.response())
+                            {
+                                let _ = session.close().await;
+                                if decide_after_error(plan.used_token(), is_portal_cancel(&err))
+                                    == ErrorAction::DropTokenAndRetry
+                                {
+                                    remove_and_save_token(&mut store, store_path.as_deref(), target_key);
+                                    log::info!("Saved ScreenCast restore token could not be reused; asking again");
+                                    continue;
+                                }
+                                return Err(anyhow!(err)).context("selecting ScreenCast portal sources");
+                            }
+
+                            let request = match proxy.start(&session, None, Default::default()).await {
+                                Ok(req) => req,
+                                Err(err) => {
+                                    let _ = session.close().await;
+                                    if decide_after_error(plan.used_token(), is_portal_cancel(&err))
+                                        == ErrorAction::DropTokenAndRetry
+                                    {
+                                        remove_and_save_token(&mut store, store_path.as_deref(), target_key);
+                                        log::info!("Saved ScreenCast restore token could not be reused; asking again");
+                                        continue;
+                                    }
+                                    return Err(anyhow!(err)).context("starting ScreenCast portal session");
+                                }
+                            };
+
+                            let response = match request.response() {
+                                Ok(resp) => resp,
+                                Err(err) => {
+                                    let _ = session.close().await;
+                                    if decide_after_error(plan.used_token(), is_portal_cancel(&err))
+                                        == ErrorAction::DropTokenAndRetry
+                                    {
+                                        remove_and_save_token(&mut store, store_path.as_deref(), target_key);
+                                        log::info!("Saved ScreenCast restore token was rejected or expired; asking again");
+                                        continue;
+                                    }
+                                    return Err(anyhow!(err))
+                                        .context("ScreenCast portal request cancelled or rejected");
+                                }
+                            };
+
+                            let Some(stream) = response.streams().first() else {
+                                let _ = session.close().await;
+                                if plan.used_token() {
+                                    remove_and_save_token(&mut store, store_path.as_deref(), target_key);
+                                    log::info!("Saved ScreenCast restore token returned no streams; asking again");
+                                    continue;
+                                }
+                                bail!("ScreenCast portal returned no streams");
+                            };
+
+                            let matches_target = target_monitor.as_ref().is_some_and(|m| {
+                                stream_matches_monitor(stream.position(), stream.size(), stream.mapping_id(), m)
+                            });
+
+                            match decide_after_start(
+                                plan.should_persist(),
+                                plan.used_token(),
+                                matches_target,
+                                response.restore_token(),
+                            ) {
+                                StartDecision::DropTokenAndRetry => {
+                                    remove_and_save_token(&mut store, store_path.as_deref(), target_key);
+                                    let _ = session.close().await;
+                                    log::info!("Restored ScreenCast stream did not match the requested monitor; asking again");
+                                    continue;
+                                }
+                                StartDecision::Accept { token_update } => {
+                                    if let Some(key) = target_key {
+                                        match token_update {
+                                            TokenUpdate::Save(new_token) => {
+                                                store.set(key.to_string(), new_token);
+                                                save_token_store(&store, store_path.as_deref());
+                                            }
+                                            TokenUpdate::Remove => {
+                                                remove_and_save_token(&mut store, store_path.as_deref(), Some(key));
+                                            }
+                                            TokenUpdate::Leave => {}
+                                        }
+                                    }
+                                }
+                            }
+
+                            let node_id = stream.pipe_wire_node_id();
+                            // Not every portal gives the output's position, and Hyprland's always says (0, 0).
+                            let position = target_monitor
+                                .as_ref()
+                                .filter(|_| matches_target)
+                                .map(|m| (m.logical_x, m.logical_y))
+                                .or(stream.position())
+                                .unwrap_or((0, 0));
+                            let size = stream
+                                .size()
+                                .map(|(w, h)| (w.max(0) as u32, h.max(0) as u32))
+                                .unwrap_or((0, 0));
+
+                            let pw_fd = proxy
+                                .open_pipe_wire_remote(&session, Default::default())
+                                .await
+                                .context("opening ScreenCast PipeWire remote fd")?;
+
+                            return Ok::<_, anyhow::Error>((
+                                session,
+                                PortalSessionInfo {
+                                    node_id,
+                                    position,
+                                    size,
+                                    pw_fd,
+                                },
+                            ));
                         }
 
-                        proxy
-                            .select_sources(&session, opts)
-                            .await
-                            .context("selecting ScreenCast portal sources")?;
-
-                        let response = proxy
-                            .start(&session, None, Default::default())
-                            .await
-                            .context("starting ScreenCast portal session")?
-                            .response()
-                            .context("ScreenCast portal request cancelled or rejected")?;
-
-                        let stream = response
-                            .streams()
-                            .first()
-                            .context("ScreenCast portal returned no streams")?;
-
-                        let node_id = stream.pipe_wire_node_id();
-                        let position = stream.position().unwrap_or((0, 0));
-                        let size = stream
-                            .size()
-                            .map(|(w, h)| (w.max(0) as u32, h.max(0) as u32))
-                            .unwrap_or((0, 0));
-
-                        let pw_fd = proxy
-                            .open_pipe_wire_remote(&session, Default::default())
-                            .await
-                            .context("opening ScreenCast PipeWire remote fd")?;
-
-                        Ok::<_, anyhow::Error>((
-                            session,
-                            PortalSessionInfo {
-                                node_id,
-                                position,
-                                size,
-                                pw_fd,
-                            },
-                        ))
+                        bail!("ScreenCast portal did not provide a valid stream")
                     }
                     .await;
 
@@ -325,6 +440,36 @@ struct PortalSessionInfo {
     position: (i32, i32),
     size: (u32, u32),
     pw_fd: OwnedFd,
+}
+
+/// Whether the user, or a rule of theirs, said no: asking again would go around that.
+fn is_portal_cancel(err: &ashpd::Error) -> bool {
+    matches!(
+        err,
+        ashpd::Error::Response(ResponseError::Cancelled)
+            | ashpd::Error::Portal(PortalError::Cancelled(_) | PortalError::NotAllowed(_))
+    )
+}
+
+fn save_token_store(store: &TokenStore, path: Option<&std::path::Path>) {
+    let Some(path) = path else {
+        return;
+    };
+    if let Err(err) = store.save(path) {
+        log::warn!("Could not save ScreenCast restore token store: {err}");
+    }
+}
+
+fn remove_and_save_token(
+    store: &mut TokenStore,
+    path: Option<&std::path::Path>,
+    key: Option<&str>,
+) {
+    if let Some(key) = key
+        && store.remove(key)
+    {
+        save_token_store(store, path);
+    }
 }
 
 /// Chooses the appropriate `xdg-desktop-portal` `CursorMode` given user preference and portal capabilities.
@@ -651,5 +796,15 @@ mod tests {
         assert_eq!(pipewire_video_format_to_frame_format(VideoFormat::RGBA), Some(FrameFormat::Rgba8));
         assert_eq!(pipewire_video_format_to_frame_format(VideoFormat::RGB), Some(FrameFormat::Rgb24));
         assert_eq!(pipewire_video_format_to_frame_format(VideoFormat::NV12), None);
+    }
+
+    #[test]
+    fn detects_a_refusal_only() {
+        assert!(is_portal_cancel(&ashpd::Error::Response(ResponseError::Cancelled)));
+        assert!(is_portal_cancel(&ashpd::Error::Portal(PortalError::Cancelled("denied".into()))));
+        assert!(is_portal_cancel(&ashpd::Error::Portal(PortalError::NotAllowed("denied".into()))));
+        assert!(!is_portal_cancel(&ashpd::Error::Response(ResponseError::Other)));
+        assert!(!is_portal_cancel(&ashpd::Error::Portal(PortalError::Failed("bad token".into()))));
+        assert!(!is_portal_cancel(&ashpd::Error::NoResponse));
     }
 }

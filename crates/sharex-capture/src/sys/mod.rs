@@ -284,6 +284,9 @@ pub(crate) fn xcap_unsupported() -> Option<String> {
 #[cfg(target_os = "linux")]
 pub(crate) use linux::xcap_unsupported;
 
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{prepare_kde_capture, release_kde_capture};
+
 /// [`linux::fallback_monitors`]; the other systems always list monitors through xcap.
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn fallback_monitors() -> Option<anyhow::Result<Vec<crate::MonitorInfo>>> {

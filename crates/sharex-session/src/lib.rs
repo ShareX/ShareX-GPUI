@@ -16,5 +16,8 @@ mod plan;
 mod profile;
 
 pub use environment::{own_appimage, Environment};
-pub use plan::{plan, Backend, BackendPlan, Feature, Overrides};
+pub use plan::{
+    assess_capture_methods, plan, Backend, BackendPlan, CaptureMethodCheck, CaptureMethodSignals, Feature, KwinSignal,
+    MethodAvailability, Overrides, PortalIfaceSignal, PortalServiceSignal, WaylandGlobalsSignal, X11DisplaySignal,
+};
 pub use profile::{Compositor, Distro, Os, Sandbox, SessionProfile, SessionType};
