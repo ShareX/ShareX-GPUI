@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use image::RgbaImage;
 
 pub mod hdr;
+pub mod health;
 pub mod input;
 pub mod profile;
 pub mod scrolling;
