@@ -287,11 +287,9 @@ fn remove_stale(applications: &Path, proc: &Path, own: u32) {
         if !is_ours(&path) {
             continue;
         }
-        let running = match fs::read_link(proc.join(pid.to_string()).join("exe")) {
-            Ok(exe) => read(&path).and_then(|t| exec_target(&t)) == Some(exe),
-            // Not being allowed to look says nothing: keep it.
-            Err(e) => e.kind() != ErrorKind::NotFound,
-        };
+        // A program that this user may not look at is another user's, so not the copy that wrote the entry.
+        let running = fs::read_link(proc.join(pid.to_string()).join("exe"))
+            .is_ok_and(|exe| read(&path).and_then(|t| exec_target(&t)) == Some(exe));
         if (pid == own || !running)
             && let Err(e) = fs::remove_file(&path)
         {
@@ -430,6 +428,26 @@ mod tests {
         remove_stale(&apps, &proc, 9);
         assert_eq!([&own, &other, &dead, &reused].map(|p| p.exists()), [false, true, false, false]);
         assert_eq!(fs::read_dir(&apps).unwrap().count(), 1);
+
+        // Its program is gone (an unmounted AppImage), whatever has the id now.
+        fs::remove_file(&exe).unwrap();
+        remove_stale(&apps, &proc, 9);
+        assert!(!other.exists());
+    }
+
+    #[test]
+    fn an_entry_whose_id_went_to_another_users_program_goes() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = Folder::new("denied");
+        let exe = folder.0.join("sharex");
+        fs::write(&exe, "").unwrap();
+        let entry = write(&folder.0.join("applications"), &exe, 2).unwrap();
+        let proc = folder.0.join("proc");
+        fs::create_dir_all(proc.join("2")).unwrap();
+        fs::set_permissions(proc.join("2"), fs::Permissions::from_mode(0o000)).unwrap();
+        remove_stale(&folder.0.join("applications"), &proc, 9);
+        fs::set_permissions(proc.join("2"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!entry.exists());
     }
 
     #[test]
