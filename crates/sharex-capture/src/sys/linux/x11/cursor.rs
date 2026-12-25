@@ -164,7 +164,7 @@ mod tests {
                     continue;
                 }
                 let display = format!(":{number}");
-                let child = match Command::new("Xvfb").args([&display, "-screen", "0", "300x300x24", "-nolisten", "tcp"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+                let child = match Command::new("Xvfb").args([&display, "-screen", "0", "300x300x24", "-nolisten", "tcp", "-noreset"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
                     Ok(c) => c,
                     Err(e) => {
                         eprintln!("skipped: no Xvfb ({e})");
