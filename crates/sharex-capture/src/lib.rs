@@ -405,6 +405,19 @@ pub(crate) struct DirectDesktop {
     pub raw_pointer: Option<(f64, f64)>,
 }
 
+/// Call once when the app starts. On Linux under KDE Wayland it makes direct screenshots available to an AppImage or
+/// `.tar.gz` install ([`sys::prepare_kde_capture`]); elsewhere it does nothing.
+pub fn prepare_capture() {
+    #[cfg(target_os = "linux")]
+    sys::prepare_kde_capture();
+}
+
+/// Call when the app quits, to remove what [`prepare_capture`] left on disk.
+pub fn release_capture() {
+    #[cfg(target_os = "linux")]
+    sys::release_kde_capture();
+}
+
 /// Lists the rectangles Region Capture can select by hovering: visible top-level windows topmost first, with
 /// their client areas and (on Windows) child controls. Minimized and empty windows are skipped.
 pub fn windows() -> Vec<WindowInfo> {

@@ -15,7 +15,7 @@
 //! | [`wayland::ext_copy`] | `ext-image-copy-capture-v1` | any compositor that offers it |
 //! | [`wayland::wlr_screencopy`] | `wlr-screencopy-unstable-v1` | Sway, Hyprland, river, labwc, Wayfire |
 //! | [`wayland::hyprland_ipc`] | Hyprland's IPC socket, for the pointer position and the window list | Hyprland |
-//! | [`wayland::kwin`] | `org.kde.KWin.ScreenShot2` | KDE Plasma, outside a sandbox, installed with its `.desktop` file |
+//! | [`wayland::kwin`] | `org.kde.KWin.ScreenShot2` | KDE Plasma, outside a sandbox, with a `.desktop` file for this program ([`wayland::kwin_entry`] writes one) |
 //! | [`wayland::xdg_output`] | the registry check that keeps xcap's libwayshot from panicking | Wayland |
 //! | [`wayland::portal`] | xdg-desktop-portal Screenshot, once for all monitors | KDE Plasma, when KWin refuses |
 //!
@@ -180,10 +180,11 @@ pub(crate) fn kde_capture(monitors: &[MonitorInfo], include_cursor: bool) -> any
     if !wayland_display() || !wayland::kwin::is_kde_session() {
         return Ok(None);
     }
-    let direct = !std::env::var("SHAREX_CAPTURE_DIRECT").is_ok_and(|v| v == "0");
+    let direct = kde_direct();
     let images = first_kde_capture(
         || {
             anyhow::ensure!(direct, "direct capture is turned off by SHAREX_CAPTURE_DIRECT=0");
+            anyhow::ensure!(!wayland::kwin_entry::pending(), "KDE has not read ShareX's desktop entry yet");
             wayland::kwin::capture_monitors(monitors, include_cursor)
         },
         || wayland::portal::capture_monitors(monitors),
@@ -194,6 +195,22 @@ pub(crate) fn kde_capture(monitors: &[MonitorInfo], include_cursor: bool) -> any
         CURSOR.call_once(|| log::warn!("the desktop portal always draws the cursor, so captures show it although Show cursor is off"));
     }
     Ok(Some(images))
+}
+
+fn kde_direct() -> bool {
+    !std::env::var("SHAREX_CAPTURE_DIRECT").is_ok_and(|v| v == "0")
+}
+
+/// On KDE Wayland, writes the desktop entry KWin needs when no installed one covers this program, without waiting.
+pub(crate) fn prepare_kde_capture() {
+    if wayland_display() && wayland::kwin::is_kde_session() && kde_direct() && !ashpd::is_sandboxed() {
+        wayland::kwin_entry::prepare();
+    }
+}
+
+/// Removes what [`prepare_kde_capture`] wrote.
+pub(crate) fn release_kde_capture() {
+    wayland::kwin_entry::remove();
 }
 
 /// The first of the two that works, and whether it was the portal.

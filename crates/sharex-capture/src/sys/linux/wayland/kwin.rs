@@ -100,6 +100,23 @@ async fn call(write: OwnedFd, include_cursor: bool) -> anyhow::Result<Layout> {
     Layout::parse(&results)
 }
 
+/// Whether KWin lets this program use ScreenShot2, asked without capturing anything: it checks the caller before it
+/// looks for the screen, and no screen has an empty name.
+pub(super) async fn authorized() -> anyhow::Result<bool> {
+    let connection = zbus::connection::Builder::session().method_timeout(Duration::from_secs(2)).build().await.context("connecting to the session bus")?;
+    let null = std::fs::OpenOptions::new().write(true).open("/dev/null").context("opening /dev/null")?;
+    let options: HashMap<&str, Variant<'_>> = HashMap::new();
+    let reply = connection
+        .call_method(Some("org.kde.KWin"), "/org/kde/KWin/ScreenShot2", Some("org.kde.KWin.ScreenShot2"), "CaptureScreen", &("", options, Fd::from(null.as_fd())))
+        .await;
+    match reply {
+        Ok(_) => Ok(true),
+        Err(zbus::Error::MethodError(name, ..)) if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" => bail!("KWin is not on the session bus"),
+        Err(zbus::Error::MethodError(name, ..)) => Ok(name.as_str() != "org.kde.KWin.ScreenShot2.Error.NoAuthorized"),
+        Err(e) => Err(e).context("asking KWin"),
+    }
+}
+
 /// A close-on-exec pipe as (read end, write end).
 fn pipe() -> anyhow::Result<(OwnedFd, OwnedFd)> {
     let mut fds = [0; 2];
