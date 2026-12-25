@@ -13,7 +13,8 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, WindowHandle,
 };
 use sharex_core::input_key::{HotkeyInfo, InputKey};
-use sharex_core::settings::{hotkeys::default_hotkeys, HotkeySettings};
+use crate::task_settings::ToastScreen;
+use sharex_core::settings::{hotkeys::default_hotkeys, CaptureMonitor, HotkeySettings, TaskSettings};
 use sharex_core::{HotkeyCategory, HotkeyType};
 use sharex_icons::app as i;
 use sharex_l10n::{helpers as h, main as m, tr};
@@ -153,12 +154,32 @@ fn closing(_: &mut Window, cx: &mut App) -> bool {
 }
 
 /// The task menu of a hotkey (`OnTaskSelectorClick`) and of a hotkey's Task settings (`TaskMenu`): None, then a
-/// submenu per category, each job a radio item checked when it is `current`. `pick` runs with the chosen job.
-pub(crate) fn job_entries(current: Option<HotkeyType>, pick: impl Fn(HotkeyType, &mut App) + 'static) -> Vec<FlyoutEntry> {
+/// submenu per category, each job a radio item checked when it is the one of `current`. "Capture specific monitor" is a
+/// submenu of `screens`, so the job and its monitor are chosen together. `pick` runs with the chosen job and monitor.
+pub(crate) fn job_entries(current: Option<&TaskSettings>, screens: &Rc<[ToastScreen]>, pick: impl Fn(HotkeyType, Option<CaptureMonitor>, &mut App) + 'static) -> Vec<FlyoutEntry> {
     let pick = Rc::new(pick);
+    let screens = screens.clone();
+    let saved = current.and_then(|t| t.capture_monitor.clone());
+    let current = current.map(|t| t.job);
     let item = move |job: HotkeyType| {
         let pick = pick.clone();
-        FlyoutEntry::item(sharex_core::text::hotkey_type_description(job), crate::menus::job_icon(job), move |cx| pick(job, cx)).toggle(Toggle::Radio(current == Some(job)))
+        let (name, icon) = (sharex_core::text::hotkey_type_description(job), crate::menus::job_icon(job));
+        let checked = current == Some(job);
+        let entry = if job == HotkeyType::SpecificMonitor {
+            let (screens, saved) = (screens.clone(), saved.clone());
+            FlyoutEntry::parent(name, icon, move |_| {
+                let choices = crate::task_settings::capture_monitor_choices(&screens, saved.as_ref());
+                let chosen = checked.then(|| crate::task_settings::capture_monitor_index(&choices, saved.as_ref())).flatten();
+                let entry = |(n, choice): (usize, crate::task_settings::CaptureMonitorChoice)| {
+                    let pick = pick.clone();
+                    FlyoutEntry::item(choice.title, "", move |cx| pick(job, choice.monitor.clone(), cx)).toggle(Toggle::Radio(chosen == Some(n)))
+                };
+                choices.into_iter().enumerate().map(entry).collect()
+            })
+        } else {
+            FlyoutEntry::item(name, icon, move |cx| pick(job, None, cx))
+        };
+        entry.toggle(Toggle::Radio(checked))
     };
     let mut entries = vec![item(HotkeyType::None)];
     for category in [HotkeyCategory::Upload, HotkeyCategory::ScreenCapture, HotkeyCategory::ScreenRecord, HotkeyCategory::Tools, HotkeyCategory::Other] {
@@ -169,6 +190,20 @@ pub(crate) fn job_entries(current: Option<HotkeyType>, pick: impl Fn(HotkeyType,
         entries.push(FlyoutEntry::parent(category_name(category), "", move |_| jobs.iter().map(|j| item(*j)).collect()));
     }
     entries
+}
+
+/// A task's job, with the monitor it captures: "Capture specific monitor (Monitor 2)".
+pub(crate) fn job_title(task: &TaskSettings) -> String {
+    let name = sharex_core::text::hotkey_type_description(task.job);
+    match task.job {
+        HotkeyType::SpecificMonitor => format!("{name} ({})", crate::task_settings::capture_monitor_name(task.capture_monitor.as_ref())),
+        _ => name.to_string(),
+    }
+}
+
+/// The text of a hotkey's row: its description (`TaskSettings.ToString`), else [`job_title`].
+fn row_title(task: &TaskSettings) -> String {
+    if task.description.is_empty() { job_title(task) } else { task.display_name() }
 }
 
 /// `HotkeyType` category names (`EnumExtensions.HotkeyType_Category_*`).
@@ -207,17 +242,19 @@ impl HotkeySettingsWindow {
         self.stop_capture(None, cx);
         let entity = cx.entity();
         let close = entity.clone();
+        let screens: Rc<[ToastScreen]> = crate::task_settings::toast_screens().into();
         // A plain `ContextMenu` (`OnTaskSelectorClick`), not the main window's compact menus: 34px items with padding
         // 12,8 and the accent on hover (#1436).
         let menu = cx.new(|_| {
             FlyoutMenu::context(
                 format!("task-menu-{index}"),
                 move |cx| {
-                    let current = AppState::get(cx).hotkeys.hotkeys.get(index).map(|h| h.task_settings.job);
+                    let current = AppState::get(cx).hotkeys.hotkeys.get(index).map(|h| &h.task_settings);
                     let entity = entity.clone();
-                    job_entries(current, move |job, cx| {
+                    job_entries(current, &screens, move |job, monitor, cx| {
                         if let Some(h) = AppState::get_mut(cx).hotkeys.hotkeys.get_mut(index) {
                             h.task_settings.job = job;
+                            h.task_settings.capture_monitor = monitor;
                         }
                         hotkeys_changed(cx);
                         entity.update(cx, |v, cx| {
@@ -628,7 +665,8 @@ impl Render for HotkeySettingsWindow {
                 crate::hotkeys::HotkeyStatus::Failed => (i::CIRCLE_X, p.task_cancel_border, tr(m::HotkeySettingsWindow_RegistrationFailed)),
                 crate::hotkeys::HotkeyStatus::NotConfigured => (i::CIRCLE_DASHED, p.text_secondary, tr(m::HotkeySettingsWindow_NotConfigured)),
             };
-            let task_selector = sharex_ui::a11y::name(button_frame(("task", index), &p, false, false), hk.task_settings.display_name())
+            let title = row_title(&hk.task_settings);
+            let task_selector = sharex_ui::a11y::name(button_frame(("task", index), &p, false, false), title.clone())
                 .tab_stop(false)
                 .flex_1()
                 .min_w_0()
@@ -639,7 +677,7 @@ impl Render for HotkeySettingsWindow {
                 .items_center()
                 .gap(px(7.0))
                 .child(div().w(px(18.0)).flex().justify_center().child(icon(crate::menus::job_icon(job), 16.0, p.accent_icon)))
-                .child(div().flex_1().whitespace_nowrap().overflow_hidden().child(hk.task_settings.display_name()))
+                .child(div().flex_1().whitespace_nowrap().overflow_hidden().child(title.clone()))
                 .children(customized.then(|| {
                     div().id(("custom-mark", index)).flex().button_tip(tr(m::HotkeySettingsWindow_ThisTaskHasCustomSettings)).child(icon(i::EDIT, 14.0, p.accent_icon))
                 }))
@@ -656,7 +694,7 @@ impl Render for HotkeySettingsWindow {
                 // left a 2px gap under the 34px button).
                 task_cell = task_cell.child(Hanging::below(button_height, Align::Left).gap(0.0).place(menu.clone(), |placed| popup(placed).with_priority(3)));
             }
-            let mut a11y = row_a11y(&hk.task_settings.display_name(), &hotkey_text, index, selected);
+            let mut a11y = row_a11y(&title, &hotkey_text, index, selected);
             a11y.focused = has_focus && current == Some(index);
             let key = SharedString::from(index.to_string());
             let (over, held) = sharex_ui::list_item::pointer_at(&key, &pointer, window, cx);
@@ -1262,7 +1300,7 @@ fn close_shortcut_use(capturing: Option<usize>, close_key_held: bool) -> CloseSh
 
 #[cfg(test)]
 mod tests {
-    use super::{close_shortcut_use, hotkey_column_width, row_a11y, row_fill, toolbar_required_width, CloseShortcutUse};
+    use super::{close_shortcut_use, hotkey_column_width, row_a11y, row_fill, toolbar_required_width, CloseShortcutUse, row_title, CaptureMonitor, HotkeyType, TaskSettings};
     use sharex_theme::Rgba8;
 
     #[test]
@@ -1375,6 +1413,20 @@ mod tests {
         assert_eq!(hotkey_column_width([], 48.2), (0.0, 49.0));
         // The heading wins when it's wider than every row's cell; the buttons keep their own width.
         assert_eq!(hotkey_column_width([1.0], 120.0), (35.0, 120.0));
+    }
+
+    #[test]
+    fn the_task_menu_chooses_the_monitor_with_the_job_and_the_row_names_it() {
+        let monitor = CaptureMonitor { device_name: r"\\.\DISPLAY2".into(), ..Default::default() };
+        let mut task = TaskSettings { capture_monitor: Some(monitor), ..TaskSettings::for_job(HotkeyType::SpecificMonitor) };
+        assert_eq!(row_title(&task), "Capture specific monitor (Monitor 2)");
+        task.capture_monitor = None;
+        assert_eq!(row_title(&task), "Capture specific monitor (Primary monitor)");
+        // The name a workflow is run by (`-workflow`) stays as it is.
+        assert_eq!(task.display_name(), "Capture specific monitor");
+        task.description = "Left screen".into();
+        assert_eq!(row_title(&task), "Left screen");
+        assert_eq!(row_title(&TaskSettings::for_job(HotkeyType::ActiveMonitor)), "Capture active monitor");
     }
 
     #[test]

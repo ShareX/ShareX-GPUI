@@ -138,7 +138,7 @@ fn tray_action(label: sharex_l10n::Key, get: fn(&settings::ApplicationConfig) ->
 /// The jobs a tray click offers: those that run on this system (D164), and `current`, so a job set elsewhere still
 /// shows.
 fn tray_jobs(current: HotkeyType) -> Vec<HotkeyType> {
-    HotkeyType::ALL.iter().copied().filter(|j| crate::menus::job_offered(*j) || *j == current).collect()
+    HotkeyType::ALL.iter().copied().filter(|j| crate::menus::job_offered_without_hotkey(*j) || *j == current).collect()
 }
 
 /// The personal folder path being edited on the Paths page (`PersonalFolderPath`), read from `PersonalPath.cfg`
@@ -924,6 +924,7 @@ mod tray_action_tests {
     #[test]
     fn a_tray_click_offers_the_jobs_that_run_here_and_the_one_set() {
         assert!(tray_jobs(HotkeyType::RectangleRegion).iter().all(|j| crate::menus::job_offered(*j)));
+        assert!(!tray_jobs(HotkeyType::RectangleRegion).contains(&HotkeyType::SpecificMonitor));
         for job in HotkeyType::ALL.iter() {
             assert!(tray_jobs(*job).contains(job), "{job:?}");
         }
