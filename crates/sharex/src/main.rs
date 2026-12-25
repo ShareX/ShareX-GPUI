@@ -836,6 +836,9 @@ fn format_diagnose_report(
             KdeEntryProbe::PackageEntryMissing => {
                 Some("the package's desktop entry is missing or does not allow direct screenshots; reinstall the package".into())
             }
+            KdeEntryProbe::NotAllowed => {
+                Some("your desktop entry for this program does not allow direct screenshots; ShareX uses the portal".into())
+            }
             KdeEntryProbe::Temporary => Some("none installed; ShareX writes a temporary one while it runs".into()),
             KdeEntryProbe::TimedOut => Some("could not check (timed out after 2s)".into()),
             KdeEntryProbe::Failed(err) => Some(format!("could not check ({err})")),

@@ -72,13 +72,14 @@ pub(crate) fn remove() {
     }
 }
 
-/// Removes stale entries, then writes one unless an installed entry already covers this program. Whether it wrote.
+/// Removes stale entries, then writes one unless an installed entry already names this program: one that allows it is
+/// enough, and one that does not is the user's or an administrator's choice. Whether it wrote.
 fn install() -> std::io::Result<bool> {
     let Some(data_home) = data_home(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME")) else { return Ok(false) };
     let applications = data_home.join("applications");
     remove_stale(&applications, Path::new("/proc"), std::process::id());
     let exe = fs::canonicalize(std::env::current_exe()?)?;
-    if is_packaged(&exe) || covered(&application_dirs(&data_home, std::env::var_os("XDG_DATA_DIRS")), &exe) {
+    if is_packaged(&exe) || installed_entry(&application_dirs(&data_home, std::env::var_os("XDG_DATA_DIRS")), &exe).is_some() {
         return Ok(false);
     }
     let Ok(mut entry) = ENTRY.lock() else { return Ok(false) };
@@ -101,12 +102,11 @@ pub(crate) fn probe() -> std::io::Result<KdeEntryProbe> {
 }
 
 fn probe_in(dirs: &[PathBuf], exe: &Path) -> KdeEntryProbe {
-    if covered(dirs, exe) {
-        KdeEntryProbe::Installed
-    } else if is_packaged(exe) {
-        KdeEntryProbe::PackageEntryMissing
-    } else {
-        KdeEntryProbe::Temporary
+    match installed_entry(dirs, exe) {
+        Some(true) => KdeEntryProbe::Installed,
+        _ if is_packaged(exe) => KdeEntryProbe::PackageEntryMissing,
+        Some(false) => KdeEntryProbe::NotAllowed,
+        None => KdeEntryProbe::Temporary,
     }
 }
 
@@ -129,26 +129,31 @@ fn application_dirs(data_home: &Path, data_dirs: Option<OsString>) -> Vec<PathBu
         .collect()
 }
 
-/// Whether an entry other than ShareX's temporary ones already allows `exe`. An entry hides another of the same name
-/// further down the list, as in KDE.
-fn covered(dirs: &[PathBuf], exe: &Path) -> bool {
+/// Whether the installed entries that name `exe` allow it; `None` when none names it. ShareX's temporary ones do not
+/// count. An entry hides another of the same name further down the list, as in KDE: what a hidden one allows does not
+/// count, but it still names the program, so hiding it is a choice to respect.
+fn installed_entry(dirs: &[PathBuf], exe: &Path) -> Option<bool> {
     let mut seen = HashSet::new();
-    dirs.iter().any(|dir| covered_in(dir, dir, exe, &mut seen, 4))
+    dirs.iter().filter_map(|dir| installed_entry_in(dir, dir, exe, &mut seen, 4)).reduce(|a, b| a || b)
 }
 
-fn covered_in(root: &Path, dir: &Path, exe: &Path, seen: &mut HashSet<PathBuf>, depth: u8) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else { return false };
-    entries.flatten().any(|e| {
-        let path = e.path();
-        if path.is_dir() {
-            return depth > 0 && covered_in(root, &path, exe, seen, depth - 1);
-        }
-        if path.extension().is_none_or(|x| x != "desktop") || !seen.insert(path.strip_prefix(root).unwrap_or(&path).to_owned()) {
-            return false;
-        }
-        let Some(text) = read(&path) else { return false };
-        !text.lines().any(|l| l == MARKER) && allows(&text, exe)
-    })
+fn installed_entry_in(root: &Path, dir: &Path, exe: &Path, seen: &mut HashSet<PathBuf>, depth: u8) -> Option<bool> {
+    let entries = fs::read_dir(dir).ok()?;
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            if path.is_dir() {
+                return depth.checked_sub(1).and_then(|depth| installed_entry_in(root, &path, exe, seen, depth));
+            }
+            if path.extension().is_none_or(|x| x != "desktop") {
+                return None;
+            }
+            let first = seen.insert(path.strip_prefix(root).unwrap_or(&path).to_owned());
+            let text = read(&path).filter(|t| !t.lines().any(|l| l == MARKER))?;
+            (exec_target(&text).as_deref() == Some(exe)).then(|| first && allows(&text))
+        })
+        .reduce(|a, b| a || b)
 }
 
 fn read(path: &Path) -> Option<String> {
@@ -234,10 +239,9 @@ fn exec_target(text: &str) -> Option<PathBuf> {
     program.is_absolute().then(|| fs::canonicalize(program).ok()).flatten()
 }
 
-fn allows(text: &str, exe: &Path) -> bool {
+fn allows(text: &str) -> bool {
     value(text, "Hidden").as_deref() != Some("true")
         && value(text, INTERFACES_KEY).is_some_and(|l| l.split([',', ';']).any(|i| i.trim() == INTERFACE))
-        && exec_target(text).as_deref() == Some(exe)
 }
 
 /// The entry for `exe`; `None` for a path a desktop entry cannot hold.
@@ -351,33 +355,43 @@ mod tests {
     }
 
     #[test]
-    fn only_an_entry_for_this_program_with_the_interface_covers_it() {
-        let folder = Folder::new("covered");
+    fn an_installed_entry_for_this_program_decides() {
+        let folder = Folder::new("installed");
         let exe = folder.0.join("sharex");
         fs::write(&exe, "").unwrap();
         std::os::unix::fs::symlink(&exe, folder.0.join("link")).unwrap();
         fs::write(folder.0.join("launcher"), "").unwrap();
         let (user, system) = (folder.0.join("user"), folder.0.join("system"));
-        fs::create_dir_all(&user).unwrap();
+        fs::create_dir_all(user.join("vendor")).unwrap();
         fs::create_dir_all(system.join("vendor")).unwrap();
         let dirs = [user.clone(), system.clone()];
         let at = |name: &str| folder.0.join(name).display().to_string();
 
+        // None of these names this program.
         fs::write(system.join("launcher.desktop"), entry(&at("launcher"), ALLOW)).unwrap();
-        fs::write(system.join("plain.desktop"), entry(&at("sharex"), "")).unwrap();
-        fs::write(system.join("hidden.desktop"), entry(&at("sharex"), &format!("Hidden=true\n{ALLOW}"))).unwrap();
         fs::write(system.join("ours.desktop"), entry(&at("sharex"), &format!("{ALLOW}{MARKER}\n"))).unwrap();
         fs::write(system.join("action.desktop"), entry("true", &format!("[Desktop Action a]\nExec={}\n{ALLOW}", at("sharex")))).unwrap();
-        assert!(!covered(&dirs, &exe));
-        fs::write(system.join("vendor/real.desktop"), entry(&format!("{} %F", at("link")), ALLOW)).unwrap();
-        assert!(covered(&dirs, &exe));
-        assert_eq!(probe_in(&dirs, &exe), KdeEntryProbe::Installed);
-        // The user's entry of the same name hides it.
-        fs::create_dir_all(user.join("vendor")).unwrap();
-        fs::write(user.join("vendor/real.desktop"), entry(&at("launcher"), ALLOW)).unwrap();
-        assert!(!covered(&dirs, &exe));
+        assert_eq!(installed_entry(&dirs, &exe), None);
         assert_eq!(probe_in(&dirs, &exe), KdeEntryProbe::Temporary);
         assert_eq!(probe_in(&dirs, Path::new("/usr/lib/sharex/sharex")), KdeEntryProbe::PackageEntryMissing);
+
+        // Without the interface, or hidden: a choice, so no temporary entry goes around it.
+        for extra in [String::new(), format!("Hidden=true\n{ALLOW}")] {
+            fs::write(system.join("plain.desktop"), entry(&at("sharex"), &extra)).unwrap();
+            assert_eq!(installed_entry(&dirs, &exe), Some(false), "{extra}");
+            assert_eq!(probe_in(&dirs, &exe), KdeEntryProbe::NotAllowed);
+        }
+
+        // One that allows it is enough.
+        fs::write(system.join("vendor/real.desktop"), entry(&format!("{} %F", at("link")), ALLOW)).unwrap();
+        assert_eq!(probe_in(&dirs, &exe), KdeEntryProbe::Installed);
+
+        // The user's entry of the same name hides it, whatever it holds.
+        fs::remove_file(system.join("plain.desktop")).unwrap();
+        for text in [entry(&at("launcher"), ALLOW), "[Desktop Entry]\nHidden=true\n".to_owned()] {
+            fs::write(user.join("vendor/real.desktop"), text).unwrap();
+            assert_eq!(probe_in(&dirs, &exe), KdeEntryProbe::NotAllowed);
+        }
     }
 
     #[test]

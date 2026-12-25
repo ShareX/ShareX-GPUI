@@ -186,6 +186,8 @@ pub enum KdeEntryProbe {
     Installed,
     /// A package's program, whose own entry is missing or does not allow it. ShareX writes none for a package.
     PackageEntryMissing,
+    /// An installed entry names this program but does not allow it, or is hidden. ShareX leaves it at that.
+    NotAllowed,
     /// An AppImage or `.tar.gz`: ShareX writes a temporary entry while it runs.
     Temporary,
     TimedOut,
